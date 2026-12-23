@@ -177,6 +177,14 @@ check("a file far over the limit is refused with the limit", proxyListFileRefusa
   const newer = proxyListCheckDone(typed, edited, edited, result);
   check("an old check that returns late leaves a newer one in place", proxyListCheckDone(newer, sent, edited, result) === newer && newer?.checked?.text === edited.text, JSON.stringify(newer));
 
+  // Check runs twice on the same list, and the answers come back the other way round.
+  const other = { ...result, counts: { ...result.counts } };
+  const second = proxyListCheckDone(opened, sent, sent, other, 2);
+  check("an older Check of the same list does not replace a newer one", second?.result === other && proxyListCheckDone(second, sent, sent, result, 1) === second, JSON.stringify(second));
+  check("a newer Check replaces an older one", proxyListCheckDone(second, sent, sent, result, 3)?.result === result);
+  const editedSince = proxyListEdited(second);
+  check("an edit forgets no number", proxyListCheckDone(editedSince, sent, sent, result, 1) === editedSince, JSON.stringify(editedSince));
+
   // An Add changes only the box it started from.
   const started = proxyListAddStarted(landed, 7);
   check("an Add that starts runs once", started.adding && proxyListAddInput(started) === null);

@@ -242,6 +242,8 @@ export interface ProxyPasting {
   result: ProxyImportResult | null;
   checked: ProxyListInput | null;
   adding: boolean;
+  /** Which Check the result is from; kept through edits. */
+  checkRun?: number;
   /** Which Add runs now (proxyListAddStarted); kept through edits made while it runs. */
   addRun?: number;
   /** The form that held the checked list went away while its Add ran. */
@@ -265,12 +267,14 @@ export function sameProxyListInput(a: ProxyListInput, b: ProxyListInput): boolea
  * form holds as it returns: when the owner changed the list or a setting meanwhile,
  * the result describes a list that is no longer there, so it is dropped. The box is
  * left as it is: the edit already dropped the check it had, and a newer Check of the
- * list now in the form may have come back first.
+ * list now in the form may have come back first. For the same reason a Check that
+ * started before the one the box already shows is dropped; run counts them.
  */
-export function proxyListCheckDone(pasting: ProxyPasting | null, sent: ProxyListInput, now: ProxyListInput, result: ProxyImportResult): ProxyPasting | null {
+export function proxyListCheckDone(pasting: ProxyPasting | null, sent: ProxyListInput, now: ProxyListInput, result: ProxyImportResult, run: number): ProxyPasting | null {
   if (!pasting) return null;
+  if (pasting.checkRun !== undefined && run < pasting.checkRun) return pasting;
   if (!sameProxyListInput(sent, now)) return pasting;
-  return { ...pasting, result, checked: { text: sent.text, values: { ...sent.values } }, formLost: false };
+  return { ...pasting, result, checked: { text: sent.text, values: { ...sent.values } }, checkRun: run, formLost: false };
 }
 
 /**
