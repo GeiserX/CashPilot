@@ -7,6 +7,67 @@ fn running(c: &Value) -> bool {
     text(&c["status"]).is_some_and(|s| s.eq_ignore_ascii_case("running"))
 }
 
+fn advertised_host(address: &str) -> &str {
+    let address = address.trim();
+    if let Some(v6) = address.strip_prefix('[') {
+        return v6.split(']').next().unwrap_or_default().trim();
+    }
+    if let Some((name, port)) = address.split_once(':')
+        && !name.is_empty()
+        && port.bytes().all(|b| b.is_ascii_digit())
+    {
+        return name.trim();
+    }
+    address
+}
+
+fn valid_hostname(host: &str) -> bool {
+    !host.is_empty()
+        && host.len() <= 253
+        && host.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+}
+
+async fn resolve_advertised_host(containers: &[Value], egress: &Value, wid: Option<i64>) -> Value {
+    let mut resolved = serde_json::Map::new();
+    let Some(reported) = containers.iter().find(|c| {
+        running(c)
+            && c["_worker_id"]
+                .as_i64()
+                .is_some_and(|id| wid.is_none_or(|w| w == id))
+            && text(&c["advertised_address"]).is_some()
+    }) else {
+        return Value::Object(resolved);
+    };
+    let Some(id) = reported["_worker_id"].as_i64() else {
+        return Value::Object(resolved);
+    };
+    if text(&egress[id.to_string()]).is_none() {
+        return Value::Object(resolved);
+    }
+    let Some(raw) = text(&reported["advertised_address"]) else {
+        return Value::Object(resolved);
+    };
+    let host = advertised_host(raw);
+    if host.parse::<std::net::IpAddr>().is_ok() || !valid_hostname(host) {
+        return Value::Object(resolved);
+    }
+    if let Ok(Ok(addrs)) =
+        tokio::time::timeout(Duration::from_secs(3), tokio::net::lookup_host((host, 0))).await
+    {
+        let mut ips: Vec<String> = addrs.map(|a| a.ip().to_string()).collect();
+        ips.sort();
+        ips.dedup();
+        resolved.insert(host.to_owned(), json!(ips));
+    }
+    Value::Object(resolved)
+}
+
 pub(super) async fn producer(
     State(api): State<Shared>,
     Path(slug): Path<String>,
@@ -57,6 +118,7 @@ pub(super) async fn producer(
     {
         data["logs"][id.to_string()][&slug] = logs["logs"].clone();
     }
+    data["resolved"] = resolve_advertised_host(&containers, &data["egress"], wid).await;
     data["containers"] = Value::Array(containers);
     let mut verdict = cashpilot_readings_api::producer_state(
         &data,
