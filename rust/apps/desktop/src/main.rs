@@ -164,9 +164,11 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
     let procs = OsProcessTable::new();
     let registrar = OsHelperRegistrar::new(&app_dir);
     let clock = SystemClock;
+    let last_try = std::cell::Cell::new(0);
 
     let _ = takeover::run_daemon_with_backoff(
         |published_last_time| {
+            last_try.set(clock.now_ms());
             run_daemon_attempt(
                 || {
                     let own_start_time_ms = procs.current_start_time_ms()?;
@@ -192,7 +194,7 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
                 |msg| eprintln!("{msg}"),
             )
         },
-        || takeover::is_done(&app_dir),
+        || takeover::is_done_since(&app_dir, last_try.get()),
         std::thread::sleep,
         None,
     );

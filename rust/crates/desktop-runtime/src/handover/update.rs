@@ -46,6 +46,8 @@ pub struct Update<'a> {
 #[derive(Debug)]
 pub struct Updated {
     pub copy: CheckedCopy,
+    /// This run gave a new copy its name, also when `copy` was there before it.
+    pub published: bool,
     pub identity: ClientIdentity,
     /// Encrypted values the key does not open. They are kept as they are.
     pub undecryptable: usize,
@@ -55,8 +57,8 @@ pub struct Updated {
 #[derive(Debug)]
 pub struct NotUpdated {
     pub stop: Stop,
-    /// The copy of this attempt that holds the data as it is, or was before the update.
-    /// Without one, nothing of the old data was changed.
+    /// The copy that was compared with the data, and nothing changed the data since but this
+    /// update.
     pub copy: Option<CheckedCopy>,
     /// This attempt gave a new copy its name, also when a later step failed.
     pub published: bool,
@@ -81,6 +83,8 @@ enum Attempt {
     Stopped {
         stop: Stop,
         data_changed: bool,
+        /// The copy holds the data as it is, or was before this update.
+        copy_is_current: bool,
     },
 }
 
@@ -124,14 +128,19 @@ pub fn copy_and_update(u: &Update<'_>) -> Result<Updated, Box<NotUpdated>> {
             Ok((identity, undecryptable)) => {
                 return Ok(Updated {
                     copy,
+                    published,
                     identity,
                     undecryptable,
                 });
             }
-            Err(Attempt::Stopped { stop, data_changed }) => {
+            Err(Attempt::Stopped {
+                stop,
+                data_changed,
+                copy_is_current,
+            }) => {
                 return Err(Box::new(NotUpdated {
                     stop,
-                    copy: Some(copy),
+                    copy: copy_is_current.then_some(copy),
                     published,
                     data_changed,
                 }));
@@ -176,10 +185,13 @@ pub(super) fn lock_stop(err: &LockWaitError) -> Stop {
     }
 }
 
-fn stopped(reason: &'static str, cause: String, next: &str, data_changed: bool) -> Attempt {
+/// A step before the comparison failed: whether the copy holds the data as it is now is not
+/// known.
+fn not_compared(stop: Stop) -> Attempt {
     Attempt::Stopped {
-        stop: Stop::new(reason, cause, next),
-        data_changed,
+        stop,
+        data_changed: false,
+        copy_is_current: false,
     }
 }
 
@@ -198,10 +210,7 @@ fn update(u: &Update<'_>, copy: &CheckedCopy) -> Result<(ClientIdentity, usize),
         if created.is_some() {
             remove_empty(&database);
         }
-        Attempt::Stopped {
-            stop,
-            data_changed: false,
-        }
+        not_compared(stop)
     })?;
     let changed = RefCell::new(None);
     let not_alone = RefCell::new(None);
@@ -251,39 +260,40 @@ fn update(u: &Update<'_>, copy: &CheckedCopy) -> Result<(ClientIdentity, usize),
             remove_empty(&database);
         }
         if let Some(stop) = not_alone.take() {
-            return Err(Attempt::Stopped {
-                stop,
-                data_changed: false,
-            });
+            // The old version works again, so the copy is out of date at any moment.
+            return Err(not_compared(stop));
         }
         return Err(match changed.take() {
             Some(what) => Attempt::InputsChanged(what),
             // A failed commit is rolled back by SQLite; the live file is as it was.
-            None => stopped(
-                "migration_failed",
-                format!("cannot update {}: {err}", database.display()),
-                &texts::database_not_written(),
-                false,
-            ),
+            None => Attempt::Stopped {
+                stop: Stop::new(
+                    "migration_failed",
+                    format!("cannot update {}: {err}", database.display()),
+                    texts::database_not_written(),
+                ),
+                data_changed: false,
+                copy_is_current: settings.borrow().is_some(),
+            },
         });
     }
 
-    let after = |cause: String| {
-        stopped(
-            "migration_failed",
-            cause,
-            &texts::database_not_written(),
-            true,
-        )
+    let after = |cause: String| Attempt::Stopped {
+        stop: Stop::new("migration_failed", cause, texts::database_not_written()),
+        data_changed: true,
+        copy_is_current: true,
     };
     reached("committed", &database).map_err(|e| after(e.to_string()))?;
     let settings = settings
         .take()
         .ok_or_else(|| after("the settings were not compared".into()))?;
     save_config(u, settings).map_err(|e| match e {
-        NotSaved::Changed(cause) => {
-            stopped("data_changing", cause, texts::data_keeps_changing(), true)
-        }
+        // What the other program wrote is in no copy.
+        NotSaved::Changed(cause) => Attempt::Stopped {
+            stop: Stop::new("data_changing", cause, texts::data_keeps_changing()),
+            data_changed: true,
+            copy_is_current: false,
+        },
         NotSaved::Failed(cause) => after(cause),
     })?;
     let identity = ClientIdentity::load_or_init_by(
@@ -295,6 +305,7 @@ fn update(u: &Update<'_>, copy: &CheckedCopy) -> Result<(ClientIdentity, usize),
     .map_err(|e| Attempt::Stopped {
         stop: lock_stop(&e),
         data_changed: true,
+        copy_is_current: true,
     })?;
     Ok((identity, undecryptable))
 }
@@ -304,12 +315,11 @@ fn update(u: &Update<'_>, copy: &CheckedCopy) -> Result<(ClientIdentity, usize),
 fn check_key(u: &Update<'_>, copy: &CheckedCopy) -> Result<usize, Attempt> {
     let path = copy.path.join("data").join(DATABASE_NAME);
     let unread = |e: String| {
-        stopped(
+        not_compared(Stop::new(
             "corrupt_backup",
             format!("cannot read the copy {}: {e}", path.display()),
-            &texts::disk_may_be_damaged(),
-            false,
-        )
+            texts::disk_may_be_damaged(),
+        ))
     };
     let conn = match fs::metadata(&path) {
         Ok(meta) if meta.len() > 0 => {
@@ -321,10 +331,7 @@ fn check_key(u: &Update<'_>, copy: &CheckedCopy) -> Result<usize, Attempt> {
     };
     preflight_master_key_full_scan(u.keychain, u.app_dir, conn.as_ref())
         .map(|stats| stats.undecryptable)
-        .map_err(|e| Attempt::Stopped {
-            stop: key_stop(&e),
-            data_changed: false,
-        })
+        .map_err(|e| not_compared(key_stop(&e)))
 }
 
 pub(crate) fn key_stop(err: &VerifyKeyError) -> Stop {
@@ -348,7 +355,8 @@ pub(crate) fn key_stop(err: &VerifyKeyError) -> Stop {
     }
 }
 
-/// `Err` inside says which input is no longer the copied one.
+/// `Err` inside says which input is no longer the copied one. When all are, `settings` gets
+/// the settings that were compared.
 fn same_inputs(
     u: &Update<'_>,
     copy: &CheckedCopy,
@@ -374,18 +382,25 @@ fn same_inputs(
             return Ok(Err(rel));
         }
     }
-    *settings.borrow_mut() = Some(raw);
     let rel = format!("data/{DATABASE_NAME}");
     if !copy.manifest.files.contains_key(&rel) || fs::metadata(copy.path.join(&rel))?.len() == 0 {
         // The copy holds no database, so the live one must still be empty.
         let tables: i64 = tx
             .query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get(0))
             .map_err(std::io::Error::other)?;
-        return Ok(if tables == 0 { Ok(()) } else { Err(rel) });
+        if tables > 0 {
+            return Ok(Err(rel));
+        }
+        *settings.borrow_mut() = Some(raw);
+        return Ok(Ok(()));
     }
     copy_database(&u.app_dir.join(&rel), live).map_err(std::io::Error::other)?;
     let same = same_database_copy(&copy.path.join(&rel), live).map_err(std::io::Error::other)?;
-    Ok(if same { Ok(()) } else { Err(rel) })
+    if !same {
+        return Ok(Err(rel));
+    }
+    *settings.borrow_mut() = Some(raw);
+    Ok(Ok(()))
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -399,12 +414,11 @@ fn sha256_hex(bytes: &[u8]) -> String {
 /// is another program's, and its rows are not in the copy.
 fn create_database_file(path: &Path) -> Result<(u64, u64), Attempt> {
     let failed = |e: std::io::Error| {
-        stopped(
+        not_compared(Stop::new(
             "migration_failed",
             format!("cannot create {}: {e}", path.display()),
-            &texts::database_not_written(),
-            false,
-        )
+            texts::database_not_written(),
+        ))
     };
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(failed)?;

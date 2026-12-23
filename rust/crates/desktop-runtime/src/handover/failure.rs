@@ -38,9 +38,10 @@ pub struct Failure {
     pub cause: String,
     /// What the user does. Empty when only a new start is needed.
     pub next: String,
-    /// The checked copy of the data as it is, or was before this update.
+    /// The checked copy that was compared with the data: it holds the data as it is, or was
+    /// before this update.
     pub copy: Option<PathBuf>,
-    /// Without one: the newest copy of an earlier try. Later changes are not in it.
+    /// Without one: the newest checked copy. Nobody knows whether later changes are in it.
     pub older_copy: Option<PathBuf>,
 }
 
@@ -59,7 +60,12 @@ impl Failure {
         if self.daemon_retries {
             lines.push(texts::DAEMON_TRIES_AGAIN.to_owned());
         }
-        match (&self.copy, &self.older_copy) {
+        // An old version that works again changes the data after the comparison.
+        let current = self
+            .copy
+            .as_ref()
+            .filter(|_| self.earning != Earning::OldVersionRuns);
+        match (current, self.copy.as_ref().or(self.older_copy.as_ref())) {
             (Some(copy), _) => lines.push(texts::copy_to_restore(copy)),
             (None, Some(older)) => lines.push(texts::older_copy(older)),
             (None, None) => {}
@@ -144,8 +150,20 @@ mod tests {
         failure.older_copy = Some(PathBuf::from("/data/backups/handover-0001-x"));
         let text = failure.message();
         assert!(text.contains("/data/backups/handover-0001-x"), "{text}");
-        assert!(text.contains("later changes are not in it"), "{text}");
+        assert!(text.contains("later changes may be missing"), "{text}");
         assert!(!text.contains("empty folder"), "{text}");
+    }
+
+    #[test]
+    fn a_copy_is_not_offered_as_the_data_once_the_old_version_works_again() {
+        let mut failure = stopped();
+        failure.phase = Phase::Updating;
+        failure.copy = Some(PathBuf::from("/data/backups/handover-0002-x"));
+        failure.earning = Earning::OldVersionRuns;
+        let text = failure.message();
+        assert!(text.contains("/data/backups/handover-0002-x"), "{text}");
+        assert!(text.contains("later changes may be missing"), "{text}");
+        assert!(!text.contains("into an empty folder"), "{text}");
     }
 
     #[test]

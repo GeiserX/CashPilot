@@ -198,7 +198,7 @@ struct RecordedProcessList {
 }
 
 pub use crate::handover::check::{CheckFinding, CheckReport, run_check};
-pub use crate::handover::flow::{enter_folder, is_done, run, run_daemon_with_backoff};
+pub use crate::handover::flow::{enter_folder, is_done_since, run, run_daemon_with_backoff};
 pub use crate::process_probe::ObservedProcessRole;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

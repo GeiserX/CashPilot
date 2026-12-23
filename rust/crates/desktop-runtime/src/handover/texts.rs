@@ -62,7 +62,7 @@ pub fn copy_to_restore(folder: &Path) -> String {
 
 pub fn older_copy(folder: &Path) -> String {
     format!(
-        "This try made no new copy of your data. A copy of an earlier try is in {folder}, and later changes are not in it. Your data is still in its place, so do not put this copy over it.",
+        "A checked copy of your data is in {folder}, but later changes may be missing. Your data is still in its place, so do not put this copy over it.",
         folder = folder.display()
     )
 }

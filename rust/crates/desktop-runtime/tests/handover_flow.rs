@@ -10,7 +10,7 @@ use cashpilot_desktop_runtime::paths::TargetOs;
 use cashpilot_desktop_runtime::takeover::{
     CallerRole, CheckReport, Clock, HelperRegistrar, ObservedProcessRole, ProcIdentity, ProcProbe,
     ProcessTable, RegistrationStatus, RewriteResult, StopSignal, TakeoverContext, TakeoverOutcome,
-    TakeoverState, enter_folder, is_done, read_takeover_record, run, run_check,
+    TakeoverState, enter_folder, is_done_since, read_takeover_record, run, run_check,
     run_daemon_with_backoff,
 };
 use std::cell::{Cell, RefCell};
@@ -436,7 +436,7 @@ fn assert_taken_over(world: &World, context: &str) {
         Some(OWN.to_owned()),
         "{context}"
     );
-    assert!(is_done(app), "{context}");
+    assert!(is_done_since(app, 0), "{context}");
     assert!(
         !app.join(".takeover.run/fenced-from.json").exists(),
         "{context}"
@@ -982,7 +982,7 @@ fn a_lost_or_damaged_record_does_not_start_a_takeover_again() {
             Some(text) => fs::write(&path, text).unwrap(),
         }
         assert!(!world.done().migrated, "{content:?}");
-        assert!(is_done(tmp.path()));
+        assert!(is_done_since(tmp.path(), 0));
         assert_eq!(copies_before, copies(tmp.path()), "{content:?}");
     }
 }
@@ -1380,7 +1380,7 @@ fn comes_back(at: &'static str, before_the_update: bool, what: &str, back: fn(&m
         || world.refused(),
     );
     let text = &out.detail;
-    assert!(!is_done(tmp.path()), "{at}, {what}: {text}");
+    assert!(!is_done_since(tmp.path(), 0), "{at}, {what}: {text}");
     assert_eq!(
         text.contains("The old version was opened again, and background earning runs in it."),
         what == "process",
@@ -1434,7 +1434,7 @@ fn an_older_copy_is_never_offered_in_place_of_the_data() {
     );
     let text = &out.detail;
     assert!(text.contains(&older.display().to_string()), "{text}");
-    assert!(text.contains("later changes are not in it"), "{text}");
+    assert!(text.contains("later changes may be missing"), "{text}");
     assert!(!text.contains("into an empty folder"), "{text}");
     world.set(|is| is.install_fails = false);
     world.done();
@@ -1459,6 +1459,90 @@ fn a_copy_that_got_its_name_counts_also_when_a_later_step_fails() {
         world.done();
         assert_taken_over(&world, at);
     }
+}
+
+/// The copy is made, a row is added, and then a step before the comparison fails. The copy
+/// lacks that row, so it is not offered as the data.
+#[test]
+fn a_copy_that_was_not_compared_with_the_data_is_not_offered_as_the_data() {
+    let tmp = old_folder();
+    let world = World::old(tmp.path());
+    let database = tmp.path().join(DATABASE);
+    let (added, mut made) = (Cell::new(false), 0);
+    let out = hooked(
+        move |point| {
+            if point.starts_with("published handover-") {
+                add_earning(&database, "late");
+                added.set(true);
+            }
+            // The folder for the comparison.
+            made += usize::from(added.get() && point.starts_with("mkdir copy-"));
+            match made {
+                1 => Err(Error::new(ErrorKind::PermissionDenied, "no")),
+                _ => Ok(()),
+            }
+        },
+        || world.refused(),
+    );
+    let [copy] = &copy_folders(tmp.path())[..] else {
+        panic!("not one copy");
+    };
+    let text = &out.detail;
+    assert!(text.contains(&copy.display().to_string()), "{text}");
+    assert!(text.contains("later changes may be missing"), "{text}");
+    assert!(!text.contains("into an empty folder"), "{text}");
+    world.done();
+}
+
+/// The settings change right after the first copy and are put back before the second one,
+/// which then finds the first copy equal. This try has made a copy all the same.
+#[test]
+fn a_copy_counts_also_when_the_same_try_uses_it_again() {
+    let tmp = old_folder();
+    let world = World::old(tmp.path());
+    world.set(|is| is.install_fails = true);
+    let config = tmp.path().join("config.json");
+    let kept = fs::read(&config).unwrap();
+    let copied = Rc::new(Cell::new(0));
+    let (tries, mut removed) = (Rc::clone(&copied), 0);
+    let out = hooked(
+        move |point| {
+            tries.set(tries.get() + usize::from(point.starts_with("listed ")));
+            if point.starts_with("published handover-") {
+                fs::write(&config, r#"{"timezone":"Europe/Paris"}"#).unwrap();
+                removed = 0;
+            } else if point == "removed owner" {
+                // First the folder of the copy goes, then the one of the comparison.
+                removed += 1;
+                if removed == 2 && tries.get() == 1 {
+                    fs::write(&config, &kept).unwrap();
+                }
+            }
+            Ok(())
+        },
+        || world.refused(),
+    );
+    assert_eq!(
+        copied.get(),
+        2,
+        "the comparison did not ask for a second copy"
+    );
+    assert_eq!(copy_folders(tmp.path()).len(), 1);
+    assert!(out.published_copy, "{}", out.detail);
+    world.set(|is| is.install_fails = false);
+    world.done();
+}
+
+/// A full disk can keep the refusal out of the record. The `Done` of an earlier takeover is
+/// still there then, and must not send the daemon into another copy.
+#[test]
+fn an_old_done_is_no_answer_to_a_refusal_that_was_not_written() {
+    let tmp = old_folder();
+    let world = World::old(tmp.path());
+    world.done();
+    let since = world.now_ms() + 1;
+    assert!(is_done_since(tmp.path(), since - 1));
+    assert!(!is_done_since(tmp.path(), since));
 }
 
 /// The rest of a killed try fills the disk, so not even the list of our processes can be

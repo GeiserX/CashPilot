@@ -412,7 +412,7 @@ fn outcome_of(ctx: &TakeoverContext<'_>, halt: &Halt, daemon_waits: bool) -> Tak
             cause: halt.stop.cause.clone(),
             next: halt.stop.next.clone(),
             copy: halt.copy.clone(),
-            // A copy of an earlier try is worth a word only once this one went that far.
+            // Without a compared copy, the newest one is worth a word once this try went that far.
             older_copy: match halt.phase {
                 Phase::OldVersionStopped | Phase::Updating => {
                     work::newest_checked_copy(ctx.app_dir)
@@ -772,7 +772,7 @@ fn take_over(
             }
         })?;
         undecryptable = updated.undecryptable;
-        published_copy = updated.copy.is_new;
+        published_copy = updated.published;
         copy = Some(updated.copy.path);
     }
 
@@ -935,7 +935,9 @@ pub fn run_daemon_with_backoff(
     }
 }
 
-/// Whether the last takeover of this folder ended in `Done`.
-pub fn is_done(app_dir: &Path) -> bool {
-    matches!(read_takeover_record(app_dir), Ok(Some(rec)) if rec.state == TakeoverState::Done)
+/// Whether a takeover of this folder ended in `Done` at `since_ms` or later. An older record
+/// says nothing: a refusal that could not be written leaves it in place.
+pub fn is_done_since(app_dir: &Path, since_ms: u64) -> bool {
+    matches!(read_takeover_record(app_dir), Ok(Some(rec))
+        if rec.state == TakeoverState::Done && rec.at_ms.is_some_and(|at| at >= since_ms))
 }
