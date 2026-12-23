@@ -66,6 +66,13 @@ pub struct LiveCopy {
     pub traffic: Traffic,
 }
 
+impl LiveCopy {
+    /// Whether both parts of the pair run.
+    pub(crate) fn runs(&self) -> bool {
+        self.status == "running" && self.tunnel_status == "running"
+    }
+}
+
 /// Every text can carry the login of the proxy until it is scrubbed.
 pub enum ProxyError {
     Tripped(String),
@@ -140,8 +147,10 @@ pub trait ProxyProvider: Send + Sync {
                 .map_err(ProxyError::Failed)
         })
     }
-    fn deploy<'a>(&'a self, req: Deploy<'a>) -> Operation<'a, ProxyTestResult>;
-    fn start<'a>(&'a self, req: Start<'a>) -> Operation<'a, ()>;
+    /// The exit, and the ID of the tunnel that has it, as `Traffic::tunnel_id` names it.
+    fn deploy<'a>(&'a self, req: Deploy<'a>) -> Operation<'a, (ProxyTestResult, String)>;
+    /// The ID of the tunnel that was started.
+    fn start<'a>(&'a self, req: Start<'a>) -> Operation<'a, String>;
     fn stop<'a>(&'a self, copy: Copy<'a>) -> Operation<'a, bool>;
     fn remove<'a>(&'a self, copy: Copy<'a>) -> Operation<'a, ()>;
     /// With counters for the minute pass, without for the under-lock recheck.
@@ -153,7 +162,8 @@ pub struct ProxyBindings {
     pub(crate) catalog: Arc<DesktopCatalogProvider>,
     pub(crate) slugs: SlugLocker,
     pub(crate) provider: Option<Arc<dyn ProxyProvider>>,
-    pub(crate) last: Mutex<Vec<LiveCopy>>,
+    /// The last listing, with what was known of each tunnel when it was asked for.
+    pub(crate) last: Mutex<Vec<(LiveCopy, Option<Tunnel>)>>,
     /// The copies of each capped proxy that are not confirmed as stopped, with why the last
     /// try failed, or nothing while none has ended. A proxy that is not here was not
     /// compared with a listing since its cap was reached or this app started.
@@ -203,7 +213,7 @@ pub(crate) async fn bounded<T>(
         .map_err(|_| "context deadline exceeded".to_string())?
 }
 
-fn stop_limit(copy: &Copy<'_>) -> Duration {
+pub(crate) fn stop_limit(copy: &Copy<'_>) -> Duration {
     Duration::from_secs(u64::from(copy.stop_timeout_secs) + STOP_ROOM)
 }
 
@@ -315,7 +325,8 @@ impl ProxyBindings {
                     name: self.service_name(&r.slug),
                     status: "unknown".into(),
                     tunnel_status: "unknown".into(),
-                    // Marked before it is stopped, so the mark alone is no proof.
+                    // Marked before it is stopped and until it is sure to run, so the mark
+                    // alone is no proof.
                     stopped_by_cap: r.capped
                         && (s.capped_at.is_empty()
                             || open.get(&id).is_some_and(|o| !o.contains_key(&r.slug))),
@@ -331,12 +342,19 @@ impl ProxyBindings {
                     ),
                     ..Default::default()
                 };
-                if let Some(l) = live.iter().rev().find(|l| l.id == id && l.slug == r.slug) {
+                if let Some((l, before)) = live
+                    .iter()
+                    .rev()
+                    .find(|(l, _)| l.id == id && l.slug == r.slug)
+                {
                     c.status = l.status.clone();
                     c.tunnel_status = l.tunnel_status.clone();
                     c.tripped |= l.tripped;
-                    c.exit_ip = l.traffic.exit_ip.clone();
-                    c.exit_country = l.traffic.exit_country.clone();
+                    c.stopped_by_cap &= !(s.capped_at.is_empty() && l.runs());
+                    if s.owns_exit(&r.slug, before.as_ref(), &l.traffic.tunnel_id) {
+                        c.exit_ip = l.traffic.exit_ip.clone();
+                        c.exit_country = l.traffic.exit_country.clone();
+                    }
                 }
                 copies.push(c)
             }
@@ -461,6 +479,7 @@ impl ProxyBindings {
                 state.last_exit_ip = exit.exit_ip.clone();
                 state.last_country = exit.country.clone();
                 state.last_checked_at = at.clone();
+                state.exit_revision = Some(state.revision);
             }
             state.last_test = Some(TestResult {
                 ok: result.is_ok(),
@@ -555,7 +574,7 @@ impl ProxyBindings {
             }
             let had = db.reserve(&h, id, &ticks)?;
             let (d, revision) = db.starting(&h, id)?;
-            Ok((d, revision, had, s.installed.get(slug).copied()))
+            Ok((d, revision, had, s.tunnels.get(slug).cloned()))
         })?;
         self.event(&h, id, "proxied_deploy_start");
         let start = Start {
@@ -588,9 +607,9 @@ impl ProxyBindings {
                 // Any other end, the deadline too, can leave a copy that runs: its record
                 // stays, so it is shown and its proxy cannot be deleted under it.
                 if !created {
-                    let _ = self.write(|db| match before {
+                    let _ = self.write(|db| match &before {
                         _ if !had => db.mark(&h, id, Mark::Remove),
-                        Some(revision) => db.installed(&h, id, revision),
+                        Some(tunnel) => db.installed(&h, id, tunnel.clone()),
                         None => Ok(()),
                     });
                 }
@@ -598,9 +617,17 @@ impl ProxyBindings {
             }
             Ok(exit) => exit,
         };
+        let (exit, tunnel) = exit;
         if let Err(e) = self.write(|db| {
             db.deployed(&h, id, &ticks)?;
-            db.installed(&h, id, revision)
+            db.installed(
+                &h,
+                id,
+                Tunnel {
+                    id: tunnel.clone(),
+                    revision,
+                },
+            )
         }) {
             record_runtime_event(&self.app, slug, "proxied_mark_error", &e);
         }
@@ -619,8 +646,8 @@ impl ProxyBindings {
             .lock()
             .unwrap()
             .iter()
-            .filter(|x| x.status == "running")
-            .map(|x| Exit {
+            .filter(|(x, _)| x.status == "running")
+            .map(|(x, _)| Exit {
                 slug: x.slug.clone(),
                 proxy_id: x.id,
                 exit_ip: x.traffic.exit_ip.clone(),
@@ -690,6 +717,9 @@ impl ProxyBindings {
         bounded(120, async {
             let (h, _guard) = self.hold(slug).await?;
             uncapped(&self.read(|db| db.load(id))?.1)?;
+            if let Some(s) = self.catalog.get(slug) {
+                not_gated(&s)?
+            }
             if let Some(r) = self
                 .read(|db| db.records(id))?
                 .into_iter()
@@ -700,17 +730,25 @@ impl ProxyBindings {
             let p = self.docker()?;
             let own = self.own_ip(p).await;
             let (d, revision) = self.write(|db| db.starting(&h, id))?;
-            p.start(Start {
-                copy: self.copy(&h, id),
-                definition: &d,
-                own_ip: &own,
-                unless_tripped: false,
-            })
-            .await
-            .map_err(|e| scrub(&d, e.message()))?;
+            let tunnel = p
+                .start(Start {
+                    copy: self.copy(&h, id),
+                    definition: &d,
+                    own_ip: &own,
+                    unless_tripped: false,
+                })
+                .await
+                .map_err(|e| scrub(&d, e.message()))?;
             let _ = self.write(|db| {
-                db.mark(&h, id, Mark::Clear)?;
-                db.installed(&h, id, revision)
+                db.released(&h, id, Mark::Clear, (self.now)())?;
+                db.installed(
+                    &h,
+                    id,
+                    Tunnel {
+                        id: tunnel.clone(),
+                        revision,
+                    },
+                )
             });
             self.event(&h, id, "proxied_started");
             Ok(())

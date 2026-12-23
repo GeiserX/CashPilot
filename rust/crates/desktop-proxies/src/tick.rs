@@ -65,13 +65,24 @@ impl ProxyBindings {
             own_ip: own,
             unless_tripped: true,
         };
-        if let Err(e) = p.start(req).await {
-            if matches!(e, ProxyError::Tripped(_)) {
-                self.trip(h, id)
+        match p.start(req).await {
+            Ok(tunnel) => self.write(|db| {
+                db.installed(
+                    h,
+                    id,
+                    Tunnel {
+                        id: tunnel.clone(),
+                        revision,
+                    },
+                )
+            }),
+            Err(e) => {
+                if matches!(e, ProxyError::Tripped(_)) {
+                    self.trip(h, id)
+                }
+                Err(scrub(&d, e.message()))
             }
-            return Err(scrub(&d, e.message()));
         }
-        self.write(|db| db.installed(h, id, revision))
     }
 
     pub(crate) async fn release(&self, id: i64, wait: bool) -> Result<Vec<String>, String> {
@@ -109,7 +120,7 @@ impl ProxyBindings {
                 }
                 self.check_copy(&c)?;
                 self.automatic(p, &h, id, &own).await?;
-                self.mark(&h, id, Mark::Uncap)?;
+                self.write(|db| db.released(&h, id, Mark::Uncap, (self.now)()))?;
                 Ok(true)
             })
             .await;
@@ -140,6 +151,7 @@ impl ProxyBindings {
             ))
         })?;
         let Some(c) = record else { return Ok(()) };
+        let asked = (self.now)();
         let live = self
             .status(p, false)
             .await
@@ -153,8 +165,8 @@ impl ProxyBindings {
         if trip_only || c.tripped || c.owner || c.capped != r.capped || !s.capped_at.is_empty() {
             return Ok(());
         }
-        if c.capped && live.as_ref().is_some_and(|x| running(&x.status)) {
-            return self.mark(&h, id, Mark::Uncap);
+        if c.capped && live.as_ref().is_some_and(LiveCopy::runs) {
+            return self.write(|db| db.released(&h, id, Mark::Uncap, asked));
         }
         if !c.capped && !live.as_ref().is_some_and(down) {
             return Ok(());
@@ -164,23 +176,12 @@ impl ProxyBindings {
         if c.capped {
             self.write(|db| {
                 if db.load(id)?.1.capped_at.is_empty() {
-                    db.mark(&h, id, Mark::Uncap)?
+                    db.released(&h, id, Mark::Uncap, (self.now)())?
                 }
                 Ok(())
             })?;
         }
         Ok(())
-    }
-
-    /// Take over what a listing says about the copies of a capped proxy: `targets` are not
-    /// stopped, any other is. One that is being changed can still start, so it stays open.
-    fn listed(&self, id: i64, targets: &BTreeSet<String>) {
-        let mut all = self.unstopped.lock().unwrap();
-        let open = all.entry(id).or_default();
-        open.retain(|slug, _| targets.contains(slug) || self.slugs.try_lock(slug).is_err());
-        for slug in targets {
-            open.entry(slug.clone()).or_default();
-        }
     }
 
     /// How a stop ended: confirmed, or with an error.
@@ -195,14 +196,15 @@ impl ProxyBindings {
         }
     }
 
-    /// Stop a copy of a capped proxy. `live` is whether the listing had it running.
+    /// See to it that a copy of a capped proxy is stopped. `live` is whether the listing had
+    /// it running.
     async fn stop_capped(
         &self,
         p: &dyn ProxyProvider,
         id: i64,
         d: &Definition,
         slug: &str,
-        live: bool,
+        mut live: bool,
     ) {
         let Ok((h, _guard)) = self.slugs.try_lock(slug) else {
             self.stop_ended(
@@ -212,28 +214,35 @@ impl ProxyBindings {
             );
             return;
         };
-        // Marked first: whatever becomes of the answer, a copy that ran comes back when the
+        if !live {
+            // Nothing of the app can start it while its slug is held.
+            let now = match self.status(p, false).await {
+                Ok(all) => all.into_iter().find(|x| x.id == id && x.slug == slug),
+                Err(e) => {
+                    let e = clipped(&scrub(d, e.message()), 200);
+                    return self.stop_ended(id, slug, Some(e));
+                }
+            };
+            let Some(now) = now.filter(|x| !stopped(x)) else {
+                return self.stop_ended(id, slug, None);
+            };
+            live = running(&now.status) || running(&now.tunnel_status);
+        }
+        // Written first: whatever becomes of the answer, a copy that ran comes back when the
         // cap is lifted, also when that happens during the stop.
-        let marked = self.write(|db| {
-            if db.load(id)?.1.capped_at.is_empty() {
-                return Ok(None);
-            }
-            let ran = |r: &CopyRecord| r.slug == slug && !r.capped && !r.owner && !r.tripped;
-            let mark = live && db.records(id)?.iter().any(ran);
-            if mark {
-                db.mark(&h, id, Mark::Cap)?
-            }
-            Ok(Some(mark))
-        });
-        let marked = match marked {
-            Ok(Some(marked)) => marked,
+        let copy = self.copy(&h, id);
+        // The call ends within its limit, and what it asked Docker for within another.
+        let until = (self.now)() + 2 * stop_limit(&copy).as_secs() as i64;
+        let (marked, earlier) = match self.write(|db| db.ask_stop(&h, id, live, until)) {
+            Ok(Some(asked)) => asked,
             Ok(None) => return self.stop_ended(id, slug, None),
             Err(e) => {
+                // The cap is known and holds all the same.
                 record_runtime_event(&self.app, slug, "proxied_mark_error", &e);
-                return self.stop_ended(id, slug, Some(e));
+                (false, None)
             }
         };
-        let change = match self.stop(p, self.copy(&h, id)).await {
+        let change = match self.stop(p, copy).await {
             Ok(true) => Some(Mark::Cap),
             // It was down before this stop, and no stop before this one can have done it.
             Ok(false) | Err(ProxyError::Missing(_)) => marked.then_some(Mark::Uncap),
@@ -243,9 +252,14 @@ impl ProxyBindings {
             }
         };
         self.stop_ended(id, slug, None);
-        let Some(change) = change else { return };
-        match self.mark(&h, id, change) {
-            Ok(()) if matches!(change, Mark::Cap) => self.event(&h, id, "proxied_capped"),
+        let written = self.write(|db| {
+            if let Some(change) = change {
+                db.mark(&h, id, change)?
+            }
+            db.stop_answered(&h, id, earlier)
+        });
+        match written {
+            Ok(()) if matches!(change, Some(Mark::Cap)) => self.event(&h, id, "proxied_capped"),
             Ok(()) => {}
             Err(e) => record_runtime_event(&self.app, slug, "proxied_mark_error", &e),
         }
@@ -299,11 +313,10 @@ impl ProxyBindings {
     pub async fn tick_once(&self) {
         let _serial = self.ticking.lock().await;
         let Ok(p) = self.docker() else { return };
-        // An exit read below is only theirs if these copies had this connection by now.
-        let before = self
+        let known = self
             .read(|db| {
-                let state = |id| Some((id, db.load(id).ok()?.1));
-                Ok(db.ids()?.into_iter().filter_map(state).collect())
+                let tunnels = |id| Some((id, db.load(id).ok()?.1.tunnels));
+                Ok(db.ids()?.into_iter().filter_map(tunnels).collect())
             })
             .unwrap_or_else(|_| BTreeMap::new());
         let Ok(status) = self.status(p, true).await else {
@@ -312,7 +325,11 @@ impl ProxyBindings {
             all.retain(|_, open| !open.is_empty());
             return;
         };
-        *self.last.lock().unwrap() = status.clone();
+        let before = |c: &LiveCopy| known.get(&c.id)?.get(&c.slug);
+        *self.last.lock().unwrap() = status
+            .iter()
+            .map(|c| (c.clone(), before(c).cloned()))
+            .collect();
         if status.iter().any(|c| c.tripped) {
             for r in self.read(|db| db.records(0)).unwrap_or_default() {
                 if !r.tripped
@@ -341,7 +358,7 @@ impl ProxyBindings {
                     .iter()
                     .map(|x| {
                         let mut t = x.traffic.clone();
-                        if !before.get(&id).is_some_and(|b| s.owns_exit(&x.slug, b)) {
+                        if !s.owns_exit(&x.slug, before(x), &t.tunnel_id) {
                             t.exit_ip.clear();
                         }
                         t
@@ -353,7 +370,12 @@ impl ProxyBindings {
             }) else {
                 continue;
             };
-            let records = self.read(|db| db.records(id)).unwrap_or_default();
+            let records = self.read(|db| db.records(id)).unwrap_or_else(|e| {
+                if crossed {
+                    self.app.emit_error("proxy-cap", &e)
+                }
+                vec![]
+            });
             if next.capped_at.is_empty() {
                 self.unstopped.lock().unwrap().remove(&id);
                 if reset {
@@ -366,7 +388,7 @@ impl ProxyBindings {
                     if (r.capped && reset) || (!r.capped && !live.is_some_and(|x| down(x))) {
                         continue;
                     }
-                    let clearing = r.capped && live.is_some_and(|x| running(&x.status));
+                    let clearing = r.capped && live.is_some_and(|x| x.runs());
                     if own.is_none() && !clearing {
                         own = Some(self.own_ip(p).await)
                     }
@@ -383,13 +405,19 @@ impl ProxyBindings {
                 .filter(|x| !stopped(x))
                 .map(|x| x.slug.clone())
                 .collect::<BTreeSet<_>>();
-            if crossed {
-                // Not a copy that was down already, unless a change of it is running.
-                targets.extend(records.into_iter().map(|c| c.slug).filter(|slug| {
-                    !mine.iter().any(|x| x.slug == *slug) || self.slugs.try_lock(slug).is_err()
-                }))
+            {
+                let mut all = self.unstopped.lock().unwrap();
+                // A listing can be older than a start, so one that is down is looked at
+                // again below: at first all of them, later those that are open.
+                if crossed || !all.contains_key(&id) {
+                    targets.extend(records.into_iter().map(|c| c.slug))
+                }
+                let open = all.entry(id).or_default();
+                targets.extend(open.keys().cloned());
+                for slug in &targets {
+                    open.entry(slug.clone()).or_default();
+                }
             }
-            self.listed(id, &targets);
             for slug in targets {
                 let live = mine
                     .iter()

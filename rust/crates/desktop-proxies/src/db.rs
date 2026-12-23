@@ -161,8 +161,10 @@ impl Db<'_> {
                     capped: r.get(2)?,
                     owner: r.get(3)?,
                     tripped: r.get(4)?,
+                    // Unreadable is not agreed to, and keeps no other copy from its turn.
                     acknowledged: r
-                        .get::<_, String>(5)?
+                        .get::<_, String>(5)
+                        .unwrap_or_default()
                         .split(',')
                         .filter(|x| !x.is_empty())
                         .map(str::to_owned)
@@ -192,20 +194,72 @@ impl Db<'_> {
     pub fn starting(&self, h: &HeldSlug, id: i64) -> Result<(Definition, u64)> {
         h.verify(h.slug()).map_err(err)?;
         let (d, mut s) = self.load(id)?;
-        if s.installed.remove(h.slug()).is_some() {
+        if s.tunnels.remove(h.slug()).is_some() {
             self.save_state(id, &s)?;
         }
         Ok((d, s.revision))
     }
-    pub fn installed(&self, h: &HeldSlug, id: i64, revision: u64) -> Result<()> {
+    pub fn installed(&self, h: &HeldSlug, id: i64, tunnel: Tunnel) -> Result<()> {
         h.verify(h.slug()).map_err(err)?;
         let mut s = self.load(id)?.1;
-        s.installed.insert(h.slug().into(), revision);
+        s.tunnels.insert(h.slug().into(), tunnel);
         self.save_state(id, &s)
+    }
+    /// A copy of a capped proxy is about to be stopped, and the stop can take effect until
+    /// `until`. One that is `live` comes back when the cap is lifted, unless its owner or
+    /// its watchdog stopped it. None when the cap is lifted already, or whether the copy was
+    /// marked now, and until when an earlier stop can take effect.
+    pub fn ask_stop(
+        &self,
+        h: &HeldSlug,
+        id: i64,
+        live: bool,
+        until: i64,
+    ) -> Result<Option<(bool, Option<i64>)>> {
+        h.verify(h.slug()).map_err(err)?;
+        let mut s = self.load(id)?.1;
+        if s.capped_at.is_empty() {
+            return Ok(None);
+        }
+        let earlier = s.stops_until.get(h.slug()).copied();
+        let until = earlier.map_or(until, |t| until.max(t));
+        s.stops_until.insert(h.slug().into(), until);
+        self.save_state(id, &s)?;
+        let marked = live
+            && self.conn.execute(
+                "UPDATE proxied_copies SET stopped_by_cap=1 WHERE proxy_id=? AND slug=? \
+                 AND stopped_by_cap=0 AND stopped_by_owner=0 AND tripped=0",
+                params![id, h.slug()],
+            )? == 1;
+        Ok(Some((marked, earlier)))
+    }
+    /// The stop has its answer. Only an earlier one without can still take effect.
+    pub fn stop_answered(&self, h: &HeldSlug, id: i64, earlier: Option<i64>) -> Result<()> {
+        h.verify(h.slug()).map_err(err)?;
+        let mut s = self.load(id)?.1;
+        s.stops_until.remove(h.slug());
+        s.stops_until.extend(earlier.map(|t| (h.slug().into(), t)));
+        self.save_state(id, &s)
+    }
+    /// The pair runs, as seen or started at `now`. While an earlier stop can still end it,
+    /// it stays marked, so that a later pass brings it back.
+    pub fn released(&self, h: &HeldSlug, id: i64, change: Mark, now: i64) -> Result<()> {
+        self.mark(h, id, change)?;
+        let mut s = self.load(id)?.1;
+        match s.stops_until.get(h.slug()) {
+            Some(until) if *until > now => self.mark(h, id, Mark::Cap),
+            Some(_) => {
+                s.stops_until.remove(h.slug());
+                self.save_state(id, &s)
+            }
+            None => Ok(()),
+        }
     }
     /// The new copy runs: what stopped the one before it no longer holds.
     pub fn deployed(&self, h: &HeldSlug, id: i64, needs: &[String]) -> Result<()> {
         self.mark(h, id, Mark::Clear)?;
+        // They were asked for the pair before.
+        self.stop_answered(h, id, None)?;
         self.conn.execute(
             "UPDATE proxied_copies SET acknowledged=? WHERE proxy_id=? AND slug=?",
             params![needs.join(","), id, h.slug()],
@@ -222,7 +276,11 @@ impl Db<'_> {
             Mark::Clear => {
                 "UPDATE proxied_copies SET stopped_by_owner=0,stopped_by_cap=0,tripped=0"
             }
-            Mark::Remove => "DELETE FROM proxied_copies",
+            Mark::Remove => {
+                // What is known of its tunnel goes with it, if it can be read.
+                let _ = self.starting(h, id);
+                "DELETE FROM proxied_copies"
+            }
         };
         self.conn.execute(
             &format!("{sql} WHERE proxy_id=? AND slug=?"),
