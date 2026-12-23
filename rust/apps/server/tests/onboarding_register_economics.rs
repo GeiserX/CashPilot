@@ -1,0 +1,316 @@
+//! Server integration tests for guided onboarding, styled registration,
+//! and live fleet economics.
+use std::sync::Arc;
+
+use axum::{
+    body::{Body, to_bytes},
+    http::{Request, StatusCode, header},
+};
+use cashpilot_config::secrets::Secret;
+use cashpilot_i18n::LANGUAGES;
+use cashpilot_server::router::{ServerRouterConfig, build_routers};
+use cashpilot_server_auth::{BearerKeys, RequestBasePath, SecureCookiePolicy};
+use cashpilot_store_server::{OpenOptions, ServerStore};
+use tower::ServiceExt;
+
+struct Env {
+    _dir: tempfile::TempDir,
+    store: Arc<ServerStore>,
+    app: axum::Router,
+}
+
+fn setup_fresh() -> Env {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    let routers = build_routers(ServerRouterConfig {
+        store: Arc::clone(&store),
+        secret_key: Secret::new("session-secret-onboarding-test-0001"),
+        bearer: BearerKeys {
+            readonly: Some(Secret::new("ro-key-111111")),
+            admin: Some(Secret::new("adm-key-222222")),
+            fleet: Some(Secret::new("flt-key-333333")),
+            metrics: None,
+        },
+        session_epoch: 0.0,
+        secure_cookie: SecureCookiePolicy::Never,
+        base_path_proxies: Vec::new(),
+        metrics_enabled: false,
+        fleet_tls_enabled: false,
+        collect_interval_minutes: 60,
+        trusted_proxy: false,
+        scheduler: None,
+        rates: None,
+        fixed_now: None,
+    })
+    .unwrap();
+    Env {
+        _dir: dir,
+        store,
+        app: routers.ui,
+    }
+}
+
+fn extract_attr(fragment: &str, attr: &str) -> Option<String> {
+    let needle = format!("{attr}=\"");
+    let start = fragment.find(&needle)? + needle.len();
+    let end = fragment[start..].find('"')?;
+    Some(
+        fragment[start..start + end]
+            .replace("&amp;", "&")
+            .replace("&#34;", "\"")
+            .replace("&#39;", "'"),
+    )
+}
+
+fn extract_provider_rows(html: &str) -> Vec<(String, String, String)> {
+    let mut rows = Vec::new();
+    let marker = "class=\"onboarding-provider-row\"";
+    let mut rest = html;
+    while let Some(pos) = rest.find(marker) {
+        rest = &rest[pos + marker.len()..];
+        let end = rest.find(marker).unwrap_or(rest.len());
+        let chunk = &rest[..end];
+        let slug = extract_attr(chunk, "data-slug").unwrap_or_default();
+        let signup_url = extract_attr(chunk, "href").unwrap_or_default();
+        let code_entry = extract_attr(chunk, "data-code").unwrap_or_default();
+        rows.push((slug, signup_url, code_entry));
+    }
+    rows
+}
+
+/// Every active/beta account-based provider from the 3.x catalog, in
+/// `catalog_order_key` order, with its exact referral `signup_url` and `code_entry`.
+const EXPECTED_PROVIDERS: &[(&str, &str, &str)] = &[
+    (
+        "honeygain",
+        "https://dashboard.honeygain.com/ref/SERGIB4014",
+        "",
+    ),
+    ("bytelixir", "https://bytelixir.com/r/OYEIRE0VSZBZ", ""),
+    (
+        "bytebenefit",
+        "https://bytebenefit.io/invited?ref=Brl4z3",
+        "",
+    ),
+    ("proxylite", "https://proxylite.ru/?r=KMUPRZIZ", ""),
+    ("earnfm", "https://earn.fm/ref/GEISYB91", ""),
+    (
+        "traffmonetizer",
+        "https://traffmonetizer.io/?aff=2111758",
+        "",
+    ),
+    ("repocket", "https://link.repocket.com/b1zM", ""),
+    ("packetstream", "https://packetstream.io/?psr=7xgZ", ""),
+    (
+        "mysterium",
+        "https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE",
+        "",
+    ),
+    (
+        "proxybase",
+        "https://peer.proxybase.org/dashboard/signup?referral=nXzS3c6iTO",
+        "",
+    ),
+    (
+        "proxyrack",
+        "https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn",
+        "",
+    ),
+    ("urnetwork", "https://ur.io/c?bonus=1Q3G19", ""),
+    ("antgain", "https://link.antgain.app/L3R06636", ""),
+    ("bitping", "https://app.bitping.com", ""),
+    ("ebesucher", "https://www.ebesucher.com/?ref=geiserx", ""),
+    ("idlepay", "https://idlepay.io/?ref=5896D60E", ""),
+    ("spide", "https://spide.network/register.html?f3bc51", ""),
+    ("clore-ai", "https://clore.ai/register?ref_id=hq5z8kvc", ""),
+    ("flux", "https://runonflux.io", ""),
+    ("ionet", "https://io.net", ""),
+    ("nosana", "https://nosana.com", ""),
+    ("salad", "https://salad.io", ""),
+    ("vast-ai", "https://cloud.vast.ai/?ref_id=452772", ""),
+    (
+        "blockcast",
+        "https://app.blockcast.network/?referral-code=GQ5pYd",
+        "",
+    ),
+    (
+        "dawn",
+        "https://infrastructure.finance/validator-extension?code=2QLQV97F",
+        "2QLQV97F",
+    ),
+    (
+        "deeper-network",
+        "https://shop.deeper.network?sca_ref=12020100.q8Vxm3SliA",
+        "",
+    ),
+    (
+        "grass",
+        "https://app.grass.io/register?referralCode=kn8FNEPnUr2tMqE",
+        "",
+    ),
+    ("helium", "https://helium.com", ""),
+    ("nodepay", "https://nodepay.ai/ref/0wzzyznen64j9zx", ""),
+    (
+        "nodle",
+        "https://join.nodle.com/p/YDFoLA4iO08LI7igSskPjw",
+        "",
+    ),
+    ("passiveapp", "https://passiveapp.com/i/bqpC4M", ""),
+    ("teneo", "https://hub.teneo.pro/signup?ref=PSA3BHPJ", ""),
+    ("theta-edge", "https://thetatoken.org", ""),
+    (
+        "titan",
+        "https://edge.titannet.info/signup?inviteCode=2GKKJ495",
+        "",
+    ),
+    (
+        "trees-app",
+        "https://api.trees.app/invite/?invite_code=Q73XKFB3",
+        "",
+    ),
+    ("uprock", "https://link.uprock.com/i/33e8492e", ""),
+    ("wipter", "https://wipter.com/register?via=FB1373FBDA", ""),
+    (
+        "kryptex-conflux",
+        "https://pool.kryptex.com/?ref=2444cca8",
+        "",
+    ),
+    ("kryptex-ergo", "https://pool.kryptex.com/?ref=2444cca8", ""),
+    ("kryptex-etc", "https://pool.kryptex.com/?ref=2444cca8", ""),
+    ("kryptex-xmr", "https://pool.kryptex.com/?ref=2444cca8", ""),
+    ("kryptex-nexa", "https://pool.kryptex.com/?ref=2444cca8", ""),
+    (
+        "kryptex-pearl",
+        "https://pool.kryptex.com/?ref=2444cca8",
+        "",
+    ),
+    (
+        "kryptex-quantus",
+        "https://pool.kryptex.com/?ref=2444cca8",
+        "",
+    ),
+    (
+        "kryptex-ravencoin",
+        "https://pool.kryptex.com/?ref=2444cca8",
+        "",
+    ),
+    (
+        "kryptex-tari-cuckaroo29",
+        "https://pool.kryptex.com/?ref=2444cca8",
+        "",
+    ),
+    (
+        "kryptex-tari-randomx",
+        "https://pool.kryptex.com/?ref=2444cca8",
+        "",
+    ),
+    (
+        "kryptex-xelis",
+        "https://pool.kryptex.com/?ref=2444cca8",
+        "",
+    ),
+    ("onocoy", "https://console.onocoy.com", ""),
+];
+
+#[tokio::test]
+async fn onboarding_renders_guided_steps_and_all_referral_links_and_codes() {
+    let env = setup_fresh();
+    let resp = env
+        .app
+        .clone()
+        .oneshot(Request::get("/onboarding").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+    let html = String::from_utf8(body.to_vec()).unwrap();
+
+    // Guided wizard steps and setup-token help.
+    for marker in [
+        "id=\"step-1\"",
+        "id=\"step-2\"",
+        "id=\"step-3\"",
+        "id=\"step-4\"",
+        "id=\"setup_token\"",
+        "Setup token to create the owner account",
+        "CashPilotClub",
+    ] {
+        assert!(html.contains(marker), "missing expected marker: {marker}");
+    }
+
+    // Exact provider order, referral signup URLs, and manual referral codes.
+    let actual = extract_provider_rows(&html);
+    let expected: Vec<(String, String, String)> = EXPECTED_PROVIDERS
+        .iter()
+        .map(|(s, u, c)| ((*s).to_owned(), (*u).to_owned(), (*c).to_owned()))
+        .collect();
+    assert_eq!(actual, expected);
+}
+
+#[tokio::test]
+async fn onboarding_renders_in_all_20_languages_with_translated_bonus_and_base_path() {
+    let env = setup_fresh();
+    for (code, _) in LANGUAGES {
+        let mut req = Request::get("/onboarding")
+            .header(header::ACCEPT_LANGUAGE, code)
+            .body(Body::empty())
+            .unwrap();
+        req.extensions_mut()
+            .insert(RequestBasePath("/cashpilot".to_owned()));
+        let resp = env.app.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "locale {code} failed");
+        let body = to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+        let html = String::from_utf8(body.to_vec()).unwrap();
+        assert!(
+            html.contains(&format!("lang=\"{code}\"")),
+            "missing lang attribute for {code}"
+        );
+        assert!(
+            html.contains("href=\"/cashpilot/setup\""),
+            "missing base-prefixed setup link for {code}"
+        );
+    }
+
+    // Japanese translates catalog referee bonus text.
+    let ja_resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/onboarding")
+                .header(header::ACCEPT_LANGUAGE, "ja")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let ja_html = String::from_utf8(
+        to_bytes(ja_resp.into_body(), 1024 * 1024)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(
+        !ja_html.contains("5,000 TNTIP once you reach 100 hours"),
+        "expected Japanese overlay translation for titan referee bonus"
+    );
+    assert!(ja_html.contains("5,000 TNTIP"));
+
+    // Once a user exists, /onboarding redirects 303 to /login.
+    env.store
+        .with_connection(|conn| {
+            conn.execute(
+                "INSERT INTO users (username, password, role) VALUES ('alice', 'hash', 'owner')",
+                [],
+            )
+        })
+        .unwrap();
+    let redirect_resp = env
+        .app
+        .oneshot(Request::get("/onboarding").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(redirect_resp.status(), StatusCode::SEE_OTHER);
+    assert_eq!(redirect_resp.headers()[header::LOCATION], "/login");
+}

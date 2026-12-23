@@ -13,6 +13,8 @@ use std::sync::LazyLock;
 #[derive(Clone)]
 pub struct ScriptNonce(pub String);
 
+pub const SETUP_TOKEN_MARKER: &str = "Setup token to create the owner account";
+
 static TEMPLATES: LazyLock<Environment<'static>> = LazyLock::new(|| {
     let mut env = Environment::new();
     for (name, source) in cashpilot_bundled_assets::page_templates() {
@@ -168,6 +170,34 @@ impl<'a> Layout<'a> {
                 title => &title, button_text => &title,
                 subtitle => messages.t("auth.login.subtitle", &Value::Null),
                 error, username, next_path, captcha,
+            ),
+        )
+    }
+
+    /// Render the guided first-run onboarding page with sign-up providers.
+    pub fn onboarding(&self) -> Response {
+        let Ok(rows) = crate::providers::providers(self.locale) else {
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        };
+        let providers: Vec<Value> = rows
+            .into_iter()
+            .map(|p| {
+                json!({
+                    "slug": p.slug,
+                    "name": p.name,
+                    "category": p.category,
+                    "grade": p.grade,
+                    "signup_url": p.signup_url,
+                    "referee_bonus": p.bonus,
+                    "code_entry": p.code_entry,
+                })
+            })
+            .collect();
+        self.document(
+            "onboarding.html",
+            context!(
+                providers,
+                setup_token_marker => SETUP_TOKEN_MARKER,
             ),
         )
     }

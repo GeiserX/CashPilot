@@ -1052,19 +1052,15 @@ async fn post_register(
 
 async fn get_onboarding(
     State(auth): State<Arc<AuthState>>,
+    headers: HeaderMap,
     base: Option<Extension<RequestBasePath>>,
 ) -> Response {
     let prefix = base.map(|b| b.0.0).unwrap_or_default();
     if has_any_users(&auth) {
         return redirect(&format!("{prefix}/login"));
     }
-    (
-        StatusCode::OK,
-        Html(format!(
-            "<!doctype html><html><body><h1>Welcome to CashPilot</h1><p><a href=\"{prefix}/register\">Create the owner account</a></p></body></html>"
-        )),
-    )
-        .into_response()
+    let fixture = json!({"base_path": prefix, "version": crate::store_bridge::release().display});
+    cashpilot_pages_api::layout::Layout::new(&headers, &fixture, "").onboarding()
 }
 
 fn valid_username(name: &str) -> bool {

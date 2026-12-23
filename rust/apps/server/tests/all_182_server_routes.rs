@@ -949,11 +949,13 @@ async fn onboarding_links_to_prefix_aware_registration() {
         ));
     let body = to_bytes(
         env.app.oneshot(request).await.unwrap().into_body(),
-        16 * 1024,
+        1024 * 1024,
     )
     .await
     .unwrap();
-    assert!(String::from_utf8_lossy(&body).contains("href=\"/cashpilot/register\""));
+    let html = String::from_utf8_lossy(&body);
+    assert!(html.contains("href=\"/cashpilot/setup\""));
+    assert!(html.contains("href=\"/cashpilot/static/css/style.css\""));
 }
 
 #[tokio::test]

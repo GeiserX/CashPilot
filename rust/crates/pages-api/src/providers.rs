@@ -1,7 +1,9 @@
 //! First-run provider list from the pinned, read-only service catalog.
 use cashpilot_catalog::{Catalog, Overlay, match_locale};
+use icu_normalizer::DecomposingNormalizerBorrowed;
+use icu_properties::{CodePointMapData, props::GeneralCategory};
 use serde_json::Value;
-use std::{cmp::Reverse, io, path::PathBuf, sync::OnceLock};
+use std::{io, path::PathBuf, sync::OnceLock};
 
 // Only a catalog that loaded with services is kept. As Python's get_services(),
 // an empty or failed load is tried again on the next request.
@@ -49,6 +51,25 @@ fn text(value: &Value) -> &str {
     value.as_str().unwrap_or_default()
 }
 
+fn fold_name_utf16(name: &str) -> Vec<u16> {
+    let nfd = DecomposingNormalizerBorrowed::new_nfd();
+    let gc = CodePointMapData::<GeneralCategory>::new();
+    let lower = name.to_lowercase();
+    let mut out = Vec::with_capacity(lower.len());
+    for ch in nfd.normalize_iter(lower.chars()) {
+        if !matches!(
+            gc.get(ch),
+            GeneralCategory::NonspacingMark
+                | GeneralCategory::SpacingMark
+                | GeneralCategory::EnclosingMark
+        ) {
+            let mut buf = [0u16; 2];
+            out.extend_from_slice(ch.encode_utf16(&mut buf));
+        }
+    }
+    out
+}
+
 fn rank<'a>(
     services: impl Iterator<Item = (&'a Value, &'a Value)>,
     overlay: &Overlay,
@@ -72,22 +93,17 @@ fn rank<'a>(
             continue;
         }
         let slug = text(&service["slug"]);
-        let name = service["name"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .unwrap_or(slug);
+        let raw_name = text(&service["name"]);
+        let name = if raw_name.is_empty() { slug } else { raw_name };
+        let category = text(&service["category"]);
         let rated = rating["rated"] == true;
         let grade = if rated { text(&rating["grade"]) } else { "" };
-        let grade_index = ["A", "B", "C", "D", "F"]
-            .iter()
-            .position(|g| *g == grade)
-            .unwrap_or(5);
+        let priority = service.get("priority").and_then(Value::as_i64);
         let key = (
-            !rated,
-            grade_index,
-            Reverse(rating["score"].as_u64().unwrap_or_default()),
-            rating["unknown_count"].as_u64().unwrap_or_default(),
-            name.to_lowercase(),
+            priority.is_none(),
+            priority.unwrap_or(0),
+            category.to_owned(),
+            fold_name_utf16(raw_name),
         );
         let bonus = if !signup.is_empty() && !text(&referral["code"]).is_empty() {
             let english = text(&referral["bonus"]["referee"]);
@@ -103,7 +119,7 @@ fn rank<'a>(
             Provider {
                 slug: slug.into(),
                 name: name.into(),
-                category: text(&service["category"]).into(),
+                category: category.into(),
                 grade: grade.into(),
                 signup_url: link.into(),
                 bonus,
@@ -121,36 +137,35 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn ranking_and_account_eligibility_are_independent_of_catalog_priority() {
+    fn onboarding_providers_follow_catalog_order_and_referral_rules() {
         let mut services = json!([
-            {"slug":"late","status":"active","priority":1,"website":"/fallback"},
-            {"slug":"alpha","status":"active","website":"/alpha"},
-            {"slug":"early","status":"beta","website":"/fallback","referral":{
+            {"slug":"zeta","name":"Zeta","category":"bandwidth","status":"active","website":"/zeta"},
+            {"slug":"storage","name":"Alpha Storage","category":"storage","status":"active","website":"/alpha"},
+            {"slug":"first","name":"First","category":"storage","status":"active","priority":1,"website":"/fallback","referral":{
                 "signup_url":"/exact?a=1&b=2","code":"PUBLIC","bonus":{"referee":" New "}}},
-            {"slug":"blocked","status":"active","website":"/no","requirements":{"container_prohibited":true}},
-            {"slug":"none","status":"active","website":"/no","referral":{"account":false}},
-            {"slug":"missing","status":"active"},
-            {"slug":"old","status":"retired","website":"/no"},
-            {"slug":"unknown","status":"active","website":"/unknown"},
-            {"slug":"lower","status":"active","website":"/lower"}
+            {"slug":"blocked","name":"Blocked","category":"bandwidth","status":"active","website":"/no","requirements":{"container_prohibited":true}},
+            {"slug":"none","name":"None","category":"bandwidth","status":"active","website":"/no","referral":{"account":false}},
+            {"slug":"missing","name":"Missing","category":"bandwidth","status":"active"},
+            {"slug":"old","name":"Old","category":"bandwidth","status":"retired","website":"/no"},
+            {"slug":"accented","name":"Éclair","category":"bandwidth","status":"beta","website":"/accented"},
+            {"slug":"plain","name":"eclair","category":"bandwidth","status":"active","website":"/plain"}
         ]);
-        let best = json!({"rated":true,"grade":"A","score":7,"unknown_count":0});
-        let weaker = json!({"rated":true,"grade":"B","score":10});
-        let mut ratings = vec![best; 9];
-        ratings[0] = Value::Null;
-        ratings[1]["unknown_count"] = json!(1);
-        ratings[7] = weaker;
-        ratings[8]["score"] = json!(6);
+        let graded_a = json!({"rated":true,"grade":"A","score":7,"unknown_count":0});
+        let graded_d = json!({"rated":true,"grade":"D","score":3,"unknown_count":0});
+        let mut ratings = vec![graded_a; 9];
+        ratings[2] = graded_d;
+        ratings[7] = Value::Null;
         let overlay = Overlay::from_bytes("en", None);
         let rows = rank(services.as_array().unwrap().iter().zip(&ratings), &overlay);
         assert_eq!(
             rows.iter().map(|p| p.slug.as_str()).collect::<Vec<_>>(),
-            ["early", "alpha", "lower", "unknown", "late"]
+            ["first", "accented", "plain", "zeta", "storage"]
         );
         assert_eq!(rows[0].signup_url, "/exact?a=1&b=2");
         assert_eq!(rows[0].bonus, "New");
-        assert_eq!(rows[4].signup_url, "/fallback");
-        assert!(rows[4].grade.is_empty());
+        assert_eq!(rows[0].grade, "D");
+        assert!(rows[1].grade.is_empty());
+        assert_eq!(rows[3].signup_url, "/zeta");
         services[2]["referral"]["code"] = Value::Null;
         let rows = rank(services.as_array().unwrap().iter().zip(&ratings), &overlay);
         assert!(rows[0].bonus.is_empty());
