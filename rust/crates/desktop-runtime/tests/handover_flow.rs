@@ -952,6 +952,17 @@ fn a_deleted_copy_never_stops_a_start() {
     }
 }
 
+/// A start that has nothing to take over needs no room for a copy, and no key.
+#[test]
+fn a_current_folder_starts_on_a_full_disk() {
+    let tmp = old_folder();
+    let world = World::old(tmp.path());
+    world.done();
+    world.set(|is| is.free = Some(0));
+    assert_eq!(world.check().exit_code, 0);
+    assert!(!world.done().migrated);
+}
+
 /// A `Done` record does not hide that the old version has worked here again.
 #[test]
 fn an_old_helper_that_came_back_is_taken_over_again() {

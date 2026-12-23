@@ -166,6 +166,17 @@ fn the_data_says_whether_a_takeover_is_needed() {
         Ok(DataState::NeedsUpdate(why)) => why.join("; "),
         other => panic!("{other:?}"),
     };
+    // Each of these alone is enough to show that an earlier version worked here.
+    for only in ["native/state.json", "helper-version", "config.json"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join(only);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "{}").unwrap();
+        assert!(
+            why(tmp.path(), &Env::new(), None).contains("no identity"),
+            "{only}"
+        );
+    }
     let tmp = old_folder();
     let app = tmp.path();
     let all = why(app, &Env::new(), None);
