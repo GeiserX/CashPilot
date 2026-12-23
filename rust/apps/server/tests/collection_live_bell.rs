@@ -774,3 +774,110 @@ async fn scheduler_bell_omits_false_collection_failure_and_restores_real_ones() 
     handle2.shutdown();
     owner2_task.abort();
 }
+
+#[tokio::test]
+async fn warm_collector_alerts_masks_legacy_notice_for_viewer_and_owner_sessions() {
+    use cashpilot_server_auth::{Role, SessionManager};
+
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs, app, _admin_key) = build_live_app(dir.path(), EndpointOverrides::new());
+
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO alerts (kind, subject, message, created_at)
+                 VALUES (
+                    'notice',
+                    'earnapp',
+                    'Device sdk-node-0123456789abcdef0123456789ab9999 not linked — visit https://earnapp.com/r/sdk-node-0123456789abcdef0123456789ab9999?token=supersecret999',
+                    datetime('now')
+                 )",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO alerts (kind, subject, message, created_at)
+                 VALUES (
+                    'collector',
+                    'traffmonetizer',
+                    'GET https://api.traffmonetizer.com/me?token=collectsecret888 failed',
+                    datetime('now')
+                 )",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO users (id, username, password, role) VALUES (1, 'owner1', 'unused', 'owner')",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO users (id, username, password, role) VALUES (2, 'viewer1', 'unused', 'viewer')",
+                [],
+            )
+        })
+        .unwrap();
+
+    cashpilot_server_jobs::startup::warm_collector_alerts(&jobs);
+
+    let mgr = SessionManager::new(
+        &Secret::new("test-secret-key-0123456789abcdef0123456789abcdef"),
+        0.0,
+        SecureCookiePolicy::Never,
+    );
+    let owner_cookie = format!(
+        "cashpilot_session={}",
+        mgr.create_token(1, "owner1", Role::Owner)
+    );
+    let viewer_cookie = format!(
+        "cashpilot_session={}",
+        mgr.create_token(2, "viewer1", Role::Viewer)
+    );
+
+    for (label, cookie) in [("viewer", viewer_cookie), ("owner", owner_cookie)] {
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::GET)
+                    .uri("/api/collector-alerts")
+                    .header(header::COOKIE, cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body: Value = serde_json::from_slice(
+            &axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        let alerts = body["alerts"].as_array().unwrap();
+        let notice = alerts
+            .iter()
+            .find(|a| a["kind"] == "notice" && a["platform"] == "earnapp")
+            .unwrap_or_else(|| panic!("{label}: restored notice missing: {alerts:?}"));
+        let notice_err = notice["error"].as_str().unwrap();
+        assert!(
+            !notice_err.contains("sdk-node-0123456789abcdef0123456789ab9999"),
+            "{label}: full device id leaked in restored notice: {notice_err}"
+        );
+        assert!(
+            !notice_err.contains("earnapp.com/r/sdk-node-0123456789abcdef0123456789ab9999"),
+            "{label}: claim link leaked in restored notice: {notice_err}"
+        );
+        assert!(
+            !notice_err.contains("supersecret999"),
+            "{label}: token query param leaked in restored notice: {notice_err}"
+        );
+
+        let collector = alerts
+            .iter()
+            .find(|a| a["kind"] == "collector" && a["platform"] == "traffmonetizer")
+            .unwrap_or_else(|| panic!("{label}: restored collector alert missing: {alerts:?}"));
+        let col_err = collector["error"].as_str().unwrap();
+        assert!(
+            !col_err.contains("collectsecret888"),
+            "{label}: token query param leaked in restored collector alert: {col_err}"
+        );
+    }
+}
