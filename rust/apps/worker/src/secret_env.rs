@@ -250,7 +250,7 @@ pub fn shlex_split(input: &str) -> Option<Vec<String>> {
     let mut chars = input.chars().peekable();
     while let Some(ch) = chars.next() {
         match ch {
-            c if c.is_whitespace() => {
+            ' ' | '\t' | '\r' | '\n' => {
                 if in_token {
                     out.push(std::mem::take(&mut cur));
                     in_token = false;
@@ -298,9 +298,7 @@ pub fn shlex_split(input: &str) -> Option<Vec<String>> {
             '\\' => {
                 in_token = true;
                 let next = chars.next()?;
-                if next != '\n' {
-                    cur.push(next);
-                }
+                cur.push(next);
             }
             other => {
                 in_token = true;

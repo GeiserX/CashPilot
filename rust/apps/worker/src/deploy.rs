@@ -575,6 +575,17 @@ pub async fn handle_deploy(
         Ok(s) => s,
         Err(msg) => return detail(StatusCode::BAD_REQUEST, msg),
     };
+    if let Some(cmd) = spec.command.as_deref().filter(|c| !c.is_empty())
+        && secret_env::shlex_split(cmd).is_none()
+    {
+        return detail(
+            StatusCode::BAD_REQUEST,
+            t(
+                "worker.docker_refused_container",
+                json!({"reason": "Command has an unclosed quote or trailing escape."}),
+            ),
+        );
+    }
     let worker_version = state.version.clone();
     let replace_existing = spec.replace_existing;
     let expected_container_copy = spec.expected_container.clone();
@@ -612,7 +623,7 @@ async fn run_deploy_container(
     spec: DeploySpec,
     deadline: Instant,
 ) -> Result<Value, DeployError> {
-    validate_gpu(&state, &slug, &spec)?;
+    validate_gpu(&state, &slug, &spec).await?;
     validate_critical_spec(&state, &slug, &spec)?;
     let leave_route = validate_route_approval(&state, &slug, &spec)?;
 
@@ -744,7 +755,7 @@ fn gpu_grant_for_deploy(
     Ok(Some(grant))
 }
 
-fn proxy_policy_outdated_fix_text(state: &WorkerState) -> Option<String> {
+async fn proxy_policy_outdated_fix_text(state: &WorkerState) -> Option<String> {
     if !state.docker_proxied {
         return None;
     }
@@ -765,6 +776,7 @@ fn proxy_policy_outdated_fix_text(state: &WorkerState) -> Option<String> {
         && parts
             .iter()
             .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+    let tag = if release { ver } else { "latest" };
     let reference = if release {
         format!("v{ver}")
     } else {
@@ -777,17 +789,37 @@ fn proxy_policy_outdated_fix_text(state: &WorkerState) -> Option<String> {
     } else {
         ver.to_owned()
     };
+    let compose_managed = if state.hostname.trim().is_empty() {
+        true
+    } else {
+        match state.docker.inspect_container(state.hostname.trim()).await {
+            Ok(c) => guards::label(&c, "com.docker.compose.project").is_some(),
+            Err(_) => true,
+        }
+    };
+    if !compose_managed {
+        let url = format!(
+            "https://github.com/GeiserX/CashPilot/blob/{reference}/docs/app-stores.md#unraid-community-applications"
+        );
+        return Some(format!(
+            "its policy is not the one this worker image ({display}) expects, so some calls may be refused. Set the socket-proxy Repository to `drumsergio/cashpilot-socket-proxy:{tag}`, clear any 3.x Post Arguments, and apply. Steps: {url}"
+        ));
+    }
     let url = format!("https://github.com/GeiserX/CashPilot/blob/{reference}/docker-compose.yml");
     Some(format!(
         "its policy is not the one this worker image ({display}) expects, so some calls may be refused. Replace the whole cashpilot-socket-proxy service in your compose file with the one in {url}: a 3.x definition (codeswhat/sockguard image, configs: policy, SOCKGUARD_* bind-mount line) cannot start on the new image; UPGRADING.md has the steps. Then run `docker compose pull cashpilot-socket-proxy cashpilot-worker` and `docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker` (with your -f if you use one)."
     ))
 }
 
-fn validate_gpu(state: &WorkerState, slug: &str, spec: &DeploySpec) -> Result<(), DeployError> {
+async fn validate_gpu(
+    state: &WorkerState,
+    slug: &str,
+    spec: &DeploySpec,
+) -> Result<(), DeployError> {
     let Some(grant) = gpu_grant_for_deploy(state, slug, &spec.image, spec.instance)? else {
         return Ok(());
     };
-    if let Some(fix) = proxy_policy_outdated_fix_text(state) {
+    if let Some(fix) = proxy_policy_outdated_fix_text(state).await {
         return Err(DeployError::Runtime {
             status: StatusCode::CONFLICT,
             message: t(
@@ -1653,10 +1685,16 @@ fn keep_live_mounts(
         if let Some((live_src, read_only)) = live.get(&target) {
             let keepable = !moved.contains(&target)
                 && keep_targets.is_none_or(|allowed| allowed.contains(&target));
-            if keepable && (live_src != host || (*read_only && mode != "ro")) {
+            let src_changed = if live_src.starts_with('/') && host.starts_with('/') {
+                crate::lifecycle::bind_source_plain(live_src)
+                    != crate::lifecycle::bind_source_plain(host)
+            } else {
+                live_src != host
+            };
+            if keepable && (src_changed || (*read_only && mode != "ro")) {
                 let final_mode = if *read_only { "ro" } else { mode.as_str() };
                 out.push((live_src.clone(), bind.clone(), final_mode.to_owned()));
-                let kept_label = if live_src != host {
+                let kept_label = if src_changed {
                     live_src.clone()
                 } else {
                     format!("{live_src} (read-only)")
@@ -1794,10 +1832,45 @@ async fn aside_taken(
     )))
 }
 
-async fn remove_container_for_slug(state: &WorkerState, container: &Value, slug: &str) {
+const RECOVERED_ASIDES_FILE: &str = ".recovered_asides";
+
+fn aside_already_recovered(data_dir: &Path, id: &str) -> bool {
+    if id.is_empty() {
+        return false;
+    }
+    let Ok(raw) = std::fs::read_to_string(data_dir.join(RECOVERED_ASIDES_FILE)) else {
+        return false;
+    };
+    raw.lines().any(|line| line.trim() == id)
+}
+
+fn mark_aside_recovered(data_dir: &Path, id: &str) {
+    if id.is_empty() || aside_already_recovered(data_dir, id) {
+        return;
+    }
+    let path = data_dir.join(RECOVERED_ASIDES_FILE);
+    let mut lines: Vec<String> = std::fs::read_to_string(&path)
+        .ok()
+        .map(|s| {
+            s.lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .map(ToOwned::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    lines.push(id.to_owned());
+    let _ = std::fs::write(&path, format!("{}\n", lines.join("\n")));
+}
+
+async fn remove_container_for_slug(
+    state: &WorkerState,
+    container: &Value,
+    slug: &str,
+) -> Result<(), DockerError> {
     let id = guards::id_of(container);
     if id.is_empty() {
-        return;
+        return Ok(());
     }
     let secret_vol = container
         .get("Mounts")
@@ -1812,15 +1885,19 @@ async fn remove_container_for_slug(state: &WorkerState, container: &Value, slug:
         })
         .and_then(|m| m.get("Name").and_then(Value::as_str))
         .map(ToOwned::to_owned);
-    if slug.starts_with("custom-") {
-        let _ = state
+    let rm_res = if slug.starts_with("custom-") {
+        state
             .docker
             .remove_container_and_anonymous_volumes(id)
-            .await;
+            .await
     } else {
-        let _ = state.docker.remove_container(id, true).await;
-    }
+        state.docker.remove_container(id, true).await
+    };
     secret_env::remove_volume(&state.docker, secret_vol.as_deref()).await;
+    match rm_res {
+        Ok(()) | Err(DockerError::NotFound(_)) => Ok(()),
+        Err(err) => Err(err),
+    }
 }
 
 async fn move_aside(
@@ -1836,7 +1913,7 @@ async fn move_aside(
         Err(_) => None,
     };
     if let Some(leftover) = leftover {
-        remove_container_for_slug(state, &leftover, slug).await;
+        let _ = remove_container_for_slug(state, &leftover, slug).await;
     }
     state
         .docker
@@ -2053,7 +2130,7 @@ async fn roll_back(
                         .stop_container(cur_id, Some(stop_timeout(state, slug)))
                         .await;
                 }
-                remove_container_for_slug(state, &current, slug).await;
+                let _ = remove_container_for_slug(state, &current, slug).await;
                 if state.docker.inspect_container(name).await.is_ok() {
                     leftover_gone = false;
                 }
@@ -2842,6 +2919,7 @@ async fn deploy_raw(
     }
 
     let mut replaced: Option<Value> = None;
+    let mut recovered_aside: Option<Value> = None;
     let mut replaced_running = false;
     let mut kept_mounts: Vec<Value> = Vec::new();
     let mut replaced_identity_digest: Option<String> = None;
@@ -2929,6 +3007,14 @@ async fn deploy_raw(
             already_signals = signals_already(state, guards::id_of(&old_c), slug).await;
         }
 
+        if state.is_shutting_down() {
+            return Err(DeployError::Runtime {
+                status: StatusCode::SERVICE_UNAVAILABLE,
+                message:
+                    "Worker is shutting down; deploy aborted before stopping the running container."
+                        .to_owned(),
+            });
+        }
         let old_id = guards::id_of(&old_c).to_owned();
         let stop_res = state
             .docker
@@ -3030,7 +3116,31 @@ async fn deploy_raw(
                     && guards::instance_of(&aside_c) == spec.instance
                     && guards::label(&aside_c, LABEL_PROXY).is_none()
                     && guards::label(&aside_c, LABEL_ROLE) != Some(guards::ROLE_TUNNEL);
-                if own_aside {
+                if own_aside && !aside_already_recovered(&state.data_dir, guards::id_of(&aside_c)) {
+                    let aside_status = guards::status_of(&aside_c);
+                    let aside_restarting = aside_c
+                        .pointer("/State/Restarting")
+                        .and_then(Value::as_bool)
+                        == Some(true);
+                    let aside_paused =
+                        aside_c.pointer("/State/Paused").and_then(Value::as_bool) == Some(true);
+                    if aside_status.is_empty()
+                        || matches!(aside_status, "running" | "paused" | "restarting")
+                        || aside_restarting
+                        || aside_paused
+                    {
+                        let shown = if aside_status.is_empty() {
+                            "unknown"
+                        } else {
+                            aside_status
+                        };
+                        return Err(DeployError::Runtime {
+                            status: StatusCode::CONFLICT,
+                            message: format!(
+                                "{aside_name} is still active ({shown}) and may still be using this service's data volume. Stop or remove {aside_name}, then deploy again."
+                            ),
+                        });
+                    }
                     let keep_targets: BTreeSet<String> = guards::catalog_volumes(state, slug)
                         .into_iter()
                         .map(|(_, tgt)| norm_mount(&tgt))
@@ -3047,6 +3157,7 @@ async fn deploy_raw(
                         kept_mounts = kept;
                     }
                     refuse_outside_proxy_roots(state, &name, &volumes)?;
+                    recovered_aside = Some(aside_c);
                 }
             }
             Err(DockerError::NotFound(_)) => {}
@@ -3101,20 +3212,14 @@ async fn deploy_raw(
         Some(sp) => Some(sp.entrypoint.clone()),
         None => catalog_ep.clone(),
     };
+    // spec.command was already validated by shlex_split before touching Docker.
     let eff_command: Option<Vec<String>> = match &secrets_plan {
         Some(sp) => Some(sp.command.clone()),
-        None => match spec.command.as_deref().filter(|c| !c.is_empty()) {
-            Some(cmd) => match secret_env::shlex_split(cmd) {
-                Some(tokens) => Some(tokens),
-                None => {
-                    return Err(DeployError::Runtime {
-                        status: StatusCode::BAD_REQUEST,
-                        message: "Command has an unclosed quote or trailing escape.".to_owned(),
-                    });
-                }
-            },
-            None => None,
-        },
+        None => spec
+            .command
+            .as_deref()
+            .filter(|c| !c.is_empty())
+            .and_then(secret_env::shlex_split),
     };
     let use_init = catalog_init(state, slug)
         && !brings_own_init(
@@ -3336,7 +3441,20 @@ async fn deploy_raw(
         .unwrap_or("")
         .to_owned();
     if let Some(ref old_c) = replaced {
-        remove_container_for_slug(state, old_c, slug).await;
+        if let Err(exc) = remove_container_for_slug(state, old_c, slug).await {
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: Could not remove {name}{REPLACED_SUFFIX} after its replacement was created: {exc}"
+            );
+        }
+    } else if let Some(ref aside_c) = recovered_aside
+        && let Err(exc) = remove_container_for_slug(state, aside_c, slug).await
+    {
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: Could not remove {name}{REPLACED_SUFFIX} after recovery: {exc}"
+        );
+        mark_aside_recovered(&state.data_dir, guards::id_of(aside_c));
     }
 
     let image_update = if spec.settle_seconds > 0.0 && replaced.is_some() {

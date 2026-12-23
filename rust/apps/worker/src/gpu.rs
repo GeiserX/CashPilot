@@ -157,20 +157,20 @@ pub fn host_gpus_with_osrelease(sysfs: &Path, docker_host: &str, osrelease: &Pat
             ..Default::default()
         };
     }
+    if is_wsl_release(osrelease) {
+        return HostGpus {
+            conclusive: false,
+            reason: Some(
+                "this is WSL, where a GPU is not on the PCI bus CashPilotClub reads".to_owned(),
+            ),
+            ..Default::default()
+        };
+    }
     if !local_endpoint(docker_host) {
         return HostGpus {
             conclusive: false,
             reason: Some(
                 "the worker reaches Docker through a network endpoint, so Docker may run on another machine, whose GPUs CashPilotClub cannot read".to_owned(),
-            ),
-            ..Default::default()
-        };
-    }
-    if is_wsl_release(osrelease) {
-        return HostGpus {
-            conclusive: false,
-            reason: Some(
-                "Docker Desktop on WSL2 forwards the host's GPU through a virtual adapter that sysfs does not list; this says nothing about whether one exists".to_owned(),
             ),
             ..Default::default()
         };

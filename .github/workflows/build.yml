@@ -312,6 +312,11 @@ jobs:
           install -m 0755 rust/target/aarch64-unknown-linux-gnu/release/cashpilot-worker rust/packaging/docker/bin/arm64/cashpilot-worker
           gcc -static -Os -s -Wall -Werror -o rust/packaging/docker/bin/amd64/cashpilot-env app/shim/cashpilot-env.c
           aarch64-linux-gnu-gcc -static -Os -s -Wall -Werror -o rust/packaging/docker/bin/arm64/cashpilot-env app/shim/cashpilot-env.c
+          for shim in rust/packaging/docker/bin/amd64/cashpilot-env rust/packaging/docker/bin/arm64/cashpilot-env; do
+            rc=0
+            "$shim" >/dev/null 2>&1 || rc=$?
+            test "$rc" -eq 127 || { echo "$shim exited $rc, expected 127" >&2; exit 1; }
+          done
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
