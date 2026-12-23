@@ -301,11 +301,15 @@ async fn proxy_cap_resets_resets_due_period_and_retries_offline_worker_after_cap
     assert_eq!(p1_state["period_start"], json!("2026-06-15"));
     assert!(p1_state.get("capped_at").is_none());
 
-    // 2. Only (2, "proxybase", 1) was started; already-running honeygain was cleared without start;
-    //    removing copy repocket was NEVER started; p2 earnapp failed 503 and stayed stopped_by_cap=1.
+    // 2. Both (1, "honeygain", 1) and (2, "proxybase", 1) were started (stale 'running' heartbeat
+    //    is never skipped); removing copy repocket was NEVER started; p2 earnapp failed 503 and
+    //    stayed stopped_by_cap=1.
     assert_eq!(
         *caller.started.lock().unwrap(),
-        vec![(2, "proxybase".to_owned(), 1)]
+        vec![
+            (1, "honeygain".to_owned(), 1),
+            (2, "proxybase".to_owned(), 1),
+        ]
     );
     let cap_flag = |pid: i64, wid: i64, slug: &str| -> i64 {
         store
@@ -344,7 +348,11 @@ async fn proxy_cap_resets_resets_due_period_and_retries_offline_worker_after_cap
     );
     assert_eq!(
         *caller.started.lock().unwrap(),
-        vec![(2, "proxybase".to_owned(), 1), (2, "earnapp".to_owned(), 2)]
+        vec![
+            (1, "honeygain".to_owned(), 1),
+            (2, "proxybase".to_owned(), 1),
+            (2, "earnapp".to_owned(), 2),
+        ]
     );
 }
 
@@ -1622,6 +1630,12 @@ async fn obligations_sends_deadlines_spanish_text_local_day_10y_cooldown_anchors
             Ok(())
         })
         .unwrap();
+    store
+        .set_config("mysterium_email", "owner@example.com")
+        .unwrap();
+    store
+        .set_config("mysterium_password", "myst-pass-1")
+        .unwrap();
     store.set_config("_background_locale", "es").unwrap();
     // Refresh in-memory background locale to Spanish.
     jobs.step(Step::Startup(StartupStep::RestoreLocale))
@@ -1660,7 +1674,8 @@ async fn obligations_sends_deadlines_spanish_text_local_day_10y_cooldown_anchors
         .find(|a| a.subject == "mysterium:claim-monthly-rewards-pool:2026-06-01:d7")
         .expect("deadline stage d7 must create an obligation alert");
     assert!(
-        myst_alert.message.contains("junio") || myst_alert.message.contains("Antes del"),
+        myst_alert.message.contains("Fecha límite: 1 jul 2026")
+            && myst_alert.message.contains("recompensas de MystNodes"),
         "obligation alert body must be localized in Spanish with due date, got: {}",
         myst_alert.message
     );
@@ -1797,13 +1812,13 @@ async fn proxy_cap_resets_always_starts_fresh_definition_handles_recap_tunnel_tr
                 [],
             )?;
             c.execute(
-                "INSERT INTO proxies (id, name, definition_encrypted, state)
-                 VALUES (1, 'p1', ?1, '{\"period_start\":\"2026-05-01\",\"capped_at\":\"2026-05-20T00:00:00Z\",\"bytes_used\":100}')",
+                "INSERT INTO proxies (id, definition_encrypted, state)
+                 VALUES (1, ?1, '{\"period_start\":\"2026-05-01\",\"capped_at\":\"2026-05-20T00:00:00Z\",\"used_bytes\":100}')",
                 params![def1_enc],
             )?;
             c.execute(
-                "INSERT INTO proxies (id, name, definition_encrypted, state)
-                 VALUES (2, 'p2', ?1, '{\"period_start\":\"2026-05-01\",\"capped_at\":\"2026-05-20T00:00:00Z\",\"bytes_used\":100}')",
+                "INSERT INTO proxies (id, definition_encrypted, state)
+                 VALUES (2, ?1, '{\"period_start\":\"2026-05-01\",\"capped_at\":\"2026-05-20T00:00:00Z\",\"used_bytes\":100}')",
                 params![def2_enc],
             )?;
             c.execute(
@@ -1837,10 +1852,22 @@ async fn proxy_cap_resets_always_starts_fresh_definition_handles_recap_tunnel_tr
         seen: Mutex<Vec<(i64, String, String)>>,
     }
     impl WorkerCaller for RaceProxyCaller {
-        fn get_json(&self, _worker_id: i64, _path: String) -> WorkerJsonFuture {
-            Box::pin(async { Err(501) })
+        fn get_json(
+            &self,
+            _worker_id: i64,
+            _path: String,
+            _query: Vec<(String, String)>,
+            _timeout: Duration,
+        ) -> WorkerJsonFuture {
+            Box::pin(async { Err("unused".to_owned()) })
         }
-        fn restart_container(&self, _worker_id: i64, _slug: String) -> WorkerRestartFuture {
+        fn restart_copy(
+            &self,
+            _worker_id: i64,
+            _slug: String,
+            _instance: i64,
+            _proxy_id: Option<i64>,
+        ) -> WorkerRestartFuture {
             Box::pin(async { Err(501) })
         }
         fn start_proxied_copy(

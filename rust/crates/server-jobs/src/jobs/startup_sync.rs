@@ -474,8 +474,8 @@ fn record_copy_identities_tx(
             for (key, enc) in &rows_to_insert {
                 let changed = tx.execute(
                     "INSERT OR IGNORE INTO device_identities
-                     (slug, worker_id, instance, kind, key, value_encrypted, status, created_at)
-                     VALUES (?1, ?2, ?3, 'env', ?4, ?5, 'active', datetime('now'))",
+                     (slug, worker_id, instance, kind, name, value_encrypted, source, status)
+                     VALUES (?1, ?2, ?3, 'env', ?4, ?5, 'deploy', 'active')",
                     params![slug, worker_id, instance, key, enc],
                 )?;
                 inserted += changed;
@@ -665,11 +665,11 @@ pub fn backfill_identities(jobs: &ServerJobs) -> usize {
         {
             digest_keys.push(fk.clone());
         }
-        if let Some(fk) = jobs.settings.fleet_api_key.as_deref()
+        if let Ok(fk) = std::env::var("CASHPILOT_FLEET_API_KEY")
             && !fk.is_empty()
-            && !digest_keys.iter().any(|k| k == fk)
+            && !digest_keys.iter().any(|k| k == &fk)
         {
-            digest_keys.push(fk.to_owned());
+            digest_keys.push(fk);
         }
 
         let own = spec_copy_number(&spec);

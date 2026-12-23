@@ -20,18 +20,14 @@ use crate::jobs::windowed_signals::ProxiedStartError;
 
 /// Whether a proxy's traffic cap period is due for a reset (`app/proxies.py:reset_due`).
 pub fn reset_due(definition: &Value, state: &Value, today: NaiveDate) -> bool {
-    let cap_gb = definition
-        .get("cap_gb")
-        .and_then(Value::as_f64)
-        .unwrap_or(0.0);
-    if cap_gb <= 0.0 {
-        return false;
-    }
-    let reset_day = definition
+    let Some(reset_day) = definition
         .get("reset_day")
         .and_then(Value::as_u64)
-        .unwrap_or(1)
-        .clamp(1, 28) as u32;
+        .filter(|&d| (1..=28).contains(&d))
+        .map(|d| d as u32)
+    else {
+        return false;
+    };
     let last_reset = state
         .get("period_start")
         .and_then(Value::as_str)
@@ -54,11 +50,10 @@ pub fn reset_due(definition: &Value, state: &Value, today: NaiveDate) -> bool {
 /// Reset a proxy's traffic-period state (`app/proxies.py:reset_state`).
 pub fn reset_state(state: &Value, today: NaiveDate) -> Value {
     let mut obj = state.as_object().cloned().unwrap_or_default();
-    obj.insert("bytes_used".to_owned(), json!(0));
+    obj.insert("used_bytes".to_owned(), json!(0));
     obj.insert("period_start".to_owned(), json!(today.to_string()));
-    obj.insert("capped_at".to_owned(), Value::Null);
-    obj.insert("warned_at".to_owned(), Value::Null);
-    obj.insert("last_samples".to_owned(), json!({}));
+    obj.remove("capped_at");
+    obj.remove("cap_reason");
     Value::Object(obj)
 }
 

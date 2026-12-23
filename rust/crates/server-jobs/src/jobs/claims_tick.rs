@@ -245,7 +245,6 @@ struct EligibleItem {
     name: String,
     url: String,
     reward: Value,
-    service: Value,
 }
 
 /// Port of `app/routers/claims.py:items` for the scheduler: evaluates catalog offers,
@@ -334,7 +333,6 @@ fn list_eligible_items(
             name,
             url,
             reward: reward.clone(),
-            service: service.clone(),
         });
     }
 
@@ -400,6 +398,9 @@ fn check_may_claim(
     {
         return Ok(None);
     }
+    let Some(config) = check_consented_config(jobs, slug, state, &settings, now)? else {
+        return Ok(None);
+    };
     // Re-verify catalog offer and in-use state right before POST.
     if !scene.facts.contains_key(slug) {
         return Ok(None);
@@ -418,9 +419,6 @@ fn check_may_claim(
     if rewards::unavailable(reward, &obs).is_some() {
         return Ok(None);
     }
-    let Some(config) = check_consented_config(jobs, slug, state, &settings, now)? else {
-        return Ok(None);
-    };
     let marks = rewards::marks(&scene.seed.claim_log, slug, obs.account, now);
     if window.satisfied(now, marks.satisfied) {
         return Ok(None);
@@ -614,7 +612,6 @@ async fn notify_claim_event(
                     ns.record_alert(&alert, now).map_err(|e| e.to_string())
                 })
                 .map_err(|e| e.to_string())
-                .and_then(|r| r)
         })
         .await
         .map_err(|e| e.to_string())
@@ -645,7 +642,6 @@ async fn notify_claim_event(
                     .map_err(|e| e.to_string())
             })
             .map_err(|e| e.to_string())
-            .and_then(|r| r)
     })
     .await
     .map_err(|e| e.to_string())
@@ -739,9 +735,8 @@ async fn attempt_one(
         let jobs_c = jobs.clone();
         let slug_c = slug.clone();
         let state_c = state.clone();
-        let settings_c = settings.clone();
         tokio::task::spawn_blocking(move || {
-            check_consented_config(&jobs_c, &slug_c, &state_c, &settings_c, now)
+            check_consented_config(&jobs_c, &slug_c, &state_c, &settings, now)
         })
         .await
         .map_err(|e| e.to_string())??

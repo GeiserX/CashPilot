@@ -32,7 +32,7 @@ pub const TAX_REMINDER_KEY: &str = "tax_export_reminder_done";
 /// Tax export documentation URL (`app/main.py:TAX_EXPORT_DOC`).
 pub const TAX_EXPORT_DOC: &str = "https://geiserx.github.io/CashPilot/income-export/";
 /// 10-year cooldown (`app/main.py:_FLATLINE_COOLDOWN_HOURS = 10 * 365 * 24 = 87600`).
-pub const REMINDER_COOLDOWN_HOURS: i64 = 87_600;
+pub const REMINDER_COOLDOWN_HOURS: u32 = 87_600;
 
 const MONTHS: [&str; 12] = [
     "obligations.month.1",
@@ -411,7 +411,7 @@ pub async fn run_obligations_at(jobs: &ServerJobs, now: DateTime<Utc>) -> Outcom
                 .list_alerts_by_kind("collector", 256)
                 .map_err(|e| e.to_string())?
                 .into_iter()
-                .filter(|a| a.error_kind.as_deref() == Some("auth"))
+                .filter(|a| a.category.as_deref() == Some("auth"))
                 .map(|a| a.subject)
                 .collect();
             let (mut scene, _accounts) = jobs_c

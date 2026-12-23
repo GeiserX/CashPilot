@@ -331,8 +331,8 @@ async fn deliver_payloads(
             }
         };
         match result {
-            Ok(_) => delivered += 1,
-            Err(_) => {
+            Ok(resp) if (200..300).contains(&resp.status) => delivered += 1,
+            Ok(_) | Err(_) => {
                 let target = match payload {
                     Payload::Ntfy { .. } => "ntfy",
                     Payload::Webhook(_) => "webhook",

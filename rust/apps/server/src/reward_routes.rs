@@ -16,7 +16,7 @@ use cashpilot_server_auth::{GuardDeferred, Principal, request_messages};
 use cashpilot_server_jobs::reward_snapshot::{Accounts, build_reward_snapshot, reload_seed};
 use cashpilot_store_server::ServerStore;
 use chrono::{DateTime, Utc};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},

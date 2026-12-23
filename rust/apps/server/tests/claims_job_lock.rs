@@ -41,6 +41,14 @@ fn build_app(
     let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.to_str().unwrap())]);
     let settings = ServerSettings::read(&env).into_result().unwrap();
     let (store, _) = ServerStore::open(dir, OpenOptions::default()).unwrap();
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO users (id, username, password, role) VALUES (1, 'owner', 'hash', 'owner')",
+                [],
+            )
+        })
+        .unwrap();
     let store = Arc::new(store);
     let jobs = ServerJobs::new(
         (*store).clone(),
@@ -182,7 +190,7 @@ async fn claim_button_auto_off_and_claims_tick_share_one_lock_and_send_one_post(
     let key_off = admin_key.clone();
     let mut off_task = tokio::spawn(async move {
         let req = Request::builder()
-            .method(Method::POST)
+            .method(Method::PUT)
             .uri("/api/claims/mysterium/auto")
             .header(header::AUTHORIZATION, format!("Bearer {key_off}"))
             .header(header::CONTENT_TYPE, "application/json")
@@ -192,12 +200,13 @@ async fn claim_button_auto_off_and_claims_tick_share_one_lock_and_send_one_post(
     });
 
     // Must NOT finish while the job still holds `claim_lock`!
-    assert!(
-        tokio::time::timeout(Duration::from_millis(120), &mut off_task)
-            .await
-            .is_err(),
-        "auto-claim off must wait for the job's claim_lock instead of answering immediately"
-    );
+    if let Ok(early) = tokio::time::timeout(Duration::from_millis(120), &mut off_task).await {
+        let resp = early.unwrap();
+        panic!(
+            "auto-claim off must wait for the job's claim_lock instead of answering immediately (got status {})",
+            resp.status()
+        );
+    }
 
     // 2. Also fire the Claim button concurrently while the job holds `claim_lock`.
     let app_claim = app.clone();
