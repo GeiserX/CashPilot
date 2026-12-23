@@ -1988,8 +1988,8 @@ impl ServerStore {
             })?;
             tx.execute(
                 "INSERT INTO device_identities
-                 (slug, worker_id, instance, kind, source, value_encrypted, status, first_seen, last_seen)
-                 VALUES (?1, ?2, ?3, 'node', 'node', ?4, 'active', datetime('now'), datetime('now'))",
+                 (slug, worker_id, instance, kind, name, source, value_encrypted, status, first_seen, last_seen)
+                 VALUES (?1, ?2, ?3, 'node', 'node identity', 'node', ?4, 'active', datetime('now'), datetime('now'))",
                 params![slug, worker_id, &copy_str, encrypted],
             )?;
         }
@@ -1998,7 +1998,7 @@ impl ServerStore {
              WHERE id IN (
                  SELECT id FROM device_identities
                  WHERE slug = ?1 AND worker_id = ?2 AND kind = 'node' AND status = 'retired'
-                 ORDER BY id DESC LIMIT -1 OFFSET ?3
+                 ORDER BY retired_at DESC, id DESC LIMIT -1 OFFSET ?3
              )",
             params![slug, worker_id, KEEP_RETIRED],
         )?;

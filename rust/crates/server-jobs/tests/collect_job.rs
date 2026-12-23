@@ -178,7 +178,7 @@ async fn tls_first_run_payout_detection_withdrawal_and_currency_change() {
         .with_retry_backoff(Duration::ZERO);
     let overrides = EndpointOverrides::new().with_base("traffmonetizer", &tls_base);
     store
-        .save_deployment("traffmonetizer", "external", "{}")
+        .save_deployment("traffmonetizer", "", "external")
         .unwrap();
     store
         .set_config("traffmonetizer_token", "tm-token-1")
@@ -314,7 +314,7 @@ async fn two_accounts_and_account_change_during_run_keeps_unverified_alerts() {
     let client = HttpClient::default().with_retry_backoff(Duration::ZERO);
     let overrides = EndpointOverrides::new().with_base("traffmonetizer", &base);
     store
-        .save_deployment("traffmonetizer", "external", "{}")
+        .save_deployment("traffmonetizer", "", "external")
         .unwrap();
     store
         .set_config("traffmonetizer_token", "account-A-token")
@@ -417,7 +417,7 @@ async fn login_clear_during_run_drops_result_and_alerts() {
     let client = HttpClient::default().with_retry_backoff(Duration::ZERO);
     let overrides = EndpointOverrides::new().with_base("traffmonetizer", &base);
     store
-        .save_deployment("traffmonetizer", "external", "{}")
+        .save_deployment("traffmonetizer", "", "external")
         .unwrap();
     store
         .set_config("traffmonetizer_token", "clear-me-token")
@@ -925,7 +925,7 @@ async fn hanging_provider_does_not_block_other_collectors_and_lock_skip_alerts()
         .with_base("ocean", &slow_base);
 
     store
-        .save_deployment("traffmonetizer", "external", "{}")
+        .save_deployment("traffmonetizer", "", "external")
         .unwrap();
     store
         .set_config("traffmonetizer_token", "fast-tok")
@@ -1066,7 +1066,7 @@ async fn three_histories_match_3x_database_rows() {
         .with_base("traffmonetizer", &tm_base)
         .with_base("mysterium", &myst_base);
     store
-        .save_deployment("traffmonetizer", "external", "{}")
+        .save_deployment("traffmonetizer", "", "external")
         .unwrap();
     store.set_config("traffmonetizer_token", "tok-1").unwrap();
 
@@ -1208,4 +1208,258 @@ async fn three_histories_match_3x_database_rows() {
         })
         .unwrap();
     assert_eq!(ea, (2.0, 2.5, "MYST".to_owned()));
+}
+
+#[tokio::test]
+async fn flatline_uses_per_account_accrual_series() {
+    let (_dir, store) = open_temp_store();
+    let today = chrono::Utc::now().date_naive();
+    let d = |ago: i64| (today - chrono::Duration::days(ago)).to_string();
+
+    // History (a): two accounts on one service, both quiet for 8 days -> warns.
+    // History (b): move to second account with a higher balance, both quiet -> warns
+    //              ("has not earned anything since"), not masked by higher balance.
+    // History (c): two accounts on the same day -> says never earned.
+    store
+        .with_connection(|c| {
+            // (a) earnapp: acc-1 flat at 5.0, acc-2 flat at 8.0 for 15 days
+            c.execute(
+                "INSERT INTO earnings (platform, source, account_id, date, balance, currency)
+                 VALUES ('earnapp', 'server', 'acc-1', ?1, 5.0, 'USD'),
+                        ('earnapp', 'server', 'acc-1', ?2, 5.0, 'USD'),
+                        ('earnapp', 'server', 'acc-2', ?1, 8.0, 'USD'),
+                        ('earnapp', 'server', 'acc-2', ?2, 8.0, 'USD')",
+                rusqlite::params![d(15), d(0)],
+            )?;
+            // (b) traffmonetizer: acc-old at 5.0 on day -15, acc-new at 10.0 on day 0
+            c.execute(
+                "INSERT INTO earnings (platform, source, account_id, date, balance, currency)
+                 VALUES ('traffmonetizer', 'server', 'acc-old', ?1, 5.0, 'USD'),
+                        ('traffmonetizer', 'server', 'acc-new', ?2, 10.0, 'USD')",
+                rusqlite::params![d(15), d(0)],
+            )?;
+            // (c) honeygain: two accounts on same day -15 and today, neither growing
+            c.execute(
+                "INSERT INTO earnings (platform, source, account_id, date, balance, currency)
+                 VALUES ('honeygain', 'server', 'hg-a', ?1, 1.0, 'USD'),
+                        ('honeygain', 'server', 'hg-b', ?1, 20.0, 'USD'),
+                        ('honeygain', 'server', 'hg-a', ?2, 1.0, 'USD'),
+                        ('honeygain', 'server', 'hg-b', ?2, 20.0, 'USD')",
+                rusqlite::params![d(15), d(0)],
+            )?;
+            Ok::<(), rusqlite::Error>(())
+        })
+        .unwrap();
+
+    // Verify per-account accrual query + quiet_verdict on all three histories.
+    let series = store
+        .with_connection(|c| cashpilot_reading_health::query_flatline_readings(c, today))
+        .unwrap();
+    for (plat, expect_never) in [
+        ("earnapp", true),
+        ("traffmonetizer", true),
+        ("honeygain", true),
+    ] {
+        let readings = series.get(plat).expect("platform in accrual query");
+        let verdict = cashpilot_reading_health::quiet_verdict(readings, today, None, None)
+            .unwrap_or_else(|| panic!("expected flatline verdict for {plat}"));
+        if expect_never {
+            assert!(
+                verdict.last_increase.is_none(),
+                "{plat} should say never earned, got {verdict:?}"
+            );
+        }
+    }
+
+    // Also run full collection for traffmonetizer (returns flat balance 10.0 on acc-new)
+    // to prove run_collect records the flatline alert with "has not earned anything since".
+    let tm_router = Router::new().route(
+        "/api/app_user/get_balance",
+        get(|| async { Json(json!({"data": {"balance": 10.0}})) }),
+    );
+    let tm_base = spawn_http(tm_router).await;
+    store
+        .save_deployment("traffmonetizer", "", "external")
+        .unwrap();
+    store
+        .with_connection(|c| {
+            c.execute(
+                "UPDATE deployments SET deployed_at = ?1 WHERE slug = 'traffmonetizer'",
+                [d(20)],
+            )
+        })
+        .unwrap();
+    store
+        .set_config("traffmonetizer_token", "tok-flat")
+        .unwrap();
+    let jobs = make_jobs(
+        store.clone(),
+        HttpClient::default().with_retry_backoff(Duration::ZERO),
+        EndpointOverrides::new().with_base("traffmonetizer", &tm_base),
+        None,
+    );
+    run_collect(&jobs, None).await;
+
+    let msg: String = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT message FROM alerts WHERE kind = 'flatline' AND subject = 'traffmonetizer'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert!(
+        msg.contains("has not earned anything since"),
+        "traffmonetizer flatline message: {msg}"
+    );
+}
+
+#[tokio::test]
+async fn node_identity_writes_device_identity_and_prunes_by_retired_at() {
+    let (_dir, store) = open_temp_store();
+    // Seed 21 retired identities where the earliest-inserted row has the NEWEST retired_at
+    // and the latest-inserted row has the OLDEST retired_at, to verify pruning orders by
+    // retired_at DESC rather than id DESC.
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO device_identities
+                 (slug, worker_id, instance, kind, name, source, value_encrypted, status, first_seen, last_seen, retired_at)
+                 VALUES ('mysterium', 0, '1', 'node', 'node identity', 'node', '0xkeep-newest-retired', 'retired', '2026-01-01 00:00:00', '2026-01-01 00:00:00', '2026-12-31 00:00:00')",
+                [],
+            )?;
+            for i in 1..=19 {
+                c.execute(
+                    "INSERT INTO device_identities
+                     (slug, worker_id, instance, kind, name, source, value_encrypted, status, first_seen, last_seen, retired_at)
+                     VALUES ('mysterium', 0, '1', 'node', 'node identity', 'node', ?1, 'retired', '2026-01-01 00:00:00', '2026-01-01 00:00:00', ?2)",
+                    rusqlite::params![format!("0xmid-{i:02}"), format!("2026-06-{i:02} 00:00:00")],
+                )?;
+            }
+            c.execute(
+                "INSERT INTO device_identities
+                 (slug, worker_id, instance, kind, name, source, value_encrypted, status, first_seen, last_seen, retired_at)
+                 VALUES ('mysterium', 0, '1', 'node', 'node identity', 'node', '0xdrop-oldest-retired', 'retired', '2026-01-01 00:00:00', '2026-01-01 00:00:00', '2020-01-01 00:00:00')",
+                [],
+            )?;
+            Ok::<(), rusqlite::Error>(())
+        })
+        .unwrap();
+
+    store
+        .record_node_identity("mysterium", 0, "0xactive-1", 1)
+        .unwrap();
+    // Rotating to a second active identity retires 0xactive-1 and triggers retired pruning (>20).
+    store
+        .record_node_identity("mysterium", 0, "0xactive-2", 1)
+        .unwrap();
+
+    let (active_name, active_enc): (String, String) = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT name, value_encrypted FROM device_identities
+                 WHERE slug = 'mysterium' AND status = 'active'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+        })
+        .unwrap();
+    assert_eq!(active_name, "node identity");
+    assert_eq!(
+        store.fernet().decrypt_value(&active_enc).unwrap(),
+        "0xactive-2"
+    );
+
+    let retired: Vec<String> = store
+        .with_connection(|c| {
+            let mut stmt = c.prepare(
+                "SELECT value_encrypted FROM device_identities
+                 WHERE slug = 'mysterium' AND status = 'retired'",
+            )?;
+            let rows = stmt.query_map([], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()
+        })
+        .unwrap();
+    assert_eq!(retired.len(), 20);
+    assert!(
+        retired.iter().any(|id| id == "0xkeep-newest-retired"),
+        "row with newest retired_at must survive pruning"
+    );
+    assert!(
+        !retired.iter().any(|id| id == "0xdrop-oldest-retired"),
+        "row with oldest retired_at must be pruned"
+    );
+}
+
+#[tokio::test]
+async fn device_link_substitutes_placeholder_and_localizes_steps() {
+    let (_dir, store) = open_temp_store();
+    store.set_config("background_locale", "es").unwrap();
+    store.save_deployment("earnapp", "running", "{}").unwrap();
+    let enc_spec = store
+        .fernet()
+        .encrypt_value(r#"{"env":{"EARNAPP_UUID":"sdk-node-a/b c"}}"#)
+        .unwrap();
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO workers (id, name, client_id, url, status, containers, system_info, last_heartbeat)
+                 VALUES (1, 'box-1', 'cid-1', 'http://box1', 'online', '[]', '{}', '2099-01-01 00:00:00')",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted)
+                 VALUES ('earnapp', 1, ?1)",
+                [&enc_spec],
+            )?;
+            Ok::<(), rusqlite::Error>(())
+        })
+        .unwrap();
+    store
+        .set_config("earnapp_oauth_token", "fake-oauth-tok")
+        .unwrap();
+
+    let ea_router = Router::new()
+        .route(
+            "/dashboard/api/sec/rotate_xsrf",
+            get(|| async { Json(json!({"ok": true})) }),
+        )
+        .route(
+            "/dashboard/api/money",
+            get(|| async { Json(json!({"balance": 1.25})) }),
+        )
+        .route("/dashboard/api/devices", get(|| async { Json(json!([])) }));
+    let ea_base = spawn_http(ea_router).await;
+
+    let jobs = make_jobs(
+        store.clone(),
+        HttpClient::default().with_retry_backoff(Duration::ZERO),
+        EndpointOverrides::new().with_base("earnapp", &ea_base),
+        None,
+    );
+    run_collect(&jobs, None).await;
+
+    let bell = jobs.fleet.collector_alerts_snapshot();
+    let notice = bell
+        .iter()
+        .find(|a| a.kind == "notice" && a.platform == "earnapp")
+        .expect("earnapp unlinked device notice");
+    let devices = &notice.devices;
+    assert_eq!(devices.len(), 1);
+    let url = devices[0].url.as_str();
+    assert!(
+        url.contains("sdk-node-a%2Fb%20c"),
+        "placeholder must be percent-encoded, got {url}"
+    );
+    assert!(
+        !url.contains("${"),
+        "placeholder must not remain raw in {url}"
+    );
+    let steps = notice.device_steps.as_deref().expect("device steps");
+    assert!(!steps.is_empty());
+    assert!(
+        !steps.contains("Click Link Device"),
+        "expected Spanish localized steps, got: {steps}"
+    );
 }

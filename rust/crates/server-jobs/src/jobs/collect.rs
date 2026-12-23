@@ -25,7 +25,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use cashpilot_catalog::Catalog;
+use cashpilot_catalog::{Catalog, Overlay};
 use cashpilot_collectors_live::{
     COLLECTOR_SLUGS, Context, ErrorKind, Output, State, account_setting, collect_one,
     has_credentials,
@@ -35,7 +35,7 @@ use cashpilot_notification_store::{Alert as StoreAlert, Store as NotificationSto
 use cashpilot_notifications::mask_device_id;
 use cashpilot_payout_store::server as payout_store;
 use cashpilot_payouts::{Cashout, Rates, balance_change, detect as detect_payout};
-use cashpilot_reading_health::{QuietVerdict, Reading as HealthReading, quiet_verdict};
+use cashpilot_reading_health::{QuietVerdict, query_flatline_readings, quiet_verdict};
 use cashpilot_scheduler::Outcome;
 use cashpilot_scheduler_runtime::Gather;
 use cashpilot_store_server::{DeploymentRow, NewEarning, PayoutAccount, WorkerFullRow};
@@ -157,7 +157,23 @@ fn device_link_id_env(catalog: &Catalog, slug: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn device_link_url(catalog: &Catalog, slug: &str, device_id: &str) -> String {
+/// Percent-encode a device ID the same way Python's `urllib.parse.quote(value, safe="")` does.
+fn quote_url_component(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.as_bytes() {
+        let unreserved = byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~');
+        if unreserved {
+            out.push(*byte as char);
+        } else {
+            use std::fmt::Write;
+            let _ = write!(&mut out, "%{byte:02X}");
+        }
+    }
+    out
+}
+
+/// Port of `app/catalog.py:device_link_step` (`:1476-1493`).
+pub fn device_link_url(catalog: &Catalog, slug: &str, device_id: &str) -> String {
     let Some(link) = catalog
         .get(slug)
         .and_then(|s| s.data().get("device_link"))
@@ -165,26 +181,33 @@ fn device_link_url(catalog: &Catalog, slug: &str, device_id: &str) -> String {
     else {
         return String::new();
     };
-    let Some(template) = link.get("url_template").and_then(Value::as_str) else {
-        return link
-            .get("url")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
-    };
-    let id_env = link
-        .get("id_env")
-        .and_then(Value::as_str)
-        .unwrap_or("DEVICE_ID");
-    template
-        .replace(&format!("{{{id_env}}}"), device_id)
-        .replace("{id}", device_id)
+    let raw_url = link.get("url").and_then(Value::as_str).unwrap_or("");
+    let id_env = link.get("id_env").and_then(Value::as_str).unwrap_or("");
+    static VAR_RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\$\{(\w+)\}").expect("valid var regex"));
+    VAR_RE
+        .replace_all(raw_url, |caps: &regex::Captures<'_>| {
+            let var = caps.get(1).map(|m| m.as_str()).unwrap_or("");
+            if !id_env.is_empty() && var == id_env {
+                quote_url_component(device_id.trim())
+            } else {
+                String::new()
+            }
+        })
+        .into_owned()
 }
 
-fn device_link_steps(catalog: &Catalog, slug: &str) -> String {
-    catalog
-        .get(slug)
-        .and_then(|s| s.data().get("device_link"))
+/// Localized `device_link.steps` via the bundled catalog overlay (`app/main.py:2846-2851`).
+pub fn device_link_steps(catalog: &Catalog, slug: &str, locale: &str) -> String {
+    let Some(svc) = catalog.get(slug) else {
+        return String::new();
+    };
+    let overlay = Overlay::from_bytes(
+        locale,
+        cashpilot_bundled_assets::catalog_overlay_yml(locale),
+    );
+    let data = overlay.localized(svc);
+    data.get("device_link")
         .and_then(|d| d.get("steps"))
         .and_then(Value::as_str)
         .unwrap_or("")
@@ -327,9 +350,14 @@ fn record_node_identities_sync(
     nodes: &[(String, i64)],
 ) {
     for (value, copy) in nodes {
-        let _ = jobs
+        if let Err(err) = jobs
             .store
-            .record_node_identity(slug, worker_id, value, *copy);
+            .record_node_identity(slug, worker_id, value, *copy)
+        {
+            eprintln!(
+                "Could not record {slug} node identity for worker {worker_id} copy {copy}: {err}"
+            );
+        }
     }
 }
 
@@ -627,45 +655,7 @@ fn flatline_check_sync(
     let query_res =
         jobs.store
             .with_connection(|conn| -> rusqlite::Result<Vec<(String, QuietVerdict)>> {
-                let mut stmt = conn.prepare(
-                    "SELECT platform, source, date, balance, currency
-                 FROM earnings
-                 WHERE platform IN (SELECT platform FROM earnings WHERE date >= ?1)
-                 ORDER BY platform, date, source",
-                )?;
-                let rows = stmt.query_map([today.to_string()], |row| {
-                    let platform: String = row.get(0)?;
-                    let source: Option<String> = row.get(1)?;
-                    let date_str: String = row.get(2)?;
-                    let balance: Option<f64> = row.get(3)?;
-                    let currency: Option<String> = row.get(4)?;
-                    Ok((platform, source, date_str, balance, currency))
-                })?;
-                let mut by_platform: BTreeMap<String, Vec<HealthReading>> = BTreeMap::new();
-                for row in rows {
-                    let (platform, source, date_str, balance, currency) = row?;
-                    let Ok(day) = NaiveDate::parse_from_str(&date_str, "%Y-%m-%d") else {
-                        continue;
-                    };
-                    let balance = balance.unwrap_or(0.0);
-                    if !balance.is_finite() {
-                        continue;
-                    }
-                    by_platform
-                        .entry(platform)
-                        .or_default()
-                        .push(HealthReading {
-                            source: source
-                                .filter(|s| !s.is_empty())
-                                .unwrap_or_else(|| "server".to_owned()),
-                            day,
-                            balance,
-                            currency: currency
-                                .filter(|s| !s.is_empty())
-                                .unwrap_or_else(|| "USD".to_owned())
-                                .to_uppercase(),
-                        });
-                }
+                let by_platform = query_flatline_readings(conn, today)?;
                 let mut out = Vec::new();
                 for (platform, readings) in by_platform {
                     let quiet = quiet_days.get(&platform).copied();
@@ -1382,7 +1372,7 @@ async fn run_collect_inner(
                             if !devices.is_empty() {
                                 notice.devices = devices;
                                 notice.device_steps =
-                                    Some(device_link_steps(&jobs_c.catalog, &slug));
+                                    Some(device_link_steps(&jobs_c.catalog, &slug, &locale));
                             }
                             alerts.push(notice);
 
@@ -1580,4 +1570,65 @@ async fn run_collect_inner(
     .map_err(|_| configured)?;
 
     Ok((configured, platforms_ok, all_succeeded))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bundled_catalog() -> Catalog {
+        Catalog::load_entries(
+            cashpilot_bundled_assets::service_entries()
+                .map(|(p, b)| (std::path::PathBuf::from(p), b)),
+            cashpilot_bundled_assets::ratings_yml(),
+        )
+        .expect("bundled catalog")
+    }
+
+    #[test]
+    fn device_link_url_matches_all_catalog_services() {
+        let catalog = bundled_catalog();
+        let sample = "dev-id/with space&x=1";
+        let encoded = "dev-id%2Fwith%20space%26x%3D1";
+        let mut checked = 0usize;
+        for svc in catalog.services() {
+            let Some(dl) = svc.data().get("device_link") else {
+                continue;
+            };
+            let template = dl.get("url").and_then(|v| v.as_str()).unwrap_or_default();
+            let var = dl
+                .get("id_env")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            let got = device_link_url(&catalog, svc.slug(), sample);
+            if template.is_empty() {
+                assert_eq!(got, "");
+            } else if var.is_empty() {
+                assert_eq!(got, template, "service {}", svc.slug());
+            } else {
+                let expected = template.replace(&format!("${{{var}}}"), encoded);
+                assert_eq!(got, expected, "service {}", svc.slug());
+                assert!(
+                    !got.contains("${"),
+                    "service {} left placeholder in {got}",
+                    svc.slug()
+                );
+            }
+            checked += 1;
+        }
+        assert!(
+            checked > 0,
+            "expected at least one catalog service with device_link"
+        );
+    }
+
+    #[test]
+    fn device_link_steps_use_localized_overlay() {
+        let catalog = bundled_catalog();
+        let en = device_link_steps(&catalog, "earnapp", "en");
+        let es = device_link_steps(&catalog, "earnapp", "es");
+        assert!(!en.is_empty());
+        assert!(!es.is_empty());
+        assert_ne!(en, es, "Spanish steps should come from the es overlay");
+    }
 }
