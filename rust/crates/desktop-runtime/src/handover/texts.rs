@@ -36,8 +36,10 @@ pub fn background_earning(phase: Phase, earning: Earning) -> &'static str {
     }
 }
 
+/// The technical cause, on one line. SQLite reports a damaged database on several.
 pub fn why(cause: &str) -> String {
-    format!("Why: {cause}.")
+    let lines: Vec<&str> = cause.lines().map(str::trim).collect();
+    format!("Why: {}.", lines.join(" "))
 }
 
 pub fn what_to_do(steps: &str) -> String {

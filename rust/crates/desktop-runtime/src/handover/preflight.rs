@@ -132,10 +132,7 @@ fn open_whole(path: &Path) -> Result<ReadOnlyDbGuard, Stop> {
     if found != "ok" {
         return Err(unreadable(
             path,
-            &format!(
-                "the database is damaged: {}",
-                found.split_whitespace().collect::<Vec<_>>().join(" ")
-            ),
+            &format!("the database is damaged: {found}"),
         ));
     }
     Ok(guard)
