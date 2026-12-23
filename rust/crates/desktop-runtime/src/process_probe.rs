@@ -497,6 +497,20 @@ pub fn probe_pid_with_hint(pid: i32, hint: Option<String>) -> LiveProcessProbe {
     }
 }
 
+/// Whether the system says that another computer account owns this process. `false` also when
+/// it does not say. On Unix only this account's processes are listed at all.
+pub fn is_of_another_account(pid: u32) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        windows_is_of_another_account(pid) == Some(true)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = pid;
+        false
+    }
+}
+
 /// Read the current process's real start time in Unix milliseconds.
 /// Fails closed (`Err`) if our own identity cannot be read — NEVER returns `0`.
 pub fn current_start_time_ms() -> Result<i64, String> {
@@ -999,14 +1013,19 @@ pub fn signal_pid(pid: u32, kill: bool) -> Result<(), String> {
 // macOS: proc_pidpath + proc_pidinfo (PROC_PIDTBSDINFO)
 // ---------------------------------------------------------------------------
 
+/// The list is read while the locks of a takeover are held, so `ps` has a limit.
+#[cfg(target_os = "macos")]
+fn run_ps(args: &[&str]) -> Result<std::process::Output, String> {
+    let mut cmd = std::process::Command::new("ps");
+    cmd.args(args);
+    crate::helper::run_command_with_timeout(cmd, std::time::Duration::from_secs(10), "ps")
+}
+
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 fn macos_list_user_pids() -> Result<Vec<(u32, Option<String>)>, String> {
     let uid = unsafe { libc::getuid() };
-    let out = std::process::Command::new("ps")
-        .args(["-u", &uid.to_string(), "-o", "pid="])
-        .output()
-        .map_err(|e| format!("failed to enumerate user processes: {e}"))?;
+    let out = run_ps(&["-u", &uid.to_string(), "-o", "pid="])?;
     if !out.status.success() {
         return Err(format!(
             "ps -u failed: {}",
@@ -1207,6 +1226,111 @@ fn linux_zombie_leader_has_exited(stat_threads: Option<u64>, status: Option<&str
     Some(threads <= 1)
 }
 
+/// The kernel keeps only this much of a program's file name.
+pub(crate) const LINUX_NAME_BYTES: usize = 15;
+
+/// The file name of a program whose path is hidden from this account, such as `ssh-agent`:
+/// the kernel's name of the process, completed by the first argument where the kernel has cut
+/// it. A program can change either one, so a CashPilot in the first argument counts too.
+/// `None`: the kernel gives no name.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn linux_program_name(comm: Option<&[u8]>, cmdline: Option<&[u8]>) -> Option<String> {
+    let name = String::from_utf8_lossy(comm?);
+    let name = name.trim_end_matches('\n');
+    let first = cmdline
+        .and_then(|line| line.split(|&b| b == 0).next())
+        .map(String::from_utf8_lossy)
+        .unwrap_or_default();
+    let file = first.rsplit('/').next().unwrap_or_default();
+    let completes = name.len() >= LINUX_NAME_BYTES && file.starts_with(name);
+    let program = if completes || file.to_ascii_lowercase().starts_with("cashpilot") {
+        file
+    } else {
+        name
+    };
+    (!program.is_empty()).then(|| program.to_owned())
+}
+
+#[cfg(target_os = "linux")]
+fn linux_name_of(proc_dir: &std::path::Path) -> Option<String> {
+    linux_program_name(
+        std::fs::read(proc_dir.join("comm")).ok().as_deref(),
+        std::fs::read(proc_dir.join("cmdline")).ok().as_deref(),
+    )
+}
+
+/// The start of the command line of a process, whole. A program can change it.
+pub fn called_as(pid: u32) -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        let line = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+        let first = line.split(|&b| b == 0).next()?;
+        (!first.is_empty()).then(|| String::from_utf8_lossy(first).into_owned())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
+/// The programs that other accounts of this computer run and whose name is `wanted`: process
+/// ID, and path or name. Their data folder cannot be read. Only for a note to the user, so
+/// what cannot be listed is left out.
+pub fn programs_of_other_accounts(wanted: &dyn Fn(&str) -> bool) -> Vec<(u32, String)> {
+    #[cfg(target_os = "macos")]
+    #[allow(unsafe_code)]
+    let mut found = {
+        // SAFETY: the call has no arguments and cannot fail.
+        let uid = unsafe { libc::getuid() };
+        run_ps(&["-axo", "pid=,uid=,comm="])
+            .map(|out| of_other_accounts(&String::from_utf8_lossy(&out.stdout), uid))
+            .unwrap_or_default()
+    };
+    #[cfg(target_os = "linux")]
+    #[allow(unsafe_code)]
+    let mut found: Vec<(u32, String)> = {
+        use std::os::unix::fs::MetadataExt;
+        // SAFETY: the call has no arguments and cannot fail.
+        let uid = unsafe { libc::getuid() };
+        std::fs::read_dir("/proc")
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| entry.metadata().is_ok_and(|meta| meta.uid() != uid))
+            .filter_map(|entry| {
+                let pid = entry.file_name().to_str()?.parse().ok()?;
+                Some((pid, linux_name_of(&entry.path())?))
+            })
+            .collect()
+    };
+    #[cfg(target_os = "windows")]
+    let mut found: Vec<(u32, String)> = windows_list_pids_with_names()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(pid, name)| Some((pid, name?)))
+        .filter(|(pid, name)| wanted(name) && is_of_another_account(*pid))
+        .collect();
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+    let mut found: Vec<(u32, String)> = Vec::new();
+    found.retain(|(_, name)| wanted(name));
+    found
+}
+
+/// The lines of `ps -axo pid=,uid=,comm=` of other accounts than `uid`. A path has spaces.
+#[cfg(any(target_os = "macos", all(test, unix)))]
+fn of_other_accounts(listed: &str, uid: u32) -> Vec<(u32, String)> {
+    listed
+        .lines()
+        .filter_map(|line| {
+            let (pid, rest) = line.trim().split_once(' ')?;
+            let (owner, program) = rest.trim_start().split_once(' ')?;
+            (owner.parse::<u32>().ok()? != uid)
+                .then(|| Some((pid.parse().ok()?, program.trim_start().to_owned())))?
+        })
+        .collect()
+}
+
 #[cfg(target_os = "linux")]
 #[allow(unsafe_code)]
 fn linux_probe_pid(pid: i32) -> LiveProcessProbe {
@@ -1318,7 +1442,7 @@ fn linux_probe_pid(pid: i32) -> LiveProcessProbe {
                 return LiveProcessProbe::NotFound;
             }
             return LiveProcessProbe::Unreadable {
-                exe_hint: None,
+                exe_hint: linux_name_of(&proc_dir),
                 create_time_ms: Some(create_time_ms),
                 reason: format!("readlink /proc/{pid}/exe failed: {e}"),
             };
@@ -1414,6 +1538,40 @@ fn windows_list_pids_with_names() -> Result<Vec<(u32, Option<String>)>, String> 
         CloseHandle(snap);
     }
     Ok(pids)
+}
+
+/// Compare the owner of a process with the owner of this one. Terminal Services knows the
+/// owner of processes this account may not open. `None`: it does not say.
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+fn windows_is_of_another_account(pid: u32) -> Option<bool> {
+    use windows_sys::Win32::Security::EqualSid;
+    use windows_sys::Win32::System::RemoteDesktop::{
+        WTS_CURRENT_SERVER_HANDLE, WTS_PROCESS_INFOW, WTSEnumerateProcessesW, WTSFreeMemory,
+    };
+
+    let mut first: *mut WTS_PROCESS_INFOW = std::ptr::null_mut();
+    let mut count: u32 = 0;
+    // SAFETY: the call fills both values, and the list is freed below after its last use.
+    let ok =
+        unsafe { WTSEnumerateProcessesW(WTS_CURRENT_SERVER_HANDLE, 0, 1, &mut first, &mut count) };
+    if ok == 0 || first.is_null() {
+        return None;
+    }
+    let listed = unsafe { std::slice::from_raw_parts(first, count as usize) };
+    let owner = |wanted: u32| {
+        listed
+            .iter()
+            .find(|p| p.ProcessId == wanted)
+            .map(|p| p.pUserSid)
+            .filter(|sid| !sid.is_null())
+    };
+    let answer = match (owner(pid), owner(std::process::id())) {
+        (Some(theirs), Some(ours)) => Some(unsafe { EqualSid(theirs, ours) } == 0),
+        _ => None,
+    };
+    unsafe { WTSFreeMemory(first.cast()) };
+    answer
 }
 
 #[cfg(target_os = "windows")]
@@ -1878,6 +2036,60 @@ mod windows_verified_kill_tests {
 
 #[cfg(test)]
 mod r4_probe_unit_tests {
+    /// `ssh-agent`, `(sd-pam)` and others hide their path, but not their name.
+    #[cfg(unix)]
+    #[test]
+    fn a_hidden_program_has_the_name_the_kernel_gives() {
+        for (comm, cmdline, name) in [
+            (&b"(sd-pam)\n"[..], &b"(sd-pam)\0"[..], "(sd-pam)"),
+            (b"ssh-agent\n", b"", "ssh-agent"),
+            (b"sshd\n", b"sshd: me@pts/0\0", "sshd"),
+            // Cut by the kernel: the first argument completes it, or it stays cut.
+            (
+                b"CashPilot Deskt\n",
+                b"/opt/x/CashPilot Desktop\0--daemon\0",
+                "CashPilot Desktop",
+            ),
+            (b"CashPilot Deskt\n", b"", "CashPilot Deskt"),
+            (
+                b"mattermost-desk\n",
+                b"/opt/m/m --path=/x/y\0",
+                "mattermost-desk",
+            ),
+            // A name that the program has changed itself.
+            (
+                b"worker\n",
+                b"/opt/x/CashPilot Desktop\0--daemon\0",
+                "CashPilot Desktop",
+            ),
+            // Cut in the middle of a letter.
+            (b"caf\xc3\n", b"", "caf\u{fffd}"),
+        ] {
+            assert_eq!(
+                super::linux_program_name(Some(comm), Some(cmdline)).as_deref(),
+                Some(name)
+            );
+        }
+        assert_eq!(super::linux_program_name(None, Some(b"/usr/bin/x\0")), None);
+        assert_eq!(super::linux_program_name(Some(b"\n"), None), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_programs_of_other_accounts_are_read_with_their_whole_path() {
+        let listed = "    1     0 /sbin/launchd\n  812   501 /Applications/CashPilot Desktop.app/x\n 4711   502 /Applications/CashPilot Desktop.app/Contents/MacOS/CashPilot Desktop\nbroken\n";
+        assert_eq!(
+            super::of_other_accounts(listed, 501),
+            [
+                (1, "/sbin/launchd".to_owned()),
+                (
+                    4711,
+                    "/Applications/CashPilot Desktop.app/Contents/MacOS/CashPilot Desktop"
+                        .to_owned()
+                )
+            ]
+        );
+    }
 
     #[test]
     fn r7_zombie_leader_with_live_threads_is_not_reported_gone() {
