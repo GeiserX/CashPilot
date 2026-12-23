@@ -13,8 +13,8 @@ use cashpilot_desktop_app::{
     SchedulerProvider, ServiceDefinition, ServiceRegistrar, ServiceScope, ServiceTrigger,
     SlugLocker, StartupOptions, UnavailableContainerRuntime, UnavailableLanFence, UpstreamProvider,
     decode_credentials_blob, decrypt_field, encode_credentials_blob, fit_window, get_credentials,
-    image_outdated, logical_pixels, read_log_tail, save_credentials, save_credentials_keeping,
-    shipped_languages,
+    image_outdated, logical_pixels, open_gate, read_log_tail, save_credentials,
+    save_credentials_keeping, shipped_languages,
 };
 use cashpilot_desktop_runtime::crypto::{EncryptedColumn, MasterKey};
 use cashpilot_desktop_runtime::keychain::{ACCOUNT_MASTER_KEY, KEYRING_SERVICE, Secret};
@@ -1166,6 +1166,7 @@ async fn engine_traits_async_fakes_and_cancellation() {
         .deploy(
             &held_pawns,
             &deploy_spec("pawns", "iproyal/pawns-cli:latest", 1),
+            open_gate(),
             &progress_cb,
             cancel.clone(),
         )
@@ -1224,7 +1225,7 @@ async fn engine_traits_async_fakes_and_cancellation() {
         "exited"
     );
     runtime
-        .start(&held_pawns, "pawns", 1, cancel.clone())
+        .start(&held_pawns, "pawns", 1, open_gate(), cancel.clone())
         .await
         .unwrap();
     assert_eq!(
@@ -1236,7 +1237,7 @@ async fn engine_traits_async_fakes_and_cancellation() {
         "running"
     );
     runtime
-        .restart(&held_pawns, "pawns", 1, 10, cancel.clone())
+        .restart(&held_pawns, "pawns", 1, open_gate(), 10, cancel.clone())
         .await
         .unwrap();
     runtime.push_log("pawns", 1, "ready");
@@ -1558,6 +1559,7 @@ async fn p1_07_reentrant_store_and_progress_callbacks_do_not_deadlock() {
             let res = exec.block_on(runtime.deploy(
                 &held_reentrant,
                 &deploy_spec("reentrant", "example/img:1", 1),
+                open_gate(),
                 &cb,
                 CancellationToken::new(),
             ));
@@ -1639,7 +1641,13 @@ async fn p1_08_removal_plan_mirrors_go_rejects_stale_id_and_enforces_critical_co
         },
     ];
     let deployed = rt
-        .deploy(&held_storj, &storj_spec, &|_| {}, cancel.clone())
+        .deploy(
+            &held_storj,
+            &storj_spec,
+            open_gate(),
+            &|_| {},
+            cancel.clone(),
+        )
         .await
         .unwrap();
 
@@ -2470,6 +2478,7 @@ async fn freeze_held_slug_and_bound_session_contract() {
         .deploy(
             &wrong_slug,
             &deploy_spec("pawns", "iproyal/pawns-cli:latest", 1),
+            open_gate(),
             &|_| {},
             cancel.clone(),
         )
@@ -2481,6 +2490,7 @@ async fn freeze_held_slug_and_bound_session_contract() {
     rt.deploy(
         &held_pawns,
         &deploy_spec("pawns", "iproyal/pawns-cli:latest", 1),
+        open_gate(),
         &|_| {},
         cancel.clone(),
     )
@@ -2489,6 +2499,7 @@ async fn freeze_held_slug_and_bound_session_contract() {
     rt.deploy(
         &held_pawns,
         &deploy_spec("pawns", "iproyal/pawns-cli:latest", 2),
+        open_gate(),
         &|_| {},
         cancel.clone(),
     )
@@ -2542,6 +2553,7 @@ async fn freeze_held_slug_and_bound_session_contract() {
         .deploy(
             &held_pawns,
             &deploy_spec("pawns", "iproyal/pawns-cli:latest", 1),
+            open_gate(),
             &|_| {},
             cancel,
         )

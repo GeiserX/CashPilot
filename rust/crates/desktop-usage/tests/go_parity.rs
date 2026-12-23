@@ -7,7 +7,8 @@ use cashpilot_desktop_app::{
     ContainerEvent, ContainerInfo, ContainerRuntime, ContainerStats, DeploySpec, DesktopApp,
     Engines, FakeCatalogProvider, FakeContainerRuntime, FakeFirewall, FakeKeychain, FakeLanFence,
     FakePairingEnroller, FakeSchedulerProvider, FakeServiceRegistrar, FakeUpstreamProvider,
-    HeldSlug, RecordingEventSink, RemovalPlan, RemoveOptions, RuntimeStatus, StartupOptions,
+    HeldSlug, RecordingEventSink, RemovalPlan, RemoveOptions, RuntimeStatus, StartGate,
+    StartupOptions,
 };
 use cashpilot_desktop_usage::{
     ExtraUnitsReader, StallHook, USAGE_RETENTION_SECS, USAGE_SAMPLE_INTERVAL, UsageBaseline,
@@ -73,10 +74,11 @@ impl ContainerRuntime for StatsRuntime {
         &'a self,
         held: &'a HeldSlug,
         spec: &'a DeploySpec,
+        gate: StartGate<'a>,
         progress: &'a (dyn Fn(&str) + Send + Sync),
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<ContainerInfo, ContainerError>> {
-        self.inner.deploy(held, spec, progress, cancel)
+        self.inner.deploy(held, spec, gate, progress, cancel)
     }
     fn inspect<'a>(
         &'a self,
@@ -162,9 +164,10 @@ impl ContainerRuntime for StatsRuntime {
         held: &'a HeldSlug,
         slug: &'a str,
         instance: u32,
+        gate: StartGate<'a>,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), ContainerError>> {
-        self.inner.start(held, slug, instance, cancel)
+        self.inner.start(held, slug, instance, gate, cancel)
     }
     fn stop<'a>(
         &'a self,
@@ -181,11 +184,12 @@ impl ContainerRuntime for StatsRuntime {
         held: &'a HeldSlug,
         slug: &'a str,
         instance: u32,
+        gate: StartGate<'a>,
         timeout_secs: u32,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), ContainerError>> {
         self.inner
-            .restart(held, slug, instance, timeout_secs, cancel)
+            .restart(held, slug, instance, gate, timeout_secs, cancel)
     }
     fn remove<'a>(
         &'a self,

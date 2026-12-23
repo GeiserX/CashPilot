@@ -2,7 +2,7 @@
 
 use bytes::Bytes;
 use cashpilot_catalog::Catalog;
-use cashpilot_desktop_app::SlugLocker;
+use cashpilot_desktop_app::{DirectStart, RouteError, SlugLocker};
 use cashpilot_desktop_health::{
     CatalogServiceLookup, CopyRestarter, CopyWindowReader, DirectCopy, DockerHealthAdapter,
     LogReader, MAX_LAST_RUN_LOG_BYTES, RestartPolicy, Restarter, RunLogReader, ServiceLookup,
@@ -74,8 +74,20 @@ impl TestRestartPolicy {
     }
 }
 
+impl DirectStart for TestRestartPolicy {
+    fn direct_start_allowed(&self, _: &str, _: Option<i64>) -> Result<(), RouteError> {
+        match self.direct_err.lock().unwrap().clone() {
+            Some(message) => Err(RouteError {
+                code: "proxied_only",
+                message,
+            }),
+            None => Ok(()),
+        }
+    }
+}
+
 impl RestartPolicy for TestRestartPolicy {
-    fn direct_start_allowed(&self, copy: &DirectCopy<'_>) -> Result<(), String> {
+    fn behind_its_filter(&self, copy: &DirectCopy<'_>) -> Result<(), String> {
         let filtered = self.filtered.lock().unwrap().clone();
         let gated = copy.labels.get("cashpilot.fence-gated");
         if let Some(id) = filtered.filter(|_| gated.is_some_and(|v| v == "true")) {
@@ -84,10 +96,7 @@ impl RestartPolicy for TestRestartPolicy {
                 return Err("not on the filtered network".to_owned());
             }
         }
-        match self.direct_err.lock().unwrap().clone() {
-            Some(e) => Err(e),
-            None => Ok(()),
-        }
+        Ok(())
     }
     fn proxied_restart_allowed(&self, _slug: &str, _proxy_id: i64) -> Result<(), String> {
         match self.proxied_err.lock().unwrap().clone() {

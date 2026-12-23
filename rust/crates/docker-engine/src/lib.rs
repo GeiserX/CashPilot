@@ -60,7 +60,7 @@ pub use wallet::{
 use cashpilot_desktop_app::{
     BoundContainerSession, BoxFuture, ContainerDetails, ContainerError, ContainerEvent,
     ContainerInfo, ContainerRuntime, ContainerStats, DeploySpec, HeldSlug, RemovalPlan,
-    RemoveOptions, RuntimeStatus,
+    RemoveOptions, RuntimeStatus, StartGate,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -319,6 +319,7 @@ impl ContainerRuntime for DockerEngine {
         &'a self,
         held: &'a HeldSlug,
         spec: &'a DeploySpec,
+        gate: StartGate<'a>,
         progress: &'a (dyn Fn(&str) + Send + Sync),
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<ContainerInfo, ContainerError>> {
@@ -329,6 +330,7 @@ impl ContainerRuntime for DockerEngine {
             let ctx = DeployContext {
                 settling: &self.settling,
                 timing: &self.timing,
+                gate,
                 cancel: &cancel,
             };
             let res = api::deploy_container(&session, spec, progress, ctx).await;
@@ -460,6 +462,7 @@ impl ContainerRuntime for DockerEngine {
         held: &'a HeldSlug,
         slug: &'a str,
         instance: u32,
+        gate: StartGate<'a>,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), ContainerError>> {
         Box::pin(async move {
@@ -470,7 +473,7 @@ impl ContainerRuntime for DockerEngine {
             // while the session opens or the start runs sends no further request.
             let res = api::cancellable(
                 &cancel,
-                api::start_managed_container(&session, slug, instance),
+                api::start_managed_container(&session, slug, instance, gate),
             )
             .await;
             session.close().await;
@@ -506,6 +509,7 @@ impl ContainerRuntime for DockerEngine {
         held: &'a HeldSlug,
         slug: &'a str,
         instance: u32,
+        gate: StartGate<'a>,
         timeout_secs: u32,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), ContainerError>> {
@@ -516,7 +520,7 @@ impl ContainerRuntime for DockerEngine {
             // Go passes ctx into each engine call of Restart (runtime.go:943-957).
             let res = api::cancellable(
                 &cancel,
-                api::restart_managed_container(&session, slug, instance, timeout_secs),
+                api::restart_managed_container(&session, slug, instance, gate, timeout_secs),
             )
             .await;
             session.close().await;
@@ -600,7 +604,7 @@ impl ContainerRuntime for DockerEngine {
 mod tests {
     use super::*;
     use bytes::Bytes;
-    use cashpilot_desktop_app::SlugLocker;
+    use cashpilot_desktop_app::{FakeDirectStart, SlugLocker, open_gate};
     use http::{Method, StatusCode};
     use http_body_util::{BodyExt, Full};
     use hyper::service::service_fn;
@@ -684,6 +688,13 @@ mod tests {
         logs_drop_once: bool,
         /// Every archive read answers these bytes.
         raw_archive: Option<Vec<u8>>,
+        /// When a request whose `METHOD path` contains this arrives, this computer stops
+        /// allowing direct starts.
+        refuse_from: Option<(String, Arc<FakeDirectStart>)>,
+        /// The same, from the first request after `close_once` closed the connection.
+        refuse_once_closed: Option<Arc<FakeDirectStart>>,
+        /// The next answer to a GET whose path contains this is over the 32 MiB limit (once).
+        huge_once: Option<String>,
     }
 
     fn mock_image_id(g: &MockDaemonState) -> String {
@@ -729,6 +740,11 @@ mod tests {
                                     let held = {
                                         let mut g = st.lock().unwrap();
                                         g.requests.push(line.clone());
+                                        if let Some((pat, direct)) = &g.refuse_from
+                                            && line.contains(pat.as_str())
+                                        {
+                                            direct.refuse("proxied_only");
+                                        }
                                         g.hold
                                             .clone()
                                             .filter(|(pat, _)| line.contains(pat.as_str()))
@@ -775,9 +791,18 @@ mod tests {
                                     }
                                     let cut = {
                                         let mut g = st.lock().unwrap();
+                                        if g.huge_once.as_deref().is_some_and(|p| line.contains(p))
+                                        {
+                                            g.huge_once = None;
+                                            *resp.body_mut() =
+                                                Full::new(Bytes::from(vec![b' '; (32 << 20) + 1]));
+                                        }
                                         if g.close_once.as_deref().is_some_and(|p| line.contains(p))
                                         {
                                             g.close_once = None;
+                                            if let Some(direct) = g.refuse_once_closed.take() {
+                                                g.refuse_from = Some((String::new(), direct));
+                                            }
                                             resp.headers_mut().insert(
                                                 hyper::header::CONNECTION,
                                                 hyper::header::HeaderValue::from_static("close"),
@@ -1227,7 +1252,7 @@ mod tests {
         spec.instance = 1;
 
         let info = engine
-            .deploy(&held, &spec, &|_| {}, cancel.clone())
+            .deploy(&held, &spec, open_gate(), &|_| {}, cancel.clone())
             .await
             .unwrap();
         assert_eq!(info.status, "running");
@@ -1390,7 +1415,7 @@ mod tests {
         hg_spec.slug = "honeygain".to_owned();
         hg_spec.image = "honeygain/honeygain:latest".to_owned();
         let err = engine
-            .deploy(&held_hg, &hg_spec, &|_| {}, cancel.clone())
+            .deploy(&held_hg, &hg_spec, open_gate(), &|_| {}, cancel.clone())
             .await
             .unwrap_err();
         assert!(matches!(err, ContainerError::Conflict(_)));
@@ -1402,7 +1427,7 @@ mod tests {
         bad_dev.devices = vec!["/dev/sda:/dev/sda".to_owned()];
         assert!(
             engine
-                .deploy(&held_pawns, &bad_dev, &|_| {}, cancel.clone())
+                .deploy(&held_pawns, &bad_dev, open_gate(), &|_| {}, cancel.clone())
                 .await
                 .is_err()
         );
@@ -1413,7 +1438,13 @@ mod tests {
         pawns_spec.slug = "pawns".to_owned();
         pawns_spec.image = "iproyal/pawns-cli:latest".to_owned();
         let pull_err = engine
-            .deploy(&held_pawns, &pawns_spec, &|_| {}, cancel.clone())
+            .deploy(
+                &held_pawns,
+                &pawns_spec,
+                open_gate(),
+                &|_| {},
+                cancel.clone(),
+            )
             .await
             .unwrap_err();
         assert!(pull_err.to_string().contains("toomanyrequests"));
@@ -1422,7 +1453,13 @@ mod tests {
         // M5: Failed create rolls back set-aside Go primary container and restarts it
         state.lock().unwrap().fail_create = true;
         let create_err = engine
-            .deploy(&held_pawns, &pawns_spec, &|_| {}, cancel.clone())
+            .deploy(
+                &held_pawns,
+                &pawns_spec,
+                open_gate(),
+                &|_| {},
+                cancel.clone(),
+            )
             .await
             .unwrap_err();
         assert!(create_err.to_string().contains("injected create failure"));
@@ -1437,7 +1474,13 @@ mod tests {
             .labels
             .insert(LABEL_MEM_LIMIT_HINT.to_owned(), "512m".to_owned());
         engine
-            .deploy(&held_pawns, &pawns_spec, &|_| {}, cancel.clone())
+            .deploy(
+                &held_pawns,
+                &pawns_spec,
+                open_gate(),
+                &|_| {},
+                cancel.clone(),
+            )
             .await
             .unwrap();
         {
@@ -1457,7 +1500,13 @@ mod tests {
         copy2_spec.image = "iproyal/pawns-cli:latest".to_owned();
         copy2_spec.instance = 2;
         engine
-            .deploy(&held_pawns, &copy2_spec, &|_| {}, cancel.clone())
+            .deploy(
+                &held_pawns,
+                &copy2_spec,
+                open_gate(),
+                &|_| {},
+                cancel.clone(),
+            )
             .await
             .unwrap();
         sess.remove_copy(
@@ -1494,7 +1543,7 @@ mod tests {
         spec.image = "iproyal/pawns-cli:latest".to_owned();
         spec.instance = instance;
         engine
-            .deploy(held, &spec, &|_| {}, cancel.clone())
+            .deploy(held, &spec, open_gate(), &|_| {}, cancel.clone())
             .await
             .unwrap();
         engine.open_session(cancel).await.unwrap()
@@ -2126,7 +2175,13 @@ mod tests {
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         let err = engine
-            .deploy(&held, &update_spec(), &|_| {}, CancellationToken::new())
+            .deploy(
+                &held,
+                &update_spec(),
+                open_gate(),
+                &|_| {},
+                CancellationToken::new(),
+            )
             .await
             .unwrap_err();
         assert!(is_image_update_undone(&err), "{err}");
@@ -2177,7 +2232,7 @@ mod tests {
         };
         let err = tokio::time::timeout(
             std::time::Duration::from_secs(15),
-            engine.deploy(&held, &update_spec(), &|_| {}, cancel.clone()),
+            engine.deploy(&held, &update_spec(), open_gate(), &|_| {}, cancel.clone()),
         )
         .await
         .expect("a cancel must abort the held pull")
@@ -2214,7 +2269,13 @@ mod tests {
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         let err = engine
-            .deploy(&held, &update_spec(), &|_| {}, CancellationToken::new())
+            .deploy(
+                &held,
+                &update_spec(),
+                open_gate(),
+                &|_| {},
+                CancellationToken::new(),
+            )
             .await
             .unwrap_err();
         assert!(is_image_update_undone(&err), "{err}");
@@ -2264,7 +2325,7 @@ mod tests {
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         let err = engine
-            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new())
             .await
             .unwrap_err();
         assert!(is_image_update_undone(&err), "{err}");
@@ -2308,7 +2369,7 @@ mod tests {
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         let err = tokio::time::timeout(
             std::time::Duration::from_secs(20),
-            engine.deploy(&held, &spec, &|_| {}, CancellationToken::new()),
+            engine.deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new()),
         )
         .await
         .expect("the rollback must not wait on the cut-off look")
@@ -2358,7 +2419,7 @@ mod tests {
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         let err = tokio::time::timeout(
             std::time::Duration::from_secs(20),
-            engine.deploy(&held, &spec, &|_| {}, CancellationToken::new()),
+            engine.deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new()),
         )
         .await
         .expect("the deploy must end")
@@ -2448,7 +2509,7 @@ mod tests {
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         engine
-            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new())
             .await
             .unwrap();
         let g = state.lock().unwrap();
@@ -2492,7 +2553,7 @@ mod tests {
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         engine
-            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new())
             .await
             .unwrap();
         let g = state.lock().unwrap();
@@ -2522,7 +2583,7 @@ mod tests {
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         let err = engine
-            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new())
             .await
             .unwrap_err();
         assert!(
@@ -2550,7 +2611,7 @@ mod tests {
         spec.slug = "pawns".to_owned();
         spec.image = "iproyal/pawns-cli:latest".to_owned();
         engine
-            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new())
             .await
             .unwrap();
         let old_id = state.lock().unwrap().containers["cashpilot-pawns"]["Id"]
@@ -2560,7 +2621,7 @@ mod tests {
 
         state.lock().unwrap().create_lost_reply = true;
         let err = engine
-            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new())
             .await
             .unwrap_err()
             .to_string();
@@ -2590,7 +2651,7 @@ mod tests {
         spec.slug = "pawns".to_owned();
         spec.image = "iproyal/pawns-cli:latest".to_owned();
         engine
-            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new())
             .await
             .unwrap();
         let old_id = state.lock().unwrap().containers["cashpilot-pawns"]["Id"]
@@ -2604,7 +2665,7 @@ mod tests {
             g.close_once = Some("/containers/create".to_owned());
         }
         let err = engine
-            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new())
             .await
             .unwrap_err()
             .to_string();
@@ -2692,7 +2753,7 @@ mod tests {
             let (held, _g) = locker.try_lock("sia-hostd").unwrap();
             let cancel = CancellationToken::new();
             let (res, ()) = tokio::join!(
-                engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+                engine.deploy(&held, &spec, open_gate(), &|_| {}, cancel.clone()),
                 cancel_when_seen(&state, step, &cancel),
             );
             let closed = state.lock().unwrap().close_once.is_none();
@@ -2742,7 +2803,7 @@ mod tests {
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         let cancel = CancellationToken::new();
         let (res, ()) = tokio::join!(
-            engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+            engine.deploy(&held, &spec, open_gate(), &|_| {}, cancel.clone()),
             cancel_when_seen(&state, "/containers/create", &cancel),
         );
         assert_eq!(res.map(|_| ()), Err(ContainerError::Cancelled));
@@ -2790,7 +2851,7 @@ mod tests {
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         let cancel = CancellationToken::new();
         let (res, ()) = tokio::join!(
-            engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+            engine.deploy(&held, &spec, open_gate(), &|_| {}, cancel.clone()),
             cancel_when_seen(&state, "GET /v1.45/containers/cid-0001/json", &cancel),
         );
         let images_deleted = state
@@ -2842,7 +2903,7 @@ mod tests {
             let (held, _g) = locker.try_lock("sia-hostd").unwrap();
             let cancel = CancellationToken::new();
             let (res, ()) = tokio::join!(
-                engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+                engine.deploy(&held, &spec, open_gate(), &|_| {}, cancel.clone()),
                 async {
                     cancel_when_seen(&state, step, &cancel).await;
                     state.lock().unwrap().refuse_connections = true;
@@ -2875,7 +2936,7 @@ mod tests {
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         let res = engine
-            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new())
             .await;
         assert!(res.is_ok(), "{:?}", res.err().map(|e| e.to_string()));
         assert!(
@@ -2922,12 +2983,14 @@ mod tests {
             let cancel = CancellationToken::new();
             let res = if cancelled {
                 let (res, ()) = tokio::join!(
-                    engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+                    engine.deploy(&held, &spec, open_gate(), &|_| {}, cancel.clone()),
                     cancel_when_seen(&state, step, &cancel),
                 );
                 res
             } else {
-                engine.deploy(&held, &spec, &|_| {}, cancel).await
+                engine
+                    .deploy(&held, &spec, open_gate(), &|_| {}, cancel)
+                    .await
             };
             let closed = state.lock().unwrap().close_once.is_none();
             let s = engine.open_engine_session().await.unwrap();
@@ -2935,6 +2998,7 @@ mod tests {
                 &s,
                 "cashpilot-sia-hostd",
                 engine.settling.pending("cashpilot-sia-hostd"),
+                open_gate(),
             )
             .await
             .is_ok();
@@ -2988,7 +3052,7 @@ mod tests {
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         let res = tokio::time::timeout(
             std::time::Duration::from_secs(20),
-            engine.deploy(&held, &spec, &|_| {}, CancellationToken::new()),
+            engine.deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new()),
         )
         .await
         .expect("the deploy must not wait on the cut-off stop");
@@ -3024,7 +3088,7 @@ mod tests {
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         let cancel = CancellationToken::new();
         let (res, ()) = tokio::join!(
-            engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+            engine.deploy(&held, &spec, open_gate(), &|_| {}, cancel.clone()),
             cancel_when_seen(&state, "/stop", &cancel),
         );
         assert_eq!(
@@ -3098,7 +3162,7 @@ mod tests {
             let (held, _g) = locker.try_lock("sia-hostd").unwrap();
             let cancel = CancellationToken::new();
             let (res, ()) = tokio::join!(
-                engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+                engine.deploy(&held, &spec, open_gate(), &|_| {}, cancel.clone()),
                 cancel_when_seen(&state, cancel_on, &cancel),
             );
             assert_eq!(res.map(|_| ()), Err(ContainerError::Cancelled), "{step}");
@@ -3166,7 +3230,7 @@ mod tests {
             let (held, _g) = locker.try_lock("sia-hostd").unwrap();
             let cancel = CancellationToken::new();
             let (res, ()) = tokio::join!(
-                engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+                engine.deploy(&held, &spec, open_gate(), &|_| {}, cancel.clone()),
                 async {
                     cancel_when_seen(&state, held_req, &cancel).await;
                     state.lock().unwrap().refuse_connections = true;
@@ -3176,7 +3240,7 @@ mod tests {
             state.lock().unwrap().refuse_connections = false;
             let pending = engine.settling.pending("cashpilot-sia-hostd");
             let s = engine.open_engine_session().await.unwrap();
-            let note = recover_set_aside(&s, "cashpilot-sia-hostd", pending).await;
+            let note = recover_set_aside(&s, "cashpilot-sia-hostd", pending, open_gate()).await;
             s.close().await;
             got.push((
                 step,
@@ -3227,7 +3291,7 @@ mod tests {
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         let cancel = CancellationToken::new();
         let (res, ()) = tokio::join!(
-            engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+            engine.deploy(&held, &spec, open_gate(), &|_| {}, cancel.clone()),
             cancel_when_seen(&state, "cid-0001/start", &cancel),
         );
         match res {
@@ -3245,6 +3309,7 @@ mod tests {
             &s,
             "cashpilot-sia-hostd",
             engine.settling.pending("cashpilot-sia-hostd"),
+            open_gate(),
         )
         .await;
         s.close().await;
@@ -3285,7 +3350,7 @@ mod tests {
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         let cancel = CancellationToken::new();
         let (res, ()) = tokio::join!(
-            engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+            engine.deploy(&held, &spec, open_gate(), &|_| {}, cancel.clone()),
             cancel_when_seen(&state, "cid-0001/start", &cancel),
         );
         match res {
@@ -3307,6 +3372,7 @@ mod tests {
             &s,
             "cashpilot-sia-hostd",
             engine.settling.pending("cashpilot-sia-hostd"),
+            open_gate(),
         )
         .await;
         s.close().await;
@@ -3351,7 +3417,7 @@ mod tests {
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         let cancel = CancellationToken::new();
-        let deploy = engine.deploy(&held, &spec, &|_| {}, cancel.clone());
+        let deploy = engine.deploy(&held, &spec, open_gate(), &|_| {}, cancel.clone());
         let watch = async {
             for _ in 0..100 {
                 if requests_with(&state, "cid-0001/start") > 0 {
@@ -3370,6 +3436,7 @@ mod tests {
             &s,
             "cashpilot-sia-hostd",
             engine.settling.pending("cashpilot-sia-hostd"),
+            open_gate(),
         )
         .await;
         s.close().await;
@@ -3458,9 +3525,17 @@ mod tests {
             let cancel = CancellationToken::new();
             let call = async {
                 match op {
-                    "/start" => engine.start(&held, "pawns", 1, cancel.clone()).await,
+                    "/start" => {
+                        engine
+                            .start(&held, "pawns", 1, open_gate(), cancel.clone())
+                            .await
+                    }
                     "/stop" => engine.stop(&held, "pawns", 1, 10, cancel.clone()).await,
-                    _ => engine.restart(&held, "pawns", 1, 10, cancel.clone()).await,
+                    _ => {
+                        engine
+                            .restart(&held, "pawns", 1, open_gate(), 10, cancel.clone())
+                            .await
+                    }
                 }
             };
             let (res, ()) = tokio::join!(call, cancel_when_seen(&state, "/_ping", &cancel));
@@ -3494,7 +3569,7 @@ mod tests {
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         let res = tokio::time::timeout(
             std::time::Duration::from_secs(20),
-            engine.deploy(&held, &spec, &|_| {}, CancellationToken::new()),
+            engine.deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new()),
         )
         .await
         .expect("the deploy must not wait on the cut-off stop");
@@ -3541,7 +3616,7 @@ mod tests {
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         let err = tokio::time::timeout(
             std::time::Duration::from_secs(20),
-            engine.deploy(&held, &spec, &|_| {}, CancellationToken::new()),
+            engine.deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new()),
         )
         .await
         .expect("the deploy must not wait on the cut-off rename")
@@ -3583,7 +3658,7 @@ mod tests {
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         let err = tokio::time::timeout(
             std::time::Duration::from_secs(20),
-            engine.deploy(&held, &spec, &|_| {}, CancellationToken::new()),
+            engine.deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new()),
         )
         .await
         .expect("the deploy must not wait on the cut-off create")
@@ -3637,7 +3712,7 @@ mod tests {
             let locker = SlugLocker::new();
             let (held, _g) = locker.try_lock("sia-hostd").unwrap();
             let err = engine
-                .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+                .deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new())
                 .await
                 .unwrap_err()
                 .to_string();
@@ -3674,7 +3749,7 @@ mod tests {
         macro_rules! deploy_err {
             () => {
                 engine
-                    .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+                    .deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new())
                     .await
                     .unwrap_err()
                     .to_string()
@@ -3746,7 +3821,7 @@ mod tests {
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         let err = engine
-            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new())
             .await
             .unwrap_err();
         assert!(err.to_string().contains("moved to another build"), "{err}");
@@ -3768,7 +3843,13 @@ mod tests {
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         let err = engine
-            .deploy(&held, &update_spec(), &|_| {}, CancellationToken::new())
+            .deploy(
+                &held,
+                &update_spec(),
+                open_gate(),
+                &|_| {},
+                CancellationToken::new(),
+            )
             .await
             .unwrap_err();
         assert!(err.to_string().contains("is not running"), "{err}");
@@ -3805,7 +3886,7 @@ mod tests {
         let session = engine.open_engine_session().await.unwrap();
 
         seed(&state);
-        let note = recover_set_aside(&session, "cashpilot-sia-hostd", true)
+        let note = recover_set_aside(&session, "cashpilot-sia-hostd", true, open_gate())
             .await
             .unwrap();
         assert!(note.contains("Undid the update"), "{note}");
@@ -3820,7 +3901,7 @@ mod tests {
         }
 
         seed(&state);
-        let note = recover_set_aside(&session, "cashpilot-sia-hostd", false)
+        let note = recover_set_aside(&session, "cashpilot-sia-hostd", false, open_gate())
             .await
             .unwrap();
         assert!(note.contains("Removed"), "{note}");
@@ -3860,7 +3941,7 @@ mod tests {
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         engine
-            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new())
             .await
             .unwrap_err();
         assert_eq!(
@@ -3925,7 +4006,7 @@ mod tests {
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         let err = engine
-            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new())
             .await
             .unwrap_err();
         assert!(
@@ -3951,7 +4032,7 @@ mod tests {
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         engine
-            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new())
             .await
             .unwrap();
         assert_eq!(
@@ -4066,7 +4147,7 @@ mod tests {
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         engine
-            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new())
             .await
             .unwrap();
         let g = state.lock().unwrap();
@@ -4100,6 +4181,7 @@ mod tests {
             .deploy(
                 &held,
                 &sia_wallet_spec("keep"),
+                open_gate(),
                 &|_| {},
                 CancellationToken::new(),
             )
@@ -4128,7 +4210,7 @@ mod tests {
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         let err = engine
-            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new())
             .await
             .unwrap_err();
         assert!(err.to_string().contains("injected create failure"), "{err}");
@@ -4140,5 +4222,250 @@ mod tests {
         );
         drop(g);
         handle.abort();
+    }
+
+    const SIA: &str = "cashpilot-sia-hostd";
+
+    /// A daemon with the old container of `sia-hostd` running, and a decision that allows
+    /// direct starts so far.
+    async fn direct_mock(
+        old_status: &str,
+    ) -> (
+        DockerEngine,
+        Arc<Mutex<MockDaemonState>>,
+        Arc<FakeDirectStart>,
+        tempfile::TempDir,
+    ) {
+        let (engine, state, _) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        let dir = tempfile::tempdir().unwrap();
+        engine.set_settling_dir(dir.path().to_path_buf());
+        state.lock().unwrap().containers.insert(
+            SIA.to_owned(),
+            desktop_container("old-1", SIA, "sha256:old", old_status),
+        );
+        (engine, state, Arc::new(FakeDirectStart::default()), dir)
+    }
+
+    fn direct_spec(instance: u32) -> DeploySpec {
+        let mut spec = update_spec();
+        spec.settle_seconds = 0;
+        spec.instance = instance;
+        spec
+    }
+
+    async fn deploy_gated(
+        engine: &DockerEngine,
+        spec: &DeploySpec,
+        gate: StartGate<'_>,
+    ) -> Result<ContainerInfo, ContainerError> {
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        engine
+            .deploy(&held, spec, gate, &|_| {}, CancellationToken::new())
+            .await
+    }
+
+    /// The old container alone, under its name, with this status, and no volume deleted.
+    fn assert_only_the_old_one(state: &Arc<Mutex<MockDaemonState>>, status: &str) {
+        let g = state.lock().unwrap();
+        assert_eq!(g.containers.len(), 1, "{:?}", g.requests);
+        assert_eq!(g.containers[SIA]["Id"], json!("old-1"));
+        assert_eq!(g.containers[SIA]["Status"], json!(status));
+        assert!(g.volumes_deleted.is_empty());
+        let deletes = g.requests.iter().filter(|r| r.starts_with("DELETE"));
+        assert!(deletes.clone().all(|r| !r.contains("old-1")), "{deletes:?}");
+    }
+
+    /// A deploy that may not start any more when the pull ends changes nothing.
+    #[tokio::test]
+    async fn a_deploy_refused_during_the_pull_changes_nothing() {
+        for instance in [1, 2] {
+            let (engine, state, direct, _dir) = direct_mock("running").await;
+            state.lock().unwrap().refuse_from = Some(("/images/create".into(), direct.clone()));
+            let err = deploy_gated(&engine, &direct_spec(instance), direct.gate())
+                .await
+                .unwrap_err();
+            assert!(matches!(err, ContainerError::Refused(_)), "{err}");
+            assert_only_the_old_one(&state, "running");
+            for never in ["/stop", "/start", "/rename", "/containers/create"] {
+                assert_eq!(requests_with(&state, never), 0, "copy {instance}: {never}");
+            }
+        }
+    }
+
+    /// The new container is asked for right before its start. Refused there, it goes, and the
+    /// old one, asked for on its own, stays stopped under its name with its volumes.
+    #[tokio::test]
+    async fn a_deploy_refused_before_its_start_leaves_the_old_container_stopped() {
+        let (engine, state, direct, _dir) = direct_mock("running").await;
+        state.lock().unwrap().refuse_from = Some(("/containers/create".into(), direct.clone()));
+        let err = deploy_gated(&engine, &direct_spec(1), direct.gate())
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("kept stopped: not from this IP"), "{err}");
+        assert_only_the_old_one(&state, "exited");
+        assert_eq!(requests_with(&state, "/start"), 0);
+        assert!(!engine.settling.pending(SIA));
+
+        // A later copy, with nothing to put back.
+        let (engine, state, direct, _dir) = direct_mock("running").await;
+        state.lock().unwrap().refuse_from = Some(("/containers/create".into(), direct.clone()));
+        let err = deploy_gated(&engine, &direct_spec(2), direct.gate())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ContainerError::Refused(_)), "{err}");
+        assert_only_the_old_one(&state, "running");
+        assert_eq!(requests_with(&state, "/start"), 0);
+    }
+
+    /// Each way back to the old container asks before it starts it: a stop with no answer
+    /// that can be used, a rename, a create, a start and a check that fail, and an answer
+    /// about the new container over the 32 MiB limit.
+    #[tokio::test]
+    async fn every_rollback_asks_before_it_starts_the_old_container() {
+        type Break = fn(&mut MockDaemonState);
+        let ways: [(&str, &str, Break); 5] = [
+            ("rename", "/rename", |g| g.rename_cut_once = true),
+            ("create", "/containers/create", |g| {
+                g.create_error = Some("no".into());
+            }),
+            ("start", "/cid-0001/start", |g| g.start_cut_once = true),
+            ("check", "/cid-0001/start", |g| {
+                g.exits_image = Some("sha256:new".into());
+            }),
+            ("answer over the limit", "/cid-0001/json", |g| {
+                g.huge_once = Some("/cid-0001/json".into());
+            }),
+        ];
+        for (way, during, break_it) in ways {
+            for refused in [false, true] {
+                let (engine, state, direct, _dir) = direct_mock("running").await;
+                {
+                    let mut g = state.lock().unwrap();
+                    g.image_id = Some("sha256:new".into());
+                    break_it(&mut g);
+                    if refused {
+                        g.refuse_from = Some((during.into(), direct.clone()));
+                    }
+                }
+                let mut spec = update_spec();
+                spec.expect_image = Some("sha256:localdigest".into());
+                let err = deploy_gated(&engine, &spec, direct.gate())
+                    .await
+                    .unwrap_err()
+                    .to_string();
+                let case = format!("{way}, refused {refused}: {err}");
+                if way.contains("limit") {
+                    assert!(err.contains("32 MiB"), "{case}");
+                }
+                assert_eq!(err.contains("is running again"), !refused, "{case}");
+                assert_eq!(err.contains("kept stopped: not from"), refused, "{case}");
+                assert_eq!(
+                    requests_with(&state, "/old-1/start"),
+                    usize::from(!refused),
+                    "{case}"
+                );
+                assert_only_the_old_one(&state, if refused { "exited" } else { "running" });
+                assert!(!engine.settling.pending(SIA), "{case}");
+            }
+        }
+    }
+
+    /// Leaving a route covers the new container. The old one is asked for without it.
+    #[tokio::test]
+    async fn a_rollback_does_not_use_the_consent_to_leave_a_route() {
+        let (engine, state, direct, _dir) = direct_mock("running").await;
+        state.lock().unwrap().start_cut_once = true;
+        let gate = StartGate {
+            leaving: Some(7),
+            ..direct.gate()
+        };
+        deploy_gated(&engine, &direct_spec(1), gate)
+            .await
+            .unwrap_err();
+        let asked: Vec<_> = direct.asked().into_iter().map(|(_, l)| l).collect();
+        assert_eq!(asked, [Some(7), Some(7), None]);
+    }
+
+    /// A deploy that finds an update cut off in its check puts the old container back. Refused
+    /// its start, the undo is complete all the same: the mark goes, so that the next deploy
+    /// does not undo a container it did not make.
+    #[tokio::test]
+    async fn a_refused_recovery_keeps_the_old_container_stopped_and_ends_its_mark() {
+        let (engine, state, direct, _dir) = direct_mock("running").await;
+        {
+            let mut g = state.lock().unwrap();
+            let mut old = g.containers.remove(SIA).unwrap();
+            old["Name"] = json!(format!("/{SIA}-replaced"));
+            old["Status"] = json!("exited");
+            g.containers.insert(format!("{SIA}-replaced"), old);
+            g.containers.insert(
+                SIA.to_owned(),
+                desktop_container("new-1", SIA, "sha256:new", "running"),
+            );
+            g.refuse_from = Some(("/old-1/rename".into(), direct.clone()));
+        }
+        engine.settling.mark(SIA).unwrap();
+        let said = Mutex::new(Vec::new());
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        engine
+            .deploy(
+                &held,
+                &direct_spec(1),
+                direct.gate(),
+                &|line| said.lock().unwrap().push(line.to_owned()),
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap_err();
+        let said = said.into_inner().unwrap().join("\n");
+        assert!(
+            said.contains("It is kept stopped: not from this IP"),
+            "{said}"
+        );
+        assert_only_the_old_one(&state, "exited");
+        assert_eq!(requests_with(&state, "/start"), 0);
+        assert!(!engine.settling.pending(SIA));
+    }
+
+    /// A start and a restart by hand ask right before they are sent. When the engine closed
+    /// the connection before that, the decision is made again for the new one.
+    #[tokio::test]
+    async fn a_start_by_hand_is_decided_on_the_connection_that_carries_it() {
+        for restart in [false, true] {
+            for (reconnects, asked) in [(false, 1), (true, 2)] {
+                let (engine, state, direct, _dir) = direct_mock("exited").await;
+                {
+                    let mut g = state.lock().unwrap();
+                    if reconnects {
+                        g.close_once = Some(format!("/{SIA}/json"));
+                        g.refuse_once_closed = Some(direct.clone());
+                    } else {
+                        g.refuse_from = Some((format!("/{SIA}/json"), direct.clone()));
+                    }
+                }
+                let locker = SlugLocker::new();
+                let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+                let (gate, cancel) = (direct.gate(), CancellationToken::new());
+                let err = if restart {
+                    engine
+                        .restart(&held, "sia-hostd", 1, gate, 10, cancel)
+                        .await
+                } else {
+                    engine.start(&held, "sia-hostd", 1, gate, cancel).await
+                }
+                .unwrap_err();
+                assert!(matches!(err, ContainerError::Refused(_)), "{err}");
+                assert_eq!(direct.asked().len(), asked);
+                assert_eq!(
+                    requests_with(&state, "start"),
+                    0,
+                    "neither start nor restart"
+                );
+            }
+        }
     }
 }

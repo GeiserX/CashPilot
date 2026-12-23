@@ -257,6 +257,8 @@ pub enum ContainerError {
     Cancelled,
     Timeout(String),
     Failed(String),
+    /// The service may not run from this computer's own IP, so nothing was started.
+    Refused(RouteError),
     /// A removed copy left one or more of its own named volumes on disk.
     VolumesLeft(Vec<String>),
 }
@@ -272,6 +274,7 @@ impl fmt::Display for ContainerError {
             Self::Cancelled => f.write_str("container operation cancelled"),
             Self::Timeout(msg) => write!(f, "container operation timed out: {msg}"),
             Self::Failed(msg) => write!(f, "container operation failed: {msg}"),
+            Self::Refused(err) => err.fmt(f),
             Self::VolumesLeft(volumes) => {
                 write!(
                     f,
@@ -504,6 +507,33 @@ pub trait DirectStart: Send + Sync {
     fn direct_start_allowed(&self, slug: &str, leaving: Option<i64>) -> Result<(), RouteError>;
 }
 
+/// What a runtime asks right before it starts a direct container.
+#[derive(Clone, Copy)]
+pub struct StartGate<'a> {
+    pub direct: &'a dyn DirectStart,
+    /// The proxy whose route the user agreed to leave with this deploy.
+    pub leaving: Option<i64>,
+}
+
+impl StartGate<'_> {
+    /// Ask for `slug` now. The answer holds for the start that follows at once, on the same
+    /// connection: after any wait, ask again.
+    pub fn check(&self, slug: &str) -> Result<(), ContainerError> {
+        self.direct
+            .direct_start_allowed(slug, self.leaving)
+            .map_err(ContainerError::Refused)
+    }
+
+    /// The gate for the container a deploy replaces: the user agreed to a new container
+    /// outside the route, not to the return of the old one.
+    pub fn for_the_old_one(self) -> Self {
+        Self {
+            leaving: None,
+            ..self
+        }
+    }
+}
+
 /// Async, cancellable engine trait for Docker / Podman / native earner providers.
 pub trait ContainerRuntime: Send + Sync {
     /// Go `shapeReader.ContainerShapes` (`internal/services/container_drift.go:20-60`):
@@ -528,6 +558,7 @@ pub trait ContainerRuntime: Send + Sync {
         &'a self,
         held: &'a HeldSlug,
         spec: &'a DeploySpec,
+        gate: StartGate<'a>,
         progress: &'a (dyn Fn(&str) + Send + Sync),
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<ContainerInfo, ContainerError>>;
@@ -577,6 +608,7 @@ pub trait ContainerRuntime: Send + Sync {
         held: &'a HeldSlug,
         slug: &'a str,
         instance: u32,
+        gate: StartGate<'a>,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), ContainerError>>;
     fn stop<'a>(
@@ -592,6 +624,7 @@ pub trait ContainerRuntime: Send + Sync {
         held: &'a HeldSlug,
         slug: &'a str,
         instance: u32,
+        gate: StartGate<'a>,
         timeout_secs: u32,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), ContainerError>>;
@@ -653,6 +686,7 @@ impl ContainerRuntime for UnavailableContainerRuntime {
         &'a self,
         _held: &'a HeldSlug,
         _spec: &'a DeploySpec,
+        _gate: StartGate<'a>,
         _progress: &'a (dyn Fn(&str) + Send + Sync),
         _cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<ContainerInfo, ContainerError>> {
@@ -729,6 +763,7 @@ impl ContainerRuntime for UnavailableContainerRuntime {
         _held: &'a HeldSlug,
         _slug: &'a str,
         _instance: u32,
+        _gate: StartGate<'a>,
         _cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), ContainerError>> {
         Box::pin(async { Err(ContainerError::Unavailable("not implemented".to_owned())) })
@@ -750,6 +785,7 @@ impl ContainerRuntime for UnavailableContainerRuntime {
         _held: &'a HeldSlug,
         _slug: &'a str,
         _instance: u32,
+        _gate: StartGate<'a>,
         _timeout_secs: u32,
         _cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), ContainerError>> {
@@ -815,6 +851,60 @@ mod fake {
         calls: Vec<String>,
         /// `None`: the shapes cannot be read.
         shapes: Option<Vec<ContainerShape>>,
+        before_gate: Option<BeforeGate>,
+    }
+
+    type BeforeGate = Arc<dyn Fn(String) -> BoxFuture<'static, ()> + Send + Sync>;
+
+    struct Allowed;
+
+    impl DirectStart for Allowed {
+        fn direct_start_allowed(&self, _: &str, _: Option<i64>) -> Result<(), RouteError> {
+            Ok(())
+        }
+    }
+
+    /// A gate for tests that allows every start.
+    pub fn open_gate() -> StartGate<'static> {
+        StartGate {
+            direct: &Allowed,
+            leaving: None,
+        }
+    }
+
+    /// A [`DirectStart`] for tests: allows every start until it is given a refusal.
+    #[derive(Default)]
+    pub struct FakeDirectStart {
+        refusal: Mutex<Option<RouteError>>,
+        asked: Mutex<Vec<(String, Option<i64>)>>,
+    }
+
+    impl FakeDirectStart {
+        pub fn refuse(&self, code: &'static str) {
+            *self.refusal.lock().unwrap() = Some(RouteError {
+                code,
+                message: format!("not from this IP: {code}"),
+            });
+        }
+
+        /// Each question so far: the service, and the route the user agreed to leave.
+        pub fn asked(&self) -> Vec<(String, Option<i64>)> {
+            self.asked.lock().unwrap().clone()
+        }
+
+        pub fn gate(&self) -> StartGate<'_> {
+            StartGate {
+                direct: self,
+                leaving: None,
+            }
+        }
+    }
+
+    impl DirectStart for FakeDirectStart {
+        fn direct_start_allowed(&self, slug: &str, leaving: Option<i64>) -> Result<(), RouteError> {
+            self.asked.lock().unwrap().push((slug.to_owned(), leaving));
+            self.refusal.lock().unwrap().clone().map_or(Ok(()), Err)
+        }
     }
 
     /// In-memory fake implementation of [`ContainerRuntime`] for tests and Wave 1 crates.
@@ -856,6 +946,28 @@ mod fake {
         /// What `container_shapes` answers; `None` makes it fail.
         pub fn set_shapes(&self, shapes: Option<Vec<ContainerShape>>) {
             self.inner.lock().unwrap().shapes = shapes;
+        }
+
+        /// What happens in a deploy, start or restart before its gate is asked, as during a
+        /// pull. It gets the call as [`Self::calls`] will show it.
+        pub fn set_before_gate(
+            &self,
+            f: impl Fn(String) -> BoxFuture<'static, ()> + Send + Sync + 'static,
+        ) {
+            self.inner.lock().unwrap().before_gate = Some(Arc::new(f));
+        }
+
+        async fn pass_gate(
+            &self,
+            gate: StartGate<'_>,
+            slug: &str,
+            call: String,
+        ) -> Result<(), ContainerError> {
+            let before = self.inner.lock().unwrap().before_gate.clone();
+            if let Some(before) = before {
+                before(call).await;
+            }
+            gate.check(slug)
         }
 
         pub fn set_digests(&self, image: &str, local: Option<String>, remote: Option<String>) {
@@ -942,6 +1054,7 @@ mod fake {
             &'a self,
             held: &'a HeldSlug,
             spec: &'a DeploySpec,
+            gate: StartGate<'a>,
             progress: &'a (dyn Fn(&str) + Send + Sync),
             cancel: CancellationToken,
         ) -> BoxFuture<'a, Result<ContainerInfo, ContainerError>> {
@@ -949,9 +1062,11 @@ mod fake {
                 check_cancel(&cancel)?;
                 held.verify(&spec.slug)?;
                 progress("starting");
-                let mut st = self.inner.lock().unwrap();
                 let inst = normalize_instance(spec.instance);
-                st.calls.push(format!("deploy:{}:{inst}", spec.slug));
+                let call = format!("deploy:{}:{inst}", spec.slug);
+                self.pass_gate(gate, &spec.slug, call.clone()).await?;
+                let mut st = self.inner.lock().unwrap();
+                st.calls.push(call);
                 if let Some(ref err) = st.fail_with {
                     return Err(err.clone());
                 }
@@ -1179,14 +1294,17 @@ mod fake {
             held: &'a HeldSlug,
             slug: &'a str,
             instance: u32,
+            gate: StartGate<'a>,
             cancel: CancellationToken,
         ) -> BoxFuture<'a, Result<(), ContainerError>> {
             Box::pin(async move {
                 check_cancel(&cancel)?;
                 held.verify(slug)?;
-                let mut st = self.inner.lock().unwrap();
                 let inst = normalize_instance(instance);
-                st.calls.push(format!("start:{slug}:{inst}"));
+                let call = format!("start:{slug}:{inst}");
+                self.pass_gate(gate, slug, call.clone()).await?;
+                let mut st = self.inner.lock().unwrap();
+                st.calls.push(call);
                 if let Some(ref err) = st.fail_with {
                     return Err(err.clone());
                 }
@@ -1238,15 +1356,18 @@ mod fake {
             held: &'a HeldSlug,
             slug: &'a str,
             instance: u32,
+            gate: StartGate<'a>,
             _timeout_secs: u32,
             cancel: CancellationToken,
         ) -> BoxFuture<'a, Result<(), ContainerError>> {
             Box::pin(async move {
                 check_cancel(&cancel)?;
                 held.verify(slug)?;
-                let mut st = self.inner.lock().unwrap();
                 let inst = normalize_instance(instance);
-                st.calls.push(format!("restart:{slug}:{inst}"));
+                let call = format!("restart:{slug}:{inst}");
+                self.pass_gate(gate, slug, call.clone()).await?;
+                let mut st = self.inner.lock().unwrap();
+                st.calls.push(call);
                 if let Some(ref err) = st.fail_with {
                     return Err(err.clone());
                 }
@@ -1568,4 +1689,4 @@ mod fake {
 }
 
 #[cfg(any(test, feature = "fakes"))]
-pub use fake::FakeContainerRuntime;
+pub use fake::{FakeContainerRuntime, FakeDirectStart, open_gate};

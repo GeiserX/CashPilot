@@ -38,6 +38,7 @@ pub use preflight::{
 use cashpilot_catalog::Catalog;
 use cashpilot_desktop_app::{
     DeploySpec, DeploymentRecord, DesktopApp, MountSpec, RemovalPlan, RemoveOptions, SlugLocker,
+    StartGate,
 };
 use cashpilot_desktop_runtime::config::{ImageUpdates, load_config};
 use cashpilot_docker_engine::{
@@ -466,11 +467,16 @@ impl ServiceManager {
                 .map_err(|e| e.to_string())?;
         }
 
+        // The engine asks this right before each start. It covers every copy of this deploy.
+        let gate = StartGate {
+            direct: self.app.as_ref(),
+            leaving: left_proxy,
+        };
         let primary = self
             .app
             .engines()
             .runtime
-            .deploy(&held, &spec, &|_| {}, cancel.clone())
+            .deploy(&held, &spec, gate, &|_| {}, cancel.clone())
             .await
             .map_err(|e| {
                 self.app.emit_error("deploy", &e.to_string());
@@ -499,7 +505,7 @@ impl ServiceManager {
             self.app
                 .engines()
                 .runtime
-                .deploy(&held, copy_spec, &|_| {}, cancel.clone())
+                .deploy(&held, copy_spec, gate, &|_| {}, cancel.clone())
                 .await
                 .map_err(|e| e.to_string())?;
         }
@@ -726,9 +732,17 @@ impl ServiceManager {
         } else {
             None
         };
+        let gate = StartGate {
+            direct: self.app.as_ref(),
+            leaving: None,
+        };
         match restart {
-            None => runtime.start(held, slug, instance, cancel).await,
-            Some(timeout) => runtime.restart(held, slug, instance, timeout, cancel).await,
+            None => runtime.start(held, slug, instance, gate, cancel).await,
+            Some(timeout) => {
+                runtime
+                    .restart(held, slug, instance, gate, timeout, cancel)
+                    .await
+            }
         }
         .map_err(|e| e.to_string())
     }
@@ -3287,7 +3301,7 @@ requirements:
         old.slug = "mysterium".to_owned();
         old.image = "mysteriumnetwork/myst:1.0".to_owned();
         h.runtime
-            .deploy(&held, &old, &|_| {}, cancel.clone())
+            .deploy(&held, &old, ct::open_gate(), &|_| {}, cancel.clone())
             .await
             .unwrap();
         h.fence.set_status(active_fence_status());
@@ -3554,6 +3568,7 @@ requirements:
             &'a self,
             held: &'a ct::HeldSlug,
             spec: &'a ct::DeploySpec,
+            gate: ct::StartGate<'a>,
             progress: &'a (dyn Fn(&str) + Send + Sync),
             cancel: CancellationToken,
         ) -> BoxFuture<'a, Result<ct::ContainerInfo, ContainerError>> {
@@ -3571,7 +3586,7 @@ requirements:
                     )))
                 });
             }
-            self.inner.deploy(held, spec, progress, cancel)
+            self.inner.deploy(held, spec, gate, progress, cancel)
         }
         fn inspect<'a>(
             &'a self,
@@ -3635,9 +3650,10 @@ requirements:
             held: &'a ct::HeldSlug,
             slug: &'a str,
             instance: u32,
+            gate: ct::StartGate<'a>,
             cancel: CancellationToken,
         ) -> BoxFuture<'a, Result<(), ContainerError>> {
-            self.inner.start(held, slug, instance, cancel)
+            self.inner.start(held, slug, instance, gate, cancel)
         }
         fn stop<'a>(
             &'a self,
@@ -3654,11 +3670,12 @@ requirements:
             held: &'a ct::HeldSlug,
             slug: &'a str,
             instance: u32,
+            gate: ct::StartGate<'a>,
             timeout_secs: u32,
             cancel: CancellationToken,
         ) -> BoxFuture<'a, Result<(), ContainerError>> {
             self.inner
-                .restart(held, slug, instance, timeout_secs, cancel)
+                .restart(held, slug, instance, gate, timeout_secs, cancel)
         }
         fn remove<'a>(
             &'a self,
@@ -3813,6 +3830,59 @@ requirements:
             err.contains("could not delete volume honeygain-copy2"),
             "{err}"
         );
+    }
+
+    /// Proxy-only saved while a deploy, a start or a restart is under way stops the starts
+    /// that have not happened: the first copy, a later one, and an action by name.
+    #[tokio::test]
+    async fn proxied_only_saved_meanwhile_stops_the_next_start() {
+        let vals = BTreeMap::from([
+            ("HONEYGAIN_EMAIL".to_owned(), "a@example.com".to_owned()),
+            ("HONEYGAIN_PASSWORD".to_owned(), sample("hg")),
+        ]);
+        for during in [
+            "deploy:honeygain:1",
+            "deploy:honeygain:2",
+            "start:honeygain:1",
+            "start:honeygain:2",
+            "restart:honeygain:1",
+        ] {
+            let h = setup_real_catalog_harness();
+            let two = DeployOptions {
+                instances: Some(2),
+                ..DeployOptions::default()
+            };
+            if !during.starts_with("deploy") {
+                h.mgr
+                    .deploy_service("honeygain", &vals, two.clone())
+                    .await
+                    .unwrap();
+            }
+            let app = Arc::clone(&h.app);
+            h.runtime.set_before_gate(move |call| {
+                let app = Arc::clone(&app);
+                Box::pin(async move {
+                    if call == during {
+                        let on = BTreeMap::from([("proxiedOnly".to_owned(), "true".to_owned())]);
+                        app.save_settings(&on).await.unwrap();
+                    }
+                })
+            });
+            let done = match during {
+                "start:honeygain:1" => h.mgr.start_service("honeygain").await,
+                "start:honeygain:2" => h.mgr.start_service_copy("honeygain", 2).await,
+                "restart:honeygain:1" => h.mgr.restart_service("honeygain").await,
+                _ => h
+                    .mgr
+                    .deploy_service("honeygain", &vals, two)
+                    .await
+                    .map(drop),
+            };
+            let err = done.unwrap_err();
+            assert!(err.contains("only through a proxy"), "{during}: {err}");
+            let calls = h.runtime.calls();
+            assert!(!calls.contains(&during.to_owned()), "{during}: {calls:?}");
+        }
     }
 
     /// Go Deploy (services/manager.go:672-678): once the direct primary runs, the route is

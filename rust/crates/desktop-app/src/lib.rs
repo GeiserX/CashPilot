@@ -64,13 +64,14 @@ pub use traits::{
     NoopUpstreamProvider, OsKeychainEngine, PairingEnroller, PairingError, PortMapping,
     RegistrarError, RemovalPlan, RemoveOptions, RouteError, RuntimeStatus, SchedulerProvider,
     ServiceDefinition, ServiceRegistrar, ServiceScope, ServiceStatus, ServiceTrigger, SlugLocker,
-    SlugReleaseGuard, UnavailableContainerRuntime, UnavailableFirewall, UnavailableLanFence,
-    UnavailablePairingEnroller, UnavailableServiceRegistrar, UpstreamProvider,
+    SlugReleaseGuard, StartGate, UnavailableContainerRuntime, UnavailableFirewall,
+    UnavailableLanFence, UnavailablePairingEnroller, UnavailableServiceRegistrar, UpstreamProvider,
 };
 #[cfg(any(test, feature = "fakes"))]
 pub use traits::{
-    FakeCatalogProvider, FakeContainerRuntime, FakeFirewall, FakeKeychain, FakeLanFence,
-    FakePairingEnroller, FakeSchedulerProvider, FakeServiceRegistrar, FakeUpstreamProvider,
+    FakeCatalogProvider, FakeContainerRuntime, FakeDirectStart, FakeFirewall, FakeKeychain,
+    FakeLanFence, FakePairingEnroller, FakeSchedulerProvider, FakeServiceRegistrar,
+    FakeUpstreamProvider, open_gate,
 };
 pub use window_fit::{
     DomReadyPlan, WINDOW_HEIGHT, WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH, WINDOW_WIDTH, WindowFit,

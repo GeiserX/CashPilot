@@ -14,7 +14,7 @@ use crate::windowed::{
     WindowReader,
 };
 use cashpilot_catalog::Catalog;
-use cashpilot_desktop_app::{BoxFuture, DesktopApp, SlugLocker};
+use cashpilot_desktop_app::{BoxFuture, DesktopApp, DirectStart, RouteError, SlugLocker};
 use cashpilot_docker_engine::{
     DockerEngine, EndpointTarget, EngineSession, LABEL_INSTANCE, LABEL_PROXY, LABEL_ROLE,
     LABEL_SERVICE, ROLE_TUNNEL, container_name, demux_docker_logs, is_desktop_container,
@@ -81,12 +81,13 @@ pub struct DirectCopy<'a> {
 
 /// Policy gate checked under the slug lock before an automatic health restart
 /// (`internal/services/auto_restart.go:254-301`, `manager.go:816-841`, `routes.go:105-111`).
-pub trait RestartPolicy: Send + Sync {
-    /// Whether a direct (primary or numbered copy) restart of `copy` is allowed
-    /// (not routed through a proxy, not held by `CASHPILOT_PROXIED_ONLY`, direct start allowed,
-    /// and a copy that needs the network filter is on the filtered network and no other).
-    /// Asked right before the restart is sent, so it reads the settings as they are now.
-    fn direct_start_allowed(&self, copy: &DirectCopy<'_>) -> Result<(), String>;
+///
+/// Whether a direct copy may run from this computer's own IP is the decision of
+/// [`DirectStart`], the one that every start takes.
+pub trait RestartPolicy: DirectStart {
+    /// Whether a direct copy that needs the network filter is on the filtered network and no
+    /// other. A copy that does not need it passes.
+    fn behind_its_filter(&self, copy: &DirectCopy<'_>) -> Result<(), String>;
 
     /// Whether a proxied copy `(slug, proxy_id)` is allowed to restart: verifies the proxy
     /// is not over its stored traffic cap and has a proven exit IP.
@@ -98,10 +99,21 @@ pub trait RestartPolicy: Send + Sync {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct FailClosedRestartPolicy;
 
+impl DirectStart for FailClosedRestartPolicy {
+    fn direct_start_allowed(&self, slug: &str, _: Option<i64>) -> Result<(), RouteError> {
+        Err(RouteError {
+            code: "setting_unknown",
+            message: format!(
+                "direct restart policy not configured for {slug}; refusing automatic restart"
+            ),
+        })
+    }
+}
+
 impl RestartPolicy for FailClosedRestartPolicy {
-    fn direct_start_allowed(&self, copy: &DirectCopy<'_>) -> Result<(), String> {
+    fn behind_its_filter(&self, copy: &DirectCopy<'_>) -> Result<(), String> {
         Err(format!(
-            "direct restart policy not configured for {}; refusing automatic restart",
+            "network filter not known for {}; refusing automatic restart",
             copy.slug
         ))
     }
@@ -657,11 +669,14 @@ impl DockerHealthAdapter {
         if self.stopped_since(&copy_stop_key(slug, instance, 0), listed_at) {
             return Ok(false);
         }
-        self.policy.direct_start_allowed(&DirectCopy {
+        self.policy.behind_its_filter(&DirectCopy {
             slug,
             labels: &labels.unwrap_or_default(),
             networks: &networks,
         })?;
+        self.policy
+            .direct_start_allowed(slug, None)
+            .map_err(|e| e.to_string())?;
         Self::restart_id(session, &now.id, &name, grace, cancel).await?;
         Ok(true)
     }

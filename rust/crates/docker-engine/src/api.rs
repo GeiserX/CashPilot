@@ -21,7 +21,7 @@ use crate::wallet::{
 use bytes::Bytes;
 use cashpilot_desktop_app::{
     ContainerDetails, ContainerError, ContainerEvent, ContainerInfo, ContainerStats, DataMount,
-    DeploySpec, MountSpec, RemovalPlan, RemoveOptions,
+    DeploySpec, MountSpec, RemovalPlan, RemoveOptions, StartGate,
 };
 use http::{Method, StatusCode};
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
@@ -1148,11 +1148,14 @@ fn instance_of(labels: &BTreeMap<String, String>) -> u32 {
 /// - a replacement that never started holds it: that one goes, the old one comes back;
 /// - a replacement that started holds it: the old container goes, its volumes stay.
 ///
-/// Anything not ours is left alone. Returns what was done, `""` for nothing.
+/// Anything not ours is left alone. `gate` decides whether the old container may run again:
+/// refused, it stays stopped under its name, with its volumes. Returns what was done, `""`
+/// for nothing.
 pub async fn recover_set_aside(
     session: &EngineSession,
     name: &str,
     unchecked: bool,
+    gate: StartGate<'_>,
 ) -> Result<String, ContainerError> {
     let aside = format!("{name}{SET_ASIDE_SUFFIX}");
     let left = match inspect_raw(session, &aside).await {
@@ -1205,18 +1208,24 @@ pub async fn recover_set_aside(
             .map_err(|e| {
                 ContainerError::Failed(format!("could not put {aside} back as {name}: {e}"))
             })?;
-        if left_labels.get(LABEL_FENCE_GATED).map(String::as_str) != Some("true") {
-            start_container_by_name(session, &left.id)
-                .await
-                .map_err(|e| {
-                    ContainerError::Failed(format!(
-                        "The previous container was put back but could not be started again ({e})"
-                    ))
-                })?;
-        }
-        return Ok(format!(
+        let mut note = format!(
             "Undid the update of {name}, which did not finish, so the previous container is back."
-        ));
+        );
+        if left_labels.get(LABEL_FENCE_GATED).map(String::as_str) != Some("true") {
+            match start_direct(session, gate.for_the_old_one(), slug, &left.id).await {
+                Ok(()) => {}
+                // The undo is complete: the old container is where it belongs, stopped.
+                Err(ContainerError::Refused(why)) => {
+                    note.push_str(&format!(" It is kept stopped: {why}"));
+                }
+                Err(e) => {
+                    return Err(ContainerError::Failed(format!(
+                        "The previous container was put back but could not be started again ({e})"
+                    )));
+                }
+            }
+        }
+        return Ok(note);
     }
     if let Some(held) = &held {
         if !held.state.status.eq_ignore_ascii_case("created") {
@@ -1285,10 +1294,12 @@ pub async fn remove_set_aside(
 
 /// What a deploy needs from its engine beyond the spec: the settling marks and the timing of
 /// a check period.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct DeployContext<'a> {
     pub settling: &'a SettlingMarks,
     pub timing: &'a SettleTiming,
+    /// Asked after the pull and again right before each start of this deploy.
+    pub gate: StartGate<'a>,
     /// The caller's cancellation. Checked between steps: before the wallet write and the
     /// set-aside, after the stop, before the create, after the create, before and after the
     /// start, and between check-period looks. A request already sent always gets its
@@ -1308,14 +1319,22 @@ impl DeployContext<'_> {
 }
 
 /// The container a deploy set aside, and how to put it back.
-struct SetAside {
+struct SetAside<'a> {
     old: ApiInspectResponse,
     was_running: bool,
+    /// The service of the deploy, and what decides whether the old one may run again.
+    slug: &'a str,
+    gate: StartGate<'a>,
 }
 
 /// Put the set-aside container back under `name` and start it if it ran (Go `putBack`,
 /// `setaside.go:267-296`). Returns what became of it.
-async fn put_back(session: &EngineSession, aside: &SetAside, gated: bool, name: &str) -> String {
+async fn put_back(
+    session: &EngineSession,
+    aside: &SetAside<'_>,
+    gated: bool,
+    name: &str,
+) -> String {
     let set_aside_name = format!("{name}{SET_ASIDE_SUFFIX}");
     let now = match inspect_raw(session, &aside.old.id).await {
         Ok(now) => now,
@@ -1351,8 +1370,11 @@ async fn put_back(session: &EngineSession, aside: &SetAside, gated: bool, name: 
             );
         }
     }
-    match start_container_by_name(session, &aside.old.id).await {
+    match start_direct(session, aside.gate, aside.slug, &aside.old.id).await {
         Ok(()) => "The previous container was put back and is running again".to_owned(),
+        Err(ContainerError::Refused(why)) => {
+            format!("The previous container was put back and is kept stopped: {why}")
+        }
         Err(err) => {
             format!("The previous container was put back but could not be started again ({err})")
         }
@@ -1395,7 +1417,7 @@ async fn roll_back(
     session: &EngineSession,
     err: ContainerError,
     created_id: Option<&str>,
-    aside: Option<&SetAside>,
+    aside: Option<&SetAside<'_>>,
     gated: bool,
     name: &str,
 ) -> ContainerError {
@@ -1634,9 +1656,11 @@ pub async fn deploy_container(
     let own_init = disable_init || brings_own_init(&img_ep, &img_cmd, &entrypoint, &spec.command);
 
     ctx.check_cancel()?;
+    // The pull can take minutes: a deploy that may not start any more changes nothing.
+    ctx.gate.check(&spec.slug)?;
     // 6. Settle a leftover `<name>-replaced` from a deploy that did not finish, an image
     //    update cut off in its check period included (N7; Go runtime.go:497-506, setaside.go).
-    let note = recover_set_aside(session, &name, ctx.settling.pending(&name)).await?;
+    let note = recover_set_aside(session, &name, ctx.settling.pending(&name), ctx.gate).await?;
     let _ = ctx.settling.clear(&name);
     if !note.is_empty() {
         progress(&note);
@@ -1972,6 +1996,8 @@ async fn replace_container(
         let aside = SetAside {
             old: ex,
             was_running,
+            slug: &spec.slug,
+            gate: ctx.gate.for_the_old_one(),
         };
         if was_running
             && let Err(stop_err) = stop_container_by_name(session, &aside.old.id, stop_secs).await
@@ -2200,7 +2226,7 @@ async fn replace_container(
     }
     progress(&format!("Starting {name}"));
     let since = unix_now() - 1;
-    if let Err(err) = start_container_by_name(session, &created_id).await {
+    if let Err(err) = start_direct(session, ctx.gate, &spec.slug, &created_id).await {
         // Go runtime.go:724: a GPU error at start says what to do.
         let err = roll_back(
             session,
@@ -2314,7 +2340,7 @@ async fn undo_cancelled(
     session: &EngineSession,
     settling: &SettlingMarks,
     created_id: Option<&str>,
-    aside: Option<&SetAside>,
+    aside: Option<&SetAside<'_>>,
     gated: bool,
     name: &str,
 ) -> ContainerError {
@@ -2357,7 +2383,7 @@ async fn clear_mark_unless_aside_remains(
     session: &EngineSession,
     settling: &SettlingMarks,
     name: &str,
-    aside: Option<&SetAside>,
+    aside: Option<&SetAside<'_>>,
 ) -> bool {
     let Some(aside) = aside else {
         let _ = settling.clear(name);
@@ -2385,6 +2411,42 @@ pub async fn start_container_by_name(
     check_status(&resp, &format!("start {id_or_name}"))
 }
 
+/// Start the direct container `id_or_name` of `slug`, if `gate` allows it now.
+async fn start_direct(
+    session: &EngineSession,
+    gate: StartGate<'_>,
+    slug: &str,
+    id_or_name: &str,
+) -> Result<(), ContainerError> {
+    let path = format!("/containers/{}/start", encode_seg(id_or_name));
+    let resp = send_decided(session, gate, slug, &path, DEFAULT_REQUEST_TIMEOUT).await?;
+    check_status(&resp, &format!("start {id_or_name}"))
+}
+
+/// Send a start or restart that `gate` allows. The decision comes last, and it holds for the
+/// connection it was made on: when the engine closed that one, nothing was sent, and the
+/// decision is made again for the new connection.
+async fn send_decided(
+    session: &EngineSession,
+    gate: StartGate<'_>,
+    slug: &str,
+    path: &str,
+    timeout: Duration,
+) -> Result<HttpResponse, ContainerError> {
+    gate.check(slug)?;
+    match session.request_here(Method::POST, path, timeout).await {
+        Err(TransportError::Closed(msg)) => {
+            session.reopen(msg).await.map_err(map_transport_err)?;
+            gate.check(slug)?;
+            session
+                .request_here(Method::POST, path, timeout)
+                .await
+                .map_err(map_transport_err)
+        }
+        sent => sent.map_err(map_transport_err),
+    }
+}
+
 pub async fn stop_container_by_name(
     session: &EngineSession,
     id_or_name: &str,
@@ -2404,27 +2466,6 @@ pub async fn stop_container_by_name(
         .await
         .map_err(map_transport_err)?;
     check_status(&resp, &format!("stop {id_or_name}"))
-}
-
-pub async fn restart_container_by_name(
-    session: &EngineSession,
-    id_or_name: &str,
-    timeout_secs: u32,
-) -> Result<(), ContainerError> {
-    let path = if timeout_secs > 0 {
-        format!(
-            "/containers/{}/restart?t={timeout_secs}",
-            encode_seg(id_or_name)
-        )
-    } else {
-        format!("/containers/{}/restart", encode_seg(id_or_name))
-    };
-    let req_timeout = DEFAULT_REQUEST_TIMEOUT + Duration::from_secs(u64::from(timeout_secs));
-    let resp = session
-        .request(Method::POST, &path, None, None, req_timeout)
-        .await
-        .map_err(map_transport_err)?;
-    check_status(&resp, &format!("restart {id_or_name}"))
 }
 
 pub async fn remove_container_by_name(
@@ -2454,11 +2495,12 @@ pub async fn start_managed_container(
     session: &EngineSession,
     slug: &str,
     instance: u32,
+    gate: StartGate<'_>,
 ) -> Result<(), ContainerError> {
     let name = container_name(slug, instance);
     let raw = inspect_raw(session, &name).await?;
     check_desktop_owned(&name, &raw.config.labels)?;
-    start_container_by_name(session, &name).await
+    start_direct(session, gate, slug, &name).await
 }
 
 /// Stop a container only if it is owned by CashPilot Desktop (N6, Go `desktop_containers.go:73-82`).
@@ -2479,12 +2521,21 @@ pub async fn restart_managed_container(
     session: &EngineSession,
     slug: &str,
     instance: u32,
+    gate: StartGate<'_>,
     timeout_secs: u32,
 ) -> Result<(), ContainerError> {
     let name = container_name(slug, instance);
     let raw = inspect_raw(session, &name).await?;
     check_desktop_owned(&name, &raw.config.labels)?;
-    restart_container_by_name(session, &name, timeout_secs).await
+    let grace = if timeout_secs > 0 {
+        format!("?t={timeout_secs}")
+    } else {
+        String::new()
+    };
+    let path = format!("/containers/{}/restart{grace}", encode_seg(&name));
+    let req_timeout = DEFAULT_REQUEST_TIMEOUT + Duration::from_secs(u64::from(timeout_secs));
+    let resp = send_decided(session, gate, slug, &path, req_timeout).await?;
+    check_status(&resp, &format!("restart {name}"))
 }
 
 pub async fn remove_volume(
