@@ -2536,3 +2536,75 @@ async fn routed_deploy_releases_route_mark_when_deadline_expires_while_waiting_f
     );
     srv.abort();
 }
+
+#[tokio::test]
+async fn heartbeat_marks_routed_proxied_entries_and_reports_routes_read_false_on_broken_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+    let app = build_worker_router_with_state(state.clone());
+
+    // Deploy a proxied copy on proxy 7 and record honeygain -> 7 in `.routed`.
+    let (st, b) = send(
+        &app,
+        Method::POST,
+        "/api/proxied/honeygain/7/deploy",
+        Some(json!({
+            "earner": {"image": "honeygain/honeygain:latest"},
+            "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
+            "acknowledged": ["account_risk"]
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    std::fs::write(dir.path().join(".routed"), r#"{"honeygain": 7}"#).unwrap();
+
+    // 1. Matching slug + proxy_id gets `routed: true` and `routes_read: true`.
+    let hb = heartbeat::build_heartbeat_payload_arc(&state, vec![], true, true, None, None).await;
+    assert_eq!(hb["system_info"]["routes_read"], json!(true));
+    let rows = hb["system_info"]["proxied"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        rows[0].get("routed"),
+        Some(&json!(true)),
+        "routed proxied entry must have routed=true: {}",
+        rows[0]
+    );
+
+    // 2. Non-matching proxy_id in `.routed` does not set `routed: true`.
+    std::fs::write(dir.path().join(".routed"), r#"{"honeygain": 99}"#).unwrap();
+    let hb_other =
+        heartbeat::build_heartbeat_payload_arc(&state, vec![], true, true, None, None).await;
+    assert_eq!(hb_other["system_info"]["routes_read"], json!(true));
+    assert!(
+        hb_other["system_info"]["proxied"][0].get("routed").is_none(),
+        "copy on non-routed proxy_id must not have routed=true"
+    );
+
+    // 3. Broken `.routed` file sets `routes_read: false` and leaves `routed` unset.
+    std::fs::write(dir.path().join(".routed"), "{not-valid-json").unwrap();
+    let hb_broken =
+        heartbeat::build_heartbeat_payload_arc(&state, vec![], true, true, None, None).await;
+    assert_eq!(
+        hb_broken["system_info"]["routes_read"],
+        json!(false),
+        "broken .routed must set routes_read=false"
+    );
+    assert!(hb_broken["system_info"]["proxied"][0].get("routed").is_none());
+
+    // 4. With no proxied entries at all, `routes_read` stays `true` even if `.routed` is broken (3.x :914).
+    {
+        let mut g = fake.lock().unwrap();
+        g.containers.clear();
+        g.by_name.clear();
+    }
+    let hb_empty =
+        heartbeat::build_heartbeat_payload_arc(&state, vec![], true, true, None, None).await;
+    assert_eq!(
+        hb_empty["system_info"]["routes_read"],
+        json!(true),
+        "empty proxied list must report routes_read=true without reading .routed"
+    );
+    srv.abort();
+}

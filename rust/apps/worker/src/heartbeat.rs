@@ -887,6 +887,34 @@ pub async fn build_heartbeat_payload(
     .await
 }
 
+/// Flag proxied entries that belong to a routed service (`app/worker_api.py:1207-1222`).
+/// Returns `false` when `.routed` cannot be read so nothing is flagged.
+fn mark_routed(data_dir: &Path, entries: &mut [Value]) -> bool {
+    let lock = match crate::guards::routed(data_dir) {
+        Ok(map) => map,
+        Err(exc) => {
+            let _ = writeln!(
+                io::stderr(),
+                "WARNING: Could not read which services are routed: {exc}"
+            );
+            return false;
+        }
+    };
+    for entry in entries.iter_mut() {
+        let Some(obj) = entry.as_object_mut() else {
+            continue;
+        };
+        let slug = obj.get("slug").and_then(Value::as_str).unwrap_or("");
+        let pid = obj.get("proxy_id").and_then(Value::as_i64);
+        if let Some(pid) = pid
+            && lock.get(slug).copied() == Some(pid)
+        {
+            obj.insert("routed".into(), json!(true));
+        }
+    }
+    true
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn build_heartbeat_payload_with_proxied(
     state: &WorkerState,
@@ -923,7 +951,11 @@ async fn build_heartbeat_payload_with_proxied(
     let layers = state.layers.report(state).await;
     let gpu = gpu_info(state, docker_ok).await;
     let disk = disk_usage(&state.data_dir).await;
-    let (proxied_val, proxied_listed_val) = (proxied, proxied_listed);
+    let (mut proxied_val, proxied_listed_val) = (proxied, proxied_listed);
+    let routes_read = match proxied_val.as_array_mut() {
+        Some(entries) if !entries.is_empty() => mark_routed(&state.data_dir, entries),
+        _ => true,
+    };
     let docker_access = read_routes::docker_access_label(state);
 
     let mut sys = Map::new();
@@ -945,7 +977,7 @@ async fn build_heartbeat_payload_with_proxied(
     sys.insert("layers".into(), layers);
     sys.insert("proxied".into(), proxied_val);
     sys.insert("proxied_listed".into(), json!(proxied_listed_val));
-    sys.insert("routes_read".into(), json!(true));
+    sys.insert("routes_read".into(), json!(routes_read));
     sys.insert("proxied_only".into(), json!(state.proxied_only));
     sys.insert(
         "upgrade_lock".into(),
