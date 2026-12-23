@@ -10,7 +10,7 @@
 
 use crate::firewall::{self, AdminStep, FirewallError, NativeFirewall};
 use crate::i18n::ts;
-use cashpilot_desktop_app::SlugLocker;
+use cashpilot_desktop_app::{DirectStart, RouteError, SlugLocker};
 use cashpilot_desktop_runtime::crypto::{NativeRegistry, NativeRegistryEntry};
 use regex::Regex;
 use sha2::{Digest, Sha256};
@@ -325,6 +325,8 @@ pub fn parse_memory_bytes(s: &str) -> Result<i64, String> {
 pub enum NativeError {
     Text(String),
     Firewall(FirewallError),
+    /// The service may not run from this computer's own IP now.
+    NotDirect(RouteError),
     /// Go `*DeployTargetChanged`.
     DeployTargetChanged {
         actual: String,
@@ -340,6 +342,7 @@ impl fmt::Display for NativeError {
         match self {
             Self::Text(t) => f.write_str(t),
             Self::Firewall(e) => e.fmt(f),
+            Self::NotDirect(e) => e.fmt(f),
             Self::DeployTargetChanged { .. } => f.write_str(
                 "The container on this worker no longer matches the deploy request. Review the current container and use Redeploy to confirm a replacement.",
             ),
@@ -384,6 +387,8 @@ pub struct NativeDeploySpec {
     pub env: BTreeMap<String, String>,
     pub expected_container: Option<String>,
     pub admin_approval: Option<AdminStep>,
+    /// The proxy whose route the user agreed to leave with this deploy.
+    pub leaving: Option<i64>,
 }
 
 /// Downloads one artifact (the HTTP part of Go `download`). Answers the status and up
@@ -481,6 +486,8 @@ pub struct NativeProvider {
     identity_fn: IdentityFn,
     signal_fn: SignalFn,
     on_event: Mutex<Option<EventFn>>,
+    /// Asked right before each process starts, and before a running one is stopped for it.
+    direct: Arc<dyn DirectStart>,
     firewall: Arc<dyn NativeFirewall>,
     downloader: Arc<dyn Downloader>,
     slugs: Mutex<SlugLocker>,
@@ -543,6 +550,7 @@ impl NativeProvider {
     /// Go `NewNativeProcessProvider` (native.go:164-192).
     pub fn new(
         app_dir: &Path,
+        direct: Arc<dyn DirectStart>,
         firewall: Arc<dyn NativeFirewall>,
         downloader: Arc<dyn Downloader>,
     ) -> Self {
@@ -565,12 +573,19 @@ impl NativeProvider {
             identity_fn: Arc::new(os_identity),
             signal_fn: Arc::new(os_signal),
             on_event: Mutex::new(None),
+            direct,
             firewall,
             downloader,
             slugs: Mutex::new(SlugLocker::default()),
             procs: Mutex::new(HashMap::new()),
             reg_mu: Mutex::new(()),
         }
+    }
+
+    fn check_direct(&self, slug: &str, leaving: Option<i64>) -> Result<(), NativeError> {
+        self.direct
+            .direct_start_allowed(slug, leaving)
+            .map_err(NativeError::NotDirect)
     }
 
     pub fn set_platform(&mut self, goos: &str, goarch: &str) {
@@ -743,6 +758,8 @@ impl NativeProvider {
             .get(&spec.slug)
             .is_some_and(|mp| !mp.done.is_cancelled())
             || self.entry_is_ours(prev);
+        // The download can take minutes: a deploy that may not start any more stops nothing.
+        self.check_direct(&spec.slug, spec.leaving)?;
         self.stop_internal(&spec.slug, false, self.grace_for(stop_timeout_seconds(svc)))
             .await?;
         if let Some(update) = update
@@ -789,6 +806,7 @@ impl NativeProvider {
                 svc.resources.clone(),
                 may_elevate && !step.rule_name.is_empty(),
                 desc,
+                spec.leaving,
             )
             .await
             .map_err(|e| match e {
@@ -853,6 +871,7 @@ impl NativeProvider {
             ResourceLimits::load(e),
             false,
             desc,
+            None,
         )
         .await
         .map(|_| ())
@@ -919,6 +938,7 @@ impl NativeProvider {
         {
             self.check_installed(slug, e)?;
         }
+        self.check_direct(slug, None)?;
         self.stop(held, slug, stop_timeout_seconds).await?;
         self.start(held, slug).await
     }
@@ -995,6 +1015,7 @@ impl NativeProvider {
         res: ResourceLimits,
         may_elevate: bool,
         desc: RegistryDesc,
+        leaving: Option<i64>,
     ) -> Result<Arc<Managed>, NativeError> {
         // Fail closed: a binary that declares firewall_block never runs without its rule.
         if !desc.firewall_block.is_empty() {
@@ -1020,7 +1041,7 @@ impl NativeProvider {
             stop: CancellationToken::new(),
             done: CancellationToken::new(),
         });
-        if let Err(e) = self.start_once(&mp) {
+        if let Err(e) = self.start_once(&mp, leaving) {
             mp.log.close();
             return Err(e);
         }
@@ -1055,8 +1076,11 @@ impl NativeProvider {
         Ok(mp)
     }
 
-    /// Go `startOnce` (native.go:652-673): execs the process, refusing after a Stop.
-    fn start_once(&self, mp: &Managed) -> Result<(), NativeError> {
+    /// Go `startOnce` (native.go:652-673): execs the process, refusing after a Stop. The only
+    /// place that starts one, so also where the service must be allowed to run from this
+    /// computer's own IP.
+    fn start_once(&self, mp: &Managed, leaving: Option<i64>) -> Result<(), NativeError> {
+        self.check_direct(&mp.slug, leaving)?;
         let mut g = mp.inner.lock().unwrap();
         if g.stopping {
             return Err(NativeError::StopRequested);
@@ -1196,7 +1220,15 @@ impl NativeProvider {
         if e.create_time == 0 && e.pid > 0 && (self.stat_fn)(e.pid).2 {
             return Ok(false);
         }
-        self.start_once(mp)?;
+        match self.start_once(mp, None) {
+            // Not a crash that another try can mend: it stays stopped until the user starts it.
+            Err(NativeError::NotDirect(why)) => {
+                self.emit(&mp.slug, "restart_error", &format!("kept stopped: {why}"));
+                let _ = self.mutate_registry(|reg| mark_stopped(reg, &mp.slug));
+                return Ok(false);
+            }
+            started => started?,
+        }
         if let Err(err) = self.update_pid(mp) {
             let child = mp.inner.lock().unwrap().child.take();
             if let Some(mut c) = child {
@@ -2378,7 +2410,7 @@ mod tests {
     #[cfg(unix)]
     use crate::firewall::fake::FakeFirewallHost;
     use crate::firewall::{HostFirewall, NoWindowsFirewall};
-    use cashpilot_desktop_app::HeldSlug;
+    use cashpilot_desktop_app::{FakeDirectStart, HeldSlug};
 
     struct MapDownloader(Mutex<BTreeMap<String, Vec<u8>>>, Mutex<Vec<String>>);
 
@@ -2410,6 +2442,14 @@ mod tests {
         dir: &Path,
         files: &[(&str, Vec<u8>)],
     ) -> (Arc<NativeProvider>, Arc<MapDownloader>) {
+        provider_asking(dir, files, Arc::new(FakeDirectStart::default()))
+    }
+
+    fn provider_asking(
+        dir: &Path,
+        files: &[(&str, Vec<u8>)],
+        direct: Arc<FakeDirectStart>,
+    ) -> (Arc<NativeProvider>, Arc<MapDownloader>) {
         let dl = Arc::new(MapDownloader(
             Mutex::new(
                 files
@@ -2419,7 +2459,12 @@ mod tests {
             ),
             Mutex::new(Vec::new()),
         ));
-        let mut p = NativeProvider::new(dir, Arc::new(HostFirewall(NoWindowsFirewall)), dl.clone());
+        let mut p = NativeProvider::new(
+            dir,
+            direct,
+            Arc::new(HostFirewall(NoWindowsFirewall)),
+            dl.clone(),
+        );
         let (os, arch) = go_os_arch();
         p.set_platform(os, arch);
         p.set_hostname("box");
@@ -2722,7 +2767,12 @@ mod tests {
             Mutex::new(Vec::new()),
         ));
         let fw = Arc::new(HostFirewall(FakeFirewallHost::default()));
-        let mut p = NativeProvider::new(dir.path(), fw.clone(), dl);
+        let mut p = NativeProvider::new(
+            dir.path(),
+            Arc::new(FakeDirectStart::default()),
+            fw.clone(),
+            dl,
+        );
         let (os, arch) = go_os_arch();
         p.set_platform(os, arch);
         let p = Arc::new(p);
@@ -2937,7 +2987,7 @@ mod tests {
             Mutex::new(Vec::new()),
         ));
         let fw = Arc::new(HostFirewall(FakeFirewallHost::default()));
-        let mut p = NativeProvider::new(dir.path(), fw, dl);
+        let mut p = NativeProvider::new(dir.path(), Arc::new(FakeDirectStart::default()), fw, dl);
         p.stop_timeout = Duration::from_secs(2);
         let p = Arc::new(p);
         let held = HeldSlug::mint_for_test("demo");
@@ -3106,7 +3156,12 @@ mod tests {
             Mutex::new(Vec::new()),
         ));
         let fw = Arc::new(HostFirewall(FakeFirewallHost::default()));
-        let p = Arc::new(NativeProvider::new(dir.path(), fw, dl));
+        let p = Arc::new(NativeProvider::new(
+            dir.path(),
+            Arc::new(FakeDirectStart::default()),
+            fw,
+            dl,
+        ));
         let held = HeldSlug::mint_for_test("demo");
         let demo = p.base_dir().join("demo");
 
@@ -3179,6 +3234,94 @@ mod tests {
         assert!(err.contains("move that folder away"), "{err}");
         assert_eq!(kept(&demo).len(), 4 * MAX_KEPT - 1);
         assert_eq!(std::fs::read(demo.join("earner")).unwrap(), b"v2");
+    }
+
+    // A deploy and a restart that may not start from this computer's own IP leave the running
+    // process and its files alone. A start is refused too. Only the deploy has the consent
+    // to leave a route.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_refused_deploy_or_restart_leaves_the_process_running() {
+        let dir = tempfile::tempdir().unwrap();
+        let (v1, v2) = (earner("v1", ""), earner("v2", ""));
+        let direct = Arc::new(FakeDirectStart::default());
+        let (p, _) = provider_asking(
+            dir.path(),
+            &[("https://x/1", v1.clone()), ("https://x/2", v2.clone())],
+            direct.clone(),
+        );
+        let held = HeldSlug::mint_for_test("demo");
+        let mut spec = deploy_spec("https://x/1", &v1, "none");
+        spec.leaving = Some(7);
+        deploy_ready(&p, &held, &spec).await;
+        let asked = direct.asked();
+        let pid = recorded_pid(&p);
+        direct.refuse("proxied_only");
+        let deployed = p
+            .deploy(&held, &deploy_spec("https://x/2", &v2, "none"), None)
+            .await
+            .map(|_| ());
+        let restarted = p.restart(&held, "demo", 5).await;
+        let same = recorded_pid(&p) == pid && os_stats(pid).2;
+        let installed = std::fs::read(p.base_dir().join("demo/earner")).unwrap();
+        p.stop(&held, "demo", 5).await.unwrap();
+        let started = p.start(&held, "demo").await;
+        let now = recorded_pid(&p);
+        if now != 0 {
+            p.stop(&held, "demo", 5).await.unwrap();
+        }
+        let demo = || "demo".to_owned();
+        assert_eq!(asked, [(demo(), Some(7)), (demo(), Some(7))]);
+        for refused in [deployed, restarted, started] {
+            assert!(
+                matches!(refused, Err(NativeError::NotDirect(_))),
+                "{refused:?}"
+            );
+        }
+        assert!(same, "the old process was stopped for nothing");
+        assert!(installed == v1);
+        assert_eq!(now, 0);
+        assert!(direct.asked()[2..].iter().all(|(_, l)| l.is_none()));
+    }
+
+    // A crashed process that may not start again stays stopped, once and for good.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_refused_respawn_ends_the_supervisor() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = script(
+            "d=\"${0%/*}\"; i=0; while [ ! -e \"$d/go\" ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done; exit 3",
+        );
+        let direct = Arc::new(FakeDirectStart::default());
+        let (p, _) = provider_asking(dir.path(), &[("https://x/1", body.clone())], direct.clone());
+        let events = Arc::new(Mutex::new(Vec::<(String, String)>::new()));
+        let ev = events.clone();
+        p.set_event_recorder(move |_, e, d| ev.lock().unwrap().push((e.to_owned(), d.to_owned())));
+        let held = HeldSlug::mint_for_test("demo");
+        p.deploy(&held, &deploy_spec("https://x/1", &body, "none"), None)
+            .await
+            .unwrap();
+        let mp = p.procs.lock().unwrap()["demo"].clone();
+        direct.refuse("route_locked");
+        std::fs::write(p.base_dir().join("demo/go"), "").unwrap();
+        tokio::time::timeout(Duration::from_secs(20), mp.done.cancelled())
+            .await
+            .expect("the supervisor ends");
+        let events = events.lock().unwrap().clone();
+        let refusals = events.iter().filter(|(e, _)| e == "restart_error");
+        assert_eq!(refusals.count(), 1, "{events:?}");
+        assert!(!events.iter().any(|(e, _)| e == "restarted"), "{events:?}");
+        assert!(
+            events
+                .iter()
+                .any(|(_, d)| d.contains("kept stopped: not from this IP")),
+            "{events:?}"
+        );
+        assert_eq!(
+            p.read_registry().unwrap().entries["demo"].desired,
+            "stopped"
+        );
+        assert!(p.procs.lock().unwrap().is_empty());
     }
 
     // A broken link where a folder must go is refused while the old process runs.
@@ -3312,7 +3455,12 @@ mod tests {
             Mutex::new(Vec::new()),
         ));
         let fw = Arc::new(HostFirewall(FakeFirewallHost::default()));
-        let mut p = NativeProvider::new(dir.path(), fw.clone(), dl.clone());
+        let mut p = NativeProvider::new(
+            dir.path(),
+            Arc::new(FakeDirectStart::default()),
+            fw.clone(),
+            dl.clone(),
+        );
         p.stop_timeout = Duration::from_secs(2);
         let p = Arc::new(p);
         let held = HeldSlug::mint_for_test("demo");
