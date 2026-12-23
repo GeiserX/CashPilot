@@ -1150,6 +1150,33 @@ struct WorkerRow {
     registered_at: Option<String>,
 }
 
+fn default_rent_currency(config: &BTreeMap<String, String>) -> Option<String> {
+    if let Some(raw) = config.get("power_currency").map(|v| v.trim())
+        && !raw.is_empty()
+    {
+        let code = match raw {
+            "€" => "EUR".to_owned(),
+            "£" => "GBP".to_owned(),
+            other => other.to_ascii_uppercase(),
+        };
+        return Some(code);
+    }
+    let price_raw = config
+        .get("power_price_per_kwh")
+        .map(|v| v.trim())
+        .filter(|v| !v.is_empty())
+        .or_else(|| {
+            config
+                .get("electricity_price_per_kwh")
+                .map(|v| v.trim())
+                .filter(|v| !v.is_empty())
+        });
+    let has_price = price_raw
+        .and_then(|v| v.parse::<f64>().ok())
+        .is_some_and(|n| n.is_finite() && n > 0.0);
+    has_price.then(|| "EUR".to_owned())
+}
+
 fn build_worker_json(
     row: WorkerRow,
     config: &BTreeMap<String, String>,
@@ -1252,7 +1279,8 @@ fn build_worker_json(
             .get(&format!("worker_{}_rent_currency", row.client_id))
             .or_else(|| config.get(&format!("worker_{}_rent_currency", row.id)))
             .map(|v| v.trim().to_ascii_uppercase())
-            .filter(|v| !v.is_empty());
+            .filter(|v| !v.is_empty())
+            .or_else(|| default_rent_currency(config));
         let url_refused = if row.url.is_empty() {
             None
         } else {

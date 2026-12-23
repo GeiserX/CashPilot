@@ -617,6 +617,12 @@ async fn fleet_economics_summaries_follow_request_language_including_offline_and
             !online_summary.contains("earns about"),
             "online summary stayed English for {lang}: {online_summary}"
         );
+        if lang == "es" {
+            assert!(
+                online_summary.contains("15,00") && online_summary.contains("29,20"),
+                "Spanish numbers must use comma decimal separator: {online_summary}"
+            );
+        }
         assert!(
             machines[0]["summary_i18n"].is_object(),
             "online row must keep summary_i18n for {lang}"
@@ -1334,4 +1340,116 @@ async fn worker_miners_sanitized_on_heartbeat_and_read() {
         serde_json::from_slice(&to_bytes(detail_v.into_body(), 1024 * 1024).await.unwrap())
             .unwrap();
     assert!(detail_v_json["system_info"]["miners"]["devices"][0]["pool_user"].is_null());
+}
+
+#[tokio::test]
+async fn register_lost_race_keeps_first_owner_heading() {
+    let env = setup_fresh();
+    let token = env
+        .store
+        .get_config("_setup_token")
+        .unwrap()
+        .expect("setup token armed on fresh store");
+    let make_req = |user: &str| {
+        Request::post("/register")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(format!(
+                "username={user}&password=StrongPass123&password_confirm=StrongPass123&setup_token={token}"
+            )))
+            .unwrap()
+    };
+    let (r1, r2) = tokio::join!(
+        env.app.clone().oneshot(make_req("alice")),
+        env.app.clone().oneshot(make_req("bob")),
+    );
+    let r1 = r1.unwrap();
+    let r2 = r2.unwrap();
+    let loser = match (r1.status(), r2.status()) {
+        (StatusCode::SEE_OTHER, StatusCode::CONFLICT) => r2,
+        (StatusCode::CONFLICT, StatusCode::SEE_OTHER) => r1,
+        (s1, s2) => panic!("expected one 303 and one 409, got {s1} and {s2}"),
+    };
+    let html = String::from_utf8(
+        to_bytes(loser.into_body(), 1024 * 1024)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(
+        html.contains("<h1 class=\"gate-title\">Create Account</h1>"),
+        "lost race 409 must keep first-owner heading, got: {html}"
+    );
+    assert!(
+        html.contains("<p class=\"gate-lede\">Create the first admin account</p>"),
+        "lost race 409 must keep first-owner subtitle"
+    );
+    assert!(
+        !html.contains("name=\"setup_token\""),
+        "lost race 409 must not render setup_token field"
+    );
+}
+
+#[tokio::test]
+async fn worker_list_rent_currency_falls_back_to_tariff_currency() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    store.with_connection_mut(|conn| {
+        conn.execute(
+            "INSERT INTO users (username, password, role) VALUES ('owner', 'hash', 'owner')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO workers (name, url, client_id, status, containers, apps, system_info)
+             VALUES ('box-a', 'http://192.168.1.50:8081', 'cid-a', 'online', '[]', '[]', '{}')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES ('power_currency', '€')",
+            [],
+        )
+        .unwrap();
+    });
+    let routers = build_routers(ServerRouterConfig {
+        store: Arc::clone(&store),
+        secret_key: Secret::new("session-secret-rent-currency-0001"),
+        bearer: BearerKeys {
+            readonly: None,
+            admin: None,
+            fleet: None,
+            metrics: None,
+        },
+        session_epoch: 0.0,
+        secure_cookie: SecureCookiePolicy::Never,
+        base_path_proxies: Vec::new(),
+        metrics_enabled: false,
+        fleet_tls_enabled: false,
+        collect_interval_minutes: 60,
+        trusted_proxy: false,
+        scheduler: None,
+        rates: None,
+        fixed_now: None,
+    })
+    .unwrap();
+    let cookie = format!(
+        "cashpilot_session={}",
+        routers.auth.sessions.create_token(1, "owner", Role::Owner)
+    );
+    let resp = routers
+        .ui
+        .oneshot(
+            Request::get("/api/workers")
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let list: Vec<Value> =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 1024 * 1024).await.unwrap()).unwrap();
+    assert_eq!(list[0]["rent_currency"], "EUR");
 }

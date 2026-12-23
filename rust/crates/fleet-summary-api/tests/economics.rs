@@ -104,6 +104,7 @@ async fn heating_uses_trailing_calendar_days_and_miners_stay_outside_totals() {
             {"target":"axeos://192.168.1.7","protocol":"axeos","watts":40,"read_at":501,"ok":true},
             {"target":"miner-1","protocol":"axeos","watts":40,"read_at":500,"ok":true},
             {"target":"axeos://8.8.8.8","protocol":"axeos","watts":40,"read_at":500,"ok":true},
+            {"target":"axeos://[::ffff:8.8.8.8]","protocol":"axeos","watts":40,"read_at":500,"ok":true},
             {"target":"axeos://[fd00:ec2::254]","protocol":"axeos","watts":40,"read_at":500,"ok":true},
             {"target":"axeos://user:pass@192.168.1.8","protocol":"axeos","watts":40,"read_at":500,"ok":true},
             {"target":"http://192.168.1.9","protocol":"http","watts":40,"read_at":500,"ok":true},
