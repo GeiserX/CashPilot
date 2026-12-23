@@ -107,6 +107,7 @@ impl StopRecord {
             let _ = std::fs::remove_file(&tmp);
             return Err(e.to_string());
         }
+        cashpilot_desktop_app::sync_dir(&dir).map_err(|e| e.to_string())?;
         g.1.clear();
         Ok(changed)
     }

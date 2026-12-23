@@ -22,7 +22,7 @@ use bytes::Bytes;
 use cashpilot_desktop_app::{
     ContainerDetails, ContainerError, ContainerEvent, ContainerInfo, ContainerStats, DataMount,
     DeploySpec, DirectHold, DirectSettled, MarkStopped, MountSpec, NOT_ON_NETWORK, RemovalPlan,
-    RemoveOptions, RouteError, StartGate, StopNote,
+    RemoveOptions, RouteError, StartGate, StopNote, unproven_replacement,
 };
 use http::{Method, StatusCode};
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
@@ -573,19 +573,13 @@ pub(crate) struct ApiInspectResponse {
 pub(crate) struct ApiInspectState {
     #[serde(default, rename = "Status")]
     pub(crate) status: String,
+    /// `None` when Docker did not send it.
     #[serde(default, rename = "Running")]
-    pub(crate) running: bool,
+    pub(crate) running: Option<bool>,
     #[serde(default, rename = "Restarting")]
     pub(crate) restarting: bool,
     #[serde(default, rename = "Health")]
     pub(crate) health: Option<ApiInspectHealth>,
-    /// Docker sent a State: false only when the inspect had none (Go's nil `State`).
-    #[serde(skip_deserializing, default = "state_reported")]
-    pub(crate) reported: bool,
-}
-
-fn state_reported() -> bool {
-    true
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -596,16 +590,30 @@ pub(crate) struct ApiInspectHealth {
 
 impl ApiInspectState {
     /// Whether it has a process, or gets one back without the app: a paused one can go on.
-    /// `None` when Docker did not say.
+    /// `None` when Docker did not say. Every step that needs a container to be down goes by
+    /// this: down is only what a state that has no process and `Running: false` both say.
     fn up(&self) -> Option<bool> {
-        let up = self.runs_or_restarts() || self.status.eq_ignore_ascii_case("paused");
-        (up || self.reported && !self.status.is_empty()).then_some(up)
+        if self.runs_or_restarts() || self.status.eq_ignore_ascii_case("paused") {
+            return Some(true);
+        }
+        let down = self.running == Some(false)
+            && (self.never_started()
+                || ["exited", "stopped", "dead"]
+                    .iter()
+                    .any(|s| self.status.eq_ignore_ascii_case(s)));
+        down.then_some(false)
+    }
+
+    /// Docker made it and never started it. Podman can say `configured`.
+    fn never_started(&self) -> bool {
+        self.status.eq_ignore_ascii_case("created")
+            || self.status.eq_ignore_ascii_case("configured")
     }
 
     /// Docker says it runs or is restarting (Go `runsOrRestarts`). A daemon that sends only
     /// `Status` is read from it.
     fn runs_or_restarts(&self) -> bool {
-        self.running
+        self.running == Some(true)
             || self.restarting
             || self.status.eq_ignore_ascii_case("running")
             || self.status.eq_ignore_ascii_case("restarting")
@@ -1257,8 +1265,10 @@ fn instance_of(labels: &BTreeMap<String, String>) -> u32 {
 /// - nothing holds `name`: the old container gets its name back, stopped;
 /// - a deploy did not see its replacement through (`mark`): the replacement goes, made,
 ///   running or gone, and the old one comes back and runs again if it ran before (a
-///   fence-gated one is left stopped for the fence guard);
-/// - a recorded undo, or a mark that cannot be read: an error, and nothing is changed;
+///   fence-gated one is left stopped for the fence guard). The replacement is the container
+///   whose ID the mark has. Any other holder of `name`: an error, and nothing is changed;
+/// - a recorded undo, a mark that cannot be read, or an old container that Docker does not
+///   describe: an error, and nothing is changed;
 /// - a replacement that never started holds it: that one goes, the old one comes back;
 /// - a replacement that started holds it: the old container goes, its volumes stay.
 ///
@@ -1279,7 +1289,14 @@ pub async fn recover_set_aside(
         Err(err) => return Err(err),
     };
     let left_labels = &left.config.labels;
-    let Some(slug) = left_labels.get(LABEL_SERVICE) else {
+    let slug = left_labels.get(LABEL_SERVICE).filter(|s| !s.is_empty());
+    let Some(slug) = slug else {
+        // With a mark this can be the old container, so the mark has to stay.
+        if mark != Unfinished::No && (left_labels.is_empty() || is_desktop_container(left_labels)) {
+            return Err(ContainerError::Failed(format!(
+                "Docker did not say what {aside} is, and an earlier deploy of {name} did not finish, so nothing was changed. Try again"
+            )));
+        }
         return nothing;
     };
     if !is_desktop_container(left_labels)
@@ -1290,7 +1307,7 @@ pub async fn recover_set_aside(
     }
     if mark == Unfinished::Other {
         return Err(ContainerError::Conflict(format!(
-            "An earlier deploy of {name} is still being undone, so nothing was changed: {name} and {aside} are kept as they are. Start CashPilot Desktop again to let it finish, then deploy again"
+            "An earlier deploy of {name} is still being undone, so nothing was changed: {name} and {aside} are kept as they are. Start CashPilot Desktop again to let it finish, then deploy again. If it cannot finish, choose Remove for this service, keep its data, and deploy it again"
         )));
     }
     let held = match inspect_raw(session, name).await {
@@ -1306,6 +1323,9 @@ pub async fn recover_set_aside(
                 || hl.get(LABEL_SERVICE) != left_labels.get(LABEL_SERVICE)
                 || instance_of(hl) != instance_of(left_labels)
             {
+                if mark != Unfinished::No {
+                    return Err(ContainerError::Conflict(unproven_replacement(name, &aside)));
+                }
                 return nothing;
             }
             Some(held)
@@ -1313,8 +1333,11 @@ pub async fn recover_set_aside(
         Err(ContainerError::NotFound(_)) => None,
         Err(err) => return Err(err),
     };
-    if let Unfinished::Deploy { ran } = mark {
+    if let Unfinished::Deploy { ran, made } = mark {
         if let Some(held) = &held {
+            if made.as_deref() != Some(held.id.as_str()) {
+                return Err(ContainerError::Conflict(unproven_replacement(name, &aside)));
+            }
             remove_container_by_name(session, &held.id, true, false)
                 .await
                 .map_err(|e| {
@@ -1358,7 +1381,7 @@ pub async fn recover_set_aside(
                 "Docker did not say the state of {name}, so nothing was changed: {name} and {aside} are kept as they are"
             )));
         }
-        if !held.state.status.eq_ignore_ascii_case("created") {
+        if !held.state.never_started() {
             // Not forced: one that runs is not a leftover.
             remove_container_by_name(session, &left.id, false, false)
                 .await
@@ -1468,7 +1491,7 @@ async fn put_back(
     name: &str,
 ) -> String {
     let set_aside_name = format!("{name}{SET_ASIDE_SUFFIX}");
-    let mut now = match inspect_raw(session, &aside.old.id).await {
+    let now = match inspect_raw(session, &aside.old.id).await {
         Ok(now) => now,
         Err(err) => {
             return format!(
@@ -1482,7 +1505,24 @@ async fn put_back(
             "The previous container could not be put back ({err}): it is kept, stopped, as {set_aside_name}, with its data. Rename it back to {name}, or deploy again"
         );
     }
-    let _ = settling.clear(name);
+    if let Err(err) = settling.clear(name) {
+        // It has its name, so a mark that stays has nothing to undo. The next deploy tries again.
+        return format!(
+            "{}. {err}",
+            start_old(session, aside, name, now, renamed).await
+        );
+    }
+    start_old(session, aside, name, now, renamed).await
+}
+
+/// Start the old container again, which has its name, if it ran before.
+async fn start_old(
+    session: &EngineSession,
+    aside: &SetAside<'_>,
+    name: &str,
+    mut now: ApiInspectResponse,
+    renamed: bool,
+) -> String {
     if !aside.was_running {
         return "The previous container was put back and is stopped, as it was".to_owned();
     }
@@ -1828,10 +1868,10 @@ async fn deploy_over(
     //    update cut off in its check period included (N7; Go runtime.go:497-506, setaside.go).
     let (note, stays_stopped) =
         recover_set_aside(session, &name, ctx.settling.unfinished(&name), ctx.gate).await?;
-    let _ = ctx.settling.clear(&name);
     if stays_stopped {
         kept_stopped.clone_from(&note);
     }
+    ctx.settling.clear(&name).map_err(ContainerError::Failed)?;
     if !note.is_empty() {
         progress(&note);
     }
@@ -1853,7 +1893,7 @@ async fn deploy_over(
     // Go runtime.go:529-533: an update replaces only a copy that runs.
     if spec.settle_seconds > 0
         && let Some(ex) = &existing
-        && !ex.state.running
+        && ex.state.running != Some(true)
         && !ex.state.status.eq_ignore_ascii_case("running")
     {
         return Err(ContainerError::Conflict(format!(
@@ -1892,6 +1932,17 @@ async fn deploy_over(
             Err(err) => return Err(err),
         }
     }
+
+    // Whether the old container runs decides if it is stopped first and started again later.
+    let was_running = match &existing {
+        None => false,
+        Some(ex) if ex.state.up().is_some() => ex.state.runs_or_restarts(),
+        Some(_) => {
+            return Err(ContainerError::Failed(format!(
+                "Docker did not say whether {name} runs, so it was not replaced and nothing was changed. Try again"
+            )));
+        }
+    };
 
     ctx.check_cancel()?;
     // 8. The wallet goes into the volume the replacement will mount, before the running node
@@ -1959,6 +2010,7 @@ async fn deploy_over(
             signals,
             pulled_id,
             existing,
+            was_running,
         },
     )
     .await;
@@ -1988,6 +2040,8 @@ struct ReplaceInput<'a> {
     signals: Vec<SettleSignal>,
     pulled_id: String,
     existing: Option<ApiInspectResponse>,
+    /// `existing` runs.
+    was_running: bool,
 }
 
 /// Build the create payload, set the running container aside, create and start the
@@ -2019,6 +2073,7 @@ async fn replace_container(
         signals,
         pulled_id,
         existing,
+        was_running,
     } = input;
 
     // 9. Build create payload (labels C3, hardening M6, init N4, GPU Count: 1 M7, resources/runtime/entrypoint N3).
@@ -2167,7 +2222,6 @@ async fn replace_container(
     // 10. Set the existing container aside as `<name>-replaced` (M5, N7; Go runtime.go:576-627).
     let aside_name = format!("{name}{SET_ASIDE_SUFFIX}");
     let set_aside = if let Some(ex) = existing {
-        let was_running = ex.state.runs_or_restarts();
         // The mark goes down before the old container is touched, with whether it ran, and
         // goes when the deploy is over or undone. An app that stops in between leaves it, and
         // recovery undoes the replacement instead of deleting the old container (Go
@@ -2199,10 +2253,15 @@ async fn replace_container(
                     ));
                 }
                 // A look with no State is not taken as stopped (Go runtime.go:602).
-                Ok(still) if !still.state.reported || still.state.runs_or_restarts() => {
-                    let _ = ctx.settling.clear(name);
+                Ok(still) if still.state.up() != Some(false) => {
+                    let now = match still.state.up() {
+                        Some(_) => "it still runs",
+                        None => "Docker did not say whether it still runs",
+                    };
+                    let unmarked = ctx.settling.clear(name).err();
+                    let unmarked = unmarked.map(|e| format!(". {e}")).unwrap_or_default();
                     return Err(ContainerError::Failed(format!(
-                        "could not stop {name}, and it still runs, so it was not replaced: {stop_err}"
+                        "could not stop {name}, and {now}, so it was not replaced: {stop_err}{unmarked}"
                     )));
                 }
                 // It stopped after all: the replacement goes ahead.
@@ -2236,7 +2295,9 @@ async fn replace_container(
     // 11. Create the replacement.
     progress(&format!("Creating {name}"));
     let create_path = format!("/containers/create?name={}", encode_seg(name));
-    let created_id = match async {
+    // Whether Docker may have made the container without saying so.
+    let mut answer_lost = false;
+    let made = async {
         let create_resp = session
             .request(
                 Method::POST,
@@ -2246,40 +2307,50 @@ async fn replace_container(
                 DEFAULT_REQUEST_TIMEOUT,
             )
             .await
-            .map_err(map_transport_err)?;
+            .map_err(map_transport_err)
+            .inspect_err(|_| answer_lost = true)?;
         check_status(&create_resp, &format!("create {name}"))?;
         #[derive(Deserialize)]
         struct CreateResp {
-            #[serde(default, rename = "Id")]
+            #[serde(rename = "Id")]
             id: String,
         }
-        let created: CreateResp = serde_json::from_slice(&create_resp.body)
-            .map_err(|e| ContainerError::Failed(format!("invalid create JSON: {e}")))?;
-        Ok::<_, ContainerError>(created.id)
+        match serde_json::from_slice::<CreateResp>(&create_resp.body) {
+            Ok(created) if !created.id.is_empty() => Ok(created.id),
+            answer => {
+                answer_lost = true;
+                let why = answer.err().map_or("no ID".to_owned(), |e| e.to_string());
+                Err(ContainerError::Failed(format!(
+                    "Docker did not say which container it created as {name}: {why}"
+                )))
+            }
+        }
     }
-    .await
-    {
+    .await;
+    let created_id = match made {
         Ok(id) => id,
         Err(err) => {
             // Go runtime.go:673: a GPU error at create says what to do.
             let err = with_gpu_hint(err, std::env::consts::OS);
             // Go runtime.go:656-671: a create can fail after Docker made the container (a
-            // reply that never arrived). One of ours under the name that does not run is
-            // that one, so the roll-back removes it before it puts the old one back.
+            // reply that never arrived). One of ours under the name that never started is
+            // that one, so the roll-back removes it before it puts the old one back. When
+            // Docker answered that it did not make one, the holder is another container.
             // The look rides a new checked connection if the create's answer closed this
             // one (`EngineSession::request`; Go runtime.go:662). The create is never sent
             // again.
-            // Only positive evidence makes the holder that one: a State that says it does
-            // not run (Go :666 needs a non-nil State), a usable ID that is not the old one,
+            // Only positive evidence makes the holder that one: a State that says it was
+            // never started (Go :666 needs a non-nil State), a usable ID that is not the old one,
             // the Desktop's own labels (stricter than Go, which reads only the next two), and
             // this copy's service and instance.
             let mut made_id = None;
-            if let Some(aside) = set_aside.as_ref()
+            if answer_lost
+                && let Some(aside) = set_aside.as_ref()
                 && let Ok(made) = inspect_raw(session, name).await
                 && !made.id.is_empty()
                 && made.id != aside.old.id
-                && made.state.reported
-                && !made.state.runs_or_restarts()
+                && made.state.never_started()
+                && made.state.up() == Some(false)
                 && is_desktop_container(&made.config.labels)
                 && made.config.labels.get(LABEL_SERVICE) == labels.get(LABEL_SERVICE)
                 && instance_of(&made.config.labels) == instance_of(&labels)
@@ -2297,6 +2368,23 @@ async fn replace_container(
             .await);
         }
     };
+
+    // From here on the mark says which container this deploy made: recovery removes that one
+    // and no other. When that cannot be written, a deploy cut off later could not be undone, so
+    // it ends here.
+    if let Some(aside) = &set_aside
+        && let Err(err) = ctx.settling.mark_made(name, aside.was_running, &created_id)
+    {
+        return Err(roll_back(
+            session,
+            ctx.settling,
+            ContainerError::Failed(err),
+            Some(&created_id),
+            set_aside.as_ref(),
+            name,
+        )
+        .await);
+    }
 
     // Go creates on the deploy's ctx (runtime.go:652) and never looks at the made container
     // on a cancelled one (:685): a cancel that came while Docker made it removes it and
@@ -2448,12 +2536,22 @@ async fn replace_container(
     }
     // Started, and passed its check if it had one: from here the replacement is the one to
     // keep, so the mark goes before the old container does.
-    let _ = ctx.settling.clear(name);
+    let unmarked = ctx.settling.clear(name);
 
     // 14. The replacement runs, so the old container goes. Its named volumes stay; a custom
     //     service's anonymous ones go (Go runtime.go:727-743).
     if let Some(aside) = &set_aside {
-        if let Err(err) = remove_container_by_name(session, &aside.old.id, true, is_custom).await {
+        let removed = remove_container_by_name(session, &aside.old.id, true, is_custom).await;
+        if let (Err(err), Err(mark)) = (&removed, &unmarked) {
+            // Both would tell the next recovery that this deploy did not finish.
+            return Err(ContainerError::Failed(format!(
+                "{name} was replaced and runs, but {aside_name} could not be removed ({err}), and neither could the note that the deploy is not finished ({mark}), so the next deploy or app start would undo it. Choose Remove for this service, keep its data, and deploy it again"
+            )));
+        }
+        if let Err(mark) = &unmarked {
+            progress(&format!("{mark}; the next deploy tries again"));
+        }
+        if let Err(err) = removed {
             progress(&format!(
                 "Could not remove {aside_name} ({err}); the next deploy or app start removes it"
             ));
@@ -2501,13 +2599,10 @@ async fn undo_cancelled(
     )
     .await;
     if clear_mark_unless_aside_remains(session, settling, name, aside).await {
-        // The old container is still set aside, or may be: the next recovery must undo
-        // the replacement, not take it for a finished deploy and delete the old one. Go
-        // keeps the mark of an update it could not undo (runtime.go:707-718) and recovery
-        // reads it (setaside.go:156). From the start on, the mark was written before the
-        // start; before it, a replacement that never started is never taken for a finished
-        // deploy, and this mark only lets recovery start the old container again.
-        let _ = settling.mark_deploy(name, aside.is_some_and(|aside| aside.was_running));
+        // The old container is still set aside, or may be, and so its mark is still there:
+        // the next recovery must undo the replacement, not take it for a finished deploy and
+        // delete the old one. Go keeps the mark of an update it could not undo
+        // (runtime.go:707-718) and recovery reads it (setaside.go:156).
         return undone;
     }
     let Some(aside) = aside else {
@@ -2878,7 +2973,7 @@ async fn settle_one(
     let listed_up = || {
         let state = ApiInspectState {
             status: listed.state.clone(),
-            reported: true,
+            running: Some(false),
             ..ApiInspectState::default()
         };
         state.up()

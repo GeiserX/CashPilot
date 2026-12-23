@@ -694,7 +694,7 @@ mod tests {
         next_id: u64,
         pull_error: Option<String>,
         fail_create: bool,
-        /// A create makes the container but answers 500, as when the reply is lost.
+        /// A create makes the container but does not say its ID.
         create_lost_reply: bool,
         /// The next answer to a request whose `METHOD path` contains this says
         /// `Connection: close`, so the daemon closes the connection after it (once).
@@ -751,7 +751,7 @@ mod tests {
         /// The next start happens, then its connection is dropped without an answer (once).
         start_cut_once: bool,
         /// The next create puts this container under the name instead of the one asked for
-        /// and answers 500 (once): something else took the name while the answer was lost.
+        /// and answers 409 (once), or with `create_lost_reply` without an ID.
         create_makes: Option<Value>,
         /// The next log read is held this long before its answer (once).
         logs_hold_once: Option<std::time::Duration>,
@@ -1042,9 +1042,12 @@ mod tests {
                 let named = query.strip_prefix("name=").unwrap_or("");
                 if let Some(holder) = g.create_makes.take() {
                     g.containers.insert(named.to_owned(), holder);
+                    if g.create_lost_reply {
+                        return json_resp(StatusCode::CREATED, json!({}));
+                    }
                     return json_resp(
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        json!({"message": "injected lost create reply"}),
+                        StatusCode::CONFLICT,
+                        json!({"message": "name is already in use"}),
                     );
                 }
                 if let Some(message) = g.create_error.clone() {
@@ -1073,10 +1076,7 @@ mod tests {
                 );
                 g.containers.insert(name, payload);
                 if g.create_lost_reply {
-                    return json_resp(
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        json!({"message": "injected lost create reply"}),
-                    );
+                    return json_resp(StatusCode::CREATED, json!({}));
                 }
                 json_resp(StatusCode::CREATED, json!({"Id": id}))
             }
@@ -1170,6 +1170,9 @@ mod tests {
                         if on.is_object() {
                             inspect["NetworkSettings"]["Networks"] = on.clone();
                         }
+                    }
+                    if c["NoRunning"] == json!(true) {
+                        inspect["State"].as_object_mut().unwrap().remove("Running");
                     }
                     // A container marked `NoState` is inspected without its State.
                     if c["NoState"] == json!(true) {
@@ -2776,7 +2779,10 @@ mod tests {
             .await
             .unwrap_err()
             .to_string();
-        assert!(err.contains("injected lost create reply"), "{err}");
+        assert!(
+            err.contains("did not say which container it created"),
+            "{err}"
+        );
         {
             let g = state.lock().unwrap();
             let back = &g.containers["cashpilot-pawns"];
@@ -2791,8 +2797,8 @@ mod tests {
 
     /// A create that failed with a whole answer that closes the connection (a 500 with
     /// `Connection: close`) leaves the pinned connection finished all the same. The
-    /// session goes on over a new checked connection, as for a cut-off create, so the
-    /// replacement Docker made goes and the old container runs again under its name.
+    /// session goes on over a new checked connection, as for a cut-off create, so the old
+    /// container runs again under its name.
     #[tokio::test]
     async fn failed_create_that_closes_the_connection_still_puts_the_old_one_back() {
         let (engine, state, handle) = start_mock_daemon().await;
@@ -2812,7 +2818,7 @@ mod tests {
 
         {
             let mut g = state.lock().unwrap();
-            g.create_lost_reply = true;
+            g.fail_create = true;
             g.close_once = Some("/containers/create".to_owned());
         }
         let err = engine
@@ -2820,7 +2826,7 @@ mod tests {
             .await
             .unwrap_err()
             .to_string();
-        assert!(err.contains("injected lost create reply"), "{err}");
+        assert!(err.contains("injected create failure"), "{err}");
         {
             let g = state.lock().unwrap();
             assert!(
@@ -2835,7 +2841,7 @@ mod tests {
         }
         // One create per deploy: the failed one is never sent again.
         assert_eq!(requests_with(&state, "POST /v1.45/containers/create"), 2);
-        assert_eq!(requests_with(&state, "DELETE /v1.45/containers/cid-"), 1);
+        assert_eq!(requests_with(&state, "DELETE /v1.45/containers/cid-"), 0);
         handle.abort();
     }
 
@@ -3795,58 +3801,84 @@ mod tests {
         handle.abort();
     }
 
-    /// Go runtime.go:660-668: after a failed create, only positive evidence makes the
-    /// holder of the name the replacement Docker made: a State that says it does not run,
+    /// Go runtime.go:660-668: after a create without an answer, only positive evidence makes
+    /// the holder of the name the replacement Docker made: a State that says it never started,
     /// an ID that is not the old one, the Desktop's own labels and this copy's service and
-    /// instance. A holder another program made, or one inspected without a State, is
-    /// left alone.
+    /// instance. A create that Docker answered with an error made none. Any other holder stays,
+    /// at this deploy and at the next one, which says so. Once the service is removed with its
+    /// data kept, as that text says, a deploy works.
     #[tokio::test]
     async fn failed_create_leaves_a_holder_it_cannot_prove_alone() {
-        let mut foreign =
-            desktop_container("other-1", "cashpilot-sia-hostd", "sha256:new", "created");
+        let own = desktop_container("other-1", SIA, "sha256:new", "created");
+        let mut foreign = own.clone();
         foreign["Labels"]["cashpilot.runtime"] = json!("worker");
-        let mut stateless =
-            desktop_container("other-2", "cashpilot-sia-hostd", "sha256:new", "created");
+        let mut stateless = own.clone();
         stateless["NoState"] = json!(true);
-        for (case, holder) in [("not the Desktop's", foreign), ("no State", stateless)] {
-            let (engine, state, handle) = start_mock_daemon().await;
-            let engine = engine.with_settle_timing(fast_timing());
-            let dir = tempfile::tempdir().unwrap();
-            engine.set_settling_dir(dir.path().to_path_buf());
+        let mut started = own.clone();
+        started["Status"] = json!("exited");
+        for (case, holder, lost) in [
+            ("not the Desktop's", foreign, true),
+            ("no State", stateless, true),
+            ("it ran", started, true),
+            ("Docker said no", own, false),
+        ] {
+            let (engine, state, _handle, dir) = update_mock().await;
             {
                 let mut g = state.lock().unwrap();
-                g.containers.insert(
-                    "cashpilot-sia-hostd".to_owned(),
-                    desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
-                );
-                g.image_id = Some("sha256:new".to_owned());
-                g.create_makes = Some(holder.clone());
+                g.create_makes = Some(holder);
+                g.create_lost_reply = lost;
             }
-            let spec = update_spec();
+            let both_stay = || {
+                let g = state.lock().unwrap();
+                assert_eq!(g.containers[SIA]["Id"], json!("other-1"), "{case}");
+                let aside = &g.containers[&format!("{SIA}-replaced")];
+                assert_eq!(aside["Id"], json!("old-1"), "{case}");
+            };
+            let err = deploy_gated(&engine, &direct_spec(1), open_gate()).await;
+            let text = if lost {
+                "did not say which container it created"
+            } else {
+                "name is already in use"
+            };
+            let err = err.unwrap_err().to_string();
+            assert!(err.contains(text), "{case}: {err}");
+            both_stay();
+            state.lock().unwrap().create_lost_reply = false;
+            for _ in 0..2 {
+                let err = deploy_gated(&engine, &direct_spec(1), open_gate()).await;
+                let err = err.unwrap_err().to_string();
+                assert_eq!(
+                    err.contains("are both kept. Choose Remove for this service, keep its data"),
+                    case != "not the Desktop's",
+                    "{case}: {err}"
+                );
+                both_stay();
+            }
+            assert_eq!(requests_with(&state, "DELETE /"), 0, "{case}");
+            assert!(dir.path().join(SIA).exists(), "{case}: the mark stays");
+            if case == "not the Desktop's" {
+                continue;
+            }
             let locker = SlugLocker::new();
             let (held, _g) = locker.try_lock("sia-hostd").unwrap();
-            let err = engine
-                .deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new())
+            let plan = RemovalPlan {
+                slug: "sia-hostd".into(),
+                ..RemovalPlan::default()
+            };
+            let cancel = CancellationToken::new();
+            engine
+                .remove(&held, &plan, 1, RemoveOptions::default(), cancel)
                 .await
-                .unwrap_err()
-                .to_string();
-            assert!(err.contains("injected lost create reply"), "{case}: {err}");
+                .unwrap();
+            assert!(state.lock().unwrap().containers.is_empty(), "{case}");
+            deploy_gated(&engine, &direct_spec(1), open_gate())
+                .await
+                .unwrap();
             let g = state.lock().unwrap();
-            assert_eq!(
-                g.containers["cashpilot-sia-hostd"]["Id"], holder["Id"],
-                "{case}: the holder keeps the name"
-            );
-            assert!(
-                g.containers.contains_key("cashpilot-sia-hostd-replaced"),
-                "{case}: the old container stays set aside"
-            );
-            drop(g);
-            assert_eq!(
-                requests_with(&state, "DELETE /"),
-                0,
-                "{case}: the holder was removed"
-            );
-            handle.abort();
+            assert_eq!(g.containers[SIA]["Status"], json!("running"), "{case}");
+            assert_eq!(g.containers.len(), 1, "{case}");
+            assert!(g.volumes_deleted.is_empty(), "{case}");
+            assert!(!dir.path().join(SIA).exists(), "{case}");
         }
     }
 
@@ -4000,7 +4032,20 @@ mod tests {
         let session = engine.open_engine_session().await.unwrap();
 
         seed(&state);
-        let cut_off = Unfinished::Deploy { ran: true };
+        for made in [None, Some("another-1".to_owned())] {
+            let mark = Unfinished::Deploy { ran: true, made };
+            let err = recover_set_aside(&session, "cashpilot-sia-hostd", mark, open_gate())
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("are both kept"), "{err}");
+            assert_eq!(state.lock().unwrap().containers.len(), 2);
+            assert_eq!(requests_with(&state, "DELETE"), 0);
+        }
+        let cut_off = Unfinished::Deploy {
+            ran: true,
+            made: Some("new-1".to_owned()),
+        };
         let (note, _) = recover_set_aside(&session, "cashpilot-sia-hostd", cut_off, open_gate())
             .await
             .unwrap();
@@ -4093,6 +4138,154 @@ mod tests {
         }
     }
 
+    /// Without the ID of the replacement in the mark, a deploy that is cut off later could not
+    /// be undone. So it ends before the replacement starts, and the old container is as before,
+    /// with a start that asks as every other one.
+    #[tokio::test]
+    async fn a_replacement_that_cannot_be_noted_never_starts() {
+        for (was, refused) in [("running", false), ("running", true), ("exited", false)] {
+            let (engine, state, direct, dir) = direct_mock(was).await;
+            let blocker = dir.path().join(format!("{SIA}+new"));
+            {
+                let (file, direct) = (blocker.clone(), Arc::clone(&direct));
+                state.lock().unwrap().once = Some((
+                    "/containers/create".into(),
+                    Box::new(move |_| {
+                        std::fs::create_dir(file).unwrap();
+                        if refused {
+                            direct.refuse("proxied_only");
+                        }
+                    }),
+                ));
+            }
+            let err = deploy_gated(&engine, &direct_spec(1), direct.gate())
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("write settling mark"), "{err}");
+            assert_eq!(requests_with(&state, "/cid-0001/start"), 0);
+            let after = if refused { "exited" } else { was };
+            assert_only_the_old_one(&state, after);
+            assert!(!engine.settling.pending(SIA), "{was}");
+        }
+    }
+
+    /// A deploy replaces a container only when Docker says whether it runs. Otherwise nothing
+    /// is changed and nothing is noted.
+    #[tokio::test]
+    async fn a_container_whose_state_is_not_known_is_not_replaced() {
+        for (status, missing) in [
+            ("running", "NoState"),
+            ("exited", "NoState"),
+            ("exited", "NoRunning"),
+            ("", ""),
+            ("removing", ""),
+            ("a new word", ""),
+        ] {
+            let (engine, state, _handle, dir) = update_mock().await;
+            {
+                let mut g = state.lock().unwrap();
+                let old = g.containers.get_mut(SIA).unwrap();
+                old["Status"] = json!(status);
+                old[missing] = json!(true);
+            }
+            let err = deploy_gated(&engine, &direct_spec(1), open_gate())
+                .await
+                .unwrap_err()
+                .to_string();
+            let case = format!("{status:?}, {missing}");
+            assert!(err.contains("did not say whether"), "{case}: {err}");
+            assert_only_the_old_one(&state, status);
+            for never in ["/stop", "/start", "/rename", "/containers/create"] {
+                assert_eq!(requests_with(&state, never), 0, "{case}: {never}");
+            }
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "{case}");
+        }
+    }
+
+    /// A mark that cannot be removed is said. When the old container cannot be removed either,
+    /// the deploy fails: the two together would make the next recovery undo it.
+    #[tokio::test]
+    async fn a_mark_that_cannot_be_removed_is_not_kept_quiet() {
+        for old_stays in [false, true] {
+            let (engine, state, _handle, dir) = update_mock().await;
+            {
+                let file = dir.path().join(SIA);
+                state.lock().unwrap().once = Some((
+                    "/cid-0001/start".into(),
+                    Box::new(move |g| {
+                        // A folder is not removed like a file.
+                        std::fs::remove_file(&file).unwrap();
+                        std::fs::create_dir(&file).unwrap();
+                        g.refuse_delete_once = old_stays.then(|| "old-1".into());
+                    }),
+                ));
+            }
+            let said = Mutex::new(String::new());
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+            let progress = |text: &str| said.lock().unwrap().push_str(text);
+            let cancel = CancellationToken::new();
+            let done = engine
+                .deploy(&held, &direct_spec(1), open_gate(), &progress, cancel)
+                .await;
+            let mut said = said.into_inner().unwrap();
+            assert_eq!(done.is_err(), old_stays);
+            if let Err(err) = done {
+                said = err.to_string();
+                assert!(said.contains("Choose Remove for this service"), "{said}");
+            }
+            assert!(said.contains("remove settling mark"), "{said}");
+            // The next deploy does not begin while the mark is there.
+            {
+                let mut g = state.lock().unwrap();
+                g.requests.clear();
+                if !old_stays {
+                    g.containers.clear();
+                }
+            }
+            let err = deploy_gated(&engine, &direct_spec(1), open_gate()).await;
+            err.unwrap_err();
+            for never in ["DELETE", "/stop", "/rename", "/containers/create"] {
+                assert_eq!(requests_with(&state, never), 0, "{never}");
+            }
+        }
+    }
+
+    /// While a deploy is not finished, what is not known keeps its mark: what the container
+    /// that was set aside is, or a container of another service under the name.
+    #[tokio::test]
+    async fn a_mark_stays_while_its_containers_are_not_known() {
+        for case in ["no labels", "no service", "another service"] {
+            let (engine, state, _handle, _dir) = update_mock().await;
+            set_aside(&state, "running");
+            {
+                let mut g = state.lock().unwrap();
+                let aside = format!("{SIA}-replaced");
+                match case {
+                    "no labels" => g.containers.get_mut(&aside).unwrap()["Labels"] = json!({}),
+                    "no service" => drop(
+                        g.containers.get_mut(&aside).unwrap()["Labels"]
+                            .as_object_mut()
+                            .unwrap()
+                            .remove("cashpilot.service"),
+                    ),
+                    _ => {
+                        g.containers.get_mut(SIA).unwrap()["Labels"]["cashpilot.service"] =
+                            json!("another");
+                    }
+                }
+            }
+            engine.settling.mark_made(SIA, true, "new-1").unwrap();
+            deploy_gated(&engine, &direct_spec(1), open_gate())
+                .await
+                .unwrap_err();
+            assert!(engine.settling.pending(SIA), "{case}");
+            assert_eq!(requests_with(&state, "DELETE"), 0, "{case}");
+            assert_eq!(state.lock().unwrap().containers.len(), 2, "{case}");
+        }
+    }
+
     /// The mark is there before the old container is stopped or renamed, and says whether it
     /// ran. Recovery starts it again only then.
     #[tokio::test]
@@ -4102,10 +4295,9 @@ mod tests {
             ("exited", "/rename", "exited"),
         ] {
             let (engine, state, _handle, dir) = update_mock().await;
-            let file = dir.path().join(SIA);
             let seen = Arc::new(Mutex::new(None));
             {
-                let (file, seen) = (file.clone(), Arc::clone(&seen));
+                let (file, seen) = (dir.path().join(SIA), Arc::clone(&seen));
                 let mut g = state.lock().unwrap();
                 g.containers.get_mut(SIA).unwrap()["Status"] = json!(was);
                 g.once = Some((
@@ -4122,7 +4314,15 @@ mod tests {
                 .unwrap_err();
             let content = if was == "running" { "" } else { "stopped" };
             assert_eq!(seen.lock().unwrap().as_deref(), Some(content), "{was}");
-            assert_eq!(std::fs::read_to_string(&file).unwrap(), content, "{was}");
+            let ran = was == "running";
+            assert_eq!(
+                engine.settling.unfinished(SIA),
+                Unfinished::Deploy {
+                    ran,
+                    made: Some("cid-0001".to_owned())
+                },
+                "{was}"
+            );
 
             state.lock().unwrap().start_error = None;
             let session = engine.open_engine_session().await.unwrap();
@@ -4597,7 +4797,7 @@ mod tests {
             );
             g.refuse_from = Some(("/old-1/rename".into(), direct.clone()));
         }
-        engine.settling.mark(SIA).unwrap();
+        engine.settling.mark_made(SIA, true, "new-1").unwrap();
         state.lock().unwrap().create_error = Some("no space".into());
         let said = Mutex::new(Vec::new());
         let locker = SlugLocker::new();
@@ -5118,9 +5318,17 @@ mod tests {
             } else {
                 direct.gate()
             };
-            recover_set_aside(&session, SIA, Unfinished::Deploy { ran: true }, gate)
-                .await
-                .unwrap();
+            recover_set_aside(
+                &session,
+                SIA,
+                Unfinished::Deploy {
+                    ran: true,
+                    made: None,
+                },
+                gate,
+            )
+            .await
+            .unwrap();
             assert_only_the_old_one(&state, if gated { "exited" } else { "running" });
             session.close().await;
         }

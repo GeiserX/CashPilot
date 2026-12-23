@@ -9,12 +9,14 @@ use crate::docker::{
 };
 use crate::gated::earner;
 use crate::lanfence::{behind_filter, is_gated, not_behind_filter};
-use cashpilot_desktop_app::{ContainerError, HeldSlug, SlugLocker, SlugReleaseGuard};
+use cashpilot_desktop_app::{
+    ContainerError, HeldSlug, SlugLocker, SlugReleaseGuard, remove_note, unproven_replacement,
+    write_note,
+};
 use cashpilot_desktop_native::i18n::ts;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
-use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -123,8 +125,9 @@ pub struct Restart {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mark {
     /// A deploy did not see its replacement through. `ran`: the container that it set aside
-    /// ran before (Go's only kind, an empty mark).
-    Unchecked { ran: bool },
+    /// ran before (Go's only kind, an empty mark). `made`: the ID of the replacement, once
+    /// Docker had said it. Only that one may be removed as the replacement.
+    Unchecked { ran: bool, made: Option<String> },
     /// The update is being undone.
     Restart(Restart),
 }
@@ -132,12 +135,16 @@ pub enum Mark {
 /// The mark of a deploy whose set-aside container did not run before.
 const DID_NOT_RUN: &str = "stopped";
 
-/// Ends the name of a mark that is still being written. No container name has a `+`.
-const NEW_MARK: &str = "+new";
+/// The mark of a deploy from when its replacement exists.
+#[derive(Deserialize)]
+struct Made {
+    ran: bool,
+    made: String,
+}
 
 /// Go `settlingMarks` (settling.go:17-74), by container name. Beyond Go, a mark that is
-/// not empty holds [`DID_NOT_RUN`] or a [`Restart`]. The Docker engine crate writes and reads
-/// the first two kinds, and leaves the third one alone.
+/// not empty holds [`DID_NOT_RUN`], a [`Made`] or a [`Restart`]. The Docker engine crate writes
+/// and reads all of them but the last one, which it leaves alone.
 #[derive(Default)]
 pub struct SettlingMarks {
     inner: Mutex<(Option<PathBuf>, HashMap<String, String>)>,
@@ -145,10 +152,22 @@ pub struct SettlingMarks {
 
 fn parse_mark(text: &str) -> std::io::Result<Mark> {
     if text.is_empty() {
-        return Ok(Mark::Unchecked { ran: true });
+        return Ok(Mark::Unchecked {
+            ran: true,
+            made: None,
+        });
     }
     if text == DID_NOT_RUN {
-        return Ok(Mark::Unchecked { ran: false });
+        return Ok(Mark::Unchecked {
+            ran: false,
+            made: None,
+        });
+    }
+    if let Ok(Made { ran, made }) = serde_json::from_str(text) {
+        return Ok(Mark::Unchecked {
+            ran,
+            made: Some(made),
+        });
     }
     Ok(Mark::Restart(serde_json::from_str(text)?))
 }
@@ -167,24 +186,7 @@ impl SettlingMarks {
                 g.1.insert(name.to_owned(), String::new());
                 Ok(())
             }
-            Some(dir) => {
-                let mut b = std::fs::DirBuilder::new();
-                b.recursive(true);
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::DirBuilderExt;
-                    b.mode(0o700);
-                }
-                b.create(dir)?;
-                let p = dir.join(name);
-                std::fs::write(&p, b"")?;
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600))?;
-                }
-                Ok(())
-            }
+            Some(dir) => write_note(dir, name, ""),
         }
     }
 
@@ -197,19 +199,7 @@ impl SettlingMarks {
             g.1.insert(name.to_owned(), text);
             return Ok(());
         };
-        let new = dir.join(format!("{name}{NEW_MARK}"));
-        let mut opts = std::fs::OpenOptions::new();
-        opts.create(true).write(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        let mut f = opts.open(&new)?;
-        f.write_all(text.as_bytes())?;
-        f.sync_all()?;
-        drop(f);
-        std::fs::rename(&new, dir.join(name))
+        write_note(&dir, name, &text)
     }
 
     /// name's mark, `None` when there is none. One that cannot be read is an error: it
@@ -258,10 +248,7 @@ impl SettlingMarks {
                 g.1.remove(name);
                 Ok(())
             }
-            Some(dir) => match std::fs::remove_file(dir.join(name)) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-                _ => Ok(()),
-            },
+            Some(dir) => remove_note(dir, name),
         }
     }
 
@@ -376,15 +363,15 @@ impl<D: Docker> SetAside<D> {
         let note = if let Some(Mark::Restart(restart)) = &mark {
             self.finish_restart(deadline, name, restart).await?
         } else {
-            let ran = match mark {
-                Some(Mark::Unchecked { ran }) => Some(ran),
+            let unchecked = match &mark {
+                Some(Mark::Unchecked { ran, made }) => Some((*ran, made.as_deref())),
                 _ => None,
             };
             settle_aside(
                 &self.docker,
                 deadline,
                 name,
-                ran,
+                unchecked,
                 &self.gated_slug,
                 &|restart| self.settling.mark_restart(name, restart),
             )
@@ -399,9 +386,10 @@ impl<D: Docker> SetAside<D> {
 
     /// Finish what an earlier pass began: the replacement that `restart` names goes if it
     /// is still there, and the old container gets its name back and is started if it has
-    /// not run since. Nothing else is ever removed. When the old container is gone, has
-    /// another name, or something else holds its name, nothing is done and the mark goes:
-    /// the next pass sees an ordinary leftover.
+    /// not run since. Nothing else is ever removed. When the old container is gone or has
+    /// another name, nothing is done and the mark goes. While it is still set aside and
+    /// another container holds its name, nothing is done and the mark stays: without it the
+    /// next pass would take the old one for a leftover of a finished deploy.
     async fn finish_restart(
         &self,
         deadline: Instant,
@@ -423,7 +411,7 @@ impl<D: Docker> SetAside<D> {
                 None => return Ok(String::new()),
             },
         };
-        let now = old.name.strip_prefix('/').unwrap_or(&old.name);
+        let now = old.name.strip_prefix('/').unwrap_or(&old.name).to_owned();
         if now.is_empty() {
             return Err(unknown(name, "name"));
         }
@@ -434,7 +422,7 @@ impl<D: Docker> SetAside<D> {
             }
             if let Some(h) = held {
                 if restart.replacement.as_deref() != Some(h.id.as_str()) {
-                    return Ok(String::new());
+                    return Err(unproven_replacement(name, &now));
                 }
                 remove_unchecked(&self.docker, deadline, name, &h.id).await?;
             }
@@ -641,7 +629,8 @@ async fn start_again<D: Docker + ?Sized>(
 }
 
 /// Go `recoverSetAside` (setaside.go:122-198). `unchecked`: a deploy did not see its
-/// replacement through, and whether the old container ran before. `record` is told which container an undone
+/// replacement through, whether the old container ran before, and the ID of the replacement
+/// if the mark has it. Any other container under the name ends the undo before it begins. `record` is told which container an undone
 /// update brings back and which one goes, before anything is changed: a pass that ends
 /// halfway leaves the next one those two to act on, and no other. When it fails, nothing
 /// is changed.
@@ -649,7 +638,7 @@ async fn settle_aside<D: Docker + ?Sized>(
     docker: &D,
     deadline: Instant,
     name: &str,
-    unchecked: Option<bool>,
+    unchecked: Option<(bool, Option<&str>)>,
     gated_slug: &(dyn Fn(&str) -> bool + Send + Sync),
     record: &(dyn Fn(&Restart) -> std::io::Result<()> + Send + Sync),
 ) -> Result<String, String> {
@@ -665,9 +654,16 @@ async fn settle_aside<D: Docker + ?Sized>(
             ));
         }
     };
-    let Some(labels) = left.labels.clone() else {
-        return Ok(String::new());
-    };
+    let labels = left.labels.clone().unwrap_or_default();
+    if unchecked.is_some()
+        && (labels.is_empty() || is_desktop_container(&labels))
+        && labels.get(LABEL_SERVICE).is_none_or(String::is_empty)
+    {
+        // It can be the old container, so the mark has to stay.
+        return Err(format!(
+            "Docker did not say what {aside} is, and an earlier deploy of {name} did not finish, so nothing was changed"
+        ));
+    }
     let (base, ok) = set_aside_base(&aside, &labels);
     if !ok || base != name {
         return Ok(String::new());
@@ -685,10 +681,16 @@ async fn settle_aside<D: Docker + ?Sized>(
             || hl.get(LABEL_SERVICE) != labels.get(LABEL_SERVICE)
             || instance_of(&hl) != instance_of(&labels)
         {
-            return Ok(String::new());
+            return match unchecked {
+                Some(_) => Err(unproven_replacement(name, &aside)),
+                None => Ok(String::new()),
+            };
         }
     }
-    if let Some(ran) = unchecked {
+    if let Some((ran, made)) = unchecked {
+        if held.as_ref().is_some_and(|h| made != Some(h.id.as_str())) {
+            return Err(unproven_replacement(name, &aside));
+        }
         if left.started_at.is_empty() {
             return Err(unknown(name, "last start"));
         }
@@ -716,7 +718,16 @@ async fn settle_aside<D: Docker + ?Sized>(
         return Ok(undone(name, &again));
     }
     if let Some(h) = &held {
-        if h.state.as_deref() != Some("created") {
+        let started = match h.state.as_deref() {
+            Some("created" | "configured") => false,
+            Some("running" | "restarting" | "paused" | "exited" | "stopped" | "dead") => true,
+            _ => {
+                return Err(format!(
+                    "Docker did not say the state of {name}, so nothing was changed: {name} and {aside} are kept as they are"
+                ));
+            }
+        };
+        if started {
             within(deadline, docker.remove(&left.id, false, false))
                 .await
                 .map_err(|e| wrap("go.runtime.aside.removeLeftFailed", &[("name", &aside)], &e))?;
@@ -876,7 +887,7 @@ mod tests {
             d,
             deadline,
             name,
-            unchecked.then_some(true),
+            unchecked.then_some((true, Some("id-cashpilot-pawns"))),
             &|_| false,
             &|_| Ok(()),
         )
@@ -1155,6 +1166,8 @@ mod tests {
         let m = SettlingMarks::default();
         m.set_dir(dir.path().join("settling"));
         m.mark("cashpilot-pawns").unwrap();
+        assert!(m.pending("cashpilot-pawns"));
+        std::fs::write(dir.path().join("settling/cashpilot-pawns"), MADE).unwrap();
         let again = SettlingMarks::default();
         again.set_dir(dir.path().join("settling"));
         assert!(again.pending("cashpilot-pawns"));
@@ -1170,6 +1183,8 @@ mod tests {
     }
 
     const PAWNS: &str = "cashpilot-pawns";
+    /// The mark of a deploy that made the container [`earner`] gives for `pawns`.
+    const MADE: &str = r#"{"ran":true,"made":"id-cashpilot-pawns"}"#;
     const RENAME: &str = "POST /containers/cashpilot-pawns-replaced/rename";
     const START: &str = "POST /containers/cashpilot-pawns/start";
 
@@ -1204,7 +1219,7 @@ mod tests {
         d.add(earner("pawns", PAWNS, "running"));
         d.fail_call(call, "daemon timed out");
         let s = app(&d, dir);
-        s.settling.mark(PAWNS).unwrap();
+        std::fs::write(dir.join(PAWNS), MADE).unwrap();
         let err = s.recover(far(), PAWNS).await.unwrap_err();
         assert!(err.contains("daemon timed out"), "{err}");
         d.fail.lock().unwrap().clear();
@@ -1276,7 +1291,9 @@ mod tests {
     }
 
     // A newer container of the same service took the name after either failure. It is
-    // never removed or started, and the old one is not started beside it.
+    // never removed or started, and the old one is not started beside it. While the old one is
+    // still set aside, that is said and the mark stays, at every pass: without the mark the
+    // next one would delete the old container.
     #[tokio::test]
     async fn a_newer_container_under_the_name_is_left_alone() {
         for failed in [RENAME, START] {
@@ -1292,12 +1309,20 @@ mod tests {
                 d.add(c);
                 d.calls.lock().unwrap().clear();
                 let s = app(&d, dir.path());
-                assert_eq!(s.recover(far(), PAWNS).await.unwrap(), "");
                 let case = format!("{failed}, {newer}");
+                let first = s.recover(far(), PAWNS).await;
+                let second = s.recover_all().await;
+                if failed == START {
+                    assert_eq!((first.unwrap().as_str(), second.len()), ("", 0), "{case}");
+                } else {
+                    assert_eq!(first.unwrap_err(), second[0], "{case}");
+                    assert!(second[0].contains("Choose Remove"), "{second:?}");
+                    assert_eq!(d.names().len(), 2, "{case}");
+                }
                 assert_eq!(calls(&d, "POST") + calls(&d, "DELETE"), 0, "{case}");
                 assert_eq!(d.container(PAWNS).unwrap().id, "id-newer", "{case}");
                 assert_eq!(state(&d), newer, "{case}");
-                assert_eq!(s.settling.read(PAWNS).unwrap(), None, "{case}");
+                assert_eq!(s.settling.pending(PAWNS), failed == RENAME, "{case}");
             }
         }
     }
@@ -1387,9 +1412,9 @@ mod tests {
     #[tokio::test]
     async fn an_undone_deploy_starts_the_old_container_only_if_it_ran() {
         for (content, retry, starts) in [
-            ("", false, 1),
-            (DID_NOT_RUN, false, 0),
-            (DID_NOT_RUN, true, 0),
+            (MADE, false, 1),
+            (r#"{"ran":false,"made":"id-cashpilot-pawns"}"#, false, 0),
+            (r#"{"ran":false,"made":"id-cashpilot-pawns"}"#, true, 0),
         ] {
             let dir = tempfile::tempdir().unwrap();
             let d = FakeDocker::default();
@@ -1417,7 +1442,7 @@ mod tests {
         d.add(aside("pawns"));
         d.add(earner("pawns", PAWNS, "running"));
         let s = app(&d, dir.path());
-        s.settling.mark(PAWNS).unwrap();
+        std::fs::write(dir.path().join(PAWNS), MADE).unwrap();
         d.fail_call(RENAME, "daemon timed out");
         let said = s.recover_all().await;
         assert!(
@@ -1486,8 +1511,8 @@ mod tests {
         d.add(aside("pawns"));
         d.add(earner("pawns", PAWNS, "running"));
         let s = app(&d, dir.path());
-        s.settling.mark(PAWNS).unwrap();
-        let blocker = dir.path().join(format!("{PAWNS}{NEW_MARK}"));
+        std::fs::write(dir.path().join(PAWNS), MADE).unwrap();
+        let blocker = dir.path().join(format!("{PAWNS}+new"));
         std::fs::create_dir(&blocker).unwrap();
         let err = s.recover(far(), PAWNS).await.unwrap_err();
         assert!(err.contains("so nothing was changed"), "{err}");
@@ -1495,7 +1520,10 @@ mod tests {
         assert_eq!((d.names().len(), state(&d).as_str()), (2, "running"));
         assert_eq!(
             s.settling.read(PAWNS).unwrap(),
-            Some(Mark::Unchecked { ran: true })
+            Some(Mark::Unchecked {
+                ran: true,
+                made: Some("id-cashpilot-pawns".into())
+            })
         );
         std::fs::remove_dir(&blocker).unwrap();
         s.recover_all().await;
@@ -1528,11 +1556,12 @@ mod tests {
             }
             d.calls.lock().unwrap().clear();
             let s = app(&d, dir.path());
-            s.recover(far(), PAWNS).await.unwrap();
+            let done = s.recover(far(), PAWNS).await;
+            assert_eq!(done.is_err(), then == "newer", "{then}: {done:?}");
             assert_eq!(d.container(PAWNS).unwrap().id, left, "{then}");
             assert_eq!(state(&d), "running", "{then}");
             assert_eq!(calls(&d, "DELETE"), removals, "{then}");
-            assert_eq!(s.settling.read(PAWNS).unwrap(), None, "{then}");
+            assert_eq!(s.settling.pending(PAWNS), then == "newer", "{then}");
         }
     }
 
@@ -1635,13 +1664,10 @@ mod tests {
         d.add(old);
         d.add(earner("pawns", PAWNS, "running"));
         let s = app(&d, dir.path());
-        s.settling.mark(PAWNS).unwrap();
+        std::fs::write(dir.path().join(PAWNS), MADE).unwrap();
         s.recover(far(), PAWNS).await.unwrap_err();
         assert_eq!(calls(&d, "POST") + calls(&d, "DELETE"), 0);
-        assert_eq!(
-            s.settling.read(PAWNS).unwrap(),
-            Some(Mark::Unchecked { ran: true })
-        );
+        assert!(s.settling.pending(PAWNS));
     }
 
     // The mark cannot be removed after the start: that is said, and the mark that stays
@@ -1670,15 +1696,109 @@ mod tests {
         assert_eq!(s.settling.read(PAWNS).unwrap(), None);
     }
 
-    // A mark as Go and earlier builds write it, an empty file: the update is undone. With
-    // nothing set aside it only goes away.
+    // Whatever holds the name goes only if the mark has its ID. A mark without one (as Go
+    // writes it, or from before the replacement existed) or with another one: both containers
+    // stay, and every pass says so and what to do. Once the service is removed, the mark goes.
     #[tokio::test]
-    async fn an_old_empty_mark_still_undoes_the_update() {
+    async fn a_holder_that_the_mark_does_not_name_is_never_removed() {
+        for content in ["", DID_NOT_RUN, r#"{"ran":true,"made":"id-another"}"#] {
+            for holder in ["created", "running", "exited"] {
+                let dir = tempfile::tempdir().unwrap();
+                std::fs::write(dir.path().join(PAWNS), content).unwrap();
+                let d = FakeDocker::default();
+                d.add(aside("pawns"));
+                d.add(earner("pawns", PAWNS, holder));
+                for _ in 0..2 {
+                    let said = app(&d, dir.path()).recover_all().await;
+                    assert_eq!(
+                        said,
+                        [unproven_replacement(PAWNS, "cashpilot-pawns-replaced")]
+                    );
+                }
+                let case = format!("{content:?}, {holder}");
+                assert_eq!(calls(&d, "POST") + calls(&d, "DELETE"), 0, "{case}");
+                assert_eq!((d.names().len(), state(&d).as_str()), (2, holder), "{case}");
+                d.containers.lock().unwrap().clear();
+                let s = app(&d, dir.path());
+                assert_eq!(s.recover(far(), PAWNS).await.unwrap(), "", "{case}");
+                assert!(!s.settling.pending(PAWNS), "{case}");
+            }
+        }
+    }
+
+    // Without a mark the old container goes only when Docker says that the new one started.
+    // With one, an old container that Docker does not describe keeps its mark.
+    #[tokio::test]
+    async fn what_docker_leaves_out_removes_nothing() {
+        let d = FakeDocker::default();
+        d.add(aside("pawns"));
+        for state in ["", "removing", "a new word"] {
+            d.containers.lock().unwrap().truncate(1);
+            d.add(earner("pawns", PAWNS, state));
+            let err = recover_set_aside(&d, far(), PAWNS, false).await;
+            assert!(err.unwrap_err().contains("the state of"), "{state}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(PAWNS), MADE).unwrap();
+        for (case, text) in [
+            ("another service", "are both kept"),
+            ("no service", "did not say what"),
+            ("no labels", "did not say what"),
+        ] {
+            {
+                let mut all = d.containers.lock().unwrap();
+                match case {
+                    "another service" => {
+                        drop(all[1].labels.insert(LABEL_SERVICE.into(), "other".into()));
+                    }
+                    "no service" => drop(all[0].labels.remove(LABEL_SERVICE)),
+                    _ => all[0].labels.clear(),
+                }
+            }
+            let s = app(&d, dir.path());
+            let err = s.recover(far(), PAWNS).await.unwrap_err();
+            assert!(err.contains(text), "{case}: {err}");
+            assert!(s.settling.pending(PAWNS));
+        }
+        assert_eq!(calls(&d, "POST") + calls(&d, "DELETE"), 0);
+        assert_eq!(d.names().len(), 2);
+    }
+
+    // A mark that may not survive a power cut is a failure, so that the step which needs it
+    // is not done.
+    #[cfg(unix)]
+    #[test]
+    fn a_mark_that_is_not_safe_on_disk_is_an_error() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let s = SettlingMarks::default();
+        s.set_dir(dir.path().to_path_buf());
+        let mode = |m: u32| {
+            std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(m)).unwrap();
+        };
+        // Files can be made and removed in it, but it cannot be opened to be synced.
+        mode(0o300);
+        if std::fs::File::open(dir.path()).is_ok() {
+            return; // Nothing is refused to this user.
+        }
+        let made = (s.mark(PAWNS), s.mark_restart(PAWNS, &Restart::default()));
+        let stops = crate::gated::StopRecord::default();
+        stops.set_file(dir.path().join("stopped"));
+        let stopped = stops.mark(PAWNS, true);
+        let cleared = s.clear(PAWNS);
+        mode(0o700);
+        assert!(made.0.is_err() && made.1.is_err() && cleared.is_err());
+        assert!(stopped.is_err());
+    }
+
+    // A mark as Go writes it, an empty file, with nothing under the name: the update is
+    // undone. With nothing set aside it only goes away.
+    #[tokio::test]
+    async fn an_empty_mark_brings_back_an_old_container_that_is_alone() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join(PAWNS), b"").unwrap();
         let d = FakeDocker::default();
         d.add(aside("pawns"));
-        d.add(earner("pawns", PAWNS, "running"));
         app(&d, dir.path()).recover_all().await;
         assert_eq!(d.container(PAWNS).unwrap().id, "id-old-pawns");
         assert_eq!((d.names().len(), state(&d).as_str()), (1, "running"));

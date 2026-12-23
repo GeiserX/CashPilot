@@ -9,12 +9,11 @@
 use crate::api::{ApiInspectResponse, DeployContext, encode_seg, inspect_raw, map_transport_err};
 use crate::session::EngineSession;
 use crate::transport::DEFAULT_REQUEST_TIMEOUT;
-use cashpilot_desktop_app::ContainerError;
+use cashpilot_desktop_app::{ContainerError, remove_note, write_note};
 use http::{Method, StatusCode};
 use regex::bytes::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -67,13 +66,14 @@ impl Default for SettleTiming {
 const SETTLE_LINE_BYTES: usize = 1 << 20;
 
 /// What the mark of a container name says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unfinished {
     /// There is no mark.
     No,
     /// A deploy did not see its replacement through. `ran`: the container that it set aside
-    /// ran before.
-    Deploy { ran: bool },
+    /// ran before. `made`: the ID of the replacement, once Docker had said it. Only that one
+    /// may be removed as the replacement.
+    Deploy { ran: bool, made: Option<String> },
     /// An undo that the LAN fence crate's recovery recorded, with the IDs of the containers
     /// it is about, or a mark that cannot be read. Not for this crate to act on.
     Other,
@@ -82,6 +82,14 @@ pub enum Unfinished {
 /// The content of a mark whose set-aside container did not run before. An empty mark is of
 /// one that did. The LAN fence crate's recovery reads it too.
 const DID_NOT_RUN: &str = "stopped";
+
+/// The content of a mark from when the replacement exists. The LAN fence crate's recovery
+/// reads it too.
+#[derive(Serialize, Deserialize)]
+struct Made {
+    ran: bool,
+    made: String,
+}
 
 /// Marks of replacements still in their check period (Go `settlingMarks`). With a
 /// folder they survive a restart; without one they live in memory only.
@@ -109,6 +117,16 @@ impl SettlingMarks {
         self.write(name, if ran { "" } else { DID_NOT_RUN })
     }
 
+    /// Add to `name`'s mark that the deploy made the container `id` as the replacement.
+    pub fn mark_made(&self, name: &str, ran: bool, id: &str) -> Result<(), String> {
+        let made = Made {
+            ran,
+            made: id.to_owned(),
+        };
+        let content = serde_json::to_string(&made).map_err(|e| e.to_string())?;
+        self.write(name, &content)
+    }
+
     /// Set `name`'s mark, without a content.
     pub fn mark(&self, name: &str) -> Result<(), String> {
         self.write(name, "")
@@ -124,11 +142,8 @@ impl SettlingMarks {
                 st.mem.insert(name.to_owned(), content.to_owned());
                 Ok(())
             }
-            Some(dir) => {
-                create_private_dir(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
-                write_private(&dir, name, content)
-                    .map_err(|e| format!("write settling mark for {name}: {e}"))
-            }
+            Some(dir) => write_note(&dir, name, content)
+                .map_err(|e| format!("write settling mark for {name} in {}: {e}", dir.display())),
         }
     }
 
@@ -143,11 +158,9 @@ impl SettlingMarks {
                 st.mem.remove(name);
                 Ok(())
             }
-            Some(dir) => match std::fs::remove_file(dir.join(name)) {
-                Ok(()) => Ok(()),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                Err(e) => Err(format!("remove settling mark for {name}: {e}")),
-            },
+            Some(dir) => {
+                remove_note(&dir, name).map_err(|e| format!("remove settling mark for {name}: {e}"))
+            }
         }
     }
 
@@ -167,6 +180,8 @@ impl SettlingMarks {
         };
         entries
             .map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
+            // One that was never finished is no mark.
+            .filter(|name| !matches!(name, Ok(name) if name.contains('+')))
             .collect::<Result<_, _>>()
             .map_err(|e| format!("read {}: {e}", dir.display()))
     }
@@ -191,9 +206,21 @@ impl SettlingMarks {
         };
         match content.as_deref() {
             None => Unfinished::No,
-            Some("") => Unfinished::Deploy { ran: true },
-            Some(DID_NOT_RUN) => Unfinished::Deploy { ran: false },
-            Some(_) => Unfinished::Other,
+            Some("") => Unfinished::Deploy {
+                ran: true,
+                made: None,
+            },
+            Some(DID_NOT_RUN) => Unfinished::Deploy {
+                ran: false,
+                made: None,
+            },
+            Some(text) => match serde_json::from_str::<Made>(text) {
+                Ok(Made { ran, made }) if !made.is_empty() => Unfinished::Deploy {
+                    ran,
+                    made: Some(made),
+                },
+                _ => Unfinished::Other,
+            },
         }
     }
 }
@@ -255,43 +282,6 @@ impl HoldMarks {
         let _ = self.policy.clear(id);
         self.told(id);
     }
-}
-
-fn create_private_dir(dir: &std::path::Path) -> std::io::Result<()> {
-    let mut builder = std::fs::DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    builder.create(dir)
-}
-
-/// Write `content` to `name` in `dir`: whole or not at all, because a part of it, or none, says
-/// something else. No container name has a `+`.
-fn write_private(dir: &std::path::Path, name: &str, content: &str) -> std::io::Result<()> {
-    let path = dir.join(name);
-    let new = if content.is_empty() {
-        path.clone()
-    } else {
-        dir.join(format!("{name}+new"))
-    };
-    let mut opts = std::fs::OpenOptions::new();
-    opts.create(true).write(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut file = opts.open(&new)?;
-    if !content.is_empty() {
-        file.write_all(content.as_bytes())?;
-        file.sync_all()?;
-        drop(file);
-        std::fs::rename(&new, &path)?;
-    }
-    Ok(())
 }
 
 /// Watch container `id` for `seconds`, polled as `ctx.timing` says. `Ok` when it passed;
@@ -375,7 +365,11 @@ async fn settle_problem(
         Err(_) => return (String::new(), false),
     };
     let st = &got.state;
-    if !st.running || st.restarting {
+    if st.running.is_none() {
+        // Docker did not say it, which is no reason to undo the update.
+        return (String::new(), false);
+    }
+    if st.running == Some(false) || st.restarting {
         return (format!("stopped ({})", st.status), true);
     }
     if got.restart_count > 0 {

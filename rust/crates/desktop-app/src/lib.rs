@@ -21,6 +21,9 @@ pub mod state;
 pub mod traits;
 pub mod window_fit;
 
+use std::io::Write as _;
+use std::path::Path;
+
 pub use app::{
     CatalogEntryMeta, DesktopApp, DeviceLinkMeta, Engines, PairingSlotClearStatus, StartupOptions,
     clear_pairing_credential, device_hostname, image_outdated, pairing_slot_owner_id,
@@ -78,3 +81,64 @@ pub use window_fit::{
     DomReadyPlan, WINDOW_HEIGHT, WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH, WINDOW_WIDTH, WindowFit,
     fit_window, logical_pixels,
 };
+
+/// Write the note `name` in `dir`, for this user only: whole or not at all, because a part of it,
+/// or none, says something else. When this returns, a power cut does not lose it either, so a
+/// step that needs the note can follow. `name` has no `+`.
+pub fn write_note(dir: &Path, name: &str, content: &str) -> std::io::Result<()> {
+    if !dir.is_dir() {
+        let mut builder = std::fs::DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(dir)?;
+        if let Some(parent) = dir.parent().filter(|p| !p.as_os_str().is_empty()) {
+            sync_dir(parent)?;
+        }
+    }
+    let new = dir.join(format!("{name}+new"));
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create(true).write(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(&new)?;
+    file.write_all(content.as_bytes())?;
+    file.sync_all()?;
+    drop(file);
+    std::fs::rename(&new, dir.join(name))?;
+    sync_dir(dir)
+}
+
+/// Remove the note `name` from `dir`, so that a power cut does not bring it back. No note is no
+/// error.
+pub fn remove_note(dir: &Path, name: &str) -> std::io::Result<()> {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    match std::fs::remove_file(dir.join(name)) {
+        Err(e) if matches!(e.kind(), NotFound | NotADirectory) => Ok(()),
+        done => done.and_then(|()| sync_dir(dir)),
+    }
+}
+
+/// Make the names in `dir` survive a power cut. Windows has no such call for a folder.
+pub fn sync_dir(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    std::fs::File::open(dir)?.sync_all()?;
+    #[cfg(not(unix))]
+    let _ = dir;
+    Ok(())
+}
+
+/// Why the containers `name` and `aside` both stay: the one that has the name may not be the one
+/// that an unfinished deploy made. A removal of the service takes both and keeps the volumes, and
+/// then nothing stops the next deploy.
+pub fn unproven_replacement(name: &str, aside: &str) -> String {
+    format!(
+        "An earlier deploy of {name} did not finish, and the container {name} may not be the one that it made, so nothing was changed: {name} and the previous container {aside} are both kept. Choose Remove for this service, keep its data, and deploy it again"
+    )
+}
