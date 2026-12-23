@@ -22,9 +22,11 @@ use std::sync::{Arc, Mutex, OnceLock};
 use cashpilot_catalog::Catalog;
 use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
 use cashpilot_config::ServerSettings;
-use cashpilot_scheduler::{Job, Outcome, Run, StartupStep};
+use cashpilot_metrics_api::live as metrics;
+use cashpilot_scheduler::{Action, Job, Outcome, Run, StartupStep};
 use cashpilot_scheduler_runtime::{Failed, Gather, Jobs, Step};
 use cashpilot_store_server::ServerStore;
+use chrono::Utc;
 
 pub use fleet_state::{CopyKey, FleetHealthState, LiveBellEntry, UnlinkedDeviceInfo};
 pub use jobs::exchange_rates::{CRYPTO_IDS, ExchangeRatesCache, LiveRates};
@@ -215,5 +217,36 @@ impl Jobs for ServerJobs {
         let outcome = jobs::collect::run_collect(self, Some(gather)).await;
         self.record_run(run.job);
         outcome
+    }
+
+    fn observe(&self, action: Action) {
+        match action {
+            Action::CollectionSkipped { consecutive } => {
+                let now_f = Utc::now().timestamp() as f64;
+                metrics::inc("collection_lock_skips_total", &[], 1.0, now_f);
+                if consecutive >= u64::from(jobs::collect::COLLECTION_LOCK_SKIP_ERROR_THRESHOLD) {
+                    metrics::inc("collection_errors_total", &["collection"], 1.0, now_f);
+                    eprintln!(
+                        "Collection already in progress ({consecutive} consecutive skips); previous run may be stuck"
+                    );
+                }
+            }
+            Action::StopFleetListener | Action::StopScheduler => {
+                self.fleet.mark_shutting_down();
+            }
+            Action::Cancel(run) if run.job == Job::Collect && !self.fleet.is_shutting_down() => {
+                let now_f = Utc::now().timestamp() as f64;
+                metrics::inc("collection_timeouts_total", &[], 1.0, now_f);
+                metrics::inc("collection_errors_total", &["collection"], 1.0, now_f);
+                metrics::inc("collection_runs_total", &["error"], 1.0, now_f);
+                metrics::set("collection_platforms_scraped", 0.0);
+                metrics::set(
+                    "collection_collectors_configured",
+                    self.fleet.last_collection_configured() as f64,
+                );
+                eprintln!("Collection run timed out — a provider may be hanging");
+            }
+            _ => {}
+        }
     }
 }

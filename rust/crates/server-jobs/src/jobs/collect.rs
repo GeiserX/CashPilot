@@ -92,13 +92,6 @@ pub fn collection_timeout_seconds(
     DEFAULT_COLLECTION_TIMEOUT_CAP_SECS.min(interval_sec * 0.8)
 }
 
-fn env_collection_timeout() -> Option<f64> {
-    std::env::var("CASHPILOT_COLLECT_TIMEOUT")
-        .ok()
-        .and_then(|raw| raw.trim().parse::<f64>().ok())
-        .filter(|v| v.is_finite() && *v > 0.0)
-}
-
 /// Port of `app/credential_test.py:classify` (`ACCOUNT_DISABLED` check used by
 /// `app/main.py:2746`).
 pub fn is_account_disabled_error(safe_error: &str) -> bool {
@@ -412,10 +405,10 @@ async fn build_node_context(jobs: &ServerJobs, slug: &str, ctx: &mut Context) {
     let mut readings: Vec<Value> = Vec::new();
 
     if let Some(caller) = caller {
-        let mut handles = Vec::with_capacity(targets.len());
+        let mut handles = AbortOnDrop(Vec::with_capacity(targets.len()));
         for (wid, wname) in targets {
             let caller = caller.clone();
-            handles.push(tokio::spawn(async move {
+            handles.0.push(tokio::spawn(async move {
                 let res = caller
                     .get_json(
                         wid,
@@ -427,7 +420,7 @@ async fn build_node_context(jobs: &ServerJobs, slug: &str, ctx: &mut Context) {
                 (wid, wname, res)
             }));
         }
-        for handle in handles {
+        for handle in handles.0.drain(..) {
             let Ok((wid, wname, res)) = handle.await else {
                 continue;
             };
@@ -774,6 +767,16 @@ fn flatline_check_sync(
     bell
 }
 
+struct AbortOnDrop<T>(Vec<tokio::task::JoinHandle<T>>);
+
+impl<T> Drop for AbortOnDrop<T> {
+    fn drop(&mut self) {
+        for h in &self.0 {
+            h.abort();
+        }
+    }
+}
+
 struct CollectedItem {
     slug: String,
     output: Output,
@@ -781,30 +784,26 @@ struct CollectedItem {
     observed_on: String,
 }
 
-/// Run the full CashPilot 3.x earnings collection job (`app/main.py:_run_collection`).
-pub async fn run_collect(jobs: &ServerJobs, gather: Option<Gather>) -> Outcome {
-    let now_unix_f = Utc::now().timestamp() as f64;
-    let Ok(_collection_guard) = jobs.fleet.collection_lock.clone().try_lock_owned() else {
-        let skips = {
-            let mut g = jobs.fleet.inner.lock().unwrap_or_else(|e| e.into_inner());
-            g.collection_lock_skips += 1;
-            g.collection_lock_skips
-        };
-        metrics::inc("collection_lock_skips_total", &[], 1.0, now_unix_f);
-        if skips >= COLLECTION_LOCK_SKIP_ERROR_THRESHOLD {
-            metrics::inc("collection_errors_total", &["collection"], 1.0, now_unix_f);
-            jobs.fleet.set_collection_bell_alert(format!(
-                "Collection skipped {skips} times in a row — previous run still holds the lock"
-            ));
-        }
-        if let Some(g) = gather {
-            let _ = g.finished().await;
-        }
-        return Outcome::Failed;
-    };
+enum CollectInnerResult {
+    Completed {
+        configured: usize,
+        platforms_ok: usize,
+        success: bool,
+    },
+    Superseded,
+}
 
-    // Record unsuccessful attempt before starting (`app/main.py:2617-2622`).
-    {
+/// Run the full CashPilot 3.x earnings collection job (`app/main.py:_run_collection`).
+/// Mutual exclusion, lock skips, and the overall run deadline are enforced by
+/// `cashpilot-scheduler-runtime` when invoked through `Jobs::collect`.
+pub async fn run_collect(jobs: &ServerJobs, gather: Option<Gather>) -> Outcome {
+    let run_id = jobs.fleet.begin_collection_run();
+    jobs.fleet.set_last_collection_configured(0);
+
+    // When invoked directly outside the scheduler runtime (tests), persist the
+    // initial attempt stamp here. Under the scheduler, `Stamps::save(Attempt)` does it.
+    let direct_call = gather.is_none();
+    if direct_call {
         let jobs_c = jobs.clone();
         let started =
             tokio::task::spawn_blocking(move || record_collection_attempt_sync(&jobs_c, false))
@@ -814,57 +813,39 @@ pub async fn run_collect(jobs: &ServerJobs, gather: Option<Gather>) -> Outcome {
         if started.is_none() {
             jobs.fleet
                 .set_collection_bell_alert("Collection could not start — see server logs");
-            if let Some(g) = gather {
-                let _ = g.finished().await;
-            }
             return Outcome::Failed;
         }
     }
 
     let start_instant = Instant::now();
-    let interval_mins = u32::try_from(jobs.settings.collect_interval_minutes)
-        .ok()
-        .filter(|&m| m > 0)
-        .unwrap_or(60);
-    let timeout_sec = collection_timeout_seconds(interval_mins, env_collection_timeout());
-
-    let run_result = tokio::time::timeout(
-        Duration::from_secs_f64(timeout_sec),
-        run_collect_inner(jobs, gather),
-    )
-    .await;
+    let run_result = run_collect_inner(jobs, gather, run_id).await;
 
     let (outcome, success, platforms_ok, configured) = match run_result {
-        Ok(Ok((configured, platforms_ok, success))) => {
-            if let Ok(mut g) = jobs.fleet.inner.lock() {
-                g.collection_lock_skips = 0;
-            }
-            (
-                Outcome::Collection {
-                    configured,
-                    platforms_ok,
-                },
-                success,
-                platforms_ok,
+        Ok(CollectInnerResult::Completed {
+            configured,
+            platforms_ok,
+            success,
+        }) => (
+            Outcome::Collection {
                 configured,
-            )
-        }
-        Ok(Err(configured)) => {
+                platforms_ok,
+            },
+            success,
+            platforms_ok,
+            configured,
+        ),
+        Ok(CollectInnerResult::Superseded) => return Outcome::Cancelled,
+        Err(configured) => {
+            eprintln!("Collection run failed");
             jobs.fleet
                 .set_collection_bell_alert("Collection run failed — see server logs");
             (Outcome::Failed, false, 0, configured)
         }
-        Err(_) => {
-            let end_ts = Utc::now().timestamp() as f64;
-            metrics::inc("collection_timeouts_total", &[], 1.0, end_ts);
-            metrics::inc("collection_errors_total", &["collection"], 1.0, end_ts);
-            jobs.fleet.set_collection_bell_alert(format!(
-                "Collection run timed out after {}s — see server logs",
-                timeout_sec.round() as u64
-            ));
-            (Outcome::TimedOut, false, 0, 0)
-        }
     };
+
+    if !jobs.fleet.is_current_collection_run(run_id) {
+        return Outcome::Cancelled;
+    }
 
     let end_ts = Utc::now().timestamp() as f64;
     let duration = start_instant.elapsed().as_secs_f64();
@@ -882,7 +863,7 @@ pub async fn run_collect(jobs: &ServerJobs, gather: Option<Gather>) -> Outcome {
     metrics::set("collection_collectors_configured", configured as f64);
     jobs.fleet.mark_collection_finished();
 
-    if success {
+    if direct_call && success {
         let jobs_c = jobs.clone();
         let _ = tokio::task::spawn_blocking(move || record_collection_attempt_sync(&jobs_c, true))
             .await;
@@ -894,7 +875,8 @@ pub async fn run_collect(jobs: &ServerJobs, gather: Option<Gather>) -> Outcome {
 async fn run_collect_inner(
     jobs: &ServerJobs,
     gather: Option<Gather>,
-) -> Result<(usize, usize, bool), usize> {
+    run_id: u64,
+) -> Result<CollectInnerResult, usize> {
     // 1. Read deployments, config, and login-clear generation under `login_clear_lock`.
     let (deployments, config, read_generation) = {
         let _clear_guard = jobs.fleet.login_clear_lock.lock().await;
@@ -917,6 +899,7 @@ async fn run_collect_inner(
         .filter(|slug| COLLECTOR_SLUGS.contains(&slug.as_str()) && has_credentials(slug, &config))
         .collect();
     let configured = slugs.len();
+    jobs.fleet.set_last_collection_configured(configured);
 
     // 2. Pre-collection setup: streams, payout_accounts, device_ids, previous_balance.
     let now_start = Utc::now();
@@ -992,7 +975,7 @@ async fn run_collect_inner(
 
     // 3. Bounded concurrent execution (semaphore of 8, `app/main.py:169, 1948-1978`).
     let sem = Arc::new(Semaphore::new(COLLECTION_CONCURRENCY));
-    let mut handles = Vec::with_capacity(slugs.len());
+    let mut handles = AbortOnDrop(Vec::with_capacity(slugs.len()));
     for slug in &slugs {
         let sem = sem.clone();
         let slug = slug.clone();
@@ -1000,7 +983,7 @@ async fn run_collect_inner(
         let ctx = contexts.remove(&slug).unwrap_or_default();
         let client = jobs.client.clone();
         let overrides = jobs.overrides.clone();
-        handles.push(tokio::spawn(async move {
+        handles.0.push(tokio::spawn(async move {
             let _permit = sem.acquire_owned().await.ok();
             let now_unix = Some(Utc::now().timestamp());
             let output = collect_one(&slug, &config_c, ctx, now_unix, &client, &overrides).await;
@@ -1015,14 +998,18 @@ async fn run_collect_inner(
         }));
     }
 
-    let mut collected = Vec::with_capacity(handles.len());
-    for handle in handles {
+    let mut collected = Vec::with_capacity(handles.0.len());
+    for handle in handles.0.drain(..) {
         match handle.await {
             Ok(item) => collected.push(item),
             Err(_) => {
                 // Task panicked or cancelled.
             }
         }
+    }
+
+    if !jobs.fleet.is_current_collection_run(run_id) {
+        return Ok(CollectInnerResult::Superseded);
     }
 
     if let Ok(mut g) = jobs.fleet.inner.lock() {
@@ -1032,12 +1019,26 @@ async fn run_collect_inner(
         let _ = g.finished().await;
     }
 
+    if !jobs.fleet.is_current_collection_run(run_id) {
+        return Ok(CollectInnerResult::Superseded);
+    }
+
     // 4. Process results and persist per-account state inside spawn_blocking.
     let jobs_c = jobs.clone();
     let slugs_set: BTreeSet<String> = slugs.into_iter().collect();
     let read_gen_post = read_generation.clone();
     let (platforms_ok, balance_reads, disabled_now, unlinked_ok, mut alerts, all_succeeded) =
         tokio::task::spawn_blocking(move || {
+            if !jobs_c.fleet.is_current_collection_run(run_id) {
+                return Ok((
+                    0usize,
+                    BTreeMap::new(),
+                    BTreeMap::new(),
+                    BTreeSet::new(),
+                    Vec::new(),
+                    false,
+                ));
+            }
             let now_post = Utc::now();
             let locale = background_locale(&jobs_c);
             let masks = device_masks(&jobs_c.catalog, None);
@@ -1467,6 +1468,9 @@ async fn run_collect_inner(
         let jobs_c = jobs.clone();
         let deployments_c = deployments.clone();
         tokio::task::spawn_blocking(move || {
+            if !jobs_c.fleet.is_current_collection_run(run_id) {
+                return (Vec::new(), BTreeSet::new());
+            }
             let now = Utc::now();
             let workers: Vec<WorkerFullRow> = jobs_c.store.list_workers_full().unwrap_or_default();
             let fleet = collect_worker_statuses(&workers);
@@ -1543,6 +1547,9 @@ async fn run_collect_inner(
     let (fleet, collected_ok) = fleet_statuses;
     let jobs_c = jobs.clone();
     tokio::task::spawn_blocking(move || {
+        if !jobs_c.fleet.is_current_collection_run(run_id) {
+            return;
+        }
         let now = Utc::now();
         let locale = background_locale(&jobs_c);
         let _ = flatline_check_sync(
@@ -1555,6 +1562,9 @@ async fn run_collect_inner(
             now,
         );
 
+        if !jobs_c.fleet.is_current_collection_run(run_id) {
+            return;
+        }
         // Strip collector/notice entries for any login cleared during this run (`app/main.py:2971-2975`).
         alerts.retain(|a| {
             matches!(a.kind.as_str(), "collector" | "notice")
@@ -1569,7 +1579,15 @@ async fn run_collect_inner(
     .await
     .map_err(|_| configured)?;
 
-    Ok((configured, platforms_ok, all_succeeded))
+    if !jobs.fleet.is_current_collection_run(run_id) {
+        return Ok(CollectInnerResult::Superseded);
+    }
+
+    Ok(CollectInnerResult::Completed {
+        configured,
+        platforms_ok,
+        success: all_succeeded,
+    })
 }
 
 #[cfg(test)]

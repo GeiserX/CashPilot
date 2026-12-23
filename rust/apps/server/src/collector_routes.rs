@@ -437,12 +437,16 @@ async fn get_collector_alerts(
     let masks = catalog_device_masks();
     let cat = load_catalog();
 
-    let (age_seconds, sched_collected) = match &state.scheduler {
+    let (age_seconds, sched_collected, sched_alert) = match &state.scheduler {
         Some(handle) => match handle.snapshot().await {
-            Ok(snap) => (snap.health.age(snap.now).as_secs(), snap.health.collected),
-            Err(_) => (0, false),
+            Ok(snap) => (
+                snap.health.age(snap.now).as_secs(),
+                snap.health.collected,
+                snap.health.alert,
+            ),
+            Err(_) => (0, false, None),
         },
-        None => (0, false),
+        None => (0, false, None),
     };
 
     let bell_res = state.store.with_connection_mut(|conn| {
@@ -660,7 +664,40 @@ async fn get_collector_alerts(
         }));
     }
 
-    if let Some(col_entry) = live_collection_entry {
+    if let Some(alert) = sched_alert {
+        let timeout_sec = cashpilot_server_jobs::jobs::collect::collection_timeout_seconds(
+            state.collect_interval_minutes,
+            std::env::var("CASHPILOT_COLLECT_TIMEOUT")
+                .ok()
+                .and_then(|s| s.trim().parse::<f64>().ok()),
+        );
+        let msg = match alert {
+            cashpilot_scheduler::CollectionAlert::RepeatedSkips(n) => {
+                format!("Collection skipped {n} times in a row — previous run still holds the lock")
+            }
+            cashpilot_scheduler::CollectionAlert::TimedOut => {
+                format!(
+                    "Collection run timed out after {}s — see server logs",
+                    timeout_sec.round() as u64
+                )
+            }
+            cashpilot_scheduler::CollectionAlert::Failed => {
+                "Collection run failed — see server logs".to_owned()
+            }
+            cashpilot_scheduler::CollectionAlert::CouldNotStart => {
+                "Collection could not start — see server logs".to_owned()
+            }
+        };
+        alerts.retain(|row| row.get("platform").and_then(Value::as_str) != Some("collection"));
+        alerts.push(json!({
+            "kind": "collector",
+            "platform": "collection",
+            "error": clip_error(&msg),
+        }));
+    } else if state.scheduler.is_none()
+        && let Some(col_entry) = live_collection_entry
+    {
+        alerts.retain(|row| row.get("platform").and_then(Value::as_str) != Some("collection"));
         alerts.push(col_entry);
     }
 

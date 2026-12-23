@@ -6,6 +6,7 @@
 //! synchronization safe under Tokio and panic-resilient across jobs.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -121,7 +122,6 @@ pub struct FleetInner {
     pub collected_since_start: bool,
     pub process_started_at: String,
     pub last_collection_finished: Instant,
-    pub collection_lock_skips: u32,
     pub collector_alerts: Vec<LiveBellEntry>,
     pub node_readers: BTreeMap<String, String>,
     pub login_clears: BTreeMap<String, u64>,
@@ -168,7 +168,6 @@ impl Default for FleetInner {
             collected_since_start: false,
             process_started_at: Utc::now().format("%Y-%m-%d %H:%M:%S").to_string(),
             last_collection_finished: Instant::now(),
-            collection_lock_skips: 0,
             collector_alerts: Vec::new(),
             node_readers: BTreeMap::new(),
             login_clears: BTreeMap::new(),
@@ -205,14 +204,18 @@ impl Default for FleetInner {
 #[derive(Clone, Default)]
 pub struct FleetHealthState {
     pub inner: Arc<Mutex<FleetInner>>,
-    /// Serializes hourly and on-demand collection runs (mirrors `_collection_lock`).
-    pub collection_lock: Arc<tokio::sync::Mutex<()>>,
     /// Serializes login-clear transactions with collection config reads (mirrors `_login_clear_lock`).
     pub login_clear_lock: Arc<tokio::sync::Mutex<()>>,
     /// Serializes `_account_disabled_check` + `_container_down_check` (mirrors `_account_disabled_lock`).
     pub account_disabled_lock: Arc<tokio::sync::Mutex<()>>,
     /// Serializes startup and scheduled `_check_windowed_signals` (mirrors `_windowed_lock`).
     pub windowed_lock: Arc<tokio::sync::Mutex<()>>,
+    /// Monotonic collection run counter used to discard late writes from timed-out runs.
+    current_collection_run: Arc<AtomicU64>,
+    /// Number of configured collectors in the active or most recent collection run.
+    last_collection_configured: Arc<AtomicUsize>,
+    /// Set once shutdown begins so cancelled runs are not counted as timeouts.
+    shutting_down: Arc<AtomicBool>,
     /// In-flight background alert push tasks (drained briefly on shutdown).
     push_tasks: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>>,
 }
@@ -226,6 +229,33 @@ impl std::fmt::Debug for FleetHealthState {
 impl FleetHealthState {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn begin_collection_run(&self) -> u64 {
+        self.current_collection_run
+            .fetch_add(1, Ordering::SeqCst)
+            .saturating_add(1)
+    }
+
+    pub fn is_current_collection_run(&self, run_id: u64) -> bool {
+        self.current_collection_run.load(Ordering::SeqCst) == run_id
+    }
+
+    pub fn set_last_collection_configured(&self, configured: usize) {
+        self.last_collection_configured
+            .store(configured, Ordering::SeqCst);
+    }
+
+    pub fn last_collection_configured(&self) -> usize {
+        self.last_collection_configured.load(Ordering::SeqCst)
+    }
+
+    pub fn mark_shutting_down(&self) {
+        self.shutting_down.store(true, Ordering::SeqCst);
+    }
+
+    pub fn is_shutting_down(&self) -> bool {
+        self.shutting_down.load(Ordering::SeqCst)
     }
 
     pub fn notification_prefs(&self) -> Preferences {

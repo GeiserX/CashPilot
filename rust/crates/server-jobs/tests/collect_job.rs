@@ -949,19 +949,102 @@ async fn hanging_provider_does_not_block_other_collectors_and_lock_skip_alerts()
     );
     assert_eq!(store.latest_balance("traffmonetizer").unwrap(), Some(7.77));
 
-    // Concurrent lock skips: 2 skips raise a `collection` bell alert.
-    let guard = jobs.fleet.collection_lock.clone().lock_owned().await;
-    let skip1 = run_collect(&jobs, None).await;
-    assert_eq!(skip1, Outcome::Failed);
-    let skip2 = run_collect(&jobs, None).await;
-    assert_eq!(skip2, Outcome::Failed);
-    assert!(
-        jobs.fleet
-            .collector_alerts_snapshot()
-            .iter()
-            .any(|a| a.platform == "collection" && a.error.contains("2 times"))
+    // Real scheduler-runtime driver test: hanging provider -> 3 skips raise RepeatedSkips(3),
+    // scheduler deadline raises TimedOut (and aborts the hanging run), then a good run clears it.
+    let (_dir2, store2) = open_temp_store();
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let hang = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let gate_c = gate.clone();
+    let hang_c = hang.clone();
+    let sched_router = Router::new().route(
+        "/api/app_user/get_balance",
+        get(move || {
+            let g = gate_c.clone();
+            let h = hang_c.clone();
+            async move {
+                if h.load(Ordering::SeqCst) {
+                    g.notified().await;
+                }
+                Json(json!({"data": {"balance": 12.34}}))
+            }
+        }),
     );
-    drop(guard);
+    let sched_base = spawn_http(sched_router).await;
+    store2
+        .save_deployment("traffmonetizer", "", "external")
+        .unwrap();
+    store2
+        .set_config("traffmonetizer_token", "sched-tok")
+        .unwrap();
+
+    let sched_jobs = make_jobs(
+        store2.clone(),
+        HttpClient::new(Duration::from_secs(10)).with_retry_backoff(Duration::ZERO),
+        EndpointOverrides::new().with_base("traffmonetizer", &sched_base),
+        None,
+    );
+    let stamps = cashpilot_server_jobs::ServerStoreStamps::new(store2.clone());
+    let mut cfg = cashpilot_scheduler::Config::default();
+    cfg.enabled_jobs = Some(&[cashpilot_scheduler::Job::Collect]);
+    cfg.collection_timeout = Some(Duration::from_millis(350));
+    let (handle, owner) = cashpilot_scheduler_runtime::driver_with_steps(
+        cfg,
+        &[],
+        sched_jobs,
+        stamps,
+        cashpilot_scheduler_runtime::system_clock(),
+    );
+    let owner_task = tokio::spawn(owner);
+
+    // Start hanging collection and trigger 3 overlapping requests.
+    let _ = handle.collect_now().await;
+    tokio::time::sleep(Duration::from_millis(40)).await;
+    for _ in 0..3 {
+        let _ = handle.collect_now().await;
+    }
+    let snap_skips = handle.snapshot().await.unwrap();
+    assert_eq!(
+        snap_skips.health.alert,
+        Some(cashpilot_scheduler::CollectionAlert::RepeatedSkips(3))
+    );
+
+    // Wait for scheduler deadline (350ms) to cancel the hanging run -> TimedOut.
+    let mut timed_out = false;
+    for _ in 0..40 {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        if handle.snapshot().await.unwrap().health.alert
+            == Some(cashpilot_scheduler::CollectionAlert::TimedOut)
+        {
+            timed_out = true;
+            break;
+        }
+    }
+    assert!(
+        timed_out,
+        "expected CollectionAlert::TimedOut after deadline"
+    );
+
+    // Unblock provider and run a good collection -> alert clears.
+    hang.store(false, Ordering::SeqCst);
+    gate.notify_waiters();
+    let _ = handle.collect_now().await;
+    let mut cleared = false;
+    for _ in 0..40 {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let snap = handle.snapshot().await.unwrap();
+        if snap.health.alert.is_none() && snap.health.last_success_wall.is_some() {
+            cleared = true;
+            break;
+        }
+    }
+    assert!(cleared, "good collection run must clear TimedOut alert");
+    assert_eq!(
+        store2.latest_balance("traffmonetizer").unwrap(),
+        Some(12.34)
+    );
+
+    handle.shutdown();
+    let _ = owner_task.await;
 }
 
 #[tokio::test]
