@@ -141,16 +141,35 @@ fn bytelixir(input: &Input) -> Output {
 
     // The API gives only the withdrawable amount. A lower starting point would
     // count the difference as new earnings on the next successful scrape.
-    if balance <= 0.0
-        || input
-            .context
-            .previous_balance
-            .is_none_or(|previous| balance < previous)
-    {
-        return Output::error(ErrorKind::Unread);
+    let fallback_unusable = |why: String| Output {
+        error: format!(
+            "Could not read the total from the ByteLixir dashboard page. {why}. \
+             That is not your total, so CashPilotClub stored nothing and tries again on the next collection."
+        ),
+        ..Output::error(ErrorKind::Unread)
+    };
+    if balance <= 0.0 {
+        return fallback_unusable(format!(
+            "The API gave only the withdrawable balance, ${balance:.2}"
+        ));
+    }
+    let Some(previous) = input.context.previous_balance else {
+        return fallback_unusable(format!(
+            "The API gave only the withdrawable balance, ${balance:.2}, \
+             and there is no earlier balance to check it against"
+        ));
+    };
+    if balance < previous {
+        return fallback_unusable(format!(
+            "The API gave only the withdrawable balance, ${balance:.2}, \
+             below the last recorded balance of ${previous:.2}"
+        ));
     }
     Output {
         warning: true,
+        warning_message: Some(
+            "Withdrawable balance only (HTML scrape failed, using API fallback)".to_owned(),
+        ),
         ..Output::reading(balance)
     }
 }

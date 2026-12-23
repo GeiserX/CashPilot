@@ -203,7 +203,8 @@ fn ocean(input: &Input, address: &str) -> Output {
     let Some(address) = ocean_address(address) else {
         return failure(
             ErrorKind::Auth,
-            "This is not a Bitcoin address, so it was not sent to OCEAN.",
+            "This is not a Bitcoin address, so it was not sent to OCEAN. \
+             Paste the address your miner uses as its username, without the .workername part.",
         );
     };
     let response = input.get(&format!("/v1/statsnap/{address}"));
@@ -215,28 +216,65 @@ fn ocean(input: &Input, address: &str) -> Output {
     };
     let error = &payload["error"];
     if has_error(error) {
-        if error
-            .to_string()
-            .to_ascii_lowercase()
-            .contains("no such user")
-        {
-            return Output::unknown();
+        let error_text = error
+            .as_str()
+            .map(str::to_owned)
+            .unwrap_or_else(|| error.to_string());
+        if error_text.to_ascii_lowercase().contains("no such user") {
+            return Output {
+                error: "OCEAN has no record of this address yet. Check that it is exactly the \
+                        username your miner uses; a miner that has not sent shares yet also shows this."
+                    .to_owned(),
+                ..Output::unknown()
+            };
         }
-        return failure(ErrorKind::Shape, "OCEAN answered with an error.");
+        let clipped: String = error_text.chars().take(200).collect();
+        return failure(
+            ErrorKind::Shape,
+            format!("OCEAN answered with an error: {clipped}"),
+        );
     }
 
     let result = &payload["result"];
     let Some(unpaid) = nonnegative_decimal(&result["unpaid"]) else {
-        return failure(ErrorKind::Shape, "OCEAN's answer has no unpaid balance.");
+        return failure(
+            ErrorKind::Shape,
+            "OCEAN's answer has no unpaid balance: the API shape may have changed",
+        );
     };
     // "lastest" is the API's spelling.
-    let old_shares = number(&result["lastest_share_ts"]).is_some_and(|t| stale(input, t));
-    let every_block =
-        unpaid == 0.0 && number(&result["estimated_payout_next_block"]).is_some_and(|n| n > 0.0);
+    let now = input.now_unix.map_or_else(
+        || {
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs_f64()
+        },
+        |now| now as f64,
+    );
+    let mut notes = Vec::new();
+    if let Some(last_share) = number(&result["lastest_share_ts"])
+        && last_share > 0.0
+        && now - last_share > 3600.0
+    {
+        let hours = ((now - last_share) / 3600.0).floor() as i64;
+        notes.push(format!(
+            "OCEAN has had no shares from this address for {hours} h."
+        ));
+    }
+    if unpaid == 0.0 && number(&result["estimated_payout_next_block"]).is_some_and(|n| n > 0.0) {
+        notes.push(
+            "OCEAN pays this address in every block it finds, so the unpaid balance stays at 0. \
+             CashPilotClub cannot count those payouts yet."
+                .to_owned(),
+        );
+    }
+    let warning_message = (!notes.is_empty()).then(|| notes.join(" "));
     Output {
         payout_address: Some(address),
         hashrate: number(&result["hashrate_300s"]).filter(|&n| n >= 0.0),
-        warning: old_shares || every_block,
+        warning: warning_message.is_some(),
+        warning_message,
         ..Output::reading(unpaid)
     }
 }
