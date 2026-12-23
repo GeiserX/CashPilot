@@ -248,7 +248,8 @@ fn differences(d: &Value, r: &Value, shape: &Value, wanted: &str) -> Vec<String>
             env.as_object_mut().unwrap().extend(values.clone());
         }
         if let Some(expected) = copies::spec::command(template, &env)
-            && shlex::split(text(cmd)) != shlex::split(&expected)
+            && cashpilot_deployment_api::drift::shlex_split(text(cmd)).ok()
+                != cashpilot_deployment_api::drift::shlex_split(&expected).ok()
         {
             out.push("runs an older command; the catalog has changed it since".into())
         }

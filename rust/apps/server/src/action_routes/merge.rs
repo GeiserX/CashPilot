@@ -320,8 +320,11 @@ fn shlex_split_basic(template: &str) -> Vec<String> {
 pub(crate) fn same_docker_command(a: Option<&str>, b: Option<&str>) -> bool {
     let a = a.unwrap_or("");
     let b = b.unwrap_or("");
-    match (shlex::split(a), shlex::split(b)) {
-        (Some(la), Some(lb)) => la == lb,
+    match (
+        cashpilot_deployment_api::drift::shlex_split(a),
+        cashpilot_deployment_api::drift::shlex_split(b),
+    ) {
+        (Ok(la), Ok(lb)) => la == lb,
         _ => a == b,
     }
 }

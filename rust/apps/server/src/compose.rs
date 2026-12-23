@@ -573,8 +573,8 @@ fn service_to_compose(
                 .iter()
                 .map(|(k, v)| (k.clone(), escape_value(v)))
                 .collect();
-            let split_words = shlex::split(cmd)
-                .unwrap_or_else(|| cmd.split_whitespace().map(str::to_owned).collect());
+            let split_words = cashpilot_deployment_api::drift::shlex_split(cmd)
+                .unwrap_or_else(|_| cmd.split_whitespace().map(str::to_owned).collect());
             let tokens: Vec<_> = split_words
                 .iter()
                 .map(|word| {
@@ -841,6 +841,29 @@ mod gpu_render_node_tests {
             YamlValue::Sequence(vec![
                 ystr("/dev/dri/renderD129:/dev/dri/renderD129"),
                 ystr("/dev/kfd:/dev/kfd")
+            ])
+        );
+    }
+
+    #[test]
+    fn compose_command_preserves_unquoted_hash_before_token() {
+        let svc = serde_json::json!({
+            "slug": "hash-svc",
+            "docker": {
+                "image": "img:1",
+                "command": "run --tag #1 --token ${TOKEN}",
+                "env": [{"key": "TOKEN", "default": "abc"}]
+            }
+        });
+        let (_, mapping, _) = service_to_compose(&svc, None, None).unwrap().unwrap();
+        assert_eq!(
+            mapping[&ystr("command")],
+            YamlValue::Sequence(vec![
+                ystr("run"),
+                ystr("--tag"),
+                ystr("#1"),
+                ystr("--token"),
+                ystr("abc"),
             ])
         );
     }

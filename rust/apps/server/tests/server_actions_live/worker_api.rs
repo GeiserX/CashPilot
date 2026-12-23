@@ -94,7 +94,7 @@ async fn observe(
             .into_response();
     }
     let result = match uri.path() {
-        "/api/proxied/honeygain/2/deploy" | "/api/proxied/honeygain/3/deploy" | "/api/proxied/honeygain/4/deploy" | "/api/proxied/honeygain/6/deploy" if bytes.is_empty() => json!({"expected_container":"none"}),
+        "/api/proxied/honeygain/2/deploy" | "/api/proxied/honeygain/3/deploy" | "/api/proxied/honeygain/4/deploy" | "/api/proxied/honeygain/6/deploy" | "/api/proxied/custom-hash/1/deploy" if bytes.is_empty() => json!({"expected_container":"none"}),
         "/api/proxied/honeygain/2/deploy" => return (StatusCode::CONFLICT,Json(json!({"detail":"Copy is busy"}))).into_response(),
         "/api/proxied/honeygain/3/deploy" => return (StatusCode::GATEWAY_TIMEOUT,Json(json!({"detail":"no answer"}))).into_response(),
         "/api/proxied/honeygain/4/deploy" => return (StatusCode::BAD_GATEWAY,Json(json!({"detail":"upstream down"}))).into_response(),
@@ -2778,6 +2778,70 @@ async fn routed_deploy_preserves_record_on_200_broken_json() {
         ),
         1,
         "200 broken JSON on routed deploy must preserve the copy row"
+    );
+    seen.empty();
+}
+
+#[tokio::test]
+async fn deploy_command_preserves_unquoted_hash_before_token() {
+    let (env, seen) = setup().await;
+    copy_fixture(&env);
+    let def = env
+        .store
+        .fernet()
+        .encrypt_value(
+            &json!({
+                "name": "Custom Hash",
+                "image": "nginx:1.27",
+                "command": "run --tag #1 --token ${TOKEN}",
+                "env": [{"key": "TOKEN", "value": "abc", "secret": false}]
+            })
+            .to_string(),
+        )
+        .unwrap();
+    let rec = env
+        .store
+        .fernet()
+        .encrypt_value(
+            &json!({
+                "image": "nginx:1.27",
+                "command": "run --tag '#1' --token abc",
+                "env": {"TOKEN": "abc"}
+            })
+            .to_string(),
+        )
+        .unwrap();
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO custom_services(slug,definition_encrypted) VALUES('custom-hash',?)",
+            [def],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO deployment_specs(worker_id,slug,spec_encrypted) VALUES(1,'custom-hash',?)",
+            [rec],
+        )
+        .unwrap();
+        c.execute(
+            r#"UPDATE workers SET system_info='{"docker_available":true,"features":["proxy_tunnel","route_at_deploy","proxied_isolation"]}' WHERE id=1"#,
+            [],
+        )
+        .unwrap();
+    });
+    let (code, body) = call(
+        &env,
+        Method::POST,
+        "/api/proxies/1/copies",
+        json!({"worker_id":1,"slug":"custom-hash","acknowledged":["account_risk"]}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    seen.take(Method::GET, "/api/proxied/custom-hash/1/deploy");
+    let sent = seen.take(Method::POST, "/api/proxied/custom-hash/1/deploy").body;
+    assert_eq!(
+        sent["earner"]["command"],
+        json!("run --tag '#1' --token abc"),
+        "unquoted # must not truncate the remaining command tokens"
     );
     seen.empty();
 }
