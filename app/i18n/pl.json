@@ -12911,6 +12911,14 @@
     "text": "jego przywracanie nie zakończyło się, więc jego dane mogą być zapisane tylko częściowo. Usuń usługę razem z danymi z panelu CashPilotClub, a potem ponownie przywróć kopię zapasową",
     "source": "d83142d49060"
   },
+  "reason.held.start_failed": {
+    "text": "strażnik zapory nie mógł go uruchomić ({error})",
+    "source": "5855d4338dd4"
+  },
+  "reason.held.stop_failed": {
+    "text": "nie udało się go zatrzymać i nadal działa ({error}); powód: {reason}",
+    "source": "24072712e24b"
+  },
   "reason.held.unread_after_start": {
     "text": "nie udało się go ponownie odczytać po uruchomieniu ({error})",
     "source": "7d31f8905cd3"
