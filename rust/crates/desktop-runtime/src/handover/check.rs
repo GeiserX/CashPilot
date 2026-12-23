@@ -51,6 +51,7 @@ pub fn run_check(ctx: &TakeoverContext<'_>) -> CheckReport {
                 cause: stop.cause,
                 next: stop.next,
                 copy: None,
+                older_copy: None,
             }
             .message(),
         });

@@ -1,6 +1,7 @@
 //! The one text a user reads when a takeover stops. The window, `--check`, the daemon's log
 //! and `takeover.json` all show this.
 
+use super::texts;
 use std::path::PathBuf;
 
 /// How far the takeover got.
@@ -37,51 +38,31 @@ pub struct Failure {
     pub cause: String,
     /// What the user does. Empty when only a new start is needed.
     pub next: String,
-    /// The newest checked copy this takeover may name.
+    /// The checked copy of the data as it is, or was before this update.
     pub copy: Option<PathBuf>,
+    /// Without one: the newest copy of an earlier try. Later changes are not in it.
+    pub older_copy: Option<PathBuf>,
 }
 
 impl Failure {
     pub fn message(&self) -> String {
         let mut lines = vec![
-            match self.phase {
-                Phase::BeforeChange => "CashPilot has not changed anything.",
-                Phase::Stopping => {
-                    "CashPilot could not finish the stop of the old version. Your data is unchanged."
-                }
-                Phase::OldVersionStopped => {
-                    "CashPilot stopped the old version. Your data is unchanged."
-                }
-                Phase::Updating => {
-                    "CashPilot did not finish the update of your data. Nothing is lost."
-                }
-            }
-            .to_owned(),
-            match self.earning {
-                Earning::OldVersionRuns => "Background earning still runs in the old version.",
-                Earning::Off => "Background earning is off.",
-                Earning::Unknown => "CashPilot cannot tell whether background earning runs.",
-            }
-            .to_owned(),
-            format!("Why: {}.", trimmed(&self.cause)),
+            texts::how_far(self.phase).to_owned(),
+            texts::background_earning(self.phase, self.earning).to_owned(),
+            texts::why(trimmed(&self.cause)),
         ];
         let next = trimmed(&self.next);
         if !next.is_empty() {
-            lines.push(format!("What to do: {next}."));
+            lines.push(texts::what_to_do(next));
         }
-        lines.push(
-            if self.daemon_retries {
-                "CashPilot also tries again by itself in the background."
-            } else {
-                "CashPilot tries again the next time you open it."
-            }
-            .to_owned(),
-        );
-        if let Some(copy) = &self.copy {
-            lines.push(format!(
-                "A checked copy of your data, made before this update, is in {}. To use it, quit CashPilot and copy the files from there into an empty folder, but leave out manifest.json, helper-version and data/takeover.json. Saved passwords open only on this computer account.",
-                copy.display()
-            ));
+        lines.push(texts::TRY_AGAIN.to_owned());
+        if self.daemon_retries {
+            lines.push(texts::DAEMON_TRIES_AGAIN.to_owned());
+        }
+        match (&self.copy, &self.older_copy) {
+            (Some(copy), _) => lines.push(texts::copy_to_restore(copy)),
+            (None, Some(older)) => lines.push(texts::older_copy(older)),
+            (None, None) => {}
         }
         lines.join("\n")
     }
@@ -103,6 +84,7 @@ mod tests {
             cause: "cannot write /data/backups (disk full), 12 MB are missing".to_owned(),
             next: "free 12 MB on this disk".to_owned(),
             copy: None,
+            older_copy: None,
         }
     }
 
@@ -114,7 +96,7 @@ mod tests {
              Background earning is off.\n\
              Why: cannot write /data/backups (disk full), 12 MB are missing.\n\
              What to do: free 12 MB on this disk.\n\
-             CashPilot tries again the next time you open it."
+             To try again, close the CashPilot window and open CashPilot again."
         );
     }
 
@@ -135,5 +117,28 @@ mod tests {
         assert!(text.contains("/data/backups/handover-0002-x"));
         assert!(text.contains("into an empty folder"));
         assert!(!text.to_lowercase().contains("original"));
+        // Everything that notes a running program or the state of a takeover stays behind.
+        for name in crate::final_backup::NOT_TO_RESTORE {
+            assert!(text.contains(name), "{name}: {text}");
+        }
+    }
+
+    #[test]
+    fn a_copy_of_an_earlier_try_is_never_offered_as_the_data() {
+        let mut failure = stopped();
+        failure.older_copy = Some(PathBuf::from("/data/backups/handover-0001-x"));
+        let text = failure.message();
+        assert!(text.contains("/data/backups/handover-0001-x"), "{text}");
+        assert!(text.contains("later changes are not in it"), "{text}");
+        assert!(!text.contains("empty folder"), "{text}");
+    }
+
+    #[test]
+    fn an_old_version_that_came_back_does_not_still_run() {
+        let mut failure = stopped();
+        failure.earning = Earning::OldVersionRuns;
+        let text = failure.message();
+        assert!(text.contains("The old version was opened again"), "{text}");
+        assert!(!text.contains("still runs"), "{text}");
     }
 }

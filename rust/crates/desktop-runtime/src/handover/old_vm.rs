@@ -5,6 +5,7 @@
 //! The names come from `internal/winvm/names.go` and `bootstrap.go` of the earlier version.
 //! They never change: the VM exists already.
 
+use super::texts;
 use crate::paths::TargetOs;
 use crate::takeover::same_path;
 use crate::vm_roles::{WINVM_MAX_LAB_INSTANCE, WINVM_PRODUCT_DATA_DIR};
@@ -14,9 +15,9 @@ pub const GUARD_TASK: &str = r"CashPilot\VMGuard";
 /// The program the task runs, below the VM's data folder.
 pub const GUARD_PROGRAM: &str = r"guard\CashPilot-guard.exe";
 
-/// What Windows says about a folder or a task.
+/// What Windows says about a folder, a file or a task.
 pub trait VmHost: Send + Sync {
-    /// `Err` when the folder cannot be looked at.
+    /// Also for a file. `Err` when it cannot be looked at.
     fn folder_exists(&self, path: &str) -> Result<bool, String>;
     /// `Ok(false)` can also mean that this account may not see the task.
     fn task_exists(&self, name: &str) -> Result<bool, String>;
@@ -77,30 +78,31 @@ pub(crate) fn guard_state_of(host: &dyn VmHost, folder: &str, task: &str) -> Gua
     }
 }
 
+/// The guard's program and its task were both seen just now. Only this allows the words that
+/// the guard is still in place.
+fn guard_was_seen(host: &dyn VmHost) -> bool {
+    host.folder_exists(&format!(r"{WINVM_PRODUCT_DATA_DIR}\{GUARD_PROGRAM}")) == Ok(true)
+        && host.task_exists(GUARD_TASK) == Ok(true)
+}
+
 /// What the user reads when this computer has such a VM, or may have one. `None`: there is
 /// no sign of it. It says neither that a VM is protected nor that there is none.
 pub fn notice(host: &dyn VmHost) -> Option<String> {
-    const LEFT_ALONE: &str = "This version cannot manage it, and nothing was changed.";
     let folder = WINVM_PRODUCT_DATA_DIR;
     match guard_state(host) {
-        GuardState::Present => Some(format!(
-            "The Secure VM of an earlier version is on this computer. {LEFT_ALONE} The old guard is still in place."
-        )),
-        GuardState::Unknown(why) => Some(format!(
-            "CashPilot cannot tell whether the Secure VM of an earlier version and its guard are on this computer ({why}). {LEFT_ALONE}"
-        )),
-        GuardState::Absent if host.folder_exists(folder) == Ok(true) => Some(format!(
-            "The data folder of an earlier version's Secure VM is on this computer ({folder}), but CashPilot cannot find its guard. {LEFT_ALONE}"
-        )),
+        GuardState::Present if guard_was_seen(host) => Some(texts::old_vm_with_guard()),
+        GuardState::Present => Some(texts::old_vm_guard_not_confirmed()),
+        GuardState::Unknown(why) => Some(texts::old_vm_unknown(&why)),
+        GuardState::Absent if host.folder_exists(folder) == Ok(true) => {
+            Some(texts::old_vm_folder_only(folder))
+        }
         GuardState::Absent => None,
     }
 }
 
 /// Why every command of the Secure VM refuses on Windows.
 pub fn command_refusal(host: &dyn VmHost) -> String {
-    notice(host).unwrap_or_else(|| {
-        "This version cannot manage a Secure VM on Windows, and nothing was changed.".to_owned()
-    })
+    notice(host).unwrap_or_else(texts::no_secure_vm)
 }
 
 /// The real computer. Only Windows can have this VM.

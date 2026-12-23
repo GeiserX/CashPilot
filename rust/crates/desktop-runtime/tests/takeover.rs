@@ -956,6 +956,7 @@ fn row24_daemon_takeover_from_go_230_migrates_data_preserving_keychain_and_crede
             &self,
             exec_path: &str,
             args: &[String],
+            _: cashpilot_desktop_runtime::takeover::MayEnd<'_>,
         ) -> Result<RewriteResult, String> {
             self.rewrite_in_place(exec_path, args, false)
         }

@@ -4,17 +4,15 @@
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
 
 use cashpilot_desktop_runtime::helper::{
     HelperManager, HelperStatus, RegistrationBinding, RegistrationLock,
 };
 use cashpilot_desktop_runtime::paths::TargetOs;
 use cashpilot_desktop_shell::helper::{
-    BackgroundHelperStatus, HELPER_RUN_RECORD, HelperRunRecord, LAUNCH_AGENT_MODE, ReplaceOps,
-    background_helper_status, helper_is_current, install_background_helper,
-    remove_background_helper, replace_older_helper, replace_with, same_path,
-    write_helper_run_record,
+    BackgroundHelperStatus, HELPER_RUN_RECORD, HelperRunRecord, background_helper_status,
+    helper_is_current, install_background_helper, remove_background_helper, replace_older_helper,
+    same_path, write_helper_run_record,
 };
 
 #[derive(Default)]
@@ -238,7 +236,7 @@ fn replace_older_helper_follows_go() {
         replaced
             .borrow_mut()
             .push(format!("{exe} {}", args.join(" ")));
-        Ok(())
+        Ok(true)
     };
     let run = |m: &FakeManager, version: &str| {
         replace_older_helper(
@@ -288,136 +286,11 @@ fn replace_older_helper_follows_go() {
     );
 }
 
-#[derive(Default)]
-struct Ops {
-    log: RefCell<Vec<&'static str>>,
-    fail: RefCell<Vec<&'static str>>,
-    running_answers: RefCell<Vec<Result<bool, String>>>,
-}
-
-impl Ops {
-    fn step(&self, name: &'static str) -> Result<(), String> {
-        self.log.borrow_mut().push(name);
-        if self.fail.borrow().contains(&name) {
-            Err(format!("{name} failed"))
-        } else {
-            Ok(())
-        }
-    }
-}
-
-impl ReplaceOps for Ops {
-    fn write_registration(&self, _: &str, _: &[String]) -> Result<(), String> {
-        self.step("write")
-    }
-    fn unload(&self) -> Result<(), String> {
-        self.step("unload")
-    }
-    fn load(&self) -> Result<(), String> {
-        self.step("load")
-    }
-    fn install(&self, _: &str, _: &[String]) -> Result<(), String> {
-        self.step("install")
-    }
-    fn restart(&self) -> Result<(), String> {
-        self.step("restart")
-    }
-    fn stop(&self) -> Result<(), String> {
-        self.step("stop")
-    }
-    fn running(&self) -> Result<bool, String> {
-        self.log.borrow_mut().push("running?");
-        let mut answers = self.running_answers.borrow_mut();
-        if answers.is_empty() {
-            Ok(false)
-        } else {
-            answers.remove(0)
-        }
-    }
-    fn run(&self) -> Result<(), String> {
-        self.step("run")
-    }
-}
-
-fn replace(os: TargetOs, ops: &Ops) -> Result<(), String> {
-    let clock = Cell::new(Instant::now());
-    let sleep = |d: Duration| clock.set(clock.get() + d);
-    let now = || clock.get();
-    replace_with(os, ops, EXE, &["--daemon".to_owned()], &sleep, &now)
-}
-
-#[test]
-fn macos_replace_writes_first_then_unloads_and_loads() {
-    let ops = Ops::default();
-    replace(TargetOs::MacOs, &ops).unwrap();
-    assert_eq!(*ops.log.borrow(), ["write", "unload", "load"]);
-    // bootout fails when the job is not loaded, which is fine.
-    let ops = Ops::default();
-    ops.fail.borrow_mut().push("unload");
-    replace(TargetOs::MacOs, &ops).unwrap();
-    // After a failed load nothing starts the replaced program again. The new registration
-    // stays, and the text says that nothing earns now.
-    let ops = Ops::default();
-    ops.fail.borrow_mut().push("load");
-    let err = replace(TargetOs::MacOs, &ops).unwrap_err();
-    assert_eq!(*ops.log.borrow(), ["write", "unload", "load"]);
-    assert!(err.starts_with("load failed"), "{err}");
-    assert!(err.contains("background earning is off"), "{err}");
-    // A failed write leaves the running helper loaded.
-    let ops = Ops::default();
-    ops.fail.borrow_mut().push("write");
-    assert!(replace(TargetOs::MacOs, &ops).is_err());
-    assert_eq!(*ops.log.borrow(), ["write"]);
-}
-
-#[test]
-fn linux_replace_installs_then_restarts() {
-    let ops = Ops::default();
-    replace(TargetOs::Linux, &ops).unwrap();
-    assert_eq!(*ops.log.borrow(), ["install", "restart"]);
-    let ops = Ops::default();
-    ops.fail.borrow_mut().push("install");
-    assert!(replace(TargetOs::Linux, &ops).is_err());
-    assert_eq!(*ops.log.borrow(), ["install"]);
-}
-
-#[test]
-fn windows_replace_stops_waits_installs_and_always_runs() {
-    let ops = Ops::default();
-    *ops.running_answers.borrow_mut() = vec![Ok(true), Ok(true), Ok(false)];
-    replace(TargetOs::Windows, &ops).unwrap();
-    assert_eq!(
-        *ops.log.borrow(),
-        ["stop", "running?", "running?", "running?", "install", "run"]
-    );
-    // A failed install still starts the task again, and both errors are returned.
-    let ops = Ops::default();
-    ops.fail.borrow_mut().push("install");
-    let err = replace(TargetOs::Windows, &ops).unwrap_err();
-    assert!(err.contains("install failed"), "{err}");
-    assert_eq!(*ops.log.borrow(), ["stop", "running?", "install", "run"]);
-    // An unreadable state goes on, and says so.
-    let ops = Ops::default();
-    *ops.running_answers.borrow_mut() = vec![Err("COM".into())];
-    let err = replace(TargetOs::Windows, &ops).unwrap_err();
-    assert!(
-        err.contains("could not read the helper task state"),
-        "{err}"
-    );
-    assert_eq!(*ops.log.borrow(), ["stop", "running?", "install", "run"]);
-    // A task that never stops is an error after 15 s, and nothing is installed.
-    let ops = Ops::default();
-    *ops.running_answers.borrow_mut() = (0..100).map(|_| Ok(true)).collect();
-    let err = replace(TargetOs::Windows, &ops).unwrap_err();
-    assert!(err.contains("did not stop"), "{err}");
-    assert!(!ops.log.borrow().contains(&"install"));
-}
-
 #[test]
 fn the_follow_takes_the_lock_before_it_reads_whether_a_helper_is_installed() {
     let dir = tempfile::tempdir().unwrap();
     let m = FakeManager::installed(true);
-    let replace = |_: &str, _: &[String]| Ok(());
+    let replace = |_: &str, _: &[String]| Ok(true);
     let alive = |_: i64| None;
     assert!(
         replace_older_helper(
@@ -460,7 +333,7 @@ fn the_follow_never_moves_a_helper_that_serves_another_data_folder() {
     let replaced = Cell::new(0);
     let replace = |_: &str, _: &[String]| {
         replaced.set(replaced.get() + 1);
-        Ok(())
+        Ok(true)
     };
     let alive = |_: i64| None;
     let with = |binding| FakeManager {
@@ -494,7 +367,7 @@ fn the_follow_never_moves_a_registration_of_an_earlier_version() {
     let replaced = Cell::new(0);
     let replace = |_: &str, _: &[String]| {
         replaced.set(replaced.get() + 1);
-        Ok(())
+        Ok(true)
     };
     let run = |registered: &str| {
         let manager = FakeManager {
@@ -538,11 +411,6 @@ fn the_follow_never_moves_a_registration_of_an_earlier_version() {
     .unwrap();
     assert!(run(old).is_err());
     assert_eq!(replaced.get(), 2);
-}
-
-#[test]
-fn the_launch_agent_plist_is_written_private() {
-    assert_eq!(LAUNCH_AGENT_MODE, 0o600);
 }
 
 #[cfg(unix)]

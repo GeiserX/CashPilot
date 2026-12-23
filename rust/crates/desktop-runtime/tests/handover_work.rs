@@ -21,7 +21,7 @@ const TIME: &str = "2026-12-23T10:11:12Z";
 
 fn make_copy(app: &Path) -> Result<CheckedCopy, Stop> {
     let lock = MigrateLock::try_acquire(app).unwrap();
-    stage_copy(app, &lock, Some("2.3.0"), TIME, &mut || {})?.publish(app)
+    stage_copy(app, &lock, Some("2.3.0"), TIME, &mut || {})?.publish(app, &mut false)
 }
 
 fn copies(app: &Path) -> Vec<String> {
@@ -197,7 +197,7 @@ fn after_a_kill_at_any_point_the_next_start_makes_a_good_copy() {
     probe(&app).unwrap();
     let lock = MigrateLock::try_acquire(&app).unwrap();
     let staged = stage_copy(&app, &lock, None, TIME, &mut || snap("listed")).unwrap();
-    staged.publish(&app).unwrap();
+    staged.publish(&app, &mut false).unwrap();
     drop(lock);
     set_hook(None);
 

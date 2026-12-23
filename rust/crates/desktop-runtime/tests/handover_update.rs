@@ -52,6 +52,7 @@ fn update_as(
         recorded_id: recorded_id.map(str::to_owned),
         source_version: Some("2.3.0".to_owned()),
         time: "2026-12-23T10:11:12Z".to_owned(),
+        before_change: &|| Ok(()),
     })
 }
 
@@ -452,7 +453,8 @@ fn an_input_that_never_stops_changing_ends_in_a_refusal_that_names_it() {
         "{}",
         failed.stop.cause
     );
-    assert!(!failed.data_changed && failed.copy.is_some());
+    // Neither copy holds the data as it is now.
+    assert!(!failed.data_changed && failed.copy.is_none() && failed.published);
     let stop = state(&app).unwrap();
     let DataState::NeedsUpdate(why) = stop else {
         panic!("{stop:?}")
@@ -761,4 +763,37 @@ fn a_nearly_full_disk_after_a_kill_does_not_stop_the_next_start() {
     preflight(false).unwrap();
     update_as(&killed, &keychain, &Env::new(), None, &free).unwrap();
     assert_finished(&killed, &["first"], "");
+}
+
+/// An earlier try has saved the settings and was cut off before they were safe on the disk.
+/// The next one syncs the folder although nothing is left to write.
+#[cfg(unix)]
+#[test]
+fn a_retry_syncs_settings_that_are_already_in_place() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = old_folder();
+    let app = tmp.path();
+    update(app).unwrap();
+    // The settings are current. Only the database still needs work.
+    fs::remove_file(app.join(DATABASE)).unwrap();
+    old_database(&app.join(DATABASE));
+    let folder = app.to_path_buf();
+    at_point("committed", move || {
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o300)).unwrap();
+    });
+    let result = update(app);
+    let hidden = fs::File::open(app).is_err();
+    fs::set_permissions(app, fs::Permissions::from_mode(0o700)).unwrap();
+    set_hook(None);
+    if !hidden {
+        // Running as root: the folder still opens, so the failure cannot be made.
+        return;
+    }
+    let failed = result.expect_err("the folder was not synced");
+    assert!(
+        failed.data_changed && failed.stop.cause.contains("sync"),
+        "{}",
+        failed.stop.cause
+    );
+    update(app).unwrap();
 }

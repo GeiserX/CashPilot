@@ -5,10 +5,11 @@
 
 use super::Stop;
 use super::failure::{Earning, Failure, Phase};
-use super::helpers::{self, OldHelper, old_helpers, stop_old_helpers};
+use super::helpers::{OldHelper, may_end, none_came_back, old_helpers, stop_old_helpers};
 use super::preflight::{self, Preflight};
 use super::start::{DataState, data_state, unfinished_takeover};
-use super::update::{Update, copy_and_update, copy_to_name};
+use super::update::{Update, copy_and_update};
+use super::{texts, work};
 use crate::client_id::{ClientIdentity, device_hostname};
 use crate::crypto::write_private_atomic;
 use crate::fault::reached;
@@ -18,14 +19,15 @@ use crate::takeover::{
     CallerRole, FENCED_FROM_FILE, ObservedProcessRole, ProcProbe, REPLACE_UNLOADED_JOB_FILE,
     REPLACEMENT_PENDING_DETAIL, RegistrationStatus, RewriteResult, TAKEOVER_LOCK_FILE,
     TAKEOVER_RUN_DIR, TakeoverContext, TakeoverOutcome, TakeoverRecord, TakeoverState,
-    TargetFolderMatch, available_disk_space, is_program_of_ours, lock_file_still_linked,
-    lost_lock_error, old_program_paths, published_status, read_recorded_3x, read_takeover_record,
-    record_self_process, registration_folder_match, registration_snapshot, replacement_helper_args,
-    same_path, write_takeover_record,
+    TargetFolderMatch, available_disk_space, is_program_of_ours, known_programs_of_ours,
+    lock_file_still_linked, lost_lock_error, matches_any_target, old_program_paths,
+    published_status, read_recorded_3x, read_takeover_record, record_self_process,
+    registration_folder_match, registration_snapshot, replacement_helper_args, same_path,
+    write_takeover_record,
 };
 use cashpilot_backup::{MigrateLock, PreUpgradeError};
+use std::cell::RefCell;
 use std::fs;
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -66,6 +68,25 @@ struct Registration {
     serves: TargetFolderMatch,
 }
 
+/// The folder a registration names for a program that does not know such an argument. Only
+/// this version does: its programs are noted in the folder they serve.
+fn ignored_folder(
+    ctx: &TakeoverContext<'_>,
+    exe: Option<&str>,
+    ours: bool,
+) -> Result<Option<String>, String> {
+    let Some(exe) = exe.filter(|_| !ours) else {
+        return Ok(None);
+    };
+    let args = ctx.registrar.registered_args()?.unwrap_or_default();
+    let [_, flag, dir] = &args[..] else {
+        return Ok(None);
+    };
+    let ours_there = known_programs_of_ours(Path::new(dir))
+        .is_ok_and(|known| matches_any_target(exe, &known, ctx.os));
+    Ok((flag == "--data-dir" && !ours_there).then(|| dir.clone()))
+}
+
 impl Registration {
     fn read(ctx: &TakeoverContext<'_>) -> Result<Self, Stop> {
         let failed = |e: String| registration_stop(ctx, "registration_failed", e);
@@ -76,8 +97,14 @@ impl Registration {
             }
             None => false,
         };
-        let serves = registration_folder_match(ctx, exe.as_deref())
-            .unwrap_or_else(TargetFolderMatch::Unknown);
+        let serves = match ignored_folder(ctx, exe.as_deref(), ours).map_err(failed)? {
+            // It starts with this folder's or another one's name, and serves neither for sure.
+            Some(dir) => TargetFolderMatch::Unknown(format!(
+                "it names the folder {dir}, which an earlier version does not use"
+            )),
+            None => registration_folder_match(ctx, exe.as_deref())
+                .unwrap_or_else(TargetFolderMatch::Unknown),
+        };
         Ok(Self { exe, ours, serves })
     }
 
@@ -101,7 +128,7 @@ impl Registration {
 }
 
 fn registration_stop(ctx: &TakeoverContext<'_>, reason: &'static str, cause: String) -> Stop {
-    Stop::new(reason, cause, helpers::how_to_turn_off(ctx.os))
+    Stop::new(reason, cause, texts::turn_background_earning_off(ctx.os))
 }
 
 /// What a start has to do.
@@ -156,6 +183,7 @@ pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     if let Some(refused) = marker_refusal(ctx) {
         return Ok(refused);
     }
+    remove_our_leftovers(ctx.app_dir);
     // Recorded before the wait, so no concurrent takeover takes this process for an old one.
     if let Err(stop) = record_self(ctx) {
         return Ok(outcome_of(ctx, &stop.into(), false));
@@ -214,13 +242,24 @@ pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     Ok(outcome)
 }
 
+/// What a killed takeover left may fill the disk, so it goes before the first write: even
+/// the list of our processes needs room. Another takeover that runs now keeps its own. What
+/// cannot be removed is reported by the checks that come later.
+fn remove_our_leftovers(app_dir: &Path) {
+    let path = app_dir.join(TAKEOVER_LOCK_FILE);
+    if let Ok(file) = crate::crypto::open_regular_lock_file(&path, false)
+        && file.try_lock().is_ok()
+    {
+        if lock_file_still_linked(&file, &path).unwrap_or(false) {
+            let _ = work::remove_abandoned(app_dir);
+        }
+        let _ = file.unlock();
+    }
+}
+
 /// Every path a takeover uses is a real file or folder. A missing data folder is fine.
 pub(super) fn check_folder(app_dir: &Path) -> Result<(), Stop> {
-    match fs::symlink_metadata(app_dir) {
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
-        _ => {}
-    }
-    super::folder::check_folder(app_dir).map_err(|problem| {
+    super::folder::check_data_folder(app_dir).map_err(|problem| {
         Stop::new(
             "unsafe_folder",
             format!("{} {}", problem.path.display(), problem.cause),
@@ -292,6 +331,8 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline: &LockDeadline<'_>) -> Takeove
         }
     };
     let recorded_id = record.as_ref().and_then(|rec| rec.client_id.clone());
+    // The holder of the lock before us may have been killed. The plan can need room.
+    let _ = work::remove_abandoned(ctx.app_dir);
     let done = plan(ctx, recorded_id.as_deref())
         .map_err(|stop| Box::new(stop.into()))
         .and_then(|plan| {
@@ -364,6 +405,13 @@ fn outcome_of(ctx: &TakeoverContext<'_>, halt: &Halt, daemon_waits: bool) -> Tak
             cause: halt.stop.cause.clone(),
             next: halt.stop.next.clone(),
             copy: halt.copy.clone(),
+            // A copy of an earlier try is worth a word only once this one went that far.
+            older_copy: match halt.phase {
+                Phase::OldVersionStopped | Phase::Updating => {
+                    work::newest_checked_copy(ctx.app_dir)
+                }
+                Phase::BeforeChange | Phase::Stopping => None,
+            },
         }
         .message(),
         registration: halt.registration,
@@ -541,19 +589,6 @@ fn take_over(
         ..Halt::from(stop)
     };
     let _registration_lock = lock_registration(ctx, deadline).map_err(early)?;
-    let migrate_lock = deadline
-        .take(
-            &ctx.app_dir
-                .join(cashpilot_backup::MIGRATE_LOCK_FILENAME)
-                .display()
-                .to_string(),
-            &mut || match MigrateLock::try_acquire(ctx.app_dir) {
-                Ok(lock) => Ok(Some(lock)),
-                Err(PreUpgradeError::LockHeld) => Ok(None),
-                Err(e) => Err(format!("cannot take .migrate.lock: {e}")),
-            },
-        )
-        .map_err(|e| early(super::update::lock_stop(&e)))?;
     let free = |path: &Path| match &ctx.free_disk_bytes_override {
         Some(free) => free.clone(),
         None => available_disk_space(path),
@@ -586,6 +621,20 @@ fn take_over(
         read_only: false,
     })
     .map_err(early)?;
+    // Its file stays, so it is taken only once the checks have passed.
+    let migrate_lock = deadline
+        .take(
+            &ctx.app_dir
+                .join(cashpilot_backup::MIGRATE_LOCK_FILENAME)
+                .display()
+                .to_string(),
+            &mut || match MigrateLock::try_acquire(ctx.app_dir) {
+                Ok(lock) => Ok(Some(lock)),
+                Err(PreUpgradeError::LockHeld) => Ok(None),
+                Err(e) => Err(format!("cannot take .migrate.lock: {e}")),
+            },
+        )
+        .map_err(|e| early(super::update::lock_stop(&e)))?;
     let owed = replacement_is_owed(ctx).map_err(early)?;
 
     // The fence can end the helper on macOS, so the proof is read again right before it.
@@ -593,9 +642,18 @@ fn take_over(
     write_fence_mark(ctx).map_err(early)?;
     let snapshot = registration_snapshot(ctx);
     let mut unloaded = owed;
+    // What the service manager runs right now must be one of these helpers.
+    let restarted = RefCell::new(None);
+    let may_end = |pid: u32| {
+        may_end(ctx, &helpers, pid, false).map_err(|stop| {
+            let cause = stop.cause.clone();
+            *restarted.borrow_mut() = Some(stop);
+            cause
+        })
+    };
     let fence = if ours_to_replace {
         ctx.registrar
-            .fence_launch_authority(ctx.own_exe, &args)
+            .fence_launch_authority(ctx.own_exe, &args, &may_end)
             .map(|written| status_of(written) == RegistrationStatus::Rewritten)
     } else if registration.exe.is_none() {
         // Written after the job is proven and before it is unloaded.
@@ -605,7 +663,7 @@ fn take_over(
                 .map_err(|e| format!("cannot write {}: {e}", intent.display()))
         };
         ctx.registrar
-            .fence_unregistered_launch_authority(ctx.own_exe, &note)
+            .fence_unregistered_launch_authority(ctx.own_exe, &may_end, &note)
             .map(|job| {
                 unloaded |= job;
                 false
@@ -624,6 +682,9 @@ fn take_over(
         reached("fenced", ctx.app_dir).map_err(|e| e.to_string())?;
         Ok(rewritten)
     });
+    if let Some(stop) = restarted.take() {
+        return Err(Box::new(early(stop)));
+    }
     let rewritten = fenced.map_err(|why| Halt {
         phase: if plan.unfinished {
             Phase::Updating
@@ -659,7 +720,7 @@ fn take_over(
             (false, true) => Phase::OldVersionStopped,
             (false, false) => Phase::BeforeChange,
         },
-        earning: Some(Earning::Off),
+        earning: Some(earning_after_the_stop(ctx)),
         stopped_pids: stopped_pids.clone(),
         registration: fence_status,
         ..Halt::from(stop)
@@ -698,6 +759,7 @@ fn take_over(
                 .flatten()
                 .map(|rec| rec.version),
             time: ctx.clock.now_rfc3339(),
+            before_change: &|| nothing_came_back(ctx),
         })
         .map_err(|not| {
             let halt = late(not.stop.clone());
@@ -707,8 +769,8 @@ fn take_over(
                 } else {
                     halt.phase
                 },
-                copy: copy_to_name(ctx.app_dir, &not),
-                published_copy: not.copy.as_ref().is_some_and(|copy| copy.is_new),
+                copy: not.copy.as_ref().map(|copy| copy.path.clone()),
+                published_copy: not.published,
                 ..halt
             }
         })?;
@@ -733,6 +795,7 @@ fn take_over(
         registration
     };
     reached("installed", ctx.app_dir).map_err(|e| last(disk(e), registration))?;
+    nothing_came_back(ctx).map_err(|stop| last(stop, registration))?;
 
     let mut notes = Vec::new();
     if undecryptable > 0 {
@@ -768,6 +831,36 @@ fn take_over(
     })
 }
 
+/// The old version may have been opened again since its stop. Its processes and the
+/// registration are read again before the first change of the data and before `Done`.
+fn nothing_came_back(ctx: &TakeoverContext<'_>) -> Result<(), Stop> {
+    none_came_back(ctx)?;
+    let registration = Registration::read(ctx)?;
+    if registration.ours {
+        return Ok(());
+    }
+    registration.must_be_clear(ctx)?;
+    match registration.exe {
+        Some(exe) if registration.serves == TargetFolderMatch::ThisFolder => {
+            Err(registration_stop(
+                ctx,
+                "registration_failed",
+                format!("background earning is set up to start {exe} again"),
+            ))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// What earns after the stop: nothing, unless the old version came back.
+fn earning_after_the_stop(ctx: &TakeoverContext<'_>) -> Earning {
+    match old_helpers(ctx) {
+        Ok(found) if found.is_empty() => Earning::Off,
+        Ok(_) => Earning::OldVersionRuns,
+        Err(_) => Earning::Unknown,
+    }
+}
+
 /// Note the old programs before the fence hides them. The file also says that a takeover is
 /// not finished, so it is written when there is none, too.
 fn write_fence_mark(ctx: &TakeoverContext<'_>) -> Result<(), Stop> {
@@ -778,7 +871,7 @@ fn write_fence_mark(ctx: &TakeoverContext<'_>) -> Result<(), Stop> {
             "check this disk for room, and make sure this computer account may write in the CashPilot data folder",
         )
     };
-    let mut programs = old_program_paths(ctx).map_err(failed)?;
+    let mut programs = old_program_paths(ctx)?;
     programs.retain(|exe| !same_path(exe, ctx.own_exe, ctx.os));
     programs.sort();
     programs.dedup();

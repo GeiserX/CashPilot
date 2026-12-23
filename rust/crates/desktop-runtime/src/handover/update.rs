@@ -21,7 +21,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub struct Update<'a> {
     pub app_dir: &'a Path,
@@ -37,6 +37,9 @@ pub struct Update<'a> {
     pub source_version: Option<String>,
     /// UTC time for the name of the copy.
     pub time: String,
+    /// Asked after the copy and right before the first change, while nobody else can commit
+    /// to the database. An error changes nothing.
+    pub before_change: &'a dyn Fn() -> Result<(), Stop>,
 }
 
 #[derive(Debug)]
@@ -51,8 +54,11 @@ pub struct Updated {
 #[derive(Debug)]
 pub struct NotUpdated {
     pub stop: Stop,
-    /// The copy of this attempt. Without one, nothing of the old data was changed.
+    /// The copy of this attempt that holds the data as it is, or was before the update.
+    /// Without one, nothing of the old data was changed.
     pub copy: Option<CheckedCopy>,
+    /// This attempt gave a new copy its name, also when a later step failed.
+    pub published: bool,
     /// The database update is saved, or may be.
     pub data_changed: bool,
 }
@@ -62,6 +68,7 @@ impl NotUpdated {
         Box::new(Self {
             stop,
             copy: None,
+            published: false,
             data_changed: false,
         })
     }
@@ -84,6 +91,7 @@ pub fn copy_and_update(u: &Update<'_>) -> Result<Updated, Box<NotUpdated>> {
         .lock_path(&u.app_dir.join(CONFIG_LOCK_FILE))
         .map_err(|e| NotUpdated::before_copy(lock_stop(&e)))?;
     let mut earlier: Option<CheckedCopy> = None;
+    let mut published = false;
     loop {
         let copy = work::check_room(u.app_dir, u.free, &[])
             .and_then(|()| {
@@ -98,13 +106,15 @@ pub fn copy_and_update(u: &Update<'_>) -> Result<Updated, Box<NotUpdated>> {
                     },
                 )
             })
-            .and_then(|staged| staged.publish(u.app_dir));
+            .and_then(|staged| staged.publish(u.app_dir, &mut published));
         let copy = match copy {
             Ok(copy) => copy,
             Err(stop) => {
                 return Err(Box::new(NotUpdated {
                     stop,
-                    copy: earlier,
+                    // The first copy, if any, is already known to be out of date.
+                    copy: None,
+                    published,
                     data_changed: false,
                 }));
             }
@@ -121,6 +131,7 @@ pub fn copy_and_update(u: &Update<'_>) -> Result<Updated, Box<NotUpdated>> {
                 return Err(Box::new(NotUpdated {
                     stop,
                     copy: Some(copy),
+                    published,
                     data_changed,
                 }));
             }
@@ -139,7 +150,9 @@ pub fn copy_and_update(u: &Update<'_>) -> Result<Updated, Box<NotUpdated>> {
                     format!("another program keeps changing your data ({what})"),
                     "quit every other CashPilot program and every program that syncs or backs up this folder",
                 ),
-                copy: Some(copy),
+                // The data kept changing, so no copy holds it as it is.
+                copy: None,
+                published,
                 data_changed: false,
             }));
         }
@@ -193,6 +206,7 @@ fn update(u: &Update<'_>, copy: &CheckedCopy) -> Result<(ClientIdentity, usize),
         }
     })?;
     let changed = RefCell::new(None);
+    let not_alone = RefCell::new(None);
     let refuse = |what: String| {
         let err = StoreError::Unsupported(what.clone());
         *changed.borrow_mut() = Some(what);
@@ -215,7 +229,12 @@ fn update(u: &Update<'_>, copy: &CheckedCopy) -> Result<(ClientIdentity, usize),
             let live = compare.path().join(format!("check-{checks}.db"));
             let same = same_inputs(u, copy, tx, &live).map_err(StoreError::Io)?;
             same.map_err(&refuse)?;
-            reached("compared", &database).map_err(StoreError::Io)
+            reached("compared", &database).map_err(StoreError::Io)?;
+            (u.before_change)().map_err(|stop| {
+                let err = StoreError::Unsupported(stop.cause.clone());
+                *not_alone.borrow_mut() = Some(stop);
+                err
+            })
         },
         |_| {
             // The path must still name the file that is being updated.
@@ -230,6 +249,12 @@ fn update(u: &Update<'_>, copy: &CheckedCopy) -> Result<(ClientIdentity, usize),
     if let Err(err) = result {
         if created.is_some() {
             remove_empty(&database);
+        }
+        if let Some(stop) = not_alone.take() {
+            return Err(Attempt::Stopped {
+                stop,
+                data_changed: false,
+            });
         }
         return Err(match changed.take() {
             Some(what) => Attempt::InputsChanged(what),
@@ -412,13 +437,4 @@ fn save_config(u: &Update<'_>) -> Result<(), String> {
             .map_err(|e| format!("cannot sync {}: {e}", u.app_dir.display()));
     }
     write_config_unlocked(u.app_dir, &config)
-}
-
-/// The copy a text about this update may name.
-pub fn copy_to_name(app_dir: &Path, failed: &NotUpdated) -> Option<PathBuf> {
-    failed
-        .copy
-        .as_ref()
-        .map(|copy| copy.path.clone())
-        .or_else(|| work::newest_checked_copy(app_dir))
 }

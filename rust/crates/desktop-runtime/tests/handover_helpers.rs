@@ -5,10 +5,12 @@ mod support;
 use cashpilot_desktop_runtime::handover::Stop;
 use cashpilot_desktop_runtime::handover::helpers::{OldHelper, old_helpers, stop_old_helpers};
 use cashpilot_desktop_runtime::handover::old_vm::{GuardState, VmHost, guard_state, notice};
+use cashpilot_desktop_runtime::handover::replace::{HelperJob, replace_own_helper};
+use cashpilot_desktop_runtime::handover::texts;
 use cashpilot_desktop_runtime::paths::TargetOs;
 use cashpilot_desktop_runtime::takeover::{
-    CallerRole, Clock, HelperRegistrar, ObservedProcessRole, ProcIdentity, ProcProbe, ProcessTable,
-    RewriteResult, StopSignal, TakeoverContext, run_check,
+    CallerRole, Clock, HelperRegistrar, MayEnd, ObservedProcessRole, ProcIdentity, ProcProbe,
+    ProcessTable, RewriteResult, StopSignal, TakeoverContext, run_check,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -32,6 +34,8 @@ struct Table {
     signals: Mutex<Vec<(u32, StopSignal)>>,
     change: Box<AtLook>,
     signalled: Box<AtSignal>,
+    /// The system names another account as the owner of these.
+    of_others: Vec<u32>,
 }
 
 impl Table {
@@ -44,6 +48,7 @@ impl Table {
             signalled: Box::new(|pid, _, live| {
                 live.remove(&pid);
             }),
+            of_others: Vec::new(),
         }
     }
     fn signals(&self) -> Vec<(u32, StopSignal)> {
@@ -61,6 +66,9 @@ impl ProcessTable for Table {
         let mut live = self.live.lock().unwrap();
         (self.change)(*looks, &mut live);
         live.get(&pid).cloned().unwrap_or(ProcProbe::Gone)
+    }
+    fn is_of_another_account(&self, pid: u32) -> bool {
+        self.of_others.contains(&pid)
     }
     fn signal(&self, pid: u32, sig: StopSignal) -> Result<(), String> {
         self.signals.lock().unwrap().push((pid, sig));
@@ -109,6 +117,7 @@ fn with_vm() -> Windows {
         folders: vec![
             (VM, Some(true)),
             (r"C:\ProgramData\CashPilot\guard", Some(true)),
+            (GUARD, Some(true)),
         ],
         task: Some(true),
     }
@@ -245,7 +254,13 @@ fn a_part_of_the_proof_that_cannot_be_read_refuses_and_stops_nothing() {
         let table = Table::new([(40, alive(daemon(tmp.path()))), (PID, alive(id))]);
         let (stop, stopped) = Case::new(tmp.path(), &table).stop().expect_err(part);
         assert!(stop.cause.contains(part), "{part}: {}", stop.cause);
-        assert!(stop.next.contains("launchctl bootout"), "{}", stop.next);
+        // A program without a name is never one to end.
+        assert_eq!(
+            stop.next.contains("launchctl bootout"),
+            part != "program",
+            "{part}: {}",
+            stop.next
+        );
         assert_eq!((table.signals(), stopped), (vec![], vec![]), "{part}");
     }
     // The same reading, and the folder is another one: left alone.
@@ -279,10 +294,13 @@ fn windows_refuses_a_helper_whose_folder_it_cannot_read() {
     table.live.lock().unwrap().clear();
     assert_eq!(case.find(), Ok(vec![]));
 
-    // Arguments that name another folder are read from the process itself.
-    id.data_dir = Some(r"C:\other".to_owned());
-    table.live.lock().unwrap().insert(PID, alive(id));
-    assert_eq!(case.find(), Ok(vec![]));
+    // An earlier version ignores a folder argument, so that proves no folder either.
+    for dir in [r"C:\other".to_owned(), tmp.path().display().to_string()] {
+        id.data_dir = Some(dir);
+        table.live.lock().unwrap().insert(PID, alive(id.clone()));
+        assert!(case.stop().is_err());
+        assert_eq!(table.signals(), []);
+    }
 }
 
 /// Between the look and the stop the process is read again.
@@ -570,19 +588,29 @@ fn the_notice_and_the_check_say_what_is_known_about_the_old_vm() {
         folders: vec![(VM, None), (guard, None)],
         task: Some(false),
     };
+    // The guard counts as seen only when its program and its task were.
+    let no_program = || Windows {
+        folders: vec![(VM, Some(true)), (guard, Some(true)), (GUARD, None)],
+        task: Some(true),
+    };
+    let task_unseen = |task| Windows { task, ..with_vm() };
     let no_guard = || Windows {
         folders: vec![(VM, Some(true)), (guard, Some(false))],
         task: Some(false),
     };
     for (host, part) in [
-        (with_vm(), "The old guard is still in place."),
+        (with_vm(), "the old guard is still in place"),
+        (no_program(), "could not confirm"),
+        (task_unseen(Some(false)), "could not confirm"),
+        (task_unseen(None), "could not confirm"),
         (hidden(), "cannot tell whether"),
         (no_guard(), "cannot find its guard"),
     ] {
         let text = notice(&host).unwrap();
         assert!(text.contains(part), "{text}");
         assert!(
-            text.contains("This version cannot manage it, and nothing was changed."),
+            text.contains("This version cannot manage")
+                && text.contains("and nothing was changed."),
             "{text}"
         );
         assert!(
@@ -627,4 +655,203 @@ fn the_folder_and_the_task_say_whether_the_old_guard_is_here() {
     for unknown in [host(None, None, no), host(yes, None, None)] {
         assert!(matches!(guard_state(&unknown), GuardState::Unknown(_)));
     }
+}
+
+fn nameless() -> ProcProbe {
+    ProcProbe::Unreadable {
+        exe_path: None,
+        start_time_ms: None,
+        reason: "access denied".to_owned(),
+    }
+}
+
+/// A process this account may not look into. The owner decides where the system names it.
+#[test]
+fn a_process_of_another_account_does_not_block_and_an_unknown_one_is_not_ours_to_end() {
+    let tmp = tempfile::tempdir().unwrap();
+    for os in [TargetOs::Windows, TargetOs::MacOs, TargetOs::Linux] {
+        for (probe, named) in [(nameless(), false), (hidden("CashPilot Desktop.exe"), true)] {
+            let mut table = Table::new([(PID, probe)]);
+            let look = |table: &Table| {
+                let mut case = Case::new(tmp.path(), table);
+                case.os = os;
+                case.stop()
+            };
+            let (stop, _) = look(&table).unwrap_err();
+            assert!(stop.next.contains("sign that account out"), "{}", stop.next);
+            for order in ["Task Manager", "Activity Monitor", "kill ", "bootout"] {
+                assert!(
+                    named || !stop.next.contains(order),
+                    "{order}: {}",
+                    stop.next
+                );
+            }
+            table.of_others.push(PID);
+            assert_eq!(look(&table), Ok(vec![]), "{os:?}");
+            assert_eq!(table.signals(), []);
+        }
+    }
+}
+
+/// The steps name what is on the screen of that system. Only macOS had an icon beside it.
+#[test]
+fn the_steps_do_not_ask_for_an_icon_that_was_not_there() {
+    for os in [TargetOs::Windows, TargetOs::MacOs, TargetOs::Linux] {
+        for text in [
+            texts::quit_the_old_window(os),
+            texts::end_the_old_helper(os),
+            texts::turn_background_earning_off(os),
+        ] {
+            let lower = text.to_lowercase();
+            assert!(
+                !lower.contains("tray") && !lower.contains("menu bar"),
+                "{text}"
+            );
+            assert!(!lower.contains("in settings, turn"), "{text}");
+        }
+    }
+    assert!(texts::TRY_AGAIN.contains("close the CashPilot window"));
+}
+
+/// A service manager that notes what it is asked for.
+#[derive(Default)]
+struct Service {
+    events: Mutex<Vec<&'static str>>,
+    fails: Option<&'static str>,
+    disabled: bool,
+    /// The process that runs for the loaded job, if there is one.
+    job: Option<u32>,
+}
+
+impl Service {
+    fn step(&self, name: &'static str) -> Result<(), String> {
+        self.events.lock().unwrap().push(name);
+        match self.fails == Some(name) {
+            true => Err(format!("{name} failed")),
+            false => Ok(()),
+        }
+    }
+}
+
+impl HelperRegistrar for Service {
+    fn registered_exe(&self) -> Result<Option<String>, String> {
+        Ok(Some(OWN.to_owned()))
+    }
+    fn rewrite_in_place(&self, _: &str, _: &[String], _: bool) -> Result<RewriteResult, String> {
+        self.step("register").map(|()| RewriteResult::Rewritten)
+    }
+}
+
+impl HelperJob for Service {
+    fn enabled(&self) -> Result<bool, String> {
+        Ok(!self.disabled)
+    }
+    fn unload(&self, may_end: MayEnd<'_>) -> Result<(), String> {
+        if let Some(pid) = self.job {
+            may_end(pid)?;
+        }
+        self.step("unload")
+    }
+    fn start(&self) -> Result<(), String> {
+        self.step("start")
+    }
+}
+
+fn replace(app: &Path, table: &Table, service: &Service) -> Result<bool, String> {
+    Case::new(app, table).with(|ctx| replace_own_helper(ctx, service, service, &[]))
+}
+
+fn our_daemon(app: &Path) -> ProcIdentity {
+    ProcIdentity {
+        exe_path: OWN.to_owned(),
+        ..daemon(app)
+    }
+}
+
+/// An update proves and stops the helper the way a takeover does, and after a failed step
+/// nothing is started.
+#[test]
+fn a_replacement_proves_registers_stops_and_then_starts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let app = tmp.path();
+    let table = Table::new([(PID, alive(our_daemon(app)))]);
+    let service = Service {
+        job: Some(PID),
+        ..Service::default()
+    };
+    assert_eq!(replace(app, &table, &service), Ok(true));
+    assert_eq!(
+        *service.events.lock().unwrap(),
+        ["register", "unload", "start"]
+    );
+    assert_eq!(table.signals(), [(PID, StopSignal::Term)]);
+
+    for (fails, events, stops) in [
+        ("register", &["register"][..], false),
+        ("unload", &["register", "unload"], false),
+        ("start", &["register", "unload", "start"], true),
+    ] {
+        let table = Table::new([(PID, alive(our_daemon(app)))]);
+        let service = Service {
+            fails: Some(fails),
+            ..Service::default()
+        };
+        let why = replace(app, &table, &service).expect_err(fails);
+        assert!(why.contains(&format!("{fails} failed")), "{why}");
+        assert_eq!(why.contains("background earning is off"), stops, "{why}");
+        assert_eq!(*service.events.lock().unwrap(), events, "{fails}");
+        assert_eq!(!table.signals().is_empty(), stops, "{fails}");
+    }
+
+    // It ignores the stop: no second one beside it.
+    let mut table = Table::new([(PID, alive(our_daemon(app)))]);
+    table.signalled = Box::new(|_, _, _| {});
+    let service = Service::default();
+    assert!(replace(app, &table, &service).is_err());
+    assert_eq!(*service.events.lock().unwrap(), ["register", "unload"]);
+}
+
+#[test]
+fn a_replacement_stops_nothing_that_is_not_proven() {
+    let tmp = tempfile::tempdir().unwrap();
+    let app = tmp.path();
+    // Its folder cannot be read.
+    let mut unread = our_daemon(app);
+    unread.env_known = false;
+    let table = Table::new([(PID, alive(unread))]);
+    let service = Service::default();
+    assert!(replace(app, &table, &service).is_err());
+    assert_eq!(table.signals(), []);
+    assert_eq!(*service.events.lock().unwrap(), [""; 0]);
+
+    // The service manager has started another process since the look.
+    let table = Table::new([(PID, alive(our_daemon(app)))]);
+    let service = Service {
+        job: Some(PID + 1),
+        ..Service::default()
+    };
+    assert!(replace(app, &table, &service).is_err());
+    assert_eq!(table.signals(), []);
+    assert_eq!(*service.events.lock().unwrap(), ["register"]);
+
+    // Another folder's helper, and another window of this folder, stay.
+    let other = tempfile::tempdir().unwrap();
+    let mut window = our_daemon(app);
+    window.role = ObservedProcessRole::Window;
+    let table = Table::new([(40, alive(our_daemon(other.path()))), (PID, alive(window))]);
+    assert_eq!(replace(app, &table, &Service::default()), Ok(true));
+    assert_eq!(table.signals(), []);
+}
+
+#[test]
+fn a_helper_the_user_turned_off_is_not_started_by_an_update() {
+    let tmp = tempfile::tempdir().unwrap();
+    let table = Table::new([(PID, alive(our_daemon(tmp.path())))]);
+    let service = Service {
+        disabled: true,
+        ..Service::default()
+    };
+    assert_eq!(replace(tmp.path(), &table, &service), Ok(false));
+    assert_eq!(*service.events.lock().unwrap(), [""; 0]);
+    assert_eq!(table.signals(), []);
 }

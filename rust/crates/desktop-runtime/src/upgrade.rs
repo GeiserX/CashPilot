@@ -58,11 +58,13 @@ impl Drop for ReadOnlyDbGuard {
 ///    copied, and the copy is accepted only if neither changed, the WAL neither appeared
 ///    nor vanished, and no `-shm` or hot `-journal` appeared across the whole copy;
 ///    otherwise the snapshot is retried. Each attempt looks at the WAL afresh.
-pub(crate) fn open_db_readonly_without_sidecars(db_path: &Path) -> Result<ReadOnlyDbGuard, String> {
+pub(crate) fn open_db_readonly_without_sidecars(
+    db_path: &Path,
+) -> Result<ReadOnlyDbGuard, ReadError> {
     const SNAPSHOT_ATTEMPTS: usize = 4;
-    let wal_path = db_path.with_file_name(format!("{DATABASE_NAME}-wal"));
-    let shm_path = db_path.with_file_name(format!("{DATABASE_NAME}-shm"));
-    let journal_path = db_path.with_file_name(format!("{DATABASE_NAME}-journal"));
+    let wal_path = beside(db_path, "wal");
+    let shm_path = beside(db_path, "shm");
+    let journal_path = beside(db_path, "journal");
     let mut last_err = String::new();
     for _ in 0..SNAPSHOT_ATTEMPTS {
         let stage_dir = create_private_staging_dir()?;
@@ -97,22 +99,32 @@ pub(crate) fn open_db_readonly_without_sidecars(db_path: &Path) -> Result<ReadOn
                 } else {
                     OpenFlags::SQLITE_OPEN_READ_ONLY
                 };
-                let conn =
-                    Connection::open_with_flags(&staged_db, flags).map_err(|e| e.to_string())?;
+                let conn = Connection::open_with_flags(&staged_db, flags)
+                    .map_err(|e| ReadError::Failed(e.to_string()))?;
                 conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| {
                     r.get::<_, i64>(0)
                 })
-                .map_err(|e| format!("the copy of the database does not open: {e}"))?;
+                .map_err(|e| {
+                    ReadError::Failed(format!("the copy of the database does not open: {e}"))
+                })?;
                 guard.conn = Some(conn);
                 return Ok(guard);
             }
-            Err(e) => last_err = e,
+            Err(ReadError::Failed(e)) => last_err = e,
+            Err(e) => return Err(e),
         }
         drop(guard);
     }
-    Err(format!(
+    Err(ReadError::Failed(format!(
         "could not take a consistent read-only snapshot of the database: {last_err}"
-    ))
+    )))
+}
+
+/// The file SQLite keeps beside a database.
+fn beside(db_path: &Path, suffix: &str) -> PathBuf {
+    let mut name = db_path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!("-{suffix}"));
+    db_path.with_file_name(name)
 }
 
 /// Why a question to a database has no answer.
@@ -122,6 +134,8 @@ pub(crate) enum ReadError {
     Unsupported(String),
     /// It cannot be read now.
     Failed(String),
+    /// The temporary folder has no place for the private copy. The database may be fine.
+    Scratch(String),
 }
 
 /// Ask a database a question without changing anything beside it. It is read in place when
@@ -132,7 +146,6 @@ pub(crate) fn with_database_in_place<T>(
     db_path: &Path,
     ask: &dyn Fn(&Connection) -> cashpilot_store_desktop::Result<T>,
 ) -> Result<T, ReadError> {
-    let beside = |suffix: &str| db_path.with_file_name(format!("{DATABASE_NAME}-{suffix}"));
     let answer = |conn: &Connection| {
         ask(conn).map_err(|e| match e {
             cashpilot_store_desktop::Error::Unsupported(why) => ReadError::Unsupported(why),
@@ -147,13 +160,13 @@ pub(crate) fn with_database_in_place<T>(
             e => ReadError::Failed(format!("cannot read {}: {e}", db_path.display())),
         })
     };
-    let wal = beside("wal").exists();
-    let hot_journal = is_hot_journal(&beside("journal")).map_err(ReadError::Failed)?;
+    let wal = beside(db_path, "wal").exists();
+    let hot_journal = is_hot_journal(&beside(db_path, "journal")).map_err(ReadError::Failed)?;
     let in_place = match (hot_journal, wal) {
         (false, false) => "mode=ro&immutable=1",
-        (false, true) if beside("shm").exists() => "mode=ro&readonly_shm=1",
+        (false, true) if beside(db_path, "shm").exists() => "mode=ro&readonly_shm=1",
         _ => {
-            let guard = open_db_readonly_without_sidecars(db_path).map_err(ReadError::Failed)?;
+            let guard = open_db_readonly_without_sidecars(db_path)?;
             return answer(guard.connection());
         }
     };
@@ -177,7 +190,11 @@ pub(crate) fn open_unchanging_database(db_path: &Path) -> Result<Connection, Str
 /// Copy `src` to a new file `dst`, like `fs::copy`, but open `src` without waiting for
 /// a writer (`O_NONBLOCK` on Unix) and check on that same handle that it is a regular
 /// file, so a FIFO at a database or sidecar path fails at once instead of blocking.
-fn copy_regular_nonblocking(src: &Path, dst: &Path) -> Result<(), String> {
+fn copy_regular_nonblocking(src: &Path, dst: &Path) -> Result<(), ReadError> {
+    use std::io::{Read, Write};
+    let failed = |what: &str, e: std::io::Error| {
+        ReadError::Failed(format!("cannot {what} {}: {e}", src.display()))
+    };
     let mut opts = OpenOptions::new();
     opts.read(true);
     #[cfg(unix)]
@@ -185,19 +202,25 @@ fn copy_regular_nonblocking(src: &Path, dst: &Path) -> Result<(), String> {
         use std::os::unix::fs::OpenOptionsExt;
         opts.custom_flags(libc::O_NONBLOCK);
     }
-    let mut from = opts
-        .open(src)
-        .map_err(|e| format!("cannot open {}: {e}", src.display()))?;
-    let meta = from
-        .metadata()
-        .map_err(|e| format!("cannot stat {}: {e}", src.display()))?;
+    let mut from = opts.open(src).map_err(|e| failed("open", e))?;
+    let meta = from.metadata().map_err(|e| failed("stat", e))?;
     if !meta.is_file() {
-        return Err(format!("{} is not a regular file", src.display()));
+        return Err(ReadError::Failed(format!(
+            "{} is not a regular file",
+            src.display()
+        )));
     }
-    let mut to =
-        fs::File::create(dst).map_err(|e| format!("cannot create {}: {e}", dst.display()))?;
-    std::io::copy(&mut from, &mut to).map_err(|e| format!("cannot copy {}: {e}", src.display()))?;
-    Ok(())
+    let scratch = |e: std::io::Error| ReadError::Scratch(format!("{}: {e}", dst.display()));
+    let mut to = crate::fault::reached("stage", dst)
+        .and_then(|()| fs::File::create(dst))
+        .map_err(scratch)?;
+    let mut buf = vec![0u8; 1 << 16];
+    loop {
+        match from.read(&mut buf).map_err(|e| failed("copy", e))? {
+            0 => return Ok(()),
+            n => to.write_all(&buf[..n]).map_err(scratch)?,
+        }
+    }
 }
 
 /// Whether `journal_path` is a rollback journal a reader must replay (hot), by
@@ -245,17 +268,35 @@ fn sqlite_uri(path: &Path, params: &str) -> String {
 }
 
 /// Snapshot the live WAL database through SQLite in one read transaction.
-fn snapshot_via_sqlite(db_path: &Path, staged_db: &Path) -> Result<(), String> {
+fn snapshot_via_sqlite(db_path: &Path, staged_db: &Path) -> Result<(), ReadError> {
+    use rusqlite::ffi;
     let live = Connection::open_with_flags(
         sqlite_uri(db_path, "mode=ro&readonly_shm=1"),
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
     )
-    .map_err(|e| format!("cannot read the live database without writing: {e}"))?;
+    .map_err(|e| {
+        ReadError::Failed(format!(
+            "cannot read the live database without writing: {e}"
+        ))
+    })?;
+    let scratch =
+        |why: &dyn std::fmt::Display| ReadError::Scratch(format!("{}: {why}", staged_db.display()));
     let target = staged_db
         .to_str()
-        .ok_or_else(|| "staging path is not valid UTF-8".to_owned())?;
-    live.execute("VACUUM INTO ?1", [target])
-        .map_err(|e| format!("cannot snapshot the live database: {e}"))?;
+        .ok_or_else(|| scratch(&"the path is not valid UTF-8"))?;
+    crate::fault::reached("stage", staged_db).map_err(|e| scratch(&e))?;
+    live.execute("VACUUM INTO ?1", [target]).map_err(|e| {
+        match e.sqlite_error().map(|err| err.extended_code) {
+            // The live database is only read, so these are about the new file.
+            Some(
+                ffi::SQLITE_FULL
+                | ffi::SQLITE_IOERR_WRITE
+                | ffi::SQLITE_IOERR_FSYNC
+                | ffi::SQLITE_IOERR_TRUNCATE,
+            ) => scratch(&e),
+            _ => ReadError::Failed(format!("cannot snapshot the live database: {e}")),
+        }
+    })?;
     Ok(())
 }
 
@@ -283,7 +324,7 @@ fn copy_quiescent_snapshot(
     shm_path: &Path,
     journal_path: &Path,
     stage_dir: &Path,
-) -> Result<(), String> {
+) -> Result<(), ReadError> {
     let stamps = |wal: bool, journal: bool| -> Result<_, String> {
         Ok((
             file_stamp(db_path)?,
@@ -291,11 +332,10 @@ fn copy_quiescent_snapshot(
             journal.then(|| file_stamp(journal_path)).transpose()?,
         ))
     };
-    let hot = is_hot_journal(journal_path)?;
+    let hot = is_hot_journal(journal_path).map_err(ReadError::Failed)?;
     let shm_present = shm_path.exists();
-    let before = stamps(wal_present, hot)?;
-    copy_regular_nonblocking(db_path, &stage_dir.join(DATABASE_NAME))
-        .map_err(|e| format!("failed to stage database for read-only check: {e}"))?;
+    let before = stamps(wal_present, hot).map_err(ReadError::Failed)?;
+    copy_regular_nonblocking(db_path, &stage_dir.join(DATABASE_NAME))?;
     #[cfg(test)]
     tests::run_between_copies_hook();
     for (present, live, suffix) in [
@@ -303,16 +343,17 @@ fn copy_quiescent_snapshot(
         (hot, journal_path, "journal"),
     ] {
         if present {
-            copy_regular_nonblocking(live, &stage_dir.join(format!("{DATABASE_NAME}-{suffix}")))
-                .map_err(|e| format!("failed to stage the {suffix} for read-only check: {e}"))?;
+            copy_regular_nonblocking(live, &stage_dir.join(format!("{DATABASE_NAME}-{suffix}")))?;
         }
     }
     if wal_path.exists() != wal_present
         || (shm_path.exists() && !shm_present)
-        || is_hot_journal(journal_path)? != hot
-        || before != stamps(wal_present, hot)?
+        || is_hot_journal(journal_path).map_err(ReadError::Failed)? != hot
+        || before != stamps(wal_present, hot).map_err(ReadError::Failed)?
     {
-        return Err("the database changed while it was being copied".to_owned());
+        return Err(ReadError::Failed(
+            "the database changed while it was being copied".to_owned(),
+        ));
     }
     Ok(())
 }
@@ -320,12 +361,12 @@ fn copy_quiescent_snapshot(
 /// Create a new staging directory under the temp root that only the current user can
 /// enter. The name is random and creation fails on an existing path, so a directory
 /// planted in a shared temp root is never reused.
-fn create_private_staging_dir() -> Result<PathBuf, String> {
+fn create_private_staging_dir() -> Result<PathBuf, ReadError> {
     let root = std::env::temp_dir();
+    let scratch = |why: String| ReadError::Scratch(format!("{}: {why}", root.display()));
     for _ in 0..16 {
         let mut rand = [0u8; 8];
-        getrandom::fill(&mut rand)
-            .map_err(|e| format!("failed to create staging dir name: {e}"))?;
+        getrandom::fill(&mut rand).map_err(|e| scratch(e.to_string()))?;
         let suffix: String = rand.iter().map(|b| format!("{b:02x}")).collect();
         let dir = root.join(format!(
             "cashpilot-preflight-{}-{suffix}",
@@ -334,10 +375,10 @@ fn create_private_staging_dir() -> Result<PathBuf, String> {
         match crate::crypto::create_private_dir(&dir) {
             Ok(()) => return Ok(dir),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(format!("failed to create staging dir: {e}")),
+            Err(e) => return Err(scratch(e.to_string())),
         }
     }
-    Err("failed to create a unique staging dir".to_owned())
+    Err(scratch("no free name for a new folder".to_owned()))
 }
 
 #[cfg(test)]
@@ -657,7 +698,10 @@ mod tests {
                 .recv_timeout(std::time::Duration::from_secs(10))
                 .unwrap_or_else(|_| panic!("the copy blocked on a FIFO (at WAL: {fifo_at_wal})"));
             let err = res.expect_err("a FIFO is not a database file");
-            assert!(err.contains("not a regular file"), "{err}");
+            assert!(
+                matches!(&err, ReadError::Failed(why) if why.contains("not a regular file")),
+                "{err:?}"
+            );
         }
     }
 

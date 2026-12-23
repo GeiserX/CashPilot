@@ -51,20 +51,25 @@
 
 use crate::crypto::write_private_atomic;
 use crate::handover::old_vm::{OsVmHost, VmHost};
+use crate::handover::replace::HelperJob;
+use crate::handover::{Stop, texts};
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 use crate::helper::LINUX_UNIT_NAME;
 #[cfg(target_os = "macos")]
 use crate::helper::{
-    DEFAULT_LABEL, LoadedLaunchAgent, bootstrap_launch_agent, launchctl_print_helper,
-    loaded_job_fence_needs_bootout, loaded_job_leaves_this_folder, loaded_launch_agent,
-    try_render_launch_agent_plist_preserving_env, unload_foreign_launch_agent,
+    DEFAULT_LABEL, Launchctl, LoadedLaunchAgent, bootstrap_launch_agent, launch_agent_is_disabled,
+    launchctl_print_helper, loaded_job_fence_needs_bootout, loaded_job_leaves_this_folder,
+    loaded_launch_agent, try_render_launch_agent_plist_preserving_env, unload_job_with,
 };
 use crate::helper::{
     HELPER_DESCRIPTION, RegistrationBinding, RegistrationLock, helper_args, quote_windows_arg,
     read_helper_record_strict, render_systemd_user_unit, xml_unescape,
 };
 #[cfg(target_os = "windows")]
-use crate::helper::{WINDOWS_TASK_NAME, render_windows_task_xml, utf16le_with_bom};
+use crate::helper::{
+    WINDOWS_TASK_NAME, keep_windows_task_switches, render_windows_task_xml, utf16le_with_bom,
+    windows_task_is_enabled,
+};
 use crate::keychain::KeychainBackend;
 use crate::paths::TargetOs;
 use crate::process_probe::{self, LiveProcessProbe, strip_linux_deleted_suffix};
@@ -235,6 +240,11 @@ pub trait ProcessTable: Send + Sync {
     fn list_pids(&self) -> Result<Vec<u32>, String>;
     fn probe(&self, pid: u32) -> ProcProbe;
     fn signal(&self, pid: u32, sig: StopSignal) -> Result<(), String>;
+    /// Whether the system says that another computer account owns this process. `false` also
+    /// when it does not say.
+    fn is_of_another_account(&self, _pid: u32) -> bool {
+        false
+    }
     /// Instance-bound signal verifying `expected` identity before delivering `sig`.
     /// Defaults to `signal(pid, sig)` for simple test doubles; `OsProcessTable`
     /// overrides this with the OS instance-bound verified stop path.
@@ -254,6 +264,10 @@ pub enum RewriteResult {
     Unchanged,
 }
 
+/// Whether the process with this ID may be ended now. A service manager that unloads a job
+/// ends the process it runs, so it asks this right before.
+pub type MayEnd<'a> = &'a dyn Fn(u32) -> Result<(), String>;
+
 pub trait HelperRegistrar: Send + Sync {
     /// Return `Ok(Some(exe))` when registered, `Ok(None)` ONLY when the registration
     /// does not exist (`NotFound`), or `Err` on permission/IO/query errors (Finding 7).
@@ -272,10 +286,14 @@ pub trait HelperRegistrar: Send + Sync {
     /// another executable and writes the plist without loading it, so a login
     /// loads this version and not the legacy plist; `rewrite_in_place` loads it at the end. Test doubles
     /// that do not model a supervisor keep the default.
+    ///
+    /// The unload ends the process launchd runs, so it happens only when `_may_end` accepts
+    /// that process at that moment. Otherwise the job stays loaded, and it is an error.
     fn fence_launch_authority(
         &self,
         _exec_path: &str,
         _args: &[String],
+        _may_end: MayEnd<'_>,
     ) -> Result<RewriteResult, String> {
         Ok(RewriteResult::Unchanged)
     }
@@ -329,10 +347,12 @@ pub trait HelperRegistrar: Send + Sync {
     /// background helper.
     ///
     /// `before_unload` runs after the job is verified and before it is unloaded; an
-    /// error from it leaves the job loaded and is returned.
+    /// error from it leaves the job loaded and is returned. `may_end` is as in
+    /// [`Self::fence_launch_authority`].
     fn fence_unregistered_launch_authority(
         &self,
         _exec_path: &str,
+        _may_end: MayEnd<'_>,
         _before_unload: &dyn Fn() -> Result<(), String>,
     ) -> Result<bool, String> {
         Ok(false)
@@ -755,6 +775,11 @@ fn read_recorded_3x_list_unlocked(list_path: &Path) -> Result<RecordedProcessLis
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(RecordedProcessList::default()),
         Err(e) => Err(format!("unreadable {}: {e}", list_path.display())),
     }
+}
+
+/// The programs this version or a later one has run from on this folder.
+pub(crate) fn known_programs_of_ours(app_dir: &Path) -> Result<Vec<String>, String> {
+    read_recorded_3x_list(app_dir).map(|list| list.known_exes)
 }
 
 /// Whether `exe` is this program, or a program this version or a later one has run from on
@@ -1290,10 +1315,27 @@ pub(crate) fn lost_lock_error() -> String {
 /// The programs an old helper of this folder may run from: the registration, the record the
 /// old version left, and what an unfinished takeover has fenced off. They only say which
 /// processes to look at, never what those serve.
-pub(crate) fn old_program_paths(ctx: &TakeoverContext<'_>) -> Result<Vec<String>, String> {
-    let mut paths = read_fenced_from(ctx.app_dir)?;
-    paths.extend(ctx.registrar.registered_exe()?);
-    paths.extend(read_helper_record_strict(ctx.app_dir)?.map(|rec| rec.exe));
+///
+/// Each of the three has its own answer for the user when it cannot be read: only the record
+/// is a mere note.
+pub(crate) fn old_program_paths(ctx: &TakeoverContext<'_>) -> Result<Vec<String>, Stop> {
+    let stop = |why: String, next: String| Stop::new("old_helper_alive", why, next);
+    let mut paths = read_fenced_from(ctx.app_dir).map_err(|e| {
+        let note = ctx.app_dir.join(TAKEOVER_RUN_DIR).join(FENCED_FROM_FILE);
+        stop(e, texts::unfinished_note_unreadable(&note))
+    })?;
+    paths.extend(ctx.registrar.registered_exe().map_err(|e| {
+        Stop::new(
+            "registration_failed",
+            format!("the setup of background earning cannot be read: {e}"),
+            texts::registration_unreadable(ctx.os),
+        )
+    })?);
+    let record = read_helper_record_strict(ctx.app_dir).map_err(|e| {
+        let record = ctx.app_dir.join(crate::helper::HELPER_RECORD_FILE);
+        stop(e, texts::process_list_unreadable(&record))
+    })?;
+    paths.extend(record.map(|rec| rec.exe));
     paths.retain(|path| !path.trim().is_empty());
     Ok(paths)
 }
@@ -2744,6 +2786,100 @@ impl OsHelperRegistrar {
     }
 }
 
+impl HelperJob for OsHelperRegistrar {
+    fn enabled(&self) -> Result<bool, String> {
+        #[cfg(target_os = "macos")]
+        {
+            launch_agent_is_disabled(LAUNCHCTL_TIMEOUT).map(|off| !off)
+        }
+        #[cfg(target_os = "windows")]
+        {
+            Ok(query_windows_task_xml()?.is_some_and(|xml| windows_task_is_enabled(&xml)))
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            let out = systemctl_user("is-enabled")?;
+            crate::helper::systemd_unit_is_enabled(
+                &String::from_utf8_lossy(&out.stdout),
+                &String::from_utf8_lossy(&out.stderr),
+            )
+        }
+    }
+
+    /// Only macOS has a loaded job beside the registration. Of whatever program it is, it must
+    /// serve this folder.
+    fn unload(&self, may_end: MayEnd<'_>) -> Result<(), String> {
+        #[cfg(target_os = "macos")]
+        {
+            unload_job_with(
+                &Launchctl::new(LAUNCHCTL_TIMEOUT),
+                "",
+                true,
+                &|print| self.verify_loaded_job_serves_this_folder(print),
+                may_end,
+                &|| Ok(()),
+            )
+            .map(drop)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = may_end;
+            Ok(())
+        }
+    }
+
+    fn start(&self) -> Result<(), String> {
+        #[cfg(target_os = "macos")]
+        {
+            let home = std::env::var("HOME").map_err(|_| "HOME not set".to_owned())?;
+            let plist = Path::new(&home)
+                .join("Library")
+                .join("LaunchAgents")
+                .join(format!("{DEFAULT_LABEL}.plist"));
+            bootstrap_launch_agent(&plist, LAUNCHCTL_TIMEOUT)
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let mut cmd = std::process::Command::new("schtasks");
+            cmd.args(["/run", "/tn", WINDOWS_TASK_NAME]);
+            started(
+                crate::helper::run_command_with_timeout(
+                    cmd,
+                    SUPERVISOR_COMMAND_TIMEOUT,
+                    "schtasks /run",
+                )?,
+                "schtasks /run",
+            )
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            started(systemctl_user("start")?, "systemctl --user start")
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn started(out: std::process::Output, what: &str) -> Result<(), String> {
+    if out.status.success() {
+        return Ok(());
+    }
+    Err(format!(
+        "{what} failed: {}",
+        String::from_utf8_lossy(&out.stderr).trim()
+    ))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn systemctl_user(verb: &str) -> Result<std::process::Output, String> {
+    let mut cmd = std::process::Command::new("systemctl");
+    cmd.args(["--user", verb, LINUX_UNIT_NAME]);
+    crate::helper::run_command_with_timeout(
+        cmd,
+        SUPERVISOR_COMMAND_TIMEOUT,
+        &format!("systemctl --user {verb}"),
+    )
+}
+
 impl OsHelperRegistrar {
     /// What the service manager has loaded for the helper, as a binding to `app_dir`
     /// (see [`effective_registration_binding`]). `None` when nothing is loaded, or on
@@ -3180,20 +3316,23 @@ impl HelperRegistrar for OsHelperRegistrar {
     fn fence_unregistered_launch_authority(
         &self,
         exec_path: &str,
+        may_end: MayEnd<'_>,
         before_unload: &dyn Fn() -> Result<(), String>,
     ) -> Result<bool, String> {
         #[cfg(target_os = "macos")]
         {
-            unload_foreign_launch_agent(
+            unload_job_with(
+                &Launchctl::new(LAUNCHCTL_TIMEOUT),
                 exec_path,
+                false,
                 &|print| self.verify_loaded_job_serves_this_folder(print),
+                may_end,
                 before_unload,
-                LAUNCHCTL_TIMEOUT,
             )
         }
         #[cfg(not(target_os = "macos"))]
         {
-            let _ = (exec_path, before_unload);
+            let _ = (exec_path, may_end, before_unload);
             Ok(false)
         }
     }
@@ -3291,14 +3430,17 @@ impl HelperRegistrar for OsHelperRegistrar {
                 &self.log_dir.join("helper.err.log").to_string_lossy(),
                 existing.as_deref(),
             )?;
-            Ok(())
+            // Read now what the end needs, and try the places it writes to.
+            launch_agent_is_disabled(LAUNCHCTL_TIMEOUT)?;
+            try_new_file(plist.parent())?;
+            try_new_file(Some(&self.log_dir))
         }
         #[cfg(target_os = "windows")]
         {
             let user_id = std::env::var("USERNAME").unwrap_or_default();
             let _ = render_windows_task_xml(exec_path, args, &user_id, HELPER_DESCRIPTION);
             let _ = query_windows_task_xml()?;
-            Ok(())
+            try_new_file(Some(&std::env::temp_dir()))
         }
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         {
@@ -3311,7 +3453,7 @@ impl HelperRegistrar for OsHelperRegistrar {
                 .join(LINUX_UNIT_NAME);
             refuse_systemd_override(Path::new(&home))?;
             let _ = render_linux_unit_preserving_env(&unit, exec_path, args)?;
-            Ok(())
+            try_new_file(unit.parent())
         }
     }
 
@@ -3319,16 +3461,19 @@ impl HelperRegistrar for OsHelperRegistrar {
         &self,
         exec_path: &str,
         args: &[String],
+        may_end: MayEnd<'_>,
     ) -> Result<RewriteResult, String> {
         #[cfg(target_os = "macos")]
         {
             fence_then_publish(
                 || {
-                    unload_foreign_launch_agent(
+                    unload_job_with(
+                        &Launchctl::new(LAUNCHCTL_TIMEOUT),
                         exec_path,
+                        false,
                         &|print| self.verify_loaded_job_serves_this_folder(print),
+                        may_end,
                         &|| Ok(()),
-                        LAUNCHCTL_TIMEOUT,
                     )
                 },
                 || self.rewrite_in_place(exec_path, args, false),
@@ -3336,6 +3481,7 @@ impl HelperRegistrar for OsHelperRegistrar {
         }
         #[cfg(not(target_os = "macos"))]
         {
+            let _ = may_end;
             self.rewrite_in_place(exec_path, args, true)
         }
     }
@@ -3384,8 +3530,10 @@ impl HelperRegistrar for OsHelperRegistrar {
                 RewriteResult::Rewritten
             };
             // Takeover (force_reload): the fence unloaded a foreign job, so load
-            // the rewritten plist now. Its daemon waits for `.takeover.lock`.
+            // the rewritten plist now. Its daemon waits for `.takeover.lock`. A job that the
+            // user has turned off is not loaded.
             if force_reload
+                && !launch_agent_is_disabled(LAUNCHCTL_TIMEOUT)?
                 && loaded_launch_agent(exec_path, LAUNCHCTL_TIMEOUT)?
                     == LoadedLaunchAgent::NotLoaded
             {
@@ -3397,11 +3545,12 @@ impl HelperRegistrar for OsHelperRegistrar {
         {
             let _ = force_reload;
             let user_id = std::env::var("USERNAME").unwrap_or_default();
-            let xml = render_windows_task_xml(exec_path, args, &user_id, HELPER_DESCRIPTION);
-            if let Some(current_xml) = query_windows_task_xml()?
-                && windows_task_xml_matches(&current_xml, exec_path, args)
-            {
-                return Ok(RewriteResult::Unchanged);
+            let mut xml = render_windows_task_xml(exec_path, args, &user_id, HELPER_DESCRIPTION);
+            if let Some(current_xml) = query_windows_task_xml()? {
+                if windows_task_xml_matches(&current_xml, exec_path, args) {
+                    return Ok(RewriteResult::Unchanged);
+                }
+                xml = keep_windows_task_switches(&xml, &current_xml);
             }
             let tmp =
                 std::env::temp_dir().join(format!("cashpilot-task-{}.xml", std::process::id()));
@@ -3467,6 +3616,19 @@ impl HelperRegistrar for OsHelperRegistrar {
             )
         }
     }
+}
+
+/// Can a file be made in `dir`? The file is removed at once.
+pub fn try_new_file(dir: Option<&Path>) -> Result<(), String> {
+    let dir = dir.ok_or("the folder of the registration is not known")?;
+    let path = dir.join(format!(".cashpilot-probe-{}.tmp", std::process::id()));
+    let tried = fs::create_dir_all(dir)
+        .and_then(|()| write_private_atomic(&path, b"probe"))
+        .and_then(|()| fs::remove_file(&path));
+    if tried.is_err() {
+        let _ = fs::remove_file(&path);
+    }
+    tried.map_err(|e| format!("cannot write in {}: {e}", dir.display()))
 }
 
 /// The macOS fence: unload a loaded job that starts another executable (`unload`), then
@@ -3724,6 +3886,10 @@ impl ProcessTable for OsProcessTable {
                 reason,
             },
         }
+    }
+
+    fn is_of_another_account(&self, pid: u32) -> bool {
+        process_probe::is_of_another_account(pid)
     }
 
     fn signal(&self, pid: u32, sig: StopSignal) -> Result<(), String> {

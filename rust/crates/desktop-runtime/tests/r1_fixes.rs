@@ -1446,7 +1446,7 @@ fn r3_helper_stop_propagates_signal_error_verifies_exit_and_serializes_done_repa
         clock2.as_ref(),
     );
     let initial = run_takeover(&ctx2).unwrap();
-    assert_eq!(initial.state, TakeoverState::Done);
+    assert_eq!(initial.state, TakeoverState::Done, "{initial:?}");
     rewrote.store(false, Ordering::SeqCst);
 
     // Hold `.takeover.lock` in main thread while spawning Done-path takeover in a worker thread.
@@ -3370,7 +3370,7 @@ fn r4_f2_completed_install_refuses_unreadable_files() {
         ProcessTable, RewriteResult, StopSignal, TakeoverContext, TakeoverState,
         run as run_takeover,
     };
-    use cashpilot_store_desktop::{DATABASE_NAME, Store};
+    use cashpilot_store_desktop::Store;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
@@ -3470,34 +3470,33 @@ fn r4_f2_completed_install_refuses_unreadable_files() {
     assert_eq!(init.state, TakeoverState::Done, "{init:?}");
     assert!(init.migrated);
 
-    let procs_other = RecordingProcs {
-        signals: AtomicUsize::new(0),
-        has_other: true,
-    };
-    let make_fast_ctx = |pid: u32| {
-        TakeoverContext::new(
-            CallerRole::Daemon,
-            TargetOs::MacOs,
-            &app_dir,
-            None,
-            &env,
-            pid,
-            None,
-            "/opt/cashpilot/cashpilot-desktop",
-            600,
-            &procs_other,
-            &reg,
-            &kc,
-            &clock,
-        )
-    };
-
     // 1. Added column on a completed 3.0 install (simulating a future 3.x schema addition)
     //    must stay on the Done fast path without re-running takeover.
-    let db_path = data_dir.join(DATABASE_NAME);
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
+        let procs_other = RecordingProcs {
+            signals: AtomicUsize::new(0),
+            has_other: true,
+        };
+        let db_path = data_dir.join(cashpilot_store_desktop::DATABASE_NAME);
+        let make_fast_ctx = |pid: u32| {
+            TakeoverContext::new(
+                CallerRole::Daemon,
+                TargetOs::MacOs,
+                &app_dir,
+                None,
+                &env,
+                pid,
+                None,
+                "/opt/cashpilot/cashpilot-desktop",
+                600,
+                &procs_other,
+                &reg,
+                &kc,
+                &clock,
+            )
+        };
         if unsafe { libc::geteuid() } != 0 {
             for (path, pid, reason) in [
                 (&db_path, 9202, "database_unreadable"),
@@ -4161,6 +4160,7 @@ fn r5_r4_2_an_old_version_after_a_new_folder_triggers_full_takeover() {
             &self,
             exec_path: &str,
             args: &[String],
+            _: cashpilot_desktop_runtime::takeover::MayEnd<'_>,
         ) -> Result<RewriteResult, String> {
             self.rewrite_in_place(exec_path, args, false)
         }
@@ -4452,6 +4452,7 @@ fn r6_r5_1_a_moved_program_is_still_ours() {
             &self,
             exec_path: &str,
             args: &[String],
+            _: cashpilot_desktop_runtime::takeover::MayEnd<'_>,
         ) -> Result<RewriteResult, String> {
             self.rewrite_in_place(exec_path, args, false)
         }

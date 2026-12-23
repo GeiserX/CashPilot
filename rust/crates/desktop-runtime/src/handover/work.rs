@@ -410,6 +410,9 @@ fn fill(
     #[cfg(not(feature = "fault-injection"))]
     let copied = cashpilot_backup::copy_data_root_into(&spec, lock, &work.path);
     let manifest = copied.map_err(|e| copy_stop(app_dir, &e))?;
+    // It leaves the private work folder, so its access is its own and not that of a parent.
+    crate::crypto::make_folder_private(&work.path.join("backups").join(name))
+        .map_err(|e| write_stop(app_dir, &e))?;
 
     let damaged = |why: String| {
         Stop::new(
@@ -449,7 +452,8 @@ fn is_volatile(rel: &str) -> bool {
 impl StagedCopy {
     /// Give the copy its final name, or drop it when the newest copy there holds the same
     /// data and still passes its checks. Both ways end with the names safe on the disk.
-    pub fn publish(self, app_dir: &Path) -> Result<CheckedCopy, Stop> {
+    /// `published` becomes true once a new copy has its name, also when a later step fails.
+    pub fn publish(self, app_dir: &Path, published: &mut bool) -> Result<CheckedCopy, Stop> {
         let backups = app_dir.join("backups");
         let failed = |e: io::Error| write_stop(app_dir, &e);
         let staged = self.work.path.join("backups");
@@ -470,7 +474,9 @@ impl StagedCopy {
         }
         make_backups_folder(app_dir).map_err(failed)?;
         let path = backups.join(&self.name);
-        publish_folder(&staged.join(&self.name), &path).map_err(|e| failed(in_path(&path, &e)))?;
+        let moved = publish_folder(&staged.join(&self.name), &path);
+        *published |= fs::symlink_metadata(&path).is_ok();
+        moved.map_err(|e| failed(in_path(&path, &e)))?;
         sync_folder(&staged).map_err(failed)?;
         sync_folder(&backups).map_err(failed)?;
         sync_folder(app_dir).map_err(failed)?;

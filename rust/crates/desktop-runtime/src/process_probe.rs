@@ -497,6 +497,20 @@ pub fn probe_pid_with_hint(pid: i32, hint: Option<String>) -> LiveProcessProbe {
     }
 }
 
+/// Whether the system says that another computer account owns this process. `false` also when
+/// it does not say. On Unix only this account's processes are listed at all.
+pub fn is_of_another_account(pid: u32) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        windows_is_of_another_account(pid) == Some(true)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = pid;
+        false
+    }
+}
+
 /// Read the current process's real start time in Unix milliseconds.
 /// Fails closed (`Err`) if our own identity cannot be read — NEVER returns `0`.
 pub fn current_start_time_ms() -> Result<i64, String> {
@@ -1207,6 +1221,23 @@ fn linux_zombie_leader_has_exited(stat_threads: Option<u64>, status: Option<&str
     Some(threads <= 1)
 }
 
+/// The file name of a program whose path is hidden from this account, such as `ssh-agent`.
+/// The kernel's own name of the process holds its first 15 bytes. A name of that length may
+/// be cut, and then only the first argument completes it; without that there is no answer.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn linux_program_name(comm: Option<&str>, cmdline: Option<&[u8]>) -> Option<String> {
+    let name = comm?.trim_end_matches('\n');
+    if name.is_empty() {
+        return None;
+    }
+    if name.len() < 15 {
+        return Some(name.to_owned());
+    }
+    let first = String::from_utf8_lossy(cmdline?.split(|&b| b == 0).next()?).into_owned();
+    let file = first.rsplit('/').next()?;
+    file.starts_with(name).then(|| file.to_owned())
+}
+
 #[cfg(target_os = "linux")]
 #[allow(unsafe_code)]
 fn linux_probe_pid(pid: i32) -> LiveProcessProbe {
@@ -1318,7 +1349,12 @@ fn linux_probe_pid(pid: i32) -> LiveProcessProbe {
                 return LiveProcessProbe::NotFound;
             }
             return LiveProcessProbe::Unreadable {
-                exe_hint: None,
+                exe_hint: linux_program_name(
+                    std::fs::read_to_string(proc_dir.join("comm"))
+                        .ok()
+                        .as_deref(),
+                    std::fs::read(proc_dir.join("cmdline")).ok().as_deref(),
+                ),
                 create_time_ms: Some(create_time_ms),
                 reason: format!("readlink /proc/{pid}/exe failed: {e}"),
             };
@@ -1414,6 +1450,40 @@ fn windows_list_pids_with_names() -> Result<Vec<(u32, Option<String>)>, String> 
         CloseHandle(snap);
     }
     Ok(pids)
+}
+
+/// Compare the owner of a process with the owner of this one. Terminal Services knows the
+/// owner of processes this account may not open. `None`: it does not say.
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+fn windows_is_of_another_account(pid: u32) -> Option<bool> {
+    use windows_sys::Win32::Security::EqualSid;
+    use windows_sys::Win32::System::RemoteDesktop::{
+        WTS_CURRENT_SERVER_HANDLE, WTS_PROCESS_INFOW, WTSEnumerateProcessesW, WTSFreeMemory,
+    };
+
+    let mut first: *mut WTS_PROCESS_INFOW = std::ptr::null_mut();
+    let mut count: u32 = 0;
+    // SAFETY: the call fills both values, and the list is freed below after its last use.
+    let ok =
+        unsafe { WTSEnumerateProcessesW(WTS_CURRENT_SERVER_HANDLE, 0, 1, &mut first, &mut count) };
+    if ok == 0 || first.is_null() {
+        return None;
+    }
+    let listed = unsafe { std::slice::from_raw_parts(first, count as usize) };
+    let owner = |wanted: u32| {
+        listed
+            .iter()
+            .find(|p| p.ProcessId == wanted)
+            .map(|p| p.pUserSid)
+            .filter(|sid| !sid.is_null())
+    };
+    let answer = match (owner(pid), owner(std::process::id())) {
+        (Some(theirs), Some(ours)) => Some(unsafe { EqualSid(theirs, ours) } == 0),
+        _ => None,
+    };
+    unsafe { WTSFreeMemory(first.cast()) };
+    answer
 }
 
 #[cfg(target_os = "windows")]
@@ -1878,6 +1948,28 @@ mod windows_verified_kill_tests {
 
 #[cfg(test)]
 mod r4_probe_unit_tests {
+    /// `ssh-agent`, `(sd-pam)` and others hide their path, but not their name.
+    #[cfg(unix)]
+    #[test]
+    fn a_hidden_program_is_known_by_its_whole_name() {
+        use super::linux_program_name;
+        let name =
+            |comm, cmdline: Option<&str>| linux_program_name(comm, cmdline.map(str::as_bytes));
+        assert_eq!(name(Some("(sd-pam)\n"), None).as_deref(), Some("(sd-pam)"));
+        assert_eq!(
+            name(
+                Some("cashpilot-deskt\n"),
+                Some("/opt/x/cashpilot-desktop\0--daemon\0")
+            )
+            .as_deref(),
+            Some("cashpilot-desktop")
+        );
+        // Cut, and nothing completes it: no guess.
+        assert_eq!(name(Some("cashpilot-deskt\n"), None), None);
+        assert_eq!(name(Some("cashpilot-deskt\n"), Some("other\0")), None);
+        assert_eq!(name(None, Some("/usr/bin/ssh-agent\0")), None);
+        assert_eq!(name(Some("\n"), Some("")), None);
+    }
 
     #[test]
     fn r7_zombie_leader_with_live_threads_is_not_reported_gone() {

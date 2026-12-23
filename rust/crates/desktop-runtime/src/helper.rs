@@ -270,6 +270,12 @@ pub(crate) fn run_command_with_timeout(
             "{desc} not started: the deadline has already passed"
         ));
     }
+    // The window starts a console program without an empty console window beside it.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    }
     let deadline = Instant::now() + timeout;
     let mut child = cmd
         .stdout(Stdio::piped())
@@ -743,40 +749,205 @@ pub fn loaded_job_leaves_this_folder(
     }
 }
 
-/// Unload a loaded helper job that starts another executable, so launchd cannot start
-/// the old program again while takeover migrates. Returns `true` when a job was
-/// unloaded. A job that stays loaded is an error. `verify` gets the `launchctl print`
-/// output of any loaded job, this executable's included, and must accept it first: the
-/// plist on disk does not prove which data folder the loaded job serves, so a job whose
-/// folder is not proven to be the takeover's is refused and stays loaded.
-#[cfg(target_os = "macos")]
-pub(crate) fn unload_foreign_launch_agent(
+/// The two things the unload asks of launchd. Tests give their own.
+pub trait LaunchdJob {
+    /// `launchctl print` of the helper job: `(success, stdout, stderr)`.
+    fn print(&self) -> Result<(bool, String, String), String>;
+    /// `launchctl bootout`: takes the job away and ends the process it runs.
+    fn bootout(&self) -> Result<(), String>;
+}
+
+/// The process launchd runs for the job right now, from its `launchctl print` output.
+/// `Ok(None)`: the job is loaded and runs nothing. A job that runs without an ID that can be
+/// read is an error.
+pub fn loaded_job_pid(print: &str) -> Result<Option<u32>, String> {
+    let mut depth = 0usize;
+    let mut pid = None;
+    let mut running = false;
+    for line in print.lines().map(str::trim) {
+        if line == "}" {
+            depth = depth.saturating_sub(1);
+        } else if line.ends_with('{') {
+            depth += 1;
+        } else if depth == 1 {
+            if let Some(value) = line.strip_prefix("pid = ") {
+                let read = value.trim().parse().map_err(|_| {
+                    format!("launchctl print names an unreadable process ID ({value})")
+                })?;
+                if pid.replace(read).is_some() {
+                    return Err("launchctl print names the process twice".to_owned());
+                }
+            }
+            running |= line == "state = running";
+        }
+    }
+    if running && pid.is_none() {
+        return Err(
+            "launchd runs the helper job, but does not name its process; it was left loaded"
+                .to_owned(),
+        );
+    }
+    Ok(pid)
+}
+
+/// Unload the loaded helper job, so launchd cannot start its program again while takeover
+/// migrates. Returns `true` when a job was unloaded. A job that stays loaded is an error.
+///
+/// `verify` gets the `launchctl print` output of any loaded job, this executable's included,
+/// and must accept it first: the plist on disk does not prove which data folder the loaded
+/// job serves. A job that starts `own_exe` stays loaded unless `ours_too`.
+///
+/// The unload ends the process the job runs. launchd may have started a new one since the
+/// processes were looked at, so its ID is read again and `may_end` must accept it, once
+/// before `before_unload` writes and once right before the unload.
+pub fn unload_job_with(
+    launchd: &dyn LaunchdJob,
     own_exe: &str,
+    ours_too: bool,
     verify: &dyn Fn(&str) -> Result<(), String>,
+    may_end: &dyn Fn(u32) -> Result<(), String>,
     before_unload: &dyn Fn() -> Result<(), String>,
-    timeout: Duration,
 ) -> Result<bool, String> {
-    let deadline = Instant::now() + timeout;
-    if !loaded_job_fence_needs_bootout(launchctl_print_helper(timeout), own_exe, verify)? {
+    let check = || -> Result<bool, String> {
+        let print = launchd.print()?;
+        let out = print.1.clone();
+        let foreign = loaded_job_fence_needs_bootout(Ok(print.clone()), own_exe, verify)?;
+        let unload = foreign
+            || (ours_too
+                && classify_loaded_launch_agent(Ok(print), own_exe)?
+                    != LoadedLaunchAgent::NotLoaded);
+        if unload && let Some(pid) = loaded_job_pid(&out)? {
+            may_end(pid)?;
+        }
+        Ok(unload)
+    };
+    if !check()? {
         return Ok(false);
     }
     before_unload()?;
-    let target = format!("gui/{}/{DEFAULT_LABEL}", current_uid_string());
-    let mut cmd = Command::new("launchctl");
-    cmd.args(["bootout", &target]);
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    let out = run_command_with_timeout(cmd, remaining, "launchctl bootout")?;
-    if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
-        if !stderr.contains("could not find") && !stderr.contains("no such process") {
-            return Err(format!("launchctl bootout failed: {}", stderr.trim()));
+    if check()? {
+        launchd.bootout()?;
+    }
+    match classify_loaded_launch_agent(launchd.print(), own_exe)? {
+        LoadedLaunchAgent::NotLoaded => Ok(true),
+        _ => Err("the helper job is still loaded after launchctl bootout".to_owned()),
+    }
+}
+
+/// The real launchd, with one deadline for all its answers.
+#[cfg(target_os = "macos")]
+pub(crate) struct Launchctl(Instant);
+
+#[cfg(target_os = "macos")]
+impl Launchctl {
+    pub(crate) fn new(timeout: Duration) -> Self {
+        Self(Instant::now() + timeout)
+    }
+    fn left(&self) -> Duration {
+        self.0.saturating_duration_since(Instant::now())
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl LaunchdJob for Launchctl {
+    fn print(&self) -> Result<(bool, String, String), String> {
+        launchctl_print_helper(self.left())
+    }
+
+    fn bootout(&self) -> Result<(), String> {
+        let mut cmd = Command::new("launchctl");
+        cmd.args([
+            "bootout",
+            &format!("gui/{}/{DEFAULT_LABEL}", current_uid_string()),
+        ]);
+        let out = run_command_with_timeout(cmd, self.left(), "launchctl bootout")?;
+        if !out.status.success() {
+            let stderr = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
+            if !stderr.contains("could not find") && !stderr.contains("no such process") {
+                return Err(format!("launchctl bootout failed: {}", stderr.trim()));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Whether the user has turned the job `label` off, from `launchctl print-disabled`. A job
+/// that is not listed is on.
+pub fn launchd_has_disabled(print: &str, label: &str) -> bool {
+    print.lines().any(|line| {
+        line.trim().split_once(" => ").is_some_and(|(name, state)| {
+            name.trim_matches('"') == label
+                && matches!(state.trim_end_matches([';', ',']), "disabled" | "true")
+        })
+    })
+}
+
+/// Whether systemd starts the unit by itself, from `systemctl --user is-enabled`.
+pub fn systemd_unit_is_enabled(stdout: &str, stderr: &str) -> Result<bool, String> {
+    match stdout.trim() {
+        "enabled" | "enabled-runtime" | "static" | "alias" | "indirect" | "generated"
+        | "transient" => Ok(true),
+        "disabled" | "masked" | "masked-runtime" | "linked" | "linked-runtime" => Ok(false),
+        other => Err(format!(
+            "systemctl --user is-enabled gave no answer ({other}{})",
+            stderr.trim()
+        )),
+    }
+}
+
+const TASK_ON: &str = "<Enabled>true</Enabled>";
+const TASK_OFF: &str = "<Enabled>false</Enabled>";
+
+/// Whether the task may run, and whether it starts at sign-in.
+fn windows_task_switches(xml: &str) -> (bool, bool) {
+    let block = |tag: &str| {
+        let from = xml.find(&format!("<{tag}>"))?;
+        let len = xml[from..].find(&format!("</{tag}>"))?;
+        Some(&xml[from..from + len])
+    };
+    (
+        !block("Settings").is_some_and(|settings| settings.contains(TASK_OFF)),
+        block("Triggers").is_some_and(|t| t.contains("Trigger>") && !t.contains(TASK_OFF)),
+    )
+}
+
+/// `false`: the user has turned the task, or its start at sign-in, off.
+pub fn windows_task_is_enabled(xml: &str) -> bool {
+    windows_task_switches(xml) == (true, true)
+}
+
+/// `rendered`, with what the user has turned off in the task `current` still off.
+pub fn keep_windows_task_switches(rendered: &str, current: &str) -> String {
+    let (runs, starts) = windows_task_switches(current);
+    let mut out = rendered.to_owned();
+    for (tag, on) in [("<Settings>", runs), ("<Triggers>", starts)] {
+        if !on
+            && let Some(from) = out.find(tag)
+            && let Some(at) = out[from..].find(TASK_ON)
+        {
+            out.replace_range(from + at..from + at + TASK_ON.len(), TASK_OFF);
         }
     }
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    match loaded_launch_agent(own_exe, remaining)? {
-        LoadedLaunchAgent::NotLoaded => Ok(true),
-        _ => Err("the old helper job is still loaded after launchctl bootout".to_owned()),
+    out
+}
+
+/// Whether the user has turned the helper job off (`launchctl disable`, or the switch in the
+/// system settings).
+#[cfg(target_os = "macos")]
+pub(crate) fn launch_agent_is_disabled(timeout: Duration) -> Result<bool, String> {
+    let mut cmd = Command::new("launchctl");
+    cmd.args(["print-disabled", &format!("gui/{}", current_uid_string())]);
+    let out = run_command_with_timeout(cmd, timeout, "launchctl print-disabled")?;
+    if !out.status.success() {
+        return Err(format!(
+            "launchctl print-disabled failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
     }
+    Ok(launchd_has_disabled(
+        &String::from_utf8_lossy(&out.stdout),
+        DEFAULT_LABEL,
+    ))
 }
 
 /// Load the helper plist into the user's launchd domain.

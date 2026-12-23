@@ -839,7 +839,7 @@ pub fn check_not_containing_protected_vm_dir(
     Ok(())
 }
 
-fn path_is_same_or_ancestor(ancestor: &Path, descendant: &Path) -> bool {
+pub(crate) fn path_is_same_or_ancestor(ancestor: &Path, descendant: &Path) -> bool {
     let norm = |p: &Path| -> String {
         let raw = p.to_string_lossy();
         let is_win = raw.contains('\\')
@@ -950,6 +950,18 @@ pub fn run_uninstall(
     // already cleared. Symlinks are not resolved; `..` stays and is refused below.
     let normalized: PathBuf = app_dir.components().collect();
     let app_dir = normalized.as_path();
+
+    // Nothing is written into the folder of a Secure VM, not even a lock file.
+    let vm_free = crate::handover::folder::check_not_secure_vm(app_dir)
+        .map_err(|problem| problem.to_string())
+        .and_then(|()| {
+            check_not_containing_protected_vm_dir(app_dir, hooks.secure_vm_dir().as_deref())
+        });
+    if let Err(refusal) = vm_free {
+        report.failures.push(refusal);
+        report.exit_code = 1;
+        return report;
+    }
 
     // An earlier cleanup of this path stopped because another installation took the
     // folder's place. While that installation is still there, this cleanup is not

@@ -8,6 +8,8 @@ use crate::client_id::CLIENT_ID_FILE;
 use crate::config::{CONFIG_FILE, CONFIG_LOCK_FILE};
 use crate::helper::HELPER_RECORD_FILE;
 use crate::takeover::{TAKEOVER_LOCK_FILE, TAKEOVER_RUN_DIR, TAKEOVER_STATE_REL};
+use crate::uninstall::path_is_same_or_ancestor;
+use crate::vm_roles::{MACVM_ROOT_DIR, WINVM_PRODUCT_DATA_DIR};
 use cashpilot_backup::MIGRATE_LOCK_FILENAME;
 use cashpilot_store_desktop::DATABASE_NAME;
 use std::fs;
@@ -33,6 +35,39 @@ impl std::fmt::Display for FolderProblem {
 enum Kind {
     File,
     Folder,
+}
+
+/// May this version write here at all? Every mode asks before its first write. A missing
+/// data folder is fine.
+pub fn check_data_folder(app_dir: &Path) -> Result<(), FolderProblem> {
+    check_not_secure_vm(app_dir)?;
+    match fs::symlink_metadata(app_dir) {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        _ => check_folder(app_dir),
+    }
+}
+
+/// The folder of a Secure VM belongs to the system. The data folder is not it, not in it,
+/// and not above it.
+pub(crate) fn check_not_secure_vm(app_dir: &Path) -> Result<(), FolderProblem> {
+    let real = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    for vm in [MACVM_ROOT_DIR, WINVM_PRODUCT_DATA_DIR] {
+        let vm = Path::new(vm);
+        if [
+            (app_dir.to_path_buf(), vm.to_path_buf()),
+            (real(app_dir), real(vm)),
+        ]
+        .iter()
+        .any(|(app, vm)| path_is_same_or_ancestor(app, vm) || path_is_same_or_ancestor(vm, app))
+        {
+            return Err(FolderProblem {
+                path: app_dir.to_path_buf(),
+                cause: format!("shares its place with the Secure VM ({})", vm.display()),
+                next: "Choose another data folder, then open CashPilot again".to_owned(),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Check every path a takeover opens, replaces or removes. What is missing is fine.
@@ -247,6 +282,26 @@ mod tests {
         fs::hard_link(&database, tmp.path().join("second")).unwrap();
         let found = check_folder(tmp.path()).unwrap_err();
         assert!(found.path.ends_with(DATABASE_NAME) && found.cause.contains("hard link"));
+    }
+
+    #[test]
+    fn the_folder_of_a_secure_vm_is_never_the_data_folder() {
+        for dir in [
+            "/Library/Application Support/CashPilot/SecureVM",
+            "/Library/Application Support/CashPilot/SecureVM/state",
+            "/Library/Application Support/CashPilot",
+            r"C:\ProgramData\CashPilot",
+            r"c:\programdata\cashpilot\lab\cpd-svm-1",
+            r"C:\ProgramData",
+        ] {
+            let found = check_data_folder(Path::new(dir)).expect_err(dir);
+            assert!(found.cause.contains("Secure VM"), "{dir}: {found}");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        assert_eq!(check_data_folder(&tmp.path().join("missing")), Ok(()));
+        assert_eq!(check_data_folder(tmp.path()), Ok(()));
+        symlink(tmp.path().join("missing"), tmp.path().join("nowhere")).unwrap();
+        assert!(check_data_folder(&tmp.path().join("nowhere")).is_err());
     }
 
     #[test]

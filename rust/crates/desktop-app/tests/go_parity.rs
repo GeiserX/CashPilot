@@ -273,7 +273,7 @@ fn startup_logs_the_secure_vm_of_an_earlier_version() {
         app.startup(opts).unwrap();
         let log = std::fs::read_to_string(dir.path().join("logs/desktop.log")).unwrap();
         assert_eq!(
-            log.matches("This version cannot manage it, and nothing was changed. The old guard is still in place.").count(),
+            log.matches("This version cannot manage it, and nothing was changed. CashPilot has looked, and the old guard is still in place.").count(),
             usize::from(with_vm),
             "{log}"
         );

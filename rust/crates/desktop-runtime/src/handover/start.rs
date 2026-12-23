@@ -161,7 +161,17 @@ fn database_work(app_dir: &Path) -> Result<SchemaWork, Stop> {
             "open the folder with the newest CashPilot Desktop, or put a backup of the database there",
         ),
         crate::upgrade::ReadError::Failed(why) => unreadable(why),
+        crate::upgrade::ReadError::Scratch(why) => temp_folder_stop(&why),
     })
+}
+
+/// The database is read in a private copy in the temporary folder, and there is no place.
+pub(super) fn temp_folder_stop(why: &str) -> Stop {
+    Stop::new(
+        "backup_failed",
+        format!("CashPilot cannot make a temporary copy of the database ({why})"),
+        super::texts::temp_folder_full(&std::env::temp_dir()),
+    )
 }
 
 /// Whether an earlier takeover of this folder passed the fence and did not finish.

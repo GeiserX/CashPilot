@@ -58,6 +58,8 @@ struct Computer {
     /// The last attempt of the daemon made a copy.
     published_last_time: bool,
     key: Option<String>,
+    /// Right before the fence the service manager has started the helper again.
+    restarts_at_fence: bool,
     /// The record that the holder of the takeover lock writes while this start waits.
     holder_record: Option<String>,
     /// What happened, in order.
@@ -69,6 +71,8 @@ struct World {
     is: Mutex<Computer>,
     env: Env,
     time: Mutex<u64>,
+    /// Another program holds this until the given number of waits is over.
+    migrate_holder: Mutex<Option<(u32, cashpilot_backup::MigrateLock)>>,
 }
 
 impl World {
@@ -78,6 +82,7 @@ impl World {
             is: Mutex::new(is),
             env: Env::new(),
             time: Mutex::new(1_000),
+            migrate_holder: Mutex::default(),
         })
     }
 
@@ -135,6 +140,20 @@ impl World {
 
     fn events(&self) -> Vec<String> {
         self.get(|is| is.events.clone())
+    }
+
+    /// The process the service manager runs for the job now. Taking the job away ends it.
+    fn job_process(&self) -> Option<u32> {
+        self.set(|is| {
+            if is.restarts_at_fence {
+                is.processes.retain(|_, id| id.exe_path != OLD);
+                supervise(is);
+            }
+            is.processes
+                .iter()
+                .find(|(_, id)| id.exe_path == OLD)
+                .map(|(pid, _)| *pid)
+        })
     }
 
     fn old_runs(&self) -> bool {
@@ -255,7 +274,15 @@ impl HelperRegistrar for World {
     fn registration_content(&self) -> Result<Option<String>, String> {
         Ok(self.get(|is| is.registration.as_ref().map(|job| format!("{job:?}"))))
     }
-    fn fence_launch_authority(&self, exe: &str, args: &[String]) -> Result<RewriteResult, String> {
+    fn fence_launch_authority(
+        &self,
+        exe: &str,
+        args: &[String],
+        may_end: cashpilot_desktop_runtime::takeover::MayEnd<'_>,
+    ) -> Result<RewriteResult, String> {
+        if let Some(pid) = self.job_process() {
+            may_end(pid)?;
+        }
         self.set(|is| {
             is.events.push("fence".to_owned());
             if is.fence_fails {
@@ -271,10 +298,14 @@ impl HelperRegistrar for World {
     fn fence_unregistered_launch_authority(
         &self,
         _: &str,
+        may_end: cashpilot_desktop_runtime::takeover::MayEnd<'_>,
         before_unload: &dyn Fn() -> Result<(), String>,
     ) -> Result<bool, String> {
         if self.get(|is| is.loaded.is_none()) {
             return Ok(false);
+        }
+        if let Some(pid) = self.job_process() {
+            may_end(pid)?;
         }
         before_unload()?;
         self.set(|is| {
@@ -322,6 +353,12 @@ impl Clock for World {
     }
     fn sleep(&self, dur: Duration) {
         *self.time.lock().unwrap() += u64::try_from(dur.as_millis()).unwrap();
+        let mut holder = self.migrate_holder.lock().unwrap();
+        match holder.as_mut() {
+            Some((0, _)) => *holder = None,
+            Some((waits, _)) => *waits -= 1,
+            None => {}
+        }
         if let Some(record) = self.set(|is| is.holder_record.take()) {
             fs::write(self.app.join("data/takeover.json"), record).unwrap();
         }
@@ -700,7 +737,7 @@ fn a_copy_that_fails_after_the_stop_leaves_the_data_and_the_next_start_tries_aga
         "Background earning is off.",
         "disk full",
         "What to do: ",
-        "CashPilot tries again the next time you open it.",
+        "To try again, close the CashPilot window and open CashPilot again.",
     ] {
         assert!(out.detail.contains(part), "{part}: {}", out.detail);
     }
@@ -1173,4 +1210,322 @@ fn whole(copy: &Path) {
     let app = copy.parent().and_then(Path::parent).unwrap();
     let name = copy.file_name().unwrap().to_str().unwrap();
     verify_backup_readonly(app, name, true).unwrap();
+}
+
+/// Taking the job away ends the process that runs for it. launchd may have started a new one
+/// since the look, and nobody has proven that one.
+#[test]
+fn a_helper_started_again_before_the_fence_is_not_ended() {
+    for registered in [true, false] {
+        let tmp = old_folder();
+        let world = World::old(tmp.path());
+        world.set(|is| {
+            is.restarts_at_fence = true;
+            if !registered {
+                is.loaded = is.registration.take();
+            }
+        });
+        let before = data(tmp.path());
+        let out = world.refused();
+        assert_eq!(out.reason, "old_helper_alive", "{}", out.detail);
+        assert!(
+            out.detail
+                .starts_with("CashPilot has not changed anything.\nBackground earning still runs"),
+            "{}",
+            out.detail
+        );
+        assert!(
+            out.detail.contains("started the background helper again"),
+            "{}",
+            out.detail
+        );
+        assert!(
+            world.events().iter().all(|event| event == "start old"),
+            "{:?}",
+            world.events()
+        );
+        assert!(world.old_runs());
+        assert_eq!(before, data(tmp.path()));
+        assert!(
+            !tmp.path()
+                .join(".takeover.run/replace-unloaded-job")
+                .exists()
+        );
+        world.set(|is| is.restarts_at_fence = false);
+        world.done();
+        assert_taken_over(&world, "a helper that stays");
+    }
+}
+
+/// The user, or the system, starts the old version again while the copy is made.
+#[test]
+fn an_old_version_that_comes_back_is_seen_before_the_update_and_before_done() {
+    type Back = fn(&mut Computer);
+    let process: Back = |is| {
+        is.processes.insert(77, helper_process(None));
+    };
+    let registration: Back = |is| is.registration = old_computer().registration;
+    std::thread::scope(|scope| {
+        for (at, before_the_update) in [
+            ("listed", true),
+            ("publish handover-", true),
+            ("compared ", true),
+            ("installed ", false),
+        ] {
+            for (what, back) in [("process", process), ("registration", registration)] {
+                scope.spawn(move || comes_back(at, before_the_update, what, back));
+            }
+        }
+    });
+}
+
+fn comes_back(at: &'static str, before_the_update: bool, what: &str, back: fn(&mut Computer)) {
+    let tmp = old_folder();
+    let world = World::old(tmp.path());
+    let before = data(tmp.path());
+    let is_back = Cell::new(false);
+    let now = world.clone();
+    let out = hooked(
+        move |point| {
+            if point.starts_with(at) && !is_back.replace(true) {
+                now.set(back);
+            }
+            Ok(())
+        },
+        || world.refused(),
+    );
+    let text = &out.detail;
+    assert!(!is_done(tmp.path()), "{at}, {what}: {text}");
+    assert_eq!(
+        text.contains("The old version was opened again, and background earning runs in it."),
+        what == "process",
+        "{at}, {what}: {text}"
+    );
+    assert_eq!(
+        text.contains("Your data is unchanged."),
+        before_the_update,
+        "{at}, {what}: {text}"
+    );
+    if before_the_update {
+        let settings = |data: &BTreeMap<String, Vec<u8>>| data["config.json"].clone();
+        assert_eq!(
+            settings(&before),
+            settings(&data(tmp.path())),
+            "{at}, {what}"
+        );
+        assert!(matches!(
+            data_state(tmp.path(), &Env::new(), None),
+            Ok(DataState::NeedsUpdate(why)) if why.iter().any(|w| w.contains("database"))
+        ));
+    }
+    assert!(!world.events().contains(&"Term 77".to_owned()));
+    world.done();
+    assert_taken_over(&world, &format!("{at}, {what}"));
+}
+
+/// Only the copy that holds the data as it was is offered. One of an earlier try is named
+/// with what it lacks.
+#[test]
+fn an_older_copy_is_never_offered_in_place_of_the_data() {
+    let tmp = old_folder();
+    let world = World::old(tmp.path());
+    world.set(|is| is.install_fails = true);
+    world.refused();
+    let [older] = &copy_folders(tmp.path())[..] else {
+        panic!("not one copy");
+    };
+    add_earning(&tmp.path().join(DATABASE), "later");
+    let out = hooked(
+        |point| match point.starts_with("restore ") {
+            true => Err(Error::new(ErrorKind::StorageFull, "disk full")),
+            false => Ok(()),
+        },
+        || world.refused(),
+    );
+    let text = &out.detail;
+    assert!(text.contains(&older.display().to_string()), "{text}");
+    assert!(text.contains("later changes are not in it"), "{text}");
+    assert!(!text.contains("into an empty folder"), "{text}");
+    world.set(|is| is.install_fails = false);
+    world.done();
+}
+
+/// The name of a copy is given before its folder is synced. It fills the disk also when the
+/// sync fails, so it counts for the limit of the daemon.
+#[test]
+fn a_copy_that_got_its_name_counts_also_when_a_later_step_fails() {
+    for (at, counts) in [("published handover-", true), ("publish handover-", false)] {
+        let tmp = old_folder();
+        let world = World::old(tmp.path());
+        let out = hooked(
+            move |point| match point.starts_with(at) {
+                true => Err(Error::other("the disk is gone")),
+                false => Ok(()),
+            },
+            || world.refused(),
+        );
+        assert_eq!(copy_folders(tmp.path()).len(), usize::from(counts), "{at}");
+        assert_eq!(out.published_copy, counts, "{at}");
+        world.done();
+        assert_taken_over(&world, at);
+    }
+}
+
+/// The rest of a killed try fills the disk, so not even the list of our processes can be
+/// written. The next start removes the rest first.
+#[test]
+fn a_full_disk_never_keeps_us_from_removing_our_own_leftovers() {
+    let (tmp, kills) = (old_folder(), tempfile::tempdir().unwrap());
+    let folder = kills.path().join("app");
+    let next = killed_at(&World::old(tmp.path()), "restore ", &folder);
+    let left = fs::read_dir(folder.join(".takeover.run"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| {
+            path.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("copy-")
+        })
+        .expect("the rest of a try");
+    let gone = left.clone();
+    hooked(
+        move |point| match point.starts_with("write ") && gone.exists() {
+            true => Err(Error::new(ErrorKind::StorageFull, "disk full")),
+            false => Ok(()),
+        },
+        || next.done(),
+    );
+    assert!(!left.exists());
+    assert_taken_over(&next, "a full disk");
+}
+
+/// The private copy of the database lies in the temporary folder of the system.
+#[test]
+fn a_full_temporary_folder_is_named_and_is_no_damaged_database() {
+    let tmp = old_folder();
+    let world = World::old(tmp.path());
+    let out = hooked(
+        |point| match point.starts_with("stage ") {
+            true => Err(Error::new(ErrorKind::StorageFull, "disk full")),
+            false => Ok(()),
+        },
+        || world.refused(),
+    );
+    let text = &out.detail;
+    assert_eq!(world.events(), ["start old"]);
+    assert!(
+        text.contains("Make room on the disk of the temporary folder"),
+        "{text}"
+    );
+    assert!(
+        text.contains(&std::env::temp_dir().display().to_string()),
+        "{text}"
+    );
+    assert!(
+        !text.contains("damaged") && !text.contains("backup of the database"),
+        "{text}"
+    );
+    world.done();
+}
+
+/// A second database in the folder goes into the copy too, and there it must be whole.
+#[test]
+fn a_damaged_second_database_is_found_before_the_stop() {
+    let tmp = old_folder();
+    let second = tmp.path().join("data/cashpilot.db");
+    fs::copy(tmp.path().join(DATABASE), &second).unwrap();
+    let mut bytes = fs::read(&second).unwrap();
+    let end = bytes.len();
+    bytes[end - 4096..].fill(0xff);
+    bytes[4096..8192].fill(0xff);
+    fs::write(&second, bytes).unwrap();
+    let world = World::old(tmp.path());
+    let out = world.refused();
+    assert_eq!(out.reason, "database_unreadable", "{}", out.detail);
+    assert!(
+        out.detail.contains(&second.display().to_string()),
+        "{}",
+        out.detail
+    );
+    assert_eq!(world.events(), ["start old"]);
+    assert!(
+        !tmp.path().join(".migrate.lock").exists(),
+        "a refused check left a lock file"
+    );
+    fs::remove_file(second).unwrap();
+    world.done();
+}
+
+/// A restore holds the lock of the data. The takeover waits for it, for a limited time, and
+/// stops nothing meanwhile.
+#[test]
+fn a_takeover_waits_for_the_lock_of_the_data_and_gives_up_in_time() {
+    let tmp = old_folder();
+    let world = World::old(tmp.path());
+    let hold = |waits: u32| {
+        let lock = cashpilot_backup::MigrateLock::try_acquire(tmp.path()).unwrap();
+        *world.migrate_holder.lock().unwrap() = Some((waits, lock));
+    };
+    hold(u32::MAX);
+    let before = data(tmp.path());
+    let out = world.refused();
+    assert_eq!(out.reason, "lock_timeout");
+    assert!(out.detail.contains(".migrate.lock"), "{}", out.detail);
+    assert_eq!(world.events(), ["start old"]);
+    assert_eq!(before, data(tmp.path()));
+    *world.migrate_holder.lock().unwrap() = None;
+    hold(3);
+    world.done();
+    assert!(
+        world.migrate_holder.lock().unwrap().is_none(),
+        "it did not wait"
+    );
+    assert_taken_over(&world, "after the restore");
+}
+
+/// An earlier version does not know a folder argument: which folder it serves is not what
+/// its registration says.
+#[test]
+fn an_old_registration_with_a_folder_argument_is_not_trusted() {
+    for folder in ["this", "/another/folder"] {
+        let tmp = old_folder();
+        let world = World::old(tmp.path());
+        let folder = match folder {
+            "this" => tmp.path().display().to_string(),
+            other => other.to_owned(),
+        };
+        world.set(|is| {
+            is.processes.clear();
+            is.registration.as_mut().unwrap().args = vec![
+                "--daemon".to_owned(),
+                "--data-dir".to_owned(),
+                folder.clone(),
+            ];
+        });
+        let events = world.events();
+        let out = world.refused();
+        assert_eq!(out.reason, "registration_unknown", "{}", out.detail);
+        assert!(out.detail.contains(&folder), "{}", out.detail);
+        assert_eq!(world.events(), events);
+    }
+}
+
+/// Three different things that cannot be read, and only the list may be deleted.
+#[test]
+fn each_note_that_cannot_be_read_has_its_own_steps() {
+    let next = |break_it: &dyn Fn(&Path)| {
+        let tmp = old_folder();
+        fs::create_dir(tmp.path().join(".takeover.run")).unwrap();
+        break_it(&tmp.path().join(".takeover.run"));
+        World::old(tmp.path()).refused().detail
+    };
+    let list = next(&|run| fs::write(run.join("3x-processes.json"), "not json").unwrap());
+    assert!(
+        list.contains("elete") && list.contains("3x-processes.json"),
+        "{list}"
+    );
+    let unfinished = next(&|run| fs::write(run.join("fenced-from.json"), "not json").unwrap());
+    assert!(unfinished.contains("fenced-from.json"), "{unfinished}");
+    assert!(!unfinished.contains("elete"), "{unfinished}");
 }

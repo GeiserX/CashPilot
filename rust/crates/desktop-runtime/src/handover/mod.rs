@@ -8,7 +8,9 @@ pub mod folder;
 pub mod helpers;
 pub mod old_vm;
 pub mod preflight;
+pub mod replace;
 pub mod start;
+pub mod texts;
 pub mod update;
 pub mod work;
 

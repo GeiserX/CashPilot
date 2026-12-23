@@ -1814,6 +1814,17 @@ pub fn check_source_readable(spec: &BackupSpec) -> Result<(), PreUpgradeError> {
     Ok(())
 }
 
+/// Every database a copy of `spec` takes through SQLite, by its path. An empty one holds
+/// nothing and is left out.
+pub fn databases_in(spec: &BackupSpec) -> Result<Vec<PathBuf>, PreUpgradeError> {
+    Ok(list_checked_entries(spec)?
+        .into_iter()
+        .filter(|entry| entry.is_sqlite || is_known_sqlite_name(&entry.rel_key))
+        .map(|entry| entry.abs_path)
+        .filter(|path| fs::metadata(path).is_ok_and(|meta| meta.len() > 0))
+        .collect())
+}
+
 /// Copy the data root `spec.root` into a new folder `<dest_root>/backups/<spec.label>`, for a
 /// caller that checks the copy in `dest_root` before it moves it to its final place.
 ///

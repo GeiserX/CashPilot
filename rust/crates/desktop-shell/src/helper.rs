@@ -16,37 +16,33 @@
 //! executable at this version, it registers this copy again and replaces the running
 //! helper with it. It never registers a helper that is not there, and it never moves the
 //! registration of an earlier version: only a takeover does, after it has stopped that
-//! version and copied the data.
+//! version and copied the data. The helper that runs is proven and stopped the way the takeover
+//! does it, and one that the user has turned off in the system stays off.
 //!
 //! The record is `helper-run.json`, not Go's `helper-version`: the 4.0 takeover reads
 //! `helper-version` only to detect a 2.x install and never writes it (C1B-SPEC), so a
 //! 4.0 helper records itself under its own name with Go's fields.
 
 use std::path::{Component, Path, PathBuf};
-use std::time::{Duration, Instant};
 
+use cashpilot_desktop_runtime::config::current_env_map_for_cli;
+use cashpilot_desktop_runtime::handover::replace::replace_own_helper;
 use cashpilot_desktop_runtime::helper::{
     HelperManager, RegistrationBinding, RegistrationLock, helper_args,
 };
+use cashpilot_desktop_runtime::keychain::OsKeychain;
 use cashpilot_desktop_runtime::paths::TargetOs;
-use cashpilot_desktop_runtime::takeover::is_program_of_ours;
+use cashpilot_desktop_runtime::takeover::{
+    CallerRole, OsHelperRegistrar, OsProcessTable, SystemClock, TakeoverContext, is_program_of_ours,
+};
 use serde::{Deserialize, Serialize};
 
 /// The file in the data folder where a running 4.0 helper records who it is.
 pub const HELPER_RUN_RECORD: &str = "helper-run.json";
 
-/// How long a Windows replace waits for the old task to stop (Go `agent_windows.go:113`).
-pub const WINDOWS_STOP_WAIT: Duration = Duration::from_secs(15);
-/// How often it looks (Go `agent_windows.go:113`).
-pub const WINDOWS_STOP_POLL: Duration = Duration::from_millis(500);
-
-/// The mode of the LaunchAgent plist the follow writes. A preserved
-/// `EnvironmentVariables` block can hold credentials, and launchd loads a LaunchAgent
-/// the user owns at 0600. Go wrote 0644 (`agent_darwin.go:63`).
-pub const LAUNCH_AGENT_MODE: u32 = 0o600;
-
-/// Replaces the running helper with `exe` and its arguments (see [`replace_with`]).
-pub type ReplaceFn<'a> = &'a dyn Fn(&str, &[String]) -> Result<(), String>;
+/// Replaces the running helper with `exe` and its arguments (see [`replace_own_helper`]).
+/// `false`: the user has turned the helper off in the system, and nothing was done.
+pub type ReplaceFn<'a> = &'a dyn Fn(&str, &[String]) -> Result<bool, String>;
 
 const LOCK_BUSY: &str =
     "another CashPilot process is changing the background helper; try again in a moment";
@@ -234,101 +230,6 @@ pub fn same_path(a: &str, b: &str, os: TargetOs) -> bool {
     }
 }
 
-/// The service-manager steps a replace takes. Each OS runs them in Go's order.
-pub trait ReplaceOps {
-    /// macOS: write the LaunchAgent plist for `exe` (a temporary file renamed in).
-    fn write_registration(&self, exe: &str, args: &[String]) -> Result<(), String>;
-    /// macOS: `launchctl bootout`; failing because the job is not loaded is fine.
-    fn unload(&self) -> Result<(), String>;
-    /// macOS: `launchctl bootstrap`, falling back to `load -w`.
-    fn load(&self) -> Result<(), String>;
-    /// Linux and Windows: register `exe` (unit plus enable, or the task XML).
-    fn install(&self, exe: &str, args: &[String]) -> Result<(), String>;
-    /// Linux: `systemctl --user restart`.
-    fn restart(&self) -> Result<(), String>;
-    /// Windows: `schtasks /end`.
-    fn stop(&self) -> Result<(), String>;
-    /// Windows: whether the task's state is running.
-    fn running(&self) -> Result<bool, String>;
-    /// Windows: `schtasks /run`.
-    fn run(&self) -> Result<(), String>;
-}
-
-/// Register `exe` and make the running helper be that file: Go's per-OS `Replace`.
-///
-/// - macOS (`agent_darwin.go` `Replace`): write the plist first, so a failed write
-///   leaves the running helper loaded; unload, which stops the old process (launchd
-///   keeps the program of a loaded job); load again, and RunAtLoad starts the new file.
-///   When that load fails, the new plist stays, and launchd starts it at the next sign-in.
-///   The program it replaced is never started again: it may no longer be allowed to write
-///   this data.
-/// - Linux (`agent_linux.go` `Replace`): install, then restart the unit.
-/// - Windows (`agent_windows.go` `Replace`): stop the task and wait up to 15 s for it
-///   to stop; install; run it again even when the install failed, so the helper is
-///   never left stopped.
-pub fn replace_with(
-    os: TargetOs,
-    ops: &dyn ReplaceOps,
-    exe: &str,
-    args: &[String],
-    sleep: &dyn Fn(Duration),
-    now: &dyn Fn() -> Instant,
-) -> Result<(), String> {
-    match os {
-        TargetOs::MacOs => {
-            ops.write_registration(exe, args)?;
-            let _ = ops.unload();
-            ops.load().map_err(|e| {
-                format!("{e}; background earning is off until the next sign-in, or until you turn it on in Settings")
-            })
-        }
-        TargetOs::Linux => {
-            ops.install(exe, args)?;
-            ops.restart()
-                .map_err(|e| format!("systemctl --user restart: {e}"))
-        }
-        TargetOs::Windows => {
-            let _ = ops.stop();
-            let mut query_err = None;
-            let deadline = now() + WINDOWS_STOP_WAIT;
-            loop {
-                match ops.running() {
-                    Err(e) => {
-                        query_err = Some(format!("could not read the helper task state: {e}"));
-                        break;
-                    }
-                    Ok(false) => break,
-                    Ok(true) => {}
-                }
-                if now() > deadline {
-                    return Err("the helper task CashPilot\\Helper did not stop".to_owned());
-                }
-                sleep(WINDOWS_STOP_POLL);
-            }
-            let joined = |parts: Vec<String>| -> Result<(), String> {
-                if parts.is_empty() {
-                    Ok(())
-                } else {
-                    Err(parts.join("\n"))
-                }
-            };
-            if let Err(install_err) = ops.install(exe, args) {
-                let mut parts: Vec<String> = query_err.into_iter().collect();
-                parts.push(install_err);
-                if let Err(run_err) = ops.run() {
-                    parts.push(format!("schtasks /run: {run_err}"));
-                }
-                return joined(parts);
-            }
-            let mut parts: Vec<String> = query_err.into_iter().collect();
-            if let Err(run_err) = ops.run() {
-                parts.push(format!("schtasks /run: {run_err}"));
-            }
-            joined(parts)
-        }
-    }
-}
-
 /// Register `exe` as the helper and replace the running one, unless the helper
 /// already runs `exe` at `version`. Reports whether it replaced it. It never registers
 /// a helper that is not there: that stays the user's choice in Settings (Go
@@ -380,193 +281,7 @@ pub fn replace_older_helper(
     if helper_is_current(app_dir, exe, version, os, process_start)? {
         return Ok(false);
     }
-    replace(exe, &helper_args(custom_data_dir))?;
-    Ok(true)
-}
-
-/// Windows `CREATE_NO_WINDOW` (Go sets it on the window's Task Scheduler calls,
-/// `agent_windows.go:149,167`): the GUI process starts a console program without
-/// flashing an empty console window.
-pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-/// A command that opens no console window on Windows; unchanged elsewhere.
-pub fn no_console(mut cmd: std::process::Command) -> std::process::Command {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-    #[cfg(not(windows))]
-    let _ = &mut cmd;
-    cmd
-}
-
-/// The live [`ReplaceOps`] for this OS, on B17c's [`HelperManager`] and the same
-/// commands and files Go uses.
-pub struct OsReplaceOps<'a> {
-    pub manager: &'a dyn HelperManager,
-    pub app_dir: PathBuf,
-}
-
-impl<'a> OsReplaceOps<'a> {
-    pub fn new(manager: &'a dyn HelperManager, app_dir: PathBuf) -> Self {
-        Self { manager, app_dir }
-    }
-}
-
-#[cfg(target_os = "macos")]
-impl OsReplaceOps<'_> {
-    fn plist_path() -> Result<PathBuf, String> {
-        let home = std::env::var("HOME").map_err(|_| "HOME not set".to_owned())?;
-        Ok(Path::new(&home)
-            .join("Library")
-            .join("LaunchAgents")
-            .join(format!(
-                "{}.plist",
-                cashpilot_desktop_runtime::helper::DEFAULT_LABEL
-            )))
-    }
-
-    #[allow(unsafe_code)]
-    fn uid() -> String {
-        // SAFETY: getuid has no preconditions and cannot fail.
-        unsafe { libc::getuid() }.to_string()
-    }
-
-    fn launchctl(args: &[&str]) -> Result<(), String> {
-        let out = std::process::Command::new("launchctl")
-            .args(args)
-            .output()
-            .map_err(|e| format!("launchctl: {e}"))?;
-        if out.status.success() {
-            Ok(())
-        } else {
-            Err(String::from_utf8_lossy(&out.stderr).trim().to_owned())
-        }
-    }
-}
-
-impl ReplaceOps for OsReplaceOps<'_> {
-    fn write_registration(&self, exe: &str, args: &[String]) -> Result<(), String> {
-        #[cfg(target_os = "macos")]
-        {
-            use cashpilot_desktop_runtime::helper::{
-                DEFAULT_LABEL, try_render_launch_agent_plist_preserving_env,
-            };
-            let plist = Self::plist_path()?;
-            let logs = self.app_dir.join("logs");
-            std::fs::create_dir_all(&logs).map_err(|e| format!("create log dir: {e}"))?;
-            if let Some(parent) = plist.parent() {
-                std::fs::create_dir_all(parent)
-                    .map_err(|e| format!("create LaunchAgents dir: {e}"))?;
-            }
-            let existing = match std::fs::read_to_string(&plist) {
-                Ok(s) => Some(s),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-                Err(e) => return Err(format!("read plist: {e}")),
-            };
-            let content = try_render_launch_agent_plist_preserving_env(
-                DEFAULT_LABEL,
-                exe,
-                args,
-                &logs.join("helper.out.log").to_string_lossy(),
-                &logs.join("helper.err.log").to_string_lossy(),
-                existing.as_deref(),
-            )?;
-            write_atomic(&plist, content.as_bytes(), LAUNCH_AGENT_MODE)
-                .map_err(|e| format!("write plist: {e}"))
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = (exe, args, &self.app_dir);
-            Err("a LaunchAgent exists only on macOS".to_owned())
-        }
-    }
-
-    fn unload(&self) -> Result<(), String> {
-        #[cfg(target_os = "macos")]
-        {
-            let target = format!(
-                "gui/{}/{}",
-                Self::uid(),
-                cashpilot_desktop_runtime::helper::DEFAULT_LABEL
-            );
-            Self::launchctl(&["bootout", &target])
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            Err("launchctl exists only on macOS".to_owned())
-        }
-    }
-
-    fn load(&self) -> Result<(), String> {
-        #[cfg(target_os = "macos")]
-        {
-            let plist = Self::plist_path()?;
-            let plist = plist.to_string_lossy();
-            let domain = format!("gui/{}", Self::uid());
-            match Self::launchctl(&["bootstrap", &domain, &plist]) {
-                Ok(()) => Ok(()),
-                Err(first) => Self::launchctl(&["load", "-w", &plist]).map_err(|second| {
-                    format!(
-                        "launchctl bootstrap failed ({first}) and load -w fallback failed ({second})"
-                    )
-                }),
-            }
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            Err("launchctl exists only on macOS".to_owned())
-        }
-    }
-
-    fn install(&self, exe: &str, args: &[String]) -> Result<(), String> {
-        self.manager.install(exe, args)
-    }
-
-    fn restart(&self) -> Result<(), String> {
-        let out = std::process::Command::new("systemctl")
-            .args([
-                "--user",
-                "restart",
-                cashpilot_desktop_runtime::helper::LINUX_UNIT_NAME,
-            ])
-            .output()
-            .map_err(|e| e.to_string())?;
-        if out.status.success() {
-            Ok(())
-        } else {
-            Err(String::from_utf8_lossy(&out.stderr).trim().to_owned())
-        }
-    }
-
-    fn stop(&self) -> Result<(), String> {
-        self.manager.stop()
-    }
-
-    fn running(&self) -> Result<bool, String> {
-        self.manager.status().map(|st| st.running)
-    }
-
-    fn run(&self) -> Result<(), String> {
-        let out = no_console(std::process::Command::new("schtasks"))
-            .args([
-                "/run",
-                "/tn",
-                cashpilot_desktop_runtime::helper::WINDOWS_TASK_NAME,
-            ])
-            .output()
-            .map_err(|e| e.to_string())?;
-        if out.status.success() {
-            Ok(())
-        } else {
-            Err(format!(
-                "{}{}",
-                String::from_utf8_lossy(&out.stdout).trim(),
-                String::from_utf8_lossy(&out.stderr).trim()
-            ))
-        }
-    }
+    replace(exe, &helper_args(custom_data_dir))
 }
 
 /// L23 for the window (Go `keepHelperOnThisCopy`): replace an older helper with this
@@ -579,9 +294,26 @@ pub fn keep_helper_on_this_copy(
 ) -> Option<String> {
     let exe = std::env::current_exe().ok()?.display().to_string();
     let os = TargetOs::current();
-    let ops = OsReplaceOps::new(manager, app_dir.to_path_buf());
     let replace = |exe: &str, args: &[String]| {
-        replace_with(os, &ops, exe, args, &std::thread::sleep, &Instant::now)
+        let env = current_env_map_for_cli(custom_data_dir)?;
+        let processes = OsProcessTable::new();
+        let registrar = OsHelperRegistrar::new(app_dir);
+        let ctx = TakeoverContext::new(
+            CallerRole::Window,
+            os,
+            app_dir,
+            custom_data_dir,
+            &env,
+            std::process::id(),
+            OsProcessTable::current_parent_pid(),
+            exe,
+            processes.current_start_time_ms()?,
+            &processes,
+            &registrar,
+            &OsKeychain,
+            &SystemClock,
+        );
+        replace_own_helper(&ctx, &registrar, &registrar, args)
     };
     match replace_older_helper(
         manager,

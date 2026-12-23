@@ -352,6 +352,7 @@ impl HelperRegistrar for FakeRegistrar {
     fn fence_unregistered_launch_authority(
         &self,
         _exec_path: &str,
+        _: cashpilot_desktop_runtime::takeover::MayEnd<'_>,
         _before_unload: &dyn Fn() -> Result<(), String>,
     ) -> Result<bool, String> {
         self.unregistered_fences.fetch_add(1, Ordering::SeqCst);
@@ -369,6 +370,7 @@ impl HelperRegistrar for FakeRegistrar {
         &self,
         exec_path: &str,
         args: &[String],
+        _: cashpilot_desktop_runtime::takeover::MayEnd<'_>,
     ) -> Result<RewriteResult, String> {
         self.fences.fetch_add(1, Ordering::SeqCst);
         self.rewrite_in_place(exec_path, args, false)
@@ -1319,7 +1321,7 @@ fn t15_surviving_or_unreadable_same_path_process_refuses_old_helper_alive() {
         assert_eq!(out.state, TakeoverState::Refused);
         assert_eq!(out.reason, "old_helper_alive");
         assert!(
-            out.detail.contains(exe) && out.detail.contains("quit CashPilot from its icon"),
+            out.detail.contains(exe) && out.detail.contains("end it in Activity Monitor"),
             "same-path refusal must name path and recovery action, got: {}",
             out.detail
         );
@@ -1750,7 +1752,7 @@ fn f07_registrar_io_error_refuses_instead_of_returning_none() {
         None
     );
 
-    // Registrar read failure during Step 6 refuses `old_helper_alive` and never migrates.
+    // A registration that cannot be read refuses and never migrates.
     let key = generate_master_key();
     create_go_2x_fixture(tmp.path(), Some(&key));
     let exe = "/usr/bin/cashpilot-desktop";
@@ -1778,7 +1780,7 @@ fn f07_registrar_io_error_refuses_instead_of_returning_none() {
     );
     let out = takeover::run(&ctx).unwrap();
     assert_eq!(out.state, TakeoverState::Refused);
-    assert_eq!(out.reason, "old_helper_alive");
+    assert_eq!(out.reason, "registration_failed");
     assert!(!out.migrated);
 }
 
@@ -2525,8 +2527,9 @@ fn x13_window_vs_daemon_role_preservation_and_refusal() {
         assert_eq!(out.state, TakeoverState::Refused);
         assert_eq!(out.reason, "old_helper_alive");
         assert!(
-            out.detail.contains("window") && out.detail.contains("quit it from its icon"),
-            "refusal detail should tell the user to quit it from its icon: {}",
+            out.detail
+                .contains("Go to the window of the earlier version, the one without this message, and press Command-Q."),
+            "{}",
             out.detail
         );
         let signalled = procs.signalled_pids();
@@ -3070,6 +3073,7 @@ impl HelperRegistrar for Supervisor {
         &self,
         exec_path: &str,
         _args: &[String],
+        _: cashpilot_desktop_runtime::takeover::MayEnd<'_>,
     ) -> Result<RewriteResult, String> {
         self.events.lock().unwrap().push("fence".to_owned());
         match self.fence_mode {
@@ -3243,7 +3247,12 @@ fn r8_failed_fence_refuses_before_any_stop() {
         fn registered_exe(&self) -> Result<Option<String>, String> {
             self.0.registered_exe()
         }
-        fn fence_launch_authority(&self, _: &str, _: &[String]) -> Result<RewriteResult, String> {
+        fn fence_launch_authority(
+            &self,
+            _: &str,
+            _: &[String],
+            _: cashpilot_desktop_runtime::takeover::MayEnd<'_>,
+        ) -> Result<RewriteResult, String> {
             Err("launchctl bootout failed: test".to_owned())
         }
         fn rewrite_in_place(
@@ -4219,6 +4228,7 @@ fn r10_takeover_leaves_sibling_folder_helper_running_on_same_exe() {
         sibling_dir: tmp_a.path().display().to_string(),
         signals: Mutex::new(Vec::new()),
     };
+    note_ours(tmp_a.path(), exe, 5501);
     let reg = FakeRegistrar {
         registered_exe: Mutex::new(Some(exe.to_owned())),
         registered_exe_err: Mutex::new(None),
@@ -5017,6 +5027,21 @@ fn r10c_j2_swapped_db_with_wal_extra_objects_or_empty_journal_is_refused() {
 const R10D_EXE: &str = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
 
 /// One live process with a fully described identity; it exits on the first signal.
+/// This version notes each of its processes, started at 1000, in the folder it serves.
+fn note_ours(folder: &Path, exe: &str, pid: u32) {
+    let run = folder.join(TAKEOVER_RUN_DIR);
+    fs::create_dir_all(&run).unwrap();
+    fs::write(
+        run.join(PROCESSES_3X_FILE),
+        serde_json::json!({
+            "entries": [{"pid": pid, "startTimeMs": 1000}],
+            "knownExes": [exe],
+        })
+        .to_string(),
+    )
+    .unwrap();
+}
+
 struct OneProc {
     pid: u32,
     id: ProcIdentity,
@@ -5294,24 +5319,13 @@ fn r10d_m2_unreadable_env_needs_proof_before_any_stop() {
     );
     assert!(signals.is_empty());
 
-    let (out, signals) = run(Some("this"), None);
-    assert_eq!(
-        out.state,
-        TakeoverState::Done,
-        "--data-dir names it: {out:?}"
-    );
-    assert_eq!(signals, vec![(5701, StopSignal::Term)]);
-
-    let (out, signals) = run(Some("elsewhere"), None);
-    assert_eq!(
-        out.state,
-        TakeoverState::Done,
-        "--data-dir names another: {out:?}"
-    );
-    assert!(
-        signals.is_empty(),
-        "a helper for another folder was stopped"
-    );
+    // An earlier version ignores the argument, so it proves neither this folder nor another.
+    for dir in ["this", "elsewhere"] {
+        let (out, signals) = run(Some(dir), None);
+        assert_eq!(out.state, TakeoverState::Refused, "{dir}: {out:?}");
+        assert_eq!(out.reason, "old_helper_alive");
+        assert!(signals.is_empty(), "{dir}: helper signalled");
+    }
 }
 
 /// R10d M2: a registration whose environment cannot be read is never treated as
@@ -5636,6 +5650,7 @@ fn r10d_n2_folder_identity_is_never_decided_from_text() {
     let tmp = TempDir::new().unwrap();
     let app = tmp.path().join("B");
     let deleted = PathBuf::from(format!("{} (deleted)", app.display()));
+    note_ours(&deleted, R10D_EXE, 5802);
     let procs = OneProc::new(
         5802,
         r10d_daemon(ObservedProcessRole::Daemon, Some(&deleted), None),
@@ -5967,19 +5982,22 @@ impl HelperRegistrar for LockingRegistrar {
     fn fence_unregistered_launch_authority(
         &self,
         exec_path: &str,
+        _: cashpilot_desktop_runtime::takeover::MayEnd<'_>,
         before_unload: &dyn Fn() -> Result<(), String>,
     ) -> Result<bool, String> {
         self.note_lock();
         self.inner
-            .fence_unregistered_launch_authority(exec_path, before_unload)
+            .fence_unregistered_launch_authority(exec_path, &|_| Ok(()), before_unload)
     }
     fn fence_launch_authority(
         &self,
         exec_path: &str,
         args: &[String],
+        _: cashpilot_desktop_runtime::takeover::MayEnd<'_>,
     ) -> Result<RewriteResult, String> {
         self.note_lock();
-        self.inner.fence_launch_authority(exec_path, args)
+        self.inner
+            .fence_launch_authority(exec_path, args, &|_| Ok(()))
     }
     fn rewrite_in_place(
         &self,
@@ -6707,6 +6725,9 @@ fn r15_done_check_ignores_a_proven_sibling_helper() {
     };
     set_args(format!("--daemon --data-dir {}", sibling.display()));
     let out = r15_run(&app, 4101, &none, &reg, &kc);
+    assert_eq!(out.reason, "registration_unknown", "{out:?}");
+    note_ours(&sibling, R15_OLD_EXE, 4000);
+    let out = r15_run(&app, 4101, &none, &reg, &kc);
     assert_eq!(
         out.state,
         TakeoverState::Done,
@@ -6727,7 +6748,11 @@ fn r15_done_check_ignores_a_proven_sibling_helper() {
     set_args("--daemon --weird".to_owned());
     let out = r15_run(&app, 4103, &none, &reg, &kc);
     assert_eq!(out.reason, "registration_unknown", "{out:?}");
-    set_args(format!("--daemon --data-dir {}", app.display()));
+    set_args("--daemon".to_owned());
+    *reg.helper_env.lock().unwrap() = Some(BTreeMap::from([(
+        "CASHPILOT_DESKTOP_DATA_DIR".to_owned(),
+        app.display().to_string(),
+    )]));
     let out = r15_run(&app, 4104, &none, &reg, &kc);
     assert_eq!(out.state, TakeoverState::Done, "{out:?}");
     assert!(out.migrated, "{out:?}");
@@ -6825,10 +6850,11 @@ fn r15_unloaded_unregistered_job_is_replaced_by_a_registration() {
         fn fence_unregistered_launch_authority(
             &self,
             exec_path: &str,
+            _: cashpilot_desktop_runtime::takeover::MayEnd<'_>,
             before_unload: &dyn Fn() -> Result<(), String>,
         ) -> Result<bool, String> {
             self.0
-                .fence_unregistered_launch_authority(exec_path, before_unload)?;
+                .fence_unregistered_launch_authority(exec_path, &|_| Ok(()), before_unload)?;
             before_unload()?;
             Ok(true)
         }
@@ -7382,6 +7408,7 @@ fn r16_an_unloaded_jobs_replacement_survives_a_stopped_takeover() {
         fn fence_unregistered_launch_authority(
             &self,
             _exec_path: &str,
+            _: cashpilot_desktop_runtime::takeover::MayEnd<'_>,
             before_unload: &dyn Fn() -> Result<(), String>,
         ) -> Result<bool, String> {
             if !self.loaded.load(Ordering::SeqCst) {
@@ -7604,6 +7631,7 @@ impl HelperRegistrar for R17Registrar {
     fn fence_unregistered_launch_authority(
         &self,
         _exec_path: &str,
+        _: cashpilot_desktop_runtime::takeover::MayEnd<'_>,
         before_unload: &dyn Fn() -> Result<(), String>,
     ) -> Result<bool, String> {
         self.inner
@@ -7629,6 +7657,7 @@ impl HelperRegistrar for R17Registrar {
         &self,
         exec_path: &str,
         args: &[String],
+        _: cashpilot_desktop_runtime::takeover::MayEnd<'_>,
     ) -> Result<RewriteResult, String> {
         self.inner.fences.fetch_add(1, Ordering::SeqCst);
         // The registered fence unloads a loaded job too, but records nothing.

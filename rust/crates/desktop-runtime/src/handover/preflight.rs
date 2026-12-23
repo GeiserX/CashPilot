@@ -4,12 +4,14 @@
 //! old version may write during these checks, so nothing here replaces the copy's own test.
 
 use super::Stop;
+use super::start::temp_folder_stop;
 use super::update::key_stop;
 use super::work::{self, FreeBytes};
 use crate::client_id::CLIENT_ID_FILE;
 use crate::config::CONFIG_LOCK_FILE;
 use crate::final_backup::final_snapshot_spec_for;
 use crate::keychain::{KeychainBackend, preflight_master_key_full_scan};
+use crate::upgrade::{ReadError, ReadOnlyDbGuard, open_db_readonly_without_sidecars};
 use cashpilot_backup::PreUpgradeError;
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
 use std::fs;
@@ -84,42 +86,61 @@ fn check_write_access(app_dir: &Path) -> Result<(), Stop> {
     Ok(())
 }
 
-/// The whole database is read once, in a private copy. A damaged page would otherwise show
-/// only in the copy, when the old version is already stopped.
+/// Every database that goes into the copy is read once, in a private copy. A damaged page
+/// would otherwise show only in the copy, when the old version is already stopped.
 fn check_database_and_key(p: &Preflight<'_>) -> Result<(), Stop> {
-    let path = p.app_dir.join("data").join(DATABASE_NAME);
-    let unreadable = |why: String| {
-        Stop::new(
-            "database_unreadable",
-            format!("{}: {why}", path.display()),
-            "quit every CashPilot program. If this stays, put a backup of the database there",
-        )
-    };
-    let guard = match fs::symlink_metadata(&path) {
+    let ours = p.app_dir.join("data").join(DATABASE_NAME);
+    let spec = final_snapshot_spec_for(p.app_dir, "check", None);
+    for path in cashpilot_backup::databases_in(&spec)
+        .map_err(|e| unreadable(&ours, &e.to_string()))?
+        .iter()
+        .filter(|path| **path != ours)
+    {
+        open_whole(path)?;
+    }
+    let guard = match fs::symlink_metadata(&ours) {
         Ok(meta) if meta.len() > 0 => {
-            let guard =
-                crate::upgrade::open_db_readonly_without_sidecars(&path).map_err(unreadable)?;
-            let conn = guard.connection();
-            Store::validate_accounts_readonly(conn).map_err(|e| unreadable(e.to_string()))?;
-            let found: String = conn
-                .query_row("PRAGMA quick_check(1)", [], |r| r.get(0))
-                .map_err(|e| unreadable(e.to_string()))?;
-            if found != "ok" {
-                return Err(unreadable(format!("the database is damaged: {found}")));
-            }
+            let guard = open_whole(&ours)?;
+            Store::validate_accounts_readonly(guard.connection())
+                .map_err(|e| unreadable(&ours, &e.to_string()))?;
             Some(guard)
         }
         Ok(_) => None,
         Err(e) if e.kind() == ErrorKind::NotFound => None,
-        Err(e) => return Err(unreadable(e.to_string())),
+        Err(e) => return Err(unreadable(&ours, &e.to_string())),
     };
     preflight_master_key_full_scan(
         p.keychain,
         p.app_dir,
-        guard
-            .as_ref()
-            .map(crate::upgrade::ReadOnlyDbGuard::connection),
+        guard.as_ref().map(ReadOnlyDbGuard::connection),
     )
     .map(drop)
     .map_err(|e| key_stop(&e))
+}
+
+/// A private copy of the database at `path`, with every page of it read.
+fn open_whole(path: &Path) -> Result<ReadOnlyDbGuard, Stop> {
+    let guard = open_db_readonly_without_sidecars(path).map_err(|e| match e {
+        ReadError::Scratch(why) => temp_folder_stop(&why),
+        ReadError::Unsupported(why) | ReadError::Failed(why) => unreadable(path, &why),
+    })?;
+    let found: String = guard
+        .connection()
+        .query_row("PRAGMA quick_check(1)", [], |r| r.get(0))
+        .map_err(|e| unreadable(path, &e.to_string()))?;
+    if found != "ok" {
+        return Err(unreadable(
+            path,
+            &format!("the database is damaged: {found}"),
+        ));
+    }
+    Ok(guard)
+}
+
+fn unreadable(path: &Path, why: &str) -> Stop {
+    Stop::new(
+        "database_unreadable",
+        format!("{}: {why}", path.display()),
+        "Quit every CashPilot program. If this stays, put a backup of the database there",
+    )
 }

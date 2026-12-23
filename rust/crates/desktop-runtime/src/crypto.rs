@@ -735,6 +735,50 @@ fn create_private_windows_dir(path: &Path) -> std::io::Result<()> {
     })
 }
 
+/// Give an existing folder access rights of its own, for the current user only, as
+/// [`create_private_dir`] does for a new one. No parent can widen them later.
+pub fn make_folder_private(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700))
+    }
+    #[cfg(windows)]
+    {
+        make_windows_folder_private(path)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = path;
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn make_windows_folder_private(path: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Security::{
+        DACL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, SetFileSecurityW,
+    };
+    let long_path = windows_long_path(path)?;
+    let wide: Vec<u16> = long_path.encode_wide().chain(Some(0)).collect();
+    with_private_windows_access(windows_private_dir_sddl, |access| {
+        // SAFETY: the path ends with a NUL, and the descriptor outlives the call.
+        let ok = unsafe {
+            SetFileSecurityW(
+                wide.as_ptr(),
+                DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                access.lpSecurityDescriptor,
+            )
+        };
+        if ok == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(())
+    })
+}
+
 /// Rename the folder `from` to `to` on the same disk, and never over something that is
 /// there. The caller holds the lock under which `to` gets its name. The new name lasts
 /// through a power loss only after [`sync_folder`] on both parents; Windows cannot sync a
@@ -920,6 +964,57 @@ pub(crate) fn write_private_atomic_report_published(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What moves out of a private folder keeps its access when the new parent is open.
+    #[cfg(windows)]
+    #[test]
+    #[allow(unsafe_code)]
+    fn a_folder_made_private_keeps_its_own_access_after_a_move() {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Security::{
+            DACL_SECURITY_INFORMATION, GetFileSecurityW, GetSecurityDescriptorControl,
+            SE_DACL_PROTECTED,
+        };
+        let is_protected = |path: &Path| {
+            let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+            let mut buf = vec![0u64; 512];
+            let mut needed = 0;
+            let (mut control, mut revision) = (0, 0);
+            unsafe {
+                assert_ne!(
+                    GetFileSecurityW(
+                        wide.as_ptr(),
+                        DACL_SECURITY_INFORMATION,
+                        buf.as_mut_ptr().cast(),
+                        4096,
+                        &mut needed
+                    ),
+                    0
+                );
+                assert_ne!(
+                    GetSecurityDescriptorControl(
+                        buf.as_mut_ptr().cast(),
+                        &mut control,
+                        &mut revision
+                    ),
+                    0
+                );
+            }
+            control & SE_DACL_PROTECTED != 0
+        };
+        let open = tempfile::tempdir().unwrap();
+        let work = open.path().join("work");
+        create_private_dir(&work).unwrap();
+        let copy = work.join("copy");
+        fs::create_dir(&copy).unwrap();
+        fs::write(copy.join("file"), b"data").unwrap();
+        assert!(!is_protected(&copy), "a plain folder only inherits");
+        make_folder_private(&copy).unwrap();
+        let moved = open.path().join("copy");
+        publish_folder(&copy, &moved).unwrap();
+        assert!(is_protected(&moved));
+        assert_eq!(fs::read(moved.join("file")).unwrap(), b"data");
+    }
 
     /// CodeRabbit #1446 4949085529: the raw `CreateFileW` path gets std's long-path
     /// conversion. Short paths are unchanged; long drive and UNC paths gain the

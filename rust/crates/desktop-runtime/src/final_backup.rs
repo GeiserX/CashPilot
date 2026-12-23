@@ -33,6 +33,18 @@ pub fn excluded_top_level_names() -> Vec<String> {
     ]
 }
 
+/// Files of a copy that belong to the computer as it was then, and must not go into a folder
+/// that is restored by hand: they name running programs, hold locks, or are the copy's own.
+pub const NOT_TO_RESTORE: [&str; 7] = [
+    "manifest.json",
+    "helper-version",
+    "helper-run.json",
+    "data/takeover.json",
+    "data/takeover.log",
+    "config.json.lock",
+    "data/.client_id.lock",
+];
+
 /// The copy with the name `label`: the Accounts database through the SQLite backup API, so
 /// its WAL comes along, and every other file of the app folder. `source_app_version` is
 /// the version the old helper recorded.

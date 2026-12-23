@@ -8,14 +8,15 @@
 
 use super::Stop;
 use super::old_vm::{self, GuardState};
+use super::texts;
 use crate::paths::TargetOs;
 use crate::process_probe::strip_linux_deleted_suffix;
 use crate::takeover::{
     FolderComparison, ObservedProcessRole, ProcIdentity, ProcProbe, StopSignal, TakeoverContext,
-    compare_folders, is_recorded_3x, is_unclassifiable_deleted_exe, matches_any_target,
-    old_program_paths, path_basename, read_recorded_3x, same_path,
+    compare_folders, is_recorded_3x, is_unclassifiable_deleted_exe, known_programs_of_ours,
+    matches_any_target, old_program_paths, path_basename, read_recorded_3x, same_path,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 const REASON: &str = "old_helper_alive";
 
@@ -37,39 +38,66 @@ pub struct OldHelper {
     pub process: ProcIdentity,
 }
 
+/// Whose helpers a look is for. The proof is the same for both.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Whose {
+    /// Of an earlier version. Processes of this version are left alone.
+    Old,
+    /// Of this version or a later one, for the change to another copy of the program.
+    Ours,
+}
+
 struct Known {
-    /// The programs of the registration, the old record and an unfinished takeover.
+    whose: Whose,
+    /// The programs of the registration, the old record and an unfinished takeover, or for
+    /// [`Whose::Ours`] the programs this version has run from on this folder.
     paths: Vec<String>,
     ours: Vec<crate::takeover::RecordedProcess>,
 }
 
-/// A note of ours, or of the old version, that says which programs to look at.
-fn note(why: String) -> Stop {
-    Stop::new(
-        REASON,
-        why,
-        "if the text names a damaged file, delete that file: it only notes which CashPilot program ran last. Then open CashPilot again",
-    )
-}
-
-fn unreadable(ctx: &TakeoverContext<'_>, why: String) -> Stop {
-    Stop::new(REASON, why, how_to_end(ctx.os))
+/// The list of our own processes cannot be read. It only notes what runs.
+fn list_stop(ctx: &TakeoverContext<'_>, why: String) -> Stop {
+    let list = ctx
+        .app_dir
+        .join(crate::takeover::TAKEOVER_RUN_DIR)
+        .join(crate::takeover::PROCESSES_3X_FILE);
+    Stop::new(REASON, why, texts::process_list_unreadable(&list))
 }
 
 /// Every live old helper of this folder. `Err` when one process cannot be judged, or an old
 /// window of this folder is open.
 pub fn old_helpers(ctx: &TakeoverContext<'_>) -> Result<Vec<OldHelper>, Stop> {
     let known = Known {
-        paths: old_program_paths(ctx).map_err(note)?,
-        ours: read_recorded_3x(ctx.app_dir).map_err(note)?,
+        whose: Whose::Old,
+        paths: old_program_paths(ctx)?,
+        ours: read_recorded_3x(ctx.app_dir).map_err(|e| list_stop(ctx, e))?,
     };
+    look(ctx, &known)
+}
+
+/// Every live helper of this version on this folder, with the same proof. Another window of
+/// ours is none.
+pub fn own_helpers(ctx: &TakeoverContext<'_>) -> Result<Vec<OldHelper>, Stop> {
+    let mut paths = known_programs_of_ours(ctx.app_dir).map_err(|e| list_stop(ctx, e))?;
+    paths.push(ctx.own_exe.to_owned());
+    let known = Known {
+        whose: Whose::Ours,
+        paths,
+        ours: Vec::new(),
+    };
+    look(ctx, &known)
+}
+
+fn look(ctx: &TakeoverContext<'_>, known: &Known) -> Result<Vec<OldHelper>, Stop> {
     let mut found = Vec::new();
-    for pid in ctx
-        .processes
-        .list_pids()
-        .map_err(|e| unreadable(ctx, format!("cannot list the running programs: {e}")))?
-    {
-        match judge(ctx, &known, pid, ctx.processes.probe(pid)) {
+    for pid in ctx.processes.list_pids().map_err(|e| {
+        Stop::new(
+            REASON,
+            format!("cannot list the running programs: {e}"),
+            texts::unidentified_process(),
+        )
+    })? {
+        match judge(ctx, known, pid, ctx.processes.probe(pid)) {
             Answer::LeaveAlone => {}
             Answer::ServesThisFolder(helper) => found.push(helper),
             Answer::Refuse(stop) => return Err(stop),
@@ -99,9 +127,14 @@ fn judge(ctx: &TakeoverContext<'_>, known: &Known, pid: u32, probe: ProcProbe) -
     let start = start.filter(|ms| *ms > 0);
     let exe = exe.filter(|path| !path.trim().is_empty());
 
+    if id.is_none() && ctx.processes.is_of_another_account(pid) {
+        // It is not this account's to use this folder, and not ours to look into.
+        return Answer::LeaveAlone;
+    }
     // Ours, by process ID and start time. A program started after this one from the same
     // file is ours too: it may not have recorded itself yet.
-    if let Some(start) = start
+    if known.whose == Whose::Old
+        && let Some(start) = start
         && (is_recorded_3x(&known.ours, pid, start)
             || (start >= ctx.own_start_time_ms
                 && exe
@@ -111,9 +144,11 @@ fn judge(ctx: &TakeoverContext<'_>, known: &Known, pid: u32, probe: ProcProbe) -
         return Answer::LeaveAlone;
     }
     let Some(exe) = exe else {
-        return Answer::Refuse(unreadable(
-            ctx,
+        // Nothing says that this is CashPilot, so nothing tells the user to end it.
+        return Answer::Refuse(Stop::new(
+            REASON,
             format!("the program of process {pid} cannot be read ({why})"),
+            texts::unidentified_process(),
         ));
     };
     if ctx.os == TargetOs::Windows
@@ -121,7 +156,13 @@ fn judge(ctx: &TakeoverContext<'_>, known: &Known, pid: u32, probe: ProcProbe) -
     {
         return answer;
     }
-    if !may_be_old_desktop(ctx, known, &exe) {
+    let looked_for = match known.whose {
+        Whose::Old => may_be_old_desktop(ctx, known, &exe),
+        Whose::Ours => {
+            matches_any_target(&exe, &known.paths, ctx.os) || is_name_of(&known.paths, &exe)
+        }
+    };
+    if !looked_for {
         return Answer::LeaveAlone;
     }
 
@@ -133,12 +174,16 @@ fn judge(ctx: &TakeoverContext<'_>, known: &Known, pid: u32, probe: ProcProbe) -
         ))
     };
     let Some(id) = id else {
-        return refuse(format!("what it does cannot be read ({why})"));
+        return Answer::Refuse(Stop::new(
+            REASON,
+            format!("{exe} (process {pid}) still runs, and what it does cannot be read ({why})"),
+            texts::hidden_program(&how_to_end(ctx.os)),
+        ));
     };
     if start.is_none() {
         return refuse("its start time cannot be read".to_owned());
     }
-    match folder_of(ctx.os, &id) {
+    match folder_of(ctx.os, known.whose, pid, &id) {
         Err(why) => return refuse(why),
         Ok(folder) => match compare_folders(&folder, ctx.app_dir, ctx.os) {
             FolderComparison::Different => return Answer::LeaveAlone,
@@ -150,15 +195,18 @@ fn judge(ctx: &TakeoverContext<'_>, known: &Known, pid: u32, probe: ProcProbe) -
     }
     match id.role {
         ObservedProcessRole::Daemon => Answer::ServesThisFolder(OldHelper { pid, process: id }),
+        ObservedProcessRole::Window | ObservedProcessRole::Other if known.whose == Whose::Ours => {
+            Answer::LeaveAlone
+        }
         ObservedProcessRole::Window => Answer::Refuse(Stop::new(
             REASON,
             format!("a CashPilot window of an earlier version is open ({exe}, process {pid})"),
-            how_to_quit_window(ctx.os),
+            texts::quit_the_old_window(ctx.os),
         )),
         ObservedProcessRole::Other => Answer::Refuse(Stop::new(
             REASON,
             format!("another CashPilot program works on this folder ({exe}, process {pid})"),
-            "wait until it has finished, or quit it. Then open CashPilot again",
+            texts::wait_for_the_other_program(),
         )),
         ObservedProcessRole::Unknown => refuse("its arguments cannot be read".to_owned()),
     }
@@ -187,7 +235,7 @@ fn judge_guard(ctx: &TakeoverContext<'_>, pid: u32, exe: &str) -> Option<Answer>
             format!(
                 "{exe} (process {pid}) has the name of the Secure VM's guard, but this computer has no such guard at its place"
             ),
-            "find out what this program is and quit it. Then open CashPilot again",
+            texts::unidentified_process(),
         )),
     })
 }
@@ -201,13 +249,7 @@ fn may_be_old_desktop(ctx: &TakeoverContext<'_>, known: &Known, exe: &str) -> bo
         return true;
     }
     let name = path_basename(strip_linux_deleted_suffix(exe).0).to_ascii_lowercase();
-    // A process that is not ours to read has only a file name on Windows.
-    if !exe.contains(['\\', '/'])
-        && known
-            .paths
-            .iter()
-            .any(|path| path_basename(path).eq_ignore_ascii_case(exe))
-    {
+    if is_name_of(&known.paths, exe) {
         return true;
     }
     let name = name.strip_suffix(".exe").unwrap_or(&name).replace(' ', "-");
@@ -215,16 +257,36 @@ fn may_be_old_desktop(ctx: &TakeoverContext<'_>, known: &Known, exe: &str) -> bo
     name.starts_with("cashpilot-desktop") && !name.contains("-setup")
 }
 
+/// A process that is not ours to read has only a file name. Is it the name of one of `paths`?
+fn is_name_of(paths: &[String], exe: &str) -> bool {
+    !exe.contains(['\\', '/'])
+        && paths
+            .iter()
+            .any(|path| path_basename(path).eq_ignore_ascii_case(exe))
+}
+
 /// The data folder a process uses: its own arguments, or its own environment. Nothing else.
-fn folder_of(os: TargetOs, id: &ProcIdentity) -> Result<PathBuf, String> {
+///
+/// Only this version knows a folder argument. An earlier one ignores it and uses its
+/// environment, so the argument counts only for a process that has noted itself, by ID and
+/// start time, in the folder it names.
+fn folder_of(os: TargetOs, whose: Whose, pid: u32, id: &ProcIdentity) -> Result<PathBuf, String> {
     if !id.argv_known {
         return Err("its arguments cannot be read".to_owned());
     }
     if let Some(dir) = id.data_dir.as_deref() {
-        return if crate::paths::is_absolute_for(os, dir) {
+        if !crate::paths::is_absolute_for(os, dir) {
+            return Err(format!("its data folder is a relative path ({dir})"));
+        }
+        let knows_it = whose == Whose::Ours
+            || read_recorded_3x(Path::new(dir))
+                .is_ok_and(|list| is_recorded_3x(&list, pid, id.start_time_ms));
+        return if knows_it {
             Ok(PathBuf::from(dir))
         } else {
-            Err(format!("its data folder is a relative path ({dir})"))
+            Err(format!(
+                "it was started with a data folder ({dir}) that an earlier version does not use"
+            ))
         };
     }
     if !id.env_known {
@@ -246,32 +308,85 @@ pub fn stop_old_helpers(
         still_the_same(ctx, helper).map_err(|stop| (stop, Vec::new()))?;
     }
     for helper in helpers {
-        match stop_one(ctx, helper) {
+        match stop_one(ctx, Whose::Old, helper) {
             Ok(true) => stopped.push(helper.pid),
             Ok(false) => {}
             Err(stop) => return Err((stop, stopped)),
         }
     }
-    match old_helpers(ctx) {
-        Ok(left) if left.is_empty() => Ok(stopped),
-        Ok(left) => {
-            let stop = Stop::new(
-                REASON,
-                format!(
-                    "the background helper of an earlier version runs again ({}, process {})",
-                    left[0].process.exe_path, left[0].pid
-                ),
-                how_to_end(ctx.os),
-            );
-            Err((stop, stopped))
-        }
+    match none_came_back(ctx) {
+        Ok(()) => Ok(stopped),
         Err(stop) => Err((stop, stopped)),
     }
 }
 
+/// Stop helpers of ours, each one read again right before. A supervisor may start the
+/// program it now has registered at once, so only these processes must be gone.
+pub fn stop_own_helpers(ctx: &TakeoverContext<'_>, helpers: &[OldHelper]) -> Result<(), Stop> {
+    for helper in helpers {
+        still_the_same_of(ctx, Whose::Ours, helper)?;
+    }
+    for helper in helpers {
+        stop_one(ctx, Whose::Ours, helper)?;
+    }
+    Ok(())
+}
+
+/// Whether the service manager may end the process `pid` that it runs for its job right now:
+/// only when it is one of `helpers`, read again at this moment.
+pub fn may_end(
+    ctx: &TakeoverContext<'_>,
+    helpers: &[OldHelper],
+    pid: u32,
+    ours: bool,
+) -> Result<(), Stop> {
+    let whose = if ours { Whose::Ours } else { Whose::Old };
+    let same = match helpers.iter().find(|helper| helper.pid == pid) {
+        Some(helper) => still_the_same_of(ctx, whose, helper)?,
+        None => false,
+    };
+    if same {
+        return Ok(());
+    }
+    Err(Stop::new(
+        REASON,
+        format!(
+            "the system has started the background helper again since CashPilot looked (process {pid}), and nothing was stopped"
+        ),
+        texts::helper_restarted(&how_to_end(ctx.os)),
+    ))
+}
+
+/// Nothing of the old version may work on this folder now. For the looks after the stop.
+pub fn none_came_back(ctx: &TakeoverContext<'_>) -> Result<(), Stop> {
+    match old_helpers(ctx)?.first() {
+        None => Ok(()),
+        Some(back) => Err(runs_again(ctx, back)),
+    }
+}
+
+fn runs_again(ctx: &TakeoverContext<'_>, helper: &OldHelper) -> Stop {
+    Stop::new(
+        REASON,
+        format!(
+            "the background helper of an earlier version runs again ({}, process {})",
+            helper.process.exe_path, helper.pid
+        ),
+        how_to_end(ctx.os),
+    )
+}
+
+fn still_the_same(ctx: &TakeoverContext<'_>, helper: &OldHelper) -> Result<bool, Stop> {
+    still_the_same_of(ctx, Whose::Old, helper)
+}
+
 /// `true`: this is still the process that was judged, and all four parts are read again.
 /// `false`: it has ended. `Err`: something of it cannot be read now, or changed.
-fn still_the_same(ctx: &TakeoverContext<'_>, helper: &OldHelper) -> Result<bool, Stop> {
+fn still_the_same_of(
+    ctx: &TakeoverContext<'_>,
+    whose: Whose,
+    helper: &OldHelper,
+) -> Result<bool, Stop> {
     let probe = ctx.processes.probe(helper.pid);
     match &probe {
         ProcProbe::Gone => return Ok(false),
@@ -284,8 +399,9 @@ fn still_the_same(ctx: &TakeoverContext<'_>, helper: &OldHelper) -> Result<bool,
         _ => {}
     }
     let known = Known {
+        whose,
         paths: vec![helper.process.exe_path.clone()],
-        ours: read_recorded_3x(ctx.app_dir).map_err(note)?,
+        ours: read_recorded_3x(ctx.app_dir).map_err(|e| list_stop(ctx, e))?,
     };
     match judge(ctx, &known, helper.pid, probe) {
         Answer::ServesThisFolder(now) if now == *helper => Ok(true),
@@ -301,14 +417,14 @@ fn still_the_same(ctx: &TakeoverContext<'_>, helper: &OldHelper) -> Result<bool,
     }
 }
 
-fn stop_one(ctx: &TakeoverContext<'_>, helper: &OldHelper) -> Result<bool, Stop> {
+fn stop_one(ctx: &TakeoverContext<'_>, whose: Whose, helper: &OldHelper) -> Result<bool, Stop> {
     let asked = u64::try_from(ctx.stop_timeout.as_millis()).unwrap_or(u64::MAX);
     let poll = u64::try_from(ctx.poll_interval.as_millis()).unwrap_or(u64::MAX);
     for (signal, wait) in [
         (StopSignal::Term, asked),
         (StopSignal::Kill, asked.min(2_000).max(poll)),
     ] {
-        if !still_the_same(ctx, helper)? {
+        if !still_the_same_of(ctx, whose, helper)? {
             // Gone before the first signal: it ended by itself.
             return Ok(signal == StopSignal::Kill);
         }
@@ -329,7 +445,7 @@ fn cannot_stop(ctx: &TakeoverContext<'_>, helper: &OldHelper, why: &str) -> Stop
     Stop::new(
         REASON,
         format!(
-            "the background helper of the earlier version could not be stopped ({}, process {}): {why}",
+            "the background helper could not be stopped ({}, process {}): {why}",
             helper.process.exe_path, helper.pid
         ),
         how_to_end(ctx.os),
@@ -357,52 +473,9 @@ fn ended_within(ctx: &TakeoverContext<'_>, helper: &OldHelper, wait_ms: u64) -> 
     }
 }
 
-fn how_to_quit_window(os: TargetOs) -> &'static str {
-    match os {
-        TargetOs::MacOs => {
-            "quit it from its icon in the menu bar, or with Command-Q. Then open CashPilot again"
-        }
-        TargetOs::Windows => {
-            "right-click its icon beside the clock and choose Quit. Then open CashPilot again"
-        }
-        TargetOs::Linux => "quit it from its icon in the tray. Then open CashPilot again",
-    }
-}
-
 /// The steps that end an old helper and its window without our own window, which is blocked
 /// while this is shown. They leave the registration in place, so background earning is set
 /// up again by the takeover.
 fn how_to_end(os: TargetOs) -> String {
-    let stop = match os {
-        TargetOs::MacOs => format!(
-            "open Terminal and run: launchctl bootout gui/$(id -u)/{}. If the program still runs, end it in Activity Monitor",
-            crate::helper::DEFAULT_LABEL
-        ),
-        TargetOs::Windows => {
-            "open Task Scheduler, go to Task Scheduler Library, CashPilot, right-click Helper and choose End. If the program still runs, end it in Task Manager".to_owned()
-        }
-        TargetOs::Linux => format!(
-            "open a terminal and run: systemctl --user stop {}. If the program still runs, end it with: kill <process number>",
-            crate::helper::LINUX_UNIT_NAME
-        ),
-    };
-    format!("quit CashPilot from its icon. Then {stop}. Then open CashPilot again")
-}
-
-/// The steps that take a background earning setup away that this version cannot judge.
-pub(super) fn how_to_turn_off(os: TargetOs) -> String {
-    let remove = match os {
-        TargetOs::MacOs => format!(
-            "open Terminal and run: launchctl bootout gui/$(id -u)/{label}; rm ~/Library/LaunchAgents/{label}.plist",
-            label = crate::helper::DEFAULT_LABEL
-        ),
-        TargetOs::Windows => {
-            "open Task Scheduler, go to Task Scheduler Library, CashPilot, right-click Helper and choose End, then Delete".to_owned()
-        }
-        TargetOs::Linux => format!(
-            "open a terminal and run: systemctl --user disable --now {unit}; rm ~/.config/systemd/user/{unit}",
-            unit = crate::helper::LINUX_UNIT_NAME
-        ),
-    };
-    format!("{remove}. Then open CashPilot again and turn background earning on in Settings")
+    texts::end_the_old_helper(os)
 }
