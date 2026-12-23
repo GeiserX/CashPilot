@@ -1468,7 +1468,7 @@ async fn restore_refuses_before_its_approval_is_spent_or_docker_is_touched() {
             got["detail"]
                 .as_str()
                 .unwrap_or("")
-                .contains("Nothing was restored."),
+                .contains("this worker's catalog pins"),
             "{got}"
         );
     }

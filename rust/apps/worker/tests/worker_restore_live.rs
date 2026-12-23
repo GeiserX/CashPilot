@@ -1557,9 +1557,14 @@ async fn live_docker_helper_write_readback_and_cleanup_leaves_zero_leftovers() {
     assert_eq!(restore::volume_restore_nonce(&created), Some(nonce));
 
     // Create helper (never started) and write relative archive into /run/cashpilot-secret.
-    let helper = restore::create_restore_helper(&state, image, &helper_name, &[vol_name.clone()])
-        .await
-        .unwrap();
+    let helper = restore::create_restore_helper(
+        &state,
+        image,
+        &helper_name,
+        std::slice::from_ref(&vol_name),
+    )
+    .await
+    .unwrap();
     let helper_id = guards::id_of(&helper).to_owned();
     let orig_tar = encode_tar(&[
         ArchiveEntry {
