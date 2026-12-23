@@ -1,8 +1,7 @@
 """The Desktop screens under rust/apps/desktop: where each file came from, and its texts.
 
-The TypeScript screens were copied from GeiserX/CashPilot-Desktop. ORIGIN records the
-commit and the SHA-256 of every copied file, so a copy that was changed without saying
-so fails here. The locale files are the one source of the texts the Rust side embeds.
+ORIGIN lists every file of the TypeScript screens with the SHA-256 of its original, so a
+file that was changed without saying so fails here. The locale files are the one source of the texts the Rust side embeds.
 """
 
 import hashlib
@@ -87,9 +86,10 @@ def test_every_language_has_every_text():
         capture_output=True,
         text=True,
     )
-    # A stale translation is no error: the app shows the English for it.
-    problems = [line for line in run.stdout.splitlines() if " stale" not in line]
-    assert run.returncode == 0, "\n".join(problems) + run.stderr
+    # A stale translation is no error: the app shows the English for it. One without a
+    # source hash would stay when its English changes, and an extra one is never shown.
+    problems = [line for line in run.stdout.splitlines() if re.match(r"\s*(?!stale\b)[a-z]+ {2,}\S", line)]
+    assert run.returncode == 0 and not problems, "\n".join(problems) + "\n" + run.stderr
 
 
 def test_the_embedded_texts_come_from_the_locale_files():
