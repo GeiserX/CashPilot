@@ -762,7 +762,7 @@ async fn proxied_inventory_status(state: &WorkerState, docker_ok: bool) -> (Valu
             };
             let name = entry.file_name();
             let s = name.to_string_lossy();
-            if s.starts_with(".proxied_move") || s.starts_with(".move-") || s == ".proxied_held" {
+            if s == ".proxied_moves" || s == ".proxied_held" {
                 let Ok(content) = fs::read_to_string(entry.path()) else {
                     return (Value::Null, false);
                 };
