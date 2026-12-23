@@ -439,6 +439,19 @@ fn log_tail(d: &Definition, log: &str) -> String {
     line[line.ceil_char_boundary(line.len().saturating_sub(300))..].into()
 }
 
+/// Why a tunnel on `network` may not run now. The last field says whether that can pass.
+async fn fenced_off(
+    host: &dyn ProbeHost,
+    session: &EngineSession,
+    network: &str,
+) -> Option<(String, bool)> {
+    match host.sidecar_network(session).await {
+        Ok(now) if now == network => None,
+        Ok(_) => Some((CHANGED.into(), false)),
+        Err(e) => Some((e, true)),
+    }
+}
+
 async fn run_sidecar(
     host: &dyn ProbeHost,
     tmp: &Temporary,
@@ -448,19 +461,23 @@ async fn run_sidecar(
 ) -> Result<ProxyTestResult, String> {
     let base = format!("/containers/{}", tmp.id);
     let session = &tmp.session;
-    let start = async {
-        request(
-            session,
-            Method::PUT,
-            &format!("{base}/archive?path={SECRET_DIR}"),
-            Some(archive),
-        )
-        .await
-        .map_err(|e| format!("{}: {e}", ts("go.runtime.proxy.handSettingsFailed", &[])))?;
-        request(session, Method::POST, &format!("{base}/start"), None).await
+    let fence_failed = |e: &str| ts("go.runtime.proxy.fenceFailed", &[("error", e)]);
+    let handed = request(
+        session,
+        Method::PUT,
+        &format!("{base}/archive?path={SECRET_DIR}"),
+        Some(archive),
+    )
+    .await
+    .map_err(|e| format!("{}: {e}", ts("go.runtime.proxy.handSettingsFailed", &[])));
+    let start_failed = |e: String| ts("go.runtime.proxy.tunnelStartFailed", &[("error", &e)]);
+    handed.map_err(start_failed)?;
+    if let Some((e, _)) = fenced_off(host, session, network).await {
+        return Err(fence_failed(&e));
     }
-    .await;
-    start.map_err(|e| ts("go.runtime.proxy.tunnelStartFailed", &[("error", &e)]))?;
+    request(session, Method::POST, &format!("{base}/start"), None)
+        .await
+        .map_err(start_failed)?;
     let mut fence_err = None;
     let result = timeout(Duration::from_secs(45), async {
         let mut fenced_at = None;
@@ -473,22 +490,23 @@ async fn run_sidecar(
                 "running" => {
                     let at = ins["State"]["StartedAt"].as_str().unwrap_or_default();
                     if fenced_at.as_deref() != Some(at) {
-                        fence_err = match host.sidecar_network(session).await {
-                            Ok(now) if now == network => None,
-                            Ok(_) => {
-                                // It runs on the network that was right before.
-                                fence_err = Some(CHANGED.into());
-                                return None;
-                            }
-                            Err(e) => Some(e),
-                        };
+                        fence_err = fenced_off(host, session, network).await;
+                        if fence_err.as_ref().is_some_and(|(_, passes)| !passes) {
+                            return None;
+                        }
                         fenced_at = fence_err.is_none().then(|| at.to_owned());
                     }
                     if fenced_at.is_some()
                         && let Ok(out) = read_file(session, &tmp.id, "/run/ready").await
                         && let Some(result) = ready(&out)
                     {
-                        return Some(result);
+                        // Reading it took a while, and a new connection.
+                        fence_err = fenced_off(host, session, network).await;
+                        match &fence_err {
+                            None => return Some(result),
+                            Some((_, false)) => return None,
+                            Some(_) => fenced_at = None,
+                        }
                     }
                 }
                 "created" | "restarting" => {}
@@ -501,8 +519,8 @@ async fn run_sidecar(
     if let Ok(Some(out)) = result {
         return Ok(out);
     }
-    if let Some(e) = fence_err {
-        return Err(ts("go.runtime.proxy.fenceFailed", &[("error", &e)]));
+    if let Some((e, _)) = fence_err {
+        return Err(fence_failed(&e));
     }
     let mut msg = t("go.runtime.proxy.tunnelTimeout", &[("seconds", Arg::N(45))]);
     if let Ok(raw) = request(
@@ -831,7 +849,8 @@ mod engine_test {
         });
         let exit = run(&host, &proxy(), "").await.unwrap();
         assert_eq!(exit.exit_ip, "203.0.113.7");
-        assert_eq!(host.1.load(Ordering::SeqCst), 2);
+        // Before the create and the start, once it runs, and before the result counts.
+        assert_eq!(host.1.load(Ordering::SeqCst), 4);
         assert_eq!(
             server.join().unwrap(),
             [
@@ -1002,7 +1021,7 @@ mod engine_test {
     /// made yet gets the filtered network, and one that runs outside of it is removed.
     #[tokio::test]
     async fn isolation_switched_on_during_a_test_holds_for_it() {
-        for during in ["/images/create", "/abcd/start"] {
+        for during in ["/images/create", "/abcd/archive", "/abcd/start", "/exec/"] {
             let isolated = Arc::new(AtomicBool::new(false));
             let switch = isolated.clone();
             let mode = Arc::new(Mutex::new(Value::Null));
@@ -1028,8 +1047,12 @@ mod engine_test {
                 tested.unwrap();
             } else {
                 assert_eq!(*mode.lock().unwrap(), "bridge");
-                assert!(tested.unwrap_err().contains(CHANGED));
-                assert!(!asked.lock().unwrap().iter().any(|l| l.contains("/exec/")));
+                let said = tested.expect_err(during);
+                assert!(said.contains(CHANGED), "{said}");
+                let asked = asked.lock().unwrap();
+                let did = |what| asked.iter().any(|l| l.contains(what));
+                assert_eq!(did("/abcd/start"), during != "/abcd/archive");
+                assert_eq!(did("/exec/"), during == "/exec/");
             }
             assert_eq!(changes(&asked).len(), 2);
         }
