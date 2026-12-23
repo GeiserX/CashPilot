@@ -901,6 +901,10 @@ async fn delete_config_slug(
             if status.as_deref() == Some("external") {
                 conn.execute("DELETE FROM deployments WHERE slug = ?1", [&slug])?;
             }
+            conn.execute(
+                "DELETE FROM alerts WHERE kind IN ('collector', 'notice') AND subject = ?1",
+                [&slug],
+            )?;
             Ok(())
         })();
         // A COMMIT that fails can leave the transaction open on the shared connection.
@@ -916,8 +920,67 @@ async fn delete_config_slug(
     });
 
     match res {
-        Ok(()) => (StatusCode::OK, Json(json!({ "status": "cleared" }))).into_response(),
+        Ok(()) => {
+            recheck_claim_consent(&store);
+            (StatusCode::OK, Json(json!({ "status": "cleared" }))).into_response()
+        }
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// Best-effort port of `app/routers/claims.py:recheck_consent` (`app/main.py:15415-15425`).
+/// Ends auto-claim consent at once when a service's saved login was removed or changed.
+fn recheck_claim_consent(store: &ServerStore) {
+    let Ok(config) = store.get_all_config() else {
+        return;
+    };
+    let rows: Vec<(String, Option<String>, Option<String>)> = store.with_connection(|conn| {
+        let Ok(mut stmt) = conn
+            .prepare("SELECT slug, enabled_at, login_fp FROM claim_state WHERE auto_enabled = 1")
+        else {
+            return Vec::new();
+        };
+        let Ok(mapped) = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))) else {
+            return Vec::new();
+        };
+        mapped.flatten().collect()
+    });
+    if rows.is_empty() {
+        return;
+    }
+    let now = Utc::now().to_rfc3339();
+    for (slug, enabled_at, stored_fp) in rows {
+        let reason = if !cashpilot_collectors_live::has_credentials(&slug, &config) {
+            "no_credentials"
+        } else if let Some(prev_fp) = stored_fp.as_deref().filter(|s| !s.is_empty())
+            && cashpilot_collectors_live::login_fingerprint(&slug, &config).as_deref()
+                != Some(prev_fp)
+        {
+            "login_changed"
+        } else {
+            continue;
+        };
+        let _ = store.with_connection_mut(|conn| -> rusqlite::Result<()> {
+            let changed = conn.execute(
+                "UPDATE claim_state
+                 SET auto_enabled = 0, next_attempt_at = NULL, updated_at = datetime('now')
+                 WHERE slug = ?1 AND auto_enabled = 1 AND enabled_at IS ?2",
+                rusqlite::params![&slug, &enabled_at],
+            )?;
+            if changed > 0 {
+                let _ = conn.execute(
+                    "INSERT INTO claim_log (slug, at, trigger, result, detail)
+                     VALUES (?1, ?2, 'system', 'turned_off', ?3)",
+                    rusqlite::params![&slug, &now, reason],
+                );
+                let _ = conn.execute(
+                    "INSERT INTO audit_events (action, target, outcome, detail)
+                     VALUES ('reward_auto_off', ?1, 'not_offered', ?2)",
+                    rusqlite::params![&slug, reason],
+                );
+            }
+            Ok(())
+        });
     }
 }
 

@@ -2983,3 +2983,90 @@ async fn reminders_blank_link_for_removed_referral_service() {
         "removed referral service reminder must have blank url"
     );
 }
+
+#[tokio::test]
+async fn delete_config_clears_stored_alerts_and_lapses_auto_claim_consent() {
+    let env = setup_server(false, true);
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES
+             ('honeygain_email', 'user@example.com'),
+             ('honeygain_password', 'secret')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO alerts (kind, subject, message) VALUES
+             ('collector', 'honeygain', 'Fix credential'),
+             ('notice', 'honeygain', 'Account warning'),
+             ('retention', 'honeygain', 'Unrelated retention alert'),
+             ('collector', 'earnapp', 'Other service alert')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO claim_state (slug, auto_enabled, enabled_at, login_fp, next_attempt_at)
+             VALUES ('honeygain', 1, '2026-01-01T00:00:00Z', 'fp1', '2026-01-02T00:00:00Z')",
+            [],
+        )
+        .unwrap();
+    });
+
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::delete("/api/config/honeygain")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let (remaining_alerts, auto_enabled, claim_log_count, audit_count) =
+        env.store.with_connection(|conn| {
+            let mut stmt = conn
+                .prepare("SELECT kind, subject FROM alerts ORDER BY kind, subject")
+                .unwrap();
+            let alerts: Vec<(String, String)> = stmt
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect();
+            let auto: i64 = conn
+                .query_row(
+                    "SELECT auto_enabled FROM claim_state WHERE slug = 'honeygain'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            let logs: i64 = conn
+                .query_row(
+                    "SELECT count(*) FROM claim_log WHERE slug = 'honeygain' AND result = 'turned_off' AND detail = 'no_credentials'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            let audits: i64 = conn
+                .query_row(
+                    "SELECT count(*) FROM audit_events WHERE action = 'reward_auto_off' AND target = 'honeygain' AND outcome = 'not_offered' AND detail = 'no_credentials'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            (alerts, auto, logs, audits)
+        });
+    assert_eq!(
+        remaining_alerts,
+        vec![
+            ("collector".to_owned(), "earnapp".to_owned()),
+            ("retention".to_owned(), "honeygain".to_owned()),
+        ],
+        "collector and notice alerts for honeygain must be deleted"
+    );
+    assert_eq!(auto_enabled, 0, "auto-claim consent must lapse on clear");
+    assert_eq!(claim_log_count, 1);
+    assert_eq!(audit_count, 1);
+}
