@@ -2,10 +2,13 @@
 //! (`app/proxy_tunnel.py`).
 
 pub mod gate;
+pub mod legacy;
 pub mod markers;
 pub mod move_engine;
 pub mod ops;
+pub mod recovery;
 pub mod sidecar;
+pub mod status;
 pub mod tunnel_mgr;
 pub mod watchdog;
 

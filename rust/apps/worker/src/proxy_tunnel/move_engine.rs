@@ -105,13 +105,9 @@ pub fn require_resolved_deploy(
 
 /// A staged or aside container is never a target the owner can approve (`_require_settled_move`).
 pub async fn require_settled_move(state: &WorkerState, name: &str) -> Result<(), ProxyError> {
-    let canonical = name
-        .strip_suffix(super::STAGED_SUFFIX)
-        .unwrap_or(name)
-        .strip_suffix(super::MOVING_SUFFIX)
-        .unwrap_or(name)
-        .strip_suffix(REPLACED_SUFFIX)
-        .unwrap_or(name);
+    let s1 = name.strip_suffix(super::STAGED_SUFFIX).unwrap_or(name);
+    let s2 = s1.strip_suffix(super::MOVING_SUFFIX).unwrap_or(s1);
+    let canonical = s2.strip_suffix(REPLACED_SUFFIX).unwrap_or(s2);
     if canonical != name {
         return Err(ProxyError::RecoveryConflict {
             message: t(
@@ -277,11 +273,8 @@ pub async fn moving_copies(
     for t_c in [Some(tunnel), other].into_iter().flatten() {
         for m in sidecar::members(state, t_c).await? {
             let n = name_of(&m);
-            let canonical = n
-                .strip_suffix(super::STAGED_SUFFIX)
-                .unwrap_or(&n)
-                .strip_suffix(super::MOVING_SUFFIX)
-                .unwrap_or(&n);
+            let s1 = n.strip_suffix(super::STAGED_SUFFIX).unwrap_or(&n);
+            let canonical = s1.strip_suffix(super::MOVING_SUFFIX).unwrap_or(s1);
             if canonical != n || recorded_names.contains(canonical) {
                 half.insert(canonical.to_owned());
             }

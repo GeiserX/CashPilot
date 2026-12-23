@@ -1,0 +1,973 @@
+//! Heartbeat inventory (`status_with_inventory`), background recovery of down tunnels
+//! and restarting tunnels (`_replace_restarting_tunnels`, `_start_down_tunnel`, `_recover`),
+//! and startup/Docker-up resumption (`spawn_resume_proxied_work`).
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::io::Write;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use cashpilot_tunnel_spec::{
+    LABEL_MANAGED, LABEL_PROXY, LABEL_ROLE, LABEL_SERVICE, ROLE_TUNNEL, earner_name, redact,
+    shared_tunnel_name, tunnel_name, with_digest,
+};
+use serde_json::{Map, Value, json};
+
+use crate::deploy::REPLACED_SUFFIX;
+use crate::guards::{id_of, label, name_of, status_of, stop_timeout};
+use crate::i18n::t;
+use crate::state::WorkerState;
+
+use super::gate;
+use super::legacy;
+use super::markers;
+use super::move_engine::{self, StartApproval};
+use super::recovery;
+use super::sidecar::{
+    self, LIVE_STATES, age_seconds, image_of, is_earner, is_shared, is_tunnel, own_key, started_at,
+    tunnel_id_of,
+};
+use super::tunnel_mgr::{self, EnsureTunnelOpts};
+use super::watchdog;
+use super::{
+    MOVING_SUFFIX, ProxyError, REPLACE_PULL_SECONDS, RETIRED_SUFFIX, ReplacementFailure,
+    SIDECAR_STOP_SECONDS, STAGED_STALE_SECONDS, STAGED_SUFFIX, STATUS_SWAP_WAIT,
+};
+
+const RECOVERY_SKIPPED: &str =
+    "Recovery skipped because a container changed. Reload the page and retry.";
+
+/// List and inspect every managed proxied container so no inspect-only field is read from list items.
+async fn list_inspected_proxied(state: &WorkerState) -> Result<Vec<Value>, ProxyError> {
+    let listed = state.docker.list_containers(true).await?;
+    let mut out = Vec::new();
+    for item in listed {
+        if label(&item, LABEL_MANAGED) == Some("true") && label(&item, LABEL_PROXY).is_some() {
+            match state.docker.inspect_container(id_of(&item)).await {
+                Ok(inspected) => out.push(inspected),
+                Err(cashpilot_worker_runtime::DockerError::NotFound(_)) => continue,
+                Err(err) => return Err(ProxyError::Docker(err)),
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// One entry per proxied copy on this worker (`status`).
+pub async fn status(
+    state: &Arc<WorkerState>,
+    collect_stats: bool,
+) -> Result<Vec<Value>, ProxyError> {
+    Ok(status_with_inventory(state, collect_stats).await?.0)
+}
+
+/// One entry per proxied copy on this worker, plus whether the final inventory list succeeded (`status_with_inventory`).
+pub async fn status_with_inventory(
+    state: &Arc<WorkerState>,
+    collect_stats: bool,
+) -> Result<(Vec<Value>, bool), ProxyError> {
+    replace_soon(state.clone());
+    status_with_inventory_ref(state, collect_stats).await
+}
+
+/// Same as `status_with_inventory` for callers holding `&WorkerState`.
+pub async fn status_with_inventory_ref(
+    state: &WorkerState,
+    collect_stats: bool,
+) -> Result<(Vec<Value>, bool), ProxyError> {
+    let swap_guard = tokio::time::timeout(STATUS_SWAP_WAIT, state.proxied.swap_lock.lock())
+        .await
+        .map_err(|_| {
+            ProxyError::tunnel(t(
+                "err.proxy_tunnel.change_proxy_s_tunnel_moving",
+                json!({}),
+            ))
+        })?;
+    let res = status_inner(state, collect_stats).await;
+    drop(swap_guard);
+    res
+}
+
+async fn status_inner(
+    state: &WorkerState,
+    _collect_stats: bool,
+) -> Result<(Vec<Value>, bool), ProxyError> {
+    let mut found = list_inspected_proxied(state).await.map_err(|err| {
+        ProxyError::tunnel(t(
+            "err.proxy_tunnel.could_not_list_proxied_copies",
+            json!({"exc": redact::redact(&err.message(), &[])}),
+        ))
+    })?;
+
+    let mut conflicts: BTreeMap<String, String> = BTreeMap::new();
+    let recovered = recovery::recover_moves(state, None, Some(&mut conflicts), Some(&found)).await;
+    if !recovered.is_empty()
+        && let Ok(refreshed) = list_inspected_proxied(state).await
+    {
+        found = refreshed;
+    }
+
+    let replaced_asides: Vec<Value> = found
+        .iter()
+        .filter(|c| name_of(c).ends_with(REPLACED_SUFFIX) && is_earner(Some(c)))
+        .cloned()
+        .collect();
+    if !replaced_asides.is_empty() {
+        for aside in &replaced_asides {
+            let cname = name_of(aside);
+            let canonical = cname.strip_suffix(REPLACED_SUFFIX).unwrap_or(&cname);
+            if let Some(conflict) = recovery::settle_replaced_unless_busy(state, aside).await {
+                conflicts.insert(canonical.to_owned(), conflict);
+            }
+        }
+        if let Ok(refreshed) = list_inspected_proxied(state).await {
+            found = refreshed;
+        }
+    }
+
+    let mut stuck: HashMap<String, Value> = HashMap::new();
+    let every_earner: Vec<&Value> = found
+        .iter()
+        .filter(|c| label(c, LABEL_ROLE) != Some(ROLE_TUNNEL))
+        .collect();
+    for container in &found {
+        let cname = name_of(container);
+        if cname.ends_with(STAGED_SUFFIX)
+            && label(container, LABEL_ROLE) == Some(ROLE_TUNNEL)
+            && age_seconds(container) >= state.proxied.staged_stale_seconds as f64
+            && !markers::promotion_pending(
+                &state.data_dir,
+                cname.strip_suffix(STAGED_SUFFIX).unwrap_or(&cname),
+            )
+        {
+            let cid = id_of(container);
+            if every_earner.iter().any(|e| tunnel_id_of(e) == cid) {
+                if let Some(reason) = recovery::finish_stale_staged(state, container).await {
+                    stuck.insert(
+                        cid.to_owned(),
+                        json!({
+                            "tunnel": cname,
+                            "age_seconds": age_seconds(container) as i64,
+                            "reason": reason,
+                        }),
+                    );
+                }
+            } else {
+                let _ = sidecar::remove_quietly(state, container, SIDECAR_STOP_SECONDS, true, true)
+                    .await;
+            }
+        }
+    }
+
+    let listed = match list_inspected_proxied(state).await {
+        Ok(refreshed) => {
+            found = refreshed;
+            true
+        }
+        Err(err) => {
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: Could not refresh the proxied-copy inventory: {}",
+                redact::redact(&err.message(), &[])
+            );
+            false
+        }
+    };
+
+    let tunnel_owners: HashMap<String, Option<String>> = found
+        .iter()
+        .filter(|c| is_shared(Some(c), None))
+        .map(|c| (id_of(c).to_owned(), own_key(Some(c)).map(str::to_owned)))
+        .collect();
+
+    let mut tunnels: HashMap<String, Value> = HashMap::new();
+    let mut earners: Vec<Value> = Vec::new();
+    let mut asides: HashMap<(String, String), Value> = HashMap::new();
+    let mut halves: HashMap<(String, String), Value> = HashMap::new();
+
+    for container in &found {
+        let cname = name_of(container);
+        if cname.ends_with(STAGED_SUFFIX) || cname.ends_with(MOVING_SUFFIX) {
+            if is_earner(Some(container)) {
+                let key = (
+                    label(container, LABEL_SERVICE).unwrap_or("").to_owned(),
+                    label(container, LABEL_PROXY).unwrap_or("").to_owned(),
+                );
+                if !halves.contains_key(&key) || cname.ends_with(MOVING_SUFFIX) {
+                    halves.insert(key, container.clone());
+                }
+            }
+            continue;
+        }
+        if label(container, LABEL_ROLE) == Some(ROLE_TUNNEL) {
+            tunnels.insert(id_of(container).to_owned(), container.clone());
+        } else if !cname.ends_with(REPLACED_SUFFIX) {
+            earners.push(container.clone());
+        } else if is_earner(Some(container)) {
+            let key = (
+                label(container, LABEL_SERVICE).unwrap_or("").to_owned(),
+                label(container, LABEL_PROXY).unwrap_or("").to_owned(),
+            );
+            asides.insert(key, container.clone());
+        }
+    }
+
+    let mut pairs: BTreeMap<(String, String), (Option<Value>, Option<Value>)> = BTreeMap::new();
+    let mut used: HashSet<String> = HashSet::new();
+
+    for earner in &earners {
+        let slug = label(earner, LABEL_SERVICE).unwrap_or("").to_owned();
+        let pid_str = label(earner, LABEL_PROXY).unwrap_or("").to_owned();
+        let tid = tunnel_id_of(earner);
+        let mut tun = tunnels.get(tid).cloned();
+        if tun.is_none()
+            && let Ok(pid) = pid_str.parse::<i64>()
+        {
+            let expected_legacy = tunnel_name(&slug, pid);
+            tun = tunnels
+                .values()
+                .find(|t_c| name_of(t_c) == expected_legacy)
+                .cloned();
+        }
+        if let Some(ref t_c) = tun {
+            used.insert(id_of(t_c).to_owned());
+        }
+        pairs.insert((slug, pid_str), (Some(earner.clone()), tun));
+    }
+
+    let mut unproven: BTreeSet<(String, String)> = BTreeSet::new();
+    for (key, aside) in &asides {
+        let holder = pairs.get(key).and_then(|(e, _)| e.as_ref());
+        let replaced = match holder {
+            None => true,
+            Some(h) if id_of(h) != id_of(aside) => {
+                recovery::aside_is_copy(state, h, aside).unwrap_or(true)
+            }
+            Some(_) => false,
+        };
+        if replaced {
+            let tun = tunnels.get(tunnel_id_of(aside)).cloned();
+            if let Some(ref t_c) = tun {
+                used.insert(id_of(t_c).to_owned());
+            }
+            pairs.insert(key.clone(), (Some(aside.clone()), tun));
+            unproven.insert(key.clone());
+        }
+    }
+
+    for (key, half) in &halves {
+        let holder = pairs.get(key).and_then(|(e, _)| e.as_ref());
+        let hname = name_of(half);
+        let moving = hname.ends_with(MOVING_SUFFIX);
+        if moving {
+            let canonical = hname.strip_suffix(MOVING_SUFFIX).unwrap_or(&hname);
+            if recovery::committed_move(state, canonical, holder, half).as_deref()
+                == Some("committed")
+            {
+                continue;
+            }
+        }
+        if moving || holder.is_none() {
+            let tun = tunnels.get(tunnel_id_of(half)).cloned();
+            if let Some(ref t_c) = tun {
+                used.insert(id_of(t_c).to_owned());
+            }
+            pairs.insert(key.clone(), (Some(half.clone()), tun));
+            unproven.insert(key.clone());
+        }
+    }
+
+    for tunnel in tunnels.values() {
+        let tid = id_of(tunnel);
+        if !used.contains(tid)
+            && is_shared(Some(tunnel), None)
+            && age_seconds(tunnel) >= state.proxied.staged_stale_seconds as f64
+        {
+            recovery::drop_empty_shared(state, tunnel).await;
+            continue;
+        }
+        if !used.contains(tid) && !is_shared(Some(tunnel), None) {
+            let key = (
+                label(tunnel, LABEL_SERVICE).unwrap_or("").to_owned(),
+                label(tunnel, LABEL_PROXY).unwrap_or("").to_owned(),
+            );
+            pairs.entry(key).or_insert((None, Some(tunnel.clone())));
+        }
+    }
+
+    let mut trips: HashSet<String> = HashSet::new();
+    let recorded_now = watchdog::record_unrecorded_trips(state);
+    watchdog::drop_cleared_trips(state);
+    let mut watchdog_held: BTreeSet<String> = state
+        .proxied
+        .trips_unrecorded
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    if let Ok(disk_trips) = markers::tripped_copies(&state.proxied, &state.data_dir) {
+        watchdog_held.extend(disk_trips);
+    }
+
+    for (key, (earner, sidecar_c)) in &pairs {
+        let Some(t_c) = sidecar_c else { continue };
+        if unproven.contains(key) {
+            continue;
+        }
+        let Ok(pid) = key.1.parse::<i64>() else {
+            continue;
+        };
+        if watchdog::tripped(state, Some(t_c)).await {
+            if let Ok(true) = watchdog::hold_tripped(state, t_c, earner.as_ref(), pid).await {
+                trips.insert(id_of(t_c).to_owned());
+            }
+        } else if gate::is_isolated(Some(t_c))
+            && status_of(t_c) == "running"
+            && !gate::gate_running(state, t_c).await.unwrap_or(true)
+        {
+            watchdog::stop_gateless(state, t_c, pid).await;
+        }
+    }
+
+    if !watchdog_held.is_empty() {
+        let all_earners: Vec<Value> = found
+            .iter()
+            .filter(|c| is_earner(Some(c)))
+            .cloned()
+            .collect();
+        watchdog::stop_watchdog_held(state, &all_earners, &watchdog_held).await;
+    }
+
+    if !recorded_now.is_empty() {
+        let running: BTreeSet<String> = found
+            .iter()
+            .filter(|c| is_earner(Some(c)) && LIVE_STATES.contains(&status_of(c)))
+            .map(watchdog::watchdog_name)
+            .collect();
+        let mut unrec = state
+            .proxied
+            .trips_unrecorded
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        for name in recorded_now {
+            if !running.contains(&name) {
+                unrec.remove(&name);
+            }
+        }
+    }
+
+    recovery::sweep_gates(state).await;
+
+    let stopped = markers::held(&state.proxied, &state.data_dir).ok();
+    for (key, (earner, sidecar_c)) in &pairs {
+        if let Some(ref stopped_set) = stopped
+            && let Some(e) = earner
+            && let Some(t_c) = sidecar_c
+            && is_shared(Some(t_c), None)
+            && !tunnel_mgr::replaced_before_use(t_c)
+            && !unproven.contains(key)
+            && status_of(t_c) == "exited"
+            && let Ok(pid) = key.1.parse::<i64>()
+        {
+            let ename = name_of(e);
+            let failed =
+                markers::recorded_failed(&state.data_dir, &ename, id_of(e)).unwrap_or(true);
+            if !conflicts.contains_key(&ename) && !stopped_set.contains(&ename) && !failed {
+                start_down_tunnel(state, t_c, pid, &ename, None).await;
+            }
+        }
+    }
+
+    let mut exits: HashMap<String, Option<Value>> = HashMap::new();
+    for (_, sidecar_c) in pairs.values() {
+        if let Some(t_c) = sidecar_c {
+            let tid = id_of(t_c).to_owned();
+            if let std::collections::hash_map::Entry::Vacant(e) = exits.entry(tid) {
+                let info = sidecar::read_exit(state, t_c, true).await;
+                e.insert(info);
+            }
+        }
+    }
+
+    let recorded_map = markers::recorded_containers(&state.data_dir);
+    let mut out: Vec<Value> = Vec::new();
+    for ((slug, proxy_id_str), (earner, sidecar_c)) in &pairs {
+        let Ok(pid) = proxy_id_str.parse::<i64>() else {
+            continue;
+        };
+        let exit_info = sidecar_c
+            .as_ref()
+            .and_then(|t_c| exits.get(id_of(t_c)).and_then(Clone::clone));
+        let is_aside = unproven.contains(&(slug.clone(), proxy_id_str.clone()));
+        let failed = if !is_aside && let Some(e) = earner {
+            markers::recorded_failed(&state.data_dir, &name_of(e), id_of(e)).unwrap_or(true)
+        } else {
+            false
+        };
+        let cname = if !is_aside && let Some(e) = earner {
+            name_of(e)
+        } else {
+            earner_name(slug, pid)
+        };
+        let conflict = conflicts.get(&cname).cloned();
+
+        if conflict.is_none()
+            && !is_aside
+            && let Some(e) = earner
+            && let Some(t_c) = sidecar_c
+            && (failed || move_engine::earner_action(e, t_c, exit_info.is_some()).is_some())
+        {
+            recover_earner(state, e, t_c, slug, pid, exit_info.is_some()).await;
+        }
+
+        let short_id = |c: Option<&Value>| -> String {
+            c.map(|v| id_of(v).chars().take(12).collect())
+                .unwrap_or_default()
+        };
+        let mut entry = Map::new();
+        entry.insert("slug".into(), json!(slug));
+        entry.insert("proxy_id".into(), json!(pid));
+        entry.insert("name".into(), json!(cname));
+        entry.insert(
+            "status".into(),
+            json!(earner.as_ref().map(status_of).unwrap_or("missing")),
+        );
+        entry.insert("container_id".into(), json!(short_id(earner.as_ref())));
+        entry.insert(
+            "image".into(),
+            json!(earner.as_ref().map(image_of).unwrap_or("")),
+        );
+        entry.insert(
+            "tunnel_status".into(),
+            json!(sidecar_c.as_ref().map(status_of).unwrap_or("missing")),
+        );
+        entry.insert(
+            "tunnel_container_id".into(),
+            json!(short_id(sidecar_c.as_ref())),
+        );
+        entry.insert(
+            "tunnel_started_at".into(),
+            json!(sidecar_c.as_ref().map(started_at).unwrap_or("")),
+        );
+        entry.insert(
+            "tunnel_shared".into(),
+            json!(
+                sidecar_c
+                    .as_ref()
+                    .is_some_and(|t_c| is_shared(Some(t_c), None))
+            ),
+        );
+        entry.insert(
+            "isolated".into(),
+            json!(gate::is_isolated(sidecar_c.as_ref())),
+        );
+        let is_tripped = sidecar_c
+            .as_ref()
+            .is_some_and(|t_c| trips.contains(id_of(t_c)))
+            || watchdog_held.contains(&cname);
+        entry.insert("tripped".into(), json!(is_tripped));
+        entry.insert("net_rx_bytes".into(), Value::Null);
+        entry.insert("net_tx_bytes".into(), Value::Null);
+        entry.insert(
+            "exit_ip".into(),
+            exit_info
+                .as_ref()
+                .and_then(|e| e.get("ip").cloned())
+                .unwrap_or(Value::Null),
+        );
+        entry.insert(
+            "exit_country".into(),
+            exit_info
+                .as_ref()
+                .and_then(|e| e.get("country").cloned())
+                .unwrap_or(Value::Null),
+        );
+        let stale = exit_info
+            .as_ref()
+            .is_some_and(|e| e.get("stale").and_then(Value::as_bool).unwrap_or(false));
+        entry.insert("exit_stale".into(), json!(stale));
+
+        if is_aside
+            && let Some(e) = earner
+            && tunnel_owners
+                .get(tunnel_id_of(e))
+                .and_then(|o| o.as_deref())
+                == Some(slug.as_str())
+        {
+            entry.insert("routed_move".into(), json!(true));
+        }
+        if let Some(ref conf) = conflict {
+            entry.insert("recovery_skipped".into(), json!(conf));
+        } else if let Some(t_c) = sidecar_c {
+            let tid = id_of(t_c);
+            let fail_reason = {
+                let failed_map = state
+                    .proxied
+                    .replace_failed
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                let wait_map = state
+                    .proxied
+                    .replace_waiting
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                failed_map
+                    .get(tid)
+                    .or_else(|| wait_map.get(tid).and_then(|w| failed_map.get(w)))
+                    .map(|f| f.reason.clone())
+            };
+            if let Some(reason) = fail_reason {
+                entry.insert("recovery_skipped".into(), json!(reason));
+            }
+        }
+
+        let saved = earner.as_ref().and_then(|e| recorded_map.get(&name_of(e)));
+        let mut identity_proven = !is_aside;
+        if identity_proven
+            && let Some(e) = earner
+            && saved.map(String::as_str) != Some(id_of(e))
+            && let Ok((_, _, clone_id, phase)) = markers::move_record(&state.data_dir, &name_of(e))
+            && id_of(e) == clone_id
+            && matches!(
+                phase.as_str(),
+                "started-and-ready" | "committed" | "original-removed"
+            )
+        {
+            identity_proven = false;
+        }
+        if identity_proven && let Some(s) = saved {
+            entry.insert("recorded_container".into(), json!(s));
+        }
+        if let Some(ref stopped_set) = stopped
+            && earner.is_some()
+        {
+            entry.insert("held".into(), json!(stopped_set.contains(&cname)));
+        }
+        if sidecar_c.is_none()
+            && let Some(e) = earner
+            && let Some(change) = stuck.get(tunnel_id_of(e))
+        {
+            entry.insert("tunnel_change".into(), change.clone());
+        }
+        out.push(Value::Object(entry));
+    }
+
+    Ok((out, listed))
+}
+
+/// Start or restart an earner when its tunnel is ready (`_recover` / `_start_when_ready`).
+pub async fn recover_earner(
+    state: &WorkerState,
+    earner: &Value,
+    sidecar_c: &Value,
+    slug: &str,
+    proxy_id: i64,
+    ready: bool,
+) {
+    let lock = state.proxied.proxy_lock(proxy_id);
+    let Ok(_guard) = lock.try_lock() else {
+        return;
+    };
+    let ename = name_of(earner);
+    if markers::held(&state.proxied, &state.data_dir)
+        .map(|s| s.contains(&ename))
+        .unwrap_or(true)
+    {
+        return;
+    }
+    if markers::recorded_failed(&state.data_dir, &ename, id_of(earner)).unwrap_or(true) {
+        return;
+    }
+    if tunnel_mgr::replaced_before_use(sidecar_c) {
+        return;
+    }
+    if let Some(action) = move_engine::earner_action(earner, sidecar_c, ready) {
+        let restart = action == "restart";
+        let _ = sidecar::start_in_ready_run(state, earner, sidecar_c, slug, restart).await;
+    }
+}
+
+/// Start a down shared tunnel whose copy should run (`_start_down_tunnel`).
+pub async fn start_down_tunnel(
+    state: &WorkerState,
+    tunnel: &Value,
+    proxy_id: i64,
+    name: &str,
+    move_clone_id: Option<&str>,
+) {
+    let lock = state.proxied.proxy_lock(proxy_id);
+    let Ok(guard) = lock.try_lock_owned() else {
+        return;
+    };
+    if markers::held(&state.proxied, &state.data_dir)
+        .map(|s| s.contains(name))
+        .unwrap_or(true)
+    {
+        return;
+    }
+    let tid = id_of(tunnel).to_owned();
+    let Ok(reloaded) = state.docker.inspect_container(&tid).await else {
+        return;
+    };
+    if tunnel_mgr::replaced_before_use(&reloaded) {
+        return;
+    }
+    let final_name = shared_tunnel_name(proxy_id, own_key(Some(&reloaded)));
+    if move_clone_id.is_none()
+        && name_of(&reloaded) == tunnel_mgr::replacement_backup_name(&final_name, &reloaded)
+    {
+        return;
+    }
+    let mut clone_c: Option<Value> = None;
+    if let Some(cid) = move_clone_id {
+        let Ok(Some(cl)) = sidecar::get_container(state, name).await else {
+            return;
+        };
+        if !is_shared(Some(&reloaded), Some(proxy_id))
+            || id_of(&cl) != cid
+            || tunnel_id_of(&cl) != tid
+        {
+            return;
+        }
+        clone_c = Some(cl);
+    }
+    let restart_inner = clone_c.is_some()
+        && status_of(&reloaded) == "running"
+        && gate::is_isolated(Some(&reloaded))
+        && !gate::gate_running(state, &reloaded).await.unwrap_or(true);
+    if (status_of(&reloaded) != "exited" && !restart_inner)
+        || watchdog::tripped(state, Some(&reloaded)).await
+    {
+        return;
+    }
+
+    let state_bg = Arc::new(());
+    let _ = state_bg;
+    // Start synchronously-ish (non-blocking relative to heartbeat via quick start + fence hook):
+    // Keep it simple and safe without leaking detached tasks on test teardown.
+    if restart_inner && let Some(ref cl) = clone_c {
+        if let Ok(re_cl) = state.docker.inspect_container(id_of(cl)).await
+            && LIVE_STATES.contains(&status_of(&re_cl))
+        {
+            let slug = label(&re_cl, LABEL_SERVICE).unwrap_or("");
+            let _ = state
+                .docker
+                .stop_container(id_of(&re_cl), Some(stop_timeout(state, slug)))
+                .await;
+        }
+        let _ = state
+            .docker
+            .stop_container(&tid, Some(SIDECAR_STOP_SECONDS))
+            .await;
+        let Ok(re_t) = state.docker.inspect_container(&tid).await else {
+            return;
+        };
+        if status_of(&re_t) != "exited" || watchdog::tripped(state, Some(&re_t)).await {
+            return;
+        }
+    }
+    let mut started = false;
+    if sidecar::refresh_proxy_ip(state, &reloaded).await.is_ok()
+        && gate::gate_up(state, &reloaded, true, None, None)
+            .await
+            .is_ok()
+        && state.docker.start_container(&tid).await.is_ok()
+    {
+        started = true;
+    } else if let Ok(re_t) = state.docker.inspect_container(&tid).await
+        && !LIVE_STATES.contains(&status_of(&re_t))
+    {
+        let _ = gate::stop_gate(state, &re_t, false).await;
+    }
+    drop(guard);
+    if started {
+        crate::lan_fence::tunnel_started(state).await;
+    }
+}
+
+/// Whether a copy in `tunnel` (which is ready) needs starting or restarting (`_must_start`).
+pub async fn must_start(state: &WorkerState, tunnel: &Value) -> Result<bool, ProxyError> {
+    let stopped = markers::held(&state.proxied, &state.data_dir)?;
+    let members = sidecar::members(state, tunnel).await?;
+    Ok(members.iter().any(|m| {
+        !stopped.contains(&name_of(m))
+            && matches!(
+                move_engine::earner_action(m, tunnel, true),
+                Some("start" | "restart")
+            )
+    }))
+}
+
+/// Whether every copy in `tunnel` is settled and (when required) at least one wants to run (`_settled`).
+pub async fn settled(state: &WorkerState, tunnel: &Value, require_wanted: bool) -> bool {
+    let Ok(members) = sidecar::members(state, tunnel).await else {
+        return false;
+    };
+    if (require_wanted && members.is_empty())
+        || move_engine::moving_copies(state, tunnel, None)
+            .await
+            .map(|s| !s.is_empty())
+            .unwrap_or(true)
+    {
+        return false;
+    }
+    let Ok(stopped) = markers::held(&state.proxied, &state.data_dir) else {
+        return false;
+    };
+    let active: Vec<Value> = members
+        .into_iter()
+        .filter(|m| !watchdog::is_committed_leftover_sync(state, m))
+        .collect();
+    for m in &active {
+        let mname = name_of(m);
+        if mname.ends_with(STAGED_SUFFIX)
+            || mname.ends_with(MOVING_SUFFIX)
+            || mname.ends_with(REPLACED_SUFFIX)
+            || markers::recorded_failed(&state.data_dir, &mname, id_of(m)).unwrap_or(true)
+        {
+            return false;
+        }
+    }
+    !require_wanted || active.iter().any(|m| !stopped.contains(&name_of(m)))
+}
+
+/// Replace an older worker's shared tunnel with one using `RestartPolicy=no` and `INNER_DNS` (`_replace_restarting`).
+pub async fn replace_restarting(
+    state: &WorkerState,
+    tunnel: &Value,
+    deadline: Option<Instant>,
+    move_target: Option<&StartApproval>,
+    chosen: Option<&str>,
+) -> Result<(Value, Value), ProxyError> {
+    let pid = label(tunnel, LABEL_PROXY)
+        .and_then(|s| s.parse::<i64>().ok())
+        .ok_or_else(|| ProxyError::tunnel("Tunnel has no proxy_id label"))?;
+    let key = own_key(Some(tunnel));
+    let mut files = legacy::read_all_files(state, tunnel).await?;
+    files = with_digest(&files);
+    let own_ip = files.get("own_ip").filter(|s| !s.is_empty()).cloned();
+    tunnel_mgr::ensure_tunnel(
+        state,
+        pid,
+        None,
+        own_ip.as_deref(),
+        EnsureTunnelOpts {
+            files: Some(files),
+            upgrade: true,
+            slug: key,
+            deadline,
+            keep: None,
+            expected_container: None,
+            move_target,
+            isolated: Some(gate::is_isolated(Some(tunnel))),
+            starting: chosen,
+            cap_copy: None,
+        },
+    )
+    .await
+}
+
+/// Spawn `replace_restarting_tunnels` in the background if not already running (`_replace_soon`).
+pub fn replace_soon(state: Arc<WorkerState>) {
+    let lock = state.proxied.replacing.clone();
+    if let Ok(guard) = lock.try_lock_owned() {
+        tokio::spawn(async move {
+            let _g = guard;
+            replace_restarting_tunnels(&state).await;
+        });
+    }
+}
+
+/// Replace one older/restarting/backup tunnel per pass (`_replace_restarting_tunnels`).
+pub async fn replace_restarting_tunnels(state: &WorkerState) {
+    let Ok(all) = state.docker.list_containers(true).await else {
+        return;
+    };
+    let mut found = Vec::new();
+    for item in all {
+        if label(&item, LABEL_MANAGED) == Some("true")
+            && label(&item, LABEL_ROLE) == Some(ROLE_TUNNEL)
+            && label(&item, LABEL_PROXY).is_some()
+            && let Ok(inspected) = state.docker.inspect_container(id_of(&item)).await
+        {
+            found.push(inspected);
+        }
+    }
+    let found_ids: HashSet<String> = found.iter().map(|t| id_of(t).to_owned()).collect();
+    recovery::retry_failed_gates(state, &found, &found_ids).await;
+    {
+        let mut failed = state
+            .proxied
+            .replace_failed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        failed.retain(|tid, _| found_ids.contains(tid));
+    }
+    {
+        let mut waiting = state
+            .proxied
+            .replace_waiting
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        waiting.retain(|tid, w| found_ids.contains(tid) && found_ids.contains(w));
+    }
+
+    let by_name: HashMap<String, Value> = found.iter().map(|t| (name_of(t), t.clone())).collect();
+
+    for tunnel in found {
+        let Some(pid) = label(&tunnel, LABEL_PROXY).and_then(|s| s.parse::<i64>().ok()) else {
+            continue;
+        };
+        if !is_tunnel(Some(&tunnel), Some(pid)) {
+            continue;
+        }
+        let shared = is_shared(Some(&tunnel), Some(pid));
+        let key = if shared { own_key(Some(&tunnel)) } else { None };
+        let final_name = shared_tunnel_name(pid, key);
+        let tname = name_of(&tunnel);
+        let backup = shared && tname == tunnel_mgr::replacement_backup_name(&final_name, &tunnel);
+        let staged = tname == format!("{final_name}{STAGED_SUFFIX}");
+        let promoting = shared
+            && tname == final_name
+            && by_name.contains_key(&format!("{final_name}{STAGED_SUFFIX}"))
+            && markers::promotion_pending(&state.data_dir, &final_name);
+        let stopping_legacy = !shared && status_of(&tunnel) == "exited";
+        if !(tunnel_mgr::replaced_before_use(&tunnel) || backup || promoting || stopping_legacy) {
+            continue;
+        }
+        if shared
+            && tname != final_name
+            && tname != format!("{final_name}{RETIRED_SUFFIX}")
+            && !staged
+            && !backup
+        {
+            continue;
+        }
+        if staged && age_seconds(&tunnel) < STAGED_STALE_SECONDS as f64 {
+            continue;
+        }
+        let tid = id_of(&tunnel).to_owned();
+        let on_cooldown = state
+            .proxied
+            .replace_failed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&tid)
+            .is_some_and(|f| f.attempted_at.elapsed() < Duration::from_secs(STAGED_STALE_SECONDS));
+        if on_cooldown {
+            continue;
+        }
+
+        let lock = state.proxied.proxy_lock(pid);
+        let Ok(_guard) = lock.try_lock() else {
+            continue;
+        };
+        let Ok(reloaded) = state.docker.inspect_container(&tid).await else {
+            continue;
+        };
+        if stopping_legacy && legacy::retire_stopped_legacy(state, &reloaded, pid).await {
+            return;
+        }
+        if !(tunnel_mgr::replaced_before_use(&reloaded) || backup || promoting) {
+            continue;
+        }
+        if !settled(state, &reloaded, true).await {
+            if backup || promoting {
+                let _ = tunnel_mgr::recover_tunnel_promotion(state, pid, key, &final_name).await;
+            }
+            continue;
+        }
+        let ready = status_of(&reloaded) == "running"
+            && sidecar::read_exit(state, &reloaded, true).await.is_some();
+        if status_of(&reloaded) == "running" && !ready && !(backup || staged || promoting) {
+            continue;
+        }
+        let retry_id = tid.clone();
+        if !shared && !(ready && must_start(state, &reloaded).await.unwrap_or(false)) {
+            continue;
+        }
+        let deadline = Instant::now() + Duration::from_secs(REPLACE_PULL_SECONDS);
+        let res = if shared {
+            replace_restarting(state, &reloaded, Some(deadline), None, None)
+                .await
+                .map(|_| ())
+        } else {
+            match legacy::migrate_proxy(
+                state,
+                pid,
+                std::slice::from_ref(&reloaded),
+                Some(deadline),
+                None,
+                false,
+            )
+            .await
+            {
+                Ok(m) if !m.is_empty() => Ok(()),
+                Ok(_) => Err(ProxyError::tunnel(t(
+                    "err.proxy_tunnel.copy_could_not_move_into",
+                    json!({}),
+                ))),
+                Err(err) => Err(err),
+            }
+        };
+        match res {
+            Ok(()) => {
+                let mut failed = state
+                    .proxied
+                    .replace_failed
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                failed.remove(&retry_id);
+                failed.remove(&tid);
+                state
+                    .proxied
+                    .replace_waiting
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&tid);
+            }
+            Err(ProxyError::DeployTargetChanged { .. }) => {
+                let f = ReplacementFailure {
+                    attempted_at: Instant::now(),
+                    source_id: tid.clone(),
+                    reason: RECOVERY_SKIPPED.to_owned(),
+                    reason_wire: None,
+                };
+                state
+                    .proxied
+                    .replace_failed
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(tid, f);
+            }
+            Err(err) => {
+                let reason: String = redact::redact(&err.message(), &[])
+                    .trim()
+                    .chars()
+                    .take(300)
+                    .collect();
+                let f = ReplacementFailure {
+                    attempted_at: Instant::now(),
+                    source_id: tid.clone(),
+                    reason,
+                    reason_wire: None,
+                };
+                state
+                    .proxied
+                    .replace_failed
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(tid, f);
+            }
+        }
+        return;
+    }
+}
+
+/// Resume interrupted proxied work on worker start and when Docker comes up (`_resume_proxied_work`).
+pub fn spawn_resume_proxied_work(state: Arc<WorkerState>) {
+    tokio::spawn(async move {
+        let _ = recovery::recover_moves(&state, Some(0.0), None, None).await;
+        let _ = legacy::migrate_legacy(&state).await;
+        replace_restarting_tunnels(&state).await;
+    });
+}

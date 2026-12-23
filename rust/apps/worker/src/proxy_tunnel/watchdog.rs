@@ -770,3 +770,327 @@ pub fn set_held_marker_entry(
     )
     .map(|_| ())
 }
+
+/// Canonical copy name for a container (stripping `-next`, `-moving`, `-replaced`) (`_watchdog_name`).
+pub fn watchdog_name(container: &Value) -> String {
+    let raw = name_of(container);
+    let s = raw.strip_suffix(super::STAGED_SUFFIX).unwrap_or(&raw);
+    let s = s.strip_suffix(super::MOVING_SUFFIX).unwrap_or(s);
+    let s = s.strip_suffix(crate::deploy::REPLACED_SUFFIX).unwrap_or(s);
+    s.to_owned()
+}
+
+/// Flush any in-memory unrecorded trips to disk (`_record_unrecorded_trips`).
+/// Returns the names that succeeded in writing to disk.
+pub fn record_unrecorded_trips(state: &WorkerState) -> std::collections::BTreeSet<String> {
+    let pending: Vec<String> = state
+        .proxied
+        .trips_unrecorded
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .cloned()
+        .collect();
+    let mut recorded = std::collections::BTreeSet::new();
+    for name in pending {
+        let held_ok = markers::set_held(
+            &state.proxied,
+            &state.data_dir,
+            &name,
+            true,
+            true,
+            false,
+            false,
+        )
+        .is_ok();
+        let trip_ok = markers::set_id(
+            &state.proxied,
+            &state.data_dir,
+            TRIPPED_MARKER,
+            &name,
+            true,
+            true,
+        )
+        .is_ok();
+        if held_ok && trip_ok {
+            recorded.insert(name);
+        }
+    }
+    recorded
+}
+
+/// Drop trip entries for copies whose `.proxied_held` was already cleared (`_drop_cleared_trips`).
+pub fn drop_cleared_trips(state: &WorkerState) {
+    let Ok(held_set) = markers::held(&state.proxied, &state.data_dir) else {
+        return;
+    };
+    let Ok(tripped_set) =
+        markers::read_names(&markers::marker_path(&state.data_dir, TRIPPED_MARKER))
+    else {
+        return;
+    };
+    let unrecorded = state
+        .proxied
+        .trips_unrecorded
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    for name in tripped_set {
+        if !held_set.contains(&name) && !unrecorded.contains(&name) {
+            markers::clear_trip_record(&state.proxied, &state.data_dir, &name);
+        }
+    }
+}
+
+/// Stop `tunnel` and its gate and report whether either tripped (`_stop_and_read_trip`).
+pub async fn stop_and_read_trip(
+    state: &WorkerState,
+    tunnel: &Value,
+    seen: &[Option<bool>],
+) -> Option<bool> {
+    let tripped_before = seen.contains(&Some(true));
+    let tid = id_of(tunnel);
+    let isolated = gate::is_isolated(Some(tunnel));
+    let gate_before = if isolated {
+        match gate::gate_of(state, tunnel).await {
+            Ok(g) => g,
+            Err(err) => {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "WARNING: Could not stop or read {}: {}",
+                    name_of(tunnel),
+                    redact::redact(&err.to_string(), &[])
+                );
+                return if tripped_before { Some(true) } else { None };
+            }
+        }
+    } else {
+        None
+    };
+    let _ = state
+        .docker
+        .stop_container(tid, Some(SIDECAR_STOP_SECONDS))
+        .await;
+    let Ok(reloaded) = state.docker.inspect_container(tid).await else {
+        return if tripped_before { Some(true) } else { None };
+    };
+    let _ = gate::stop_gate(state, &reloaded, false).await;
+    let gate_after = if let Some(ref g) = gate_before {
+        state.docker.inspect_container(id_of(g)).await.ok()
+    } else {
+        None
+    };
+    if tripped_before
+        || tripped(state, Some(&reloaded)).await
+        || exited_tripped(gate_after.as_ref())
+    {
+        return Some(true);
+    }
+    let settled = ["exited", "created", "dead"];
+    let tunnel_stopped = settled.contains(&status_of(&reloaded));
+    let gate_stopped = match gate_after.as_ref() {
+        Some(g) => settled.contains(&status_of(g)),
+        None => !isolated,
+    };
+    if tunnel_stopped && gate_stopped && !seen.contains(&None) {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// Hold `name` (if clone ever started) and optionally every other copy in `tunnel` (`_hold_trip_in`).
+pub async fn hold_trip_in(
+    state: &WorkerState,
+    tunnel: &Value,
+    name: &str,
+    original: &Value,
+    clone: &Value,
+    others: bool,
+) -> Result<(), ProxyError> {
+    let mut first_err: Option<ProxyError> = None;
+    if super::move_engine::ever_started(clone)
+        && let Err(err) = hold_move_for_trip(state, name, original, Some(clone), true).await
+    {
+        first_err = Some(err);
+    }
+    if others
+        && let Err(err) = hold_others(state, tunnel, Some(name)).await
+        && first_err.is_none()
+    {
+        first_err = Some(err);
+    }
+    match first_err {
+        Some(err) => Err(err),
+        None => Ok(()),
+    }
+}
+
+/// Recovery's hold for a trip: records `phase="tripped"` in `MOVE_MARKER` if disk hold fails (`_hold_owed`).
+pub async fn hold_owed(
+    state: &WorkerState,
+    name: &str,
+    original: &Value,
+    clone: Option<&Value>,
+    ids: (&str, &str, &str),
+    phase: &str,
+) -> Result<(), ProxyError> {
+    match hold_move_for_trip(state, name, original, clone, phase == "committed").await {
+        Ok(()) => Ok(()),
+        Err(err) => {
+            if phase != "committed" {
+                let _ = markers::record_pair(
+                    &state.proxied,
+                    &state.data_dir,
+                    markers::MOVE_MARKER,
+                    ids.0,
+                    ids.1,
+                    ids.2,
+                    "tripped",
+                    false,
+                );
+            }
+            Err(err)
+        }
+    }
+}
+
+/// Hold the copy of a tripped tunnel stopped and stop both (`_hold_tripped`).
+/// Returns `false` if under the proxy lock the tunnel is no longer tripped.
+pub async fn hold_tripped(
+    state: &WorkerState,
+    tunnel: &Value,
+    earner: Option<&Value>,
+    proxy_id: i64,
+) -> Result<bool, ProxyError> {
+    let lock = state.proxied.proxy_lock(proxy_id);
+    let Ok(_guard) = lock.try_lock() else {
+        return Ok(true);
+    };
+    let tid = id_of(tunnel);
+    let reloaded = state.docker.inspect_container(tid).await?;
+    if !tripped(state, Some(&reloaded)).await {
+        return Ok(false);
+    }
+    let live_earner = if let Some(e) = earner {
+        match state.docker.inspect_container(id_of(e)).await {
+            Ok(ec) if super::sidecar::tunnel_id_of(&ec) == tid => Some(ec),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    if let Some(ec) = live_earner {
+        let ename = name_of(&ec);
+        let slug = label(&ec, LABEL_SERVICE).unwrap_or("");
+        let timeout = stop_timeout(state, slug);
+        if let Err(err) = hold_for_trip(state, &ename) {
+            if let Ok(re) = state.docker.inspect_container(id_of(&ec)).await
+                && LIVE_STATES.contains(&status_of(&re))
+            {
+                let _ = state.docker.stop_container(id_of(&ec), Some(timeout)).await;
+            }
+            return Err(err);
+        }
+        if let Ok(re) = state.docker.inspect_container(id_of(&ec)).await
+            && LIVE_STATES.contains(&status_of(&re))
+        {
+            let _ = state.docker.stop_container(id_of(&ec), Some(timeout)).await;
+        }
+    }
+    if let Ok(re_t) = state.docker.inspect_container(tid).await
+        && LIVE_STATES.contains(&status_of(&re_t))
+    {
+        let _ = state
+            .docker
+            .stop_container(tid, Some(SIDECAR_STOP_SECONDS))
+            .await;
+    }
+    let _ = gate::stop_gate(state, &reloaded, false).await;
+    Ok(true)
+}
+
+/// Stop every container of a copy held by a watchdog trip that still runs (`_stop_watchdog_held`).
+pub async fn stop_watchdog_held(
+    state: &WorkerState,
+    earners: &[Value],
+    watchdog_held: &std::collections::BTreeSet<String>,
+) {
+    let mut by_proxy: std::collections::BTreeMap<i64, Vec<Value>> =
+        std::collections::BTreeMap::new();
+    for earner in earners {
+        if LIVE_STATES.contains(&status_of(earner))
+            && watchdog_held.contains(&watchdog_name(earner))
+            && let Some(pid) = label(earner, cashpilot_tunnel_spec::LABEL_PROXY)
+                .and_then(|s| s.parse::<i64>().ok())
+        {
+            by_proxy.entry(pid).or_default().push(earner.clone());
+        }
+    }
+    for (proxy_id, running) in by_proxy {
+        let lock = state.proxied.proxy_lock(proxy_id);
+        let Ok(_guard) = lock.try_lock() else {
+            continue;
+        };
+        for earner in running {
+            let canonical = watchdog_name(&earner);
+            let eid = id_of(&earner);
+            let inspected = match state.docker.inspect_container(eid).await {
+                Ok(c) => {
+                    if !LIVE_STATES.contains(&status_of(&c)) {
+                        continue;
+                    }
+                    c
+                }
+                Err(DockerError::NotFound(_)) => continue,
+                Err(_) => earner.clone(),
+            };
+            let is_tripped = markers::tripped_copies(&state.proxied, &state.data_dir)
+                .map(|s| s.contains(&canonical))
+                .unwrap_or(true);
+            if !is_tripped {
+                continue;
+            }
+            let in_unrecorded = state
+                .proxied
+                .trips_unrecorded
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .contains(&canonical);
+            let in_held = markers::held(&state.proxied, &state.data_dir)
+                .map(|s| s.contains(&canonical))
+                .unwrap_or(true);
+            if !in_unrecorded && !in_held {
+                continue;
+            }
+            let slug = label(&inspected, LABEL_SERVICE).unwrap_or("");
+            let timeout = stop_timeout(state, slug);
+            let _ = state.docker.stop_container(eid, Some(timeout)).await;
+        }
+    }
+}
+
+/// Stop an isolated tunnel whose gate is down so the next start brings both up (`_stop_gateless`).
+pub async fn stop_gateless(state: &WorkerState, tunnel: &Value, proxy_id: i64) {
+    let lock = state.proxied.proxy_lock(proxy_id);
+    let Ok(_guard) = lock.try_lock() else {
+        return;
+    };
+    let tid = id_of(tunnel);
+    let Ok(reloaded) = state.docker.inspect_container(tid).await else {
+        return;
+    };
+    if status_of(&reloaded) == "running"
+        && !gate::gate_running(state, &reloaded).await.unwrap_or(true)
+    {
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: The gate of {} is down; stopping it so both start again together",
+            name_of(&reloaded)
+        );
+        let _ = state
+            .docker
+            .stop_container(tid, Some(SIDECAR_STOP_SECONDS))
+            .await;
+    }
+}
