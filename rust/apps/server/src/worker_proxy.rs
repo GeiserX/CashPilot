@@ -1143,7 +1143,7 @@ pub async fn proxy_to_worker(
         Ok(value) => value,
         Err(_) if is_success => {
             return Err(
-                ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")
+                ApiError::no_answer(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")
                     .with_kind(ApiErrorKind::MalformedWorkerJson),
             );
         }

@@ -94,10 +94,11 @@ async fn observe(
             .into_response();
     }
     let result = match uri.path() {
-        "/api/proxied/honeygain/2/deploy" | "/api/proxied/honeygain/3/deploy" | "/api/proxied/honeygain/4/deploy" if bytes.is_empty() => json!({"expected_container":"none"}),
+        "/api/proxied/honeygain/2/deploy" | "/api/proxied/honeygain/3/deploy" | "/api/proxied/honeygain/4/deploy" | "/api/proxied/honeygain/6/deploy" if bytes.is_empty() => json!({"expected_container":"none"}),
         "/api/proxied/honeygain/2/deploy" => return (StatusCode::CONFLICT,Json(json!({"detail":"Copy is busy"}))).into_response(),
         "/api/proxied/honeygain/3/deploy" => return (StatusCode::GATEWAY_TIMEOUT,Json(json!({"detail":"no answer"}))).into_response(),
         "/api/proxied/honeygain/4/deploy" => return (StatusCode::BAD_GATEWAY,Json(json!({"detail":"upstream down"}))).into_response(),
+        "/api/proxied/honeygain/6/deploy" => return (StatusCode::OK, "<html>broken json").into_response(),
         "/api/containers/honeygain/start" | "/api/containers/honeygain/restart" => {
             return (StatusCode::NOT_FOUND, Json(json!({"detail":"Container not found"}))).into_response();
         }
@@ -2695,6 +2696,88 @@ async fn reveal_and_backup_refuse_public_http_worker_url_before_sending() {
             .unwrap_or_default()
             .contains("198.51.100.10"),
         "{bak_body}"
+    );
+    seen.empty();
+}
+
+#[tokio::test]
+async fn copy_add_preserves_record_on_200_broken_json() {
+    let (env, seen) = setup().await;
+    copy_fixture(&env);
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO proxies(id,definition_encrypted,state) SELECT 6,definition_encrypted,state FROM proxies WHERE id=1",
+            [],
+        )
+        .unwrap();
+        c.execute(
+            r#"UPDATE workers SET system_info='{"docker_available":true,"features":["proxy_tunnel","route_at_deploy","proxied_isolation"]}' WHERE id=1"#,
+            [],
+        )
+        .unwrap();
+    });
+    let (code, body) = call(
+        &env,
+        Method::POST,
+        "/api/proxies/6/copies",
+        json!({"worker_id":1,"slug":"honeygain","acknowledged":["account_risk"]}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+    assert_eq!(body["detail"], json!("Internal Server Error"));
+    seen.take(Method::GET, "/api/proxied/honeygain/6/deploy");
+    seen.take(Method::POST, "/api/proxied/honeygain/6/deploy");
+    assert_eq!(
+        count(&env, "SELECT count(*) FROM proxied_copies WHERE proxy_id=6"),
+        1,
+        "200 broken JSON must preserve the new copy row"
+    );
+    seen.empty();
+}
+
+#[tokio::test]
+async fn routed_deploy_preserves_record_on_200_broken_json() {
+    let (env, seen) = setup().await;
+    copy_fixture(&env);
+    env.store.with_connection(|c| {
+        c.execute(
+            "DELETE FROM deployment_specs WHERE worker_id=1 AND slug='honeygain'",
+            [],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO proxies(id,definition_encrypted,state) SELECT 6,definition_encrypted,state FROM proxies WHERE id=1",
+            [],
+        )
+        .unwrap();
+        c.execute(
+            r#"UPDATE workers SET system_info='{"docker_available":true,"features":["proxy_tunnel","route_at_deploy","proxied_isolation"]}' WHERE id=1"#,
+            [],
+        )
+        .unwrap();
+    });
+    let (code, body) = call(
+        &env,
+        Method::POST,
+        "/api/deploy/honeygain?worker_id=1",
+        json!({
+            "env": {"HONEYGAIN_EMAIL": "a@b.invalid", "HONEYGAIN_PASSWORD": "pw"},
+            "route": 6,
+            "route_acknowledged": ["account_risk", "reduced_isolation"]
+        }),
+    )
+    .await;
+    assert_eq!(code, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+    assert_eq!(body["detail"], json!("Internal Server Error"));
+    seen.take(Method::GET, "/api/proxied/honeygain/6/deploy");
+    seen.take(Method::POST, "/api/proxied/honeygain/6/deploy");
+    assert_eq!(
+        count(
+            &env,
+            "SELECT count(*) FROM proxied_copies WHERE proxy_id=6 AND worker_id=1 AND slug='honeygain'"
+        ),
+        1,
+        "200 broken JSON on routed deploy must preserve the copy row"
     );
     seen.empty();
 }

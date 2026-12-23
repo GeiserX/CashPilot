@@ -2888,10 +2888,12 @@ async fn deploy_locked(
             if !e.outcome_unknown {
                 let _ = hold.finish(false);
             }
-            if let Some(pid) = left_route {
-                say_route_left(&state.store, &mut e, data, &slug, pid, locale);
+            if !e.is_malformed_worker_json() {
+                if let Some(pid) = left_route {
+                    say_route_left(&state.store, &mut e, data, &slug, pid, locale);
+                }
+                deployment::refusal(&state.store, actor, &slug, worker_id, &e);
             }
-            deployment::refusal(&state.store, actor, &slug, worker_id, &e);
             return e.into_response();
         }
     };
