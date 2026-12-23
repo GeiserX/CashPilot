@@ -1987,6 +1987,50 @@ fn b10_a_late_copy_waits_for_the_engine_it_is_on() {
     }
 }
 
+/// The run that saw the late copy stops at its last list. What it saw stays.
+#[test]
+fn b10_a_late_copy_is_kept_when_the_last_list_fails() {
+    let scan = |engines: &[EngineRef], there: bool, skipped: &[&str]| HostScan {
+        copies: Vec::from_iter(there.then(|| HostCopy {
+            slug: "earnfm".into(),
+            container_id: "late".into(),
+            managed: true,
+            engine: engine_b(),
+        })),
+        engines_checked: engines.to_vec(),
+        ..skipping(skipped)
+    };
+    let both = [checked_engine(), engine_b()];
+    let b = engine_b().addr;
+    for starts in [Starts::Removal, Starts::Sweep] {
+        let mut lists = vec![
+            Ok(scan(&both, false, &[])),
+            Ok(scan(&both, true, &[])),
+            Err("the list failed".to_owned()),
+        ];
+        // Two runs, of three lists each, that do not read its engine.
+        lists.extend((0..6).map(|_| Ok(scan(&both[..1], false, &[&b]))));
+        lists.push(Ok(scan(&both, false, &[])));
+        let calls = AtomicUsize::new(0);
+        let sweeper = HostCopySweeper::new(
+            Box::new(move |_| {
+                let n = calls.fetch_add(1, Ordering::SeqCst).min(lists.len() - 1);
+                lists[n].clone()
+            }),
+            Box::new(|_, _, _, _| panic!("no row names the copy")),
+            Box::new(|_, _| panic!("no list shows a copy to remove")),
+            Arc::new(InMemorySweepStore::default()),
+            Box::new(|_| SweepGate::Closed),
+            Box::new(|| "i".into()),
+        )
+        .with_hold(Box::new(|_, _| Ok(Box::new(|| {}))));
+        for run in 1..=3 {
+            assert_ne!(starts.run(&sweeper), Ok(true), "{starts:?}, run {run}");
+        }
+        assert_eq!(starts.run(&sweeper), Ok(true), "{starts:?}");
+    }
+}
+
 /// A copy that came up during a run and went away by itself: its engine reads
 /// clean, so nothing waits for it, and nobody says that the run removed it.
 #[test]

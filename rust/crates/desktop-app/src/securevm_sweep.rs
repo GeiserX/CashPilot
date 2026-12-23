@@ -949,6 +949,8 @@ impl HostCopySweeper {
         for copy in first.scan.copies.iter().filter(|c| c.managed) {
             if !held.slugs.contains(&copy.slug) {
                 rec.late.push(copy.slug.clone());
+                // At once: this run may stop before its last list.
+                rec.leave_copy(copy, [&first, &first]);
                 left.push(copy);
             } else if let Some(o) = self.debt(copy, &first)? {
                 rec.owed.push(o);
