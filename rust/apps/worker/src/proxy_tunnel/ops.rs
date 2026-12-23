@@ -2234,20 +2234,81 @@ fn started_reply(exit_info: Value, name: &str, not_durable: Option<&str>) -> Val
     }
 }
 
-pub(crate) async fn stop_if_unwanted(state: &WorkerState, tunnel: &Value) {
-    let Ok(stopped) = markers::held(&state.proxied, &state.data_dir) else {
-        return;
+/// Stop an unused tunnel (`proxy_tunnel._stop_if_unwanted`).
+/// When `confirm` is true, confirm both the tunnel and its gate are stopped before
+/// returning `true`. Any error (including an unreadable held list) returns `false`.
+pub(crate) async fn stop_if_unwanted_with(
+    state: &WorkerState,
+    tunnel: &Value,
+    retired_member: Option<&str>,
+    confirm: bool,
+) -> bool {
+    let warn = |err: &dyn std::fmt::Display| {
+        if confirm {
+            eprintln!(
+                "WARNING: Could not stop the unused tunnel {}: {}",
+                name_of(tunnel),
+                redact::redact(&err.to_string(), &[])
+            );
+        }
     };
-    let Ok(mems) = members(state, tunnel).await else {
-        return;
+    let stopped = match markers::held(&state.proxied, &state.data_dir) {
+        Ok(s) => s,
+        Err(err) => {
+            warn(&err);
+            return false;
+        }
     };
-    if !mems.iter().any(|m| !stopped.contains(&name_of(m))) {
-        let _ = state
+    let mems = match members(state, tunnel).await {
+        Ok(m) => m,
+        Err(err) => {
+            warn(&err);
+            return false;
+        }
+    };
+    let still_wanted = mems.iter().any(|m| {
+        !stopped.contains(&name_of(m)) && retired_member.is_none_or(|ret| id_of(m) != ret)
+    });
+    if !still_wanted {
+        if let Err(err) = state
             .docker
             .stop_container(id_of(tunnel), Some(SIDECAR_STOP_SECONDS))
-            .await;
-        let _ = gate::stop_gate(state, tunnel, false).await;
+            .await
+        {
+            warn(&err);
+            return false;
+        }
+        if let Err(err) = gate::stop_gate(state, tunnel, confirm).await {
+            warn(&err);
+            return false;
+        }
+        if confirm {
+            let re = match state.docker.inspect_container(id_of(tunnel)).await {
+                Ok(c) => c,
+                Err(err) => {
+                    warn(&err);
+                    return false;
+                }
+            };
+            let tunnel_stopped = matches!(
+                status_of(&re),
+                "created" | "exited" | "dead" | "removing"
+            );
+            let gate_live = match gate::gate_running(state, &re).await {
+                Ok(live) => live,
+                Err(err) => {
+                    warn(&err);
+                    return false;
+                }
+            };
+            return tunnel_stopped && !gate_live;
+        }
     }
+    true
+}
+
+pub(crate) async fn stop_if_unwanted(state: &WorkerState, tunnel: &Value) {
+    let _ = stop_if_unwanted_with(state, tunnel, None, false).await;
 }
 
 /// `proxy_tunnel.restart`: restart a running, unheld copy in place inside its ready tunnel.

@@ -231,34 +231,6 @@ pub async fn recover_moves_collecting(
     done
 }
 
-/// Stop `tunnel` if no other live earner (excluding `exclude_id`) still uses it (`pt.py:5869, 5884`).
-/// Returns `Ok(true)` if the tunnel is stopped or still wanted by another copy, `Ok(false)` if
-/// the stop was not confirmed.
-async fn stop_if_unwanted_excluding(
-    state: &WorkerState,
-    tunnel: &Value,
-    exclude_id: Option<&str>,
-) -> Result<bool, ProxyError> {
-    let members = sidecar::members(state, tunnel).await?;
-    let other_live = members.iter().any(|m| {
-        exclude_id.is_none_or(|ex| id_of(m) != ex)
-            && matches!(status_of(m), "running" | "restarting" | "paused")
-    });
-    if other_live {
-        return Ok(true);
-    }
-    let tid = id_of(tunnel);
-    let _ = state
-        .docker
-        .stop_container(tid, Some(SIDECAR_STOP_SECONDS))
-        .await;
-    let _ = gate::stop_gate(state, tunnel, false).await;
-    match state.docker.inspect_container(tid).await {
-        Ok(re) => Ok(!LIVE_STATES.contains(&status_of(&re))),
-        Err(DockerError::NotFound(_)) => Ok(true),
-        Err(err) => Err(ProxyError::Docker(err)),
-    }
-}
 pub async fn settle_move(
     state: &WorkerState,
     name: &str,
@@ -473,7 +445,7 @@ pub async fn settle_move(
         && is_tunnel(Some(src), None)
         && label(src, LABEL_PROXY) == label(a, LABEL_PROXY)
     {
-        let _ = stop_if_unwanted_excluding(state, src, Some(id_of(a))).await;
+        let _ = super::ops::stop_if_unwanted_with(state, src, Some(id_of(a)), false).await;
     }
 
     if let Some(ref a) = aside
@@ -508,10 +480,7 @@ pub async fn settle_move(
                     watchdog::hold_owed(state, name, a, clone_ref, ids, &phase).await?;
                     inspect_trip = false;
                 }
-                if !stop_if_unwanted_excluding(state, dest, None)
-                    .await
-                    .unwrap_or(false)
-                {
+                if !super::ops::stop_if_unwanted_with(state, dest, None, true).await {
                     return Ok(SettleMoveOutcome::Nothing);
                 }
                 if inspect_trip
