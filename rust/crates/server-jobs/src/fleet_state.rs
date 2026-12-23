@@ -243,6 +243,16 @@ impl FleetHealthState {
                     })
                     .or_insert(ts);
             }
+            if let Some(ts) = g.docker_first_seen.remove(old_cid) {
+                g.docker_first_seen
+                    .entry(new_cid.to_owned())
+                    .and_modify(|cur| {
+                        if ts < *cur {
+                            *cur = ts;
+                        }
+                    })
+                    .or_insert(ts);
+            }
             g.moved_worker_ids
                 .insert(old_cid.to_owned(), new_cid.to_owned());
         }
