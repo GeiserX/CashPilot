@@ -2729,3 +2729,93 @@ async fn catalog_image_digest_without_tag_and_gpu_proxy_policy_and_wsl2() {
     assert!(!cashpilot_worker::gpu::is_wsl_release(&linux_file));
     handle.abort();
 }
+
+#[tokio::test]
+async fn accept_language_translates_deploy_and_non_deploy_worker_responses() {
+    let tmp = tempfile::tempdir().unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+
+    // 1. Deploy validation refusal in Spanish (`Accept-Language: es`).
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::post("/api/containers/honeygain/deploy-checked")
+                .header(header::AUTHORIZATION, "Bearer worker-own-key-test")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::ACCEPT_LANGUAGE, "es")
+                .body(Body::from(
+                    json!({
+                        "image": "honeygain/honeygain:latest",
+                        "devices": ["/dev/sda"]
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        body["detail"], "Dispositivos bloqueados: /dev/sda",
+        "expected Spanish deploy refusal, got: {body}"
+    );
+
+    // 2. Spawned deploy-task refusal carries Accept-Language into the spawned task.
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::post("/api/containers/honeygain/deploy-checked")
+                .header(header::AUTHORIZATION, "Bearer worker-own-key-test")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::ACCEPT_LANGUAGE, "es")
+                .body(Body::from(
+                    json!({
+                        "image": "missing/repo:nonexistent",
+                        "expected_container": "none"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::CONFLICT);
+    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    let detail_str = body["detail"].as_str().unwrap_or("");
+    assert!(
+        !detail_str.contains("is not available on this worker"),
+        "expected Spanish message from spawned deploy task, got: {body}"
+    );
+
+    // 3. Non-deploy worker error (DELETE /api/containers/missing) in Spanish.
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::delete("/api/containers/missing")
+                .header(header::AUTHORIZATION, "Bearer worker-own-key-test")
+                .header(header::ACCEPT_LANGUAGE, "es")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_ne!(
+        body["detail"], "Container not found",
+        "expected Spanish non-deploy 404, got: {body}"
+    );
+    handle.abort();
+}

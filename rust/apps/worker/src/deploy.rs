@@ -525,8 +525,10 @@ pub async fn handle_deploy(
     // Run validation + mutating deploy in a spawned task so a client disconnect
     // mid-request never cancels the deploy half-way and leaves a stopped `-replaced` container.
     let state_task = state.clone();
-    let handle =
-        tokio::spawn(async move { run_deploy_container(state_task, slug, spec, deadline).await });
+    let locale = crate::i18n::current_locale();
+    let handle = tokio::spawn(crate::i18n::with_locale(locale, async move {
+        run_deploy_container(state_task, slug, spec, deadline).await
+    }));
 
     match handle.await {
         Ok(Ok(response_json)) => Json(response_json).into_response(),

@@ -184,6 +184,12 @@ pub fn build_worker_router_with_state(state: Arc<WorkerState>) -> Router {
             auth_state,
             authenticate_worker,
         ))
+        .layer(middleware::from_fn(apply_request_locale))
+}
+
+async fn apply_request_locale(request: Request, next: Next) -> Response {
+    let locale = i18n::resolve_from_headers(request.headers());
+    i18n::with_locale(locale, next.run(request)).await
 }
 
 /// Build the real authenticated 8081 worker router with the default Docker endpoint.
