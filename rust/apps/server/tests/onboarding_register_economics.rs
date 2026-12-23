@@ -1649,3 +1649,61 @@ async fn two_visitors_behind_local_proxy_have_separate_login_limits() {
         "visitor behind ::1 must have an independent login rate limit"
     );
 }
+
+async fn assert_first_run_register_refuses_non_ascii_xff(trusted_proxy: bool) {
+    use axum::extract::ConnectInfo;
+    use axum::http::HeaderValue;
+    use std::net::SocketAddr;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    let routers = build_routers(ServerRouterConfig {
+        store: Arc::clone(&store),
+        secret_key: Secret::new("session-secret-latin1-xff-test-001"),
+        bearer: BearerKeys {
+            readonly: None,
+            admin: None,
+            fleet: None,
+            metrics: None,
+        },
+        session_epoch: 0.0,
+        secure_cookie: SecureCookiePolicy::Never,
+        base_path_proxies: Vec::new(),
+        metrics_enabled: false,
+        fleet_tls_enabled: false,
+        collect_interval_minutes: 60,
+        trusted_proxy,
+        scheduler: None,
+        rates: None,
+        fixed_now: None,
+    })
+    .unwrap();
+
+    let mut req = Request::get("/register")
+        .header(
+            "x-forwarded-for",
+            HeaderValue::from_bytes(b"\xff, 8.8.8.8").unwrap(),
+        )
+        .body(Body::empty())
+        .unwrap();
+    req.extensions_mut().insert(ConnectInfo(
+        "127.0.0.1:50000".parse::<SocketAddr>().unwrap(),
+    ));
+    let resp = routers.ui.oneshot(req).await.unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::FORBIDDEN,
+        "first-run /register with non-ASCII XFF byte + public IP must return 403 (trusted_proxy={trusted_proxy})"
+    );
+}
+
+#[tokio::test]
+async fn first_run_register_refuses_public_visitor_with_non_ascii_xff_byte_local_proxy() {
+    assert_first_run_register_refuses_non_ascii_xff(false).await;
+}
+
+#[tokio::test]
+async fn first_run_register_refuses_public_visitor_with_non_ascii_xff_byte_trusted_proxy() {
+    assert_first_run_register_refuses_non_ascii_xff(true).await;
+}
