@@ -429,10 +429,9 @@ async fn spawn_fake_docker(
                         }
                         if let Some((target_name, tid_to_trip)) = g.trip_tunnel_on_start.clone()
                             && cname == target_name
+                            && let Some(t) = g.containers.get_mut(&tid_to_trip)
                         {
-                            if let Some(t) = g.containers.get_mut(&tid_to_trip) {
-                                t.tripped = true;
-                            }
+                            t.tripped = true;
                         }
                         false
                     }
@@ -458,12 +457,12 @@ async fn spawn_fake_docker(
                     )
                         .into_response();
                 };
-                if g.trip_on_stop_ids.contains(&cid) {
-                    if let Some(c) = g.containers.get_mut(&cid) {
-                        c.tripped = true;
-                        c.status = "exited".into();
-                        c.exit_code = TRIP_EXIT;
-                    }
+                if g.trip_on_stop_ids.contains(&cid)
+                    && let Some(c) = g.containers.get_mut(&cid)
+                {
+                    c.tripped = true;
+                    c.status = "exited".into();
+                    c.exit_code = TRIP_EXIT;
                 }
                 if g.fail_delete_ids.contains(&cid) {
                     return (
@@ -489,12 +488,12 @@ async fn spawn_fake_docker(
                     )
                         .into_response();
                 };
-                if g.trip_on_stop_ids.contains(&cid) {
-                    if let Some(c) = g.containers.get_mut(&cid) {
-                        c.tripped = true;
-                        c.status = "exited".into();
-                        c.exit_code = TRIP_EXIT;
-                    }
+                if g.trip_on_stop_ids.contains(&cid)
+                    && let Some(c) = g.containers.get_mut(&cid)
+                {
+                    c.tripped = true;
+                    c.status = "exited".into();
+                    c.exit_code = TRIP_EXIT;
                 }
                 if g.fail_delete_ids.contains(&cid) {
                     return (
@@ -552,12 +551,12 @@ async fn spawn_fake_docker(
                     )
                         .into_response();
                 };
-                if g.trip_on_stop_ids.contains(&cid) {
-                    if let Some(c) = g.containers.get_mut(&cid) {
-                        c.tripped = true;
-                        c.status = "exited".into();
-                        c.exit_code = TRIP_EXIT;
-                    }
+                if g.trip_on_stop_ids.contains(&cid)
+                    && let Some(c) = g.containers.get_mut(&cid)
+                {
+                    c.tripped = true;
+                    c.status = "exited".into();
+                    c.exit_code = TRIP_EXIT;
                 }
                 if g.fail_delete_ids.contains(&cid) {
                     return (
