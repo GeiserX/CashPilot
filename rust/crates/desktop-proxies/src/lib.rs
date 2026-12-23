@@ -3,18 +3,5 @@
 //! `internal/services/routes.go` (S06 DeployServiceRouted, R38 HoldDirect).
 #![forbid(unsafe_code)]
 
-pub mod bindings;
-mod db;
-mod import;
 pub mod ledger;
-mod policy;
-pub mod probe;
 pub mod routes;
-mod scrub;
-mod tick;
-
-pub use import::{ImportView, ProxyImportAdded, ProxyImportCounts, ProxyImportResult};
-pub use policy::{ProxyCandidate, tunnel_image};
-
-#[cfg(test)]
-mod tests;

@@ -1595,25 +1595,13 @@ dependencies = [
 name = "cashpilot-desktop-proxies"
 version = "0.1.0"
 dependencies = [
- "cashpilot-catalog",
- "cashpilot-desktop-app",
  "cashpilot-desktop-native",
- "cashpilot-desktop-runtime",
- "cashpilot-desktop-services",
- "cashpilot-docker-engine",
  "cashpilot-store-desktop",
- "getrandom 0.3.4",
- "hex",
- "http",
- "percent-encoding",
  "regex",
  "rusqlite",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "tempfile",
- "tokio",
- "tokio-util",
 ]
 
 [[package]]

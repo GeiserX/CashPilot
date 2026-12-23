@@ -6,17 +6,6 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-cashpilot-docker-engine = { path = "../docker-engine" }
-getrandom = "0.3"
-hex = "0.4"
-http = "1"
-sha2 = "0.10"
-cashpilot-desktop-services = { path = "../desktop-services" }
-cashpilot-desktop-app = { path = "../desktop-app" }
-cashpilot-desktop-runtime = { path = "../desktop-runtime" }
-percent-encoding = "2"
-tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
-tokio-util = "0.7"
 cashpilot-desktop-native = { path = "../desktop-native" }
 cashpilot-store-desktop = { path = "../store-desktop" }
 regex = "1"
@@ -25,7 +14,4 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [dev-dependencies]
-cashpilot-catalog = { path = "../catalog" }
-cashpilot-desktop-app = { path = "../desktop-app", features = ["fakes"] }
-tokio = { version = "1", features = ["test-util"] }
 tempfile = "3"

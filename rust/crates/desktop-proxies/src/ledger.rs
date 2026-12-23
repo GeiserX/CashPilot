@@ -20,8 +20,7 @@ pub const MIN_CAP_GB: f64 = 0.001;
 /// Go proxies.go:657, 31 days in seconds.
 pub const BASELINE_KEEP_SECS: i64 = 31 * 24 * 3600;
 
-pub(crate) static HOST_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[A-Za-z0-9.-]{1,253}$").unwrap());
+static HOST_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9.-]{1,253}$").unwrap());
 static EXIT_NODE_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[A-Za-z0-9._:-]{1,253}$").unwrap());
 static LOGIN_SERVER_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -29,7 +28,7 @@ static LOGIN_SERVER_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// Go `Definition` (proxies.go:70-84): the stored (encrypted) proxy.
-#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Definition {
     #[serde(default)]
     pub name: String,
@@ -59,15 +58,6 @@ pub struct Definition {
     pub reset_day: Option<i64>,
 }
 
-impl std::fmt::Debug for Definition {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Definition")
-            .field("kind", &self.kind)
-            .field("port", &self.port)
-            .finish_non_exhaustive()
-    }
-}
-
 /// Go `Counter` (proxies.go:87-92).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Counter {
@@ -95,9 +85,6 @@ pub struct TestResult {
 fn is_empty(s: &str) -> bool {
     s.is_empty()
 }
-fn is_zero(n: &u64) -> bool {
-    *n == 0
-}
 
 /// Go `State` (proxies.go:102-112): what changes while a proxy is used, no secret.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,51 +107,6 @@ pub struct State {
     pub last_test: Option<TestResult>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub counters: BTreeMap<String, Counter>,
-    /// Counts the edits of the connection.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub revision: u64,
-    /// The tunnel of each copy, by slug, as the last deploy or start that succeeded left it.
-    /// None while that is not known.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub tunnels: BTreeMap<String, Tunnel>,
-    /// The tunnel that `last_exit_ip` was read from, and the revision it was read for. A
-    /// test of the proxy names no tunnel. None when that is not known.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub exit_source: Option<Tunnel>,
-    /// Until when a stop at the cap that got no answer can still take effect, by slug.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub stops_until: BTreeMap<String, i64>,
-}
-
-/// Which tunnel a copy runs behind, and the revision of the connection it was given.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Tunnel {
-    #[serde(default)]
-    pub id: String,
-    #[serde(default)]
-    pub revision: u64,
-}
-
-impl State {
-    /// Whether `last_exit_ip` is the exit of this connection: it was read for it, by a test
-    /// or from a tunnel that a copy still runs behind.
-    pub fn exit_holds(&self) -> bool {
-        self.exit_source.as_ref().is_some_and(|from| {
-            from.revision == self.revision
-                && (from.id.is_empty() || self.tunnels.values().any(|t| t == from))
-        })
-    }
-    /// Whether an exit read of `tunnel` is the exit of this connection. `before` is what
-    /// was known of the copy when the reading was asked for: a start since then can have
-    /// given the same tunnel another connection.
-    pub fn owns_exit(&self, slug: &str, before: Option<&Tunnel>, tunnel: &str) -> bool {
-        before.is_some_and(|b| {
-            !tunnel.is_empty()
-                && b.id == tunnel
-                && b.revision == self.revision
-                && self.tunnels.get(slug) == Some(b)
-        })
-    }
 }
 
 /// Go `InputError`: a definition the owner has to fix.
@@ -416,20 +358,6 @@ fn refuse_retargeted_secret(
 }
 
 impl Definition {
-    /// Whether both reach the same exit the same way: all but the name, the cap and the
-    /// rotating mark. A result says something only about the connection it came from.
-    pub fn same_connection(&self, other: &Self) -> bool {
-        let connection = |d: &Self| Self {
-            name: String::new(),
-            rotating: false,
-            cap_gb: None,
-            cap_threshold_pct: 0,
-            reset_day: None,
-            ..d.clone()
-        };
-        connection(self) == connection(other)
-    }
-
     /// Go `SecretValues` (proxies.go:288-296), for redacting messages.
     pub fn secret_values(&self) -> Vec<String> {
         [&self.password, &self.auth_key, &self.username]
@@ -497,8 +425,6 @@ pub struct View {
 
 /// Go `PublicView` (proxies.go:352-376).
 pub fn public_view(id: i64, d: &Definition, s: &State, copies: Vec<CopyView>) -> View {
-    let holds = s.exit_holds();
-    let known = |v: &String| if holds { v.clone() } else { String::new() };
     View {
         id,
         name: d.name.clone(),
@@ -515,9 +441,9 @@ pub fn public_view(id: i64, d: &Definition, s: &State, copies: Vec<CopyView>) ->
         ]
         .into(),
         cap: cap_view(d, s),
-        last_exit_ip: known(&s.last_exit_ip),
-        last_country: known(&s.last_country),
-        last_checked_at: known(&s.last_checked_at),
+        last_exit_ip: s.last_exit_ip.clone(),
+        last_country: s.last_country.clone(),
+        last_checked_at: s.last_checked_at.clone(),
         last_test: s.last_test.clone(),
         copies,
         last_exit_score: None,
@@ -679,10 +605,6 @@ pub fn account(s: &State, d: &Definition, readings: &[Traffic], now: i64) -> (St
             out.last_exit_ip = ip;
             out.last_country = r.exit_country.clone();
             out.last_checked_at = rfc3339(now);
-            out.exit_source = Some(Tunnel {
-                id: r.tunnel_id.clone(),
-                revision: s.revision,
-            });
         }
     }
     counters.retain(|_, v| now - v.seen_at < BASELINE_KEEP_SECS);
@@ -753,17 +675,6 @@ pub fn reset_state(s: &State, today: Date) -> State {
     out.capped_at.clear();
     out.cap_reason.clear();
     out
-}
-
-/// Drop what was learned about the connection before an edit. Tunnels that run keep that
-/// connection until they start again, so with a new revision their exit does not count.
-pub fn forget_connection(s: &mut State) {
-    s.last_exit_ip.clear();
-    s.last_country.clear();
-    s.last_checked_at.clear();
-    s.last_test = None;
-    s.exit_source = None;
-    s.revision += 1;
 }
 
 /// Go `ResetDue` (proxies.go:789-809).
