@@ -2109,6 +2109,7 @@ pub async fn run_health_check_at(jobs: &ServerJobs, now: DateTime<Utc>) -> Outco
         let jobs = jobs.clone();
         tokio::task::spawn_blocking(move || {
             let Ok(raw_workers) = jobs.store.list_workers_full() else {
+                eprintln!("Health check skipped: workers read failed");
                 return None;
             };
             let parsed: Vec<ParsedWorker> = raw_workers
@@ -2177,11 +2178,34 @@ fn run_health_check_phase2(
         }
     }
 
-    let Ok(deployments) = jobs.store.list_deployments() else {
-        return Outcome::Failed;
+    // Read only the deployment columns needed by health_check (`slug`, `status`, `deployed_at`),
+    // so an unrelated column (e.g. non-text `container_id`) cannot silence downstream checks.
+    let deployments_res: Result<Vec<DeploymentRow>, _> = jobs.store.with_connection(|conn| {
+        let mut stmt = conn.prepare(
+            "SELECT slug, COALESCE(status, ''), deployed_at FROM deployments ORDER BY slug",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(DeploymentRow {
+                slug: r.get(0)?,
+                status: r.get(1)?,
+                deployed_at: r.get(2)?,
+                container_id: None,
+                worker_id: None,
+            })
+        })?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+    });
+    let mut had_error = false;
+    let deployments = match deployments_res {
+        Ok(d) => Some(d),
+        Err(_) => {
+            eprintln!("Health check: deployments read failed");
+            had_error = true;
+            None
+        }
     };
-    if complete {
-        for d in &deployments {
+    if complete && let Some(deps) = &deployments {
+        for d in deps {
             if d.status == "external" || slug_best.contains_key(&d.slug) {
                 continue;
             }
@@ -2193,15 +2217,30 @@ fn run_health_check_phase2(
         }
     }
 
-    let _ = jobs.store.record_health_events(&events);
+    if jobs.store.record_health_events(&events).is_err() {
+        eprintln!("Health check: health_events write failed");
+        had_error = true;
+    }
 
-    let Ok(placements) = jobs.store.list_deployment_placements() else {
-        return Outcome::Failed;
-    };
-    missing_deployment_check(jobs, &workers, &deployments, &placements, now);
-    proxied_copy_check(jobs, &workers, &placements, now);
+    match jobs.store.list_deployment_placements() {
+        Ok(placements) => {
+            if let Some(deps) = &deployments {
+                missing_deployment_check(jobs, &workers, deps, &placements, now);
+            }
+            proxied_copy_check(jobs, &workers, &placements, now);
+        }
+        Err(_) => {
+            eprintln!("Health check: placements read failed");
+            had_error = true;
+        }
+    }
+    // Stall and Docker checks do not depend on deployments or placements; always run them.
     traffic_stall_check(jobs, &workers, &statuses, now);
     worker_docker_check(jobs, &workers, now);
 
-    Outcome::Success
+    if had_error {
+        Outcome::Failed
+    } else {
+        Outcome::Success
+    }
 }
