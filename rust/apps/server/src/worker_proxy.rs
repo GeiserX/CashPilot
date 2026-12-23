@@ -1131,13 +1131,12 @@ pub async fn proxy_to_worker(
     let is_success = (200..300).contains(&status_u16);
     let body = match resp.bytes().await {
         Ok(body) => body,
-        Err(_) if is_success => {
+        Err(_) => {
             return Err(ApiError::no_answer(
                 StatusCode::GATEWAY_TIMEOUT,
                 "The connection to the worker dropped before it answered. It may still be working on it; check the worker.",
             ));
         }
-        Err(_) => Default::default(),
     };
     let parsed: Value = match serde_json::from_slice(&body) {
         Ok(value) => value,
