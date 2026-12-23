@@ -27,7 +27,6 @@ const found = [...files, "index.html"].flatMap((name) => readFileSync(new URL(na
   .flatMap((line, i) => (/^\s*(\/\/|\*)/.test(line) ? [] : broken(line).map((what) => `${name}:${i + 1}: ${what}`))));
 assert.deepEqual(found, []);
 
-<<<<<<< HEAD
 // A dropped error hides a call that is not ready. Each place here has a reason; a new one
 // needs orWithout() or the error's text on the page (not_ready_dom_check.mjs).
 const DROPPED = {
@@ -55,12 +54,10 @@ assert.deepEqual(dropped("x", "await GetLogs(slug, 1).catch(() => null); try { a
 const quiet = new Set(files.flatMap((name) => dropped(name, readFileSync(new URL(name, root), "utf8"))));
 assert.deepEqual([...quiet].sort(), Object.keys(DROPPED).sort());
 
-=======
 // A name in var() that nobody gives a value falls back in silence, here to a light grey.
 const css = readFileSync(new URL("src/style.css", root), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const named = (pattern) => new Set([...css.matchAll(pattern)].map((match) => match[1]));
 const used = named(/var\(\s*(--[\w-]+)/g);
 assert.ok(used.size > 20, "the style sheet was read");
 assert.deepEqual([...used].filter((name) => !named(/(--[\w-]+)\s*:/g).has(name)), [], "a style uses a name without a value");
->>>>>>> rust/desktop-screens-7
 console.log(`page_policy_check: ${files.length + 1} files, passed`);
