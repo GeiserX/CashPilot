@@ -10,23 +10,25 @@
 //! - `DELETE /api/proxied/{slug}/{proxy_id}` (line 3050)
 //! - `POST /api/proxy-test` (line 3100)
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc, time::Instant};
 
 use axum::{
     Json, Router,
     body::Bytes,
     extract::{Path, State},
-    http::StatusCode,
+    http::{StatusCode, Uri},
     response::{IntoResponse, Response},
     routing::{delete, post},
 };
 use cashpilot_server_auth::ct_eq_secret;
+use cashpilot_tunnel_spec::{public_ip, redact};
 use serde_json::{Map, Value, json};
 
 use crate::{
-    guards::{detail, not_ported},
-    i18n::t,
+    guards::detail,
+    i18n::{current_locale, t, with_locale},
     lenient,
+    proxy_tunnel::{ProxyError, ops},
     read_routes::parse_path_i64,
     state::WorkerState,
     step_up,
@@ -62,24 +64,13 @@ fn validate_proxy_object(proxy: &Map<String, Value>) -> Result<(), Response> {
     proxy_test::validate(proxy).map_err(|message| detail(StatusCode::BAD_REQUEST, message))
 }
 
-/// The proxied copy paths need `app/proxy_tunnel.py` (the tunnel sidecar, its shared
-/// namespace, the start/stop markers and the recovery rules), which this worker does not
-/// carry yet. Each such route checks its request as 3.x does and then refuses, before any
-/// Docker call, instead of reporting work it did not do. CARRIED in `rust/PLAN.md`.
-fn proxied_not_ported(slug: &str, proxy_id: i64) -> Response {
-    not_ported(format!(
-        "This worker cannot manage the copy of {slug} through proxy {proxy_id} yet: its proxied \
-         copy support is not ported. Nothing was changed."
-    ))
-}
-
 /// Count a running copy deploy for as long as the guard lives (`_copy_deploys`).
-struct CopyDeploy<'a> {
-    state: &'a WorkerState,
+struct CopyDeploy {
+    state: Arc<WorkerState>,
     key: (String, i64),
 }
 
-impl Drop for CopyDeploy<'_> {
+impl Drop for CopyDeploy {
     fn drop(&mut self) {
         let mut deploys = self
             .state
@@ -95,11 +86,125 @@ impl Drop for CopyDeploy<'_> {
     }
 }
 
+/// Count a running copy removal for as long as the guard lives (`_copy_removals`).
+struct CopyRemoval {
+    state: Arc<WorkerState>,
+    key: (String, i64),
+}
+
+impl Drop for CopyRemoval {
+    fn drop(&mut self) {
+        let mut removals = self
+            .state
+            .copy_removals
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(count) = removals.get_mut(&self.key) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                removals.remove(&self.key);
+            }
+        }
+    }
+}
+
+fn old_ui_target_error(
+    worker_version: &str,
+    expected_explicit: bool,
+    then: &str,
+) -> Option<Response> {
+    if expected_explicit {
+        return None;
+    }
+    let shown =
+        if worker_version.is_empty() || worker_version == "dev" || worker_version == "latest" {
+            "none"
+        } else {
+            worker_version
+        };
+    Some(detail(
+        StatusCode::CONFLICT,
+        t(
+            "worker.worker_runs_replaces_existing_container",
+            json!({"version": shown, "then": then}),
+        ),
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn map_proxy_error_response(
+    err: ProxyError,
+    state: &WorkerState,
+    slug: &str,
+    proxy_id: i64,
+    secrets: &[String],
+    report_stopped: bool,
+    legacy_start_path: bool,
+    expected_explicit: bool,
+    then: &str,
+) -> Response {
+    match err {
+        ProxyError::DeployTargetChanged { actual, message } => {
+            if legacy_start_path
+                && let Some(resp) = old_ui_target_error(&state.version, expected_explicit, then)
+            {
+                return resp;
+            }
+            detail(
+                StatusCode::CONFLICT,
+                json!({
+                    "error": "deploy_target_changed",
+                    "message": redact::redact(&message, secrets),
+                    "current_container": actual,
+                }),
+            )
+        }
+        ProxyError::StartTargetsChanged { targets } => {
+            if legacy_start_path
+                && let Some(resp) = old_ui_target_error(&state.version, expected_explicit, then)
+            {
+                return resp;
+            }
+            let approval =
+                step_up::sign_proxy_start(&state.proxy_start_key, slug, proxy_id, &targets);
+            (
+                StatusCode::CONFLICT,
+                Json(json!({
+                    "detail": {
+                        "error": "confirm_proxy_start_targets",
+                        "message": "Starting this copy requires replacing the listed containers in its shared tunnel.",
+                        "expected_containers": targets,
+                        "group_approval": approval,
+                    }
+                })),
+            )
+                .into_response()
+        }
+        ProxyError::Tunnel {
+            status: StatusCode::CONFLICT,
+            message,
+        } => {
+            if let Ok(mut parsed) = serde_json::from_str::<Value>(&message)
+                && parsed.get("error").and_then(Value::as_str) == Some("routed_copy_may_exist")
+            {
+                if let Some(msg) = parsed.get("message").and_then(Value::as_str) {
+                    let redacted = redact::redact(msg, secrets);
+                    parsed["message"] = Value::String(redacted);
+                }
+                return detail(StatusCode::CONFLICT, parsed);
+            }
+            detail(StatusCode::CONFLICT, redact::redact(&message, secrets))
+        }
+        other => other.into_response(secrets, report_stopped),
+    }
+}
+
 async fn api_proxied_deploy(
     State(state): State<Arc<WorkerState>>,
     Path((slug, raw_proxy_id)): Path<(String, String)>,
     body: Bytes,
 ) -> Response {
+    let deadline = Instant::now() + state.deploy_deadline;
     let proxy_id = match parse_path_i64(&raw_proxy_id, "proxy_id") {
         Ok(v) => v,
         Err(err) => return err.into_response(),
@@ -171,26 +276,138 @@ async fn api_proxied_deploy(
         let mut deploys = state.copy_deploys.lock().unwrap_or_else(|e| e.into_inner());
         *deploys.entry(key.clone()).or_insert(0) += 1;
     }
-    let _deploying = CopyDeploy { state: &state, key };
+    {
+        let mut starts = state.copy_starts.lock().unwrap_or_else(|e| e.into_inner());
+        *starts.entry(key.clone()).or_insert(0) += 1;
+    }
+    let deploying_guard = CopyDeploy {
+        state: state.clone(),
+        key,
+    };
     if let Err(resp) = validate_proxied(&state, &slug, proxy_id, obj, earner, proxy).await {
         return resp;
     }
-    proxied_not_ported(&slug, proxy_id)
+    // Critical spec check runs last: it spends the signed step-up approval, which
+    // any refusal above must not consume.
+    let critical_spec = crate::proxy_tunnel::ops::build_proxied_deploy_spec(earner, "", None);
+    if let Err(crate::deploy::DeployError::Response(resp)) =
+        crate::deploy::validate_critical_spec(&state, &slug, &critical_spec)
+    {
+        return resp;
+    }
+
+    let locale = current_locale();
+    let routed = obj.get("routed").and_then(Value::as_bool).unwrap_or(false);
+    let only_if_running = obj
+        .get("only_if_running")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let expected_explicit = obj.contains_key("expected_container");
+    let expected_container = obj
+        .get("expected_container")
+        .and_then(Value::as_str)
+        .unwrap_or("none")
+        .to_owned();
+    let earner_owned = earner.clone();
+    let proxy_owned = proxy.clone();
+    let secrets = redact::proxy_secret_values(&proxy_owned);
+    let state_task = state.clone();
+    let slug_task = slug.clone();
+
+    let handle = tokio::spawn(with_locale(locale, async move {
+        let _guard = deploying_guard;
+        let own_ip = ops::own_egress_ip_async(&state_task).await;
+        let res = if routed {
+            ops::deploy_routed(
+                &state_task,
+                &slug_task,
+                proxy_id,
+                &earner_owned,
+                &proxy_owned,
+                own_ip.as_deref(),
+                only_if_running,
+                deadline,
+                Some(expected_container.as_str()),
+            )
+            .await
+        } else {
+            ops::deploy(
+                &state_task,
+                &slug_task,
+                proxy_id,
+                &earner_owned,
+                &proxy_owned,
+                own_ip.as_deref(),
+                only_if_running,
+                Some(expected_container.as_str()),
+                deadline,
+            )
+            .await
+        };
+        match res {
+            Ok(mut out) => {
+                if let Some(m) = out.as_object_mut() {
+                    m.insert("status".to_owned(), json!("deployed"));
+                }
+                Json(out).into_response()
+            }
+            Err(err) => map_proxy_error_response(
+                err,
+                &state_task,
+                &slug_task,
+                proxy_id,
+                &secrets,
+                false,
+                true,
+                expected_explicit,
+                "redeploy",
+            ),
+        }
+    }));
+
+    match handle.await {
+        Ok(resp) => resp,
+        Err(_) => detail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            t("worker.proxied_copy_operation_failed", json!({})),
+        ),
+    }
 }
 
 async fn api_proxied_stop(
-    State(_state): State<Arc<WorkerState>>,
+    State(state): State<Arc<WorkerState>>,
     Path((slug, raw_proxy_id)): Path<(String, String)>,
 ) -> Response {
     let proxy_id = match parse_path_i64(&raw_proxy_id, "proxy_id") {
         Ok(v) => v,
         Err(err) => return err.into_response(),
     };
-    proxied_not_ported(&slug, proxy_id)
+    let locale = current_locale();
+    let state_task = state.clone();
+    let slug_task = slug.clone();
+    let handle = tokio::spawn(with_locale(locale, async move {
+        match ops::stop(&state_task, &slug_task, proxy_id).await {
+            Ok(mut out) => {
+                if let Some(m) = out.as_object_mut() {
+                    m.insert("status".to_owned(), json!("stopped"));
+                }
+                Json(out).into_response()
+            }
+            Err(err) => err.into_response(&[], false),
+        }
+    }));
+    match handle.await {
+        Ok(resp) => resp,
+        Err(_) => detail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            t("worker.proxied_copy_operation_failed", json!({})),
+        ),
+    }
 }
 
 async fn api_proxied_start(
     State(state): State<Arc<WorkerState>>,
+    uri: Uri,
     Path((slug, raw_proxy_id)): Path<(String, String)>,
     body: Bytes,
 ) -> Response {
@@ -202,6 +419,12 @@ async fn api_proxied_start(
         Ok(v) => v,
         Err(err) => return err.into_response(),
     };
+    let mut proxy_owned: Option<Map<String, Value>> = None;
+    let mut expected_container: Option<String> = None;
+    let mut expected_explicit = false;
+    let mut expected_containers: Option<BTreeMap<String, String>> = None;
+    let mut unless_tripped = false;
+
     if let Some(parsed) = parsed_opt
         && !matches!(parsed, cashpilot_worker_api::lenient_json::PyJson::Null)
     {
@@ -240,19 +463,87 @@ async fn api_proxied_start(
                     )
                         .into_response();
                 }
+                expected_containers = Some(targets);
             }
-            if let Some(proxy) = obj.get("proxy").and_then(Value::as_object)
-                && let Err(resp) = validate_proxy_object(proxy)
-            {
-                return resp;
+            if let Some(proxy) = obj.get("proxy").and_then(Value::as_object) {
+                if let Err(resp) = validate_proxy_object(proxy) {
+                    return resp;
+                }
+                proxy_owned = Some(proxy.clone());
             }
+            if obj.contains_key("expected_container") {
+                expected_explicit = true;
+                expected_container = obj
+                    .get("expected_container")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned);
+            }
+            unless_tripped = obj
+                .get("unless_tripped")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
         }
     }
-    proxied_not_ported(&slug, proxy_id)
+
+    let legacy_start_path = uri.path().ends_with("/start");
+    let locale = current_locale();
+    let secrets = proxy_owned
+        .as_ref()
+        .map(redact::proxy_secret_values)
+        .unwrap_or_default();
+    let state_task = state.clone();
+    let slug_task = slug.clone();
+
+    let handle = tokio::spawn(with_locale(locale, async move {
+        let own_ip = if proxy_owned.is_some() {
+            ops::own_egress_ip_async(&state_task).await
+        } else {
+            None
+        };
+        match ops::start(
+            &state_task,
+            &slug_task,
+            proxy_id,
+            proxy_owned.as_ref(),
+            own_ip.as_deref(),
+            expected_container.as_deref(),
+            expected_containers.as_ref(),
+            unless_tripped,
+        )
+        .await
+        {
+            Ok(mut out) => {
+                if let Some(m) = out.as_object_mut() {
+                    m.insert("status".to_owned(), json!("started"));
+                }
+                Json(out).into_response()
+            }
+            Err(err) => map_proxy_error_response(
+                err,
+                &state_task,
+                &slug_task,
+                proxy_id,
+                &secrets,
+                false,
+                legacy_start_path,
+                expected_explicit,
+                "start",
+            ),
+        }
+    }));
+
+    match handle.await {
+        Ok(resp) => resp,
+        Err(_) => detail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            t("worker.proxied_copy_operation_failed", json!({})),
+        ),
+    }
 }
 
 async fn api_proxied_restart(
-    State(_state): State<Arc<WorkerState>>,
+    State(state): State<Arc<WorkerState>>,
     Path((slug, raw_proxy_id)): Path<(String, String)>,
     body: Bytes,
 ) -> Response {
@@ -260,18 +551,43 @@ async fn api_proxied_restart(
         Ok(v) => v,
         Err(err) => return err.into_response(),
     };
+    let mut report_stopped = false;
     match lenient::parse_optional_body(&body) {
         Ok(None) | Ok(Some(cashpilot_worker_api::lenient_json::PyJson::Null)) => {}
         Ok(Some(parsed)) => {
-            if let Err(err) =
-                lenient::pyjson_to_value_for_shape(&parsed, &lenient::PROXIED_RESTART_SHAPE)
-            {
-                return err.into_response();
+            match lenient::pyjson_to_value_for_shape(&parsed, &lenient::PROXIED_RESTART_SHAPE) {
+                Ok(v) => {
+                    report_stopped = v
+                        .get("report_stopped")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                }
+                Err(err) => return err.into_response(),
             }
         }
         Err(err) => return err.into_response(),
     }
-    proxied_not_ported(&slug, proxy_id)
+    let locale = current_locale();
+    let state_task = state.clone();
+    let slug_task = slug.clone();
+    let handle = tokio::spawn(with_locale(locale, async move {
+        match ops::restart(&state_task, &slug_task, proxy_id).await {
+            Ok(mut out) => {
+                if let Some(m) = out.as_object_mut() {
+                    m.insert("status".to_owned(), json!("restarted"));
+                }
+                Json(out).into_response()
+            }
+            Err(err) => err.into_response(&[], report_stopped),
+        }
+    }));
+    match handle.await {
+        Ok(resp) => resp,
+        Err(_) => detail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            t("worker.proxied_copy_operation_failed", json!({})),
+        ),
+    }
 }
 
 async fn api_proxied_remove(
@@ -286,7 +602,6 @@ async fn api_proxied_remove(
     {
         let deploys = state.copy_deploys.lock().unwrap_or_else(|e| e.into_inner());
         if deploys.get(&key).copied().unwrap_or(0) > 0 {
-            // 503 keeps the removal pending in the UI, which asks again with each heartbeat.
             return detail(
                 StatusCode::SERVICE_UNAVAILABLE,
                 t(
@@ -296,10 +611,39 @@ async fn api_proxied_remove(
             );
         }
     }
-    proxied_not_ported(&slug, proxy_id)
+    {
+        let mut removals = state
+            .copy_removals
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        *removals.entry(key.clone()).or_insert(0) += 1;
+    }
+    let removal_guard = CopyRemoval {
+        state: state.clone(),
+        key,
+    };
+    let locale = current_locale();
+    let state_task = state.clone();
+    let slug_task = slug.clone();
+    let handle = tokio::spawn(with_locale(locale, async move {
+        let _guard = removal_guard;
+        match ops::remove(&state_task, &slug_task, proxy_id).await {
+            Ok(removed) => {
+                Json(json!({"status": "removed", "containers": removed})).into_response()
+            }
+            Err(err) => err.into_response(&[], false),
+        }
+    }));
+    match handle.await {
+        Ok(resp) => resp,
+        Err(_) => detail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            t("worker.proxied_copy_operation_failed", json!({})),
+        ),
+    }
 }
 
-async fn api_proxy_test(body: Bytes) -> Response {
+async fn api_proxy_test(State(state): State<Arc<WorkerState>>, body: Bytes) -> Response {
     if body.is_empty() || body.trim_ascii() == b"null" {
         return lenient::validation_error(json!(["body"]), "missing", "Field required")
             .into_response();
@@ -346,12 +690,39 @@ async fn api_proxy_test(body: Bytes) -> Response {
     if let Err(message) = proxy_test::validate(proxy) {
         return detail(StatusCode::BAD_REQUEST, message);
     }
-    // proxy_tunnel.test creates a fresh, credential-provisioned sidecar.
-    // An existing tunnel says nothing about the supplied configuration.
-    detail(
-        StatusCode::INTERNAL_SERVER_ERROR,
-        t("worker.proxied_copy_operation_failed", json!({})),
-    )
+
+    let locale = current_locale();
+    let proxy_owned = proxy.clone();
+    let secrets = redact::proxy_secret_values(&proxy_owned);
+    let state_task = state.clone();
+    let handle = tokio::spawn(with_locale(locale, async move {
+        let own_ip = ops::own_egress_ip_async(&state_task).await;
+        match ops::test_proxy(&state_task, &proxy_owned, own_ip.as_deref()).await {
+            Ok(result) => {
+                let ip_str = result.get("ip").and_then(Value::as_str);
+                if public_ip(ip_str).is_none() {
+                    return detail(
+                        StatusCode::CONFLICT,
+                        t("worker.tunnel_came_up_but_exit", json!({})),
+                    );
+                }
+                Json(json!({
+                    "exit_ip": result["ip"],
+                    "country": result.get("country").and_then(Value::as_str).unwrap_or(""),
+                    "ms": result.get("ms"),
+                }))
+                .into_response()
+            }
+            Err(err) => err.into_response(&secrets, false),
+        }
+    }));
+    match handle.await {
+        Ok(resp) => resp,
+        Err(_) => detail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            t("worker.proxied_copy_operation_failed", json!({})),
+        ),
+    }
 }
 
 mod proxy_test;

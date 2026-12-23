@@ -241,17 +241,24 @@ pub struct WorkerState {
     pub proxy_digest_path: PathBuf,
     pub slug_work: Mutex<SlugWork>,
     pub route_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
-    /// Worker lock acquisition order (every path must follow this order; never invert):
-    /// - Deploy / restart: `route_locks` -> `slug_work` claim -> `gated_lock` -> `fence.helper_lock`.
-    /// - Restore: `restore_lock` (non-blocking `try_lock`) -> `slug_work` claim -> `route_locks` -> `gated_lock` (held for all of `restore_locked`) -> `fence.helper_lock`.
-    /// - Backup / remove: `slug_work` claim -> `gated_lock` (when gated) -> `fence.helper_lock`.
-    /// - Guard / reconcile: `gated_lock` (`try_lock` in guard) -> `fence.helper_lock`.
+    /// Proxied-copy runtime state (`app/proxy_tunnel.py`).
+    pub proxied: crate::proxy_tunnel::ProxyTunnelState,
+    /// `orchestrator.GATED_DEPLOY_LOCK`.
     ///
-    /// No deadlock can arise between deploy and restore because `restore_lock` (`try_lock`) and
-    /// `slug_work` claims never block waiting for another lock.
-    ///
-    /// All synchronous mutexes (`restore_mark_lock`, `restore_mark_unwritten`, `fence.*`, `isolation`,
-    /// `step_up_nonces`) are leaf locks never held across `.await`.
+    /// Canonical lock acquisition order across all worker operations (never invert, never take twice):
+    /// - Non-blocking entry guards (never wait on another lock, so they cannot deadlock):
+    ///   `restore_lock` (`try_lock`) and `slug_work` claims (`claim_slug`, synchronous mutex, immediately released).
+    /// - Blocking async locks:
+    ///   `route_locks(slug)` -> `proxied.proxy_lock(proxy_id)` -> `gated_lock` -> `proxied.swap_lock` -> `fence.helper_lock`.
+    ///   - Direct deploy / restart: `route_locks(slug)` -> `slug_work` claim -> `gated_lock` -> `fence.helper_lock`.
+    ///   - Proxied deploy / start / stop / remove: `route_locks(slug)` -> `proxied.proxy_lock(proxy_id)` -> `slug_work` claim -> `proxied.swap_lock` -> `fence.helper_lock`.
+    ///   - Restore: `restore_lock` (`try_lock`) -> `slug_work` claim -> `route_locks(slug)` -> `gated_lock` -> `fence.helper_lock`.
+    ///   - Backup / remove: `slug_work` claim -> `gated_lock` (when gated) -> `fence.helper_lock`.
+    ///   - Guard / reconcile: `gated_lock` (`try_lock` in guard) -> `fence.helper_lock`.
+    ///   - Heartbeat / proxied status: `proxied.swap_lock` -> `proxied.proxy_lock(proxy_id)` (`try_lock` only).
+    /// - Leaf synchronous mutexes (never held across `.await`, never acquire another lock):
+    ///   `ROUTED_FILE_LOCK`, `proxied.held_lock`, `proxied.deploy_locks`, `restore_mark_lock`,
+    ///   `restore_mark_unwritten`, `fence.*`, `isolation`, `step_up_nonces`.
     pub gated_lock: tokio::sync::Mutex<()>,
     /// `orchestrator._RESTORE_LOCK`: one state restore at a time on a box.
     pub restore_lock: tokio::sync::Mutex<()>,
@@ -452,6 +459,7 @@ impl WorkerState {
             proxy_digest_path: PathBuf::from(PROXY_POLICY_DIGEST_PATH),
             slug_work: Mutex::new(SlugWork::default()),
             route_locks: Mutex::new(HashMap::new()),
+            proxied: crate::proxy_tunnel::ProxyTunnelState::default(),
             gated_lock: tokio::sync::Mutex::new(()),
             restore_lock: tokio::sync::Mutex::new(()),
             restore_mark_lock: Mutex::new(()),

@@ -2788,6 +2788,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-tunnel-spec"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "hex",
+ "regex",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "cashpilot-ui"
 version = "0.1.0"
 dependencies = [
@@ -2869,6 +2880,7 @@ dependencies = [
  "cashpilot-socket-policy",
  "cashpilot-store-server",
  "cashpilot-store-worker",
+ "cashpilot-tunnel-spec",
  "cashpilot-wallet-seed",
  "cashpilot-worker",
  "cashpilot-worker-api",

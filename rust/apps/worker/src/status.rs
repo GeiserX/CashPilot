@@ -36,11 +36,11 @@ const FATAL_LOG_CHARS: usize = 4096;
 const FATAL_PROVEN_AFTER_S: f64 = 120.0;
 
 #[derive(Debug, Clone, Default)]
-struct ContainerStats {
-    cpu_percent: Option<f64>,
-    memory_mb: Option<f64>,
-    net_rx_bytes: Option<u64>,
-    net_tx_bytes: Option<u64>,
+pub(crate) struct ContainerStats {
+    pub(crate) cpu_percent: Option<f64>,
+    pub(crate) memory_mb: Option<f64>,
+    pub(crate) net_rx_bytes: Option<u64>,
+    pub(crate) net_tx_bytes: Option<u64>,
 }
 
 fn is_docker_read_failure(err: &DockerError) -> bool {
@@ -218,7 +218,11 @@ fn parse_stats_json(stats: &Value) -> ContainerStats {
     }
 }
 
-async fn collect_stats_one(state: &WorkerState, id: &str, status: &str) -> ContainerStats {
+pub(crate) async fn collect_stats_one(
+    state: &WorkerState,
+    id: &str,
+    status: &str,
+) -> ContainerStats {
     if !matches!(status, "running" | "paused") {
         return ContainerStats::default();
     }
@@ -239,7 +243,7 @@ async fn collect_stats_one(state: &WorkerState, id: &str, status: &str) -> Conta
     parse_stats_json(&val)
 }
 
-async fn collect_stats_bulk(
+pub(crate) async fn collect_stats_bulk(
     state: &Arc<WorkerState>,
     targets: &[(String, String)],
 ) -> HashMap<String, ContainerStats> {

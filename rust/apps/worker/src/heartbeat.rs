@@ -737,57 +737,24 @@ fn os_with_release() -> String {
 }
 
 /// Inspect whether any proxied copies, tunnels, route records, or move records exist on this box.
-/// Returns `(Value::Array([]), true)` only when the check succeeded and none exist; otherwise
-/// `(Value::Null, false)` so the server does not mistake unread proxied copies for removed ones.
+/// Collect the proxied copy inventory for the heartbeat.
+/// When Docker is down or listing fails, returns `(Value::Null, false)` (or `([], false)` when
+/// Docker is unavailable) so the server never mistakes unread proxied copies for removed ones.
 async fn proxied_inventory_status(state: &WorkerState, docker_ok: bool) -> (Value, bool) {
     if !docker_ok {
         return (Value::Array(Vec::new()), false);
     }
-    // Check route marker and move record files on disk.
-    let routed_path = state.data_dir.join(".routed");
-    if routed_path.exists() {
-        let non_empty = fs::read_to_string(&routed_path)
-            .ok()
-            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-            .and_then(|v| v.as_object().map(|m| !m.is_empty()))
-            .unwrap_or(true);
-        if non_empty {
-            return (Value::Null, false);
+    match crate::proxy_tunnel::status::status_with_inventory_ref(state, true).await {
+        Ok((list, listed)) => (Value::Array(list), listed),
+        Err(err) => {
+            let _ = writeln!(
+                io::stderr(),
+                "WARNING: Could not collect proxied copy status for heartbeat: {}",
+                err.message()
+            );
+            (Value::Null, false)
         }
     }
-    if let Ok(entries) = fs::read_dir(&state.data_dir) {
-        for entry in entries {
-            let Ok(entry) = entry else {
-                return (Value::Null, false);
-            };
-            let name = entry.file_name();
-            let s = name.to_string_lossy();
-            if s == ".proxied_moves" || s == ".proxied_held" {
-                let Ok(content) = fs::read_to_string(entry.path()) else {
-                    return (Value::Null, false);
-                };
-                if content.lines().any(|line| !line.trim().is_empty()) {
-                    return (Value::Null, false);
-                }
-            }
-        }
-    } else if state.data_dir.exists() {
-        return (Value::Null, false);
-    }
-
-    // Check Docker for any proxied copy or tunnel sidecar.
-    let filters = json!({ "label": [format!("{}=true", cashpilot_worker_runtime::MANAGED_LABEL)] });
-    let Ok(containers) = state
-        .docker
-        .list_containers_with_filters(true, Some(&filters))
-        .await
-    else {
-        return (Value::Null, false);
-    };
-    if containers.iter().any(guards::is_proxied) {
-        return (Value::Null, false);
-    }
-    (Value::Array(Vec::new()), true)
 }
 
 fn best_effort_local_ip(fallback_hostname: &str) -> String {
@@ -825,6 +792,11 @@ pub fn advertised_features(docker_ok: bool, has_secure_vm: bool) -> Vec<&'static
         features.push("gpu_grant");
         features.push("runtime_choice");
         features.push("gvisor_check");
+        features.push("proxy_tunnel");
+        features.push("proxy_wireguard");
+        features.push("route_at_deploy");
+        features.push("proxied_if_running");
+        features.push("proxied_isolation");
     }
     if has_secure_vm {
         features.push("secure_vm");
@@ -858,6 +830,43 @@ async fn unfinished_restores(state: &WorkerState) -> Option<Vec<String>> {
     Some(slugs.into_iter().collect())
 }
 
+/// Build the 3.x-compatible heartbeat JSON payload with background tunnel upkeep (`send_heartbeat`).
+pub async fn build_heartbeat_payload_arc(
+    state: &Arc<WorkerState>,
+    containers: Vec<Value>,
+    containers_listed: bool,
+    docker_ok: bool,
+    docker_unreachable_for: Option<u64>,
+    egress_ip: Option<String>,
+) -> Value {
+    let (proxied, proxied_listed) = if !docker_ok {
+        (Value::Array(Vec::new()), false)
+    } else {
+        match crate::proxy_tunnel::status::status_with_inventory(state, true).await {
+            Ok((list, listed)) => (Value::Array(list), listed),
+            Err(err) => {
+                let _ = writeln!(
+                    io::stderr(),
+                    "WARNING: Could not collect proxied copy status for heartbeat: {}",
+                    err.message()
+                );
+                (Value::Null, false)
+            }
+        }
+    };
+    build_heartbeat_payload_with_proxied(
+        state,
+        containers,
+        containers_listed,
+        docker_ok,
+        docker_unreachable_for,
+        egress_ip,
+        proxied,
+        proxied_listed,
+    )
+    .await
+}
+
 /// Build the 3.x-compatible heartbeat JSON payload (`app/worker_api.py:918-1035`).
 pub async fn build_heartbeat_payload(
     state: &WorkerState,
@@ -866,6 +875,59 @@ pub async fn build_heartbeat_payload(
     docker_ok: bool,
     docker_unreachable_for: Option<u64>,
     egress_ip: Option<String>,
+) -> Value {
+    let (proxied, proxied_listed) = proxied_inventory_status(state, docker_ok).await;
+    build_heartbeat_payload_with_proxied(
+        state,
+        containers,
+        containers_listed,
+        docker_ok,
+        docker_unreachable_for,
+        egress_ip,
+        proxied,
+        proxied_listed,
+    )
+    .await
+}
+
+/// Flag proxied entries that belong to a routed service (`app/worker_api.py:1207-1222`).
+/// Returns `false` when `.routed` cannot be read so nothing is flagged.
+fn mark_routed(data_dir: &Path, entries: &mut [Value]) -> bool {
+    let lock = match crate::guards::routed(data_dir) {
+        Ok(map) => map,
+        Err(exc) => {
+            let _ = writeln!(
+                io::stderr(),
+                "WARNING: Could not read which services are routed: {exc}"
+            );
+            return false;
+        }
+    };
+    for entry in entries.iter_mut() {
+        let Some(obj) = entry.as_object_mut() else {
+            continue;
+        };
+        let slug = obj.get("slug").and_then(Value::as_str).unwrap_or("");
+        let pid = obj.get("proxy_id").and_then(Value::as_i64);
+        if let Some(pid) = pid
+            && lock.get(slug).copied() == Some(pid)
+        {
+            obj.insert("routed".into(), json!(true));
+        }
+    }
+    true
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn build_heartbeat_payload_with_proxied(
+    state: &WorkerState,
+    containers: Vec<Value>,
+    containers_listed: bool,
+    docker_ok: bool,
+    docker_unreachable_for: Option<u64>,
+    egress_ip: Option<String>,
+    proxied: Value,
+    proxied_listed: bool,
 ) -> Value {
     let secure_vm = secure_vm_info(state);
     let features = advertised_features(docker_ok, secure_vm.is_some());
@@ -892,7 +954,11 @@ pub async fn build_heartbeat_payload(
     let layers = state.layers.report(state).await;
     let gpu = gpu_info(state, docker_ok).await;
     let disk = disk_usage(&state.data_dir).await;
-    let (proxied, proxied_listed) = proxied_inventory_status(state, docker_ok).await;
+    let (mut proxied_val, proxied_listed_val) = (proxied, proxied_listed);
+    let routes_read = match proxied_val.as_array_mut() {
+        Some(entries) if !entries.is_empty() => mark_routed(&state.data_dir, entries),
+        _ => true,
+    };
     let docker_access = read_routes::docker_access_label(state);
 
     let mut sys = Map::new();
@@ -912,9 +978,9 @@ pub async fn build_heartbeat_payload(
     sys.insert("gpu".into(), gpu);
     sys.insert("isolation".into(), isolation);
     sys.insert("layers".into(), layers);
-    sys.insert("proxied".into(), proxied);
-    sys.insert("proxied_listed".into(), json!(proxied_listed));
-    sys.insert("routes_read".into(), json!(true));
+    sys.insert("proxied".into(), proxied_val);
+    sys.insert("proxied_listed".into(), json!(proxied_listed_val));
+    sys.insert("routes_read".into(), json!(routes_read));
     sys.insert("proxied_only".into(), json!(state.proxied_only));
     sys.insert(
         "upgrade_lock".into(),
@@ -1047,7 +1113,7 @@ pub async fn send_heartbeat(state: &Arc<WorkerState>) -> HeartbeatOutcome {
         return HeartbeatOutcome::Refused;
     }
 
-    let payload = build_heartbeat_payload(
+    let payload = build_heartbeat_payload_arc(
         state,
         containers,
         containers_listed,

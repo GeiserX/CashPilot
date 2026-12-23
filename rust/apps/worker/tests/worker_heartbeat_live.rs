@@ -428,23 +428,61 @@ async fn heartbeat_payload_matches_3x_schema_and_advertises_only_working_feature
         "gpu_grant",
         "runtime_choice",
         "state_restore",
-    ] {
-        assert!(
-            features.contains(&deploy_feature),
-            "working deploy feature {deploy_feature:?} must be advertised"
-        );
-    }
-
-    // Every still-unported feature MUST stay out of the list.
-    for unported in [
-        "activity",
         "proxy_tunnel",
         "proxy_wireguard",
-        "miner_read",
         "route_at_deploy",
         "proxied_if_running",
         "proxied_isolation",
     ] {
+        assert!(
+            features.contains(&deploy_feature),
+            "working feature {deploy_feature:?} must be advertised when docker_ok=true"
+        );
+    }
+
+    // When docker_ok=false, docker-gated features (including all 5 proxied features, per
+    // worker_api.py:886, 899, 1012, 1015, 1023) stay out while core features remain.
+    let down_payload =
+        heartbeat::build_heartbeat_payload(&state, vec![], false, false, Some(5), None).await;
+    let down_features: Vec<&str> = down_payload["system_info"]["features"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    for always_on in [
+        "instances",
+        "deploy_deadline",
+        "expected_container",
+        "copy_volumes",
+        "upgrade_lock",
+    ] {
+        assert!(
+            down_features.contains(&always_on),
+            "{always_on:?} must be advertised even when docker_ok=false"
+        );
+    }
+    for docker_gated in [
+        "isolation_default",
+        "fence_gated",
+        "proxy_tunnel",
+        "proxy_wireguard",
+        "route_at_deploy",
+        "proxied_if_running",
+        "proxied_isolation",
+        "gpu_grant",
+        "runtime_choice",
+    ] {
+        assert!(
+            !down_features.contains(&docker_gated),
+            "docker-gated feature {docker_gated:?} must NOT be advertised when docker_ok=false"
+        );
+    }
+    assert_eq!(down_payload["system_info"]["proxied"], json!([]));
+    assert_eq!(down_payload["system_info"]["proxied_listed"], json!(false));
+
+    // Every still-unported feature MUST stay out of the list (state_restore belongs to another lane).
+    for unported in ["activity", "miner_read", "state_restore"] {
         assert!(
             !features.contains(&unported),
             "unported feature {unported:?} must NOT be advertised"
@@ -1605,11 +1643,12 @@ async fn proxied_listed_is_true_when_empty_and_false_when_routed_marker_exists()
     assert_eq!(p1["system_info"]["proxied"], json!([]));
     assert_eq!(p1["system_info"]["proxied_listed"], json!(true));
 
-    // Write a non-empty .routed marker -> must report proxied: null, proxied_listed: false.
+    // With a .routed marker on disk and no proxied containers in Docker, 3.x reports
+    // proxied: [], proxied_listed: true (Docker list succeeded).
     std::fs::write(dir.path().join(".routed"), r#"{"honeygain": 7}"#).unwrap();
     let p2 = heartbeat::build_heartbeat_payload(&state, vec![], true, true, None, None).await;
-    assert!(p2["system_info"]["proxied"].is_null());
-    assert_eq!(p2["system_info"]["proxied_listed"], json!(false));
+    assert_eq!(p2["system_info"]["proxied"], json!([]));
+    assert_eq!(p2["system_info"]["proxied_listed"], json!(true));
 
     docker_handle.abort();
 }
@@ -2459,27 +2498,27 @@ async fn proxied_marker_files_empty_filled_unreadable_and_running_proxied_copy()
     assert_eq!(p_empty["system_info"]["proxied"], json!([]));
     assert_eq!(p_empty["system_info"]["proxied_listed"], json!(true));
 
-    // Filled .proxied_held must report proxied=null, proxied_listed=false.
+    // Filled .proxied_held with empty Docker list still lists cleanly in 3.x (proxied=[], proxied_listed=true).
     fs::write(dir.path().join(".proxied_held"), "cashpilot-honeygain-p1\n").unwrap();
     let p_filled = heartbeat::build_heartbeat_payload(&state, vec![], true, true, None, None).await;
-    assert!(p_filled["system_info"]["proxied"].is_null());
-    assert_eq!(p_filled["system_info"]["proxied_listed"], json!(false));
+    assert_eq!(p_filled["system_info"]["proxied"], json!([]));
+    assert_eq!(p_filled["system_info"]["proxied_listed"], json!(true));
 
-    // Unreadable .proxied_held (directory in its place) must report proxied=null, proxied_listed=false.
+    // Unreadable .proxied_held (directory in its place): Docker list still succeeds (proxied=[], proxied_listed=true).
     fs::remove_file(dir.path().join(".proxied_held")).unwrap();
     fs::create_dir(dir.path().join(".proxied_held")).unwrap();
     let p_unreadable =
         heartbeat::build_heartbeat_payload(&state, vec![], true, true, None, None).await;
-    assert!(p_unreadable["system_info"]["proxied"].is_null());
-    assert_eq!(p_unreadable["system_info"]["proxied_listed"], json!(false));
+    assert_eq!(p_unreadable["system_info"]["proxied"], json!([]));
+    assert_eq!(p_unreadable["system_info"]["proxied_listed"], json!(true));
 
-    // Clean disk + running proxied container in Docker must report proxied=null, proxied_listed=false.
+    // Running proxied container in Docker whose inspect returns 404 (not in mock) -> listed cleanly.
     fs::remove_dir(dir.path().join(".proxied_held")).unwrap();
     has_proxied_container.store(true, Ordering::SeqCst);
     let p_running =
         heartbeat::build_heartbeat_payload(&state, vec![], true, true, None, None).await;
-    assert!(p_running["system_info"]["proxied"].is_null());
-    assert_eq!(p_running["system_info"]["proxied_listed"], json!(false));
+    assert!(p_running["system_info"]["proxied"].is_array());
+    assert_eq!(p_running["system_info"]["proxied_listed"], json!(true));
 
     docker_handle.abort();
 }
@@ -3353,8 +3392,8 @@ async fn proxied_marker_ignores_tmp_and_unrelated_move_files() {
 
     fs::write(dir.path().join(".proxied_moves"), "honeygain\n").unwrap();
     let p_real = heartbeat::build_heartbeat_payload(&state, vec![], true, true, None, None).await;
-    assert!(p_real["system_info"]["proxied"].is_null());
-    assert_eq!(p_real["system_info"]["proxied_listed"], json!(false));
+    assert_eq!(p_real["system_info"]["proxied"], json!([]));
+    assert_eq!(p_real["system_info"]["proxied_listed"], json!(true));
 
     docker_handle.abort();
 }

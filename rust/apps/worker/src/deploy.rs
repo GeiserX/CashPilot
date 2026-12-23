@@ -111,7 +111,7 @@ pub fn proxy_refusal(err: &DockerError) -> Option<String> {
 }
 
 #[derive(Debug)]
-enum DeployError {
+pub(crate) enum DeployError {
     TargetChanged {
         actual: String,
     },
@@ -955,7 +955,7 @@ pub(crate) fn critical_spec_deviations(
     found
 }
 
-fn validate_critical_spec(
+pub(crate) fn validate_critical_spec(
     state: &WorkerState,
     slug: &str,
     spec: &DeploySpec,
@@ -1077,12 +1077,16 @@ async fn refuse_beside_routed_copy(state: &WorkerState, slug: &str) -> Result<()
 // deploy_raw and helpers
 // ---------------------------------------------------------------------------
 
-struct DeployOutcome {
-    container_id: String,
-    kept_mounts: Vec<Value>,
-    replaced_identity_digest: Option<String>,
-    wallet: Option<Value>,
-    image_update: Option<Value>,
+pub(crate) struct DeployOutcome {
+    pub(crate) container_id: String,
+    #[allow(dead_code)]
+    pub(crate) kept_mounts: Vec<Value>,
+    #[allow(dead_code)]
+    pub(crate) replaced_identity_digest: Option<String>,
+    #[allow(dead_code)]
+    pub(crate) wallet: Option<Value>,
+    #[allow(dead_code)]
+    pub(crate) image_update: Option<Value>,
 }
 
 async fn deploy_target(state: &WorkerState, name: &str) -> Result<Option<Value>, DeployError> {
@@ -2006,7 +2010,7 @@ async fn still_running(state: &WorkerState, id: &str) -> bool {
     }
 }
 
-fn outcome_unknown(err: &DockerError) -> bool {
+pub(crate) fn outcome_unknown(err: &DockerError) -> bool {
     match err {
         DockerError::Timeout | DockerError::Connect(_) | DockerError::Protocol(_) => true,
         DockerError::Api { status, .. } => matches!(*status, 502 | 504),
@@ -2014,7 +2018,7 @@ fn outcome_unknown(err: &DockerError) -> bool {
     }
 }
 
-async fn await_start(
+pub(crate) async fn await_start(
     state: &WorkerState,
     name: &str,
     created_id: Option<&str>,
@@ -2799,9 +2803,12 @@ pub fn build_create_payload(
         host_config.insert("PortBindings".into(), Value::Object(port_bindings));
     }
 
+    let is_joined = network_mode.is_some_and(|m| m.starts_with("container:"));
     let mut body = Map::new();
     body.insert("Image".into(), json!(image));
-    body.insert("Hostname".into(), json!(hostname.unwrap_or(name)));
+    if !is_joined {
+        body.insert("Hostname".into(), json!(hostname.unwrap_or(name)));
+    }
     body.insert("Env".into(), json!(env_list));
     body.insert("Labels".into(), json!(labels));
     body.insert("StopTimeout".into(), json!(stop_timeout_secs));
@@ -2842,7 +2849,7 @@ pub(crate) async fn deploy_raw_create_only(
     spec: DeploySpec,
     deadline: Instant,
 ) -> Result<String, CreateOnlyError> {
-    deploy_raw_inner(state, slug, spec, false, deadline, false)
+    deploy_raw_inner(state, slug, spec, false, deadline, false, None)
         .await
         .map(|out| out.container_id)
         .map_err(|err| match err {
@@ -2889,6 +2896,36 @@ pub(crate) async fn deploy_raw_create_only(
         })
 }
 
+pub(crate) type ProxiedFuture =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), DeployError>> + Send>>;
+pub(crate) type OnCreatedFn = Box<dyn FnOnce(&str) -> Result<(), DeployError> + Send>;
+pub(crate) type StartCreatedFn = Box<dyn FnOnce(Value) -> ProxiedFuture + Send>;
+pub(crate) type RetireReplacedFn = Box<dyn FnOnce(Value, Value) -> ProxiedFuture + Send>;
+
+/// Callbacks and overrides supplied by `proxy_tunnel::ops::deploy` when sending a proxied
+/// copy through `deploy_raw`.
+pub(crate) struct ProxiedDeployOpts {
+    pub name: String,
+    pub proxy_id: i64,
+    pub pulled: bool,
+    pub keep_targets: Option<BTreeSet<String>>,
+    pub on_created: OnCreatedFn,
+    pub start_created: StartCreatedFn,
+    pub retire_replaced: RetireReplacedFn,
+}
+
+/// Entry point for `proxy_tunnel::ops::deploy` to deploy a proxied copy through `deploy_raw`.
+/// Lock order: see [`WorkerState::gated_lock`].
+pub(crate) async fn deploy_raw_proxied(
+    state: &Arc<WorkerState>,
+    slug: &str,
+    spec: DeploySpec,
+    deadline: Instant,
+    opts: ProxiedDeployOpts,
+) -> Result<DeployOutcome, DeployError> {
+    deploy_raw_inner(state, slug, spec, false, deadline, true, Some(opts)).await
+}
+
 async fn deploy_raw(
     state: &Arc<WorkerState>,
     slug: &str,
@@ -2896,7 +2933,7 @@ async fn deploy_raw(
     leave_route: bool,
     deadline: Instant,
 ) -> Result<DeployOutcome, DeployError> {
-    deploy_raw_inner(state, slug, spec, leave_route, deadline, true).await
+    deploy_raw_inner(state, slug, spec, leave_route, deadline, true, None).await
 }
 
 async fn deploy_raw_inner(
@@ -2906,6 +2943,7 @@ async fn deploy_raw_inner(
     leave_route: bool,
     deadline: Instant,
     start: bool,
+    mut proxied_opts: Option<ProxiedDeployOpts>,
 ) -> Result<DeployOutcome, DeployError> {
     let _claim = if start {
         Some(claim_slug(state, slug, Work::Deploying, "deploy").map_err(DeployError::Response)?)
@@ -2917,15 +2955,23 @@ async fn deploy_raw_inner(
             .await
             .map_err(DeployError::Response)?;
     }
+    let joined = spec
+        .network_mode
+        .as_deref()
+        .is_some_and(|m| m.starts_with("container:"));
+    let gated = guards::fence_gated(state, slug) && !joined;
     // Lock order: see `WorkerState::gated_lock`.
     // On create-only restore (`!start`), `restore_locked` holds `gated_lock` for the entire gated restore.
-    let _gated_lock = if start && guards::fence_gated(state, slug) {
+    let _gated_lock = if start && gated {
         Some(state.gated_lock.lock().await)
     } else {
         None
     };
 
-    let name = container_name(slug, spec.instance);
+    let name = proxied_opts
+        .as_ref()
+        .map(|o| o.name.clone())
+        .unwrap_or_else(|| container_name(slug, spec.instance));
     if name.starts_with(guards::TUNNEL_PREFIX) {
         return Err(DeployError::Runtime {
             status: StatusCode::CONFLICT,
@@ -2935,12 +2981,6 @@ async fn deploy_raw_inner(
             ),
         });
     }
-
-    let joined = spec
-        .network_mode
-        .as_deref()
-        .is_some_and(|m| m.starts_with("container:"));
-    let gated = guards::fence_gated(state, slug) && !joined;
 
     // Validate command splitting before touching Docker so direct callers of deploy_raw
     // never stop a running earner or start without a command on an unclosed quote.
@@ -2964,12 +3004,18 @@ async fn deploy_raw_inner(
     let initial_target = deploy_target(state, &name).await?;
     require_deploy_target(spec.expected_container.as_deref(), initial_target.as_ref())?;
 
-    let nm_str = spec.network_mode.as_deref().unwrap_or("");
-    route_check(state, slug, nm_str, leave_route)
-        .await
-        .map_err(DeployError::Response)?;
+    if !joined {
+        let nm_str = spec.network_mode.as_deref().unwrap_or("");
+        route_check(state, slug, nm_str, leave_route)
+            .await
+            .map_err(DeployError::Response)?;
+    }
 
-    let network = resolve_container_network(state, spec.network_mode.as_deref()).await?;
+    let network = if joined {
+        None
+    } else {
+        resolve_container_network(state, spec.network_mode.as_deref()).await?
+    };
     let gated_mode = if gated {
         let mode = crate::lan_fence::resolve_mode(state)
             .await
@@ -2997,9 +3043,17 @@ async fn deploy_raw_inner(
         spec.runtime_choice.as_deref(),
     )
     .await?;
-    let dns = resolve_container_dns(state, network.as_deref())?;
+    let dns = if joined {
+        None
+    } else {
+        resolve_container_dns(state, network.as_deref())?
+    };
 
-    let gpu_grant = gpu_grant_for_deploy(state, slug, &spec.image, spec.instance)?;
+    let gpu_grant = if joined {
+        None
+    } else {
+        gpu_grant_for_deploy(state, slug, &spec.image, spec.instance)?
+    };
     let host_gpus = gpu::host_gpus(Path::new("/sys"), &state.docker_host);
     let gpu_kwargs =
         gpu::docker_kwargs(gpu_grant.as_ref(), &host_gpus).map_err(|exc| DeployError::Runtime {
@@ -3013,6 +3067,9 @@ async fn deploy_raw_inner(
     devices.extend(gpu_kwargs.devices);
 
     let mut env = spec.env.clone();
+    if joined {
+        env.retain(|k, _| !k.to_ascii_uppercase().starts_with("NVIDIA_"));
+    }
     if let Some((k, v)) = gpu::env_for(gpu_grant.as_ref()) {
         env.insert(k.to_owned(), v.to_owned());
     }
@@ -3029,23 +3086,28 @@ async fn deploy_raw_inner(
 
     refuse_critical_mounts(state, slug, &volumes).await?;
 
-    // Pull image under deadline, falling back to local copy if pull fails (`orchestrator.py:1695-1710`).
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    let pull_err = if remaining.is_zero() {
-        past_deadline(deadline, &spec.image, state)?;
+    // Pull image under deadline unless caller already pulled it (`pulled=True`).
+    let already_pulled = proxied_opts.as_ref().is_some_and(|o| o.pulled);
+    let pull_err = if already_pulled {
         None
     } else {
-        match state
-            .docker
-            .pull_image_with_deadline(&spec.image, remaining)
-            .await
-        {
-            Ok(()) => None,
-            Err(DockerError::Timeout) => {
-                past_deadline(deadline, &spec.image, state)?;
-                Some("pull timed out".to_owned())
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            past_deadline(deadline, &spec.image, state)?;
+            None
+        } else {
+            match state
+                .docker
+                .pull_image_with_deadline(&spec.image, remaining)
+                .await
+            {
+                Ok(()) => None,
+                Err(DockerError::Timeout) => {
+                    past_deadline(deadline, &spec.image, state)?;
+                    Some("pull timed out".to_owned())
+                }
+                Err(err) => Some(err.to_string()),
             }
-            Err(err) => Some(err.to_string()),
         }
     };
     let inspect_img = state.docker.inspect_image(&spec.image).await;
@@ -3112,7 +3174,7 @@ async fn deploy_raw_inner(
     let mut kept_mounts: Vec<Value> = Vec::new();
     let mut replaced_identity_digest: Option<String> = None;
     let mut already_signals: Option<BTreeSet<String>> = Some(BTreeSet::new());
-    let wallet_result: Option<Value>;
+    let mut wallet_result: Option<Value> = None;
 
     if let Some(old_c) = old {
         let old_slug = guards::label(&old_c, LABEL_SERVICE);
@@ -3142,10 +3204,15 @@ async fn deploy_raw_inner(
         replaced_identity_digest =
             identity::container_identity_digest(state, guards::id_of(&old_c), slug).await;
 
-        let keep_targets: BTreeSet<String> = guards::catalog_volumes(state, slug)
-            .into_iter()
-            .map(|(_, tgt)| norm_mount(&tgt))
-            .collect();
+        let keep_targets: BTreeSet<String> = proxied_opts
+            .as_ref()
+            .and_then(|o| o.keep_targets.clone())
+            .unwrap_or_else(|| {
+                guards::catalog_volumes(state, slug)
+                    .into_iter()
+                    .map(|(_, tgt)| norm_mount(&tgt))
+                    .collect()
+            });
         let (merged_vols, kept) =
             keep_live_mounts(&old_c, &volumes, &spec.moved_mounts, Some(&keep_targets));
         volumes = merged_vols;
@@ -3156,8 +3223,8 @@ async fn deploy_raw_inner(
         refuse_outside_proxy_roots(state, &name, &volumes)?;
 
         ensure_volumes(state, &volumes).await?;
-        wallet_result = if start {
-            wallet_seed::prepare(
+        if start && !joined {
+            wallet_result = wallet_seed::prepare(
                 &state.docker,
                 guards::service_data(state, slug),
                 &name,
@@ -3167,10 +3234,8 @@ async fn deploy_raw_inner(
                 spec.wallet_seed.as_ref(),
             )
             .await
-            .map_err(DeployError::Wallet)?
-        } else {
-            None
-        };
+            .map_err(DeployError::Wallet)?;
+        }
 
         replaced_running = guards::status_of(&old_c) == "running";
         if gated {
@@ -3311,10 +3376,17 @@ async fn deploy_raw_inner(
             state.record_docker_result(&aside_res);
             match aside_res {
                 Ok(aside_c) => {
+                    let proxy_matches = match proxied_opts.as_ref() {
+                        Some(o) => {
+                            guards::label(&aside_c, LABEL_PROXY)
+                                == Some(o.proxy_id.to_string().as_str())
+                        }
+                        None => guards::label(&aside_c, LABEL_PROXY).is_none(),
+                    };
                     let own_aside = guards::is_managed(&aside_c)
                         && guards::label(&aside_c, LABEL_SERVICE) == Some(slug)
                         && guards::instance_of(&aside_c) == spec.instance
-                        && guards::label(&aside_c, LABEL_PROXY).is_none()
+                        && proxy_matches
                         && guards::label(&aside_c, LABEL_ROLE) != Some(guards::ROLE_TUNNEL);
                     if own_aside {
                         let aside_status = guards::status_of(&aside_c);
@@ -3374,8 +3446,8 @@ async fn deploy_raw_inner(
             }
         }
         ensure_volumes(state, &volumes).await?;
-        wallet_result = if start {
-            wallet_seed::prepare(
+        if start && !joined {
+            wallet_result = wallet_seed::prepare(
                 &state.docker,
                 guards::service_data(state, slug),
                 &name,
@@ -3385,10 +3457,8 @@ async fn deploy_raw_inner(
                 spec.wallet_seed.as_ref(),
             )
             .await
-            .map_err(DeployError::Wallet)?
-        } else {
-            None
-        };
+            .map_err(DeployError::Wallet)?;
+        }
     }
 
     // Build labels (caller can never override managed/service or inject proxy/role).
@@ -3399,6 +3469,9 @@ async fn deploy_raw_inner(
     all_labels.insert(LABEL_CATEGORY.into(), spec.category.clone());
     all_labels.insert(LABEL_DEPLOYED_BY.into(), "worker".to_owned());
     all_labels.remove(LABEL_PROXY);
+    if let Some(ref o) = proxied_opts {
+        all_labels.insert(LABEL_PROXY.into(), o.proxy_id.to_string());
+    }
     all_labels.remove(LABEL_ROLE);
     if spec.instance > 1 {
         all_labels.insert(LABEL_INSTANCE.into(), spec.instance.to_string());
@@ -3474,6 +3547,15 @@ async fn deploy_raw_inner(
         .map(|d| d.as_secs() as i64 - 1)
         .unwrap_or(0);
 
+    let (on_created_cb, start_created_cb, retire_replaced_cb) = match proxied_opts.take() {
+        Some(o) => (
+            Some(o.on_created),
+            Some(o.start_created),
+            Some(o.retire_replaced),
+        ),
+        None => (None, None, None),
+    };
+
     let mut created_id: Option<String> = None;
     let create_and_start: Result<Value, DeployError> = async {
         past_deadline(deadline, &spec.image, state)?;
@@ -3485,6 +3567,9 @@ async fn deploy_raw_inner(
         let inspected = match state.docker.create_container(&name, &create_payload).await {
             Ok(cid) => {
                 created_id = Some(cid.clone());
+                if let Some(cb) = on_created_cb {
+                    cb(&cid)?;
+                }
                 let ins = state
                     .docker
                     .inspect_container(&cid)
@@ -3512,18 +3597,30 @@ async fn deploy_raw_inner(
                 if start {
                     if gated {
                         if let Err(err) = guards::mark_stopped(&state.data_dir, &name, false) {
-                            let _ = writeln!(std::io::stderr(), "WARNING: Could not clear stopped mark for {name}: {err}");
+                            let _ = writeln!(
+                                std::io::stderr(),
+                                "WARNING: Could not clear stopped mark for {name}: {err}"
+                            );
                         }
                         crate::lan_fence::require_fence(state, slug)
                             .await
                             .map_err(DeployError::Network)?;
                     }
-                    let started = match state.docker.start_container(&cid).await {
-                        Ok(()) => ins,
-                        Err(err) if outcome_unknown(&err) => {
-                            await_start(state, &name, Some(&cid), began, &err).await?
+                    let started = if let Some(start_cb) = start_created_cb {
+                        start_cb(ins.clone()).await?;
+                        state
+                            .docker
+                            .inspect_container(&cid)
+                            .await
+                            .unwrap_or(ins)
+                    } else {
+                        match state.docker.start_container(&cid).await {
+                            Ok(()) => ins,
+                            Err(err) if outcome_unknown(&err) => {
+                                await_start(state, &name, Some(&cid), began, &err).await?
+                            }
+                            Err(err) => return Err(DeployError::Docker(err)),
                         }
-                        Err(err) => return Err(DeployError::Docker(err)),
                     };
                     if gated
                         && let Some(problem) =
@@ -3667,13 +3764,18 @@ async fn deploy_raw_inner(
         // Mark before removal on both normal-replace and recovery paths so a kill
         // or failed removal never lets a later fresh deploy reuse this container's mounts.
         mark_aside_recovered(&state.data_dir, aside_id);
-        match remove_container_for_slug(state, aside_c, slug).await {
-            Ok(()) => unmark_aside_recovered(&state.data_dir, aside_id),
-            Err(exc) => {
-                let _ = writeln!(
-                    std::io::stderr(),
-                    "WARNING: Could not remove {name}{REPLACED_SUFFIX} after its replacement started: {exc}"
-                );
+        if let Some(retire_cb) = retire_replaced_cb {
+            retire_cb(aside_c.clone(), started_container.clone()).await?;
+            unmark_aside_recovered(&state.data_dir, aside_id);
+        } else {
+            match remove_container_for_slug(state, aside_c, slug).await {
+                Ok(()) => unmark_aside_recovered(&state.data_dir, aside_id),
+                Err(exc) => {
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "WARNING: Could not remove {name}{REPLACED_SUFFIX} after its replacement started: {exc}"
+                    );
+                }
             }
         }
     }

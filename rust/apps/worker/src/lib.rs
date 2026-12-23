@@ -24,6 +24,7 @@ pub mod lifecycle;
 pub mod loops;
 pub mod node_reads;
 pub mod proxied_routes;
+pub mod proxy_tunnel;
 pub mod read_routes;
 pub mod restore;
 pub mod secret_env;

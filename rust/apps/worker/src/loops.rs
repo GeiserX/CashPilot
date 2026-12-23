@@ -715,6 +715,7 @@ pub async fn run_docker_guard_loop(
         run_guard_pass_isolated(state.clone()).await;
         run_hold_direct_earners_isolated(state.clone()).await;
         run_failed_starts_isolated(state.clone()).await;
+        crate::proxy_tunnel::status::spawn_resume_proxied_work(state.clone());
     } else {
         if state.proxied_only {
             run_hold_direct_earners_isolated(state.clone()).await;
@@ -759,6 +760,7 @@ pub async fn run_docker_guard_loop(
                 run_guard_pass_isolated(state.clone()).await;
                 run_hold_direct_earners_isolated(state.clone()).await;
                 run_failed_starts_isolated(state.clone()).await;
+                crate::proxy_tunnel::status::spawn_resume_proxied_work(state.clone());
             }
         } else {
             run_guard_pass_isolated(state.clone()).await;
