@@ -59,8 +59,8 @@ pub use wallet::{
 
 use cashpilot_desktop_app::{
     BoundContainerSession, BoxFuture, ContainerDetails, ContainerError, ContainerEvent,
-    ContainerInfo, ContainerRuntime, ContainerStats, DeploySpec, DirectHold, DirectSettled,
-    HeldSlug, RemovalPlan, RemoveOptions, RuntimeStatus, StartGate, StopNote,
+    ContainerInfo, ContainerRuntime, ContainerStats, DeploySpec, DirectHold, DirectServices,
+    DirectSettled, HeldSlug, RemovalPlan, RemoveOptions, RuntimeStatus, StartGate, StopNote,
 };
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -562,11 +562,11 @@ impl ContainerRuntime for DockerEngine {
         &self,
         all: bool,
         cancel: CancellationToken,
-    ) -> BoxFuture<'_, Result<BTreeMap<String, bool>, ContainerError>> {
+    ) -> BoxFuture<'_, Result<DirectServices, ContainerError>> {
         Box::pin(async move {
             check_cancel(&cancel)?;
             if !all && self.holds.is_empty() {
-                return Ok(BTreeMap::new());
+                return Ok(DirectServices::default());
             }
             let session = self.open_engine_session().await?;
             let res = api::cancellable(&cancel, api::direct_slugs(&session, &self.holds)).await;
@@ -671,8 +671,8 @@ mod tests {
     use crate::settle::Unfinished;
     use bytes::Bytes;
     use cashpilot_desktop_app::{
-        FakeDirectStart, FakeLanFence, FenceNetwork, FenceStatus, NOT_ON_NETWORK, SlugLocker,
-        open_gate,
+        FakeDirectStart, FakeLanFence, FenceNetwork, FenceStatus, HoldStep, NOT_ON_NETWORK,
+        SlugLocker, open_gate,
     };
     use http::{Method, StatusCode};
     use http_body_util::{BodyExt, Full};
@@ -1117,9 +1117,12 @@ mod tests {
                     .iter()
                     .filter(|(_, c)| c["Unlisted"] != json!(true))
                     .map(|(name, c)| {
+                        // One with a `Blank` is listed without that.
+                        let blank = |what: &str| c["Blank"] == json!(what);
+                        let names = [format!("/{name}")];
                         json!({
-                            "Id": c["Id"],
-                            "Names": [format!("/{name}")],
+                            "Id": if blank("ID") { json!("") } else { c["Id"].clone() },
+                            "Names": if blank("name") { &names[..0] } else { &names[..] },
                             "Image": c["Image"],
                             "State": c["Status"],
                             "Labels": c["Labels"],
@@ -1154,6 +1157,7 @@ mod tests {
                             "Status": c["Status"],
                             "Running": c["Status"] == "running"
                                 || c["Status"] == "paused" && c["StatusOnly"] != true,
+                            "Error": c["StateError"].as_str().unwrap_or(""),
                             "RestartCount": c["RestartCount"].as_i64().unwrap_or(0)
                         },
                         "Config": {
@@ -5435,7 +5439,7 @@ mod tests {
         (engine, state, direct, dir)
     }
 
-    /// One pass over `sia-hostd`. What the fence's guard is told goes into the list of
+    /// One pass over `sia-hostd`, its second step only when the first one asks for it. What the fence's guard is told goes into the list of
     /// requests, so that its place among them shows; with `untold` it cannot be told.
     async fn settle(
         engine: &DockerEngine,
@@ -5445,8 +5449,8 @@ mod tests {
         untold: bool,
     ) -> Result<DirectSettled, ContainerError> {
         let cancel = CancellationToken::new();
-        let slugs = engine.direct_slugs(true, cancel.clone()).await?;
-        assert_eq!(slugs.keys().collect::<Vec<_>>(), ["sia-hostd"]);
+        let found = engine.direct_slugs(true, cancel.clone()).await?;
+        assert_eq!(found.slugs.keys().collect::<Vec<_>>(), ["sia-hostd"]);
         let mark_stopped = |name: &str, stopped: bool| {
             if untold {
                 return Err("disk full".to_owned());
@@ -5462,8 +5466,27 @@ mod tests {
             gated,
             stop_timeout_secs: 1,
             mark_stopped: &mark_stopped,
+            step: HoldStep::Policy,
         };
-        engine.settle_direct(&held, "sia-hostd", hold, cancel).await
+        let mut done = engine
+            .settle_direct(&held, "sia-hostd", hold, cancel.clone())
+            .await?;
+        assert!(done.stopped.is_empty(), "{done:?}");
+        if std::mem::take(&mut done.up) {
+            let hold = DirectHold {
+                step: HoldStep::Stop,
+                ..hold
+            };
+            let then = engine.settle_direct(&held, "sia-hostd", hold, cancel);
+            let then = then.await?;
+            done.stopped = then.stopped;
+            for one in then.left {
+                if !done.left.contains(&one) {
+                    done.left.push(one);
+                }
+            }
+        }
+        Ok(done)
     }
 
     /// The engine of the next start of the app, on the same data.
@@ -5586,13 +5609,14 @@ mod tests {
             let later = later_start(&engine, &dir);
             let cancel = CancellationToken::new();
             let marked = later.direct_slugs(false, cancel.clone()).await.unwrap();
-            assert_eq!(marked.contains_key("sia-hostd"), before != "no");
+            assert_eq!(marked.slugs.contains_key("sia-hostd"), before != "no");
             direct.allow();
             let done = settle(&later, &state, &direct, gated, false).await.unwrap();
             assert_eq!(done, DirectSettled::default());
             assert_eq!(held_state(&state), [row(SIA, "exited", after)]);
             assert_eq!(requests_with(&state, "/start"), 0);
-            assert!(later.direct_slugs(false, cancel).await.unwrap().is_empty());
+            let none = later.direct_slugs(false, cancel).await.unwrap();
+            assert_eq!(none, DirectServices::default());
             reboot(&state);
             assert_eq!(held_state(&state)[0].1, "exited", "it was stopped by hand");
         }
@@ -5660,9 +5684,21 @@ mod tests {
             let later = later_start(&engine, &dir);
             let cancel = CancellationToken::new();
             let slugs = later.direct_slugs(false, cancel).await.unwrap();
-            assert_eq!(slugs.get("sia-hostd"), Some(&true), "it needs a pass");
+            assert_eq!(slugs.slugs.get("sia-hostd"), Some(&true), "it needs a pass");
+            // Not told, and not forgotten, as long as Docker does not say whether it runs.
+            let status = |now: &str| {
+                state.lock().unwrap().containers.get_mut(SIA).unwrap()["Status"] = json!(now);
+            };
+            status("a new word");
             let done = settle(&later, &state, &direct, true, false).await.unwrap();
-            assert_eq!(done, DirectSettled::default());
+            assert_eq!(done.left.len(), 1, "{done:?}");
+            assert_eq!(requests_with(&state, &format!("NOTE {SIA} true")), 0);
+            assert!(later.holds.is_untold("id-0"));
+            status("exited");
+            let done = settle(&later, &state, &direct, true, false).await.unwrap();
+            // A note that cannot be removed is still open.
+            assert_eq!(done.left.len(), usize::from(!readable), "{done:?}");
+            assert!(done.left.iter().all(|l| l.contains("remove")), "{done:?}");
             assert_eq!(
                 requests_with(&state, &format!("NOTE {SIA} true")),
                 1,
@@ -5681,7 +5717,10 @@ mod tests {
     async fn a_stop_that_could_not_be_noted_is_kept_in_memory() {
         let (engine, state, direct, dir) = hold_mock(&[(SIA, "running", "no")]).await;
         std::fs::write(dir.path().join("stops"), b"").unwrap();
-        settle(&engine, &state, &direct, true, true).await.unwrap();
+        for _ in 0..2 {
+            let done = settle(&engine, &state, &direct, true, true).await.unwrap();
+            assert_eq!(done.left, [format!("{SIA} (disk full)")], "still open");
+        }
         assert!(!engine.holds.is_empty());
         assert!(engine.holds.is_untold("id-0"));
         settle(&engine, &state, &direct, true, false).await.unwrap();
@@ -5694,7 +5733,7 @@ mod tests {
         assert!(!engine.holds.untold.pending(id));
         assert!(engine.holds.is_untold(id));
         assert!(!engine.holds.is_empty());
-        engine.holds.told(id);
+        engine.holds.told(id).unwrap();
         assert!(engine.holds.is_empty());
     }
 
@@ -5771,7 +5810,24 @@ mod tests {
     async fn a_hold_names_what_docker_does_not_say() {
         let have = [(SIA, "running", "unless-stopped")];
         type Break = fn(&mut Value);
-        let cases: [(&str, Break, &str, usize, &str); 4] = [
+        let cases: [(&str, Break, &str, usize, &str); 6] = [
+            (
+                "a new word",
+                |c| c["Status"] = json!("a new word"),
+                "whether it runs",
+                0,
+                "no",
+            ),
+            (
+                "no state, and the list says that it is down",
+                |c| {
+                    c["NoState"] = json!(true);
+                    c["Status"] = json!("exited");
+                },
+                "whether it runs",
+                0,
+                "no",
+            ),
             ("no state", |c| c["NoState"] = json!(true), "", 1, "no"),
             (
                 "no status",
@@ -5805,6 +5861,88 @@ mod tests {
             assert!(done.left.iter().all(|l| l.contains(named)), "{done:?}");
             assert_eq!(requests_with(&state, "/stop"), stops, "{case}");
             assert_eq!(held_state(&state)[0].2, policy, "{case}");
+        }
+    }
+
+    /// A container that Docker lists without its ID, name or service is named. What can be done
+    /// for it is done by its ID, and nothing is ever asked with an empty one.
+    #[tokio::test]
+    async fn a_hold_names_what_docker_does_not_describe() {
+        for (blank, stops) in [("ID", 0), ("name", 1), ("service", 0)] {
+            let have = [
+                (SIA, "running", "unless-stopped"),
+                ("whole", "exited", "no"),
+            ];
+            let (engine, state, direct, _dir) = hold_mock(&have).await;
+            {
+                let mut g = state.lock().unwrap();
+                let c = g.containers.get_mut(SIA).unwrap();
+                c["Blank"] = json!(blank);
+                if blank == "service" {
+                    c["Labels"]["cashpilot.service"] = json!("");
+                }
+            }
+            let cancel = CancellationToken::new();
+            let found = engine.direct_slugs(true, cancel).await.unwrap();
+            assert_eq!(found.left.len(), 1, "{found:?}");
+            let text = format!("did not say its {blank}");
+            assert!(found.left[0].contains(&text), "{found:?}");
+            let done = settle(&engine, &state, &direct, false, false)
+                .await
+                .unwrap();
+            assert_eq!(done.left, found.left, "{blank}");
+            assert_eq!(done.stopped.len(), stops, "{blank}");
+            assert_eq!(requests_with(&state, "/id-0/stop"), stops, "{blank}");
+            assert_eq!(requests_with(&state, "/containers//"), 0, "{blank}");
+        }
+    }
+
+    /// It was down at the first look and started before the policy changed: it is stopped.
+    #[tokio::test]
+    async fn a_hold_stops_what_started_after_its_first_look() {
+        let (engine, state, direct, _dir) = hold_mock(&[(SIA, "exited", "unless-stopped")]).await;
+        state.lock().unwrap().once = Some((
+            "/update".into(),
+            Box::new(|g| g.containers.get_mut(SIA).unwrap()["Status"] = json!("running")),
+        ));
+        let done = settle(&engine, &state, &direct, false, false)
+            .await
+            .unwrap();
+        assert_eq!((done.stopped.len(), done.left.len()), (1, 0), "{done:?}");
+        assert_eq!(held_state(&state), [row(SIA, "exited", "no")]);
+    }
+
+    /// While Docker may start a gated container by itself, being down says that the user
+    /// stopped it. The guard is told so before the hold takes that sign away. When it cannot
+    /// be, the policy stays.
+    #[tokio::test]
+    async fn a_hold_keeps_the_stop_of_the_user() {
+        for (case, gated, status, policy, error, told) in [
+            ("stopped", true, "exited", "unless-stopped", "", 1),
+            ("not known", true, "a new word", "unless-stopped", "", 1),
+            ("failed", true, "exited", "unless-stopped", "no space", 0),
+            ("held before", true, "exited", "no", "", 0),
+            ("not gated", false, "exited", "unless-stopped", "", 0),
+        ] {
+            let (engine, state, direct, _dir) = hold_mock(&[(SIA, status, policy)]).await;
+            state.lock().unwrap().containers.get_mut(SIA).unwrap()["StateError"] = json!(error);
+            if told == 1 {
+                let done = settle(&engine, &state, &direct, gated, true).await.unwrap();
+                assert!(
+                    done.left.iter().any(|l| l.contains("disk full")),
+                    "{done:?}"
+                );
+                assert_eq!(held_state(&state)[0].2, policy, "{case}");
+            }
+            settle(&engine, &state, &direct, gated, false)
+                .await
+                .unwrap();
+            let note = format!("NOTE {SIA} true");
+            assert_eq!(requests_with(&state, &note), told, "{case}");
+            assert_eq!(held_state(&state)[0].2, "no", "{case}");
+            let lines = state.lock().unwrap().requests.clone();
+            let at = |pat: &str| lines.iter().position(|l| l.contains(pat));
+            assert!(told == 0 || at(&note) < at("/update"), "{case}: {lines:?}");
         }
     }
 
@@ -5848,7 +5986,8 @@ mod tests {
             .unwrap();
         // Docker has it, and does not list it.
         state.lock().unwrap().containers.get_mut(SIA).unwrap()["Unlisted"] = json!(true);
-        engine.direct_slugs(true, cancel.clone()).await.unwrap();
+        let found = engine.direct_slugs(true, cancel.clone()).await.unwrap();
+        assert_eq!(found.left, ["id-0 (Docker does not list it)"]);
         assert!(!engine.holds.is_empty(), "not listed");
         // One without labels: it could be any.
         {
@@ -5857,16 +5996,16 @@ mod tests {
             c["Labels"] = json!({});
             g.containers = BTreeMap::from([("other".to_owned(), c)]);
         }
-        let err = engine.direct_slugs(true, cancel.clone()).await.unwrap_err();
-        assert!(err.to_string().contains("did not describe every"), "{err}");
+        let found = engine.direct_slugs(true, cancel.clone()).await.unwrap();
+        assert_eq!(found.left, ["other (Docker did not say its labels)"]);
         assert!(!engine.holds.is_empty(), "one without labels");
 
         // Marks that cannot be read: every container may have one.
         let (engine, _state, _, dir) = hold_mock(&[(SIA, "exited", "no")]).await;
         let endpoint = hex::encode(Sha256::digest(engine.endpoint.given.as_bytes()));
         std::fs::write(dir.path().join(endpoint), b"").unwrap();
-        let slugs = engine.direct_slugs(false, cancel).await.unwrap();
-        assert_eq!(slugs.get("sia-hostd"), Some(&true));
+        let found = engine.direct_slugs(false, cancel).await.unwrap();
+        assert_eq!(found.slugs.get("sia-hostd"), Some(&true));
     }
 
     /// Nobody can say whether it may run: nothing changes, and it is named.
@@ -5913,6 +6052,7 @@ mod tests {
                 .direct_slugs(false, cancel.clone())
                 .await
                 .unwrap()
+                .slugs
                 .is_empty()
         );
         assert_eq!(requests_with(&state, ""), 0);
@@ -5941,7 +6081,19 @@ mod tests {
         other.direct_slugs(true, cancel.clone()).await.unwrap();
         assert!(!engine.holds.is_empty(), "another engine");
 
-        engine.direct_slugs(true, cancel).await.unwrap();
+        // A mark that cannot be removed is still open.
+        let endpoint = hex::encode(Sha256::digest(engine.endpoint.given.as_bytes()));
+        let mark = dir.path().join(endpoint).join("id-0");
+        std::fs::remove_file(&mark).unwrap();
+        std::fs::create_dir(&mark).unwrap();
+        let found = engine.direct_slugs(true, cancel.clone()).await.unwrap();
+        assert_eq!(found.left.len(), 1, "{found:?}");
+        assert!(found.left[0].contains("remove"), "{found:?}");
+        std::fs::remove_dir(&mark).unwrap();
+        std::fs::write(&mark, b"").unwrap();
+
+        let found = engine.direct_slugs(true, cancel).await.unwrap();
+        assert_eq!(found, DirectServices::default());
         assert!(engine.holds.is_empty());
     }
 
@@ -5958,7 +6110,7 @@ mod tests {
         {
             let mut g = state.lock().unwrap();
             g.containers.get_mut("proxied").unwrap()["Labels"]["cashpilot.proxy"] = json!("7");
-            g.containers.get_mut("foreign").unwrap()["Labels"] = json!({});
+            g.containers.get_mut("foreign").unwrap()["Labels"] = json!({ "owner": "other" });
         }
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
@@ -5970,14 +6122,20 @@ mod tests {
             gated: false,
             stop_timeout_secs: 1,
             mark_stopped: &quiet,
+            step: HoldStep::Policy,
         };
         let cancel = CancellationToken::new();
-        let slugs = engine.direct_slugs(true, cancel.clone()).await.unwrap();
-        assert_eq!(slugs.keys().collect::<Vec<_>>(), ["other", "sia-hostd"]);
-        engine
-            .settle_direct(&held, "sia-hostd", hold, cancel)
-            .await
-            .unwrap();
+        let found = engine.direct_slugs(true, cancel.clone()).await.unwrap();
+        let slugs: Vec<_> = found.slugs.keys().collect();
+        assert_eq!(slugs, ["other", "sia-hostd"]);
+        assert!(found.left.is_empty(), "{found:?}");
+        for step in [HoldStep::Policy, HoldStep::Stop] {
+            let hold = DirectHold { step, ..hold };
+            engine
+                .settle_direct(&held, "sia-hostd", hold, cancel.clone())
+                .await
+                .unwrap();
+        }
         assert_eq!(requests_with(&state, "POST"), 0);
     }
 

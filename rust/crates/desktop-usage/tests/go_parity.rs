@@ -197,7 +197,7 @@ impl ContainerRuntime for StatsRuntime {
         &self,
         all: bool,
         cancel: CancellationToken,
-    ) -> BoxFuture<'_, Result<BTreeMap<String, bool>, ContainerError>> {
+    ) -> BoxFuture<'_, Result<cashpilot_desktop_app::DirectServices, ContainerError>> {
         self.inner.direct_slugs(all, cancel)
     }
     fn settle_direct<'a>(

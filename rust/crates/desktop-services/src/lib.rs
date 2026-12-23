@@ -37,8 +37,9 @@ pub use preflight::{
 
 use cashpilot_catalog::Catalog;
 use cashpilot_desktop_app::{
-    ContainerError, DeploySpec, DeploymentRecord, DesktopApp, DirectHold, FenceNetwork, MountSpec,
-    NOT_ON_NETWORK, RemovalPlan, RemoveOptions, SlugLocker, StartGate, StopNote,
+    ContainerError, DeploySpec, DeploymentRecord, DesktopApp, DirectHold, DirectSettled,
+    FenceNetwork, HoldStep, MountSpec, NOT_ON_NETWORK, RemovalPlan, RemoveOptions, SlugLocker,
+    StartGate, StopNote,
 };
 use cashpilot_desktop_runtime::config::{ImageUpdates, load_config};
 use cashpilot_docker_engine::{
@@ -754,59 +755,89 @@ impl ServiceManager {
         left
     }
 
+    /// The restart policies of all services first, then the stops, at most four services at a
+    /// time: a slow one holds up only the stops behind it.
     async fn hold_direct_pass(&self) -> Vec<String> {
-        let engines = self.app.engines();
-        let cancel = self.app.cancellation_token();
         // One that cannot be read counts as one that may refuse.
         let any = !matches!(self.app.proxied_only(), Ok(false));
         let routed = self.app.routed_services();
         let all = any || !matches!(&routed, Ok(slugs) if slugs.is_empty());
-        let slugs = match engines.runtime.direct_slugs(all, cancel.clone()).await {
-            Ok(slugs) => slugs,
+        let runtime = &self.app.engines().runtime;
+        let cancel = self.app.cancellation_token();
+        let found = match runtime.direct_slugs(all, cancel).await {
+            Ok(found) => found,
             Err(e) => return vec![format!("Docker ({e})")],
         };
+        let left = std::sync::Mutex::new(found.left);
+        let mut up = Vec::new();
+        for (slug, marked) in found.slugs {
+            if !any && !marked && matches!(&routed, Ok(slugs) if !slugs.contains(&slug)) {
+                continue;
+            }
+            if self.hold_step(&slug, HoldStep::Policy, &left).await {
+                up.push(slug);
+            }
+        }
+        let up = std::sync::Mutex::new(up.into_iter());
+        let next = || up.lock().ok()?.next();
+        let stops = async || {
+            while let Some(slug) = next() {
+                self.hold_step(&slug, HoldStep::Stop, &left).await;
+            }
+        };
+        tokio::join!(stops(), stops(), stops(), stops());
+        left.into_inner().unwrap_or_default()
+    }
+
+    /// One step of a pass for `slug`, under its lock: a pass that waited goes by the newest
+    /// setting, and copies of one service stop one after the other. What it cannot settle goes
+    /// into `left`. Answers whether something has to be stopped.
+    async fn hold_step(
+        &self,
+        slug: &str,
+        step: HoldStep,
+        left: &std::sync::Mutex<Vec<String>>,
+    ) -> bool {
+        let engines = self.app.engines();
         let mark_stopped = |name: &str, stopped: bool| {
             let told = engines.lan_fence.mark_stopped(name, stopped);
             told.map_err(|e| e.to_string())
         };
-        let mut left = Vec::new();
-        for (slug, marked) in slugs {
-            if !any && !marked && matches!(&routed, Ok(slugs) if !slugs.contains(&slug)) {
-                continue;
+        let done = match self.locker.try_lock(slug) {
+            Ok((held, _guard)) => {
+                let hold = DirectHold {
+                    direct: self.app.as_ref(),
+                    gated: self.is_gated(slug, &BTreeMap::new()),
+                    stop_timeout_secs: self.stop_timeout_for(slug),
+                    mark_stopped: &mark_stopped,
+                    step,
+                };
+                let cancel = self.app.cancellation_token();
+                engines
+                    .runtime
+                    .settle_direct(&held, slug, hold, cancel)
+                    .await
             }
-            // Read under the service's lock: a pass that waited goes by the newest setting.
-            let (held, _guard) = match self.locker.try_lock(&slug) {
-                Ok(held) => held,
-                Err(e) => {
-                    left.push(format!("{slug} ({e})"));
-                    continue;
+            Err(e) => Err(e),
+        };
+        let done = done.unwrap_or_else(|e| DirectSettled {
+            left: vec![format!("{slug} ({e})")],
+            ..DirectSettled::default()
+        });
+        for (instance, why) in done.stopped {
+            if instance == 1 {
+                let _ = lifecycle::update_deployment_status(&self.app, slug, "stopped");
+            }
+            lifecycle::record_runtime_event(&self.app, slug, "stopped", &why);
+        }
+        if let Ok(mut left) = left.lock() {
+            for one in done.left {
+                if !left.contains(&one) {
+                    left.push(one);
                 }
-            };
-            let hold = DirectHold {
-                direct: self.app.as_ref(),
-                gated: self.is_gated(&slug, &BTreeMap::new()),
-                stop_timeout_secs: self.stop_timeout_for(&slug),
-                mark_stopped: &mark_stopped,
-            };
-            let done = engines
-                .runtime
-                .settle_direct(&held, &slug, hold, cancel.clone())
-                .await;
-            match done {
-                Ok(done) => {
-                    left.extend(done.left);
-                    for (instance, why) in done.stopped {
-                        if instance == 1 {
-                            let _ =
-                                lifecycle::update_deployment_status(&self.app, &slug, "stopped");
-                        }
-                        lifecycle::record_runtime_event(&self.app, &slug, "stopped", &why);
-                    }
-                }
-                Err(e) => left.push(format!("{slug} ({e})")),
             }
         }
-        left
+        done.up
     }
 
     /// Start (or, with `restart`, restart) copy `instance` of `slug` for the user. Returns the
@@ -3942,7 +3973,7 @@ requirements:
             &self,
             all: bool,
             cancel: CancellationToken,
-        ) -> BoxFuture<'_, Result<BTreeMap<String, bool>, ContainerError>> {
+        ) -> BoxFuture<'_, Result<ct::DirectServices, ContainerError>> {
             self.inner.direct_slugs(all, cancel)
         }
         fn settle_direct<'a>(
@@ -4302,6 +4333,119 @@ requirements:
         }
     }
 
+    /// What Docker did not describe in the first list of a pass is still named when its later
+    /// lists are whole.
+    #[tokio::test]
+    async fn what_a_pass_could_not_see_stays_named() {
+        let h = hold_harness().await;
+        proxied_only(&h, true).await;
+        let one = "id-9 (Docker did not say its service)";
+        h.runtime.set_undescribed(&[one]);
+        assert_eq!(h.mgr.hold_direct().await, [one]);
+        assert_eq!(h.runtime.held_policies().len(), 3, "the rest is done");
+        assert!(unsettled_bell(&h).await.unwrap().contains(one));
+    }
+
+    /// Adds direct containers of six more services to the harness, `s0` to `s5`, which run.
+    async fn six_more(h: &TestHarness) {
+        for n in 0..6 {
+            let slug = format!("s{n}");
+            let (held, _g) = h.mgr.locker.try_lock(&slug).unwrap();
+            let mut spec = DeploySpec::default();
+            spec.slug = slug;
+            spec.image = "example/image:1".to_owned();
+            let cancel = tokio_util::sync::CancellationToken::new();
+            h.runtime
+                .deploy(
+                    &held,
+                    &spec,
+                    cashpilot_desktop_app::open_gate(),
+                    &|_| {},
+                    cancel,
+                )
+                .await
+                .unwrap();
+        }
+    }
+
+    /// No restart policy waits for a stop. At most four services stop at a time. One stop that
+    /// hangs or fails does not end the others, and what is not stopped is named.
+    #[tokio::test]
+    async fn a_hold_changes_every_policy_before_the_first_stop() {
+        let h = hold_harness().await;
+        six_more(&h).await;
+        proxied_only(&h, true).await;
+        let runtime = Arc::clone(&h.runtime);
+        // How many stops run now, and the most there were.
+        let running = Arc::new(std::sync::Mutex::new((0, 0)));
+        let (count, release) = (Arc::clone(&running), Arc::new(tokio::sync::Notify::new()));
+        let done = Arc::clone(&release);
+        h.runtime.set_before_gate(move |call| {
+            let (runtime, running) = (Arc::clone(&runtime), Arc::clone(&running));
+            let release = Arc::clone(&release);
+            Box::pin(async move {
+                if !call.starts_with("stop_direct:") {
+                    return;
+                }
+                assert_eq!(runtime.held_policies().len(), 9, "{call}");
+                {
+                    let mut n = running.lock().unwrap();
+                    n.0 += 1;
+                    n.1 = n.1.max(n.0);
+                }
+                if call == "stop_direct:honeygain" {
+                    release.notified().await;
+                } else {
+                    for _ in 0..20 {
+                        tokio::task::yield_now().await;
+                    }
+                }
+                running.lock().unwrap().0 -= 1;
+            })
+        });
+        let others = async {
+            let stops = |c: &&String| c.starts_with("stop_direct:");
+            for _ in 0..10_000 {
+                if h.runtime.calls().iter().filter(stops).count() == 7 {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+            done.notify_one();
+        };
+        let (left, ()) = tokio::join!(h.mgr.hold_direct(), others);
+        assert!(left.is_empty(), "{left:?}");
+        assert_eq!(count.lock().unwrap().1, 4);
+        for slug in ["honeygain", "mysterium", "s0", "s5"] {
+            assert!(!stops_recorded(&h, slug).is_empty(), "{slug}");
+        }
+    }
+
+    /// The app ends while the stops run: so does the pass, and every stop that it did not see
+    /// through is named.
+    #[tokio::test]
+    async fn a_hold_that_the_app_exit_ends_names_what_it_did_not_stop() {
+        let h = hold_harness().await;
+        six_more(&h).await;
+        proxied_only(&h, true).await;
+        let app = Arc::clone(&h.app);
+        h.runtime.set_before_gate(move |call| {
+            let app = Arc::clone(&app);
+            Box::pin(async move {
+                if call == "stop_direct:s2" {
+                    app.cancel();
+                }
+            })
+        });
+        let left = h.mgr.hold_direct().await;
+        for n in 3..6 {
+            let slug = format!("s{n}");
+            let named = left.iter().any(|l| l.starts_with(&slug));
+            assert_eq!(named, stops_recorded(&h, &slug).is_empty(), "{left:?}");
+        }
+        assert!(!left.is_empty(), "{left:?}");
+    }
+
     /// A setting that cannot be read stops nothing and gives nothing back.
     #[tokio::test]
     async fn a_hold_without_a_readable_setting_changes_nothing() {
@@ -4349,9 +4493,16 @@ requirements:
             "direct_slugs",
             "settle_direct:honeygain",
             "settle_direct:mysterium",
+            "stop_direct:honeygain",
         ];
-        assert_eq!(calls[..3], one);
-        assert_eq!(calls[3..5], one[..2], "{calls:?}");
+        // The second one finds the switch off and no policy left to give back.
+        assert_eq!(calls, one);
+        for slug in ["honeygain", "mysterium"] {
+            assert!(
+                stops_recorded(&h, slug).is_empty(),
+                "allowed before its stop"
+            );
+        }
         assert!(h.runtime.held_policies().is_empty());
         assert_eq!(unsettled_bell(&h).await, None);
     }

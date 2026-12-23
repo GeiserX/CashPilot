@@ -21,8 +21,9 @@ use crate::wallet::{
 use bytes::Bytes;
 use cashpilot_desktop_app::{
     ContainerDetails, ContainerError, ContainerEvent, ContainerInfo, ContainerStats, DataMount,
-    DeploySpec, DirectHold, DirectSettled, MarkStopped, MountSpec, NOT_ON_NETWORK, RemovalPlan,
-    RemoveOptions, RouteError, StartGate, StopNote, unproven_replacement,
+    DeploySpec, DirectHold, DirectServices, DirectSettled, HoldStep, MarkStopped, MountSpec,
+    NOT_ON_NETWORK, RemovalPlan, RemoveOptions, RouteError, StartGate, StopNote, stopped_by_user,
+    unproven_replacement,
 };
 use http::{Method, StatusCode};
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
@@ -516,11 +517,12 @@ async fn list_direct(session: &EngineSession) -> Result<Vec<ApiContainerSummary>
     Ok(list_direct_checked(session).await?.0)
 }
 
-/// [`list_direct`], and whether Docker described every container of its answer. The filter
-/// is by label, so each one has labels, and each has an ID and a name.
+/// [`list_direct`], and the ones of its answer that Docker did not describe, each with what is
+/// missing. The filter is by label, so each one has labels, and a direct one has an ID, a name
+/// and a service.
 async fn list_direct_checked(
     session: &EngineSession,
-) -> Result<(Vec<ApiContainerSummary>, bool), ContainerError> {
+) -> Result<(Vec<ApiContainerSummary>, Vec<String>), ContainerError> {
     let filters = json!({
         "label": [
             format!("{LABEL_MANAGED}=true"),
@@ -537,14 +539,35 @@ async fn list_direct_checked(
     let items: Vec<ApiContainerSummary> = serde_json::from_slice(&resp.body)
         .map_err(|e| ContainerError::Failed(format!("invalid container list JSON: {e}")))?;
 
-    let complete = !items
+    let direct =
+        |c: &ApiContainerSummary| is_desktop_container(&c.labels) && !is_proxied(&c.labels);
+    let unclear = items
         .iter()
-        .any(|item| item.id.is_empty() || item.names.is_empty() || item.labels.is_empty());
-    let direct = items
-        .into_iter()
-        .filter(|item| is_desktop_container(&item.labels) && !is_proxied(&item.labels))
+        .filter(|item| item.labels.is_empty() || direct(item))
+        .filter_map(not_described)
         .collect();
-    Ok((direct, complete))
+    Ok((items.into_iter().filter(direct).collect(), unclear))
+}
+
+/// What Docker's list leaves out about a container, after the best name there is for it.
+fn not_described(item: &ApiContainerSummary) -> Option<String> {
+    let name = summary_name(&item.names);
+    let service = item.labels.get(LABEL_SERVICE).map_or("", String::as_str);
+    let missing = if item.id.is_empty() {
+        "its ID"
+    } else if name.is_empty() {
+        "its name"
+    } else if item.labels.is_empty() {
+        "its labels"
+    } else if service.is_empty() {
+        "its service"
+    } else {
+        return None;
+    };
+    let known = [name.as_str(), service, item.id.as_str()];
+    let known = known.into_iter().find(|s| !s.is_empty());
+    let known = known.unwrap_or("a container");
+    Some(format!("{known} (Docker did not say {missing})"))
 }
 
 #[derive(Debug, Deserialize)]
@@ -578,6 +601,9 @@ pub(crate) struct ApiInspectState {
     pub(crate) running: Option<bool>,
     #[serde(default, rename = "Restarting")]
     pub(crate) restarting: bool,
+    /// Why its last start failed.
+    #[serde(default, rename = "Error")]
+    error: String,
     #[serde(default, rename = "Health")]
     pub(crate) health: Option<ApiInspectHealth>,
 }
@@ -2795,7 +2821,8 @@ pub async fn start_managed_container(
     let (name, raw) = managed_direct(session, slug, instance, gate.container).await?;
     start_direct(session, gate, slug, &name, &raw.id, Some(&raw)).await?;
     // The user wants it up: an earlier stop of it has nobody to be told any more.
-    marks.told(&raw.id);
+    // A note that stays keeps a gated one down after a crash, and the next pass reports it.
+    let _ = marks.told(&raw.id);
     Ok(())
 }
 
@@ -2880,7 +2907,8 @@ pub async fn restart_managed_container(
     )
     .await?;
     check_started(&resp, &format!("restart {name}"))?;
-    marks.told(&raw.id);
+    // A note that stays keeps a gated one down after a crash, and the next pass reports it.
+    let _ = marks.told(&raw.id);
     Ok(())
 }
 
@@ -2891,18 +2919,21 @@ pub async fn restart_managed_container(
 pub async fn direct_slugs(
     session: &EngineSession,
     marks: &HoldMarks,
-) -> Result<BTreeMap<String, bool>, ContainerError> {
-    let (items, complete) = list_direct_checked(session).await?;
+) -> Result<DirectServices, ContainerError> {
+    let (items, mut left) = list_direct_checked(session).await?;
+    let complete = left.is_empty();
     let marked = marks.all().ok();
     for id in marked.iter().flatten() {
-        if complete
-            && !items.iter().any(|item| item.id == *id)
-            && matches!(
-                inspect_raw(session, id).await,
-                Err(ContainerError::NotFound(_))
-            )
-        {
-            marks.forget(id);
+        if !complete || items.iter().any(|item| item.id == *id) {
+            continue;
+        }
+        let gone = match inspect_raw(session, id).await {
+            Err(ContainerError::NotFound(_)) => marks.forget(id),
+            Err(e) => Err(reason_of(&e)),
+            Ok(_) => Err("Docker does not list it".to_owned()),
+        };
+        if let Err(why) = gone {
+            left.push(format!("{id} ({why})"));
         }
     }
     let mut slugs = BTreeMap::new();
@@ -2912,14 +2943,7 @@ pub async fn direct_slugs(
                 marked.as_ref().is_none_or(|ids| ids.contains(&item.id));
         }
     }
-    if !complete && slugs.is_empty() {
-        return Err(incomplete_list());
-    }
-    Ok(slugs)
-}
-
-fn incomplete_list() -> ContainerError {
-    ContainerError::Failed("Docker did not describe every container in its list".to_owned())
+    Ok(DirectServices { slugs, left })
 }
 
 /// [`cashpilot_desktop_app::ContainerRuntime::settle_direct`] on a session. One container
@@ -2930,20 +2954,55 @@ pub async fn settle_direct(
     hold: DirectHold<'_>,
     marks: &HoldMarks,
 ) -> Result<DirectSettled, ContainerError> {
-    let mut done = DirectSettled::default();
-    let (items, complete) = list_direct_checked(session).await?;
-    if !complete {
-        done.left
-            .push(format!("{slug} ({})", reason_of(&incomplete_list())));
-    }
+    let (items, left) = list_direct_checked(session).await?;
+    let mut done = DirectSettled {
+        left,
+        ..DirectSettled::default()
+    };
     for item in items {
-        if item.labels.get(LABEL_SERVICE).map(String::as_str) != Some(slug) {
+        // One without an ID is named above, and there is nothing to ask Docker with.
+        if item.labels.get(LABEL_SERVICE).map(String::as_str) != Some(slug) || item.id.is_empty() {
             continue;
         }
-        let name = summary_name(&item.names);
+        let c = match inspect_raw(session, &item.id).await {
+            Err(ContainerError::NotFound(_)) => continue,
+            c => c,
+        };
+        let mut name = summary_name(&item.names);
+        if let Ok(c) = &c
+            && name.is_empty()
+        {
+            name = c.name.trim_start_matches('/').to_owned();
+        }
         let mut stopped = None;
-        if let Err(e) = settle_one(session, slug, &name, &item, hold, marks, &mut stopped).await {
-            done.left.push(format!("{name} ({})", reason_of(&e)));
+        let settled = match c {
+            Err(e) => {
+                done.up = true;
+                Err(e)
+            }
+            Ok(_) if name.is_empty() => Err(ContainerError::Failed(
+                "Docker did not say its name".to_owned(),
+            )),
+            Ok(c) => {
+                let one = HeldOne {
+                    slug,
+                    name: &name,
+                    id: &item.id,
+                    up: up_now(&c, &item),
+                    gated: hold.gated || labelled_gated(&c.config.labels),
+                    c: &c,
+                    hold,
+                    marks,
+                };
+                match hold.step {
+                    HoldStep::Policy => hold_policy(session, &one, &mut done.up).await,
+                    HoldStep::Stop => stop_refused(session, &one, &mut stopped).await,
+                }
+            }
+        };
+        if let Err(e) = settled {
+            let known = if name.is_empty() { &item.id } else { &name };
+            done.left.push(format!("{known} ({})", reason_of(&e)));
         }
         if let Some(why) = stopped {
             done.stopped.push((instance_of(&item.labels), why));
@@ -2952,47 +3011,63 @@ pub async fn settle_direct(
     Ok(done)
 }
 
-/// Settle one direct container. `stopped` gets the reason when it was stopped now, also when
-/// something else about it is not settled. What Docker does not say is an error, never taken
-/// for "down" or for "no": the rest is done, and the next pass tries again.
-async fn settle_one(
+/// One direct container that a hold looks at.
+struct HeldOne<'a> {
+    slug: &'a str,
+    name: &'a str,
+    id: &'a str,
+    /// See [`up_now`].
+    up: Option<bool>,
+    /// It runs only behind the fence.
+    gated: bool,
+    c: &'a ApiInspectResponse,
+    hold: DirectHold<'a>,
+    marks: &'a HoldMarks,
+}
+
+/// Whether the container is up, `None` when that is not known. A list that says it runs is
+/// enough to stop it. That it is down only a look at it says.
+fn up_now(c: &ApiInspectResponse, listed: &ApiContainerSummary) -> Option<bool> {
+    let listed = ApiInspectState {
+        status: listed.state.clone(),
+        ..ApiInspectState::default()
+    };
+    c.state.up().or_else(|| listed.up())
+}
+
+fn unknown_if_up() -> ContainerError {
+    ContainerError::Failed("Docker did not say whether it runs".to_owned())
+}
+
+/// The first step for one direct container: its restart policy, and what the guard has to know.
+/// `to_stop` is set when it has to be stopped, or may have to be. What Docker does not say is an
+/// error, never taken for "down" or for "no": the rest is done, and the next pass tries again.
+async fn hold_policy(
     session: &EngineSession,
-    slug: &str,
-    name: &str,
-    listed: &ApiContainerSummary,
-    hold: DirectHold<'_>,
-    marks: &HoldMarks,
-    stopped: &mut Option<String>,
+    one: &HeldOne<'_>,
+    to_stop: &mut bool,
 ) -> Result<(), ContainerError> {
-    let id = listed.id.as_str();
-    let c = match inspect_raw(session, id).await {
-        Ok(c) => c,
-        Err(ContainerError::NotFound(_)) => return Ok(()),
-        Err(e) => return Err(e),
-    };
-    let listed_up = || {
-        let state = ApiInspectState {
-            status: listed.state.clone(),
-            running: Some(false),
-            ..ApiInspectState::default()
-        };
-        state.up()
-    };
-    let up = c.state.up().or_else(listed_up);
-    let gated = hold.gated || labelled_gated(&c.config.labels);
+    let HeldOne {
+        slug,
+        name,
+        id,
+        up,
+        gated,
+        c,
+        hold,
+        marks,
+    } = *one;
     // A stop that the guard could not be told about is told now, unless it was started since.
     let told = match up {
         Some(false) if gated && marks.is_untold(id) => (hold.mark_stopped)(name, true).map(|_| ()),
         Some(_) => Ok(()),
-        None => Err("Docker did not say whether it runs".to_owned()),
+        None => Err(reason_of(&unknown_if_up())),
     };
-    if told.is_ok() {
-        marks.told(id);
-    }
-    let told = told.map_err(ContainerError::Failed);
+    let told = told
+        .and_then(|()| marks.told(id))
+        .map_err(ContainerError::Failed);
 
-    let ask = || hold.direct.direct_start_allowed(slug, None);
-    match ask() {
+    match hold.direct.direct_start_allowed(slug, None) {
         Ok(()) => {
             let marked = marks.policy.all().map_err(ContainerError::Failed)?;
             if marked.contains(id) {
@@ -3007,28 +3082,42 @@ async fn settle_one(
         Err(e) if e.is_unknown() => return Err(ContainerError::Refused(e)),
         Err(_) => {}
     }
-    let policy = async {
-        if c.host_config.policy()? == "no" {
-            return Ok(());
+    *to_stop |= up != Some(false);
+    if c.host_config.policy()? != "no" {
+        // With the policy goes the only sign that the user stopped it.
+        if gated && stopped_by_user(up, &c.state.error) {
+            (hold.mark_stopped)(name, true).map_err(ContainerError::Failed)?;
         }
         // The mark first: a change that nobody noted could not be given back.
         marks.policy.mark(id).map_err(ContainerError::Failed)?;
-        set_restart_policy(session, id, "no").await
+        let now = set_restart_policy(session, id, "no").await?;
+        // It can have been started since the first look.
+        *to_stop |= now.state.up() != Some(false);
     }
-    .await;
-    // What is up stops, also when Docker refused the change.
-    if up == Some(true) {
-        match ask() {
-            Ok(()) => return policy,
-            Err(e) if e.is_unknown() => return Err(ContainerError::Refused(e)),
-            Err(why) => {
-                let told = stop_held(session, name, id, gated, hold, marks).await?;
-                *stopped = Some(why.to_string());
-                return policy.and(told);
-            }
+    told
+}
+
+/// The second step for one direct container: stop it if it is up and still refused. `stopped`
+/// gets the reason, also when the guard could not be told.
+async fn stop_refused(
+    session: &EngineSession,
+    one: &HeldOne<'_>,
+    stopped: &mut Option<String>,
+) -> Result<(), ContainerError> {
+    match one.up {
+        Some(false) => return Ok(()),
+        None => return Err(unknown_if_up()),
+        Some(true) => {}
+    }
+    match one.hold.direct.direct_start_allowed(one.slug, None) {
+        Ok(()) => Ok(()),
+        Err(e) if e.is_unknown() => Err(ContainerError::Refused(e)),
+        Err(why) => {
+            let told = stop_held(session, one.name, one.id, one.gated, one.hold, one.marks).await?;
+            *stopped = Some(why.to_string());
+            told
         }
     }
-    policy.and(told)
 }
 
 /// Stop the container `id`. The guard is told before that one it starts by itself stops; when
@@ -3063,11 +3152,12 @@ async fn stop_held(
 }
 
 /// Change the restart policy, and read it back: the change counts only when Docker shows it.
+/// Returns that look.
 async fn set_restart_policy(
     session: &EngineSession,
     id: &str,
     policy: &str,
-) -> Result<(), ContainerError> {
+) -> Result<ApiInspectResponse, ContainerError> {
     let payload = serde_json::to_vec(&json!({ "RestartPolicy": { "Name": policy } }))
         .map_err(|e| ContainerError::Failed(format!("serialize update payload: {e}")))?;
     let resp = session
@@ -3087,7 +3177,7 @@ async fn set_restart_policy(
             "Docker did not change its restart policy".to_owned(),
         ));
     }
-    Ok(())
+    Ok(now)
 }
 
 pub async fn remove_volume(

@@ -259,9 +259,9 @@ impl HoldMarks {
     }
 
     /// The guard knows by now, or the container was started since.
-    pub(crate) fn told(&self, id: &str) {
-        let _ = self.unsaved.clear(id);
-        let _ = self.untold.clear(id);
+    pub(crate) fn told(&self, id: &str) -> Result<(), String> {
+        self.unsaved.clear(id)?;
+        self.untold.clear(id)
     }
 
     /// The containers that are stopped without the guard knowing.
@@ -278,9 +278,9 @@ impl HoldMarks {
     }
 
     /// Drop the marks of the container `id`, which is gone.
-    pub(crate) fn forget(&self, id: &str) {
-        let _ = self.policy.clear(id);
-        self.told(id);
+    pub(crate) fn forget(&self, id: &str) -> Result<(), String> {
+        self.policy.clear(id)?;
+        self.told(id)
     }
 }
 

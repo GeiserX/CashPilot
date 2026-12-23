@@ -413,13 +413,9 @@ impl<D: Docker> GatedStarts<D> {
             return Ok(());
         }
         // Go State.Running is true for a paused or restarting container too.
-        let down = match got.state.as_deref() {
-            None => true,
-            Some(s) => {
-                !matches!(s, "running" | "paused" | "restarting") && got.state_error.is_empty()
-            }
-        };
-        if down {
+        let state = got.state.as_deref();
+        let up = state.map(|s| matches!(s, "running" | "paused" | "restarting"));
+        if cashpilot_desktop_app::stopped_by_user(up, &got.state_error) {
             self.stopped.mark(name, true)?;
         }
         bounded(self.docker.disable_restart(id))
