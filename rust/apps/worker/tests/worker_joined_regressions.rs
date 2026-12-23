@@ -874,6 +874,7 @@ async fn serve_shutdown_waits_for_active_cleanup_task_before_exiting() {
     tokio::time::sleep(Duration::from_millis(30)).await;
 
     // Send SIGTERM to the worker while the detached cleanup task (unpause) is still pending.
+    let term_sent = std::time::Instant::now();
     let _ = std::process::Command::new("kill")
         .args(["-TERM", &child.id().to_string()])
         .status();
@@ -882,9 +883,14 @@ async fn serve_shutdown_waits_for_active_cleanup_task_before_exiting() {
         .await
         .unwrap()
         .unwrap();
+    let shutdown_elapsed = term_sent.elapsed();
     assert!(
         status.success(),
         "worker serve must exit cleanly on SIGTERM"
+    );
+    assert!(
+        shutdown_elapsed >= Duration::from_millis(200),
+        "worker serve exited in {shutdown_elapsed:?} before the 300ms unpause cleanup finished"
     );
     assert!(
         fake.lock().unwrap().unpaused_ids.contains(&cid),
