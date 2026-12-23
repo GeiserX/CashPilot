@@ -756,11 +756,19 @@ async fn proxied_inventory_status(state: &WorkerState, docker_ok: bool) -> (Valu
         }
     }
     if let Ok(entries) = fs::read_dir(&state.data_dir) {
-        for entry in entries.flatten() {
+        for entry in entries {
+            let Ok(entry) = entry else {
+                return (Value::Null, false);
+            };
             let name = entry.file_name();
             let s = name.to_string_lossy();
             if s.starts_with(".proxied_move") || s.starts_with(".move-") || s == ".proxied_held" {
-                return (Value::Null, false);
+                let Ok(content) = fs::read_to_string(entry.path()) else {
+                    return (Value::Null, false);
+                };
+                if content.lines().any(|line| !line.trim().is_empty()) {
+                    return (Value::Null, false);
+                }
             }
         }
     } else if state.data_dir.exists() {
