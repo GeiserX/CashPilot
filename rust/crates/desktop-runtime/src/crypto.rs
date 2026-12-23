@@ -237,7 +237,7 @@ impl fmt::Debug for NativeRegistry {
 
 /// One entry in `<appDir>/native/state.json` matching Go `nativeRegistryEntry`.
 /// Never derives `Debug` because `env` may contain earner credentials.
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeRegistryEntry {
     #[serde(default)]
