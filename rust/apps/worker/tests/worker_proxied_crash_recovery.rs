@@ -58,6 +58,7 @@ struct FakeContainer {
     secret_files: BTreeMap<String, String>,
     ready_json: Option<String>,
     tripped: bool,
+    network_ips: BTreeMap<String, String>,
 }
 
 #[derive(Default)]
@@ -71,11 +72,15 @@ struct FakeDockerUnix {
     ops: u64,
     fault_at: u64,
     fault_mode: u8,
+    fault_fired: bool,
     oplog: Vec<String>,
     violations: Vec<String>,
     volumes_deleted: Vec<String>,
     fail_inspect_names: HashSet<String>,
     delay_start_ms: u64,
+    data_dir: Option<PathBuf>,
+    initial_earner_ids: HashSet<String>,
+    protected_anon_vols: HashSet<String>,
 }
 
 impl FakeDockerUnix {
@@ -121,7 +126,11 @@ impl FakeDockerUnix {
                 "ExitCode": c.exit_code,
                 "StartedAt": c.started_at,
             },
-            "NetworkSettings": {"Networks": {}}
+            "NetworkSettings": {
+                "Networks": c.network_ips.iter().map(|(k, ip)| {
+                    (k.clone(), json!({"IPAddress": ip}))
+                }).collect::<serde_json::Map<String, Value>>()
+            }
         })
     }
 
@@ -137,7 +146,7 @@ impl FakeDockerUnix {
 }
 
 type SharedFake = Arc<Mutex<FakeDockerUnix>>;
-type FaultState = (SharedFake, Arc<AtomicBool>);
+type FaultState = (SharedFake, Arc<AtomicBool>, Arc<tokio::sync::Notify>);
 
 fn check_start_invariants(g: &mut FakeDockerUnix, cid: &str) -> Result<(), String> {
     let c = &g.containers[cid];
@@ -190,7 +199,7 @@ fn check_start_invariants(g: &mut FakeDockerUnix, cid: &str) -> Result<(), Strin
 }
 
 async fn fault_middleware(
-    State((f, dead)): State<FaultState>,
+    State((f, dead, death_notify)): State<FaultState>,
     req: Request<Body>,
     next: axum::middleware::Next,
 ) -> Response {
@@ -206,6 +215,7 @@ async fn fault_middleware(
             g.ops += 1;
             g.oplog.push(format!("{method} {path}"));
             if g.fault_at > 0 && g.ops == g.fault_at {
+                g.fault_fired = true;
                 mode = g.fault_mode;
             }
         }
@@ -214,11 +224,13 @@ async fn fault_middleware(
         0 => next.run(req).await,
         1 => {
             dead.store(true, Ordering::SeqCst);
+            death_notify.notify_waiters();
             std::future::pending::<Response>().await
         }
         2 => {
             let _ = next.run(req).await;
             dead.store(true, Ordering::SeqCst);
+            death_notify.notify_waiters();
             std::future::pending::<Response>().await
         }
         3 => (
@@ -263,10 +275,11 @@ fn parse_tar_bytes(raw: &[u8]) -> BTreeMap<String, String> {
     out
 }
 
-async fn spawn_unix_docker(
+async fn spawn_unix_docker_with_notify(
     fake: SharedFake,
     sock_path: PathBuf,
     dead: Arc<AtomicBool>,
+    death_notify: Arc<tokio::sync::Notify>,
 ) -> (DockerClient, tokio::task::JoinHandle<()>) {
     let _ = std::fs::remove_file(&sock_path);
     let app = Router::new()
@@ -369,6 +382,12 @@ async fn spawn_unix_docker(
                             }
                         }
                     }
+                    let mut network_ips = BTreeMap::new();
+                    if let Some(nm) = host_config.get("NetworkMode").and_then(Value::as_str)
+                        && g.networks.contains_key(nm)
+                    {
+                        network_ips.insert(nm.to_owned(), "172.30.0.2".to_owned());
+                    }
                     g.by_name.insert(name.clone(), id.clone());
                     g.containers.insert(
                         id.clone(),
@@ -387,6 +406,7 @@ async fn spawn_unix_docker(
                             secret_files: BTreeMap::new(),
                             ready_json: None,
                             tripped: false,
+                            network_ips,
                         },
                     );
                     (StatusCode::CREATED, axum::Json(json!({"Id": id}))).into_response()
@@ -533,6 +553,57 @@ async fn spawn_unix_docker(
                     )
                         .into_response();
                 };
+                if g.initial_earner_ids.contains(&cid)
+                    && let Some(c) = g.containers.get(&cid)
+                {
+                    let svc = c.labels.get(LABEL_SERVICE).cloned();
+                    let pid = c.labels.get(LABEL_PROXY).cloned();
+                    let cname = c.name.clone();
+                    let canonical = cname
+                        .strip_suffix(REPLACED_SUFFIX)
+                        .or_else(|| cname.strip_suffix("-moving"))
+                        .unwrap_or(&cname)
+                        .to_owned();
+                    let replacement = g.containers.values().find(|o| {
+                        o.id != cid
+                            && o.name == canonical
+                            && o.labels.get(LABEL_SERVICE).cloned() == svc
+                            && o.labels.get(LABEL_PROXY).cloned() == pid
+                    });
+                    let committed = match (replacement, g.data_dir.as_ref()) {
+                        (Some(rep), Some(dd)) => {
+                            let created_set = markers::read_names(&markers::marker_path(
+                                dd,
+                                markers::CREATED_MARKER,
+                            ))
+                            .unwrap_or_default();
+                            let kept_set = markers::read_names(&markers::marker_path(
+                                dd,
+                                markers::KEPT_MARKER,
+                            ))
+                            .unwrap_or_default();
+                            let by_redeploy = created_set
+                                .contains(&markers::created_key(&canonical, &cid, &rep.id))
+                                && !kept_set.contains(&cid)
+                                && !markers::recorded_failed(dd, &canonical, &rep.id)
+                                    .unwrap_or(true);
+                            let by_move = markers::move_record(dd, &canonical)
+                                .map(|(_, _, clone_id, phase)| {
+                                    clone_id == rep.id
+                                        && matches!(phase.as_str(), "committed" | "original-removed")
+                                })
+                                .unwrap_or(false)
+                                || rep.status == "running";
+                            by_redeploy || by_move
+                        }
+                        _ => false,
+                    };
+                    if !committed {
+                        g.violations.push(format!(
+                            "old copy {cname} ({cid}) deleted while replacement was not committed"
+                        ));
+                    }
+                }
                 if let Some(c) = g.containers.remove(&cid) {
                     g.by_name.remove(&c.name);
                 }
@@ -681,7 +752,33 @@ async fn spawn_unix_docker(
                 axum::Json(json!({"Name": name})).into_response()
             })
             .delete(|State(f): State<SharedFake>, Path(name): Path<String>| async move {
-                f.lock().unwrap().volumes_deleted.push(name);
+                let mut g = f.lock().unwrap();
+                if g.protected_anon_vols.contains(&name) {
+                    // Check whether any good replacement container exists; deleting an unnamed
+                    // volume while its original copy was never committed is a data-loss violation.
+                    let still_mounted_by_only_good = g.containers.values().any(|c| {
+                        let mounts_it = c.mounts.iter().any(|m| {
+                            m.get("Name").and_then(Value::as_str) == Some(name.as_str())
+                        });
+                        if !mounts_it {
+                            return false;
+                        }
+                        let svc = c.labels.get(LABEL_SERVICE);
+                        let pid = c.labels.get(LABEL_PROXY);
+                        !g.containers.values().any(|o| {
+                            o.id != c.id
+                                && o.labels.get(LABEL_SERVICE) == svc
+                                && o.labels.get(LABEL_PROXY) == pid
+                                && o.status == "running"
+                        })
+                    });
+                    if still_mounted_by_only_good {
+                        g.violations.push(format!(
+                            "unnamed volume {name} deleted while its copy was the only good one"
+                        ));
+                    }
+                }
+                g.volumes_deleted.push(name);
                 StatusCode::NO_CONTENT
             }),
         )
@@ -730,10 +827,34 @@ async fn spawn_unix_docker(
         )
         .route(
             "/networks/{id}/connect",
-            post(|| async { StatusCode::OK }),
+            post(
+                |State(f): State<SharedFake>,
+                 Path(id): Path<String>,
+                 axum::Json(body): axum::Json<Value>| async move {
+                    let mut g = f.lock().unwrap();
+                    let net_name = g
+                        .networks
+                        .iter()
+                        .find(|(k, v)| {
+                            k.as_str() == id.as_str()
+                                || v.get("Id").and_then(Value::as_str) == Some(id.as_str())
+                        })
+                        .map(|(k, _)| k.clone())
+                        .unwrap_or(id);
+                    if let Some(cid) = body
+                        .get("Container")
+                        .and_then(Value::as_str)
+                        .and_then(|s| g.resolve_id(s))
+                        && let Some(c) = g.containers.get_mut(&cid)
+                    {
+                        c.network_ips.insert(net_name, "172.30.0.2".to_owned());
+                    }
+                    StatusCode::OK
+                },
+            ),
         )
         .layer(axum::middleware::from_fn_with_state(
-            (fake.clone(), dead),
+            (fake.clone(), dead, death_notify),
             fault_middleware,
         ))
         .with_state(fake);
@@ -744,6 +865,14 @@ async fn spawn_unix_docker(
     });
     let client = DockerClient::from_host(&format!("unix://{}", sock_path.display())).unwrap();
     (client, handle)
+}
+
+async fn spawn_unix_docker(
+    fake: SharedFake,
+    sock_path: PathBuf,
+    dead: Arc<AtomicBool>,
+) -> (DockerClient, tokio::task::JoinHandle<()>) {
+    spawn_unix_docker_with_notify(fake, sock_path, dead, Arc::new(tokio::sync::Notify::new())).await
 }
 
 fn make_worker_state(docker: DockerClient, data_dir: PathBuf) -> Arc<WorkerState> {
@@ -789,7 +918,7 @@ async fn send(app: &Router, method: Method, uri: &str, body: Option<Value>) -> (
 }
 
 // ---------------------------------------------------------------------------
-// B1: Heartbeat must NEVER deadlock when finishing a stale `-next` tunnel
+// Heartbeat must never deadlock when finishing a stale `-next` tunnel
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
@@ -872,7 +1001,7 @@ async fn stale_staged_tunnel_heartbeat_finishes_without_deadlock() {
 }
 
 // ---------------------------------------------------------------------------
-// B2 + Addition A: committed_aside, aside_is_copy, require_resolved_deploy
+// Redeploy settlement: committed_aside, aside_is_copy, require_resolved_deploy
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
@@ -1051,7 +1180,7 @@ async fn cut_off_redeploy_and_aside_rules_match_3x() {
 }
 
 // ---------------------------------------------------------------------------
-// B3: Backup `.old` tunnel moves copies into current tunnel without overwriting settings
+// Backup `.old` tunnel moves copies into current tunnel without overwriting settings
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
@@ -1177,19 +1306,18 @@ async fn replace_restarting_backup_tunnel_moves_copies_without_overwriting_newer
 }
 
 // ---------------------------------------------------------------------------
-// M1, M2, M3, M4, M5, M6, M7, M8, M9 regression tests
+// Heartbeat, gate sweep, watchdog, and resume-work rules
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-async fn majors_m2_m3_m4_m5_m6_m7_m8_m9_enforced() {
+async fn heartbeat_stops_earner_running_in_unproven_tunnel_run() {
     let dir = tempfile::tempdir().unwrap();
     let fake = Arc::new(Mutex::new(FakeDockerUnix::default()));
     let dead = Arc::new(AtomicBool::new(false));
     let (docker, srv) = spawn_unix_docker(fake.clone(), dir.path().join("docker.sock"), dead).await;
     let state = make_worker_state(docker, dir.path().to_path_buf());
 
-    // M2: Earner running in a tunnel run that has NOT written /run/ready -> stopped on heartbeat.
-    let (tid_m2, eid_m2) = {
+    let eid = {
         let mut g = fake.lock().unwrap();
         let tid = g.next_id();
         let eid = g.next_id();
@@ -1209,7 +1337,7 @@ async fn majors_m2_m3_m4_m5_m6_m7_m8_m9_enforced() {
                 created: "2026-01-01T00:00:00Z".into(),
                 labels: tl,
                 host_config: json!({"RestartPolicy": {"Name": "no"}}),
-                ready_json: None, // unproven run!
+                ready_json: None,
                 ..Default::default()
             },
         );
@@ -1224,26 +1352,34 @@ async fn majors_m2_m3_m4_m5_m6_m7_m8_m9_enforced() {
                 id: eid.clone(),
                 name: earner_name("honeygain", 31),
                 status: "running".into(),
-                started_at: "2026-12-23T19:00:01Z".into(), // started in unproven run!
+                started_at: "2026-12-23T19:00:01Z".into(),
                 created: "2026-01-01T00:00:00Z".into(),
                 labels: el,
                 host_config: json!({"NetworkMode": format!("container:{tid}")}),
                 ..Default::default()
             },
         );
-        (tid, eid)
+        eid
     };
     let _ = status::status_with_inventory(&state, false).await.unwrap();
     assert_eq!(
-        fake.lock().unwrap().containers[&eid_m2].status,
+        fake.lock().unwrap().containers[&eid].status,
         "exited",
-        "M2: earner running in unproven tunnel run must be stopped"
+        "earner running in unproven tunnel run must be stopped"
     );
-    let _ = tid_m2;
+    srv.abort();
+}
 
-    // M3: Failed first deploy earner (recorded in FAILED_MARKER, no aside) -> removed on heartbeat.
-    let ename_m3 = earner_name("earnapp", 32);
-    let eid_m3 = {
+#[tokio::test]
+async fn heartbeat_removes_failed_first_deploy_earner() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDockerUnix::default()));
+    let dead = Arc::new(AtomicBool::new(false));
+    let (docker, srv) = spawn_unix_docker(fake.clone(), dir.path().join("docker.sock"), dead).await;
+    let state = make_worker_state(docker, dir.path().to_path_buf());
+
+    let ename = earner_name("earnapp", 32);
+    let eid = {
         let mut g = fake.lock().unwrap();
         let tid = g.next_id();
         let eid = g.next_id();
@@ -1271,12 +1407,12 @@ async fn majors_m2_m3_m4_m5_m6_m7_m8_m9_enforced() {
         el.insert(LABEL_MANAGED.into(), "true".into());
         el.insert(LABEL_SERVICE.into(), "earnapp".into());
         el.insert(LABEL_PROXY.into(), "32".into());
-        g.by_name.insert(ename_m3.clone(), eid.clone());
+        g.by_name.insert(ename.clone(), eid.clone());
         g.containers.insert(
             eid.clone(),
             FakeContainer {
                 id: eid.clone(),
-                name: ename_m3.clone(),
+                name: ename.clone(),
                 status: "created".into(),
                 created: "2026-01-01T00:00:00Z".into(),
                 labels: el,
@@ -1286,23 +1422,32 @@ async fn majors_m2_m3_m4_m5_m6_m7_m8_m9_enforced() {
         );
         eid
     };
-    markers::record_created(&state.proxied, &state.data_dir, &ename_m3, "none", &eid_m3).unwrap();
+    markers::record_created(&state.proxied, &state.data_dir, &ename, "none", &eid).unwrap();
     markers::set_id(
         &state.proxied,
         &state.data_dir,
         markers::FAILED_MARKER,
-        &eid_m3,
+        &eid,
         true,
         true,
     )
     .unwrap();
     let _ = status::status_with_inventory(&state, false).await.unwrap();
     assert!(
-        !fake.lock().unwrap().containers.contains_key(&eid_m3),
-        "M3: failed first deploy earner must be removed on heartbeat"
+        !fake.lock().unwrap().containers.contains_key(&eid),
+        "failed first deploy earner must be removed on heartbeat"
     );
+    srv.abort();
+}
 
-    // M4: sweep_gates removes orphan gate (with ROLE_TUNNEL) and orphan network, but KEEPS live gate!
+#[tokio::test]
+async fn sweep_gates_removes_orphan_gate_and_network_while_keeping_live_gate() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDockerUnix::default()));
+    let dead = Arc::new(AtomicBool::new(false));
+    let (docker, srv) = spawn_unix_docker(fake.clone(), dir.path().join("docker.sock"), dead).await;
+    let state = make_worker_state(docker, dir.path().to_path_buf());
+
     let (live_gid, orphan_gid, orphan_net) = {
         let mut g = fake.lock().unwrap();
         let live_tid = g.next_id();
@@ -1331,7 +1476,7 @@ async fn majors_m2_m3_m4_m5_m6_m7_m8_m9_enforced() {
         );
         let mut lgl = BTreeMap::new();
         lgl.insert(LABEL_MANAGED.into(), "true".into());
-        lgl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into()); // real gates carry ROLE_TUNNEL!
+        lgl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
         lgl.insert(LABEL_GATE_OF.into(), live_tag.into());
         g.by_name.insert(gate_name(live_tag), live_gid.clone());
         g.containers.insert(
@@ -1380,21 +1525,47 @@ async fn majors_m2_m3_m4_m5_m6_m7_m8_m9_enforced() {
         let g = fake.lock().unwrap();
         assert!(
             g.containers.contains_key(&live_gid),
-            "M4: live gate must NOT be removed"
+            "live gate must NOT be removed"
         );
         assert!(
             !g.containers.contains_key(&orphan_gid),
-            "M4: orphan gate must be removed"
+            "orphan gate must be removed"
         );
         assert!(
             !g.networks.contains_key(&orphan_net),
-            "M4: orphan gate network must be removed"
+            "orphan gate network must be removed"
         );
     }
+    srv.abort();
+}
 
-    // M5: Unreadable gate counts as tripped (fail closed).
+#[tokio::test]
+async fn watchdog_treats_unreadable_gate_as_tripped() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDockerUnix::default()));
+    let dead = Arc::new(AtomicBool::new(false));
+    let (docker, srv) = spawn_unix_docker(fake.clone(), dir.path().join("docker.sock"), dead).await;
+    let state = make_worker_state(docker, dir.path().to_path_buf());
+
     {
         let mut g = fake.lock().unwrap();
+        let tid = g.next_id();
+        let mut ltl = BTreeMap::new();
+        ltl.insert(LABEL_MANAGED.into(), "true".into());
+        ltl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+        ltl.insert(LABEL_GATE.into(), "p40-live".into());
+        g.by_name.insert("cashpilot-tunnel-p40".into(), tid.clone());
+        g.containers.insert(
+            tid.clone(),
+            FakeContainer {
+                id: tid,
+                name: "cashpilot-tunnel-p40".into(),
+                status: "running".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: ltl,
+                ..Default::default()
+            },
+        );
         g.fail_inspect_names.insert(gate_name("p40-live"));
     }
     let live_tun = sidecar::get_container(&state, "cashpilot-tunnel-p40")
@@ -1403,10 +1574,19 @@ async fn majors_m2_m3_m4_m5_m6_m7_m8_m9_enforced() {
         .unwrap();
     assert!(
         watchdog::tripped(&state, Some(&live_tun)).await,
-        "M5: unreadable gate must fail closed as tripped"
+        "unreadable gate must fail closed as tripped"
     );
+    srv.abort();
+}
 
-    // M7: spawn_resume_proxied_work sweeps leftover test tunnels.
+#[tokio::test]
+async fn resume_proxied_work_sweeps_leftover_test_tunnels() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDockerUnix::default()));
+    let dead = Arc::new(AtomicBool::new(false));
+    let (docker, srv) = spawn_unix_docker(fake.clone(), dir.path().join("docker.sock"), dead).await;
+    let state = make_worker_state(docker, dir.path().to_path_buf());
+
     let test_tid = {
         let mut g = fake.lock().unwrap();
         let tid = g.next_id();
@@ -1441,11 +1621,20 @@ async fn majors_m2_m3_m4_m5_m6_m7_m8_m9_enforced() {
     }
     assert!(
         !fake.lock().unwrap().containers.contains_key(&test_tid),
-        "M7: resume work must sweep leftover test tunnels"
+        "resume work must sweep leftover test tunnels"
     );
+    srv.abort();
+}
 
-    // M8: Heartbeat does not wait for slow down-tunnel start (spawns in background).
-    let slow_tid = {
+#[tokio::test]
+async fn heartbeat_starts_down_tunnel_in_background_without_blocking() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDockerUnix::default()));
+    let dead = Arc::new(AtomicBool::new(false));
+    let (docker, srv) = spawn_unix_docker(fake.clone(), dir.path().join("docker.sock"), dead).await;
+    let state = make_worker_state(docker, dir.path().to_path_buf());
+
+    {
         let mut g = fake.lock().unwrap();
         g.delay_start_ms = 400;
         let tid = g.next_id();
@@ -1486,287 +1675,885 @@ async fn majors_m2_m3_m4_m5_m6_m7_m8_m9_enforced() {
                 ..Default::default()
             },
         );
-        tid
-    };
+    }
     let t0 = std::time::Instant::now();
     let _ = status::status_with_inventory(&state, false).await.unwrap();
     assert!(
         t0.elapsed() < Duration::from_millis(250),
-        "M8: heartbeat blocked waiting for slow start_down_tunnel ({:?})",
+        "heartbeat blocked waiting for slow start_down_tunnel ({:?})",
         t0.elapsed()
     );
-    let _ = slow_tid;
-
     srv.abort();
 }
 
 // ---------------------------------------------------------------------------
-// M10: Crash & fault sweep across 5 scenarios (legacy, redeploy, in-place,
-//      older shared tunnel replacement with 2 copies, and isolated copy)
+// Crash & fault sweeps: one test per scenario, baseline-counted ops, every
+// fault verified to fire, generous timeout waiting for completion or death.
 // ---------------------------------------------------------------------------
 
-async fn run_four_heartbeats(state: &Arc<WorkerState>) {
+async fn run_four_heartbeats(state: &Arc<WorkerState>) -> Vec<Value> {
     let _ = recovery::recover_moves(state, Some(0.0), None, None).await;
     let _ = legacy::migrate_legacy(state).await;
     status::replace_restarting_tunnels(state).await;
+    let mut last_rows = Vec::new();
     for _ in 0..4 {
-        let _ = status::status_with_inventory(state, false).await;
+        if let Ok((rows, _)) = status::status_with_inventory(state, false).await {
+            last_rows = rows;
+        }
         tokio::time::sleep(Duration::from_millis(15)).await;
     }
+    last_rows
+}
+
+async fn await_op_or_death<F: std::future::Future>(
+    fut: F,
+    death_notify: Arc<tokio::sync::Notify>,
+    label: &str,
+) {
+    tokio::time::timeout(Duration::from_secs(15), async move {
+        tokio::select! {
+            _ = fut => {}
+            _ = death_notify.notified() => {}
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{label}: timed out after 15s waiting for op or simulated death"));
 }
 
 #[tokio::test]
-async fn crash_sweep_legacy_redeploy_inplace_replace_and_isolated() {
-    // 1. Redeploy fault sweep (modes 1..=4 across every mutating Docker call)
-    for mode in 1u8..=4 {
-        for fault_at in 1u64..=12 {
-            let dir = tempfile::tempdir().unwrap();
-            let fake = Arc::new(Mutex::new(FakeDockerUnix::default()));
-            let dead = Arc::new(AtomicBool::new(false));
-            let sock = dir.path().join("docker.sock");
-            let (docker, srv) = spawn_unix_docker(fake.clone(), sock.clone(), dead.clone()).await;
-            let state = make_worker_state(docker, dir.path().to_path_buf());
-            let app = build_worker_router_with_state(state.clone());
+async fn crash_sweep_redeploy() {
+    let run_once = |fault_at: u64, mode: u8| async move {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = Arc::new(Mutex::new(FakeDockerUnix::default()));
+        let dead = Arc::new(AtomicBool::new(false));
+        let death_notify = Arc::new(tokio::sync::Notify::new());
+        let sock = dir.path().join("docker.sock");
+        let (docker, srv) = spawn_unix_docker_with_notify(
+            fake.clone(),
+            sock.clone(),
+            dead.clone(),
+            death_notify.clone(),
+        )
+        .await;
+        let state = make_worker_state(docker, dir.path().to_path_buf());
+        let app = build_worker_router_with_state(state.clone());
 
-            let req_body = json!({
-                "earner": {"image": "honeygain/honeygain:latest"},
-                "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
-                "acknowledged": ["account_risk"]
-            });
-            let (st, b) = send(
+        let req_body = json!({
+            "earner": {"image": "honeygain/honeygain:latest"},
+            "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
+            "acknowledged": ["account_risk"]
+        });
+        let (st, b) = send(
+            &app,
+            Method::POST,
+            "/api/proxied/honeygain/7/deploy",
+            Some(req_body.clone()),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        let e1 = b["container_id"].as_str().unwrap().to_owned();
+        let anon_vol = "a".repeat(64);
+        {
+            let mut g = fake.lock().unwrap();
+            g.data_dir = Some(dir.path().to_path_buf());
+            g.initial_earner_ids.insert(e1.clone());
+            g.protected_anon_vols.insert(anon_vol.clone());
+            g.containers.get_mut(&e1).unwrap().mounts.push(json!({
+                "Type": "volume",
+                "Name": anon_vol,
+                "Destination": "/data"
+            }));
+            g.ops = 0;
+            g.fault_at = fault_at;
+            g.fault_mode = mode;
+            g.fault_fired = false;
+        }
+        let mut redeploy_body = req_body.clone();
+        redeploy_body["expected_container"] = json!(e1);
+        await_op_or_death(
+            send(
                 &app,
                 Method::POST,
                 "/api/proxied/honeygain/7/deploy",
-                Some(req_body.clone()),
-            )
-            .await;
-            assert_eq!(st, StatusCode::OK, "{b}");
-            let e1 = b["container_id"].as_str().unwrap().to_owned();
+                Some(redeploy_body),
+            ),
+            death_notify,
+            &format!("redeploy mode={mode} fault_at={fault_at}"),
+        )
+        .await;
 
-            // Inject fault during redeploy
-            {
-                let mut g = fake.lock().unwrap();
-                g.ops = 0;
-                g.fault_at = fault_at;
-                g.fault_mode = mode;
-            }
-            let mut redeploy_body = req_body.clone();
-            redeploy_body["expected_container"] = json!(e1);
-            let _ = tokio::time::timeout(
-                Duration::from_millis(250),
-                send(
-                    &app,
-                    Method::POST,
-                    "/api/proxied/honeygain/7/deploy",
-                    Some(redeploy_body),
-                ),
-            )
-            .await;
-
-            // Restart a fresh worker on the same disk & Docker state with faults cleared
-            srv.abort();
-            {
-                let mut g = fake.lock().unwrap();
-                g.fault_at = 0;
-                g.fault_mode = 0;
-            }
-            let dead2 = Arc::new(AtomicBool::new(false));
-            let (docker2, srv2) = spawn_unix_docker(fake.clone(), sock, dead2).await;
-            let state2 = make_worker_state(docker2, dir.path().to_path_buf());
-            run_four_heartbeats(&state2).await;
-
-            let g = fake.lock().unwrap();
+        let ops_count = fake.lock().unwrap().ops;
+        let fired = fake.lock().unwrap().fault_fired;
+        if fault_at > 0 {
             assert!(
-                g.violations.is_empty(),
-                "redeploy sweep mode={mode} fault_at={fault_at} violations={:?}",
-                g.violations
+                fired,
+                "redeploy mode={mode} fault_at={fault_at}: fault never fired (ops={ops_count})"
             );
-            let running_earners: Vec<_> = g
-                .containers
-                .values()
-                .filter(|c| {
-                    c.labels.get(LABEL_SERVICE).map(String::as_str) == Some("honeygain")
-                        && c.status == "running"
-                })
-                .collect();
-            let has_unresolved_aside = g.by_name.contains_key("cashpilot-honeygain-p7-replaced")
-                && g.by_name.contains_key("cashpilot-honeygain-p7");
-            // When the worker died right after POST /containers/create (before on_created could
-            // write CREATED_MARKER), 3.x _require_resolved_deploy (pt.py:686-691) intentionally
-            // leaves both stopped and reports RecoveryConflict rather than guessing.
-            if !has_unresolved_aside {
-                assert_eq!(
-                    running_earners.len(),
-                    1,
-                    "redeploy sweep mode={mode} fault_at={fault_at}: expected 1 running earner, got {}",
-                    running_earners.len()
-                );
-            } else {
-                assert!(
-                    running_earners.len() <= 1,
-                    "redeploy sweep mode={mode} fault_at={fault_at}: never two running copies"
-                );
-            }
-            srv2.abort();
+        }
+
+        srv.abort();
+        {
+            let mut g = fake.lock().unwrap();
+            g.fault_at = 0;
+            g.fault_mode = 0;
+        }
+        let dead2 = Arc::new(AtomicBool::new(false));
+        let (docker2, srv2) = spawn_unix_docker(fake.clone(), sock, dead2).await;
+        let state2 = make_worker_state(docker2, dir.path().to_path_buf());
+        let rows = run_four_heartbeats(&state2).await;
+
+        let g = fake.lock().unwrap();
+        assert!(
+            g.violations.is_empty(),
+            "redeploy sweep mode={mode} fault_at={fault_at} violations={:?}",
+            g.violations
+        );
+        let running_earners: Vec<_> = g
+            .containers
+            .values()
+            .filter(|c| {
+                c.labels.get(LABEL_SERVICE).map(String::as_str) == Some("honeygain")
+                    && c.status == "running"
+            })
+            .collect();
+        assert!(
+            running_earners.len() <= 1,
+            "redeploy sweep mode={mode} fault_at={fault_at}: never two running copies"
+        );
+        if running_earners.is_empty() {
+            let holder_id = g
+                .by_name
+                .get("cashpilot-honeygain-p7")
+                .unwrap_or_else(|| {
+                    panic!("redeploy mode={mode} fault_at={fault_at}: 0 running and no canonical holder")
+                });
+            let aside_id = g
+                .by_name
+                .get("cashpilot-honeygain-p7-replaced")
+                .unwrap_or_else(|| {
+                    panic!("redeploy mode={mode} fault_at={fault_at}: 0 running and no aside")
+                });
+            let created_set = markers::read_names(&markers::marker_path(
+                dir.path(),
+                markers::CREATED_MARKER,
+            ))
+            .unwrap_or_default();
+            assert!(
+                !created_set.contains(&markers::created_key(
+                    "cashpilot-honeygain-p7",
+                    aside_id,
+                    holder_id
+                )),
+                "redeploy mode={mode} fault_at={fault_at}: both stopped is only allowed when CREATED_MARKER is missing"
+            );
+            let row = rows
+                .iter()
+                .find(|r| r["slug"] == "honeygain" && r["proxy_id"] == 7)
+                .expect("status row must exist when both copies are stopped");
+            assert!(
+                row.get("recovery_skipped")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| !s.is_empty()),
+                "redeploy mode={mode} fault_at={fault_at}: status row must give recovery_skipped reason: {row}"
+            );
+        }
+        srv2.abort();
+        ops_count
+    };
+
+    let baseline_ops = run_once(0, 0).await;
+    assert!(baseline_ops > 0, "redeploy baseline must perform mutating Docker ops");
+    let mut fired_total = 0u64;
+    for mode in 1u8..=4 {
+        for fault_at in 1..=baseline_ops {
+            let _ = run_once(fault_at, mode).await;
+            fired_total += 1;
         }
     }
+    eprintln!("crash_sweep_redeploy: baseline_ops={baseline_ops} faults_fired={fired_total}");
+}
 
-    // 2. Legacy pair into shared tunnel fault sweep
+#[tokio::test]
+async fn crash_sweep_legacy_into_shared_tunnel() {
+    let run_once = |fault_at: u64, mode: u8| async move {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = Arc::new(Mutex::new(FakeDockerUnix::default()));
+        let anon_vol = "b".repeat(64);
+        let seeded_eid = {
+            let mut g = fake.lock().unwrap();
+            let tid = g.next_id();
+            let eid = g.next_id();
+            let mut tl = BTreeMap::new();
+            tl.insert(LABEL_MANAGED.into(), "true".into());
+            tl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+            tl.insert(LABEL_SERVICE.into(), "honeygain".into());
+            tl.insert(LABEL_PROXY.into(), "7".into());
+            let mut sf = BTreeMap::new();
+            sf.insert("kind".into(), "socks5".into());
+            sf.insert("proxy_host".into(), "1.2.3.4".into());
+            sf.insert("proxy_ip".into(), "1.2.3.4".into());
+            sf.insert("proxy_port".into(), "1080".into());
+            sf.insert("own_ip".into(), "1.1.1.1".into());
+            let sf = with_digest(&sf);
+            let lt = tunnel_name("honeygain", 7);
+            g.by_name.insert(lt.clone(), tid.clone());
+            g.containers.insert(
+                tid.clone(),
+                FakeContainer {
+                    id: tid.clone(),
+                    name: lt,
+                    image: TUNNEL_IMG.into(),
+                    status: "running".into(),
+                    started_at: "2026-12-23T19:00:00Z".into(),
+                    created: "2026-01-01T00:00:00Z".into(),
+                    labels: tl,
+                    host_config: json!({"RestartPolicy": {"Name": "no"}}),
+                    secret_files: sf,
+                    ready_json: Some(r#"{"ip":"8.8.4.4"}"#.into()),
+                    ..Default::default()
+                },
+            );
+            let mut el = BTreeMap::new();
+            el.insert(LABEL_MANAGED.into(), "true".into());
+            el.insert(LABEL_SERVICE.into(), "honeygain".into());
+            el.insert(LABEL_PROXY.into(), "7".into());
+            let en = earner_name("honeygain", 7);
+            g.by_name.insert(en.clone(), eid.clone());
+            g.containers.insert(
+                eid.clone(),
+                FakeContainer {
+                    id: eid.clone(),
+                    name: en,
+                    image: "honeygain/honeygain:latest".into(),
+                    status: "running".into(),
+                    started_at: "2026-12-23T07:00:01Z".into(),
+                    created: "2026-01-01T00:00:00Z".into(),
+                    labels: el,
+                    host_config: json!({"NetworkMode": format!("container:{tid}")}),
+                    mounts: vec![json!({
+                        "Type": "volume",
+                        "Name": anon_vol,
+                        "Destination": "/data"
+                    })],
+                    ..Default::default()
+                },
+            );
+            g.data_dir = Some(dir.path().to_path_buf());
+            g.initial_earner_ids.insert(eid.clone());
+            g.protected_anon_vols.insert(anon_vol);
+            g.fault_at = fault_at;
+            g.fault_mode = mode;
+            eid
+        };
+        let dead = Arc::new(AtomicBool::new(false));
+        let death_notify = Arc::new(tokio::sync::Notify::new());
+        let sock = dir.path().join("docker.sock");
+        let (docker, srv) = spawn_unix_docker_with_notify(
+            fake.clone(),
+            sock.clone(),
+            dead,
+            death_notify.clone(),
+        )
+        .await;
+        let state = make_worker_state(docker, dir.path().to_path_buf());
+        markers::record_container(
+            &state.proxied,
+            &state.data_dir,
+            &earner_name("honeygain", 7),
+            Some(&seeded_eid),
+        );
+        await_op_or_death(
+            legacy::migrate_legacy(&state),
+            death_notify,
+            &format!("legacy mode={mode} fault_at={fault_at}"),
+        )
+        .await;
+
+        let ops_count = fake.lock().unwrap().ops;
+        let fired = fake.lock().unwrap().fault_fired;
+        if fault_at > 0 {
+            assert!(
+                fired,
+                "legacy mode={mode} fault_at={fault_at}: fault never fired (ops={ops_count})"
+            );
+        }
+
+        srv.abort();
+        {
+            let mut g = fake.lock().unwrap();
+            g.fault_at = 0;
+            g.fault_mode = 0;
+        }
+        let dead2 = Arc::new(AtomicBool::new(false));
+        let (docker2, srv2) = spawn_unix_docker(fake.clone(), sock, dead2).await;
+        let state2 = make_worker_state(docker2, dir.path().to_path_buf());
+        let rows = run_four_heartbeats(&state2).await;
+
+        let g = fake.lock().unwrap();
+        assert!(
+            g.violations.is_empty(),
+            "legacy sweep mode={mode} fault_at={fault_at} violations={:?}",
+            g.violations
+        );
+        let running: usize = g
+            .containers
+            .values()
+            .filter(|c| {
+                c.labels.get(LABEL_SERVICE).map(String::as_str) == Some("honeygain")
+                    && !c.labels.contains_key(LABEL_ROLE)
+                    && c.status == "running"
+            })
+            .count();
+        assert!(
+            running <= 1,
+            "legacy sweep mode={mode} fault_at={fault_at}: never two running copies"
+        );
+        if running == 0 {
+            // 3.x (proxy_tunnel.py:6178-6198) holds the moved copy as for a trip when the old
+            // legacy tunnel fails to stop, so it stays stopped with held=true, tripped=true.
+            let row = rows
+                .iter()
+                .find(|r| r["slug"] == "honeygain" && r["proxy_id"] == 7)
+                .expect("legacy stopped copy must appear in status");
+            let held_for_old_tunnel = row.get("held").and_then(Value::as_bool) == Some(true)
+                && row.get("tripped").and_then(Value::as_bool) == Some(true);
+            let has_recovery_reason = row
+                .get("recovery_skipped")
+                .and_then(Value::as_str)
+                .is_some_and(|s| !s.is_empty());
+            assert!(
+                held_for_old_tunnel || has_recovery_reason,
+                "legacy sweep mode={mode} fault_at={fault_at}: stopped without 3.x trip-hold or reason: {row}"
+            );
+        }
+        srv2.abort();
+        ops_count
+    };
+
+    let baseline_ops = run_once(0, 0).await;
+    assert!(baseline_ops > 0, "legacy baseline must perform mutating Docker ops");
+    let mut fired_total = 0u64;
     for mode in 1u8..=4 {
-        for fault_at in 1u64..=10 {
-            let dir = tempfile::tempdir().unwrap();
-            let fake = Arc::new(Mutex::new(FakeDockerUnix::default()));
-            {
-                let mut g = fake.lock().unwrap();
-                let tid = g.next_id();
-                let eid = g.next_id();
-                let mut tl = BTreeMap::new();
-                tl.insert(LABEL_MANAGED.into(), "true".into());
-                tl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
-                tl.insert(LABEL_SERVICE.into(), "honeygain".into());
-                tl.insert(LABEL_PROXY.into(), "7".into());
-                let mut sf = BTreeMap::new();
-                sf.insert("kind".into(), "socks5".into());
-                sf.insert("proxy_host".into(), "1.2.3.4".into());
-                sf.insert("proxy_ip".into(), "1.2.3.4".into());
-                sf.insert("proxy_port".into(), "1080".into());
-                sf.insert("own_ip".into(), "1.1.1.1".into());
-                let sf = with_digest(&sf);
-                let lt = tunnel_name("honeygain", 7);
-                g.by_name.insert(lt.clone(), tid.clone());
-                g.containers.insert(
-                    tid.clone(),
-                    FakeContainer {
-                        id: tid.clone(),
-                        name: lt,
-                        image: TUNNEL_IMG.into(),
-                        status: "running".into(),
-                        started_at: "2026-12-23T19:00:00Z".into(),
-                        created: "2026-01-01T00:00:00Z".into(),
-                        labels: tl,
-                        host_config: json!({"RestartPolicy": {"Name": "no"}}),
-                        secret_files: sf,
-                        ready_json: Some(r#"{"ip":"8.8.4.4"}"#.into()),
-                        ..Default::default()
-                    },
-                );
+        for fault_at in 1..=baseline_ops {
+            let _ = run_once(fault_at, mode).await;
+            fired_total += 1;
+        }
+    }
+    eprintln!(
+        "crash_sweep_legacy_into_shared_tunnel: baseline_ops={baseline_ops} faults_fired={fired_total}"
+    );
+}
+
+#[tokio::test]
+async fn crash_sweep_replace_older_shared_tunnel_two_copies() {
+    let run_once = |fault_at: u64, mode: u8| async move {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = Arc::new(Mutex::new(FakeDockerUnix::default()));
+        let vol1 = "c".repeat(64);
+        let vol2 = "d".repeat(64);
+        let (seeded_e1, seeded_e2) = {
+            let mut g = fake.lock().unwrap();
+            let tid = g.next_id();
+            let e1 = g.next_id();
+            let e2 = g.next_id();
+            let mut tl = BTreeMap::new();
+            tl.insert(LABEL_MANAGED.into(), "true".into());
+            tl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+            tl.insert(LABEL_SERVICE.into(), "proxy-tunnel".into());
+            tl.insert(LABEL_PROXY.into(), "7".into());
+            let mut sf = BTreeMap::new();
+            sf.insert("kind".into(), "socks5".into());
+            sf.insert("proxy_host".into(), "1.2.3.4".into());
+            sf.insert("proxy_ip".into(), "1.2.3.4".into());
+            sf.insert("proxy_port".into(), "1080".into());
+            sf.insert("own_ip".into(), "1.1.1.1".into());
+            let sf = with_digest(&sf);
+            let tname = shared_tunnel_name(7, None);
+            g.by_name.insert(tname.clone(), tid.clone());
+            g.containers.insert(
+                tid.clone(),
+                FakeContainer {
+                    id: tid.clone(),
+                    name: tname,
+                    image: TUNNEL_IMG.into(),
+                    status: "running".into(),
+                    started_at: "2026-12-23T19:00:00Z".into(),
+                    created: "2026-01-01T00:00:00Z".into(),
+                    labels: tl,
+                    host_config: json!({"RestartPolicy": {"Name": "unless-stopped"}}),
+                    secret_files: sf,
+                    ready_json: Some(r#"{"ip":"8.8.4.4"}"#.into()),
+                    ..Default::default()
+                },
+            );
+            for (slug, eid, vol) in [
+                ("honeygain", e1.clone(), vol1.clone()),
+                ("earnapp", e2.clone(), vol2.clone()),
+            ] {
                 let mut el = BTreeMap::new();
                 el.insert(LABEL_MANAGED.into(), "true".into());
-                el.insert(LABEL_SERVICE.into(), "honeygain".into());
+                el.insert(LABEL_SERVICE.into(), slug.into());
                 el.insert(LABEL_PROXY.into(), "7".into());
-                let en = earner_name("honeygain", 7);
+                let en = earner_name(slug, 7);
                 g.by_name.insert(en.clone(), eid.clone());
                 g.containers.insert(
                     eid.clone(),
                     FakeContainer {
                         id: eid,
                         name: en,
-                        image: "honeygain/honeygain:latest".into(),
+                        image: format!("{slug}/{slug}:latest"),
                         status: "running".into(),
-                        started_at: "2026-12-23T07:00:01Z".into(),
+                        started_at: "2026-12-23T19:00:01Z".into(),
                         created: "2026-01-01T00:00:00Z".into(),
                         labels: el,
                         host_config: json!({"NetworkMode": format!("container:{tid}")}),
+                        mounts: vec![json!({
+                            "Type": "volume",
+                            "Name": vol,
+                            "Destination": "/data"
+                        })],
                         ..Default::default()
                     },
                 );
-                g.fault_at = fault_at;
-                g.fault_mode = mode;
             }
-            let dead = Arc::new(AtomicBool::new(false));
-            let sock = dir.path().join("docker.sock");
-            let (docker, srv) = spawn_unix_docker(fake.clone(), sock.clone(), dead).await;
-            let state = make_worker_state(docker, dir.path().to_path_buf());
-            let _ =
-                tokio::time::timeout(Duration::from_millis(250), legacy::migrate_legacy(&state))
-                    .await;
-            srv.abort();
-            {
-                let mut g = fake.lock().unwrap();
-                g.fault_at = 0;
-                g.fault_mode = 0;
-            }
-            let dead2 = Arc::new(AtomicBool::new(false));
-            let (docker2, srv2) = spawn_unix_docker(fake.clone(), sock, dead2).await;
-            let state2 = make_worker_state(docker2, dir.path().to_path_buf());
-            run_four_heartbeats(&state2).await;
+            g.data_dir = Some(dir.path().to_path_buf());
+            g.initial_earner_ids.insert(e1.clone());
+            g.initial_earner_ids.insert(e2.clone());
+            g.protected_anon_vols.insert(vol1);
+            g.protected_anon_vols.insert(vol2);
+            g.fault_at = fault_at;
+            g.fault_mode = mode;
+            (e1, e2)
+        };
+        let dead = Arc::new(AtomicBool::new(false));
+        let death_notify = Arc::new(tokio::sync::Notify::new());
+        let sock = dir.path().join("docker.sock");
+        let (docker, srv) = spawn_unix_docker_with_notify(
+            fake.clone(),
+            sock.clone(),
+            dead,
+            death_notify.clone(),
+        )
+        .await;
+        let state = make_worker_state(docker, dir.path().to_path_buf());
+        markers::record_container(
+            &state.proxied,
+            &state.data_dir,
+            &earner_name("honeygain", 7),
+            Some(&seeded_e1),
+        );
+        markers::record_container(
+            &state.proxied,
+            &state.data_dir,
+            &earner_name("earnapp", 7),
+            Some(&seeded_e2),
+        );
+        await_op_or_death(
+            status::replace_restarting_tunnels(&state),
+            death_notify,
+            &format!("replace_older mode={mode} fault_at={fault_at}"),
+        )
+        .await;
 
-            let g = fake.lock().unwrap();
+        let ops_count = fake.lock().unwrap().ops;
+        let fired = fake.lock().unwrap().fault_fired;
+        if fault_at > 0 {
             assert!(
-                g.violations.is_empty(),
-                "legacy sweep mode={mode} fault_at={fault_at} violations={:?}",
-                g.violations
+                fired,
+                "replace_older mode={mode} fault_at={fault_at}: fault never fired (ops={ops_count})"
             );
+        }
+
+        srv.abort();
+        {
+            let mut g = fake.lock().unwrap();
+            g.fault_at = 0;
+            g.fault_mode = 0;
+        }
+        let dead2 = Arc::new(AtomicBool::new(false));
+        let (docker2, srv2) = spawn_unix_docker(fake.clone(), sock, dead2).await;
+        let state2 = make_worker_state(docker2, dir.path().to_path_buf());
+        let rows = run_four_heartbeats(&state2).await;
+
+        let g = fake.lock().unwrap();
+        assert!(
+            g.violations.is_empty(),
+            "replace_older sweep mode={mode} fault_at={fault_at} violations={:?}",
+            g.violations
+        );
+        for slug in ["honeygain", "earnapp"] {
             let running: usize = g
                 .containers
                 .values()
                 .filter(|c| {
-                    c.labels.get(LABEL_SERVICE).map(String::as_str) == Some("honeygain")
+                    c.labels.get(LABEL_SERVICE).map(String::as_str) == Some(slug)
                         && !c.labels.contains_key(LABEL_ROLE)
                         && c.status == "running"
                 })
                 .count();
-            assert_eq!(running, 1, "legacy sweep mode={mode} fault_at={fault_at}");
-            srv2.abort();
-        }
-    }
-
-    // 3. Isolated copy deploy + recovery sweep (never runs without live gate & proven tunnel)
-    for mode in 1u8..=4 {
-        for fault_at in 1u64..=8 {
-            let dir = tempfile::tempdir().unwrap();
-            let fake = Arc::new(Mutex::new(FakeDockerUnix::default()));
-            let dead = Arc::new(AtomicBool::new(false));
-            let sock = dir.path().join("docker.sock");
-            let (docker, srv) = spawn_unix_docker(fake.clone(), sock.clone(), dead).await;
-            let state = make_worker_state(docker, dir.path().to_path_buf());
-            let app = build_worker_router_with_state(state.clone());
-            let myst_docker = &state.catalog.get("mysterium").unwrap().data()["docker"];
-            let myst_img = myst_docker["image"].as_str().unwrap().to_owned();
-            let myst_cmd = myst_docker["command"].as_str().unwrap().to_owned();
-
-            {
-                let mut g = fake.lock().unwrap();
-                g.fault_at = fault_at;
-                g.fault_mode = mode;
-            }
-            let _ = tokio::time::timeout(
-                Duration::from_millis(250),
-                send(
-                    &app,
-                    Method::POST,
-                    "/api/proxied/mysterium/9/deploy",
-                    Some(json!({
-                        "earner": {
-                            "image": myst_img,
-                            "command": myst_cmd,
-                            "cap_add": ["NET_ADMIN"],
-                            "devices": ["/dev/net/tun"],
-                        },
-                        "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
-                        "acknowledged": ["net_admin", "tun_device", "no_inbound", "account_risk"]
-                    })),
-                ),
-            )
-            .await;
-            srv.abort();
-            {
-                let mut g = fake.lock().unwrap();
-                g.fault_at = 0;
-                g.fault_mode = 0;
-            }
-            let dead2 = Arc::new(AtomicBool::new(false));
-            let (docker2, srv2) = spawn_unix_docker(fake.clone(), sock, dead2).await;
-            let state2 = make_worker_state(docker2, dir.path().to_path_buf());
-            run_four_heartbeats(&state2).await;
-
-            let g = fake.lock().unwrap();
             assert!(
-                g.violations.is_empty(),
-                "isolated sweep mode={mode} fault_at={fault_at} violations={:?}",
-                g.violations
+                running <= 1,
+                "replace_older mode={mode} fault_at={fault_at}: {slug} has {running} running copies"
             );
-            srv2.abort();
+            if running == 0 {
+                let row = rows
+                    .iter()
+                    .find(|r| r["slug"] == slug && r["proxy_id"] == 7)
+                    .unwrap_or_else(|| {
+                        panic!("replace_older mode={mode} fault_at={fault_at}: {slug} stopped with no status row")
+                    });
+                let has_reason = row
+                    .get("recovery_skipped")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| !s.is_empty())
+                    || row.get("held").and_then(Value::as_bool) == Some(true)
+                    || row.get("tripped").and_then(Value::as_bool) == Some(true);
+                assert!(
+                    has_reason,
+                    "replace_older mode={mode} fault_at={fault_at}: {slug} stopped without reason: {row}"
+                );
+            }
+        }
+        srv2.abort();
+        ops_count
+    };
+
+    let baseline_ops = run_once(0, 0).await;
+    assert!(
+        baseline_ops > 0,
+        "replace_older baseline must perform mutating Docker ops"
+    );
+    let mut fired_total = 0u64;
+    for mode in 1u8..=4 {
+        for fault_at in 1..=baseline_ops {
+            let _ = run_once(fault_at, mode).await;
+            fired_total += 1;
         }
     }
+    eprintln!(
+        "crash_sweep_replace_older_shared_tunnel_two_copies: baseline_ops={baseline_ops} faults_fired={fired_total}"
+    );
+}
+
+#[tokio::test]
+async fn crash_sweep_settings_change_in_place() {
+    let run_once = |fault_at: u64, mode: u8| async move {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = Arc::new(Mutex::new(FakeDockerUnix::default()));
+        let dead = Arc::new(AtomicBool::new(false));
+        let death_notify = Arc::new(tokio::sync::Notify::new());
+        let sock = dir.path().join("docker.sock");
+        let (docker, srv) = spawn_unix_docker_with_notify(
+            fake.clone(),
+            sock.clone(),
+            dead.clone(),
+            death_notify.clone(),
+        )
+        .await;
+        let state = make_worker_state(docker, dir.path().to_path_buf());
+        let app = build_worker_router_with_state(state.clone());
+
+        let (st, b) = send(
+            &app,
+            Method::POST,
+            "/api/proxied/honeygain/7/deploy",
+            Some(json!({
+                "earner": {"image": "honeygain/honeygain:latest"},
+                "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
+                "acknowledged": ["account_risk"]
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+        let e1 = b["container_id"].as_str().unwrap().to_owned();
+        let anon_vol = "e".repeat(64);
+        {
+            let mut g = fake.lock().unwrap();
+            g.data_dir = Some(dir.path().to_path_buf());
+            g.initial_earner_ids.insert(e1.clone());
+            g.protected_anon_vols.insert(anon_vol.clone());
+            g.containers.get_mut(&e1).unwrap().mounts.push(json!({
+                "Type": "volume",
+                "Name": anon_vol,
+                "Destination": "/data"
+            }));
+            g.ops = 0;
+            g.fault_at = fault_at;
+            g.fault_mode = mode;
+            g.fault_fired = false;
+        }
+        let mut baseline_res = None;
+        await_op_or_death(
+            async {
+                baseline_res = Some(
+                    send(
+                        &app,
+                        Method::POST,
+                        "/api/proxied/honeygain/7/start",
+                        Some(json!({
+                            "proxy": {"kind": "socks5", "host": "5.5.5.5", "port": 1080}
+                        })),
+                    )
+                    .await,
+                );
+            },
+            death_notify,
+            &format!("settings_in_place mode={mode} fault_at={fault_at}"),
+        )
+        .await;
+        if fault_at == 0 {
+            let (st, b) = baseline_res.unwrap();
+            assert_eq!(st, StatusCode::OK, "settings_in_place baseline failed: {b}");
+        }
+
+        let ops_count = fake.lock().unwrap().ops;
+        let fired = fake.lock().unwrap().fault_fired;
+        if fault_at > 0 {
+            assert!(
+                fired,
+                "settings_in_place mode={mode} fault_at={fault_at}: fault never fired (ops={ops_count})"
+            );
+        }
+
+        srv.abort();
+        {
+            let mut g = fake.lock().unwrap();
+            g.fault_at = 0;
+            g.fault_mode = 0;
+        }
+        let dead2 = Arc::new(AtomicBool::new(false));
+        let (docker2, srv2) = spawn_unix_docker(fake.clone(), sock, dead2).await;
+        let state2 = make_worker_state(docker2, dir.path().to_path_buf());
+        let _rows = run_four_heartbeats(&state2).await;
+
+        let g = fake.lock().unwrap();
+        assert!(
+            g.violations.is_empty(),
+            "settings_in_place sweep mode={mode} fault_at={fault_at} violations={:?}",
+            g.violations
+        );
+        let running: usize = g
+            .containers
+            .values()
+            .filter(|c| {
+                c.labels.get(LABEL_SERVICE).map(String::as_str) == Some("honeygain")
+                    && !c.labels.contains_key(LABEL_ROLE)
+                    && c.status == "running"
+            })
+            .count();
+        assert_eq!(
+            running, 1,
+            "settings_in_place mode={mode} fault_at={fault_at}: earner must recover to running"
+        );
+        assert!(
+            !g.volumes_deleted.contains(&anon_vol),
+            "settings_in_place mode={mode} fault_at={fault_at}: unnamed volume must never be deleted"
+        );
+        srv2.abort();
+        ops_count
+    };
+
+    let baseline_ops = run_once(0, 0).await;
+    assert!(
+        baseline_ops > 0,
+        "settings_in_place baseline must perform mutating Docker ops"
+    );
+    let mut fired_total = 0u64;
+    for mode in 1u8..=4 {
+        for fault_at in 1..=baseline_ops {
+            let _ = run_once(fault_at, mode).await;
+            fired_total += 1;
+        }
+    }
+    eprintln!(
+        "crash_sweep_settings_change_in_place: baseline_ops={baseline_ops} faults_fired={fired_total}"
+    );
+}
+
+#[tokio::test]
+async fn crash_sweep_isolated_copy() {
+    let run_once = |fault_at: u64, mode: u8| async move {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = Arc::new(Mutex::new(FakeDockerUnix::default()));
+        let dead = Arc::new(AtomicBool::new(false));
+        let death_notify = Arc::new(tokio::sync::Notify::new());
+        let sock = dir.path().join("docker.sock");
+        let (docker, srv) = spawn_unix_docker_with_notify(
+            fake.clone(),
+            sock.clone(),
+            dead,
+            death_notify.clone(),
+        )
+        .await;
+        let state = make_worker_state(docker, dir.path().to_path_buf());
+        let app = build_worker_router_with_state(state.clone());
+        let myst_docker = &state.catalog.get("mysterium").unwrap().data()["docker"];
+        let myst_img = myst_docker["image"].as_str().unwrap().to_owned();
+        let myst_cmd = myst_docker["command"].as_str().unwrap().to_owned();
+
+        {
+            let mut g = fake.lock().unwrap();
+            g.data_dir = Some(dir.path().to_path_buf());
+            g.fault_at = fault_at;
+            g.fault_mode = mode;
+            g.fault_fired = false;
+        }
+        let mut baseline_res = None;
+        await_op_or_death(
+            async {
+                baseline_res = Some(
+                    send(
+                        &app,
+                        Method::POST,
+                        "/api/proxied/mysterium/9/deploy",
+                        Some(json!({
+                            "earner": {
+                                "image": myst_img,
+                                "command": myst_cmd,
+                                "cap_add": ["NET_ADMIN"],
+                                "devices": ["/dev/net/tun"],
+                            },
+                            "proxy": {"kind": "tailscale", "auth_key": "tskey-auth-1", "exit_node": "100.64.0.9"},
+                            "acknowledged": ["net_admin", "tun_device", "no_inbound"],
+                            "expected_container": "none"
+                        })),
+                    )
+                    .await,
+                );
+            },
+            death_notify,
+            &format!("isolated mode={mode} fault_at={fault_at}"),
+        )
+        .await;
+        if fault_at == 0 {
+            let (st, b) = baseline_res.unwrap();
+            assert_eq!(st, StatusCode::OK, "isolated baseline failed: {b}");
+        }
+
+        let ops_count = fake.lock().unwrap().ops;
+        let fired = fake.lock().unwrap().fault_fired;
+        if fault_at > 0 {
+            assert!(
+                fired,
+                "isolated mode={mode} fault_at={fault_at}: fault never fired (ops={ops_count})"
+            );
+        }
+
+        srv.abort();
+        {
+            let mut g = fake.lock().unwrap();
+            g.fault_at = 0;
+            g.fault_mode = 0;
+        }
+        let dead2 = Arc::new(AtomicBool::new(false));
+        let (docker2, srv2) = spawn_unix_docker(fake.clone(), sock, dead2).await;
+        let mut state2 = WorkerState::new(
+            WorkerAuthConfig {
+                worker_key: Some(Secret::new(TOK)),
+                fleet_key: None,
+                key_pending: false,
+                worker_name: "worker-crash".to_owned(),
+                worker_url: "http://127.0.0.1:8081".to_owned(),
+            },
+            docker2,
+        );
+        state2.data_dir = dir.path().to_path_buf();
+        state2.version = "3.9.0".to_owned();
+        state2.isolation_env = "off".to_owned();
+        state2.proxied.ready_timeout = Duration::from_millis(200);
+        state2.proxied.ready_poll_interval = Duration::from_millis(15);
+        state2.proxied.staged_stale_seconds = 0;
+        state2.proxied.tunnel_image_override = Some(TUNNEL_IMG.into());
+        *state2.proxied.egress_ip_override.lock().unwrap() = Some(Some("1.1.1.1".into()));
+        let state2 = Arc::new(state2);
+        let rows = run_four_heartbeats(&state2).await;
+
+        let g = fake.lock().unwrap();
+        assert!(
+            g.violations.is_empty(),
+            "isolated sweep mode={mode} fault_at={fault_at} violations={:?}",
+            g.violations
+        );
+        let running: usize = g
+            .containers
+            .values()
+            .filter(|c| {
+                c.labels.get(LABEL_SERVICE).map(String::as_str) == Some("mysterium")
+                    && !c.labels.contains_key(LABEL_ROLE)
+                    && c.status == "running"
+            })
+            .count();
+        assert!(
+            running <= 1,
+            "isolated mode={mode} fault_at={fault_at}: never two running copies"
+        );
+        if running == 0 {
+            let leftover_earners: Vec<_> = g
+                .containers
+                .values()
+                .filter(|c| {
+                    c.labels.get(LABEL_SERVICE).map(String::as_str) == Some("mysterium")
+                        && !c.labels.contains_key(LABEL_ROLE)
+                })
+                .collect();
+            if !leftover_earners.is_empty() {
+                let row = rows
+                    .iter()
+                    .find(|r| r["slug"] == "mysterium" && r["proxy_id"] == 9)
+                    .expect("leftover isolated earner must appear in status");
+                let has_reason = row
+                    .get("recovery_skipped")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| !s.is_empty())
+                    || row.get("held").and_then(Value::as_bool) == Some(true)
+                    || row.get("tripped").and_then(Value::as_bool) == Some(true);
+                assert!(
+                    has_reason,
+                    "isolated mode={mode} fault_at={fault_at}: leftover stopped earner has no reason: {row}"
+                );
+            }
+        }
+        // Never an orphan gate container or orphan gate network after recovery.
+        let live_gate_tags: HashSet<&str> = g
+            .containers
+            .values()
+            .filter_map(|c| c.labels.get(LABEL_GATE).map(String::as_str))
+            .collect();
+        for c in g.containers.values() {
+            if let Some(tag) = c.labels.get(LABEL_GATE_OF) {
+                assert!(
+                    live_gate_tags.contains(tag.as_str()),
+                    "isolated mode={mode} fault_at={fault_at}: orphan gate container {} (tag={tag})",
+                    c.name
+                );
+            }
+        }
+        for (net_name, net_val) in &g.networks {
+            if let Some(tag) = net_val.pointer(&format!("/Labels/{LABEL_GATE_OF}")).and_then(Value::as_str)
+            {
+                assert!(
+                    live_gate_tags.contains(tag),
+                    "isolated mode={mode} fault_at={fault_at}: orphan gate network {net_name} (tag={tag})"
+                );
+            }
+        }
+        srv2.abort();
+        ops_count
+    };
+
+    let baseline_ops = run_once(0, 0).await;
+    assert!(
+        baseline_ops > 0,
+        "isolated baseline must perform mutating Docker ops"
+    );
+    let mut fired_total = 0u64;
+    for mode in 1u8..=4 {
+        for fault_at in 1..=baseline_ops {
+            let _ = run_once(fault_at, mode).await;
+            fired_total += 1;
+        }
+    }
+    eprintln!(
+        "crash_sweep_isolated_copy: baseline_ops={baseline_ops} faults_fired={fired_total}"
+    );
 }
