@@ -573,8 +573,10 @@ fn service_to_compose(
                 .iter()
                 .map(|(k, v)| (k.clone(), escape_value(v)))
                 .collect();
-            let tokens: Vec<_> = cmd
-                .split_whitespace()
+            let split_words = shlex::split(cmd)
+                .unwrap_or_else(|| cmd.split_whitespace().map(str::to_owned).collect());
+            let tokens: Vec<_> = split_words
+                .iter()
                 .map(|word| {
                     let filled =
                         var_placeholder_re().replace_all(word, |caps: &regex::Captures<'_>| {
