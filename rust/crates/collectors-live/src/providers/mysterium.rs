@@ -749,3 +749,29 @@ fn node_view(node: &Value) -> Option<Value> {
  "lifetime_settled_myst":round(number(life,"settledEther")?)?,"lifetime_unsettled_myst":round(number(life,"unsettledEther")?)?}),
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_retry_after_reads_http_date_and_caps_at_31_days() {
+        let resp = HttpResponse {
+            method: "GET".to_owned(),
+            path_suffix: "/api/v1/nodes".to_owned(),
+            final_path: "/api/v1/nodes".to_owned(),
+            status: 429,
+            headers: BTreeMap::from([(
+                "retry-after".to_owned(),
+                vec!["Wed, 21 Oct 2015 07:30:00 GMT".to_owned()],
+            )]),
+            body: bytes::Bytes::new(),
+        };
+        assert_eq!(parse_retry_after_at(&resp, 1_445_412_480.0), Some(120.0));
+        assert_eq!(parse_retry_after_at(&resp, 1_445_412_600.0), None);
+        assert_eq!(
+            parse_retry_after_at(&resp, 1_400_000_000.0),
+            Some(RETRY_AFTER_MAX_SECS)
+        );
+    }
+}

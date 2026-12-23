@@ -3313,3 +3313,197 @@ async fn backfill_identities_skips_duplicate_rename_pending_routed_and_parses_te
         "duplicate copy 2, rename_pending p1, and routed p2 must be skipped, while text instance '2' must be recorded as '2'"
     );
 }
+
+#[tokio::test]
+async fn tax_reminder_skips_when_config_cannot_be_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs) = open_jobs(dir.path());
+    store
+        .with_connection(|c| -> rusqlite::Result<()> {
+            c.execute(
+                "INSERT INTO earnings (platform, source, account_id, date, balance, currency)
+                 VALUES ('honeygain', 'server', 'legacy', '2025-06-15', 20.0, 'USD')",
+                [],
+            )?;
+            // Drop `config` so `get_config(TAX_REMINDER_KEY)` returns a database error.
+            c.execute("DROP TABLE config", [])?;
+            Ok(())
+        })
+        .unwrap();
+
+    let now = Utc.with_ymd_and_hms(2026, 1, 15, 10, 0, 0).unwrap();
+    let outcome = run_obligations_at(&jobs, now).await;
+    assert_eq!(
+        outcome,
+        Outcome::Failed,
+        "unreadable tax reminder config must fail obligations run"
+    );
+    let reminders: i64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM alerts WHERE kind = 'reminder'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        reminders, 0,
+        "no tax reminder may be sent when its config cannot be read"
+    );
+}
+
+#[tokio::test]
+async fn claims_tick_reports_failed_when_state_write_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs) = open_jobs(dir.path());
+    store
+        .with_connection(|c| -> rusqlite::Result<()> {
+            c.execute(
+                "INSERT INTO claim_state (slug, auto_enabled, enabled_at, login_fp)
+                 VALUES ('mysterium', 1, '2026-01-01T00:00:00Z', 'fp-1')",
+                [],
+            )?;
+            c.execute_batch(
+                "CREATE TRIGGER refuse_claim_state_update BEFORE UPDATE ON claim_state
+                 BEGIN SELECT RAISE(ABORT, 'synthetic claim_state write error'); END;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    let outcome = cashpilot_server_jobs::jobs::claims_tick::run_claims_tick(&jobs).await;
+    assert_eq!(
+        outcome,
+        Outcome::Failed,
+        "claims tick must return Outcome::Failed when claim_state update fails"
+    );
+}
+
+#[tokio::test]
+async fn proxy_cap_resets_reports_failed_when_copy_release_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs) = open_jobs(dir.path());
+    let def_enc = store
+        .fernet()
+        .encrypt_value(
+            &json!({
+                "name": "p10", "kind": "socks5", "host": "127.0.0.1", "port": 1080,
+                "cap_gb": 100.0, "reset_day": 1
+            })
+            .to_string(),
+        )
+        .unwrap();
+    store
+        .with_connection(|c| -> rusqlite::Result<()> {
+            c.execute(
+                "INSERT INTO workers (id, client_id, name, url, status, containers, system_info)
+                 VALUES (1, 'c1', 'box1', 'http://127.0.0.1:9090', 'online', '[]', '{}')",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO proxies (id, definition_encrypted, state)
+                 VALUES (10, ?1, '{\"period_start\":\"2025-12-01\",\"capped_at\":\"2025-12-20T00:00:00Z\",\"used_bytes\":100}')",
+                [&def_enc],
+            )?;
+            c.execute(
+                "INSERT INTO proxied_copies (proxy_id, worker_id, slug, stopped_by_cap)
+                 VALUES (10, 1, 'honeygain', 1)",
+                [],
+            )?;
+            c.execute_batch(
+                "CREATE TRIGGER refuse_proxy_state_update BEFORE UPDATE ON proxies
+                 BEGIN SELECT RAISE(ABORT, 'synthetic proxy update error'); END;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    // No worker_caller bound -> release_capped_copies_for_proxy returns false -> Outcome::Failed.
+    let today = NaiveDate::from_ymd_opt(2026, 1, 15).unwrap();
+    let outcome = run_proxy_cap_resets_on(&jobs, today).await;
+    assert_eq!(
+        outcome,
+        Outcome::Failed,
+        "proxy cap reset must return Outcome::Failed when releasing a capped copy fails"
+    );
+}
+
+#[tokio::test]
+async fn backfill_identities_ignores_short_container_id_and_retires_deleted_worker() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs) = open_jobs(dir.path());
+    let enc = |v: Value| store.fernet().encrypt_value(&v.to_string()).unwrap();
+    store
+        .with_connection(|c| -> rusqlite::Result<()> {
+            // Worker 1 has a container_id shorter than 12 chars ("abcdef") matching the prefix of
+            // the legacy deployment container_id ("abcdef0123456789"): must NOT prove the
+            // container is running (so the legacy deployment spec is NOT backfilled onto worker 1).
+            c.execute(
+                "INSERT INTO workers (id, client_id, name, url, status, containers, system_info)
+                 VALUES (1, 'c1', 'b1', '', 'online', ?1, '{}')",
+                [json!([{"slug": "honeygain", "container_id": "abcdef"}]).to_string()],
+            )?;
+            c.execute(
+                "INSERT INTO deployments (slug, container_id, status, spec_encrypted)
+                 VALUES ('honeygain', 'abcdef0123456789', 'running', ?1)",
+                [enc(json!({"env": {"HONEYGAIN_DEVICE_NAME": "short-id-box"}}))],
+            )?;
+            // Worker 99 exists when backfill starts, then is deleted right as its identity is
+            // inserted: backfill must retire the newly written active row immediately.
+            c.execute(
+                "INSERT INTO workers (id, client_id, name, url, status, containers, system_info)
+                 VALUES (99, 'c99', 'b99', '', 'online', '[]', '{}')",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted)
+                 VALUES ('honeygain', 99, ?1)",
+                [enc(json!({"env": {"HONEYGAIN_DEVICE_NAME": "gone-worker-box"}}))],
+            )?;
+            c.execute_batch(
+                "CREATE TRIGGER delete_worker_99_mid_backfill AFTER INSERT ON device_identities
+                 WHEN NEW.worker_id = 99
+                 BEGIN DELETE FROM workers WHERE id = 99; END;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    // Verify deleted worker (99) is retired immediately and worker 1 with short container ID is
+    // still skipped when digest is absent and container ID is < 12 chars.
+    jobs.step(Step::Startup(StartupStep::BackfillIdentities))
+        .await
+        .unwrap();
+
+    let rows: Vec<(i64, String)> = store
+        .with_connection(|c| -> rusqlite::Result<Vec<(i64, String)>> {
+            let mut stmt = c.prepare(
+                "SELECT worker_id, status FROM device_identities ORDER BY worker_id",
+            )?;
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect()
+        })
+        .unwrap();
+    assert!(
+        rows.iter().any(|(w, s)| *w == 99 && s == "retired"),
+        "identity for deleted worker 99 must be immediately retired, got: {rows:?}"
+    );
+    assert!(
+        !rows.iter().any(|(w, _)| *w == 1),
+        "container_id shorter than 12 chars must not prove deployment on worker 1, got: {rows:?}"
+    );
+}
+
+#[test]
+fn identity_digest_escapes_non_ascii_as_python_json() {
+    use cashpilot_server_jobs::jobs::startup_sync::identity_digest;
+
+    let keys = vec!["HONEYGAIN_DEVICE_NAME".to_owned()];
+    let env = BTreeMap::from([("HONEYGAIN_DEVICE_NAME".to_owned(), "café".to_owned())]);
+    // Matches Python `hmac.new(subkey, json.dumps([["HONEYGAIN_DEVICE_NAME", "caf\u00e9"]], ensure_ascii=True).encode(), sha256).hexdigest()[:16]`
+    assert_eq!(
+        identity_digest(&keys, &env, "test-worker-key").as_deref(),
+        Some("9ac07b137c0ae46f")
+    );
+}

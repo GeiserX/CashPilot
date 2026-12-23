@@ -1256,3 +1256,293 @@ fn all_constants_match_reference() {
     assert_eq!(SPIKE_OPENS_FLOOR, 2000.0);
     assert_eq!(ACTIVITY_BELL_LIMIT, 500);
 }
+
+#[tokio::test]
+async fn health_alert_sweeps_keep_failed_push_retry_once_on_recovery_then_quiet() {
+    use axum::{Router, http::StatusCode};
+    use cashpilot_server_jobs::jobs::{
+        health_check::run_health_check_at, stale_workers::run_stale_workers_at,
+    };
+    use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
+    use tokio::net::TcpListener;
+
+    let ntfy_status = Arc::new(AtomicU16::new(500));
+    let ntfy_hits = Arc::new(AtomicUsize::new(0));
+    let st = ntfy_status.clone();
+    let h = ntfy_hits.clone();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let _srv = tokio::spawn(async move {
+        let app = Router::new().fallback(move || {
+            let st = st.clone();
+            let h = h.clone();
+            async move {
+                h.fetch_add(1, Ordering::SeqCst);
+                let code = StatusCode::from_u16(st.load(Ordering::SeqCst))
+                    .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+                (code, "ntfy")
+            }
+        });
+        let _ = axum::serve(listener, app).await;
+    });
+    let ntfy_url = format!("http://{addr}/alerts");
+
+    let kinds = [
+        "worker",
+        "container",
+        "missing",
+        "proxied",
+        "stall",
+        "docker",
+        "account_disabled",
+    ];
+    for kind in kinds {
+        ntfy_status.store(500, Ordering::SeqCst);
+        ntfy_hits.store(0, Ordering::SeqCst);
+
+        let dir = tempfile::tempdir().unwrap();
+        let (store, jobs) = open_test_jobs(
+            dir.path(),
+            HttpClient::default().with_retry_backoff(Duration::ZERO),
+            EndpointOverrides::new(),
+            NotifyConfig::default().with_ntfy(&ntfy_url),
+        );
+        let t0 = fixed_now();
+        let hb_ok = t0.format("%Y-%m-%d %H:%M:%S").to_string();
+        let down_at = (t0 - ChronoDuration::minutes(35)).to_rfc3339();
+        let deployed_at = (t0 - ChronoDuration::hours(2))
+            .format("%Y-%m-%d %H:%M:%S")
+            .to_string();
+
+        store
+            .with_connection(|c| -> rusqlite::Result<()> {
+                match kind {
+                    "worker" => {
+                        let stale_hb = (t0 - ChronoDuration::minutes(10))
+                            .format("%Y-%m-%d %H:%M:%S")
+                            .to_string();
+                        c.execute(
+                            "INSERT INTO workers (id, name, url, client_id, status, last_heartbeat)
+                             VALUES (1, 'box-w', 'http://127.0.0.1:9090', 'cid-w', 'online', ?1)",
+                            [&stale_hb],
+                        )?;
+                    }
+                    "container" => {
+                        let containers = json!([{
+                            "slug": "honeygain", "name": "cashpilot-honeygain",
+                            "status": "exited", "deployed_by": "worker",
+                            "instance": 1, "finished_at": down_at, "exit_code": 1, "restart_policy": "no"
+                        }])
+                        .to_string();
+                        c.execute(
+                            "INSERT INTO workers (id, name, url, client_id, status, last_heartbeat, containers, system_info)
+                             VALUES (1, 'box-c', 'http://127.0.0.1:9090', 'cid-c', 'online', ?1, ?2, '{\"docker_available\":true}')",
+                            rusqlite::params![&hb_ok, &containers],
+                        )?;
+                    }
+                    "missing" => {
+                        let sys = json!({
+                            "docker_available": true,
+                            "containers_listed": true,
+                            "proxied_listed": true,
+                            "routes_read": true,
+                            "features": ["proxy_tunnel"],
+                            "proxied": []
+                        })
+                        .to_string();
+                        c.execute(
+                            "INSERT INTO workers (id, name, url, client_id, status, last_heartbeat, containers, system_info)
+                             VALUES (1, 'box-m', 'http://127.0.0.1:9090', 'cid-m', 'online', ?1, '[]', ?2)",
+                            rusqlite::params![&hb_ok, &sys],
+                        )?;
+                        c.execute(
+                            "INSERT INTO deployments (slug, container_id, status, deployed_at)
+                             VALUES ('earnapp', 'abc', 'running', ?1)",
+                            [&deployed_at],
+                        )?;
+                        c.execute(
+                            "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted, deployed_at)
+                             VALUES ('earnapp', 1, '', ?1)",
+                            [&deployed_at],
+                        )?;
+                    }
+                    "proxied" => {
+                        let sys = json!({
+                            "docker_available": true,
+                            "containers_listed": true,
+                            "proxied_listed": true,
+                            "routes_read": true,
+                            "features": ["proxy_tunnel"],
+                            "proxied": []
+                        })
+                        .to_string();
+                        let containers = json!([{
+                            "slug": "earnapp", "name": "cashpilot-earnapp",
+                            "status": "running", "deployed_by": "cashpilot", "instance": 1
+                        }])
+                        .to_string();
+                        c.execute(
+                            "INSERT INTO workers (id, name, url, client_id, status, last_heartbeat, containers, system_info, api_key_enc)
+                             VALUES (1, 'box-p', 'http://127.0.0.1:9090', 'cid-p', 'online', ?1, ?2, ?3, 'enc:k')",
+                            rusqlite::params![&hb_ok, &containers, &sys],
+                        )?;
+                        let def_enc = store
+                            .fernet()
+                            .encrypt_value(
+                                &json!({"name": "px7", "kind": "socks5", "host": "127.0.0.1", "port": 1080})
+                                    .to_string(),
+                            )
+                            .unwrap();
+                        c.execute(
+                            "INSERT INTO proxies (id, definition_encrypted, state) VALUES (7, ?1, '{}')",
+                            [&def_enc],
+                        )?;
+                        c.execute(
+                            "INSERT INTO proxied_copies (proxy_id, worker_id, slug, created_at) VALUES (7, 1, 'earnapp', ?1)",
+                            [&deployed_at],
+                        )?;
+                    }
+                    "stall" => {
+                        let containers = json!([{
+                            "slug": "honeygain", "name": "cashpilot-honeygain",
+                            "status": "running", "deployed_by": "cashpilot", "instance": 1
+                        }])
+                        .to_string();
+                        let sys = json!({
+                            "docker_available": true,
+                            "containers_listed": true,
+                            "proxied_listed": true,
+                            "routes_read": true,
+                            "features": ["proxy_tunnel"],
+                            "proxied": []
+                        })
+                        .to_string();
+                        c.execute(
+                            "INSERT INTO workers (id, name, url, client_id, status, last_heartbeat, containers, system_info)
+                             VALUES (1, 'box-s1', 'http://127.0.0.1:9090', 'cid-s1', 'online', ?1, ?2, ?3)",
+                            rusqlite::params![&hb_ok, &containers, &sys],
+                        )?;
+                        c.execute(
+                            "INSERT INTO workers (id, name, url, client_id, status, last_heartbeat, containers, system_info)
+                             VALUES (2, 'box-s2', 'http://127.0.0.1:9091', 'cid-s2', 'online', ?1, ?2, ?3)",
+                            rusqlite::params![&hb_ok, &containers, &sys],
+                        )?;
+                        let last_hour = (t0.timestamp().div_euclid(3600)) * 3600 - 3600;
+                        for i in 0..24 {
+                            let h = last_hour - 3600 * i;
+                            c.execute(
+                                "INSERT INTO usage_hourly (worker_id, container, hour, slug, tx_bytes, net_seconds)
+                                 VALUES (1, 'cashpilot-honeygain', ?1, 'honeygain', 100000, 3600.0)",
+                                [h],
+                            )?;
+                            c.execute(
+                                "INSERT INTO usage_hourly (worker_id, container, hour, slug, tx_bytes, net_seconds)
+                                 VALUES (2, 'cashpilot-honeygain', ?1, 'honeygain', 50000000, 3600.0)",
+                                [h],
+                            )?;
+                        }
+                    }
+                    "docker" => {
+                        let sys = json!({
+                            "docker_available": false,
+                            "docker_unreachable_for": 1900,
+                            "docker_access": "proxy"
+                        })
+                        .to_string();
+                        c.execute(
+                            "INSERT INTO workers (id, name, url, client_id, status, last_heartbeat, containers, system_info)
+                             VALUES (1, 'box-d', 'http://127.0.0.1:9090', 'cid-d', 'online', ?1, '[]', ?2)",
+                            rusqlite::params![&hb_ok, &sys],
+                        )?;
+                    }
+                    "account_disabled" => {
+                        let containers = json!([{
+                            "slug": "pawns", "name": "cashpilot-pawns",
+                            "status": "exited", "deployed_by": "worker",
+                            "instance": 1, "finished_at": down_at, "fatal": "account_disabled", "fatal_at": down_at
+                        }])
+                        .to_string();
+                        c.execute(
+                            "INSERT INTO workers (id, name, url, client_id, status, last_heartbeat, containers, system_info)
+                             VALUES (1, 'box-a', 'http://127.0.0.1:9090', 'cid-a', 'online', ?1, ?2, '{\"docker_available\":true}')",
+                            rusqlite::params![&hb_ok, &containers],
+                        )?;
+                    }
+                    _ => unreachable!(),
+                }
+                Ok(())
+            })
+            .unwrap();
+
+        let run_sweep = |step_min: i64| {
+            let jobs = jobs.clone();
+            let store = store.clone();
+            async move {
+                let ts = t0 + ChronoDuration::minutes(step_min);
+                if kind == "worker" {
+                    run_stale_workers_at(&jobs, ts, std::time::Instant::now()).await;
+                } else {
+                    let hb = ts.format("%Y-%m-%d %H:%M:%S").to_string();
+                    store
+                        .with_connection(|c| {
+                            c.execute("UPDATE workers SET last_heartbeat = ?1", [&hb])
+                        })
+                        .unwrap();
+                    run_health_check_at(&jobs, ts).await;
+                }
+                jobs.fleet.drain_pushes(Duration::from_secs(5)).await;
+            }
+        };
+
+        // Kinds with a 30-minute first-seen grace need one warm-up sweep before t0.
+        if matches!(kind, "missing" | "proxied") {
+            run_sweep(-35).await;
+            assert_eq!(ntfy_hits.load(Ordering::SeqCst), 0);
+        }
+
+        // Sweep 1 (target down): pushed once, row stays in alerts with push_pending = true.
+        run_sweep(0).await;
+        assert_eq!(
+            ntfy_hits.load(Ordering::SeqCst),
+            1,
+            "{kind}: sweep 1 must attempt push"
+        );
+        let rows1 = store.list_alerts_by_kind(kind, 10).unwrap();
+        assert_eq!(rows1.len(), 1, "{kind}: sweep 1 must keep alert row in bell");
+        assert!(
+            rows1[0].push_pending,
+            "{kind}: sweep 1 must keep push_pending = true"
+        );
+
+        // Sweep 2 (+5m, target still down): pushed again.
+        run_sweep(5).await;
+        assert_eq!(
+            ntfy_hits.load(Ordering::SeqCst),
+            2,
+            "{kind}: sweep 2 must retry push while target fails"
+        );
+
+        // Sweep 3 (+10m, target recovers): pushed once, push_pending cleared.
+        ntfy_status.store(200, Ordering::SeqCst);
+        run_sweep(10).await;
+        assert_eq!(
+            ntfy_hits.load(Ordering::SeqCst),
+            3,
+            "{kind}: sweep 3 must deliver once after target recovers"
+        );
+        let rows3 = store.list_alerts_by_kind(kind, 10).unwrap();
+        assert_eq!(rows3.len(), 1, "{kind}: alert row must stay in bell");
+        assert!(
+            !rows3[0].push_pending,
+            "{kind}: sweep 3 must clear push_pending after delivery"
+        );
+
+        // Sweep 4 (+15m, problem stays): quiet, no second push.
+        run_sweep(15).await;
+        assert_eq!(
+            ntfy_hits.load(Ordering::SeqCst),
+            3,
+            "{kind}: sweep 4 must stay quiet after delivery"
+        );
+    }
+}
