@@ -99,6 +99,9 @@ enum FakeWorkerBehavior {
         status: StatusCode,
         raw: String,
     },
+    Redirect {
+        location: String,
+    },
     DelayThenOk {
         delay: Duration,
         notify: Arc<tokio::sync::Notify>,
@@ -167,6 +170,12 @@ async fn start_fake_http_worker(behavior: FakeWorkerBehavior) -> (String, FakeWo
                         FakeWorkerBehavior::RawError { status, raw } => {
                             (status, raw).into_response()
                         }
+                        FakeWorkerBehavior::Redirect { location } => (
+                            StatusCode::FOUND,
+                            [(header::LOCATION, location)],
+                            "",
+                        )
+                            .into_response(),
                         FakeWorkerBehavior::DelayThenOk {
                             delay,
                             notify,
@@ -760,6 +769,23 @@ async fn unsupported_worker_refusal_clears_pending_and_deletes_file() {
 
 #[tokio::test]
 async fn gateway_error_or_left_keeps_pending_and_blocks_other_box() {
+    let redirect_hits: Arc<Mutex<Vec<String>>> = Default::default();
+    let rh = Arc::clone(&redirect_hits);
+    let redirect_app = Router::new().fallback(move |uri: axum::http::Uri| {
+        let rh = Arc::clone(&rh);
+        async move {
+            rh.lock().unwrap().push(uri.to_string());
+            (StatusCode::OK, Json(json!({"status": "restored"})))
+        }
+    });
+    let ip = local_private_ip();
+    let redirect_listener = TcpListener::bind((ip, 0)).await.unwrap();
+    let redirect_addr = redirect_listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(redirect_listener, redirect_app).await;
+    });
+    let redirect_target = format!("http://{ip}:{}/capture", redirect_addr.port());
+
     for beh in [
         FakeWorkerBehavior::RawError {
             status: StatusCode::SERVICE_UNAVAILABLE,
@@ -768,6 +794,17 @@ async fn gateway_error_or_left_keeps_pending_and_blocks_other_box() {
         FakeWorkerBehavior::Error {
             status: StatusCode::CONFLICT,
             body: json!({"detail": "Could not remove volume", "left": ["mysterium-data"]}),
+        },
+        FakeWorkerBehavior::RawError {
+            status: StatusCode::OK,
+            raw: "<html><body>login page</body></html>".into(),
+        },
+        FakeWorkerBehavior::RawError {
+            status: StatusCode::OK,
+            raw: String::new(),
+        },
+        FakeWorkerBehavior::Redirect {
+            location: redirect_target,
         },
     ] {
         let (wa_url, _wa) = start_fake_http_worker(beh).await;
@@ -822,6 +859,10 @@ async fn gateway_error_or_left_keeps_pending_and_blocks_other_box() {
         assert!(resp2["detail"].as_str().unwrap().contains("box-a"));
         assert!(wb.calls.lock().unwrap().is_empty());
     }
+    assert!(
+        redirect_hits.lock().unwrap().is_empty(),
+        "restore must never follow a redirect with archive/passphrase"
+    );
 }
 
 #[tokio::test]
