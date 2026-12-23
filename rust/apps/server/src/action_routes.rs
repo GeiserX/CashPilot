@@ -2888,10 +2888,10 @@ async fn deploy_locked(
             if !e.outcome_unknown {
                 let _ = hold.finish(false);
             }
+            if let Some(pid) = left_route {
+                say_route_left(&state.store, &mut e, data, &slug, pid, locale);
+            }
             if !e.is_malformed_worker_json() {
-                if let Some(pid) = left_route {
-                    say_route_left(&state.store, &mut e, data, &slug, pid, locale);
-                }
                 deployment::refusal(&state.store, actor, &slug, worker_id, &e);
             }
             return e.into_response();
@@ -3374,7 +3374,9 @@ async fn api_worker_command_inner(
                 if !e.outcome_unknown {
                     let _ = hold.finish(false);
                 }
-                deployment::refusal(&state.store, actor, slug, worker_id, &e);
+                if !e.is_malformed_worker_json() {
+                    deployment::refusal(&state.store, actor, slug, worker_id, &e);
+                }
                 return e.into_response();
             }
         };

@@ -94,11 +94,13 @@ async fn observe(
             .into_response();
     }
     let result = match uri.path() {
-        "/api/proxied/honeygain/2/deploy" | "/api/proxied/honeygain/3/deploy" | "/api/proxied/honeygain/4/deploy" | "/api/proxied/honeygain/6/deploy" | "/api/proxied/custom-hash/1/deploy" if bytes.is_empty() => json!({"expected_container":"none"}),
+        "/api/proxied/honeygain/2/deploy" | "/api/proxied/honeygain/3/deploy" | "/api/proxied/honeygain/4/deploy" | "/api/proxied/honeygain/6/deploy" | "/api/proxied/honeygain/7/deploy" | "/api/proxied/honeygain/8/deploy" | "/api/proxied/custom-hash/1/deploy" if bytes.is_empty() => json!({"expected_container":"none"}),
         "/api/proxied/honeygain/2/deploy" => return (StatusCode::CONFLICT,Json(json!({"detail":"Copy is busy"}))).into_response(),
         "/api/proxied/honeygain/3/deploy" => return (StatusCode::GATEWAY_TIMEOUT,Json(json!({"detail":"no answer"}))).into_response(),
         "/api/proxied/honeygain/4/deploy" => return (StatusCode::BAD_GATEWAY,Json(json!({"detail":"upstream down"}))).into_response(),
         "/api/proxied/honeygain/6/deploy" => return (StatusCode::OK, "<html>broken json").into_response(),
+        "/api/proxied/honeygain/7/deploy" => return (StatusCode::from_u16(520).unwrap(), Json(json!({"detail":"cf unknown error"}))).into_response(),
+        "/api/proxied/honeygain/8/deploy" => return (StatusCode::from_u16(524).unwrap(), Json(json!({"detail":"cf timeout"}))).into_response(),
         "/api/containers/honeygain/start" | "/api/containers/honeygain/restart" => {
             return (StatusCode::NOT_FOUND, Json(json!({"detail":"Container not found"}))).into_response();
         }
@@ -2843,5 +2845,147 @@ async fn deploy_command_preserves_unquoted_hash_before_token() {
         json!("run --tag '#1' --token abc"),
         "unquoted # must not truncate the remaining command tokens"
     );
+    seen.empty();
+}
+
+#[tokio::test]
+async fn copy_add_preserves_record_on_520_and_524_gateway_no_answer() {
+    let (env, seen) = setup().await;
+    copy_fixture(&env);
+    env.store.with_connection(|c| {
+        for id in [7, 8] {
+            c.execute(
+                "INSERT INTO proxies(id,definition_encrypted,state) SELECT ?,definition_encrypted,state FROM proxies WHERE id=1",
+                [id],
+            )
+            .unwrap();
+        }
+    });
+    for (pid, expected_status) in [(7, 520u16), (8, 524u16)] {
+        let (code, body) = call(
+            &env,
+            Method::POST,
+            &format!("/api/proxies/{pid}/copies"),
+            json!({"worker_id":1,"slug":"honeygain","acknowledged":["account_risk"]}),
+        )
+        .await;
+        assert_eq!(code.as_u16(), expected_status, "{body}");
+        seen.take(Method::GET, &format!("/api/proxied/honeygain/{pid}/deploy"));
+        seen.take(Method::POST, &format!("/api/proxied/honeygain/{pid}/deploy"));
+        assert_eq!(
+            count(
+                &env,
+                &format!("SELECT count(*) FROM proxied_copies WHERE proxy_id={pid}")
+            ),
+            1,
+            "HTTP {expected_status} is gateway no-answer and must preserve the new copy row"
+        );
+    }
+    seen.empty();
+}
+
+#[tokio::test]
+async fn proxies_page_start_refuses_pending_removal() {
+    let (env, seen) = setup().await;
+    copy_fixture(&env);
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT OR REPLACE INTO proxied_copies(proxy_id,worker_id,slug,removing_since) VALUES(1,1,'honeygain','2026-01-01 00:00:00')",
+            [],
+        )
+        .unwrap();
+    });
+    let (code, body) = call(
+        &env,
+        Method::POST,
+        "/api/proxies/1/copies/1/honeygain/start",
+        Value::Null,
+    )
+    .await;
+    assert_eq!(code, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["detail"], json!("it was removed meanwhile"));
+    seen.empty();
+}
+
+#[tokio::test]
+async fn auto_image_update_records_updated_even_when_server_bookkeeping_fails() {
+    let (env, seen) = setup().await;
+    env.store
+        .set_config("image_updates", r#"{"mode":"auto"}"#)
+        .unwrap();
+    let rec = env
+        .store
+        .fernet()
+        .encrypt_value(&json!({"image":"nginx:1.27","env":{}}).to_string())
+        .unwrap();
+    let def_nocmd = env
+        .store
+        .fernet()
+        .encrypt_value(&json!({"name":"Custom NoCmd","image":"nginx:1.27","env":[]}).to_string())
+        .unwrap();
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO custom_services(slug,definition_encrypted) VALUES('custom-nocmd',?)",
+            [def_nocmd],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO deployment_specs(worker_id,slug,spec_encrypted) VALUES(1,'custom-nocmd',?)",
+            [rec],
+        )
+        .unwrap();
+        c.execute(
+            "UPDATE workers SET containers=?,system_info=?",
+            rusqlite::params![
+                json!([
+                    {"slug":"custom-nocmd","deployed_by":"worker","container_id":"a".repeat(12),"shape":{"image":"nginx:1.27"}}
+                ])
+                .to_string(),
+                json!({"features":["image_updates"]}).to_string()
+            ],
+        )
+        .unwrap();
+        // Force server-side bookkeeping write after worker 200 to fail.
+        c.execute(
+            "CREATE TRIGGER fail_dep_write BEFORE INSERT ON deployments BEGIN SELECT RAISE(ABORT, 'disk'); END",
+            [],
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        call(&env, Method::POST, "/api/image-updates/run", json!({}))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    tokio::time::timeout(std::time::Duration::from_secs(8), async {
+        while count(
+            &env,
+            "SELECT COUNT(*) FROM image_updates WHERE worker_id=1 AND slug='custom-nocmd'",
+        ) == 0
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let result: String = env.store.with_connection(|c| {
+        c.query_row(
+            "SELECT result FROM image_updates WHERE worker_id=1 AND slug='custom-nocmd'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    assert_eq!(
+        result, "updated",
+        "worker replaced the container and answered 200; history must record updated as in 3.x"
+    );
+    seen.take(Method::POST, "/api/containers/custom-nocmd/image-check");
+    seen.take(
+        Method::GET,
+        "/api/containers/custom-nocmd/deploy-checked?instance=1",
+    );
+    seen.take(Method::POST, "/api/containers/custom-nocmd/deploy-checked");
     seen.empty();
 }
