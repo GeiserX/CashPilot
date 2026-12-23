@@ -67,19 +67,38 @@ fn is_capped(state: &Value) -> bool {
 /// Start every `stopped_by_cap = 1` copy of `proxy_id` that is not being removed
 /// (`app/main.py:_release_capped_copies`), re-reading the proxy definition and state
 /// fresh under each per-copy lock and never holding a DB/state lock during the worker call.
-async fn release_capped_copies_for_proxy(jobs: &ServerJobs, proxy_id: i64, clear_alert: bool) {
+/// Returns `true` on clean completion, `false` if any database operation failed.
+async fn release_capped_copies_for_proxy(
+    jobs: &ServerJobs,
+    proxy_id: i64,
+    clear_alert: bool,
+) -> bool {
+    let mut ok_all = true;
     if clear_alert {
         let store = jobs.store.clone();
         let subj = proxy_id.to_string();
-        let _ = tokio::task::spawn_blocking(move || {
-            let _ = store.clear_alerts(Some("proxy_cap"), Some(&subj));
+        match tokio::task::spawn_blocking(move || {
+            store.clear_alerts(Some("proxy_cap"), Some(&subj))
         })
-        .await;
+        .await
+        {
+            Ok(Ok(_)) => {}
+            Ok(Err(err)) => {
+                eprintln!(
+                    "ProxyCapResets: failed to clear proxy_cap alert for proxy {proxy_id}: {err}"
+                );
+                ok_all = false;
+            }
+            Err(err) => {
+                eprintln!("ProxyCapResets: clear_alerts task failed for proxy {proxy_id}: {err}");
+                ok_all = false;
+            }
+        }
     }
 
     let pending_copies: Vec<(i64, String)> = {
         let store = jobs.store.clone();
-        tokio::task::spawn_blocking(move || {
+        match tokio::task::spawn_blocking(move || {
             store.with_connection(|c| -> rusqlite::Result<Vec<(i64, String)>> {
                 let mut stmt = c.prepare(
                     "SELECT worker_id, slug FROM proxied_copies
@@ -93,13 +112,25 @@ async fn release_capped_copies_for_proxy(jobs: &ServerJobs, proxy_id: i64, clear
             })
         })
         .await
-        .ok()
-        .and_then(Result::ok)
-        .unwrap_or_default()
+        {
+            Ok(Ok(rows)) => rows,
+            Ok(Err(err)) => {
+                eprintln!(
+                    "ProxyCapResets: could not list capped copies for proxy {proxy_id}: {err}"
+                );
+                return false;
+            }
+            Err(err) => {
+                eprintln!(
+                    "ProxyCapResets: capped-copy query task failed for proxy {proxy_id}: {err}"
+                );
+                return false;
+            }
+        }
     };
 
     if pending_copies.is_empty() {
-        return;
+        return ok_all;
     }
 
     for (wid, slug) in pending_copies {
@@ -112,17 +143,15 @@ async fn release_capped_copies_for_proxy(jobs: &ServerJobs, proxy_id: i64, clear
         let fresh_check: Option<(bool, bool, Value)> = {
             let store = jobs.store.clone();
             let slug_c = slug.clone();
-            tokio::task::spawn_blocking(move || {
+            match tokio::task::spawn_blocking(move || {
                 store.with_connection(|c| -> rusqlite::Result<Option<(bool, bool, Value)>> {
-                    let pending: i64 = c
-                        .query_row(
-                            "SELECT EXISTS(SELECT 1 FROM proxied_copies
-                             WHERE proxy_id = ?1 AND worker_id = ?2 AND slug = ?3
-                               AND stopped_by_cap = 1 AND removing_since IS NULL)",
-                            params![proxy_id, wid, slug_c],
-                            |r| r.get(0),
-                        )
-                        .unwrap_or(0);
+                    let pending: i64 = c.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM proxied_copies
+                         WHERE proxy_id = ?1 AND worker_id = ?2 AND slug = ?3
+                           AND stopped_by_cap = 1 AND removing_since IS NULL)",
+                        params![proxy_id, wid, slug_c],
+                        |r| r.get(0),
+                    )?;
                     let proxy_row: Option<(String, String)> = c
                         .query_row(
                             "SELECT definition_encrypted, COALESCE(state, '{}') FROM proxies WHERE id = ?1",
@@ -146,15 +175,29 @@ async fn release_capped_copies_for_proxy(jobs: &ServerJobs, proxy_id: i64, clear
                 })
             })
             .await
-            .ok()
-            .and_then(Result::ok)
-            .flatten()
+            {
+                Ok(Ok(v)) => v,
+                Ok(Err(err)) => {
+                    eprintln!(
+                        "ProxyCapResets: could not re-read proxy {proxy_id} / copy {slug} on worker {wid}: {err}"
+                    );
+                    ok_all = false;
+                    continue;
+                }
+                Err(err) => {
+                    eprintln!(
+                        "ProxyCapResets: re-read task failed for proxy {proxy_id} / copy {slug}: {err}"
+                    );
+                    ok_all = false;
+                    continue;
+                }
+            }
         };
         let Some((still_pending, still_uncapped, fresh_definition)) = fresh_check else {
-            return;
+            return ok_all;
         };
         if !still_uncapped {
-            return;
+            return ok_all;
         }
         if !still_pending {
             continue;
@@ -175,7 +218,7 @@ async fn release_capped_copies_for_proxy(jobs: &ServerJobs, proxy_id: i64, clear
                 // clearing stopped_by_cap.
                 let store = jobs.store.clone();
                 let slug_c = slug.clone();
-                let _ = tokio::task::spawn_blocking(move || {
+                match tokio::task::spawn_blocking(move || {
                     store.with_connection_mut(|c| -> rusqlite::Result<()> {
                         let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
                         let state_raw: Option<String> = tx
@@ -196,12 +239,27 @@ async fn release_capped_copies_for_proxy(jobs: &ServerJobs, proxy_id: i64, clear
                         tx.commit()
                     })
                 })
-                .await;
+                .await
+                {
+                    Ok(Ok(())) => {}
+                    Ok(Err(err)) => {
+                        eprintln!(
+                            "ProxyCapResets: failed to clear stopped_by_cap for proxy {proxy_id} {slug} on worker {wid}: {err}"
+                        );
+                        ok_all = false;
+                    }
+                    Err(err) => {
+                        eprintln!(
+                            "ProxyCapResets: clear stopped_by_cap task failed for proxy {proxy_id} {slug}: {err}"
+                        );
+                        ok_all = false;
+                    }
+                }
             }
             Err(ProxiedStartError::TunnelTripped) => {
                 let store = jobs.store.clone();
                 let slug_c = slug.clone();
-                let _ = tokio::task::spawn_blocking(move || {
+                match tokio::task::spawn_blocking(move || {
                     store.with_connection(|c| {
                         c.execute(
                             "UPDATE proxied_copies SET stopped_by_cap = 0
@@ -210,7 +268,22 @@ async fn release_capped_copies_for_proxy(jobs: &ServerJobs, proxy_id: i64, clear
                         )
                     })
                 })
-                .await;
+                .await
+                {
+                    Ok(Ok(_)) => {}
+                    Ok(Err(err)) => {
+                        eprintln!(
+                            "ProxyCapResets: failed to clear stopped_by_cap after tunnel trip for proxy {proxy_id} {slug}: {err}"
+                        );
+                        ok_all = false;
+                    }
+                    Err(err) => {
+                        eprintln!(
+                            "ProxyCapResets: tunnel-trip update task failed for proxy {proxy_id} {slug}: {err}"
+                        );
+                        ok_all = false;
+                    }
+                }
             }
             Err(ProxiedStartError::NeedsApproval) => {
                 jobs.fleet
@@ -223,6 +296,7 @@ async fn release_capped_copies_for_proxy(jobs: &ServerJobs, proxy_id: i64, clear
             }
         }
     }
+    ok_all
 }
 
 /// Job: `ProxyCapResets` (`app/main.py:_run_proxy_cap_resets`).
@@ -256,12 +330,13 @@ pub async fn run_proxy_cap_resets_on(jobs: &ServerJobs, today: NaiveDate) -> Out
         return Outcome::Failed;
     };
 
+    let mut had_error = false;
     for pid in proxy_ids {
         // Read fresh definition & state and apply any due reset inside ONE IMMEDIATE
         // transaction so concurrent edits or traffic updates are never overwritten.
         let action: ProxyAction = {
             let store = jobs.store.clone();
-            tokio::task::spawn_blocking(move || {
+            match tokio::task::spawn_blocking(move || {
                 store.with_connection_mut(|c| -> rusqlite::Result<ProxyAction> {
                     let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
                     let row: Option<(String, String)> = tx
@@ -303,21 +378,39 @@ pub async fn run_proxy_cap_resets_on(jobs: &ServerJobs, today: NaiveDate) -> Out
                 })
             })
             .await
-            .ok()
-            .and_then(Result::ok)
-            .unwrap_or(ProxyAction::Skip)
+            {
+                Ok(Ok(act)) => act,
+                Ok(Err(err)) => {
+                    eprintln!("ProxyCapResets: failed to check/reset proxy {pid}: {err}");
+                    had_error = true;
+                    ProxyAction::Skip
+                }
+                Err(err) => {
+                    eprintln!("ProxyCapResets: reset task failed for proxy {pid}: {err}");
+                    had_error = true;
+                    ProxyAction::Skip
+                }
+            }
         };
 
         match action {
             ProxyAction::ResetAndRelease => {
-                release_capped_copies_for_proxy(jobs, pid, true).await;
+                if !release_capped_copies_for_proxy(jobs, pid, true).await {
+                    had_error = true;
+                }
             }
             ProxyAction::RetryUncapped => {
-                release_capped_copies_for_proxy(jobs, pid, false).await;
+                if !release_capped_copies_for_proxy(jobs, pid, false).await {
+                    had_error = true;
+                }
             }
             ProxyAction::Skip => {}
         }
     }
 
-    Outcome::Success
+    if had_error {
+        Outcome::Failed
+    } else {
+        Outcome::Success
+    }
 }

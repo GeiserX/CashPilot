@@ -83,7 +83,11 @@ impl Store<'_> {
                 matches!(*value, "auth" | "transient" | "shape")
             }
         });
-        let message = self.masks.redact(alert.message);
+        let message = if matches!(kind, "obligation" | "reminder") {
+            self.masks.redact_untruncated(alert.message)
+        } else {
+            self.masks.redact(alert.message)
+        };
         let (refused, evidence, created) = if disabled {
             let refused = alert.refused_at.map(|time| {
                 let precision = if time.timestamp_subsec_micros() == 0 {

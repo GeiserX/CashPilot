@@ -441,3 +441,70 @@ async fn socks5_resolves_hostname_on_proxy_not_locally() {
         "socks5:// must send hostname (ATYP 0x03) to proxy instead of resolving locally"
     );
 }
+
+#[test]
+fn no_proxy_httpx_edge_cases_localhost_default_port_scheme_and_ipv6() {
+    let resolve = |no_proxy: &str, url_str: &str| {
+        let env = ProxyEnv {
+            all_proxy: Some("http://p:3128".to_owned()),
+            no_proxy: Some(no_proxy.to_owned()),
+            ..ProxyEnv::default()
+        };
+        env.resolve_for(&url::Url::parse(url_str).unwrap())
+    };
+
+    // 1. Bare `localhost` matches localhost only, not a.localhost.
+    assert_eq!(resolve("localhost", "http://localhost:80/"), None);
+    assert_eq!(
+        resolve("localhost", "http://a.localhost/").as_deref(),
+        Some("http://p:3128")
+    );
+
+    // 2. Explicit port in NO_PROXY does not match implicit default port in URL.
+    assert_eq!(
+        resolve("example.com:8443", "https://example.com:8443/"),
+        None
+    );
+    assert_eq!(
+        resolve("example.com:443", "https://example.com/").as_deref(),
+        Some("http://p:3128")
+    );
+
+    // 3. Scheme-qualified NO_PROXY matches only that scheme.
+    assert_eq!(resolve("https://example.com", "https://example.com/"), None);
+    assert_eq!(
+        resolve("https://example.com", "http://example.com/").as_deref(),
+        Some("http://p:3128")
+    );
+
+    // 4. Bare IPv6 matches; bracketed `[::1]` is rejected and does not bypass proxy.
+    assert_eq!(resolve("::1", "http://[::1]:80/"), None);
+    assert_eq!(
+        resolve("[::1]", "http://[::1]/").as_deref(),
+        Some("http://p:3128")
+    );
+}
+
+#[test]
+fn retry_after_parses_http_date_and_caps_at_31_days() {
+    use cashpilot_collectors_live::{HttpResponse, providers::mysterium::parse_retry_after_at};
+
+    let make_resp = |val: &str| HttpResponse {
+        status: 429,
+        headers: vec![("retry-after".to_owned(), val.to_owned())],
+        body: Vec::new(),
+    };
+    // 2026-06-15T12:00:00Z = 1781524800
+    let now = 1_781_524_800.0;
+    // 120 seconds later: Mon, 15 Jun 2026 12:02:00 GMT
+    let delta = parse_retry_after_at(&make_resp("Mon, 15 Jun 2026 12:02:00 GMT"), now);
+    assert_eq!(delta, Some(120.0));
+    // Past date -> None
+    assert_eq!(
+        parse_retry_after_at(&make_resp("Mon, 15 Jun 2026 11:00:00 GMT"), now),
+        None
+    );
+    // Far future (> 31 days) -> capped at 31 days
+    let capped = parse_retry_after_at(&make_resp("Wed, 15 Jun 2027 12:00:00 GMT"), now);
+    assert_eq!(capped, Some(31.0 * 86_400.0));
+}

@@ -136,9 +136,9 @@ impl ProxyEnv {
     /// Resolve the proxy URL string for `target`, or `None` if direct.
     pub fn resolve_for(&self, target: &Url) -> Option<String> {
         let host = target.host_str()?;
-        let port = target.port_or_known_default();
+        let explicit_port = target.port();
         if let Some(no_proxy) = self.no_proxy.as_deref()
-            && matches_no_proxy(host, port, no_proxy)
+            && matches_no_proxy_with_scheme(target.scheme(), host, explicit_port, no_proxy)
         {
             return None;
         }
@@ -297,10 +297,20 @@ fn base64_encode(bytes: &[u8]) -> String {
     out
 }
 
-/// Match `host` (and optional `port`) against a comma-separated `NO_PROXY` list
+/// Match `host` (and optional explicit `port`) against a comma-separated `NO_PROXY` list
 /// using `httpx` semantics (exact host, optional `:port`, `.domain` subdomains only,
-/// or `*`; CIDR ranges are not matched).
+/// optional `scheme://`, or `*`; CIDR ranges and bracketed IPv6 literals are not matched).
 pub fn matches_no_proxy(host: &str, port: Option<u16>, no_proxy: &str) -> bool {
+    matches_no_proxy_with_scheme("", host, port, no_proxy)
+}
+
+/// Match `(scheme, host, explicit_port)` against `NO_PROXY` using exact `httpx` semantics.
+pub fn matches_no_proxy_with_scheme(
+    scheme: &str,
+    host: &str,
+    explicit_port: Option<u16>,
+    no_proxy: &str,
+) -> bool {
     let target_host = host.trim().trim_matches(['[', ']']).to_ascii_lowercase();
 
     for raw in no_proxy.split(',') {
@@ -311,18 +321,29 @@ pub fn matches_no_proxy(host: &str, port: Option<u16>, no_proxy: &str) -> bool {
         if entry == "*" {
             return true;
         }
-        // CIDR ranges do not match in httpx.
-        if entry.contains('/') {
+        let rest = if let Some((entry_scheme, after)) = entry.split_once("://") {
+            if scheme.is_empty() || !entry_scheme.eq_ignore_ascii_case(scheme) {
+                continue;
+            }
+            after
+        } else {
+            entry
+        };
+        // CIDR ranges or path components do not match in httpx.
+        if rest.contains('/') {
             continue;
         }
-        // Split optional `:port` (handle IPv6 `[::1]:8080`).
-        let (entry_host, entry_port) = split_host_port(entry);
+        // Bracketed IPv6 like `[::1]` is rejected as InvalidURL by httpx and never matches.
+        if rest.starts_with('[') {
+            continue;
+        }
+        let (entry_host, entry_port) = split_host_port(rest);
         if let Some(ep) = entry_port
-            && port != Some(ep)
+            && explicit_port != Some(ep)
         {
             continue;
         }
-        let pattern = entry_host.trim_matches(['[', ']']).to_ascii_lowercase();
+        let pattern = entry_host.to_ascii_lowercase();
         if pattern.is_empty() {
             continue;
         }
@@ -330,7 +351,11 @@ pub fn matches_no_proxy(host: &str, port: Option<u16>, no_proxy: &str) -> bool {
             if !suffix.is_empty() && target_host.ends_with(&format!(".{suffix}")) {
                 return true;
             }
-        } else if target_host == pattern || target_host.ends_with(&format!(".{pattern}")) {
+        } else if pattern.contains('.') {
+            if target_host == pattern || target_host.ends_with(&format!(".{pattern}")) {
+                return true;
+            }
+        } else if target_host == pattern {
             return true;
         }
     }

@@ -36,6 +36,8 @@ use crate::reward_snapshot::{Accounts, build_reward_snapshot};
 pub const MAX_POSTS_PER_WINDOW: i64 = 3;
 /// Crash-safe hold window persisted BEFORE sending a claim POST so a crash, timeout,
 /// or restart between send and store never double-sends in the same window.
+/// While this hold is active, the manual Claim button also answers 409 (held) until
+/// the hold expires so a manual click cannot double-send after an uncertain crash.
 pub const PRE_SEND_HOLD_HOURS: i64 = 24;
 
 /// Shared per-database lock serializing claim actions across the HTTP buttons
@@ -222,20 +224,43 @@ fn load_claim_snapshot(
     ),
     String,
 > {
-    let settings = jobs.store.config_snapshot().map_err(|e| {
-        eprintln!("ClaimsTick: could not read config snapshot: {e}");
-        e.to_string()
-    })?;
     let overlay = Overlay::from_bytes(
         locale,
         cashpilot_bundled_assets::catalog_overlay_yml(locale),
     );
     let rejected = BTreeSet::new();
-    let (scene, accounts) = jobs
-        .store
-        .with_connection(|conn| {
-            build_reward_snapshot(
-                conn,
+    // Read config and claim_state in ONE SQLite read transaction so a concurrent login
+    // update + fresh consent cannot be torn across two separate reads.
+    jobs.store
+        .with_connection_mut(|conn| {
+            let tx = conn.transaction()?;
+            let mut stmt = tx.prepare("SELECT key, value FROM config")?;
+            let mut values = BTreeMap::new();
+            let mut unreadable_keys = BTreeSet::new();
+            let rows = stmt.query_map([], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+            })?;
+            for row in rows {
+                let (key, raw) = row?;
+                let Some(raw) = raw else {
+                    continue;
+                };
+                match jobs.store.fernet().decrypt_if_encrypted(&raw) {
+                    Ok(plain) => {
+                        values.insert(key, plain);
+                    }
+                    Err(_) => {
+                        unreadable_keys.insert(key);
+                    }
+                }
+            }
+            drop(stmt);
+            let settings = cashpilot_store_server::store::ConfigSnapshot {
+                values,
+                unreadable_keys,
+            };
+            let (scene, accounts) = build_reward_snapshot(
+                &tx,
                 &settings,
                 &jobs.catalog,
                 &overlay,
@@ -243,13 +268,13 @@ fn load_claim_snapshot(
                 now,
                 false,
                 &rejected,
-            )
+            )?;
+            Ok((scene, accounts, settings))
         })
         .map_err(|e| {
             eprintln!("ClaimsTick: could not build reward snapshot: {e}");
             e.to_string()
-        })?;
-    Ok((scene, accounts, settings))
+        })
 }
 
 #[derive(Debug, Clone)]
@@ -1030,7 +1055,7 @@ async fn attempt_one(
 /// Job: `ClaimsTick` (`app/routers/claims.py:claims_tick`).
 pub async fn run_claims_tick(jobs: &ServerJobs) -> Outcome {
     let runner = LiveClaimAdapterRunner { jobs: jobs.clone() };
-    run_claims_tick_with_jitter(jobs, Utc::now(), &runner, None).await
+    run_claims_tick_inner(jobs, None, &runner, None).await
 }
 
 /// Deterministic entry point for tests with pluggable adapter runner.
@@ -1039,7 +1064,7 @@ pub async fn run_claims_tick_with(
     now: DateTime<Utc>,
     runner: &dyn ClaimAdapterRunner,
 ) -> Outcome {
-    run_claims_tick_with_jitter(jobs, now, runner, Some(0.0)).await
+    run_claims_tick_inner(jobs, Some(now), runner, Some(0.0)).await
 }
 
 /// Deterministic entry point with explicit jitter fraction in `[0.0, 1.0]`.
@@ -1049,11 +1074,23 @@ pub async fn run_claims_tick_with_jitter(
     runner: &dyn ClaimAdapterRunner,
     fixed_jitter: Option<f64>,
 ) -> Outcome {
+    run_claims_tick_inner(jobs, Some(now), runner, fixed_jitter).await
+}
+
+async fn run_claims_tick_inner(
+    jobs: &ServerJobs,
+    fixed_now: Option<DateTime<Utc>>,
+    runner: &dyn ClaimAdapterRunner,
+    fixed_jitter: Option<f64>,
+) -> Outcome {
     let locale = background_locale(jobs);
+    let list_now = fixed_now.unwrap_or_else(Utc::now);
     let items = {
         let jobs_c = jobs.clone();
         let loc = locale.clone();
-        match tokio::task::spawn_blocking(move || list_eligible_items(&jobs_c, now, &loc)).await {
+        match tokio::task::spawn_blocking(move || list_eligible_items(&jobs_c, list_now, &loc))
+            .await
+        {
             Ok(Ok(list)) => list,
             Ok(Err(err)) => {
                 eprintln!("ClaimsTick: could not list daily rewards: {err}");
@@ -1066,18 +1103,36 @@ pub async fn run_claims_tick_with_jitter(
         }
     };
 
+    let mut had_error = false;
     for item in items {
+        let now = fixed_now.unwrap_or_else(Utc::now);
         let window = Window::from_reward(&item.reward);
         let state_row = {
             let store = jobs.store.clone();
             let slug = item.slug.clone();
-            tokio::task::spawn_blocking(move || {
+            match tokio::task::spawn_blocking(move || {
                 store.with_connection(|c| load_state_row_conn(c, &slug))
             })
             .await
-            .ok()
-            .and_then(Result::ok)
-            .flatten()
+            {
+                Ok(Ok(row)) => row,
+                Ok(Err(err)) => {
+                    eprintln!(
+                        "ClaimsTick: could not read claim_state for {}: {err}",
+                        item.slug
+                    );
+                    had_error = true;
+                    continue;
+                }
+                Err(err) => {
+                    eprintln!(
+                        "ClaimsTick: claim_state task failed for {}: {err}",
+                        item.slug
+                    );
+                    had_error = true;
+                    continue;
+                }
+            }
         };
         let Some(state_row) = state_row else {
             continue;
@@ -1113,5 +1168,9 @@ pub async fn run_claims_tick_with_jitter(
             deliver_event(jobs, &item, &ev, &locale, now).await;
         }
     }
-    Outcome::Success
+    if had_error {
+        Outcome::Failed
+    } else {
+        Outcome::Success
+    }
 }

@@ -246,16 +246,29 @@ fn has_income_in_year(jobs: &ServerJobs, year: i32) -> Result<bool, String> {
         .map_err(|e| e.to_string())
 }
 
-async fn push_tax_reminder(jobs: &ServerJobs, now: DateTime<Utc>, today: NaiveDate, locale: &str) {
+/// Returns `true` on clean completion, `false` if reading or storing failed.
+async fn push_tax_reminder(
+    jobs: &ServerJobs,
+    now: DateTime<Utc>,
+    today: NaiveDate,
+    locale: &str,
+) -> bool {
     let done_on = {
         let store = jobs.store.clone();
-        tokio::task::spawn_blocking(move || store.get_config(TAX_REMINDER_KEY).ok().flatten())
-            .await
-            .ok()
-            .flatten()
+        match tokio::task::spawn_blocking(move || store.get_config(TAX_REMINDER_KEY)).await {
+            Ok(Ok(v)) => v,
+            Ok(Err(err)) => {
+                eprintln!("Obligations: could not read tax reminder config: {err}");
+                return false;
+            }
+            Err(err) => {
+                eprintln!("Obligations: tax reminder config task failed: {err}");
+                return false;
+            }
+        }
     };
     let Some(year) = tax_reminder_year(today, done_on.as_deref()) else {
-        return;
+        return true;
     };
     let jobs_c = jobs.clone();
     let has_income =
@@ -263,12 +276,15 @@ async fn push_tax_reminder(jobs: &ServerJobs, now: DateTime<Utc>, today: NaiveDa
             Ok(Ok(v)) => v,
             Ok(Err(err)) => {
                 eprintln!("Obligations: could not check tax export reminder: {err}");
-                return;
+                return false;
             }
-            Err(_) => return,
+            Err(err) => {
+                eprintln!("Obligations: tax export income task failed: {err}");
+                return false;
+            }
         };
     if !has_income {
-        return;
+        return true;
     }
     let subject = format!("tax-export:{year}:closed");
     let closed_text = translate(locale, "reminders.tax.closed", &[("year", json!(year))]);
@@ -278,21 +294,27 @@ async fn push_tax_reminder(jobs: &ServerJobs, now: DateTime<Utc>, today: NaiveDa
         let catalog = jobs.catalog.clone();
         let subj = subject.clone();
         let msg = body.clone();
-        tokio::task::spawn_blocking(move || {
+        match tokio::task::spawn_blocking(move || {
             let masks = device_masks(&catalog, None);
-            store
-                .with_connection_mut(|conn| {
-                    let mut ns = NotificationStore::new(conn, &masks)?;
-                    let mut alert = StoreAlert::new("reminder", &subj, &msg);
-                    alert.cooldown_hours = REMINDER_COOLDOWN_HOURS;
-                    ns.record_alert(&alert, now)
-                })
-                .ok()
-                .flatten()
+            store.with_connection_mut(|conn| {
+                let mut ns = NotificationStore::new(conn, &masks)?;
+                let mut alert = StoreAlert::new("reminder", &subj, &msg);
+                alert.cooldown_hours = REMINDER_COOLDOWN_HOURS;
+                ns.record_alert(&alert, now)
+            })
         })
         .await
-        .ok()
-        .flatten()
+        {
+            Ok(Ok(id)) => id,
+            Ok(Err(err)) => {
+                eprintln!("Obligations: could not record tax reminder alert: {err}");
+                return false;
+            }
+            Err(err) => {
+                eprintln!("Obligations: tax reminder record task failed: {err}");
+                return false;
+            }
+        }
     };
     if let Some(alert_id) = alert_id {
         let title = translate(locale, "reminders.tax.push_title", &[("year", json!(year))]);
@@ -301,6 +323,7 @@ async fn push_tax_reminder(jobs: &ServerJobs, now: DateTime<Utc>, today: NaiveDa
         )
         .await;
     }
+    true
 }
 
 fn save_anchor_updates(
@@ -393,8 +416,11 @@ pub async fn run_obligations_at(jobs: &ServerJobs, now: DateTime<Utc>) -> Outcom
     };
 
     // 1. Yearly tax reminder runs first and independently of catalog evaluation.
-    if prefs.decision("reminder", local_time, None) == PushDecision::Send {
-        push_tax_reminder(jobs, now, today, &locale).await;
+    let mut had_error = false;
+    if prefs.decision("reminder", local_time, None) == PushDecision::Send
+        && !push_tax_reminder(jobs, now, today, &locale).await
+    {
+        had_error = true;
     }
 
     // 2. Evaluate catalog obligations using the shared `build_reward_snapshot` facts and
@@ -448,17 +474,44 @@ pub async fn run_obligations_at(jobs: &ServerJobs, now: DateTime<Utc>) -> Outcom
             for item in &mut items {
                 let slug = item["slug"].as_str().unwrap_or_default().to_owned();
                 let rule_id = item["rule"].as_str().unwrap_or_default().to_owned();
+                let svc_data = jobs_c.catalog.get(&slug).map(|s| s.data());
+                let is_referral = svc_data.and_then(|d| d.get("referral")).is_some_and(|r| {
+                    r.get("code")
+                        .and_then(Value::as_str)
+                        .is_some_and(|s| !s.is_empty())
+                        && r.get("signup_url")
+                            .and_then(Value::as_str)
+                            .is_some_and(|s| !s.is_empty())
+                });
+                let account_fields: Vec<&str> = svc_data
+                    .and_then(|d| {
+                        d.get("account_fields")
+                            .or_else(|| d.get("referral").and_then(|r| r.get("account_fields")))
+                    })
+                    .and_then(Value::as_array)
+                    .map(|arr| arr.iter().filter_map(Value::as_str).collect())
+                    .unwrap_or_default();
+                let off_account = !account_fields.is_empty()
+                    && account_fields.iter().any(|field| {
+                        let key = format!("{slug}_{field}");
+                        settings.unreadable_keys.contains(&key)
+                            || settings
+                                .values
+                                .get(&key)
+                                .map(|v| v.trim())
+                                .unwrap_or_default()
+                                .is_empty()
+                    });
                 let removed = settings
                     .values
                     .contains_key(&format!("_removed_deployment:{slug}"));
-                let not_surely_in_use = removed || scene.unknown.contains(&slug);
-                let url = if not_surely_in_use {
+                let drop_link =
+                    is_referral && (removed || scene.unknown.contains(&slug) || off_account);
+                let url = if drop_link {
                     String::new()
                 } else {
-                    jobs_c
-                        .catalog
-                        .get(&slug)
-                        .map(|s| resolve_rule_url(s.data(), &rule_id))
+                    svc_data
+                        .map(|d| resolve_rule_url(d, &rule_id))
                         .unwrap_or_default()
                 };
                 if let Some(obj) = item.as_object_mut() {
@@ -480,7 +533,11 @@ pub async fn run_obligations_at(jobs: &ServerJobs, now: DateTime<Utc>) -> Outcom
     };
 
     if prefs.decision("obligation", local_time, None) != PushDecision::Send {
-        return Outcome::Success;
+        return if had_error {
+            Outcome::Failed
+        } else {
+            Outcome::Success
+        };
     }
 
     // 3. Record one alert per pushable stage (everything except `expired`), with 10-year cooldown.
@@ -500,21 +557,29 @@ pub async fn run_obligations_at(jobs: &ServerJobs, now: DateTime<Utc>) -> Outcom
             let catalog = jobs.catalog.clone();
             let subj = subject.clone();
             let msg = body.clone();
-            tokio::task::spawn_blocking(move || {
+            match tokio::task::spawn_blocking(move || {
                 let masks = device_masks(&catalog, None);
-                store
-                    .with_connection_mut(|conn| {
-                        let mut ns = NotificationStore::new(conn, &masks)?;
-                        let mut alert = StoreAlert::new("obligation", &subj, &msg);
-                        alert.cooldown_hours = REMINDER_COOLDOWN_HOURS;
-                        ns.record_alert(&alert, now)
-                    })
-                    .ok()
-                    .flatten()
+                store.with_connection_mut(|conn| {
+                    let mut ns = NotificationStore::new(conn, &masks)?;
+                    let mut alert = StoreAlert::new("obligation", &subj, &msg);
+                    alert.cooldown_hours = REMINDER_COOLDOWN_HOURS;
+                    ns.record_alert(&alert, now)
+                })
             })
             .await
-            .ok()
-            .flatten()
+            {
+                Ok(Ok(id)) => id,
+                Ok(Err(err)) => {
+                    eprintln!("Obligations: could not record alert {subject}: {err}");
+                    had_error = true;
+                    None
+                }
+                Err(err) => {
+                    eprintln!("Obligations: alert record task failed for {subject}: {err}");
+                    had_error = true;
+                    None
+                }
+            }
         };
         if let Some(id) = alert_id {
             due.push((item, subject, title, body, id));
@@ -540,21 +605,36 @@ pub async fn run_obligations_at(jobs: &ServerJobs, now: DateTime<Utc>) -> Outcom
             let ids: Vec<i64> = due.iter().map(|(_, _, _, _, id)| *id).collect();
             let store = jobs.store.clone();
             let catalog = jobs.catalog.clone();
-            let _ = tokio::task::spawn_blocking(move || {
+            match tokio::task::spawn_blocking(move || {
                 let masks = device_masks(&catalog, None);
-                let _ = store.with_connection_mut(
+                store.with_connection_mut(
                     |conn| -> Result<(), cashpilot_notification_store::Error> {
                         let ns = NotificationStore::new(conn, &masks)?;
                         for id in ids {
-                            let _ = ns.delete_alert(id);
+                            ns.delete_alert(id)?;
                         }
                         Ok(())
                     },
-                );
+                )
             })
-            .await;
+            .await
+            {
+                Ok(Ok(())) => {}
+                Ok(Err(err)) => {
+                    eprintln!("Obligations: failed to roll back summary alerts: {err}");
+                    had_error = true;
+                }
+                Err(err) => {
+                    eprintln!("Obligations: rollback task failed: {err}");
+                    had_error = true;
+                }
+            }
         }
-        return Outcome::Success;
+        return if had_error {
+            Outcome::Failed
+        } else {
+            Outcome::Success
+        };
     }
 
     for (_item, subject, title, body, alert_id) in due {
@@ -570,5 +650,9 @@ pub async fn run_obligations_at(jobs: &ServerJobs, now: DateTime<Utc>) -> Outcom
         )
         .await;
     }
-    Outcome::Success
+    if had_error {
+        Outcome::Failed
+    } else {
+        Outcome::Success
+    }
 }

@@ -452,7 +452,11 @@ pub async fn push_alert(
 ) -> bool {
     let prefs = jobs.fleet.notification_prefs();
     let local = if prefs.needs_clock(kind) {
-        owner_local_time(jobs, now)
+        let jobs_c = jobs.clone();
+        tokio::task::spawn_blocking(move || owner_local_time(&jobs_c, now))
+            .await
+            .ok()
+            .flatten()
     } else {
         None
     };
