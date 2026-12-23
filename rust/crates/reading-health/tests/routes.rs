@@ -193,3 +193,92 @@ async fn clock_is_sampled_once_per_read_and_new_utc_day_excludes_stale_balances(
     assert_eq!(later[2]["slug"], "future");
     assert_eq!(get(&app, FLATLINES, role, StatusCode::OK).await, json!([]));
 }
+
+#[tokio::test]
+async fn flatlines_follow_owner_account_mapping() {
+    let app = demo_router(
+        support::context(),
+        || NOW.parse().unwrap(),
+        |db| {
+            // Two distinct accounts on the same source ('server'):
+            // acc-a grew daily from 2026-10-10..2026-10-15, then stayed flat at 15.0 through 2026-10-29.
+            // acc-b appeared on 2026-10-29 with balance 20.0.
+            // Grouping raw rows by source masks acc-a's flatline as growth (15 -> 20).
+            // Following account mapping keeps acc-a and acc-b separate so acc-a is flatlined.
+            db.execute_batch(
+                "INSERT INTO earnings (platform, source, account_id, date, balance, currency) VALUES
+                 ('honeygain', 'server', 'acc-a', '2026-10-10', 10.0, 'USD'),
+                 ('honeygain', 'server', 'acc-a', '2026-10-11', 11.0, 'USD'),
+                 ('honeygain', 'server', 'acc-a', '2026-10-12', 12.0, 'USD'),
+                 ('honeygain', 'server', 'acc-a', '2026-10-13', 13.0, 'USD'),
+                 ('honeygain', 'server', 'acc-a', '2026-10-14', 14.0, 'USD'),
+                 ('honeygain', 'server', 'acc-a', '2026-10-15', 15.0, 'USD'),
+                 ('honeygain', 'server', 'acc-a', '2026-10-20', 15.0, 'USD'),
+                 ('honeygain', 'server', 'acc-a', '2026-10-25', 15.0, 'USD'),
+                 ('honeygain', 'server', 'acc-a', '2026-10-29', 15.0, 'USD'),
+                 ('honeygain', 'server', 'acc-b', '2026-10-29', 20.0, 'USD');",
+            )
+        },
+    )
+    .unwrap();
+    let flat = get(&app, FLATLINES, Some(Caller::Writer), StatusCode::OK).await;
+    let list = flat.as_array().expect("flatlines array");
+    assert!(
+        list.iter().any(|row| row["platform"] == "honeygain"),
+        "expected honeygain to be reported flatlined when acc-a is quiet, got: {flat}"
+    );
+}
+
+#[tokio::test]
+async fn flatlines_respect_mapping_rule_end_date() {
+    let app = demo_router(
+        support::context(),
+        || NOW.parse().unwrap(),
+        |db| {
+            // acc-a (source='server') is mapped to 'group-1' from 2026-10-01 and remapped to
+            // 'group-2' from 2026-10-20 (so its 'group-1' interval has until = '2026-10-20').
+            // acc-b (source='desktop') stays in 'group-1' and grows 10.0 (Oct 20) -> 15.0 (Oct 29).
+            // With `until` respected, group-1 grew on Oct 29 so honeygain is NOT flatlined.
+            // If `until` were ignored, acc-a (server, 15.0) would shadow acc-b (desktop, 10.0)
+            // on Oct 20 in group-1, making group-1 look flat (15 -> 15 -> 15) and falsely flatlining honeygain.
+            db.execute_batch(
+                "INSERT INTO earnings (platform, source, account_id, date, balance, currency) VALUES
+                 ('honeygain', 'server', 'acc-a', '2026-10-10', 10.0, 'USD'),
+                 ('honeygain', 'server', 'acc-a', '2026-10-11', 11.0, 'USD'),
+                 ('honeygain', 'server', 'acc-a', '2026-10-12', 12.0, 'USD'),
+                 ('honeygain', 'server', 'acc-a', '2026-10-13', 13.0, 'USD'),
+                 ('honeygain', 'server', 'acc-a', '2026-10-14', 14.0, 'USD'),
+                 ('honeygain', 'server', 'acc-a', '2026-10-15', 15.0, 'USD'),
+                 ('honeygain', 'server', 'acc-a', '2026-10-20', 15.0, 'USD'),
+                 ('honeygain', 'server', 'acc-a', '2026-10-29', 15.0, 'USD'),
+                 ('honeygain', 'desktop', 'acc-b', '2026-10-20', 10.0, 'USD'),
+                 ('honeygain', 'desktop', 'acc-b', '2026-10-29', 15.0, 'USD');",
+            )?;
+            let stream_a: String = db.query_row(
+                "SELECT id FROM source_accounts WHERE platform='honeygain' AND account_id='acc-a'",
+                [],
+                |r| r.get(0),
+            )?;
+            let stream_b: String = db.query_row(
+                "SELECT id FROM source_accounts WHERE platform='honeygain' AND account_id='acc-b'",
+                [],
+                |r| r.get(0),
+            )?;
+            db.execute(
+                "INSERT INTO account_rules (stream, effective, canonical) VALUES
+                 (?1, '2026-10-01', 'group-1'),
+                 (?1, '2026-10-20', 'group-2'),
+                 (?2, '2026-10-01', 'group-1')",
+                rusqlite::params![stream_a, stream_b],
+            )?;
+            Ok(())
+        },
+    )
+    .unwrap();
+    let flat = get(&app, FLATLINES, Some(Caller::Writer), StatusCode::OK).await;
+    assert_eq!(
+        flat,
+        json!([]),
+        "group-1 grew 10 -> 15 on 2026-10-29 once acc-a left it at 2026-10-20, so honeygain must not flatline"
+    );
+}

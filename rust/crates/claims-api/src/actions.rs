@@ -53,9 +53,10 @@ impl Desk<'_> {
         for item in &mut evaluation.items {
             let slug = s(&item["slug"]);
             let referral = &self.scene.service(slug)["referral"];
-            if self.scene.unknown.contains(slug)
-                && !s(&referral["code"]).is_empty()
-                && !s(&referral["signup_url"]).is_empty()
+            if self.scene.no_account_link.contains(slug)
+                || (self.scene.unknown.contains(slug)
+                    && !s(&referral["code"]).is_empty()
+                    && !s(&referral["signup_url"]).is_empty())
             {
                 item["url"] = json!("");
             }

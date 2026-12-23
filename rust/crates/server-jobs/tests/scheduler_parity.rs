@@ -794,8 +794,8 @@ async fn retention_alert_uses_null_category_i18n_key_and_preserves_warning_on_bu
     // and verify the stored retention alert has category = NULL and uses the alert.retention i18n template.
     store.with_connection(|conn| {
         conn.execute(
-            "INSERT INTO earnings (platform, balance, currency, date, source)
-             VALUES ('badplat', 10.0, 'USD', '2020-01-01', 'server')",
+            "INSERT INTO earnings (platform, balance, currency, date, source, created_at)
+             VALUES ('badplat', 10.0, 'USD', '2020-01-01', 'server', '2020-01-01 00:00:00')",
             [],
         )
         .unwrap();
@@ -826,6 +826,58 @@ async fn retention_alert_uses_null_category_i18n_key_and_preserves_warning_on_bu
 }
 
 #[tokio::test]
+async fn retention_alert_uses_owner_locale_and_includes_changed_day() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
+    let settings = ServerSettings::read(&env).into_result().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO earnings (platform, balance, currency, date, source, created_at) VALUES
+             ('oldplat', 1.0, 'USD', '2020-01-01', 'server', '2020-01-01 00:00:00'),
+             ('keepplat', 10.0, 'USD', '2026-06-15', 'server', '2026-06-15 00:00:00')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "CREATE TRIGGER sabotage_keepplat AFTER DELETE ON earnings
+             WHEN OLD.platform = 'oldplat'
+             BEGIN
+                 UPDATE earnings SET balance = 99.0 WHERE platform = 'keepplat' AND date = '2026-06-15';
+             END;",
+            [],
+        )
+        .unwrap();
+    });
+
+    let empty_mock = spawn_mock(Router::new()).await;
+    let srv = ServerJobs::new(
+        store.clone(),
+        settings,
+        HttpClient::default(),
+        EndpointOverrides::new()
+            .with_base("exchange_rates", &empty_mock)
+            .with_base("exchange_rates_fiat", &empty_mock),
+    );
+    srv.health.lock().unwrap().background_locale = "es".to_owned();
+
+    let out = jobs::maintenance::run_data_retention_with_cutoff(&srv, 20_000).await;
+    assert_eq!(out, Outcome::Failed);
+    let alerts = store.list_alerts_by_kind("retention", 5).unwrap();
+    assert_eq!(alerts.len(), 1);
+    let msg = &alerts[0].message;
+    assert!(
+        !msg.contains("Data retention stopped"),
+        "expected Spanish retention alert, got English: {msg}"
+    );
+    assert!(
+        msg.contains("2026-06-15"),
+        "expected changed day 2026-06-15 in retention alert, got: {msg}"
+    );
+}
+
+#[tokio::test]
 async fn data_retention_purges_other_tables_node_earnings_clears_alert_and_restores_busy_timeout() {
     let dir = tempfile::tempdir().unwrap();
     let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
@@ -844,7 +896,7 @@ async fn data_retention_purges_other_tables_node_earnings_clears_alert_and_resto
     store.with_connection(|conn| {
         // Expired platform ("oldplat") vs kept platform ("keepplat")
         conn.execute(
-            "INSERT INTO earnings (platform, balance, currency, date, source) VALUES ('oldplat', 1.0, 'USD', '2020-01-01', 'server')",
+            "INSERT INTO earnings (platform, balance, currency, date, source, created_at) VALUES ('oldplat', 1.0, 'USD', '2020-01-01', 'server', '2020-01-01 00:00:00')",
             [],
         ).unwrap();
         conn.execute(

@@ -16,7 +16,12 @@ use crate::{Context, HealthCounts, QuietVerdict, Reading, quiet_verdict};
 pub(crate) fn synthetic_db() -> Result<Connection, Box<dyn std::error::Error + Send + Sync>> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("empty.db");
+<<<<<<< HEAD
     upgrade_to_v4(&path)?;
+=======
+    migrate(&path, CredentialMigration::SkipForCompatibility)?;
+    cashpilot_store_server::upgrade::upgrade_to_v4(&path)?;
+>>>>>>> bf2f0289839fe9fff36bb49bca681f5766703ee4
     let source = Connection::open(path)?;
     let mut db = Connection::open_in_memory()?;
     if !matches!(Backup::new(&source, &mut db)?.step(-1)?, StepResult::Done) {
@@ -85,9 +90,16 @@ pub fn query_flatline_readings(
     db: &Connection,
     today: NaiveDate,
 ) -> Result<BTreeMap<String, Vec<Reading>>> {
+    // The date predicate selects platforms, not rows. A slow service may
+    // have last earned well before the window used to estimate its rhythm.
     // One series per account (`_ACCRUAL` in `app/earning_accounts.py:87-140`),
     // so two accounts or moving to an account with a higher balance never mask a flatline.
-    let mut stmt = db.prepare(
+    let has_accounts: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='source_accounts')",
+        [],
+        |r| r.get(0),
+    )?;
+    let sql = if has_accounts {
         "WITH rules AS (SELECT stream, effective, canonical FROM account_rules),
          intervals AS (
              SELECT *, LAG(canonical) OVER changes AS prior,
@@ -113,8 +125,14 @@ pub fn query_flatline_readings(
          FROM ranked
          WHERE rn = 1
            AND platform IN (SELECT platform FROM earnings WHERE date >= ?1)
-         ORDER BY platform, date, source, account_id, flat_series",
-    )?;
+         ORDER BY platform, date, source, account_id, flat_series"
+    } else {
+        "SELECT platform, source, date, balance, currency
+         FROM earnings
+         WHERE platform IN (SELECT platform FROM earnings WHERE date >= ?1)
+         ORDER BY platform, date, source"
+    };
+    let mut stmt = db.prepare(sql)?;
     let today_str = today.to_string();
     let mut rows = stmt.query([&today_str])?;
     let mut platforms = BTreeMap::<String, Vec<Reading>>::new();

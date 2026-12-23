@@ -6,26 +6,29 @@
 //! - `GET /api/usage` (`app/main.py:13811`)
 //! - `GET /api/fleet/isolation-guide` (`app/main.py:13930`, `app/lan_isolation.py`)
 //! - `GET /api/env-info` (`app/main.py:14991`)
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 use axum::{
     Extension, Json, Router,
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::get,
 };
 use base64::Engine;
+use cashpilot_earnings::{Day, Ledger, Reading, Stream};
+use cashpilot_fleet_summary_api::Snapshot;
 use cashpilot_server_auth::GuardDeferred;
 use cashpilot_server_jobs::LiveRates;
 use cashpilot_store_server::ServerStore;
-use chrono::{DateTime, NaiveDateTime, Utc};
+use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, Utc};
 use rusqlite::params;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
-use crate::{
-    fleet_bridge::is_phone_system_info, live_routes, status_routes::all_worker_containers,
-};
+use crate::{fleet_bridge::is_phone_system_info, live_routes};
 
 /// `app/collectors/__init__.py:_COLLECTOR_ARGS`, in its insertion order (the
 /// credential report walks it in this order).
@@ -56,7 +59,6 @@ const COLLECTOR_ARGS: &[(&str, &[&str])] = &[
     ("unmineable", &["address", "coin"]),
 ];
 
-const HOURS_PER_MONTH: f64 = 730.0;
 const RFC1918_AND_LINK_LOCAL: &[&str] = &[
     "10.0.0.0/8",
     "172.16.0.0/12",
@@ -417,125 +419,297 @@ async fn get_service_preflight(
     (StatusCode::OK, Json(body)).into_response()
 }
 
+fn parse_earnings_day(date: &str) -> Option<Day> {
+    let day = NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?;
+    Some(
+        day.and_hms_opt(0, 0, 0)?
+            .and_utc()
+            .timestamp()
+            .div_euclid(86_400),
+    )
+}
+
+fn earnings_stream(platform: &str, source: &str, account_id: &str) -> Option<Stream> {
+    if account_id.is_empty() {
+        return Stream::new(platform, source, None).ok();
+    }
+    if let Ok(stream) = Stream::new(platform, source, Some(account_id)) {
+        return Some(stream);
+    }
+    let digest = ring::digest::digest(&ring::digest::SHA256, account_id.as_bytes());
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&digest.as_ref()[..16]);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let synthetic = format!(
+        "{}-{}-{}-{}-{}",
+        hex::encode(&bytes[0..4]),
+        hex::encode(&bytes[4..6]),
+        hex::encode(&bytes[6..8]),
+        hex::encode(&bytes[8..10]),
+        hex::encode(&bytes[10..16]),
+    );
+    Stream::new(platform, source, Some(&synthetic)).ok()
+}
+
+fn days_in_spans(mut spans: Vec<(Day, Day)>) -> i64 {
+    spans.sort_unstable();
+    let mut days = 0i64;
+    let mut end: Option<Day> = None;
+    for (mut first, last) in spans {
+        if let Some(prev_end) = end
+            && first < prev_end
+        {
+            first = prev_end;
+        }
+        if last > first {
+            days += last - first;
+            end = Some(last);
+        }
+    }
+    days
+}
+
+struct LiveEarningsWindow {
+    earned: Map<String, Value>,
+    measured: Vec<Value>,
+    covered_days: Map<String, Value>,
+}
+
+fn live_earnings_window(
+    store: &ServerStore,
+    today: Day,
+    days: Day,
+) -> Result<LiveEarningsWindow, rusqlite::Error> {
+    store.with_connection(|conn| {
+        let cutoff = today - days.max(1);
+        let cutoff_str = NaiveDate::from_num_days_from_ce_opt((cutoff + 719_163) as i32)
+            .map(|d| d.format("%Y-%m-%d").to_string())
+            .unwrap_or_default();
+        let mut ledger = Ledger::account_mapping();
+        let mut platforms: BTreeSet<String> = BTreeSet::new();
+        let mut loaded: BTreeSet<Stream> = BTreeSet::new();
+        let mut max_day = today;
+        let mut stmt = conn.prepare(
+            "SELECT platform, date, balance, currency, fx_rate_usd, earned, \
+                    COALESCE(source, 'server'), COALESCE(account_id, '') \
+             FROM earnings \
+             WHERE date >= ?1 \
+             ORDER BY date, id",
+        )?;
+        let rows = stmt.query_map(params![cutoff_str], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, f64>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, Option<f64>>(4)?,
+                r.get::<_, Option<f64>>(5)?,
+                r.get::<_, String>(6)?,
+                r.get::<_, String>(7)?,
+            ))
+        })?;
+        for row in rows {
+            let (platform, date, balance, currency, fx_rate_usd, earned, source, account_id) = row?;
+            if let Some(day) = parse_earnings_day(&date)
+                && let Some(stream) = earnings_stream(&platform, &source, &account_id)
+                && ledger
+                    .upsert(
+                        &stream,
+                        Reading {
+                            day,
+                            balance,
+                            currency,
+                            earned,
+                            fx_rate_usd,
+                        },
+                    )
+                    .is_ok()
+            {
+                max_day = max_day.max(day);
+                platforms.insert(platform);
+                loaded.insert(stream);
+            }
+        }
+
+        let mut rules: Vec<(Stream, Day, String)> = Vec::new();
+        let mut rstmt = conn.prepare(
+            "SELECT a.platform, a.source, a.account_id, r.effective, r.canonical \
+             FROM account_rules r \
+             JOIN source_accounts a ON a.id = r.stream \
+             ORDER BY a.platform, r.effective, r.stream",
+        )?;
+        let rrows = rstmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+            ))
+        })?;
+        for row in rrows {
+            let (platform, source, account_id, effective, canonical) = row?;
+            if let Some(day) = parse_earnings_day(&effective)
+                && let Some(stream) = earnings_stream(&platform, &source, &account_id)
+                && loaded.contains(&stream)
+                && !canonical.trim().is_empty()
+            {
+                rules.push((stream, day, canonical));
+            }
+        }
+        let _ = ledger.restore_rules(rules);
+
+        let mut ret_stmt = conn.prepare(
+            "SELECT platform, source, account_id FROM source_accounts WHERE retired != 0",
+        )?;
+        let ret_rows = ret_stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        for row in ret_rows {
+            let (platform, source, account_id) = row?;
+            if let Some(stream) = earnings_stream(&platform, &source, &account_id)
+                && loaded.contains(&stream)
+            {
+                let _ = ledger.retire(&stream);
+            }
+        }
+
+        let mut earned = Map::new();
+        let mut measured = Vec::new();
+        let mut covered_days = Map::new();
+        for slug in platforms {
+            let report = ledger.report(&slug, max_day);
+            let mut spans = Vec::new();
+            for &(since, day, _) in &report.priced_spans {
+                if since >= cutoff && day >= cutoff {
+                    spans.push((since, day));
+                }
+            }
+            let is_measured = !spans.is_empty();
+            let mut usd = 0.0;
+            for &(since, day, amount) in &report.priced_spans {
+                if day >= cutoff && since < cutoff {
+                    usd -= amount;
+                }
+            }
+            for figures in report.days.range(cutoff..).map(|(_, figures)| figures) {
+                if let Some(amount) = figures.accrued_usd {
+                    usd += amount;
+                }
+            }
+            earned.insert(slug.clone(), json!(usd.max(0.0)));
+            if is_measured {
+                measured.push(json!(slug));
+                covered_days.insert(slug, json!(days_in_spans(spans)));
+            }
+        }
+        Ok(LiveEarningsWindow {
+            earned,
+            measured,
+            covered_days,
+        })
+    })
+}
+
 /// Port of `app/main.py:api_fleet_economics` (`GET /api/fleet/economics`).
-async fn get_fleet_economics(State(state): State<InsightsState>) -> Response {
+async fn get_fleet_economics(State(state): State<InsightsState>, headers: HeaderMap) -> Response {
     let Ok(config) = state.store.get_all_config() else {
         return crate::s6a_support::internal_error();
     };
-    let tariff_local: f64 = config
-        .get("power_price_per_kwh")
-        .or_else(|| config.get("electricity_price_per_kwh"))
-        .and_then(|s| s.trim().parse::<f64>().ok())
-        .filter(|v| v.is_finite() && *v > 0.0)
-        .unwrap_or(0.0);
-    let tariff_currency = config
-        .get("power_currency")
-        .map(|s| s.trim().to_ascii_uppercase())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "EUR".to_owned());
+    let workers_res: Result<Vec<Value>, rusqlite::Error> = state.store.with_connection(|conn| {
+        let mut stmt = conn.prepare(
+            "SELECT id, client_id, name, status, COALESCE(containers, '[]'), \
+                    COALESCE(apps, '[]'), COALESCE(system_info, '{}'), \
+                    COALESCE(key_confirmed, 1), key_issued_at \
+             FROM workers ORDER BY name",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(json!({
+                "id": row.get::<_, i64>(0)?,
+                "client_id": row.get::<_, String>(1)?,
+                "name": row.get::<_, String>(2)?,
+                "status": row.get::<_, String>(3)?,
+                "containers": row.get::<_, String>(4)?,
+                "apps": row.get::<_, String>(5)?,
+                "system_info": row.get::<_, String>(6)?,
+                "key_confirmed": row.get::<_, i64>(7)? != 0,
+                "key_issued_at": row.get::<_, Option<String>>(8)?,
+            }))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    });
+    let Ok(workers) = workers_res else {
+        return crate::s6a_support::internal_error();
+    };
+    let Ok(deployments) = state.store.list_deployments() else {
+        return crate::s6a_support::internal_error();
+    };
+
+    let now = now_utc(state.fixed_now);
+    let today_day: Day = now.timestamp().div_euclid(86_400);
+    let today_local = if state.fixed_now.is_some() {
+        now.date_naive()
+    } else {
+        now.with_timezone(&Local).date_naive()
+    };
+    let Ok(window) = live_earnings_window(&state.store, today_day, 30) else {
+        return crate::s6a_support::internal_error();
+    };
 
     let rates_snap = state.rates.snapshot();
-    let mut price_usd = tariff_local;
-    let mut fx_ok = true;
-    if tariff_local > 0.0 && tariff_currency != "USD" {
-        if let Some(usd) = rates_snap.to_usd(tariff_local, &tariff_currency) {
-            price_usd = usd;
-        } else {
-            fx_ok = false;
+    let mut rates_usd = Map::new();
+    let mut fiat_currencies = Vec::new();
+    for (code, &units_per_usd) in &rates_snap.fiat {
+        if units_per_usd.is_finite() && units_per_usd > 0.0 {
+            let usd_per_unit = 1.0 / units_per_usd;
+            if usd_per_unit.is_finite() && usd_per_unit > 0.0 {
+                rates_usd.insert(code.clone(), json!(usd_per_unit));
+                fiat_currencies.push(code.clone());
+            }
+        }
+    }
+    for (code, &usd_per_unit) in &rates_snap.crypto_usd {
+        if usd_per_unit.is_finite() && usd_per_unit > 0.0 {
+            rates_usd.insert(code.clone(), json!(usd_per_unit));
         }
     }
 
-    let Ok(containers) = all_worker_containers(&state.store, crate::s6a_support::Tr::EN) else {
-        return crate::s6a_support::internal_error();
-    };
-    let mut hosts: BTreeMap<String, Vec<i64>> = BTreeMap::new();
-    for c in &containers {
-        if let Some(slug) = c.get("slug").and_then(Value::as_str)
-            && let Some(wid) = c.get("_worker_id").and_then(Value::as_i64)
-        {
-            hosts.entry(slug.to_owned()).or_default().push(wid);
-        }
-    }
+    let services: Vec<Value> = live_routes::load_catalog()
+        .services()
+        .iter()
+        .map(|s| s.data().clone())
+        .collect();
+    let deployment_rows: Vec<Value> = deployments
+        .into_iter()
+        .map(|d| json!({ "slug": d.slug, "status": d.status }))
+        .collect();
 
-    let Ok(workers) = state.store.list_workers() else {
-        return crate::s6a_support::internal_error();
-    };
-    let mut machines = Vec::new();
-    let mut total_cost = 0.0f64;
-    let mut any_cost = false;
-
-    for w in &workers {
-        let wid = w.id;
-        let name = if w.name.is_empty() {
-            format!("worker {wid}")
-        } else {
-            w.name.clone()
-        };
-        let cid = if w.client_id.is_empty() {
-            wid.to_string()
-        } else {
-            w.client_id.clone()
-        };
-        let watts: Option<f64> = config
-            .get(&format!("worker_{cid}_watts"))
-            .or_else(|| config.get(&format!("worker_{wid}_watts")))
-            .and_then(|s| s.trim().parse::<f64>().ok())
-            .filter(|v| v.is_finite() && *v > 0.0);
-
-        let online = w.status == "online";
-        let monthly_gross: Option<f64> = None;
-        let monthly_cost = watts
-            .filter(|_| online && fx_ok && price_usd > 0.0)
-            .map(|wt| {
-                let c = (wt / 1000.0) * HOURS_PER_MONTH * price_usd;
-                total_cost += c;
-                any_cost = true;
-                (c * 10000.0).round() / 10000.0
-            });
-        let verdict = "unknown";
-        let monthly_net: Option<f64> = None;
-        machines.push(json!({
-            "machine": name,
-            "kind": "machine",
-            "client_id": cid,
-            "verdict": verdict,
-            "monthly_gross": monthly_gross,
-            "monthly_cost": monthly_cost,
-            "monthly_net": monthly_net,
-            "watts": watts,
-            "break_even_watts": Value::Null,
-            "break_even_tariff": Value::Null,
-            "summary": if !online {
-                format!("{name} is not reporting; CashPilot cannot see its earnings.")
-            } else if monthly_cost.is_some() {
-                format!("{name}: earnings attribution is not available yet.")
-            } else {
-                format!("{name}: enter power draw and tariff to compute net economics.")
-            },
-        }));
-    }
-
-    let mut summary = json!({
-        "machines": machines,
-        "total_monthly_gross": Value::Null,
-        "total_monthly_cost": if any_cost { json!((total_cost * 10000.0).round() / 10000.0) } else { Value::Null },
-        "total_monthly_net": Value::Null,
-        "lan_miners": [],
-        "lan_miners_monthly_cost": Value::Null,
-        "currency": "USD",
-        "tariff_currency": tariff_currency,
-        "tariff_price_per_kwh": if tariff_local > 0.0 { json!(tariff_local) } else { Value::Null },
+    let observations = json!({
+        "now": now.timestamp(),
+        "today": today_local.format("%Y-%m-%d").to_string(),
+        "config": config,
+        "workers": workers,
+        "deployments": deployment_rows,
+        "services": services,
+        "rates_usd": rates_usd,
+        "fiat_currencies": fiat_currencies,
+        "earned": window.earned,
+        "measured": window.measured,
+        "covered_days": window.covered_days,
     });
-    if !fx_ok && let Some(obj) = summary.as_object_mut() {
-        obj.insert("fx_unavailable".to_owned(), json!(true));
-        obj.insert(
-            "cost_unavailable_reason".to_owned(),
-            json!(format!(
-                "Your electricity tariff is in {tariff_currency} and earnings are recorded in USD. \
-                 No {tariff_currency}-to-USD rate is available right now, so a running cost would be two different currencies subtracted from each other."
-            )),
-        );
-    }
+    let locale = cashpilot_server_auth::resolve_locale(&headers);
+    let summary = Snapshot::new(observations).economics_in(locale, &|key, params| {
+        crate::metadata_routes::tr(&headers, key, params)
+    });
     (StatusCode::OK, Json(summary)).into_response()
 }
 

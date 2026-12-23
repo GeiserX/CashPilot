@@ -68,8 +68,8 @@ pub async fn collect(
         );
     }
     if sign_in.status == 400 {
-        let msg = sign_in
-            .json()
+        let body = sign_in.json();
+        let msg = body
             .get("message")
             .and_then(|v| v.as_str())
             .unwrap_or("")
@@ -77,8 +77,7 @@ pub async fn collect(
         if msg.contains("verification") {
             return Output::with_error(
                 ErrorKind::Shape,
-                "IdlePay blocked the automatic sign-in with a verification check, \
-                 so CashPilot can't read the balance. Your email and password are not the problem.",
+                "IdlePay blocked the automatic sign-in with a verification check, so CashPilot can't read the balance. Your email and password are not the problem.",
             );
         }
         return Output::unclassified("HTTP 400");

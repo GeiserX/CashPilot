@@ -38,7 +38,7 @@ use cashpilot_config::{
     Env, WorkerSettings,
     secrets::{FileError, Secret, read_key_file},
 };
-use cashpilot_server_auth::{ct_eq_secret, parse_bearer};
+use cashpilot_server_auth::bearer::matches_header_value;
 use cashpilot_worker_runtime::{DEFAULT_DOCKER_HOST, DockerClient, DockerEndpoint};
 use serde_json::json;
 use tokio::net::TcpListener;
@@ -88,21 +88,15 @@ impl WorkerAuthConfig {
         if iter.next().is_some() {
             return Err(WorkerAuthError::Unauthorized);
         }
-        let Ok(raw) = first.to_str() else {
-            return Err(WorkerAuthError::Unauthorized);
-        };
-        let Some(token) = parse_bearer(raw) else {
-            return Err(WorkerAuthError::Unauthorized);
-        };
         if let Some(wk) = self.worker_key.as_ref() {
-            if ct_eq_secret(token, wk.expose()) {
+            if matches_header_value(first, wk.expose()) {
                 return Ok(WorkerAuthKind::OwnKey);
             }
             if self.key_pending
                 && self
                     .fleet_key
                     .as_ref()
-                    .is_some_and(|fk| ct_eq_secret(token, fk.expose()))
+                    .is_some_and(|fk| matches_header_value(first, fk.expose()))
             {
                 return Ok(WorkerAuthKind::FleetKey);
             }
@@ -111,11 +105,105 @@ impl WorkerAuthConfig {
         if self
             .fleet_key
             .as_ref()
-            .is_some_and(|fk| ct_eq_secret(token, fk.expose()))
+            .is_some_and(|fk| matches_header_value(first, fk.expose()))
         {
             return Ok(WorkerAuthKind::FleetKey);
         }
         Err(WorkerAuthError::Unauthorized)
+    }
+}
+
+#[cfg(test)]
+mod bearer_matrix_tests {
+    use super::*;
+    use axum::http::{HeaderMap, HeaderValue, header};
+
+    #[test]
+    fn worker_auth_matches_3x_bearer_matrix_350_pairs() {
+        let keys = [
+            "plain-key",
+            "key with space",
+            " leading-space",
+            "trailing-space ",
+            " both-spaces ",
+            "caf\u{00e9}-key",
+            "two  spaces",
+            "UPPER-Case-9",
+            "a",
+            "k_1.2-3",
+        ];
+        let mut header_bytes: Vec<Vec<u8>> = vec![
+            b"".to_vec(),
+            b"Bearer".to_vec(),
+            b"Bearer ".to_vec(),
+            b"Bearer   ".to_vec(),
+            b"Basic plain-key".to_vec(),
+            b"Token plain-key".to_vec(),
+            b"Bearer wrong".to_vec(),
+        ];
+        for k in &keys {
+            let kb: Vec<u8> = k.chars().map(|c| c as u8).collect();
+            for prefix in [
+                b"Bearer ".as_slice(),
+                b"bearer ",
+                b"BEARER ",
+                b"Bearer  ",
+                b"  Bearer ",
+                b"\tBearer ",
+                b"\xa0Bearer ",
+                b"\x85Bearer ",
+            ] {
+                let mut v = prefix.to_vec();
+                v.extend_from_slice(&kb);
+                header_bytes.push(v);
+            }
+            let mut trailing_nbsp = b"Bearer ".to_vec();
+            trailing_nbsp.extend_from_slice(&kb);
+            trailing_nbsp.push(0xa0);
+            header_bytes.push(trailing_nbsp);
+        }
+        // Fixed accepted header indices per key, computed from 3.x `app/bearer.py:matches`
+        // over the 97 valid HeaderValue entries generated below (10 x 97 = 970 pairs).
+        const ACCEPTED_BY_KEY: [&[usize]; 10] = [
+            &[7, 8, 9, 10, 11, 12, 13, 14, 15],
+            &[16, 17, 18, 19, 20, 21, 22, 23, 24],
+            &[25, 26, 27, 29, 30, 31, 32],
+            &[34, 35, 36, 38, 39, 40, 41],
+            &[43, 44, 45, 47, 48, 49, 50],
+            &[52, 53, 54, 55, 56, 57, 58, 59, 60],
+            &[61, 62, 63, 64, 65, 66, 67, 68, 69],
+            &[70, 71, 72, 73, 74, 75, 76, 77, 78],
+            &[79, 80, 81, 82, 83, 84, 85, 86, 87],
+            &[88, 89, 90, 91, 92, 93, 94, 95, 96],
+        ];
+        let valid_headers: Vec<(Vec<u8>, HeaderValue)> = header_bytes
+            .into_iter()
+            .filter_map(|raw| HeaderValue::from_bytes(&raw).ok().map(|hv| (raw, hv)))
+            .collect();
+        assert_eq!(valid_headers.len(), 97);
+
+        let mut pairs = 0usize;
+        for (ki, key) in keys.iter().enumerate() {
+            let auth = WorkerAuthConfig {
+                worker_key: Some(Secret::new((*key).to_owned())),
+                fleet_key: None,
+                key_pending: false,
+                worker_name: String::new(),
+                worker_url: String::new(),
+            };
+            for (hi, (raw, hv)) in valid_headers.iter().enumerate() {
+                let mut map = HeaderMap::new();
+                map.insert(header::AUTHORIZATION, hv.clone());
+                let expected = ACCEPTED_BY_KEY[ki].contains(&hi);
+                let actual = auth.authenticate(&map).is_ok();
+                assert_eq!(
+                    actual, expected,
+                    "mismatch for key={key:?} header_idx={hi} header={raw:?} (expected={expected}, actual={actual})"
+                );
+                pairs += 1;
+            }
+        }
+        assert!(pairs >= 350, "expected at least 350 pairs, checked {pairs}");
     }
 }
 

@@ -338,12 +338,14 @@ fn build_routers_inner(
     // Live ServerStore-backed earnings views (summary, breakdown, daily, history).
     let earnings_store = cfg.store.clone();
     let earnings_rates = shared_rates.clone();
-    let earnings_router = cashpilot_earnings_api::demo_router(
-        move || {
-            store_bridge::load_earnings_snapshot_at(
+    let earnings_router = cashpilot_earnings_api::demo_router_with_headers(
+        move |headers| {
+            let locale = crate::live_routes::resolve_locale(headers);
+            store_bridge::load_earnings_snapshot_at_locale(
                 &earnings_store,
                 &earnings_rates,
                 fixed_now.map_or_else(store_bridge::now_unix_secs, |t| t.timestamp()),
+                locale,
             )
         },
         move || fixed_now.map_or_else(store_bridge::now_unix_secs, |t| t.timestamp()),
@@ -435,8 +437,9 @@ fn build_routers_inner(
             fleet_bridge::ui_worker_ingest_routes(auth.clone())
                 .layer(axum::Extension(activity.clone())),
         )
-        .merge(store_bridge::config_routes_with_fleet(
+        .merge(store_bridge::config_routes_with_state(
             cfg.store.clone(),
+            Some(shared_rates.clone()),
             fleet.clone(),
         ))
         .merge(store_bridge::worker_directory_routes(
@@ -564,7 +567,12 @@ fn build_routers_inner(
         authenticated_ui =
             authenticated_ui.layer(middleware::from_fn(crate::metrics_bridge::track));
     }
-    let ui = base_path::apply(authenticated_ui, cfg.base_path_proxies, cfg.metrics_enabled);
+    let ui = base_path::apply_with_trust(
+        authenticated_ui,
+        cfg.base_path_proxies,
+        cfg.metrics_enabled,
+        cfg.trusted_proxy,
+    );
     // Test hook: shutdown tests wait for this line, so the signal never races the accept.
     // It is read once at startup and adds no layer unless the variable is set, so it also
     // works under `cargo test --release`.

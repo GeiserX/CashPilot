@@ -1,73 +1,12 @@
-//! Client-disconnect persistence, slug validation, shutdown drain, and routed cap tests.
+//! Client-disconnect persistence, slug validation, and routed cap tests.
 use super::live_helpers::{count, local_ip};
 use super::*;
-use axum::body::Bytes;
+use crate::common::{
+    CID, DisconnectLog as Log, boxed_disconnect as boxed, fake_disconnect_worker as fake,
+};
+use axum::extract::ConnectInfo;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-type Log = Arc<Mutex<Vec<(String, String, Option<String>)>>>;
-const CID: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-
-async fn fake(delay: u64) -> (Log, u16) {
-    let log: Log = Default::default();
-    let l = log.clone();
-    let app = Router::new().fallback(
-        move |m: Method, uri: axum::http::Uri, h: HeaderMap, _b: Bytes| {
-            let l = l.clone();
-            async move {
-                let auth = h
-                    .get(header::AUTHORIZATION)
-                    .map(|v| v.to_str().unwrap().to_owned());
-                l.lock()
-                    .unwrap()
-                    .push((m.to_string(), uri.path().to_owned(), auth));
-                if m != Method::GET && delay > 0 {
-                    tokio::time::sleep(Duration::from_millis(delay)).await;
-                }
-                if m == Method::GET && uri.path().ends_with("deploy-checked") {
-                    return Json(json!({"expected_container": "none"}));
-                }
-                Json(json!({
-                    "status":"ok",
-                    "container_id":CID,
-                    "containers":["earner"],
-                    "exit_ip":"1.1.1.1",
-                    "country":"AU",
-                    "ms":5,
-                    "logs":"x",
-                    "phrase": format!("{} {}", ["abandon"; 11].join(" "), "about"),
-                    "address": "addr:test"
-                }))
-            }
-        },
-    );
-    let listener = TcpListener::bind(("0.0.0.0", 0)).await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    (log, port)
-}
-
-async fn boxed(delay: u64) -> (TestEnv, Log) {
-    let env = setup_server();
-    let (log, port) = fake(delay).await;
-    insert_worker(
-        &env.store,
-        "box-id",
-        "Box",
-        &format!("http://{}:{port}", local_ip()),
-        "online",
-        Some(&runtime_secret("wk", 88)),
-        "[]",
-    );
-    env.store.with_connection(|c| {
-        c.execute(
-            r#"UPDATE workers SET system_info='{"docker_available":true,"features":["proxy_tunnel","route_at_deploy","wallet_seed_file"]}'"#,
-            [],
-        )
-        .unwrap();
-    });
-    (env, log)
-}
 
 fn seed_proxy(env: &TestEnv, capped: bool) {
     let def = env
@@ -256,11 +195,12 @@ async fn slug_validation_matrix() {
         }
     }
 
-    // POST /api/workers/1/command with plain non-canonical slugs in JSON body
+    // POST /api/workers/1/command with invalid service names in JSON body
     let plain_bad = [
         "../proxied/honeygain/5",
         "honeygain/instances/2",
         "honeygain\n",
+        ".custom-my_app.v2",
         ".hidden",
         "x?y",
         "x#y",

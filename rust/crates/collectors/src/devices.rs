@@ -68,6 +68,15 @@ pub fn parse(slug: &str, input: &Input) -> Output {
             _ => {}
         }
     }
+    if slug == "idlepay" && matches!(response.status, 401 | 403) {
+        return Output::with_error(
+            ErrorKind::Shape,
+            format!(
+                "IdlePay refused the balance request (HTTP {})",
+                response.status
+            ),
+        );
+    }
     if let Some(error) = status_error(response.status) {
         return error;
     }
