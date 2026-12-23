@@ -411,13 +411,7 @@ pub async fn is_podman(state: &WorkerState) -> Result<bool, FenceError> {
 }
 
 async fn managed_containers(state: &WorkerState) -> Result<Vec<Value>, DockerError> {
-    let filters = json!({ "label": [format!("{MANAGED_LABEL}=true")] });
-    let res = state
-        .docker
-        .list_containers_with_filters(true, Some(&filters))
-        .await;
-    state.record_docker_result(&res);
-    res
+    crate::read_routes::list_managed_containers_raw(state).await
 }
 
 fn to_fence_earners(containers: &[Value]) -> Vec<FenceEarner> {

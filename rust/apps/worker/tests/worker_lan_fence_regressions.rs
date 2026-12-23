@@ -1553,3 +1553,78 @@ async fn deploy_with_podman_and_isolation_on_refuses_before_creating() {
         "must refuse before creating container"
     );
 }
+
+#[tokio::test]
+async fn fence_managed_listing_outage_shows_in_health_and_clears_on_recovery() {
+    let h = Harness::new(base_mock(), |s| s.isolation_env = "on".into()).await;
+    let health = |st: Arc<WorkerState>| async move {
+        let resp = build_worker_router_with_state(st)
+            .oneshot(
+                axum::http::Request::get("/api/health")
+                    .header("authorization", "Bearer k")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = resp.status();
+        let raw = axum::body::to_bytes(resp.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        (status, serde_json::from_slice::<Value>(&raw).unwrap())
+    };
+
+    // Initial ping succeeds: healthy.
+    let (s0, before) = health(h.state.clone()).await;
+    assert_eq!(s0, StatusCode::OK, "{before}");
+    assert_eq!(before["status"], "ok", "{before}");
+
+    // Fence listing fails while /_ping still answers 200 OK -> Managed listing outage opens
+    // and shows as degraded / 503 in /api/health once past the grace window.
+    h.mock.lock().unwrap().list_500 = true;
+    let _ = lan_fence::guard(&h.state).await;
+    {
+        let mut tracker = h.state.health.lock().unwrap();
+        assert_eq!(
+            tracker.docker_listing_failed,
+            Some(cashpilot_worker::state::ListingOutageScope::Managed),
+            "fence listing failure must open Managed listing outage"
+        );
+        assert!(tracker.docker_unreachable_since.is_some());
+        // Age the recorded outage past the health grace window to verify /api/health flips to 503.
+        tracker.docker_unreachable_since =
+            Some(std::time::Instant::now() - Duration::from_secs(600));
+    }
+    let (s1, during) = health(h.state.clone()).await;
+    assert_eq!(
+        s1,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "fence managed-listing outage must show in /api/health: {during}"
+    );
+
+    // Docker listing recovers -> fence pass clears the Managed outage and /api/health returns 200 ok.
+    h.mock.lock().unwrap().list_500 = false;
+    let _ = lan_fence::guard(&h.state).await;
+    let (s2, after) = health(h.state.clone()).await;
+    assert_eq!(
+        s2,
+        StatusCode::OK,
+        "fence managed-listing recovery must clear /api/health outage: {after}"
+    );
+    assert_eq!(after["status"], "ok", "{after}");
+
+    // An open Status-scoped listing outage must NOT be cleared by a Managed-scoped fence listing.
+    h.state
+        .record_listing_result::<()>(&Err(cashpilot_worker_runtime::DockerError::Connect(
+            "status down".into(),
+        )));
+    h.state.health.lock().unwrap().docker_unreachable_since =
+        Some(std::time::Instant::now() - Duration::from_secs(600));
+    let _ = lan_fence::guard(&h.state).await;
+    let (s3, still_down) = health(h.state.clone()).await;
+    assert_eq!(
+        s3,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Managed listing must not clear an open Status outage: {still_down}"
+    );
+}

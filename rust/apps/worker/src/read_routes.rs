@@ -169,16 +169,22 @@ pub fn parse_path_i64(raw: &str, key: &str) -> Result<i64, (StatusCode, Json<Val
     })
 }
 
-/// Fetch live CashPilot-managed containers from Docker and project them to 3.x's JSON shape
-/// (`app/orchestrator.py:get_status_light`).
-pub async fn list_managed_containers(state: &WorkerState) -> Result<Vec<Value>, DockerError> {
+/// Fetch raw Docker summaries for all CashPilot-managed containers and record
+/// the `Managed`-scoped listing outage (`app/lan_fence.py:_managed`).
+pub async fn list_managed_containers_raw(state: &WorkerState) -> Result<Vec<Value>, DockerError> {
     let filters = json!({ "label": [format!("{MANAGED_LABEL}=true")] });
     let res = state
         .docker
         .list_containers_with_filters(true, Some(&filters))
         .await;
     state.record_listing_result_scoped(&res, crate::state::ListingOutageScope::Managed);
-    let raw_list = res?;
+    res
+}
+
+/// Fetch live CashPilot-managed containers from Docker and project them to 3.x's JSON shape
+/// (`app/orchestrator.py:get_status_light`).
+pub async fn list_managed_containers(state: &WorkerState) -> Result<Vec<Value>, DockerError> {
+    let raw_list = list_managed_containers_raw(state).await?;
     let mut rows = Vec::new();
     for c in raw_list {
         // `get_status_light` lists proxied copies and tunnels apart (`is_proxied`).
