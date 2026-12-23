@@ -39,6 +39,7 @@ use cashpilot_desktop_runtime::config::{
     carry_over_env_into_config, detect_desktop_1x, load_config, save_config,
 };
 use cashpilot_desktop_runtime::crypto::{EncryptedColumn, MasterKey};
+use cashpilot_desktop_runtime::handover::old_vm::{self, OsVmHost, VmHost};
 use cashpilot_desktop_runtime::handover::start::{DataState, ready_to_open};
 use cashpilot_desktop_runtime::keychain::{
     ACCOUNT_FLEET_KEY, ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT, FALLBACK_FLEET_KEY, FALLBACK_PAIRING,
@@ -136,6 +137,8 @@ pub struct StartupOptions {
     /// Optional per-locale translation overrides; when empty, embedded Desktop
     /// translations from `9aeb83bc` are used automatically.
     pub translations: BTreeMap<String, BTreeMap<String, String>>,
+    /// Where to look for the Secure VM of an earlier version.
+    pub vm_host: &'static dyn VmHost,
 }
 
 impl fmt::Debug for StartupOptions {
@@ -163,6 +166,7 @@ impl StartupOptions {
             allow_mint_master_key: true,
             catalog_meta: Vec::new(),
             translations: BTreeMap::new(),
+            vm_host: &OsVmHost,
         }
     }
 }
@@ -490,6 +494,9 @@ impl DesktopApp {
                     DEFAULT_LOG_CAP_BYTES,
                 ));
                 w.log_line("startup: initializing CashPilotClub Desktop");
+                if let Some(notice) = old_vm::notice(opts.vm_host) {
+                    w.log_line(&format!("startup: {notice}"));
+                }
                 Some(w)
             }
             Err(err) => {

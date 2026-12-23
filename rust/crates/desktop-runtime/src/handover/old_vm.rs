@@ -77,6 +77,32 @@ pub(crate) fn guard_state_of(host: &dyn VmHost, folder: &str, task: &str) -> Gua
     }
 }
 
+/// What the user reads when this computer has such a VM, or may have one. `None`: there is
+/// no sign of it. It says neither that a VM is protected nor that there is none.
+pub fn notice(host: &dyn VmHost) -> Option<String> {
+    const LEFT_ALONE: &str = "This version cannot manage it, and nothing was changed.";
+    let folder = WINVM_PRODUCT_DATA_DIR;
+    match guard_state(host) {
+        GuardState::Present => Some(format!(
+            "The Secure VM of an earlier version is on this computer. {LEFT_ALONE} The old guard is still in place."
+        )),
+        GuardState::Unknown(why) => Some(format!(
+            "CashPilot cannot tell whether the Secure VM of an earlier version and its guard are on this computer ({why}). {LEFT_ALONE}"
+        )),
+        GuardState::Absent if host.folder_exists(folder) == Ok(true) => Some(format!(
+            "The data folder of an earlier version's Secure VM is on this computer ({folder}), but CashPilot cannot find its guard. {LEFT_ALONE}"
+        )),
+        GuardState::Absent => None,
+    }
+}
+
+/// Why every command of the Secure VM refuses on Windows.
+pub fn command_refusal(host: &dyn VmHost) -> String {
+    notice(host).unwrap_or_else(|| {
+        "This version cannot manage a Secure VM on Windows, and nothing was changed.".to_owned()
+    })
+}
+
 /// The real computer. Only Windows can have this VM.
 pub struct OsVmHost;
 

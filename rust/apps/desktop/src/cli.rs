@@ -67,6 +67,9 @@ impl Command {
 // arguments are returned to the caller.
 const UNSUPPORTED: &[&str] = &["vm-inspect", "vm-setup", "vm-remove", "disposable"];
 
+/// The commands of the Windows Secure VM. No other switch reaches it.
+pub const VM_COMMANDS: &[&str] = &["vm-setup", "vm-remove", "vm-inspect", "vm-guard"];
+
 /// The flags Go's `cashpilot-desktop` FlagSet defines (Go main.go:51-73). Any
 /// other flag is a Go `parseErr`, which `--vm-earner-password` turns into its
 /// usage refusal (Go main.go:85-87, vm_setup.go:287-291).

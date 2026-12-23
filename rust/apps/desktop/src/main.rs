@@ -19,6 +19,7 @@ mod shell;
 mod tray;
 
 use cashpilot_desktop_runtime::{
+    handover::old_vm::{self, OsVmHost, VmHost},
     helper::OsHelperManager,
     keychain::OsKeychain,
     paths::{TargetOs, resolve_app_dir, resolve_app_dir_and_override},
@@ -27,7 +28,6 @@ use cashpilot_desktop_runtime::{
         SystemClock, TakeoverContext, TakeoverState,
     },
     uninstall::{LiveUninstallHooks, UninstallOptions, run_uninstall},
-    vm_roles::VmGuardOnce,
 };
 use std::path::Path;
 use std::process::ExitCode;
@@ -247,46 +247,19 @@ fn run_macvm_cmd(role: &str, args: &[String]) -> ExitCode {
     ExitCode::from(u8::try_from(rc).unwrap_or(1))
 }
 
-/// `--vm-guard <dir> [--once boot|pass]` (M5): validates OS, the guard's data
-/// folder and `--once`, then fails closed (exit 2). NEVER creates `C:\ProgramData\CashPilot`.
-fn run_vm_guard_cmd(dir: &str, once: Option<&str>) -> ExitCode {
-    ExitCode::from(vm_guard_cmd(
-        dir,
-        once,
-        cfg!(target_os = "windows"),
-        &mut std::io::stderr(),
-    ))
-}
-
-fn vm_guard_cmd(
-    dir: &str,
-    once: Option<&str>,
+/// The refusal of a Secure VM command on Windows, one text for all of them: this version
+/// has no Secure VM there. `None`: another command, or another system.
+fn vm_command_refusal(
+    parsed: &Result<cli::Command, &'static str>,
     on_windows: bool,
-    stderr: &mut dyn std::io::Write,
-) -> u8 {
-    if !on_windows {
-        let _ = writeln!(
-            stderr,
-            "vm-guard: Windows Secure VM guard is only supported on Windows"
-        );
-        return 2;
-    }
-    // The Secure VM crate's folder check: the product's and the lab folders of
-    // Go vm_guard.go:100-113, plus an instance's `CashPilot-SecureVM-<slug>`
-    // folder, which the instance-keyed guard task passes.
-    if let Err(msg) = cashpilot_securevm_windows::guard_dir(dir) {
-        let _ = writeln!(stderr, "vm-guard: {msg}");
-        return 2;
-    }
-    if let Err(msg) = VmGuardOnce::parse(once) {
-        let _ = writeln!(stderr, "vm-guard: {msg}");
-        return 2;
-    }
-    let _ = writeln!(
-        stderr,
-        "vm-guard: Windows Secure VM guard is not implemented in this build; leaving installed guard task untouched"
-    );
-    2
+    host: &dyn VmHost,
+) -> Option<String> {
+    let is_vm_command = match parsed {
+        Ok(cli::Command::VmGuard { .. }) => true,
+        Err(mode) => cli::VM_COMMANDS.contains(mode),
+        Ok(_) => false,
+    };
+    (on_windows && is_vm_command).then(|| old_vm::command_refusal(host))
 }
 
 /// The folder startup records this process in, or `None` to record nothing: the folder
@@ -328,6 +301,11 @@ fn main() -> ExitCode {
     // Parse CLI arguments once so startup process registration and command dispatch
     // always resolve the exact same `--data-dir` / `-data-dir` directory.
     let parsed = cli::command(std::env::args_os().skip(1));
+
+    if let Some(refusal) = vm_command_refusal(&parsed, cfg!(windows), &OsVmHost) {
+        eprintln!("CashPilotClub Desktop: {refusal}");
+        return ExitCode::from(2);
+    }
 
     // Finding 3: Record this 3.0 process into `.takeover.run/3x-processes.json` as the
     // very first step of `main()` for every mode that uses a Desktop folder (window,
@@ -402,7 +380,10 @@ fn main() -> ExitCode {
             );
         }
         Ok(cli::Command::MacVm { role, args }) => return run_macvm_cmd(&role, &args),
-        Ok(cli::Command::VmGuard { dir, once }) => return run_vm_guard_cmd(&dir, once.as_deref()),
+        Ok(cli::Command::VmGuard { .. }) => {
+            eprintln!("vm-guard: Windows Secure VM guard is only supported on Windows");
+            return ExitCode::from(2);
+        }
         Ok(cli::Command::VmEarnerPassword { bad_args }) => {
             let rc = cashpilot_securevm_windows::vm_earner_password_product(bad_args);
             return ExitCode::from(u8::try_from(rc).unwrap_or(1));
@@ -489,56 +470,57 @@ mod tests {
         );
     }
 
-    /// The app's `--vm-guard` takes the same data
-    /// folders as the Secure VM crate, an instance's
-    /// `C:\ProgramData\CashPilot-SecureVM-<slug>` included, and only then
-    /// reaches the not-implemented refusal.
+    /// A computer with, without, or with a hidden Secure VM.
+    struct Host(Result<bool, String>);
+
+    impl VmHost for Host {
+        fn folder_exists(&self, _: &str) -> Result<bool, String> {
+            self.0.clone()
+        }
+        fn task_exists(&self, _: &str) -> Result<bool, String> {
+            self.0.clone()
+        }
+    }
+
     #[test]
-    fn vm_guard_accepts_the_instance_keyed_folder() {
-        let run = |dir: &str| {
-            let mut err = Vec::new();
-            let rc = vm_guard_cmd(dir, Some("boot"), true, &mut err);
-            (rc, String::from_utf8(err).unwrap())
-        };
-        for dir in [
-            r"C:\ProgramData\CashPilot",
-            r"C:\ProgramData\CashPilot\lab\cpd-svm-3",
-            r"C:\ProgramData\CashPilot-SecureVM-work-2",
-            r"c:\programdata\cashpilot-securevm-Work-2\",
+    fn every_secure_vm_command_refuses_on_windows_with_one_text() {
+        let folder = r"C:\ProgramData\CashPilot";
+        let commands: [&[&str]; 9] = [
+            &["--vm-setup", "params.json"],
+            &["--vm-remove", folder],
+            &["--vm-inspect=desired.json"],
+            &["--vm-guard", folder],
+            &["--vm-guard", folder, "--once", "boot"],
+            &["--vm-guard", folder, "--once", "nope"],
+            &["--vm-guard", r"C:\Users\me"],
+            &["--vm-guard="],
+            &["--vm-setup", "params.json", "--daemon"],
+        ];
+        for (host, part) in [
+            (Host(Ok(true)), "The old guard is still in place."),
+            (Host(Ok(false)), "cannot manage a Secure VM on Windows"),
+            (Host(Err("access denied".to_owned())), "cannot tell"),
         ] {
-            let (rc, err) = run(dir);
-            assert_eq!(rc, 2, "{dir}");
-            assert!(
-                err.contains("not implemented in this build"),
-                "{dir}: {err}"
-            );
+            let texts: std::collections::BTreeSet<_> = commands
+                .iter()
+                .map(|args| {
+                    vm_command_refusal(&cli::command(*args), true, &host)
+                        .unwrap_or_else(|| panic!("{args:?} does not refuse"))
+                })
+                .collect();
+            assert_eq!(texts.len(), 1, "{texts:?}");
+            let text = texts.first().unwrap();
+            assert!(text.contains(part), "{text}");
+            assert!(text.contains("nothing was changed"), "{text}");
         }
-        for dir in [
-            r"C:\Users\me",
-            r"C:\ProgramData\CashPilot-SecureVM-default",
-            r"C:\ProgramData\CashPilot\SecureVM-work-2",
-        ] {
-            let (rc, err) = run(dir);
-            assert_eq!(rc, 2, "{dir}");
-            assert!(
-                err.contains("is not the Secure VM's data folder"),
-                "{dir}: {err}"
-            );
-        }
-        let mut err = Vec::new();
+        let host = Host(Ok(true));
         assert_eq!(
-            vm_guard_cmd(
-                r"C:\ProgramData\CashPilot-SecureVM-work-2",
-                Some("nope"),
-                true,
-                &mut err
-            ),
-            2
+            vm_command_refusal(&cli::command(["--check"]), true, &host),
+            None
         );
-        assert!(
-            String::from_utf8(err)
-                .unwrap()
-                .contains("--once takes boot or pass")
+        assert_eq!(
+            vm_command_refusal(&cli::command(["--vm-setup", "x"]), false, &host),
+            None
         );
     }
 

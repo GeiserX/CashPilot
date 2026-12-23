@@ -5,7 +5,7 @@ use super::flow::{self, Plan};
 use super::helpers::old_helpers;
 use super::preflight::{self, Preflight};
 use super::start::DataState;
-use super::{Stop, work};
+use super::{Stop, old_vm, work};
 use crate::takeover::{TakeoverContext, available_disk_space, read_takeover_record};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -53,6 +53,13 @@ pub fn run_check(ctx: &TakeoverContext<'_>) -> CheckReport {
                 copy: None,
             }
             .message(),
+        });
+    }
+    if let Some(message) = old_vm::notice(ctx.vm_host) {
+        findings.push(CheckFinding {
+            level: "warn".to_owned(),
+            code: "old_secure_vm".to_owned(),
+            message,
         });
     }
     CheckReport {

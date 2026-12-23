@@ -4,11 +4,11 @@ mod support;
 
 use cashpilot_desktop_runtime::handover::Stop;
 use cashpilot_desktop_runtime::handover::helpers::{OldHelper, old_helpers, stop_old_helpers};
-use cashpilot_desktop_runtime::handover::old_vm::{GuardState, VmHost, guard_state};
+use cashpilot_desktop_runtime::handover::old_vm::{GuardState, VmHost, guard_state, notice};
 use cashpilot_desktop_runtime::paths::TargetOs;
 use cashpilot_desktop_runtime::takeover::{
     CallerRole, Clock, HelperRegistrar, ObservedProcessRole, ProcIdentity, ProcProbe, ProcessTable,
-    RewriteResult, StopSignal, TakeoverContext,
+    RewriteResult, StopSignal, TakeoverContext, run_check,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -560,6 +560,56 @@ fn a_program_that_only_has_the_name_of_the_guard_is_not_trusted() {
         assert!(stop.cause.contains("CashPilot-guard.exe"), "{}", stop.cause);
         assert_eq!(table.signals(), [], "{name}");
     }
+}
+
+/// What the user reads about the old VM is only what is known.
+#[test]
+fn the_notice_and_the_check_say_what_is_known_about_the_old_vm() {
+    let guard = r"C:\ProgramData\CashPilot\guard";
+    let hidden = || Windows {
+        folders: vec![(VM, None), (guard, None)],
+        task: Some(false),
+    };
+    let no_guard = || Windows {
+        folders: vec![(VM, Some(true)), (guard, Some(false))],
+        task: Some(false),
+    };
+    for (host, part) in [
+        (with_vm(), "The old guard is still in place."),
+        (hidden(), "cannot tell whether"),
+        (no_guard(), "cannot find its guard"),
+    ] {
+        let text = notice(&host).unwrap();
+        assert!(text.contains(part), "{text}");
+        assert!(
+            text.contains("This version cannot manage it, and nothing was changed."),
+            "{text}"
+        );
+        assert!(
+            !text.contains("protected") && !text.contains("not installed"),
+            "{text}"
+        );
+        assert_eq!(
+            text.contains("still in place"),
+            part.contains("still in place"),
+            "{text}"
+        );
+
+        let tmp = tempfile::tempdir().unwrap();
+        let table = Table::new([]);
+        let mut case = Case::windows(tmp.path(), &table);
+        case.host = host;
+        let report = case.with(run_check);
+        assert_eq!(report.exit_code, 2);
+        let [found] = &report.findings[..] else {
+            panic!("{:?}", report.findings);
+        };
+        assert_eq!(
+            (found.level.as_str(), found.code.as_str(), &found.message),
+            ("warn", "old_secure_vm", &text)
+        );
+    }
+    assert_eq!(notice(&Windows::default()), None);
 }
 
 #[test]

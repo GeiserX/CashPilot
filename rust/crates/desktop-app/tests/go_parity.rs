@@ -247,6 +247,40 @@ fn l02_dom_ready_fits_window_and_uses_real_go_tray_labels() {
     assert_eq!(plan.tray_quit_label, "Salir de CashPilotClub Desktop");
 }
 
+/// The log names the Secure VM of an earlier version once per start, and only if it is there.
+#[test]
+fn startup_logs_the_secure_vm_of_an_earlier_version() {
+    use cashpilot_desktop_runtime::handover::old_vm::VmHost;
+    struct WithVm;
+    impl VmHost for WithVm {
+        fn folder_exists(&self, _: &str) -> Result<bool, String> {
+            Ok(true)
+        }
+        fn task_exists(&self, _: &str) -> Result<bool, String> {
+            Ok(true)
+        }
+    }
+    for with_vm in [true, false] {
+        let dir = TempDir::new().unwrap();
+        let app = DesktopApp::new(
+            make_engines().engines,
+            Arc::new(RecordingEventSink::new()) as Arc<_>,
+        );
+        let mut opts = StartupOptions::new(dir.path());
+        if with_vm {
+            opts.vm_host = &WithVm;
+        }
+        app.startup(opts).unwrap();
+        let log = std::fs::read_to_string(dir.path().join("logs/desktop.log")).unwrap();
+        assert_eq!(
+            log.matches("This version cannot manage it, and nothing was changed. The old guard is still in place.").count(),
+            usize::from(with_vm),
+            "{log}"
+        );
+        assert_eq!(log.matches("Secure VM").count(), usize::from(with_vm));
+    }
+}
+
 #[test]
 fn l03_shutdown_drains_hooks_cancels_token_and_is_idempotent() {
     let dir = TempDir::new().unwrap();
