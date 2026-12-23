@@ -33,7 +33,32 @@ fn valid_hostname(host: &str) -> bool {
         })
 }
 
-async fn resolve_advertised_host(containers: &[Value], egress: &Value, wid: Option<i64>) -> Value {
+fn is_definitive_dns_miss(err: &std::io::Error) -> bool {
+    #[cfg(windows)]
+    if matches!(err.raw_os_error(), Some(11001 | 11004)) {
+        return true;
+    }
+    let msg = err.to_string().to_ascii_lowercase();
+    if msg.contains("temporary") || msg.contains("try again") || msg.contains("timed out") {
+        return false;
+    }
+    msg.contains("nodename nor servname")
+        || msg.contains("name or service not known")
+        || msg.contains("no address associated with hostname")
+        || msg.contains("no such host")
+        || msg.contains("not known")
+}
+
+async fn resolve_advertised_host_with<F, Fut>(
+    containers: &[Value],
+    egress: &Value,
+    wid: Option<i64>,
+    lookup: F,
+) -> Value
+where
+    F: FnOnce(String) -> Fut,
+    Fut: std::future::Future<Output = Result<Result<Vec<std::net::IpAddr>, std::io::Error>, ()>>,
+{
     let mut resolved = serde_json::Map::new();
     let Some(reported) = containers.iter().find(|c| {
         running(c)
@@ -57,15 +82,35 @@ async fn resolve_advertised_host(containers: &[Value], egress: &Value, wid: Opti
     if host.parse::<std::net::IpAddr>().is_ok() || !valid_hostname(host) {
         return Value::Object(resolved);
     }
-    if let Ok(Ok(addrs)) =
-        tokio::time::timeout(Duration::from_secs(3), tokio::net::lookup_host((host, 0))).await
-    {
-        let mut ips: Vec<String> = addrs.map(|a| a.ip().to_string()).collect();
-        ips.sort();
-        ips.dedup();
-        resolved.insert(host.to_owned(), json!(ips));
+    match lookup(host.to_owned()).await {
+        Ok(Ok(addrs)) => {
+            let mut ips: Vec<String> = addrs.into_iter().map(|ip| ip.to_string()).collect();
+            ips.sort();
+            ips.dedup();
+            resolved.insert(host.to_owned(), json!(ips));
+        }
+        Ok(Err(err)) if is_definitive_dns_miss(&err) => {
+            resolved.insert(host.to_owned(), json!([]));
+        }
+        Ok(Err(_)) | Err(()) => {}
     }
     Value::Object(resolved)
+}
+
+async fn resolve_advertised_host(containers: &[Value], egress: &Value, wid: Option<i64>) -> Value {
+    resolve_advertised_host_with(containers, egress, wid, |host| async move {
+        match tokio::time::timeout(
+            Duration::from_secs(3),
+            tokio::net::lookup_host((host.as_str(), 0)),
+        )
+        .await
+        {
+            Ok(Ok(addrs)) => Ok(Ok(addrs.map(|a| a.ip()).collect())),
+            Ok(Err(err)) => Ok(Err(err)),
+            Err(_) => Err(()),
+        }
+    })
+    .await
 }
 
 pub(super) async fn producer(
@@ -671,5 +716,40 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(reply["outcome"], "rate_limited");
+    }
+
+    #[tokio::test]
+    async fn advertised_hostname_definite_miss_writes_empty_and_timeout_omits_key() {
+        let containers = vec![json!({
+            "_worker_id": 1,
+            "slug": "storj",
+            "status": "running",
+            "advertised_address": "missing.example.invalid:28967"
+        })];
+        let egress = json!({"1": "198.51.100.20"});
+
+        // Definite NXDOMAIN/NODATA -> empty array so readings-api reports "does not resolve".
+        let miss = resolve_advertised_host_with(&containers, &egress, Some(1), |_| async {
+            Ok(Err(std::io::Error::other(
+                "failed to lookup address information: Name or service not known",
+            )))
+        })
+        .await;
+        assert_eq!(miss["missing.example.invalid"], json!([]));
+
+        // Timeout -> key omitted (no false mismatch).
+        let timeout =
+            resolve_advertised_host_with(&containers, &egress, Some(1), |_| async { Err(()) })
+                .await;
+        assert!(timeout.get("missing.example.invalid").is_none());
+
+        // Temporary resolver error -> key omitted.
+        let temp = resolve_advertised_host_with(&containers, &egress, Some(1), |_| async {
+            Ok(Err(std::io::Error::other(
+                "failed to lookup address information: Temporary failure in name resolution",
+            )))
+        })
+        .await;
+        assert!(temp.get("missing.example.invalid").is_none());
     }
 }
