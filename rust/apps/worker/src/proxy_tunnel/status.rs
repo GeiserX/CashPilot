@@ -453,7 +453,17 @@ async fn status_inner(
         } else {
             earner_name(slug, pid)
         };
-        let conflict = conflicts.get(&cname).cloned();
+        let mut conflict = conflicts.get(&cname).cloned();
+        if let Some(e) = earner
+            && !is_aside
+            && conflict.is_none()
+            && failed
+            && let Err(ProxyError::RecoveryConflict { message }) =
+                move_engine::require_resolved_deploy(state, e, None)
+        {
+            let _ = writeln!(std::io::stderr(), "WARNING: {message}");
+            conflict = Some(message);
+        }
 
         if conflict.is_none()
             && !is_aside
