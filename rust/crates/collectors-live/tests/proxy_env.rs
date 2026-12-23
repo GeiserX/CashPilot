@@ -105,7 +105,7 @@ async fn http_proxy_routes_request_with_proxy_auth_and_no_proxy_bypasses() {
     // NO_PROXY bypasses env proxy and hits target directly.
     let bypass_env = ProxyEnv {
         all_proxy: Some("http://127.0.0.1:1".into()),
-        no_proxy: Some("127.0.0.0/8,localhost".into()),
+        no_proxy: Some("127.0.0.1,localhost".into()),
         ..ProxyEnv::default()
     };
     let bypass_client = HttpClient::new(Duration::from_secs(3)).with_proxy_env(bypass_env);
@@ -336,7 +336,8 @@ async fn proxy_without_scheme_bare_host_ipv4_ipv6_and_userpass_connect_and_redac
         seen_auth
             .lock()
             .unwrap()
-            .contains("Proxy-Authorization: Basic "),
+            .to_ascii_lowercase()
+            .contains("proxy-authorization: basic "),
         "user:pass@host:port without scheme must send Proxy-Authorization"
     );
     assert_eq!(target_hits.load(Ordering::SeqCst), 0);

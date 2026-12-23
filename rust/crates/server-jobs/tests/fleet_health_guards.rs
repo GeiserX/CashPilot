@@ -1309,10 +1309,10 @@ async fn health_check_guards_account_save_failure_missing_narrowing_and_placemen
         })
         .unwrap();
 
-    // Two sweeps past grace -> missing alert fires for both boxes (everywhere).
+    // Two sweeps past grace (30m) -> missing alert fires for both boxes (everywhere).
     assert_eq!(run_health_check_at(&jobs, now).await, Outcome::Success);
     assert_eq!(
-        run_health_check_at(&jobs, now + chrono::Duration::minutes(20)).await,
+        run_health_check_at(&jobs, now + chrono::Duration::minutes(35)).await,
         Outcome::Success
     );
     let initial = store.list_alerts_by_kind("missing", 10).unwrap();
@@ -1328,18 +1328,20 @@ async fn health_check_guards_account_save_failure_missing_narrowing_and_placemen
         })
         .unwrap();
     assert_eq!(
-        run_health_check_at(&jobs, now + chrono::Duration::minutes(25)).await,
+        run_health_check_at(&jobs, now + chrono::Duration::minutes(40)).await,
         Outcome::Success
     );
     assert_eq!(
-        run_health_check_at(&jobs, now + chrono::Duration::minutes(30)).await,
+        run_health_check_at(&jobs, now + chrono::Duration::minutes(45)).await,
         Outcome::Success
     );
     let narrowed = store.list_alerts_by_kind("missing", 10).unwrap();
     assert_eq!(narrowed.len(), 1);
     assert!(
-        !narrowed[0].message.contains("box-alpha"),
-        "recovered box-alpha must be dropped from missing alert text, got: {}",
+        narrowed[0].message.contains("deployed on box-beta")
+            && narrowed[0].message.contains("still runs on box-alpha")
+            && !narrowed[0].message.contains("everywhere"),
+        "missing alert must narrow to box-beta while noting box-alpha still runs, got: {}",
         narrowed[0].message
     );
 
@@ -1348,7 +1350,7 @@ async fn health_check_guards_account_save_failure_missing_narrowing_and_placemen
         .with_connection(|c| c.execute("DROP TABLE deployment_specs", []))
         .unwrap();
     assert_eq!(
-        run_health_check_at(&jobs, now + chrono::Duration::minutes(35)).await,
+        run_health_check_at(&jobs, now + chrono::Duration::minutes(50)).await,
         Outcome::Failed,
         "placement read error must make health_check return Outcome::Failed"
     );
