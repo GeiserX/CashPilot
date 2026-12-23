@@ -605,9 +605,10 @@ impl DockerHealthAdapter {
         Ok(())
     }
 
-    /// Restart copy `instance` of `slug`; `false` when there is nothing to restart. One checked
-    /// session carries the whole of it. The policy decides last, on the container as it was
-    /// just read, so nothing it allows can change while Docker is asked.
+    /// Restart copy `instance` of `slug`; `false` when there is nothing to restart. The policy
+    /// decides last, on the container as it was just read. What it allows is for that container
+    /// on that connection only: when the connection closes, the restart is not sent, and
+    /// a later one is decided anew.
     async fn restart_direct(
         &self,
         slug: &str,
@@ -619,6 +620,7 @@ impl DockerHealthAdapter {
         let Ok(session) = self.engine.open_engine_session().await else {
             return Ok(false);
         };
+        let session = session.without_reconnect();
         let res = self
             .restart_direct_on(&session, slug, instance, listed_at, cancel)
             .await;
@@ -780,27 +782,29 @@ impl DockerHealthAdapter {
     }
 
     /// Restart a proxied copy's earner ONLY when:
-    /// 1. `policy.proxied_restart_allowed(slug, proxy_id)` passes (not capped, exit proven);
-    /// 2. The tunnel container is desktop-owned, matches `(slug, proxy_id)`, and is `"running"`;
-    /// 3. The earner container is desktop-owned, matches `(slug, proxy_id)`, is strictly
+    /// 1. The tunnel container is desktop-owned, matches `(slug, proxy_id)`, and is `"running"`;
+    /// 2. The earner container is desktop-owned, matches `(slug, proxy_id)`, is strictly
     ///    `"running"` (NOT `"restarting"`), and shares the tunnel's network namespace
-    ///    (`container:{tunnel_id}` or `container:{tunnel_name}`).
+    ///    (`container:{tunnel_id}` or `container:{tunnel_name}`);
+    /// 3. The owner did not stop it since it was listed, and then
+    ///    `policy.proxied_restart_allowed(slug, proxy_id)` passes (not capped, exit proven).
+    ///
+    /// Like a direct copy, what was decided is for that container on that connection only.
     async fn restart_proxied_if_eligible(
         &self,
         slug: &str,
         proxy_id: i64,
+        listed_at: SystemTime,
         cancel: &CancellationToken,
     ) -> Result<bool, String> {
-        // Policy gate first: capped or unready proxy never touches Docker restart.
-        self.policy.proxied_restart_allowed(slug, proxy_id)?;
-
         let session = self
             .engine
             .open_engine_session()
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.to_string())?
+            .without_reconnect();
         let res = self
-            .restart_proxied_on(&session, slug, proxy_id, cancel)
+            .restart_proxied_on(&session, slug, proxy_id, listed_at, cancel)
             .await;
         session.close().await;
         res
@@ -811,6 +815,7 @@ impl DockerHealthAdapter {
         session: &EngineSession,
         slug: &str,
         proxy_id: i64,
+        listed_at: SystemTime,
         cancel: &CancellationToken,
     ) -> Result<bool, String> {
         let earner_name = proxied_container_name(slug, proxy_id);
@@ -836,6 +841,10 @@ impl DockerHealthAdapter {
             return Ok(false);
         }
         let grace = self.stop_timeout(slug, &earner);
+        if self.stopped_since(&copy_stop_key(slug, 0, proxy_id), listed_at) {
+            return Ok(false);
+        }
+        self.policy.proxied_restart_allowed(slug, proxy_id)?;
         Self::restart_id(session, &earner.id, &earner_name, grace, cancel).await?;
         Ok(true)
     }
@@ -1043,7 +1052,7 @@ impl CopyRestarter for DockerHealthAdapter {
             }
             let (done, which) = if proxy_id > 0 {
                 (
-                    self.restart_proxied_if_eligible(slug, proxy_id, &cancel)
+                    self.restart_proxied_if_eligible(slug, proxy_id, listed_at, &cancel)
                         .await,
                     format!("copy through proxy {proxy_id}"),
                 )

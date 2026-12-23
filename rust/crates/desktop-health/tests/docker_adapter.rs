@@ -49,8 +49,12 @@ struct MockHealthDocker {
     replaced: bool,
     /// Name and ID of the networks the earner is on.
     networks: Vec<(String, String)>,
-    /// What happens while the container is read by its ID.
+    /// What happens while the container is read by its ID, or the earner of a pair is read.
     meanwhile: Option<Box<dyn FnOnce() + Send>>,
+    /// The container after whose answer the engine closes the connection.
+    closes_after: String,
+    /// What happens once the engine has closed it and is reached again.
+    reached_again: Option<Box<dyn FnOnce() + Send>>,
 }
 
 struct TestRestartPolicy {
@@ -165,6 +169,8 @@ async fn start_mock_docker() -> (
         replaced: false,
         networks: Vec::new(),
         meanwhile: None,
+        closes_after: String::new(),
+        reached_again: None,
     }));
     let state_srv = Arc::clone(&state);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -176,12 +182,24 @@ async fn start_mock_docker() -> (
                 break;
             };
             let st = Arc::clone(&state_srv);
-            let daemon = st.lock().unwrap().daemon.clone();
+            let (daemon, again) = {
+                let mut g = st.lock().unwrap();
+                let closed = g.closes_after == "closed";
+                (
+                    g.daemon.clone(),
+                    if closed { g.reached_again.take() } else { None },
+                )
+            };
+            if let Some(happens) = again {
+                happens();
+            }
             tokio::spawn(async move {
                 while let Some((method, target)) = read_full_http_request(&mut stream).await {
                     let (path_only, query) = target.split_once('?').unwrap_or((&target, ""));
                     let stripped = path_only.strip_prefix("/v1.45").unwrap_or(path_only);
-                    if stripped.starts_with("/containers/id-") && stripped.ends_with("/json") {
+                    if (stripped.starts_with("/containers/id-") && stripped.ends_with("/json"))
+                        || stripped == "/containers/cashpilot-proxybase-p7/json"
+                    {
                         let happens = st.lock().unwrap().meanwhile.take();
                         if let Some(happens) = happens {
                             happens();
@@ -313,12 +331,22 @@ async fn start_mock_docker() -> (
                         ),
                     };
 
+                    let closes = {
+                        let mut g = st.lock().unwrap();
+                        let last = stripped == format!("/containers/{}/json", g.closes_after);
+                        if last {
+                            g.closes_after = "closed".to_owned();
+                        }
+                        last
+                    };
+                    let connection = if closes { "close" } else { "keep-alive" };
                     let header = format!(
-                        "HTTP/1.1 {status}\r\n{extra_headers}Content-Length: {}\r\nConnection: keep-alive\r\n\r\n",
+                        "HTTP/1.1 {status}\r\n{extra_headers}Content-Length: {}\r\nConnection: {connection}\r\n\r\n",
                         body.len()
                     );
                     if stream.write_all(header.as_bytes()).await.is_err()
                         || stream.write_all(&body).await.is_err()
+                        || closes
                     {
                         break;
                     }
@@ -900,6 +928,102 @@ async fn an_automatic_restart_sees_what_changed_while_docker_was_asked() {
             handle.abort();
         }
     }
+}
+
+/// A restart is allowed for the connection and the container it was decided on. When the
+/// engine closes that connection, nothing is sent over another one, and a later
+/// restart is decided anew.
+#[tokio::test]
+async fn an_automatic_restart_is_dropped_when_its_connection_closes() {
+    let mut sent = Vec::new();
+    for (instance, proxy_id, last) in [
+        (1, 0, "id-cashpilot-proxybase"),
+        (2, 0, "id-cashpilot-proxybase-2"),
+        (0, 7, "cashpilot-proxybase-p7"),
+        (0, 7, "cashpilot-tunnel-proxybase-p7"),
+    ] {
+        let (engine, state, handle) = start_mock_docker().await;
+        let policy = Arc::new(TestRestartPolicy::allow_all());
+        let adapter = DockerHealthAdapter::new(engine, Arc::new(SlugLocker::new()), None, None)
+            .with_policy(Arc::clone(&policy) as Arc<dyn RestartPolicy>);
+        let restart = || restart_copy(&adapter, instance, proxy_id);
+        let setting = Arc::clone(&policy);
+        {
+            let mut g = state.lock().unwrap();
+            g.closes_after = last.to_owned();
+            g.reached_again = Some(Box::new(move || {
+                *setting.direct_err.lock().unwrap() = Some("proxies only".to_owned());
+                *setting.proxied_err.lock().unwrap() = Some("at its cap".to_owned());
+            }));
+        }
+        let done = restart().await;
+        assert_eq!(state.lock().unwrap().closes_after, "closed", "{last}");
+        if !state.lock().unwrap().restarted.is_empty() {
+            sent.push(last);
+            continue;
+        }
+        // A restart that was not sent is told; a pair that could not be read is left alone.
+        assert!(done.is_err() || last.contains("-tunnel-"), "{last}");
+        let refused = if proxy_id == 0 {
+            "proxies only"
+        } else {
+            "at its cap"
+        };
+        assert_eq!(restart().await, Err(refused.to_owned()), "{last}");
+        *policy.direct_err.lock().unwrap() = None;
+        *policy.proxied_err.lock().unwrap() = None;
+        assert_eq!(restart().await, Ok(()), "{last}");
+        assert_eq!(state.lock().unwrap().restarted.len(), 1, "{last}");
+        handle.abort();
+    }
+    assert!(sent.is_empty(), "restarted over a new connection: {sent:?}");
+}
+
+/// The earner of a proxied copy is restarted on what holds after both of its containers
+/// were read.
+#[tokio::test]
+async fn a_proxied_restart_sees_what_changed_while_docker_was_asked() {
+    let mut restarts = Vec::new();
+    for case in ["nothing changed", "at its cap", "the owner pressed stop"] {
+        let (engine, state, handle) = start_mock_docker().await;
+        let policy = Arc::new(TestRestartPolicy::allow_all());
+        let adapter = Arc::new(
+            DockerHealthAdapter::new(engine, Arc::new(SlugLocker::new()), None, None)
+                .with_policy(Arc::clone(&policy) as Arc<dyn RestartPolicy>),
+        );
+        let (setting, owner) = (Arc::clone(&policy), Arc::clone(&adapter));
+        state.lock().unwrap().meanwhile = Some(Box::new(move || match case {
+            "at its cap" => *setting.proxied_err.lock().unwrap() = Some(case.to_owned()),
+            "the owner pressed stop" => owner.note_owner_stop("proxybase", 0, 7, UNIX_EPOCH),
+            _ => {}
+        }));
+        let done = restart_copy(&adapter, 0, 7).await;
+        assert!(state.lock().unwrap().meanwhile.is_none(), "{case}");
+        restarts.push((case, done, state.lock().unwrap().restarted.len()));
+        handle.abort();
+    }
+    assert_eq!(
+        restarts,
+        [
+            ("nothing changed", Ok(()), 1),
+            ("at its cap", Err("at its cap".to_owned()), 0),
+            ("the owner pressed stop", Ok(()), 0),
+        ]
+    );
+}
+
+async fn restart_copy(
+    adapter: &DockerHealthAdapter,
+    instance: u32,
+    proxy_id: i64,
+) -> Result<(), String> {
+    let cancel = CancellationToken::new();
+    if instance == 1 {
+        adapter.restart_stuck("proxybase", UNIX_EPOCH, "stuck", cancel)
+    } else {
+        adapter.restart_stuck_copy("proxybase", instance, proxy_id, UNIX_EPOCH, "stuck", cancel)
+    }
+    .await
 }
 
 /// A copy that needs the network filter is judged by the ID of each network it is on.
