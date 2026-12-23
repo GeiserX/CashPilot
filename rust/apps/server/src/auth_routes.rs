@@ -9,7 +9,7 @@ use axum::{
     body::{Body, to_bytes},
     extract::{ConnectInfo, Extension, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
-    response::{Html, IntoResponse, Response},
+    response::{IntoResponse, Response},
     routing::{get, post},
 };
 use cashpilot_server_auth::{
@@ -495,21 +495,6 @@ fn hex_nibble(b: u8) -> Option<u8> {
     }
 }
 
-fn escape_html(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    for ch in input.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#x27;"),
-            _ => out.push(ch),
-        }
-    }
-    out
-}
-
 fn render_login_page(
     headers: &HeaderMap,
     prefix: &str,
@@ -542,39 +527,21 @@ fn render_login_page(
 }
 
 fn render_register_page(
+    headers: &HeaderMap,
     prefix: &str,
     status: StatusCode,
     is_first: bool,
+    short_add_subtitle: bool,
     error: &str,
     setup_token_val: &str,
 ) -> Response {
-    let title = if is_first {
-        "Create owner account"
-    } else {
-        "Add user"
-    };
-    let action = format!("{prefix}/register");
-    let safe_action = escape_html(&action);
-    let error_block = if error.is_empty() {
-        String::new()
-    } else {
-        format!(
-            r#"<div class="auth-error" role="alert">{}</div>"#,
-            escape_html(error)
-        )
-    };
-    let token_input = if is_first {
-        format!(
-            r#"<label>Setup token <input name="setup_token" value="{}" required></label>"#,
-            escape_html(setup_token_val)
-        )
-    } else {
-        String::new()
-    };
-    let html = format!(
-        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{title} — CashPilot</title></head><body><main><h1>{title}</h1>{error_block}<form method="post" action="{safe_action}">{token_input}<label>Username <input name="username" autocomplete="username" required></label><label>Password <input name="password" type="password" autocomplete="new-password" minlength="10" required></label><label>Confirm password <input name="password_confirm" type="password" autocomplete="new-password" minlength="10" required></label><button type="submit">Create account</button></form></main></body></html>"#
-    );
-    (status, Html(html)).into_response()
+    let fixture = json!({"base_path": prefix, "version": crate::store_bridge::release().display});
+    let layout = cashpilot_pages_api::layout::Layout::new(headers, &fixture, "");
+    let mut response = layout.register(is_first, short_add_subtitle, error, setup_token_val);
+    if response.status().is_success() {
+        *response.status_mut() = status;
+    }
+    response
 }
 
 fn has_any_users(auth: &AuthState) -> bool {
@@ -847,7 +814,7 @@ async fn get_register(
             return resp;
         }
     }
-    render_register_page(&prefix, StatusCode::OK, is_first, "", "")
+    render_register_page(&headers, &prefix, StatusCode::OK, is_first, false, "", "")
 }
 
 async fn post_register(
@@ -935,27 +902,33 @@ async fn post_register(
 
     if !valid_username(&form.username) {
         return render_register_page(
+            &headers,
             &prefix,
             StatusCode::BAD_REQUEST,
             is_first,
+            true,
             &tr(&headers, "auth.error.username", &json!({})),
             token_echo,
         );
     }
     if form.password != form.password_confirm {
         return render_register_page(
+            &headers,
             &prefix,
             StatusCode::BAD_REQUEST,
             is_first,
+            true,
             &tr(&headers, "auth.error.mismatch", &json!({})),
             token_echo,
         );
     }
     if form.password.chars().count() < 10 {
         return render_register_page(
+            &headers,
             &prefix,
             StatusCode::BAD_REQUEST,
             is_first,
+            true,
             &tr(&headers, "auth.error.short", &json!({})),
             token_echo,
         );
@@ -1019,8 +992,10 @@ async fn post_register(
                 resp
             }
             FirstOwnerOutcome::AlreadyExists => render_register_page(
+                &headers,
                 &prefix,
                 StatusCode::CONFLICT,
+                false,
                 false,
                 &tr(&headers, "auth.error.exists", &json!({})),
                 "",
@@ -1039,9 +1014,11 @@ async fn post_register(
 
     if insert.is_err() {
         return render_register_page(
+            &headers,
             &prefix,
             StatusCode::BAD_REQUEST,
             false,
+            true,
             &tr(&headers, "auth.error.taken", &json!({})),
             "",
         );

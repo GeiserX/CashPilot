@@ -174,6 +174,49 @@ impl<'a> Layout<'a> {
         )
     }
 
+    /// Render the registration form for first-run setup or owner user creation.
+    pub fn register(
+        &self,
+        is_first: bool,
+        short_add_subtitle: bool,
+        error: &str,
+        setup_token: &str,
+    ) -> Response {
+        let messages = render::messages(self.locale);
+        let title = messages.t(
+            if is_first {
+                "auth.register.first.title"
+            } else {
+                "auth.register.add.title"
+            },
+            &Value::Null,
+        );
+        let subtitle = messages.t(
+            if is_first {
+                "auth.register.first.subtitle"
+            } else if short_add_subtitle {
+                "auth.register.add.subtitle_short"
+            } else {
+                "auth.register.add.subtitle"
+            },
+            &Value::Null,
+        );
+        let button_text = messages.t("auth.register.button", &Value::Null);
+        self.document(
+            "auth.html",
+            context!(
+                mode => "register",
+                action => "/register",
+                is_first,
+                title,
+                subtitle,
+                button_text,
+                error,
+                setup_token,
+            ),
+        )
+    }
+
     /// Render the guided first-run onboarding page with sign-up providers.
     pub fn onboarding(&self) -> Response {
         let Ok(rows) = crate::providers::providers(self.locale) else {

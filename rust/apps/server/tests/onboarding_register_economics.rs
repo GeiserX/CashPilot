@@ -487,3 +487,84 @@ async fn fleet_economics_attributes_live_earnings_normalizes_euro_symbol_and_nam
         eco2["machines"][0]["summary"]
     );
 }
+
+#[tokio::test]
+async fn register_page_uses_styled_translated_auth_template_with_brand_name() {
+    let env = setup_fresh();
+
+    // 1. First-run GET /register in Spanish with base path.
+    let mut req = Request::get("/register")
+        .header(header::ACCEPT_LANGUAGE, "es")
+        .body(Body::empty())
+        .unwrap();
+    req.extensions_mut()
+        .insert(RequestBasePath("/cashpilot".to_owned()));
+    let resp = env.app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let html = String::from_utf8(
+        to_bytes(resp.into_body(), 1024 * 1024)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(html.contains("<html lang=\"es\""), "missing Spanish lang");
+    assert!(
+        html.contains("CashPilotClub"),
+        "missing CashPilotClub brand"
+    );
+    assert!(
+        !html.contains("— CashPilot</title>"),
+        "old title still present"
+    );
+    assert!(
+        html.contains("href=\"/cashpilot/static/css/style.css\""),
+        "missing stylesheet link"
+    );
+    assert!(
+        html.contains("action=\"/cashpilot/register\""),
+        "missing base-prefixed form action"
+    );
+    assert!(
+        html.contains("class=\"gate-panel\""),
+        "missing styled gate panel"
+    );
+    assert!(
+        html.contains("name=\"setup_token\""),
+        "missing setup token input"
+    );
+
+    // 2. First-run POST /register validation error re-renders styled template and echoes token.
+    let token = env
+        .store
+        .get_config("_setup_token")
+        .unwrap()
+        .expect("setup token armed on fresh store");
+    let form_body = format!(
+        "username=alice&password=StrongPass123&password_confirm=DifferentPass123&setup_token={token}"
+    );
+    let post_resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/register")
+                .header(header::ACCEPT_LANGUAGE, "es")
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(form_body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(post_resp.status(), StatusCode::BAD_REQUEST);
+    let post_html = String::from_utf8(
+        to_bytes(post_resp.into_body(), 1024 * 1024)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(post_html.contains("<html lang=\"es\""));
+    assert!(post_html.contains("class=\"gate-panel\""));
+    assert!(post_html.contains("class=\"auth-error\""));
+    assert!(post_html.contains(&format!("value=\"{token}\"")));
+}
