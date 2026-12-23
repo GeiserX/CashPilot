@@ -1051,3 +1051,162 @@ async fn purge_waits_for_with_store_mut_permit_and_defers_when_budget_expires() 
         .unwrap();
     assert_eq!(count, 2, "deferred purge must delete nothing");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn with_store_read_returns_immediately_while_save_credentials_waits_for_held_purge() {
+    let dir = TempDir::new().unwrap();
+    let h = started(dir.path(), vec![svc("honeygain")], NOW_MS, &[], &[]);
+    h.desktop
+        .with_store_mut(|s| {
+            s.write(|tx| {
+                tx.execute(
+                    "INSERT INTO earnings(platform, account_id, balance, currency, created_at) \
+                     VALUES('expired', 'acct-1', 1.0, 'USD', '2020-01-01T00:00:00Z')",
+                    [],
+                )?;
+                tx.execute(
+                    "INSERT INTO earnings(platform, account_id, balance, currency, created_at) \
+                     VALUES('expired', 'acct-1', 2.0, 'USD', '2020-02-01T00:00:00Z')",
+                    [],
+                )?;
+                Ok(())
+            })
+        })
+        .unwrap()
+        .unwrap();
+
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    h.desktop
+        .with_store_mut(|s| {
+            s.set_purge_after_delete_hook(Some(Box::new(move |_conn, _ids, _deadline| {
+                let _ = entered_tx.send(());
+                let _ = release_rx.recv_timeout(Duration::from_secs(10));
+                Ok(())
+            })));
+        })
+        .unwrap();
+
+    let post = DesktopPostCycle::new(Arc::clone(&h.earnings), None, None, None);
+    let purge_task = tokio::spawn(async move { post.purge_old_data().await });
+
+    entered_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("purge reached hook");
+
+    let writer_desktop = Arc::clone(&h.desktop);
+    let (writer_started_tx, writer_started_rx) = std::sync::mpsc::channel();
+    let writer = std::thread::spawn(move || {
+        let _ = writer_started_tx.send(());
+        writer_desktop
+            .save_credentials("honeygain", &map(&[("HONEYGAIN_EMAIL", "member-hg-alpha")]))
+            .unwrap();
+    });
+    writer_started_rx
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(120));
+
+    let reader_desktop = Arc::clone(&h.desktop);
+    let (read_tx, read_rx) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        let count: i64 = reader_desktop
+            .with_store(|s| {
+                s.connection()
+                    .query_row("SELECT COUNT(*) FROM earnings", [], |r| r.get(0))
+                    .unwrap()
+            })
+            .unwrap();
+        let _ = read_tx.send(count);
+    });
+
+    let read_res = read_rx.recv_timeout(Duration::from_secs(2));
+    let _ = release_tx.send(());
+
+    reader.join().unwrap();
+    writer.join().unwrap();
+    purge_task.await.unwrap();
+
+    let count = read_res.expect("with_store read must not block behind save_credentials");
+    assert_eq!(count, 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn with_store_read_returns_immediately_while_delete_credentials_waits_for_held_purge() {
+    let dir = TempDir::new().unwrap();
+    let h = started(dir.path(), vec![svc("honeygain")], NOW_MS, &[], &[]);
+    h.desktop
+        .save_credentials("honeygain", &map(&[("HONEYGAIN_EMAIL", "member-hg-alpha")]))
+        .unwrap();
+    h.desktop
+        .with_store_mut(|s| {
+            s.write(|tx| {
+                tx.execute(
+                    "INSERT INTO earnings(platform, account_id, balance, currency, created_at) \
+                     VALUES('expired', 'acct-1', 1.0, 'USD', '2020-01-01T00:00:00Z')",
+                    [],
+                )?;
+                tx.execute(
+                    "INSERT INTO earnings(platform, account_id, balance, currency, created_at) \
+                     VALUES('expired', 'acct-1', 2.0, 'USD', '2020-02-01T00:00:00Z')",
+                    [],
+                )?;
+                Ok(())
+            })
+        })
+        .unwrap()
+        .unwrap();
+
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    h.desktop
+        .with_store_mut(|s| {
+            s.set_purge_after_delete_hook(Some(Box::new(move |_conn, _ids, _deadline| {
+                let _ = entered_tx.send(());
+                let _ = release_rx.recv_timeout(Duration::from_secs(10));
+                Ok(())
+            })));
+        })
+        .unwrap();
+
+    let post = DesktopPostCycle::new(Arc::clone(&h.earnings), None, None, None);
+    let purge_task = tokio::spawn(async move { post.purge_old_data().await });
+
+    entered_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("purge reached hook");
+
+    let writer_desktop = Arc::clone(&h.desktop);
+    let (writer_started_tx, writer_started_rx) = std::sync::mpsc::channel();
+    let writer = std::thread::spawn(move || {
+        let _ = writer_started_tx.send(());
+        writer_desktop.delete_credentials("honeygain").unwrap();
+    });
+    writer_started_rx
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(120));
+
+    let reader_desktop = Arc::clone(&h.desktop);
+    let (read_tx, read_rx) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        let count: i64 = reader_desktop
+            .with_store(|s| {
+                s.connection()
+                    .query_row("SELECT COUNT(*) FROM earnings", [], |r| r.get(0))
+                    .unwrap()
+            })
+            .unwrap();
+        let _ = read_tx.send(count);
+    });
+
+    let read_res = read_rx.recv_timeout(Duration::from_secs(2));
+    let _ = release_tx.send(());
+
+    reader.join().unwrap();
+    writer.join().unwrap();
+    purge_task.await.unwrap();
+
+    let count = read_res.expect("with_store read must not block behind delete_credentials");
+    assert_eq!(count, 2);
+}

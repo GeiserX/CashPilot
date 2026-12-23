@@ -1570,6 +1570,9 @@ impl DesktopApp {
         keep_key: &str,
     ) -> Result<(), CredentialError> {
         let key = self.master_key().map_err(CredentialError::Sqlite)?;
+        let _permit = self
+            .acquire_write_permit()
+            .map_err(CredentialError::Sqlite)?;
         let mut store_guard = self.lock_store().map_err(CredentialError::Sqlite)?;
         let store = store_guard
             .as_mut()
@@ -1581,6 +1584,9 @@ impl DesktopApp {
     /// deletes do not advance `earnings_currency_cutoffs`.
     pub fn delete_credentials(&self, slug: &str) -> Result<(), CredentialError> {
         let key = self.master_key().map_err(CredentialError::Sqlite)?;
+        let _permit = self
+            .acquire_write_permit()
+            .map_err(CredentialError::Sqlite)?;
         let mut store_guard = self.lock_store().map_err(CredentialError::Sqlite)?;
         let store = store_guard
             .as_mut()

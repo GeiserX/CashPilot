@@ -208,6 +208,8 @@ pub(crate) struct PurgeHooks {
     pub(crate) budget: Option<Duration>,
     pub(crate) now: Option<PurgeNowFn>,
     pub(crate) after_delete: Option<PurgeAfterDeleteHook>,
+    pub(crate) after_events_delete: Option<Box<dyn FnMut() + Send>>,
+    pub(crate) on_active: Option<Box<dyn FnMut() + Send>>,
 }
 
 /// Interrupts a SQLite connection when `deadline` arrives, and joins its timer
@@ -531,6 +533,17 @@ impl PurgeHandle {
             return Err(deferred_err(budget));
         };
 
+        #[cfg(any(test, feature = "test-hooks"))]
+        {
+            let mut hooks = self
+                .purge_hooks
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner());
+            if let Some(hook) = hooks.on_active.as_mut() {
+                hook();
+            }
+        }
+
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
         let conn = Connection::open_with_flags(&self.path, flags)?;
         conn.busy_timeout(BUSY_TIMEOUT)?;
@@ -641,6 +654,17 @@ impl PurgeHandle {
             )
             .map_err(|e| map_sql_err(e, budget, &ptx.watchdog))?;
 
+        #[cfg(any(test, feature = "test-hooks"))]
+        {
+            let mut hooks = self
+                .purge_hooks
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner());
+            if let Some(hook) = hooks.after_events_delete.as_mut() {
+                hook();
+            }
+        }
+
         // Switch off the interrupt before COMMIT so a finished purge is never called
         // deferred and a late interrupt never hits COMMIT or the next statement.
         if ptx.watchdog.disarm() || Instant::now() >= deadline {
@@ -706,6 +730,22 @@ impl Store {
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
             .after_delete = hook;
+    }
+
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn set_purge_after_events_delete_hook(&mut self, hook: Option<Box<dyn FnMut() + Send>>) {
+        self.purge_hooks
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .after_events_delete = hook;
+    }
+
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn set_purge_on_active_hook(&mut self, hook: Option<Box<dyn FnMut() + Send>>) {
+        self.purge_hooks
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .on_active = hook;
     }
 
     /// Delete expired `earnings` and `runtime_events` rows in one `BEGIN IMMEDIATE`

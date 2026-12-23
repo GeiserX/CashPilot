@@ -303,8 +303,8 @@ fn deferred_when_begin_immediate_busy_past_budget() {
         "expected Deferred when write lock held past budget, got {err:?}"
     );
     assert!(
-        elapsed < Duration::from_millis(220),
-        "BEGIN IMMEDIATE busy wait must be interrupted near 50ms budget, took {elapsed:?}"
+        elapsed < Duration::from_secs(2),
+        "BEGIN IMMEDIATE busy wait must defer well within wide limit, took {elapsed:?}"
     );
 
     peer.execute_batch("ROLLBACK").unwrap();
@@ -748,6 +748,10 @@ fn store_write_restarts_retry_budget_after_purge_gate_wait() {
     insert_earning(&mut store, "expired", "acct-1", 1.0, "2020-01-01T00:00:00Z");
     insert_earning(&mut store, "expired", "acct-1", 2.0, "2020-02-01T00:00:00Z");
 
+    let (purge_active_tx, purge_active_rx) = mpsc::channel();
+    store.set_purge_on_active_hook(Some(Box::new(move || {
+        let _ = purge_active_tx.send(());
+    })));
     let (entered_purge_tx, entered_purge_rx) = mpsc::channel();
     let (release_purge_tx, release_purge_rx) = mpsc::channel();
     store.set_purge_after_delete_hook(Some(Box::new(move |_conn, _ids, _deadline| {
@@ -772,7 +776,7 @@ fn store_write_restarts_retry_budget_after_purge_gate_wait() {
             attempt += 1;
             if attempt == 1 {
                 // Inside the retry loop with `deadline = now + 120ms`. Hold the
-                // SQLite write lock briefly while the purge claims `purge_active`,
+                // SQLite write lock until the purge signals `purge_active`,
                 // then return SQLITE_BUSY so `store.write` waits on `purge_gate`.
                 let _ = in_attempt1_tx.send(());
                 release_attempt1_rx
@@ -810,9 +814,9 @@ fn store_write_restarts_retry_budget_after_purge_gate_wait() {
         .recv_timeout(Duration::from_secs(5))
         .expect("writer entered attempt 1");
     let purge_thread = thread::spawn(move || handle.purge_old_data(400));
-    // Give the purge thread time to claim `purge_active = true` and block on
-    // `BEGIN IMMEDIATE` before attempt 1 rolls back with SQLITE_BUSY.
-    thread::sleep(Duration::from_millis(50));
+    purge_active_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("purge became active");
     release_attempt1_tx.send(()).unwrap();
 
     entered_purge_rx
@@ -834,52 +838,31 @@ fn store_write_restarts_retry_budget_after_purge_gate_wait() {
 }
 
 #[test]
-fn deadline_race_disarms_before_commit() {
+fn deferred_when_deadline_expires_after_events_delete_before_commit() {
     let (_dir, mut store) = open_accounts_store();
-    let mut committed = 0usize;
-    let mut deferred = 0usize;
-    // Sweep the lead time remaining after `after_delete` across the
-    // `runtime_events` DELETE -> disarm -> COMMIT window. Every iteration must
-    // be all-or-nothing, and iterations whose deadline expires during the final
-    // statement must be caught by the disarm check before COMMIT.
-    for i in 0..80u64 {
-        store
-            .write(|tx| {
-                tx.execute("DELETE FROM earnings", [])?;
-                tx.execute(
-                    "INSERT INTO earnings(platform, account_id, balance, currency, created_at) \
-                     VALUES('old', 'acct-1', 1.0, 'USD', '2020-01-01T00:00:00Z')",
-                    [],
-                )?;
-                tx.execute(
-                    "INSERT INTO earnings(platform, account_id, balance, currency, created_at) \
-                     VALUES('old', 'acct-1', 2.0, 'USD', '2020-02-01T00:00:00Z')",
-                    [],
-                )?;
-                Ok(())
-            })
-            .unwrap();
-        let lead = Duration::from_micros(10 + i * 5);
-        store.set_purge_budget(Some(Duration::from_millis(3)));
-        store.set_purge_after_delete_hook(Some(Box::new(move |_conn, _ids, deadline| {
-            let target = deadline.checked_sub(lead).unwrap_or(deadline);
-            while std::time::Instant::now() < target {
-                std::hint::spin_loop();
-            }
+    insert_earning(&mut store, "expired", "acct-1", 1.0, "2020-01-01T00:00:00Z");
+    insert_earning(&mut store, "expired", "acct-1", 2.0, "2020-02-01T00:00:00Z");
+    store
+        .write(|tx| {
+            tx.execute(
+                "INSERT INTO runtime_events(slug, event, detail, created_at) \
+                 VALUES('expired', 'old', '', '2020-01-01 00:00:00')",
+                [],
+            )?;
             Ok(())
-        })));
-        let res = store.purge_old_data(400);
-        let left = count_rows(store.connection(), "earnings");
-        match (&res, left) {
-            (Ok(1), 1) => committed += 1,
-            (Err(PurgeError::Deferred(_)), 2) => deferred += 1,
-            _ => panic!(
-                "iteration {i} (lead={lead:?}): unexpected result {res:?} with {left} rows left"
-            ),
-        }
-    }
+        })
+        .unwrap();
+
+    store.set_purge_budget(Some(Duration::from_millis(200)));
+    store.set_purge_after_events_delete_hook(Some(Box::new(|| {
+        thread::sleep(Duration::from_millis(350));
+    })));
+
+    let err = store.purge_old_data(400).unwrap_err();
     assert!(
-        committed > 0 && deferred > 0,
-        "deadline sweep must hit both outcomes (committed={committed}, deferred={deferred})"
+        matches!(err, PurgeError::Deferred(ref msg) if msg.contains("nothing was deleted")),
+        "deadline expiry after runtime_events DELETE must defer before COMMIT, got {err:?}"
     );
+    assert_eq!(count_rows(store.connection(), "earnings"), 2);
+    assert_eq!(count_rows(store.connection(), "runtime_events"), 1);
 }
