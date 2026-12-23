@@ -173,7 +173,43 @@ fn run_stale_workers_sync(jobs: &ServerJobs, now_utc: DateTime<Utc>, now_mono: I
                 g.worker_online_streak.remove(&cid);
             }
             if last < purge_cutoff && !w.has_api_key {
-                if let Ok(true) = jobs.store.delete_stale_unenrolled_worker_tx(w.id, last_hb) {
+                let mut id_keys: std::collections::BTreeMap<String, Vec<String>> =
+                    std::collections::BTreeMap::new();
+                for svc in jobs.catalog.services() {
+                    let Some(env) = svc
+                        .data()
+                        .get("docker")
+                        .and_then(|d| d.get("env"))
+                        .and_then(Value::as_array)
+                    else {
+                        continue;
+                    };
+                    let mut keys = Vec::new();
+                    for var in env.iter().filter_map(Value::as_object) {
+                        if var.get("secret") == Some(&Value::Bool(true)) {
+                            continue;
+                        }
+                        if var.get("per_device") == Some(&Value::Bool(true))
+                            || var.get("identifier") == Some(&Value::Bool(true))
+                        {
+                            if let Some(k) = var
+                                .get("key")
+                                .and_then(Value::as_str)
+                                .filter(|s| !s.is_empty())
+                                && !keys.iter().any(|existing: &String| existing == k)
+                            {
+                                keys.push(k.to_owned());
+                            }
+                        }
+                    }
+                    if !keys.is_empty() {
+                        id_keys.insert(svc.slug().to_owned(), keys);
+                    }
+                }
+                if let Ok(true) = jobs
+                    .store
+                    .delete_stale_unenrolled_worker_with_identities_tx(w.id, last_hb, &id_keys)
+                {
                     eprintln!(
                         "Purged stale unenrolled worker '{}' (id={}) after 1h offline",
                         w.name, w.id

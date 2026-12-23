@@ -1332,7 +1332,7 @@ impl ServerStore {
     /// transaction: retire active identities, unbind enrollment tokens, clear upgrade mode,
     /// remove the worker, its `proxied_copies`, and its Activity rows under `secure_delete = ON`.
     pub fn delete_worker_tx(&self, worker_id: i64) -> Result<bool, StoreError> {
-        self.delete_worker_inner(worker_id, None)
+        self.delete_worker_inner(worker_id, None, &BTreeMap::new())
     }
 
     /// Conditional stale-worker purge: deletes only when the worker is STILL `offline`,
@@ -1343,13 +1343,25 @@ impl ServerStore {
         worker_id: i64,
         expected_heartbeat: &str,
     ) -> Result<bool, StoreError> {
-        self.delete_worker_inner(worker_id, Some(expected_heartbeat))
+        self.delete_worker_inner(worker_id, Some(expected_heartbeat), &BTreeMap::new())
+    }
+
+    /// Conditional stale-worker purge that also retires pre-ledger device identifiers from
+    /// `deployment_specs` (`app/database.py:_retire_identities`) before removing the worker.
+    pub fn delete_stale_unenrolled_worker_with_identities_tx(
+        &self,
+        worker_id: i64,
+        expected_heartbeat: &str,
+        identity_keys: &BTreeMap<String, Vec<String>>,
+    ) -> Result<bool, StoreError> {
+        self.delete_worker_inner(worker_id, Some(expected_heartbeat), identity_keys)
     }
 
     fn delete_worker_inner(
         &self,
         worker_id: i64,
         stale_heartbeat: Option<&str>,
+        identity_keys: &BTreeMap<String, Vec<String>>,
     ) -> Result<bool, StoreError> {
         let mut db = self.connection_lock();
         let prev_secure: i64 = db
@@ -1392,6 +1404,69 @@ impl ServerStore {
             if deleted == 0 {
                 tx.commit()?;
                 return Ok(false);
+            }
+            if !identity_keys.is_empty() {
+                let mut spec_stmt = tx.prepare(
+                    "SELECT slug, spec_encrypted FROM deployment_specs WHERE worker_id = ?1",
+                )?;
+                let spec_rows: Vec<(String, String)> = spec_stmt
+                    .query_map([worker_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .filter_map(Result::ok)
+                    .collect();
+                drop(spec_stmt);
+                for (slug, enc) in spec_rows {
+                    let Some(keys) = identity_keys.get(&slug) else {
+                        continue;
+                    };
+                    if keys.is_empty() {
+                        continue;
+                    }
+                    let Ok(plain) = self.fernet.decrypt_value(&enc) else {
+                        continue;
+                    };
+                    let Ok(spec) = serde_json::from_str::<serde_json::Value>(&plain) else {
+                        continue;
+                    };
+                    let Some(env) = spec.get("env").and_then(serde_json::Value::as_object) else {
+                        continue;
+                    };
+                    let instance = spec
+                        .get("instance")
+                        .and_then(serde_json::Value::as_i64)
+                        .filter(|&n| n >= 1)
+                        .unwrap_or(1)
+                        .to_string();
+                    for key in keys {
+                        let Some(val) = env
+                            .get(key)
+                            .and_then(serde_json::Value::as_str)
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                        else {
+                            continue;
+                        };
+                        let mut existing_stmt = tx.prepare(
+                            "SELECT value_encrypted FROM device_identities
+                             WHERE slug = ?1 AND worker_id = ?2 AND instance = ?3
+                               AND kind = 'env' AND name = ?4 AND status IN ('active', 'retired')",
+                        )?;
+                        let already = existing_stmt
+                            .query_map(params![slug, worker_id, instance, key], |r| {
+                                r.get::<_, String>(0)
+                            })?
+                            .filter_map(Result::ok)
+                            .any(|ct| self.fernet.decrypt_value(&ct).is_ok_and(|p| p == val));
+                        drop(existing_stmt);
+                        if !already && let Ok(ct) = self.fernet.encrypt_value(val) {
+                            let _ = tx.execute(
+                                "INSERT INTO device_identities
+                                 (slug, worker_id, instance, kind, name, value_encrypted, source, status, retired_at)
+                                 VALUES (?1, ?2, ?3, 'env', ?4, ?5, 'deploy', 'retired', datetime('now'))",
+                                params![slug, worker_id, instance, key, ct],
+                            );
+                        }
+                    }
+                }
             }
             tx.execute(
                 "UPDATE device_identities SET status = 'retired', retired_at = datetime('now')
