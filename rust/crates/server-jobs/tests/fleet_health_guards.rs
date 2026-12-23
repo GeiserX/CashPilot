@@ -462,7 +462,8 @@ async fn health_check_guards_grace_incomplete_disabled_unjudged_scoped_missing_a
     let down_35m = (now - ChronoDuration::minutes(35)).to_rfc3339();
     let containers = json!([
         {"slug": "honeygain", "name": "cashpilot-honeygain", "status": "exited", "deployed_by": "worker", "instance": 1, "finished_at": down_15m, "exit_code": 1},
-        {"slug": "pawns", "name": "cashpilot-pawns", "status": "exited", "deployed_by": "worker", "instance": 1, "finished_at": down_35m, "fatal": "account_disabled", "fatal_at": down_35m}
+        {"slug": "pawns", "name": "cashpilot-pawns", "status": "exited", "deployed_by": "worker", "instance": 1, "finished_at": down_35m, "fatal": "account_disabled", "fatal_at": down_35m},
+        {"slug": "pawns", "name": "cashpilot-pawns-2", "status": "exited", "deployed_by": "worker", "instance": 2, "finished_at": down_35m, "exit_code": 1}
     ])
     .to_string();
     // Guard 6: worker reports `containers_listed: false` -> incomplete inventory!
