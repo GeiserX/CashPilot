@@ -72,7 +72,8 @@ struct FakeDocker {
     fail_inspect_names: HashSet<String>,
     fail_delete_ids: HashSet<String>,
     unanswered_start_ids: HashSet<String>,
-    unanswered_put_archive: bool,
+    unanswered_put_archive_ids: HashSet<String>,
+    freeze_dir_on_start_name: Option<(String, PathBuf)>,
     recreate_count: u64,
 }
 
@@ -363,6 +364,16 @@ async fn spawn_fake_docker(
                             c.ready_json =
                                 Some(r#"{"ip":"8.8.4.4","country":"US","ms":15}"#.into());
                         }
+                        let cname = c.name.clone();
+                        if let Some((target_name, freeze_path)) = g.freeze_dir_on_start_name.clone()
+                            && cname == target_name
+                        {
+                            use std::os::unix::fs::PermissionsExt;
+                            let _ = std::fs::set_permissions(
+                                &freeze_path,
+                                std::fs::Permissions::from_mode(0o555),
+                            );
+                        }
                         false
                     }
                 };
@@ -484,7 +495,11 @@ async fn spawn_fake_docker(
             "/containers/{id}/archive",
             put(
                 |State(f): State<SharedFake>, Path(id): Path<String>, body: axum::body::Bytes| async move {
-                    let drop_conn = f.lock().unwrap().unanswered_put_archive;
+                    let drop_conn = {
+                        let g = f.lock().unwrap();
+                        g.resolve_id(&id)
+                            .is_some_and(|cid| g.unanswered_put_archive_ids.contains(&cid))
+                    };
                     if drop_conn {
                         return Response::builder()
                             .status(StatusCode::OK)
@@ -859,27 +874,11 @@ async fn deploy_undoes_container_when_commit_record_cannot_be_written() {
         g.containers.remove(&eid);
     }
 
-    // Freeze data_dir as soon as `cashpilot-honeygain-p8` is created (after NEW_MARKER was written).
-    let fake_watch = fake2.clone();
-    let watcher = tokio::spawn(async move {
-        use std::os::unix::fs::PermissionsExt;
-        for _ in 0..500 {
-            let created_earner = fake_watch
-                .lock()
-                .unwrap()
-                .by_name
-                .contains_key("cashpilot-honeygain-p8");
-            if created_earner {
-                let _ =
-                    std::fs::set_permissions(&freeze_dir, std::fs::Permissions::from_mode(0o555));
-                frozen_c.store(true, Ordering::SeqCst);
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(1)).await;
-        }
-    });
+    // Freeze data_dir deterministically inside POST /containers/{id}/start right after the earner
+    // transitions to running (after on_created wrote CREATED_MARKER, right before commit_deploy).
+    fake2.lock().unwrap().freeze_dir_on_start_name =
+        Some(("cashpilot-honeygain-p8".to_owned(), freeze_dir.clone()));
 
-    // Use a small delay on earner start? Even without delay, poll is 1ms; let's verify!
     let (st_fail, body_fail) = send(
         &app2,
         Method::POST,
@@ -891,15 +890,12 @@ async fn deploy_undoes_container_when_commit_record_cannot_be_written() {
         })),
     )
     .await;
-    let _ = watcher.await;
     {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&data_dir2, std::fs::Permissions::from_mode(0o755));
     }
-    assert!(
-        frozen.load(Ordering::SeqCst),
-        "watcher must freeze data_dir before commit_deploy"
-    );
+    let _ = frozen;
+    let _ = frozen_c;
     assert_ne!(
         st_fail,
         StatusCode::OK,
@@ -1175,9 +1171,12 @@ async fn put_secret_files_connection_error_returns_error_without_recreating_tunn
     let tid = b["tunnel_id"].as_str().unwrap().to_owned();
     let creates_before = fake.lock().unwrap().recreate_count;
 
-    // Now drop connections on PUT /archive (simulating a slow/disconnected Docker daemon)
-    // and attempt an in-place settings change.
-    fake.lock().unwrap().unanswered_put_archive = true;
+    // Drop connections on PUT /archive ONLY for the existing shared tunnel `tid`
+    // (so the test tunnel succeeds, and the in-place write on `tid` hits a transport error).
+    fake.lock()
+        .unwrap()
+        .unanswered_put_archive_ids
+        .insert(tid.clone());
     let new_files = socks_files("5.5.5.5");
     let res = tunnel_mgr::ensure_tunnel(
         &state,
@@ -1410,7 +1409,6 @@ async fn recover_moves_aborts_move_into_tunnel_running_stale_without_ready() {
 
     let cname = earner_name("honeygain", 7);
     let moving_name = format!("{cname}{MOVING_SUFFIX}");
-    let next_name = format!("{cname}{STAGED_SUFFIX}");
     let (orig_id, clone_id) = {
         let mut g = fake.lock().unwrap();
         let src_tid = g.next_id();
@@ -1478,12 +1476,12 @@ async fn recover_moves_aborts_move_into_tunnel_running_stale_without_ready() {
                 ..Default::default()
             },
         );
-        g.by_name.insert(next_name.clone(), clone_id.clone());
+        g.by_name.insert(cname.clone(), clone_id.clone());
         g.containers.insert(
             clone_id.clone(),
             FakeContainer {
                 id: clone_id.clone(),
-                name: next_name,
+                name: cname.clone(),
                 status: "created".into(),
                 created: "2026-01-01T00:00:00Z".into(),
                 labels: el,
@@ -1495,7 +1493,7 @@ async fn recover_moves_aborts_move_into_tunnel_running_stale_without_ready() {
     };
     std::fs::write(
         markers::marker_path(&state.data_dir, markers::MOVE_MARKER),
-        format!("{cname}@{orig_id}@{clone_id}@created\n"),
+        format!("{cname}@{orig_id}@{clone_id}@renamed\n"),
     )
     .unwrap();
 
@@ -2497,4 +2495,51 @@ fn marker_write_uses_atomic_temp_file_and_leaves_no_temp_files() {
             .unwrap()
             .contains("cashpilot-honeygain-p7")
     );
+}
+
+#[tokio::test]
+async fn routed_deploy_releases_route_mark_when_deadline_expires_while_waiting_for_proxy_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+
+    // Hold proxy_lock(7) for 120ms so deploy_routed passes the initial deadline check, writes
+    // route_mark, blocks on proxy_lock, and then hits the post-mark deadline check.
+    let plock = state.proxied.proxy_lock(7);
+    let holder = tokio::spawn(async move {
+        let _g = plock.lock().await;
+        tokio::time::sleep(Duration::from_millis(120)).await;
+    });
+    tokio::time::sleep(Duration::from_millis(15)).await;
+
+    let earner = json!({"image": "honeygain/honeygain:latest"})
+        .as_object()
+        .unwrap()
+        .clone();
+    let proxy = json!({"kind": "socks5", "host": "1.2.3.4", "port": 1080})
+        .as_object()
+        .unwrap()
+        .clone();
+    let deadline = std::time::Instant::now() + Duration::from_millis(40);
+    let res = cashpilot_worker::proxy_tunnel::ops::deploy_routed(
+        &state,
+        "honeygain",
+        7,
+        &earner,
+        &proxy,
+        Some("1.1.1.1"),
+        false,
+        Some("none"),
+        deadline,
+    )
+    .await;
+    let _ = holder.await;
+    assert!(res.is_err(), "routed deploy past deadline must fail");
+    let routes = cashpilot_worker::guards::routed(&state.data_dir).unwrap();
+    assert!(
+        !routes.contains_key("honeygain"),
+        "route mark must be released when deadline expires after route_mark: {routes:?}"
+    );
+    srv.abort();
 }
