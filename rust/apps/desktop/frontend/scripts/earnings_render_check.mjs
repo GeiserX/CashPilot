@@ -23,6 +23,7 @@
 //
 //   node scripts/earnings_render_check.mjs     # against ./.harness-build
 
+import { readFileSync } from "node:fs";
 import { balanceCell, payoutCell } from "../.harness-build/render/services.js";
 
 let failures = 0;
@@ -176,6 +177,32 @@ check("an eligible balance says it is ready", payoutCell(earning({ cashout: { ..
 // ---------------------------------------------------------------------------
 const hostile = cell(earning({ error: "<script>alert(1)</script>" }));
 check("a hostile error is escaped", !hostile.includes("<script>") && hostile.includes("&lt;script&gt;"), hostile);
+
+// ---------------------------------------------------------------------------
+// Colours. The bars of "Earned per day" carry each day's amount, so they need 3:1
+// against the page; an error's words need 4.5:1. An undefined variable has no contrast.
+// ---------------------------------------------------------------------------
+const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+const defined = new Map([...css.matchAll(/^\s*(--[\w-]+):\s*([^;]+);/gm)].map(([, name, value]) => [name, value.trim()]));
+/** A colour as #rrggbb, through any var(). */
+const colour = (value) => {
+  const name = /^var\((--[\w-]+)\)$/.exec(value)?.[1];
+  return name ? colour(defined.get(name) ?? "") : value;
+};
+const luminance = (hex) => {
+  const [r, g, b] = [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16) / 255)
+    .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const onPage = (value) => {
+  const [light, dark] = [luminance(colour(value)), luminance(colour("var(--bg-primary)"))].sort((a, b) => b - a);
+  return (light + 0.05) / (dark + 0.05);
+};
+const rule = (selector, property) => css.split("\n").find((line) => line.startsWith(`${selector} {`))?.match(new RegExp(`[{;]\\s*${property}:\\s*([^;]+);`))?.[1] ?? "";
+const bar = rule(".chart-bar", "fill");
+check("an earnings bar has 3:1 against the page", onPage(bar) >= 3, `${bar} ${onPage(bar)}`);
+const walletError = rule(".wallet-panel .error-text, .wallet-reveal .error-text", "color");
+check("a wallet error has 4.5:1 against the page", onPage(walletError) >= 4.5, `${walletError} ${onPage(walletError)}`);
 
 // ---------------------------------------------------------------------------
 // Controls. A control that PASSES means the check above it proves nothing.

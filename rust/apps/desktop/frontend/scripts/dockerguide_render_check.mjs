@@ -437,6 +437,58 @@ for (const retryFails of [true, false]) {
   check("RULE 9 (wiring): a guide opened with an engine elsewhere answering keeps the banner", remote.model.resume === sameBootResume);
 }
 
+// Ending the setup can fail (Windows keeps the RunOnce value). Rust then keeps the
+// setup, so the banner stays, and Skip still leaves on its second try.
+{
+  const resume = { active: true, flow: "docker", step: "a2", restarted: "no", exeMoved: false, attempts: 1, fromRunOnce: false };
+  const opened = (cancelSetup) => {
+    const told = [];
+    const { calls, deps: d } = deps({ cancelSetup, failed: (error) => told.push(String(error)) });
+    const h = holder();
+    return { calls, told, h, g: new DockerGuide(h, d, { resume, result: { facts: {}, runtime: runtimeDown, steps } }) };
+  };
+  const refuse = async () => { throw new Error("RunOnce stays"); };
+
+  const stop = opened(refuse);
+  await stop.g.act("cancel-setup", "");
+  check("RULE 9 (wiring): a setup that could not be ended keeps its banner", stop.g.model.resume === resume && /data-guide-action="cancel-setup"/.test(stop.h.innerHTML), stop.h.innerHTML);
+  check("RULE 9 (wiring): and says why", stop.told.length === 1 && stop.told[0].includes("RunOnce stays"), JSON.stringify(stop.told));
+  const ended = opened(async () => {});
+  await ended.g.act("cancel-setup", "");
+  check("RULE 9 (wiring): an ended setup drops its banner", ended.g.model.resume === null && !/data-resume/.test(ended.h.innerHTML), ended.h.innerHTML);
+
+  const skip = opened(refuse);
+  await skip.g.act("skip", "");
+  await skip.g.act("skip-go", "");
+  check("RULE 6 (wiring): a skip that could not end the setup stays, with the banner", skip.calls.skip === 0 && skip.g.model.resume === resume && /data-guide-action="cancel-setup"/.test(skip.h.innerHTML), skip.h.innerHTML);
+  await skip.g.act("skip", "");
+  await skip.g.act("skip-go", "");
+  check("RULE 6 (wiring): when it fails every time, the second skip leaves", skip.calls.skip === 1 && skip.told.length === 2, JSON.stringify([skip.calls, skip.told]));
+
+  const twice = opened(refuse);
+  await twice.g.act("skip", "");
+  await Promise.all([twice.g.act("skip-go", ""), twice.g.act("skip-go", "")]);
+  check("RULE 6 (wiring): a double click is one try, not two", twice.calls.skip === 0, JSON.stringify(twice.calls));
+}
+
+// A guide that is gone while a change still runs draws nothing more in its holder.
+{
+  let wake;
+  let queries = 0;
+  const h = { innerHTML: "", querySelectorAll: () => [], querySelector: () => { queries++; return null; } };
+  const { deps: d } = deps({ runSetupStep: () => new Promise(() => {}), sleep: () => new Promise((r) => { wake = r; }) });
+  const g = new DockerGuide(h, d, { resume: null, result: { facts: {}, runtime: runtimeDown, steps } });
+  await g.act("step", "a4", { guideOp: "wsl-install" });
+  void g.act("step-go", "");
+  wake();
+  await new Promise((r) => setTimeout(r, 0));
+  check("the progress line counts while the guide is shown", queries === 1 && g.model.running === 1, `${queries} ${g.model.running}`);
+  g.dispose();
+  wake();
+  await new Promise((r) => setTimeout(r, 0));
+  check("a guide that is gone does not touch its holder after the wait", queries === 1 && g.model.running === 1, `${queries} ${g.model.running}`);
+}
+
 if (failures > 0) {
   console.error(`\n${failures} of ${checks} Docker checklist checks failed`);
   process.exit(1);

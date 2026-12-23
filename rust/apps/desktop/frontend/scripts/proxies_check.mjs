@@ -22,12 +22,14 @@
 //      TAILSCALE EXIT NODE CARRIES IT, A COPY ADDED WITH A CAPABILITY OR THE TUN DEVICE
 //      IS BADGED "reduced isolation" AND OFFERS WITHDRAW, AND A TRIPPED COPY SAYS ITS
 //      WATCHDOG STOPPED IT.
+//  14. A PROXY THAT IS GONE STAYS THE ROUTE BOX'S CHOICE, picked or recorded, marked as
+//      not available, and a deploy with it runs nothing: never from this computer's own IP.
 //
 //   node scripts/proxies_check.mjs      # against ./.harness-build
 
 // DI-11 needs a zone that is not UTC, so a time left in UTC shows.
 process.env.TZ = "Europe/Madrid";
-import { chosenAcks } from "../.harness-build/render/route.js";
+import { chosenAcks, routeChoice, routeChoiceSection, runRouteDeploy } from "../.harness-build/render/route.js";
 import { capText, fleetRedrawIsCurrent, formatGB, keepsLiveProxyEditor, PROXIES_DOCS_URL, proxyValuesFrom, renderProxiesSection, renderProxyCard, renderProxyEditor } from "../.harness-build/render/proxies.js";
 
 let failures = 0;
@@ -230,6 +232,44 @@ for (const status of [{ kind: "busy", text: "Deploying through Gate..." }, { kin
     const line = card.match(/Last test[^<]*/)?.[0] ?? "";
     check(`a failed test's quoted "${raw}" shows on the local clock`, line.includes(shown), line);
   }
+}
+
+// 14. A proxy that is gone.
+{
+  const service = { slug: "earner", name: "Earner" };
+  const state = (over) => ({ proxies: [{ id: 8, name: "Other", exitIp: "", country: "" }], refusals: {}, recorded: {}, running: {}, proxiedOnly: false, ...over });
+  // The value a browser reads from the box: the selected option's, else the first one's.
+  const chosen = (html) => (/<option value="([^"]*)" selected>/.exec(html) ?? /<option value="([^"]*)"/.exec(html))?.[1];
+  const label = "Through proxy 7: Not available on this computer.";
+  const cases = [
+    ["picked, another proxy is left", state(), 7],
+    ["picked, the list is empty", state({ proxies: [] }), 7],
+    ["picked, the list is null", state({ proxies: null }), 7],
+    ["recorded, another proxy is left", state({ recorded: { earner: 7 } }), undefined],
+    ["recorded, the list is empty", state({ proxies: [], recorded: { earner: 7 } }), undefined],
+  ];
+  for (const [name, base, draft] of cases) {
+    for (const proxiedOnly of [false, true]) {
+      const where = `${name}${proxiedOnly ? ", proxied only" : ""}`;
+      const route = { ...base, proxiedOnly };
+      const html = routeChoiceSection(service, route, draft);
+      check(`a gone proxy stays selected and marked: ${where}`, chosen(html) === "7" && html.includes(`>${label}</option>`), html);
+      check(`the own-IP choice is offered unless proxied only: ${where}`, html.includes('<option value="">') === !proxiedOnly, html);
+      const ran = [];
+      const out = await runRouteDeploy("earner", routeChoice(chosen(html)), null, null, route, {
+        confirm: () => { ran.push("confirm"); return true; },
+        ask: async () => { ran.push("ask"); return "yes"; },
+        routed: async (id) => { ran.push(`routed ${id}`); return {}; },
+        direct: async () => { ran.push("direct"); return {}; },
+      });
+      check(`a deploy with a gone proxy runs nothing and says why: ${where}`, out.kind === "refused" && out.message === `${label} Nothing was deployed.` && ran.length === 0, JSON.stringify([out, ran]));
+    }
+  }
+  const there = routeChoiceSection(service, state(), 8);
+  check("a proxy that is there is not marked", chosen(there) === "8" && !there.includes("Not available"), there);
+  const own = routeChoiceSection(service, state({ recorded: { earner: 7 } }), null);
+  check("this computer's own IP, picked by the owner, stays the choice", chosen(own) === "" && !own.includes("Not available"), own);
+  check("with no proxy, no pick and no route there is no box", routeChoiceSection(service, state({ proxies: [] })) === "");
 }
 
 if (failures) {
