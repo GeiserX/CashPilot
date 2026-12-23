@@ -2169,6 +2169,55 @@ async fn proxy_patch_accepts_3x_numeric_spellings() {
     .await;
     assert_eq!(st, StatusCode::OK, "cap_threshold_pct 5_0: {body}");
     assert_eq!(body["cap"]["threshold_pct"], json!(50));
+
+    // Empty list must return 400 (never clear cap_gb or reset_day).
+    for patch in [json!({"cap_gb": []}), json!({"reset_day": []})] {
+        let (st, body) = call(&env, Method::PATCH, "/api/proxies/1", patch.clone()).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "PATCH {patch}: {body}");
+    }
+
+    // WireGuard MTU and PersistentKeepalive accept 3.x underscore integer spellings.
+    let key = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+    let wg_cfg = format!(
+        "[Interface]\nPrivateKey = {key}\nAddress = 10.66.0.2/32\nMTU = 1_420\n\
+         [Peer]\nPublicKey = {key}\nEndpoint = 198.51.100.10:51820\nAllowedIPs = 0.0.0.0/0\nPersistentKeepalive = 2_5\n"
+    );
+    let (st, body) = call(
+        &env,
+        Method::PATCH,
+        "/api/proxies/1",
+        json!({"kind": "wireguard", "wg_config": wg_cfg}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "wireguard underscore spellings: {body}");
+    assert_eq!(body["wg"]["mtu"], json!(1420));
+
+    // RequiredInteger accepts underscore strings and rejects oversized numbers with int_parsing_size.
+    let (st, body) = call(
+        &env,
+        Method::POST,
+        "/api/proxies/99/copies",
+        json!({"worker_id": "1_0", "slug": "honeygain"}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "RequiredInteger '1_0': {body}");
+
+    let (st, body) = call(
+        &env,
+        Method::POST,
+        "/api/proxies/1/copies",
+        json!({"worker_id": 1e30, "slug": "honeygain"}),
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "RequiredInteger 1e30: {body}"
+    );
+    assert_eq!(
+        body,
+        json!({"detail":[{"type":"int_parsing_size","loc":["body","worker_id"],"msg":"Unable to parse input string as an integer, exceeded maximum size"}]})
+    );
 }
 
 #[tokio::test]
