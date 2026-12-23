@@ -3589,7 +3589,7 @@ async fn deploy_raw_inner(
                 replaced.as_ref(),
                 replaced_running,
                 created_id.as_deref(),
-                create_conflict,
+                create_conflict || !start,
                 spec.settle_seconds > 0.0,
             )
             .await;
