@@ -23,13 +23,13 @@ function check(name, condition, detail = "") {
 }
 
 function setting(overrides = {}) {
-  return {key: "CASHPILOT_HOSTNAME_PREFIX", label: "Hostname Prefix", value: "cashpilot", source: "Config", secret: false, readOnly: false, help: "", ...overrides};
+  return {key: "hostnamePrefix", label: "Hostname Prefix", value: "cashpilot", source: "Config", secret: false, readOnly: false, help: "", ...overrides};
 }
 
 // The settings Rust marks secret: saved says that a value is stored, value is empty.
 const secrets = [
-  setting({key: "CASHPILOT_UPSTREAM_KEY", label: "Pairing key", value: "", saved: true, secret: true}),
-  setting({key: "CASHPILOT_API_KEY", label: "Fleet API Key", value: "", saved: true, secret: true, readOnly: true}),
+  setting({key: "upstreamKey", label: "Pairing key", value: "", saved: true, secret: true}),
+  setting({key: "fleetApiKey", label: "Fleet API Key", value: "", saved: true, secret: true, readOnly: true}),
 ];
 
 for (const item of secrets) {
@@ -48,12 +48,19 @@ check("an editable secret posts under its SaveSettings key", /data-setting="upst
 check("an editable secret says how to keep it", /leave (it )?blank to keep/i.test(pairing), pairing);
 
 const fleet = renderEnvSetting(secrets[1]);
-check("a read-only secret can be copied", /data-secret-copy="CASHPILOT_API_KEY"/.test(fleet), fleet);
+check("a read-only secret can be copied", /data-secret-copy="fleetApiKey"/.test(fleet), fleet);
 check("a read-only secret offers no replace box", !/data-setting=/.test(fleet) || /readonly/.test(fleet), fleet);
 
-const unset = renderEnvSetting(setting({key: "CASHPILOT_UPSTREAM_KEY", label: "Pairing key", value: "", saved: false, secret: true}));
+const unset = renderEnvSetting(setting({key: "upstreamKey", label: "Pairing key", value: "", saved: false, secret: true}));
 check("an empty secret does not claim to be saved", !/Saved/.test(unset), unset);
 check("an empty secret offers nothing to remove", !/data-secret-clear/.test(unset), unset);
+
+// Without an answer from Rust the row says so. "Not set" would be a wrong claim.
+for (const readOnly of [true, false]) {
+  const unknown = renderEnvSetting(setting({key: "upstreamKey", label: "Pairing key", value: "", secret: true, readOnly}));
+  check("a secret that could not be read says so", unknown.includes("Could not be read") && !unknown.includes("Not set"), unknown);
+  check("a secret that could not be read offers no copy and no removal", !/data-secret-(copy|clear)/.test(unknown), unknown);
+}
 
 // A plain setting still shows its value, so the change did not hide everything.
 const plain = renderEnvSetting(setting());
@@ -64,6 +71,10 @@ const field = (overrides) => ({name: "upstreamKey", value: "", readOnly: false, 
 check("an untouched secret is not sent", !("upstreamKey" in settingsSaveValues([field({})])));
 check("a typed secret is sent", settingsSaveValues([field({value: "new-key"})]).upstreamKey === "new-key");
 check("a removed secret is sent empty", settingsSaveValues([field({clear: true})]).upstreamKey === "");
+for (const [name, clear] of [["earnfmSupabaseAnonKey", "clearEarnfmSupabaseAnonKey"], ["repocketFirebaseKey", "clearRepocketFirebaseKey"]]) {
+  check(`${name}: Remove sends the name that clears it`, JSON.stringify(settingsSaveValues([field({name, clear: true})])) === JSON.stringify({[clear]: "true"}));
+  check(`${name}: a box left empty is not sent`, Object.keys(settingsSaveValues([field({name})])).length === 0);
+}
 check("a read-only field is not sent", !("x" in settingsSaveValues([field({name: "x", value: "v", readOnly: true})])));
 check("an empty plain field is still sent", settingsSaveValues([field({name: "upstreamUrl", secret: false})]).upstreamUrl === "");
 
@@ -113,7 +124,7 @@ function drawnInput(html) {
   }
   return {value: attrs.value ?? "", readOnly: "readonly" in attrs, dataset, hasAttribute: (name) => name in attrs};
 }
-const address = setting({key: "CASHPILOT_UPSTREAM_URL", label: "CashPilotClub server", value: 'http://old.example:8080/?a="b"&c'});
+const address = setting({key: "upstreamUrl", label: "CashPilotClub server", value: 'http://old.example:8080/?a="b"&c'});
 const untouched = drawnInput(renderEnvSetting(address));
 check("Save: a field drawn with a value and left unchanged is not sent", !("upstreamUrl" in settingsSaveValues([settingField(untouched)])), JSON.stringify(settingField(untouched)));
 const edited = drawnInput(renderEnvSetting(address));

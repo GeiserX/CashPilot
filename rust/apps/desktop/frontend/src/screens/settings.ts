@@ -1,16 +1,16 @@
 // The Settings page: language, how this computer runs, the runtime, variables,
 // collectors, image updates, restore and the background helper.
-import { BackgroundHelperStatus, ChooseRestoreFile, CopySecret, DiscardPartialRestore, GetImageUpdates, GetModeState, GetSettingsState, InstallBackgroundHelper, RemoveBackgroundHelper, RestoreStateBackup, RetryServerCommandsFirewallRemoval, RunImageUpdates, SaveImageUpdates, SaveSettings, SwitchToLead, UnfinishedRestores } from "../bridge/app";
+import { BackgroundHelperStatus, ChooseRestoreFile, DiscardPartialRestore, GetImageUpdates, GetModeState, GetSettingsState, InstallBackgroundHelper, RemoveBackgroundHelper, RestoreStateBackup, RetryServerCommandsFirewallRemoval, RunImageUpdates, SaveImageUpdates, SaveSettings, SwitchToLead, UnfinishedRestores } from "../bridge/app";
 import { ask } from "../app/ask";
 import { wireSessionConsent } from "../app/consent";
 import { loadAppState, openWizard, refreshRuntimeSnapshot, render } from "../app/hooks";
 import { wireJoinForm } from "../app/join";
 import { chooseLanguage, languageState } from "../app/language";
 import { refreshState } from "../app/refresh";
+import { copySecret } from "../app/secret_copy";
 import { maybeResetScroll, pageFoot, pageHead, renderNotReady, root, topbar, wireShellNav } from "../app/shell";
 import { activeView, state } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
-import { flashCopied } from "../render/copy";
 import { renderFenceStatusLine } from "../render/fence_status";
 import { escapeHtml } from "../render/format";
 import { ht, t } from "../render/i18n";
@@ -23,7 +23,7 @@ import { renderRuntimeSettings, runtimeProviderNote } from "../render/runtime_st
 import { runSave, saveNoteSlot } from "../render/savenote";
 import { renderSessionConsentCard } from "../render/session";
 import { renderEnvSetting, renderSupportLine, settingField, type SettingField, settingsSaveValues, unsavedDrafts } from "../render/settings";
-import type { AppState, BackgroundStatus, LeaveResult, ModeState, SecretName, SettingsState, UnfinishedRestore } from "../wails";
+import type { AppState, BackgroundStatus, LeaveResult, ModeState, SettingsState, UnfinishedRestore } from "../wails";
 
 // The Settings card "How this computer runs": its screen, its state, and what the
 // last switch to Run everything here said to do on the server.
@@ -117,7 +117,7 @@ export async function renderSettings(current: AppState) {
               <div class="save-row">${saveNoteSlot("save-settings-note")}<button class="primary compact-btn" id="save-settings">${ht("main.settings.env.save")}</button></div>
             </div>
             <div class="settings-list">
-              ${settings.environment.map((item) => renderEnvSetting(item, item.key === "CASHPILOT_ISOLATION" ? renderFenceStatusLine(current.isolation, runtime, "small") : item.key === "CASHPILOT_RUNTIME_PROVIDER" ? runtimeProviderNote(runtime) : "")).join("")}
+              ${settings.environment.map((item) => renderEnvSetting(item, item.key === "isolation" ? renderFenceStatusLine(current.isolation, runtime, "small") : item.key === "runtimeProvider" ? runtimeProviderNote(runtime) : "")).join("")}
             </div>
           </section>
 
@@ -382,12 +382,6 @@ function wireRestoreForm(form: HTMLFormElement | null, needsName: boolean) {
   });
 }
 
-// The names Rust knows the secret settings by when it copies one.
-const SECRET_NAMES: Record<string, SecretName> = {
-  CASHPILOT_API_KEY: "fleet-key",
-  CASHPILOT_UPSTREAM_KEY: "pairing-key",
-};
-
 // The Secret rows of Settings (render/settings.ts) carry no stored value in the
 // page. Show reveals what the user types, Remove marks the saved value for
 // deletion on Save, and Copy asks Rust to copy a read-only secret.
@@ -421,16 +415,8 @@ function wireSecretSettings() {
     });
   });
   document.querySelectorAll<HTMLButtonElement>("[data-secret-copy]").forEach((button) => {
-    button.addEventListener("click", async () => {
-      try {
-        const name = SECRET_NAMES[button.dataset.secretCopy || ""];
-        if (name) await CopySecret(name);
-        else throw new Error(`${button.dataset.secretCopy} cannot be copied`);
-        flashCopied(button);
-      } catch (error) {
-        showErrorToast({scope: "clipboard", error: String(error)});
-      }
-    });
+    // The fleet key is the one read-only secret of this page.
+    button.addEventListener("click", () => void copySecret("fleet-key", button));
   });
 }
 

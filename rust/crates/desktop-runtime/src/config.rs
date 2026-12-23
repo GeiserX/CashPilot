@@ -683,7 +683,7 @@ fn live_pairing_file(app_dir: &Path) -> Result<bool, String> {
     match crate::crypto::read_regular_file_nonblocking(&app_dir.join(PAIRING_FILE)) {
         Ok(raw) => serde_json::from_str::<Pairing>(&raw)
             .map(|p| !p.revision.is_empty())
-            .map_err(|e| format!("invalid pairing.json: {e}")),
+            .map_err(|e| format!("invalid pairing.json, line {}", e.line())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(format!("failed to read pairing.json: {e}")),
     }
@@ -999,8 +999,8 @@ pub fn read_pairing(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("failed to read pairing.json: {e}")),
     };
-    let pairing: Pairing =
-        serde_json::from_str(&raw).map_err(|e| format!("invalid pairing.json: {e}"))?;
+    let pairing: Pairing = serde_json::from_str(&raw)
+        .map_err(|e| format!("invalid pairing.json, line {}", e.line()))?;
     if pairing.revision.is_empty() {
         return Err("pairing.json has an empty revision".to_owned());
     }

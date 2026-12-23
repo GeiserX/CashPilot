@@ -102,7 +102,7 @@ const fleet = {
   uiUrl: "http://192.168.1.10:8085", localApiUrl: "http://127.0.0.1:8085", reach: { open: true, listen: "0.0.0.0" },
   workerSnippet: snippet("••••"), mobileSnippet: snippet("••••"),
 };
-const row = { key: "CASHPILOT_API_KEY", label: "Fleet key", description: "", secret: true, readOnly: true, saved: true, value: "" };
+const row = { key: "fleetApiKey", label: "Fleet key", description: "", secret: true, readOnly: true, saved: true, value: "" };
 const settings = { environment: [row], collectors: [] };
 
 // Without the marker both pages draw, so the search looks at the modules it names.

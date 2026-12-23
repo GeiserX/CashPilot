@@ -72,6 +72,14 @@ jobs:
           cargo build --locked -p cashpilot-desktop --features gui
           cargo test --locked -p cashpilot-desktop --features gui
           cargo test --locked -p cashpilot-desktop-runtime --features fault-injection
+      # The clipboard of the disposable display. Without a match cargo runs no test and is
+      # content, so the line that names the result is asked for.
+      - name: Copy a key and remove it again in a Linux window session
+        if: runner.os == 'Linux'
+        run: |
+          timeout -k 5s 300s dbus-run-session -- xvfb-run -a cargo test --locked -p cashpilot-desktop --features gui \
+            system::tests::a_copied_key_is_marked_and_removed_only_while_it_is_ours -- --ignored --exact | tee /tmp/clipboard.log
+          grep -q '^test result: ok. 1 passed' /tmp/clipboard.log
       - name: Verify the Linux archive, launch guard, setup, account review and daily chart navigation
         if: runner.os == 'Linux'
         run: |

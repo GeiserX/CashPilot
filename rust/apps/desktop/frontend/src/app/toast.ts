@@ -18,7 +18,8 @@ function showToast(className: string, title: string, message: string) {
   toast.className = className;
   toast.innerHTML = `<span>${escapeHtml(title)}</span><small>${escapeHtml(message)}</small>`;
   stack.appendChild(toast);
-  setTimeout(() => toast.remove(), 8000);
+  // A long message stays for longer, so that it can be read to its end.
+  setTimeout(() => toast.remove(), Math.max(8000, message.length * 70));
 }
 
 // showErrorToast surfaces a backend app:error (a background or startup failure that

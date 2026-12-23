@@ -6,25 +6,14 @@ import type { EnvSetting } from "../wails";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht, raw } from "./i18n.js";
 
-/** The SaveSettings key a setting's input posts under. */
-export function envInputName(key: string) {
-  const names: Record<string, string> = {
-    CASHPILOT_HOSTNAME_PREFIX: "hostnamePrefix",
-    CASHPILOT_COLLECT_INTERVAL: "collectIntervalMinutes",
-    CASHPILOT_DISPLAY_CURRENCY: "displayCurrency",
-    CASHPILOT_FLEET_BIND: "fleetBindAddress",
-    CASHPILOT_FLEET_PORT: "fleetPort",
-    CASHPILOT_FLEET_SERVER: "fleetServerEnabled",
-    CASHPILOT_UPDATE_CHECK: "updateCheck",
-    CASHPILOT_DRIFT_WARNINGS: "driftWarnings",
-    CASHPILOT_ISOLATION: "isolation",
-    CASHPILOT_MINERS: "miners",
-    CASHPILOT_UPSTREAM_URL: "upstreamUrl",
-    CASHPILOT_UPSTREAM_KEY: "upstreamKey",
-    TZ: "timezone",
-  };
-  return names[key] || key;
-}
+/**
+ * Rust keeps these two keys when their box comes empty, so Remove sends another name.
+ * The pairing key has none: an empty one ends the pairing.
+ */
+const CLEAR_NAMES: Record<string, string> = {
+  earnfmSupabaseAnonKey: "clearEarnfmSupabaseAnonKey",
+  repocketFirebaseKey: "clearRepocketFirebaseKey",
+};
 
 /** One setting row. extra is HTML drawn under the help, such as the fence's state now. */
 export function renderEnvSetting(item: EnvSetting, extra = "") {
@@ -34,7 +23,7 @@ export function renderEnvSetting(item: EnvSetting, extra = "") {
         <strong>${escapeHtml(item.label)}</strong>
         <small>${escapeHtml(item.key)} · ${escapeHtml(item.source)}</small>
       </span>
-      ${item.secret ? secretInput(item) : `<input data-setting="${escapeHtml(envInputName(item.key))}" value="${escapeHtml(item.value)}" data-initial="${escapeHtml(item.value)}" ${item.readOnly ? "readonly" : ""} />`}
+      ${item.secret ? secretInput(item) : `<input data-setting="${escapeHtml(item.key)}" value="${escapeHtml(item.value)}" data-initial="${escapeHtml(item.value)}" ${item.readOnly ? "readonly" : ""} />`}
       <small>${escapeHtml(item.help)}</small>${extra}
     </label>
   `;
@@ -45,16 +34,18 @@ export function renderEnvSetting(item: EnvSetting, extra = "") {
 // the user types; Rust copies a read-only secret (screens/settings.ts).
 function secretInput(item: EnvSetting): string {
   const saved = item.saved === true;
+  // No answer is not "no key": the user would type a new one over the saved one.
+  const missing = item.saved === undefined ? ht("settings.secret.unreadable") : ht("settings.secret.notSet");
   const common = `type="password" autocomplete="new-password" spellcheck="false" aria-label="${escapeHtml(item.label)}"`;
   if (item.readOnly) {
     return `<span class="secret-field">
-        <input ${common} readonly placeholder="${saved ? ht("settings.secret.savedCopy") : ht("settings.secret.notSet")}" />
+        <input ${common} readonly placeholder="${saved ? ht("settings.secret.savedCopy") : missing}" />
         ${saved ? `<button type="button" class="secondary compact-btn" data-secret-copy="${escapeHtml(item.key)}">${ht("settings.secret.copy")}</button>` : ""}
       </span>`;
   }
-  const placeholder = saved ? ht("settings.secret.savedKeep") : ht("settings.secret.notSet");
+  const placeholder = saved ? ht("settings.secret.savedKeep") : missing;
   return `<span class="secret-field">
-        <input data-setting="${escapeHtml(envInputName(item.key))}" data-secret ${common} placeholder="${placeholder}" />
+        <input data-setting="${escapeHtml(item.key)}" data-secret ${common} placeholder="${placeholder}" />
         <button type="button" class="secondary compact-btn" data-secret-toggle aria-pressed="false">${ht("settings.secret.show")}</button>
         ${saved ? `<button type="button" class="secondary compact-btn" data-secret-clear aria-pressed="false">${ht("settings.secret.remove")}</button>` : ""}
       </span>`;
@@ -92,7 +83,8 @@ export function settingField(input: SettingInput): SettingField {
 
 /**
  * What Save sends to SaveSettings. A secret box left blank is left out, so the
- * backend keeps the saved value; only Remove sends it empty, which unpairs.
+ * backend keeps the saved value; only Remove sends it empty, which unpairs, or sends
+ * the name that clears it (CLEAR_NAMES).
  * A plain field still holding the value it was drawn with is left out too: the
  * backend keeps every key Save does not send. So a form drawn before a join or
  * a leave in the "How this computer runs" card cannot put the old server address
@@ -102,7 +94,10 @@ export function settingsSaveValues(fields: SettingField[]): Record<string, strin
   const values: Record<string, string> = {};
   for (const f of fields) {
     if (f.readOnly) continue;
-    if (f.secret && f.value === "" && !f.clear) continue;
+    if (f.secret && f.value === "") {
+      if (f.clear) values[CLEAR_NAMES[f.name] ?? f.name] = CLEAR_NAMES[f.name] ? "true" : "";
+      continue;
+    }
     if (!f.secret && f.initial !== undefined && f.value === f.initial) continue;
     values[f.name] = f.value;
   }

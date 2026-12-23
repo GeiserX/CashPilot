@@ -107,7 +107,7 @@ for (const [name, runtime] of Object.entries(states)) {
   }
 }
 check("RULE 2: the card names what runs without Docker", renderRuntimeSettings(states.notInstalled).includes("only MystNodes can run here"));
-const provider = { key: "CASHPILOT_RUNTIME_PROVIDER", label: "Runtime provider (chosen)", value: "existing-docker", source: "Read-only", secret: false, readOnly: true, help: "The kind of runtime CashPilotClub is set to use." };
+const provider = { key: "runtimeProvider", label: "Runtime provider (chosen)", value: "existing-docker", source: "Read-only", secret: false, readOnly: true, help: "The kind of runtime CashPilotClub is set to use." };
 const row = renderEnvSetting(provider, runtimeProviderNote(states.notInstalled));
 check("RULE 2: the provider row says the state next to existing-docker", row.includes("existing-docker") && row.includes("Docker is not installed"), row);
 check("RULE 2: the provider row with Docker ready says ready", renderEnvSetting(provider, runtimeProviderNote(states.ready)).includes("Docker now:</strong> Ready"));

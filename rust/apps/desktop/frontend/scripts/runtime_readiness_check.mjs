@@ -523,7 +523,7 @@ await checkCase("Dashboard and Settings fence lines follow the runtime reading",
       };
     },
     GetSettingsState: async () => ({
-      environment: [{ key: "CASHPILOT_ISOLATION", label: "LAN isolation", value: "auto" }],
+      environment: [{ key: "isolation", label: "LAN isolation", value: "auto" }],
       collectors: [],
     }),
     BackgroundHelperStatus: async () => ({ supported: false }),

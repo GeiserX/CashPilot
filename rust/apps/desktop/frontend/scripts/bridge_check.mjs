@@ -76,12 +76,15 @@ assert.ok(opened.length > 60, "the sign-up links were read");
 for (const url of opened) await links.OpenLink(url);
 assert.deepEqual(sent, opened.map((url) => ["open_link", { url }]), "an address goes as it is written");
 sent = [];
-for (const url of [
-  "http://example.com", "http://192.168.1.10:8080", "file:///etc/hosts", "javascript:alert(1)", "data:text/html,x",
-  "http://localhost:9981", "http://localhost:9980/", "http://localhost:9980@example.com", "http://127.0.0.1:9980", "HTTP://localhost:9980",
-  "https://user@example.com", "https://user:x@example.com", "https://", " https://example.com", "https://example.com\n", "https:\\\\example.com",
-  "java\nscript:alert(1)", "//example.com", "example.com", "", null, undefined, { toString: () => "https://example.com" },
-]) assert.equal((await rejection(links.OpenLink(url))).message, LINK_REFUSED, String(url));
+// Rust reads the same table (secrets_and_links.rs). Rust opens fewer: it answers "later"
+// for an address that is right but not one it knows.
+const table = JSON.parse(readFileSync(new URL("../../../../../tests/desktop_links.json", import.meta.url), "utf8"));
+for (const url of [...table.opens, ...table.later]) await links.OpenLink(url);
+assert.deepEqual(sent, [...table.opens, ...table.later].map((url) => ["open_link", { url }]));
+sent = [];
+for (const url of [...table.refused, null, undefined, { toString: () => "https://example.com" }]) {
+  assert.equal((await rejection(links.OpenLink(url))).message, LINK_REFUSED, String(url));
+}
 assert.deepEqual(sent, [], "a refused address is never sent");
 assert.equal((await rejection(app.OpenMyServer())).message, NOT_READY);
 assert.deepEqual(TABLE.get("OpenMyServer").args, [], "the server's address is not an argument");
@@ -108,12 +111,16 @@ assert.equal(app.orWithout("")(new Error("another error")), "");
 
 // Built as the app is built, the finished commands are the ones the window may call.
 const real = await load("src/bridge/app.ts");
+answer = async () => ({ environment: [] });
 await real.GetAppState();
-assert.equal(sent.length, 1, "get_app_state is in permissions/local.toml");
-for (const refused of [real.SecureVMPlace("honeygain", "vm"), real.GetSettingsState(), real.SaveSettings({ displayCurrency: "EUR" })]) {
-  assert.equal((await rejection(refused)).message, NOT_READY);
-}
-assert.equal(sent.length, 1, "a refused command is not sent");
+await real.GetSettingsState();
+await real.SaveSettings({ displayCurrency: "EUR" });
+await real.CopySecret("fleet-key");
+await real.OpenMyServer();
+await real.OpenLink("https://github.com/sponsors/GeiserX");
+assert.equal(sent.length, 6, "these commands are in permissions/local.toml");
+assert.equal((await rejection(real.SecureVMPlace("honeygain", "vm"))).message, NOT_READY);
+assert.equal(sent.length, 6, "a refused command is not sent");
 assert.equal(TABLE.size, Object.keys(real).filter((name) => typeof real[name] === "function" && !["NotReady", "orWithout"].includes(name)).length, "the table was read whole");
 
 // Events: the payload alone, and listening() waits for every listener.

@@ -1,13 +1,13 @@
 // The Fleet page: the workers and phones that report here, how they reach this
 // computer, and the proxies.
-import { AddFleetDevice, AddProxyList, CheckProxyList, CommandWorkerCopy, ContainerCLI, CopySecret, DeleteProxy, DeployProxiedCopy, GetFleetState, GetProxiesState, RemoveFleetDevice, RemoveProxiedCopy, ResetProxyUsage, SaveProxy, StartProxiedCopy, StopProxiedCopy, TestProxy, orWithout } from "../bridge/app";
+import { AddFleetDevice, AddProxyList, CheckProxyList, CommandWorkerCopy, ContainerCLI, DeleteProxy, DeployProxiedCopy, GetFleetState, GetProxiesState, RemoveFleetDevice, RemoveProxiedCopy, ResetProxyUsage, SaveProxy, StartProxiedCopy, StopProxiedCopy, TestProxy, orWithout } from "../bridge/app";
 import { ask } from "../app/ask";
 import { readAcks } from "../app/dom";
 import { loadAppState, render } from "../app/hooks";
+import { copySecret } from "../app/secret_copy";
 import { maybeResetScroll, pageFoot, pageHead, renderNotReady, root, topbar, wireShellNav } from "../app/shell";
 import { activeView, drewDocker, state } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
-import { flashCopied } from "../render/copy";
 import { keepFormDrafts } from "../app/form_drafts";
 import { deployNotice, type DeployStatus, runDeployWithStatus } from "../render/deploy_consent";
 import { fleetDeviceMeta } from "../render/fleet";
@@ -152,14 +152,7 @@ export async function renderFleet() {
   if (watchesMiners(fleet)) keepFleetMinersFresh(fleet);
   // Rust copies the snippet with the real key; the page has only the masked one.
   document.querySelectorAll<HTMLButtonElement>("[data-fleet-copy]").forEach((button) => {
-    button.addEventListener("click", async () => {
-      try {
-        await CopySecret(button.dataset.fleetCopy === "mobile" ? "fleet-mobile-snippet" : "fleet-worker-snippet");
-        flashCopied(button);
-      } catch (error) {
-        showErrorToast({scope: "clipboard", error: String(error)});
-      }
-    });
+    button.addEventListener("click", () => void copySecret(button.dataset.fleetCopy === "mobile" ? "fleet-mobile-snippet" : "fleet-worker-snippet", button));
   });
 }
 
