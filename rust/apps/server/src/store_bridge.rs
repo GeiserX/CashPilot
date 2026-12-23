@@ -187,14 +187,76 @@ pub(crate) fn load_earnings_snapshot_at(
         )
         .collect();
 
-    let services = bonuses
+    let catalog = crate::live_routes::load_catalog();
+    let eligibility = crate::eligibility::compute_eligibility_from_store(store, catalog);
+
+    let mut slugs: BTreeSet<String> = platforms.iter().cloned().collect();
+    slugs.extend(bonuses.keys().cloned());
+
+    let alias_lists: BTreeMap<String, Vec<&'static str>> = slugs
         .iter()
-        .map(|(slug, bonus)| {
+        .filter_map(|slug| {
+            let svc = catalog.get(slug)?;
+            let aliases = svc
+                .data()
+                .get("cashout")
+                .and_then(|c| c.get("currency_aliases"))
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(Value::as_str)
+                        .collect::<Vec<&'static str>>()
+                })
+                .unwrap_or_default();
+            Some((slug.clone(), aliases))
+        })
+        .collect();
+
+    let services = slugs
+        .iter()
+        .map(|slug| {
+            let svc = catalog.get(slug);
+            let cashout_val = svc.and_then(|s| s.data().get("cashout"));
+            let aliases = alias_lists.get(slug).map(Vec::as_slice).unwrap_or(&[]);
+            let cashout = cashout_val.map(|co| cashpilot_payouts::Cashout {
+                min_amount: co.get("min_amount").and_then(Value::as_f64),
+                min_after_first: co.get("min_after_first").and_then(Value::as_f64),
+                min_exclusive: co
+                    .get("min_exclusive")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                currency: co.get("currency").and_then(Value::as_str).unwrap_or("USD"),
+                currency_aliases: aliases,
+                prefer_payout_currency: co
+                    .get("prefer_payout_currency")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            });
+            let dashboard_url = if eligibility.link_shown(slug, catalog) {
+                cashout_val
+                    .and_then(|co| co.get("dashboard_url"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+            } else {
+                ""
+            };
+            let notes = cashout_val
+                .and_then(|co| co.get("notes"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let method = cashout_val
+                .and_then(|co| co.get("method"))
+                .and_then(Value::as_str);
             (
                 slug.clone(),
                 cashpilot_earnings_api::Service {
-                    signup_bonus: Some(bonus.as_str()),
-                    ..Default::default()
+                    name: svc.and_then(|s| s.data().get("name").and_then(Value::as_str)),
+                    signup_bonus: bonuses.get(slug).map(String::as_str),
+                    cashout,
+                    tier: cashpilot_payouts::Tier::FirstOrUnknown,
+                    method,
+                    dashboard_url,
+                    notes,
                 },
             )
         })
