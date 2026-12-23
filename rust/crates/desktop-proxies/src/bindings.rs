@@ -168,6 +168,9 @@ pub struct ProxyBindings {
     pub(crate) turns: Turns,
     /// When the passes last got to a copy to stop or to start it, by proxy and slug.
     pub(crate) tries: Mutex<BTreeMap<(Try, i64, String), tokio::time::Instant>>,
+    /// The copies that were started since the last pass asked for its listing, which can
+    /// still show them as down.
+    pub(crate) started: Mutex<BTreeSet<(i64, String)>>,
     pub(crate) provider: Option<Arc<dyn ProxyProvider>>,
     /// The last listing, with what was known of each tunnel when it was asked for.
     pub(crate) last: Mutex<Vec<(LiveCopy, Option<Tunnel>)>>,
@@ -308,6 +311,7 @@ impl ProxyBindings {
             slugs: services.locker().clone(),
             turns: Mutex::default(),
             tries: Mutex::default(),
+            started: Mutex::default(),
             provider,
             last: Mutex::default(),
             unstopped: Mutex::default(),
@@ -409,6 +413,9 @@ impl ProxyBindings {
     pub(crate) fn tried(&self, what: Try, id: i64, slug: &str) -> Option<tokio::time::Instant> {
         let tries = self.tries.lock().unwrap();
         tries.get(&(what, id, slug.to_owned())).copied()
+    }
+    pub(crate) fn has_started(&self, id: i64, slug: &str) {
+        self.started.lock().unwrap().insert((id, slug.into()));
     }
     /// Forget when the passes got to copies that are gone.
     pub(crate) fn keep_tries(&self, there: impl Fn(i64, &str) -> bool) {
@@ -614,6 +621,8 @@ impl ProxyBindings {
             .lock()
             .unwrap()
             .retain(|(proxy, _), _| *proxy != id);
+        self.unstopped.lock().unwrap().remove(&id);
+        self.keep_tries(|proxy, _| proxy != id);
         Ok(())
     }
     pub async fn test_proxy(&self, id: i64) -> Result<ProxyTestResult, String> {
@@ -788,6 +797,7 @@ impl ProxyBindings {
             }
             Ok(exit) => exit,
         };
+        self.has_started(id, slug);
         let (exit, tunnel) = exit;
         if let Err(e) = self.write(|db| {
             db.deployed(&h, id, &ticks)?;
@@ -909,6 +919,7 @@ impl ProxyBindings {
                 })
                 .await
                 .map_err(|e| scrub(&d, e.message()))?;
+            self.has_started(id, slug);
             let written = self.settle(&h, id, |db| {
                 db.released(&h, id, Mark::Clear, asked)?;
                 db.installed(
@@ -945,6 +956,7 @@ impl ProxyBindings {
             self.owed.lock().unwrap().remove(&(id, slug.to_owned()));
             self.event(&h, id, "proxied_removed");
             self.mark(&h, id, Mark::Remove)?;
+            self.stop_ended(id, slug, None);
             self.keep_tries(|i, s| (i, s) != (id, slug));
         }
         self.refresh().await;

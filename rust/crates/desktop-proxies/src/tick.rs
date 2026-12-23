@@ -66,16 +66,19 @@ impl ProxyBindings {
             unless_tripped: true,
         };
         match p.start(req).await {
-            Ok(tunnel) => self.write(|db| {
-                db.installed(
-                    h,
-                    id,
-                    Tunnel {
-                        id: tunnel.clone(),
-                        revision,
-                    },
-                )
-            }),
+            Ok(tunnel) => {
+                self.has_started(id, h.slug());
+                self.write(|db| {
+                    db.installed(
+                        h,
+                        id,
+                        Tunnel {
+                            id: tunnel.clone(),
+                            revision,
+                        },
+                    )
+                })
+            }
             Err(e) => {
                 if matches!(e, ProxyError::Tripped(_)) {
                     self.trip(h, id)
@@ -221,7 +224,7 @@ impl ProxyBindings {
     }
 
     /// How a stop ended: confirmed, or with an error.
-    fn stop_ended(&self, id: i64, slug: &str, error: Option<String>) {
+    pub(crate) fn stop_ended(&self, id: i64, slug: &str, error: Option<String>) {
         let mut all = self.unstopped.lock().unwrap();
         // Gone when the cap was lifted meanwhile.
         let Some(open) = all.get_mut(&id) else { return };
@@ -387,6 +390,7 @@ impl ProxyBindings {
                 Ok(db.ids()?.into_iter().filter_map(tunnels).collect())
             })
             .unwrap_or_else(|_| BTreeMap::new());
+        self.started.lock().unwrap().clear();
         let Ok(status) = self.status(p, true).await else {
             // What was confirmed as stopped may run again by now.
             let mut all = self.unstopped.lock().unwrap();
@@ -399,9 +403,12 @@ impl ProxyBindings {
             .map(|c| (c.clone(), before(c).cloned()))
             .collect();
         if let Ok(records) = self.read(|db| db.records(0)) {
+            // One whose stop is open can be missing in a single listing.
+            let open = self.unstopped.lock().unwrap().clone();
             self.keep_tries(|id, slug| {
                 status.iter().any(|c| c.id == id && c.slug == slug)
                     || records.iter().any(|r| r.id == id && r.slug == slug)
+                    || open.get(&id).is_some_and(|o| o.contains_key(slug))
             });
         }
         let Ok(ids) = self.read(|db| db.ids()) else {
@@ -479,8 +486,13 @@ impl ProxyBindings {
             }
             capped.push((id, d, next));
         }
-        // One that runs uses its proxy, so it waits for no look at one that is down.
-        stops.sort_by_key(|(id, slug, live)| (!live, self.tried(Try::Stop, *id, slug)));
+        // One that runs uses its proxy, so it waits for no look at one that is down. One
+        // that was started during the listing is looked at, but as early.
+        let started = self.started.lock().unwrap().clone();
+        stops.sort_by_key(|(id, slug, live)| {
+            let runs = *live || started.contains(&(*id, slug.clone()));
+            (!runs, self.tried(Try::Stop, *id, slug))
+        });
         let mut stops = stops.into_iter();
         loop {
             // Told once nothing of the proxy is left to stop.

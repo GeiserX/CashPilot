@@ -1953,6 +1953,10 @@ impl Harness {
             (c.status, c.tunnel_status) = ("exited".into(), "exited".into())
         });
     }
+    fn copy(&self, slug: &str, f: impl FnOnce(&mut LiveCopy)) {
+        let mut live = self.p.live.lock().unwrap();
+        f(live.iter_mut().find(|c| c.slug == slug).unwrap())
+    }
     fn runs(&self, id: i64) -> bool {
         let live = self.p.live.lock().unwrap();
         live.iter().any(|c| c.id == id && c.runs())
@@ -2084,6 +2088,134 @@ async fn s43_a_running_copy_waits_for_no_look_at_one_that_is_down() {
     }
 }
 
+/// A proxy with 870 MB of the 900 MB that it may use, all by its copy zeta. The owner has
+/// stopped its copy sample. A listing takes 10 s.
+async fn sample_down_and_zeta_near_the_cap() -> Harness {
+    let h = deployed_copies(1).await;
+    let mut zeta = h.p.live.lock().unwrap()[0].clone();
+    zeta.slug = "zeta".into();
+    zeta.traffic.tunnel_id = "t9".into();
+    h.p.live.lock().unwrap().push(zeta);
+    h.b.stop_proxied_copy("sample", 1).await.unwrap();
+    h.copy("zeta", |c| *c.traffic.rx.as_mut().unwrap() += 870_000_000);
+    let used = h.used(1);
+    h.copy("zeta", |c| *c.traffic.rx.as_mut().unwrap() -= used);
+    h.b.tick_once().await;
+    assert_eq!(h.used(1), 870_000_000);
+    *h.p.status_takes.lock().unwrap() = Duration::from_secs(10);
+    h.p.order.lock().unwrap().clear();
+    h
+}
+
+/// A copy that is started while the listing of a pass is on its way runs as well, and waits
+/// for no slow stop of another one.
+#[tokio::test(start_paused = true)]
+async fn s43_a_copy_started_during_the_listing_waits_for_no_slow_stop() {
+    let slow = Duration::from_secs(90);
+    for (how, zeta_takes, at, used) in [
+        ("start", slow, 20, 917_500_000),
+        ("deploy", slow, 20, 917_500_000),
+        ("release", slow, 20, 1_817_500_000),
+        ("start", Duration::ZERO, 20, 917_500_000),
+        ("start before", slow, 10, 912_500_000),
+    ] {
+        let h = sample_down_and_zeta_near_the_cap().await;
+        let add = |slug, bytes| h.copy(slug, |c| *c.traffic.rx.as_mut().unwrap() += bytes);
+        let mut fails = BTreeMap::from([((1, "zeta"), Duration::ZERO)]);
+        if how == "release" {
+            // Its cap was reached before, and stopped sample.
+            h.b.start_proxied_copy("sample", 1).await.unwrap();
+            *h.p.stop_fails.lock().unwrap() = fails.clone();
+            add("zeta", 30_000_000);
+            h.b.tick_once().await;
+            assert!(!h.b.read(|db| db.records(1)).unwrap()[0].owner);
+            add("zeta", 870_000_000);
+        }
+        if how == "start before" {
+            h.b.start_proxied_copy("sample", 1).await.unwrap();
+        }
+        add("zeta", 30_000_000);
+        fails.insert((1, "zeta"), zeta_takes);
+        *h.p.stop_fails.lock().unwrap() = fails;
+        *h.p.start_takes.lock().unwrap() = Duration::from_secs(4);
+        *h.p.deploy_takes.lock().unwrap() = Duration::from_secs(4);
+        h.p.order.lock().unwrap().clear();
+        let began = tokio::time::Instant::now();
+        let traffic = async {
+            for second in 1..=600 {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                if how == "start before" || second >= 7 {
+                    h.copy("sample", |c| {
+                        if c.runs() {
+                            *c.traffic.rx.as_mut().unwrap() += 1_250_000;
+                        }
+                    });
+                }
+            }
+        };
+        let start = async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let ack = ["account_risk".into()];
+            match how {
+                "start" => h.b.start_proxied_copy("sample", 1).await.unwrap(),
+                "deploy" => {
+                    h.copy("sample", |c| {
+                        (c.status, c.tunnel_status) = ("running".into(), "running".into())
+                    });
+                    h.b.deploy_proxied_copy("sample", 1, &ack).await.unwrap();
+                }
+                "release" => {
+                    let more = [("cap_gb".into(), "2".into())].into();
+                    h.b.save_proxy(1, &more).await.unwrap();
+                }
+                _ => {}
+            }
+        };
+        tokio::select! {
+            biased;
+            () = traffic => {}
+            _ = async {
+                tokio::join!(h.b.tick_once(), start);
+                h.b.tick_once().await;
+            } => {}
+        }
+        let order = since(&h, began);
+        let stops = order.iter().filter(|c| c.starts_with("stop 1 sample"));
+        let want = [&format!("stop 1 sample {at}")];
+        assert_eq!(stops.collect::<Vec<_>>(), want, "{how}: {order:?}");
+        assert_eq!(h.used(1), used, "{how}");
+    }
+}
+
+/// It is looked at before it is stopped: one that the owner has stopped again by then was
+/// not stopped by the cap, and stays down in the next period.
+#[tokio::test(start_paused = true)]
+async fn s43_a_copy_started_and_stopped_during_the_listing_stays_down() {
+    let h = sample_down_and_zeta_near_the_cap().await;
+    h.copy("zeta", |c| *c.traffic.rx.as_mut().unwrap() += 30_000_000);
+    let began = tokio::time::Instant::now();
+    let (_, started, stopped) = tokio::join!(
+        h.b.tick_once(),
+        async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            h.b.start_proxied_copy("sample", 1).await
+        },
+        async {
+            tokio::time::sleep(Duration::from_secs(4)).await;
+            h.b.stop_proxied_copy("sample", 1).await
+        }
+    );
+    started.unwrap();
+    stopped.unwrap();
+    // The one at 4 s is the owner's.
+    assert_eq!(since(&h, began), ["stop 1 sample 4", "stop 1 zeta 20"]);
+    let record = h.b.read(|db| db.records(1)).unwrap().remove(0);
+    assert!(record.owner && !record.capped);
+    h.b.reset_proxy_usage(1).await.unwrap();
+    h.b.tick_once().await;
+    assert!(!h.p.live.lock().unwrap()[0].runs());
+}
+
 /// The same when a new period starts copies again that an earlier cap stopped.
 #[tokio::test(start_paused = true)]
 async fn s43_a_cap_goes_before_the_copies_of_a_new_period() {
@@ -2198,11 +2330,18 @@ async fn s43_nothing_is_kept_of_copies_that_are_gone() {
             },
             ..Default::default()
         });
+        // Also while its stop is still open.
+        let open = id % 2 == 0;
+        if open {
+            let mut fails = h.p.stop_fails.lock().unwrap();
+            fails.insert((id, "sample"), Duration::ZERO);
+        }
         h.b.tick_once().await;
-        assert!(!h.runs(id) && h.b.tries.lock().unwrap().len() == 1);
+        assert!(h.runs(id) == open && h.b.tries.lock().unwrap().len() == 1);
         h.b.remove_proxied_copy("sample", id).await.unwrap();
+        assert!(h.b.tries.lock().unwrap().is_empty(), "{id}");
         h.b.delete_proxy(id).unwrap();
-        assert!(h.b.tries.lock().unwrap().is_empty());
+        assert!(h.b.unstopped.lock().unwrap().is_empty());
     }
 }
 
@@ -2449,6 +2588,32 @@ async fn s43_a_stop_that_hangs_does_not_take_every_turn() {
             "{second}: {order:?}"
         );
     }
+}
+
+/// The same when a listing misses the copy whose stop hangs, and it has no record.
+#[tokio::test(start_paused = true)]
+async fn s43_a_copy_missing_in_one_listing_keeps_its_place() {
+    let h = capped_copies(2).await;
+    h.sql("DELETE FROM proxied_copies");
+    *h.p.deploy_takes.lock().unwrap() = Duration::from_secs(20);
+    h.p.stop_fails.lock().unwrap().insert((1, "sample"), HANGS);
+    let (order, ()) = tokio::join!(
+        passes_and_deploys(&h, 2, [0, 10, 150, 290, 430], 600),
+        async {
+            tokio::time::sleep(Duration::from_secs(130)).await;
+            let first = h.p.live.lock().unwrap().remove(0);
+            assert_eq!(first.id, 1);
+            tokio::time::sleep(Duration::from_secs(15)).await;
+            h.p.live.lock().unwrap().insert(0, first);
+        }
+    );
+    let want = [
+        "deploy 3 sample 0",
+        "stop 1 sample 20",
+        "deploy 4 sample 140",
+        "stop 2 sample 160",
+    ];
+    assert_eq!(order[..4], want, "{order:?}");
 }
 
 /// The same for the copies that the app starts again.
