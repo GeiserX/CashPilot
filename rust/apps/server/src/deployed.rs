@@ -1510,3 +1510,24 @@ fn strip_leading_zeros(s: &str) -> Option<&str> {
     }
     Some(&s[s.len() - 1..])
 }
+
+/// Services whose latest collection the provider rejected with an auth failure,
+/// restored from the persisted `alerts` table (3.x `app/main.py:_rejected_credentials`).
+pub(crate) fn rejected_credentials(store: &ServerStore, now: DateTime<Utc>) -> BTreeSet<String> {
+    let masks = catalog_device_masks();
+    let bell = store
+        .with_connection_mut(|conn| {
+            let ns = NotificationStore::new(conn, masks)?;
+            ns.bell(false, now, 0, 60)
+        })
+        .ok();
+    let mut rejected = BTreeSet::new();
+    if let Some(b) = bell {
+        for a in b.alerts {
+            if a.kind == "collector" && a.category.as_deref() == Some("auth") {
+                rejected.insert(a.platform);
+            }
+        }
+    }
+    rejected
+}

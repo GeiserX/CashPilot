@@ -360,7 +360,7 @@ impl ServerStore {
     }
 
     /// `app/database.py:_decode_spec`: the decrypted JSON object, or `None`.
-    fn decode_spec(&self, blob: &str) -> Option<serde_json::Value> {
+    pub fn decode_spec(&self, blob: &str) -> Option<serde_json::Value> {
         if blob.is_empty() {
             return None;
         }
@@ -1717,7 +1717,7 @@ fn round6(value: f64) -> f64 {
 
 /// Port of `app/egress.py:public_ip`: unwrap IPv4-mapped/compatible IPv6 and keep only
 /// globally routable public egress addresses.
-fn public_ip(raw: &str) -> Option<String> {
+pub fn public_ip(raw: &str) -> Option<String> {
     let text = raw.trim();
     if text.is_empty() {
         return None;

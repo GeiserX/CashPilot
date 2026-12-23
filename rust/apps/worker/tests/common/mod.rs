@@ -43,6 +43,8 @@ pub(super) struct FakeDockerState {
     pub(super) volumes: HashMap<String, Value>,
     /// Every image pull fails, as an unreachable registry makes it.
     pub(super) pull_fails: bool,
+    /// Optional `Warnings` returned in `/containers/create` replies.
+    pub(super) create_warnings: Vec<String>,
 }
 
 /// The container a Docker path names: by name, or by full id.
@@ -137,6 +139,13 @@ pub(super) async fn spawn_fake_docker(state: Arc<Mutex<FakeDockerState>>) -> Doc
                         .get("name")
                         .cloned()
                         .unwrap_or_else(|| "unnamed".to_owned());
+                    if guard.containers.contains_key(&name) {
+                        return (
+                            StatusCode::CONFLICT,
+                            Json(json!({"message": format!("Conflict. The container name /{name} is already in use")})),
+                        )
+                            .into_response();
+                    }
                     let spec: Value = serde_json::from_slice(&body).unwrap_or_default();
                     let mut recorded = spec.clone();
                     recorded["name"] = json!(name);
@@ -160,7 +169,15 @@ pub(super) async fn spawn_fake_docker(state: Arc<Mutex<FakeDockerState>>) -> Doc
                         "Mounts": []
                     });
                     guard.containers.insert(name, entry);
-                    (StatusCode::CREATED, Json(json!({"Id": id}))).into_response()
+                    if guard.create_warnings.is_empty() {
+                        (StatusCode::CREATED, Json(json!({"Id": id}))).into_response()
+                    } else {
+                        (
+                            StatusCode::CREATED,
+                            Json(json!({"Id": id, "Warnings": guard.create_warnings})),
+                        )
+                            .into_response()
+                    }
                 },
             ),
         )
@@ -172,11 +189,27 @@ pub(super) async fn spawn_fake_docker(state: Arc<Mutex<FakeDockerState>>) -> Doc
                     if guard.down {
                         return (StatusCode::INTERNAL_SERVER_ERROR, "down").into_response();
                     }
+                    if let Some((status, body)) = guard.replies.get(&format!("GET /containers/{id}/json")) {
+                        return (*status, body.clone()).into_response();
+                    }
                     if let Some(c) = resolve(&guard, &id).and_then(|k| guard.containers.get(&k)) {
                         let running =
                             c.get("State").and_then(Value::as_str) == Some("running");
                         let mut full = c.clone();
                         full["State"] = json!({"Running": running, "Status": c["State"]});
+                        if full.get("Config").and_then(|cfg| cfg.get("Image")).is_none() {
+                            let img = c.get("Image").cloned().unwrap_or(Value::Null);
+                            let labels = c.get("Labels").cloned().unwrap_or_else(|| json!({}));
+                            match full.get_mut("Config").and_then(Value::as_object_mut) {
+                                Some(cfg) => {
+                                    cfg.insert("Image".into(), img);
+                                    cfg.entry("Labels").or_insert(labels);
+                                }
+                                None => {
+                                    full["Config"] = json!({"Image": img, "Labels": labels});
+                                }
+                            }
+                        }
                         return Json(full).into_response();
                     }
                     (

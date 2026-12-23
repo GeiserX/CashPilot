@@ -137,3 +137,88 @@ async fn oversized_limit_returns_422_int_parsing_size() {
     .await;
     assert_eq!(status, 200, "{body}");
 }
+
+#[test]
+fn evaluate_in_uses_request_catalog_for_missing_reward_and_unavailable_errors() {
+    use cashpilot_claims_api::{Memory, Op, Scene, evaluate_in};
+    use cashpilot_i18n::{Catalog, source_hash};
+
+    let en_no_reward = "This service has no daily reward in use here.";
+    let en_unavailable = "Could not check";
+    let es_no_reward = "Este servicio no tiene recompensa diaria en uso aquí.";
+    let es_unavailable = "No se pudo comprobar";
+
+    let english = json!({
+        "claims.api.no_reward": en_no_reward,
+        "api.could_not_check": en_unavailable,
+    });
+    let translated = json!({
+        "claims.api.no_reward": {
+            "text": es_no_reward,
+            "source": source_hash(en_no_reward),
+        },
+        "api.could_not_check": {
+            "text": es_unavailable,
+            "source": source_hash(en_unavailable),
+        },
+    });
+    let catalog = Catalog::web("es", &english, &translated);
+
+    let caller = Caller {
+        uid: 4,
+        role: "owner".into(),
+    };
+    let mut scene: Scene =
+        serde_json::from_value(pool_fixture(json!({"status": "claimed"}))).unwrap();
+    assert!(scene.prepare().is_ok());
+
+    // Desk::log missing-reward path uses the request catalog.
+    let mut memory = Memory::default();
+    let (res, _) = evaluate_in(
+        &scene,
+        &mut memory,
+        &caller,
+        Op::Log,
+        "unknown-service",
+        "",
+        &json!({"limit": 10}),
+        Some(&catalog),
+    );
+    let err = res.expect_err("unknown slug log must fail with not found");
+    assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
+    assert_eq!(err.1, json!(es_no_reward));
+
+    // Desk::item missing-reward path (via Op::Claim) uses the request catalog.
+    let (res, _) = evaluate_in(
+        &scene,
+        &mut memory,
+        &caller,
+        Op::Claim,
+        "unknown-service",
+        "",
+        &json!({}),
+        Some(&catalog),
+    );
+    let err = res.expect_err("unknown slug claim must fail with not found");
+    assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
+    assert_eq!(err.1, json!(es_no_reward));
+
+    // Scene::local_in and Scene::now_in unavailable error paths use the request catalog.
+    let mut unavailable_scene = scene.clone();
+    unavailable_scene.unavailable = true;
+    for op in [Op::Reminders, Op::Claims] {
+        let (res, _) = evaluate_in(
+            &unavailable_scene,
+            &mut memory,
+            &caller,
+            op,
+            "pool",
+            "",
+            &json!({}),
+            Some(&catalog),
+        );
+        let err = res.expect_err("unavailable scene must fail with service unavailable");
+        assert_eq!(err.0, axum::http::StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(err.1, json!(es_unavailable));
+    }
+}

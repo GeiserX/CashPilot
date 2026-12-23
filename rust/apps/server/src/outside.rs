@@ -1,0 +1,261 @@
+//! The only upstream boundary used by the interactive routes.
+pub use crate::ip_checks::Settings;
+use async_trait::async_trait;
+use cashpilot_collectors_live::{ClaimOutcome, EndpointOverrides, HttpClient, providers};
+use chrono::{DateTime, Utc};
+use serde_json::{Value, json};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
+type Config = BTreeMap<String, String>;
+
+#[derive(Debug)]
+pub enum Failure {
+    Unavailable,
+    RateLimited(i64),
+}
+#[async_trait]
+pub trait Client: Send + Sync {
+    async fn reward(
+        &self,
+        slug: &str,
+        config: &Config,
+        check: bool,
+    ) -> Result<ClaimOutcome, Failure>;
+    async fn nodes(&self, slug: &str, config: &Config) -> Result<Vec<Value>, Failure>;
+    async fn download(&self, url: &str) -> Result<Vec<u8>, Failure>;
+    async fn lookup(&self, id: &str, ip: &str, key: &str) -> Result<Value, Failure>;
+}
+const SYSTEM_CA_BUNDLES: [&str; 4] = [
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/pki/tls/certs/ca-bundle.crt",
+    "/etc/ssl/cert.pem",
+    "/etc/ssl/ca-bundle.pem",
+];
+
+fn download_roots_from(
+    ssl_cert_file: Option<&str>,
+    system_bundles: &[&str],
+) -> rustls::RootCertStore {
+    use rustls::pki_types::{CertificateDer, pem::PemObject};
+    let mut roots = rustls::RootCertStore {
+        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+    };
+    let mut candidates = Vec::new();
+    if let Some(file) = ssl_cert_file
+        && !file.trim().is_empty()
+    {
+        candidates.push(file.to_owned());
+    }
+    for path in system_bundles {
+        candidates.push((*path).to_owned());
+    }
+    for path in candidates {
+        if std::path::Path::new(&path).is_file()
+            && let Ok(certs) = CertificateDer::pem_file_iter(&path)
+        {
+            for cert in certs.flatten() {
+                let _ = roots.add(cert);
+            }
+            break;
+        }
+    }
+    roots
+}
+
+/// Embedded Mozilla root store plus `SSL_CERT_FILE` / system CA bundle,
+/// matching `crates/collectors-live/src/transport.rs`.
+pub fn download_roots() -> rustls::RootCertStore {
+    let env_file = std::env::var("SSL_CERT_FILE").ok();
+    download_roots_from(env_file.as_deref(), &SYSTEM_CA_BUNDLES)
+}
+
+/// Build the production `reqwest` downloader with an explicit `ring` rustls
+/// `ClientConfig` and the provided root store.
+#[allow(deprecated)]
+pub fn download_client_with_roots(
+    secure: bool,
+    roots: rustls::RootCertStore,
+) -> Result<reqwest::Client, Failure> {
+    let tls = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .map_err(|_| Failure::Unavailable)?
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+    reqwest::Client::builder()
+        .tls_backend_preconfigured(tls)
+        .timeout(Duration::from_secs(120))
+        .redirect(reqwest::redirect::Policy::custom(move |a| {
+            if a.previous().len() >= 20 || secure && a.url().scheme() != "https" {
+                a.stop()
+            } else {
+                a.follow()
+            }
+        }))
+        .build()
+        .map_err(|_| Failure::Unavailable)
+}
+
+/// Build the production `reqwest` downloader using the embedded `webpki-roots`.
+pub fn download_client(secure: bool) -> Result<reqwest::Client, Failure> {
+    download_client_with_roots(secure, download_roots())
+}
+
+/// Download a network table using the production client builder and the given
+/// root store, rejecting HTTPS-to-HTTP downgrades and bodies over 64 MiB.
+pub async fn download_with_roots(
+    url: &str,
+    roots: rustls::RootCertStore,
+) -> Result<Vec<u8>, Failure> {
+    let secure = url.to_ascii_lowercase().starts_with("https:");
+    let client = download_client_with_roots(secure, roots)?;
+    let mut resp = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|_| Failure::Unavailable)?;
+    if !resp.status().is_success() {
+        return Err(Failure::Unavailable);
+    }
+    let mut buf = vec![];
+    while let Some(chunk) = resp.chunk().await.map_err(|_| Failure::Unavailable)? {
+        if buf.len() + chunk.len() > 64 * 1024 * 1024 {
+            return Err(Failure::Unavailable);
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    Ok(buf)
+}
+
+#[derive(Default)]
+pub struct Live {
+    endpoints: EndpointOverrides,
+}
+
+impl Live {
+    pub fn with_endpoints(endpoints: EndpointOverrides) -> Self {
+        Self { endpoints }
+    }
+}
+
+#[async_trait]
+impl Client for Live {
+    async fn reward(
+        &self,
+        slug: &str,
+        config: &Config,
+        check: bool,
+    ) -> Result<ClaimOutcome, Failure> {
+        let adapter = providers::claim_adapter(slug, config).ok_or(Failure::Unavailable)?;
+        let http = HttpClient::new(Duration::from_secs(30));
+        Ok(if check {
+            adapter.status(&http, &self.endpoints).await
+        } else {
+            adapter.claim(&http, &self.endpoints).await
+        })
+    }
+    async fn nodes(&self, slug: &str, config: &Config) -> Result<Vec<Value>, Failure> {
+        providers::per_node(
+            slug,
+            config,
+            &HttpClient::new(Duration::from_secs(30)),
+            &self.endpoints,
+        )
+        .await
+        .ok_or(Failure::Unavailable)
+    }
+    async fn download(&self, url: &str) -> Result<Vec<u8>, Failure> {
+        download_with_roots(url, download_roots()).await
+    }
+    async fn lookup(&self, id: &str, ip: &str, key: &str) -> Result<Value, Failure> {
+        let http = HttpClient::new(Duration::from_secs(if id == "custom_url" { 3 } else { 5 }));
+        let escaped: String = url::form_urlencoded::byte_serialize(ip.as_bytes()).collect();
+        let response = match id {
+            "proxycheck" => {
+                let mut url = format!("https://proxycheck.io/v3/{escaped}");
+                if !key.is_empty() {
+                    url.push('?');
+                    url.push_str(
+                        &url::form_urlencoded::Serializer::new(String::new())
+                            .append_pair("key", key)
+                            .finish(),
+                    );
+                }
+                http.get(&url, &[], None, false).await
+            }
+            "ipapi_is" => {
+                http.post_json(
+                    "https://api.ipapi.is",
+                    &[],
+                    &json!({"q":ip,"key":key}),
+                    None,
+                )
+                .await
+            }
+            "abuseipdb" => {
+                http.get(
+                    &format!(
+                        "https://api.abuseipdb.com/api/v2/check?ipAddress={escaped}&maxAgeInDays=90"
+                    ),
+                    &[("Key", key), ("Accept", "application/json")],
+                    None,
+                    false,
+                )
+                .await
+            }
+            "custom_url" => {
+                let url = key.replace("{ip}", &escaped);
+                if !url::Url::parse(&url).is_ok_and(|u| u.scheme() == "https" && u.host().is_some())
+                {
+                    return Err(Failure::Unavailable);
+                }
+                http.get(&url, &[], None, false).await
+            }
+            _ => return Err(Failure::Unavailable),
+        }
+        .map_err(|_| Failure::Unavailable)?;
+        if response.status == 429 {
+            let now = Utc::now().timestamp();
+            let raw = response.header("retry-after").unwrap_or_default().trim();
+            let seconds = raw
+                .parse::<u64>()
+                .ok()
+                .map(|s| s.min(86400) as i64)
+                .or_else(|| {
+                    DateTime::parse_from_rfc2822(raw)
+                        .ok()
+                        .map(|d| d.timestamp() - now)
+                })
+                .unwrap_or_else(|| 86400 - now.rem_euclid(86400));
+            return Err(Failure::RateLimited(seconds.clamp(60, 86400)));
+        }
+        if !(200..300).contains(&response.status) {
+            return Err(Failure::Unavailable);
+        }
+        Ok(response.json())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::download_roots_from;
+
+    #[test]
+    fn system_ca_bundle_is_loaded_when_ssl_cert_file_is_unset() {
+        let mut params = rcgen::CertificateParams::default();
+        params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        let key = rcgen::KeyPair::generate().unwrap();
+        let ca = params.self_signed(&key).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = dir.path().join("system-ca.pem");
+        std::fs::write(&bundle, ca.pem()).unwrap();
+
+        let base = download_roots_from(None, &[]);
+        let with_sys = download_roots_from(None, &[bundle.to_str().unwrap()]);
+        assert_eq!(
+            with_sys.len(),
+            base.len() + 1,
+            "system CA bundle must add its certificate next to embedded webpki roots"
+        );
+    }
+}

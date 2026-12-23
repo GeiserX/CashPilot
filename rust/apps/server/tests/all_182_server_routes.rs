@@ -26,6 +26,11 @@ const BODY_FIRST_S4: &[(&str, &str)] = &[
     ("PATCH", "/api/users/1"),
     ("POST", "/api/activity/settings"),
     ("POST", "/api/activity/delete"),
+    ("POST", "/api/ip-scores/refresh"),
+    ("POST", "/api/obligations/honeygain/daily"),
+    ("POST", "/api/claims/honeygain/mark"),
+    ("PUT", "/api/claims/honeygain/auto"),
+    ("POST", "/api/workers/1/runtime-choice"),
 ];
 
 /// Valid-input routes whose handler performs the GuardDeferred check after
@@ -38,6 +43,16 @@ const GUARD_DEFERRED_S4: &[(&str, &str)] = &[
     ("GET", "/api/earnings/net"),
     ("DELETE", "/api/deployments/honeygain"),
     ("DELETE", "/api/users/1"),
+    ("GET", "/api/fleet/egress-groups"),
+    ("GET", "/api/claims/honeygain/log"),
+    ("GET", "/api/services/honeygain/preflight"),
+    ("GET", "/api/usage"),
+    ("GET", "/api/identities/reuse/honeygain"),
+    ("GET", "/api/activity/summary"),
+    ("GET", "/api/activity/container"),
+    ("GET", "/api/workers/1/secure-vm/commands"),
+    ("POST", "/api/identities/1/reveal"),
+    ("DELETE", "/api/identities/1"),
 ];
 
 fn test_strong_pw() -> String {
@@ -275,6 +290,11 @@ async fn role_by_route_matrix_from_compat_jsonl() {
                 "/api/users/1" => json!({"role":"writer"}),
                 "/api/activity/settings" => json!({"worker_id":1,"enabled":true}),
                 "/api/activity/delete" => json!({"worker_id":1}),
+                "/api/ip-scores/refresh" => json!({"ip":"8.8.8.8"}),
+                "/api/obligations/honeygain/daily" => json!({"action":"done"}),
+                "/api/claims/honeygain/mark" => json!({"result":"claimed"}),
+                "/api/claims/honeygain/auto" => json!({"enabled":true}),
+                "/api/workers/1/runtime-choice" => json!({"choice":null}),
                 _ => unreachable!(),
             };
             let valid_request = |auth: Option<&str>, cookie: Option<&str>| {
@@ -287,13 +307,16 @@ async fn role_by_route_matrix_from_compat_jsonl() {
             };
             controls.push(valid_request(None, Some(&env.owner2_cookie)));
             let before = stored();
-            for (auth, cookie) in [
+            let mut denied_callers = vec![
                 (None, None),
                 (Some(format!("Bearer {READONLY_KEY}")), None),
                 (Some(format!("Bearer {FLEET_KEY}")), None),
                 (None, Some(env.viewer_cookie.as_str())),
-                (None, Some(env.writer_cookie.as_str())),
-            ] {
+            ];
+            if class == AccessClass::Owner {
+                denied_callers.push((None, Some(env.writer_cookie.as_str())));
+            }
+            for (auth, cookie) in denied_callers {
                 let resp = env
                     .app
                     .clone()
@@ -338,11 +361,18 @@ async fn role_by_route_matrix_from_compat_jsonl() {
                     .oneshot(build_req(&method, &path, auth.as_deref(), cookie))
                     .await
                     .unwrap();
-                let net_reader = path == "/api/earnings/net" && cookie.is_some();
+                let allowed_reader = (class == AccessClass::Auth && cookie.is_some())
+                    || (class == AccessClass::Reader
+                        && (cookie.is_some()
+                            || auth.as_deref().is_some_and(|a| a.ends_with(READONLY_KEY))));
                 let expected = if auth.is_none() && cookie.is_none() {
                     StatusCode::UNAUTHORIZED
-                } else if net_reader {
-                    StatusCode::OK
+                } else if allowed_reader {
+                    if path == "/api/activity/container" {
+                        StatusCode::BAD_REQUEST
+                    } else {
+                        StatusCode::OK
+                    }
                 } else {
                     StatusCode::FORBIDDEN
                 };
@@ -539,6 +569,34 @@ async fn role_by_route_matrix_from_compat_jsonl() {
         let path = request.uri().path().to_owned();
         let before = stored();
         let allowed = env.app.clone().oneshot(request).await.unwrap();
+        if matches!(
+            (method.as_str(), path.as_str()),
+            ("POST", "/api/ip-scores/refresh")
+                | ("POST", "/api/obligations/honeygain/daily")
+                | ("POST", "/api/claims/honeygain/mark")
+                | ("PUT", "/api/claims/honeygain/auto")
+                | ("POST", "/api/workers/1/runtime-choice")
+                | ("GET", "/api/services/honeygain/preflight")
+                | ("GET", "/api/usage")
+                | ("GET", "/api/identities/reuse/honeygain")
+                | ("GET", "/api/activity/summary")
+                | ("GET", "/api/activity/container")
+                | ("GET", "/api/workers/1/secure-vm/commands")
+                | ("POST", "/api/identities/1/reveal")
+                | ("DELETE", "/api/identities/1")
+        ) {
+            assert!(
+                !matches!(
+                    allowed.status(),
+                    StatusCode::UNAUTHORIZED
+                        | StatusCode::FORBIDDEN
+                        | StatusCode::UNPROCESSABLE_ENTITY
+                ),
+                "allowed {method} {path} got {}",
+                allowed.status()
+            );
+            continue;
+        }
         assert_eq!(allowed.status(), StatusCode::OK, "allowed {method} {path}");
         let after = stored();
         let (field, from, to) = match (method.as_str(), path.as_str()) {

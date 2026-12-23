@@ -261,6 +261,14 @@ fn quote_endpoints() -> EndpointOverrides {
     EndpointOverrides::new()
 }
 
+/// Bound runtime teardown after `block_on` returns so an unfinished blocking task (such as
+/// building `ipgeo.sqlite.tmp`) cannot stall exit past Docker's 10 s stop grace period.
+const RUNTIME_SHUTDOWN_TIMEOUT: Duration = Duration::from_millis(750);
+
+fn shutdown_runtime(runtime: tokio::runtime::Runtime) {
+    runtime.shutdown_timeout(RUNTIME_SHUTDOWN_TIMEOUT);
+}
+
 /// `serve`: open the real `ServerStore` once (keeping the store and its process-lifetime lock
 /// alive for the entire process lifetime), install signal handlers, run `IMPLEMENTED_STARTUP_STEPS`
 /// and start the durable scheduler (`IMPLEMENTED_JOBS`), bind the authenticated HTTP UI and Fleet
@@ -337,7 +345,7 @@ fn run_serve(env: Env, settings: ServerSettings, bind_ip: IpAddr, ui_port: u16) 
     let shared_settings = jobs.settings.clone();
     let shared_rates = jobs.rates.clone();
 
-    runtime.block_on(async move {
+    let code = runtime.block_on(async move {
         // Keep `store` alive across the entire serve loop so its process-lifetime MigrateLock is held.
         let _store_guard = store.clone();
 
@@ -460,7 +468,7 @@ fn run_serve(env: Env, settings: ServerSettings, bind_ip: IpAddr, ui_port: u16) 
                 if matches!(&owner_res, Ok(report) if report.failed_steps.is_empty()) {
                     eprintln!("server scheduler stopped unexpectedly while serving");
                     if tokio::time::timeout(
-                        listener::DRAIN_TIMEOUT + Duration::from_secs(1),
+                        listener::DRAIN_TIMEOUT + Duration::from_millis(500),
                         &mut http_task,
                     )
                     .await
@@ -491,7 +499,9 @@ fn run_serve(env: Env, settings: ServerSettings, bind_ip: IpAddr, ui_port: u16) 
         } else {
             ExitCode::FAILURE
         }
-    })
+    });
+    shutdown_runtime(runtime);
+    code
 }
 
 /// `restore-backup <name>` (e.g. `restore-backup pre-4.0.0`).
@@ -1011,6 +1021,29 @@ mod tests {
         assert_eq!(
             key_policy(Some(std::ffi::OsStr::new("  ")), Some(&key), &data),
             Ok(Some(KeyPolicy::EnvironmentOnly))
+        );
+    }
+
+    #[test]
+    fn shutdown_runtime_bounds_wait_for_blocking_tasks() {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        runtime.spawn_blocking(move || {
+            let _ = started_tx.send(());
+            std::thread::sleep(std::time::Duration::from_secs(30));
+        });
+        started_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("blocking task should start");
+        let started = std::time::Instant::now();
+        super::shutdown_runtime(runtime);
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < std::time::Duration::from_secs(3),
+            "bounded runtime shutdown should not wait for a 30s blocking task, took {elapsed:?}"
         );
     }
 }

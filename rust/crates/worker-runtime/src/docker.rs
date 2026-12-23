@@ -149,7 +149,7 @@ impl DockerEndpoint {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum DockerError {
     InvalidEndpoint(String),
     Connect(String),
@@ -1070,8 +1070,20 @@ impl DockerClient {
         Ok(value)
     }
 
-    /// Pull an image (`POST /images/create?fromImage=...&tag=...`).
+    /// Default 3.x deadline for `orchestrator.check_image` pulls (900 seconds).
+    pub const IMAGE_CHECK_PULL_TIMEOUT: Duration = Duration::from_secs(900);
+
+    /// Pull an image (`POST /images/create?fromImage=...&tag=...`), streaming progress lines
+    /// under the client's normal request timeout (`self.timeout`).
     pub async fn pull_image(&self, image_ref: &str) -> Result<(), DockerError> {
+        self.pull_image_with_deadline(image_ref, self.timeout).await
+    }
+
+    /// Pull an image (`POST /images/create?fromImage=...&tag=...`), streaming newline-delimited
+    /// JSON progress lines without buffering the whole response, with no internal deadline
+    /// (callers bound their own wait or share the pull across checks).
+    pub async fn pull_image_stream(&self, image_ref: &str) -> Result<(), DockerError> {
+        const MAX_PULL_LINE_BYTES: usize = 1024 * 1024;
         let query = {
             let (from_image, tag) = split_image_ref(image_ref);
             let mut ser = url::form_urlencoded::Serializer::new(String::new());
@@ -1090,26 +1102,88 @@ impl DockerClient {
             ser.finish()
         };
         let path = format!("/images/create?{query}");
-        let resp = Self::check_status(self.request(Method::POST, &path, None).await?, image_ref)?;
-        // Docker streams newline-delimited JSON status objects. Every one must decode, as
-        // docker-py's `decode=True` stream requires; one that reports an error fails the pull.
-        let text = resp.text();
-        for line in text.lines() {
-            let trimmed = line.trim();
+        let (status, mut body) = self.open_stream(Method::POST, &path).await?;
+        if !(200..=299).contains(&status) {
+            let bytes = Self::read_limited_body(body, self.max_response_bytes).await?;
+            let resp = DockerResponse {
+                status,
+                body: bytes,
+            };
+            let msg = resp
+                .json()
+                .ok()
+                .and_then(|v| {
+                    v.get("message")
+                        .and_then(|m| m.as_str())
+                        .map(ToOwned::to_owned)
+                })
+                .filter(|m| !m.is_empty())
+                .unwrap_or_else(|| resp.text());
+            return Err(DockerError::Api {
+                status,
+                message: msg,
+            });
+        }
+        let check_line = |raw: &[u8]| -> Result<(), DockerError> {
+            let trimmed = raw.trim_ascii();
             if trimmed.is_empty() {
-                continue;
+                return Ok(());
             }
-            let obj = serde_json::from_str::<Value>(trimmed).map_err(|_| {
+            let obj = serde_json::from_slice::<Value>(trimmed).map_err(|_| {
                 DockerError::Protocol("a line of the image pull stream is not JSON".into())
             })?;
-            if let Some(err) = obj.get("error").and_then(Value::as_str) {
-                return Err(DockerError::Api {
-                    status: 500,
-                    message: err.to_owned(),
-                });
+            if let Some(err_val) = obj.as_object().and_then(|m| m.get("error")) {
+                let msg = match err_val {
+                    Value::Null | Value::Bool(false) => None,
+                    Value::String(s) if s.is_empty() => None,
+                    Value::String(s) => Some(s.clone()),
+                    other => Some(other.to_string()),
+                };
+                if let Some(message) = msg {
+                    return Err(DockerError::Api {
+                        status: 500,
+                        message,
+                    });
+                }
+            }
+            Ok(())
+        };
+        let mut pending: Vec<u8> = Vec::new();
+        while let Some(frame) = body.frame().await {
+            let frame = frame.map_err(|e| DockerError::Protocol(e.to_string()))?;
+            let Some(chunk) = frame.data_ref() else {
+                continue;
+            };
+            for &b in chunk.iter() {
+                if b == b'\n' {
+                    check_line(&pending)?;
+                    pending.clear();
+                } else {
+                    if pending.len() >= MAX_PULL_LINE_BYTES {
+                        return Err(DockerError::Protocol(
+                            "a line of the image pull stream exceeded the size limit".into(),
+                        ));
+                    }
+                    pending.push(b);
+                }
             }
         }
+        if !pending.is_empty() {
+            check_line(&pending)?;
+        }
         Ok(())
+    }
+
+    /// Pull an image (`POST /images/create?fromImage=...&tag=...`), streaming newline-delimited
+    /// JSON progress lines without buffering the whole response, under an overall `deadline`.
+    pub async fn pull_image_with_deadline(
+        &self,
+        image_ref: &str,
+        deadline: Duration,
+    ) -> Result<(), DockerError> {
+        tokio::time::timeout(deadline, self.pull_image_stream(image_ref))
+            .await
+            .unwrap_or(Err(DockerError::Timeout))
     }
 
     /// Create an exec instance inside a running container (`POST /containers/{id}/exec`).
@@ -1179,15 +1253,37 @@ impl DockerClient {
         let query: String = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("path", path)
             .finish();
-        let capped = self.clone().with_max_response_bytes(max_bytes);
+        let req_path = format!("/containers/{seg}/archive?{query}");
+        let (status, mut body) = timeout(self.timeout, self.open_stream(Method::GET, &req_path))
+            .await
+            .map_err(|_| DockerError::Timeout)??;
+        let limit = if (200..=299).contains(&status) {
+            max_bytes
+        } else {
+            self.max_response_bytes
+        };
+        let mut out = Vec::new();
+        loop {
+            let frame = timeout(self.timeout, body.frame())
+                .await
+                .map_err(|_| DockerError::Timeout)?;
+            let Some(frame) = frame else {
+                break;
+            };
+            let frame = frame.map_err(|e| DockerError::Protocol(e.to_string()))?;
+            let Some(chunk) = frame.data_ref() else {
+                continue;
+            };
+            if out.len().saturating_add(chunk.len()) > limit {
+                return Err(DockerError::ResponseTooLarge { limit });
+            }
+            out.extend_from_slice(chunk);
+        }
         let resp = Self::check_status(
-            capped
-                .request(
-                    Method::GET,
-                    &format!("/containers/{seg}/archive?{query}"),
-                    None,
-                )
-                .await?,
+            DockerResponse {
+                status,
+                body: Bytes::from(out),
+            },
             id_or_name,
         )?;
         Ok(resp.body)
@@ -1364,4 +1460,47 @@ pub fn demux_docker_stream(raw: &[u8]) -> String {
     demux.push(raw, &mut out);
     demux.finish(&mut out);
     String::from_utf8_lossy(&out).into_owned()
+}
+
+#[cfg(test)]
+mod archive_timeout_tests {
+    use super::*;
+    use std::io::{Read, Write};
+
+    #[tokio::test]
+    async fn get_archive_uses_per_read_timeout_not_total_timeout() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let Ok((mut sock, _)) = listener.accept() else {
+                return;
+            };
+            let mut buf = [0u8; 4096];
+            let _ = sock.read(&mut buf);
+            let _ = sock.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Type: application/x-tar\r\nTransfer-Encoding: chunked\r\n\r\n",
+            );
+            let _ = sock.flush();
+            // 6 chunks 500 ms apart = 3 s in total, over the client's 2 s timeout. Each read has
+            // 1.5 s to spare, so a busy machine does not fail it.
+            for _ in 0..6 {
+                std::thread::sleep(Duration::from_millis(500));
+                let _ = sock.write_all(b"4\r\nabcd\r\n");
+                let _ = sock.flush();
+            }
+            let _ = sock.write_all(b"0\r\n\r\n");
+            let _ = sock.flush();
+        });
+        let client = DockerClient::from_host(&format!("tcp://{addr}"))
+            .unwrap()
+            .with_timeout(Duration::from_secs(2));
+        let bytes = tokio::time::timeout(
+            Duration::from_secs(30),
+            client.get_archive("cid-slow", "/data", 1024 * 1024),
+        )
+        .await
+        .expect("archive test timed out")
+        .expect("per-read timeout must allow slow stream whose total duration exceeds timeout");
+        assert_eq!(bytes.as_ref(), b"abcdabcdabcdabcdabcdabcd");
+    }
 }
