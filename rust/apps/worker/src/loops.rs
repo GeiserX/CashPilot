@@ -234,7 +234,7 @@ pub async fn hold_direct_earners(state: &WorkerState) -> Vec<String> {
     }
     let filters = json!({
         "label": [format!("{MANAGED_LABEL}=true")],
-        "status": ["running", "restarting"],
+        "status": ["running", "restarting", "paused"],
     });
     let res = state
         .docker
@@ -354,9 +354,10 @@ pub async fn start_failed_starts(state: &Arc<WorkerState>) -> Vec<String> {
             );
         } else {
             let status_code = resp.status();
+            let reason = extract_response_reason(resp).await;
             let _ = writeln!(
                 std::io::stderr(),
-                "INFO: Left {name} stopped, which Docker could not start (start returned HTTP {status_code})"
+                "INFO: Left {name} stopped, which Docker could not start ({reason}; HTTP {status_code})"
             );
         }
     }
@@ -369,6 +370,42 @@ pub async fn start_failed_starts(state: &Arc<WorkerState>) -> Vec<String> {
         retries.retain(|_, at| now.duration_since(*at) < START_RETRY_SECONDS);
     }
     started
+}
+
+async fn extract_response_reason(resp: axum::response::Response) -> String {
+    let Ok(bytes) = axum::body::to_bytes(resp.into_body(), 16 * 1024).await else {
+        return "unreadable response".to_owned();
+    };
+    if let Ok(val) = serde_json::from_slice::<Value>(&bytes) {
+        if let Some(detail) = val.get("detail") {
+            if let Some(s) = detail.as_str()
+                && !s.trim().is_empty()
+            {
+                return s.trim().chars().take(300).collect();
+            }
+            if let Some(msg) = detail
+                .get("message")
+                .or_else(|| detail.get("error"))
+                .and_then(Value::as_str)
+                && !msg.trim().is_empty()
+            {
+                return msg.trim().chars().take(300).collect();
+            }
+            return detail.to_string().chars().take(300).collect();
+        }
+        if let Some(err) = val.get("error").and_then(Value::as_str)
+            && !err.trim().is_empty()
+        {
+            return err.trim().chars().take(300).collect();
+        }
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        "no detail".to_owned()
+    } else {
+        trimmed.chars().take(300).collect()
+    }
 }
 
 async fn run_guard_pass_isolated(state: Arc<WorkerState>) {

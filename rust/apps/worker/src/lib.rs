@@ -475,6 +475,10 @@ pub async fn bind(
         let lower = raw.trim().to_ascii_lowercase();
         state.proxied_only = matches!(lower.as_str(), "1" | "true" | "yes" | "on");
     }
+    if let Some(raw) = env.raw("CASHPILOT_DRIFT_WARNINGS") {
+        let lower = raw.trim().to_ascii_lowercase();
+        state.drift_warnings_enabled = !matches!(lower.as_str(), "0" | "off" | "false" | "no");
+    }
     if let Some(rt) = env
         .raw("CASHPILOT_CONTAINER_RUNTIME")
         .map(str::trim)
@@ -487,17 +491,29 @@ pub async fn bind(
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
+        let mut parsed = std::collections::BTreeMap::new();
+        let mut bad_entry: Option<String> = None;
         for item in raw.split(',') {
             let trimmed = item.trim();
-            if let Some((slug, runtime)) = trimmed.split_once('=') {
-                let s = slug.trim();
-                let r = runtime.trim();
-                if !s.is_empty() && !r.is_empty() {
-                    state
-                        .container_runtime_overrides
-                        .insert(s.to_owned(), r.to_owned());
+            if trimmed.is_empty() {
+                continue;
+            }
+            match trimmed.split_once('=') {
+                Some((slug, runtime)) if !slug.trim().is_empty() && !runtime.trim().is_empty() => {
+                    parsed.insert(slug.trim().to_owned(), runtime.trim().to_owned());
+                }
+                _ => {
+                    bad_entry = Some(trimmed.to_owned());
+                    break;
                 }
             }
+        }
+        if let Some(bad) = bad_entry {
+            state.container_runtime_overrides_error = Some(format!(
+                "CASHPILOT_CONTAINER_RUNTIME_OVERRIDES has invalid entry {bad:?} (expected slug=runtime)"
+            ));
+        } else {
+            state.container_runtime_overrides = parsed;
         }
     }
     if let Some(net) = env

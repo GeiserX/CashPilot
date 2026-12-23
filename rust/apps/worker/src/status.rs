@@ -219,7 +219,7 @@ fn parse_stats_json(stats: &Value) -> ContainerStats {
 }
 
 async fn collect_stats_one(state: &WorkerState, id: &str, status: &str) -> ContainerStats {
-    if status != "running" {
+    if !matches!(status, "running" | "paused") {
         return ContainerStats::default();
     }
     let path = format!("/containers/{id}/stats?stream=false");
@@ -295,8 +295,12 @@ fn stop_facts(inspected: &Value, status: &str, entry: &mut Map<String, Value>) {
     }
 }
 
-fn shape_entry(inspected: &Value, deployed_by: &str) -> Option<Value> {
-    if !matches!(deployed_by, "worker" | "direct") {
+fn shape_entry(
+    inspected: &Value,
+    deployed_by: &str,
+    drift_warnings_enabled: bool,
+) -> Option<Value> {
+    if !drift_warnings_enabled || !matches!(deployed_by, "worker" | "direct") {
         return None;
     }
     let config = inspected.get("Config").and_then(Value::as_object);
@@ -778,7 +782,7 @@ pub async fn collect_heartbeat_containers(state: &Arc<WorkerState>) -> (Vec<Valu
         entry.insert("instance".into(), json!(instance));
         entry.insert("runtime".into(), json!(runtime));
         entry.insert("network".into(), json!(network));
-        if let Some(shape) = shape_entry(&inspected, deployed_by) {
+        if let Some(shape) = shape_entry(&inspected, deployed_by, state.drift_warnings_enabled) {
             entry.insert("shape".into(), shape);
         }
         stop_facts(&inspected, status, &mut entry);

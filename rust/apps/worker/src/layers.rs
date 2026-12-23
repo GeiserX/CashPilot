@@ -89,10 +89,19 @@ impl LayersCache {
         let proxy_runtimes: Option<Vec<&str>> = state
             .docker_proxied
             .then(|| PROXY_ALLOWED_RUNTIMES.to_vec());
-        let pins = json!({
-            "default": state.container_runtime.as_deref().filter(|s| !s.is_empty()),
-            "overrides": state.container_runtime_overrides,
-        });
+        let default_pin = state.container_runtime.as_deref().filter(|s| !s.is_empty());
+        let pins = if let Some(err) = state.container_runtime_overrides_error.as_deref() {
+            json!({
+                "default": default_pin,
+                "overrides": {},
+                "error": err,
+            })
+        } else {
+            json!({
+                "default": default_pin,
+                "overrides": state.container_runtime_overrides,
+            })
+        };
         json!({
             "runtimes": runtimes,
             "default_runtime": default_runtime,

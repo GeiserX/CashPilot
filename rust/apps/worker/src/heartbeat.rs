@@ -1036,8 +1036,8 @@ pub async fn send_heartbeat(state: &Arc<WorkerState>) -> HeartbeatOutcome {
         state.ui_url.trim_end_matches('/')
     );
     let sent_key = state.heartbeat_key();
-    // Match httpx: an explicit Bearer Authorization header overrides URL userinfo instead of
-    // sending two Authorization headers (Basic + Bearer), which reqwest otherwise emits.
+    // Strip URL userinfo whenever we attach a Bearer key so reqwest sends a single Bearer
+    // Authorization header rather than emitting both Basic (from the URL) and Bearer.
     let endpoint = if sent_key.is_some()
         && let Ok(mut parsed) = url::Url::parse(&raw_endpoint)
         && (!parsed.username().is_empty() || parsed.password().is_some())
