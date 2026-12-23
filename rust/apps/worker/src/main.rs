@@ -562,7 +562,7 @@ where
         () = requested => {
             worker_state.log_active_paused_containers();
             worker_state.request_shutdown();
-            let _ = stop_tx.send(true);
+            let _ = stop_tx.send_replace(true);
             match tokio::time::timeout(std::time::Duration::from_secs(15), &mut http).await {
                 Ok(res) => res,
                 Err(_) => Ok(()),

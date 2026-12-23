@@ -205,7 +205,7 @@ impl CleanupTaskGuard {
 
 impl Drop for CleanupTaskGuard {
     fn drop(&mut self) {
-        let _ = self.done_tx.send(true);
+        let _ = self.done_tx.send_replace(true);
         self.state
             .cleanup_tasks
             .lock()
@@ -325,7 +325,7 @@ impl WorkerState {
                         }
                         res = state_bg.docker.pull_image_stream(&image_bg) => res,
                     };
-                    let _ = tx.send(Some(res));
+                    let _ = tx.send_replace(Some(res));
                 });
                 pulls.insert(
                     image_ref.to_owned(),
@@ -365,7 +365,7 @@ impl WorkerState {
     }
 
     pub fn request_shutdown(&self) {
-        let _ = self.shutdown_tx.send(true);
+        let _ = self.shutdown_tx.send_replace(true);
     }
 
     /// Log immediately on SIGTERM/shutdown every container that is currently paused or has a
@@ -756,5 +756,33 @@ mod shutdown_cleanup_tests {
         drop(guard);
         let after = state.drain_cleanup_tasks(Duration::from_millis(50)).await;
         assert!(after.is_empty());
+    }
+
+    #[test]
+    fn request_shutdown_persists_when_no_receiver_is_subscribed() {
+        let state = WorkerState::new(
+            WorkerAuthConfig {
+                worker_key: None,
+                fleet_key: None,
+                key_pending: false,
+                worker_name: String::new(),
+                worker_url: String::new(),
+            },
+            DockerClient::new(DockerEndpoint::Tcp {
+                host: "127.0.0.1".to_owned(),
+                port: 1,
+            }),
+        );
+        assert!(!state.is_shutting_down());
+        state.request_shutdown();
+        assert!(
+            state.is_shutting_down(),
+            "shutdown flag must be stored even when no receiver is subscribed"
+        );
+        let rx = state.shutdown_rx();
+        assert!(
+            *rx.borrow(),
+            "receivers subscribed after shutdown must observe the latched shutdown state"
+        );
     }
 }
