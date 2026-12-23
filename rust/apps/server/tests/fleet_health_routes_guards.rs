@@ -172,9 +172,16 @@ async fn put_notifications_updates_live_fleet_prefs_without_restart() {
     let dir = tempfile::tempdir().unwrap();
     let (_store, jobs, ui, admin_key) = build_test_app(dir.path(), None);
 
-    // Default quiet hours are off; turn quiet hours on (21:00..09:00) via PUT /api/notifications.
+    // Default quiet hours are 21:00..09:00, so 14:00 is NOT in quiet hours initially.
+    let afternoon = cashpilot_notifications::LocalTime::new(0, 14, 0).unwrap();
+    assert!(
+        !jobs.fleet.notification_prefs().in_quiet_hours(afternoon),
+        "14:00 must not be in default quiet hours"
+    );
+
+    // Save non-default quiet hours (13:00..15:00) via PUT /api/notifications.
     let body = json!({
-        "quiet": { "on": true, "from": "21:00", "to": "09:00", "let_through": "none" }
+        "quiet": { "on": true, "from": "13:00", "to": "15:00", "let_through": "none" }
     })
     .to_string();
     let resp = ui
@@ -191,12 +198,11 @@ async fn put_notifications_updates_live_fleet_prefs_without_restart() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
 
-    // Live FleetHealthState must reflect the saved preferences immediately without restart.
+    // Live FleetHealthState must reflect the non-default saved preferences immediately without restart.
     let prefs = jobs.fleet.notification_prefs();
-    let late_night = cashpilot_notifications::LocalTime::new(0, 23, 0).unwrap();
     assert!(
-        prefs.in_quiet_hours(late_night),
-        "saving quiet.on=true must update live FleetHealthState immediately"
+        prefs.in_quiet_hours(afternoon),
+        "saving non-default quiet window 13:00..15:00 must update live FleetHealthState immediately"
     );
 }
 
@@ -398,5 +404,144 @@ async fn http_stop_direct_and_proxied_blocks_inflight_windowed_auto_restart() {
         restarts.lock().unwrap().is_empty(),
         "HTTP Stop during log read must prevent auto-restart for both direct and proxied copies, got: {:?}",
         restarts.lock().unwrap()
+    );
+}
+
+#[tokio::test]
+async fn proxied_stop_waits_for_shared_copy_lock_and_cap_release_records_approval() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs, ui, admin_key) = build_test_app(dir.path(), None);
+
+    // Mock worker that returns 409 deploy_target_changed on start-checked and 200 on stop.
+    let stop_hits = Arc::new(AtomicUsize::new(0));
+    let stop_hits_srv = stop_hits.clone();
+    let ip = non_loopback_local_ip();
+    let listener = TcpListener::bind((ip, 0)).await.unwrap();
+    let worker_url = format!("http://{}", listener.local_addr().unwrap());
+    let mock_worker = Router::new()
+        .route(
+            "/api/proxied/{slug}/{pid}/start-checked",
+            post(|| async {
+                (
+                    StatusCode::CONFLICT,
+                    axum::Json(json!({
+                        "detail": {
+                            "error": "deploy_target_changed",
+                            "message": "container changed"
+                        }
+                    })),
+                )
+            }),
+        )
+        .route(
+            "/api/proxied/{slug}/{pid}/stop",
+            post(move || {
+                let hits = stop_hits_srv.clone();
+                async move {
+                    hits.fetch_add(1, Ordering::SeqCst);
+                    (StatusCode::OK, axum::Json(json!({"status": "stopped"})))
+                }
+            }),
+        );
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, mock_worker).await;
+    });
+
+    let wid: i64 = store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO workers (client_id, name, url, status, key_confirmed, system_info)
+                 VALUES ('cid-r3', 'box-r3', ?1, 'online', 1, '{\"features\":[\"checked_start\"]}')",
+                params![worker_url],
+            )?;
+            Ok::<_, rusqlite::Error>(c.last_insert_rowid())
+        })
+        .unwrap();
+    let def = store
+        .fernet()
+        .encrypt_value(
+            &json!({"name": "p19", "kind": "http", "host": "10.0.0.9", "port": 8080}).to_string(),
+        )
+        .unwrap();
+    let state = json!({"capped_at": "2026-06-15T10:00:00Z", "used_bytes": 1000}).to_string();
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO proxies (id, definition_encrypted, state) VALUES (19, ?1, ?2)",
+                params![def, state],
+            )?;
+            c.execute(
+                "INSERT INTO proxied_copies (proxy_id, worker_id, slug, stopped_by_cap)
+                 VALUES (19, ?1, 'proxybase', 1)",
+                params![wid],
+            )?;
+            Ok::<_, rusqlite::Error>(())
+        })
+        .unwrap();
+
+    // 1. Cap reset calls release(), which gets 409 deploy_target_changed and must record approval needed.
+    let reset_resp = ui
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/proxies/19/reset-usage")
+                .header(header::AUTHORIZATION, format!("Bearer {admin_key}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reset_resp.status(), StatusCode::OK);
+    assert!(
+        jobs.fleet
+            .inner
+            .lock()
+            .unwrap()
+            .proxy_start_needs_approval
+            .contains(&(19, wid, "proxybase".to_owned())),
+        "cap release 409 deploy_target_changed must record proxy_start_needs_approval"
+    );
+
+    // 2. Hold the shared proxied copy lock; HTTP Stop must wait until it is released,
+    //    and once Stop succeeds it must clear proxy_start_needs_approval.
+    let held_guard = cashpilot_server_jobs::fleet_state::proxied_copy_lock(19, wid, "proxybase")
+        .lock_owned()
+        .await;
+    let ui_stop = ui.clone();
+    let admin_stop = admin_key.clone();
+    let stop_task = tokio::spawn(async move {
+        ui_stop
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri(format!("/api/proxies/19/copies/{wid}/proxybase/stop"))
+                    .header(header::AUTHORIZATION, format!("Bearer {admin_stop}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    });
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    assert_eq!(
+        stop_hits.load(Ordering::SeqCst),
+        0,
+        "HTTP Stop must wait while shared proxied_copy_lock is held"
+    );
+    drop(held_guard);
+    let stop_resp = stop_task.await.unwrap();
+    assert_eq!(stop_resp.status(), StatusCode::OK);
+    assert_eq!(stop_hits.load(Ordering::SeqCst), 1);
+    assert!(
+        !jobs
+            .fleet
+            .inner
+            .lock()
+            .unwrap()
+            .proxy_start_needs_approval
+            .contains(&(19, wid, "proxybase".to_owned())),
+        "successful Stop must clear proxy_start_needs_approval"
     );
 }
