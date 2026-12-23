@@ -713,6 +713,34 @@ fn worker_refusal_text(status: u16, body: &Value, sent: Option<&Value>) -> Optio
     }
 }
 
+fn mask_passphrase_value(val: &mut Value, sent: Option<&Value>) {
+    let Some(passphrase) = sent
+        .and_then(|s| s.get("passphrase"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    else {
+        return;
+    };
+    match val {
+        Value::String(s) => {
+            if s.contains(passphrase) {
+                *s = s.replace(passphrase, "***");
+            }
+        }
+        Value::Object(map) => {
+            for v in map.values_mut() {
+                mask_passphrase_value(v, sent);
+            }
+        }
+        Value::Array(arr) => {
+            for v in arr.iter_mut() {
+                mask_passphrase_value(v, sent);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Port of `app/main.py:_worker_failure_text` (lines 8774-8778).
 pub(crate) fn worker_failure_text(status: u16) -> String {
     if status == 404 {
@@ -1216,7 +1244,8 @@ pub async fn proxy_to_worker_with_options(
         let safe = safe_worker_detail(&parsed)
             .or_else(|| worker_refusal_text(status_u16, &parsed, json_body).map(Value::String));
         let worker_text = safe.is_some();
-        let detail = safe.unwrap_or_else(|| Value::String(worker_failure_text(status_u16)));
+        let mut detail = safe.unwrap_or_else(|| Value::String(worker_failure_text(status_u16)));
+        mask_passphrase_value(&mut detail, json_body);
         let gateway = matches!(status_u16, 502 | 504 | 520 | 524) || (marked && status_u16 == 503);
         let worker_restored_nothing = parsed.get("restored") == Some(&Value::Bool(false));
         let worker_left_restore = parsed.get("left").is_some_and(|v| match v {
