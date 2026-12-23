@@ -121,6 +121,7 @@ pub struct FleetInner {
     pub collection_has_run: bool,
     pub collected_since_start: bool,
     pub process_started_at: String,
+    pub last_collection_started: Instant,
     pub last_collection_finished: Instant,
     pub collector_alerts: Vec<LiveBellEntry>,
     pub node_readers: BTreeMap<String, String>,
@@ -167,6 +168,7 @@ impl Default for FleetInner {
             collection_has_run: false,
             collected_since_start: false,
             process_started_at: Utc::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+            last_collection_started: Instant::now(),
             last_collection_finished: Instant::now(),
             collector_alerts: Vec::new(),
             node_readers: BTreeMap::new(),
@@ -232,9 +234,19 @@ impl FleetHealthState {
     }
 
     pub fn begin_collection_run(&self) -> u64 {
+        if let Ok(mut g) = self.inner.lock() {
+            g.last_collection_started = Instant::now();
+        }
         self.current_collection_run
             .fetch_add(1, Ordering::SeqCst)
             .saturating_add(1)
+    }
+
+    pub fn current_collection_elapsed_secs(&self) -> f64 {
+        self.inner
+            .lock()
+            .map(|g| g.last_collection_started.elapsed().as_secs_f64())
+            .unwrap_or(0.0)
     }
 
     pub fn is_current_collection_run(&self, run_id: u64) -> bool {

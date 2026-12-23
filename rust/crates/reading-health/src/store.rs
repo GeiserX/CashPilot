@@ -116,21 +116,23 @@ pub fn query_flatline_readings(
            AND platform IN (SELECT platform FROM earnings WHERE date >= ?1)
          ORDER BY platform, date, source, account_id, flat_series",
     )?;
-    let mut rows = stmt.query([today.to_string()])?;
+    let today_str = today.to_string();
+    let mut rows = stmt.query([&today_str])?;
     let mut platforms = BTreeMap::<String, Vec<Reading>>::new();
     while let Some(row) = rows.next()? {
-        let day = row
-            .get::<_, String>(2)?
-            .parse::<NaiveDate>()
-            .map_err(|e| Error::FromSqlConversionFailure(2, Type::Text, Box::new(e)))?;
+        let raw_day = row.get::<_, String>(2)?;
+        let day = match raw_day.get(..10).and_then(|s| s.parse::<NaiveDate>().ok()) {
+            Some(d) => d,
+            None if raw_day.as_str() < today_str.as_str() => continue,
+            None => {
+                return Err(Error::FromSqlConversionFailure(
+                    2,
+                    Type::Text,
+                    format!("invalid date: {raw_day}").into(),
+                ));
+            }
+        };
         let balance = row.get::<_, Option<f64>>(3)?.unwrap_or_default();
-        if !balance.is_finite() {
-            return Err(Error::FromSqlConversionFailure(
-                3,
-                Type::Real,
-                "non-finite balance".into(),
-            ));
-        }
         let text_or = |index: usize, default: &str| -> Result<String> {
             Ok(row
                 .get::<_, Option<String>>(index)?

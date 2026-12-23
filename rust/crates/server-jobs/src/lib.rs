@@ -236,6 +236,8 @@ impl Jobs for ServerJobs {
             }
             Action::Cancel(run) if run.job == Job::Collect && !self.fleet.is_shutting_down() => {
                 let now_f = Utc::now().timestamp() as f64;
+                let duration = self.fleet.current_collection_elapsed_secs();
+                metrics::observe("collection_duration_seconds", &[], duration, now_f);
                 metrics::inc("collection_timeouts_total", &[], 1.0, now_f);
                 metrics::inc("collection_errors_total", &["collection"], 1.0, now_f);
                 metrics::inc("collection_runs_total", &["error"], 1.0, now_f);
@@ -244,6 +246,7 @@ impl Jobs for ServerJobs {
                     "collection_collectors_configured",
                     self.fleet.last_collection_configured() as f64,
                 );
+                self.fleet.mark_collection_finished();
                 eprintln!("Collection run timed out — a provider may be hanging");
             }
             _ => {}
