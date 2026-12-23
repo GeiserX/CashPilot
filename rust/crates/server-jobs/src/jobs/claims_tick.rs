@@ -376,6 +376,7 @@ fn already_claimed_in_window(
         .unwrap_or(false)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn record_claim_log(
     jobs: &ServerJobs,
     slug: &str,
@@ -601,9 +602,7 @@ async fn attempt_one(
             .ok()
             .flatten()
         };
-        let Some(fresh_config) = recheck else {
-            return None;
-        };
+        let fresh_config = recheck?;
 
         // 3. Persist posts + 1 and crash-safe `hold_until` BEFORE sending POST /claim so a
         //    crash, timeout, or restart between send and store NEVER sends a second claim.

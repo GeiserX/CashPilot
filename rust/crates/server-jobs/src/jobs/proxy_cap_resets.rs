@@ -273,17 +273,19 @@ pub async fn run_proxy_cap_resets(jobs: &ServerJobs) -> Outcome {
     run_proxy_cap_resets_on(jobs, Utc::now().date_naive()).await
 }
 
+type ProxyRow = (i64, String, String);
+type LoadedProxiesAndWorkers = (Vec<ProxyRow>, BTreeMap<i64, Value>);
+
 /// Deterministic entry point for tests.
 pub async fn run_proxy_cap_resets_on(jobs: &ServerJobs, today: NaiveDate) -> Outcome {
     let loaded = {
         let store = jobs.store.clone();
         tokio::task::spawn_blocking(move || {
-            store.with_connection(
-                |c| -> rusqlite::Result<(Vec<(i64, String, String)>, BTreeMap<i64, Value>)> {
-                    let mut p_stmt = c.prepare(
-                        "SELECT id, definition_encrypted, COALESCE(state, '{}') FROM proxies ORDER BY id",
-                    )?;
-                    let proxies: Vec<(i64, String, String)> = p_stmt
+            store.with_connection(|c| -> rusqlite::Result<LoadedProxiesAndWorkers> {
+                let mut p_stmt = c.prepare(
+                    "SELECT id, definition_encrypted, COALESCE(state, '{}') FROM proxies ORDER BY id",
+                )?;
+                let proxies: Vec<ProxyRow> = p_stmt
                         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
                         .collect::<rusqlite::Result<_>>()?;
                     let mut w_stmt =
