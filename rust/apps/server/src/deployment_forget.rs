@@ -678,40 +678,15 @@ fn legacy_spec(
 
 /// 3.x `catalog.identity_keys`: non-secret `per_device`/`identifier` env keys.
 fn identity_keys(slug: &str) -> Vec<String> {
-    let Some(svc) = crate::live_routes::load_catalog().get(slug) else {
-        return Vec::new();
-    };
-    let env: Vec<&serde_json::Map<String, Value>> = svc
-        .data()
-        .get("docker")
-        .and_then(|d| d.get("env"))
-        .and_then(Value::as_array)
-        .map(|vars| vars.iter().filter_map(Value::as_object).collect())
-        .unwrap_or_default();
-    let secret: Vec<&Value> = env
-        .iter()
-        .filter(|v| placement::truthy(v.get("secret")))
-        .filter_map(|v| v.get("key"))
-        .collect();
-    let mut keys: Vec<String> = Vec::new();
-    for var in env {
-        if var.get("key").is_some_and(|k| secret.contains(&k)) {
-            continue;
-        }
-        let flagged = var.get("per_device") == Some(&Value::Bool(true))
-            || var.get("identifier") == Some(&Value::Bool(true));
-        if flagged {
-            let key = var
-                .get("key")
-                .filter(|v| placement::truthy(Some(v)))
-                .map(placement::py_str)
-                .unwrap_or_default();
-            if !key.is_empty() && !keys.contains(&key) {
-                keys.push(key);
-            }
-        }
-    }
-    keys
+    crate::live_routes::load_catalog()
+        .get(slug)
+        .map(|svc| {
+            cashpilot_catalog::identity_keys(svc.data())
+                .into_iter()
+                .map(|(k, _)| k)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// 3.x `database.spec_copy_number`.

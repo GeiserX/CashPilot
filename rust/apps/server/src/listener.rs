@@ -360,6 +360,9 @@ pub fn bind_worker_caller(
     jobs: &ServerJobs,
 ) -> Result<(), String> {
     let bearer = resolve_bearer_keys(env, &settings.common.fleet_dir)?;
+    if !bearer.fleet.is_empty() {
+        let _ = jobs.fleet_key.set(bearer.fleet.clone());
+    }
     let _ = jobs.worker_caller.set(Arc::new(ServerWorkerCaller {
         store,
         fleet_key: bearer.fleet,
@@ -426,6 +429,9 @@ pub async fn prepare_with_store(
     jobs.image_tick
         .set(routers.image_tick)
         .map_err(|_| "image runner already bound".to_owned())?;
+    if !fleet_key_for_jobs.is_empty() {
+        let _ = jobs.fleet_key.set(fleet_key_for_jobs.clone());
+    }
     let _ = jobs.worker_caller.set(Arc::new(ServerWorkerCaller {
         store: store_for_jobs,
         fleet_key: fleet_key_for_jobs,

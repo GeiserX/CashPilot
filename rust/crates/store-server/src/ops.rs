@@ -1427,8 +1427,7 @@ impl ServerStore {
                 )?;
                 let mut spec_rows: Vec<(String, String)> = spec_stmt
                     .query_map([worker_id], |r| Ok((r.get(0)?, r.get(1)?)))?
-                    .filter_map(Result::ok)
-                    .collect();
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
                 drop(spec_stmt);
                 // Also include legacy fleet-wide `deployments` rows whose recorded container_id
                 // ran on this worker and is not already covered by `deployment_specs`.
@@ -1436,16 +1435,12 @@ impl ServerStore {
                     spec_rows.iter().map(|(s, _)| s.clone()).collect();
                 if let Ok(serde_json::Value::Array(c_entries)) =
                     serde_json::from_str::<serde_json::Value>(&worker_containers)
-                    && let Ok(mut dep_stmt) =
-                        tx.prepare("SELECT slug, container_id, spec_encrypted FROM deployments")
                 {
+                    let mut dep_stmt =
+                        tx.prepare("SELECT slug, container_id, spec_encrypted FROM deployments")?;
                     let legacy_rows: Vec<(String, String, String)> = dep_stmt
-                        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-                        .ok()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(Result::ok)
-                        .collect();
+                        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                        .collect::<rusqlite::Result<Vec<_>>>()?;
                     drop(dep_stmt);
                     for (slug, cid, enc) in legacy_rows {
                         if covered_slugs.contains(&slug) || cid.is_empty() || enc.is_empty() {
@@ -1453,15 +1448,10 @@ impl ServerStore {
                         }
                         let on_worker = c_entries.iter().any(|e| {
                             e["slug"].as_str() == Some(slug.as_str())
-                                && e["id"]
+                                && e["container_id"]
                                     .as_str()
-                                    .or_else(|| e["container_id"].as_str())
-                                    .is_some_and(|wcid| {
-                                        !wcid.is_empty()
-                                            && (wcid == cid
-                                                || wcid.starts_with(&cid)
-                                                || cid.starts_with(wcid))
-                                    })
+                                    .or_else(|| e["id"].as_str())
+                                    .is_some_and(|wcid| wcid.len() >= 12 && cid.starts_with(wcid))
                         });
                         if on_worker {
                             spec_rows.push((slug, enc));
@@ -1475,11 +1465,23 @@ impl ServerStore {
                     if keys.is_empty() {
                         continue;
                     }
-                    let Ok(plain) = self.fernet().decrypt_value(&enc) else {
-                        continue;
+                    let plain = match self.fernet().decrypt_value(&enc) {
+                        Ok(p) => p,
+                        Err(err) => {
+                            eprintln!(
+                                "delete_worker: could not decrypt spec for {slug} worker={worker_id}: {err}"
+                            );
+                            continue;
+                        }
                     };
-                    let Ok(spec) = serde_json::from_str::<serde_json::Value>(&plain) else {
-                        continue;
+                    let spec = match serde_json::from_str::<serde_json::Value>(&plain) {
+                        Ok(s) => s,
+                        Err(err) => {
+                            eprintln!(
+                                "delete_worker: invalid spec JSON for {slug} worker={worker_id}: {err}"
+                            );
+                            continue;
+                        }
                     };
                     let Some(env) = spec.get("env").and_then(serde_json::Value::as_object) else {
                         continue;
@@ -1494,14 +1496,18 @@ impl ServerStore {
                         .unwrap_or(1)
                         .to_string();
                     for key in keys {
-                        let Some(val) = env
-                            .get(key)
-                            .and_then(serde_json::Value::as_str)
-                            .map(str::trim)
-                            .filter(|s| !s.is_empty())
-                        else {
-                            continue;
+                        let raw_val = match env.get(key) {
+                            Some(serde_json::Value::String(s)) => s.trim().to_owned(),
+                            Some(serde_json::Value::Number(n)) => n.to_string(),
+                            Some(serde_json::Value::Bool(b)) => {
+                                if *b { "True" } else { "False" }.to_owned()
+                            }
+                            _ => continue,
                         };
+                        if raw_val.is_empty() || raw_val.chars().count() > 256 {
+                            continue;
+                        }
+                        let val = raw_val.as_str();
                         let mut existing_stmt = tx.prepare(
                             "SELECT value_encrypted FROM device_identities
                              WHERE slug = ?1 AND worker_id = ?2 AND instance = ?3

@@ -13,6 +13,7 @@ use shake::{ExtendableOutput, Shake256, Update, XofReader};
 use crate::ServerJobs;
 
 const IDENTITY_DIGEST_LABEL: &[u8] = b"cashpilot-identity-digest-v1";
+const IDENTITY_VALUE_MAX: usize = 256;
 
 fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
     const BLOCK: usize = 64;
@@ -49,42 +50,30 @@ fn hex_lower(bytes: &[u8]) -> String {
     out
 }
 
-/// Port of `app/catalog.py:identity_keys`.
-fn catalog_identity_keys(catalog: &Catalog) -> BTreeMap<String, Vec<String>> {
-    let mut out = BTreeMap::new();
-    for svc in catalog.services() {
-        let Some(env_list) = svc
-            .data()
-            .get("docker")
-            .and_then(|d| d.get("env"))
-            .and_then(Value::as_array)
-        else {
-            continue;
-        };
-        let mut keys = Vec::new();
-        for var in env_list {
-            let Some(k) = var.get("key").and_then(Value::as_str) else {
-                continue;
-            };
-            let per_device = var
-                .get("per_device")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let default_has_host = var
-                .get("default")
-                .and_then(Value::as_str)
-                .is_some_and(|s| s.contains("{hostname}"));
-            if per_device || default_has_host {
-                keys.push(k.to_owned());
+/// Shared catalog identity keys (`cashpilot_catalog::Catalog::all_identity_keys`).
+pub fn catalog_identity_keys(catalog: &Catalog) -> BTreeMap<String, Vec<String>> {
+    catalog.all_identity_keys()
+}
+
+/// Escape a JSON string matching Python `json.dumps(s, ensure_ascii=True)`.
+fn json_escape_ascii(s: &str) -> Option<String> {
+    let raw = serde_json::to_string(s).ok()?;
+    if raw.is_ascii() {
+        return Some(raw);
+    }
+    let mut out = String::with_capacity(raw.len() + 16);
+    for ch in raw.chars() {
+        if ch.is_ascii() {
+            out.push(ch);
+        } else {
+            let mut units = [0u16; 2];
+            for u in ch.encode_utf16(&mut units) {
+                use std::fmt::Write as _;
+                let _ = write!(out, "\\u{u:04x}");
             }
         }
-        keys.sort();
-        keys.dedup();
-        if !keys.is_empty() {
-            out.insert(svc.slug().to_owned(), keys);
-        }
     }
-    out
+    Some(out)
 }
 
 /// Port of `app/catalog.py:identity_digest` (first 16 hex chars of HMAC-SHA256).
@@ -110,16 +99,16 @@ pub fn identity_digest(
     if !any_non_empty {
         return None;
     }
-    // Python `json.dumps(pairs)` uses `", "` separators.
+    // Python `json.dumps(pairs)` uses `", "` separators and `ensure_ascii=True`.
     let mut json_buf = String::from("[");
     for (i, [k, v]) in pairs.iter().enumerate() {
         if i > 0 {
             json_buf.push_str(", ");
         }
         json_buf.push('[');
-        json_buf.push_str(&serde_json::to_string(k).ok()?);
+        json_buf.push_str(&json_escape_ascii(k)?);
         json_buf.push_str(", ");
-        json_buf.push_str(&serde_json::to_string(v).ok()?);
+        json_buf.push_str(&json_escape_ascii(v)?);
         json_buf.push(']');
     }
     json_buf.push(']');
@@ -288,8 +277,17 @@ fn spec_env_map(spec: &Value) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     if let Some(obj) = spec.get("env").and_then(Value::as_object) {
         for (k, v) in obj {
-            if let Some(s) = v.as_str() {
-                out.insert(k.clone(), s.to_owned());
+            match v {
+                Value::String(s) => {
+                    out.insert(k.clone(), s.clone());
+                }
+                Value::Number(n) => {
+                    out.insert(k.clone(), n.to_string());
+                }
+                Value::Bool(b) => {
+                    out.insert(k.clone(), if *b { "True" } else { "False" }.to_owned());
+                }
+                _ => {}
             }
         }
     }
@@ -367,6 +365,9 @@ fn extract_proxied_digests(system_info_raw: &str, slug: &str) -> BTreeMap<i64, S
 }
 
 fn runs_container(containers_raw: &str, slug: &str, recorded_id: &str) -> bool {
+    if recorded_id.is_empty() {
+        return false;
+    }
     let Ok(Value::Array(entries)) = serde_json::from_str::<Value>(containers_raw) else {
         return false;
     };
@@ -374,12 +375,11 @@ fn runs_container(containers_raw: &str, slug: &str, recorded_id: &str) -> bool {
         if e["slug"].as_str() != Some(slug) {
             return false;
         }
-        let cid = e["id"]
+        let short_id = e["container_id"]
             .as_str()
-            .or_else(|| e["container_id"].as_str())
+            .or_else(|| e["id"].as_str())
             .unwrap_or_default();
-        !cid.is_empty()
-            && (cid == recorded_id || cid.starts_with(recorded_id) || recorded_id.starts_with(cid))
+        short_id.len() >= 12 && recorded_id.starts_with(short_id)
     })
 }
 
@@ -454,36 +454,102 @@ fn record_copy_identities_tx(
     id_keys: &[String],
     env: &BTreeMap<String, String>,
 ) -> usize {
-    let mut rows_to_insert: Vec<(String, String)> = Vec::new();
+    let mut rows_to_write: Vec<(String, String, String)> = Vec::new();
     for key in id_keys {
-        let Some(val) = env.get(key).map(|s| s.trim()).filter(|s| !s.is_empty()) else {
+        let Some(val) = env
+            .get(key)
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty() && s.chars().count() <= IDENTITY_VALUE_MAX)
+        else {
             continue;
         };
-        let Ok(enc) = jobs.store.fernet().encrypt_value(val) else {
-            return 0;
+        let enc = match jobs.store.fernet().encrypt_value(val) {
+            Ok(enc) => enc,
+            Err(err) => {
+                eprintln!(
+                    "BackfillIdentities: failed to encrypt identity key {key} for {slug} worker={worker_id} copy={instance}: {err}"
+                );
+                return 0;
+            }
         };
-        rows_to_insert.push((key.clone(), enc));
+        rows_to_write.push((key.clone(), val.to_owned(), enc));
     }
-    if rows_to_insert.is_empty() {
+    if rows_to_write.is_empty() {
         return 0;
     }
-    jobs.store
+    match jobs
+        .store
         .with_connection_mut(|conn| -> rusqlite::Result<usize> {
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let mut inserted = 0usize;
-            for (key, enc) in &rows_to_insert {
-                let changed = tx.execute(
-                    "INSERT OR IGNORE INTO device_identities
-                     (slug, worker_id, instance, kind, name, value_encrypted, source, status)
-                     VALUES (?1, ?2, ?3, 'env', ?4, ?5, 'deploy', 'active')",
-                    params![slug, worker_id, instance, key, enc],
+            let mut written = 0usize;
+            for (key, plain, enc) in &rows_to_write {
+                // Revive a matching retired row instead of inserting a duplicate, matching
+                // `app/database.py:_record_identities_locked`.
+                let mut retired_stmt = tx.prepare(
+                    "SELECT id, value_encrypted FROM device_identities
+                     WHERE slug = ?1 AND worker_id = ?2 AND instance = ?3
+                       AND kind = 'env' AND name = ?4 AND status = 'retired'
+                     ORDER BY id DESC",
                 )?;
-                inserted += changed;
+                let mut revive_id: Option<i64> = None;
+                let retired_rows: Vec<(i64, String)> = retired_stmt
+                    .query_map(params![slug, worker_id, instance, key], |r| {
+                        Ok((r.get(0)?, r.get(1)?))
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                drop(retired_stmt);
+                for (rid, ct) in retired_rows {
+                    if jobs
+                        .store
+                        .fernet()
+                        .decrypt_value(&ct)
+                        .is_ok_and(|p| p == *plain)
+                    {
+                        revive_id = Some(rid);
+                        break;
+                    }
+                }
+                if let Some(rid) = revive_id {
+                    let changed = tx.execute(
+                        "UPDATE device_identities SET status = 'active', retired_at = NULL WHERE id = ?1",
+                        [rid],
+                    )?;
+                    written += changed;
+                } else {
+                    let changed = tx.execute(
+                        "INSERT OR IGNORE INTO device_identities
+                         (slug, worker_id, instance, kind, name, value_encrypted, source, status)
+                         VALUES (?1, ?2, ?3, 'env', ?4, ?5, 'deploy', 'active')",
+                        params![slug, worker_id, instance, key, enc],
+                    )?;
+                    written += changed;
+                }
+            }
+            // If the worker was deleted while backfill was running, retire the newly written
+            // active rows immediately (`app/database.py:_retire_if_worker_gone`).
+            let worker_exists: Option<i64> = tx
+                .query_row("SELECT 1 FROM workers WHERE id = ?1", [worker_id], |r| {
+                    r.get(0)
+                })
+                .optional()?;
+            if worker_exists.is_none() {
+                tx.execute(
+                    "UPDATE device_identities SET status = 'retired', retired_at = datetime('now')
+                     WHERE slug = ?1 AND worker_id = ?2 AND status = 'active'",
+                    params![slug, worker_id],
+                )?;
             }
             tx.commit()?;
-            Ok(inserted)
-        })
-        .unwrap_or(0)
+            Ok(written)
+        }) {
+        Ok(n) => n,
+        Err(err) => {
+            eprintln!(
+                "BackfillIdentities: failed to record identities for {slug} worker={worker_id} copy={instance}: {err}"
+            );
+            0
+        }
+    }
 }
 
 struct WorkerRow {
@@ -534,8 +600,9 @@ pub fn backfill_identities(jobs: &ServerJobs) -> usize {
         }
 
         let mut specs: BTreeMap<(String, i64), Value> = BTreeMap::new();
+        let mut prior_specs: BTreeMap<(String, i64), Value> = BTreeMap::new();
         let mut s_stmt = conn.prepare(
-            "SELECT slug, worker_id, spec_encrypted
+            "SELECT slug, worker_id, spec_encrypted, prior_spec_encrypted
              FROM deployment_specs
              WHERE worker_id IN (SELECT id FROM workers)",
         )?;
@@ -544,14 +611,47 @@ pub fn backfill_identities(jobs: &ServerJobs) -> usize {
                 r.get::<_, String>(0)?,
                 r.get::<_, i64>(1)?,
                 r.get::<_, String>(2)?,
+                r.get::<_, Option<String>>(3)?,
             ))
         })? {
-            let (slug, wid, spec_enc) = row?;
-            if let Ok(plain) = jobs.store.fernet().decrypt_value(&spec_enc)
-                && let Ok(val) = serde_json::from_str::<Value>(&plain)
-                && val.is_object()
-            {
-                specs.insert((slug, wid), val);
+            let (slug, wid, spec_enc, prior_enc) = row?;
+            match jobs.store.fernet().decrypt_value(&spec_enc) {
+                Ok(plain) => match serde_json::from_str::<Value>(&plain) {
+                    Ok(val) if val.is_object() => {
+                        specs.insert((slug.clone(), wid), val);
+                    }
+                    Ok(_) => {}
+                    Err(err) => {
+                        eprintln!(
+                            "BackfillIdentities: invalid deployment spec JSON for {slug} worker={wid}: {err}"
+                        );
+                    }
+                },
+                Err(err) => {
+                    eprintln!(
+                        "BackfillIdentities: could not decrypt deployment spec for {slug} worker={wid}: {err}"
+                    );
+                }
+            }
+            if let Some(p_enc) = prior_enc.filter(|s| !s.is_empty()) {
+                match jobs.store.fernet().decrypt_value(&p_enc) {
+                    Ok(plain) => match serde_json::from_str::<Value>(&plain) {
+                        Ok(val) if val.is_object() => {
+                            prior_specs.insert((slug, wid), val);
+                        }
+                        Ok(_) => {}
+                        Err(err) => {
+                            eprintln!(
+                                "BackfillIdentities: invalid prior spec JSON for {slug} worker={wid}: {err}"
+                            );
+                        }
+                    },
+                    Err(err) => {
+                        eprintln!(
+                            "BackfillIdentities: could not decrypt prior spec for {slug} worker={wid}: {err}"
+                        );
+                    }
+                }
             }
         }
 
@@ -622,22 +722,17 @@ pub fn backfill_identities(jobs: &ServerJobs) -> usize {
             }
         }
 
-        let fleet_key: Option<String> = conn
-            .query_row(
-                "SELECT value FROM config WHERE key = 'fleet_api_key'",
-                [],
-                |r| r.get::<_, String>(0),
-            )
-            .optional()?
-            .and_then(|raw| jobs.store.fernet().decrypt_value(&raw).ok())
-            .filter(|s| !s.is_empty());
-
-        Ok((workers, specs, active, proxied, fleet_key))
+        Ok((workers, specs, prior_specs, active, proxied))
     });
 
-    let Ok((workers, specs, active, proxied, fleet_key)) = loaded else {
-        return 0;
+    let (workers, specs, prior_specs, active, proxied) = match loaded {
+        Ok(v) => v,
+        Err(err) => {
+            eprintln!("BackfillIdentities: failed to load deploy records: {err}");
+            return 0;
+        }
     };
+    let fleet_key = jobs.fleet_key.get().filter(|s| !s.is_empty()).cloned();
 
     let mut inserted_total = 0usize;
     for ((slug, wid), spec) in specs {
@@ -649,6 +744,8 @@ pub fn backfill_identities(jobs: &ServerJobs) -> usize {
         };
         let docker_conf = svc.data().get("docker").unwrap_or(&Value::Null);
         let base_env = spec_env_map(&spec);
+        let prior_spec = prior_specs.get(&(slug.clone(), wid));
+        let prior_env = prior_spec.map(spec_env_map);
         let have = active.get(&(slug.clone(), wid));
         let worker = workers.get(&wid);
 
@@ -665,12 +762,6 @@ pub fn backfill_identities(jobs: &ServerJobs) -> usize {
         {
             digest_keys.push(fk.clone());
         }
-        if let Ok(fk) = std::env::var("CASHPILOT_FLEET_API_KEY")
-            && !fk.is_empty()
-            && !digest_keys.iter().any(|k| k == &fk)
-        {
-            digest_keys.push(fk);
-        }
 
         let own = spec_copy_number(&spec);
         let described = spec_copies(&spec);
@@ -683,21 +774,38 @@ pub fn backfill_identities(jobs: &ServerJobs) -> usize {
             if have.is_some_and(|h| h.contains(&inst_str)) {
                 continue;
             }
-            let copy_env = if n == own {
-                base_env.clone()
-            } else {
-                let Some(derived) = derive_copy_env(&base_env, docker_conf, &inst_str) else {
-                    continue;
-                };
-                derived
+            if n == own {
+                inserted_total +=
+                    record_copy_identities_tx(jobs, &slug, wid, &inst_str, id_keys, &base_env);
+                continue;
+            }
+            let Some(reported) = copy_digests.get(&n) else {
+                continue;
             };
-            let proven = n == own
-                || copy_digests
-                    .get(&n)
-                    .is_some_and(|d| digest_proves(id_keys, &copy_env, d, &digest_keys));
-            if proven {
+            if let Some(copy_env) = derive_copy_env(&base_env, docker_conf, &inst_str)
+                && digest_proves(id_keys, &copy_env, reported, &digest_keys)
+            {
                 inserted_total +=
                     record_copy_identities_tx(jobs, &slug, wid, &inst_str, id_keys, &copy_env);
+                continue;
+            }
+            if let Some(p_spec) = prior_spec
+                && let Some(p_base) = prior_env.as_ref()
+            {
+                let p_own = spec_copy_number(p_spec);
+                if p_own == 1 || p_own == n {
+                    let p_copy_env = if n == p_own {
+                        Some(p_base.clone())
+                    } else {
+                        derive_copy_env(p_base, docker_conf, &inst_str)
+                    };
+                    if let Some(p_env) = p_copy_env
+                        && digest_proves(id_keys, &p_env, reported, &digest_keys)
+                    {
+                        inserted_total +=
+                            record_copy_identities_tx(jobs, &slug, wid, &inst_str, id_keys, &p_env);
+                    }
+                }
             }
         }
 
@@ -719,12 +827,17 @@ pub fn backfill_identities(jobs: &ServerJobs) -> usize {
             let Some(reported) = proxied_digests.get(&copy.proxy_id) else {
                 continue;
             };
-            let Some(copy_env) = derive_copy_env(&base_env, docker_conf, &inst_str) else {
-                continue;
-            };
-            if digest_proves(id_keys, &copy_env, reported, &digest_keys) {
+            if let Some(copy_env) = derive_copy_env(&base_env, docker_conf, &inst_str)
+                && digest_proves(id_keys, &copy_env, reported, &digest_keys)
+            {
                 inserted_total +=
                     record_copy_identities_tx(jobs, &slug, wid, &inst_str, id_keys, &copy_env);
+            } else if let Some(p_base) = prior_env.as_ref()
+                && let Some(p_env) = derive_copy_env(p_base, docker_conf, &inst_str)
+                && digest_proves(id_keys, &p_env, reported, &digest_keys)
+            {
+                inserted_total +=
+                    record_copy_identities_tx(jobs, &slug, wid, &inst_str, id_keys, &p_env);
             }
         }
     }

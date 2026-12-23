@@ -118,6 +118,8 @@ pub struct ServerJobs {
     pub rates: LiveRates,
     pub image_tick: Arc<OnceLock<ImageTick>>,
     pub worker_caller: Arc<OnceLock<Arc<dyn WorkerCaller>>>,
+    /// Resolved fleet API key (`CASHPILOT_API_KEY` or `.fleet_key`), never logged.
+    pub fleet_key: Arc<OnceLock<String>>,
 }
 
 /// The service catalog compiled into the binary (`cashpilot-bundled-assets`),
@@ -158,7 +160,16 @@ impl ServerJobs {
             rates: LiveRates::with_provider(client, overrides),
             image_tick: Default::default(),
             worker_caller: Default::default(),
+            fleet_key: Default::default(),
         }
+    }
+
+    pub fn with_fleet_key(self, key: impl Into<String>) -> Self {
+        let k = key.into();
+        if !k.is_empty() {
+            let _ = self.fleet_key.set(k);
+        }
+        self
     }
 
     pub fn with_notify(mut self, notify: NotifyConfig) -> Self {
