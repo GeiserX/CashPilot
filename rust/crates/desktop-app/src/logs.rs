@@ -5,6 +5,7 @@
 //! to `<path>` with 0600 permissions, rotates `<path>` -> `<path>.1` once a write
 //! would exceed `cap`, and bounds total disk usage to ~`2 * cap`.
 
+use cashpilot_desktop_runtime::handover::folder::is_link;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -23,6 +24,11 @@ pub fn logs_dir(app_dir: &Path) -> PathBuf {
 /// Ensure `<appDir>/logs` exists with private permissions (0700 on Unix).
 pub fn ensure_logs_dir(app_dir: &Path) -> io::Result<PathBuf> {
     let dir = logs_dir(app_dir);
+    create_private_folder(&dir)?;
+    Ok(dir)
+}
+
+fn create_private_folder(dir: &Path) -> io::Result<()> {
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
@@ -30,8 +36,39 @@ pub fn ensure_logs_dir(app_dir: &Path) -> io::Result<PathBuf> {
         use std::os::unix::fs::DirBuilderExt;
         builder.mode(0o700);
     }
-    builder.create(&dir)?;
-    Ok(dir)
+    builder.create(dir)
+}
+
+/// Open or create the log at `path`. A link there is not followed: what it names is not
+/// ours to write to. Nothing is changed before the opened file is known to be a real one.
+fn open_real_file(path: &Path, opts: &mut OpenOptions) -> io::Result<File> {
+    opts.create(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
+        opts.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let file = opts.open(path)?;
+    let meta = file.metadata()?;
+    if is_link(&meta) || !meta.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{} is not a real file", path.display()),
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = file.set_permissions(fs::Permissions::from_mode(0o600));
+    }
+    Ok(file)
 }
 
 struct WriterInner {
@@ -96,48 +133,19 @@ impl RotatingLogWriter {
 
     fn open_append(path: &Path) -> io::Result<(File, u64)> {
         if let Some(parent) = path.parent() {
-            let mut builder = fs::DirBuilder::new();
-            builder.recursive(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::DirBuilderExt;
-                builder.mode(0o700);
-            }
-            builder.create(parent)?;
+            create_private_folder(parent)?;
         }
-        let mut opts = OpenOptions::new();
-        opts.create(true).append(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        let f = opts.open(path)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = f.set_permissions(fs::Permissions::from_mode(0o600));
-        }
+        let f = open_real_file(path, OpenOptions::new().append(true))?;
         let size = f.metadata().map(|m| m.len()).unwrap_or(0);
         Ok((f, size))
     }
 
     fn open_trunc(path: &Path) -> io::Result<File> {
-        let mut opts = OpenOptions::new();
-        opts.create(true).write(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        let f = opts.open(path)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = f.set_permissions(fs::Permissions::from_mode(0o600));
-        }
+        let f = open_real_file(path, OpenOptions::new().write(true))?;
+        f.set_len(0)?;
         Ok(f)
     }
+
     fn write_locked(&self, buf: &[u8]) -> io::Result<(usize, Option<io::Error>)> {
         let mut st = self
             .inner
@@ -283,6 +291,25 @@ fn write_counted<W: Write + ?Sized>(w: &mut W, buf: &[u8]) -> (usize, Option<io:
 #[cfg(test)]
 mod write_counted_tests {
     use super::*;
+
+    /// A link that appears after the check of the folder. Neither the text nor the
+    /// permissions of what it names change, also when the log starts anew.
+    #[cfg(unix)]
+    #[test]
+    fn a_log_that_is_a_link_is_never_written_through() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let dir = tempfile::tempdir().unwrap();
+        let other = dir.path().join("config.json");
+        fs::write(&other, "{}").unwrap();
+        fs::set_permissions(&other, fs::Permissions::from_mode(0o640)).unwrap();
+        let log = dir.path().join("desktop.log");
+        symlink(&other, &log).unwrap();
+        RotatingLogWriter::new(&log, 8).log_line("startup");
+        assert!(RotatingLogWriter::open_trunc(&log).is_err());
+        assert_eq!(fs::read_to_string(&other).unwrap(), "{}");
+        let mode = fs::metadata(&other).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o640);
+    }
 
     /// Accepts `room` bytes, then fails.
     struct Short {

@@ -5580,6 +5580,21 @@ mod tests {
         assert_eq!(std::fs::read_dir(elsewhere.path()).unwrap().count(), 0);
     }
 
+    /// The log is the first file the start writes. A link in its place would send the text
+    /// into the settings.
+    #[cfg(unix)]
+    #[test]
+    fn a_log_that_leads_into_the_data_refuses_the_start() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let config = dir.path().join("config.json");
+        std::fs::write(&config, "{}").unwrap();
+        std::fs::create_dir(dir.path().join("logs")).unwrap();
+        std::os::unix::fs::symlink("../config.json", dir.path().join("logs/desktop.log")).unwrap();
+        let why = start_in(StartupOptions::new(dir.path())).unwrap_err();
+        assert!(why.contains("desktop.log") && why.contains("link"), "{why}");
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), "{}");
+    }
+
     #[test]
     fn r2_set_language_installs_configs_in_disk_commit_order() {
         use std::sync::mpsc;

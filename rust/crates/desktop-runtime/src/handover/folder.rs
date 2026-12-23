@@ -54,12 +54,11 @@ pub fn check_data_folder(app_dir: &Path) -> Result<(), FolderProblem> {
 /// The folder of a Secure VM belongs to the system. The data folder is not it, not in it,
 /// and not above it.
 pub(crate) fn check_not_secure_vm(app_dir: &Path) -> Result<(), FolderProblem> {
-    let real = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     for vm in [MACVM_ROOT_DIR, WINVM_PRODUCT_DATA_DIR] {
         let vm = Path::new(vm);
         if [
             (app_dir.to_path_buf(), vm.to_path_buf()),
-            (real(app_dir), real(vm)),
+            (real_path(app_dir), real_path(vm)),
         ]
         .iter()
         .any(|(app, vm)| path_is_same_or_ancestor(app, vm) || path_is_same_or_ancestor(vm, app))
@@ -74,13 +73,38 @@ pub(crate) fn check_not_secure_vm(app_dir: &Path) -> Result<(), FolderProblem> {
     Ok(())
 }
 
+/// Where `path` leads. What does not exist yet is placed below the longest part that does, so
+/// a new folder below a link is seen where it would be made.
+fn real_path(path: &Path) -> PathBuf {
+    path.ancestors()
+        .find_map(|part| {
+            let rest = path.strip_prefix(part).ok()?;
+            let real = fs::canonicalize(part).ok()?;
+            Some(if rest.as_os_str().is_empty() {
+                real
+            } else {
+                real.join(rest)
+            })
+        })
+        .unwrap_or_else(|| path.to_path_buf())
+}
+
 /// Check every path a takeover opens, replaces or removes. What is missing is fine.
 /// It reads names and attributes only.
 pub fn check_folder(app_dir: &Path) -> Result<(), FolderProblem> {
     let root = fs::canonicalize(app_dir).map_err(|e| unreadable(app_dir, &e))?;
-    let folders = ["data", "backups", TAKEOVER_RUN_DIR];
-    for name in folders {
+    for name in ["data", "backups", TAKEOVER_RUN_DIR] {
         check(&root.join(name), Kind::Folder)?;
+    }
+    // The window writes the first two files, the service manager the others.
+    for name in [
+        "logs",
+        "logs/desktop.log",
+        "logs/desktop.log.1",
+        "logs/helper.out.log",
+        "logs/helper.err.log",
+    ] {
+        check(&root.join(name), Kind::Log)?;
     }
     let database = format!("data/{DATABASE_NAME}");
     let files = [
@@ -182,7 +206,7 @@ fn unreadable(path: &Path, err: &io::Error) -> FolderProblem {
 
 /// A symlink, or on Windows any reparse point: junctions and mounted folders are not
 /// symlinks for the standard library.
-pub(crate) fn is_link(meta: &fs::Metadata) -> bool {
+pub fn is_link(meta: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -222,7 +246,7 @@ mod tests {
 
     fn folder() -> tempfile::TempDir {
         let tmp = tempfile::tempdir().unwrap();
-        for dir in ["data", "backups", TAKEOVER_RUN_DIR] {
+        for dir in ["data", "backups", "logs", TAKEOVER_RUN_DIR] {
             fs::create_dir(tmp.path().join(dir)).unwrap();
         }
         tmp
@@ -248,6 +272,11 @@ mod tests {
             ("data/cashpilot-desktop.db-wal", false),
             ("data/cashpilot-desktop.db-shm", false),
             ("data/cashpilot-desktop.db-journal", false),
+            ("logs", true),
+            ("logs/desktop.log", false),
+            ("logs/desktop.log.1", false),
+            ("logs/helper.out.log", false),
+            ("logs/helper.err.log", false),
             (".takeover.run/copy-7", true),
             (".takeover.run/fenced-from.json", false),
         ] {
@@ -307,6 +336,29 @@ mod tests {
         assert_eq!(check_data_folder(tmp.path()), Ok(()));
         symlink(tmp.path().join("missing"), tmp.path().join("nowhere")).unwrap();
         assert!(check_data_folder(&tmp.path().join("nowhere")).is_err());
+    }
+
+    /// The link is above the folder that is still missing.
+    #[test]
+    fn a_missing_folder_is_seen_where_it_would_be_made() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = fs::canonicalize(tmp.path()).unwrap();
+        let alias = real.join("alias");
+        symlink(real.join("."), &alias).unwrap();
+        assert_eq!(real_path(&alias.join("new/data")), real.join("new/data"));
+        assert_eq!(real_path(&alias), real);
+        assert_eq!(real_path(&real.join("new")), real.join("new"));
+        // The parent of both folders of a Secure VM exists on this system.
+        let parent = Path::new(MACVM_ROOT_DIR)
+            .ancestors()
+            .skip(1)
+            .find(|dir| dir.is_dir())
+            .unwrap();
+        let rest = Path::new(MACVM_ROOT_DIR).strip_prefix(parent).unwrap();
+        let vm = real.join("vm");
+        symlink(parent, &vm).unwrap();
+        let found = check_data_folder(&vm.join(rest).join("lab")).unwrap_err();
+        assert!(found.cause.contains("Secure VM"), "{found}");
     }
 
     #[test]

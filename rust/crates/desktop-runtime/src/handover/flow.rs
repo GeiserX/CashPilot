@@ -312,6 +312,10 @@ pub(super) fn marker_stop(app_dir: &Path) -> Option<Stop> {
 }
 
 fn run_locked(ctx: &TakeoverContext<'_>, deadline: &LockDeadline<'_>) -> TakeoverOutcome {
+    // The holder before us, or another program, may have put a link here meanwhile.
+    if let Err(stop) = check_folder(ctx.app_dir) {
+        return outcome_of(ctx, &stop.into(), false);
+    }
     // The holder before us may have started an erase or a restore.
     if let Some(refused) = marker_refusal(ctx) {
         return refused;
