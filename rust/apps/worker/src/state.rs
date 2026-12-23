@@ -163,6 +163,12 @@ pub struct WorkerState {
     pub route_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// `orchestrator.GATED_DEPLOY_LOCK`.
     pub gated_lock: tokio::sync::Mutex<()>,
+    /// `orchestrator._RESTORE_LOCK`: one state restore at a time on a box.
+    pub restore_lock: tokio::sync::Mutex<()>,
+    /// `orchestrator._RESTORE_MARK_LOCK`: serializes `.restore_unfinished` reads and writes.
+    pub restore_mark_lock: Mutex<()>,
+    /// `orchestrator._RESTORE_MARK_UNWRITTEN`: in-process holds when the disk mark could not be written.
+    pub restore_mark_unwritten: Mutex<HashMap<String, bool>>,
     /// Where the next health-probe batch starts (`health_probe._resume*`).
     pub probe_resume: tokio::sync::Mutex<Resume>,
     /// The health probe's reads in flight (`health_probe._slots`).
@@ -335,6 +341,9 @@ impl WorkerState {
             slug_work: Mutex::new(SlugWork::default()),
             route_locks: Mutex::new(HashMap::new()),
             gated_lock: tokio::sync::Mutex::new(()),
+            restore_lock: tokio::sync::Mutex::new(()),
+            restore_mark_lock: Mutex::new(()),
+            restore_mark_unwritten: Mutex::new(HashMap::new()),
             probe_resume: tokio::sync::Mutex::new(Resume::default()),
             probe_slots: Arc::new(tokio::sync::Semaphore::new(4)),
             shutdown_tx: tokio::sync::watch::channel(false).0,

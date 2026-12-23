@@ -346,8 +346,14 @@ fn refusal(status: StatusCode, text: impl Into<Value>) -> Refusal {
 /// (`worker.could_not_read_service_s`), not as the start and deploy routes do.
 async fn refuse_mid_restore(state: &WorkerState, slug: &str) -> Result<(), Refusal> {
     let params = json!({"slug": slug, "action": "backup"});
-    let marked = match guards::restore_marks(&state.data_dir) {
-        Ok(marks) => marks.contains_key(slug),
+    if guards::is_restoring(state, slug) {
+        return Err(refusal(
+            StatusCode::CONFLICT,
+            t("err.orchestrator.restore_running_box_not_try", params),
+        ));
+    }
+    let marked = match guards::restore_marks_set(state) {
+        Ok(marks) => marks.contains(slug),
         Err(err) => {
             eprintln!("Could not read the record of restores that did not finish: {err}");
             return Err(refusal(
@@ -373,7 +379,11 @@ async fn refuse_mid_restore(state: &WorkerState, slug: &str) -> Result<(), Refus
 }
 
 /// `orchestrator.state_id`: where the state lives, never what it holds.
-async fn state_id(state: &WorkerState, container: &Value, targets: &[String]) -> Option<String> {
+pub(crate) async fn state_id(
+    state: &WorkerState,
+    container: &Value,
+    targets: &[String],
+) -> Option<String> {
     let mounts: std::collections::HashMap<String, &Value> = container["Mounts"]
         .as_array()
         .map(Vec::as_slice)
