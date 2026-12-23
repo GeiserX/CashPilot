@@ -4,6 +4,6 @@
 #![forbid(unsafe_code)]
 
 fn main() {
-    let code = cashpilot_desktop_native::cashpilot_env::main_with(std::env::args_os().collect());
+    let code = cashpilot_secret_shim::cashpilot_env::main_with(std::env::args_os().collect());
     std::process::exit(code);
 }

@@ -52,8 +52,12 @@ def require(condition, message):
         raise SystemExit(message)
 
 
+def run_path(*command):
+    return subprocess.check_output(command, text=True).strip()
+
+
 def run(tool, *args):
-    return subprocess.check_output(["/usr/bin/" + tool, *args], text=True).strip()
+    return run_path("/usr/bin/" + tool, *args)
 
 
 def check_binary(binary, arch):
@@ -172,7 +176,17 @@ def validate(root, source, arch):
     archive = root / f"CashPilot-Desktop-{PLATFORMS[arch]}.zip"
     run("ditto", "-c", "-k", "--norsrc", "--keepParent", app, archive)
     check_archive(archive, files, binary)
-    return archive.name
+    check_shown_name(root / "restored" / app.name)
+    return archive
+
+
+def check_shown_name(app):
+    """The name Finder shows, which macOS reads from the bundle once it is registered."""
+    services = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework"
+    run_path(f"{services}/Support/lsregister", "-f", app)
+    script = "function run([path]) { return $.NSFileManager.defaultManager.displayNameAtPath(path).js }"
+    shown = run("osascript", "-l", "JavaScript", "-e", f"ObjC.import('Foundation'); {script}", app)
+    require(shown.removesuffix(".app") == PRODUCT, f"macOS shows the name {shown!r}, expected {PRODUCT!r}")
 
 
 def check_archive(archive, files, binary):
@@ -204,7 +218,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--arch", choices=PLATFORMS, default=platform.machine())
+    parser.add_argument("--out", type=Path, help="existing folder that gets the checked ZIP")
     args = parser.parse_args()
+    out = args.out and args.out.resolve(strict=True)
     require(sys.platform == "darwin" and os.getenv("CI") == "true", "macOS CI only")
     require(
         args.arch == platform.machine() and args.arch in PLATFORMS,
@@ -225,8 +241,10 @@ def main():
         signal.signal(sig, lambda signum, frame: sys.exit(128 + signum))
     with tempfile.TemporaryDirectory(prefix="cashpilot-macos-", dir=temp) as scratch:
         os.environ.update(HOME=scratch, TMPDIR=scratch)
-        name = validate(Path(scratch), source, args.arch)
-    print(f"Validated and removed unsigned {name} ({args.arch}, macOS 12.0)")
+        archive = validate(Path(scratch), source, args.arch)
+        if out:
+            shutil.copyfile(archive, out / archive.name)
+    print(f"Validated and {'kept' if out else 'removed'} unsigned {archive.name} ({args.arch}, macOS 12.0)")
 
 
 if __name__ == "__main__":
