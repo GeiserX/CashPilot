@@ -722,15 +722,21 @@ impl HostCopySweeper {
         Ok(Turn(&self.running))
     }
 
-    /// What earlier runs left for this one. A sweep takes its own and what a
-    /// removal before the install left; that removal takes everything.
+    /// What earlier runs left for this one: all of its own and of a removal
+    /// before the install, and the open work of every other install.
     fn left_for(&self, install_id: &str) -> Result<Option<SweepRecord>, String> {
         let pending = self.pending.lock().map_err(|_| "lock poisoned")?;
         let mut all: Option<SweepRecord> = None;
         for (id, left) in pending.iter() {
-            if install_id == NO_INSTALL || id == NO_INSTALL || id == install_id {
-                all.get_or_insert_default().merge(Some(left.clone()));
+            let mut left = left.clone();
+            if id != NO_INSTALL && id != install_id {
+                // Another record names what was removed there.
+                left.removed.clear();
+                if left.owed.is_empty() && left.late.is_empty() {
+                    continue;
+                }
             }
+            all.get_or_insert_default().merge(Some(left));
         }
         Ok(all)
     }
@@ -991,10 +997,13 @@ impl HostCopySweeper {
                 let attempt = ctx.with_timeout(SWEEP_TIMEOUT);
                 let run = self.sweep_once(&attempt, &id);
                 attempt.cancel();
-                // A run that ended open with no work left is one that read nothing.
-                let read_nothing =
-                    run.is_ok_and(|r| !r.done && r.owed.is_empty() && r.late.is_empty());
-                blind = if read_nothing { blind + 1 } else { 0 };
+                blind = match run {
+                    // A run that ended open with no work left is one that read nothing.
+                    Ok(r) if !r.done && r.owed.is_empty() && r.late.is_empty() => blind + 1,
+                    // Refused, so nothing was tried.
+                    Err(e) if e == ERR_SWEEP_RUNNING => blind,
+                    _ => 0,
+                };
             }
             if ctx.err().is_some() || !wait() {
                 break;
@@ -1005,10 +1014,22 @@ impl HostCopySweeper {
     /// R12: Remove Desktop-managed host copies immediately (before Linux first install).
     /// Matches container_id before calling `remove_slug`, keeps settings, leaves unmanaged copies.
     pub fn remove_host_copies_now(&self, ctx: &Ctx) -> Result<Vec<String>, String> {
-        // No install, no record: what a failed call left is kept here, so the
-        // next call still clears the row of a copy that is already gone.
+        // This call has no record: what a failed one left is kept in memory, so
+        // the next one still clears the row of a copy that is already gone.
         let _turn = self.turn()?;
         let mut rec = self.left_for(NO_INSTALL)?.unwrap_or_default();
+        // The sweep of the install there is now may still owe a row. Its record
+        // stays as it is: the next sweep finds the row gone and closes it.
+        let id = (self.install)();
+        if !id.is_empty()
+            && let Some(sweep) = self.store.get_sweep(&id)?
+        {
+            rec.merge(Some(SweepRecord {
+                owed: sweep.owed,
+                late: sweep.late,
+                ..SweepRecord::default()
+            }));
+        }
         let held = self.lock_slugs(ctx, &rec)?;
         let result = self.cleanup(ctx, &held, &mut rec);
         let run = rec.clone();

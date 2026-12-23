@@ -926,19 +926,22 @@ fn b10_owed_entry_moves_to_the_resolved_engine_once_its_own_reads_clean() {
 /// its own, so a list that waits for its deadline gives the locks back.
 #[test]
 fn r21_each_watched_sweep_has_its_own_deadline() {
-    let deadlines = Arc::new(Mutex::new(Vec::<Instant>::new()));
+    // Set right before each attempt.
+    let started = Arc::new(Mutex::new(Instant::now()));
     let releases = Arc::new(AtomicUsize::new(0));
-    let (seen, freed) = (deadlines.clone(), releases.clone());
+    let (since, freed) = (started.clone(), releases.clone());
     let lists = AtomicUsize::new(0);
     let sweeper = HostCopySweeper::new(
         Box::new(move |ctx| {
             let left = ctx.remaining().ok_or("no deadline: this list never ends")?;
-            assert!(left <= SWEEP_TIMEOUT && left > SWEEP_TIMEOUT - Duration::from_secs(30));
+            // This moment comes after `left` was read, so the sum is never before
+            // the deadline: a pause anywhere cannot fail this.
+            assert!(left <= SWEEP_TIMEOUT);
+            assert!(Instant::now() + left >= *since.lock().unwrap() + SWEEP_TIMEOUT);
             if lists.fetch_add(1, Ordering::SeqCst).is_multiple_of(2) {
                 return Ok(HostScan::default());
             }
             // The list under the locks runs into the deadline.
-            seen.lock().unwrap().push(Instant::now() + left);
             Err("context deadline exceeded".into())
         }),
         Box::new(|_, _, _, _| panic!("nothing to remove")),
@@ -956,12 +959,11 @@ fn r21_each_watched_sweep_has_its_own_deadline() {
     let mut waits = 0;
     sweeper.watch(&Ctx::background(), || {
         waits += 1;
+        // Only makes a deadline taken over from the first attempt stand out.
         std::thread::sleep(Duration::from_millis(20));
+        *started.lock().unwrap() = Instant::now();
         waits < 2
     });
-    let deadlines = deadlines.lock().unwrap();
-    assert_eq!(deadlines.len(), 2);
-    assert!(deadlines[1] - deadlines[0] >= Duration::from_millis(15));
     assert_eq!(releases.load(Ordering::SeqCst), 2);
 }
 
@@ -2365,6 +2367,90 @@ fn b10_the_watch_stops_listing_when_no_engine_can_ever_be_read() {
     };
     store.owe_sweep("owing", &[owed]).unwrap();
     assert_eq!(runs(30), 30, "a row that is owed is tried every time");
+}
+
+/// An attempt of the watch that is refused, because a removal runs, tried
+/// nothing: it neither counts as one that read no engine nor starts the count
+/// again.
+#[test]
+fn b10_a_refused_attempt_does_not_change_the_count_of_the_watch() {
+    let (holds, held) = mpsc::channel::<()>();
+    let (go_tx, go) = mpsc::channel::<()>();
+    let go = Mutex::new(go);
+    let lists = Arc::new(AtomicUsize::new(0));
+    let (count, block) = (lists.clone(), Arc::new(AtomicBool::new(false)));
+    let blocks = block.clone();
+    let sweeper = HostCopySweeper::new(
+        Box::new(move |_| {
+            if blocks.swap(false, Ordering::SeqCst) {
+                holds.send(()).unwrap();
+                go.lock().unwrap().recv().unwrap();
+                return Err("the removal ends here".into());
+            }
+            count.fetch_add(1, Ordering::SeqCst);
+            Ok(skipping(&["unix:///unread"]))
+        }),
+        Box::new(|_, _, _, _| panic!("nothing to remove")),
+        Box::new(|_, _| panic!("nothing to remove")),
+        Arc::new(InMemorySweepStore::default()),
+        Box::new(|_| SweepGate::Closed),
+        Box::new(|| "i".into()),
+    )
+    .with_hold(Box::new(|_, _| Ok(Box::new(|| {}))));
+    std::thread::scope(|s| {
+        let (mut minutes, mut removal) = (0, None);
+        sweeper.watch(&Ctx::background(), || {
+            minutes += 1;
+            if minutes == 9 {
+                // The tenth attempt meets a removal that has the turn.
+                block.store(true, Ordering::SeqCst);
+                let sweeper = &sweeper;
+                removal = Some(s.spawn(move || sweeper.remove_host_copies_now(&Ctx::background())));
+                held.recv().unwrap();
+            } else if let Some(removal) = removal.take() {
+                go_tx.send(()).unwrap();
+                assert!(removal.join().unwrap().is_err());
+            }
+            minutes < 40
+        });
+    });
+    // A run lists three times.
+    assert_eq!(lists.load(Ordering::SeqCst), 3 * 10);
+}
+
+/// A row the sweep of the present install owes, in its record only, is owed to
+/// a removal too: it is not done before the row is gone.
+#[test]
+fn b10_a_removal_is_not_done_while_the_record_of_the_sweep_owes_a_row() {
+    let (world, sweeper) = OneCopy::quiet();
+    assert_eq!(Starts::Sweep.run(&sweeper), Ok(false));
+    assert!(Starts::Removal.run(&sweeper).is_err(), "the row is owed");
+    world.services(Services::Work);
+    assert_eq!(Starts::Removal.run(&sweeper), Ok(true));
+    assert!(!world.row());
+    assert_eq!(Starts::Sweep.run(&sweeper), Ok(true));
+    assert_eq!(Starts::Removal.run(&sweeper), Ok(true));
+}
+
+/// Work the sweep of one install could not write is owed to the sweep of the
+/// next install. What it finished is not claimed by that one.
+#[test]
+fn b10_the_next_install_takes_over_the_unwritten_work_of_the_one_before() {
+    let next = |sweeper: &HostCopySweeper| sweeper.sweep_once(&Ctx::background(), "next").unwrap();
+    let (world, sweeper) = OneCopy::quiet();
+    world.store.set_fail_next_record(true);
+    assert!(Starts::Sweep.run(&sweeper).is_err());
+    assert!(!next(&sweeper).done, "the row is owed");
+    world.services(Services::Work);
+    assert!(next(&sweeper).done && !world.row());
+
+    let (world, sweeper) = OneCopy::quiet();
+    world.services(Services::Work);
+    world.store.set_fail_next_record(true);
+    assert!(Starts::Sweep.run(&sweeper).is_err());
+    assert!(!world.row());
+    let rec = next(&sweeper);
+    assert!(rec.done && rec.removed.is_empty(), "{rec:?}");
 }
 
 /// The engine that removed the copies is the one that installs, also when
