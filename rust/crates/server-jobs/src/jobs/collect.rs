@@ -664,9 +664,11 @@ fn flatline_check_sync(
                 Ok(out)
             });
 
+    let masks = device_masks(&jobs.catalog, None);
     let flat_services = match query_res {
         Ok(list) => list,
-        Err(_) => {
+        Err(err) => {
+            eprintln!("Flatline check failed: {}", masks.redact(&err.to_string()));
             return vec![LiveBellEntry::simple(
                 "flatline",
                 "flatline check",
@@ -676,7 +678,6 @@ fn flatline_check_sync(
     };
 
     let flat_now: BTreeSet<String> = flat_services.iter().map(|(p, _)| p.clone()).collect();
-    let masks = device_masks(&jobs.catalog, None);
     if let Ok(stored_subjects) = jobs.store.with_connection_mut(|conn| {
         let ns = NotificationStore::new(conn, &masks)?;
         ns.alert_subjects("flatline")
@@ -1586,7 +1587,7 @@ async fn run_collect_inner(
         }
         let now = Utc::now();
         let locale = background_locale(&jobs_c);
-        let _ = flatline_check_sync(
+        let flatline_entries = flatline_check_sync(
             &jobs_c,
             &collected_ok,
             &deployments,
@@ -1606,6 +1607,7 @@ async fn run_collect_inner(
                     .fleet
                     .login_cleared_since(&read_gen_post, &a.platform)
         });
+        alerts.extend(flatline_entries);
         jobs_c
             .fleet
             .set_collector_alerts_with_disabled(alerts, &jobs_c.catalog);

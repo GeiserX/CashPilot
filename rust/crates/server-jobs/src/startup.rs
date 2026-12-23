@@ -180,10 +180,14 @@ pub fn warm_collector_alerts(jobs: &ServerJobs) {
                 .entry(alert.subject.clone())
                 .or_insert_with(MissingBellEntry::default);
         }
-        if matches!(alert.kind.as_str(), "collector" | "notice") {
-            let masked = device_masks(&jobs.catalog, Some(&alert.subject)).redact(&alert.message);
+        if matches!(alert.kind.as_str(), "collector" | "notice" | "flatline") {
+            let message = if matches!(alert.kind.as_str(), "collector" | "notice") {
+                device_masks(&jobs.catalog, Some(&alert.subject)).redact(&alert.message)
+            } else {
+                alert.message.clone()
+            };
             let mut entry =
-                LiveBellEntry::simple(alert.kind.clone(), alert.subject.clone(), masked);
+                LiveBellEntry::simple(alert.kind.clone(), alert.subject.clone(), message);
             entry.category = alert.category.clone();
             restored_entries.push(entry);
         }

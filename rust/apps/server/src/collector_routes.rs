@@ -515,7 +515,7 @@ async fn get_collector_alerts(
                 }));
                 continue;
             }
-            if !matches!(kind, "collector" | "notice") {
+            if !matches!(kind, "collector" | "notice" | "flatline") {
                 continue;
             }
             if kind == "collector" && disabled_slugs.contains(entry.platform.as_str()) {
@@ -575,7 +575,7 @@ async fn get_collector_alerts(
 
     for entry in &bell.alerts {
         if use_live
-            && matches!(entry.kind.as_str(), "collector" | "notice")
+            && matches!(entry.kind.as_str(), "collector" | "notice" | "flatline")
             && entry.platform != "collection"
         {
             continue;

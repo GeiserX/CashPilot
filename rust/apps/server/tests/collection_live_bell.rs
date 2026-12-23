@@ -881,3 +881,223 @@ async fn warm_collector_alerts_masks_legacy_notice_for_viewer_and_owner_sessions
         );
     }
 }
+
+#[tokio::test]
+async fn flatline_live_bell_survives_push_refusal_100_rows_check_failure_and_clears_on_growth() {
+    use std::sync::Mutex;
+
+    let dir = tempfile::tempdir().unwrap();
+    let balance = Arc::new(Mutex::new(5.0_f64));
+    let bal_c = balance.clone();
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let fake_provider = Router::new().route(
+        "/api/app_user/get_balance",
+        get(move || {
+            let b = *bal_c.lock().unwrap();
+            async move { Json(json!({"data": {"balance": b}})) }
+        }),
+    );
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, fake_provider).await;
+    });
+
+    // Closed local port so push delivery is refused and deletes the flatline DB row.
+    let closed_port = {
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        l.local_addr().unwrap().port()
+    };
+
+    let overrides = EndpointOverrides::new().with_base("traffmonetizer", format!("http://{addr}"));
+    let (store, jobs, app, admin_key) = build_live_app(dir.path(), overrides.clone());
+    let jobs = jobs.with_notify(
+        cashpilot_server_jobs::NotifyConfig::default()
+            .with_webhook(format!("http://127.0.0.1:{closed_port}/hook")),
+    );
+
+    store
+        .save_deployment("traffmonetizer", "external", "{}")
+        .unwrap();
+    store
+        .set_config("traffmonetizer_token", "live-token-123")
+        .unwrap();
+
+    // Seed 12 days of flat readings (balance = 5.0 every day) with matching account_id
+    // and backdate deployed_at so traffmonetizer is past the grace window and flatlined.
+    let today = chrono::Utc::now().date_naive();
+    let d15 = today - chrono::Duration::days(15);
+    run_collect(&jobs, None).await;
+    let (source, account_id): (String, String) = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT source, account_id FROM earnings WHERE platform = 'traffmonetizer' LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+        })
+        .unwrap();
+    store
+        .with_connection(|c| {
+            c.execute(
+                "UPDATE deployments SET deployed_at = ?1, status = 'external' WHERE slug = 'traffmonetizer'",
+                rusqlite::params![format!("{d15}T00:00:00+00:00")],
+            )?;
+            for days_ago in 1..=12 {
+                let d = today - chrono::Duration::days(days_ago);
+                c.execute(
+                    "INSERT INTO earnings (platform, source, account_id, date, balance, currency)
+                     VALUES ('traffmonetizer', ?1, ?2, ?3, 5.0, 'USD')",
+                    rusqlite::params![source, account_id, d.to_string()],
+                )?;
+            }
+            Ok::<(), rusqlite::Error>(())
+        })
+        .unwrap();
+
+    let get_alerts = |router: Router| {
+        let key = admin_key.clone();
+        async move {
+            let resp = router
+                .oneshot(
+                    Request::builder()
+                        .method(Method::GET)
+                        .uri("/api/collector-alerts")
+                        .header(header::AUTHORIZATION, format!("Bearer {key}"))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+            let body: Value = serde_json::from_slice(
+                &axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+                    .await
+                    .unwrap(),
+            )
+            .unwrap();
+            body["alerts"].as_array().unwrap().clone()
+        }
+    };
+
+    // (a) Push refused: DB row is deleted on failed push, but the live bell MUST still show flatline.
+    run_collect(&jobs, None).await;
+    jobs.fleet.drain_pushes(Duration::from_secs(3)).await;
+    let db_flatline_rows: i64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM alerts WHERE kind = 'flatline' AND subject = 'traffmonetizer'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        db_flatline_rows, 0,
+        "refused push should delete the flatline row for retry"
+    );
+    let alerts_a = get_alerts(app.clone()).await;
+    assert!(
+        alerts_a
+            .iter()
+            .any(|a| a["kind"] == "flatline" && a["platform"] == "traffmonetizer"),
+        "flatline must stay in live bell after push refusal: {alerts_a:?}"
+    );
+
+    // (b) 100+ newer alert rows: flatline still appears in live bell.
+    store
+        .with_connection(|c| {
+            for i in 0..110 {
+                c.execute(
+                    "INSERT INTO alerts (kind, subject, message, created_at)
+                     VALUES ('worker', ?1, 'offline', datetime('now', '+1 minute'))",
+                    rusqlite::params![format!("w-{i}")],
+                )?;
+            }
+            Ok::<(), rusqlite::Error>(())
+        })
+        .unwrap();
+    run_collect(&jobs, None).await;
+    jobs.fleet.drain_pushes(Duration::from_secs(3)).await;
+    let alerts_b = get_alerts(app.clone()).await;
+    assert!(
+        alerts_b
+            .iter()
+            .any(|a| a["kind"] == "flatline" && a["platform"] == "traffmonetizer"),
+        "flatline must stay in live bell with >100 newer alert rows: {alerts_b:?}"
+    );
+
+    // (c) Flatline check itself fails: live bell shows "The flatline check itself failed".
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT OR IGNORE INTO source_accounts (platform, source, account_id)
+                 VALUES ('broken_flatline', 'server', 'bad')",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO earnings (platform, source, account_id, date, balance, currency)
+                 VALUES ('broken_flatline', 'server', 'bad', ?1, 'not-a-number', 'USD')",
+                rusqlite::params![today.to_string()],
+            )
+        })
+        .unwrap();
+    run_collect(&jobs, None).await;
+    let alerts_c = get_alerts(app.clone()).await;
+    assert!(
+        alerts_c.iter().any(|a| {
+            a["kind"] == "flatline"
+                && a["platform"] == "flatline check"
+                && a["error"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("The flatline check itself failed")
+        }),
+        "flatline check failure must appear in live bell: {alerts_c:?}"
+    );
+
+    // (d) Growth removes the flatline entry from the live bell.
+    store
+        .with_connection(|c| {
+            c.execute(
+                "DELETE FROM earnings WHERE platform = 'broken_flatline'",
+                [],
+            )
+        })
+        .unwrap();
+    *balance.lock().unwrap() = 6.5;
+    run_collect(&jobs, None).await;
+    let alerts_d = get_alerts(app.clone()).await;
+    assert!(
+        !alerts_d.iter().any(|a| a["kind"] == "flatline"),
+        "growth must remove flatline entry from live bell: {alerts_d:?}"
+    );
+
+    // (e) After a restart, stored flatline row is shown until the first run replaces it.
+    store
+        .with_connection(|c| {
+            c.execute("DELETE FROM alerts", [])?;
+            c.execute(
+                "INSERT INTO alerts (kind, subject, message, created_at)
+                 VALUES ('flatline', 'traffmonetizer', 'Traffmonetizer has been flat', datetime('now'))",
+                [],
+            )
+        })
+        .unwrap();
+    drop((store, jobs, app));
+    let (_store2, jobs2, app2, _) = build_live_app(dir.path(), overrides);
+    cashpilot_server_jobs::startup::warm_collector_alerts(&jobs2);
+    let alerts_before_run = get_alerts(app2.clone()).await;
+    assert!(
+        alerts_before_run
+            .iter()
+            .any(|a| a["kind"] == "flatline" && a["platform"] == "traffmonetizer"),
+        "stored flatline row must appear after restart before first run: {alerts_before_run:?}"
+    );
+    run_collect(&jobs2, None).await;
+    let alerts_after_run = get_alerts(app2.clone()).await;
+    assert!(
+        !alerts_after_run.iter().any(|a| a["kind"] == "flatline"),
+        "first run after restart must replace stored flatline row: {alerts_after_run:?}"
+    );
+}

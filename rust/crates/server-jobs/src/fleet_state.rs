@@ -525,7 +525,7 @@ impl FleetHealthState {
         g.collector_alerts = alerts
             .into_iter()
             .filter(|a| {
-                matches!(a.kind.as_str(), "collector" | "notice" | "")
+                matches!(a.kind.as_str(), "collector" | "notice" | "flatline" | "")
                     && !(disabled.contains_key(&a.platform)
                         && matches!(a.kind.as_str(), "collector" | ""))
             })
