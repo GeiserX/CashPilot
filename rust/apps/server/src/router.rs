@@ -124,6 +124,51 @@ async fn not_implemented() -> impl IntoResponse {
     )
 }
 
+/// Mirror 3.x `app/main.py:_validation_error_handler` (lines 4237-4247): strip `input` and `ctx`
+/// from 422 validation answers under prefixes that carry secrets, and replace the env key in
+/// `loc` under `/api/deploy/` with `<environment key>`.
+async fn sanitize_secret_prefix_422(
+    req: axum::extract::Request,
+    next: middleware::Next,
+) -> axum::response::Response {
+    let path = req.uri().path().to_owned();
+    let is_secret_prefix = path.starts_with("/api/proxies")
+        || path.starts_with("/api/deploy/")
+        || path.starts_with("/api/workers/")
+        || path.starts_with("/api/services/");
+    let resp = next.run(req).await;
+    if !is_secret_prefix || resp.status() != StatusCode::UNPROCESSABLE_ENTITY {
+        return resp;
+    }
+    let (parts, body) = resp.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, 1024 * 1024).await else {
+        return axum::response::Response::from_parts(parts, axum::body::Body::empty());
+    };
+    let Ok(mut val) = serde_json::from_slice::<Value>(&bytes) else {
+        return axum::response::Response::from_parts(parts, axum::body::Body::from(bytes));
+    };
+    if let Some(items) = val.get_mut("detail").and_then(Value::as_array_mut) {
+        let is_deploy = path.starts_with("/api/deploy/");
+        for item in items {
+            if let Some(obj) = item.as_object_mut() {
+                obj.remove("input");
+                obj.remove("ctx");
+                if is_deploy
+                    && let Some(loc) = obj.get_mut("loc").and_then(Value::as_array_mut)
+                    && loc.len() > 2
+                    && loc[0] == "body"
+                    && loc[1] == "env"
+                {
+                    loc[2] = json!("<environment key>");
+                }
+            }
+        }
+    }
+    let mut out = (StatusCode::UNPROCESSABLE_ENTITY, Json(val)).into_response();
+    *out.extensions_mut() = parts.extensions;
+    out
+}
+
 /// Build `payout_api::Context` from the static `Catalog` so every real service resolves
 /// (never 404s due to an empty context).
 fn catalog_payout_services() -> BTreeMap<String, cashpilot_payout_api::Service> {
@@ -478,6 +523,7 @@ pub fn build_routers_with_clients(
     let mut authenticated_ui = primary
         .layer(middleware::from_fn(store_bridge::inject_verified_callers))
         .layer(middleware::from_fn(crate::worker_routes::validate))
+        .layer(middleware::from_fn(sanitize_secret_prefix_422))
         .layer(middleware::from_fn_with_state(
             auth.clone(),
             enforce_server_auth,

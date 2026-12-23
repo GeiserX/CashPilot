@@ -1390,7 +1390,7 @@ async fn invalid_model_fields_are_reported_before_the_worker_call() {
         .await,
         (
             StatusCode::UNPROCESSABLE_ENTITY,
-            json!({"detail":[{"type":"dict_type","loc":["body","expected_containers"],"msg":"Input should be a valid dictionary","input":1}]})
+            json!({"detail":[{"type":"dict_type","loc":["body","expected_containers"],"msg":"Input should be a valid dictionary"}]})
         )
     );
     assert_eq!(
@@ -1403,7 +1403,7 @@ async fn invalid_model_fields_are_reported_before_the_worker_call() {
         .await,
         (
             StatusCode::UNPROCESSABLE_ENTITY,
-            json!({"detail":[{"type":"model_attributes_type","loc":["body"],"msg":"Input should be a valid dictionary or object to extract fields from","input":null}]})
+            json!({"detail":[{"type":"model_attributes_type","loc":["body"],"msg":"Input should be a valid dictionary or object to extract fields from"}]})
         )
     );
     seen.empty();
@@ -2169,4 +2169,48 @@ async fn proxy_patch_accepts_3x_numeric_spellings() {
     .await;
     assert_eq!(st, StatusCode::OK, "cap_threshold_pct 5_0: {body}");
     assert_eq!(body["cap"]["threshold_pct"], json!(50));
+}
+
+#[tokio::test]
+async fn validation_422_strips_input_and_ctx_on_secret_prefixes() {
+    // Expected shapes recorded from real 3.x app/main.py:_validation_error_handler.
+    let (env, _seen) = setup().await;
+    let marker = "SECRET_MARKER_VALUE_98765";
+
+    for (method, path, payload) in [
+        (Method::POST, "/api/workers/abc/isolation-check", Value::Null),
+        (
+            Method::GET,
+            "/api/services/sia-hostd/producer-state?worker_id=abc",
+            Value::Null,
+        ),
+        (
+            Method::POST,
+            "/api/proxies/1/test?worker_id=abc",
+            Value::Null,
+        ),
+        (
+            Method::POST,
+            "/api/services/sia-hostd/wallet-seed/reveal",
+            json!({"step_up_password": [marker]}),
+        ),
+    ] {
+        let (st, body) = call(&env, method.clone(), path, payload).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{method} {path}: {body}");
+        let text = body.to_string();
+        assert!(
+            !text.contains(marker),
+            "{method} {path} must never echo marker secret: {text}"
+        );
+        for item in body["detail"].as_array().unwrap() {
+            assert!(
+                item.get("input").is_none(),
+                "{method} {path} must strip input: {body}"
+            );
+            assert!(
+                item.get("ctx").is_none(),
+                "{method} {path} must strip ctx: {body}"
+            );
+        }
+    }
 }
