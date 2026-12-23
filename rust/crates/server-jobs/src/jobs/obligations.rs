@@ -610,10 +610,18 @@ pub async fn run_obligations_at(jobs: &ServerJobs, now: DateTime<Utc>) -> Outcom
                 store.with_connection_mut(
                     |conn| -> Result<(), cashpilot_notification_store::Error> {
                         let ns = NotificationStore::new(conn, &masks)?;
+                        let mut first_err: Option<cashpilot_notification_store::Error> = None;
                         for id in ids {
-                            ns.delete_alert(id)?;
+                            if let Err(err) = ns.delete_alert(id)
+                                && first_err.is_none()
+                            {
+                                first_err = Some(err);
+                            }
                         }
-                        Ok(())
+                        match first_err {
+                            Some(err) => Err(err),
+                            None => Ok(()),
+                        }
                     },
                 )
             })
