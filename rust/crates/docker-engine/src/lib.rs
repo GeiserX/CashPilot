@@ -63,7 +63,7 @@ use cashpilot_desktop_app::{
     HeldSlug, RemovalPlan, RemoveOptions, RuntimeStatus, StartGate, StopNote,
 };
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
@@ -114,6 +114,13 @@ impl DockerEngine {
         let endpoint = hex::encode(endpoint);
         self.holds.untold.set_dir(dir.join("stops").join(&endpoint));
         self.holds.policy.set_dir(dir.join(endpoint));
+    }
+
+    /// The IDs of the containers that [`ContainerRuntime::settle_direct`] stopped without the
+    /// fence's guard knowing. Read anew at each call, so it also has those of an earlier run of
+    /// the app. An error when they cannot be read: any container may be one then.
+    pub fn open_stops(&self) -> Result<BTreeSet<String>, String> {
+        self.holds.open_stops()
     }
 
     /// Change how a check period polls (tests).
@@ -5481,6 +5488,60 @@ mod tests {
         assert!(!engine.holds.is_empty());
         engine.holds.told(id);
         assert!(engine.holds.is_empty());
+    }
+
+    /// Who asks which stops are open gets the notes of an earlier run of the app too, before
+    /// any pass. A folder that is not there has none, and one that cannot be read is an error.
+    #[tokio::test]
+    async fn open_stops_are_known_without_a_pass() {
+        let (engine, state, direct, dir) = hold_mock(&[(SIA, "running", "no")]).await;
+        assert_eq!(engine.open_stops(), Ok(BTreeSet::new()), "no folder yet");
+        settle(&engine, &state, &direct, true, true).await.unwrap();
+        let open = Ok(BTreeSet::from(["id-0".to_owned()]));
+        assert_eq!(engine.open_stops(), open);
+        let later = later_start(&engine, &dir);
+        assert_eq!(later.open_stops(), open, "after a start of the app");
+        settle(&later, &state, &direct, true, false).await.unwrap();
+        assert_eq!(later.open_stops(), Ok(BTreeSet::new()), "the guard knows");
+
+        // One that is in memory only.
+        let id = "no such folder/id-0";
+        later.holds.note_untold(id);
+        assert_eq!(later.open_stops(), Ok(BTreeSet::from([id.to_owned()])));
+
+        let endpoint = hex::encode(Sha256::digest(engine.endpoint.given.as_bytes()));
+        let folder = dir.path().join("stops").join(endpoint);
+        std::fs::remove_dir(&folder).unwrap();
+        std::fs::write(&folder, b"").unwrap();
+        assert!(later.open_stops().is_err(), "it cannot be read");
+
+        let unset = DockerEngine::with_endpoint(engine.endpoint.clone(), engine.env.clone());
+        assert_eq!(unset.open_stops(), Ok(BTreeSet::new()), "no folder set");
+    }
+
+    /// The hold stopped it and could tell nobody. The user then stops it again, which cannot be
+    /// recorded either and takes back its own word to the guard: the note of the hold stays.
+    #[tokio::test]
+    async fn a_failed_stop_by_hand_keeps_the_note_of_the_hold() {
+        let (engine, state, direct, _dir) = hold_mock(&[(SIA, "running", "no")]).await;
+        settle(&engine, &state, &direct, true, true).await.unwrap();
+        let told = Mutex::new(Vec::new());
+        let mark_stopped = |_: &str, stopped: bool| {
+            told.lock().unwrap().push(stopped);
+            Err("disk full".to_owned())
+        };
+        let note = StopNote {
+            gated: true,
+            mark_stopped: &mark_stopped,
+        };
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let cancel = CancellationToken::new();
+        let done = engine.stop(&held, "sia-hostd", 1, 1, note, cancel).await;
+        assert!(done.is_err(), "{done:?}");
+        assert_eq!(*told.lock().unwrap(), [true, false]);
+        let open = BTreeSet::from(["id-0".to_owned()]);
+        assert_eq!(engine.open_stops(), Ok(open));
     }
 
     /// The user starts it by hand: that stop is over, and nobody is told of it any more.

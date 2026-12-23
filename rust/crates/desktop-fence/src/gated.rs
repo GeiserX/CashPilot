@@ -128,6 +128,14 @@ fn read_file(path: Option<&Path>) -> Result<BTreeSet<String>, String> {
     }
 }
 
+/// The containers that were stopped on purpose.
+pub struct Stops {
+    /// By name, from the [`StopRecord`].
+    names: BTreeSet<String>,
+    /// By ID, from [`Docker::open_stops`].
+    ids: BTreeSet<String>,
+}
+
 /// Go `containerLabel`: the first name without Docker's leading slash.
 pub fn container_label(c: &Summary) -> String {
     let n = first_name(&c.names);
@@ -226,8 +234,16 @@ impl<D: Docker> GatedStarts<D> {
         self.refused.lock().unwrap().remove(name);
     }
 
+    /// What may not be started now. An error means nothing may be. The notes first: who settles
+    /// one writes the record before the note goes.
+    fn stops(&self) -> Result<Stops, String> {
+        let ids = self.docker.open_stops()?;
+        let names = self.stopped.read()?;
+        Ok(Stops { names, ids })
+    }
+
     /// Go `waitsForFence` (fence_gated_start.go:202-221).
-    pub fn waits_for_fence(&self, c: &Summary, stopped: &BTreeSet<String>) -> bool {
+    fn waits_for_fence(&self, c: &Summary, stopped: &Stops) -> bool {
         if !is_gated(&c.labels, |s| (self.gated_slug)(s)) {
             return false;
         }
@@ -235,7 +251,7 @@ impl<D: Docker> GatedStarts<D> {
             return false;
         }
         let label = container_label(c);
-        if stopped.contains(&label) {
+        if stopped.names.contains(&label) || stopped.ids.contains(&c.id) {
             return false;
         }
         if set_aside_base(&label, &c.labels).1 {
@@ -251,7 +267,7 @@ impl<D: Docker> GatedStarts<D> {
             .list_desktop(false)
             .await
             .map_err(|e| e.to_string())?;
-        let stopped = self.stopped.read()?;
+        let stopped = self.stops()?;
         Ok(items
             .into_iter()
             .filter(|c| self.waits_for_fence(c, &stopped))
@@ -306,8 +322,7 @@ impl<D: Docker> GatedStarts<D> {
             .await
             .map_err(|e| format!("{}: {e}", ts("go.runtime.fence.listGatedFailed", &[])))?;
         let stopped = self
-            .stopped
-            .read()
+            .stops()
             .map_err(|e| format!("{}: {e}", ts("go.runtime.fence.readStoppedFailed", &[])))?;
         let mut failed = Vec::new();
         let mut refused = BTreeSet::new();
@@ -347,8 +362,8 @@ impl<D: Docker> GatedStarts<D> {
         }
     }
 
-    /// Go `startWaiting` (fence_gated_start.go:380-404): the stop record and the
-    /// node read again under the service's lock, which `held` proves, whether it is
+    /// Go `startWaiting` (fence_gated_start.go:380-404): the node and then what was
+    /// stopped read again under the service's lock, which `held` proves, whether it is
     /// on the filtered network `net`, and whether the service may run from this computer's own IP.
     pub async fn start_waiting(
         &self,
@@ -359,13 +374,13 @@ impl<D: Docker> GatedStarts<D> {
     ) -> Result<(), StartWaiting> {
         held.verify(slug)
             .map_err(|e| StartWaiting::Failed(e.to_string()))?;
-        let stopped = self.stopped.read().map_err(StartWaiting::Failed)?;
         let items = bounded(self.docker.list_desktop(false))
             .await
             .map_err(|e| StartWaiting::Failed(e.to_string()))?;
         let Some(c) = items.iter().find(|c| c.id == id) else {
             return Err(StartWaiting::NotWaiting);
         };
+        let stopped = self.stops().map_err(StartWaiting::Failed)?;
         if !self.waits_for_fence(c, &stopped) {
             return Err(StartWaiting::NotWaiting);
         }
@@ -667,6 +682,48 @@ mod tests {
         assert!(!g.stopped.read().unwrap().contains(NODE));
         g.start_gated(NET).await.unwrap();
         assert_eq!(state(&d), "running");
+    }
+
+    // The hold stopped the node, and neither that nor a second stop by the user could be
+    // recorded. The user's stop takes back only its own word: the note of the hold still counts.
+    #[tokio::test]
+    async fn a_noted_stop_counts_after_a_failed_stop_by_the_user() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = FakeDocker::default();
+        d.add(node("exited"));
+        let g = gated(&d, Some(dir.path().join("later").join("stopped")));
+        applied(&g);
+        g.stopped.mark(NODE, true).unwrap_err();
+        d.open_stops.lock().unwrap().insert("myst".into());
+        g.stopped.mark(NODE, true).unwrap_err();
+        g.stopped.mark(NODE, false).unwrap();
+        assert!(g.stopped.read().unwrap().is_empty());
+        assert!(!g.guard().await);
+        g.start_gated(NET).await.unwrap();
+        assert_eq!(d.starts(), 0);
+    }
+
+    // What was stopped is read after the node, right before the start: a stop, or a note that
+    // cannot be read, that comes while Docker is asked counts too.
+    #[tokio::test]
+    async fn a_stop_noted_while_docker_is_asked_counts() {
+        let d = FakeDocker::default();
+        d.add(node("exited"));
+        let g = gated(&d, None);
+        let (h, _release) = g.slugs.try_lock("mysterium").unwrap();
+        let noted = d.clone();
+        d.before_call("GET /containers/json", move || {
+            noted.open_stops.lock().unwrap().insert("myst".into());
+            Box::pin(async {})
+        });
+        let start = || g.start_waiting(&h, "mysterium", "myst", NET);
+        assert_eq!(start().await, Err(StartWaiting::NotWaiting));
+        d.fail_call("open stops", "access denied");
+        assert_eq!(
+            start().await,
+            Err(StartWaiting::Failed("access denied".into()))
+        );
+        assert_eq!(d.starts(), 0);
     }
 
     // Go TestAStartTheDaemonRefusesIsNamed, TestTheGuardDoesNotRetryARefusedStart and

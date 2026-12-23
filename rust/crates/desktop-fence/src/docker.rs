@@ -7,7 +7,7 @@
 use cashpilot_desktop_app::BoxFuture;
 pub use cashpilot_desktop_app::DirectStart;
 use cashpilot_desktop_native::i18n::ts;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 /// Go runtime.go:38-41.
@@ -102,6 +102,10 @@ pub trait Docker: DirectStart {
         force: bool,
         volumes: bool,
     ) -> BoxFuture<'a, Result<(), DockerError>>;
+    /// The IDs of the containers that were stopped on purpose while the guard could not be told,
+    /// also in an earlier run of the app. Read anew at each call, because the answer is for the
+    /// start that follows. An error: any container may be one, so none is started.
+    fn open_stops(&self) -> Result<BTreeSet<String>, String>;
 }
 
 /// Go `containerName`.
@@ -279,6 +283,8 @@ pub mod fake {
         pub fail: Arc<Mutex<BTreeMap<String, String>>>,
         /// Why no service may run from this computer's own IP.
         pub no_direct: Arc<Mutex<Option<String>>>,
+        /// The answer of `open_stops`, unless the call `open stops` fails.
+        pub open_stops: Arc<Mutex<BTreeSet<String>>>,
         hooks: Arc<Mutex<BTreeMap<String, Hook>>>,
     }
 
@@ -371,6 +377,12 @@ pub mod fake {
     }
 
     impl Docker for FakeDocker {
+        fn open_stops(&self) -> Result<BTreeSet<String>, String> {
+            match self.fail.lock().unwrap().get("open stops") {
+                Some(why) => Err(why.clone()),
+                None => Ok(self.open_stops.lock().unwrap().clone()),
+            }
+        }
         fn list_desktop(
             &self,
             exited_only: bool,

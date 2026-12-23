@@ -811,6 +811,52 @@ async fn nothing_starts_from_this_ip_after_a_reboot_when_that_is_not_allowed() {
     }
 }
 
+/// The hold stopped a gated earner and could not tell the guard, and the app starts anew: the
+/// stop record is empty, and the first pass of the hold does nothing. The note alone keeps it
+/// down, in every round and also when another deploy applies the filter. Only the container with
+/// that ID is meant, and when the notes cannot be read, none starts and the status says why.
+#[tokio::test(start_paused = true)]
+async fn a_noted_stop_keeps_a_gated_earner_down_without_a_pass_of_the_hold() {
+    for (note, unread, starts) in [
+        ("node", false, 0),
+        ("", true, 0),
+        ("another", false, 1),
+        ("", false, 1),
+    ] {
+        let case = format!("{note:?}, unread {unread}");
+        let (f, io) = fixture("exited");
+        let f = Arc::new(f);
+        if !note.is_empty() {
+            io.docker.open_stops.lock().unwrap().insert(note.into());
+        }
+        if unread {
+            io.docker.fail_call("open stops", "access denied");
+        }
+        let jobs = Jobs::new(&f);
+        let cancel = CancellationToken::new();
+        let task = tokio::spawn({
+            let (f, jobs, cancel) = (f.clone(), jobs.clone(), cancel.clone());
+            async move { run_fence(&*f, jobs, cancel).await }
+        });
+        tokio::time::sleep(Duration::from_secs(11 * 60)).await;
+        f.reconcile(CancellationToken::new()).await.unwrap();
+        assert_eq!(io.docker.starts(), starts, "{case}");
+        let status = f.snapshot();
+        assert_eq!(status.state, "applied", "{case}");
+        assert_eq!(status.error.contains("access denied"), unread, "{case}");
+        assert!(f.gated.stopped.read().unwrap().is_empty(), "{case}");
+
+        // The note is settled, and nothing else says that it was stopped.
+        io.docker.open_stops.lock().unwrap().clear();
+        io.docker.fail.lock().unwrap().clear();
+        tokio::time::sleep(FENCE_RECHECK).await;
+        assert_eq!(io.docker.starts(), 1, "{case}");
+        assert_eq!(f.snapshot().error, "", "{case}");
+        cancel.cancel();
+        task.await.unwrap();
+    }
+}
+
 /// The decision is asked at the start itself: one that changes after the pass began counts.
 #[tokio::test]
 async fn the_direct_route_is_checked_right_before_each_start() {

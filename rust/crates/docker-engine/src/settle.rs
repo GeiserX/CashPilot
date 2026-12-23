@@ -237,10 +237,16 @@ impl HoldMarks {
         let _ = self.untold.clear(id);
     }
 
+    /// The containers that are stopped without the guard knowing.
+    pub(crate) fn open_stops(&self) -> Result<BTreeSet<String>, String> {
+        let mut open = self.untold.all()?;
+        open.extend(self.unsaved.all()?);
+        Ok(open)
+    }
+
     pub(crate) fn all(&self) -> Result<BTreeSet<String>, ContainerError> {
         let mut all = self.policy.all().map_err(ContainerError::Failed)?;
-        all.extend(self.untold.all().map_err(ContainerError::Failed)?);
-        all.extend(self.unsaved.all().map_err(ContainerError::Failed)?);
+        all.extend(self.open_stops().map_err(ContainerError::Failed)?);
         Ok(all)
     }
 
