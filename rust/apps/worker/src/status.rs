@@ -617,6 +617,35 @@ fn held_entries(state: &WorkerState, container_name: &str, entry: &mut Map<Strin
     }
 }
 
+enum CachedImage {
+    Found(Value),
+    Failed,
+}
+
+async fn fetch_cached_image<'a>(
+    state: &WorkerState,
+    cache: &'a mut HashMap<String, CachedImage>,
+    image_id: &str,
+) -> Result<Option<&'a Value>, DockerError> {
+    if !cache.contains_key(image_id) {
+        match state.docker.inspect_image(image_id).await {
+            Ok(val) => {
+                cache.insert(image_id.to_owned(), CachedImage::Found(val));
+            }
+            Err(err) if is_docker_read_failure(&err) => {
+                return Err(err);
+            }
+            Err(_) => {
+                cache.insert(image_id.to_owned(), CachedImage::Failed);
+            }
+        }
+    }
+    Ok(match cache.get(image_id) {
+        Some(CachedImage::Found(v)) => Some(v),
+        _ => None,
+    })
+}
+
 /// Collect full 3.x-equivalent container status for the heartbeat (`orchestrator.get_status`).
 /// Returns `(containers, containers_listed)`.
 pub async fn collect_heartbeat_containers(state: &Arc<WorkerState>) -> (Vec<Value>, bool) {
@@ -649,7 +678,7 @@ pub async fn collect_heartbeat_containers(state: &Arc<WorkerState>) -> (Vec<Valu
     }
 
     let mut listed = true;
-    let mut image_cache: HashMap<String, Option<Value>> = HashMap::new();
+    let mut image_cache: HashMap<String, CachedImage> = HashMap::new();
 
     // Inspect each labeled container to get Created ISO date, HostConfig.Runtime, State, Mounts, Config.Env.
     let mut inspected_labeled: Vec<(Value, String)> = Vec::new();
@@ -702,11 +731,13 @@ pub async fn collect_heartbeat_containers(state: &Arc<WorkerState>) -> (Vec<Valu
             .unwrap_or("unknown");
         let img_id = inspected.get("Image").and_then(Value::as_str).unwrap_or("");
         let img_info = if !img_id.is_empty() {
-            if !image_cache.contains_key(img_id) {
-                let fetched = state.docker.inspect_image(img_id).await.ok();
-                image_cache.insert(img_id.to_owned(), fetched);
+            match fetch_cached_image(state, &mut image_cache, img_id).await {
+                Ok(info) => info,
+                Err(err) => {
+                    state.record_listing_result::<()>(&Err(err));
+                    return (Vec::new(), false);
+                }
             }
-            image_cache.get(img_id).and_then(|o| o.as_ref())
         } else {
             None
         };
@@ -797,11 +828,14 @@ pub async fn collect_heartbeat_containers(state: &Arc<WorkerState>) -> (Vec<Valu
             let list_img = c.get("Image").and_then(Value::as_str).unwrap_or("");
             let list_img_id = c.get("ImageID").and_then(Value::as_str).unwrap_or("");
             let maybe_catalog = if !list_img_id.is_empty() {
-                if !image_cache.contains_key(list_img_id) {
-                    let fetched = state.docker.inspect_image(list_img_id).await.ok();
-                    image_cache.insert(list_img_id.to_owned(), fetched);
-                }
-                match image_cache.get(list_img_id).and_then(|o| o.as_ref()) {
+                let fetched = match fetch_cached_image(state, &mut image_cache, list_img_id).await {
+                    Ok(info) => info,
+                    Err(err) => {
+                        state.record_listing_result::<()>(&Err(err));
+                        return (Vec::new(), false);
+                    }
+                };
+                match fetched {
                     Some(img) => {
                         let mut names = String::new();
                         for key in ["RepoTags", "RepoDigests"] {
@@ -844,12 +878,19 @@ pub async fn collect_heartbeat_containers(state: &Arc<WorkerState>) -> (Vec<Valu
                 continue;
             }
             let img_id = inspected.get("Image").and_then(Value::as_str).unwrap_or("");
+            let mut img_failed = false;
             let img_info = if !img_id.is_empty() {
-                if !image_cache.contains_key(img_id) {
-                    let fetched = state.docker.inspect_image(img_id).await.ok();
-                    image_cache.insert(img_id.to_owned(), fetched);
+                match fetch_cached_image(state, &mut image_cache, img_id).await {
+                    Ok(Some(info)) => Some(info),
+                    Ok(None) => {
+                        img_failed = true;
+                        None
+                    }
+                    Err(err) => {
+                        state.record_listing_result::<()>(&Err(err));
+                        return (Vec::new(), false);
+                    }
                 }
-                image_cache.get(img_id).and_then(|o| o.as_ref())
             } else {
                 None
             };
@@ -865,6 +906,8 @@ pub async fn collect_heartbeat_containers(state: &Arc<WorkerState>) -> (Vec<Valu
             if let Some(slug) = slug {
                 seen_ids.insert(id);
                 matched.push((inspected, slug, image_name));
+            } else if img_failed {
+                listed = false;
             }
         }
 
