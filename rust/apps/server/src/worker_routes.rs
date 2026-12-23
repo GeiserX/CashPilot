@@ -168,9 +168,11 @@ fn object(bytes: &Bytes, lang: &str) -> Result<Value, ApiError> {
 pub(crate) enum Field {
     RequiredInteger(&'static str),
     RequiredString(&'static str),
+    NonNullString(&'static str),
     Strings(&'static str),
     String(&'static str),
     StringMap(&'static str),
+    Object(&'static str),
     Bool(&'static str),
 }
 
@@ -359,6 +361,22 @@ pub(crate) fn model(bytes: &Bytes, required: bool, fields: &[Field]) -> Result<V
                     "string_type",
                     json!(["body", k]),
                     "Input should be a valid string",
+                    &body[k],
+                );
+            }
+            Field::NonNullString(k) if body.get(k).is_some() && !body[k].is_string() => {
+                push(
+                    "string_type",
+                    json!(["body", k]),
+                    "Input should be a valid string",
+                    &body[k],
+                );
+            }
+            Field::Object(k) if body.get(k).is_some() && !body[k].is_object() => {
+                push(
+                    "dict_type",
+                    json!(["body", k]),
+                    "Input should be a valid dictionary",
                     &body[k],
                 );
             }

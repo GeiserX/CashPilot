@@ -876,3 +876,140 @@ async fn action_and_compose_query_and_path_validation_matches_3x() {
         );
     }
 }
+
+#[tokio::test]
+async fn worker_command_and_whitespace_body_validation_matches_3x() {
+    // Expected responses recorded from real 3.x FastAPI TestClient against
+    // POST /api/workers/1/command, /api/proxies/1/copies, and
+    // /api/services/honeygain/wallet-seed/reveal.
+    let env = setup_server();
+
+    let send_raw = |path: &str, cookie: Option<&str>, raw: &'static [u8]| {
+        let app = env.app.clone();
+        let path = path.to_owned();
+        let cookie = cookie.map(str::to_owned);
+        async move {
+            let mut req = Request::builder()
+                .method(Method::POST)
+                .uri(&path)
+                .header(header::HOST, "localhost:8080")
+                .header(header::ORIGIN, "http://localhost:8080")
+                .header(header::CONTENT_TYPE, "application/json");
+            if let Some(c) = cookie {
+                req = req.header(header::COOKIE, c);
+            }
+            let resp = app
+                .oneshot(req.body(Body::from(raw)).unwrap())
+                .await
+                .unwrap();
+            let status = resp.status();
+            let bytes = to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+            let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+            (status, body)
+        }
+    };
+
+    let owner = Some(env.owner_cookie.as_str());
+    let cases: &[(&str, Option<&str>, &'static [u8], StatusCode, Option<Value>)] = &[
+        (
+            "empty",
+            owner,
+            b"",
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some(json!({"detail":[{"type":"missing","loc":["body"],"msg":"Field required"}]})),
+        ),
+        (
+            "spaces",
+            owner,
+            b"  ",
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some(json!({"detail":[{"type":"json_invalid","loc":["body",2],"msg":"JSON decode error"}]})),
+        ),
+        (
+            "null",
+            owner,
+            b"null",
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some(json!({"detail":[{"type":"model_attributes_type","loc":["body"],"msg":"Input should be a valid dictionary or object to extract fields from"}]})),
+        ),
+        (
+            "list",
+            owner,
+            b"[]",
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some(json!({"detail":[{"type":"model_attributes_type","loc":["body"],"msg":"Input should be a valid dictionary or object to extract fields from"}]})),
+        ),
+        (
+            "empty_obj",
+            owner,
+            b"{}",
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some(json!({"detail":[{"type":"missing","loc":["body","command"],"msg":"Field required"}]})),
+        ),
+        (
+            "cmd_int",
+            owner,
+            br#"{"command":1}"#,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some(json!({"detail":[{"type":"string_type","loc":["body","command"],"msg":"Input should be a valid string"}]})),
+        ),
+        (
+            "spec_list",
+            owner,
+            br#"{"command":"start","spec":[]}"#,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some(json!({"detail":[{"type":"dict_type","loc":["body","spec"],"msg":"Input should be a valid dictionary"}]})),
+        ),
+        (
+            "bad_json",
+            owner,
+            b"{bad",
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some(json!({"detail":[{"type":"json_invalid","loc":["body",1],"msg":"JSON decode error"}]})),
+        ),
+        (
+            "lax_bool_null_pw",
+            owner,
+            br#"{"command":"start","slug":"honeygain","allow_shared_identity":"yes","step_up_password":null}"#,
+            StatusCode::NOT_FOUND,
+            None,
+        ),
+        (
+            "anon_empty_obj",
+            None,
+            b"{}",
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some(json!({"detail":[{"type":"missing","loc":["body","command"],"msg":"Field required"}]})),
+        ),
+    ];
+
+    for &(label, cookie, payload, expected_status, ref expected_body) in cases {
+        let (st, body) = send_raw("/api/workers/1/command", cookie, payload).await;
+        assert_eq!(st, expected_status, "case {label}: {body}");
+        if let Some(exp) = expected_body {
+            assert_eq!(&body, exp, "case {label}");
+        }
+    }
+
+    // Whitespace-only body is json_invalid (not missing) on required worker_routes::model routes.
+    for path in [
+        "/api/proxies/1/copies",
+        "/api/services/honeygain/wallet-seed/reveal",
+    ] {
+        let (st, body) = send_raw(path, owner, b"  ").await;
+        assert_eq!(
+            st,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{path} spaces: {body}"
+        );
+        assert_eq!(
+            body["detail"][0]["type"], "json_invalid",
+            "{path} spaces: {body}"
+        );
+        assert_eq!(
+            body["detail"][0]["loc"],
+            json!(["body", 2]),
+            "{path} spaces: {body}"
+        );
+    }
+}

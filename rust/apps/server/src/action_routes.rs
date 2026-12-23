@@ -3187,15 +3187,11 @@ async fn deploy_locked(
 // POST /api/workers/{worker_id}/command (`app/main.py:17349-17460`)
 // ---------------------------------------------------------------------------
 
-#[derive(Deserialize)]
 struct WorkerCommandBody {
     command: String,
-    #[serde(default)]
     slug: String,
-    #[serde(default)]
     spec: Value,
     step_up_password: Option<String>,
-    #[serde(default)]
     allow_shared_identity: bool,
 }
 
@@ -3212,28 +3208,50 @@ async fn api_worker_command(
         Ok(id) => id,
         Err(resp) => return resp,
     };
-    let body: WorkerCommandBody = match serde_json::from_slice(&bytes) {
-        Ok(b) => b,
-        Err(_) => {
-            return crate::s6a_support::validation(vec![crate::s6a_support::issue(
-                json!(["body"]),
-                if bytes.trim_ascii().is_empty() {
-                    "missing"
-                } else {
-                    "json_invalid"
-                },
-                if bytes.trim_ascii().is_empty() {
-                    "Field required"
-                } else {
-                    "JSON decode error"
-                },
-                None,
-            )]);
+    let parsed = match crate::worker_routes::model(
+        &bytes,
+        true,
+        &[
+            crate::worker_routes::Field::RequiredString("command"),
+            crate::worker_routes::Field::NonNullString("slug"),
+            crate::worker_routes::Field::Object("spec"),
+            crate::worker_routes::Field::Bool("allow_shared_identity"),
+            crate::worker_routes::Field::String("step_up_password"),
+        ],
+    ) {
+        Ok(v) => v,
+        Err(mut err) => {
+            if let Some(items) = err.detail.as_array_mut() {
+                for item in items {
+                    if let Some(obj) = item.as_object_mut() {
+                        obj.remove("input");
+                        obj.remove("ctx");
+                    }
+                }
+            }
+            return err.into_response();
         }
     };
     if deferred.is_some() {
         return StatusCode::OK.into_response();
     }
+    let body = WorkerCommandBody {
+        command: parsed["command"].as_str().unwrap_or_default().to_owned(),
+        slug: parsed
+            .get("slug")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        spec: parsed.get("spec").cloned().unwrap_or_else(|| json!({})),
+        step_up_password: parsed
+            .get("step_up_password")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        allow_shared_identity: parsed
+            .get("allow_shared_identity")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+    };
     crate::detached::spawn(api_worker_command_inner(
         ip,
         state,
