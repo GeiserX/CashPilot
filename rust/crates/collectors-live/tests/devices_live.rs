@@ -161,3 +161,139 @@ async fn grass_401_with_text_body_is_auth() {
     let out = collect_one("grass", &cfg, Context::default(), None, &client, &overrides).await;
     assert_eq!(out.error_kind, Some(ErrorKind::Auth), "{out:?}");
 }
+
+#[tokio::test]
+async fn idlepay_plain_400_is_not_an_auth_error() {
+    let client = HttpClient::default();
+    let cfg = BTreeMap::from([
+        ("idlepay_email".into(), "a@b.com".into()),
+        ("idlepay_password".into(), "pw".into()),
+    ]);
+
+    let login_page = || async {
+        (
+            StatusCode::OK,
+            [(axum::http::header::SET_COOKIE, "ipaycsrf=tok123; Path=/")],
+            "ok",
+        )
+    };
+
+    // 1. Plain HTTP 400 at sign-in must NOT be ErrorKind::Auth.
+    let router = Router::new().route("/auth/login", get(login_page)).route(
+        "/api/auth/login",
+        post(|| async {
+            (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"message": "bad payload"})),
+            )
+        }),
+    );
+    let base = spawn_mock(router).await;
+    let overrides = EndpointOverrides::new().with_base("idlepay", &base);
+    let out = collect_one(
+        "idlepay",
+        &cfg,
+        Context::default(),
+        None,
+        &client,
+        &overrides,
+    )
+    .await;
+    assert_ne!(
+        out.error_kind,
+        Some(ErrorKind::Auth),
+        "plain 400 at sign-in must not be classified as Auth: {out:?}"
+    );
+
+    // 2. Verification 400 at sign-in -> ErrorKind::Shape with reassuring message.
+    let router = Router::new().route("/auth/login", get(login_page)).route(
+        "/api/auth/login",
+        post(|| async {
+            (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"message": "Verification required"})),
+            )
+        }),
+    );
+    let base = spawn_mock(router).await;
+    let overrides = EndpointOverrides::new().with_base("idlepay", &base);
+    let out = collect_one(
+        "idlepay",
+        &cfg,
+        Context::default(),
+        None,
+        &client,
+        &overrides,
+    )
+    .await;
+    assert_eq!(out.error_kind, Some(ErrorKind::Shape), "{out:?}");
+    assert!(
+        out.error
+            .contains("Your email and password are not the problem"),
+        "verification message must reassure user: {}",
+        out.error
+    );
+
+    // 3. HTTP 403 at sign-in -> ErrorKind::Shape.
+    let router = Router::new().route("/auth/login", get(login_page)).route(
+        "/api/auth/login",
+        post(|| async { (StatusCode::FORBIDDEN, "blocked") }),
+    );
+    let base = spawn_mock(router).await;
+    let overrides = EndpointOverrides::new().with_base("idlepay", &base);
+    let out = collect_one(
+        "idlepay",
+        &cfg,
+        Context::default(),
+        None,
+        &client,
+        &overrides,
+    )
+    .await;
+    assert_eq!(out.error_kind, Some(ErrorKind::Shape), "{out:?}");
+
+    // 4. HTTP 401 or 403 on /api/overview -> ErrorKind::Shape (never Auth).
+    for status in [StatusCode::UNAUTHORIZED, StatusCode::FORBIDDEN] {
+        let router = Router::new()
+            .route("/auth/login", get(login_page))
+            .route(
+                "/api/auth/login",
+                post(|| async { (StatusCode::OK, Json(json!({"ok": true}))) }),
+            )
+            .route("/api/overview", get(move || async move { (status, "no") }));
+        let base = spawn_mock(router).await;
+        let overrides = EndpointOverrides::new().with_base("idlepay", &base);
+        let out = collect_one(
+            "idlepay",
+            &cfg,
+            Context::default(),
+            None,
+            &client,
+            &overrides,
+        )
+        .await;
+        assert_eq!(
+            out.error_kind,
+            Some(ErrorKind::Shape),
+            "overview {status} must be Shape: {out:?}"
+        );
+    }
+
+    // 5. Only HTTP 401 at sign-in -> ErrorKind::Auth.
+    let router = Router::new().route("/auth/login", get(login_page)).route(
+        "/api/auth/login",
+        post(|| async { (StatusCode::UNAUTHORIZED, "bad creds") }),
+    );
+    let base = spawn_mock(router).await;
+    let overrides = EndpointOverrides::new().with_base("idlepay", &base);
+    let out = collect_one(
+        "idlepay",
+        &cfg,
+        Context::default(),
+        None,
+        &client,
+        &overrides,
+    )
+    .await;
+    assert_eq!(out.error_kind, Some(ErrorKind::Auth), "{out:?}");
+}
