@@ -37,6 +37,7 @@ pub const IMPLEMENTED_JOBS: &[Job] = &[
     Job::PrivacyPurge,
     Job::DbVacuum,
     Job::ImageUpdates,
+    Job::RestoreSweep,
 ];
 
 /// Startup steps faithfully ported from 3.x and executed before the scheduler starts.
@@ -47,6 +48,7 @@ pub const IMPLEMENTED_STARTUP_STEPS: &[StartupStep] = &[
     StartupStep::RestoreLocale,
     StartupStep::TrackConfiguredServices,
     StartupStep::SetupIfNoUsers,
+    StartupStep::RestoreSweep,
 ];
 
 /// Shared live runtime health & state updated by startup steps and implemented jobs.
@@ -70,6 +72,9 @@ pub struct RuntimeHealth {
 pub type ImageTick =
     Arc<dyn Fn() -> std::pin::Pin<Box<dyn Future<Output = Outcome> + Send>> + Send + Sync>;
 
+/// The server binds the live restore-upload sweep once the HTTP router is constructed.
+pub type RestoreSweepHook = Arc<dyn Fn() + Send + Sync>;
+
 /// Real `Jobs` implementation wired to `ServerStore`, live HTTP collectors, and `RuntimeHealth`.
 #[derive(Clone)]
 pub struct ServerJobs {
@@ -81,6 +86,7 @@ pub struct ServerJobs {
     pub health: Arc<Mutex<RuntimeHealth>>,
     pub rates: LiveRates,
     pub image_tick: Arc<std::sync::OnceLock<ImageTick>>,
+    pub restore_sweep: Arc<std::sync::OnceLock<RestoreSweepHook>>,
 }
 
 /// The service catalog compiled into the binary (`cashpilot-bundled-assets`),
@@ -113,6 +119,7 @@ impl ServerJobs {
             health: Arc::new(Mutex::new(health)),
             rates: LiveRates::with_provider(client, overrides),
             image_tick: Default::default(),
+            restore_sweep: Default::default(),
         }
     }
 
