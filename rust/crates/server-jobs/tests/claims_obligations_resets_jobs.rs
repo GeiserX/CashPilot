@@ -3354,29 +3354,64 @@ async fn tax_reminder_skips_when_config_cannot_be_read() {
 }
 
 #[tokio::test]
-async fn claims_tick_reports_failed_when_state_write_fails() {
+async fn claims_tick_reports_failed_when_state_read_fails() {
+    use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+
     let dir = tempfile::tempdir().unwrap();
     let (store, jobs) = open_jobs(dir.path());
     store
-        .with_connection(|c| -> rusqlite::Result<()> {
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO deployments (slug, container_id, status) VALUES ('mysterium', 'cid-myst', 'running')",
+                [],
+            )
+        })
+        .unwrap();
+    store
+        .set_config("mysterium_email", "my@example.com")
+        .unwrap();
+    store.set_config("mysterium_password", "pw").unwrap();
+    let cfg = store.get_all_config().unwrap();
+    let fp_my = login_fingerprint("mysterium", &cfg).unwrap();
+    store
+        .with_connection(|c| {
             c.execute(
                 "INSERT INTO claim_state (slug, auto_enabled, enabled_at, login_fp)
-                 VALUES ('mysterium', 1, '2026-01-01T00:00:00Z', 'fp-1')",
-                [],
-            )?;
-            c.execute_batch(
-                "CREATE TRIGGER refuse_claim_state_update BEFORE UPDATE ON claim_state
-                 BEGIN SELECT RAISE(ABORT, 'synthetic claim_state write error'); END;",
-            )?;
-            Ok(())
+                 VALUES ('mysterium', 1, '2026-01-01T00:00:00Z', ?1)",
+                [&fp_my],
+            )
         })
         .unwrap();
 
+    // Allow the initial `claim_state` read inside `list_eligible_items`, then deny the per-item
+    // `load_state_row_conn` read so `had_error = true` is set inside the loop.
+    let claim_state_reads = Arc::new(AtomicUsize::new(0));
+    let reads_bg = claim_state_reads.clone();
+    store.with_connection(|c| {
+        c.authorizer(Some(move |ctx: AuthContext<'_>| {
+            if matches!(
+                ctx.action,
+                AuthAction::Read {
+                    table_name: "claim_state",
+                    column_name: "slug",
+                }
+            ) && reads_bg.fetch_add(1, Ordering::SeqCst) >= 1
+            {
+                Authorization::Deny
+            } else {
+                Authorization::Allow
+            }
+        }));
+    });
+
     let outcome = cashpilot_server_jobs::jobs::claims_tick::run_claims_tick(&jobs).await;
+    store.with_connection(|c| {
+        c.authorizer(None::<fn(AuthContext<'_>) -> Authorization>);
+    });
     assert_eq!(
         outcome,
         Outcome::Failed,
-        "claims tick must return Outcome::Failed when claim_state update fails"
+        "claims tick must return Outcome::Failed when reading claim_state fails for an item"
     );
 }
 
