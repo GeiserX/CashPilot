@@ -158,6 +158,9 @@ pub struct ContainerDetails {
     pub labels: BTreeMap<String, String>,
     pub networks: Vec<String>,
     pub mounts: Vec<MountSpec>,
+    /// Its last start as the engine writes it, empty when it did not say.
+    #[serde(default)]
+    pub started_at: String,
 }
 
 /// Per-container live resource statistics for usage sampling (D02, D03).
@@ -544,6 +547,11 @@ impl StartGate<'_> {
     /// Ask for `slug` now. The answer holds for the start that follows at once, on the same
     /// connection: after any wait, ask again.
     pub fn check(&self, slug: &str) -> Result<(), ContainerError> {
+        // This reads the store and a file, and can wait for them. So the filter, which is
+        // known without a wait, comes last.
+        self.direct
+            .direct_start_allowed(slug, self.leaving)
+            .map_err(ContainerError::Refused)?;
         if let Some(net) = self.fence_network
             && (net.id.is_empty() || net.fence.filtered_network().as_deref() != Some(net.id))
         {
@@ -552,9 +560,7 @@ impl StartGate<'_> {
                 message: "it runs only behind the LAN fence, but the network that it starts on is not filtered now. Try again".to_owned(),
             }));
         }
-        self.direct
-            .direct_start_allowed(slug, self.leaving)
-            .map_err(ContainerError::Refused)
+        Ok(())
     }
 
     /// The gate for the container a deploy replaces: the user agreed to a new container
@@ -606,6 +612,8 @@ pub struct StopNote<'a> {
     pub gated: bool,
     /// See [`DirectHold::mark_stopped`].
     pub mark_stopped: &'a MarkStopped<'a>,
+    /// The ID of the container to stop. Without one it is the one that has the name.
+    pub container: Option<&'a str>,
 }
 
 pub type MarkStopped<'a> = dyn Fn(&str, bool) -> Result<bool, String> + Send + Sync + 'a;
@@ -1002,6 +1010,7 @@ mod fake {
         /// Containers that a pass cannot settle.
         unsettled: BTreeSet<String>,
         undescribed: Vec<String>,
+        stop_wants: Vec<Option<String>>,
         fail_stops: bool,
     }
 
@@ -1163,6 +1172,11 @@ mod fake {
         }
 
         /// The engine refuses to change the restart policy of these services.
+        /// `container` of each [`StopNote`] so far.
+        pub fn stop_wants(&self) -> Vec<Option<String>> {
+            self.inner.lock().unwrap().stop_wants.clone()
+        }
+
         /// What [`ContainerRuntime::direct_slugs`] names as not described.
         pub fn set_undescribed(&self, left: &[&str]) {
             self.inner.lock().unwrap().undescribed = left.iter().map(|s| (*s).to_owned()).collect();
@@ -1342,6 +1356,7 @@ mod fake {
                     labels: spec.labels.clone(),
                     networks: spec.network.clone().into_iter().collect(),
                     mounts: spec.mounts.clone(),
+                    started_at: "at the deploy".to_owned(),
                 };
                 st.containers.insert(key.clone(), info.clone());
                 st.details.insert(key, details);
@@ -1670,6 +1685,7 @@ mod fake {
                     false
                 };
                 st.calls.push(format!("stop:{slug}:{inst}"));
+                st.stop_wants.push(note.container.map(str::to_owned));
                 if st.fail_stops {
                     if noted {
                         let _ = (note.mark_stopped)(&name, false);

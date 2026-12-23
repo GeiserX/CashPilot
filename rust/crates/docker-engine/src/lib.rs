@@ -19,7 +19,7 @@ pub use api::{
     LABEL_INSTANCE, LABEL_MANAGED, LABEL_MEM_LIMIT_HINT, LABEL_MEM_RESERVATION_HINT,
     LABEL_OOM_SCORE_ADJ_HINT, LABEL_PROXY, LABEL_ROLE, LABEL_RUNTIME, LABEL_RUNTIME_HINT,
     LABEL_SERVICE, LABEL_VERSION, PIDS_LIMIT_ENV, ROLE_TUNNEL, SET_ASIDE_SUFFIX, boots_init_system,
-    brings_own_init, check_desktop_owned, check_pull_stream_errors, check_started, container_name,
+    brings_own_init, check_desktop_owned, check_pull_stream_errors, container_name,
     demux_docker_logs, effective_pids_limit, is_desktop_container, is_other_cashpilot_container,
     is_proxied, log_tail, normalize_instance, other_owner, parse_memory_bytes,
 };
@@ -777,6 +777,8 @@ mod tests {
         once_closed: Option<fn(&mut MockDaemonState)>,
         /// The daemon's message for a start or restart it answers with 404.
         start_missing: Option<String>,
+        /// The daemon's status and message for a stop.
+        stop_fails: Option<(u16, String)>,
         /// Each network connect: the network in the path, and the body.
         connects: Vec<(String, Value)>,
         /// The next answer to a GET whose path contains this is over the 32 MiB limit (once).
@@ -1223,6 +1225,10 @@ mod tests {
                     .trim_start_matches("/containers/")
                     .trim_end_matches("/stop");
                 let mut g = st.lock().unwrap();
+                if let Some((status, message)) = g.stop_fails.clone() {
+                    let status = StatusCode::from_u16(status).unwrap();
+                    return json_resp(status, json!({ "message": message }));
+                }
                 for (name, c) in g.containers.iter_mut() {
                     if name == target || c["Id"] == target {
                         // Docker keeps in mind that somebody stopped a container that was up.
@@ -4618,6 +4624,7 @@ mod tests {
     const QUIET: StopNote<'static> = StopNote {
         gated: false,
         mark_stopped: &|_, _| Err("nobody asked".to_owned()),
+        container: None,
     };
 
     /// A daemon with the old container of `sia-hostd` running, and a decision that allows
@@ -5250,6 +5257,7 @@ mod tests {
             let note = StopNote {
                 gated: by_service,
                 mark_stopped: &mark_stopped,
+                container: None,
             };
             let locker = SlugLocker::new();
             let (held, _g) = locker.try_lock("sia-hostd").unwrap();
@@ -5285,6 +5293,7 @@ mod tests {
         let note = StopNote {
             gated: true,
             mark_stopped: &mark_stopped,
+            container: None,
         };
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
@@ -5364,24 +5373,28 @@ mod tests {
         }
     }
 
-    /// Docker answers 404 for a container that is gone and for a network that is gone.
+    /// Docker answers 404 for a container that is gone and for a network that is gone. For one
+    /// that runs only behind the fence, the answer says what helps, at a create too.
     #[tokio::test]
     async fn a_missing_container_and_a_missing_network_are_told_apart() {
+        let fence = filter(Some(NET));
         for what in ["start", "restart"] {
             let (engine, state, direct, _dir) = direct_mock("exited").await;
-            state.lock().unwrap().start_missing = Some("No such container: old-1".into());
-            let err = by_hand(&engine, what, 1, direct.gate()).await.unwrap_err();
+            {
+                let mut g = state.lock().unwrap();
+                attach_old(&mut g, json!({ FENCE_NETWORK: { "NetworkID": NET } }));
+                g.start_missing = Some("No such container: old-1".into());
+            }
+            let gate = || on_filtered(&direct, &fence);
+            let err = by_hand(&engine, what, 1, gate()).await.unwrap_err();
             assert!(matches!(err, ContainerError::NotFound(_)), "{err}");
             let text = err.to_string();
             assert!(text.contains("it was replaced, try again"), "{text}");
-            assert_eq!(
-                requests_with(&state, &format!("/{what}")),
-                1,
-                "no second try"
-            );
+            let sent = requests_with(&state, &format!("/{what}"));
+            assert_eq!(sent, 1, "no second try");
 
             state.lock().unwrap().start_missing = Some("network net-old not found".into());
-            let err = by_hand(&engine, what, 1, direct.gate()).await.unwrap_err();
+            let err = by_hand(&engine, what, 1, gate()).await.unwrap_err();
             assert!(
                 matches!(&err, ContainerError::Refused(e) if e.code == NOT_ON_NETWORK),
                 "{err}"
@@ -5391,6 +5404,151 @@ mod tests {
                 text.contains("network net-old not found. Deploy it again"),
                 "{text}"
             );
+        }
+        let (engine, state, direct, _dir) = direct_mock("exited").await;
+        state.lock().unwrap().create_error = Some("network net-1 not found".into());
+        let err = deploy_gated(&engine, &gated_spec(), on_filtered(&direct, &fence))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("network net-1 not found. Deploy it again"),
+            "{err}"
+        );
+    }
+
+    /// For any other service the answer is Docker's own, with the name that the user knows and
+    /// never an ID.
+    #[tokio::test]
+    async fn an_ordinary_action_fails_with_what_docker_said() {
+        for (says, missing, kind) in [
+            ("No such container: ID", true, "NotFound"),
+            ("network net-old not found", true, "NotFound"),
+            ("the disk of ID is full", false, "Failed"),
+        ] {
+            for what in ["start", "stop", "restart", "deploy"] {
+                let (engine, state, direct, _dir) = direct_mock("exited").await;
+                let id = if what == "deploy" {
+                    "cid-0001"
+                } else {
+                    "old-1"
+                };
+                {
+                    let message = Some(says.replace("ID", id));
+                    let mut g = state.lock().unwrap();
+                    match (what, missing) {
+                        ("stop", _) => {
+                            g.stop_fails = message.map(|m| (if missing { 404 } else { 500 }, m));
+                        }
+                        (_, true) => g.start_missing = message,
+                        (_, false) => g.start_error = message,
+                    }
+                }
+                let done = if what == "deploy" {
+                    deploy_gated(&engine, &direct_spec(1), direct.gate())
+                        .await
+                        .map(drop)
+                } else {
+                    by_hand(&engine, what, 1, direct.gate()).await
+                };
+                let err = done.unwrap_err();
+                let case = format!("{what}, {says}: {err:?}");
+                assert!(format!("{err:?}").starts_with(kind), "{case}");
+                let verb = if what == "deploy" { "start" } else { what };
+                let said = says.replace("ID", SIA);
+                let want = if missing {
+                    format!("{verb} {SIA}: {said}")
+                } else {
+                    format!("{verb} {SIA} failed (500 Internal Server Error): {said}")
+                };
+                let text = err.to_string();
+                assert!(text.contains(&want), "{case}");
+                assert!(!text.contains(id), "{case}");
+                assert!(!text.contains("Deploy it again"), "{case}");
+            }
+        }
+    }
+
+    /// The route and the setting can wait for the store. A filter that goes during that wait
+    /// stops the start all the same.
+    #[tokio::test]
+    async fn the_filter_is_asked_last() {
+        struct Slow(Arc<FakeLanFence>);
+        impl cashpilot_desktop_app::DirectStart for Slow {
+            fn direct_start_allowed(
+                &self,
+                _: &str,
+                _: Option<i64>,
+            ) -> Result<(), cashpilot_desktop_app::RouteError> {
+                self.0.set_status(FenceStatus::default());
+                Ok(())
+            }
+        }
+        for what in ["start", "restart"] {
+            let (engine, state, direct, _dir) = direct_mock("exited").await;
+            attach_old(
+                &mut state.lock().unwrap(),
+                json!({ FENCE_NETWORK: { "NetworkID": NET } }),
+            );
+            let fence = filter(Some(NET));
+            let slow = Slow(Arc::clone(&fence));
+            let gate = StartGate {
+                direct: &slow,
+                ..on_filtered(&direct, &fence)
+            };
+            let err = by_hand(&engine, what, 1, gate).await.unwrap_err();
+            assert!(err.to_string().contains("is not filtered now"), "{err}");
+            assert_eq!(requests_with(&state, &format!("/{what}")), 0);
+        }
+    }
+
+    /// The look at a checked build shows the network too. A new container that is on another
+    /// one never starts, and the old one is back.
+    #[tokio::test]
+    async fn a_checked_build_on_another_network_never_starts() {
+        for moved in [false, true] {
+            let (engine, state, direct, _dir) = direct_mock("exited").await;
+            {
+                let mut g = state.lock().unwrap();
+                g.image_id = Some("sha256:new".to_owned());
+                g.once = Some((
+                    "/cid-0001/json".into(),
+                    Box::new(move |g| {
+                        if moved {
+                            let new = g.containers.get_mut(SIA).unwrap();
+                            new["Networks"] = json!({ FENCE_NETWORK: { "NetworkID": "net-old" } });
+                        }
+                    }),
+                ));
+            }
+            let mut spec = gated_spec();
+            spec.expect_image = Some("sha256:new".to_owned());
+            let fence = filter(Some(NET));
+            let done = deploy_gated(&engine, &spec, on_filtered(&direct, &fence)).await;
+            assert_eq!(done.is_err(), moved, "{done:?}");
+            let starts = requests_with(&state, "/cid-0001/start");
+            assert_eq!(starts, usize::from(!moved));
+            if moved {
+                assert_only_the_old_one(&state, "exited");
+            }
+        }
+    }
+
+    /// A stop for one container does not stop another one that has its name by now.
+    #[tokio::test]
+    async fn a_stop_by_id_leaves_a_newer_container_alone() {
+        for (id, stops) in [("old-1", 1), ("gone-1", 0)] {
+            let (engine, state, _direct, _dir) = direct_mock("running").await;
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+            let note = StopNote {
+                container: Some(id),
+                ..QUIET
+            };
+            let cancel = CancellationToken::new();
+            let done = engine.stop(&held, "sia-hostd", 1, 1, note, cancel).await;
+            assert_eq!(done.is_ok(), stops == 1, "{id}: {done:?}");
+            assert_eq!(requests_with(&state, "/stop"), stops, "{id}");
         }
     }
 
@@ -5780,6 +5938,7 @@ mod tests {
         let note = StopNote {
             gated: true,
             mark_stopped: &mark_stopped,
+            container: None,
         };
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();

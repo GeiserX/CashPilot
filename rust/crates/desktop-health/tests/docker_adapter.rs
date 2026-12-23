@@ -60,6 +60,8 @@ struct MockHealthDocker {
 struct TestRestartPolicy {
     /// The ID of the network with the filter, which a copy marked for it must be on.
     filtered: Mutex<Option<String>>,
+    /// What the filtered network is after the next answer about the direct start.
+    moves_to: Mutex<Option<String>>,
     direct_err: Mutex<Option<String>>,
     proxied_err: Mutex<Option<String>>,
     asked: Mutex<usize>,
@@ -69,6 +71,7 @@ impl TestRestartPolicy {
     fn allow_all() -> Self {
         Self {
             filtered: Mutex::new(None),
+            moves_to: Mutex::new(None),
             direct_err: Mutex::new(None),
             proxied_err: Mutex::new(None),
             asked: Mutex::new(0),
@@ -79,6 +82,9 @@ impl TestRestartPolicy {
 impl DirectStart for TestRestartPolicy {
     fn direct_start_allowed(&self, _: &str, _: Option<i64>) -> Result<(), RouteError> {
         *self.asked.lock().unwrap() += 1;
+        if let Some(id) = self.moves_to.lock().unwrap().take() {
+            *self.filtered.lock().unwrap() = Some(id);
+        }
         match self.direct_err.lock().unwrap().clone() {
             Some(message) => Err(RouteError {
                 code: "proxied_only",
@@ -1048,7 +1054,7 @@ async fn a_filtered_copy_is_restarted_only_on_the_filtered_network() {
     let policy = Arc::new(TestRestartPolicy::allow_all());
     *policy.filtered.lock().unwrap() = Some("net-a".to_owned());
     let adapter = DockerHealthAdapter::new(engine, Arc::new(SlugLocker::new()), None, None)
-        .with_policy(policy as Arc<dyn RestartPolicy>);
+        .with_policy(Arc::clone(&policy) as Arc<dyn RestartPolicy>);
     let listed_at = UNIX_EPOCH + Duration::from_secs(1_797_789_600);
     state.lock().unwrap().labels = [("cashpilot.fence-gated".to_owned(), "true".to_owned())].into();
     let fenced = "cashpilot-fenced";
@@ -1074,6 +1080,18 @@ async fn a_filtered_copy_is_restarted_only_on_the_filtered_network() {
         let restarts = state.lock().unwrap().restarted.len();
         assert_eq!(restarts, usize::from(allowed), "{networks:?}");
     }
+    // The filter goes to another network while the other question waits for its answer.
+    {
+        let mut g = state.lock().unwrap();
+        g.restarted.clear();
+        g.networks = vec![(fenced.to_owned(), "net-a".to_owned())];
+    }
+    *policy.moves_to.lock().unwrap() = Some("net-b".to_owned());
+    let done = adapter
+        .restart_stuck("proxybase", listed_at, "stuck", CancellationToken::new())
+        .await;
+    assert_eq!(done, Err("not on the filtered network".to_owned()));
+    assert!(state.lock().unwrap().restarted.is_empty());
     handle.abort();
 }
 

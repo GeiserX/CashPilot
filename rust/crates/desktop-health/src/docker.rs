@@ -17,8 +17,8 @@ use cashpilot_catalog::Catalog;
 use cashpilot_desktop_app::{BoxFuture, DesktopApp, DirectStart, RouteError, SlugLocker};
 use cashpilot_docker_engine::{
     DockerEngine, EndpointTarget, EngineSession, LABEL_INSTANCE, LABEL_PROXY, LABEL_ROLE,
-    LABEL_SERVICE, ROLE_TUNNEL, check_started, container_name, demux_docker_logs,
-    is_desktop_container, is_proxied, log_tail, normalize_instance,
+    LABEL_SERVICE, ROLE_TUNNEL, container_name, demux_docker_logs, is_desktop_container,
+    is_proxied, log_tail, normalize_instance,
 };
 use chrono::{DateTime, Datelike};
 use http::Method;
@@ -621,7 +621,10 @@ impl DockerHealthAdapter {
             return Err(why);
         }
         let resp = sent.map_err(|e| e.to_string())?;
-        check_started(&resp, &format!("restart {name}")).map_err(|e| e.to_string())
+        if !resp.status.is_success() {
+            return Err(format!("docker restart {name} returned {}", resp.status));
+        }
+        Ok(())
     }
 
     /// Restart copy `instance` of `slug`; `false` when there is nothing to restart. The policy
@@ -678,14 +681,15 @@ impl DockerHealthAdapter {
         }
         let labels = labels.unwrap_or_default();
         let allowed = || {
+            // The filter last: it is known without a wait, and this one can wait.
+            self.policy
+                .direct_start_allowed(slug, None)
+                .map_err(|e| e.to_string())?;
             self.policy.behind_its_filter(&DirectCopy {
                 slug,
                 labels: &labels,
                 networks: &networks,
-            })?;
-            self.policy
-                .direct_start_allowed(slug, None)
-                .map_err(|e| e.to_string())
+            })
         };
         Self::restart_id(session, &now.id, &name, grace, cancel, &allowed).await?;
         Ok(true)

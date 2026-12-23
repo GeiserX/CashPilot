@@ -1221,6 +1221,7 @@ async fn engine_traits_async_fakes_and_cancellation() {
             StopNote {
                 gated: false,
                 mark_stopped: &|_, _| Ok(false),
+                container: None,
             },
             cancel.clone(),
         )

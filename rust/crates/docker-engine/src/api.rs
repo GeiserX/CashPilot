@@ -601,6 +601,8 @@ pub(crate) struct ApiInspectState {
     pub(crate) running: Option<bool>,
     #[serde(default, rename = "Restarting")]
     pub(crate) restarting: bool,
+    #[serde(default, rename = "StartedAt")]
+    started_at: String,
     /// Why its last start failed.
     #[serde(default, rename = "Error")]
     error: String,
@@ -812,6 +814,7 @@ pub async fn inspect_container(
         },
         networks: raw.network_settings.networks.into_keys().collect(),
         mounts,
+        started_at: raw.state.started_at,
     })
 }
 
@@ -1191,19 +1194,45 @@ async fn inspect_image_config(
     ))
 }
 
-/// [`check_status`] for a start or restart by ID. A container that is gone was replaced: what
-/// holds its name now is another one. A network that is gone needs a new deploy.
-pub fn check_started(resp: &HttpResponse, op: &str) -> Result<(), ContainerError> {
-    match check_status(resp, op) {
-        Err(ContainerError::NotFound(why)) if why.contains("No such container") => Err(
-            ContainerError::NotFound(format!("{op}: it was replaced, try again")),
+/// [`check_status`] for a request by ID, told by the name that the user knows. `gated`: see
+/// [`needs_a_deploy`].
+fn check_by_name(
+    resp: &HttpResponse,
+    what: &str,
+    id: &str,
+    name: &str,
+    gated: bool,
+) -> Result<(), ContainerError> {
+    let done = check_status(resp, &format!("{what} {name}")).map_err(|e| by_name(e, id, name));
+    match done {
+        Err(ContainerError::NotFound(why)) if gated && why.contains("No such container") => Err(
+            ContainerError::NotFound(format!("{what} {name}: it was replaced, try again")),
         ),
-        Err(ContainerError::NotFound(why) | ContainerError::Failed(why))
+        Err(e) if gated => Err(needs_a_deploy(e)),
+        done => done,
+    }
+}
+
+fn by_name(err: ContainerError, id: &str, name: &str) -> ContainerError {
+    let named = |why: String| why.replace(id, name);
+    match err {
+        ContainerError::NotFound(why) => ContainerError::NotFound(named(why)),
+        ContainerError::Conflict(why) => ContainerError::Conflict(named(why)),
+        ContainerError::Failed(why) => ContainerError::Failed(named(why)),
+        err => err,
+    }
+}
+
+/// A container that runs only behind the LAN fence is for one network, by its ID. When that
+/// one is gone, only a new deploy puts it on the network that is filtered now.
+fn needs_a_deploy(err: ContainerError) -> ContainerError {
+    match err {
+        ContainerError::NotFound(why) | ContainerError::Failed(why)
             if why.contains("network ") && why.contains(" not found") =>
         {
-            Err(not_on_network(format!("{why}. Deploy it again")))
+            not_on_network(format!("{why}. Deploy it again"))
         }
-        done => done,
+        err => err,
     }
 }
 
@@ -2335,7 +2364,13 @@ async fn replace_container(
             .await
             .map_err(map_transport_err)
             .inspect_err(|_| answer_lost = true)?;
-        check_status(&create_resp, &format!("create {name}"))?;
+        check_status(&create_resp, &format!("create {name}")).map_err(|e| {
+            if fence_id.is_some() {
+                needs_a_deploy(e)
+            } else {
+                e
+            }
+        })?;
         #[derive(Deserialize)]
         struct CreateResp {
             #[serde(rename = "Id")]
@@ -2443,11 +2478,17 @@ async fn replace_container(
                 .await);
             }
         };
-        if made.image_id != pulled_id {
-            let err = ContainerError::Conflict(format!(
+        // This look can come on a new connection, and what an earlier one showed of the network
+        // does not hold there.
+        let fits = if made.image_id == pulled_id {
+            check_filtered(ctx.gate, &made)
+        } else {
+            Err(ContainerError::Conflict(format!(
                 "The tag {} moved to another build while the update created its container; the next check tries the new build",
                 spec.image
-            ));
+            )))
+        };
+        if let Err(err) = fits {
             return Err(roll_back(
                 session,
                 ctx.settling,
@@ -2689,7 +2730,7 @@ async fn start_direct(
         DEFAULT_REQUEST_TIMEOUT,
     )
     .await?;
-    check_started(&resp, &format!("start {name}"))
+    check_by_name(&resp, "start", id, name, gate.fence_network.is_some())
 }
 
 /// Send the start or restart `action` of the container `id` if `gate` allows it. The decision
@@ -2833,9 +2874,10 @@ pub async fn stop_managed_container(
     timeout_secs: u32,
     note: StopNote<'_>,
 ) -> Result<(), ContainerError> {
-    let (name, raw) = managed_direct(session, slug, instance, None).await?;
+    let (name, raw) = managed_direct(session, slug, instance, note.container).await?;
     if !note.gated && !labelled_gated(&raw.config.labels) {
-        return stop_container_by_name(session, &raw.id, timeout_secs).await;
+        let done = stop_container_by_name(session, &raw.id, timeout_secs).await;
+        return done.map_err(|e| by_name(e, &raw.id, &name));
     }
     let noted = (note.mark_stopped)(&name, true).map_err(|e| {
         // It runs on, so nothing about this stop may count either.
@@ -2875,7 +2917,7 @@ async fn stop_noted(
             if noted && up == Some(true) {
                 let _ = mark_stopped(name, false);
             }
-            Err(failed)
+            Err(by_name(failed, id, name))
         }
     }
 }
@@ -2906,7 +2948,8 @@ pub async fn restart_managed_container(
         req_timeout,
     )
     .await?;
-    check_started(&resp, &format!("restart {name}"))?;
+    let gated = gate.fence_network.is_some();
+    check_by_name(&resp, "restart", &raw.id, &name, gated)?;
     // A note that stays keeps a gated one down after a crash, and the next pass reports it.
     let _ = marks.told(&raw.id);
     Ok(())
