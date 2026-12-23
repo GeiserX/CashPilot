@@ -1,7 +1,8 @@
 """The Desktop screens under rust/apps/desktop: where each file came from, and its texts.
 
 ORIGIN lists every file of the TypeScript screens with the SHA-256 of its original, so a
-file that was changed without saying so fails here. The locale files are the one source of the texts the Rust side embeds.
+file that was changed without saying so fails here. The locale files are the one source
+of the texts the Rust side embeds.
 """
 
 import hashlib
