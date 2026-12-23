@@ -447,12 +447,13 @@ async fn proxied_stop_waits_for_shared_copy_lock_and_cap_release_records_approva
         let _ = axum::serve(listener, mock_worker).await;
     });
 
+    let enc_key = store.fernet().encrypt_value("worker-secret-key").unwrap();
     let wid: i64 = store
         .with_connection(|c| {
             c.execute(
-                "INSERT INTO workers (client_id, name, url, status, key_confirmed, system_info)
-                 VALUES ('cid-r3', 'box-r3', ?1, 'online', 1, '{\"features\":[\"checked_start\"]}')",
-                params![worker_url],
+                "INSERT INTO workers (client_id, name, url, status, api_key_enc, key_confirmed, system_info)
+                 VALUES ('cid-r3', 'box-r3', ?1, 'online', ?2, 1, '{\"features\":[\"proxy_tunnel\",\"checked_start\"]}')",
+                params![worker_url, enc_key],
             )?;
             Ok::<_, rusqlite::Error>(c.last_insert_rowid())
         })
