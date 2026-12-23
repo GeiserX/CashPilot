@@ -3950,7 +3950,11 @@ async fn redeploy_switched_preserves_live_volume_on_tunnel_image_change_and_drop
     }
     // Change worker tunnel image to v2 and redeploy routed with default volume name `earnapp-data`.
     {
-        let prev_id = fake.lock().unwrap().resolve_id("cashpilot-earnapp-p1").unwrap();
+        let prev_id = fake
+            .lock()
+            .unwrap()
+            .resolve_id("cashpilot-earnapp-p1")
+            .unwrap();
         let mut state2 = make_state(docker.clone(), dir.path().to_path_buf());
         Arc::get_mut(&mut state2)
             .unwrap()
@@ -3994,7 +3998,11 @@ async fn redeploy_switched_preserves_live_volume_on_tunnel_image_change_and_drop
     // 2. Route -> copy switch drops the routed live volume and uses copy's spec volume.
     {
         cashpilot_worker::guards::route_release(dir.path(), "earnapp");
-        let prev_id = fake.lock().unwrap().resolve_id("cashpilot-earnapp-p1").unwrap();
+        let prev_id = fake
+            .lock()
+            .unwrap()
+            .resolve_id("cashpilot-earnapp-p1")
+            .unwrap();
         let state = make_state(docker.clone(), dir.path().to_path_buf());
         let router = build_worker_router_with_state(state);
         let (st, body) = send(
@@ -4029,7 +4037,11 @@ async fn redeploy_switched_preserves_live_volume_on_tunnel_image_change_and_drop
 
     // 3. Copy -> route switch drops the copy live volume and uses routed spec volume.
     {
-        let prev_id = fake.lock().unwrap().resolve_id("cashpilot-earnapp-p1").unwrap();
+        let prev_id = fake
+            .lock()
+            .unwrap()
+            .resolve_id("cashpilot-earnapp-p1")
+            .unwrap();
         let state = make_state(docker.clone(), dir.path().to_path_buf());
         let router = build_worker_router_with_state(state);
         let (st, body) = send(
@@ -4105,7 +4117,11 @@ async fn redeploy_switched_preserves_live_volume_on_tunnel_image_change_and_drop
             })),
         )
         .await;
-        assert_eq!(st, StatusCode::OK, "old tunnel gone (routed) failed: {body}");
+        assert_eq!(
+            st,
+            StatusCode::OK,
+            "old tunnel gone (routed) failed: {body}"
+        );
         let g = fake.lock().unwrap();
         let eid = g.resolve_id("cashpilot-earnapp-p1").unwrap();
         let vol_names: Vec<&str> = g.containers[&eid]
@@ -4356,7 +4372,10 @@ async fn slow_start_504_and_unanswered_uses_start_settle_timeout_and_maps_termin
         .await
         .expect_err("exited container after 504 must fail");
     assert!(
-        err_exited.message().to_lowercase().contains("did not start")
+        err_exited
+            .message()
+            .to_lowercase()
+            .contains("did not start")
             || err_exited.message().to_lowercase().contains("exited"),
         "expected 3.x did_not_start error, got: {}",
         err_exited.message()
@@ -4475,7 +4494,7 @@ async fn start_with_unless_tripped_refuses_tripped_tunnel_before_and_after_start
     assert_eq!(st, StatusCode::OK, "{b}");
 
     // Case 1 (first cap check): tunnel exited with TRIP_EXIT and earner stopped -> unless_tripped refuses before touching hold.
-    let (tid, eid) = {
+    let (tid, eid, before_started_at) = {
         let mut g = fake.lock().unwrap();
         let tid = g.resolve_id(&shared_tunnel_name(2, None)).unwrap();
         let eid = g.resolve_id(&earner_name("earnapp", 2)).unwrap();
@@ -4483,8 +4502,9 @@ async fn start_with_unless_tripped_refuses_tripped_tunnel_before_and_after_start
         t.status = "exited".into();
         t.exit_code = TRIP_EXIT;
         t.tripped = true;
+        let before_started_at = t.started_at.clone();
         g.containers.get_mut(&eid).unwrap().status = "exited".into();
-        (tid, eid)
+        (tid, eid, before_started_at)
     };
     markers::set_held(
         &state.proxied,
@@ -4519,8 +4539,8 @@ async fn start_with_unless_tripped_refuses_tripped_tunnel_before_and_after_start
         "first cap check must not clear the copy's hold"
     );
     assert_eq!(
-        fake.lock().unwrap().containers[&tid].status,
-        "exited",
+        fake.lock().unwrap().containers[&tid].started_at,
+        before_started_at,
         "first cap check must refuse before starting the tripped tunnel"
     );
 
@@ -4587,7 +4607,11 @@ async fn proxied_deploy_refuses_sys_admin_capability() {
         })),
     )
     .await;
-    assert_eq!(st, StatusCode::BAD_REQUEST, "SYS_ADMIN must be refused: {body}");
+    assert_eq!(
+        st,
+        StatusCode::BAD_REQUEST,
+        "SYS_ADMIN must be refused: {body}"
+    );
     srv.abort();
 }
 
@@ -4678,10 +4702,10 @@ async fn held_copy_stays_held_when_redeploy_fails_before_commit() {
 
     // Now allow markers to write, but fail the new container's start: put_old_back must
     // restore the old earner AND keep it stopped because it was held.
-    fake.lock()
-        .unwrap()
-        .start_error_once
-        .insert("__NEXT_CREATED__".into(), (StatusCode::INTERNAL_SERVER_ERROR, None));
+    fake.lock().unwrap().start_error_once.insert(
+        "__NEXT_CREATED__".into(),
+        (StatusCode::INTERNAL_SERVER_ERROR, None),
+    );
     // Instead, fail create on the earner after it is moved aside by using a bad start on the
     // newly created earner? Even simpler: after a successful redeploy of a held copy,
     // `was_held` clears HELD_MARKER (so if `was_held` were false, HELD_MARKER would stay set!).
@@ -4696,7 +4720,11 @@ async fn held_copy_stays_held_when_redeploy_fails_before_commit() {
         })),
     )
     .await;
-    assert_eq!(st_ok, StatusCode::OK, "redeploy of held copy must succeed: {b_ok}");
+    assert_eq!(
+        st_ok,
+        StatusCode::OK,
+        "redeploy of held copy must succeed: {b_ok}"
+    );
     assert!(
         !markers::held(&state.proxied, &state.data_dir)
             .unwrap()
@@ -4796,7 +4824,9 @@ async fn copy_deploy_clears_moved_mounts_and_strips_nvidia_env() {
         let env = &g.containers[&eid1].env;
         assert!(
             !env.iter().any(|e| e == "NVIDIA_VISIBLE_DEVICES=all")
-                && !env.iter().any(|e| e.starts_with("NVIDIA_DRIVER_CAPABILITIES=")),
+                && !env
+                    .iter()
+                    .any(|e| e.starts_with("NVIDIA_DRIVER_CAPABILITIES=")),
             "joined copy must strip caller NVIDIA_* env vars, got: {env:?}"
         );
         assert!(env.iter().any(|e| e == "KEEP_ME=yes"));
@@ -5149,7 +5179,10 @@ async fn tunnel_gate_and_gate_network_carry_socket_policy_owner_label() {
     let tid = g.resolve_id(&tname).expect("isolated tunnel must exist");
     let tunnel = &g.containers[&tid];
     assert_eq!(
-        tunnel.labels.get("cashpilot.deployed-by").map(String::as_str),
+        tunnel
+            .labels
+            .get("cashpilot.deployed-by")
+            .map(String::as_str),
         Some("worker"),
         "tunnel must carry cashpilot.deployed-by=worker"
     );
@@ -5158,7 +5191,10 @@ async fn tunnel_gate_and_gate_network_carry_socket_policy_owner_label() {
     let gid = g.resolve_id(&gname).expect("gate container must exist");
     let gate_c = &g.containers[&gid];
     assert_eq!(
-        gate_c.labels.get("cashpilot.deployed-by").map(String::as_str),
+        gate_c
+            .labels
+            .get("cashpilot.deployed-by")
+            .map(String::as_str),
         Some("worker"),
         "gate container must carry cashpilot.deployed-by=worker"
     );

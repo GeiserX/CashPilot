@@ -1696,8 +1696,7 @@ pub async fn start(
         .await
         .map_err(ProxyError::Docker)?;
     let mut move_phase: Option<String> = if let Some(ref aside) = move_aside {
-        let phase =
-            super::recovery::committed_move(state, &name, earner.as_ref(), aside, false);
+        let phase = super::recovery::committed_move(state, &name, earner.as_ref(), aside, false);
         if phase.is_none() || (unless_tripped && phase.as_deref() != Some("committed")) {
             return Err(ProxyError::RecoveryConflict {
                 message: t(
@@ -1939,8 +1938,7 @@ pub async fn start(
                     == super::tunnel_mgr::replacement_backup_name(&final_name, &cur_tunnel)
                 || markers::promotion_pending(&state.data_dir, &final_name));
         if needs_replace {
-            let pull_deadline =
-                Instant::now() + Duration::from_secs(super::REPLACE_PULL_SECONDS);
+            let pull_deadline = Instant::now() + Duration::from_secs(super::REPLACE_PULL_SECONDS);
             let (replaced_tunnel, info) = super::status::replace_restarting(
                 state,
                 &cur_tunnel,
@@ -2089,8 +2087,7 @@ pub async fn start(
             }
         }
         let need_start = status_of(&cur_earner) != "running"
-            || super::move_engine::earner_action(&cur_earner, &cur_tunnel, true)
-                == Some("restart");
+            || super::move_engine::earner_action(&cur_earner, &cur_tunnel, true) == Some("restart");
         if need_start
             && let Err(err) = started_or_raise(
                 state,
@@ -2588,7 +2585,6 @@ pub async fn remove_all(state: &WorkerState, slug: &str) -> Result<Vec<String>, 
             json!({"left": left.join(", ")}),
         )));
     }
-    let _ = (is_managed, going, read_exit, Duration::from_secs(0));
     Ok(removed)
 }
 

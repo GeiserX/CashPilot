@@ -244,7 +244,9 @@ pub struct WorkerState {
     /// Proxied-copy runtime state (`app/proxy_tunnel.py`).
     pub proxied: crate::proxy_tunnel::ProxyTunnelState,
     /// `orchestrator.GATED_DEPLOY_LOCK`.
-    /// Lock order across worker operations: `route_lock` -> `proxied.proxy_lock` -> `claim_slug` -> `gated_lock` -> `proxied.swap_lock` -> `proxied.held_lock` (and `fence.helper_lock` is never held across a proxy lock).
+    /// Canonical lock order across worker operations (never invert, never take twice on one path):
+    /// `route_lock(slug)` -> `proxied.proxy_lock(proxy_id)` -> `claim_slug(slug)` -> `gated_lock`
+    /// -> `proxied.swap_lock` -> `fence.helper_lock` -> `proxied.held_lock` / `deploy_locks`.
     pub gated_lock: tokio::sync::Mutex<()>,
     /// Where the next health-probe batch starts (`health_probe._resume*`).
     pub probe_resume: tokio::sync::Mutex<Resume>,

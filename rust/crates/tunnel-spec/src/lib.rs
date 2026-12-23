@@ -531,7 +531,7 @@ fn is_translation_prefix(addr: IpAddr) -> bool {
 fn is_global_unicast(addr: IpAddr) -> bool {
     match addr {
         IpAddr::V4(v4) => {
-            let [a, b, c, _] = v4.octets();
+            let [a, b, c, d] = v4.octets();
             if v4.is_private()
                 || v4.is_loopback()
                 || v4.is_link_local()
@@ -550,8 +550,8 @@ fn is_global_unicast(addr: IpAddr) -> bool {
             if a == 100 && (64..=127).contains(&b) {
                 return false;
             }
-            // 192.0.0.0/24 (IETF protocol assignments)
-            if a == 192 && b == 0 && c == 0 {
+            // 192.0.0.0/24 (IETF protocol assignments; 192.0.0.9 and 192.0.0.10 are global in 3.x)
+            if a == 192 && b == 0 && c == 0 && d != 9 && d != 10 {
                 return false;
             }
             // 198.18.0.0/15 (benchmarking)
@@ -572,8 +572,21 @@ fn is_global_unicast(addr: IpAddr) -> bool {
                 || (seg[0] & 0xfe00) == 0xfc00 // unique local fc00::/7
                 || (seg[0] & 0xffc0) == 0xfe80 // link-local fe80::/10
                 || (seg[0] == 0x2001 && seg[1] == 0x0db8) // documentation 2001:db8::/32
+                || (seg[0] == 0x3fff && (seg[1] & 0xf000) == 0) // documentation 3fff::/20 (RFC 9637)
+                || (seg[0] == 0x2001 && seg[1] == 0x0040) // 2001:40::/32 (non-global in Python ipaddress)
                 || (seg[0] == 0x0100 && seg[1] == 0 && seg[2] == 0 && seg[3] == 0) // discard 100::/64
-                || (seg[0] == 0x2001 && seg[1] < 0x0020 && !(seg[1] == 0x0001 && seg[2] == 0 && seg[3] == 0 && seg[4] == 0 && seg[5] == 0 && seg[6] == 0 && (seg[7] == 1 || seg[7] == 2)) && !(seg[1] == 0x0002 && seg[2] == 0) && seg[1] != 0x0003)
+                || (seg[0] == 0x2001
+                    && seg[1] < 0x0020
+                    && !(seg[1] == 0x0001
+                        && seg[2] == 0
+                        && seg[3] == 0
+                        && seg[4] == 0
+                        && seg[5] == 0
+                        && seg[6] == 0
+                        && (seg[7] == 1 || seg[7] == 2))
+                    && !(seg[1] == 0x0002 && seg[2] == 0)
+                    && seg[1] != 0x0003
+                    && !(seg[1] == 0x0004 && seg[2] == 0x0112))
             {
                 return false;
             }

@@ -2842,9 +2842,10 @@ pub(crate) struct ProxiedDeployOpts {
 
 /// Entry point for `proxy_tunnel::ops::deploy` to deploy a proxied copy through `deploy_raw`.
 ///
-/// Lock order across direct and proxied deploys:
+/// Canonical lock order across direct and proxied deploys (never invert, never take twice):
 /// `route_lock(slug)` -> `proxied.proxy_lock(proxy_id)` (proxied only) -> `claim_slug(slug)`
-/// -> `gated_lock` (non-joined only) -> `helper_lock` / `proxied.swap_lock` -> `proxied.held_lock`.
+/// -> `gated_lock` (non-joined only) -> `proxied.swap_lock` -> `fence.helper_lock`
+/// -> `proxied.held_lock` / `deploy_locks`.
 pub(crate) async fn deploy_raw_proxied(
     state: &Arc<WorkerState>,
     slug: &str,
