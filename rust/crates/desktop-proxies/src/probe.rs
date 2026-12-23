@@ -646,7 +646,7 @@ mod engine_test {
         net::{TcpListener, TcpStream},
         sync::{
             Mutex,
-            atomic::{AtomicUsize, Ordering},
+            atomic::{AtomicBool, AtomicUsize, Ordering},
         },
     };
 
@@ -656,18 +656,12 @@ mod engine_test {
     /// The thread of a fixture. It ends with its host.
     struct Server {
         port: u16,
-        /// The connection that is read, and whether the fixture is over.
-        now: Arc<Mutex<(Option<TcpStream>, bool)>>,
+        over: Arc<AtomicBool>,
         thread: Option<std::thread::JoinHandle<()>>,
     }
     impl Drop for Server {
         fn drop(&mut self) {
-            if let Ok(mut now) = self.now.lock() {
-                now.1 = true;
-                if let Some(socket) = &now.0 {
-                    let _ = socket.shutdown(std::net::Shutdown::Both);
-                }
-            }
+            self.over.store(true, Ordering::SeqCst);
             // For a server that waits for the next connection.
             let _ = TcpStream::connect(("127.0.0.1", self.port));
             if let Some(thread) = self.thread.take() {
@@ -836,6 +830,26 @@ mod engine_test {
         Reply::Json(200, v.to_string())
     }
 
+    /// Wait until the client sends or closes. False once the fixture is over: not every
+    /// system wakes a blocked read when the socket is shut down, so none blocks for long.
+    fn wait_for_request(socket: &BufReader<TcpStream>, over: &AtomicBool) -> bool {
+        use std::io::ErrorKind::{TimedOut, WouldBlock};
+        let stream = socket.get_ref();
+        let limit = |time| stream.set_read_timeout(Some(time)).unwrap();
+        limit(Duration::from_millis(50));
+        while !over.load(Ordering::SeqCst) {
+            let idle = socket.buffer().is_empty()
+                && stream
+                    .peek(&mut [0])
+                    .is_err_and(|e| matches!(e.kind(), TimedOut | WouldBlock));
+            if !idle {
+                limit(Duration::from_secs(15));
+                return true;
+            }
+        }
+        false
+    }
+
     /// An engine that answers from `reply`, and what it was asked after `/_ping` and `/info`.
     fn engine(
         id: Value,
@@ -846,20 +860,18 @@ mod engine_test {
         let asked = Arc::new(Mutex::new(vec![]));
         let log = asked.clone();
         let port = listener.local_addr().unwrap().port();
-        let now = Arc::new(Mutex::new((None, false)));
-        let current = now.clone();
+        let over = Arc::new(AtomicBool::new(false));
+        let ends = over.clone();
         let thread = std::thread::spawn(move || {
             for stream in listener.incoming() {
-                let stream = stream.unwrap();
-                {
-                    let mut now = current.lock().unwrap();
-                    if now.1 {
+                let mut socket = BufReader::new(stream.unwrap());
+                loop {
+                    if !wait_for_request(&socket, &ends) {
                         return;
                     }
-                    now.0 = Some(stream.try_clone().unwrap());
-                }
-                let mut socket = BufReader::new(stream);
-                while let Some((first, body)) = next_request(&mut socket) {
+                    let Some((first, body)) = next_request(&mut socket) else {
+                        break;
+                    };
                     let line = first.trim_end().trim_end_matches(" HTTP/1.1").to_owned();
                     let reply = if line.ends_with("/_ping") {
                         json_reply(json!({}))
@@ -883,13 +895,11 @@ mod engine_test {
                         Reply::Silent => {}
                     }
                 }
-                // With this handle open the client would not see the end.
-                current.lock().unwrap().0 = None;
             }
         });
         host.3 = Some(Server {
             port,
-            now,
+            over,
             thread: Some(thread),
         });
         (host, asked)
