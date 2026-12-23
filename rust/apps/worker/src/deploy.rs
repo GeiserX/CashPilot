@@ -1,6 +1,5 @@
 //! Direct container deployment (`POST /api/containers/{slug}/deploy` and `/deploy-checked`),
-//! ported from `oracle/app/worker_api.py:2191-2266, 2654-2682, 3138-3352` and
-//! `oracle/app/orchestrator.py:476-525, 844-1330, 1532-2717, 2813-3070, 3594-4090`.
+//! matching `app/worker_api.py` and `app/orchestrator.py`.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -58,7 +57,7 @@ const OWN_INITS: &[&str] = &["tini", "tini-static", "dumb-init", "s6-svscan"];
 const DEFAULT_REGISTRIES: &[&str] = &["docker.io/", "index.docker.io/", "registry-1.docker.io/"];
 
 /// Redact credentials, tokens, and signed query strings from URLs in error messages
-/// (`oracle/app/log_redaction.py:redact_urls`).
+/// (`app/log_redaction.py:redact_urls`).
 pub fn redact_urls(text: &str) -> String {
     static USERINFO: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"(?i)(\b[a-z][a-z0-9+.-]*://)[^/?#\s@"]+@"#).unwrap());
@@ -105,7 +104,7 @@ pub fn proxy_refusal(err: &DockerError) -> Option<String> {
         text.push(' ');
         text.push_str(&t(
             "worker.socket_proxy_bind_hint",
-            json!({"env": "CASHPILOT_BIND_MOUNTS"}),
+            json!({"env": "CASHPILOT_PROXY_BIND_MOUNTS"}),
         ));
     }
     Some(text)
@@ -172,12 +171,7 @@ impl DeployError {
                         ),
                     );
                 }
-                let msg = if actual == "none" {
-                    "The container this deploy expected is gone. Refresh and try again.".to_owned()
-                } else {
-                    "Another container is already running under this name. Refresh and try again."
-                        .to_owned()
-                };
+                let msg = "The container on this worker no longer matches the deploy request. Review the current container and use Redeploy to confirm a replacement.";
                 detail(
                     StatusCode::CONFLICT,
                     json!({
@@ -263,11 +257,11 @@ impl DeployError {
 }
 
 /// Parsed direct deploy request (`CheckedDeploySpec`).
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct DeploySpec {
     pub image: String,
     pub env: BTreeMap<String, String>,
-    pub ports: BTreeMap<String, PortSpec>,
+    pub ports: BTreeMap<String, Vec<PortSpec>>,
     pub volumes: BTreeMap<String, BTreeMap<String, String>>,
     pub network_mode: Option<String>,
     pub cap_add: Vec<String>,
@@ -291,6 +285,46 @@ pub struct DeploySpec {
     pub expect_image: String,
 }
 
+impl std::fmt::Debug for DeploySpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeploySpec")
+            .field("image", &self.image)
+            .field("env", &"[REDACTED]")
+            .field("ports", &self.ports)
+            .field("volumes", &self.volumes)
+            .field("network_mode", &self.network_mode)
+            .field("cap_add", &self.cap_add)
+            .field("devices", &self.devices)
+            .field("command", &self.command.as_ref().map(|_| "[REDACTED]"))
+            .field("hostname", &self.hostname)
+            .field("labels", &self.labels)
+            .field("resources", &self.resources)
+            .field("category", &self.category)
+            .field("runtime", &self.runtime)
+            .field("runtime_choice", &self.runtime_choice)
+            .field("moved_mounts", &self.moved_mounts)
+            .field("instance", &self.instance)
+            .field("expected_container", &self.expected_container)
+            .field(
+                "expected_container_explicit",
+                &self.expected_container_explicit,
+            )
+            .field("replace_existing", &self.replace_existing)
+            .field("approval", &self.approval.as_ref().map(|_| "[REDACTED]"))
+            .field(
+                "route_approval",
+                &self.route_approval.as_ref().map(|_| "[REDACTED]"),
+            )
+            .field(
+                "wallet_seed",
+                &self.wallet_seed.as_ref().map(|_| "[REDACTED]"),
+            )
+            .field("settle_seconds", &self.settle_seconds)
+            .field("expect_image", &self.expect_image)
+            .finish()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum PortSpec {
     Port(u16),
@@ -305,23 +339,40 @@ pub struct ResourcesSpec {
     pub cpu_shares: Option<i64>,
 }
 
-fn parse_port_spec(v: &Value) -> Option<PortSpec> {
-    match v {
+fn parse_valid_port(v: &Value) -> Result<u16, String> {
+    let raw = match v {
         Value::Number(n) => n
-            .as_u64()
-            .and_then(|p| u16::try_from(p).ok())
-            .map(PortSpec::Port),
-        Value::String(s) => s.trim().parse::<u16>().ok().map(PortSpec::Port),
-        Value::Array(arr) if arr.len() == 2 => {
-            let ip = arr[0].as_str()?.to_owned();
-            let port = match &arr[1] {
-                Value::Number(n) => n.as_u64().and_then(|p| u16::try_from(p).ok())?,
-                Value::String(s) => s.trim().parse::<u16>().ok()?,
-                _ => return None,
-            };
-            Some(PortSpec::HostPort(ip, port))
+            .as_i64()
+            .ok_or_else(|| format!("Invalid port value: {n}"))?,
+        Value::String(s) => s
+            .trim()
+            .parse::<i64>()
+            .map_err(|_| format!("Invalid port value: {s}"))?,
+        other => return Err(format!("Invalid port value: {other}")),
+    };
+    if !(1..=65535).contains(&raw) {
+        return Err(format!("Port out of range (1..=65535): {raw}"));
+    }
+    Ok(raw as u16)
+}
+
+fn parse_port_spec_list(v: &Value) -> Result<Vec<PortSpec>, String> {
+    match v {
+        Value::Null => Ok(Vec::new()),
+        Value::Number(_) | Value::String(_) => Ok(vec![PortSpec::Port(parse_valid_port(v)?)]),
+        Value::Array(arr) => {
+            if arr.len() == 2 && arr[0].is_string() && (arr[1].is_number() || arr[1].is_string()) {
+                let ip = arr[0].as_str().unwrap().to_owned();
+                let port = parse_valid_port(&arr[1])?;
+                return Ok(vec![PortSpec::HostPort(ip, port)]);
+            }
+            let mut out = Vec::with_capacity(arr.len());
+            for item in arr {
+                out.extend(parse_port_spec_list(item)?);
+            }
+            Ok(out)
         }
-        _ => None,
+        other => Err(format!("Invalid port binding: {other}")),
     }
 }
 
@@ -340,7 +391,10 @@ fn parse_mem_bytes(value: &str) -> Option<i64> {
     digits.parse::<i64>().ok()?.checked_mul(mult)
 }
 
-fn extract_deploy_spec(obj: &Map<String, Value>, expected_explicit: bool) -> DeploySpec {
+fn extract_deploy_spec(
+    obj: &Map<String, Value>,
+    expected_explicit: bool,
+) -> Result<DeploySpec, String> {
     let image = obj
         .get("image")
         .and_then(Value::as_str)
@@ -355,8 +409,9 @@ fn extract_deploy_spec(obj: &Map<String, Value>, expected_explicit: bool) -> Dep
     let mut ports = BTreeMap::new();
     if let Some(map) = obj.get("ports").and_then(Value::as_object) {
         for (k, v) in map {
-            if let Some(ps) = parse_port_spec(v) {
-                ports.insert(k.clone(), ps);
+            let parsed = parse_port_spec_list(v)?;
+            if !parsed.is_empty() {
+                ports.insert(k.clone(), parsed);
             }
         }
     }
@@ -441,7 +496,7 @@ fn extract_deploy_spec(obj: &Map<String, Value>, expected_explicit: bool) -> Dep
         String::new()
     };
 
-    DeploySpec {
+    Ok(DeploySpec {
         image,
         env,
         ports,
@@ -466,7 +521,7 @@ fn extract_deploy_spec(obj: &Map<String, Value>, expected_explicit: bool) -> Dep
         wallet_seed: obj.get("wallet_seed").filter(|v| v.is_object()).cloned(),
         settle_seconds,
         expect_image,
-    }
+    })
 }
 
 /// Entrypoint for `POST /api/containers/{slug}/deploy` (`legacy_route = true`)
@@ -516,7 +571,10 @@ pub async fn handle_deploy(
         return resp;
     }
 
-    let spec = extract_deploy_spec(spec_obj, expected_explicit);
+    let spec = match extract_deploy_spec(spec_obj, expected_explicit) {
+        Ok(s) => s,
+        Err(msg) => return detail(StatusCode::BAD_REQUEST, msg),
+    };
     let worker_version = state.version.clone();
     let replace_existing = spec.replace_existing;
     let expected_container_copy = spec.expected_container.clone();
@@ -525,8 +583,11 @@ pub async fn handle_deploy(
     // Run validation + mutating deploy in a spawned task so a client disconnect
     // mid-request never cancels the deploy half-way and leaves a stopped `-replaced` container.
     let state_task = state.clone();
-    let handle =
-        tokio::spawn(async move { run_deploy_container(state_task, slug, spec, deadline).await });
+    let locale = crate::i18n::current_locale();
+    let handle = tokio::spawn(crate::i18n::with_locale(locale, async move {
+        let _cleanup_guard = state_task.register_cleanup_task(format!("deploy:{slug}"));
+        run_deploy_container(state_task, slug, spec, deadline).await
+    }));
 
     match handle.await {
         Ok(Ok(response_json)) => Json(response_json).into_response(),
@@ -634,14 +695,18 @@ pub fn catalog_image_matches(state: &WorkerState, slug: &str, image: &str) -> bo
         }
     }
     let (repo, tag, digest) = split_image(image);
+    let before_at = image.split('@').next().unwrap_or("");
     for cand in candidates {
         if cand.trim().is_empty() {
             continue;
         }
         let (c_repo, c_tag, c_digest) = split_image(cand);
-        if repo == c_repo
-            && (c_tag.is_empty() || tag == c_tag)
-            && (c_digest.is_empty() || digest == c_digest)
+        if repo != c_repo || (!c_digest.is_empty() && digest != c_digest) {
+            continue;
+        }
+        if c_tag.is_empty()
+            || tag == c_tag
+            || (tag.is_empty() && !c_digest.is_empty() && !before_at.ends_with(':'))
         {
             return true;
         }
@@ -679,10 +744,58 @@ fn gpu_grant_for_deploy(
     Ok(Some(grant))
 }
 
+fn proxy_policy_outdated_fix_text(state: &WorkerState) -> Option<String> {
+    if !state.docker_proxied {
+        return None;
+    }
+    let expected = cashpilot_socket_policy::digest().ok();
+    let actual = std::fs::read_to_string(&state.proxy_digest_path)
+        .ok()
+        .map(|s| s.trim().to_owned());
+    let current = matches!(
+        (expected, actual),
+        (Some(exp), Some(act)) if !act.is_empty() && act == exp
+    );
+    if current {
+        return None;
+    }
+    let ver = state.version.trim();
+    let parts: Vec<&str> = ver.split('.').collect();
+    let release = parts.len() == 3
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+    let reference = if release {
+        format!("v{ver}")
+    } else {
+        "main".to_owned()
+    };
+    let display = if release {
+        format!("v{ver}")
+    } else if ver.is_empty() {
+        "dev".to_owned()
+    } else {
+        ver.to_owned()
+    };
+    let url = format!("https://github.com/GeiserX/CashPilot/blob/{reference}/docker-compose.yml");
+    Some(format!(
+        "its policy is not the one this worker image ({display}) expects, so some calls may be refused. Replace the whole cashpilot-socket-proxy service in your compose file with the one in {url}: a 3.x definition (codeswhat/sockguard image, configs: policy, SOCKGUARD_* bind-mount line) cannot start on the new image; UPGRADING.md has the steps. Then run `docker compose pull cashpilot-socket-proxy cashpilot-worker` and `docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker` (with your -f if you use one)."
+    ))
+}
+
 fn validate_gpu(state: &WorkerState, slug: &str, spec: &DeploySpec) -> Result<(), DeployError> {
     let Some(grant) = gpu_grant_for_deploy(state, slug, &spec.image, spec.instance)? else {
         return Ok(());
     };
+    if let Some(fix) = proxy_policy_outdated_fix_text(state) {
+        return Err(DeployError::Runtime {
+            status: StatusCode::CONFLICT,
+            message: t(
+                "worker.needs_machine_s_gpu_docker",
+                json!({"name": guards::service_name(state, slug), "fix": fix}),
+            ),
+        });
+    }
     let host = gpu::host_gpus(Path::new("/sys"), &state.docker_host);
     if let Some(problem) = gpu::missing(&grant, &host) {
         return Err(DeployError::Runtime {
@@ -895,17 +1008,19 @@ async fn refuse_beside_routed_copy(state: &WorkerState, slug: &str) -> Result<()
         status: StatusCode::SERVICE_UNAVAILABLE,
         message: guards::docker_unreachable_text(state),
     })?;
-    let has_routed = list.iter().any(|c| {
+    if let Some(routed) = list.iter().find(|c| {
         guards::is_managed(c)
             && guards::label(c, LABEL_PROXY).is_some()
             && guards::label(c, LABEL_ROLE) != Some(guards::ROLE_TUNNEL)
             && guards::label(c, LABEL_SERVICE) == Some(slug)
-    });
-    if has_routed {
+    }) {
+        let pid = guards::label(routed, LABEL_PROXY).unwrap_or("");
+        let cname = name_of(routed);
         return Err(DeployError::Runtime {
             status: StatusCode::CONFLICT,
-            message: format!(
-                "{slug} still has a proxied copy on this worker. Remove it first before deploying directly from this machine's IP."
+            message: t(
+                "worker.still_runs_through_proxy_worker",
+                json!({"slug": slug, "pid": pid, "name": cname}),
             ),
         });
     }
@@ -1099,11 +1214,49 @@ fn catalog_caps(state: &WorkerState, slug: &str) -> BTreeSet<String> {
 fn proxy_allows_runtime(state: &WorkerState, slug: &str, rt: &str) -> Result<(), DeployError> {
     if state.docker_proxied && !layers::PROXY_ALLOWED_RUNTIMES.contains(&rt) {
         return Err(DeployError::Runtime {
-            status: StatusCode::FORBIDDEN,
-            message: format!("The Docker socket proxy does not allow the {rt} runtime for {slug}."),
+            status: StatusCode::CONFLICT,
+            message: t(
+                "err.orchestrator.would_run_under_runtime_docker",
+                json!({
+                    "slug": slug,
+                    "runtime": py_repr(rt),
+                    "allowed_runtimes": layers::PROXY_ALLOWED_RUNTIMES.join(", "),
+                }),
+            ),
         });
     }
     Ok(())
+}
+
+fn parse_runtime_overrides(raw: &str) -> Result<BTreeMap<String, String>, DeployError> {
+    let mut out = BTreeMap::new();
+    for entry in raw.split(',') {
+        if entry.trim().is_empty() {
+            continue;
+        }
+        let Some((k, v)) = entry.split_once('=') else {
+            return Err(DeployError::Runtime {
+                status: StatusCode::CONFLICT,
+                message: t(
+                    "err.orchestrator.cashpilot_container_runtime_overrides_has",
+                    json!({"entry": py_repr(entry.trim())}),
+                ),
+            });
+        };
+        let k = k.trim();
+        let v = v.trim();
+        if k.is_empty() || v.is_empty() {
+            return Err(DeployError::Runtime {
+                status: StatusCode::CONFLICT,
+                message: t(
+                    "err.orchestrator.cashpilot_container_runtime_overrides_has",
+                    json!({"entry": py_repr(entry.trim())}),
+                ),
+            });
+        }
+        out.insert(k.to_owned(), v.to_owned());
+    }
+    Ok(out)
 }
 
 async fn resolve_container_runtime(
@@ -1159,10 +1312,15 @@ async fn resolve_container_runtime(
         "bridge" | "default"
     );
     let env_runtime = if bridge {
-        state
-            .container_runtime_overrides
+        let parsed_overrides = if !state.container_runtime_overrides_raw.trim().is_empty() {
+            parse_runtime_overrides(&state.container_runtime_overrides_raw)?
+        } else {
+            BTreeMap::new()
+        };
+        parsed_overrides
             .get(slug)
             .cloned()
+            .or_else(|| state.container_runtime_overrides.get(slug).cloned())
             .or_else(|| state.container_runtime.clone())
     } else {
         None
@@ -1516,6 +1674,49 @@ fn keep_live_mounts(
     (out, kept)
 }
 
+fn refuse_outside_proxy_roots(
+    state: &WorkerState,
+    name: &str,
+    volumes: &[(String, String, String)],
+) -> Result<(), DeployError> {
+    if !state.docker_proxied || volumes.is_empty() {
+        return Ok(());
+    }
+    let entries = crate::lifecycle::proxy_bind_mounts(&state.proxy_bind_mounts_env);
+    let refused: Vec<(&str, String)> = volumes
+        .iter()
+        .filter(|(src, _, _)| src.starts_with('/'))
+        .filter_map(|(src, _, _)| {
+            crate::lifecycle::proxy_bind_refusal(src, &entries).map(|why| (src.as_str(), why))
+        })
+        .collect();
+    if !refused.is_empty() {
+        let refused_list = refused
+            .iter()
+            .map(|(src, _)| *src)
+            .collect::<Vec<_>>()
+            .join(", ");
+        let reasons = refused
+            .iter()
+            .map(|(src, why)| {
+                t(
+                    "err.orchestrator.bind_refused_source_why",
+                    json!({"source": src, "why": why}),
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        return Err(DeployError::Runtime {
+            status: StatusCode::CONFLICT,
+            message: t(
+                "err.orchestrator.keeps_data_worker_does_not_bind",
+                json!({"name": name, "refused": refused_list, "reasons": reasons}),
+            ),
+        });
+    }
+    Ok(())
+}
+
 async fn ensure_volumes(
     state: &WorkerState,
     volumes: &[(String, String, String)],
@@ -1554,30 +1755,43 @@ async fn ensure_volumes(
     Ok(())
 }
 
-async fn leftover_aside(state: &WorkerState, old: &Value, name: &str) -> Option<Value> {
+async fn leftover_aside(
+    state: &WorkerState,
+    old: &Value,
+    name: &str,
+) -> Result<Option<Value>, DeployError> {
     let aside = format!("{name}{REPLACED_SUFFIX}");
     let res = state.docker.inspect_container(&aside).await;
     state.record_docker_result(&res);
-    let Ok(leftover) = res else {
-        return None;
+    let leftover = match res {
+        Ok(c) => c,
+        Err(DockerError::NotFound(_)) => return Ok(None),
+        Err(err) => return Err(DeployError::Docker(err)),
     };
     if guards::id_of(&leftover) == guards::id_of(old) {
-        return None;
+        return Ok(None);
     }
-    Some(leftover)
+    Ok(Some(leftover))
 }
 
-async fn aside_taken(state: &WorkerState, old: &Value, name: &str, slug: &str) -> Option<String> {
+async fn aside_taken(
+    state: &WorkerState,
+    old: &Value,
+    name: &str,
+    slug: &str,
+) -> Result<Option<String>, DeployError> {
     let aside = format!("{name}{REPLACED_SUFFIX}");
-    let leftover = leftover_aside(state, old, name).await?;
+    let Some(leftover) = leftover_aside(state, old, name).await? else {
+        return Ok(None);
+    };
     let leftover_slug = guards::label(&leftover, LABEL_SERVICE);
     if leftover_slug == Some(slug) && guards::instance_of(&leftover) == guards::instance_of(old) {
-        return None;
+        return Ok(None);
     }
-    let owner = leftover_slug.unwrap_or("a container CashPilot did not deploy");
-    Some(format!(
+    let owner = leftover_slug.unwrap_or("a container CashPilotClub did not deploy");
+    Ok(Some(format!(
         "{name} was not replaced: {aside}, the name it is moved aside to while its replacement starts, belongs to {owner}. The running container was not touched; remove or rename that container, then redeploy."
-    ))
+    )))
 }
 
 async fn remove_container_for_slug(state: &WorkerState, container: &Value, slug: &str) {
@@ -1616,7 +1830,12 @@ async fn move_aside(
     slug: &str,
 ) -> Result<(), DockerError> {
     let aside = format!("{name}{REPLACED_SUFFIX}");
-    if let Some(leftover) = leftover_aside(state, old, name).await {
+    let leftover = match leftover_aside(state, old, name).await {
+        Ok(v) => v,
+        Err(DeployError::Docker(err)) => return Err(err),
+        Err(_) => None,
+    };
+    if let Some(leftover) = leftover {
         remove_container_for_slug(state, &leftover, slug).await;
     }
     state
@@ -1785,6 +2004,7 @@ async fn roll_back(
     replaced: Option<&Value>,
     was_running: bool,
     created_id: Option<&str>,
+    conflict: bool,
     watch: bool,
 ) -> (String, bool) {
     let mut leftover_gone = true;
@@ -1794,7 +2014,7 @@ async fn roll_back(
             let cur_id = guards::id_of(&current);
             let ours = match created_id {
                 Some(cid) => cur_id == cid,
-                None => guards::status_of(&current) != "running",
+                None => !conflict && guards::status_of(&current) != "running",
             };
             if ours {
                 if guards::status_of(&current) == "running" {
@@ -2204,7 +2424,8 @@ async fn remove_old_image(state: &WorkerState, image_id: &str) -> String {
         Err(err) => {
             if proxy_refusal(&err).is_some() || matches!(err, DockerError::Api { status: 403, .. })
             {
-                return "the Docker socket proxy does not let CashPilot delete images".to_owned();
+                return "the Docker socket proxy does not let CashPilotClub delete images"
+                    .to_owned();
             }
             let text = match &err {
                 DockerError::Api { message, .. } => message.as_str(),
@@ -2227,13 +2448,13 @@ async fn remove_old_image(state: &WorkerState, image_id: &str) -> String {
 }
 
 /// Build the Docker Engine `POST /containers/create` JSON payload matching 3.x `deploy_raw`
-/// (`oracle/app/orchestrator.py:1926-1986`).
+/// (`app/orchestrator.py`).
 #[allow(clippy::too_many_arguments)]
 pub fn build_create_payload(
     image: &str,
     name: &str,
     env: &BTreeMap<String, String>,
-    ports: &BTreeMap<String, PortSpec>,
+    ports: &BTreeMap<String, Vec<PortSpec>>,
     volumes: &[(String, String, String)],
     network_mode: Option<&str>,
     network: Option<&str>,
@@ -2269,7 +2490,14 @@ pub fn build_create_payload(
     if !volumes.is_empty() {
         let binds: Vec<String> = volumes
             .iter()
-            .map(|(src, tgt, mode)| format!("{src}:{tgt}:{mode}"))
+            .map(|(src, tgt, mode)| {
+                let plain = if src.starts_with('/') {
+                    crate::lifecycle::bind_source_plain(src)
+                } else {
+                    src.clone()
+                };
+                format!("{plain}:{tgt}:{mode}")
+            })
             .collect();
         host_config.insert("Binds".into(), json!(binds));
     }
@@ -2329,18 +2557,21 @@ pub fn build_create_payload(
     let mut exposed_ports = Map::new();
     let mut port_bindings = Map::new();
     if !ports.is_empty() && network_mode != Some("host") {
-        for (cport, binding) in ports {
+        for (cport, bindings) in ports {
             let key = if cport.contains('/') {
                 cport.clone()
             } else {
                 format!("{cport}/tcp")
             };
             exposed_ports.insert(key.clone(), json!({}));
-            let entry = match binding {
-                PortSpec::Port(p) => json!([{"HostIp": "", "HostPort": p.to_string()}]),
-                PortSpec::HostPort(ip, p) => json!([{"HostIp": ip, "HostPort": p.to_string()}]),
-            };
-            port_bindings.insert(key, entry);
+            let entries: Vec<Value> = bindings
+                .iter()
+                .map(|binding| match binding {
+                    PortSpec::Port(p) => json!({"HostIp": "", "HostPort": p.to_string()}),
+                    PortSpec::HostPort(ip, p) => json!({"HostIp": ip, "HostPort": p.to_string()}),
+                })
+                .collect();
+            port_bindings.insert(key, Value::Array(entries));
         }
         host_config.insert("PortBindings".into(), Value::Object(port_bindings));
     }
@@ -2565,7 +2796,7 @@ async fn deploy_raw(
                 ),
             });
         }
-        if let Some(problem) = aside_taken(state, &old_c, &name, slug).await {
+        if let Some(problem) = aside_taken(state, &old_c, &name, slug).await? {
             return Err(DeployError::Runtime {
                 status: StatusCode::CONFLICT,
                 message: problem,
@@ -2585,6 +2816,7 @@ async fn deploy_raw(
             refuse_critical_mounts(state, slug, &volumes).await?;
             kept_mounts = kept;
         }
+        refuse_outside_proxy_roots(state, &name, &volumes)?;
 
         ensure_volumes(state, &volumes).await?;
         wallet_result = wallet_seed::prepare(
@@ -2672,6 +2904,40 @@ async fn deploy_raw(
         }
         replaced = Some(old_c);
     } else {
+        // Recover kept data mounts from a same-service set-aside container if the
+        // worker crashed between renaming the old container aside and creating its replacement.
+        let aside_name = format!("{name}{REPLACED_SUFFIX}");
+        let aside_res = state.docker.inspect_container(&aside_name).await;
+        state.record_docker_result(&aside_res);
+        match aside_res {
+            Ok(aside_c) => {
+                let own_aside = guards::is_managed(&aside_c)
+                    && guards::label(&aside_c, LABEL_SERVICE) == Some(slug)
+                    && guards::instance_of(&aside_c) == spec.instance
+                    && guards::label(&aside_c, LABEL_PROXY).is_none()
+                    && guards::label(&aside_c, LABEL_ROLE) != Some(guards::ROLE_TUNNEL);
+                if own_aside {
+                    let keep_targets: BTreeSet<String> = guards::catalog_volumes(state, slug)
+                        .into_iter()
+                        .map(|(_, tgt)| norm_mount(&tgt))
+                        .collect();
+                    let (merged_vols, kept) = keep_live_mounts(
+                        &aside_c,
+                        &volumes,
+                        &spec.moved_mounts,
+                        Some(&keep_targets),
+                    );
+                    volumes = merged_vols;
+                    if !kept.is_empty() {
+                        refuse_critical_mounts(state, slug, &volumes).await?;
+                        kept_mounts = kept;
+                    }
+                    refuse_outside_proxy_roots(state, &name, &volumes)?;
+                }
+            }
+            Err(DockerError::NotFound(_)) => {}
+            Err(err) => return Err(DeployError::Docker(err)),
+        }
         ensure_volumes(state, &volumes).await?;
         wallet_result = wallet_seed::prepare(
             &state.docker,
@@ -2723,14 +2989,18 @@ async fn deploy_raw(
     };
     let eff_command: Option<Vec<String>> = match &secrets_plan {
         Some(sp) => Some(sp.command.clone()),
-        None => spec
-            .command
-            .as_deref()
-            .filter(|c| !c.is_empty())
-            .map(|cmd| {
-                secret_env::shlex_split(cmd)
-                    .unwrap_or_else(|| cmd.split_whitespace().map(ToOwned::to_owned).collect())
-            }),
+        None => match spec.command.as_deref().filter(|c| !c.is_empty()) {
+            Some(cmd) => match secret_env::shlex_split(cmd) {
+                Some(tokens) => Some(tokens),
+                None => {
+                    return Err(DeployError::Runtime {
+                        status: StatusCode::BAD_REQUEST,
+                        message: "Command has an unclosed quote or trailing escape.".to_owned(),
+                    });
+                }
+            },
+            None => None,
+        },
     };
     let use_init = catalog_init(state, slug)
         && !brings_own_init(
@@ -2783,67 +3053,81 @@ async fn deploy_raw(
                 .await
                 .map_err(DeployError::Docker)?;
         }
-        let cid = state
-            .docker
-            .create_container(&name, &create_payload)
-            .await
-            .map_err(DeployError::Docker)?;
-        created_id = Some(cid.clone());
-
-        let mut inspected = state
-            .docker
-            .inspect_container(&cid)
-            .await
-            .map_err(DeployError::Docker)?;
-
-        if !spec.expect_image.is_empty()
-            && inspected.get("Image").and_then(Value::as_str).unwrap_or("") != spec.expect_image
-        {
-            return Err(DeployError::Runtime {
-                status: StatusCode::CONFLICT,
-                message: format!(
-                    "The tag {} moved to another build after the check. The previous container was put back; the next check tries the new build.",
-                    spec.image
-                ),
-            });
-        }
-        if let Some(ref sp) = secrets_plan {
-            secret_env::provision(&state.docker, &cid, sp)
-                .await
-                .map_err(|msg| DeployError::Runtime {
-                    status: StatusCode::INTERNAL_SERVER_ERROR,
-                    message: msg,
-                })?;
-        }
-        if gated {
-            let _ = guards::mark_stopped(&state.data_dir, &name, false);
-            crate::lan_fence::require_fence(state, slug)
-                .await
-                .map_err(DeployError::Network)?;
-        }
-        if let Err(err) = state.docker.start_container(&cid).await {
-            if outcome_unknown(&err) {
-                inspected = await_start(state, &name, Some(&cid), began, &err).await?;
-            } else {
-                return Err(DeployError::Docker(err));
+        let inspected = match state.docker.create_container(&name, &create_payload).await {
+            Ok(cid) => {
+                created_id = Some(cid.clone());
+                let ins = state
+                    .docker
+                    .inspect_container(&cid)
+                    .await
+                    .map_err(DeployError::Docker)?;
+                if !spec.expect_image.is_empty()
+                    && ins.get("Image").and_then(Value::as_str).unwrap_or("") != spec.expect_image
+                {
+                    return Err(DeployError::Runtime {
+                        status: StatusCode::CONFLICT,
+                        message: format!(
+                            "The tag {} moved to another build after the check. The previous container was put back; the next check tries the new build.",
+                            spec.image
+                        ),
+                    });
+                }
+                if let Some(ref sp) = secrets_plan {
+                    secret_env::provision(&state.docker, &cid, sp)
+                        .await
+                        .map_err(|msg| DeployError::Runtime {
+                            status: StatusCode::INTERNAL_SERVER_ERROR,
+                            message: msg,
+                        })?;
+                }
+                if gated {
+                    let _ = guards::mark_stopped(&state.data_dir, &name, false);
+                    crate::lan_fence::require_fence(state, slug)
+                        .await
+                        .map_err(DeployError::Network)?;
+                }
+                let started = match state.docker.start_container(&cid).await {
+                    Ok(()) => ins,
+                    Err(err) if outcome_unknown(&err) => {
+                        await_start(state, &name, Some(&cid), began, &err).await?
+                    }
+                    Err(err) => return Err(DeployError::Docker(err)),
+                };
+                if gated
+                    && let Some(problem) =
+                        crate::lan_fence::started_unattached(state, &cid, gated_mode).await
+                {
+                    return Err(DeployError::Runtime {
+                        status: StatusCode::INTERNAL_SERVER_ERROR,
+                        message: t(
+                            "err.orchestrator.did_not_come_up_network",
+                            json!({"name": name, "problem": problem}),
+                        ),
+                    });
+                }
+                started
             }
-        }
-        if gated
-            && let Some(problem) =
-                crate::lan_fence::started_unattached(state, &cid, gated_mode).await
-        {
-            return Err(DeployError::Runtime {
-                status: StatusCode::INTERNAL_SERVER_ERROR,
-                message: t(
-                    "err.orchestrator.did_not_come_up_network",
-                    json!({"name": name, "problem": problem}),
-                ),
-            });
-        }
+            Err(err)
+                if outcome_unknown(&err)
+                    && !gated
+                    && spec.expect_image.is_empty()
+                    && spec.settle_seconds <= 0.0
+                    && secrets_plan.is_none() =>
+            {
+                let ins = await_start(state, &name, None, began, &err).await?;
+                let cid = guards::id_of(&ins).to_owned();
+                if !cid.is_empty() {
+                    created_id = Some(cid);
+                }
+                ins
+            }
+            Err(err) => return Err(DeployError::Docker(err)),
+        };
         if spec.settle_seconds > 0.0 && replaced.is_some() {
+            let cid = guards::id_of(&inspected);
             settle(
                 state,
-                &cid,
+                cid,
                 slug,
                 spec.settle_seconds,
                 began_wall,
@@ -2859,12 +3143,12 @@ async fn deploy_raw(
     let started_container = match create_and_start {
         Ok(c) => c,
         Err(mut err) => {
-            let conflict = spec.expected_container.is_some()
-                && created_id.is_none()
+            let create_conflict = created_id.is_none()
                 && matches!(
                     err,
                     DeployError::Docker(DockerError::Api { status: 409, .. })
                 );
+            let conflict = spec.expected_container.is_some() && create_conflict;
             let (restored_text, ok_restored) = roll_back(
                 state,
                 &name,
@@ -2872,6 +3156,7 @@ async fn deploy_raw(
                 replaced.as_ref(),
                 replaced_running,
                 created_id.as_deref(),
+                create_conflict,
                 spec.settle_seconds > 0.0,
             )
             .await;

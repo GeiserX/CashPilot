@@ -1116,6 +1116,117 @@ fn under(path: &str, root: &str) -> bool {
     path == root || path.starts_with(&format!("{}/", root.trim_end_matches('/')))
 }
 
+/// One spelling per host folder for deny comparisons (`orchestrator.host_path_key`).
+pub(crate) fn host_path_key(path: &str) -> String {
+    let trimmed = format!("/{}", path.trim_start_matches('/'));
+    normpath(&trimmed).to_lowercase()
+}
+
+/// `worker_api._parse_allowed_volume_roots`: opt-in host directories that clear both gates.
+pub(crate) fn parse_allowed_volume_roots(raw: &str) -> BTreeSet<String> {
+    let mut allowed = BTreeSet::new();
+    for entry in raw.split(':') {
+        let entry = entry.trim();
+        if entry.is_empty() || !entry.starts_with('/') {
+            continue;
+        }
+        if allowlist_refusal(entry) {
+            continue;
+        }
+        allowed.insert(realpath(entry));
+    }
+    allowed
+}
+
+/// `orchestrator.proxy_bind_mounts`: exact host paths listed in `CASHPILOT_PROXY_BIND_MOUNTS`.
+pub(crate) fn proxy_bind_mounts(raw: &str) -> Vec<String> {
+    let mut entries = Vec::new();
+    for item in raw.split(',') {
+        if item.starts_with('/') && item == item.trim() {
+            let plain = item.trim_end_matches('/');
+            entries.push(if plain.is_empty() {
+                "/".to_owned()
+            } else {
+                plain.to_owned()
+            });
+        }
+    }
+    entries
+}
+
+/// `orchestrator.bind_source_plain`: strip trailing slashes only.
+pub(crate) fn bind_source_plain(source: &str) -> String {
+    let trimmed = source.trim_end_matches('/');
+    if trimmed.is_empty() {
+        "/".to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+fn bind_source_untidy(source: &str) -> bool {
+    let plain = bind_source_plain(source);
+    plain != "/"
+        && plain
+            .split('/')
+            .skip(1)
+            .any(|p| matches!(p, "" | "." | ".."))
+}
+
+fn path_inside(path: &str, folder: &str) -> bool {
+    path != folder && (folder == "/" || path.starts_with(&format!("{folder}/")))
+}
+
+/// `orchestrator.proxy_bind_refusal`: why a host path may not be bound through the socket proxy.
+pub(crate) fn proxy_bind_refusal(source: &str, entries: &[String]) -> Option<String> {
+    const BIND_MOUNTS_ENV: &str = "CASHPILOT_PROXY_BIND_MOUNTS";
+    if bind_source_untidy(source) {
+        let plain = normpath(&format!("/{}", source.trim_start_matches('/')));
+        return Some(t(
+            "err.orchestrator.bind_untidy_write_as",
+            json!({"bind_mounts_env": BIND_MOUNTS_ENV, "plain": plain}),
+        ));
+    }
+    let path = bind_source_plain(source);
+    if entries.iter().any(|e| e == &path) {
+        if let Some(nested) = entries
+            .iter()
+            .find(|e| path_inside(e, &path) || path_inside(&path, e))
+        {
+            let (outer, inner) = if path_inside(nested, &path) {
+                (path.as_str(), nested.as_str())
+            } else {
+                (nested.as_str(), path.as_str())
+            };
+            return Some(t(
+                "err.orchestrator.bind_both_listed_keep_one",
+                json!({"outer": outer, "inner": inner, "bind_mounts_env": BIND_MOUNTS_ENV}),
+            ));
+        }
+        return None;
+    }
+    let outer: Vec<&str> = entries
+        .iter()
+        .filter(|e| path_inside(&path, e))
+        .map(String::as_str)
+        .collect();
+    if !outer.is_empty() {
+        return Some(t(
+            "err.orchestrator.bind_exact_paths_only_take_out",
+            json!({
+                "bind_mounts_env": BIND_MOUNTS_ENV,
+                "path": path,
+                "outer": outer.join(", "),
+                "n": outer.len(),
+            }),
+        ));
+    }
+    Some(t(
+        "err.orchestrator.bind_exact_paths_only",
+        json!({"bind_mounts_env": BIND_MOUNTS_ENV, "path": path}),
+    ))
+}
+
 /// `worker_api._allowlist_refusal`: whether a blocked path could ever be opted in.
 fn allowlist_refusal(entry: &str) -> bool {
     let real = realpath(entry);
@@ -1137,9 +1248,55 @@ fn allowlist_refusal(entry: &str) -> bool {
     false
 }
 
-/// `worker_api.validate_device_spec` for the fixed allowlisted devices (serial passthrough is
-/// refused: `serial_devices` services are not deployable here yet).
-fn device_refusal(entry: &str, allowed: &BTreeSet<String>) -> Option<String> {
+fn is_valid_serial_device(path: &str) -> bool {
+    if path.contains('\0') {
+        return false;
+    }
+    let rest = path
+        .strip_prefix("/dev/ttyUSB")
+        .or_else(|| path.strip_prefix("/dev/ttyACM"));
+    rest.is_some_and(|r| r.len() == 1 && r.as_bytes()[0].is_ascii_digit())
+}
+
+fn serial_receiver_mismatch(
+    env: Option<&Map<String, Value>>,
+    devices: &[String],
+) -> Option<String> {
+    let raw = env
+        .and_then(|m| m.get("SERIAL_DEVICE"))
+        .and_then(|v| match v {
+            Value::Null => None,
+            Value::String(s) => Some(s.clone()),
+            other => Some(guards::py_str(other)),
+        })
+        .unwrap_or_default();
+    let chosen = raw.trim();
+    let mapped: Vec<&str> = devices
+        .iter()
+        .filter_map(|d| {
+            let host = d.split(':').next().unwrap_or("");
+            is_valid_serial_device(host).then_some(host)
+        })
+        .collect();
+    let expected: Vec<&str> = if chosen.is_empty() {
+        Vec::new()
+    } else {
+        vec![chosen]
+    };
+    if raw == chosen && mapped == expected {
+        return None;
+    }
+    let mapped_str = if mapped.is_empty() {
+        "-".to_owned()
+    } else {
+        mapped.join(", ")
+    };
+    let raw_str = if raw.is_empty() { "-" } else { raw.as_str() };
+    Some(format!("{mapped_str} (SERIAL_DEVICE={raw_str})"))
+}
+
+/// `worker_api.validate_device_spec` for fixed allowlisted devices and opt-in serial receivers.
+fn device_refusal(entry: &str, allowed: &BTreeSet<String>, allow_serial: bool) -> Option<String> {
     if entry.is_empty() || entry.contains('\0') || entry.chars().any(char::is_whitespace) {
         return Some(if entry.is_empty() {
             "<empty>".to_owned()
@@ -1153,10 +1310,22 @@ fn device_refusal(entry: &str, allowed: &BTreeSet<String>) -> Option<String> {
     }
     let host = parts[0];
     let container = parts.get(1).copied();
+    let perms = parts.get(2).copied();
     if host.split('/').any(|p| p == "..")
         || container.is_some_and(|c| c.split('/').any(|p| p == ".."))
     {
         return Some(host.to_owned());
+    }
+    if allow_serial && is_valid_serial_device(host) {
+        if container != Some(host) {
+            return Some(entry.to_owned());
+        }
+        let valid_perms =
+            perms.is_some_and(|p| !p.is_empty() && p.chars().all(|c| c == 'r' || c == 'w'));
+        if !valid_perms {
+            return Some(entry.to_owned());
+        }
+        return None;
     }
     let normalized = host.trim_end_matches('/');
     if allowed.contains(normalized) {
@@ -1315,6 +1484,10 @@ pub(crate) async fn validate_deploy_spec(
             ));
         }
     }
+    let allow_serial = guards::docker_conf(state, slug)
+        .and_then(|d| d.get("serial_devices"))
+        .and_then(Value::as_bool)
+        == Some(true);
     let devices = str_list(spec.get("devices"));
     if !devices.is_empty() {
         let allowed: BTreeSet<String> = catalog_list(state, slug, "devices")
@@ -1330,7 +1503,7 @@ pub(crate) async fn validate_deploy_spec(
             .collect();
         let blocked: BTreeSet<String> = devices
             .iter()
-            .filter_map(|d| device_refusal(d, &allowed))
+            .filter_map(|d| device_refusal(d, &allowed, allow_serial))
             .collect();
         if !blocked.is_empty() {
             return Err(refuse(
@@ -1339,6 +1512,33 @@ pub(crate) async fn validate_deploy_spec(
                 json!({"blocked_devices": blocked.into_iter().collect::<Vec<_>>().join(", ")}),
             ));
         }
+        let mut serial: Vec<&str> = devices
+            .iter()
+            .map(String::as_str)
+            .filter(|d| is_valid_serial_device(d.split(':').next().unwrap_or("")))
+            .collect();
+        serial.sort();
+        if serial.len() > 1 {
+            return Err(refuse(
+                StatusCode::FORBIDDEN,
+                "worker.blocked_devices",
+                json!({"blocked_devices": serial[1..].join(", ")}),
+            ));
+        }
+        if instance > 1 && !serial.is_empty() {
+            return Err(refuse(
+                StatusCode::BAD_REQUEST,
+                "api.reads_machine_s_receiver_which",
+                json!({"name": guards::service_name(state, slug)}),
+            ));
+        }
+    }
+    if allow_serial && let Some(mismatch) = serial_receiver_mismatch(env, &devices) {
+        return Err(refuse(
+            StatusCode::FORBIDDEN,
+            "worker.blocked_devices",
+            json!({"blocked_devices": mismatch}),
+        ));
     }
     let network_mode = spec.get("network_mode").and_then(Value::as_str);
     if let Some(mode) = network_mode
@@ -1399,6 +1599,20 @@ pub(crate) async fn validate_deploy_spec(
             ));
         }
     }
+    let proxy_binds = state
+        .docker_proxied
+        .then(|| proxy_bind_mounts(&state.proxy_bind_mounts_env));
+    let compose_dir_raw = state.compose_dir_env.trim();
+    let compose_dir = if compose_dir_raw.starts_with('/') {
+        host_path_key(compose_dir_raw)
+    } else {
+        String::new()
+    };
+    let allowed_volume_roots = parse_allowed_volume_roots(&format!(
+        "{}:{}",
+        state.allowed_volume_roots_env,
+        state.proxy_bind_mounts_env.replace(',', ":")
+    ));
     for source in volumes.into_iter().flat_map(|m| m.keys()) {
         if PROXY_VOLUMES.contains(&source.as_str()) {
             return Err(refuse(
@@ -1410,7 +1624,31 @@ pub(crate) async fn validate_deploy_spec(
         if !source.starts_with('/') {
             continue;
         }
+        let src_key = host_path_key(source);
+        if !compose_dir.is_empty()
+            && (src_key == compose_dir
+                || src_key.starts_with(&format!("{compose_dir}/"))
+                || compose_dir.starts_with(&format!("{}/", src_key.trim_end_matches('/'))))
+        {
+            return Err(refuse(
+                StatusCode::FORBIDDEN,
+                "worker.volume_reaches_compose_folder_no",
+                json!({"source": source, "compose_dir_env": "CASHPILOT_COMPOSE_DIR"}),
+            ));
+        }
+        if let Some(ref entries) = proxy_binds
+            && let Some(why) = proxy_bind_refusal(source, entries)
+        {
+            return Err(refuse(
+                StatusCode::FORBIDDEN,
+                "worker.does_not_let_containers_bind",
+                json!({"source": source, "why": why}),
+            ));
+        }
         let real = realpath(source);
+        if allowed_volume_roots.iter().any(|root| under(&real, root)) {
+            continue;
+        }
         if BLOCKED_VOLUME_ROOTS.iter().any(|root| under(&real, root)) {
             let key = if allowlist_refusal(source) {
                 "worker.volume_mount_blocked"

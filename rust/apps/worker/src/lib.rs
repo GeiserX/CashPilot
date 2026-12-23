@@ -188,6 +188,12 @@ pub fn build_worker_router_with_state(state: Arc<WorkerState>) -> Router {
             auth_state,
             authenticate_worker,
         ))
+        .layer(middleware::from_fn(apply_request_locale))
+}
+
+async fn apply_request_locale(request: Request, next: Next) -> Response {
+    let locale = i18n::resolve_from_headers(request.headers());
+    i18n::with_locale(locale, next.run(request)).await
 }
 
 /// Build the real authenticated 8081 worker router with the default Docker endpoint.
@@ -548,6 +554,7 @@ pub async fn bind(
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
+        state.container_runtime_overrides_raw = raw_ov.to_owned();
         for pair in raw_ov.split(',') {
             if let Some((k, v)) = pair.split_once('=') {
                 let k = k.trim();
@@ -559,6 +566,15 @@ pub async fn bind(
                 }
             }
         }
+    }
+    if let Some(raw) = env.raw("CASHPILOT_ALLOWED_VOLUME_ROOTS") {
+        state.allowed_volume_roots_env = raw.to_owned();
+    }
+    if let Some(raw) = env.raw("CASHPILOT_PROXY_BIND_MOUNTS") {
+        state.proxy_bind_mounts_env = raw.to_owned();
+    }
+    if let Some(raw) = env.raw("CASHPILOT_COMPOSE_DIR") {
+        state.compose_dir_env = raw.to_owned();
     }
     let state = Arc::new(state);
     let router = build_worker_router_with_state(state.clone());

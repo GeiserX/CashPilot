@@ -1,4 +1,4 @@
-//! GPU grant selection, host sysfs probing, and Docker kwargs (`oracle/app/gpu.py`).
+//! GPU grant selection, host sysfs probing, and Docker kwargs (`app/gpu.py`).
 
 use std::{collections::BTreeMap, path::Path};
 
@@ -135,8 +135,18 @@ pub fn local_endpoint(docker_host: &str) -> bool {
             .is_some_and(|rest| rest.trim_start_matches('/').starts_with("./pipe/"))
 }
 
+/// True when the Linux kernel release string indicates WSL2 (`"microsoft"`).
+pub fn is_wsl_release(osrelease: &Path) -> bool {
+    std::fs::read_to_string(osrelease).is_ok_and(|s| s.to_ascii_lowercase().contains("microsoft"))
+}
+
 /// Probe host GPUs from Linux sysfs (`gpu.host_gpus`).
 pub fn host_gpus(sysfs: &Path, docker_host: &str) -> HostGpus {
+    host_gpus_with_osrelease(sysfs, docker_host, Path::new("/proc/sys/kernel/osrelease"))
+}
+
+/// Probe host GPUs with an explicit `osrelease` path (used for WSL2 detection and testing).
+pub fn host_gpus_with_osrelease(sysfs: &Path, docker_host: &str, osrelease: &Path) -> HostGpus {
     if !cfg!(target_os = "linux") {
         return HostGpus {
             conclusive: false,
@@ -151,7 +161,16 @@ pub fn host_gpus(sysfs: &Path, docker_host: &str) -> HostGpus {
         return HostGpus {
             conclusive: false,
             reason: Some(
-                "the worker reaches Docker through a network endpoint, so Docker may run on another machine, whose GPUs CashPilot cannot read".to_owned(),
+                "the worker reaches Docker through a network endpoint, so Docker may run on another machine, whose GPUs CashPilotClub cannot read".to_owned(),
+            ),
+            ..Default::default()
+        };
+    }
+    if is_wsl_release(osrelease) {
+        return HostGpus {
+            conclusive: false,
+            reason: Some(
+                "Docker Desktop on WSL2 forwards the host's GPU through a virtual adapter that sysfs does not list; this says nothing about whether one exists".to_owned(),
             ),
             ..Default::default()
         };
@@ -279,7 +298,7 @@ pub fn missing(grant: &GpuGrant, host: &HostGpus) -> Option<String> {
     let label = vendor_label(&grant.vendor);
     let Some(nodes) = host.vendors.get(&grant.vendor) else {
         return Some(format!(
-            "This machine has no {label} GPU CashPilot can pass in (it sees: {}).",
+            "This machine has no {label} GPU CashPilotClub can pass in (it sees: {}).",
             describe(host)
         ));
     };
@@ -289,7 +308,7 @@ pub fn missing(grant: &GpuGrant, host: &HostGpus) -> Option<String> {
             .any(|n| RENDER_NODE_CEILING.contains(&n.as_str()))
     {
         return Some(format!(
-            "This machine's {label} GPU has no render node CashPilot can pass in (/dev/dri/renderD128 to renderD135): its driver is not loaded, or the machine has more GPUs than CashPilot passes in."
+            "This machine's {label} GPU has no render node CashPilotClub can pass in (/dev/dri/renderD128 to renderD135): its driver is not loaded, or the machine has more GPUs than CashPilotClub passes in."
         ));
     }
     if grant.rocm && !host.kfd {
@@ -381,7 +400,7 @@ pub fn failure_hint(reason: &str) -> String {
             );
         }
         if reason.contains("/dev/dri/") {
-            return " That render node is gone from this host since CashPilot read it: a driver update or a reboot can number them again. Deploy again.".to_owned();
+            return " That render node is gone from this host since CashPilotClub read it: a driver update or a reboot can number them again. Deploy again.".to_owned();
         }
     }
     String::new()

@@ -187,6 +187,8 @@ pub struct WorkerState {
     pub pids_limit: i64,
     /// `CASHPILOT_CONTAINER_RUNTIME_OVERRIDES` (`slug -> runtime`).
     pub container_runtime_overrides: std::collections::BTreeMap<String, String>,
+    /// Raw `CASHPILOT_CONTAINER_RUNTIME_OVERRIDES` value, validated at deploy time.
+    pub container_runtime_overrides_raw: String,
     /// `constants.DEPLOY_DEADLINE_SECONDS` (900 s).
     pub deploy_deadline: Duration,
     /// `constants.START_SETTLE_SECONDS` (120 s).
@@ -197,6 +199,12 @@ pub struct WorkerState {
     pub settle_grace: Duration,
     /// Delay between `_stays_running` looks after an image-update rollback (2.5 s).
     pub restart_look_step: Duration,
+    /// `CASHPILOT_ALLOWED_VOLUME_ROOTS` (`:`-separated host directories opted into bind mounts).
+    pub allowed_volume_roots_env: String,
+    /// `CASHPILOT_PROXY_BIND_MOUNTS` (`,`-separated exact host paths allowed through the proxy).
+    pub proxy_bind_mounts_env: String,
+    /// `CASHPILOT_COMPOSE_DIR` (compose directory that containers may never bind).
+    pub compose_dir_env: String,
 }
 
 struct SharedImagePull {
@@ -341,11 +349,15 @@ impl WorkerState {
             shim_binary: crate::secret_env::default_shim_path(),
             pids_limit: 512,
             container_runtime_overrides: std::collections::BTreeMap::new(),
+            container_runtime_overrides_raw: String::new(),
             deploy_deadline: Duration::from_secs(900),
             start_settle_timeout: Duration::from_secs(120),
             settle_poll_interval: Duration::from_secs(5),
             settle_grace: Duration::from_secs(30),
             restart_look_step: Duration::from_millis(2500),
+            allowed_volume_roots_env: String::new(),
+            proxy_bind_mounts_env: String::new(),
+            compose_dir_env: String::new(),
         }
     }
 

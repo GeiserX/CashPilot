@@ -1,4 +1,4 @@
-//! Integration tests for PR 2: worker direct deploy (`POST /api/containers/{slug}/deploy` and
+//! Integration tests for worker direct deploy (`POST /api/containers/{slug}/deploy` and
 //! `/deploy-checked`), `put_archive`, `wallet_seed`, `secret_env`, fault injection at every step,
 //! crash-mid-deploy recovery states, client-disconnect completion, catalog create-request parity,
 //! and live Docker verification.
@@ -52,6 +52,10 @@ struct FakeDockerState {
     start_delay: Option<Duration>,
     /// Optional wait exit code for helper containers.
     wait_status_code: i64,
+    /// Docker `/version` payload returned to callers.
+    version_info: Value,
+    /// Recorded `(container_id, t_query_param)` on `/containers/{id}/stop`.
+    stop_timeouts: Vec<(String, Option<String>)>,
     next_id: u64,
 }
 
@@ -59,6 +63,10 @@ impl FakeDockerState {
     fn new() -> Self {
         let mut s = Self {
             wait_status_code: 0,
+            version_info: json!({
+                "Platform": {"Name": "Docker Engine - Community"},
+                "Components": [{"Name": "Engine", "Version": "27.0.0"}]
+            }),
             ..Default::default()
         };
         s.images.insert(
@@ -148,6 +156,17 @@ async fn spawn_fake_docker(
     let app = Router::new()
         .route("/_ping", get(|| async { "OK" }))
         .route(
+            "/version",
+            get(|State(st): State<Arc<Mutex<FakeDockerState>>>| async move {
+                let mut g = st.lock().unwrap();
+                g.calls.push(("GET".into(), "/version".into()));
+                if let Some((code, msg)) = g.take_fault("version") {
+                    return (StatusCode::from_u16(code).unwrap(), Json(json!({"message": msg}))).into_response();
+                }
+                Json(g.version_info.clone()).into_response()
+            }),
+        )
+        .route(
             "/info",
             get(|State(st): State<Arc<Mutex<FakeDockerState>>>| async move {
                 let mut g = st.lock().unwrap();
@@ -169,6 +188,16 @@ async fn spawn_fake_docker(
                 g.calls.push(("POST".into(), format!("/images/create?fromImage={img}")));
                 if let Some((code, msg)) = g.take_fault("pull") {
                     return (StatusCode::from_u16(code).unwrap(), Json(json!({"message": msg}))).into_response();
+                }
+                if g.take_fault("swap_target_on_pull").is_some() {
+                    g.containers.remove("old-hg-1");
+                    g.add_container(
+                        "swapped-hg-2",
+                        "cashpilot-honeygain",
+                        "honeygain",
+                        "running",
+                        json!([]),
+                    );
                 }
                 (StatusCode::OK, "{\"status\":\"Pull complete\"}\n").into_response()
             }),
@@ -240,6 +269,40 @@ async fn spawn_fake_docker(
             }),
         )
         .route(
+            "/networks",
+            get(|State(st): State<Arc<Mutex<FakeDockerState>>>, Query(q): Query<HashMap<String, String>>| async move {
+                let mut g = st.lock().unwrap();
+                g.calls.push(("GET".into(), "/networks".into()));
+                if let Some((code, msg)) = g.take_fault("list_networks") {
+                    return (StatusCode::from_u16(code).unwrap(), Json(json!({"message": msg}))).into_response();
+                }
+                let filter_labels: Vec<String> = q
+                    .get("filters")
+                    .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+                    .and_then(|v| v.get("label").and_then(Value::as_array).cloned())
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect();
+                let list: Vec<Value> = g
+                    .networks
+                    .values()
+                    .filter(|n| {
+                        let labels = n.get("Labels").and_then(Value::as_object);
+                        filter_labels.iter().all(|fl| {
+                            if let Some((k, v)) = fl.split_once('=') {
+                                labels.and_then(|m| m.get(k)).and_then(Value::as_str) == Some(v)
+                            } else {
+                                labels.is_some_and(|m| m.contains_key(fl))
+                            }
+                        })
+                    })
+                    .cloned()
+                    .collect();
+                Json(Value::Array(list)).into_response()
+            }),
+        )
+        .route(
             "/networks/{name}",
             get(|State(st): State<Arc<Mutex<FakeDockerState>>>, Path(name): Path<String>| async move {
                 let mut g = st.lock().unwrap();
@@ -270,6 +333,41 @@ async fn spawn_fake_docker(
                 } else {
                     "create_container"
                 };
+                if fault_key == "create_container"
+                    && let Some((code, msg)) = g.take_fault("create_unknown_then_running")
+                {
+                    g.next_id += 1;
+                    let id = format!("cid-{:04}", g.next_id);
+                    let img_ref = body.get("Image").and_then(Value::as_str).unwrap_or("");
+                    let labels = body.get("Labels").cloned().unwrap_or(json!({}));
+                    let rec = json!({
+                        "Id": id,
+                        "Name": format!("/{name}"),
+                        "Names": [format!("/{name}")],
+                        "Image": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+                        "State": { "Status": "running", "Running": true, "Paused": false, "Restarting": false, "ExitCode": 0, "Error": "" },
+                        "RestartCount": 0,
+                        "Config": { "Image": img_ref, "Env": [], "Labels": labels },
+                        "Labels": labels,
+                        "HostConfig": body.get("HostConfig").cloned().unwrap_or(json!({})),
+                        "Mounts": [],
+                    });
+                    g.create_bodies.insert(name, body);
+                    g.containers.insert(id, rec);
+                    return (StatusCode::from_u16(code).unwrap(), Json(json!({"message": msg}))).into_response();
+                }
+                if fault_key == "create_container"
+                    && let Some((code, msg)) = g.take_fault("create_conflict_stopped")
+                {
+                    g.add_container("intruder-stopped", &name, "honeygain", "created", json!([]));
+                    return (StatusCode::from_u16(code).unwrap(), Json(json!({"message": msg}))).into_response();
+                }
+                if fault_key == "create_container"
+                    && let Some((code, msg)) = g.take_fault("create_fail_with_running_intruder")
+                {
+                    g.add_container("intruder-running", &name, "honeygain", "running", json!([]));
+                    return (StatusCode::from_u16(code).unwrap(), Json(json!({"message": msg}))).into_response();
+                }
                 if let Some((code, msg)) = g.take_fault(fault_key) {
                     return (StatusCode::from_u16(code).unwrap(), Json(json!({"message": msg}))).into_response();
                 }
@@ -279,13 +377,18 @@ async fn spawn_fake_docker(
                 g.next_id += 1;
                 let id = format!("cid-{:04}", g.next_id);
                 let img_ref = body.get("Image").and_then(Value::as_str).unwrap_or("");
-                let img_id = g
-                    .images
-                    .get(img_ref)
-                    .and_then(|v| v.get("Id"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("sha256:img-new")
-                    .to_owned();
+                let img_id = if fault_key == "create_container"
+                    && g.take_fault("create_different_image").is_some()
+                {
+                    "sha256:moved-during-create".to_owned()
+                } else {
+                    g.images
+                        .get(img_ref)
+                        .and_then(|v| v.get("Id"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("sha256:img-new")
+                        .to_owned()
+                };
                 let labels = body.get("Labels").cloned().unwrap_or(json!({}));
                 let mut mounts: Vec<Value> = Vec::new();
                 if let Some(binds) = body.pointer("/HostConfig/Binds").and_then(Value::as_array) {
@@ -348,6 +451,11 @@ async fn spawn_fake_docker(
                 {
                     return (StatusCode::from_u16(code).unwrap(), Json(json!({"message": msg}))).into_response();
                 }
+                if id.ends_with("-replaced")
+                    && let Some((code, msg)) = g.take_fault("inspect_aside")
+                {
+                    return (StatusCode::from_u16(code).unwrap(), Json(json!({"message": msg}))).into_response();
+                }
                 match g.find_id(&id).and_then(|k| g.containers.get(&k).cloned()) {
                     Some(v) => (StatusCode::OK, Json(v)).into_response(),
                     None => (StatusCode::NOT_FOUND, Json(json!({"message": "No such container"}))).into_response(),
@@ -356,9 +464,10 @@ async fn spawn_fake_docker(
         )
         .route(
             "/containers/{id}/stop",
-            post(|State(st): State<Arc<Mutex<FakeDockerState>>>, Path(id): Path<String>| async move {
+            post(|State(st): State<Arc<Mutex<FakeDockerState>>>, Path(id): Path<String>, Query(q): Query<HashMap<String, String>>| async move {
                 let mut g = st.lock().unwrap();
                 g.calls.push(("POST".into(), format!("/containers/{id}/stop")));
+                g.stop_timeouts.push((id.clone(), q.get("t").cloned()));
                 if let Some((code, msg)) = g.take_fault("stop") {
                     return (StatusCode::from_u16(code).unwrap(), Json(json!({"message": msg}))).into_response();
                 }
@@ -535,6 +644,14 @@ async fn spawn_fake_docker(
 }
 
 fn make_worker_state(docker: DockerClient, data_dir: &std::path::Path) -> Arc<WorkerState> {
+    make_worker_state_with_isolation(docker, data_dir, "off")
+}
+
+fn make_worker_state_with_isolation(
+    docker: DockerClient,
+    data_dir: &std::path::Path,
+    isolation_env: &str,
+) -> Arc<WorkerState> {
     let auth = WorkerAuthConfig {
         worker_key: Some(Secret::new("worker-own-key-test")),
         fleet_key: Some(Secret::new("fleet-shared-key-test")),
@@ -545,7 +662,7 @@ fn make_worker_state(docker: DockerClient, data_dir: &std::path::Path) -> Arc<Wo
     let mut state = WorkerState::new(auth, docker);
     state.data_dir = data_dir.to_path_buf();
     state.client_id = "test-worker-id".into();
-    state.isolation_env = "off".into();
+    state.isolation_env = isolation_env.into();
     state.settle_poll_interval = Duration::from_millis(20);
     state.settle_grace = Duration::from_millis(200);
     state.restart_look_step = Duration::from_millis(10);
@@ -1270,7 +1387,7 @@ async fn client_disconnect_mid_deploy_still_completes_cleanly() {
 }
 
 // ---------------------------------------------------------------------------
-// 7. Crash-mid-deploy starting states (4 states from coordinator)
+// 7. Crash-mid-deploy starting states
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
@@ -1477,7 +1594,7 @@ fn create_request_matches_3x_hardening_for_every_catalog_service() {
             env.insert(k.to_owned(), v.to_owned());
         }
         let mut ports = BTreeMap::new();
-        ports.insert("8080/tcp".into(), deploy::PortSpec::Port(8080));
+        ports.insert("8080/tcp".into(), vec![deploy::PortSpec::Port(8080)]);
         let net_mode = docker_conf.get("network_mode").and_then(Value::as_str);
         let cap_add: Vec<String> = docker_conf
             .get("cap_add")
@@ -1561,6 +1678,9 @@ fn create_request_matches_3x_hardening_for_every_catalog_service() {
 #[tokio::test]
 async fn live_docker_deploy_replace_and_put_archive() {
     if std::env::var("CASHPILOT_LIVE_DOCKER").ok().as_deref() != Some("1") {
+        eprintln!(
+            "SKIPPED live_docker_deploy_replace_and_put_archive: set CASHPILOT_LIVE_DOCKER=1 to run against a local Docker daemon"
+        );
         return;
     }
     let docker = DockerClient::from_host(
@@ -1639,4 +1759,1843 @@ async fn live_docker_deploy_replace_and_put_archive() {
     let _ = docker
         .remove_container(&format!("{cname}-replaced"), true)
         .await;
+}
+
+// ---------------------------------------------------------------------------
+// 12. LAN isolation mode gate matches 3.x lan_fence.resolve_mode
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn isolation_mode_gate_matches_3x_lan_fence() {
+    let body_req = json!({
+        "image": "honeygain/honeygain:latest",
+        "expected_container": "none"
+    });
+
+    // 1. Fresh box (auto, no containers, no marker, no isolated network) -> refused before pull.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let state = make_worker_state_with_isolation(docker, tmp.path(), "auto");
+        let router = build_worker_router_with_state(state);
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/honeygain/deploy-checked",
+            body_req.clone(),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::CONFLICT,
+            "fresh box must be refused: {body}"
+        );
+        let g = docker_state.lock().unwrap();
+        assert!(g.create_bodies.is_empty(), "must not create on fresh box");
+        assert!(
+            !g.calls.iter().any(|(_, p)| p.starts_with("/images/create")),
+            "must not pull on fresh box: {:?}",
+            g.calls
+        );
+        handle.abort();
+    }
+
+    // 2. .isolation_on marker present -> refused even when a bridge container exists.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join(".isolation_on"), "1\n").unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        docker_state.lock().unwrap().add_container(
+            "old-p2p",
+            "cashpilot-pawns",
+            "pawns",
+            "running",
+            json!([]),
+        );
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let state = make_worker_state_with_isolation(docker, tmp.path(), "auto");
+        let router = build_worker_router_with_state(state);
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/honeygain/deploy-checked",
+            body_req.clone(),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::CONFLICT,
+            ".isolation_on must refuse: {body}"
+        );
+        assert!(docker_state.lock().unwrap().create_bodies.is_empty());
+        handle.abort();
+    }
+
+    // 3. Managed cashpilot-isolated network present -> refused even when a bridge container exists.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        {
+            let mut g = docker_state.lock().unwrap();
+            g.add_container("old-p2p", "cashpilot-pawns", "pawns", "running", json!([]));
+            g.networks.insert(
+                "cashpilot-isolated".into(),
+                json!({
+                    "Name": "cashpilot-isolated",
+                    "Driver": "bridge",
+                    "Labels": {"cashpilot.isolation": "managed"}
+                }),
+            );
+        }
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let state = make_worker_state_with_isolation(docker, tmp.path(), "auto");
+        let router = build_worker_router_with_state(state);
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/honeygain/deploy-checked",
+            body_req.clone(),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::CONFLICT,
+            "managed isolated net must refuse: {body}"
+        );
+        assert!(docker_state.lock().unwrap().create_bodies.is_empty());
+        handle.abort();
+    }
+
+    // 4. Container bound to removed cashpilot-isolated network -> refused even with a bridge earner.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        {
+            let mut g = docker_state.lock().unwrap();
+            g.add_container("old-p2p", "cashpilot-pawns", "pawns", "running", json!([]));
+            g.add_container(
+                "old-iso",
+                "cashpilot-earnapp",
+                "earnapp",
+                "exited",
+                json!([]),
+            );
+            if let Some(c) = g.containers.get_mut("old-iso") {
+                c["HostConfig"]["NetworkMode"] = json!("cashpilot-isolated");
+                c["NetworkSettings"] = json!({"Networks": {"cashpilot-isolated": {}}});
+            }
+        }
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let state = make_worker_state_with_isolation(docker, tmp.path(), "auto");
+        let router = build_worker_router_with_state(state);
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/honeygain/deploy-checked",
+            body_req.clone(),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::CONFLICT,
+            "removed isolated net binding must refuse: {body}"
+        );
+        assert!(docker_state.lock().unwrap().create_bodies.is_empty());
+        handle.abort();
+    }
+
+    // 5. Legacy box (existing managed container on default bridge, no isolation state) -> allowed.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        docker_state.lock().unwrap().add_container(
+            "old-p2p",
+            "cashpilot-pawns",
+            "pawns",
+            "running",
+            json!([]),
+        );
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let state = make_worker_state_with_isolation(docker, tmp.path(), "auto");
+        let router = build_worker_router_with_state(state);
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/honeygain/deploy-checked",
+            body_req.clone(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "legacy box should deploy: {body}");
+        assert_eq!(body["status"], "deployed");
+        handle.abort();
+    }
+
+    // 6. Operator network configured -> allowed and attaches to operator network.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        docker_state.lock().unwrap().networks.insert(
+            "op-earners".into(),
+            json!({"Name": "op-earners", "Driver": "bridge", "Options": {}}),
+        );
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let mut state =
+            Arc::try_unwrap(make_worker_state_with_isolation(docker, tmp.path(), "auto"))
+                .ok()
+                .unwrap();
+        state.container_network = Some("op-earners".into());
+        let router = build_worker_router_with_state(Arc::new(state));
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/honeygain/deploy-checked",
+            body_req.clone(),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "operator network should deploy: {body}"
+        );
+        let created = docker_state
+            .lock()
+            .unwrap()
+            .create_bodies
+            .get("cashpilot-honeygain")
+            .cloned()
+            .unwrap();
+        assert_eq!(created["HostConfig"]["NetworkMode"], "op-earners");
+        handle.abort();
+    }
+
+    // 7. CASHPILOT_ISOLATION=off on fresh box -> allowed.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let state = make_worker_state_with_isolation(docker, tmp.path(), "off");
+        let router = build_worker_router_with_state(state);
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/honeygain/deploy-checked",
+            body_req.clone(),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "isolation=off should deploy: {body}"
+        );
+        handle.abort();
+    }
+
+    // 8. Docker error during isolation check -> fails closed, nothing pulled or created.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        docker_state
+            .lock()
+            .unwrap()
+            .faults
+            .insert("version".into(), (500, "daemon busy".into()));
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let state = make_worker_state_with_isolation(docker, tmp.path(), "auto");
+        let router = build_worker_router_with_state(state);
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/honeygain/deploy-checked",
+            body_req,
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::CONFLICT,
+            "docker error must fail closed: {body}"
+        );
+        assert!(docker_state.lock().unwrap().create_bodies.is_empty());
+        handle.abort();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 13. Data & identity edge cases: unknown create, 409 rollback, aside error, crash-aside mounts
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn create_unknown_waits_by_name_for_plain_deploy_and_refuses_for_image_update() {
+    // Plain deploy: 502 on create where Docker actually started the container -> awaits by name and succeeds.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        docker_state.lock().unwrap().faults.insert(
+            "create_unknown_then_running".into(),
+            (502, "bad gateway".into()),
+        );
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/honeygain/deploy-checked",
+            json!({"image": "honeygain/honeygain:latest", "expected_container": "none"}),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "plain deploy should await by name: {body}"
+        );
+        assert_eq!(body["status"], "deployed");
+        handle.abort();
+    }
+
+    // Image update (expect_image + settle_seconds): 502 on create must NOT wait by name; rolls back to old.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        {
+            let mut g = docker_state.lock().unwrap();
+            g.add_container(
+                "old-hg-iu",
+                "cashpilot-honeygain",
+                "honeygain",
+                "running",
+                json!([]),
+            );
+            g.faults.insert(
+                "create_unknown_then_running".into(),
+                (502, "bad gateway".into()),
+            );
+        }
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/honeygain/deploy-checked",
+            json!({
+                "image": "honeygain/honeygain:latest",
+                "expected_container": "old-hg-iu",
+                "expect_image": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+                "settle_seconds": 1
+            }),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::CONFLICT,
+            "image update must not accept unknown create: {body}"
+        );
+        handle.abort();
+    }
+}
+
+#[tokio::test]
+async fn rollback_never_removes_existing_container_on_409_conflict() {
+    let tmp = tempfile::tempdir().unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    {
+        let mut g = docker_state.lock().unwrap();
+        g.add_container(
+            "old-hg",
+            "cashpilot-honeygain",
+            "honeygain",
+            "running",
+            json!([]),
+        );
+        g.faults.insert(
+            "create_conflict_stopped".into(),
+            (
+                409,
+                "Conflict. The container name \"/cashpilot-honeygain\" is already in use.".into(),
+            ),
+        );
+    }
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/honeygain/deploy-checked",
+        json!({"image": "honeygain/honeygain:latest", "expected_container": "old-hg"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "body={body}");
+    let g = docker_state.lock().unwrap();
+    assert!(
+        g.containers.contains_key("intruder-stopped"),
+        "rollback must NEVER delete a stopped container that caused 409 conflict"
+    );
+    assert!(
+        g.containers.contains_key("old-hg"),
+        "old container must remain kept as -replaced when name is taken"
+    );
+    handle.abort();
+}
+
+#[tokio::test]
+async fn leftover_aside_inspect_error_refuses_before_stop() {
+    let tmp = tempfile::tempdir().unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    {
+        let mut g = docker_state.lock().unwrap();
+        g.add_container(
+            "old-hg",
+            "cashpilot-honeygain",
+            "honeygain",
+            "running",
+            json!([]),
+        );
+        g.faults
+            .insert("inspect_aside".into(), (500, "daemon read error".into()));
+    }
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/honeygain/deploy-checked",
+        json!({"image": "honeygain/honeygain:latest", "expected_container": "old-hg"}),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "aside inspect error must refuse: {body}"
+    );
+    let g = docker_state.lock().unwrap();
+    assert_eq!(g.containers["old-hg"]["State"]["Status"], "running");
+    assert!(
+        !g.calls.iter().any(|(_, p)| p.ends_with("/stop")),
+        "must not stop running container when aside inspect fails: {:?}",
+        g.calls
+    );
+    handle.abort();
+}
+
+#[tokio::test]
+async fn crash_between_rename_and_create_recovers_mounts_from_same_service_aside() {
+    let storj_img = "storjlabs/storagenode:latest@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb";
+
+    // A. Same-service managed -replaced exists, normal name absent -> keeps storj_data mount!
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        docker_state.lock().unwrap().add_container(
+            "aside-storj",
+            "cashpilot-storj-replaced",
+            "storj",
+            "exited",
+            json!([
+                {"Type": "volume", "Name": "storj_data", "Destination": "/app/config", "RW": true}
+            ]),
+        );
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/storj/deploy-checked",
+            json!({
+                "image": storj_img,
+                "expected_container": "none",
+                "volumes": {"new_empty_vol": {"bind": "/app/config", "mode": "rw"}}
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "body={body}");
+        assert_eq!(body["kept_mounts"][0]["kept"], "storj_data");
+        let created = docker_state
+            .lock()
+            .unwrap()
+            .create_bodies
+            .get("cashpilot-storj")
+            .cloned()
+            .unwrap();
+        let binds = created["HostConfig"]["Binds"].as_array().unwrap();
+        assert!(
+            binds
+                .iter()
+                .any(|b| b.as_str() == Some("storj_data:/app/config:rw")),
+            "expected recovered storj_data in Binds, got {binds:?}"
+        );
+        handle.abort();
+    }
+
+    // B. Foreign -replaced exists (different service) -> does NOT inherit its mounts.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        docker_state.lock().unwrap().add_container(
+            "foreign-aside",
+            "cashpilot-storj-replaced",
+            "pawns",
+            "exited",
+            json!([
+                {"Type": "volume", "Name": "pawns_vol", "Destination": "/app/config", "RW": true}
+            ]),
+        );
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/storj/deploy-checked",
+            json!({
+                "image": storj_img,
+                "expected_container": "none",
+                "volumes": {"storj_fresh": {"bind": "/app/config", "mode": "rw"}}
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "body={body}");
+        assert!(body.get("kept_mounts").is_none());
+        let created = docker_state
+            .lock()
+            .unwrap()
+            .create_bodies
+            .get("cashpilot-storj")
+            .cloned()
+            .unwrap();
+        let binds = created["HostConfig"]["Binds"].as_array().unwrap();
+        assert!(
+            binds
+                .iter()
+                .any(|b| b.as_str() == Some("storj_fresh:/app/config:rw")),
+            "foreign aside must not override requested mount: {binds:?}"
+        );
+        handle.abort();
+    }
+
+    // C. Inspecting -replaced returns non-404 error -> refuses before creating anything.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        docker_state
+            .lock()
+            .unwrap()
+            .faults
+            .insert("inspect_aside".into(), (500, "daemon read error".into()));
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/storj/deploy-checked",
+            json!({
+                "image": storj_img,
+                "expected_container": "none",
+                "volumes": {"storj_fresh": {"bind": "/app/config", "mode": "rw"}}
+            }),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::CONFLICT,
+            "aside inspect error must refuse: {body}"
+        );
+        assert!(docker_state.lock().unwrap().create_bodies.is_empty());
+        handle.abort();
+    }
+}
+
+#[tokio::test]
+async fn step_up_deploy_target_escapes_non_ascii_like_python() {
+    let mut env = BTreeMap::new();
+    env.insert("OWNER_NAME".to_owned(), "Mu\u{00f1}oz".to_owned());
+    let target =
+        step_up::deploy_target("storj", "evil/custom:latest", None, &env, &BTreeMap::new());
+    assert_eq!(
+        target,
+        "storj|evil/custom:latest|0dcbcbde7da54dd6cecf175c6d289ec5c9cbd3df2d633cef16c9cf2fd25019e3"
+    );
+
+    let tmp = tempfile::tempdir().unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    docker_state.lock().unwrap().images.insert(
+        "evil/custom:latest".into(),
+        json!({"Id": "sha256:img-custom-1", "Config": {"Entrypoint": ["/bin/sh"], "Cmd": []}}),
+    );
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+    let token = step_up::sign(
+        "worker-own-key-test",
+        step_up::ACTION_CUSTOM_IMAGE,
+        &target,
+        300,
+        None,
+        "nonce-non-ascii-1",
+    )
+    .unwrap();
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/storj/deploy-checked",
+        json!({
+            "image": "evil/custom:latest",
+            "env": {"OWNER_NAME": "Mu\u{00f1}oz"},
+            "approval": token
+        }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "non-ASCII step-up must be accepted: {body}"
+    );
+    handle.abort();
+}
+
+#[tokio::test]
+async fn volume_allowlist_compose_dir_and_proxy_bind_checks_match_3x() {
+    let storj_img = "storjlabs/storagenode:latest@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb";
+
+    // 1. CASHPILOT_ALLOWED_VOLUME_ROOTS opens /mnt/user/storj (and subdirs), never /mnt/user or /etc/shadow.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let mut st = Arc::try_unwrap(make_worker_state(docker, tmp.path()))
+            .ok()
+            .unwrap();
+        st.allowed_volume_roots_env = "/mnt/user/storj:/mnt/user:/etc/shadow".into();
+        let router = build_worker_router_with_state(Arc::new(st));
+
+        // Allowed opt-in directory succeeds.
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/storj/deploy-checked",
+            json!({
+                "image": storj_img,
+                "volumes": {"/mnt/user/storj/data": {"bind": "/app/config", "mode": "rw"}}
+            }),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "allowlisted dir should succeed: {body}"
+        );
+
+        // Shallow root /mnt/user was rejected by the depth gate -> still 403.
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/storj/deploy-checked",
+            json!({
+                "image": storj_img,
+                "volumes": {"/mnt/user/other": {"bind": "/app/config", "mode": "rw"}}
+            }),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::FORBIDDEN,
+            "/mnt/user must stay refused: {body}"
+        );
+
+        // System root /etc/shadow was rejected by NEVER_ALLOWLISTABLE -> still 403.
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/storj/deploy-checked",
+            json!({
+                "image": storj_img,
+                "volumes": {"/etc/shadow": {"bind": "/app/config", "mode": "ro"}}
+            }),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::FORBIDDEN,
+            "/etc/shadow must stay refused: {body}"
+        );
+        handle.abort();
+    }
+
+    // 2. CASHPILOT_COMPOSE_DIR refuses the compose dir, child, parent, and //double-slash spelling.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let mut st = Arc::try_unwrap(make_worker_state(docker, tmp.path()))
+            .ok()
+            .unwrap();
+        st.compose_dir_env = "/srv/cashpilot".into();
+        st.allowed_volume_roots_env = "/srv/cashpilot/data".into();
+        let router = build_worker_router_with_state(Arc::new(st));
+
+        for bad in [
+            "/srv/cashpilot",
+            "/srv/cashpilot/data",
+            "/srv",
+            "//srv/cashpilot",
+        ] {
+            let (status, body) = post_deploy(
+                &router,
+                "/api/containers/storj/deploy-checked",
+                json!({
+                    "image": storj_img,
+                    "volumes": {bad: {"bind": "/app/config", "mode": "rw"}}
+                }),
+            )
+            .await;
+            assert_eq!(
+                status,
+                StatusCode::FORBIDDEN,
+                "compose dir overlap {bad} must be 403: {body}"
+            );
+            assert!(
+                body["detail"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("CASHPILOT_COMPOSE_DIR"),
+                "expected compose dir message for {bad}: {body}"
+            );
+        }
+        handle.abort();
+    }
+
+    // 3. docker_proxied + CASHPILOT_PROXY_BIND_MOUNTS: exact path OK, subdir 403, kept unlisted 409 before stop.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let mut st = Arc::try_unwrap(make_worker_state(docker, tmp.path()))
+            .ok()
+            .unwrap();
+        st.docker_proxied = true;
+        st.proxy_bind_mounts_env = "/mnt/user/storj".into();
+        let router = build_worker_router_with_state(Arc::new(st));
+
+        // Subdir under listed path -> 403 refused before pull.
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/storj/deploy-checked",
+            json!({
+                "image": storj_img,
+                "volumes": {"/mnt/user/storj/sub": {"bind": "/app/config", "mode": "rw"}}
+            }),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::FORBIDDEN,
+            "subdir under proxy bind must be 403: {body}"
+        );
+
+        // Exact listed path with trailing slash -> allowed and sent plain without trailing slash.
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/storj/deploy-checked",
+            json!({
+                "image": storj_img,
+                "volumes": {"/mnt/user/storj/": {"bind": "/app/config", "mode": "rw"}}
+            }),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "exact proxy bind should succeed: {body}"
+        );
+        let created = docker_state
+            .lock()
+            .unwrap()
+            .create_bodies
+            .get("cashpilot-storj")
+            .cloned()
+            .unwrap();
+        let binds = created["HostConfig"]["Binds"].as_array().unwrap();
+        assert!(
+            binds
+                .iter()
+                .any(|b| b.as_str() == Some("/mnt/user/storj:/app/config:rw")),
+            "trailing slash must be stripped for proxy: {binds:?}"
+        );
+
+        // Kept live mount outside proxy bind list -> 409 before stopping the running container.
+        {
+            let mut g = docker_state.lock().unwrap();
+            g.containers.clear();
+            g.calls.clear();
+            g.add_container(
+                "old-storj-proxied",
+                "cashpilot-storj",
+                "storj",
+                "running",
+                json!([
+                    {"Type": "bind", "Source": "/mnt/user/unlisted-old", "Destination": "/app/config", "RW": true}
+                ]),
+            );
+        }
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/storj/deploy-checked",
+            json!({
+                "image": storj_img,
+                "expected_container": "old-storj-proxied",
+                "volumes": {"/mnt/user/storj": {"bind": "/app/config", "mode": "rw"}}
+            }),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::CONFLICT,
+            "kept mount outside proxy roots must be refused 409: {body}"
+        );
+        let g = docker_state.lock().unwrap();
+        assert_eq!(
+            g.containers["old-storj-proxied"]["State"]["Status"],
+            "running"
+        );
+        assert!(
+            !g.calls.iter().any(|(_, p)| p.ends_with("/stop")),
+            "must refuse before stopping old container: {:?}",
+            g.calls
+        );
+        handle.abort();
+    }
+}
+
+#[tokio::test]
+async fn serial_devices_for_onocoy_match_3x_rules() {
+    let tmp = tempfile::tempdir().unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let state = make_worker_state(docker, tmp.path());
+    let onocoy_img = state
+        .catalog
+        .get("onocoy")
+        .unwrap()
+        .data()
+        .pointer("/docker/image")
+        .and_then(Value::as_str)
+        .unwrap()
+        .to_owned();
+    docker_state.lock().unwrap().images.insert(
+        onocoy_img.clone(),
+        json!({"Id": "sha256:img-onocoy-1", "Config": {"Entrypoint": ["/bin/sh"], "Cmd": []}}),
+    );
+    let router = build_worker_router_with_state(state);
+
+    // 1. Valid onocoy serial receiver (/dev/ttyUSB0:/dev/ttyUSB0:rw + SERIAL_DEVICE=/dev/ttyUSB0) -> 200 OK.
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/onocoy/deploy-checked",
+        json!({
+            "image": onocoy_img,
+            "env": {"SERIAL_DEVICE": "/dev/ttyUSB0"},
+            "devices": ["/dev/ttyUSB0:/dev/ttyUSB0:rw"]
+        }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "valid onocoy serial deploy failed: {body}"
+    );
+    let created = docker_state
+        .lock()
+        .unwrap()
+        .create_bodies
+        .get("cashpilot-onocoy")
+        .cloned()
+        .unwrap();
+    assert_eq!(
+        created["HostConfig"]["Devices"],
+        json!([{"PathOnHost": "/dev/ttyUSB0", "PathInContainer": "/dev/ttyUSB0", "CgroupPermissions": "rw"}])
+    );
+
+    // 2. Mismatched SERIAL_DEVICE -> 403 blocked_devices.
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/onocoy/deploy-checked",
+        json!({
+            "image": onocoy_img,
+            "env": {"SERIAL_DEVICE": "/dev/ttyUSB1"},
+            "devices": ["/dev/ttyUSB0:/dev/ttyUSB0:rw"]
+        }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "mismatched SERIAL_DEVICE must be 403: {body}"
+    );
+
+    // 3. mknod permission (`rwm`) or bare mapping refused -> 403.
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/onocoy/deploy-checked",
+        json!({
+            "image": onocoy_img,
+            "env": {"SERIAL_DEVICE": "/dev/ttyUSB0"},
+            "devices": ["/dev/ttyUSB0:/dev/ttyUSB0:rwm"]
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "rwm must be 403: {body}");
+
+    // 4. Two serial receivers -> 403.
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/onocoy/deploy-checked",
+        json!({
+            "image": onocoy_img,
+            "env": {"SERIAL_DEVICE": "/dev/ttyUSB0"},
+            "devices": ["/dev/ttyUSB0:/dev/ttyUSB0:rw", "/dev/ttyACM0:/dev/ttyACM0:rw"]
+        }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "two serial devices must be 403: {body}"
+    );
+
+    // 5. Second copy (instance 2) with serial receiver -> 400.
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/onocoy/deploy-checked",
+        json!({
+            "image": onocoy_img,
+            "instance": 2,
+            "env": {"SERIAL_DEVICE": "/dev/ttyUSB0"},
+            "devices": ["/dev/ttyUSB0:/dev/ttyUSB0:rw"]
+        }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "instance 2 with serial must be 400: {body}"
+    );
+
+    // 6. Non-serial service (honeygain) asking for /dev/ttyUSB0 -> 403.
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/honeygain/deploy-checked",
+        json!({
+            "image": "honeygain/honeygain:latest",
+            "devices": ["/dev/ttyUSB0:/dev/ttyUSB0:rw"]
+        }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "honeygain serial device must be 403: {body}"
+    );
+    handle.abort();
+}
+
+#[tokio::test]
+async fn catalog_image_digest_without_tag_and_gpu_proxy_policy_and_wsl2() {
+    let tmp = tempfile::tempdir().unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let state = make_worker_state(docker, tmp.path());
+
+    // 1. Digest-only ref (omitted tag) matches pinned catalog image; trailing ':' is refused.
+    let storj_pin = state
+        .catalog
+        .get("storj")
+        .unwrap()
+        .data()
+        .pointer("/docker/image")
+        .and_then(Value::as_str)
+        .unwrap()
+        .to_owned();
+    let (before_at, digest_part) = storj_pin.split_once('@').unwrap();
+    let repo_only = before_at.rsplit_once(':').map_or(before_at, |(r, _)| r);
+    let untagged_digest = format!("{repo_only}@{digest_part}");
+    let trailing_colon = format!("{repo_only}:@{digest_part}");
+    assert!(
+        deploy::catalog_image_matches(&state, "storj", &untagged_digest),
+        "digest without tag should match catalog pin: {untagged_digest}"
+    );
+    assert!(
+        !deploy::catalog_image_matches(&state, "storj", &trailing_colon),
+        "trailing colon before @ must be refused: {trailing_colon}"
+    );
+
+    // 2. GPU service (kryptex-ergo) with digest-only ref is recognized as catalog image,
+    //    and refused 409 when socket proxy runs an outdated policy.
+    let gpu_pin = state
+        .catalog
+        .get("kryptex-ergo")
+        .unwrap()
+        .data()
+        .pointer("/docker/image")
+        .and_then(Value::as_str)
+        .unwrap()
+        .to_owned();
+    let (g_before, g_digest) = gpu_pin.split_once('@').unwrap();
+    let g_repo = g_before.rsplit_once(':').map_or(g_before, |(r, _)| r);
+    let gpu_untagged = format!("{g_repo}@{g_digest}");
+    assert!(deploy::catalog_image_matches(
+        &state,
+        "kryptex-ergo",
+        &gpu_untagged
+    ));
+
+    let mut proxied_st = Arc::try_unwrap(state).ok().unwrap();
+    proxied_st.docker_proxied = true;
+    proxied_st.proxy_digest_path = tmp.path().join("missing-proxy-digest");
+    let router = build_worker_router_with_state(Arc::new(proxied_st));
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/kryptex-ergo/deploy-checked",
+        json!({"image": gpu_untagged}),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "GPU deploy behind outdated proxy policy must refuse 409: {body}"
+    );
+    assert!(
+        body["detail"]
+            .as_str()
+            .unwrap_or("")
+            .contains("cashpilot-socket-proxy"),
+        "expected proxy policy fix text: {body}"
+    );
+
+    // 3. WSL2 osrelease detection returns true for Microsoft kernels and false for standard Linux.
+    let wsl_file = tmp.path().join("osrelease-wsl");
+    std::fs::write(&wsl_file, "5.15.146.1-microsoft-standard-WSL2\n").unwrap();
+    assert!(cashpilot_worker::gpu::is_wsl_release(&wsl_file));
+    let linux_file = tmp.path().join("osrelease-linux");
+    std::fs::write(&linux_file, "6.8.0-45-generic\n").unwrap();
+    assert!(!cashpilot_worker::gpu::is_wsl_release(&linux_file));
+    handle.abort();
+}
+
+#[tokio::test]
+async fn accept_language_translates_deploy_and_non_deploy_worker_responses() {
+    let tmp = tempfile::tempdir().unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+
+    // 1. Deploy validation refusal in Spanish (`Accept-Language: es`).
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::post("/api/containers/honeygain/deploy-checked")
+                .header(header::AUTHORIZATION, "Bearer worker-own-key-test")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::ACCEPT_LANGUAGE, "es")
+                .body(Body::from(
+                    json!({
+                        "image": "honeygain/honeygain:latest",
+                        "devices": ["/dev/sda"]
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        body["detail"], "Dispositivos bloqueados: /dev/sda",
+        "expected Spanish deploy refusal, got: {body}"
+    );
+
+    // 2. Spawned deploy-task refusal carries Accept-Language into the spawned task.
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::post("/api/containers/honeygain/deploy-checked")
+                .header(header::AUTHORIZATION, "Bearer worker-own-key-test")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::ACCEPT_LANGUAGE, "es")
+                .body(Body::from(
+                    json!({
+                        "image": "missing/repo:nonexistent",
+                        "expected_container": "none"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::CONFLICT);
+    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    let detail_str = body["detail"].as_str().unwrap_or("");
+    assert!(
+        !detail_str.contains("is not available on this worker"),
+        "expected Spanish message from spawned deploy task, got: {body}"
+    );
+
+    // 3. Non-deploy worker error (DELETE /api/containers/missing) in Spanish.
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::delete("/api/containers/missing")
+                .header(header::AUTHORIZATION, "Bearer worker-own-key-test")
+                .header(header::ACCEPT_LANGUAGE, "es")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_ne!(
+        body["detail"], "Container not found",
+        "expected Spanish non-deploy 404, got: {body}"
+    );
+    handle.abort();
+}
+
+#[tokio::test]
+async fn deploy_minors_ports_debug_redaction_overrides_shlex_and_messages() {
+    // Minor 8: DeploySpec Debug redacts env, command, approval, route_approval, wallet_seed.
+    {
+        let marker = "SUPER_SECRET_MARKER_9911";
+        let mut env = BTreeMap::new();
+        env.insert("PASSWORD".into(), marker.into());
+        let spec = deploy::DeploySpec {
+            image: "honeygain/honeygain:latest".into(),
+            env,
+            ports: BTreeMap::new(),
+            volumes: BTreeMap::new(),
+            network_mode: None,
+            cap_add: Vec::new(),
+            devices: Vec::new(),
+            command: Some(format!("-pass {marker}")),
+            hostname: None,
+            labels: BTreeMap::new(),
+            resources: deploy::ResourcesSpec::default(),
+            category: "bandwidth".into(),
+            runtime: None,
+            runtime_choice: None,
+            moved_mounts: Vec::new(),
+            instance: 1,
+            expected_container: None,
+            expected_container_explicit: false,
+            replace_existing: false,
+            approval: Some(marker.into()),
+            route_approval: Some(marker.into()),
+            wallet_seed: Some(json!({"phrase": marker})),
+            settle_seconds: 0.0,
+            expect_image: String::new(),
+        };
+        let dbg = format!("{spec:?}");
+        assert!(
+            !dbg.contains(marker),
+            "DeploySpec Debug leaked marker secret: {dbg}"
+        );
+    }
+
+    // Minor 10: shlex_split double-quote escapes match Python shlex.split.
+    assert_eq!(
+        secret_env::shlex_split(r#""a\$b" "a\`b" "a\"b" "a\\b""#),
+        Some(vec![
+            r"a\$b".to_owned(),
+            r"a\`b".to_owned(),
+            r#"a"b"#.to_owned(),
+            r"a\b".to_owned(),
+        ])
+    );
+
+    let tmp = tempfile::tempdir().unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let router = build_worker_router_with_state(make_worker_state(docker.clone(), tmp.path()));
+
+    // Minor 1: list of port bindings per container port + invalid port numbers rejected.
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/honeygain/deploy-checked",
+        json!({
+            "image": "honeygain/honeygain:latest",
+            "ports": {"8080/tcp": [["127.0.0.1", 8080], ["192.0.2.5", 8081]]}
+        }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "multi-binding ports should deploy: {body}"
+    );
+    let created = docker_state
+        .lock()
+        .unwrap()
+        .create_bodies
+        .get("cashpilot-honeygain")
+        .cloned()
+        .unwrap();
+    assert_eq!(
+        created["HostConfig"]["PortBindings"]["8080/tcp"],
+        json!([
+            {"HostIp": "127.0.0.1", "HostPort": "8080"},
+            {"HostIp": "192.0.2.5", "HostPort": "8081"}
+        ])
+    );
+
+    for bad_port in [json!(0), json!(70000), json!(-1)] {
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/honeygain/deploy-checked",
+            json!({
+                "image": "honeygain/honeygain:latest",
+                "ports": {"8080/tcp": bad_port}
+            }),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::BAD_REQUEST,
+            "invalid port {bad_port} must be 400: {body}"
+        );
+    }
+
+    // Minor 10: unclosed quote in command refused instead of splitting on spaces.
+    docker_state.lock().unwrap().containers.clear();
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/honeygain/deploy-checked",
+        json!({
+            "image": "honeygain/honeygain:latest",
+            "command": "-tou-accept \"unclosed"
+        }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "unclosed command must be 400: {body}"
+    );
+
+    // Minor 5: exact 3.x DeployTargetChanged message.
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/honeygain/deploy-checked",
+        json!({
+            "image": "honeygain/honeygain:latest",
+            "expected_container": "wrong-id"
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(
+        body["detail"]["message"],
+        "The container on this worker no longer matches the deploy request. Review the current container and use Redeploy to confirm a replacement."
+    );
+
+    // Minor 6a: routed copy beside direct deploy (with leave-route approval) returns translated 409 naming proxy & container.
+    {
+        std::fs::write(tmp.path().join(".routed"), r#"{"honeygain":7}"#).unwrap();
+        let mut g = docker_state.lock().unwrap();
+        g.containers.clear();
+        g.add_container(
+            "routed-hg",
+            "cashpilot-honeygain-p7",
+            "honeygain",
+            "running",
+            json!([]),
+        );
+        if let Some(c) = g.containers.get_mut("routed-hg") {
+            c["Config"]["Labels"]["cashpilot.proxy"] = json!("7");
+            c["Labels"]["cashpilot.proxy"] = json!("7");
+        }
+    }
+    let leave_tok = step_up::sign(
+        "worker-own-key-test",
+        step_up::ACTION_LEAVE_ROUTE,
+        "honeygain",
+        300,
+        None,
+        "nonce-leave-m6",
+    )
+    .unwrap();
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/honeygain/deploy-checked",
+        json!({"image": "honeygain/honeygain:latest", "route_approval": leave_tok}),
+    )
+    .await;
+    let _ = std::fs::remove_file(tmp.path().join(".routed"));
+    assert_eq!(status, StatusCode::CONFLICT, "routed copy refusal: {body}");
+    assert!(
+        body["detail"]
+            .as_str()
+            .unwrap_or("")
+            .contains("cashpilot-honeygain-p7"),
+        "expected translated routed-copy message with container name: {body}"
+    );
+
+    // Minor 6b: proxy runtime refusal returns 409 (not 403) with translated text.
+    {
+        docker_state.lock().unwrap().containers.clear();
+        let mut st = Arc::try_unwrap(make_worker_state(docker.clone(), tmp.path()))
+            .ok()
+            .unwrap();
+        st.docker_proxied = true;
+        st.container_runtime = Some("kata".into());
+        let p_router = build_worker_router_with_state(Arc::new(st));
+        let (status, body) = post_deploy(
+            &p_router,
+            "/api/containers/honeygain/deploy-checked",
+            json!({"image": "honeygain/honeygain:latest"}),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::CONFLICT,
+            "proxy runtime refusal must be 409: {body}"
+        );
+    }
+
+    // Minor 9: malformed CASHPILOT_CONTAINER_RUNTIME_OVERRIDES refused at deploy time.
+    {
+        let mut st = Arc::try_unwrap(make_worker_state(docker, tmp.path()))
+            .ok()
+            .unwrap();
+        st.container_runtime_overrides_raw = "honeygain-without-equals".into();
+        let o_router = build_worker_router_with_state(Arc::new(st));
+        let (status, body) = post_deploy(
+            &o_router,
+            "/api/containers/honeygain/deploy-checked",
+            json!({"image": "honeygain/honeygain:latest"}),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::CONFLICT,
+            "malformed override must be 409: {body}"
+        );
+        assert!(
+            body["detail"]
+                .as_str()
+                .unwrap_or("")
+                .contains("CASHPILOT_CONTAINER_RUNTIME_OVERRIDES"),
+            "expected override error text: {body}"
+        );
+    }
+
+    handle.abort();
+}
+
+// ---------------------------------------------------------------------------
+// 14. Twelve safety-guard HTTP-route tests (every deploy invariant proved via HTTP)
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn guard_1_moved_mounts_honored() {
+    let tmp = tempfile::tempdir().unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    docker_state.lock().unwrap().add_container(
+        "old-storj-mv",
+        "cashpilot-storj",
+        "storj",
+        "running",
+        json!([
+            {"Type": "volume", "Name": "storj_old", "Destination": "/app/config", "RW": true}
+        ]),
+    );
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/storj/deploy-checked",
+        json!({
+            "image": "storjlabs/storagenode:latest@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb",
+            "expected_container": "old-storj-mv",
+            "moved_mounts": ["/app/config"],
+            "volumes": {"storj_new": {"bind": "/app/config", "mode": "rw"}}
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "body={body}");
+    assert!(
+        body.get("kept_mounts").is_none(),
+        "moved mount must not be reported kept: {body}"
+    );
+    let created = docker_state
+        .lock()
+        .unwrap()
+        .create_bodies
+        .get("cashpilot-storj")
+        .cloned()
+        .unwrap();
+    let binds = created["HostConfig"]["Binds"].as_array().unwrap();
+    assert!(
+        binds
+            .iter()
+            .any(|b| b.as_str() == Some("storj_new:/app/config:rw")),
+        "expected moved volume storj_new in Binds, got {binds:?}"
+    );
+    handle.abort();
+}
+
+#[tokio::test]
+async fn guard_2_read_only_mount_stays_read_only() {
+    let tmp = tempfile::tempdir().unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    docker_state.lock().unwrap().add_container(
+        "old-storj-ro",
+        "cashpilot-storj",
+        "storj",
+        "running",
+        json!([
+            {"Type": "volume", "Name": "storj_ro", "Destination": "/app/config", "RW": false}
+        ]),
+    );
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/storj/deploy-checked",
+        json!({
+            "image": "storjlabs/storagenode:latest@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb",
+            "expected_container": "old-storj-ro",
+            "volumes": {"storj_ro": {"bind": "/app/config", "mode": "rw"}}
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "body={body}");
+    let created = docker_state
+        .lock()
+        .unwrap()
+        .create_bodies
+        .get("cashpilot-storj")
+        .cloned()
+        .unwrap();
+    let binds = created["HostConfig"]["Binds"].as_array().unwrap();
+    assert!(
+        binds
+            .iter()
+            .any(|b| b.as_str() == Some("storj_ro:/app/config:ro")),
+        "read-only mount must stay ro, got {binds:?}"
+    );
+    assert_eq!(body["kept_mounts"][0]["kept"], "storj_ro (read-only)");
+    handle.abort();
+}
+
+#[tokio::test]
+async fn guard_3_critical_mount_of_other_service_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    docker_state.lock().unwrap().add_container(
+        "live-storj",
+        "cashpilot-storj",
+        "storj",
+        "running",
+        json!([
+            {"Type": "volume", "Name": "storj_identity_vol", "Destination": "/app/identity", "RW": true}
+        ]),
+    );
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/honeygain/deploy-checked",
+        json!({
+            "image": "honeygain/honeygain:latest",
+            "volumes": {"storj_identity_vol": {"bind": "/data", "mode": "rw"}}
+        }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "critical mount must be refused 403: {body}"
+    );
+    assert_eq!(body["detail"]["error"], "critical_volume_mount");
+    assert!(docker_state.lock().unwrap().create_bodies.is_empty());
+    handle.abort();
+}
+
+#[tokio::test]
+async fn guard_4_second_target_check_after_pull_catches_container_swap() {
+    let tmp = tempfile::tempdir().unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    {
+        let mut g = docker_state.lock().unwrap();
+        g.add_container(
+            "old-hg-1",
+            "cashpilot-honeygain",
+            "honeygain",
+            "running",
+            json!([]),
+        );
+        g.faults
+            .insert("swap_target_on_pull".into(), (200, String::new()));
+    }
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/honeygain/deploy-checked",
+        json!({
+            "image": "honeygain/honeygain:latest",
+            "expected_container": "old-hg-1"
+        }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "swap during pull must return 409: {body}"
+    );
+    assert_eq!(body["detail"]["error"], "deploy_target_changed");
+    assert_eq!(body["detail"]["current_container"], "swapped-hg-2");
+    assert!(
+        !docker_state
+            .lock()
+            .unwrap()
+            .calls
+            .iter()
+            .any(|(_, p)| p.ends_with("/stop")),
+        "must not stop the swapped container"
+    );
+    handle.abort();
+}
+
+#[tokio::test]
+async fn guard_5_caller_proxy_and_role_labels_stripped() {
+    let tmp = tempfile::tempdir().unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/honeygain/deploy-checked",
+        json!({
+            "image": "honeygain/honeygain:latest",
+            "labels": {
+                "cashpilot.proxy": "99",
+                "cashpilot.role": "tunnel",
+                "custom.note": "keep-me"
+            }
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "body={body}");
+    let created = docker_state
+        .lock()
+        .unwrap()
+        .create_bodies
+        .get("cashpilot-honeygain")
+        .cloned()
+        .unwrap();
+    let labels = created["Labels"].as_object().unwrap();
+    assert!(
+        !labels.contains_key("cashpilot.proxy"),
+        "proxy label must be stripped: {labels:?}"
+    );
+    assert!(
+        !labels.contains_key("cashpilot.role"),
+        "role label must be stripped: {labels:?}"
+    );
+    assert_eq!(
+        labels.get("custom.note").and_then(Value::as_str),
+        Some("keep-me")
+    );
+    handle.abort();
+}
+
+#[tokio::test]
+async fn guard_6_rollback_never_removes_foreign_running_container() {
+    let tmp = tempfile::tempdir().unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    {
+        let mut g = docker_state.lock().unwrap();
+        g.add_container(
+            "old-hg-rb",
+            "cashpilot-honeygain",
+            "honeygain",
+            "running",
+            json!([]),
+        );
+        g.faults.insert(
+            "create_fail_with_running_intruder".into(),
+            (500, "create failed after concurrent deploy".into()),
+        );
+    }
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/honeygain/deploy-checked",
+        json!({
+            "image": "honeygain/honeygain:latest",
+            "expected_container": "old-hg-rb"
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "body={body}");
+    let g = docker_state.lock().unwrap();
+    assert!(
+        g.containers.contains_key("intruder-running"),
+        "rollback must never delete a running container we did not create"
+    );
+    assert!(g.containers.contains_key("old-hg-rb"));
+    handle.abort();
+}
+
+#[tokio::test]
+async fn guard_7_deploy_deadline_enforced() {
+    let tmp = tempfile::tempdir().unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let mut st = Arc::try_unwrap(make_worker_state(docker, tmp.path()))
+        .ok()
+        .unwrap();
+    st.deploy_deadline = Duration::ZERO;
+    let router = build_worker_router_with_state(Arc::new(st));
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/honeygain/deploy-checked",
+        json!({"image": "honeygain/honeygain:latest"}),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "expired deadline must return 409: {body}"
+    );
+    assert!(docker_state.lock().unwrap().create_bodies.is_empty());
+    handle.abort();
+}
+
+#[tokio::test]
+async fn guard_8_container_of_another_service_or_copy_refused_on_replace() {
+    let tmp = tempfile::tempdir().unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    docker_state.lock().unwrap().add_container(
+        "wrong-owner",
+        "cashpilot-honeygain",
+        "pawns",
+        "running",
+        json!([]),
+    );
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/honeygain/deploy-checked",
+        json!({
+            "image": "honeygain/honeygain:latest",
+            "expected_container": "wrong-owner"
+        }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "wrong-service container must be refused 409: {body}"
+    );
+    let g = docker_state.lock().unwrap();
+    assert_eq!(g.containers["wrong-owner"]["State"]["Status"], "running");
+    assert!(!g.calls.iter().any(|(_, p)| p.ends_with("/stop")));
+    handle.abort();
+}
+
+#[tokio::test]
+async fn guard_9_expect_image_mismatch_refused_after_pull_and_after_create() {
+    // 9a. Mismatch after pull -> refused before stop.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        docker_state.lock().unwrap().add_container(
+            "old-hg-ei",
+            "cashpilot-honeygain",
+            "honeygain",
+            "running",
+            json!([]),
+        );
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/honeygain/deploy-checked",
+            json!({
+                "image": "honeygain/honeygain:latest",
+                "expected_container": "old-hg-ei",
+                "settle_seconds": 1,
+                "expect_image": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+            }),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::CONFLICT,
+            "expect_image mismatch after pull must refuse 409: {body}"
+        );
+        assert!(
+            !docker_state
+                .lock()
+                .unwrap()
+                .calls
+                .iter()
+                .any(|(_, p)| p.ends_with("/stop"))
+        );
+        handle.abort();
+    }
+
+    // 9b. Mismatch after create -> refused and old container restored.
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        {
+            let mut g = docker_state.lock().unwrap();
+            g.add_container(
+                "old-hg-ei2",
+                "cashpilot-honeygain",
+                "honeygain",
+                "running",
+                json!([]),
+            );
+            g.faults
+                .insert("create_different_image".into(), (200, String::new()));
+        }
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/honeygain/deploy-checked",
+            json!({
+                "image": "honeygain/honeygain:latest",
+                "expected_container": "old-hg-ei2",
+                "settle_seconds": 1,
+                "expect_image": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+            }),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::CONFLICT,
+            "expect_image mismatch after create must refuse 409: {body}"
+        );
+        let g = docker_state.lock().unwrap();
+        assert_eq!(
+            g.find_id("cashpilot-honeygain").as_deref(),
+            Some("old-hg-ei2")
+        );
+        assert_eq!(g.containers["old-hg-ei2"]["State"]["Status"], "running");
+        handle.abort();
+    }
+}
+
+#[tokio::test]
+async fn guard_10_wallet_import_over_existing_different_wallet_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    let existing_phrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+    let different_phrase =
+        "legal winner thank year wave sausage worth useful legal winner thank yellow";
+    let existing_yaml = format!("recoveryPhrase: \"{existing_phrase}\"\n");
+    let existing_tar = tar::write_files(&[tar::FileEntry {
+        name: "hostd.yml",
+        data: existing_yaml.as_bytes(),
+        mode: 0o600,
+        uid: 0,
+        gid: 0,
+        mtime: 1_700_000_000,
+    }]);
+    docker_state.lock().unwrap().readable_archives.insert(
+        (
+            "cashpilot-sia-hostd.wallet".into(),
+            "/run/cashpilot-secret/wallet/hostd.yml".into(),
+        ),
+        existing_tar,
+    );
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/sia-hostd/deploy-checked",
+        json!({
+            "image": "ghcr.io/siafoundation/hostd:2.12.2@sha256:afcc8d5dfd9b168d8d00e8118857d1fcfb9b283ece7081a3cca3ddf239d51722",
+            "volumes": {"sia_data": {"bind": "/data", "mode": "rw"}},
+            "wallet_seed": {"mode": "import", "phrase": different_phrase}
+        }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "import over different existing wallet must refuse 409: {body}"
+    );
+    assert_eq!(body["detail"]["error"], "wallet_exists");
+    assert!(
+        !docker_state
+            .lock()
+            .unwrap()
+            .create_bodies
+            .contains_key("cashpilot-sia-hostd")
+    );
+    handle.abort();
+}
+
+#[tokio::test]
+async fn guard_11_stop_timeout_uses_catalog_value_for_storj() {
+    let tmp = tempfile::tempdir().unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    docker_state.lock().unwrap().add_container(
+        "old-storj-to",
+        "cashpilot-storj",
+        "storj",
+        "running",
+        json!([]),
+    );
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/storj/deploy-checked",
+        json!({
+            "image": "storjlabs/storagenode:latest@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb",
+            "expected_container": "old-storj-to"
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "body={body}");
+    let g = docker_state.lock().unwrap();
+    assert!(
+        g.stop_timeouts
+            .iter()
+            .any(|(id, t)| id == "old-storj-to" && t.as_deref() == Some("300")),
+        "expected storj stop timeout 300s, got {:?}",
+        g.stop_timeouts
+    );
+    handle.abort();
+}
+
+#[tokio::test]
+async fn guard_12_image_update_refuses_to_start_stopped_container() {
+    let tmp = tempfile::tempdir().unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    docker_state.lock().unwrap().add_container(
+        "stopped-hg",
+        "cashpilot-honeygain",
+        "honeygain",
+        "exited",
+        json!([]),
+    );
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/honeygain/deploy-checked",
+        json!({
+            "image": "honeygain/honeygain:latest",
+            "expected_container": "stopped-hg",
+            "settle_seconds": 1,
+            "expect_image": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "image update on stopped container must refuse 409: {body}"
+    );
+    let g = docker_state.lock().unwrap();
+    assert_eq!(g.containers["stopped-hg"]["State"]["Status"], "exited");
+    assert!(g.create_bodies.is_empty());
+    handle.abort();
 }

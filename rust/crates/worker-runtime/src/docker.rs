@@ -627,18 +627,29 @@ impl DockerClient {
         }
     }
 
-    /// `GET /version`: the daemon's version JSON (used to detect Podman vs Docker).
-    pub async fn version(&self) -> Result<Value, DockerError> {
+    /// `GET /version`: full Docker Engine version JSON object (used for Podman detection).
+    pub async fn version_info(&self) -> Result<Value, DockerError> {
         let resp = Self::check_status(
             self.request(Method::GET, "/version", None).await?,
             "version",
         )?;
-        resp.json()
+        let value = resp.json()?;
+        if !value.is_object() {
+            return Err(DockerError::Protocol(
+                "expected JSON object from /version".into(),
+            ));
+        }
+        Ok(value)
+    }
+
+    /// Alias for `version_info`.
+    pub async fn version(&self) -> Result<Value, DockerError> {
+        self.version_info().await
     }
 
     /// `GET /version`: the daemon's `ApiVersion` (docker-py `version="auto"`).
     pub async fn api_version(&self) -> Result<String, DockerError> {
-        self.version()
+        self.version_info()
             .await?
             .get("ApiVersion")
             .and_then(Value::as_str)
