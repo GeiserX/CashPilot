@@ -3828,3 +3828,500 @@ async fn mysterium_settling_worker_suppresses_missing_node_notice_on_first_run()
         "settling worker must suppress unseen-node notice on first run: {bell:?}"
     );
 }
+
+#[tokio::test]
+async fn refused_payout_alert_keeps_run_going_and_saves_next_service() {
+    let (_dir, store) = open_temp_store();
+    store
+        .save_deployment("honeygain", "external", "{}")
+        .unwrap();
+    store
+        .save_deployment("traffmonetizer", "external", "{}")
+        .unwrap();
+    store
+        .set_config("honeygain_email", "h@example.com")
+        .unwrap();
+    store.set_config("honeygain_password", "pw").unwrap();
+    store
+        .set_config("traffmonetizer_token", "tok-after-payout")
+        .unwrap();
+    let hg_stream = store
+        .collector_account("honeygain", "honeygain_email", "h@example.com")
+        .unwrap()
+        .expect("hg stream");
+    let tm_stream = store
+        .collector_account("traffmonetizer", "traffmonetizer_token", "tok-after-payout")
+        .unwrap()
+        .expect("tm stream");
+    let yesterday = (chrono::Utc::now().date_naive() - chrono::Duration::days(1)).to_string();
+    store
+        .with_connection_mut(|c| {
+            c.execute(
+                "INSERT INTO earnings (platform, source, account_id, date, balance, currency)
+                 VALUES ('honeygain', 'server', ?1, ?2, 45.0, 'USD'),
+                        ('traffmonetizer', 'server', ?3, ?2, 3.0, 'USD')",
+                rusqlite::params![hg_stream, yesterday, tm_stream],
+            )?;
+            c.execute_batch(
+                "CREATE TRIGGER refuse_payout_alert BEFORE INSERT ON alerts \
+                 WHEN NEW.kind = 'payout' \
+                 BEGIN SELECT RAISE(ABORT, 'payout alert refused'); END;",
+            )
+        })
+        .unwrap();
+
+    let base = spawn_http(
+        Router::new()
+            .route(
+                "/api/v1/users/tokens",
+                post(|| async { Json(json!({"data": {"access_token": "tok"}})) }),
+            )
+            .route(
+                "/api/v1/users/balances",
+                // Drop from 45.0 -> 5.0 triggers probable payout (>= $20).
+                get(|| async { Json(json!({"data": {"payout": {"usd_cents": 500}}})) }),
+            )
+            .route(
+                "/api/app_user/get_balance",
+                get(|| async { Json(json!({"data": {"balance": 4.0}})) }),
+            ),
+    )
+    .await;
+    let jobs = make_jobs(
+        store.clone(),
+        HttpClient::default().with_retry_backoff(Duration::ZERO),
+        EndpointOverrides::new()
+            .with_base("honeygain", &base)
+            .with_base("traffmonetizer", &base),
+        None,
+    );
+    let outcome = run_collect(&jobs, None).await;
+    assert_eq!(
+        outcome,
+        Outcome::Collection {
+            configured: 2,
+            platforms_ok: 2,
+        },
+        "refused payout alert must not fail the collection run"
+    );
+    let today = chrono::Utc::now().date_naive().to_string();
+    let tm_bal: f64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT balance FROM earnings WHERE platform = 'traffmonetizer' AND date = ?1",
+                [&today],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert!((tm_bal - 4.0).abs() < 1e-6, "next service must be saved");
+}
+
+#[tokio::test]
+async fn refused_notice_alert_write_fails_collection_run() {
+    let (_dir, store) = open_temp_store();
+    store.save_deployment("earnapp", "running", "{}").unwrap();
+    store
+        .set_config("earnapp_oauth_token", "tok-notice-err")
+        .unwrap();
+    let enc_spec = store
+        .fernet()
+        .encrypt_value(r#"{"env":{"EARNAPP_UUID":"sdk-node-0123456789abcdef0123456789ab9999"}}"#)
+        .unwrap();
+    store
+        .with_connection_mut(|c| {
+            c.execute(
+                "INSERT INTO workers (id, name, client_id, url, status, containers, system_info, last_heartbeat)
+                 VALUES (1, 'box-1', 'cid-1', 'http://box1', 'online', '[]', '{}', '2099-01-01 00:00:00')",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted)
+                 VALUES ('earnapp', 1, ?1)",
+                [&enc_spec],
+            )?;
+            c.execute_batch(
+                "CREATE TRIGGER refuse_notice_alert BEFORE INSERT ON alerts \
+                 WHEN NEW.kind = 'notice' \
+                 BEGIN SELECT RAISE(ABORT, 'notice alert refused'); END;",
+            )
+        })
+        .unwrap();
+    let ea_base = spawn_http(
+        Router::new()
+            .route(
+                "/dashboard/api/sec/rotate_xsrf",
+                get(|| async { Json(json!({"ok": true})) }),
+            )
+            .route(
+                "/dashboard/api/money",
+                get(|| async { Json(json!({"balance": 4.0})) }),
+            )
+            .route("/dashboard/api/devices", get(|| async { Json(json!([])) })),
+    )
+    .await;
+    let jobs = make_jobs(
+        store.clone(),
+        HttpClient::default().with_retry_backoff(Duration::ZERO),
+        EndpointOverrides::new().with_base("earnapp", &ea_base),
+        None,
+    );
+    // Mark earnapp as previously noticing so this run attempts record_alert_sync("notice", ...).
+    jobs.fleet.set_collector_alerts_with_disabled(
+        vec![cashpilot_server_jobs::LiveBellEntry::simple(
+            "notice",
+            "earnapp",
+            "prior notice",
+        )],
+        &jobs.catalog,
+    );
+    assert_eq!(
+        run_collect(&jobs, None).await,
+        Outcome::Failed,
+        "refused notice alert write must fail the collection run"
+    );
+}
+
+#[tokio::test]
+async fn recovery_after_disabled_clears_stored_collector_alert_row() {
+    let (_dir, store) = open_temp_store();
+    store
+        .save_deployment("traffmonetizer", "external", "{}")
+        .unwrap();
+    store
+        .set_config("traffmonetizer_token", "tok-rec-clear")
+        .unwrap();
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO alerts (kind, subject, message, created_at)
+                 VALUES ('collector', 'traffmonetizer', 'old error before disabled', datetime('now'))",
+                [],
+            )
+        })
+        .unwrap();
+    let base = spawn_http(Router::new().route(
+        "/api/app_user/get_balance",
+        get(|| async { Json(json!({"data": {"balance": 6.0}})) }),
+    ))
+    .await;
+    let jobs = make_jobs(
+        store.clone(),
+        HttpClient::default().with_retry_backoff(Duration::ZERO),
+        EndpointOverrides::new().with_base("traffmonetizer", &base),
+        None,
+    );
+    // Live bell is empty (as when account_disabled previously hid the collector entry).
+    run_collect(&jobs, None).await;
+    let remaining: i64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM alerts WHERE kind = 'collector' AND subject = 'traffmonetizer'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        remaining, 0,
+        "good read must clear stored collector alert row even when live bell did not list it"
+    );
+}
+
+#[tokio::test]
+async fn superseded_run_stops_saving_inside_step4_loop() {
+    let (_dir, store) = open_temp_store();
+    store
+        .save_deployment("traffmonetizer", "external", "{}")
+        .unwrap();
+    store
+        .set_config("traffmonetizer_token", "tok-step4-loop")
+        .unwrap();
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let e_c = entered.clone();
+    let g_c = gate.clone();
+    let base = spawn_http(Router::new().route(
+        "/api/app_user/get_balance",
+        get(move || {
+            let e = e_c.clone();
+            let g = g_c.clone();
+            async move {
+                e.notify_one();
+                g.notified().await;
+                Json(json!({"data": {"balance": 19.0}}))
+            }
+        }),
+    ))
+    .await;
+    let jobs = make_jobs(
+        store.clone(),
+        HttpClient::default().with_retry_backoff(Duration::ZERO),
+        EndpointOverrides::new().with_base("traffmonetizer", &base),
+        None,
+    );
+    let jobs_bg = jobs.clone();
+    let task = tokio::spawn(async move { run_collect(&jobs_bg, None).await });
+    entered.notified().await;
+
+    // Hold the store lock while releasing the HTTP gate so step 4 passes its entry check
+    // and pauses at `retrying_device_ids` before the per-service loop; then supersede the run.
+    let store_hold = store.clone();
+    let fleet_hold = jobs.fleet.clone();
+    let release_hold = Arc::new(tokio::sync::Notify::new());
+    let release_c = release_hold.clone();
+    let locker = tokio::task::spawn_blocking(move || {
+        let _ = store_hold.with_connection(|_| {
+            // Signal test to release HTTP gate while we hold the SQLite connection lock.
+            release_c.notify_one();
+            std::thread::sleep(Duration::from_millis(80));
+            fleet_hold.begin_collection_run();
+            Ok::<(), rusqlite::Error>(())
+        });
+    });
+    release_hold.notified().await;
+    gate.notify_one();
+    locker.await.unwrap();
+
+    assert_eq!(task.await.unwrap(), Outcome::Cancelled);
+    let count: i64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM earnings WHERE platform = 'traffmonetizer'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        count, 0,
+        "run superseded before per-service loop must not save earnings"
+    );
+}
+
+#[tokio::test]
+async fn cancelling_run_collect_aborts_in_flight_provider_request() {
+    let (_dir, store) = open_temp_store();
+    store
+        .save_deployment("traffmonetizer", "external", "{}")
+        .unwrap();
+    store
+        .set_config("traffmonetizer_token", "tok-abort-req")
+        .unwrap();
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let dropped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let e_c = entered.clone();
+    let d_c = dropped.clone();
+
+    struct DropFlag(Arc<std::sync::atomic::AtomicBool>);
+    impl Drop for DropFlag {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    let base = spawn_http(Router::new().route(
+        "/api/app_user/get_balance",
+        get(move || {
+            let e = e_c.clone();
+            let d = d_c.clone();
+            async move {
+                let _guard = DropFlag(d);
+                e.notify_one();
+                tokio::time::sleep(Duration::from_secs(30)).await;
+                Json(json!({"data": {"balance": 1.0}}))
+            }
+        }),
+    ))
+    .await;
+    let jobs = make_jobs(
+        store,
+        HttpClient::default().with_retry_backoff(Duration::ZERO),
+        EndpointOverrides::new().with_base("traffmonetizer", &base),
+        None,
+    );
+    let task = tokio::spawn(async move { run_collect(&jobs, None).await });
+    entered.notified().await;
+    task.abort();
+    let _ = task.await;
+
+    for _ in 0..50 {
+        if dropped.load(Ordering::SeqCst) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(
+        dropped.load(Ordering::SeqCst),
+        "aborting run_collect must cancel the in-flight provider request"
+    );
+}
+
+#[tokio::test]
+async fn flatline_skips_bad_dates_and_handles_infinite_balances() {
+    let (_dir, store) = open_temp_store();
+    let today = chrono::Utc::now().date_naive();
+    let d12 = today - chrono::Duration::days(12);
+    store
+        .with_connection(|c| {
+            for (plat, src, acc) in [
+                ("traffmonetizer", "server", "acc-good"),
+                ("bad_dates", "server", "acc-bad"),
+                ("inf_bal", "server", "acc-inf"),
+            ] {
+                c.execute(
+                    "INSERT OR IGNORE INTO source_accounts (platform, source, account_id) VALUES (?1, ?2, ?3)",
+                    rusqlite::params![plat, src, acc],
+                )?;
+            }
+            // Good flat service with timestamped date string.
+            c.execute(
+                "INSERT INTO earnings (platform, source, account_id, date, balance, currency)
+                 VALUES ('traffmonetizer', 'server', 'acc-good', ?1, 5.0, 'USD'),
+                        ('traffmonetizer', 'server', 'acc-good', ?2, 5.0, 'USD')",
+                rusqlite::params![format!("{d12}T12:00:00Z"), format!("{today}T12:00:00Z")],
+            )?;
+            // Bad dates sorting both before and after today, plus empty date.
+            for bad in ["0000-bad", "", "unknown", "2026-13-45"] {
+                c.execute(
+                    "INSERT INTO earnings (platform, source, account_id, date, balance, currency)
+                     VALUES ('bad_dates', 'server', 'acc-bad', ?1, 1.0, 'USD')",
+                    [bad],
+                )?;
+            }
+            // Infinite balance (SQLite stores 9e999 as +Inf).
+            c.execute(
+                "INSERT INTO earnings (platform, source, account_id, date, balance, currency)
+                 VALUES ('inf_bal', 'server', 'acc-inf', ?1, 9e999, 'USD')",
+                [today.to_string()],
+            )?;
+            Ok::<(), rusqlite::Error>(())
+        })
+        .unwrap();
+
+    let series = store
+        .with_connection(|c| cashpilot_reading_health::query_flatline_readings(c, today))
+        .expect("bad dates and infinite balances must not fail query_flatline_readings");
+    let tm = series
+        .get("traffmonetizer")
+        .expect("good platform must remain present");
+    assert_eq!(tm.len(), 2);
+    assert!(
+        cashpilot_reading_health::quiet_verdict(tm, today, None, None).is_some(),
+        "flat service must still be detected alongside bad-date and infinite-balance rows"
+    );
+    assert!(
+        series.get("bad_dates").is_none(),
+        "bad-date rows must be skipped"
+    );
+    assert!(
+        series
+            .get("inf_bal")
+            .is_some_and(|rows| rows.len() == 1 && rows[0].balance.is_infinite()),
+        "infinite balance row must be retained without error"
+    );
+}
+
+#[tokio::test]
+async fn flatline_halfway_failure_preserves_prior_entries_and_appends_error() {
+    let (_dir, store) = open_temp_store();
+    store
+        .save_deployment("honeygain", "external", "{}")
+        .unwrap();
+    store
+        .save_deployment("traffmonetizer", "external", "{}")
+        .unwrap();
+    store
+        .set_config("honeygain_email", "h@example.com")
+        .unwrap();
+    store.set_config("honeygain_password", "pw").unwrap();
+    store
+        .set_config("traffmonetizer_token", "tok-half-flat")
+        .unwrap();
+    let base = spawn_http(
+        Router::new()
+            .route(
+                "/api/v1/users/tokens",
+                post(|| async { Json(json!({"data": {"access_token": "tok"}})) }),
+            )
+            .route(
+                "/api/v1/users/balances",
+                get(|| async { Json(json!({"data": {"payout": {"usd_cents": 500}}})) }),
+            )
+            .route(
+                "/api/app_user/get_balance",
+                get(|| async { Json(json!({"data": {"balance": 5.0}})) }),
+            ),
+    )
+    .await;
+    let jobs = make_jobs(
+        store.clone(),
+        HttpClient::default().with_retry_backoff(Duration::ZERO),
+        EndpointOverrides::new()
+            .with_base("honeygain", &base)
+            .with_base("traffmonetizer", &base),
+        None,
+    );
+    run_collect(&jobs, None).await;
+    let today = chrono::Utc::now().date_naive();
+    let d15 = today - chrono::Duration::days(15);
+    for slug in ["honeygain", "traffmonetizer"] {
+        let (source, account_id): (String, String) = store
+            .with_connection(|c| {
+                c.query_row(
+                    "SELECT source, account_id FROM earnings WHERE platform = ?1 LIMIT 1",
+                    [slug],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+            })
+            .unwrap();
+        store
+            .with_connection_mut(|c| {
+                c.execute(
+                    "UPDATE deployments SET deployed_at = ?1, status = 'external' WHERE slug = ?2",
+                    rusqlite::params![format!("{d15}T00:00:00+00:00"), slug],
+                )?;
+                for days_ago in 1..=12 {
+                    let d = today - chrono::Duration::days(days_ago);
+                    c.execute(
+                        "INSERT INTO earnings (platform, source, account_id, date, balance, currency)
+                         VALUES (?1, ?2, ?3, ?4, 5.0, 'USD')",
+                        rusqlite::params![slug, source, account_id, d.to_string()],
+                    )?;
+                }
+                Ok::<(), rusqlite::Error>(())
+            })
+            .unwrap();
+    }
+    // Refuse ONLY the second service's flatline alert write (traffmonetizer sorts after honeygain).
+    store
+        .with_connection_mut(|c| {
+            c.execute_batch(
+                "CREATE TRIGGER refuse_second_flatline BEFORE INSERT ON alerts \
+                 WHEN NEW.kind = 'flatline' AND NEW.subject = 'traffmonetizer' \
+                 BEGIN SELECT RAISE(ABORT, 'second flatline refused'); END;",
+            )
+        })
+        .unwrap();
+
+    run_collect(&jobs, None).await;
+    let bell = jobs.fleet.collector_alerts_snapshot();
+    assert!(
+        bell.iter()
+            .any(|a| a.kind == "flatline" && a.platform == "honeygain"),
+        "first flatline entry must be preserved on halfway failure: {bell:?}"
+    );
+    assert!(
+        bell.iter()
+            .any(|a| a.kind == "flatline" && a.platform == "traffmonetizer"),
+        "second flatline entry already pushed before alert write must be preserved: {bell:?}"
+    );
+    assert!(
+        bell.iter().any(|a| {
+            a.kind == "flatline"
+                && a.platform == "flatline check"
+                && a.error.contains("The flatline check itself failed")
+        }),
+        "flatline check failure entry must be appended: {bell:?}"
+    );
+}

@@ -1496,6 +1496,16 @@ async fn scheduler_skip_and_timeout_surface_in_bell_and_metrics() {
     let before_metrics = scrape_metrics().await;
     let skips_before = metric_val(&before_metrics, "cashpilot_collection_lock_skips_total ");
     let timeouts_before = metric_val(&before_metrics, "cashpilot_collection_timeouts_total ");
+    let duration_count_before = metric_val(
+        &before_metrics,
+        "cashpilot_collection_duration_seconds_count ",
+    );
+    // Backdate last_collection_finished so timeout must reset age (not stay stale).
+    if let Ok(mut g) = jobs.fleet.inner.lock() {
+        g.last_collection_finished = std::time::Instant::now()
+            .checked_sub(Duration::from_secs(10_000))
+            .unwrap_or_else(std::time::Instant::now);
+    }
 
     // Start hanging collection, then trigger 2 overlapping runs to produce RepeatedSkips(2).
     handle.collect_now().await.unwrap();
@@ -1558,17 +1568,105 @@ async fn scheduler_skip_and_timeout_surface_in_bell_and_metrics() {
         json!(false),
         "timed-out run must mark collection finished so bell is not stale"
     );
+    assert!(
+        jobs.fleet.last_collection_age_secs() < 60,
+        "timed-out run must reset last_collection_finished age (got {}s)",
+        jobs.fleet.last_collection_age_secs()
+    );
     let rendered = scrape_metrics().await;
     let timeouts_after = metric_val(&rendered, "cashpilot_collection_timeouts_total ");
     assert!(
         timeouts_after >= timeouts_before + 1.0,
         "collection_timeouts_total must increment: before={timeouts_before} after={timeouts_after}"
     );
+    let duration_count_after =
+        metric_val(&rendered, "cashpilot_collection_duration_seconds_count ");
     assert!(
-        rendered.contains("cashpilot_collection_duration_seconds_count "),
-        "timed-out run must observe collection_duration_seconds"
+        duration_count_after >= duration_count_before + 1.0,
+        "timed-out run must observe collection_duration_seconds: before={duration_count_before} after={duration_count_after}"
     );
 
     handle.shutdown();
     owner_task.abort();
+}
+
+#[tokio::test]
+async fn warm_collector_alerts_masks_deployed_proxyrack_uuid_for_viewer() {
+    use cashpilot_server_auth::{Role, SessionManager};
+
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs, app, _admin_key) = build_live_app(dir.path(), EndpointOverrides::new());
+    let deployed_uuid = "550e8400-e29b-41d4-a716-446655440000";
+    let enc_spec = store
+        .fernet()
+        .encrypt_value(&format!(r#"{{"env":{{"UUID":"{deployed_uuid}"}}}}"#))
+        .unwrap();
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO workers (id, name, client_id, url, status, containers, system_info, last_heartbeat)
+                 VALUES (1, 'box-1', 'cid-1', 'http://box1', 'online', '[]', '{}', '2099-01-01 00:00:00')",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted)
+                 VALUES ('proxyrack', 1, ?1)",
+                [&enc_spec],
+            )?;
+            c.execute(
+                "INSERT INTO alerts (kind, subject, message, created_at)
+                 VALUES ('notice', 'proxyrack', ?1, datetime('now'))",
+                [format!("Device {deployed_uuid} is not linked")],
+            )?;
+            c.execute(
+                "INSERT INTO users (id, username, password, role) VALUES (2, 'viewer1', 'unused', 'viewer')",
+                [],
+            )?;
+            Ok::<(), rusqlite::Error>(())
+        })
+        .unwrap();
+
+    cashpilot_server_jobs::startup::warm_collector_alerts(&jobs);
+
+    let mgr = SessionManager::new(
+        &Secret::new("test-secret-key-0123456789abcdef0123456789abcdef"),
+        0.0,
+        SecureCookiePolicy::Never,
+    );
+    let viewer_cookie = format!(
+        "cashpilot_session={}",
+        mgr.create_token(2, "viewer1", Role::Viewer)
+    );
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/collector-alerts")
+                .header(header::COOKIE, viewer_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: Value = serde_json::from_slice(
+        &axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let alerts = body["alerts"].as_array().unwrap();
+    let pr = alerts
+        .iter()
+        .find(|a| a["kind"] == "notice" && a["platform"] == "proxyrack")
+        .unwrap_or_else(|| panic!("proxyrack notice missing: {alerts:?}"));
+    let err = pr["error"].as_str().unwrap();
+    assert!(
+        !err.contains(deployed_uuid),
+        "deployed proxyrack UUID must be masked for viewer: {err}"
+    );
+    assert!(
+        err.contains("...0000"),
+        "expected masked suffix ...0000 in restored notice: {err}"
+    );
 }
