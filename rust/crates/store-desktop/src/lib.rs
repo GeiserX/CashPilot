@@ -5,7 +5,7 @@
 mod purge;
 mod schema;
 
-pub use purge::{PURGE_BUDGET, PurgeError, PurgeHandle};
+pub use purge::{PURGE_BUDGET, PurgeError, PurgeHandle, WriteGate, WritePermit};
 #[cfg(any(test, feature = "test-hooks"))]
 pub use purge::{PurgeAfterDeleteHook, PurgeNowFn};
 

@@ -67,11 +67,20 @@ impl From<rusqlite::Error> for PurgeError {
     }
 }
 
-/// In-process gate coordinating retention purge and `Store::write`
+/// In-process gate coordinating retention purge, writer permits
+/// (`with_store_mut` / `with_store_and_key_mut`), and `Store::write`
 /// (Go `holdForPurge` / `waitPurge`, `internal/store/purge.go:43-72`).
+///
+/// Lock order everywhere: writer permit first, then the app's store lock.
+#[derive(Default)]
+struct GateState {
+    purge_active: bool,
+    permits: usize,
+}
+
 #[derive(Default)]
 pub(crate) struct PurgeGate {
-    active: Mutex<bool>,
+    state: Mutex<GateState>,
     cv: Condvar,
 }
 
@@ -81,48 +90,107 @@ pub(crate) struct PurgeGuard<'a> {
 
 impl Drop for PurgeGuard<'_> {
     fn drop(&mut self) {
-        let mut active = self
+        let mut st = self
             .gate
-            .active
+            .state
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
-        *active = false;
+        st.purge_active = false;
         self.gate.cv.notify_all();
     }
 }
 
 impl PurgeGate {
-    pub(crate) fn hold(&self) -> PurgeGuard<'_> {
-        let mut active = self
-            .active
+    /// Wait until no purge is active and no writer permit is out, bounded by
+    /// `deadline`. Returns `None` if `deadline` expires first.
+    pub(crate) fn hold_until(&self, deadline: Instant) -> Option<PurgeGuard<'_>> {
+        let mut st = self
+            .state
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
-        while *active {
-            active = self
+        while st.purge_active || st.permits > 0 {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return None;
+            }
+            let (guard, _) = self
                 .cv
-                .wait(active)
+                .wait_timeout(st, remaining)
                 .unwrap_or_else(|poison| poison.into_inner());
+            st = guard;
         }
-        *active = true;
-        PurgeGuard { gate: self }
+        st.purge_active = true;
+        Some(PurgeGuard { gate: self })
     }
 
     /// Block until any active retention purge releases its hold; returns
-    /// whether the caller had to wait.
+    /// whether the caller had to wait. Does not wait for writer permits or for
+    /// a purge that is only waiting to become active.
     pub(crate) fn wait(&self) -> bool {
-        let mut active = self
-            .active
+        let mut st = self
+            .state
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
         let mut waited = false;
-        while *active {
+        while st.purge_active {
             waited = true;
-            active = self
+            st = self
                 .cv
-                .wait(active)
+                .wait(st)
                 .unwrap_or_else(|poison| poison.into_inner());
         }
         waited
+    }
+}
+
+/// Cloneable handle to a [`Store`]'s purge gate for taking a writer permit
+/// before locking an outer store mutex.
+///
+/// Lock order everywhere: writer permit first, then the app's store lock.
+#[derive(Clone)]
+pub struct WriteGate {
+    gate: Arc<PurgeGate>,
+}
+
+/// RAII writer permit held across a mutable store closure. Released on drop,
+/// including on panic.
+pub struct WritePermit {
+    gate: Arc<PurgeGate>,
+}
+
+impl Drop for WritePermit {
+    fn drop(&mut self) {
+        let mut st = self
+            .gate
+            .state
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        st.permits = st.permits.saturating_sub(1);
+        if st.permits == 0 {
+            self.gate.cv.notify_all();
+        }
+    }
+}
+
+impl WriteGate {
+    /// Acquire a writer permit, waiting only while a retention purge is active.
+    pub fn acquire(&self) -> WritePermit {
+        let mut st = self
+            .gate
+            .state
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        while st.purge_active {
+            st = self
+                .gate
+                .cv
+                .wait(st)
+                .unwrap_or_else(|poison| poison.into_inner());
+        }
+        st.permits += 1;
+        WritePermit {
+            gate: Arc::clone(&self.gate),
+        }
     }
 }
 
@@ -433,7 +501,6 @@ impl PurgeHandle {
         if retention_days <= 0 {
             return Ok(0);
         }
-        let _guard = self.purge_gate.hold();
 
         let (budget, now) = {
             #[cfg(any(test, feature = "test-hooks"))]
@@ -459,12 +526,16 @@ impl PurgeHandle {
             }
         };
 
+        let deadline = Instant::now() + budget;
+        let Some(_guard) = self.purge_gate.hold_until(deadline) else {
+            return Err(deferred_err(budget));
+        };
+
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
         let conn = Connection::open_with_flags(&self.path, flags)?;
         conn.busy_timeout(BUSY_TIMEOUT)?;
         conn.pragma_update(None, "foreign_keys", true)?;
 
-        let deadline = Instant::now() + budget;
         let mut watchdog = DeadlineInterrupt::start(&conn, deadline);
         if let Err(err) = begin_immediate(&conn, budget, deadline, &watchdog) {
             watchdog.disarm();
@@ -586,6 +657,13 @@ impl PurgeHandle {
 }
 
 impl Store {
+    /// Return a cloneable writer gate sharing this [`Store`]'s purge gate.
+    pub fn write_gate(&self) -> WriteGate {
+        WriteGate {
+            gate: Arc::clone(&self.purge_gate),
+        }
+    }
+
     /// Return a handle that can run retention purge on its own SQLite connection
     /// without holding a lock on this [`Store`].
     pub fn purge_handle(&self) -> PurgeHandle {
