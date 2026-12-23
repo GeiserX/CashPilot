@@ -313,6 +313,10 @@ async fn spawn_fake_docker(
             "/containers/{id}/unpause",
             post(
                 |State(f): State<SharedFake>, Path(id): Path<String>| async move {
+                    let delay = f.lock().unwrap().pause_archive_delay;
+                    if let Some(d) = delay {
+                        tokio::time::sleep(d).await;
+                    }
                     let mut g = f.lock().unwrap();
                     if let Some(cid) = g.resolve(&id) {
                         g.unpaused_ids.push(cid.clone());
