@@ -2,8 +2,8 @@
 // Every surface, every referral provider, both states: the links the app draws.
 //
 // A provider with a referral link (referral.code and referral.signup_url) is in one
-// of two states that never mix, decided once by the backend (Go servicesInUse,
-// AppState.inUse):
+// of two states that never mix, decided once by the backend
+// (AppState.inUse):
 //
 //   not in use: the only link to the provider is its referral signup, exactly;
 //   in use:     no referral signup, and every link to the provider is an account
@@ -248,7 +248,7 @@ const STATE_NAMES = new Map([[false, "not in use"], [true, "in use"], [null, "un
 function surfaces(m, service, inUse, { disabled = false, deployed = inUse === true } = {}) {
   const snap = snapshotOf(service.slug, inUse);
   // Deployed and in use differ for a node whose account is not saved yet
-  // (referral.account_fields): Go's eligibility decides, the renderers follow.
+  // (referral.account_fields): the backend decides, the renderers follow.
   const deployment = deployed && inUse !== true ? { slug: service.slug, status: "running" } : undefined;
   const out = {
     setup: m.renderWizardServiceSetup(service, {}, "desktop", null, null, null, null, null, null, {}, deployed, null, null, undefined, null, inUse),
@@ -360,7 +360,7 @@ function walk(m, service) {
 
 /**
  * A node that runs before it is on an account (MystNodes): not deployed, deployed
- * with the account empty (not in use: Go's servicesInUse), the account saved (in
+ * with the account empty (not in use), the account saved (in
  * use), removed, not in use. The disabled card needs a collection, so a saved account.
  */
 const NODE_STEPS = [
@@ -443,7 +443,7 @@ for (const slug of ["honeygain", "earnapp", "proxybase-xyz", "mysterium", "iproy
 
 // A deployed node with its account empty keeps the signup; the saved account swaps it.
 const mysterium = catalog.find((s) => s.slug === "mysterium");
-// The marker stays in Go (json:"-"): the frontend only ever sees AppState.inUse.
+// The marker stays in the backend: the frontend only ever sees AppState.inUse.
 const nodeFields = readService(readFileSync(files.find((file) => file.endsWith("/mysterium.yml")), "utf8")).referral.account_fields;
 check("MystNodes names its account fields", nodeFields === "[email, password]", nodeFields);
 const nodeSeen = nodeWalk(real, mysterium);
