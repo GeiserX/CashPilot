@@ -195,8 +195,8 @@ async fn unsafe_manifests_are_refused_even_before_the_export_mode_is_chosen() {
 async fn verify_distinguishes_an_invalid_file_from_a_bundle_that_will_not_open() {
     for (encoded, reason) in [
         ("%%%", "Bundle is not valid base64"),
-        ("YWJj", "That file is not a CashPilot backup bundle"),
-        ("", "That file is not a CashPilot backup bundle"),
+        ("YWJj", "That file is not a CashPilotClub backup bundle"),
+        ("", "That file is not a CashPilotClub backup bundle"),
     ] {
         let result = post(
             VERIFY,

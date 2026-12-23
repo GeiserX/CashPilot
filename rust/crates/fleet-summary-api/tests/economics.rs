@@ -98,16 +98,28 @@ async fn heating_uses_trailing_calendar_days_and_miners_stay_outside_totals() {
     let result = economics(json!({"today":"2026-01-15","now":500,"rates_usd":{"EUR":2.0},
         "config":{"power_price_per_kwh":"0.10","worker_1_watts":"100","worker_1_heat":"Resistive","worker_1_heat_months":"01,1"},
         "workers":[{"id":1,"status":"online","containers":[{"slug":"a"}],"system_info":{"miners":{"devices":[
-            {"target":"miner-a","watts":50,"read_at":320,"ok":true},
-            {"target":"miner-a","watts":40,"read_at":500,"ok":true},
-            {"target":"miner-b","watts":40,"read_at":319,"ok":true},
-            {"target":"miner-c","watts":40,"read_at":501,"ok":true}
+            {"target":"axeos://192.168.1.5","protocol":"axeos","watts":50,"read_at":"1970-01-01T00:05:20Z","ok":true},
+            {"target":"axeos://192.168.1.5","protocol":"axeos","watts":40,"read_at":"1970-01-01T00:08:20Z","ok":true},
+            {"target":"axeos://192.168.1.6","protocol":"axeos","watts":40,"read_at":"1970-01-01T00:05:19Z","ok":true},
+            {"target":"axeos://192.168.1.7","protocol":"axeos","watts":40,"read_at":"1970-01-01T00:08:21Z","ok":true},
+            {"target":"axeos://192.168.1.11","protocol":"axeos","watts":40,"read_at":500,"ok":true},
+            {"target":"miner-1","protocol":"axeos","watts":40,"read_at":"1970-01-01T00:08:20Z","ok":true},
+            {"target":"axeos://8.8.8.8","protocol":"axeos","watts":40,"read_at":"1970-01-01T00:08:20Z","ok":true},
+            {"target":"axeos://[::ffff:8.8.8.8]","protocol":"axeos","watts":40,"read_at":"1970-01-01T00:08:20Z","ok":true},
+            {"target":"axeos://[fd00:ec2::254]","protocol":"axeos","watts":40,"read_at":"1970-01-01T00:08:20Z","ok":true},
+            {"target":"axeos://user:pass@192.168.1.8","protocol":"axeos","watts":40,"read_at":"1970-01-01T00:08:20Z","ok":true},
+            {"target":"http://192.168.1.9","protocol":"http","watts":40,"read_at":"1970-01-01T00:08:20Z","ok":true},
+            {"target":"cgminer://10.0.0.12:4028","protocol":"cgminer","watts":1200,"read_at":"1970-01-01T00:08:10Z","ok":true}
         ]}}}],"earned":{"a":10}})).await;
     assert_eq!(result["monthly_cost"], 14.6);
     assert_eq!(result["monthly_heat_credit"], 7.3);
     assert_eq!(result["monthly_net"], 2.7);
-    assert_eq!(result["lan_miners_monthly_cost"], 7.3);
-    assert_eq!(result["lan_miners"].as_array().unwrap().len(), 1);
+    assert_eq!(result["lan_miners_monthly_cost"], 182.5);
+    let miners = result["lan_miners"].as_array().unwrap();
+    assert_eq!(miners.len(), 2);
+    assert_eq!(miners[0]["target"], "axeos://192.168.1.5");
+    assert_eq!(miners[1]["target"], "cgminer://10.0.0.12:4028");
+    assert!(!result.to_string().contains("user:pass"));
     assert_eq!(result["machines"][0]["heat_settings"]["heat_months"], "1");
     assert_eq!(result["machines"][0]["heat_covers_all_in_season"], true);
     assert_eq!(
@@ -182,4 +194,98 @@ async fn overflowing_rent_conversion_matches_oracle_without_losing_money() {
     assert!(row["monthly_net"].is_null());
     assert_eq!(result["losing_money"], json!([]));
     assert_eq!(result["cost_unknown_for"], 0);
+}
+
+#[tokio::test]
+async fn currency_symbols_and_missing_rate_vs_missing_draw_match_3x() {
+    // Saved "€" normalizes to EUR and uses the EUR exchange rate.
+    let priced = economics(json!({
+        "rates_usd": {"EUR": 2.0},
+        "config": {"power_currency": "€", "power_price_per_kwh": "0.10", "worker_1_watts": "100"},
+        "workers": [{"id": 1, "name": "box", "status": "online", "containers": [{"slug": "a"}]}],
+        "earned": {"a": 10},
+        "measured": ["a"]
+    }))
+    .await;
+    assert_eq!(priced["tariff_currency"], "EUR");
+    assert_eq!(priced["machines"][0]["monthly_cost"], 14.6);
+    assert_eq!(
+        priced["machines"][0]["summary_i18n"]["key"],
+        "machine_economics.losing_money"
+    );
+
+    // Saved price with no rate names the missing rate when draw is known,
+    // and still names power_draw first when draw is absent.
+    let unpriced = economics(json!({
+        "config": {
+            "power_currency": "£",
+            "power_price_per_kwh": "0.20",
+            "worker_1_watts": "20",
+            "worker_3_watts": "20",
+            "worker_3_rent": "5",
+            "worker_3_rent_currency": "USD"
+        },
+        "workers": [
+            {"id": 1, "name": "with-draw", "status": "online", "containers": [{"slug": "a"}]},
+            {"id": 2, "name": "no-draw", "status": "online", "containers": [{"slug": "a"}]},
+            {"id": 3, "name": "vps", "status": "online", "containers": [{"slug": "a"}]}
+        ],
+        "earned": {"a": 9},
+        "measured": ["a"]
+    }))
+    .await;
+    assert_eq!(unpriced["tariff_currency"], "GBP");
+    assert_eq!(unpriced["fx_unavailable"], true);
+    assert_eq!(
+        unpriced["machines"][0]["summary_i18n"]["params"]["missing"],
+        "rate"
+    );
+    assert!(
+        unpriced["machines"][0]["summary"]
+            .as_str()
+            .unwrap()
+            .contains("an exchange rate for your tariff currency")
+    );
+    assert_eq!(
+        unpriced["machines"][1]["summary_i18n"]["params"]["missing"],
+        "power_draw"
+    );
+    assert!(
+        unpriced["machines"][1]["summary"]
+            .as_str()
+            .unwrap()
+            .contains("this machine's power draw")
+    );
+    assert_eq!(
+        unpriced["machines"][2]["summary_i18n"]["params"]["missing"],
+        "rate"
+    );
+    assert!(
+        unpriced["machines"][2]["summary"]
+            .as_str()
+            .unwrap()
+            .contains("an exchange rate for your tariff currency")
+    );
+}
+
+#[tokio::test]
+async fn btc_tariff_break_even_answers_in_usd() {
+    let result = economics(json!({
+        "rates_usd": {"BTC": 60000.0},
+        "config": {
+            "power_currency": "BTC",
+            "power_price_per_kwh": "0.000003",
+            "worker_1_watts": "100"
+        },
+        "workers": [
+            {"id": 1, "name": "rig", "status": "online", "containers": [{"slug": "a"}]}
+        ],
+        "earned": {"a": 51.67}
+    }))
+    .await;
+    assert_eq!(result["tariff_currency"], "BTC");
+    assert_eq!(
+        result["machines"][0]["break_even_tariff"],
+        json!({"currency": "USD", "price_per_kwh": 0.7078})
+    );
 }
