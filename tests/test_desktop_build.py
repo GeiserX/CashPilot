@@ -55,7 +55,7 @@ COMMANDS = {
 # Refused in the whole workflow text, `env:` and comments included, and in every script.
 CREDENTIALS = r"\b(secrets|github\.token|GITHUB_TOKEN|GH_TOKEN|ACTIONS_RUNTIME_TOKEN|ACTIONS_ID_TOKEN\w*)\b"
 # A command that reaches the network is refused, whatever its options, unless its whole line is here.
-NETWORK = r"\b(curl|wget|gh|Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b"
+NETWORK = r"\b(curl|wget|gh|ssh|scp|sftp|rsync|Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b"
 NETWORK_LINES = {
     "curl.exe -fsSL --retry 5 --retry-all-errors -o $setup $url",  # nsis.ps1 checks its SHA-256
 }
@@ -248,6 +248,7 @@ CHANGES = {
     "curl with an attached option": (*_step("curl -XPOST https://example.org"), "a network command"),
     "curl with a JSON body": (*_step("curl --json '{}' https://example.org"), "a network command"),
     "a write with wget": (*_step("wget --post-data='a=1' https://example.org"), "a network command"),
+    "a copy with scp": (*_step('scp "$RUNNER_TEMP/assets/SHA256SUMS" files.example.org:/tmp/'), "a network command"),
     "a write with PowerShell": (
         *_step("Invoke-RestMethod -Uri https://example.org -Method:Post\n        shell: pwsh"),
         "a network command",
