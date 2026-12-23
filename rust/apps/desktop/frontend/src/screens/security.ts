@@ -1,6 +1,6 @@
 import { NotReady, SecureVMInstall, SecureVMOpenScreen, SecureVMPickISO, SecureVMPlace, SecureVMRemoveHostCopies, SecureVMSetMedia, SecureVMStart, SecureVMStatus, SecureVMStop, SecureVMUndo, SecureVMUndoPlan, SecureVMVerify } from "../bridge/app";
 import { maybeResetScroll, pageFoot, pageHead, root, topbar, wireShellNav } from "../app/shell";
-import { activeView } from "../app/store";
+import { activeView, Reads } from "../app/store";
 import { showErrorToast } from "../app/toast";
 import { escapeHtml } from "../render/format";
 import { t } from "../render/i18n";
@@ -21,9 +21,9 @@ let secureVMRemoval: SecureVMRemoveResult | null = null;
 let secureVMUndoPlan: SecureVMPlan | null = null;
 let secureVMUndoPlanError = "";
 
-// secureVMUndoGen numbers each Undo question; a plan read for an earlier
+// Numbers each Undo question; a plan read for an earlier
 // question, closed or replaced since, never fills the open one.
-let secureVMUndoGen = 0;
+const undoReads = new Reads();
 
 // secureVMPlacesInFlight counts the placements sent and not settled. One
 // that settles while the Undo question is open reads its plan again, so
@@ -70,19 +70,19 @@ export function renderSecurityView(current: AppState) {
   }
 }
 
-// secureVMSeq numbers each read, so a slow read that ends after a newer one
+// Numbers each read, so a slow read that ends after a newer one
 // cannot draw the older status over it.
-let secureVMSeq = 0;
+const secureVMReads = new Reads();
 
 let secureVMPolling = false;
 
 async function refreshSecureVM() {
-  const seq = ++secureVMSeq;
+  const counts = secureVMReads.begin();
   let status: SecureVMReading;
   try {
     status = await SecureVMStatus();
   } catch (error) {
-    if (seq !== secureVMSeq) return;
+    if (!counts()) return;
     const place = document.querySelector<HTMLDivElement>("#securevm-slot");
     if (error instanceof NotReady && place) {
       // The page says it once, and nothing asks again until the page is opened again.
@@ -96,7 +96,7 @@ async function refreshSecureVM() {
     if (!secureVM) return;
     status = unreadSecureVM(secureVM);
   }
-  if (seq !== secureVMSeq) return;
+  if (!counts()) return;
   secureVM = status;
   const slot = document.querySelector<HTMLDivElement>("#securevm-slot");
   if (!slot || activeView !== "security") return;
@@ -142,16 +142,16 @@ function runSecureVM(action: () => Promise<unknown>) {
 // question. Until it answers, the plan is empty and Yes is off; an answer
 // for a question closed or read again since is dropped.
 function readSecureVMUndoPlan() {
-  const gen = ++secureVMUndoGen;
+  const counts = undoReads.begin();
   secureVMUndoPlan = null;
   secureVMUndoPlanError = "";
   void refreshSecureVM();
   void SecureVMUndoPlan().then((plan) => {
-    if (gen !== secureVMUndoGen || !secureVMAskUndo) return;
+    if (!counts() || !secureVMAskUndo) return;
     secureVMUndoPlan = plan;
     void refreshSecureVM();
   }).catch((error) => {
-    if (gen !== secureVMUndoGen || !secureVMAskUndo) return;
+    if (!counts() || !secureVMAskUndo) return;
     secureVMUndoPlanError = String(error);
     showErrorToast({scope: "securevm", error: String(error)});
     void refreshSecureVM();
@@ -192,21 +192,21 @@ function wireSecureVM() {
           if (secureVM?.platform === "linux" && secureVMPlacesInFlight === 0) {
             readSecureVMUndoPlan();
           } else {
-            secureVMUndoGen++;
+            undoReads.end();
             secureVMUndoPlan = null;
             secureVMUndoPlanError = "";
             void refreshSecureVM();
           }
           break;
         case "undo-cancel":
-          secureVMUndoGen++;
+          undoReads.end();
           secureVMAskUndo = false;
           secureVMUndoPlan = null;
           secureVMUndoPlanError = "";
           void refreshSecureVM();
           break;
         case "undo":
-          secureVMUndoGen++;
+          undoReads.end();
           secureVMAskUndo = false;
           secureVMUndoPlan = null;
           secureVMUndoPlanError = "";
