@@ -5,7 +5,7 @@ Unicode true
 ##
 ## Ported from CashPilot-Desktop build/windows/installer/project.nsi at 9aeb83bc,
 ## with the Wails macros replaced by plain NSIS. Compile it from this folder:
-##   makensis -DARG_BINARY="<path>\CashPilot Desktop.exe" -DINFO_PRODUCTVERSION=4.0.0 ^
+##   makensis -DARG_ARCH=amd64 -DARG_BINARY="<path>\CashPilot Desktop.exe" -DINFO_PRODUCTVERSION=4.0.0 ^
 ##            -DOUTFILE="<path>\CashPilot-Desktop-windows-amd64-setup.exe" project.nsi
 ##
 ## The install is per user, with no admin prompt: the app goes to
@@ -31,7 +31,6 @@ Unicode true
 !define UNINST_KEY_NAME "CashPilotDesktop"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINST_KEY_NAME}"
 !define HELPER_TASK "CashPilot\Helper"
-!define PORTABLE_EXECUTABLE "CashPilot-Desktop-windows-amd64.exe"
 !define INFO_COPYRIGHT "GeiserX, GPL-3.0-or-later"
 ## The Tauri identifier in rust/apps/desktop/tauri.conf.json. WebView2 keeps the Rust
 ## app's browser data in %LOCALAPPDATA%\<identifier>, shared by the installed and
@@ -44,8 +43,20 @@ Unicode true
 !ifndef INFO_PRODUCTVERSION
     !error "Pass -DINFO_PRODUCTVERSION=<MAJOR.MINOR.PATCH>"
 !endif
+!ifndef ARG_ARCH
+    !error "Pass -DARG_ARCH=amd64 or -DARG_ARCH=arm64, the processor ARG_BINARY is built for"
+!endif
+!if "${ARG_ARCH}" == "amd64"
+    !define IS_THIS_PC "IsNativeAMD64"
+    !define PROCESSOR "x64"
+!else if "${ARG_ARCH}" == "arm64"
+    !define IS_THIS_PC "IsNativeARM64"
+    !define PROCESSOR "Arm64"
+!else
+    !error "ARG_ARCH is ${ARG_ARCH}, expected amd64 or arm64"
+!endif
 !ifndef OUTFILE
-    !define OUTFILE "CashPilot-Desktop-windows-amd64-setup.exe"
+    !define OUTFILE "CashPilot-Desktop-windows-${ARG_ARCH}-setup.exe"
 !endif
 
 RequestExecutionLevel user
@@ -133,8 +144,13 @@ Var DeleteDataBox
 !macroend
 
 Function .onInit
-    # The payload is an AMD64 build (Go: wails.checkArchitecture).
-    ${IfNot} ${RunningX64}
+    # Each setup accepts only the processor it is built for. Windows on Arm would run the
+    # x64 application too, but slowly, and it has a setup of its own.
+    ${IfNot} ${${IS_THIS_PC}}
+        ${IfNot} ${Silent}
+            MessageBox MB_ICONSTOP|MB_OK "This setup is for a Windows PC with an ${PROCESSOR} processor. Download the setup for this PC from https://github.com/GeiserX/CashPilot/releases"
+        ${EndIf}
+        SetErrorLevel 65
         Abort
     ${EndIf}
     SetRegView 64
@@ -303,7 +319,8 @@ Section "uninstall"
     ${If} $APPDATA != ""
         RMDir /r "$APPDATA\${PRODUCT_EXECUTABLE}"
         ${If} $DeleteData == 1
-            RMDir /r "$APPDATA\${PORTABLE_EXECUTABLE}"
+            RMDir /r "$APPDATA\CashPilot-Desktop-windows-amd64.exe"
+            RMDir /r "$APPDATA\CashPilot-Desktop-windows-arm64.exe"
         ${EndIf}
     ${EndIf}
     ${If} $LOCALAPPDATA != ""

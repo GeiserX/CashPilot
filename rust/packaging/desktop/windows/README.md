@@ -1,7 +1,10 @@
-# Windows x64 portable desktop check
+# Windows portable desktop check
 
-Run [check.ps1](check.ps1) in a disposable GitHub-hosted Windows x64 job
-without secrets. Supply a trusted, already staged [GUI](../../../apps/desktop/README.md)
+There is one portable application and one setup for x64 (`amd64`) and one of
+each for Arm (`arm64`). Every script takes the processor as a parameter.
+
+Run [check.ps1](check.ps1) in a disposable GitHub-hosted Windows job of the same
+processor, without secrets. Supply a trusted, already staged [GUI](../../../apps/desktop/README.md)
 under `GITHUB_WORKSPACE` or `RUNNER_TEMP` with no reparse points. The example
 uses the current workspace version. Supply the intended three-part version
 independently of the executable, stripping the leading `v` from a release tag.
@@ -14,10 +17,10 @@ From the Rust workspace, the PowerShell 7 step is
   env:
     DESKTOP_RUNNER: ${{ runner.environment }}
   run: |
-    ./packaging/desktop/windows/check.ps1 -Candidate 'dist/CashPilot-Desktop-windows-amd64.exe' -ExpectedVersion '0.1.0'
+    ./packaging/desktop/windows/check.ps1 -Candidate 'dist/CashPilot-Desktop-windows-amd64.exe' -ExpectedVersion '0.1.0' -Arch amd64
 ```
 
-Use `runs-on: windows-latest`. The script checks the CI and runner variables
+Use `runs-on: windows-latest`, or `windows-11-arm` with `-Arch arm64`. The script checks the CI and runner variables
 before inspecting files. These prevent accidental local use and depend on
 the job supplying the real runner context. The check is read-only. It
 leaves the supplied file in place and produces only a log message or a
@@ -26,7 +29,7 @@ application state, installs dependencies, signs, uploads or publishes.
 
 ## What passes
 
-- The exact portable filename, including case, and an AMD64 PE32+ executable
+- The exact portable filename, including case, and a PE32+ executable for that processor
   with a nonzero entry point, the Windows GUI subsystem and no DLL flag.
 - A version resource with `CashPilotClub Desktop` for both product name and
   file description. File and product version strings must match the expected
@@ -133,8 +136,12 @@ Rust executable, with the contract above. Its translated strings are
 ```sh
 cargo run -p cashpilot-desktop-shell --bin desktop-nsis-i18n            # rewrite
 cargo run -p cashpilot-desktop-shell --bin desktop-nsis-i18n -- --check # CI: fail when stale
-makensis "-DARG_BINARY=<absolute path to the exe>" "-DINFO_PRODUCTVERSION=4.0.0" "-DOUTFILE=<absolute path>\CashPilot-Desktop-windows-amd64-setup.exe" <absolute path>\packaging\desktop\windows\installer\project.nsi
+makensis "-DARG_ARCH=amd64" "-DARG_BINARY=<absolute path to the exe>" "-DINFO_PRODUCTVERSION=4.0.0" "-DOUTFILE=<absolute path>\CashPilot-Desktop-windows-amd64-setup.exe" <absolute path>\packaging\desktop\windows\installer\project.nsi
 ```
+
+`ARG_ARCH` is `amd64` or `arm64`, the processor the executable is built for. The
+setup accepts only a PC with that processor. On another PC it shows where the
+downloads are, installs nothing and exits 65.
 
 Pass absolute paths: makensis works from the script's folder. Setup does not install WebView2 (the Tauri configuration says `skip`), so the
 runtime must already exist.
@@ -142,7 +149,8 @@ runtime must already exist.
 [installer_check.ps1](installer_check.ps1) installs the setup on a throwaway
 Windows runner (it refuses to run without `CI=true`) and uninstalls it twice:
 the default uninstall keeps the data, and `/REMOVEEARNERS /DELETEDATA` removes
-it. Each round checks the files, both shortcut names, the user entry, the
+it. Before that, a setup built for the other processor must refuse the runner.
+Each round checks the files and their processor, both shortcut names, the user entry, the
 helper task and its process, and the RunOnce value. The desktop workflow runs
 it on every Windows build. Unlike the reference check, it seeds no Docker
 containers and no native earner firewall rule yet: the Rust container engine

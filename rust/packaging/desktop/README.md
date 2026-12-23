@@ -6,17 +6,19 @@ storage. No native executable, archive or installer is published.
 
 | Platform | Coverage |
 | --- | --- |
-| [Linux x64](linux/README.md) | Verify a one-file tarball, restore its permissions and invoke the malformed flag guard. |
-| [Windows x64](windows/README.md) | Inspect the portable executable, its GUI subsystem, version resource and application manifest. |
+| [Linux x64 and Arm64](linux/README.md) | Verify a one-file tarball, restore its permissions, invoke the malformed flag guard and refuse a file that Debian 12 cannot start. |
+| [Windows x64 and Arm64](windows/README.md) | Inspect the portable executable, its GUI subsystem, version resource and application manifest. |
 | [macOS](macos/README.md) | Check one native architecture, the macOS 12 minimum, bundle identity, localized names and ZIP contents. |
 
 The [desktop workflow](../../../.github/workflows/rust-desktop.yml) builds
-one shared WASM client for Linux and Windows. Only the front-end files are
-retained as an intermediate job artifact, for one day. The Linux window
-check launches the original GUI from the same build in a temporary display.
-It checks the dashboard, passes a resume request to the running instance,
-then opens a fresh instance directly on the service picker. The outer
-timeout bounds the whole session.
+one shared WASM client and the application for Linux, Windows and macOS, on
+x64 and Arm64 for Linux and Windows. Only the front-end files are retained
+as an intermediate job artifact, for one day. The Linux files are checked
+and opened on Ubuntu 22.04, where the release files are built. The window
+check runs on `ubuntu-latest`. It launches the original GUI from the same
+build in a temporary display. It checks the dashboard, passes a resume
+request to the running instance, then opens a fresh instance directly on the
+service picker. The outer timeout bounds the whole session.
 
 The [workspace workflow](../../../.github/workflows/rust.yml) checks the
 native macOS bundle on the standard hosted runner. An architecture missing
@@ -24,6 +26,26 @@ from the runner pool still needs its own validation before cutover.
 
 The Windows job also builds the [per-user setup](windows/README.md#rust-installer)
 and runs its install and uninstall check.
+
+## Files for users
+
+The [desktop build](../../../.github/workflows/desktop-build.yml) makes the
+files a user downloads, in the release profile. Start it by hand, or push a
+commit to a `desktop-trial/<name>` branch. It has read permission only, holds
+no credentials and publishes nothing. Its files are unsigned and stay one day
+as artifacts of the run. Their version is `0.0.<run number>`.
+
+| Step | What must pass |
+| --- | --- |
+| `cashpilot-env` | [start_program.sh](linux/start_program.sh): static for amd64 and arm64, and it starts in an empty root folder. |
+| Each system and processor | Release build and Desktop tests, then the package checks above with `--out`, which keeps the checked archive. |
+| Open | [open.sh](open.sh) and [open.ps1](windows/open.ps1): the packed application lives for 20 seconds with its own window. |
+| Windows setup | [nsis.ps1](windows/nsis.ps1) installs one fixed NSIS version, then the setup is built and checked. Each setup accepts only its own processor. |
+| Debian 12 and 13 | [debian.sh](linux/debian.sh): each Linux file opens with only the packages a user is told to install. |
+| All files | Exactly the eight Desktop files, one `SHA256SUMS`, and a dry run of the package manifests. |
+
+[version.sh](version.sh) sets the version. `tests/test_desktop_build.py` lists
+what the workflow may contain, so a new action or permission needs a change there.
 
 No check here exercises signing, notarization or service installation. Keep
 current release workflows and installed clients in place while those upgrade
