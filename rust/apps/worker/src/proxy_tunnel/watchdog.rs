@@ -40,18 +40,7 @@ pub fn exited_killed(container: Option<&Value>) -> bool {
 
 /// Whether `cp-watch` stopped this tunnel or its isolated gate (exit 86).
 pub async fn tripped(state: &WorkerState, tunnel: Option<&Value>) -> bool {
-    let Some(tunnel) = tunnel else {
-        return false;
-    };
-    if exited_tripped(Some(tunnel)) {
-        return true;
-    }
-    if gate::is_isolated(Some(tunnel))
-        && let Ok(g) = gate::gate_of(state, tunnel).await
-    {
-        return exited_tripped(g.as_ref());
-    }
-    false
+    sidecar::tripped(state, tunnel).await.unwrap_or(true)
 }
 
 /// Whether `cp-watch` wrote `/run/tripped` in a running container.

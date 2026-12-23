@@ -67,12 +67,20 @@ pub async fn status_with_inventory(
     collect_stats: bool,
 ) -> Result<(Vec<Value>, bool), ProxyError> {
     replace_soon(state.clone());
-    status_with_inventory_ref(state, collect_stats).await
+    status_with_inventory_inner(state, Some(state.clone()), collect_stats).await
 }
 
 /// Same as `status_with_inventory` for callers holding `&WorkerState`.
 pub async fn status_with_inventory_ref(
     state: &WorkerState,
+    collect_stats: bool,
+) -> Result<(Vec<Value>, bool), ProxyError> {
+    status_with_inventory_inner(state, None, collect_stats).await
+}
+
+async fn status_with_inventory_inner(
+    state: &WorkerState,
+    bg_state: Option<Arc<WorkerState>>,
     collect_stats: bool,
 ) -> Result<(Vec<Value>, bool), ProxyError> {
     let swap_guard = tokio::time::timeout(STATUS_SWAP_WAIT, state.proxied.swap_lock.lock())
@@ -85,13 +93,28 @@ pub async fn status_with_inventory_ref(
         })?;
     let res = status_inner(state, collect_stats).await;
     drop(swap_guard);
-    res
+    match res {
+        Ok((rows, listed, down_tunnels)) => {
+            for (tunnel_c, pid, ename) in down_tunnels {
+                if let Some(ref arc) = bg_state {
+                    let st = arc.clone();
+                    tokio::spawn(async move {
+                        start_down_tunnel(&st, &tunnel_c, pid, &ename, None).await;
+                    });
+                } else {
+                    start_down_tunnel(state, &tunnel_c, pid, &ename, None).await;
+                }
+            }
+            Ok((rows, listed))
+        }
+        Err(err) => Err(err),
+    }
 }
 
 async fn status_inner(
     state: &WorkerState,
     _collect_stats: bool,
-) -> Result<(Vec<Value>, bool), ProxyError> {
+) -> Result<(Vec<Value>, bool, Vec<(Value, i64, String)>), ProxyError> {
     let mut found = list_inspected_proxied(state).await.map_err(|err| {
         ProxyError::tunnel(t(
             "err.proxy_tunnel.could_not_list_proxied_copies",
@@ -358,6 +381,7 @@ async fn status_inner(
     recovery::sweep_gates(state).await;
 
     let stopped = markers::held(&state.proxied, &state.data_dir).ok();
+    let mut down_tunnels: Vec<(Value, i64, String)> = Vec::new();
     for (key, (earner, sidecar_c)) in &pairs {
         if let Some(ref stopped_set) = stopped
             && let Some(e) = earner
@@ -372,7 +396,7 @@ async fn status_inner(
             let failed =
                 markers::recorded_failed(&state.data_dir, &ename, id_of(e)).unwrap_or(true);
             if !conflicts.contains_key(&ename) && !stopped_set.contains(&ename) && !failed {
-                start_down_tunnel(state, t_c, pid, &ename, None).await;
+                down_tunnels.push((t_c.clone(), pid, ename));
             }
         }
     }
@@ -551,10 +575,10 @@ async fn status_inner(
         out.push(Value::Object(entry));
     }
 
-    Ok((out, listed))
+    Ok((out, listed, down_tunnels))
 }
 
-/// Start or restart an earner when its tunnel is ready (`_recover` / `_start_when_ready`).
+/// Start, restart, stop, or remove a failed first-deploy earner (`_recover` / `_start_when_ready`).
 pub async fn recover_earner(
     state: &WorkerState,
     earner: &Value,
@@ -567,22 +591,131 @@ pub async fn recover_earner(
     let Ok(_guard) = lock.try_lock() else {
         return;
     };
-    let ename = name_of(earner);
+    let listed_name = name_of(earner);
     if markers::held(&state.proxied, &state.data_dir)
-        .map(|s| s.contains(&ename))
+        .map(|s| s.contains(&listed_name))
         .unwrap_or(true)
     {
         return;
     }
-    if markers::recorded_failed(&state.data_dir, &ename, id_of(earner)).unwrap_or(true) {
+    let Ok(earner) = state.docker.inspect_container(id_of(earner)).await else {
+        return;
+    };
+    if name_of(&earner) != listed_name {
+        return;
+    }
+    let aside = match sidecar::get_container(state, &format!("{listed_name}{REPLACED_SUFFIX}")).await
+    {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+    if let Err(err) = move_engine::require_resolved_deploy(state, &earner, aside.as_ref()) {
+        let _ = writeln!(std::io::stderr(), "WARNING: {}", err.message());
+        return;
+    }
+    let failed = match aside.as_ref() {
+        Some(a) => move_engine::aside_is_copy(state, &earner, a),
+        None => markers::recorded_failed(&state.data_dir, &listed_name, id_of(&earner)),
+    };
+    let failed = match failed {
+        Ok(v) => v,
+        Err(exc) => {
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: Could not read which replacements failed ({exc}); not starting {listed_name}"
+            );
+            return;
+        }
+    };
+    if failed && aside.is_some() {
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: Not starting {listed_name}: a failed deploy left it, and the copy it replaced is aside"
+        );
+        return;
+    }
+    if failed {
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: Not starting {listed_name}: a failed deploy left it; removing it"
+        );
+        if sidecar::remove_quietly(state, &earner, 2, false, false)
+            .await
+            .is_ok()
+        {
+            let eid = id_of(&earner);
+            let _ = markers::set_id(
+                &state.proxied,
+                &state.data_dir,
+                markers::FAILED_MARKER,
+                eid,
+                false,
+                false,
+            );
+            let _ = markers::set_id(
+                &state.proxied,
+                &state.data_dir,
+                markers::NEW_MARKER,
+                &listed_name,
+                false,
+                false,
+            );
+            let _ = markers::set_id(
+                &state.proxied,
+                &state.data_dir,
+                markers::NEW_MARKER,
+                &markers::new_key(&listed_name, eid),
+                false,
+                false,
+            );
+            markers::forget_created(&state.proxied, &state.data_dir, &listed_name, "none", eid);
+        }
         return;
     }
     if tunnel_mgr::replaced_before_use(sidecar_c) {
         return;
     }
-    if let Some(action) = move_engine::earner_action(earner, sidecar_c, ready) {
-        let restart = action == "restart";
-        let _ = sidecar::start_in_ready_run(state, earner, sidecar_c, slug, restart).await;
+    let Ok(mut sidecar_now) = state.docker.inspect_container(id_of(sidecar_c)).await else {
+        return;
+    };
+    let ready_now = if ready {
+        sidecar::read_exit(state, &sidecar_now, true)
+            .await
+            .is_some()
+    } else {
+        false
+    };
+    match move_engine::earner_action(&earner, &sidecar_now, ready_now) {
+        Some("stop") => {
+            let Ok(reloaded) = state.docker.inspect_container(id_of(&sidecar_now)).await else {
+                return;
+            };
+            sidecar_now = reloaded;
+            let run = started_at(&sidecar_now).to_owned();
+            let missing = sidecar::ready_missing(state, &sidecar_now).await;
+            let Ok(reloaded2) = state.docker.inspect_container(id_of(&sidecar_now)).await else {
+                return;
+            };
+            if !missing
+                || started_at(&reloaded2) != run
+                || move_engine::earner_action(&earner, &reloaded2, false) != Some("stop")
+            {
+                return;
+            }
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: {listed_name} runs in a run of its tunnel that has not proved an exit; stopping it"
+            );
+            let _ = state
+                .docker
+                .stop_container(id_of(&earner), Some(stop_timeout(state, slug)))
+                .await;
+        }
+        Some(action @ ("start" | "restart")) => {
+            let restart = action == "restart";
+            let _ = sidecar::start_in_ready_run(state, &earner, &sidecar_now, slug, restart).await;
+        }
+        _ => {}
     }
 }
 
@@ -1116,6 +1249,7 @@ pub async fn replace_restarting_tunnels(state: &WorkerState) {
 pub fn spawn_resume_proxied_work(state: Arc<WorkerState>) {
     tokio::spawn(async move {
         let _ = recovery::recover_moves(&state, Some(0.0), None, None).await;
+        let _ = super::ops::sweep_test_tunnels(&state, 0.0).await;
         let _ = legacy::migrate_legacy(&state).await;
         replace_restarting_tunnels(&state).await;
     });

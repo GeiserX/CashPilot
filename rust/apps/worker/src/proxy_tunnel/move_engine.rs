@@ -420,19 +420,30 @@ pub fn refuse_unmovable(
     Ok(())
 }
 
-/// Whether an earner needs starting or restarting to match `sidecar` (`earner_action`).
+/// What the heartbeat does to an earner: `"restart"`, `"start"`, `"stop"`, or `None` (`earner_action`).
 pub fn earner_action(earner: &Value, sidecar: &Value, ready: bool) -> Option<&'static str> {
-    if !ready {
+    if status_of(sidecar) != "running" {
         return None;
     }
     let st = status_of(earner);
-    if !LIVE_STATES.contains(&st) {
-        return Some("start");
-    }
     let earner_started = started_at(earner);
     let sidecar_started = started_at(sidecar);
-    if earner_started.is_empty() || sidecar_started.is_empty() || earner_started < sidecar_started {
-        return Some("restart");
+    if !ready {
+        let in_this_run = st == "running"
+            && !earner_started.is_empty()
+            && !sidecar_started.is_empty()
+            && earner_started >= sidecar_started;
+        return if in_this_run { Some("stop") } else { None };
+    }
+    if st == "running" {
+        if earner_started.is_empty() || sidecar_started.is_empty() || sidecar_started > earner_started
+        {
+            return Some("restart");
+        }
+        return None;
+    }
+    if matches!(st, "exited" | "created") {
+        return Some("start");
     }
     None
 }

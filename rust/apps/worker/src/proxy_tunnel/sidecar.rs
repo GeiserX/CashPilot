@@ -549,6 +549,22 @@ pub async fn read_exit(state: &WorkerState, sidecar: &Value, check_gate: bool) -
     Some(parsed)
 }
 
+/// Whether a running tunnel explicitly answered that `/run/ready` is missing (`_ready_missing`).
+///
+/// A Docker error returns `false` (unknown, not confirmed missing), so an earner is only
+/// stopped when the tunnel's current run confirms it has no `/run/ready`.
+pub async fn ready_missing(state: &WorkerState, sidecar: &Value) -> bool {
+    if status_of(sidecar) != "running" {
+        return false;
+    }
+    let cid = id_of(sidecar);
+    let cmd = ["cat".to_owned(), "/run/ready".to_owned()];
+    match state.docker.exec_run(cid, &cmd).await {
+        Ok((Some(code), _)) => code != 0,
+        _ => false,
+    }
+}
+
 /// Wait for `/run/ready` on `container_id` up to `timeout` (`proxy_tunnel._wait_ready`).
 pub async fn wait_ready(
     state: &WorkerState,

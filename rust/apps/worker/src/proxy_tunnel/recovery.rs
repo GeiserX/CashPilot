@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::Write;
 
 use cashpilot_tunnel_spec::{
-    LABEL_GATE_OF, LABEL_MANAGED, LABEL_PROXY, LABEL_ROLE, LABEL_SERVICE, ROLE_TUNNEL, earner_name,
-    redact, shared_tunnel_name,
+    LABEL_GATE, LABEL_GATE_OF, LABEL_MANAGED, LABEL_PROXY, LABEL_ROLE, LABEL_SERVICE, ROLE_TUNNEL,
+    earner_name, gate_name, redact, shared_tunnel_name,
 };
 use cashpilot_worker_runtime::DockerError;
 use serde_json::{Value, json};
@@ -28,8 +28,7 @@ use super::sidecar::{
 use super::tunnel_mgr;
 use super::watchdog;
 use super::{
-    MOVING_SUFFIX, ProxyError, SIDECAR_STOP_SECONDS, STAGED_STALE_SECONDS, STAGED_SUFFIX,
-    UNREAD_TRIP_PASSES,
+    MOVING_SUFFIX, ProxyError, SIDECAR_STOP_SECONDS, STAGED_SUFFIX, UNREAD_TRIP_PASSES,
 };
 
 /// Outcome of settling a single move record.
@@ -566,8 +565,13 @@ pub async fn settle_move(
             && gate::is_isolated(Some(dest))
             && !gate::gate_running(state, dest).await.unwrap_or(false);
         let down = gate_down || status_of(dest) == "exited";
-        let failed_run = status_of(dest) == "exited"
-            && watchdog::exit_code_of(Some(dest)) == Some(1)
+        let running_unready = status_of(dest) == "running"
+            && !gate_down
+            && age_seconds(h) >= state.proxied.staged_stale_seconds as f64
+            && sidecar::read_exit(state, dest, true).await.is_none();
+        let failed_run = ((status_of(dest) == "exited"
+            && watchdog::exit_code_of(Some(dest)) == Some(1))
+            || running_unready)
             && age_seconds(h) >= state.proxied.staged_stale_seconds as f64;
         if down && !failed_run {
             if !move_engine::ever_started(h)
@@ -579,14 +583,8 @@ pub async fn settle_move(
                 });
             }
             if phase == "committed" {
-                let _ = watchdog::hold_move_for_trip(
-                    state,
-                    name,
-                    aside.as_ref().unwrap(),
-                    Some(h),
-                    true,
-                )
-                .await;
+                watchdog::hold_move_for_trip(state, name, aside.as_ref().unwrap(), Some(h), true)
+                    .await?;
             }
             can_finish = false;
         } else if failed_run {
@@ -630,14 +628,8 @@ pub async fn settle_move(
         .remove(name);
     if verdict == Some(true) {
         if phase == "committed" {
-            let _ = watchdog::hold_move_for_trip(
-                state,
-                name,
-                aside.as_ref().unwrap(),
-                holder.as_ref(),
-                true,
-            )
-            .await;
+            watchdog::hold_move_for_trip(state, name, aside.as_ref().unwrap(), holder.as_ref(), true)
+                .await?;
         }
         can_finish = false;
     }
@@ -695,7 +687,7 @@ pub async fn settle_move(
             }
             Ok((_, Err(FinishMoveError::Proxy(ProxyError::TunnelTripped { .. }))))
             | Err(ProxyError::TunnelTripped { .. }) => {
-                let _ = watchdog::hold_move_for_trip(state, name, a, Some(h), true).await;
+                watchdog::hold_move_for_trip(state, name, a, Some(h), true).await?;
                 if phase == "committed" || going(Some(a)) {
                     return Ok(SettleMoveOutcome::Nothing);
                 }
@@ -1167,20 +1159,39 @@ pub async fn sweep_gates(state: &WorkerState) {
     };
     let live_tags: HashSet<String> = all
         .iter()
-        .filter(|c| label(c, LABEL_ROLE) == Some(ROLE_TUNNEL) && gate::is_isolated(Some(c)))
-        .filter_map(|c| {
-            label(c, LABEL_GATE_OF)
-                .map(str::to_owned)
-                .or_else(|| Some(id_of(c).chars().take(12).collect()))
-        })
+        .filter_map(|c| label(c, LABEL_GATE).filter(|s| !s.is_empty()).map(str::to_owned))
         .collect();
+    let stale_secs = state.proxied.staged_stale_seconds as f64;
+    let mut gated_tags: HashSet<String> = HashSet::new();
     for c in &all {
-        if let Some(tag) = label(c, LABEL_GATE_OF)
-            && label(c, LABEL_ROLE) != Some(ROLE_TUNNEL)
-            && !live_tags.contains(tag)
-            && age_seconds(c) >= STAGED_STALE_SECONDS as f64
-        {
-            gate::drop_gate(state, tag).await;
+        if let Some(tag) = label(c, LABEL_GATE_OF).filter(|s| !s.is_empty()) {
+            gated_tags.insert(tag.to_owned());
+            if !live_tags.contains(tag) {
+                let inspected = sidecar::get_container(state, id_of(c)).await.ok().flatten();
+                let target = inspected.as_ref().unwrap_or(c);
+                if age_seconds(target) >= stale_secs {
+                    gate::drop_gate(state, tag).await;
+                }
+            }
+        }
+    }
+    if let Ok(networks) = state.docker.list_networks().await {
+        for net in networks {
+            let tag = net
+                .pointer("/Labels")
+                .and_then(|l| l.get(LABEL_GATE_OF))
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty());
+            let net_name = net.get("Name").and_then(Value::as_str).unwrap_or("");
+            let net_id = net.get("Id").and_then(Value::as_str).unwrap_or(net_name);
+            if let Some(tag) = tag
+                && !live_tags.contains(tag)
+                && !gated_tags.contains(tag)
+                && net_name == gate_name(tag)
+                && age_seconds(&net) >= stale_secs
+            {
+                let _ = state.docker.remove_network(net_id).await;
+            }
         }
     }
     let _ = started_at;

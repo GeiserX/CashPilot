@@ -1025,6 +1025,12 @@ async fn heartbeat_payload_reports_proxied_inventory_and_feature_flags_and_resta
     let _ = status::status_with_inventory(&h.state, false)
         .await
         .unwrap();
+    for _ in 0..50 {
+        if h.fake.lock().unwrap().containers[&tid].status == "running" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     assert_eq!(h.fake.lock().unwrap().containers[&tid].status, "running");
 
     // 3. Stop the copy (marks `.proxied_held`), then stop the tunnel -> status pass does NOT restart it!
