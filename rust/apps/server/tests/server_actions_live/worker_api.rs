@@ -2120,20 +2120,53 @@ async fn proxy_patch_accepts_3x_numeric_spellings() {
     let (env, _seen) = setup().await;
     seed_proxy(&env, false);
 
-    let cases: &[(Value, &str, Value)] = &[
-        (json!({"cap_gb": "1_000"}), "cap_gb", json!(1000.0)),
-        (json!({"cap_gb": true}), "cap_gb", json!(1.0)),
-        (json!({"port": "80_80"}), "port", json!(8080)),
-        (json!({"reset_day": "1_0"}), "reset_day", json!(10)),
-        (
-            json!({"cap_threshold_pct": "5_0"}),
-            "cap_threshold_pct",
-            json!(50),
-        ),
-    ];
-    for (patch, field, expected) in cases {
-        let (st, body) = call(&env, Method::PATCH, "/api/proxies/1", patch.clone()).await;
-        assert_eq!(st, StatusCode::OK, "PATCH {patch}: {body}");
-        assert_eq!(body[field], *expected, "PATCH {patch}: {body}");
-    }
+    let (st, body) = call(
+        &env,
+        Method::PATCH,
+        "/api/proxies/1",
+        json!({"cap_gb": "1_000"}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "cap_gb 1_000: {body}");
+    assert_eq!(body["cap"]["cap_bytes"], json!(1_000_000_000_000i64));
+
+    let (st, body) = call(
+        &env,
+        Method::PATCH,
+        "/api/proxies/1",
+        json!({"cap_gb": true}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "cap_gb true: {body}");
+    assert_eq!(body["cap"]["cap_bytes"], json!(1_000_000_000i64));
+
+    let (st, body) = call(
+        &env,
+        Method::PATCH,
+        "/api/proxies/1",
+        json!({"port": "80_80"}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "port 80_80: {body}");
+    assert_eq!(body["port"], json!(8080));
+
+    let (st, body) = call(
+        &env,
+        Method::PATCH,
+        "/api/proxies/1",
+        json!({"reset_day": "1_0"}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "reset_day 1_0: {body}");
+    assert_eq!(body["cap"]["reset_day"], json!(10));
+
+    let (st, body) = call(
+        &env,
+        Method::PATCH,
+        "/api/proxies/1",
+        json!({"cap_threshold_pct": "5_0"}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "cap_threshold_pct 5_0: {body}");
+    assert_eq!(body["cap"]["threshold_pct"], json!(50));
 }
