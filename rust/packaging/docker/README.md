@@ -54,6 +54,7 @@ build context.
     fi
     if [ "$role" = worker ]; then
       install -m 0755 packaging/docker/compat-python.sh "$stage/$role/"
+      gcc -static -Os -s -Wall -Werror -o "$stage/$role/cashpilot-env" ../app/shim/cashpilot-env.c
     fi
     install -m 0755 "target/release/cashpilot-$role" "$stage/$role/"
     docker build --pull=false --network=none --load \

@@ -310,6 +310,8 @@ jobs:
           mkdir -p rust/packaging/docker/bin/amd64 rust/packaging/docker/bin/arm64
           install -m 0755 rust/target/x86_64-unknown-linux-gnu/release/cashpilot-worker rust/packaging/docker/bin/amd64/cashpilot-worker
           install -m 0755 rust/target/aarch64-unknown-linux-gnu/release/cashpilot-worker rust/packaging/docker/bin/arm64/cashpilot-worker
+          gcc -static -Os -s -Wall -Werror -o rust/packaging/docker/bin/amd64/cashpilot-env app/shim/cashpilot-env.c
+          aarch64-linux-gnu-gcc -static -Os -s -Wall -Werror -o rust/packaging/docker/bin/arm64/cashpilot-env app/shim/cashpilot-env.c
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:

@@ -2,10 +2,12 @@ ARG BIN_LAYOUT=flat
 
 FROM scratch AS bin-flat
 COPY cashpilot-worker /cashpilot-worker
+COPY cashpilot-env /cashpilot-env
 
 FROM scratch AS bin-multiarch
 ARG TARGETARCH
 COPY bin/${TARGETARCH}/cashpilot-worker /cashpilot-worker
+COPY bin/${TARGETARCH}/cashpilot-env /cashpilot-env
 
 FROM bin-${BIN_LAYOUT} AS bin-selected
 
@@ -22,7 +24,8 @@ COPY entrypoint.sh /app/entrypoint.sh
 COPY cashpilot-cli.sh /usr/local/bin/cashpilot
 COPY compat-python.sh /usr/local/bin/python
 COPY --from=bin-selected /cashpilot-worker /app/cashpilot-worker
-RUN chmod 0755 /app/entrypoint.sh /usr/local/bin/cashpilot /usr/local/bin/python /app/cashpilot-worker
+COPY --from=bin-selected /cashpilot-env /usr/local/lib/cashpilot/cashpilot-env
+RUN chmod 0755 /app/entrypoint.sh /usr/local/bin/cashpilot /usr/local/bin/python /app/cashpilot-worker /usr/local/lib/cashpilot/cashpilot-env
 VOLUME ["/data"]
 EXPOSE 8081
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
