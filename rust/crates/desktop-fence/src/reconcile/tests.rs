@@ -392,6 +392,66 @@ async fn go_stale_endpoint_only_restarts_a_missing_network_failure() {
     }
 }
 
+/// A stopped gated earner whose endpoint has no network ID could start on another network of
+/// the same name, or not at all. It is attached again by ID, and any other earner is not.
+#[tokio::test]
+async fn a_stopped_gated_earner_without_a_network_id_is_attached_again() {
+    for (slug, state, repaired) in [
+        ("node", "exited", true),
+        ("node", "restarting", false),
+        ("other", "exited", false),
+    ] {
+        let (f, io) = fixture(state);
+        {
+            let mut nodes = f.gated.docker.containers.lock().unwrap();
+            nodes[0].labels.insert(LABEL_SERVICE.into(), slug.into());
+            nodes[0]
+                .network_ids
+                .insert(FENCE_NETWORK.into(), String::new());
+        }
+        // The user stopped it, so the pass repairs it and does not start it.
+        f.gated.stopped.mark("cashpilot-node", true).unwrap();
+        f.reconcile_once().await;
+        let trace = io.trace.lock().unwrap().clone();
+        let attached = trace.iter().any(|t| t == "attach");
+        assert_eq!(attached, repaired, "{slug} {state}: {trace:?}");
+        let node = f.gated.docker.container("cashpilot-node").unwrap();
+        if repaired {
+            assert_eq!(node.network_ids[FENCE_NETWORK], "cashpilot-isolated-id");
+            assert_eq!(node.state, state);
+            f.reconcile_once().await;
+            let trace = io.trace.lock().unwrap();
+            assert_eq!(trace.iter().filter(|t| *t == "attach").count(), 1, "once");
+        }
+    }
+}
+
+/// The status names the filtered network only while the filter holds it, and never in the
+/// JSON that a page reads.
+#[tokio::test]
+async fn the_status_names_the_network_only_while_it_is_filtered() {
+    let (f, io) = fixture("exited");
+    f.reconcile_once().await;
+    let app = AppStatus::from(f.snapshot());
+    assert_eq!(app.network_id, "cashpilot-isolated-id");
+    for json in [
+        serde_json::to_string(&app).unwrap(),
+        serde_json::to_string(&f.snapshot()).unwrap(),
+    ] {
+        assert!(!json.contains("cashpilot-isolated-id"), "{json}");
+    }
+    io.fail.store(true, SeqCst);
+    f.reconcile_once().await;
+    assert_eq!(f.snapshot().network_id, "");
+    io.fail.store(false, SeqCst);
+    f.reconcile_once().await;
+    assert_eq!(f.snapshot().network_id, "cashpilot-isolated-id");
+    io.off.store(true, SeqCst);
+    f.reconcile_once().await;
+    assert_eq!(f.snapshot().state, "reduced");
+    assert_eq!(f.snapshot().network_id, "");
+}
+
 /// Docker goes on with a paused container where it was, past the app's own start check. So it
 /// is stopped before the filter goes, and whenever the filter could not be applied.
 #[tokio::test]

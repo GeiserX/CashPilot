@@ -507,12 +507,19 @@ pub trait DirectStart: Send + Sync {
     fn direct_start_allowed(&self, slug: &str, leaving: Option<i64>) -> Result<(), RouteError>;
 }
 
+/// [`RouteError::code`] of a container that Docker does not have on the network it needs.
+pub const NOT_ON_NETWORK: &str = "not_on_network";
+
 /// What a runtime asks right before it starts a direct container.
 #[derive(Clone, Copy)]
 pub struct StartGate<'a> {
     pub direct: &'a dyn DirectStart,
     /// The proxy whose route the user agreed to leave with this deploy.
     pub leaving: Option<i64>,
+    /// For a service that runs only behind the LAN fence: the ID of the network that is
+    /// filtered now. Its containers start on that network and on no other. The name does not
+    /// tell: two networks can have the same one.
+    pub fence_network: Option<&'a str>,
 }
 
 impl StartGate<'_> {
@@ -597,9 +604,11 @@ pub trait ContainerRuntime: Send + Sync {
         labels: &'a BTreeMap<String, String>,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), ContainerError>>;
+    /// Attach a container to the network with this ID. A stopped container then starts on
+    /// that network or not at all.
     fn connect_network<'a>(
         &'a self,
-        network: &'a str,
+        network_id: &'a str,
         container_id: &'a str,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), ContainerError>>;
@@ -852,6 +861,9 @@ mod fake {
         /// `None`: the shapes cannot be read.
         shapes: Option<Vec<ContainerShape>>,
         before_gate: Option<BeforeGate>,
+        /// `fence_network` of each gate so far.
+        fence_networks: Vec<Option<String>>,
+        off_network: usize,
     }
 
     type BeforeGate = Arc<dyn Fn(String) -> BoxFuture<'static, ()> + Send + Sync>;
@@ -869,6 +881,7 @@ mod fake {
         StartGate {
             direct: &Allowed,
             leaving: None,
+            fence_network: None,
         }
     }
 
@@ -896,6 +909,7 @@ mod fake {
             StartGate {
                 direct: self,
                 leaving: None,
+                fence_network: None,
             }
         }
     }
@@ -967,7 +981,29 @@ mod fake {
             if let Some(before) = before {
                 before(call).await;
             }
+            {
+                let mut st = self.inner.lock().unwrap();
+                st.fence_networks
+                    .push(gate.fence_network.map(str::to_owned));
+                if st.off_network > 0 {
+                    st.off_network -= 1;
+                    return Err(ContainerError::Refused(RouteError {
+                        code: NOT_ON_NETWORK,
+                        message: "not on the filtered network".to_owned(),
+                    }));
+                }
+            }
             gate.check(slug)
+        }
+
+        /// The filtered network each deploy, start and restart so far was given.
+        pub fn fence_networks(&self) -> Vec<Option<String>> {
+            self.inner.lock().unwrap().fence_networks.clone()
+        }
+
+        /// The next `n` deploys, starts and restarts find their container on another network.
+        pub fn set_off_network(&self, n: usize) {
+            self.inner.lock().unwrap().off_network = n;
         }
 
         pub fn set_digests(&self, image: &str, local: Option<String>, remote: Option<String>) {

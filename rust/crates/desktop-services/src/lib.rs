@@ -37,8 +37,8 @@ pub use preflight::{
 
 use cashpilot_catalog::Catalog;
 use cashpilot_desktop_app::{
-    DeploySpec, DeploymentRecord, DesktopApp, MountSpec, RemovalPlan, RemoveOptions, SlugLocker,
-    StartGate,
+    ContainerError, DeploySpec, DeploymentRecord, DesktopApp, MountSpec, NOT_ON_NETWORK,
+    RemovalPlan, RemoveOptions, SlugLocker, StartGate,
 };
 use cashpilot_desktop_runtime::config::{ImageUpdates, load_config};
 use cashpilot_docker_engine::{
@@ -408,11 +408,12 @@ impl ServiceManager {
         let fence = Arc::clone(&self.app.engines().lan_fence);
         let linux_daemon =
             daemon_facts.os_type.is_empty() || daemon_facts.os_type.eq_ignore_ascii_case("linux");
-        let fenced = if svc.docker.bridge_network() && linux_daemon {
+        let fence_id = if svc.docker.bridge_network() && linux_daemon {
             deploy_rules::network_for_deploy(fence.as_ref(), gated, cancel.clone()).await?
         } else {
             None
         };
+        let fenced = fence_id.is_some().then_some(deploy_rules::FENCE_NETWORK);
         let fence_mode = fence.status(cancel.clone()).await.mode;
         let host_gpus = read_host_gpus(&daemon_facts);
 
@@ -471,6 +472,7 @@ impl ServiceManager {
         let gate = StartGate {
             direct: self.app.as_ref(),
             leaving: left_proxy,
+            fence_network: fence_id.as_deref().filter(|_| gated),
         };
         let primary = self
             .app
@@ -651,10 +653,7 @@ impl ServiceManager {
     /// S12: Start the primary container for `slug` (enforcing route gate and LAN-fence gate).
     pub async fn start_service(&self, slug: &str) -> Result<(), String> {
         self.app.ready()?;
-        let (held, _guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
-        lifecycle::check_direct_allowed(&self.app, slug, false).map_err(|e| e.message)?;
-
-        self.start_guarded(&held, slug, 1, None).await?;
+        let _guard = self.start_by_user(slug, 1, None).await?;
         let _ = lifecycle::update_deployment_status(&self.app, slug, "running");
         lifecycle::record_runtime_event(&self.app, slug, "started", "");
         Ok(())
@@ -663,15 +662,44 @@ impl ServiceManager {
     /// S13: Restart the primary container for `slug` (enforcing route gate, LAN-fence gate, and stop timeout).
     pub async fn restart_service(&self, slug: &str) -> Result<(), String> {
         self.app.ready()?;
-        let (held, _guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
-        lifecycle::check_direct_allowed(&self.app, slug, false).map_err(|e| e.message)?;
-
         let timeout_secs = self.stop_timeout_for(slug);
-        self.start_guarded(&held, slug, 1, Some(timeout_secs))
-            .await?;
+        let _guard = self.start_by_user(slug, 1, Some(timeout_secs)).await?;
         let _ = lifecycle::update_deployment_status(&self.app, slug, "running");
         lifecycle::record_runtime_event(&self.app, slug, "restarted", "");
         Ok(())
+    }
+
+    /// Start (or, with `restart`, restart) copy `instance` of `slug` for the user. Returns the
+    /// hold on the service.
+    ///
+    /// The filtered network can have been made again since the container stopped. The fence
+    /// attaches such a container again, but never one of a service that is held. So a start
+    /// that is refused for its network lets go of the service, has the fence check once, and
+    /// tries once more.
+    async fn start_by_user(
+        &self,
+        slug: &str,
+        instance: u32,
+        restart: Option<u32>,
+    ) -> Result<cashpilot_desktop_app::SlugReleaseGuard, String> {
+        let mut repaired = false;
+        loop {
+            let (held, guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
+            lifecycle::check_direct_allowed(&self.app, slug, false).map_err(|e| e.message)?;
+            match self.start_guarded(&held, slug, instance, restart).await? {
+                None => return Ok(guard),
+                Some(why) if repaired => {
+                    let name = container_name(slug, instance);
+                    return Err(format!("{name} was not started: {why}"));
+                }
+                Some(_) => repaired = true,
+            }
+            drop((held, guard));
+            let _fence_guard = self.fence_lock.lock().await;
+            let fence = Arc::clone(&self.app.engines().lan_fence);
+            // What it could not do shows in the next try.
+            let _ = fence.reconcile(self.app.cancellation_token()).await;
+        }
     }
 
     /// Start (or, with `restart`, restart) copy `instance` of `slug`. A fence-gated container
@@ -679,14 +707,14 @@ impl ServiceManager {
     /// sits on the fenced network alone, with the fence lock held from the check to the
     /// start; one that cannot be inspected is refused (Go `startGuarded` and
     /// `gatedStartProblem`, `runtime.go:855-916`, `onlyOnFence` `:918-940`, `isGated`
-    /// `lanfence.go:1164-1171`).
+    /// `lanfence.go:1164-1171`). `Some` says why Docker could not start it on its network.
     async fn start_guarded(
         &self,
         held: &cashpilot_desktop_app::HeldSlug,
         slug: &str,
         instance: u32,
         restart: Option<u32>,
-    ) -> Result<(), String> {
+    ) -> Result<Option<String>, String> {
         let cancel = self.app.cancellation_token();
         let runtime = Arc::clone(&self.app.engines().runtime);
         let name = container_name(slug, instance);
@@ -698,6 +726,7 @@ impl ServiceManager {
             .inspect(slug, instance, cancel.clone())
             .await
             .map_err(check_failed)?;
+        let mut fence_id = None;
         let _fence_guard = if self.is_gated(slug, &got.labels) {
             let guard = self.fence_lock.lock().await;
             let again = runtime
@@ -706,9 +735,9 @@ impl ServiceManager {
                 .map_err(check_failed)?;
             if self.is_gated(slug, &again.labels) {
                 let fence = Arc::clone(&self.app.engines().lan_fence);
-                let fenced =
+                fence_id =
                     deploy_rules::network_for_deploy(fence.as_ref(), true, cancel.clone()).await?;
-                if fenced != Some(deploy_rules::FENCE_NETWORK) {
+                if fence_id.is_none() {
                     let mode = fence.status(cancel.clone()).await.mode;
                     // Go go.runtime.fence.gatedModeOff.
                     return Err(format!(
@@ -735,16 +764,21 @@ impl ServiceManager {
         let gate = StartGate {
             direct: self.app.as_ref(),
             leaving: None,
+            fence_network: fence_id.as_deref(),
         };
-        match restart {
+        let started = match restart {
             None => runtime.start(held, slug, instance, gate, cancel).await,
             Some(timeout) => {
                 runtime
                     .restart(held, slug, instance, gate, timeout, cancel)
                     .await
             }
+        };
+        match started {
+            Ok(()) => Ok(None),
+            Err(ContainerError::Refused(e)) if e.code == NOT_ON_NETWORK => Ok(Some(e.message)),
+            Err(e) => Err(e.to_string()),
         }
-        .map_err(|e| e.to_string())
     }
 
     /// Go `fence.isGated`: labelled so at deploy, or a service the catalog marks
@@ -787,10 +821,7 @@ impl ServiceManager {
             return Err("copy index must be 2 or greater".to_owned());
         }
         self.app.ready()?;
-        let (held, _guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
-        lifecycle::check_direct_allowed(&self.app, slug, false).map_err(|e| e.message)?;
-
-        self.start_guarded(&held, slug, n, None).await?;
+        let _guard = self.start_by_user(slug, n, None).await?;
         lifecycle::record_runtime_event(&self.app, slug, "copy_started", &format!("copy {n}"));
         Ok(())
     }
@@ -1908,9 +1939,9 @@ mod tests {
     fn argv_probe() -> String {
         ["pa ss", "'quote'", "-device evil"].join(" ")
     }
+    use cashpilot_desktop_app::ContainerRuntime;
     use cashpilot_desktop_app::traits::BoxFuture;
     use cashpilot_desktop_app::traits::container as ct;
-    use cashpilot_desktop_app::{ContainerError, ContainerRuntime};
     use cashpilot_desktop_app::{
         Engines, FakeCatalogProvider, FakeContainerRuntime, FakeFirewall, FakeKeychain,
         FakeLanFence, FakePairingEnroller, FakeSchedulerProvider, FakeServiceRegistrar,
@@ -2455,6 +2486,7 @@ requirements:
             mode: "on".to_owned(),
             setting: "on".to_owned(),
             state: "applied".to_owned(),
+            network_id: "fence-net-1".to_owned(),
             ..FenceStatus::default()
         }
     }
@@ -3336,6 +3368,74 @@ requirements:
             .unwrap();
         h.mgr.start_service("mysterium").await.unwrap();
         assert!(h.runtime.calls().iter().any(|c| c == "start:mysterium:1"));
+    }
+
+    /// The gate names the filtered network for a gated service only. A fence that does not say
+    /// which network it filters starts none.
+    #[tokio::test]
+    async fn a_gated_start_is_bound_to_the_filtered_network() {
+        let h = setup_real_catalog_harness();
+        h.fence.set_status(active_fence_status());
+        let mut vals = BTreeMap::new();
+        vals.insert("HONEYGAIN_EMAIL".to_owned(), "a@example.com".to_owned());
+        vals.insert("HONEYGAIN_PASSWORD".to_owned(), sample("hg"));
+        let none = BTreeMap::new();
+        for (slug, vals, bound) in [
+            ("honeygain", &vals, None),
+            ("mysterium", &none, Some("fence-net-1".to_owned())),
+        ] {
+            let before = h.runtime.fence_networks().len();
+            h.mgr
+                .deploy_service(slug, vals, DeployOptions::default())
+                .await
+                .unwrap();
+            h.mgr.start_service(slug).await.unwrap();
+            h.mgr.restart_service(slug).await.unwrap();
+            let given = h.runtime.fence_networks().split_off(before);
+            assert_eq!(given, vec![bound; 3], "{slug}");
+        }
+
+        h.fence.set_status(FenceStatus {
+            network_id: String::new(),
+            ..active_fence_status()
+        });
+        let before = h.runtime.fence_networks().len();
+        let deploy = h
+            .mgr
+            .deploy_service("mysterium", &none, DeployOptions::default());
+        assert!(deploy.await.is_err());
+        assert!(h.mgr.start_service("mysterium").await.is_err());
+        assert_eq!(h.runtime.fence_networks().len(), before);
+    }
+
+    /// The fence attaches a stopped container to a network that was made again, but not while
+    /// its service is held. A start by hand lets go of it for one check and tries once more.
+    #[tokio::test]
+    async fn a_start_refused_for_its_network_is_repaired_once() {
+        let h = setup_real_catalog_harness();
+        h.fence.set_status(active_fence_status());
+        h.mgr
+            .deploy_service("mysterium", &BTreeMap::new(), DeployOptions::default())
+            .await
+            .unwrap();
+        let free = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (seen, locker) = (Arc::clone(&free), h.mgr.locker.clone());
+        h.fence.set_before_reconcile(move || {
+            let is_free = locker.try_lock("mysterium").is_ok();
+            seen.lock().unwrap().push(is_free);
+        });
+        h.runtime.set_off_network(1);
+        h.mgr.start_service("mysterium").await.unwrap();
+        // The check of the first try, the repair, the check of the second try.
+        assert_eq!(*free.lock().unwrap(), [false, true, false]);
+
+        h.runtime.set_off_network(2);
+        let err = h.mgr.restart_service("mysterium").await.unwrap_err();
+        assert!(
+            err.contains("cashpilot-mysterium was not started: not on the filtered network"),
+            "{err}"
+        );
+        assert_eq!(free.lock().unwrap().len(), 6);
     }
 
     /// S30 (Go imageupdates.UpdateService, imageupdates.go:193-273; imageUpdateBlocker

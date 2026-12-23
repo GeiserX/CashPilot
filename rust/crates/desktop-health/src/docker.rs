@@ -17,8 +17,8 @@ use cashpilot_catalog::Catalog;
 use cashpilot_desktop_app::{BoxFuture, DesktopApp, DirectStart, RouteError, SlugLocker};
 use cashpilot_docker_engine::{
     DockerEngine, EndpointTarget, EngineSession, LABEL_INSTANCE, LABEL_PROXY, LABEL_ROLE,
-    LABEL_SERVICE, ROLE_TUNNEL, container_name, demux_docker_logs, is_desktop_container,
-    is_proxied, log_tail, normalize_instance,
+    LABEL_SERVICE, ROLE_TUNNEL, check_started, container_name, demux_docker_logs,
+    is_desktop_container, is_proxied, log_tail, normalize_instance,
 };
 use chrono::{DateTime, Datelike};
 use http::Method;
@@ -611,10 +611,7 @@ impl DockerHealthAdapter {
                 r.map_err(|e| e.to_string())?
             }
         };
-        if !resp.status.is_success() {
-            return Err(format!("docker restart {name} returned {}", resp.status));
-        }
-        Ok(())
+        check_started(&resp, &format!("restart {name}")).map_err(|e| e.to_string())
     }
 
     /// Restart copy `instance` of `slug`; `false` when there is nothing to restart. The policy

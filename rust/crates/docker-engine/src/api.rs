@@ -21,7 +21,7 @@ use crate::wallet::{
 use bytes::Bytes;
 use cashpilot_desktop_app::{
     ContainerDetails, ContainerError, ContainerEvent, ContainerInfo, ContainerStats, DataMount,
-    DeploySpec, MountSpec, RemovalPlan, RemoveOptions, StartGate,
+    DeploySpec, MountSpec, NOT_ON_NETWORK, RemovalPlan, RemoveOptions, RouteError, StartGate,
 };
 use http::{Method, StatusCode};
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
@@ -634,7 +634,13 @@ struct ApiDeviceRequest {
 #[derive(Debug, Default, Deserialize)]
 struct ApiInspectNetworks {
     #[serde(default, rename = "Networks")]
-    networks: BTreeMap<String, Value>,
+    networks: BTreeMap<String, Option<ApiEndpoint>>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct ApiEndpoint {
+    #[serde(default, rename = "NetworkID")]
+    network_id: String,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -1104,6 +1110,29 @@ async fn inspect_image_config(
     ))
 }
 
+/// [`check_status`] for a start or restart by ID. A container that is gone was replaced: what
+/// holds its name now is another one. A network that is gone needs a new deploy.
+pub fn check_started(resp: &HttpResponse, op: &str) -> Result<(), ContainerError> {
+    match check_status(resp, op) {
+        Err(ContainerError::NotFound(why)) if why.contains("No such container") => Err(
+            ContainerError::NotFound(format!("{op}: it was replaced, try again")),
+        ),
+        Err(ContainerError::NotFound(why) | ContainerError::Failed(why))
+            if why.contains("network ") && why.contains(" not found") =>
+        {
+            Err(not_on_network(format!("{why}. Deploy it again")))
+        }
+        done => done,
+    }
+}
+
+fn not_on_network(message: String) -> ContainerError {
+    ContainerError::Refused(RouteError {
+        code: NOT_ON_NETWORK,
+        message,
+    })
+}
+
 /// Docker network the LAN fence hands out (Go `FenceNetwork`, `lanfence.go:78`).
 pub const FENCE_NETWORK: &str = "cashpilot-isolated";
 
@@ -1129,6 +1158,38 @@ pub fn only_on_fence(network_mode: Option<&str>, networks: &[String]) -> Option<
         return Some(format!("it is not attached to {FENCE_NETWORK}"));
     }
     None
+}
+
+/// Whether a container runs only behind the LAN fence: its own label says so, or its service
+/// is one that does.
+fn runs_behind_fence(labels: &BTreeMap<String, String>, gate: StartGate<'_>) -> bool {
+    gate.fence_network.is_some()
+        || labels.get(LABEL_FENCE_GATED).map(String::as_str) == Some("true")
+}
+
+/// A container that runs only behind the LAN fence starts only while Docker shows it on the
+/// network that is filtered now, by its ID, and on no other.
+fn check_filtered(gate: StartGate<'_>, c: &ApiInspectResponse) -> Result<(), ContainerError> {
+    if !runs_behind_fence(&c.config.labels, gate) {
+        return Ok(());
+    }
+    let on = &c.network_settings.networks;
+    let names: Vec<String> = on.keys().cloned().collect();
+    let problem = match only_on_fence(Some(c.host_config.network_mode.as_str()), &names) {
+        Some(problem) => problem,
+        None => match (
+            gate.fence_network,
+            on.get(FENCE_NETWORK).and_then(Option::as_ref),
+        ) {
+            (Some(id), Some(at)) if !id.is_empty() && at.network_id == id => return Ok(()),
+            _ => format!(
+                "Docker does not show it on the {FENCE_NETWORK} network that is filtered now"
+            ),
+        },
+    };
+    Err(not_on_network(format!(
+        "it runs only behind the LAN fence, but {problem}. Deploy it again"
+    )))
 }
 
 fn instance_of(labels: &BTreeMap<String, String>) -> u32 {
@@ -1211,8 +1272,9 @@ pub async fn recover_set_aside(
         let mut note = format!(
             "Undid the update of {name}, which did not finish, so the previous container is back."
         );
-        if left_labels.get(LABEL_FENCE_GATED).map(String::as_str) != Some("true") {
-            match start_direct(session, gate.for_the_old_one(), slug, &left.id).await {
+        if !runs_behind_fence(left_labels, gate) {
+            let gate = gate.for_the_old_one();
+            match start_direct(session, gate, slug, name, &left.id, None).await {
                 Ok(()) => {}
                 // The undo is complete: the old container is where it belongs, stopped.
                 Err(ContainerError::Refused(why)) => {
@@ -1329,12 +1391,7 @@ struct SetAside<'a> {
 
 /// Put the set-aside container back under `name` and start it if it ran (Go `putBack`,
 /// `setaside.go:267-296`). Returns what became of it.
-async fn put_back(
-    session: &EngineSession,
-    aside: &SetAside<'_>,
-    gated: bool,
-    name: &str,
-) -> String {
+async fn put_back(session: &EngineSession, aside: &SetAside<'_>, name: &str) -> String {
     let set_aside_name = format!("{name}{SET_ASIDE_SUFFIX}");
     let now = match inspect_raw(session, &aside.old.id).await {
         Ok(now) => now,
@@ -1354,23 +1411,16 @@ async fn put_back(
     if !aside.was_running {
         return "The previous container was put back and is stopped, as it was".to_owned();
     }
-    if gated {
-        let networks: Vec<String> = aside
-            .old
-            .network_settings
-            .networks
-            .keys()
-            .cloned()
-            .collect();
-        if let Some(problem) =
-            only_on_fence(Some(aside.old.host_config.network_mode.as_str()), &networks)
-        {
-            return format!(
-                "The previous container was put back and is kept stopped: it runs only behind the LAN fence, but {problem}"
-            );
-        }
-    }
-    match start_direct(session, aside.gate, aside.slug, &aside.old.id).await {
+    match start_direct(
+        session,
+        aside.gate,
+        aside.slug,
+        name,
+        &aside.old.id,
+        Some(&now),
+    )
+    .await
+    {
         Ok(()) => "The previous container was put back and is running again".to_owned(),
         Err(ContainerError::Refused(why)) => {
             format!("The previous container was put back and is kept stopped: {why}")
@@ -1418,7 +1468,6 @@ async fn roll_back(
     err: ContainerError,
     created_id: Option<&str>,
     aside: Option<&SetAside<'_>>,
-    gated: bool,
     name: &str,
 ) -> ContainerError {
     if let Some(id) = created_id
@@ -1435,7 +1484,7 @@ async fn roll_back(
     match aside {
         None => err,
         Some(aside) => {
-            let restored = put_back(session, aside, gated, name).await;
+            let restored = put_back(session, aside, name).await;
             refused(err, &restored)
         }
     }
@@ -1592,7 +1641,17 @@ pub async fn deploy_container(
             check_wallet_request(hint, &wallet_mode, &pasted_phrase)?;
         }
     }
-    let fence_gated = labels.get(LABEL_FENCE_GATED).is_some_and(|v| v == "true");
+    let fence_id = if runs_behind_fence(&labels, ctx.gate) {
+        let id = ctx.gate.fence_network.filter(|id| !id.is_empty());
+        if id.is_none() || spec.network.as_deref() != Some(FENCE_NETWORK) {
+            return Err(not_on_network(format!(
+                "{name} runs only behind the LAN fence, but the network that is filtered now is not known. The running container was not touched"
+            )));
+        }
+        id
+    } else {
+        None
+    };
     // Strip any other internal hints so they never leak onto container labels.
     labels.retain(|k, _| !k.starts_with("cashpilot.internal."));
 
@@ -1774,7 +1833,7 @@ pub async fn deploy_container(
             name: &name,
             inst,
             is_custom,
-            fence_gated,
+            fence_id,
             linux_daemon,
             own_init,
             env_map,
@@ -1802,7 +1861,8 @@ struct ReplaceInput<'a> {
     name: &'a str,
     inst: u32,
     is_custom: bool,
-    fence_gated: bool,
+    /// The filtered network, for a container that runs only behind the LAN fence.
+    fence_id: Option<&'a str>,
     linux_daemon: bool,
     own_init: bool,
     env_map: BTreeMap<String, String>,
@@ -1833,7 +1893,7 @@ async fn replace_container(
         name,
         inst,
         is_custom,
-        fence_gated,
+        fence_id,
         linux_daemon,
         own_init,
         env_map,
@@ -1982,6 +2042,13 @@ async fn replace_container(
         body["ExposedPorts"] = Value::Object(exposed_ports);
     }
 
+    if let Some(id) = fence_id {
+        // Docker keeps this ID and starts the container on that network or not at all.
+        body["NetworkingConfig"] = json!({
+            "EndpointsConfig": { FENCE_NETWORK: { "NetworkID": id } }
+        });
+    }
+
     let payload = serde_json::to_vec(&body)
         .map_err(|e| ContainerError::Failed(format!("serialize create payload: {e}")))?;
 
@@ -2006,7 +2073,7 @@ async fn replace_container(
             // (`EngineSession::request`), as Go's does on its pooled client (runtime.go:587).
             match inspect_raw(session, &aside.old.id).await {
                 Err(_) => {
-                    let restored = put_back(session, &aside, fence_gated, name).await;
+                    let restored = put_back(session, &aside, name).await;
                     return Err(refused(
                         ContainerError::Failed(format!("could not stop {name}: {stop_err}")),
                         &restored,
@@ -2026,21 +2093,13 @@ async fn replace_container(
         // old one goes back under its name and, if it ran, starts again (Go
         // runtime.go:603-608; its rename on the cancelled ctx fails the same way, :615-620).
         if ctx.cancel.is_cancelled() {
-            return Err(undo_cancelled(
-                session,
-                ctx.settling,
-                None,
-                Some(&aside),
-                fence_gated,
-                name,
-            )
-            .await);
+            return Err(undo_cancelled(session, ctx.settling, None, Some(&aside), name).await);
         }
         progress(&format!("Setting {name} aside as {aside_name}"));
         if let Err(rename_err) = rename_container(session, &aside.old.id, &aside_name).await {
             // The put-back rides a new checked connection if the cut-off rename closed this
             // one (`EngineSession::request`; Go putBack, setaside.go:267-296).
-            let restored = put_back(session, &aside, fence_gated, name).await;
+            let restored = put_back(session, &aside, name).await;
             return Err(refused(rename_err, &restored));
         }
         Some(aside)
@@ -2051,15 +2110,7 @@ async fn replace_container(
     // Go creates on the deploy's ctx (runtime.go:652): a cancel that lands during the
     // set-aside rename fails the create, and rollBack puts the old one back (:626-646).
     if ctx.cancel.is_cancelled() {
-        return Err(undo_cancelled(
-            session,
-            ctx.settling,
-            None,
-            set_aside.as_ref(),
-            fence_gated,
-            name,
-        )
-        .await);
+        return Err(undo_cancelled(session, ctx.settling, None, set_aside.as_ref(), name).await);
     }
 
     // 11. Create the replacement.
@@ -2115,15 +2166,9 @@ async fn replace_container(
             {
                 made_id = Some(made.id);
             }
-            return Err(roll_back(
-                session,
-                err,
-                made_id.as_deref(),
-                set_aside.as_ref(),
-                fence_gated,
-                name,
-            )
-            .await);
+            return Err(
+                roll_back(session, err, made_id.as_deref(), set_aside.as_ref(), name).await,
+            );
         }
     };
 
@@ -2136,7 +2181,6 @@ async fn replace_container(
             ctx.settling,
             Some(&created_id),
             set_aside.as_ref(),
-            fence_gated,
             name,
         )
         .await);
@@ -2148,15 +2192,9 @@ async fn replace_container(
         let made = match inspect_raw(session, &created_id).await {
             Ok(made) => made,
             Err(err) => {
-                return Err(roll_back(
-                    session,
-                    err,
-                    Some(&created_id),
-                    set_aside.as_ref(),
-                    fence_gated,
-                    name,
-                )
-                .await);
+                return Err(
+                    roll_back(session, err, Some(&created_id), set_aside.as_ref(), name).await,
+                );
             }
         };
         if made.image_id != pulled_id {
@@ -2164,15 +2202,7 @@ async fn replace_container(
                 "The tag {} moved to another build while the update created its container; the next check tries the new build",
                 spec.image
             ));
-            return Err(roll_back(
-                session,
-                err,
-                Some(&created_id),
-                set_aside.as_ref(),
-                fence_gated,
-                name,
-            )
-            .await);
+            return Err(roll_back(session, err, Some(&created_id), set_aside.as_ref(), name).await);
         }
     }
 
@@ -2205,7 +2235,6 @@ async fn replace_container(
             ContainerError::Failed(err),
             Some(&created_id),
             set_aside.as_ref(),
-            fence_gated,
             name,
         )
         .await);
@@ -2219,21 +2248,19 @@ async fn replace_container(
             ctx.settling,
             Some(&created_id),
             set_aside.as_ref(),
-            fence_gated,
             name,
         )
         .await);
     }
     progress(&format!("Starting {name}"));
     let since = unix_now() - 1;
-    if let Err(err) = start_direct(session, ctx.gate, &spec.slug, &created_id).await {
+    if let Err(err) = start_direct(session, ctx.gate, &spec.slug, name, &created_id, None).await {
         // Go runtime.go:724: a GPU error at start says what to do.
         let err = roll_back(
             session,
             with_gpu_hint(err, std::env::consts::OS),
             Some(&created_id),
             set_aside.as_ref(),
-            fence_gated,
             name,
         )
         .await;
@@ -2248,7 +2275,6 @@ async fn replace_container(
             ctx.settling,
             Some(&created_id),
             set_aside.as_ref(),
-            fence_gated,
             name,
         )
         .await);
@@ -2276,21 +2302,12 @@ async fn replace_container(
                 ctx.settling,
                 Some(&created_id),
                 set_aside.as_ref(),
-                fence_gated,
                 name,
             )
             .await);
         }
         if let Err(why) = checked_out {
-            let err = roll_back(
-                session,
-                why,
-                Some(&created_id),
-                set_aside.as_ref(),
-                fence_gated,
-                name,
-            )
-            .await;
+            let err = roll_back(session, why, Some(&created_id), set_aside.as_ref(), name).await;
             clear_mark_unless_aside_remains(session, ctx.settling, name, set_aside.as_ref()).await;
             return Err(ContainerError::Failed(format!(
                 "{IMAGE_UPDATE_UNDONE_PREFIX}{}",
@@ -2341,18 +2358,9 @@ async fn undo_cancelled(
     settling: &SettlingMarks,
     created_id: Option<&str>,
     aside: Option<&SetAside<'_>>,
-    gated: bool,
     name: &str,
 ) -> ContainerError {
-    let undone = roll_back(
-        session,
-        ContainerError::Cancelled,
-        created_id,
-        aside,
-        gated,
-        name,
-    )
-    .await;
+    let undone = roll_back(session, ContainerError::Cancelled, created_id, aside, name).await;
     if clear_mark_unless_aside_remains(session, settling, name, aside).await {
         // The old container is still set aside, or may be: the next recovery must undo
         // the replacement, not take it for a finished deploy and delete the old one. Go
@@ -2411,32 +2419,46 @@ pub async fn start_container_by_name(
     check_status(&resp, &format!("start {id_or_name}"))
 }
 
-/// Start the direct container `id_or_name` of `slug`, if `gate` allows it now.
+/// Start the direct container `id` of `slug`, called `name`, if `gate` allows it now. `seen` is
+/// how Docker just described it; a container this app made a moment ago needs none, because
+/// it was created for the network the gate names.
 async fn start_direct(
     session: &EngineSession,
     gate: StartGate<'_>,
     slug: &str,
-    id_or_name: &str,
+    name: &str,
+    id: &str,
+    seen: Option<&ApiInspectResponse>,
 ) -> Result<(), ContainerError> {
-    let path = format!("/containers/{}/start", encode_seg(id_or_name));
-    let resp = send_decided(session, gate, slug, &path, DEFAULT_REQUEST_TIMEOUT).await?;
-    check_status(&resp, &format!("start {id_or_name}"))
+    let path = format!("/containers/{}/start", encode_seg(id));
+    let resp = send_decided(session, gate, slug, seen, &path, DEFAULT_REQUEST_TIMEOUT).await?;
+    check_started(&resp, &format!("start {name}"))
 }
 
 /// Send a start or restart that `gate` allows. The decision comes last, and it holds for the
 /// connection it was made on: when the engine closed that one, nothing was sent, and the
-/// decision is made again for the new connection.
+/// decision is made again for the new connection, with a new look at a container that runs
+/// only behind the LAN fence.
 async fn send_decided(
     session: &EngineSession,
     gate: StartGate<'_>,
     slug: &str,
+    seen: Option<&ApiInspectResponse>,
     path: &str,
     timeout: Duration,
 ) -> Result<HttpResponse, ContainerError> {
+    if let Some(c) = seen {
+        check_filtered(gate, c)?;
+    }
     gate.check(slug)?;
     match session.request_here(Method::POST, path, timeout).await {
         Err(TransportError::Closed(msg)) => {
             session.reopen(msg).await.map_err(map_transport_err)?;
+            if let Some(c) = seen
+                && runs_behind_fence(&c.config.labels, gate)
+            {
+                check_filtered(gate, &inspect_raw(session, &c.id).await?)?;
+            }
             gate.check(slug)?;
             session
                 .request_here(Method::POST, path, timeout)
@@ -2490,33 +2512,49 @@ pub async fn remove_container_by_name(
     check_status(&resp, &format!("remove {id_or_name}"))
 }
 
-/// Start a container only if it is owned by CashPilot Desktop (N6, Go `desktop_containers.go:73-82`).
+/// The direct container of copy `instance` of `slug` that holds its name now. Its labels must
+/// say that it is this copy, made by CashPilot Desktop (N6, Go `desktop_containers.go:73-82`):
+/// a name can be reused, so what follows acts on the ID in the answer.
+async fn managed_direct(
+    session: &EngineSession,
+    slug: &str,
+    instance: u32,
+) -> Result<(String, ApiInspectResponse), ContainerError> {
+    let name = container_name(slug, instance);
+    let raw = inspect_raw(session, &name).await?;
+    let labels = &raw.config.labels;
+    check_desktop_owned(&name, labels)?;
+    if labels.get(LABEL_SERVICE).map(String::as_str) != Some(slug)
+        || instance_of(labels) != normalize_instance(instance)
+        || is_proxied(labels)
+    {
+        return Err(ContainerError::Conflict(format!(
+            "container {name} is not the CashPilot Desktop container it should be"
+        )));
+    }
+    Ok((name, raw))
+}
+
 pub async fn start_managed_container(
     session: &EngineSession,
     slug: &str,
     instance: u32,
     gate: StartGate<'_>,
 ) -> Result<(), ContainerError> {
-    let name = container_name(slug, instance);
-    let raw = inspect_raw(session, &name).await?;
-    check_desktop_owned(&name, &raw.config.labels)?;
-    start_direct(session, gate, slug, &name).await
+    let (name, raw) = managed_direct(session, slug, instance).await?;
+    start_direct(session, gate, slug, &name, &raw.id, Some(&raw)).await
 }
 
-/// Stop a container only if it is owned by CashPilot Desktop (N6, Go `desktop_containers.go:73-82`).
 pub async fn stop_managed_container(
     session: &EngineSession,
     slug: &str,
     instance: u32,
     timeout_secs: u32,
 ) -> Result<(), ContainerError> {
-    let name = container_name(slug, instance);
-    let raw = inspect_raw(session, &name).await?;
-    check_desktop_owned(&name, &raw.config.labels)?;
-    stop_container_by_name(session, &name, timeout_secs).await
+    let (_, raw) = managed_direct(session, slug, instance).await?;
+    stop_container_by_name(session, &raw.id, timeout_secs).await
 }
 
-/// Restart a container only if it is owned by CashPilot Desktop (N6, Go `desktop_containers.go:73-82`).
 pub async fn restart_managed_container(
     session: &EngineSession,
     slug: &str,
@@ -2524,18 +2562,16 @@ pub async fn restart_managed_container(
     gate: StartGate<'_>,
     timeout_secs: u32,
 ) -> Result<(), ContainerError> {
-    let name = container_name(slug, instance);
-    let raw = inspect_raw(session, &name).await?;
-    check_desktop_owned(&name, &raw.config.labels)?;
+    let (name, raw) = managed_direct(session, slug, instance).await?;
     let grace = if timeout_secs > 0 {
         format!("?t={timeout_secs}")
     } else {
         String::new()
     };
-    let path = format!("/containers/{}/restart{grace}", encode_seg(&name));
+    let path = format!("/containers/{}/restart{grace}", encode_seg(&raw.id));
     let req_timeout = DEFAULT_REQUEST_TIMEOUT + Duration::from_secs(u64::from(timeout_secs));
-    let resp = send_decided(session, gate, slug, &path, req_timeout).await?;
-    check_status(&resp, &format!("restart {name}"))
+    let resp = send_decided(session, gate, slug, Some(&raw), &path, req_timeout).await?;
+    check_started(&resp, &format!("restart {name}"))
 }
 
 pub async fn remove_volume(
@@ -3015,14 +3051,19 @@ pub async fn create_network(
     check_status(&resp, &format!("create network {name}"))
 }
 
+/// Attach `container_id` to the network with this ID. The endpoint carries the ID too: Docker
+/// keeps it for a stopped container, which then starts on that network or not at all.
 pub async fn connect_network(
     session: &EngineSession,
-    network: &str,
+    network_id: &str,
     container_id: &str,
 ) -> Result<(), ContainerError> {
-    let payload = serde_json::to_vec(&json!({ "Container": container_id }))
-        .map_err(|e| ContainerError::Failed(format!("serialize connect payload: {e}")))?;
-    let path = format!("/networks/{}/connect", encode_seg(network));
+    let payload = serde_json::to_vec(&json!({
+        "Container": container_id,
+        "EndpointConfig": { "NetworkID": network_id },
+    }))
+    .map_err(|e| ContainerError::Failed(format!("serialize connect payload: {e}")))?;
+    let path = format!("/networks/{}/connect", encode_seg(network_id));
     let resp = session
         .request(
             Method::POST,
@@ -3033,7 +3074,7 @@ pub async fn connect_network(
         )
         .await
         .map_err(map_transport_err)?;
-    check_status(&resp, &format!("connect {container_id} to {network}"))
+    check_status(&resp, &format!("connect {container_id} to {network_id}"))
 }
 
 /// Remove a proxy gate network after inspecting its name and gate label. Missing

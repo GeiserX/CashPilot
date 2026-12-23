@@ -19,7 +19,7 @@ pub use api::{
     LABEL_INSTANCE, LABEL_MANAGED, LABEL_MEM_LIMIT_HINT, LABEL_MEM_RESERVATION_HINT,
     LABEL_OOM_SCORE_ADJ_HINT, LABEL_PROXY, LABEL_ROLE, LABEL_RUNTIME, LABEL_RUNTIME_HINT,
     LABEL_SERVICE, LABEL_VERSION, PIDS_LIMIT_ENV, ROLE_TUNNEL, SET_ASIDE_SUFFIX, boots_init_system,
-    brings_own_init, check_desktop_owned, check_pull_stream_errors, container_name,
+    brings_own_init, check_desktop_owned, check_pull_stream_errors, check_started, container_name,
     demux_docker_logs, effective_pids_limit, is_desktop_container, is_other_cashpilot_container,
     is_proxied, log_tail, normalize_instance, other_owner, parse_memory_bytes,
 };
@@ -444,14 +444,14 @@ impl ContainerRuntime for DockerEngine {
 
     fn connect_network<'a>(
         &'a self,
-        network: &'a str,
+        network_id: &'a str,
         container_id: &'a str,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), ContainerError>> {
         Box::pin(async move {
             check_cancel(&cancel)?;
             let session = self.open_engine_session().await?;
-            let res = api::connect_network(&session, network, container_id).await;
+            let res = api::connect_network(&session, network_id, container_id).await;
             session.close().await;
             res
         })
@@ -604,7 +604,7 @@ impl ContainerRuntime for DockerEngine {
 mod tests {
     use super::*;
     use bytes::Bytes;
-    use cashpilot_desktop_app::{FakeDirectStart, SlugLocker, open_gate};
+    use cashpilot_desktop_app::{FakeDirectStart, NOT_ON_NETWORK, SlugLocker, open_gate};
     use http::{Method, StatusCode};
     use http_body_util::{BodyExt, Full};
     use hyper::service::service_fn;
@@ -693,6 +693,12 @@ mod tests {
         refuse_from: Option<(String, Arc<FakeDirectStart>)>,
         /// The same, from the first request after `close_once` closed the connection.
         refuse_once_closed: Option<Arc<FakeDirectStart>>,
+        /// What changes when `close_once` closed the connection.
+        once_closed: Option<fn(&mut MockDaemonState)>,
+        /// The daemon's message for a start or restart it answers with 404.
+        start_missing: Option<String>,
+        /// Each network connect: the network in the path, and the body.
+        connects: Vec<(String, Value)>,
         /// The next answer to a GET whose path contains this is over the 32 MiB limit (once).
         huge_once: Option<String>,
     }
@@ -800,6 +806,9 @@ mod tests {
                                         if g.close_once.as_deref().is_some_and(|p| line.contains(p))
                                         {
                                             g.close_once = None;
+                                            if let Some(change) = g.once_closed.take() {
+                                                change(&mut g);
+                                            }
                                             if let Some(direct) = g.refuse_once_closed.take() {
                                                 g.refuse_from = Some((String::new(), direct));
                                             }
@@ -1054,6 +1063,12 @@ mod tests {
                         "NetworkSettings": {"Networks": {"bridge": {}}},
                         "Mounts": mounts
                     });
+                    // Docker shows the endpoint a container was created or connected with.
+                    for on in [&c["NetworkingConfig"]["EndpointsConfig"], &c["Networks"]] {
+                        if on.is_object() {
+                            inspect["NetworkSettings"]["Networks"] = on.clone();
+                        }
+                    }
                     // A container marked `NoState` is inspected without its State.
                     if c["NoState"] == json!(true) {
                         inspect.as_object_mut().unwrap().remove("State");
@@ -1063,11 +1078,18 @@ mod tests {
                     json_resp(StatusCode::NOT_FOUND, json!({"message": "not found"}))
                 }
             }
-            (Method::POST, p) if p.starts_with("/containers/") && p.ends_with("/start") => {
+            (Method::POST, p)
+                if p.starts_with("/containers/")
+                    && (p.ends_with("/start") || p.ends_with("/restart")) =>
+            {
                 let target = p
                     .trim_start_matches("/containers/")
-                    .trim_end_matches("/start");
+                    .trim_end_matches("/start")
+                    .trim_end_matches("/restart");
                 let mut g = st.lock().unwrap();
+                if let Some(message) = g.start_missing.clone() {
+                    return json_resp(StatusCode::NOT_FOUND, json!({ "message": message }));
+                }
                 if let Some(message) = g.start_error.clone() {
                     return json_resp(
                         StatusCode::INTERNAL_SERVER_ERROR,
@@ -1208,6 +1230,13 @@ mod tests {
                     st.lock().unwrap().networks.push(n.to_owned());
                 }
                 json_resp(StatusCode::CREATED, json!({"Id": "net-1"}))
+            }
+            (Method::POST, p) if p.starts_with("/networks/") && p.ends_with("/connect") => {
+                let network = p.trim_start_matches("/networks/");
+                let network = network.trim_end_matches("/connect").to_owned();
+                let body = serde_json::from_slice(body).unwrap();
+                st.lock().unwrap().connects.push((network, body));
+                json_resp(StatusCode::OK, json!({}))
             }
             (Method::GET, p) if p.starts_with("/networks/") => {
                 let name = p.trim_start_matches("/networks/");
@@ -4467,5 +4496,281 @@ mod tests {
                 );
             }
         }
+    }
+
+    const NET: &str = "net-now";
+
+    fn on_filtered<'a>(direct: &'a FakeDirectStart) -> StartGate<'a> {
+        StartGate {
+            fence_network: Some(NET),
+            ..direct.gate()
+        }
+    }
+
+    /// Put the container `old-1` on the fence's network, as Docker shows it, or on more.
+    fn attach_old(g: &mut MockDaemonState, networks: Value) {
+        let c = g.containers.get_mut(SIA).unwrap();
+        c["HostConfig"] = json!({"NetworkMode": FENCE_NETWORK});
+        c["Networks"] = networks;
+    }
+
+    async fn by_hand(
+        engine: &DockerEngine,
+        what: &str,
+        instance: u32,
+        gate: StartGate<'_>,
+    ) -> Result<(), ContainerError> {
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let cancel = CancellationToken::new();
+        match what {
+            "start" => {
+                engine
+                    .start(&held, "sia-hostd", instance, gate, cancel)
+                    .await
+            }
+            "stop" => engine.stop(&held, "sia-hostd", instance, 1, cancel).await,
+            _ => {
+                engine
+                    .restart(&held, "sia-hostd", instance, gate, 1, cancel)
+                    .await
+            }
+        }
+    }
+
+    /// A gated container is created for the filtered network by its ID, so its first start
+    /// needs no look. Without that ID nothing is touched.
+    #[tokio::test]
+    async fn a_gated_container_is_created_for_the_filtered_network() {
+        let (engine, state, direct, _dir) = direct_mock("exited").await;
+        let mut spec = direct_spec(1);
+        spec.network = Some(FENCE_NETWORK.to_owned());
+        spec.labels
+            .insert(LABEL_FENCE_GATED.to_owned(), "true".to_owned());
+        for id in [None, Some("")] {
+            let gate = StartGate {
+                fence_network: id,
+                ..direct.gate()
+            };
+            let err = deploy_gated(&engine, &spec, gate).await.unwrap_err();
+            assert!(matches!(err, ContainerError::Refused(_)), "{err}");
+            assert_only_the_old_one(&state, "exited");
+            assert_eq!(requests_with(&state, "/images/create"), 0);
+        }
+        deploy_gated(&engine, &spec, on_filtered(&direct))
+            .await
+            .unwrap();
+        let g = state.lock().unwrap();
+        assert_eq!(
+            g.containers[SIA]["NetworkingConfig"]["EndpointsConfig"],
+            json!({ FENCE_NETWORK: { "NetworkID": NET } })
+        );
+        let looks = g.requests.iter().filter(|r| r.contains("/cid-0001/json"));
+        assert_eq!(looks.count(), 0);
+    }
+
+    /// Any other service sends no endpoint: Docker finds its network by the name.
+    #[tokio::test]
+    async fn a_fenced_container_that_is_not_gated_sends_no_endpoint() {
+        let (engine, state, direct, _dir) = direct_mock("exited").await;
+        let mut spec = direct_spec(1);
+        spec.network = Some(FENCE_NETWORK.to_owned());
+        deploy_gated(&engine, &spec, direct.gate()).await.unwrap();
+        let g = state.lock().unwrap();
+        assert!(g.containers[SIA].get("NetworkingConfig").is_none());
+    }
+
+    /// A gated container that exists starts only while Docker shows it on the filtered
+    /// network, by ID, and on no other: by hand and when a deploy puts it back.
+    #[tokio::test]
+    async fn a_gated_container_starts_only_on_the_filtered_network() {
+        let alone = |id: &str| json!({ FENCE_NETWORK: { "NetworkID": id } });
+        let mut two = alone(NET);
+        two["home"] = json!({"NetworkID": "home-1"});
+        let shown = [
+            ("on it", alone(NET), Some(NET), true),
+            ("on an old one", alone("net-old"), Some(NET), false),
+            ("no ID", alone(""), Some(NET), false),
+            (
+                "no endpoint",
+                json!({ FENCE_NETWORK: null }),
+                Some(NET),
+                false,
+            ),
+            ("on two", two, Some(NET), false),
+            ("filter not known", alone(NET), None, false),
+            ("no ID anywhere", alone(""), Some(""), false),
+        ];
+        for (case, networks, filtered, starts) in &shown {
+            for what in ["start", "restart", "rollback"] {
+                let (engine, state, direct, _dir) = direct_mock(if what == "rollback" {
+                    "running"
+                } else {
+                    "exited"
+                })
+                .await;
+                {
+                    let mut g = state.lock().unwrap();
+                    attach_old(&mut g, networks.clone());
+                    // Known by its label alone when the gate names no network.
+                    if filtered.is_none() {
+                        g.containers.get_mut(SIA).unwrap()["Labels"][LABEL_FENCE_GATED] =
+                            json!("true");
+                    }
+                    g.create_error = Some("no".into());
+                }
+                let gate = StartGate {
+                    fence_network: *filtered,
+                    ..direct.gate()
+                };
+                if what == "rollback" {
+                    let mut spec = direct_spec(1);
+                    if filtered.is_some_and(|id| !id.is_empty()) {
+                        spec.network = Some(FENCE_NETWORK.to_owned());
+                    } else if filtered.is_some() {
+                        continue; // Refused before anything is replaced.
+                    }
+                    let err = deploy_gated(&engine, &spec, gate).await.unwrap_err();
+                    assert_eq!(
+                        err.to_string().contains("kept stopped: it runs only"),
+                        !starts,
+                        "{case}: {err}"
+                    );
+                } else {
+                    let done = by_hand(&engine, what, 1, gate).await;
+                    let refused = matches!(
+                        &done,
+                        Err(ContainerError::Refused(e)) if e.code == NOT_ON_NETWORK
+                    );
+                    assert_eq!(done.is_ok(), *starts, "{case}, {what}: {done:?}");
+                    assert_eq!(refused, !starts, "{case}, {what}: {done:?}");
+                }
+                assert_eq!(
+                    requests_with(&state, "/old-1/start") + requests_with(&state, "/old-1/restart"),
+                    usize::from(*starts),
+                    "{case}, {what}"
+                );
+            }
+        }
+    }
+
+    /// What Docker showed holds for the connection it came on: after a new one, the container
+    /// is looked at again before the start.
+    #[tokio::test]
+    async fn a_gated_start_looks_again_on_a_new_connection() {
+        for moved in [false, true] {
+            let (engine, state, direct, _dir) = direct_mock("exited").await;
+            {
+                let mut g = state.lock().unwrap();
+                attach_old(&mut g, json!({ FENCE_NETWORK: { "NetworkID": NET } }));
+                g.close_once = Some(format!("/{SIA}/json"));
+                if moved {
+                    g.once_closed = Some(|g| {
+                        attach_old(g, json!({ FENCE_NETWORK: { "NetworkID": "other" } }));
+                    });
+                }
+            }
+            let done = by_hand(&engine, "start", 1, on_filtered(&direct)).await;
+            assert_eq!(done.is_ok(), !moved, "{done:?}");
+            assert_eq!(requests_with(&state, "/old-1/json"), 1);
+            assert_eq!(requests_with(&state, "/old-1/start"), usize::from(!moved));
+        }
+    }
+
+    /// An interrupted update of a gated service is put back and left to the fence, also when
+    /// the old container has no label that says so.
+    #[tokio::test]
+    async fn a_recovered_gated_container_is_left_to_the_fence() {
+        for gated in [false, true] {
+            let (engine, state, direct, _dir) = direct_mock("exited").await;
+            {
+                let mut g = state.lock().unwrap();
+                let mut old = g.containers.remove(SIA).unwrap();
+                old["Name"] = json!(format!("/{SIA}-replaced"));
+                g.containers.insert(format!("{SIA}-replaced"), old);
+            }
+            let session = engine.open_engine_session().await.unwrap();
+            let gate = if gated {
+                on_filtered(&direct)
+            } else {
+                direct.gate()
+            };
+            recover_set_aside(&session, SIA, true, gate).await.unwrap();
+            assert_only_the_old_one(&state, if gated { "exited" } else { "running" });
+            session.close().await;
+        }
+    }
+
+    /// A start, stop and restart by hand look a name up once, and act on the container they
+    /// found: only this copy of this service, and never a proxied one.
+    #[tokio::test]
+    async fn an_action_by_hand_is_for_the_container_that_was_checked() {
+        for what in ["start", "stop", "restart"] {
+            let (engine, state, direct, _dir) = direct_mock("exited").await;
+            by_hand(&engine, what, 1, direct.gate()).await.unwrap();
+            let sent = |by: &str| requests_with(&state, &format!("/{by}/{what}"));
+            assert_eq!((sent("old-1"), sent(SIA)), (1, 0), "{what}");
+
+            for (key, value) in [
+                (LABEL_SERVICE, "other"),
+                (LABEL_INSTANCE, "2"),
+                (LABEL_PROXY, "7"),
+                (LABEL_ROLE, "tunnel"),
+            ] {
+                let (engine, state, direct, _dir) = direct_mock("exited").await;
+                state.lock().unwrap().containers.get_mut(SIA).unwrap()["Labels"][key] =
+                    json!(value);
+                let err = by_hand(&engine, what, 1, direct.gate()).await.unwrap_err();
+                assert!(matches!(err, ContainerError::Conflict(_)), "{err}");
+                assert_eq!(requests_with(&state, &format!("/{what}")), 0, "{key}");
+            }
+        }
+    }
+
+    /// Docker answers 404 for a container that is gone and for a network that is gone.
+    #[tokio::test]
+    async fn a_missing_container_and_a_missing_network_are_told_apart() {
+        for what in ["start", "restart"] {
+            let (engine, state, direct, _dir) = direct_mock("exited").await;
+            state.lock().unwrap().start_missing = Some("No such container: old-1".into());
+            let err = by_hand(&engine, what, 1, direct.gate()).await.unwrap_err();
+            assert!(matches!(err, ContainerError::NotFound(_)), "{err}");
+            let text = err.to_string();
+            assert!(text.contains("it was replaced, try again"), "{text}");
+            assert_eq!(
+                requests_with(&state, &format!("/{what}")),
+                1,
+                "no second try"
+            );
+
+            state.lock().unwrap().start_missing = Some("network net-old not found".into());
+            let err = by_hand(&engine, what, 1, direct.gate()).await.unwrap_err();
+            assert!(
+                matches!(&err, ContainerError::Refused(e) if e.code == NOT_ON_NETWORK),
+                "{err}"
+            );
+            let text = err.to_string();
+            assert!(
+                text.contains("network net-old not found. Deploy it again"),
+                "{text}"
+            );
+        }
+    }
+
+    /// The endpoint carries the network's ID, so that Docker keeps it for a stopped container.
+    #[tokio::test]
+    async fn a_connect_sends_the_network_id_in_the_endpoint() {
+        let (engine, state, _, _dir) = direct_mock("exited").await;
+        engine
+            .connect_network(NET, "old-1", CancellationToken::new())
+            .await
+            .unwrap();
+        assert_eq!(
+            state.lock().unwrap().connects,
+            [(
+                NET.to_owned(),
+                json!({"Container": "old-1", "EndpointConfig": {"NetworkID": NET}})
+            )]
+        );
     }
 }

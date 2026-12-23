@@ -82,6 +82,9 @@ pub trait FenceIo: Send + Sync {
         network: &'a str,
         id: &'a str,
     ) -> BoxFuture<'a, Result<(), String>>;
+    /// Attach the container `id` to the network with the ID `network`, and send that ID in the
+    /// endpoint too (`EndpointConfig.NetworkID`): Docker keeps it for a stopped container,
+    /// which then starts on that network or not at all.
     fn connect<'a>(&'a self, network: &'a str, id: &'a str) -> BoxFuture<'a, Result<(), String>>;
     fn stop<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<(), String>>;
     /// Pull the pinned image if needed, run the one-shot helper and remove
@@ -171,6 +174,15 @@ impl<D: Docker> Reconciler<D> {
         s.state = state.into();
         s.backend = backend;
         s.error = error;
+        s.network_id.clear();
+    }
+    /// The filter holds the network `id`.
+    fn record_applied(&self, id: &str, backend: String, error: String) {
+        let mut s = self.gated.status.lock().unwrap();
+        s.state = "applied".into();
+        s.backend = backend;
+        s.error = error;
+        s.network_id = id.into();
     }
     fn append(&self, err: Result<(), String>) {
         if let Err(e) = err {
@@ -251,25 +263,31 @@ impl<D: Docker> Reconciler<D> {
         is_gated(&c.labels, |s| (self.gated.gated_slug)(s))
     }
 
+    /// Whether a stopped earner has to be attached again before it can start on the network
+    /// `net`: it points to another one, or it is fence-gated and Docker shows no ID for it.
+    fn needs_reattach(&self, c: &Summary, net: &str) -> bool {
+        let e = earner(c);
+        let no_id = || e.networks.get(FENCE_NETWORK).is_some_and(String::is_empty);
+        !e.running && (stale_endpoint(&e, net) || self.gated(c) && !is_live(&c.state) && no_id())
+    }
+
     /// Move stopped earners off a fence network that is gone. One that Docker could not start
     /// for that reason is started again, but never a fence-gated one: only
     /// [`GatedStarts::start_gated`] starts those, after its own checks. A tunnel is not an
     /// earner on the direct route, any other one is.
     async fn reattach(&self, net: &str) {
-        for e in self.earners().await.unwrap_or_default() {
-            if e.running || !stale_endpoint(&e, net) {
+        for c in self.list().await.unwrap_or_default() {
+            if !self.needs_reattach(&c, net) {
                 continue;
             }
+            let e = earner(&c);
             let Ok((_held, _guard)) = self.gated.slugs.try_lock(&e.slug) else {
                 continue;
             };
             let _ = timeout(HELD_CHANGE_BOUND, async {
                 let summary = self.list().await.ok()?.into_iter().find(|c| c.id == e.id)?;
                 let fresh = earner(&summary);
-                if fresh.slug != e.slug {
-                    return None;
-                }
-                if fresh.running || !stale_endpoint(&fresh, net) {
+                if fresh.slug != e.slug || !self.needs_reattach(&summary, net) {
                     return None;
                 }
                 let err = self
@@ -308,7 +326,7 @@ impl<D: Docker> Reconciler<D> {
         .await;
         let (backend, error) = match result {
             Ok((id, r)) if r.ok => {
-                self.record("applied", r.backend, r.error);
+                self.record_applied(&id, r.backend, r.error);
                 return Ok(id);
             }
             Ok((_, r)) => {
@@ -524,6 +542,7 @@ impl<D: Docker> Reconciler<D> {
                     Err(e) => {
                         let mut s = self.gated.status.lock().unwrap();
                         s.state = "failed".into();
+                        s.network_id.clear();
                         s.error = kept(e);
                     }
                     Ok(()) => {
@@ -559,6 +578,7 @@ impl<D: Docker> Reconciler<D> {
         if let Err(e) = self.pass().await {
             let mut s = self.gated.status.lock().unwrap();
             s.state = "failed".into();
+            s.network_id.clear();
             s.error = e;
         }
     }
@@ -585,6 +605,7 @@ impl From<FenceStatus> for AppStatus {
             inside: s.inside.unwrap_or_default(),
             outside_stopped: s.outside_stopped.unwrap_or_default(),
             waiting: s.waiting.unwrap_or_default(),
+            network_id: s.network_id,
         }
     }
 }

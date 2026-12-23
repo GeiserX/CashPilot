@@ -28,8 +28,8 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub use container::{
     BoundContainerSession, ContainerDetails, ContainerError, ContainerEvent, ContainerInfo,
     ContainerRuntime, ContainerShape, ContainerStats, DataMount, DeploySpec, DirectStart, HeldSlug,
-    MountSpec, PortMapping, RemovalPlan, RemoveOptions, RouteError, RuntimeStatus, SlugLocker,
-    SlugReleaseGuard, StartGate, UnavailableContainerRuntime,
+    MountSpec, NOT_ON_NETWORK, PortMapping, RemovalPlan, RemoveOptions, RouteError, RuntimeStatus,
+    SlugLocker, SlugReleaseGuard, StartGate, UnavailableContainerRuntime,
 };
 #[cfg(any(test, feature = "fakes"))]
 pub use container::{FakeContainerRuntime, FakeDirectStart, open_gate};

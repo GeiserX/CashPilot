@@ -27,6 +27,10 @@ pub struct FenceStatus {
     pub outside_stopped: Vec<String>,
     #[serde(default)]
     pub waiting: Vec<String>,
+    /// The ID of the network that is filtered now. Empty unless `state` is `"applied"`. For
+    /// the starts only: no page or report gets it.
+    #[serde(skip)]
+    pub network_id: String,
 }
 
 /// Async, cancellable LAN-fence engine trait.
@@ -105,7 +109,10 @@ mod fake {
     /// In-memory fake implementation of [`LanFence`].
     pub struct FakeLanFence {
         inner: Mutex<FakeLanFenceState>,
+        before_reconcile: Mutex<Option<Hook>>,
     }
+
+    type Hook = Box<dyn Fn() + Send + Sync>;
 
     impl Default for FakeLanFence {
         fn default() -> Self {
@@ -114,6 +121,7 @@ mod fake {
                 setting: "auto".to_owned(),
                 state: "applied".to_owned(),
                 backend: "nft".to_owned(),
+                network_id: "fence-net-1".to_owned(),
                 ..FenceStatus::default()
             })
         }
@@ -128,6 +136,7 @@ mod fake {
                     fail_with: None,
                     calls: Vec::new(),
                 }),
+                before_reconcile: Mutex::new(None),
             }
         }
 
@@ -141,6 +150,11 @@ mod fake {
 
         pub fn set_failure(&self, err: Option<FirewallError>) {
             self.inner.lock().unwrap().fail_with = err;
+        }
+
+        /// What happens at each [`LanFence::reconcile`].
+        pub fn set_before_reconcile(&self, f: impl Fn() + Send + Sync + 'static) {
+            *self.before_reconcile.lock().unwrap() = Some(Box::new(f));
         }
 
         pub fn calls(&self) -> Vec<String> {
@@ -161,6 +175,9 @@ mod fake {
             Box::pin(async move {
                 if cancel.is_cancelled() {
                     return Err(FirewallError::Cancelled);
+                }
+                if let Some(hook) = &*self.before_reconcile.lock().unwrap() {
+                    hook();
                 }
                 let mut st = self.inner.lock().unwrap();
                 st.calls.push("reconcile".to_owned());
@@ -186,6 +203,7 @@ mod fake {
                 }
                 st.status.mode = "on".to_owned();
                 st.status.state = "applied".to_owned();
+                st.status.network_id = "fence-net-1".to_owned();
                 Ok(st.status.clone())
             })
         }
