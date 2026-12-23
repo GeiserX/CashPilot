@@ -1096,13 +1096,10 @@ async fn delete_config_slug(
 /// Best-effort port of `app/routers/claims.py:recheck_consent` (`app/main.py:15415-15425`).
 /// Ends auto-claim consent at once when a service's saved login was removed or changed.
 fn recheck_claim_consent(store: &ServerStore) {
-    let config = match store.get_all_config() {
-        Ok(cfg) => cfg,
-        Err(_) => {
-            eprintln!("Daily rewards: could not recheck auto-claim consent: config read failed");
-            return;
-        }
-    };
+    recheck_claim_consent_with_hook(store, || {});
+}
+
+fn recheck_claim_consent_with_hook<F: FnOnce()>(store: &ServerStore, between_reads: F) {
     type ClaimConsentRow = (String, Option<String>, Option<String>);
     let rows_res: rusqlite::Result<Vec<ClaimConsentRow>> = store.with_connection(|conn| {
         let mut stmt = conn
@@ -1122,6 +1119,14 @@ fn recheck_claim_consent(store: &ServerStore) {
     if rows.is_empty() {
         return;
     }
+    between_reads();
+    let config = match store.get_all_config() {
+        Ok(cfg) => cfg,
+        Err(_) => {
+            eprintln!("Daily rewards: could not recheck auto-claim consent: config read failed");
+            return;
+        }
+    };
     let now = Utc::now().to_rfc3339();
     for (slug, enabled_at, stored_fp) in rows {
         let reason = if !cashpilot_collectors_live::has_credentials(&slug, &config) {
@@ -1885,5 +1890,92 @@ mod tests {
             "non-secret update must roll back when secret write fails"
         );
         assert_eq!(store.get_config("honeygain_password").unwrap(), None);
+    }
+
+    #[test]
+    fn recheck_claim_consent_interleaving_keeps_new_consent_and_lapses_changed_login() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) =
+            ServerStore::open(dir.path(), cashpilot_store_server::OpenOptions::default()).unwrap();
+        let cfg_a = BTreeMap::from([
+            ("honeygain_email".to_owned(), "a@example.com".to_owned()),
+            ("honeygain_password".to_owned(), "pw1".to_owned()),
+        ]);
+        let cfg_b = BTreeMap::from([
+            ("honeygain_email".to_owned(), "b@example.com".to_owned()),
+            ("honeygain_password".to_owned(), "pw1".to_owned()),
+        ]);
+        let fp_a = cashpilot_collectors_live::login_fingerprint("honeygain", &cfg_a).unwrap();
+        let fp_b = cashpilot_collectors_live::login_fingerprint("honeygain", &cfg_b).unwrap();
+
+        // Interleaving 1: between the two reads of an unrelated save, the owner switches to
+        // login B and grants fresh consent (enabled_at = 't2'). Consent for B must stay on.
+        store
+            .set_config("honeygain_email", "a@example.com")
+            .unwrap();
+        store.set_config("honeygain_password", "pw1").unwrap();
+        store.with_connection(|conn| {
+            conn.execute(
+                "INSERT INTO claim_state (slug, auto_enabled, enabled_at, login_fp)
+                 VALUES ('honeygain', 1, 't1', ?1)",
+                [&fp_a],
+            )
+            .unwrap();
+        });
+        recheck_claim_consent_with_hook(&store, || {
+            store
+                .set_config("honeygain_email", "b@example.com")
+                .unwrap();
+            store.with_connection(|conn| {
+                conn.execute(
+                    "UPDATE claim_state SET auto_enabled = 1, enabled_at = 't2', login_fp = ?1 WHERE slug = 'honeygain'",
+                    [&fp_b],
+                )
+                .unwrap();
+            });
+        });
+        let (on_after_1, enabled_at_1): (i64, String) = store.with_connection(|conn| {
+            conn.query_row(
+                "SELECT auto_enabled, enabled_at FROM claim_state WHERE slug = 'honeygain'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+        });
+        assert_eq!(
+            (on_after_1, enabled_at_1.as_str()),
+            (1, "t2"),
+            "unrelated save must not switch off a newer consent granted between its two reads"
+        );
+
+        // Interleaving 2 (reverse): login changes to B between the two reads without a new
+        // consent. The stale consent for A must be switched off.
+        store
+            .set_config("honeygain_email", "a@example.com")
+            .unwrap();
+        store.with_connection(|conn| {
+            conn.execute(
+                "UPDATE claim_state SET auto_enabled = 1, enabled_at = 't3', login_fp = ?1 WHERE slug = 'honeygain'",
+                [&fp_a],
+            )
+            .unwrap();
+        });
+        recheck_claim_consent_with_hook(&store, || {
+            store
+                .set_config("honeygain_email", "b@example.com")
+                .unwrap();
+        });
+        let on_after_2: i64 = store.with_connection(|conn| {
+            conn.query_row(
+                "SELECT auto_enabled FROM claim_state WHERE slug = 'honeygain'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+        });
+        assert_eq!(
+            on_after_2, 0,
+            "login changed between the two reads without re-consent must lapse consent"
+        );
     }
 }
