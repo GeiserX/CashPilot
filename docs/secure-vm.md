@@ -75,6 +75,10 @@ If the first boot fails or takes too long, the install stops the guest and
 deletes its first-boot disk, which holds the fleet key. Run `remove`, then
 `install` again.
 
+The first-boot disk is kept in memory only. If the computer loses power during
+the install, that disk is gone after the restart. Run `remove`, then `install`
+again.
+
 Options:
 
 - `--ref TAG`: the release that the guest takes its compose file from. Give

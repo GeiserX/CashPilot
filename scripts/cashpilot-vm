@@ -2842,8 +2842,8 @@ qemu_args() {
     sandbox=(-sandbox "on,obsolete=deny,spawn=deny,resourcecontrol=deny")
   fi
   local seed=()
-  if [ -f "$STATE/seed.img" ]; then
-    seed=(-drive "file=$STATE/seed.img,if=virtio,format=raw,readonly=on")
+  if [ -f "$RUN_DIR.seed/seed.img" ]; then
+    seed=(-drive "file=$RUN_DIR.seed/seed.img,if=virtio,format=raw,readonly=on")
   fi
   # smm=off: SeaBIOS needs no System Management Mode here. With no VGA
   # device, Debian's GRUB lands in SeaBIOS's SMM handler, which faults under
@@ -4130,7 +4130,11 @@ download_image() {
   local img="$STATE/image/debian-13-genericcloud-amd64-$IMAGE_SERIAL.qcow2"
   if [ ! -f "$img" ]; then
     say "Downloading the Debian 13 cloud image ($IMAGE_SERIAL)..."
-    curl -fL --retry 3 -sS -o "$img.part" "$IMAGE_URL_AMD64"
+    # No total limit: a slow line still finishes. A transfer that stalls for a
+    # minute ends and is tried again, so it never holds the install for good.
+    curl -fL --proto '=https' --proto-redir '=https' --connect-timeout 30 \
+      --speed-limit 1024 --speed-time 60 --retry 3 -sS -o "$img.part" "$IMAGE_URL_AMD64" ||
+      { rm -f "$img.part"; die "the Debian image could not be downloaded; check this computer's connection"; }
     mv "$img.part" "$img.unchecked"
     img_tmp="$img.unchecked"
   else
@@ -4144,10 +4148,14 @@ download_image() {
 }
 
 # A subshell, so its EXIT trap removes the folder with the plain-text fleet
-# key on every path, a failed mkfs.vfat or mcopy included.
+# key on every path, a failed mkfs.vfat or mcopy included. Both the folder and
+# the disk live in $RUN_DIR.seed, on /run, so in memory: a computer that loses
+# power during the install, when no trap runs, keeps neither.
 write_seed() (
   local d
-  d=$(mktemp -d)
+  rm -rf "$RUN_DIR.seed"
+  mkdir -p "$RUN_DIR.seed"
+  d=$(mktemp -d "$RUN_DIR.seed/build.XXXXXX")
   trap 'rm -rf "$d"' EXIT
   local api_key=$1 guest_hostkey_priv guest_hostkey_pub host_pub hosts_line=""
   host_pub=$(cat "$STATE/ssh/id_ed25519.pub")
@@ -4320,11 +4328,12 @@ $mkdir_run
 runcmd:
   - [/usr/local/sbin/cashpilot-vm-provision]
 EOF
-  rm -f "$STATE/seed.img"
-  mkfs.vfat -n CIDATA -C "$STATE/seed.img" 2048 >/dev/null
-  mcopy -i "$STATE/seed.img" "$d/user-data" "$d/meta-data" "$d/network-config" ::
-  chown "$SVC_USER" "$STATE/seed.img"
-  chmod 600 "$STATE/seed.img"
+  mkfs.vfat -n CIDATA -C "$RUN_DIR.seed/seed.img" 2048 >/dev/null
+  mcopy -i "$RUN_DIR.seed/seed.img" "$d/user-data" "$d/meta-data" "$d/network-config" ::
+  chown "$SVC_USER" "$RUN_DIR.seed/seed.img"
+  chmod 600 "$RUN_DIR.seed/seed.img"
+  # As for $STATE: QEMU can pass through the folder, and not change it.
+  chmod 711 "$RUN_DIR.seed"
 )
 
 ensure_user() {
@@ -4626,6 +4635,7 @@ EOF
     else
       chcon -R -t virt_image_t "$STATE" 2>/dev/null || true
     fi
+    chcon -R -t virt_image_t "$RUN_DIR.seed" 2>/dev/null || true
   fi
   state_transition _install_publish_prepare _install_publish_commit "" _install_publish_rollback ||
     die "${_IP_ERR:-could not publish install configuration}"
@@ -4654,7 +4664,7 @@ EOF
   if ! guest_ssh test -s /var/lib/cashpilot-vm-provisioned; then
     die "the guest's first boot failed. Its log ends: $(guest_ssh 'sudo tail -4 /var/log/cashpilot-vm-provision.log' 2>/dev/null | tr '\n' ' '). Run cashpilot-vm remove, then install again."
   fi
-  rm -f "$STATE/seed.img"
+  rm -rf "$RUN_DIR.seed"
   trap - EXIT
   # The guest is set up: from here the guard sends it the fence state and runs
   # the UI's self-tests, even if the worker enrols only after this wait.
@@ -4705,12 +4715,12 @@ verify_lock() {
 
 # The EXIT trap of an install that stops before the first boot is over.
 install_failed() {
-  [ -f "$STATE/seed.img" ] || return 0
+  [ -e "$RUN_DIR.seed" ] || return 0
   local stop_rc=0 seed_rm_rc=0
   # Delete the first-boot disk (plaintext fleet key) first so a signal during a
   # slow guest shutdown can never leave it on disk; QEMU keeps its open handle.
-  rm -f "$STATE/seed.img" 2>/dev/null || seed_rm_rc=$?
-  [ ! -e "$STATE/seed.img" ] || seed_rm_rc=1
+  rm -rf "$RUN_DIR.seed" 2>/dev/null || seed_rm_rc=$?
+  [ ! -e "$RUN_DIR.seed" ] || seed_rm_rc=1
   if is_unraid; then
     desired_set_locked down || true
     guest_stop || stop_rc=$?
@@ -4728,7 +4738,7 @@ install_failed() {
     if [ "$seed_rm_rc" = 0 ]; then
       say "Its first-boot disk, which held the fleet key, is deleted."
     else
-      warn "Its first-boot disk ($STATE/seed.img), which holds the fleet key, could not be deleted; remove it manually."
+      warn "Its first-boot disk ($RUN_DIR.seed/seed.img), which holds the fleet key, could not be deleted; remove it manually."
     fi
   fi
 }
@@ -6145,7 +6155,7 @@ cmd_remove() {
     # these three. One that is there but cannot be read may come from an
     # install that went much further: the whole remove below runs, and the
     # three stay unless nothing else is left.
-    rm -rf "$RUN_DIR" "$RUN_DIR.lock"
+    rm -rf "$RUN_DIR" "$RUN_DIR.lock" "$RUN_DIR.seed"
     if ! desktop_entry_points_remove; then
       LEFT=$ENTRY_LEFT
       desktop_remove_result "$json"
@@ -6278,7 +6288,7 @@ cmd_remove() {
     say "Could not delete $STATE. Run \"sudo $BIN remove\" again once it can be written: it still knows where the disk is."
   fi
   qemu_pf_note
-  rm -rf "$RUN_DIR" "$RUN_DIR.lock"
+  rm -rf "$RUN_DIR" "$RUN_DIR.lock" "$RUN_DIR.seed"
   # The domains share's folder is the user's: install never makes it, so remove never takes it.
   if is_unraid; then unraid_remove; fi
   if is_desktop; then

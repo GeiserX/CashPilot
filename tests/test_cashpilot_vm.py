@@ -1126,9 +1126,9 @@ def test_an_install_that_stops_before_the_first_boot_is_over_deletes_the_seed():
         """
 CALLS=$(mktemp); is_unraid() { return 1; }; systemctl() { echo "systemctl $*" >>"$CALLS"; }
 guest_stop() { echo guest_stop >>"$CALLS"; }
-echo key >"$STATE/seed.img"
+mkdir -p "$RUN_DIR.seed/build.x"; echo key >"$RUN_DIR.seed/seed.img"; echo key >"$RUN_DIR.seed/build.x/user-data"
 install_failed >/dev/null
-[ -e "$STATE/seed.img" ] && echo SEED=left || echo SEED=gone
+[ -e "$RUN_DIR.seed" ] && echo SEED=left || echo SEED=gone
 cat "$CALLS"
 """
     )
@@ -1137,7 +1137,62 @@ cat "$CALLS"
     text = SCRIPT.read_text()
     body = text[text.index("\ncmd_install() {") :]
     assert body.index("trap install_failed EXIT") < body.index('write_seed "$api_key"')
-    assert body.index('rm -f "$STATE/seed.img"\n  trap - EXIT') > body.index('write_seed "$api_key"')
+    assert body.index('rm -rf "$RUN_DIR.seed"\n  trap - EXIT') > body.index('write_seed "$api_key"')
+
+
+def test_the_run_folder_is_on_memory_and_holds_the_seed():
+    # A power cut runs no trap. /run is empty after a boot, so the seed goes
+    # with it only while it, and the files it is built from, stay there.
+    assert re.search(r"^RUN_DIR=/run/", SCRIPT.read_text(), re.M)
+    out = _run(
+        """
+mkdir -p "$STATE/ssh"; echo 'ssh-ed25519 AAAAhost h' >"$STATE/ssh/id_ed25519.pub"
+echo KEY >"$STATE/ssh/guest_host_ed25519"; echo 'ssh-ed25519 AAAAguest g' >"$STATE/ssh/guest_host_ed25519.pub"
+UI_HOST=ui.example; UI_URL=http://ui.example:8080; WORKER_URL=http://192.168.1.10:18081; VM_CPUS=2; VM_RAM_MB=2048; VM_DISK_GB=20; WORKER_NAME=secure-vm; HOST_WORKER=host; REF=0123456789abcdef0123456789abcdef01234567
+chown() { :; }; mkfs.vfat() { :; }
+mcopy() { cat "$3" >"$2"; echo "BUILT_IN=$(dirname "$(dirname "$3")")"; }
+KEY=Abc_def-0123456789Abc_def
+write_seed "$KEY"
+echo "SEED_DIR=$RUN_DIR.seed"
+grep -rl -- "$KEY" "$STATE" "$RUN_DIR.seed" "$TMPDIR" | sort -u
+qemu_args_seed() { is_unraid() { return 1; }; qemu_args "$1" | tr '\\0' '\\n' | grep seed; }
+printf '#!/bin/sh\\necho -run-with user=\\n' >"$STATE/q"; chmod +x "$STATE/q"; qemu_args_seed "$STATE/q"
+"""
+    )
+    lines = dict(line.split("=", 1) for line in out.splitlines() if line.startswith(("BUILT_IN=", "SEED_DIR=")))
+    seed_dir = lines["SEED_DIR"]
+    assert lines["BUILT_IN"] == seed_dir, out
+    # The key is in the seed and nowhere else once write_seed is over.
+    assert [line for line in out.splitlines() if line.startswith("/")] == [f"{seed_dir}/seed.img"], out
+    assert f"file={seed_dir}/seed.img,if=virtio,format=raw,readonly=on" in out.splitlines(), out
+
+
+@pytest.mark.parametrize("curl_rc", [0, 28])
+def test_a_stalled_image_download_ends_instead_of_holding_the_install(curl_rc):
+    out = _run(
+        """
+curl() { printf 'ARG %s\\n' "$@"; local o; while [ $# -gt 0 ]; do [ "$1" != -o ] || o=$2; shift; done; echo x >"$o"; return "$CURL_RC"; }
+sha512sum() { cat >/dev/null; }
+CURL_RC=$1; rc=0; (download_image) 2>&1 || rc=$?
+echo "RC=$rc"; find "$STATE/image" -type f | sed 's|.*[.]|FILE |'
+""",
+        str(curl_rc),
+    )
+    args = [line[4:] for line in out.splitlines() if line.startswith("ARG ")]
+    for flag, value in (
+        ("--connect-timeout", "30"),
+        ("--speed-limit", "1024"),
+        ("--speed-time", "60"),
+        ("--proto", "=https"),
+        ("--proto-redir", "=https"),
+    ):
+        assert args[args.index(flag) + 1] == value, args
+    # No total limit: a slow line that still moves must finish.
+    assert "--max-time" not in args and "-m" not in args, args
+    if curl_rc:
+        assert "RC=1" in out and "could not be downloaded" in out and "FILE" not in out, out
+    else:
+        assert "RC=0" in out and "FILE qcow2" in out, out
 
 
 def test_the_ui_is_not_a_forbidden_target_on_the_lan_either():
@@ -10289,7 +10344,8 @@ def test_install_failed_deletes_seed_img_when_guest_stop_returns_nonzero(mode, s
 set -e
 MODE=$1; S_RC=$2
 mkdir -p "$STATE"
-echo "plaintext-fleet-key" >"$STATE/seed.img"
+mkdir -p "$RUN_DIR.seed"
+echo "plaintext-fleet-key" >"$RUN_DIR.seed/seed.img"
 desired_set_locked() { return 0; }
 if [ "$MODE" = unraid ]; then
   is_unraid() { return 0; }
@@ -10298,7 +10354,7 @@ else
   systemctl() { return 1; }
 fi
 guest_stop() {
-  [ -e "$STATE/seed.img" ] && echo "SEED_AT_STOP=present" >>"$T/order" || echo "SEED_AT_STOP=deleted" >>"$T/order"
+  [ -e "$RUN_DIR.seed/seed.img" ] && echo "SEED_AT_STOP=present" >>"$T/order" || echo "SEED_AT_STOP=deleted" >>"$T/order"
   return "$S_RC"
 }
 set +e
@@ -10306,7 +10362,7 @@ set +e
 rc=$?
 set -e
 echo "rc=$rc"
-[ -e "$STATE/seed.img" ] && echo "SEED=kept" || echo "SEED=deleted"
+[ -e "$RUN_DIR.seed/seed.img" ] && echo "SEED=kept" || echo "SEED=deleted"
 cat "$T/order"
 cat "$T/out"
 cat "$T/err"
