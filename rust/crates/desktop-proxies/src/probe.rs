@@ -651,7 +651,30 @@ mod engine_test {
     };
 
     /// The last field is how long the look at the network takes.
-    struct Host(DockerEngine, AtomicUsize, Duration);
+    struct Host(DockerEngine, AtomicUsize, Duration, Option<Server>);
+
+    /// The thread of a fixture. It ends with its host.
+    struct Server {
+        port: u16,
+        /// The connection that is read, and whether the fixture is over.
+        now: Arc<Mutex<(Option<TcpStream>, bool)>>,
+        thread: Option<std::thread::JoinHandle<()>>,
+    }
+    impl Drop for Server {
+        fn drop(&mut self) {
+            if let Ok(mut now) = self.now.lock() {
+                now.1 = true;
+                if let Some(socket) = &now.0 {
+                    let _ = socket.shutdown(std::net::Shutdown::Both);
+                }
+            }
+            // For a server that waits for the next connection.
+            let _ = TcpStream::connect(("127.0.0.1", self.port));
+            if let Some(thread) = self.thread.take() {
+                let _ = thread.join();
+            }
+        }
+    }
     impl ProbeHost for Host {
         fn engine(&self) -> &DockerEngine {
             &self.0
@@ -687,7 +710,7 @@ mod engine_test {
             given: String::new(),
         };
         let engine = DockerEngine::with_endpoint(endpoint, ResolveEnv::default());
-        Host(engine, AtomicUsize::new(0), Duration::ZERO)
+        Host(engine, AtomicUsize::new(0), Duration::ZERO, None)
     }
 
     fn proxy() -> Definition {
@@ -819,12 +842,23 @@ mod engine_test {
         mut reply: impl FnMut(&str, &[u8]) -> Reply + Send + 'static,
     ) -> (Host, Arc<Mutex<Vec<String>>>) {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let host = host(&listener);
+        let mut host = host(&listener);
         let asked = Arc::new(Mutex::new(vec![]));
         let log = asked.clone();
-        std::thread::spawn(move || {
+        let port = listener.local_addr().unwrap().port();
+        let now = Arc::new(Mutex::new((None, false)));
+        let current = now.clone();
+        let thread = std::thread::spawn(move || {
             for stream in listener.incoming() {
-                let mut socket = BufReader::new(stream.unwrap());
+                let stream = stream.unwrap();
+                {
+                    let mut now = current.lock().unwrap();
+                    if now.1 {
+                        return;
+                    }
+                    now.0 = Some(stream.try_clone().unwrap());
+                }
+                let mut socket = BufReader::new(stream);
                 while let Some((first, body)) = next_request(&mut socket) {
                     let line = first.trim_end().trim_end_matches(" HTTP/1.1").to_owned();
                     let reply = if line.ends_with("/_ping") {
@@ -849,9 +883,41 @@ mod engine_test {
                         Reply::Silent => {}
                     }
                 }
+                // With this handle open the client would not see the end.
+                current.lock().unwrap().0 = None;
             }
         });
+        host.3 = Some(Server {
+            port,
+            now,
+            thread: Some(thread),
+        });
         (host, asked)
+    }
+
+    /// A fixture leaves no thread behind, whether its client is gone, still connected or
+    /// never came.
+    #[tokio::test]
+    async fn a_fixture_ends_with_its_host() {
+        for i in 0..30 {
+            let held = Arc::new(());
+            let inside = held.clone();
+            let (host, _) = engine(json!("PROBE-ENGINE"), move |_, _| {
+                let _ = &inside;
+                json_reply(json!([]))
+            });
+            let session = match i % 3 {
+                0 => None,
+                1 => Some(host.engine().open_engine_session().await.unwrap()),
+                _ => {
+                    assert!(sweep(&host, &mut SeenTests::new()).await.unwrap());
+                    None
+                }
+            };
+            drop(host);
+            assert_eq!(Arc::strong_count(&held), 1, "{i}");
+            drop(session);
+        }
     }
 
     /// Only a list that was read says that nothing is left.
