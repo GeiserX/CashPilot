@@ -195,6 +195,15 @@ impl RestoreUploads {
     /// `_restore_sweep()`: remove expired/missing uploads (sparing in-flight) and
     /// delete any unknown file in `<DB_DIR>/restore-uploads/` without following symlinks.
     pub fn sweep(&self) {
+        self.sweep_locked(|| {});
+    }
+
+    #[cfg(test)]
+    fn sweep_with_pause(&self, before_dir_sweep: impl FnOnce()) {
+        self.sweep_locked(before_dir_sweep);
+    }
+
+    fn sweep_locked(&self, before_dir_sweep: impl FnOnce()) {
         let now = self.now_secs();
         let ttl_secs = self.ttl.as_secs() as i64;
         let Ok(mut g) = self.inner.lock() else {
@@ -216,6 +225,7 @@ impl RestoreUploads {
         }
         let mut keep: BTreeSet<PathBuf> = g.uploads.values().map(|e| e.path.clone()).collect();
         keep.extend(g.receiving.iter().cloned());
+        before_dir_sweep();
         if let Some(data_dir) = &self.data_dir {
             sweep_restore_uploads_dir(data_dir, &keep);
         }
@@ -393,5 +403,35 @@ impl RestoreUploads {
             uploads: Arc::clone(self),
             sha256,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    #[test]
+    fn upload_arriving_during_sweep_is_not_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("restore-uploads")).unwrap();
+        let uploads = Arc::new(RestoreUploads::new(Some(dir.path().to_path_buf()), None));
+
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let u_sweep = Arc::clone(&uploads);
+        let sweeper = std::thread::spawn(move || {
+            u_sweep.sweep_with_pause(|| {
+                entered_tx.send(()).unwrap();
+                std::thread::sleep(Duration::from_millis(120));
+            });
+        });
+
+        entered_rx.recv().unwrap();
+        let (guard, _file) = uploads.begin_receiving(None, "newcomer").unwrap();
+        sweeper.join().unwrap();
+        assert!(
+            guard.path().exists(),
+            "sweep must not unlink an upload that started while the sweep was running"
+        );
     }
 }
