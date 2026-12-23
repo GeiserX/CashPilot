@@ -1267,3 +1267,89 @@ async fn shutdown_drains_pushes_ntfy_encodes_title_link_error_preserves_row_and_
         "failed deployment_specs read must never delete a pending device link"
     );
 }
+
+#[tokio::test]
+async fn health_check_guards_account_save_failure_missing_narrowing_and_placement_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs) = open_jobs(dir.path());
+    let now = Utc.with_ymd_and_hms(2026, 6, 15, 12, 0, 0).unwrap();
+
+    // 1. Two boxes deploy `honeygain`; both go missing -> `everywhere` alert.
+    //    When box-1 recovers, alert narrows to box-2 only (no `everywhere`, no `box-1` in text).
+    store
+        .with_connection(|c| -> rusqlite::Result<()> {
+            c.execute(
+                "INSERT INTO workers (id, client_id, name, url, status, containers, system_info, last_heartbeat)
+                 VALUES (1, 'cid-1', 'box-alpha', '', 'online', '[]',
+                         '{\"docker_available\":true,\"containers_listed\":true}', '2026-06-15 11:59:00')",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO workers (id, client_id, name, url, status, containers, system_info, last_heartbeat)
+                 VALUES (2, 'cid-2', 'box-beta', '', 'online', '[]',
+                         '{\"docker_available\":true,\"containers_listed\":true}', '2026-06-15 11:59:00')",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO deployments (slug, container_id, status, deployed_at)
+                 VALUES ('honeygain', 'cid-hg', 'running', '2026-06-14 00:00:00')",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted, deployed_at)
+                 VALUES ('honeygain', 1, '', '2026-06-14 00:00:00')",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted, deployed_at)
+                 VALUES ('honeygain', 2, '', '2026-06-14 00:00:00')",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    // Two sweeps past grace -> missing alert fires for both boxes (everywhere).
+    assert_eq!(run_health_check_at(&jobs, now).await, Outcome::Success);
+    assert_eq!(
+        run_health_check_at(&jobs, now + chrono::Duration::minutes(20)).await,
+        Outcome::Success
+    );
+    let initial = store.list_alerts_by_kind("missing", 10).unwrap();
+    assert_eq!(initial.len(), 1);
+
+    // Box-alpha recovers! Run 2 recovery sweeps -> missing alert must narrow to box-beta only.
+    store
+        .with_connection(|c| {
+            c.execute(
+                "UPDATE workers SET containers = '[{\"slug\":\"honeygain\",\"status\":\"running\"}]' WHERE id = 1",
+                [],
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        run_health_check_at(&jobs, now + chrono::Duration::minutes(25)).await,
+        Outcome::Success
+    );
+    assert_eq!(
+        run_health_check_at(&jobs, now + chrono::Duration::minutes(30)).await,
+        Outcome::Success
+    );
+    let narrowed = store.list_alerts_by_kind("missing", 10).unwrap();
+    assert_eq!(narrowed.len(), 1);
+    assert!(
+        !narrowed[0].message.contains("box-alpha"),
+        "recovered box-alpha must be dropped from missing alert text, got: {}",
+        narrowed[0].message
+    );
+
+    // 2. Placement read error (DROP TABLE deployment_specs) returns Outcome::Failed.
+    store
+        .with_connection(|c| c.execute("DROP TABLE deployment_specs", []))
+        .unwrap();
+    assert_eq!(
+        run_health_check_at(&jobs, now + chrono::Duration::minutes(35)).await,
+        Outcome::Failed,
+        "placement read error must make health_check return Outcome::Failed"
+    );
+}

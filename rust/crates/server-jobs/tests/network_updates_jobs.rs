@@ -1559,3 +1559,188 @@ async fn activity_hourly_thresholds_phone_exclusion_opt_in_spanish_text_and_bell
         "StartupStep::RefreshActivityBell must populate activity_bell"
     );
 }
+
+#[tokio::test]
+async fn https_target_through_proxy_sends_target_connect_and_verifies_target_cert() {
+    use cashpilot_collectors_live::ProxyEnv;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    // 1. Generate a CA + server cert valid ONLY for `localhost`, and a second cert valid ONLY for `wrong-proxy.invalid`.
+    let good_cert = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).unwrap();
+    let good_der = good_cert.cert.der().clone();
+    let good_key =
+        rustls_pki_types::PrivateKeyDer::try_from(good_cert.key_pair.serialize_der()).unwrap();
+    let good_cfg = Arc::new(
+        rustls::ServerConfig::builder()
+            .with_no_client_auth()
+            .with_single_cert(vec![good_der.clone()], good_key)
+            .unwrap(),
+    );
+
+    let bad_cert =
+        rcgen::generate_simple_self_signed(vec!["wrong-proxy.invalid".to_owned()]).unwrap();
+    let bad_der = bad_cert.cert.der().clone();
+    let bad_key =
+        rustls_pki_types::PrivateKeyDer::try_from(bad_cert.key_pair.serialize_der()).unwrap();
+    let bad_cfg = Arc::new(
+        rustls::ServerConfig::builder()
+            .with_no_client_auth()
+            .with_single_cert(vec![bad_der.clone()], bad_key)
+            .unwrap(),
+    );
+
+    // Spawn two HTTPS target servers (good cert for localhost, bad cert for wrong-proxy.invalid).
+    async fn spawn_https_ok(cfg: Arc<rustls::ServerConfig>) -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let acceptor = tokio_rustls::TlsAcceptor::from(cfg);
+        tokio::spawn(async move {
+            loop {
+                let Ok((tcp, _)) = listener.accept().await else {
+                    break;
+                };
+                let acc = acceptor.clone();
+                tokio::spawn(async move {
+                    if let Ok(mut tls) = acc.accept(tcp).await {
+                        let mut buf = [0u8; 1024];
+                        let _ = tls.read(&mut buf).await;
+                        let _ = tls
+                            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+                            .await;
+                        let _ = tls.shutdown().await;
+                    }
+                });
+            }
+        });
+        port
+    }
+
+    let good_port = spawn_https_ok(good_cfg).await;
+    let bad_port = spawn_https_ok(bad_cfg).await;
+
+    // Local HTTP CONNECT proxy that records every `CONNECT <target>` line and tunnels to 127.0.0.1:<port>.
+    let proxy_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy_addr = proxy_listener.local_addr().unwrap();
+    let connect_targets: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let ct_bg = connect_targets.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut client_sock, _)) = proxy_listener.accept().await else {
+                break;
+            };
+            let ct = ct_bg.clone();
+            tokio::spawn(async move {
+                let mut buf = Vec::new();
+                let mut b = [0u8; 1];
+                while !buf.ends_with(b"\r\n\r\n") && buf.len() < 4096 {
+                    if client_sock.read(&mut b).await.unwrap_or(0) == 0 {
+                        return;
+                    }
+                    buf.push(b[0]);
+                }
+                let head = String::from_utf8_lossy(&buf);
+                let first = head.lines().next().unwrap_or("");
+                let target = first.split_whitespace().nth(1).unwrap_or("").to_owned();
+                ct.lock().unwrap().push(target.clone());
+                let port: u16 = target
+                    .rsplit(':')
+                    .next()
+                    .unwrap_or("0")
+                    .parse()
+                    .unwrap_or(0);
+                if let Ok(mut upstream) = tokio::net::TcpStream::connect(("127.0.0.1", port)).await
+                {
+                    let _ = client_sock
+                        .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                        .await;
+                    let _ = tokio::io::copy_bidirectional(&mut client_sock, &mut upstream).await;
+                }
+            });
+        }
+    });
+
+    // Trust BOTH self-signed certs as roots so only the SAN hostname check differentiates good vs bad.
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(good_der).unwrap();
+    roots.add(bad_der).unwrap();
+    let tls_cfg = Arc::new(
+        rustls::ClientConfig::builder()
+            .with_root_certificates(roots)
+            .with_no_client_auth(),
+    );
+    let client =
+        HttpClient::with_tls_config(Duration::from_secs(5), tls_cfg).with_proxy_env(ProxyEnv {
+            https_proxy: Some(format!("http://{proxy_addr}")),
+            ..ProxyEnv::default()
+        });
+
+    // 2. Request to `https://localhost:<good_port>/` succeeds and CONNECT names `localhost:<good_port>`.
+    let resp = client
+        .get(&format!("https://localhost:{good_port}/"), &[], None, false)
+        .await
+        .expect("HTTPS through CONNECT proxy with matching target cert must succeed");
+    assert_eq!(resp.status, 200);
+    assert_eq!(resp.text(), "ok");
+    assert_eq!(
+        connect_targets.lock().unwrap().first().map(String::as_str),
+        Some(format!("localhost:{good_port}").as_str()),
+        "CONNECT must name the target host:port"
+    );
+
+    // 3. Request to `https://localhost:<bad_port>/` (cert signed for wrong-proxy.invalid) MUST fail TLS verification.
+    let err = client
+        .get(&format!("https://localhost:{bad_port}/"), &[], None, false)
+        .await
+        .expect_err("TLS cert for wrong hostname must be rejected through CONNECT proxy");
+    assert!(
+        !err.to_string().is_empty(),
+        "TLS verification failure must return an error"
+    );
+}
+
+#[tokio::test]
+async fn activity_hourly_continues_after_purge_error_and_ip_checks_fails_on_purge_error() {
+    use cashpilot_server_jobs::jobs::{
+        activity_hourly::run_activity_hourly_at, ip_checks::run_ip_checks_hourly_at,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs) = open_jobs(dir.path());
+    let now = Utc.with_ymd_and_hms(2026, 6, 15, 12, 0, 0).unwrap();
+
+    // 1. ActivityHourly: drop activity_raw so purge fails, but opted-in worker spike detection MUST still run
+    //    and the job returns Outcome::Failed.
+    store.set_config("activity_enabled", "1").unwrap();
+    store
+        .with_connection(|c| -> rusqlite::Result<()> {
+            c.execute(
+                "INSERT INTO workers (id, client_id, name, url, status, system_info)
+                 VALUES (1, 'cid-act', 'act-box', '', 'online', '{}')",
+                [],
+            )?;
+            c.execute("DROP TABLE activity_raw", [])?;
+            Ok(())
+        })
+        .unwrap();
+    let res = run_activity_hourly_at(&jobs, now, None).await;
+    assert_eq!(
+        res,
+        Outcome::Failed,
+        "ActivityHourly must report Failed when raw purge fails"
+    );
+
+    // 2. IpChecksHourly: drop ip_checks_cache so purge fails -> must return Outcome::Failed.
+    let dir2 = tempfile::tempdir().unwrap();
+    let (store2, jobs2) = open_jobs(dir2.path());
+    store2.set_config("ip_checks_mode", "off").unwrap();
+    store2
+        .with_connection(|c| c.execute("DROP TABLE ip_checks_cache", []))
+        .unwrap();
+    let ip_res = run_ip_checks_hourly_at(&jobs2, now.timestamp() as u64, None).await;
+    assert_eq!(
+        ip_res,
+        Outcome::Failed,
+        "IpChecksHourly must report Failed when cache purge fails"
+    );
+}

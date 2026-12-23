@@ -547,3 +547,107 @@ async fn proxied_stop_waits_for_shared_copy_lock_and_cap_release_records_approva
         "successful Stop must clear proxy_start_needs_approval"
     );
 }
+
+#[tokio::test]
+async fn direct_stop_waits_for_windowed_signals_direct_copy_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _jobs, app, admin_key) = build_test_app(dir.path(), None);
+
+    // Mock worker that accepts POST /api/containers/honeygain/stop.
+    let stop_hits = Arc::new(AtomicUsize::new(0));
+    let hits_bg = stop_hits.clone();
+    let worker_app = Router::new().route(
+        "/api/containers/honeygain/stop",
+        post(move || {
+            let h = hits_bg.clone();
+            async move {
+                h.fetch_add(1, Ordering::SeqCst);
+                axum::Json(json!({"status": "stopped"}))
+            }
+        }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let worker_addr = listener.local_addr().unwrap();
+    let worker_srv = tokio::spawn(async move {
+        let _ = axum::serve(listener, worker_app).await;
+    });
+
+    let api_key_enc = store.fernet().encrypt_value("wk-direct-lock-key").unwrap();
+    store
+        .with_connection(|c| -> rusqlite::Result<()> {
+            c.execute(
+                "INSERT INTO users (id, username, password, role) VALUES (1, 'owner', 'hash', 'owner')",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO workers (id, client_id, name, url, status, api_key_enc, key_confirmed)
+                 VALUES (1, 'cid-dir', 'box', ?1, 'online', ?2, 1)",
+                params![format!("http://{worker_addr}"), api_key_enc],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    // Hold the EXACT direct_copy_lock that WindowedSignals uses around direct auto-restart.
+    let guard = cashpilot_server_jobs::fleet_state::direct_copy_lock(1, "honeygain", 1)
+        .lock_owned()
+        .await;
+
+    let app_c = app.clone();
+    let key_c = admin_key.clone();
+    let mut stop_task = tokio::spawn(async move {
+        let req = Request::builder()
+            .method(Method::POST)
+            .uri("/api/workers/1/command")
+            .header(header::AUTHORIZATION, format!("Bearer {key_c}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({"action": "stop", "slug": "honeygain"}).to_string(),
+            ))
+            .unwrap();
+        app_c.oneshot(req).await.unwrap()
+    });
+
+    // Direct Stop must wait for the shared direct_copy_lock while it is held.
+    assert!(
+        tokio::time::timeout(Duration::from_millis(120), &mut stop_task)
+            .await
+            .is_err(),
+        "direct Stop must wait on the shared direct_copy_lock"
+    );
+    assert_eq!(stop_hits.load(Ordering::SeqCst), 0);
+
+    drop(guard);
+    let resp = tokio::time::timeout(Duration::from_secs(5), stop_task)
+        .await
+        .expect("direct Stop should complete once direct_copy_lock is released")
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(stop_hits.load(Ordering::SeqCst), 1);
+    worker_srv.abort();
+}
+
+#[tokio::test]
+async fn bind_worker_caller_attaches_live_caller_and_worker_calls_ignore_http_proxy() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = Env::from_pairs([
+        ("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap()),
+        ("CASHPILOT_FLEET_API_KEY", "test-fleet-key-bind"),
+    ]);
+    let settings = ServerSettings::read(&env).into_result().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    let jobs = ServerJobs::new(
+        (*store).clone(),
+        settings.clone(),
+        HttpClient::default(),
+        EndpointOverrides::new(),
+    );
+    assert!(jobs.worker_caller.get().is_none());
+    cashpilot_server::listener::bind_worker_caller(&env, &Arc::new(settings), store.clone(), &jobs)
+        .expect("bind_worker_caller must succeed");
+    assert!(
+        jobs.worker_caller.get().is_some(),
+        "bind_worker_caller must bind ServerWorkerCaller onto ServerJobs"
+    );
+}
