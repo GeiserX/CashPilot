@@ -169,16 +169,22 @@ pub fn parse_path_i64(raw: &str, key: &str) -> Result<i64, (StatusCode, Json<Val
     })
 }
 
-/// Fetch live CashPilot-managed containers from Docker and project them to 3.x's JSON shape
-/// (`app/orchestrator.py:get_status_light`).
-pub async fn list_managed_containers(state: &WorkerState) -> Result<Vec<Value>, DockerError> {
+/// Fetch raw Docker summaries for all CashPilot-managed containers and record
+/// the `Managed`-scoped listing outage (`app/lan_fence.py:_managed`).
+pub async fn list_managed_containers_raw(state: &WorkerState) -> Result<Vec<Value>, DockerError> {
     let filters = json!({ "label": [format!("{MANAGED_LABEL}=true")] });
     let res = state
         .docker
         .list_containers_with_filters(true, Some(&filters))
         .await;
-    state.record_listing_result(&res);
-    let raw_list = res?;
+    state.record_listing_result_scoped(&res, crate::state::ListingOutageScope::Managed);
+    res
+}
+
+/// Fetch live CashPilot-managed containers from Docker and project them to 3.x's JSON shape
+/// (`app/orchestrator.py:get_status_light`).
+pub async fn list_managed_containers(state: &WorkerState) -> Result<Vec<Value>, DockerError> {
+    let raw_list = list_managed_containers_raw(state).await?;
     let mut rows = Vec::new();
     for c in raw_list {
         // `get_status_light` lists proxied copies and tunnels apart (`is_proxied`).
@@ -239,7 +245,7 @@ pub async fn list_managed_containers(state: &WorkerState) -> Result<Vec<Value>, 
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty());
 
-        rows.push(json!({
+        let mut row = json!({
             "slug": slug,
             "name": name,
             "status": status,
@@ -253,7 +259,23 @@ pub async fn list_managed_containers(state: &WorkerState) -> Result<Vec<Value>, 
             "instance": instance,
             "runtime": runtime,
             "network": network,
-        }));
+        });
+        if let Some(digest) = crate::identity::container_identity_digest(state, full_id, slug).await
+        {
+            row["identity_digest"] = json!(digest);
+        }
+        let held_entry = state
+            .isolation
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .held_entry(name);
+        if let Some((held_text, held_reason)) = held_entry {
+            row["held"] = json!(held_text);
+            if let Some(wired) = held_reason {
+                row["held_reason"] = wired;
+            }
+        }
+        rows.push(row);
     }
     Ok(rows)
 }
@@ -273,7 +295,7 @@ fn escape_html(s: &str) -> String {
 }
 
 async fn worker_status_page(State(state): State<Arc<WorkerState>>) -> Html<String> {
-    let containers = list_managed_containers(&state).await.unwrap_or_default();
+    let containers = crate::status::get_status_cached(&state).await;
     let available = docker_available(&state).await;
     let (ui_connected, last_heartbeat, last_error) = {
         let h = state.health.lock().unwrap_or_else(|e| e.into_inner());
@@ -313,9 +335,10 @@ async fn worker_status_page(State(state): State<Arc<WorkerState>>) -> Html<Strin
         );
     }
     let ui_status = if ui_connected {
+        let safe_ui_url = crate::heartbeat::redact_userinfo(&state.ui_url);
         format!(
             "<span style=\"color:#22c55e\">Connected</span> to <code>{}</code>",
-            escape_html(&state.ui_url)
+            escape_html(&safe_ui_url)
         )
     } else if !last_error.is_empty() {
         format!(
@@ -330,10 +353,11 @@ async fn worker_status_page(State(state): State<Arc<WorkerState>>) -> Html<Strin
     } else {
         "Not available"
     };
+    let worker_name = state.worker_name();
     let html = format!(
         "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>CashPilotClub Worker — {}</title>\n</head>\n<body>\n<h1>CashPilotClub Worker</h1>\n<div class=\"card\">\n<h2>Worker Info</h2>\n<div class=\"info\">\n<div><label>Name</label><span>{}</span></div>\n<div><label>ID</label><span>{}</span></div>\n<div><label>Docker</label><span>{docker_text}</span></div>\n<div><label>Docker access</label><span>{}</span></div>\n<div><label>UI Connection</label><span>{ui_status}</span></div>\n<div><label>Last Heartbeat</label><span>{}</span></div>\n</div>\n</div>\n<div class=\"card\">\n<h2>Managed Containers ({})</h2>\n<table><thead><tr><th>Service</th><th>Status</th><th>Image</th><th>CPU</th><th>Memory</th></tr></thead><tbody>{rows_html}</tbody></table>\n</div>\n</body>\n</html>",
-        escape_html(&state.auth.worker_name),
-        escape_html(&state.auth.worker_name),
+        escape_html(&worker_name),
+        escape_html(&worker_name),
         escape_html(&state.client_id),
         escape_html(docker_access),
         escape_html(&last_heartbeat),
@@ -343,7 +367,7 @@ async fn worker_status_page(State(state): State<Arc<WorkerState>>) -> Html<Strin
 }
 
 async fn api_worker_status(State(state): State<Arc<WorkerState>>) -> Json<Value> {
-    let containers = list_managed_containers(&state).await.unwrap_or_default();
+    let containers = crate::status::get_status_cached(&state).await;
     let running_count = containers
         .iter()
         .filter(|c| c.get("status").and_then(Value::as_str) == Some("running"))
@@ -355,7 +379,7 @@ async fn api_worker_status(State(state): State<Arc<WorkerState>>) -> Json<Value>
         .unwrap_or_else(|e| e.into_inner())
         .ui_connected;
     Json(json!({
-        "name": state.auth.worker_name,
+        "name": state.worker_name(),
         "client_id": state.client_id,
         "docker_available": available,
         "ui_connected": ui_connected,
@@ -365,10 +389,10 @@ async fn api_worker_status(State(state): State<Arc<WorkerState>>) -> Json<Value>
     }))
 }
 
-/// `get_status_light` answers an empty list when Docker cannot be reached or cannot list,
-/// and marks the outage for the health check; the route never answers 503 for it.
+/// `get_status_cached` returns cached full status (falling back to `get_status_light`) and
+/// marks any listing outage for the health check; the route never answers 503 for it.
 async fn api_list_containers(State(state): State<Arc<WorkerState>>) -> Response {
-    Json(list_managed_containers(&state).await.unwrap_or_default()).into_response()
+    Json(crate::status::get_status_cached(&state).await).into_response()
 }
 
 async fn lookup_deploy_target(
@@ -716,7 +740,7 @@ async fn api_runtimes(State(state): State<Arc<WorkerState>>) -> Response {
 }
 
 /// `version.current()`: `CASHPILOT_VERSION`, or `dev`.
-fn release_current() -> String {
+pub(crate) fn release_current() -> String {
     std::env::var("CASHPILOT_VERSION")
         .ok()
         .map(|v| v.trim().to_owned())
@@ -876,6 +900,17 @@ fn proxy_policy_fix(state: &WorkerState, compose_managed: bool) -> Value {
         "url": format!("https://github.com/GeiserX/CashPilot/blob/{reference}/docker-compose.yml"),
         "recreate": "docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker",
     })
+}
+
+/// `orchestrator.docker_access`: `"socket"`, `"proxy"`, or `"proxy_and_socket"`.
+pub(crate) fn docker_access_label(state: &WorkerState) -> &'static str {
+    if !state.docker_proxied {
+        "socket"
+    } else if raw_socket_usable(&state.raw_socket) {
+        "proxy_and_socket"
+    } else {
+        "proxy"
+    }
 }
 
 /// `orchestrator.upgrade_locked`: `CASHPILOT_UPGRADE_MODE` set and not `managed`.

@@ -1,0 +1,1 @@
+- The Rust worker sends periodic heartbeats with full container status, stats, layers/gVisor facts, and identity digests; enrols and persists its per-worker key atomically with mode 0600; handles key cutover and 401 self-healing; holds direct earners on proxied-only hosts; retries failed Docker boot starts; and runs its wait-for-Docker and shutdown loops cleanly.
