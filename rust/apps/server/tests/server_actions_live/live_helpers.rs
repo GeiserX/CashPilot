@@ -311,18 +311,16 @@ async fn command_bookkeeping() {
 #[tokio::test]
 async fn compose_hostname() {
     let env = setup_server();
-    let host = String::from_utf8(
-        std::process::Command::new("hostname")
-            .output()
-            .unwrap()
-            .stdout,
-    )
-    .unwrap();
+    let host = gethostname::gethostname().to_string_lossy().into_owned();
     assert_eq!(
         call(&env, Method::GET, "/api/compose/honeygain", Value::Null)
             .await
             .1,
-        json!(include_str!("honeygain.yaml").replace("{hostname}", host.trim()))
+        json!(
+            include_str!("honeygain.yaml")
+                .replace("\r\n", "\n")
+                .replace("{hostname}", host.trim())
+        )
     );
 }
 #[tokio::test]
@@ -332,7 +330,7 @@ async fn compose_gpu_bytes() {
         call(&env, Method::GET, "/api/compose/kryptex-etc", Value::Null)
             .await
             .1,
-        json!(include_str!("kryptex-etc.yaml"))
+        json!(include_str!("kryptex-etc.yaml").replace("\r\n", "\n"))
     );
 }
 

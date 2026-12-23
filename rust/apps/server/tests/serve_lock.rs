@@ -460,7 +460,9 @@ fn only_main_opens_server_store() {
         if path.extension().and_then(|e| e.to_str()) != Some("rs") {
             continue;
         }
-        let body = std::fs::read_to_string(&path).unwrap();
+        let body = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("\r\n", "\n");
         let prod = body.split("#[cfg(test)]\nmod").next().unwrap_or("");
         let count = prod.matches("ServerStore::open(").count();
         if count > 0 {
