@@ -500,6 +500,8 @@
   "route.ownIp": "路由：这台电脑自己的 IP。",
   "route.direct": "直连：这台电脑自己的 IP",
   "route.proxyN": "代理 {id}",
+  "route.proxyGone": "代理 {id} 在这台电脑上不可用",
+  "route.proxyGoneRefused": "代理 {id} 在这台电脑上不可用，因此未部署任何内容。",
   "route.through": "通过 {proxy}",
   "route.throughExit": "通过 {proxy}，出口 {exit}",
   "route.label": "路由",

@@ -500,6 +500,8 @@
   "route.ownIp": "Yönlendirme: bu bilgisayarın kendi IP'si.",
   "route.direct": "Doğrudan: bu bilgisayarın kendi IP'si",
   "route.proxyN": "proxy {id}",
+  "route.proxyGone": "Proxy {id} bu bilgisayarda kullanılamıyor",
+  "route.proxyGoneRefused": "Proxy {id} bu bilgisayarda kullanılamıyor, bu yüzden hiçbir şey dağıtılmadı.",
   "route.through": "{proxy} üzerinden",
   "route.throughExit": "{proxy} üzerinden, çıkış {exit}",
   "route.label": "Yönlendirme",

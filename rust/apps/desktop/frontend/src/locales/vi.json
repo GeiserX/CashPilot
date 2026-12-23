@@ -500,6 +500,8 @@
   "route.ownIp": "Định tuyến: IP riêng của máy tính này.",
   "route.direct": "Trực tiếp: IP riêng của máy tính này",
   "route.proxyN": "proxy {id}",
+  "route.proxyGone": "Proxy {id} không có trên máy tính này",
+  "route.proxyGoneRefused": "Proxy {id} không có trên máy tính này nên chưa triển khai gì.",
   "route.through": "Qua {proxy}",
   "route.throughExit": "Qua {proxy}, exit {exit}",
   "route.label": "Định tuyến",

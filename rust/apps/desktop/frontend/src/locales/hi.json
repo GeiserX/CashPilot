@@ -500,6 +500,8 @@
   "route.ownIp": "रूट: इस कंप्यूटर का अपना IP।",
   "route.direct": "सीधा: इस कंप्यूटर का अपना IP",
   "route.proxyN": "प्रॉक्सी {id}",
+  "route.proxyGone": "प्रॉक्सी {id} इस कंप्यूटर पर उपलब्ध नहीं है",
+  "route.proxyGoneRefused": "प्रॉक्सी {id} इस कंप्यूटर पर उपलब्ध नहीं है, इसलिए कुछ भी डिप्लॉय नहीं हुआ।",
   "route.through": "{proxy} के ज़रिए",
   "route.throughExit": "{proxy} के ज़रिए, निकास {exit}",
   "route.label": "रूट",

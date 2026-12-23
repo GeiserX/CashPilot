@@ -500,6 +500,8 @@
   "route.ownIp": "المسار: عنوان IP الخاص بهذا الكمبيوتر.",
   "route.direct": "مباشر: عنوان IP الخاص بهذا الكمبيوتر",
   "route.proxyN": "البروكسي {id}",
+  "route.proxyGone": "البروكسي {id} غير متاح على هذا الكمبيوتر",
+  "route.proxyGoneRefused": "البروكسي {id} غير متاح على هذا الكمبيوتر، لذلك لم يُنشر أي شيء.",
   "route.through": "عبر {proxy}",
   "route.throughExit": "عبر {proxy}، الخروج من {exit}",
   "route.label": "المسار",

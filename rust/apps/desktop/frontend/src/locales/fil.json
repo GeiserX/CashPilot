@@ -500,6 +500,8 @@
   "route.ownIp": "Ruta: sariling IP ng computer na ito.",
   "route.direct": "Direkta: sariling IP ng computer na ito",
   "route.proxyN": "proxy {id}",
+  "route.proxyGone": "Hindi available ang proxy {id} sa computer na ito",
+  "route.proxyGoneRefused": "Hindi available ang proxy {id} sa computer na ito, kaya walang na-deploy.",
   "route.through": "Sa pamamagitan ng {proxy}",
   "route.throughExit": "Sa pamamagitan ng {proxy}, exit {exit}",
   "route.label": "Ruta",

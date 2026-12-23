@@ -500,6 +500,8 @@
   "route.ownIp": "Route: het eigen IP van deze computer.",
   "route.direct": "Direct: het eigen IP van deze computer",
   "route.proxyN": "proxy {id}",
+  "route.proxyGone": "Proxy {id} is niet beschikbaar op deze computer",
+  "route.proxyGoneRefused": "Proxy {id} is niet beschikbaar op deze computer, dus er is niets uitgerold.",
   "route.through": "Via {proxy}",
   "route.throughExit": "Via {proxy}, uitgang {exit}",
   "route.label": "Route",

@@ -500,6 +500,8 @@
   "route.ownIp": "Trasa: własne IP tego komputera.",
   "route.direct": "Bezpośrednio: własne IP tego komputera",
   "route.proxyN": "proxy {id}",
+  "route.proxyGone": "Proxy {id} jest niedostępne na tym komputerze",
+  "route.proxyGoneRefused": "Proxy {id} jest niedostępne na tym komputerze, więc niczego nie wdrożono.",
   "route.through": "Przez {proxy}",
   "route.throughExit": "Przez {proxy}, wyjście {exit}",
   "route.label": "Trasa",

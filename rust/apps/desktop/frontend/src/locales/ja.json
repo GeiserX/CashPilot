@@ -500,6 +500,8 @@
   "route.ownIp": "ルート: このコンピューター自身の IP。",
   "route.direct": "直接: このコンピューター自身の IP",
   "route.proxyN": "プロキシ {id}",
+  "route.proxyGone": "プロキシ {id} はこのコンピュータでは利用できません",
+  "route.proxyGoneRefused": "プロキシ {id} はこのコンピュータでは利用できないため、何もデプロイされませんでした。",
   "route.through": "{proxy} 経由",
   "route.throughExit": "{proxy} 経由、出口 {exit}",
   "route.label": "ルート",

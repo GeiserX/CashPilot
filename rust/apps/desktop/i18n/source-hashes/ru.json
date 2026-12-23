@@ -2493,6 +2493,8 @@
   "route.leavesFromCountry": "0d7368f8fc9c",
   "route.ownIp": "bd8166df1101",
   "route.proxiedOnly": "3f707acb1b16",
+  "route.proxyGone": "ac68ee91c180",
+  "route.proxyGoneRefused": "482f12d896ed",
   "route.proxyN": "5102a6abec1f",
   "route.refused": "16815f1825a7",
   "route.through": "d4ffbf0173ed",

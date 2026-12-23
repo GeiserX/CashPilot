@@ -500,6 +500,8 @@
   "route.ownIp": "Маршрут: власна IP цього комп'ютера.",
   "route.direct": "Напряму: власна IP цього комп'ютера",
   "route.proxyN": "проксі {id}",
+  "route.proxyGone": "Проксі {id} недоступний на цьому комп'ютері",
+  "route.proxyGoneRefused": "Проксі {id} недоступний на цьому комп'ютері, тому нічого не розгорнуто.",
   "route.through": "Через {proxy}",
   "route.throughExit": "Через {proxy}, вихід {exit}",
   "route.label": "Маршрут",

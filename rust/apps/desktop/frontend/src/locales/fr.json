@@ -500,6 +500,8 @@
   "route.ownIp": "Route : l'IP propre de cet ordinateur.",
   "route.direct": "Direct : l'IP propre de cet ordinateur",
   "route.proxyN": "proxy {id}",
+  "route.proxyGone": "Le proxy {id} n'est pas disponible sur cet ordinateur",
+  "route.proxyGoneRefused": "Le proxy {id} n'est pas disponible sur cet ordinateur, donc rien n'a été déployé.",
   "route.through": "Via {proxy}",
   "route.throughExit": "Via {proxy}, sortie {exit}",
   "route.label": "Route",

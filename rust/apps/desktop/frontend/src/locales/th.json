@@ -500,6 +500,8 @@
   "route.ownIp": "เส้นทาง: IP ของคอมพิวเตอร์เครื่องนี้เอง",
   "route.direct": "โดยตรง: IP ของคอมพิวเตอร์เครื่องนี้เอง",
   "route.proxyN": "พร็อกซี {id}",
+  "route.proxyGone": "พร็อกซี {id} ใช้ไม่ได้บนคอมพิวเตอร์เครื่องนี้",
+  "route.proxyGoneRefused": "พร็อกซี {id} ใช้ไม่ได้บนคอมพิวเตอร์เครื่องนี้ จึงไม่มีการติดตั้งใช้งานใด",
   "route.through": "ผ่าน {proxy}",
   "route.throughExit": "ผ่าน {proxy}, exit {exit}",
   "route.label": "เส้นทาง",

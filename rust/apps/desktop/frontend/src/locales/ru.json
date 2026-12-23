@@ -500,6 +500,8 @@
   "route.ownIp": "Маршрут: собственный IP этого компьютера.",
   "route.direct": "Напрямую: собственный IP этого компьютера",
   "route.proxyN": "прокси {id}",
+  "route.proxyGone": "Прокси {id} недоступен на этом компьютере",
+  "route.proxyGoneRefused": "Прокси {id} недоступен на этом компьютере, поэтому ничего не развёрнуто.",
   "route.through": "Через {proxy}",
   "route.throughExit": "Через {proxy}, выход {exit}",
   "route.label": "Маршрут",

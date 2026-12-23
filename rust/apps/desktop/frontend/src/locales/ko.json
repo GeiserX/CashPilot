@@ -500,6 +500,8 @@
   "route.ownIp": "경로: 이 컴퓨터 자체 IP.",
   "route.direct": "직접: 이 컴퓨터 자체 IP",
   "route.proxyN": "프록시 {id}",
+  "route.proxyGone": "프록시 {id}은(는) 이 컴퓨터에서 사용할 수 없습니다",
+  "route.proxyGoneRefused": "프록시 {id}은(는) 이 컴퓨터에서 사용할 수 없어 아무것도 배포되지 않았습니다.",
   "route.through": "{proxy} 경유",
   "route.throughExit": "{proxy} 경유, 출구 {exit}",
   "route.label": "경로",
