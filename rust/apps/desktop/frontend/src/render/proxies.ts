@@ -242,11 +242,11 @@ export interface ProxyPasting {
   result: ProxyImportResult | null;
   checked: ProxyListInput | null;
   adding: boolean;
-  /** Which Check the result is from; kept through edits. */
+  /** The Check that started last in this box; kept through edits. */
   checkRun?: number;
   /** Which Add runs now (proxyListAddStarted); kept through edits made while it runs. */
   addRun?: number;
-  /** The form that held the checked list went away while its Add ran. */
+  /** The check no longer holds, but its Add still runs: the form went away or a newer Check failed. */
   formLost?: boolean;
 }
 
@@ -262,19 +262,38 @@ export function sameProxyListInput(a: ProxyListInput, b: ProxyListInput): boolea
   return keys.every((k) => a.values[k] === b.values[k]);
 }
 
+/** The box as Check number run starts: from now on only its answer counts. */
+export function proxyListCheckStarted(pasting: ProxyPasting | null, run: number): ProxyPasting | null {
+  return pasting && { ...pasting, checkRun: run };
+}
+
+/** Whether Check number run is the one that started last in this box. */
+export function proxyListCheckIsLatest(pasting: ProxyPasting | null, run: number): boolean {
+  return pasting?.checkRun === run;
+}
+
+/**
+ * The box once its last Check failed: a result from before it says nothing about the
+ * list now. A running Add still needs that check to know its box when it ends, so
+ * proxyListAddDone drops it then.
+ */
+export function proxyListCheckFailed(pasting: ProxyPasting | null, run: number): ProxyPasting | null {
+  if (!pasting || !proxyListCheckIsLatest(pasting, run)) return pasting;
+  return pasting.adding ? { ...pasting, formLost: true } : proxyListEdited(pasting);
+}
+
 /**
  * The box once a Check comes back. sent is what the check was sent and now what the
  * form holds as it returns: when the owner changed the list or a setting meanwhile,
  * the result describes a list that is no longer there, so it is dropped. The box is
  * left as it is: the edit already dropped the check it had, and a newer Check of the
- * list now in the form may have come back first. For the same reason a Check that
- * started before the one the box already shows is dropped; run counts them.
+ * list now in the form may have come back first. For the same reason only the Check
+ * that started last in this box counts, whether a newer one worked, failed or runs.
  */
 export function proxyListCheckDone(pasting: ProxyPasting | null, sent: ProxyListInput, now: ProxyListInput, result: ProxyImportResult, run: number): ProxyPasting | null {
-  if (!pasting) return null;
-  if (pasting.checkRun !== undefined && run < pasting.checkRun) return pasting;
+  if (!pasting || !proxyListCheckIsLatest(pasting, run)) return pasting;
   if (!sameProxyListInput(sent, now)) return pasting;
-  return { ...pasting, result, checked: { text: sent.text, values: { ...sent.values } }, checkRun: run, formLost: false };
+  return { ...pasting, result, checked: { text: sent.text, values: { ...sent.values } }, formLost: false };
 }
 
 /**

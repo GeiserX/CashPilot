@@ -17,10 +17,10 @@ import { escapeHtml } from "../render/format";
 import { ht, t } from "../render/i18n";
 import { renderThisLine, thisLineHolder } from "../render/ipquality";
 import { minerRows, minersToDraw, minerTick, renderMiners, tickGate, watchesMiners } from "../render/miners";
-import { fleetRedrawIsCurrent, keepsLiveProxyEditor, openProxyPasting, proxyListAddDone, proxyListAddInput, proxyListAddStarted, proxyListCheckDone, proxyListEdited, type ProxyListInput, proxyListFileRefusal, proxyListValuesFrom, type ProxyPasting, proxyPastingForRedraw, proxyValuesFrom, renderProxiesSection } from "../render/proxies";
+import { fleetRedrawIsCurrent, keepsLiveProxyEditor, openProxyPasting, proxyListAddDone, proxyListAddInput, proxyListAddStarted, proxyListCheckDone, proxyListCheckFailed, proxyListCheckIsLatest, proxyListCheckStarted, proxyListEdited, type ProxyListInput, proxyListFileRefusal, proxyListValuesFrom, type ProxyPasting, proxyPastingForRedraw, proxyValuesFrom, renderProxiesSection } from "../render/proxies";
 import { proxiedCopyPlan, removeConfirmText, removedText } from "../render/removal";
 import { copyCommandQuestion, workerCopiesSection } from "../render/workercopies";
-import type { AppState, FleetState, MinerSnapshot, ProxiesState, ProxyView } from "../wails";
+import type { AppState, FleetState, MinerSnapshot, ProxiesState, ProxyImportResult, ProxyView } from "../wails";
 
 let proxyDeployStatus: DeployStatus | undefined;
 
@@ -39,7 +39,7 @@ let proxyPasting: ProxyPasting | null = null;
 let pasteRevision = 0;
 // Numbers each Add of a pasted list, so the one that ends changes only its own box.
 let pasteAddRuns = 0;
-// Numbers each Check, so an older one that answers late does not replace a newer one.
+// Numbers each Check, so only the one that started last in its box counts.
 let pasteCheckRuns = 0;
 
 function metricCard(label: string, value: string, caption: string) {
@@ -341,7 +341,19 @@ function wireProxies() {
   on("[data-proxy-list-check]", async () => {
     const run = ++pasteCheckRuns;
     const sent = pasteValues();
-    const result = await CheckProxyList(sent.text, sent.values);
+    proxyPasting = proxyListCheckStarted(proxyPasting, run);
+    let result: ProxyImportResult;
+    try {
+      result = await CheckProxyList(sent.text, sent.values);
+    } catch (error) {
+      // An older Check, or one of a box that is closed: its error is about nothing shown.
+      if (!proxyListCheckIsLatest(proxyPasting, run)) return false;
+      proxyPasting = proxyListCheckFailed(proxyPasting, run);
+      const preview = document.querySelector<HTMLElement>("[data-proxy-list-preview]");
+      if (preview) preview.innerHTML = "";
+      throw error;
+    }
+    if (!proxyListCheckIsLatest(proxyPasting, run)) return false;
     proxyPasting = proxyListCheckDone(proxyPasting, sent, pasteValues(), result, run);
   });
   // Add sends the list and settings that were checked, never the form read again, and
