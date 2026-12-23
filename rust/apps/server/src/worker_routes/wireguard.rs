@@ -118,11 +118,9 @@ pub(super) fn parse(raw: &str, lang: &str) -> Result<(String, Value), ApiError> 
     let mtu = if field("mtu").is_empty() {
         1420
     } else {
-        field("mtu")
-            .parse::<u16>()
-            .ok()
+        crate::s6a_support::py_int_text(field("mtu"))
             .filter(|v| (1280..=1500).contains(v))
-            .ok_or_else(|| bad("bad_mtu"))?
+            .ok_or_else(|| bad("bad_mtu"))? as u16
     };
     let endpoint = field("endpoint");
     if endpoint.starts_with('[') {
@@ -154,7 +152,7 @@ pub(super) fn parse(raw: &str, lang: &str) -> Result<(String, Value), ApiError> 
     let keep = field("persistentkeepalive");
     if !keep.is_empty()
         && !keep.eq_ignore_ascii_case("off")
-        && !keep.parse::<u16>().is_ok_and(|n| n <= 600)
+        && !crate::s6a_support::py_int_text(keep).is_some_and(|n| (0..=600).contains(&n))
     {
         return Err(bad("bad_keepalive"));
     }
