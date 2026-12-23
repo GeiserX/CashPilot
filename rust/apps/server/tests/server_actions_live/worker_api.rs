@@ -3285,7 +3285,29 @@ async fn custom_service_legacy_hostname_default_passes_auto_update() {
         Method::GET,
         "/api/containers/custom-hn/deploy-checked?instance=1",
     );
-    seen.take(Method::POST, "/api/containers/custom-hn/deploy-checked");
+    let sent = seen
+        .take(Method::POST, "/api/containers/custom-hn/deploy-checked")
+        .body;
+    assert_eq!(
+        sent["env"]["DEV"],
+        json!("cashpilot"),
+        "auto image update must keep legacy device name in worker POST"
+    );
+    let saved_enc: String = env.store.with_connection(|c| {
+        c.query_row(
+            "SELECT spec_encrypted FROM deployment_specs WHERE worker_id=1 AND slug='custom-hn'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    let saved: Value =
+        serde_json::from_str(&env.store.fernet().decrypt_value(&saved_enc).unwrap()).unwrap();
+    assert_eq!(
+        saved["env"]["DEV"],
+        json!("cashpilot"),
+        "auto image update must keep legacy device name in saved record"
+    );
     seen.empty();
 }
 
@@ -3382,5 +3404,461 @@ async fn broken_2xx_json_keeps_identity_hold_on_direct_and_raw_deploy() {
             1,
             "raw command deploy must keep pending identity hold on 200 broken JSON"
         );
+    }
+}
+
+fn saved_spec(env: &TestEnv, slug: &str) -> Value {
+    let enc: String = env.store.with_connection(|c| {
+        c.query_row(
+            "SELECT spec_encrypted FROM deployment_specs WHERE worker_id=1 AND slug=?",
+            [slug],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    serde_json::from_str(&env.store.fernet().decrypt_value(&enc).unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn auto_image_update_keeps_literal_hostname_template_from_record() {
+    let (env, seen) = setup().await;
+    env.store
+        .set_config("image_updates", r#"{"mode":"auto"}"#)
+        .unwrap();
+    let rec = env
+        .store
+        .fernet()
+        .encrypt_value(&json!({"image":"nginx:1.27","env":{"DEV":"{hostname}"}}).to_string())
+        .unwrap();
+    let def = env
+        .store
+        .fernet()
+        .encrypt_value(
+            &json!({
+                "name": "Custom HN",
+                "image": "nginx:1.27",
+                "env": [{"key": "DEV", "value": "{hostname}", "secret": false}]
+            })
+            .to_string(),
+        )
+        .unwrap();
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO custom_services(slug,definition_encrypted) VALUES('custom-hn',?)",
+            [def],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO deployment_specs(worker_id,slug,spec_encrypted) VALUES(1,'custom-hn',?)",
+            [rec],
+        )
+        .unwrap();
+        c.execute(
+            "UPDATE workers SET containers=?,system_info=?",
+            rusqlite::params![
+                json!([{"slug":"custom-hn","deployed_by":"worker","container_id":"a".repeat(12),"shape":{"image":"nginx:1.27","env_keys":["DEV"]}}]).to_string(),
+                json!({"features":["image_updates"]}).to_string()
+            ],
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        call(&env, Method::POST, "/api/image-updates/run", json!({}))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    tokio::time::timeout(std::time::Duration::from_secs(8), async {
+        while count(
+            &env,
+            "SELECT COUNT(*) FROM image_updates WHERE worker_id=1 AND slug='custom-hn'",
+        ) == 0
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    seen.take(Method::POST, "/api/containers/custom-hn/image-check");
+    seen.take(
+        Method::GET,
+        "/api/containers/custom-hn/deploy-checked?instance=1",
+    );
+    let sent = seen
+        .take(Method::POST, "/api/containers/custom-hn/deploy-checked")
+        .body;
+    assert_eq!(
+        sent["env"]["DEV"],
+        json!("{hostname}"),
+        "auto image update must keep literal {{hostname}} in worker POST"
+    );
+    assert_eq!(
+        saved_spec(&env, "custom-hn")["env"]["DEV"],
+        json!("{hostname}"),
+        "auto image update must keep literal {{hostname}} in saved record"
+    );
+    seen.empty();
+}
+
+#[tokio::test]
+async fn blank_redeploy_of_custom_service_keeps_legacy_hostname_and_command() {
+    let (env, seen) = setup().await;
+    let rec = env
+        .store
+        .fernet()
+        .encrypt_value(
+            &json!({
+                "image": "nginx:1.27",
+                "command": "run --device cashpilot",
+                "env": {"DEV": "cashpilot"}
+            })
+            .to_string(),
+        )
+        .unwrap();
+    let def = env
+        .store
+        .fernet()
+        .encrypt_value(
+            &json!({
+                "name": "Custom HN",
+                "image": "nginx:1.27",
+                "command": "run --device ${DEV}",
+                "env": [{"key": "DEV", "value": "{hostname}", "secret": false}]
+            })
+            .to_string(),
+        )
+        .unwrap();
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO custom_services(slug,definition_encrypted) VALUES('custom-hn',?)",
+            [def],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO deployment_specs(worker_id,slug,spec_encrypted) VALUES(1,'custom-hn',?)",
+            [rec],
+        )
+        .unwrap();
+    });
+    let (code, body) = call(
+        &env,
+        Method::POST,
+        "/api/deploy/custom-hn?worker_id=1",
+        json!({"expected_containers": {"1": "none"}}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    seen.take(
+        Method::GET,
+        "/api/containers/custom-hn/deploy-checked?instance=1",
+    );
+    let sent = seen
+        .take(Method::POST, "/api/containers/custom-hn/deploy-checked")
+        .body;
+    assert_eq!(
+        sent["env"]["DEV"],
+        json!("cashpilot"),
+        "blank redeploy of custom service must keep cashpilot in worker POST"
+    );
+    assert_eq!(
+        sent["command"],
+        json!("run --device cashpilot"),
+        "filled command in worker POST must use kept legacy name"
+    );
+    let saved = saved_spec(&env, "custom-hn");
+    assert_eq!(
+        saved["env"]["DEV"],
+        json!("cashpilot"),
+        "blank redeploy of custom service must keep cashpilot in saved record"
+    );
+    assert_eq!(
+        saved["command"],
+        json!("run --device cashpilot"),
+        "filled command in saved record must use kept legacy name"
+    );
+    seen.empty();
+}
+
+#[tokio::test]
+async fn running_unrecorded_service_keeps_legacy_shared_hostname_on_deploy() {
+    let (env, seen) = setup().await;
+    let def = env
+        .store
+        .fernet()
+        .encrypt_value(
+            &json!({
+                "name": "Custom HN",
+                "image": "nginx:1.27",
+                "env": [{"key": "DEV", "value": "{hostname}", "secret": false}]
+            })
+            .to_string(),
+        )
+        .unwrap();
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO custom_services(slug,definition_encrypted) VALUES('custom-hn',?)",
+            [def],
+        )
+        .unwrap();
+        c.execute(
+            "UPDATE workers SET containers=? WHERE id=1",
+            [json!([{"slug": "custom-hn", "status": "running"}]).to_string()],
+        )
+        .unwrap();
+    });
+    let (code, body) = call(
+        &env,
+        Method::POST,
+        "/api/deploy/custom-hn?worker_id=1",
+        json!({"expected_containers": {"1": "none"}}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    seen.take(
+        Method::GET,
+        "/api/containers/custom-hn/deploy-checked?instance=1",
+    );
+    let sent = seen
+        .take(Method::POST, "/api/containers/custom-hn/deploy-checked")
+        .body;
+    assert_eq!(
+        sent["env"]["DEV"],
+        json!("cashpilot"),
+        "running unrecorded service must keep legacy shared name in worker POST"
+    );
+    assert_eq!(
+        saved_spec(&env, "custom-hn")["env"]["DEV"],
+        json!("cashpilot"),
+        "running unrecorded service must keep legacy shared name in saved record"
+    );
+    seen.empty();
+}
+
+#[tokio::test]
+async fn hostname_controls_new_typed_secret_and_catalog_behave_as_expected() {
+    // 1. New custom deployment (no record, not running) gets per-worker name cashpilot-<8hex>;
+    //    secret variable with {hostname} is never renamed to legacy cashpilot.
+    {
+        let (env, seen) = setup().await;
+        let def = env
+            .store
+            .fernet()
+            .encrypt_value(
+                &json!({
+                    "name": "Custom HN",
+                    "image": "nginx:1.27",
+                    "env": [
+                        {"key": "DEV", "value": "{hostname}", "secret": false},
+                        {"key": "SEC_DEV", "value": "{hostname}", "secret": true}
+                    ]
+                })
+                .to_string(),
+            )
+            .unwrap();
+        env.store.with_connection(|c| {
+            c.execute(
+                "INSERT INTO custom_services(slug,definition_encrypted) VALUES('custom-hn',?)",
+                [def],
+            )
+            .unwrap();
+        });
+        let (code, body) = call(
+            &env,
+            Method::POST,
+            "/api/deploy/custom-hn?worker_id=1",
+            json!({"expected_containers": {"1": "none"}}),
+        )
+        .await;
+        assert_eq!(code, StatusCode::OK, "{body}");
+        seen.take(
+            Method::GET,
+            "/api/containers/custom-hn/deploy-checked?instance=1",
+        );
+        let sent = seen
+            .take(Method::POST, "/api/containers/custom-hn/deploy-checked")
+            .body;
+        let own = sent["env"]["DEV"].as_str().unwrap();
+        assert!(
+            own.starts_with("cashpilot-") && own.len() == "cashpilot-".len() + 8,
+            "new deployment must get per-worker name, got {own:?}"
+        );
+        assert_eq!(sent["env"]["SEC_DEV"], json!(own));
+        let saved = saved_spec(&env, "custom-hn");
+        assert_eq!(saved["env"]["DEV"], json!(own));
+        assert_eq!(saved["env"]["SEC_DEV"], json!(own));
+        seen.empty();
+    }
+
+    // 2. Secret variable with {hostname} on a recorded legacy deploy is NOT kept as cashpilot.
+    {
+        let (env, seen) = setup().await;
+        let rec = env
+            .store
+            .fernet()
+            .encrypt_value(&json!({"image":"nginx:1.27","env":{"SEC_DEV":"cashpilot"}}).to_string())
+            .unwrap();
+        let def = env
+            .store
+            .fernet()
+            .encrypt_value(
+                &json!({
+                    "name": "Custom HN",
+                    "image": "nginx:1.27",
+                    "env": [{"key": "SEC_DEV", "value": "{hostname}", "secret": true}]
+                })
+                .to_string(),
+            )
+            .unwrap();
+        env.store.with_connection(|c| {
+            c.execute(
+                "INSERT INTO custom_services(slug,definition_encrypted) VALUES('custom-hn',?)",
+                [def],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO deployment_specs(worker_id,slug,spec_encrypted) VALUES(1,'custom-hn',?)",
+                [rec],
+            )
+            .unwrap();
+        });
+        let (code, body) = call(
+            &env,
+            Method::POST,
+            "/api/deploy/custom-hn?worker_id=1",
+            json!({"expected_containers": {"1": "none"}}),
+        )
+        .await;
+        assert_eq!(code, StatusCode::OK, "{body}");
+        seen.take(
+            Method::GET,
+            "/api/containers/custom-hn/deploy-checked?instance=1",
+        );
+        let sent = seen
+            .take(Method::POST, "/api/containers/custom-hn/deploy-checked")
+            .body;
+        let sec_val = sent["env"]["SEC_DEV"].as_str().unwrap();
+        assert!(
+            sec_val.starts_with("cashpilot-"),
+            "secret variable must not be in renames list, got {sec_val:?}"
+        );
+        assert_eq!(
+            saved_spec(&env, "custom-hn")["env"]["SEC_DEV"],
+            json!(sec_val)
+        );
+        seen.empty();
+    }
+
+    // 3. Typed hostname wins over legacy record.
+    {
+        let (env, seen) = setup().await;
+        let rec = env
+            .store
+            .fernet()
+            .encrypt_value(&json!({"image":"nginx:1.27","env":{"DEV":"cashpilot"}}).to_string())
+            .unwrap();
+        let def = env
+            .store
+            .fernet()
+            .encrypt_value(
+                &json!({
+                    "name": "Custom HN",
+                    "image": "nginx:1.27",
+                    "env": [{"key": "DEV", "value": "{hostname}", "secret": false}]
+                })
+                .to_string(),
+            )
+            .unwrap();
+        env.store.with_connection(|c| {
+            c.execute(
+                "INSERT INTO custom_services(slug,definition_encrypted) VALUES('custom-hn',?)",
+                [def],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO deployment_specs(worker_id,slug,spec_encrypted) VALUES(1,'custom-hn',?)",
+                [rec],
+            )
+            .unwrap();
+        });
+        let (code, body) = call(
+            &env,
+            Method::POST,
+            "/api/deploy/custom-hn?worker_id=1",
+            json!({"hostname": "my-box", "expected_containers": {"1": "none"}}),
+        )
+        .await;
+        assert_eq!(code, StatusCode::OK, "{body}");
+        seen.take(
+            Method::GET,
+            "/api/containers/custom-hn/deploy-checked?instance=1",
+        );
+        let sent = seen
+            .take(Method::POST, "/api/containers/custom-hn/deploy-checked")
+            .body;
+        assert_eq!(sent["env"]["DEV"], json!("my-box"));
+        assert_eq!(saved_spec(&env, "custom-hn")["env"]["DEV"], json!("my-box"));
+        seen.empty();
+    }
+
+    // 4. Typed value wins on catalog service; catalog service with record "cashpilot" keeps it.
+    {
+        let (env, seen) = setup().await;
+        let mut rec = honey();
+        rec["env"]["HONEYGAIN_DEVICE_NAME"] = json!("cashpilot");
+        let enc = env.store.fernet().encrypt_value(&rec.to_string()).unwrap();
+        env.store.with_connection(|c| {
+            c.execute(
+                "INSERT INTO deployment_specs(worker_id,slug,spec_encrypted) VALUES(1,'honeygain',?)",
+                [enc],
+            )
+            .unwrap();
+        });
+        // Blank redeploy keeps "cashpilot".
+        let (code, body) = call(
+            &env,
+            Method::POST,
+            "/api/deploy/honeygain?worker_id=1",
+            json!({"expected_containers": {"1": "none"}}),
+        )
+        .await;
+        assert_eq!(code, StatusCode::OK, "{body}");
+        seen.take(
+            Method::GET,
+            "/api/containers/honeygain/deploy-checked?instance=1",
+        );
+        let sent = seen
+            .take(Method::POST, "/api/containers/honeygain/deploy-checked")
+            .body;
+        assert_eq!(sent["env"]["HONEYGAIN_DEVICE_NAME"], json!("cashpilot"));
+        assert_eq!(
+            saved_spec(&env, "honeygain")["env"]["HONEYGAIN_DEVICE_NAME"],
+            json!("cashpilot")
+        );
+
+        // Typed value wins.
+        let (code2, body2) = call(
+            &env,
+            Method::POST,
+            "/api/deploy/honeygain?worker_id=1",
+            json!({
+                "env": {"HONEYGAIN_DEVICE_NAME": "typed-dev"},
+                "expected_containers": {"1": "none"}
+            }),
+        )
+        .await;
+        assert_eq!(code2, StatusCode::OK, "{body2}");
+        seen.take(
+            Method::GET,
+            "/api/containers/honeygain/deploy-checked?instance=1",
+        );
+        let sent2 = seen
+            .take(Method::POST, "/api/containers/honeygain/deploy-checked")
+            .body;
+        assert_eq!(sent2["env"]["HONEYGAIN_DEVICE_NAME"], json!("typed-dev"));
+        assert_eq!(
+            saved_spec(&env, "honeygain")["env"]["HONEYGAIN_DEVICE_NAME"],
+            json!("typed-dev")
+        );
+        seen.empty();
     }
 }
