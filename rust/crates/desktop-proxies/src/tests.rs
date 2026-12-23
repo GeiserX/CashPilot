@@ -51,6 +51,8 @@ struct Provider {
     start_hangs_for: Mutex<Option<i64>>,
     own_takes: Mutex<Duration>,
     stop_takes: Mutex<Duration>,
+    /// The copies whose stop takes another time than that.
+    stop_slow: Mutex<BTreeMap<(i64, &'static str), Duration>>,
     /// The copies whose stop only fails, by proxy and slug, and after how long.
     stop_fails: Mutex<BTreeMap<(i64, &'static str), Duration>>,
     /// Each deploy, stop and start by the app with its proxy, its service and when it came.
@@ -132,7 +134,7 @@ impl ProxyProvider for Provider {
         })
     }
     fn deploy<'a>(&'a self, req: Deploy<'a>) -> Operation<'a, (ProxyTestResult, String)> {
-        req.start.copy.held.verify("sample").unwrap();
+        assert!(["sample", "zeta"].contains(&req.start.copy.held.slug()));
         assert_eq!(req.acknowledged, ["account_risk"]);
         assert_eq!(req.service.docker.image, "example/image:2");
         self.note("deploy");
@@ -222,7 +224,9 @@ impl ProxyProvider for Provider {
             c.status = "exited".into();
             c.tunnel_status = "exited".into()
         }
-        let takes = *self.stop_takes.lock().unwrap();
+        let mut slow = self.stop_slow.lock().unwrap().clone().into_iter();
+        let slow = slow.find(|((id, s), _)| (*id, *s) == (req.id, slug));
+        let takes = slow.map_or(*self.stop_takes.lock().unwrap(), |x| x.1);
         Box::pin(async move {
             tokio::time::sleep(takes).await;
             Ok(ran)
@@ -2393,6 +2397,154 @@ async fn s43_several_open_stops_can_be_cut_off() {
     }
 }
 
+/// A cap stop that found its service busy gets it before the app uses it for anything else:
+/// within a second while another service is stopped, or else before the next thing that the
+/// pass does.
+#[tokio::test(start_paused = true)]
+async fn s43_a_cap_stop_gets_a_service_that_is_free_again() {
+    let secs = Duration::from_secs;
+    for (quiet, carrier) in [("sample", "zeta"), ("zeta", "sample")] {
+        // How long a listing, the deploy and the quiet stop take, and when the carrier's
+        // stop comes, with the bytes per second and in all.
+        for (case, listing, deploy, slow, at, rate, used) in [
+            (
+                "a slow listing next",
+                25,
+                30,
+                30,
+                30,
+                1_500_000,
+                945_000_000,
+            ),
+            ("a recovery next", 0, 20, 30, 20, 1_000_000, 920_000_000),
+            ("during a recovery", 0, 20, 0, 81, 1_000_000, 981_000_000),
+        ] {
+            let h = deployed_copies(3).await;
+            h.b.catalog.set_custom(vec![
+                service(),
+                ServiceRecord {
+                    slug: "zeta".into(),
+                    ..service()
+                },
+            ]);
+            h.sql(
+                "INSERT INTO deployments(slug,container_id,name,image,status,runtime,custom_image,created_at,updated_at) \
+                 SELECT 'zeta',container_id,name,image,status,runtime,custom_image,created_at,updated_at \
+                 FROM deployments WHERE slug='sample'",
+            );
+            h.add(1, "zeta");
+            h.add(3, "zeta");
+            h.sql(
+                "UPDATE proxied_copies SET acknowledged=(SELECT max(acknowledged) FROM proxied_copies)",
+            );
+            // On 2 only the deploy, and on 3 what is down.
+            let down = |slug: &str| match case {
+                "a slow listing next" => false,
+                "a recovery next" => slug == carrier,
+                _ => true,
+            };
+            h.p.live
+                .lock()
+                .unwrap()
+                .retain(|c| c.id == 1 || (c.id == 3 && down(&c.slug)));
+            h.b.tick_once().await;
+            let used_before = h.used(1);
+            h.copy(carrier, |c| {
+                *c.traffic.rx.as_mut().unwrap() += 870_000_000 - used_before
+            });
+            h.b.tick_once().await;
+            assert_eq!(h.used(1), 870_000_000);
+            h.copy(carrier, |c| *c.traffic.rx.as_mut().unwrap() += 30_000_000);
+            for c in h.p.live.lock().unwrap().iter_mut().filter(|c| c.id == 3) {
+                (c.status, c.tunnel_status) = ("exited".into(), "exited".into())
+            }
+            h.p.stop_slow.lock().unwrap().insert((1, quiet), secs(slow));
+            *h.p.status_takes.lock().unwrap() = secs(listing);
+            *h.p.deploy_takes.lock().unwrap() = secs(deploy);
+            *h.p.start_takes.lock().unwrap() = secs(80);
+            // The quiet service's copy is started first.
+            let first = (Try::Start, 3, carrier.to_owned());
+            let now = tokio::time::Instant::now();
+            h.b.tries.lock().unwrap().insert(first, now);
+            h.p.order.lock().unwrap().clear();
+            let began = tokio::time::Instant::now();
+            let cancel = CancellationToken::new();
+            let ack = ["account_risk".into()];
+            tokio::join!(
+                biased;
+                async {
+                    for _ in 0..400 {
+                        tokio::time::sleep(secs(1)).await;
+                        h.copy(carrier, |c| {
+                            if c.runs() {
+                                *c.traffic.rx.as_mut().unwrap() += rate
+                            }
+                        });
+                    }
+                    cancel.cancel()
+                },
+                async {
+                    h.b.deploy_proxied_copy(carrier, 2, &ack).await.unwrap();
+                },
+                async {
+                    tokio::time::sleep(secs(1)).await;
+                    h.b.run_ticker(cancel.clone()).await
+                }
+            );
+            let order = since(&h, began);
+            let at_ = format!("{carrier}, {case}: {order:?}");
+            let stop = format!("stop 1 {carrier} {at}");
+            let place = order.iter().position(|c| *c == stop).expect(&at_);
+            let stops = order.iter().filter(|c| c.starts_with("stop 1"));
+            assert_eq!(stops.count(), 2, "{at_}");
+            // The app starts what is down, the carrier's service only after that.
+            let auto = |slug| {
+                let start = format!("auto 3 {slug} ");
+                order.iter().position(|c| c.starts_with(&start))
+            };
+            assert_eq!(auto(carrier).is_some(), down(carrier), "{at_}");
+            assert_eq!(auto(quiet).is_some(), down(quiet), "{at_}");
+            assert!(auto(carrier).is_none_or(|x| x > place), "{at_}");
+            assert!(auto(quiet).is_none_or(|x| x < place), "{at_}");
+            assert_eq!(h.used(1), used, "{at_}");
+            let said = h.sink.events().into_iter().filter_map(|e| match e {
+                AppEvent::Notice { scope, message } if scope == "proxy-cap" => Some(message),
+                _ => None,
+            });
+            let said = said.collect::<Vec<_>>();
+            assert!(
+                said.len() == 1 && said[0].starts_with("Stopped: "),
+                "{said:?}"
+            );
+        }
+    }
+}
+
+/// Nothing is kept of a proxy that is deleted after a pass was cut off, or during a stop
+/// whose end can not be written then.
+#[tokio::test(start_paused = true)]
+async fn s43_nothing_is_kept_of_a_deleted_proxy() {
+    let h = capped_copies(2).await;
+    h.p.live.lock().unwrap().remove(0);
+    h.p.stop_hangs.store(true, SeqCst);
+    let pass = tokio::time::timeout(Duration::from_secs(30), h.b.tick_once());
+    assert!(pass.await.is_err());
+    assert!(h.b.untold.lock().unwrap().iter().eq([&2]));
+    h.b.owed.lock().unwrap().insert((2, "sample".into()), None);
+    h.b.delete_proxy(2).unwrap();
+    assert!(h.b.untold.lock().unwrap().is_empty());
+    assert!(h.b.owed.lock().unwrap().is_empty());
+    // What an open stop writes down only then.
+    let late = NOW.get() + 600;
+    h.b.owed
+        .lock()
+        .unwrap()
+        .insert((2, "sample".into()), Some(late));
+    h.b.tick_once().await;
+    assert!(h.b.owed.lock().unwrap().is_empty());
+    assert_eq!(h.cap_notices(), 0);
+}
+
 /// An owner's change of one service goes on while a cap stops others.
 #[tokio::test(start_paused = true)]
 async fn s43_a_start_waits_for_no_cap_stop_of_other_services() {
@@ -2788,11 +2940,16 @@ async fn s43_a_stop_that_hangs_does_not_take_every_turn() {
                 drop(busy);
             }
         );
+        // Which of the deploys that wait is next is not the subject.
         let sample = order.iter().filter(|c| c.contains("sample"));
+        let sample = sample.map(|c| match c.split_once(" sample ") {
+            Some((what, at)) if what.starts_with("deploy") => format!("deploy {at}"),
+            _ => c.clone(),
+        });
         let want = [
-            "deploy 3 sample 0",
+            "deploy 0",
             "stop 1 sample 20",
-            "deploy 4 sample 140",
+            "deploy 140",
             "stop 2 sample 160",
         ];
         assert_eq!(

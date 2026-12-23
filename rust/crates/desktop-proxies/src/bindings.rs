@@ -599,7 +599,7 @@ impl ProxyBindings {
         let today = Date::from_unix((self.now)());
         let (id, release) = self.write(|db| db.save(id, values, today))?;
         if release {
-            bounded(RELEASE, self.release(id, true)).await?;
+            bounded(RELEASE, self.release(id, true, || std::future::ready(()))).await?;
         }
         self.list()?
             .into_iter()
@@ -629,6 +629,7 @@ impl ProxyBindings {
             .unwrap()
             .retain(|(proxy, _), _| *proxy != id);
         self.unstopped.lock().unwrap().remove(&id);
+        self.untold.lock().unwrap().remove(&id);
         self.keep_tries(|proxy, _| proxy != id);
         Ok(())
     }
@@ -886,6 +887,7 @@ impl ProxyBindings {
                 .await
                 .map_err(|e| self.mask_error(id, &e))?;
             self.not_started(id, slug);
+            self.stop_ended(id, slug, None);
             self.event(&h, id, "proxied_stopped");
         }
         self.refresh().await;
@@ -976,7 +978,7 @@ impl ProxyBindings {
         self.app.ready()?;
         let today = Date::from_unix((self.now)());
         self.write(|db| db.save_state(id, &reset_state(&db.load(id)?.1, today)))?;
-        let started = bounded(RELEASE, self.release(id, true)).await?;
+        let started = bounded(RELEASE, self.release(id, true, || std::future::ready(()))).await?;
         self.refresh().await;
         Ok(started)
     }

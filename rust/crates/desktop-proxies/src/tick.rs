@@ -14,10 +14,14 @@ use cashpilot_desktop_services::lifecycle::record_runtime_event;
 use std::{
     collections::{BTreeMap, BTreeSet},
     future::poll_fn,
-    sync::Mutex,
+    sync::{
+        Mutex,
+        atomic::{AtomicUsize, Ordering::SeqCst},
+    },
     task::Poll,
     time::Duration,
 };
+use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 /// Run them side by side, in this task: whoever drops it drops them all.
@@ -32,6 +36,29 @@ async fn together(all: impl Iterator<Item = impl Future<Output = ()>>) {
         }
     })
     .await
+}
+/// The rows of [`together`] that do something, so that the others know how long to wait.
+struct Rows(AtomicUsize, Notify);
+impl Rows {
+    fn new(n: usize) -> Self {
+        Self(n.into(), Notify::new())
+    }
+    fn ended(&self) {
+        if self.0.fetch_sub(1, SeqCst) == 1 {
+            self.1.notify_waiters()
+        }
+    }
+    /// Wait for a second if another row does something. False when none does.
+    async fn others(&self) -> bool {
+        self.ended();
+        if self.0.load(SeqCst) > 0 {
+            tokio::select! {
+                () = tokio::time::sleep(Duration::from_secs(1)) => {}
+                () = self.1.notified() => {}
+            }
+        }
+        self.0.fetch_add(1, SeqCst) > 0
+    }
 }
 fn running(s: &str) -> bool {
     matches!(s, "running" | "restarting")
@@ -124,7 +151,13 @@ impl ProxyBindings {
         Ok(done)
     }
 
-    pub(crate) async fn release(&self, id: i64, wait: bool) -> Result<Vec<String>, String> {
+    /// `first` goes before each start. Without `wait` it starts what has its service free.
+    pub(crate) async fn release<F: Future<Output = ()>>(
+        &self,
+        id: i64,
+        wait: bool,
+        first: impl Fn() -> F,
+    ) -> Result<Vec<String>, String> {
         self.unstopped.lock().unwrap().remove(&id);
         let owed = self.owed.lock().unwrap().clone();
         let owed = |r: &CopyRecord| owed.contains_key(&(id, r.slug.clone()));
@@ -141,6 +174,7 @@ impl ProxyBindings {
         let mut started = vec![];
         let back = |r: &CopyRecord| (r.capped || owed(r)) && !r.tripped;
         for r in records.into_iter().filter(back) {
+            first().await;
             let (h, _guard) = if wait {
                 self.wait_for(&r.slug, true).await?
             } else {
@@ -252,7 +286,8 @@ impl ProxyBindings {
     }
 
     /// See to it that a copy of a capped proxy is stopped. `live` is whether the listing had
-    /// it running. One that was started since is as good as that.
+    /// it running. One that was started since is as good as that. False when nothing was
+    /// done because the service is not free for it.
     async fn stop_capped(
         &self,
         p: &dyn ProxyProvider,
@@ -260,7 +295,7 @@ impl ProxyBindings {
         d: &Definition,
         slug: &str,
         mut live: bool,
-    ) {
+    ) -> bool {
         let runs = live || self.is_started(id, slug);
         let turn = if runs { TURN } else { TURN_TO_LOOK };
         let Some((h, _guard)) = self.try_to(Try::Stop, id, slug, turn) else {
@@ -269,7 +304,7 @@ impl ProxyBindings {
                 slug,
                 Some("another change of the service is running".into()),
             );
-            return;
+            return false;
         };
         live |= self.is_started(id, slug);
         if !live {
@@ -278,12 +313,14 @@ impl ProxyBindings {
                 Ok(all) => all.into_iter().find(|x| x.id == id && x.slug == slug),
                 Err(e) => {
                     let e = clipped(&scrub(d, e.message()), 200);
-                    return self.stop_ended(id, slug, Some(e));
+                    self.stop_ended(id, slug, Some(e));
+                    return true;
                 }
             };
             // Its proxy can be gone by now, or the cap lifted.
             let Some(now) = now.filter(|x| !stopped(x) && !self.lifted(id)) else {
-                return self.stop_ended(id, slug, None);
+                self.stop_ended(id, slug, None);
+                return true;
             };
             live = running(&now.status) || running(&now.tunnel_status);
         }
@@ -296,7 +333,10 @@ impl ProxyBindings {
         let before = self.owed.lock().unwrap().get(&key).copied();
         let asked = match self.settle(&h, id, |db| db.ask_stop(&h, id, live, until)) {
             Ok(Some(asked)) => Some(asked),
-            Ok(None) => return self.stop_ended(id, slug, None),
+            Ok(None) => {
+                self.stop_ended(id, slug, None);
+                return true;
+            }
             Err(e) => {
                 // The cap is known and holds all the same.
                 record_runtime_event(&self.app, slug, "proxied_mark_error", &e);
@@ -315,7 +355,8 @@ impl ProxyBindings {
                 .then_some(Mark::Uncap),
             Err(e) => {
                 let e = clipped(&scrub(d, e.message()), 200);
-                return self.stop_ended(id, slug, Some(e));
+                self.stop_ended(id, slug, Some(e));
+                return true;
             }
         };
         self.stop_ended(id, slug, None);
@@ -345,6 +386,7 @@ impl ProxyBindings {
                 }
             }
         }
+        true
     }
 
     fn message(&self, id: i64, d: &Definition, s: &State) -> String {
@@ -432,6 +474,11 @@ impl ProxyBindings {
         let Ok(ids) = self.read(|db| db.ids()) else {
             return;
         };
+        // A stop that was open when its proxy was deleted can leave something.
+        self.owed
+            .lock()
+            .unwrap()
+            .retain(|(id, _), _| ids.contains(id));
         let now = (self.now)();
         let today = Date::from_unix(now);
         // First the whole listing is counted, without waiting for anything. Then the caps
@@ -504,10 +551,12 @@ impl ProxyBindings {
             }
             capped.insert(id, (d, next));
         }
-        let left = Mutex::new(stops.iter().map(|s| s.0).collect::<Vec<_>>());
-        // Told once nothing of the proxy is left to stop.
+        stops.sort_by_key(|(id, slug, _)| self.tried(Try::Stop, *id, slug));
+        let due = Mutex::new(stops);
+        // Told once nothing of the proxy is left to stop, or the pass is over.
         let tell = |id: i64| {
-            if left.lock().unwrap().contains(&id) || !self.untold.lock().unwrap().remove(&id) {
+            let left = due.lock().unwrap().iter().any(|x| x.0 == id);
+            if left || !self.untold.lock().unwrap().remove(&id) {
                 return;
             }
             // As it is now: it can have been edited during the stops.
@@ -519,41 +568,47 @@ impl ProxyBindings {
             }
         };
         capped.keys().for_each(|id| tell(*id));
+        // False when the service was busy, or it is the turn of a change that waits.
         let stop = async |id: i64, slug: &str, live: bool| {
-            if !self.lifted(id) {
-                self.stop_capped(p, id, &capped[&id].0, slug, live).await;
+            // Its owner can have stopped or removed it meanwhile.
+            let open = {
+                let all = self.unstopped.lock().unwrap();
+                all.get(&id).is_some_and(|o| o.contains_key(slug))
+            };
+            let over = !open
+                || self.lifted(id)
+                || self.stop_capped(p, id, &capped[&id].0, slug, live).await;
+            if over {
+                due.lock().unwrap().retain(|x| (x.0, &*x.1) != (id, slug));
+                tell(id)
             }
-            {
-                let mut left = left.lock().unwrap();
-                let at = left.iter().position(|x| *x == id);
-                at.map(|at| left.swap_remove(at));
-            }
-            tell(id)
+            over
         };
-        stops.sort_by_key(|(id, slug, _)| self.tried(Try::Stop, *id, slug));
         // Those that run use their proxies, so no service waits for another one. Within a
-        // service they take turns.
-        let (runs, looks) = stops
-            .into_iter()
-            .partition::<Vec<_>, _>(|(id, slug, live)| *live || self.is_started(*id, slug));
-        let looks = Mutex::new(looks);
-        let mut lanes = BTreeMap::<_, Vec<_>>::new();
-        for (id, slug, live) in runs {
-            lanes.entry(slug).or_default().push((id, live))
-        }
-        together(lanes.iter().map(async |(slug, ids)| {
-            for (id, live) in ids {
-                if *live || self.is_started(*id, slug) {
-                    stop(*id, slug, *live).await
-                } else {
-                    // Its owner stopped it meanwhile.
-                    looks.lock().unwrap().push((*id, slug.clone(), false))
-                }
+        // service they take turns. One whose service is busy is tried again while others are
+        // stopped, and then before whatever the pass does next.
+        let runs = |x: &(i64, String, bool)| x.2 || self.is_started(x.0, &x.1);
+        let hold = || async {
+            let mut rows = BTreeMap::<_, Vec<_>>::new();
+            for x in due.lock().unwrap().iter().filter(|x| runs(x)) {
+                rows.entry(x.1.clone()).or_default().push(x.clone())
             }
-        }))
-        .await;
-        for (id, slug, live) in looks.into_inner().unwrap() {
-            stop(id, &slug, live).await
+            let busy = Rows::new(rows.len());
+            together(rows.values().map(async |row| {
+                for x in row {
+                    while runs(x) && !stop(x.0, &x.1, x.2).await && busy.others().await {}
+                }
+                busy.ended()
+            }))
+            .await
+        };
+        hold().await;
+        let looks = due.lock().unwrap().clone();
+        for (id, slug, live) in looks.into_iter().filter(|x| !runs(x)) {
+            hold().await;
+            if due.lock().unwrap().contains(&(id, slug.clone(), live)) {
+                stop(id, &slug, live).await;
+            }
         }
         // Each looks again first, and that can take a minute. A cap stop takes no trip away.
         if status.iter().any(|c| c.tripped) {
@@ -563,6 +618,7 @@ impl ProxyBindings {
                         .iter()
                         .any(|c| c.id == r.id && c.slug == r.slug && c.tripped)
                 {
+                    hold().await;
                     let _ =
                         bounded(self.auto_limit(&r.slug), self.recover(p, &r, None, true)).await;
                 }
@@ -573,7 +629,7 @@ impl ProxyBindings {
             // As they are now: the stops can have taken long.
             let records = self.read(|db| db.records(id)).unwrap_or_default();
             if reset {
-                let _ = self.release(id, false).await;
+                let _ = self.release(id, false, &hold).await;
             }
             for r in records.into_iter().filter(|r| !r.tripped && !r.owner) {
                 let live = mine.iter().find(|c| c.slug == r.slug);
@@ -592,12 +648,16 @@ impl ProxyBindings {
             } else {
                 Some(self.own_ip(p).await)
             };
+            hold().await;
             let _ = bounded(
                 self.auto_limit(&r.slug),
                 self.recover(p, &r, own.as_deref(), false),
             )
             .await;
         }
+        hold().await;
+        due.lock().unwrap().clear();
+        capped.keys().for_each(|id| tell(*id));
     }
 
     /// Whether a proxy is no longer capped, or gone. One that cannot be read still is.
