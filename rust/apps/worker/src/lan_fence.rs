@@ -71,6 +71,7 @@ pub struct FenceRuntime {
     pub helper_grace: Duration,
     pub helper_poll: Duration,
     pub reconcile_state: AtomicU8,
+    pub reconcile_done: tokio::sync::watch::Sender<u64>,
     pub guard_running: AtomicBool,
     pub hold_running: AtomicBool,
     pub failed_starts_running: AtomicBool,
@@ -91,6 +92,7 @@ impl Default for FenceRuntime {
             helper_grace: HELPER_GRACE,
             helper_poll: HELPER_POLL,
             reconcile_state: AtomicU8::new(RECONCILE_IDLE),
+            reconcile_done: tokio::sync::watch::channel(0).0,
             guard_running: AtomicBool::new(false),
             hold_running: AtomicBool::new(false),
             failed_starts_running: AtomicBool::new(false),
@@ -1950,16 +1952,34 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
         return held;
     }
 
-    let Ok(managed) = managed_containers(state).await else {
-        let mut iso = state.isolation.lock().unwrap_or_else(|e| e.into_inner());
-        iso.unfenced.clear();
-        iso.clear_guard();
-        return held;
+    let filters = json!({
+        "label": [format!("{MANAGED_LABEL}=true")],
+    });
+    let list_res = state
+        .docker
+        .list_containers_with_filters(true, Some(&filters))
+        .await;
+    let managed = match list_res {
+        Ok(items) => items,
+        Err(err) => {
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: LAN fence could not list managed containers: {err}"
+            );
+            state.record_listing_result_scoped(
+                &Err::<(), DockerError>(err),
+                crate::state::ListingOutageScope::Managed,
+            );
+            let mut iso = state.isolation.lock().unwrap_or_else(|e| e.into_inner());
+            iso.unfenced.clear();
+            iso.clear_guard();
+            return held;
+        }
     };
 
     // Inspect managed containers that are fence-gated so HostConfig/Config are complete.
-    // If Docker cannot describe a gated container, abort the pass rather than judging a
-    // short list summary and stopping healthy nodes.
+    // If Docker cannot describe a gated container, open/keep the Managed health outage
+    // without letting the successful list above reset the outage clock, and abort the pass.
     let mut unfenced = Vec::new();
     let mut gated = Vec::new();
     for item in &managed {
@@ -1979,6 +1999,10 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
                         std::io::stderr(),
                         "WARNING: Fence guard could not inspect {cid}: {err}"
                     );
+                    state.record_listing_result_scoped(
+                        &Err::<(), DockerError>(err),
+                        crate::state::ListingOutageScope::Managed,
+                    );
                     let mut iso = state.isolation.lock().unwrap_or_else(|e| e.into_inner());
                     iso.unfenced.clear();
                     iso.clear_guard();
@@ -1996,6 +2020,10 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
             gated.push(full);
         }
     }
+    state.record_listing_result_scoped(
+        &Ok::<(), DockerError>(()),
+        crate::state::ListingOutageScope::Managed,
+    );
     state
         .isolation
         .lock()

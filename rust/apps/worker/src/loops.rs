@@ -465,6 +465,8 @@ impl Drop for ReconcileStateGuard<'_> {
 }
 
 pub async fn run_fence_reconcile_isolated(state: Arc<WorkerState>) -> bool {
+    let mut watch_rx = state.fence.reconcile_done.subscribe();
+    let gen_before = *watch_rx.borrow_and_update();
     let transition = state.fence.reconcile_state.try_update(
         Ordering::AcqRel,
         Ordering::Acquire,
@@ -476,10 +478,27 @@ pub async fn run_fence_reconcile_isolated(state: Arc<WorkerState>) -> bool {
     );
     match transition {
         Ok(crate::lan_fence::RECONCILE_IDLE) => {}
-        Ok(crate::lan_fence::RECONCILE_RUNNING) | Err(_) => {
-            return true;
+        Ok(crate::lan_fence::RECONCILE_RUNNING) | Err(_) | Ok(_) => {
+            // A pass is already running and a follow-up pass is queued; wait within the
+            // same 30s limit until the pass that covers this caller has finished.
+            let target_gen = gen_before.wrapping_add(2);
+            let wait = watch_rx.wait_for(|&g| {
+                g.wrapping_sub(target_gen) < (u64::MAX / 2)
+                    || (g != gen_before
+                        && state.fence.reconcile_state.load(Ordering::Acquire)
+                            == crate::lan_fence::RECONCILE_IDLE)
+            });
+            return match tokio::time::timeout(Duration::from_secs(30), wait).await {
+                Ok(Ok(_)) => true,
+                _ => {
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "WARNING: LAN fence check did not finish: timed out after 30s"
+                    );
+                    false
+                }
+            };
         }
-        Ok(_) => return true,
     }
     let state_for_round = state.clone();
     let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
@@ -514,6 +533,10 @@ pub async fn run_fence_reconcile_isolated(state: Arc<WorkerState>) -> bool {
                     _ => Some(crate::lan_fence::RECONCILE_IDLE),
                 },
             );
+            state_for_round
+                .fence
+                .reconcile_done
+                .send_modify(|g| *g = g.wrapping_add(1));
             if !matches!(next, Ok(crate::lan_fence::RECONCILE_RUNNING_AGAIN)) {
                 // Atomically moved to IDLE; disarm drop guard so a concurrent new caller is not clobbered.
                 std::mem::forget(state_guard);

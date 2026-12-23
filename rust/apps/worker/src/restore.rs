@@ -618,12 +618,13 @@ async fn restore_cleanup(
 async fn start_restored(
     state: &WorkerState,
     slug: &str,
+    gated: bool,
     container_id: &str,
     container_name: &str,
     started_ok: &AtomicBool,
 ) -> Result<bool, DockerError> {
-    // Caller (`restore_locked`) already holds `gated_lock` when `fence_gated(state, slug)`.
-    if guards::fence_gated(state, slug) {
+    // Caller (`restore_locked`) already holds `gated_lock` when `gated` (`fence_gated && !joined`).
+    if gated {
         crate::lan_fence::remember_identity(state, container_name, None);
         if let Err(err) = guards::mark_stopped(&state.data_dir, container_name, false) {
             let _ = writeln!(
@@ -740,7 +741,11 @@ pub async fn restore_state_tracked(
         payloads.insert(target.clone(), rel);
     }
 
-    let gated = guards::fence_gated(&state, &slug);
+    let joined = spec
+        .network_mode
+        .as_deref()
+        .is_some_and(|m| m.starts_with("container:"));
+    let gated = guards::fence_gated(&state, &slug) && !joined;
     if let Err(exc) = state.docker.ping().await
         && matches!(exc, DockerError::Connect(_) | DockerError::Timeout)
     {
@@ -1082,7 +1087,7 @@ async fn restore_locked(
         }
         containers.retain(|c| c.id != mark.id);
 
-        let started = start_restored(state, slug, &service_mc.id, name, started_ok)
+        let started = start_restored(state, slug, gated, &service_mc.id, name, started_ok)
             .await
             .map_err(InternalError::Docker)?;
         #[cfg(feature = "fault-injection")]

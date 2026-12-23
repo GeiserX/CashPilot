@@ -1725,6 +1725,45 @@ fn device_refusal(entry: &str, allowed: &BTreeSet<String>, allow_serial: bool) -
     })
 }
 
+/// `orchestrator.device_link_limit_reason`: explain the one-copy limit for services
+/// that identify each device by an environment variable (`app/orchestrator.py:3064-3073`).
+fn device_link_limit_reason(state: &WorkerState, slug: &str) -> Option<String> {
+    let svc = guards::service_data(state, slug)?;
+    let key = svc
+        .pointer("/device_link/id_env")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())?;
+    let name = svc
+        .get("name")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            svc.get("slug")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+        })
+        .unwrap_or("This service");
+    let label = svc
+        .pointer("/docker/env")
+        .and_then(Value::as_array)
+        .and_then(|vars| {
+            vars.iter().find_map(|v| {
+                if v.get("key").and_then(Value::as_str) == Some(key) {
+                    v.get("label")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                } else {
+                    None
+                }
+            })
+        })
+        .unwrap_or(key);
+    Some(t(
+        "api.knows_each_device_which_two",
+        json!({"name": name, "label": label}),
+    ))
+}
+
 fn catalog_list(state: &WorkerState, slug: &str, key: &str) -> Vec<String> {
     str_list(guards::docker_conf(state, slug).and_then(|d| d.get(key)))
 }
@@ -1836,6 +1875,17 @@ pub(crate) async fn validate_deploy_spec(
             "worker.only_services_without_volumes_published",
             json!({}),
         ));
+    }
+    let replacing = spec
+        .get("expected_container")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .is_some_and(|e| !e.is_empty() && e != "none");
+    if instance > 1
+        && !replacing
+        && let Some(reason) = device_link_limit_reason(state, slug)
+    {
+        return Err(detail(StatusCode::BAD_REQUEST, reason));
     }
     if spec
         .get("privileged")
