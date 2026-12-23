@@ -1,5 +1,5 @@
 //! Earner credentials outside Docker's container config (`CASHPILOT_EARNER_SECRETS=file`),
-//! ported from `oracle/app/secret_env.py`.
+//! matching `app/secret_env.py`.
 //!
 //! Seam for `cashpilot-secret-shim`: the `shim_format` submodule isolates the env-file
 //! path/name constants and NUL-delimited `NAME=value\0` wire format expected by
@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 use crate::tar::{FileEntry, write_files};
 
-/// Seam matching `cashpilot-secret-shim` (`rust/crates/secret-shim`, `oracle/app/shim/cashpilot-env.c`).
+/// Seam matching `cashpilot-secret-shim` (`rust/crates/secret-shim`, `app/shim/cashpilot-env.c`).
 pub mod shim_format {
     /// Directory inside the earner where the secret volume is mounted.
     pub const SECRET_DIR: &str = "/run/cashpilot-secret";
@@ -280,12 +280,10 @@ pub fn shlex_split(input: &str) -> Option<Vec<String>> {
                     }
                     if c == '\\' {
                         if let Some(&next) = chars.peek()
-                            && matches!(next, '"' | '\\' | '$' | '`' | '\n')
+                            && matches!(next, '"' | '\\')
                         {
                             chars.next();
-                            if next != '\n' {
-                                cur.push(next);
-                            }
+                            cur.push(next);
                             continue;
                         }
                         cur.push('\\');

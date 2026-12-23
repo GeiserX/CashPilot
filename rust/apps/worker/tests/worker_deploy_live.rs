@@ -1,4 +1,4 @@
-//! Integration tests for PR 2: worker direct deploy (`POST /api/containers/{slug}/deploy` and
+//! Integration tests for worker direct deploy (`POST /api/containers/{slug}/deploy` and
 //! `/deploy-checked`), `put_archive`, `wallet_seed`, `secret_env`, fault injection at every step,
 //! crash-mid-deploy recovery states, client-disconnect completion, catalog create-request parity,
 //! and live Docker verification.
@@ -1362,7 +1362,7 @@ async fn client_disconnect_mid_deploy_still_completes_cleanly() {
 }
 
 // ---------------------------------------------------------------------------
-// 7. Crash-mid-deploy starting states (4 states from coordinator)
+// 7. Crash-mid-deploy starting states
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
@@ -1569,7 +1569,7 @@ fn create_request_matches_3x_hardening_for_every_catalog_service() {
             env.insert(k.to_owned(), v.to_owned());
         }
         let mut ports = BTreeMap::new();
-        ports.insert("8080/tcp".into(), deploy::PortSpec::Port(8080));
+        ports.insert("8080/tcp".into(), vec![deploy::PortSpec::Port(8080)]);
         let net_mode = docker_conf.get("network_mode").and_then(Value::as_str);
         let cap_add: Vec<String> = docker_conf
             .get("cap_add")
@@ -1653,6 +1653,9 @@ fn create_request_matches_3x_hardening_for_every_catalog_service() {
 #[tokio::test]
 async fn live_docker_deploy_replace_and_put_archive() {
     if std::env::var("CASHPILOT_LIVE_DOCKER").ok().as_deref() != Some("1") {
+        eprintln!(
+            "SKIPPED live_docker_deploy_replace_and_put_archive: set CASHPILOT_LIVE_DOCKER=1 to run against a local Docker daemon"
+        );
         return;
     }
     let docker = DockerClient::from_host(
@@ -2817,5 +2820,235 @@ async fn accept_language_translates_deploy_and_non_deploy_worker_responses() {
         body["detail"], "Container not found",
         "expected Spanish non-deploy 404, got: {body}"
     );
+    handle.abort();
+}
+
+#[tokio::test]
+async fn deploy_minors_ports_debug_redaction_overrides_shlex_and_messages() {
+    // Minor 8: DeploySpec Debug redacts env, command, approval, route_approval, wallet_seed.
+    {
+        let marker = "SUPER_SECRET_MARKER_9911";
+        let mut env = BTreeMap::new();
+        env.insert("PASSWORD".into(), marker.into());
+        let spec = deploy::DeploySpec {
+            image: "honeygain/honeygain:latest".into(),
+            env,
+            ports: BTreeMap::new(),
+            volumes: BTreeMap::new(),
+            network_mode: None,
+            cap_add: Vec::new(),
+            devices: Vec::new(),
+            command: Some(format!("-pass {marker}")),
+            hostname: None,
+            labels: BTreeMap::new(),
+            resources: deploy::ResourcesSpec::default(),
+            category: "bandwidth".into(),
+            runtime: None,
+            runtime_choice: None,
+            moved_mounts: Vec::new(),
+            instance: 1,
+            expected_container: None,
+            expected_container_explicit: false,
+            replace_existing: false,
+            approval: Some(marker.into()),
+            route_approval: Some(marker.into()),
+            wallet_seed: Some(json!({"phrase": marker})),
+            settle_seconds: 0.0,
+            expect_image: String::new(),
+        };
+        let dbg = format!("{spec:?}");
+        assert!(
+            !dbg.contains(marker),
+            "DeploySpec Debug leaked marker secret: {dbg}"
+        );
+    }
+
+    // Minor 10: shlex_split double-quote escapes match Python shlex.split.
+    assert_eq!(
+        secret_env::shlex_split(r#""a\$b" "a\`b" "a\"b" "a\\b""#),
+        Some(vec![
+            r"a\$b".to_owned(),
+            r"a\`b".to_owned(),
+            r#"a"b"#.to_owned(),
+            r"a\b".to_owned(),
+        ])
+    );
+
+    let tmp = tempfile::tempdir().unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let router = build_worker_router_with_state(make_worker_state(docker.clone(), tmp.path()));
+
+    // Minor 1: list of port bindings per container port + invalid port numbers rejected.
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/honeygain/deploy-checked",
+        json!({
+            "image": "honeygain/honeygain:latest",
+            "ports": {"8080/tcp": [["127.0.0.1", 8080], ["192.0.2.5", 8081]]}
+        }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "multi-binding ports should deploy: {body}"
+    );
+    let created = docker_state
+        .lock()
+        .unwrap()
+        .create_bodies
+        .get("cashpilot-honeygain")
+        .cloned()
+        .unwrap();
+    assert_eq!(
+        created["HostConfig"]["PortBindings"]["8080/tcp"],
+        json!([
+            {"HostIp": "127.0.0.1", "HostPort": "8080"},
+            {"HostIp": "192.0.2.5", "HostPort": "8081"}
+        ])
+    );
+
+    for bad_port in [json!(0), json!(70000), json!(-1)] {
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/honeygain/deploy-checked",
+            json!({
+                "image": "honeygain/honeygain:latest",
+                "ports": {"8080/tcp": bad_port}
+            }),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::BAD_REQUEST,
+            "invalid port {bad_port} must be 400: {body}"
+        );
+    }
+
+    // Minor 10: unclosed quote in command refused instead of splitting on spaces.
+    docker_state.lock().unwrap().containers.clear();
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/honeygain/deploy-checked",
+        json!({
+            "image": "honeygain/honeygain:latest",
+            "command": "-tou-accept \"unclosed"
+        }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "unclosed command must be 400: {body}"
+    );
+
+    // Minor 5: exact 3.x DeployTargetChanged message.
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/honeygain/deploy-checked",
+        json!({
+            "image": "honeygain/honeygain:latest",
+            "expected_container": "wrong-id"
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(
+        body["detail"]["message"],
+        "The container on this worker no longer matches the deploy request. Review the current container and use Redeploy to confirm a replacement."
+    );
+
+    // Minor 6a: routed copy beside direct deploy (with leave-route approval) returns translated 409 naming proxy & container.
+    {
+        std::fs::write(tmp.path().join(".routed"), r#"{"honeygain":7}"#).unwrap();
+        let mut g = docker_state.lock().unwrap();
+        g.containers.clear();
+        g.add_container(
+            "routed-hg",
+            "cashpilot-honeygain-p7",
+            "honeygain",
+            "running",
+            json!([]),
+        );
+        if let Some(c) = g.containers.get_mut("routed-hg") {
+            c["Config"]["Labels"]["cashpilot.proxy"] = json!("7");
+            c["Labels"]["cashpilot.proxy"] = json!("7");
+        }
+    }
+    let leave_tok = step_up::sign(
+        "worker-own-key-test",
+        step_up::ACTION_LEAVE_ROUTE,
+        "honeygain",
+        300,
+        None,
+        "nonce-leave-m6",
+    )
+    .unwrap();
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/honeygain/deploy-checked",
+        json!({"image": "honeygain/honeygain:latest", "route_approval": leave_tok}),
+    )
+    .await;
+    let _ = std::fs::remove_file(tmp.path().join(".routed"));
+    assert_eq!(status, StatusCode::CONFLICT, "routed copy refusal: {body}");
+    assert!(
+        body["detail"]
+            .as_str()
+            .unwrap_or("")
+            .contains("cashpilot-honeygain-p7"),
+        "expected translated routed-copy message with container name: {body}"
+    );
+
+    // Minor 6b: proxy runtime refusal returns 409 (not 403) with translated text.
+    {
+        docker_state.lock().unwrap().containers.clear();
+        let mut st = Arc::try_unwrap(make_worker_state(docker.clone(), tmp.path()))
+            .ok()
+            .unwrap();
+        st.docker_proxied = true;
+        st.container_runtime = Some("kata".into());
+        let p_router = build_worker_router_with_state(Arc::new(st));
+        let (status, body) = post_deploy(
+            &p_router,
+            "/api/containers/honeygain/deploy-checked",
+            json!({"image": "honeygain/honeygain:latest"}),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::CONFLICT,
+            "proxy runtime refusal must be 409: {body}"
+        );
+    }
+
+    // Minor 9: malformed CASHPILOT_CONTAINER_RUNTIME_OVERRIDES refused at deploy time.
+    {
+        let mut st = Arc::try_unwrap(make_worker_state(docker, tmp.path()))
+            .ok()
+            .unwrap();
+        st.container_runtime_overrides_raw = "honeygain-without-equals".into();
+        let o_router = build_worker_router_with_state(Arc::new(st));
+        let (status, body) = post_deploy(
+            &o_router,
+            "/api/containers/honeygain/deploy-checked",
+            json!({"image": "honeygain/honeygain:latest"}),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::CONFLICT,
+            "malformed override must be 409: {body}"
+        );
+        assert!(
+            body["detail"]
+                .as_str()
+                .unwrap_or("")
+                .contains("CASHPILOT_CONTAINER_RUNTIME_OVERRIDES"),
+            "expected override error text: {body}"
+        );
+    }
+
     handle.abort();
 }

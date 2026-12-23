@@ -186,6 +186,8 @@ pub struct WorkerState {
     pub pids_limit: i64,
     /// `CASHPILOT_CONTAINER_RUNTIME_OVERRIDES` (`slug -> runtime`).
     pub container_runtime_overrides: std::collections::BTreeMap<String, String>,
+    /// Raw `CASHPILOT_CONTAINER_RUNTIME_OVERRIDES` value, validated at deploy time.
+    pub container_runtime_overrides_raw: String,
     /// `constants.DEPLOY_DEADLINE_SECONDS` (900 s).
     pub deploy_deadline: Duration,
     /// `constants.START_SETTLE_SECONDS` (120 s).
@@ -345,6 +347,7 @@ impl WorkerState {
             shim_binary: crate::secret_env::default_shim_path(),
             pids_limit: 512,
             container_runtime_overrides: std::collections::BTreeMap::new(),
+            container_runtime_overrides_raw: String::new(),
             deploy_deadline: Duration::from_secs(900),
             start_settle_timeout: Duration::from_secs(120),
             settle_poll_interval: Duration::from_secs(5),

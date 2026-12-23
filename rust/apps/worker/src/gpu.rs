@@ -1,4 +1,4 @@
-//! GPU grant selection, host sysfs probing, and Docker kwargs (`oracle/app/gpu.py`).
+//! GPU grant selection, host sysfs probing, and Docker kwargs (`app/gpu.py`).
 
 use std::{collections::BTreeMap, path::Path};
 
@@ -298,7 +298,7 @@ pub fn missing(grant: &GpuGrant, host: &HostGpus) -> Option<String> {
     let label = vendor_label(&grant.vendor);
     let Some(nodes) = host.vendors.get(&grant.vendor) else {
         return Some(format!(
-            "This machine has no {label} GPU CashPilot can pass in (it sees: {}).",
+            "This machine has no {label} GPU CashPilotClub can pass in (it sees: {}).",
             describe(host)
         ));
     };
@@ -308,7 +308,7 @@ pub fn missing(grant: &GpuGrant, host: &HostGpus) -> Option<String> {
             .any(|n| RENDER_NODE_CEILING.contains(&n.as_str()))
     {
         return Some(format!(
-            "This machine's {label} GPU has no render node CashPilot can pass in (/dev/dri/renderD128 to renderD135): its driver is not loaded, or the machine has more GPUs than CashPilot passes in."
+            "This machine's {label} GPU has no render node CashPilotClub can pass in (/dev/dri/renderD128 to renderD135): its driver is not loaded, or the machine has more GPUs than CashPilotClub passes in."
         ));
     }
     if grant.rocm && !host.kfd {
@@ -400,7 +400,7 @@ pub fn failure_hint(reason: &str) -> String {
             );
         }
         if reason.contains("/dev/dri/") {
-            return " That render node is gone from this host since CashPilot read it: a driver update or a reboot can number them again. Deploy again.".to_owned();
+            return " That render node is gone from this host since CashPilotClub read it: a driver update or a reboot can number them again. Deploy again.".to_owned();
         }
     }
     String::new()

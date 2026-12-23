@@ -1,6 +1,5 @@
 //! Direct container deployment (`POST /api/containers/{slug}/deploy` and `/deploy-checked`),
-//! ported from `oracle/app/worker_api.py:2191-2266, 2654-2682, 3138-3352` and
-//! `oracle/app/orchestrator.py:476-525, 844-1330, 1532-2717, 2813-3070, 3594-4090`.
+//! matching `app/worker_api.py` and `app/orchestrator.py`.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -58,7 +57,7 @@ const OWN_INITS: &[&str] = &["tini", "tini-static", "dumb-init", "s6-svscan"];
 const DEFAULT_REGISTRIES: &[&str] = &["docker.io/", "index.docker.io/", "registry-1.docker.io/"];
 
 /// Redact credentials, tokens, and signed query strings from URLs in error messages
-/// (`oracle/app/log_redaction.py:redact_urls`).
+/// (`app/log_redaction.py:redact_urls`).
 pub fn redact_urls(text: &str) -> String {
     static USERINFO: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"(?i)(\b[a-z][a-z0-9+.-]*://)[^/?#\s@"]+@"#).unwrap());
@@ -105,7 +104,7 @@ pub fn proxy_refusal(err: &DockerError) -> Option<String> {
         text.push(' ');
         text.push_str(&t(
             "worker.socket_proxy_bind_hint",
-            json!({"env": "CASHPILOT_BIND_MOUNTS"}),
+            json!({"env": "CASHPILOT_PROXY_BIND_MOUNTS"}),
         ));
     }
     Some(text)
@@ -172,12 +171,7 @@ impl DeployError {
                         ),
                     );
                 }
-                let msg = if actual == "none" {
-                    "The container this deploy expected is gone. Refresh and try again.".to_owned()
-                } else {
-                    "Another container is already running under this name. Refresh and try again."
-                        .to_owned()
-                };
+                let msg = "The container on this worker no longer matches the deploy request. Review the current container and use Redeploy to confirm a replacement.";
                 detail(
                     StatusCode::CONFLICT,
                     json!({
@@ -263,11 +257,11 @@ impl DeployError {
 }
 
 /// Parsed direct deploy request (`CheckedDeploySpec`).
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct DeploySpec {
     pub image: String,
     pub env: BTreeMap<String, String>,
-    pub ports: BTreeMap<String, PortSpec>,
+    pub ports: BTreeMap<String, Vec<PortSpec>>,
     pub volumes: BTreeMap<String, BTreeMap<String, String>>,
     pub network_mode: Option<String>,
     pub cap_add: Vec<String>,
@@ -291,6 +285,46 @@ pub struct DeploySpec {
     pub expect_image: String,
 }
 
+impl std::fmt::Debug for DeploySpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeploySpec")
+            .field("image", &self.image)
+            .field("env", &"[REDACTED]")
+            .field("ports", &self.ports)
+            .field("volumes", &self.volumes)
+            .field("network_mode", &self.network_mode)
+            .field("cap_add", &self.cap_add)
+            .field("devices", &self.devices)
+            .field("command", &self.command.as_ref().map(|_| "[REDACTED]"))
+            .field("hostname", &self.hostname)
+            .field("labels", &self.labels)
+            .field("resources", &self.resources)
+            .field("category", &self.category)
+            .field("runtime", &self.runtime)
+            .field("runtime_choice", &self.runtime_choice)
+            .field("moved_mounts", &self.moved_mounts)
+            .field("instance", &self.instance)
+            .field("expected_container", &self.expected_container)
+            .field(
+                "expected_container_explicit",
+                &self.expected_container_explicit,
+            )
+            .field("replace_existing", &self.replace_existing)
+            .field("approval", &self.approval.as_ref().map(|_| "[REDACTED]"))
+            .field(
+                "route_approval",
+                &self.route_approval.as_ref().map(|_| "[REDACTED]"),
+            )
+            .field(
+                "wallet_seed",
+                &self.wallet_seed.as_ref().map(|_| "[REDACTED]"),
+            )
+            .field("settle_seconds", &self.settle_seconds)
+            .field("expect_image", &self.expect_image)
+            .finish()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum PortSpec {
     Port(u16),
@@ -305,23 +339,40 @@ pub struct ResourcesSpec {
     pub cpu_shares: Option<i64>,
 }
 
-fn parse_port_spec(v: &Value) -> Option<PortSpec> {
-    match v {
+fn parse_valid_port(v: &Value) -> Result<u16, String> {
+    let raw = match v {
         Value::Number(n) => n
-            .as_u64()
-            .and_then(|p| u16::try_from(p).ok())
-            .map(PortSpec::Port),
-        Value::String(s) => s.trim().parse::<u16>().ok().map(PortSpec::Port),
-        Value::Array(arr) if arr.len() == 2 => {
-            let ip = arr[0].as_str()?.to_owned();
-            let port = match &arr[1] {
-                Value::Number(n) => n.as_u64().and_then(|p| u16::try_from(p).ok())?,
-                Value::String(s) => s.trim().parse::<u16>().ok()?,
-                _ => return None,
-            };
-            Some(PortSpec::HostPort(ip, port))
+            .as_i64()
+            .ok_or_else(|| format!("Invalid port value: {n}"))?,
+        Value::String(s) => s
+            .trim()
+            .parse::<i64>()
+            .map_err(|_| format!("Invalid port value: {s}"))?,
+        other => return Err(format!("Invalid port value: {other}")),
+    };
+    if !(1..=65535).contains(&raw) {
+        return Err(format!("Port out of range (1..=65535): {raw}"));
+    }
+    Ok(raw as u16)
+}
+
+fn parse_port_spec_list(v: &Value) -> Result<Vec<PortSpec>, String> {
+    match v {
+        Value::Null => Ok(Vec::new()),
+        Value::Number(_) | Value::String(_) => Ok(vec![PortSpec::Port(parse_valid_port(v)?)]),
+        Value::Array(arr) => {
+            if arr.len() == 2 && arr[0].is_string() && (arr[1].is_number() || arr[1].is_string()) {
+                let ip = arr[0].as_str().unwrap().to_owned();
+                let port = parse_valid_port(&arr[1])?;
+                return Ok(vec![PortSpec::HostPort(ip, port)]);
+            }
+            let mut out = Vec::with_capacity(arr.len());
+            for item in arr {
+                out.extend(parse_port_spec_list(item)?);
+            }
+            Ok(out)
         }
-        _ => None,
+        other => Err(format!("Invalid port binding: {other}")),
     }
 }
 
@@ -340,7 +391,10 @@ fn parse_mem_bytes(value: &str) -> Option<i64> {
     digits.parse::<i64>().ok()?.checked_mul(mult)
 }
 
-fn extract_deploy_spec(obj: &Map<String, Value>, expected_explicit: bool) -> DeploySpec {
+fn extract_deploy_spec(
+    obj: &Map<String, Value>,
+    expected_explicit: bool,
+) -> Result<DeploySpec, String> {
     let image = obj
         .get("image")
         .and_then(Value::as_str)
@@ -355,8 +409,9 @@ fn extract_deploy_spec(obj: &Map<String, Value>, expected_explicit: bool) -> Dep
     let mut ports = BTreeMap::new();
     if let Some(map) = obj.get("ports").and_then(Value::as_object) {
         for (k, v) in map {
-            if let Some(ps) = parse_port_spec(v) {
-                ports.insert(k.clone(), ps);
+            let parsed = parse_port_spec_list(v)?;
+            if !parsed.is_empty() {
+                ports.insert(k.clone(), parsed);
             }
         }
     }
@@ -441,7 +496,7 @@ fn extract_deploy_spec(obj: &Map<String, Value>, expected_explicit: bool) -> Dep
         String::new()
     };
 
-    DeploySpec {
+    Ok(DeploySpec {
         image,
         env,
         ports,
@@ -466,7 +521,7 @@ fn extract_deploy_spec(obj: &Map<String, Value>, expected_explicit: bool) -> Dep
         wallet_seed: obj.get("wallet_seed").filter(|v| v.is_object()).cloned(),
         settle_seconds,
         expect_image,
-    }
+    })
 }
 
 /// Entrypoint for `POST /api/containers/{slug}/deploy` (`legacy_route = true`)
@@ -516,7 +571,10 @@ pub async fn handle_deploy(
         return resp;
     }
 
-    let spec = extract_deploy_spec(spec_obj, expected_explicit);
+    let spec = match extract_deploy_spec(spec_obj, expected_explicit) {
+        Ok(s) => s,
+        Err(msg) => return detail(StatusCode::BAD_REQUEST, msg),
+    };
     let worker_version = state.version.clone();
     let replace_existing = spec.replace_existing;
     let expected_container_copy = spec.expected_container.clone();
@@ -527,6 +585,7 @@ pub async fn handle_deploy(
     let state_task = state.clone();
     let locale = crate::i18n::current_locale();
     let handle = tokio::spawn(crate::i18n::with_locale(locale, async move {
+        let _cleanup_guard = state_task.register_cleanup_task(format!("deploy:{slug}"));
         run_deploy_container(state_task, slug, spec, deadline).await
     }));
 
@@ -949,17 +1008,19 @@ async fn refuse_beside_routed_copy(state: &WorkerState, slug: &str) -> Result<()
         status: StatusCode::SERVICE_UNAVAILABLE,
         message: guards::docker_unreachable_text(state),
     })?;
-    let has_routed = list.iter().any(|c| {
+    if let Some(routed) = list.iter().find(|c| {
         guards::is_managed(c)
             && guards::label(c, LABEL_PROXY).is_some()
             && guards::label(c, LABEL_ROLE) != Some(guards::ROLE_TUNNEL)
             && guards::label(c, LABEL_SERVICE) == Some(slug)
-    });
-    if has_routed {
+    }) {
+        let pid = guards::label(routed, LABEL_PROXY).unwrap_or("");
+        let cname = name_of(routed);
         return Err(DeployError::Runtime {
             status: StatusCode::CONFLICT,
-            message: format!(
-                "{slug} still has a proxied copy on this worker. Remove it first before deploying directly from this machine's IP."
+            message: t(
+                "worker.still_runs_through_proxy_worker",
+                json!({"slug": slug, "pid": pid, "name": cname}),
             ),
         });
     }
@@ -1315,11 +1376,49 @@ fn catalog_caps(state: &WorkerState, slug: &str) -> BTreeSet<String> {
 fn proxy_allows_runtime(state: &WorkerState, slug: &str, rt: &str) -> Result<(), DeployError> {
     if state.docker_proxied && !layers::PROXY_ALLOWED_RUNTIMES.contains(&rt) {
         return Err(DeployError::Runtime {
-            status: StatusCode::FORBIDDEN,
-            message: format!("The Docker socket proxy does not allow the {rt} runtime for {slug}."),
+            status: StatusCode::CONFLICT,
+            message: t(
+                "err.orchestrator.would_run_under_runtime_docker",
+                json!({
+                    "slug": slug,
+                    "runtime": py_repr(rt),
+                    "allowed_runtimes": layers::PROXY_ALLOWED_RUNTIMES.join(", "),
+                }),
+            ),
         });
     }
     Ok(())
+}
+
+fn parse_runtime_overrides(raw: &str) -> Result<BTreeMap<String, String>, DeployError> {
+    let mut out = BTreeMap::new();
+    for entry in raw.split(',') {
+        if entry.trim().is_empty() {
+            continue;
+        }
+        let Some((k, v)) = entry.split_once('=') else {
+            return Err(DeployError::Runtime {
+                status: StatusCode::CONFLICT,
+                message: t(
+                    "err.orchestrator.cashpilot_container_runtime_overrides_has",
+                    json!({"entry": py_repr(entry.trim())}),
+                ),
+            });
+        };
+        let k = k.trim();
+        let v = v.trim();
+        if k.is_empty() || v.is_empty() {
+            return Err(DeployError::Runtime {
+                status: StatusCode::CONFLICT,
+                message: t(
+                    "err.orchestrator.cashpilot_container_runtime_overrides_has",
+                    json!({"entry": py_repr(entry.trim())}),
+                ),
+            });
+        }
+        out.insert(k.to_owned(), v.to_owned());
+    }
+    Ok(out)
 }
 
 async fn resolve_container_runtime(
@@ -1375,10 +1474,15 @@ async fn resolve_container_runtime(
         "bridge" | "default"
     );
     let env_runtime = if bridge {
-        state
-            .container_runtime_overrides
+        let parsed_overrides = if !state.container_runtime_overrides_raw.trim().is_empty() {
+            parse_runtime_overrides(&state.container_runtime_overrides_raw)?
+        } else {
+            BTreeMap::new()
+        };
+        parsed_overrides
             .get(slug)
             .cloned()
+            .or_else(|| state.container_runtime_overrides.get(slug).cloned())
             .or_else(|| state.container_runtime.clone())
     } else {
         None
@@ -2482,7 +2586,8 @@ async fn remove_old_image(state: &WorkerState, image_id: &str) -> String {
         Err(err) => {
             if proxy_refusal(&err).is_some() || matches!(err, DockerError::Api { status: 403, .. })
             {
-                return "the Docker socket proxy does not let CashPilot delete images".to_owned();
+                return "the Docker socket proxy does not let CashPilotClub delete images"
+                    .to_owned();
             }
             let text = match &err {
                 DockerError::Api { message, .. } => message.as_str(),
@@ -2505,13 +2610,13 @@ async fn remove_old_image(state: &WorkerState, image_id: &str) -> String {
 }
 
 /// Build the Docker Engine `POST /containers/create` JSON payload matching 3.x `deploy_raw`
-/// (`oracle/app/orchestrator.py:1926-1986`).
+/// (`app/orchestrator.py`).
 #[allow(clippy::too_many_arguments)]
 pub fn build_create_payload(
     image: &str,
     name: &str,
     env: &BTreeMap<String, String>,
-    ports: &BTreeMap<String, PortSpec>,
+    ports: &BTreeMap<String, Vec<PortSpec>>,
     volumes: &[(String, String, String)],
     network_mode: Option<&str>,
     network: Option<&str>,
@@ -2614,18 +2719,21 @@ pub fn build_create_payload(
     let mut exposed_ports = Map::new();
     let mut port_bindings = Map::new();
     if !ports.is_empty() && network_mode != Some("host") {
-        for (cport, binding) in ports {
+        for (cport, bindings) in ports {
             let key = if cport.contains('/') {
                 cport.clone()
             } else {
                 format!("{cport}/tcp")
             };
             exposed_ports.insert(key.clone(), json!({}));
-            let entry = match binding {
-                PortSpec::Port(p) => json!([{"HostIp": "", "HostPort": p.to_string()}]),
-                PortSpec::HostPort(ip, p) => json!([{"HostIp": ip, "HostPort": p.to_string()}]),
-            };
-            port_bindings.insert(key, entry);
+            let entries: Vec<Value> = bindings
+                .iter()
+                .map(|binding| match binding {
+                    PortSpec::Port(p) => json!({"HostIp": "", "HostPort": p.to_string()}),
+                    PortSpec::HostPort(ip, p) => json!({"HostIp": ip, "HostPort": p.to_string()}),
+                })
+                .collect();
+            port_bindings.insert(key, Value::Array(entries));
         }
         host_config.insert("PortBindings".into(), Value::Object(port_bindings));
     }
@@ -3029,14 +3137,18 @@ async fn deploy_raw(
     };
     let eff_command: Option<Vec<String>> = match &secrets_plan {
         Some(sp) => Some(sp.command.clone()),
-        None => spec
-            .command
-            .as_deref()
-            .filter(|c| !c.is_empty())
-            .map(|cmd| {
-                secret_env::shlex_split(cmd)
-                    .unwrap_or_else(|| cmd.split_whitespace().map(ToOwned::to_owned).collect())
-            }),
+        None => match spec.command.as_deref().filter(|c| !c.is_empty()) {
+            Some(cmd) => match secret_env::shlex_split(cmd) {
+                Some(tokens) => Some(tokens),
+                None => {
+                    return Err(DeployError::Runtime {
+                        status: StatusCode::BAD_REQUEST,
+                        message: "Command has an unclosed quote or trailing escape.".to_owned(),
+                    });
+                }
+            },
+            None => None,
+        },
     };
     let use_init = catalog_init(state, slug)
         && !brings_own_init(

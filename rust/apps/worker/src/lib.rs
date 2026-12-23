@@ -532,6 +532,7 @@ pub async fn bind(
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
+        state.container_runtime_overrides_raw = raw_ov.to_owned();
         for pair in raw_ov.split(',') {
             if let Some((k, v)) = pair.split_once('=') {
                 let k = k.trim();
