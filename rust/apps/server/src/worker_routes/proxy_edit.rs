@@ -153,7 +153,12 @@ fn define(old: &Value, body: &Value, lang: &str) -> Result<Value, ApiError> {
     }
     out["rotating"] = json!(truth(field("rotating")));
     let cap = field("cap_gb");
-    out["cap_gb"] = if truth(cap) && cap != "0" {
+    let cap_off = match cap {
+        Value::Null => true,
+        Value::String(s) => s.is_empty() || s == "0",
+        v => crate::s6a_support::py_is_zero(v),
+    };
+    out["cap_gb"] = if !cap_off {
         let gb =
             crate::s6a_support::py_float(cap).ok_or_else(|| bad("traffic_cap_number_gb_empty"))?;
         if !(0.001..=1_000_000.).contains(&gb) {
@@ -174,7 +179,12 @@ fn define(old: &Value, body: &Value, lang: &str) -> Result<Value, ApiError> {
     }
     out["cap_threshold_pct"] = json!(pct);
     let day = field("reset_day");
-    out["reset_day"] = if truth(day) && day != "0" {
+    let day_off = match day {
+        Value::Null => true,
+        Value::String(s) => s.is_empty() || s == "0",
+        v => crate::s6a_support::py_is_zero(v),
+    };
+    out["reset_day"] = if !day_off {
         let n = number(day).ok_or_else(|| bad("reset_day_day_month"))?;
         if !(1..=28).contains(&n) {
             return Err(bad("reset_day_must_between_1"));

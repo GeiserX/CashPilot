@@ -274,7 +274,16 @@ pub(crate) fn model(bytes: &Bytes, required: bool, fields: &[Field]) -> Result<V
                 if let Some(n) = v
                     .as_i64()
                     .or_else(|| v.as_bool().map(i64::from))
-                    .or_else(|| v.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64))
+                    .or_else(|| {
+                        v.as_f64()
+                            .filter(|f| {
+                                f.is_finite()
+                                    && f.fract() == 0.0
+                                    && *f >= -9_223_372_036_854_775_808.0
+                                    && *f < 9_223_372_036_854_775_808.0
+                            })
+                            .map(|f| f as i64)
+                    })
                 {
                     body[k] = json!(n)
                 } else if let Some(s) = v.as_str() {
@@ -291,12 +300,23 @@ pub(crate) fn model(bytes: &Bytes, required: bool, fields: &[Field]) -> Result<V
                         }
                     }
                 } else if v.is_number() {
-                    push(
-                        "int_from_float",
-                        json!(["body", k]),
-                        "Input should be a valid integer, got a number with a fractional part",
-                        v,
-                    )
+                    if v.as_u64().is_some()
+                        || v.as_f64().is_some_and(|f| f.is_finite() && f.fract() == 0.0)
+                    {
+                        push(
+                            "int_parsing_size",
+                            json!(["body", k]),
+                            "Unable to parse input string as an integer, exceeded maximum size",
+                            v,
+                        )
+                    } else {
+                        push(
+                            "int_from_float",
+                            json!(["body", k]),
+                            "Input should be a valid integer, got a number with a fractional part",
+                            v,
+                        )
+                    }
                 } else {
                     push(
                         "int_type",

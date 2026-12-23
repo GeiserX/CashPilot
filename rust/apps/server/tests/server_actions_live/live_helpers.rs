@@ -875,6 +875,98 @@ async fn action_and_compose_query_and_path_validation_matches_3x() {
             "invalid delete_volumes={raw} must never reach the worker"
         );
     }
+
+    // Repeated delete_volumes keys: last value wins, and a trailing invalid value fails 422.
+    let (st, body) = call(
+        &env,
+        Method::DELETE,
+        "/api/services/honeygain?worker_id=1&delete_volumes=true&delete_volumes=false",
+        Value::Null,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "true then false: {body}");
+    assert!(
+        !st_worker
+            .lock()
+            .unwrap()
+            .last_query
+            .clone()
+            .unwrap_or_default()
+            .contains("\"delete_volumes\": \"true\"")
+    );
+
+    let (st, body) = call(
+        &env,
+        Method::DELETE,
+        "/api/services/honeygain?worker_id=1&delete_volumes=false&delete_volumes=true",
+        Value::Null,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "false then true: {body}");
+    assert!(
+        st_worker
+            .lock()
+            .unwrap()
+            .last_query
+            .clone()
+            .unwrap_or_default()
+            .contains("\"delete_volumes\": \"true\"")
+    );
+
+    st_worker.lock().unwrap().last_path = None;
+    let (st, body) = call(
+        &env,
+        Method::DELETE,
+        "/api/services/honeygain?worker_id=1&delete_volumes=true&delete_volumes=maybe",
+        Value::Null,
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "true then maybe: {body}");
+    assert_eq!(body["detail"][0]["type"], "bool_parsing");
+    assert!(st_worker.lock().unwrap().last_path.is_none());
+
+    // Invalid allow_delete_critical and only_if_restore_unfinished return 422 bool_parsing.
+    for flag in ["allow_delete_critical", "only_if_restore_unfinished"] {
+        st_worker.lock().unwrap().last_path = None;
+        let path = format!("/api/services/honeygain?worker_id=1&{flag}=maybe");
+        let (st, body) = call(&env, Method::DELETE, &path, Value::Null).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{flag}: {body}");
+        assert_eq!(body["detail"][0]["type"], "bool_parsing");
+        assert_eq!(body["detail"][0]["loc"], json!(["query", flag]));
+        assert!(st_worker.lock().unwrap().last_path.is_none());
+    }
+
+    // Legacy /api/remove/{slug} accepts 3.x bool spellings and rejects invalid ones (keeping input).
+    let (st, body) = call(
+        &env,
+        Method::DELETE,
+        "/api/remove/honeygain?worker_id=1&delete_volumes=True",
+        Value::Null,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "/api/remove True: {body}");
+    assert!(
+        st_worker
+            .lock()
+            .unwrap()
+            .last_query
+            .clone()
+            .unwrap_or_default()
+            .contains("\"delete_volumes\": \"true\"")
+    );
+
+    st_worker.lock().unwrap().last_path = None;
+    let (st, body) = call(
+        &env,
+        Method::DELETE,
+        "/api/remove/honeygain?worker_id=1&delete_volumes=maybe",
+        Value::Null,
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "/api/remove maybe: {body}");
+    assert_eq!(body["detail"][0]["type"], "bool_parsing");
+    assert_eq!(body["detail"][0]["input"], "maybe");
+    assert!(st_worker.lock().unwrap().last_path.is_none());
 }
 
 #[tokio::test]
