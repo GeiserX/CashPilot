@@ -70,6 +70,8 @@ const BRIDGE_INTERFACE: &str = "cp-isolated";
 struct InsightsState {
     store: Arc<ServerStore>,
     rates: LiveRates,
+    /// Wired for the carried `GET /api/fleet/economics` earnings-attribution port.
+    #[allow(dead_code)]
     network_stats: Option<cashpilot_server_jobs::NetworkStatsState>,
     fixed_now: Option<DateTime<Utc>>,
 }
@@ -534,7 +536,6 @@ async fn get_fleet_economics(State(state): State<InsightsState>) -> Response {
             )),
         );
     }
-    let _ = &state.network_stats;
     (StatusCode::OK, Json(summary)).into_response()
 }
 

@@ -544,6 +544,34 @@ impl FleetHealthState {
             .collect();
     }
 
+    /// Atomically filter out collector/notice entries for logins cleared since `read_gen`
+    /// and update the live bell list under the same mutex as `bump_login_clear`.
+    pub fn set_collector_alerts_unless_cleared(
+        &self,
+        read_gen: &BTreeMap<String, u64>,
+        alerts: Vec<LiveBellEntry>,
+        _catalog: &Catalog,
+    ) {
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let disabled = g.account_disabled.clone();
+        g.collector_alerts = alerts
+            .into_iter()
+            .filter(|a| {
+                if !matches!(a.kind.as_str(), "collector" | "notice" | "flatline" | "") {
+                    return false;
+                }
+                if matches!(a.kind.as_str(), "collector" | "notice" | "") {
+                    let prev = read_gen.get(&a.platform).copied().unwrap_or(0);
+                    let cur = g.login_clears.get(&a.platform).copied().unwrap_or(0);
+                    if cur != prev {
+                        return false;
+                    }
+                }
+                !(disabled.contains_key(&a.platform) && matches!(a.kind.as_str(), "collector" | ""))
+            })
+            .collect();
+    }
+
     /// Mark that a collection run has finished (success or failure) (`app/main.py:3020-3026`).
     pub fn mark_collection_finished(&self) {
         if let Ok(mut g) = self.inner.lock() {

@@ -1740,17 +1740,13 @@ async fn run_collect_inner(
         if !jobs_c.fleet.is_current_collection_run(run_id) {
             return;
         }
-        // Strip collector/notice entries for any login cleared during this run (`app/main.py:2971-2975`).
-        alerts.retain(|a| {
-            matches!(a.kind.as_str(), "collector" | "notice")
-                && !jobs_c
-                    .fleet
-                    .login_cleared_since(&read_gen_post, &a.platform)
-        });
+        // Atomically strip collector/notice entries for any login cleared during this run
+        // and publish the live collector, notice, and flatline entries (`app/main.py:2971-2975`).
+        alerts.retain(|a| matches!(a.kind.as_str(), "collector" | "notice"));
         alerts.extend(flatline_entries);
         jobs_c
             .fleet
-            .set_collector_alerts_with_disabled(alerts, &jobs_c.catalog);
+            .set_collector_alerts_unless_cleared(&read_gen_post, alerts, &jobs_c.catalog);
     })
     .await
     .map_err(|e| {
