@@ -147,7 +147,7 @@ async fn get_json_object(
         })?;
     if resp.status != 200 {
         let _ = translate(locale, "err.network_stats.unexpected_status", &[]);
-        return Err(ReadError::Value("ValueError"));
+        return Err(ReadError::Http("HTTPStatusError"));
     }
     let parsed: Value = serde_json::from_slice(&resp.body).map_err(|_| {
         let _ = translate(locale, "err.network_stats.expected_json_object", &[]);
@@ -193,7 +193,7 @@ async fn read_bitcoin_stats(
         let _ = translate(locale, "err.network_stats.no_difficulty_reward_answer", &[]);
         return Err(ReadError::Value("ValueError"));
     };
-    let blocks = (end - start + 1) as f64;
+    let blocks = (i128::from(end) - i128::from(start) + 1) as f64;
     Ok((difficulty, total_sats / blocks / 1e8))
 }
 

@@ -71,7 +71,6 @@ struct InsightsState {
     store: Arc<ServerStore>,
     rates: LiveRates,
     network_stats: Option<cashpilot_server_jobs::NetworkStatsState>,
-    client: cashpilot_collectors_live::HttpClient,
     fixed_now: Option<DateTime<Utc>>,
 }
 
@@ -535,16 +534,7 @@ async fn get_fleet_economics(State(state): State<InsightsState>) -> Response {
             )),
         );
     }
-    if let Some(ns) = &state.network_stats {
-        let pool_hashrate = ns.pool_hashrate_json();
-        if let Some(obj) = summary.as_object_mut() {
-            obj.insert("pool_hashrate".to_owned(), pool_hashrate.clone());
-            if pool_hashrate.as_object().is_some_and(|m| !m.is_empty()) {
-                let stats = ns.bitcoin(&state.client, "en").await;
-                obj.insert("network_stats".to_owned(), stats);
-            }
-        }
-    }
+    let _ = &state.network_stats;
     (StatusCode::OK, Json(summary)).into_response()
 }
 
@@ -1107,7 +1097,6 @@ pub fn routes_with_network_stats(
             store,
             rates,
             network_stats,
-            client: cashpilot_collectors_live::HttpClient::default(),
             fixed_now,
         })
 }

@@ -63,7 +63,7 @@ fn from_units(units: u128, places: u8) -> f64 {
         .expect("unsigned decimal units")
 }
 
-fn stale(input: &Input, last_share: f64) -> bool {
+fn stale_hours(input: &Input, last_share: f64) -> Option<i64> {
     let now = input.now_unix.map_or_else(
         || {
             SystemTime::now()
@@ -73,7 +73,8 @@ fn stale(input: &Input, last_share: f64) -> bool {
         },
         |now| now as f64,
     );
-    last_share > 0.0 && now - last_share > 3600.0
+    let age = now - last_share;
+    (last_share > 0.0 && age > 3600.0).then_some((age / 3600.0).floor() as i64)
 }
 
 fn two_miners(input: &Input, address: &str) -> Output {
@@ -111,8 +112,11 @@ fn two_miners(input: &Input, address: &str) -> Output {
             "2Miners did not return a valid unpaid balance or share time.",
         );
     };
+    let warning_message = stale_hours(input, last_share as f64)
+        .map(|h| format!("2Miners has had no shares from this address for {h} h."));
     Output {
-        warning: stale(input, last_share as f64),
+        warning: warning_message.is_some(),
+        warning_message,
         ..Output::reading(from_units(balance.into(), 9))
     }
 }
@@ -157,8 +161,12 @@ fn hero_miners(input: &Input, address: &str) -> Output {
             "HeroMiners did not return a valid unpaid balance.",
         );
     };
+    let warning_message = hero_units(&stats["lastShare"])
+        .and_then(|t| stale_hours(input, t as f64))
+        .map(|h| format!("HeroMiners has had no shares from this address for {h} h."));
     Output {
-        warning: hero_units(&stats["lastShare"]).is_some_and(|t| stale(input, t as f64)),
+        warning: warning_message.is_some(),
+        warning_message,
         ..Output::reading(from_units(balance, 8))
     }
 }
@@ -307,8 +315,11 @@ fn support_xmr(input: &Input, address: &str) -> Output {
     if due == 0 && paid == 0 && last_hash == 0 && total == 0 {
         return Output::unknown();
     }
+    let warning_message = stale_hours(input, last_hash as f64)
+        .map(|h| format!("SupportXMR has had no shares from this address for {h} h."));
     Output {
-        warning: stale(input, last_hash as f64),
+        warning: warning_message.is_some(),
+        warning_message,
         ..Output::reading(from_units(due.into(), 12))
     }
 }
@@ -383,16 +394,25 @@ fn unmineable(input: &Input, address: &str) -> Output {
         );
     };
     let flags = &data["err_flags"];
+    let raised: Vec<&str> = [
+        ("payment_error", "a payment error"),
+        ("missing_memo", "a missing memo"),
+        ("not_activated", "an address that is not activated"),
+        ("restricted", "a restricted address"),
+    ]
+    .into_iter()
+    .filter_map(|(key, desc)| (flags[key].as_bool() == Some(true)).then_some(desc))
+    .collect();
+    let warning_message = (!raised.is_empty()).then(|| {
+        format!(
+            "unMineable reports {} for this address.",
+            raised.join(" and ")
+        )
+    });
     Output {
         payout_threshold: Some(threshold),
-        warning: [
-            "payment_error",
-            "missing_memo",
-            "not_activated",
-            "restricted",
-        ]
-        .into_iter()
-        .any(|key| flags[key].as_bool() == Some(true)),
+        warning: warning_message.is_some(),
+        warning_message,
         ..Output::reading(balance)
     }
 }
@@ -409,5 +429,108 @@ mod tests {
         for value in ["-0", "-0.00E-400", "1e-400"] {
             assert_eq!(nonnegative_decimal(&Value::from(value)), Some(0.0));
         }
+    }
+
+    #[test]
+    fn pool_warnings_carry_3x_messages() {
+        use crate::{Context, Input, Response};
+        use serde_json::json;
+
+        let make_resp = |path: &str, body: Value| Response {
+            method: "GET".to_owned(),
+            path_suffix: path.to_owned(),
+            status: 200,
+            json: body,
+            text: None,
+            final_path: None,
+        };
+
+        // 2Miners stale share (3 hours old)
+        let addr_2m = "0x1234567890abcdef1234567890abcdef12345678";
+        let out_2m = parse(
+            "2miners-etc",
+            &Input::new(
+                json!({"address": addr_2m}),
+                Some(1000 + 3 * 3600 + 50),
+                Context::default(),
+                vec![make_resp(
+                    &format!("/api/accounts/{addr_2m}"),
+                    json!({"stats": {"balance": 1_000_000_000u64, "lastShare": 1000u64}}),
+                )],
+            ),
+        );
+        assert!(out_2m.warning);
+        assert_eq!(
+            out_2m.warning_message.as_deref(),
+            Some("2Miners has had no shares from this address for 3 h.")
+        );
+
+        // HeroMiners stale share (2 hours old)
+        let addr_hm = format!("kaspa:{}", "q".repeat(61));
+        let out_hm = parse(
+            "herominers-kas",
+            &Input::new(
+                json!({"address": addr_hm}),
+                Some(1000 + 2 * 3600 + 10),
+                Context::default(),
+                vec![make_resp(
+                    "/api/stats_address",
+                    json!({"stats": {"balance": "100000000", "lastShare": "1000"}}),
+                )],
+            ),
+        );
+        assert!(out_hm.warning);
+        assert_eq!(
+            out_hm.warning_message.as_deref(),
+            Some("HeroMiners has had no shares from this address for 2 h.")
+        );
+
+        // SupportXMR stale share (4 hours old)
+        let addr_xmr = format!("4{}", "A".repeat(94));
+        let out_xmr = parse(
+            "supportxmr",
+            &Input::new(
+                json!({"address": addr_xmr}),
+                Some(1000 + 4 * 3600 + 5),
+                Context::default(),
+                vec![make_resp(
+                    &format!("/api/miner/{addr_xmr}/stats"),
+                    json!({"amtDue": 1000, "amtPaid": 0, "lastHash": 1000, "totalHashes": 10}),
+                )],
+            ),
+        );
+        assert!(out_xmr.warning);
+        assert_eq!(
+            out_xmr.warning_message.as_deref(),
+            Some("SupportXMR has had no shares from this address for 4 h.")
+        );
+
+        // unMineable err_flags
+        let addr_um = "A".repeat(32);
+        let out_um = parse(
+            "unmineable",
+            &Input::new(
+                json!({"address": addr_um, "coin": "DOGE"}),
+                None,
+                Context::default(),
+                vec![make_resp(
+                    &format!("/v4/address/{addr_um}"),
+                    json!({
+                        "success": true,
+                        "data": {
+                            "fresh": false,
+                            "balance": "12.5",
+                            "payment_threshold": "30",
+                            "err_flags": {"payment_error": true, "restricted": true}
+                        }
+                    }),
+                )],
+            ),
+        );
+        assert!(out_um.warning);
+        assert_eq!(
+            out_um.warning_message.as_deref(),
+            Some("unMineable reports a payment error and a restricted address for this address.")
+        );
     }
 }

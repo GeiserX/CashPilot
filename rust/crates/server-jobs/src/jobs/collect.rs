@@ -461,8 +461,12 @@ async fn build_node_context(jobs: &ServerJobs, slug: &str, ctx: &mut Context) {
                     identities_to_record.push((node_id.clone(), instance));
                 }
 
-                let balance = obj.get("balance").and_then(Value::as_f64);
-                let lifetime = obj.get("lifetime").and_then(Value::as_f64);
+                let json_f64 = |v: &Value| -> Option<f64> {
+                    v.as_f64()
+                        .or_else(|| v.as_str().and_then(|s| s.trim().parse::<f64>().ok()))
+                };
+                let balance = obj.get("balance").and_then(json_f64);
+                let lifetime = obj.get("lifetime").and_then(json_f64);
                 let (Some(balance), Some(lifetime)) = (balance, lifetime) else {
                     continue;
                 };
@@ -492,8 +496,8 @@ async fn build_node_context(jobs: &ServerJobs, slug: &str, ctx: &mut Context) {
                     reading["worker_id"] = json!(wid);
                 }
                 if let (Some(net), Some(fees)) = (
-                    obj.get("settled_net").and_then(Value::as_f64),
-                    obj.get("settled_fees").and_then(Value::as_f64),
+                    obj.get("settled_net").and_then(json_f64),
+                    obj.get("settled_fees").and_then(json_f64),
                 ) && net.is_finite()
                     && fees.is_finite()
                     && net >= 0.0
@@ -777,6 +781,16 @@ impl<T> Drop for AbortOnDrop<T> {
     }
 }
 
+struct AbortNamedOnDrop<T>(Vec<(String, tokio::task::JoinHandle<T>)>);
+
+impl<T> Drop for AbortNamedOnDrop<T> {
+    fn drop(&mut self) {
+        for (_, h) in &self.0 {
+            h.abort();
+        }
+    }
+}
+
 struct CollectedItem {
     slug: String,
     output: Output,
@@ -936,8 +950,10 @@ async fn run_collect_inner(
                 let previous_balance = jobs_c
                     .store
                     .get_latest_balance(slug, None, None, stream_id)
-                    .ok()
-                    .flatten();
+                    .map_err(|_| {
+                        eprintln!("Could not read latest balance for {slug}");
+                        configured
+                    })?;
 
                 let mut device_ids = BTreeSet::new();
                 if let Some(id_env) = device_link_id_env(&jobs_c.catalog, slug) {
@@ -975,15 +991,16 @@ async fn run_collect_inner(
 
     // 3. Bounded concurrent execution (semaphore of 8, `app/main.py:169, 1948-1978`).
     let sem = Arc::new(Semaphore::new(COLLECTION_CONCURRENCY));
-    let mut handles = AbortOnDrop(Vec::with_capacity(slugs.len()));
+    let mut handles = AbortNamedOnDrop(Vec::with_capacity(slugs.len()));
     for slug in &slugs {
         let sem = sem.clone();
+        let slug_key = slug.clone();
         let slug = slug.clone();
         let config_c = config.clone();
         let ctx = contexts.remove(&slug).unwrap_or_default();
         let client = jobs.client.clone();
         let overrides = jobs.overrides.clone();
-        handles.0.push(tokio::spawn(async move {
+        let handle = tokio::spawn(async move {
             let _permit = sem.acquire_owned().await.ok();
             let now_unix = Some(Utc::now().timestamp());
             let output = collect_one(&slug, &config_c, ctx, now_unix, &client, &overrides).await;
@@ -995,15 +1012,27 @@ async fn run_collect_inner(
                 observed_at,
                 observed_on,
             }
-        }));
+        });
+        handles.0.push((slug_key, handle));
     }
 
     let mut collected = Vec::with_capacity(handles.0.len());
-    for handle in handles.0.drain(..) {
+    for (slug, handle) in handles.0.drain(..) {
         match handle.await {
             Ok(item) => collected.push(item),
+            Err(join_err) if join_err.is_panic() => {
+                eprintln!("Collector {slug} panicked");
+                let observed_at = Utc::now();
+                let observed_on = observed_at.format("%Y-%m-%d").to_string();
+                collected.push(CollectedItem {
+                    slug,
+                    output: Output::unclassified("collector panicked"),
+                    observed_at,
+                    observed_on,
+                });
+            }
             Err(_) => {
-                // Task panicked or cancelled.
+                return Ok(CollectInnerResult::Superseded);
             }
         }
     }
@@ -1135,7 +1164,7 @@ async fn run_collect_inner(
                             ErrorKind::Auth => Some("auth"),
                             ErrorKind::Transient => Some("transient"),
                             ErrorKind::Shape => Some("shape"),
-                            ErrorKind::Unread => None,
+                            ErrorKind::Unread => Some("unread"),
                         });
                         let says_disabled = is_account_disabled_error(&safe_error);
                         if says_disabled {
@@ -1206,43 +1235,48 @@ async fn run_collect_inner(
                             match jobs_c.store.record_node_figures(&slug, nodes, currency) {
                                 Ok(totals) => (totals.balance, Some(totals.earned), None),
                                 Err(_) => {
-                                    keep_unverified_alerts(&slug, &mut alerts);
-                                    continue;
+                                    eprintln!("Could not record node figures for {slug}");
+                                    return Err(configured);
                                 }
                             }
                         } else {
-                            let prev = jobs_c
-                                .store
-                                .get_latest_balance(
-                                    &slug,
-                                    Some(currency),
-                                    payout_key.as_deref(),
-                                    stream,
-                                )
-                                .ok()
-                                .flatten();
+                            let prev = match jobs_c.store.get_latest_balance(
+                                &slug,
+                                Some(currency),
+                                payout_key.as_deref(),
+                                stream,
+                            ) {
+                                Ok(v) => v,
+                                Err(_) => {
+                                    eprintln!("Could not read latest balance for {slug}");
+                                    return Err(configured);
+                                }
+                            };
                             let Some(bal) = out.balance else {
                                 continue;
                             };
                             (bal, None, prev)
                         };
 
-                        let accepted = jobs_c
-                            .store
-                            .save_earning(&NewEarning {
-                                platform: &slug,
-                                balance,
-                                currency,
-                                date: &observed_on,
-                                fx_rate_usd,
-                                source: "server",
-                                earned,
-                                payout_address: out.payout_address.as_deref(),
-                                account_id: stream,
-                                collector: stream.is_some(),
-                                account,
-                            })
-                            .unwrap_or(false);
+                        let accepted = match jobs_c.store.save_earning(&NewEarning {
+                            platform: &slug,
+                            balance,
+                            currency,
+                            date: &observed_on,
+                            fx_rate_usd,
+                            source: "server",
+                            earned,
+                            payout_address: out.payout_address.as_deref(),
+                            account_id: stream,
+                            collector: stream.is_some(),
+                            account,
+                        }) {
+                            Ok(v) => v,
+                            Err(_) => {
+                                eprintln!("Could not save earning for {slug}");
+                                return Err(configured);
+                            }
+                        };
                         if !accepted {
                             keep_unverified_alerts(&slug, &mut alerts);
                             continue;

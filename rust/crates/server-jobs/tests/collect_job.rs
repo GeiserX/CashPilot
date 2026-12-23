@@ -1546,3 +1546,113 @@ async fn device_link_substitutes_placeholder_and_localizes_steps() {
         "expected Spanish localized steps, got: {steps}"
     );
 }
+
+#[tokio::test]
+async fn db_error_fails_run_unread_category_and_long_flatline_preserved_and_network_stats_errors() {
+    // 1. DB error during save_earning fails the collection run instead of silently skipping.
+    let (_dir, store) = open_temp_store();
+    let tm_router = Router::new().route(
+        "/api/app_user/get_balance",
+        get(|| async { Json(json!({"data": {"balance": 5.0}})) }),
+    );
+    let tm_base = spawn_http(tm_router).await;
+    store
+        .save_deployment("traffmonetizer", "", "external")
+        .unwrap();
+    store.set_config("traffmonetizer_token", "tok-err").unwrap();
+    store
+        .with_connection(|c| c.execute("DROP TABLE earnings", []))
+        .unwrap();
+    let jobs = make_jobs(
+        store.clone(),
+        HttpClient::default().with_retry_backoff(Duration::ZERO),
+        EndpointOverrides::new().with_base("traffmonetizer", &tm_base),
+        None,
+    );
+    let out = run_collect(&jobs, None).await;
+    assert_eq!(out, Outcome::Failed);
+    assert!(
+        jobs.fleet
+            .collector_alerts_snapshot()
+            .iter()
+            .any(|a| a.platform == "collection" && a.error.contains("Collection run failed"))
+    );
+
+    // 2. NotificationStore preserves "unread" category and does not truncate >400-char flatline text.
+    let (_dir2, store2) = open_temp_store();
+    let long_flatline = "a".repeat(460);
+    let masks = cashpilot_notifications::DeviceMasks::from_catalog(std::iter::empty(), None);
+    let now = chrono::Utc::now();
+    store2
+        .with_connection_mut(|c| {
+            let mut ns = cashpilot_notification_store::Store::new(c, &masks)?;
+            let mut a1 = cashpilot_notification_store::Alert::new("collector", "myst", "not read");
+            a1.category = Some("unread");
+            ns.record_alert(&a1, now)?;
+            let a2 =
+                cashpilot_notification_store::Alert::new("flatline", "earnapp", &long_flatline);
+            ns.record_alert(&a2, now)?;
+            Ok::<(), cashpilot_notification_store::Error>(())
+        })
+        .unwrap();
+    let cat: Option<String> = store2
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT category FROM alerts WHERE kind = 'collector' AND subject = 'myst'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(cat.as_deref(), Some("unread"));
+    let stored_flat: String = store2
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT message FROM alerts WHERE kind = 'flatline' AND subject = 'earnapp'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(stored_flat.len(), 460);
+
+    // 3. NetworkStatsState reports HTTPStatusError on HTTP 500 and handles i64::MIN..i64::MAX without overflow.
+    let ns = cashpilot_server_jobs::NetworkStatsState::new();
+    let err_router = Router::new().route(
+        "/v1/mining/hashrate/3d",
+        get(|| async { (StatusCode::INTERNAL_SERVER_ERROR, "boom") }),
+    );
+    let err_base = spawn_http(err_router).await;
+    ns.set_endpoint_override(Some(err_base));
+    let client = HttpClient::default().with_retry_backoff(Duration::ZERO);
+    let res500 = ns.bitcoin(&client, "en").await;
+    assert_eq!(res500["state"], json!("unreachable"));
+    assert!(
+        res500["detail"]
+            .as_str()
+            .unwrap_or("")
+            .contains("HTTPStatusError"),
+        "expected HTTPStatusError in detail, got {res500}"
+    );
+
+    ns.reset_state();
+    let big_router = Router::new()
+        .route(
+            "/v1/mining/hashrate/3d",
+            get(|| async { Json(json!({"currentDifficulty": 100.0})) }),
+        )
+        .route(
+            "/v1/mining/reward-stats/144",
+            get(|| async {
+                Json(json!({
+                    "totalReward": 1_000_000_000.0,
+                    "startBlock": i64::MIN,
+                    "endBlock": i64::MAX
+                }))
+            }),
+        );
+    let big_base = spawn_http(big_router).await;
+    ns.set_endpoint_override(Some(big_base));
+    let res_big = ns.bitcoin(&client, "en").await;
+    assert_eq!(res_big["state"], json!("known"));
+}

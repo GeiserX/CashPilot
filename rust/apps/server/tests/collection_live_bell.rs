@@ -258,12 +258,15 @@ async fn fleet_economics_includes_live_pool_hashrate_and_network_stats() {
             .unwrap(),
     )
     .unwrap();
-    assert_eq!(
-        body["pool_hashrate"]["ocean"]["hashrate_hs"],
-        json!(2_000_000_000_000.0)
-    );
-    assert_eq!(body["network_stats"]["state"], json!("known"));
-    assert_eq!(body["network_stats"]["reward_blocks"], json!(144));
+    // GET /api/fleet/economics preserves the 3.x top-level shape without extra keys.
+    assert!(body.get("pool_hashrate").is_none());
+    assert!(body.get("network_stats").is_none());
+
+    // NetworkStatsState still computes and caches live Bitcoin network stats directly.
+    let client = cashpilot_collectors_live::HttpClient::default();
+    let stats = jobs.network_stats.bitcoin(&client, "en").await;
+    assert_eq!(stats["state"], json!("known"));
+    assert_eq!(stats["reward_blocks"], json!(144));
 }
 
 #[tokio::test]
