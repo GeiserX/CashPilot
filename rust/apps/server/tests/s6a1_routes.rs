@@ -1334,7 +1334,10 @@ async fn restore_upload_stalled_stream_returns_408_and_frees_slot() {
     // Advance past the 60 s per-chunk idle deadline: all four stalled uploads end with 408.
     tokio::time::advance(std::time::Duration::from_secs(60)).await;
     for task in tasks {
-        let resp = task.await.unwrap();
+        let resp = tokio::time::timeout(std::time::Duration::from_secs(5), task)
+            .await
+            .expect("stalled restore upload did not time out with 408")
+            .unwrap();
         assert_eq!(resp.status(), StatusCode::REQUEST_TIMEOUT);
     }
     drop(senders);
