@@ -723,7 +723,7 @@ async fn api_runtimes(State(state): State<Arc<WorkerState>>) -> Response {
 }
 
 /// `version.current()`: `CASHPILOT_VERSION`, or `dev`.
-fn release_current() -> String {
+pub(crate) fn release_current() -> String {
     std::env::var("CASHPILOT_VERSION")
         .ok()
         .map(|v| v.trim().to_owned())

@@ -4,26 +4,36 @@
 //! loop with clean shutdown and panic isolation so a failure or panic in one
 //! round never kills a loop.
 //!
-//! Deliberately NOT started in PR 1:
-//! - Fence loop (`_fence_loop`): no LAN fence backend is ported yet (PR 3).
-//!   Never reports a fence as active or confirmed when nothing checked it.
-//! - Activity loop (`_activity_loop`): deferred to a later PR.
-//! - Miner loop (`_miner_loop`): deferred to a later PR.
+//! Not started yet (deferred until their backing operations are implemented):
+//! - Fence loop (`_fence_loop`): no LAN fence backend is available yet; never
+//!   reports a fence as active or confirmed when nothing checked it.
+//! - Activity loop (`_activity_loop`): activity probe is not yet implemented.
+//! - Miner loop (`_miner_loop`): miner reader is not yet implemented.
 
-use std::{io::Write, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    io::Write,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use cashpilot_health::HeartbeatError;
 use cashpilot_worker_runtime::MANAGED_LABEL;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::{
-    guards::{self, is_proxied},
+    guards::{self, LABEL_ROLE, ROLE_TUNNEL},
     heartbeat::{self, HEARTBEAT_INTERVAL, HeartbeatOutcome},
-    state::WorkerState,
+    lifecycle,
+    state::{LABEL_SERVICE, WorkerState},
 };
 
 /// Interval between guard / Docker-observation passes (`lan_fence.GUARD_SECONDS`).
 pub const GUARD_INTERVAL: Duration = Duration::from_secs(30);
+/// Cooldown between retries of the same failed-start container (`orchestrator.START_RETRY_SECONDS`).
+pub const START_RETRY_SECONDS: Duration = Duration::from_secs(300);
+
+const LABEL_VERSION: &str = "cashpilot.version";
 
 /// Configuration for the worker's background loops.
 #[derive(Debug, Clone, Copy)]
@@ -52,15 +62,18 @@ pub struct LoopHandles {
 
 impl LoopHandles {
     /// Wait cleanly for all background loops to stop after `state.request_shutdown()`
-    /// has been called. Bounds the wait so a wedged I/O call cannot hang exit forever.
+    /// has been called. Any loop still running when `timeout` expires is aborted and
+    /// awaited so no slow loop is ever detached.
     pub async fn shutdown(mut self, timeout: Duration) {
-        let tasks = std::mem::take(&mut self.tasks);
-        let wait_all = async {
-            for handle in tasks {
+        let mut tasks = std::mem::take(&mut self.tasks);
+        let deadline = tokio::time::Instant::now() + timeout;
+        for handle in &mut tasks {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() || tokio::time::timeout(remaining, &mut *handle).await.is_err() {
+                handle.abort();
                 let _ = handle.await;
             }
-        };
-        let _ = tokio::time::timeout(timeout, wait_all).await;
+        }
     }
 }
 
@@ -72,7 +85,7 @@ impl Drop for LoopHandles {
     }
 }
 
-/// Spawn all honest background loops for this worker.
+/// Spawn all active background loops for this worker.
 pub fn spawn_background_loops(state: Arc<WorkerState>, config: LoopConfig) -> LoopHandles {
     let mut tasks = Vec::new();
 
@@ -108,10 +121,10 @@ pub fn spawn_background_loops(state: Arc<WorkerState>, config: LoopConfig) -> Lo
         );
     }
 
-    // Placeholders for later PRs (intentionally NOT started in PR 1):
-    // - fence loop (PR 3: LAN fence)
-    // - activity loop (later PR: activity.py)
-    // - miner loop (later PR: miner_read.py)
+    // Placeholders for loops not yet started:
+    // - fence loop (LAN fence reconcile)
+    // - activity loop (activity probe)
+    // - miner loop (miner reader)
 
     LoopHandles { tasks }
 }
@@ -142,12 +155,18 @@ impl<T> Drop for AbortOnDrop<T> {
     }
 }
 
-/// Run one heartbeat round inside an isolated task so a panic or error never kills the loop.
-async fn run_heartbeat_round_isolated(state: Arc<WorkerState>) -> Option<HeartbeatOutcome> {
+/// Run an arbitrary heartbeat round future inside an isolated task so a panic or error
+/// never kills the loop, recording the failure in `HealthTracker` on panic.
+pub async fn run_round_isolated<F, Fut>(
+    state: Arc<WorkerState>,
+    round: F,
+) -> Option<HeartbeatOutcome>
+where
+    F: FnOnce(Arc<WorkerState>) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = HeartbeatOutcome> + Send + 'static,
+{
     let state_for_round = state.clone();
-    let mut guard = AbortOnDrop(tokio::spawn(async move {
-        heartbeat::send_heartbeat(&state_for_round).await
-    }));
+    let mut guard = AbortOnDrop(tokio::spawn(async move { round(state_for_round).await }));
     match (&mut guard.0).await {
         Ok(outcome) => Some(outcome),
         Err(join_err) => {
@@ -173,10 +192,16 @@ pub async fn run_heartbeat_loop(state: Arc<WorkerState>, interval: Duration) {
         if *shutdown_rx.borrow() {
             break;
         }
-        let outcome = run_heartbeat_round_isolated(state.clone()).await;
+        let outcome = run_round_isolated(state.clone(), |s| async move {
+            heartbeat::send_heartbeat(&s).await
+        })
+        .await;
         if outcome == Some(HeartbeatOutcome::Enrolled) && !*shutdown_rx.borrow() {
             // Confirm the newly issued key at once rather than waiting a full interval.
-            let _ = run_heartbeat_round_isolated(state.clone()).await;
+            let _ = run_round_isolated(state.clone(), |s| async move {
+                heartbeat::send_heartbeat(&s).await
+            })
+            .await;
         }
         if sleep_or_shutdown(&mut shutdown_rx, interval).await {
             break;
@@ -184,19 +209,33 @@ pub async fn run_heartbeat_loop(state: Arc<WorkerState>, interval: Duration) {
     }
 }
 
-/// On a `CASHPILOT_PROXIED_ONLY` worker, stop any direct (non-proxied) managed earner
-/// running from this box's own IP (`app/orchestrator.py:hold_direct_earners`).
+/// Verify that a `container:<target>` network mode points to one of this worker's real
+/// tunnel sidecars (`app/route_gate.py:141-152`).
+async fn is_verified_tunnel(state: &WorkerState, target: &str) -> bool {
+    if target.is_empty() {
+        return false;
+    }
+    let Ok(tunnel) = state.docker.inspect_container(target).await else {
+        return false;
+    };
+    guards::label(&tunnel, MANAGED_LABEL) == Some("true")
+        && guards::label(&tunnel, LABEL_ROLE) == Some(ROLE_TUNNEL)
+        && guards::label(&tunnel, LABEL_VERSION).is_none()
+}
+
+/// On a `CASHPILOT_PROXIED_ONLY` worker, stop any managed earner running (or restarting)
+/// outside a verified tunnel (`app/orchestrator.py:hold_direct_earners` + `route_gate.py:141-152`).
 pub async fn hold_direct_earners(state: &WorkerState) -> Vec<String> {
     if !state.proxied_only {
         return Vec::new();
     }
     let filters = json!({
         "label": [format!("{MANAGED_LABEL}=true")],
-        "status": ["running"],
+        "status": ["running", "restarting"],
     });
     let res = state
         .docker
-        .list_containers_with_filters(false, Some(&filters))
+        .list_containers_with_filters(true, Some(&filters))
         .await;
     state.record_docker_result(&res);
     let Ok(containers) = res else {
@@ -204,7 +243,16 @@ pub async fn hold_direct_earners(state: &WorkerState) -> Vec<String> {
     };
     let mut stopped = Vec::new();
     for c in containers {
-        if is_proxied(&c) {
+        if guards::is_tunnel_sidecar(&c) {
+            continue;
+        }
+        let Some(slug) = guards::label(&c, LABEL_SERVICE).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let mode = guards::network_mode(&c);
+        if let Some(target) = mode.strip_prefix("container:")
+            && is_verified_tunnel(state, target).await
+        {
             continue;
         }
         let name = guards::name_of(&c);
@@ -212,11 +260,12 @@ pub async fn hold_direct_earners(state: &WorkerState) -> Vec<String> {
         if id.is_empty() {
             continue;
         }
+        let timeout = guards::stop_timeout(state, slug);
         let _ = writeln!(
             std::io::stderr(),
             "WARNING: Stopping {name}: CASHPILOT_PROXIED_ONLY is set, so direct earners are held"
         );
-        match state.docker.stop_container(id, Some(10)).await {
+        match state.docker.stop_container(id, Some(timeout)).await {
             Ok(()) => stopped.push(name),
             Err(err) => {
                 let _ = writeln!(std::io::stderr(), "WARNING: Could not stop {name}: {err}");
@@ -226,11 +275,105 @@ pub async fn hold_direct_earners(state: &WorkerState) -> Vec<String> {
     stopped
 }
 
+/// Start again every earner Docker should run (restart policy `unless-stopped` or `always`)
+/// but could not start (`State.Error` non-empty), going through the existing `lifecycle::start`
+/// path so fence-gated, routed, and unfinished-restore guards are honoured. One retry per
+/// container every `START_RETRY_SECONDS` (300 s) (`app/orchestrator.py:start_failed_starts`).
+pub async fn start_failed_starts(state: &Arc<WorkerState>) -> Vec<String> {
+    let filters = json!({
+        "label": [format!("{MANAGED_LABEL}=true")],
+        "status": ["exited"],
+    });
+    let res = state
+        .docker
+        .list_containers_with_filters(true, Some(&filters))
+        .await;
+    state.record_docker_result(&res);
+    let Ok(containers) = res else {
+        return Vec::new();
+    };
+    let mut started = Vec::new();
+    for c in containers {
+        let cid = guards::id_of(&c).to_owned();
+        if cid.is_empty() {
+            continue;
+        }
+        let Ok(inspected) = state.docker.inspect_container(&cid).await else {
+            continue;
+        };
+        let error = inspected
+            .pointer("/State/Error")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("");
+        let status = inspected.pointer("/State/Status").and_then(Value::as_str);
+        let policy = inspected
+            .pointer("/HostConfig/RestartPolicy/Name")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let Some(slug) = guards::label(&inspected, LABEL_SERVICE)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+        else {
+            continue;
+        };
+        if error.is_empty()
+            || !matches!(status, None | Some("exited"))
+            || !matches!(policy, "unless-stopped" | "always")
+            || guards::is_proxied(&inspected)
+        {
+            continue;
+        }
+        let now = Instant::now();
+        {
+            let mut retries = state
+                .start_retried_at
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if let Some(prev) = retries.get(&cid)
+                && now.duration_since(*prev) < START_RETRY_SECONDS
+            {
+                continue;
+            }
+            retries.insert(cid.clone(), now);
+        }
+        let name = guards::name_of(&inspected);
+        let instance = guards::instance_of(&inspected);
+        let mut params = HashMap::new();
+        params.insert("instance".to_owned(), instance.to_string());
+        let resp = lifecycle::start(state.clone(), slug, params).await;
+        if resp.status().is_success() {
+            started.push(name.clone());
+            let truncated: String = error.chars().take(300).collect();
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: Started {name} again: Docker could not start it ({truncated})"
+            );
+        } else {
+            let status_code = resp.status();
+            let _ = writeln!(
+                std::io::stderr(),
+                "INFO: Left {name} stopped, which Docker could not start (start returned HTTP {status_code})"
+            );
+        }
+    }
+    {
+        let now = Instant::now();
+        let mut retries = state
+            .start_retried_at
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        retries.retain(|_, at| now.duration_since(*at) < START_RETRY_SECONDS);
+    }
+    started
+}
+
 async fn run_guard_pass_isolated(state: Arc<WorkerState>) {
     let state_for_round = state.clone();
     let mut guard = AbortOnDrop(tokio::spawn(async move {
         state_for_round.observe_docker().await;
         let _ = hold_direct_earners(&state_for_round).await;
+        let _ = start_failed_starts(&state_for_round).await;
     }));
     match (&mut guard.0).await {
         Ok(()) => {}
@@ -245,8 +388,8 @@ async fn run_guard_pass_isolated(state: Arc<WorkerState>) {
 ///
 /// Always observes Docker immediately on entry so `/api/health` tracks outages even when
 /// no external request calls Docker. If Docker starts unreachable (monitor-only), polls
-/// until Docker answers, logs recovery, runs `hold_direct_earners`, and then continues as
-/// the periodic guard/observer loop.
+/// until Docker answers, logs recovery, runs `hold_direct_earners` and `start_failed_starts`,
+/// and then continues as the periodic guard/observer loop.
 pub async fn run_docker_guard_loop(
     state: Arc<WorkerState>,
     interval: Duration,

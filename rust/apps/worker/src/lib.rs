@@ -21,6 +21,7 @@ pub mod proxied_routes;
 pub mod read_routes;
 pub mod state;
 pub mod state_backup;
+pub mod status;
 pub mod step_up;
 pub mod tar;
 pub mod wallet_seed;
@@ -321,10 +322,7 @@ pub fn resolve_worker_auth(
         fleet_key,
         key_pending: false,
         worker_name: settings.name.clone(),
-        worker_url: settings
-            .worker_url
-            .clone()
-            .unwrap_or_else(|| format!("http://127.0.0.1:{DEFAULT_WORKER_PORT}")),
+        worker_url: settings.worker_url.clone().unwrap_or_default(),
     })
 }
 
@@ -416,7 +414,7 @@ pub async fn bind(
     state.http_client = http_client;
     state.enroll_token = enroll_token;
     state.docker_host = docker_host.to_owned();
-    state.worker_port = port;
+    state.worker_port = u16::try_from(settings.advertised_port()).unwrap_or(port);
     state.data_dir = data_dir.clone();
     state.helper_image = settings.helper_image(None, false);
     state.container_dns = settings
@@ -479,6 +477,24 @@ pub async fn bind(
         .filter(|s| !s.is_empty())
     {
         state.container_runtime = Some(rt.to_owned());
+    }
+    if let Some(raw) = env
+        .raw("CASHPILOT_CONTAINER_RUNTIME_OVERRIDES")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        for item in raw.split(',') {
+            let trimmed = item.trim();
+            if let Some((slug, runtime)) = trimmed.split_once('=') {
+                let s = slug.trim();
+                let r = runtime.trim();
+                if !s.is_empty() && !r.is_empty() {
+                    state
+                        .container_runtime_overrides
+                        .insert(s.to_owned(), r.to_owned());
+                }
+            }
+        }
     }
     if let Some(net) = env
         .raw("CASHPILOT_CONTAINER_NETWORK")

@@ -1,7 +1,7 @@
 //! Shared live runtime state for the authenticated 8081 worker HTTP listener.
 
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     path::PathBuf,
     sync::{
         Arc, LazyLock, Mutex, RwLock,
@@ -125,6 +125,7 @@ pub struct WorkerState {
     pub worker_network_env: Option<String>,
     pub proxied_only: bool,
     pub container_runtime: Option<String>,
+    pub container_runtime_overrides: BTreeMap<String, String>,
     pub container_network: Option<String>,
     pub helper_image: Option<String>,
     /// Invalid resolver settings matter only on a custom bridge.
@@ -138,6 +139,7 @@ pub struct WorkerState {
     pub isolation: Mutex<IsolationState>,
     pub layers: LayersCache,
     pub identity_values: Mutex<HashMap<String, HashMap<String, String>>>,
+    pub start_retried_at: Mutex<HashMap<String, Instant>>,
     pub heartbeat_state: Mutex<HeartbeatRuntimeState>,
     pub http_client: reqwest::Client,
     pub copy_deploys: Mutex<HashMap<(String, i64), usize>>,
@@ -279,18 +281,20 @@ impl WorkerState {
             worker_network_env: None,
             proxied_only: false,
             container_runtime: None,
+            container_runtime_overrides: BTreeMap::new(),
             container_network: None,
             helper_image: None,
             container_dns: Ok(None),
             isolation_env: "auto".to_owned(),
             secure_vm_of: None,
             secure_vm_ask_dir: PathBuf::from("/run/cashpilot-vm-ask"),
-            version: env!("CARGO_PKG_VERSION").to_owned(),
+            version: crate::read_routes::release_current(),
             docker_proxied,
             health: Mutex::new(HealthTracker::default()),
             isolation: Mutex::new(IsolationState::default()),
             layers: LayersCache::default(),
             identity_values: Mutex::new(HashMap::new()),
+            start_retried_at: Mutex::new(HashMap::new()),
             heartbeat_state: Mutex::new(HeartbeatRuntimeState::default()),
             http_client,
             copy_deploys: Mutex::new(HashMap::new()),
