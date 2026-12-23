@@ -1167,6 +1167,21 @@ printf '#!/bin/sh\\necho -run-with user=\\n' >"$STATE/q"; chmod +x "$STATE/q"; q
     assert f"file={seed_dir}/seed.img,if=virtio,format=raw,readonly=on" in out.splitlines(), out
 
 
+def test_remove_lists_a_seed_folder_that_is_still_there():
+    out = _run(
+        """
+is_unraid() { return 1; }; is_desktop() { return 1; }; id() { return 1; }; ip() { return 1; }; ns_exists() { return 1; }
+has() { return 1; }; guest_qemu_pids() { :; }; pidfile_guest_left() { return 1; }; firewalld_saved_trusted() { :; }
+fw_lists_veth() { return 1; }; HOST_FW_NEVER_STARTED=1; L_FIREWALLD_BEFORE=false; L_USER_CREATED=false
+mkdir -p "$RUN_DIR.seed"; echo "WANT=folder $RUN_DIR.seed"
+echo "--"; leftovers || true; rm -rf "$RUN_DIR.seed"; echo "--"; leftovers || true
+"""
+    )
+    want, with_seed, without = out.split("--\n")
+    assert want.strip().removeprefix("WANT=") in with_seed.splitlines(), out
+    assert ".seed" not in without, out
+
+
 @pytest.mark.parametrize("curl_rc", [0, 28])
 def test_a_stalled_image_download_ends_instead_of_holding_the_install(curl_rc):
     out = _run(
@@ -1183,6 +1198,7 @@ echo "RC=$rc"; find "$STATE/image" -type f | sed 's|.*[.]|FILE |'
         ("--connect-timeout", "30"),
         ("--speed-limit", "1024"),
         ("--speed-time", "60"),
+        ("--retry", "3"),
         ("--proto", "=https"),
         ("--proto-redir", "=https"),
     ):

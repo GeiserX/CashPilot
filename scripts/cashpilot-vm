@@ -4624,7 +4624,7 @@ EOF
   unset api_key
   rm -f "$STATE/ssh/guest_host_ed25519"
   # The folder stays root's. QEMU runs as $SVC_USER and can only pass through
-  # it to the files it opens (its disk, the seed, the console log and the
+  # it to the files it opens (its disk, the console log and the
   # Debian image, which it reads); it cannot replace the guard's files beside them.
   chown "$SVC_USER" "$STATE/guest.qcow2"
   if chgrp "$SVC_USER" "$STATE" 2>/dev/null; then chmod 710 "$STATE"; else chmod 711 "$STATE"; fi
@@ -5893,6 +5893,7 @@ leftovers() {
   if ! is_desktop; then [ -e "$BIN" ] && left+=("file $BIN"); fi
   is_desktop && [ -e "$NETNS_ETC/$NS" ] && left+=("folder $NETNS_ETC/$NS")
   [ -e "$RUN_DIR" ] && left+=("folder $RUN_DIR")
+  [ -e "$RUN_DIR.seed" ] && left+=("folder $RUN_DIR.seed")
   # Only a QEMU counts: an admin's `pgrep -af process=cashpilot-vm` carries
   # the guest's name too.
   local gpids
