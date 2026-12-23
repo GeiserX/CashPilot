@@ -125,7 +125,7 @@ impl ProxyBindings {
             let (h, _guard) = if wait {
                 self.wait_for(&r.slug, true).await?
             } else {
-                let Some(hold) = self.try_for(id, &r.slug, TURN) else {
+                let Some(hold) = self.try_to(Try::Start, id, &r.slug, TURN) else {
                     continue;
                 };
                 hold
@@ -171,7 +171,7 @@ impl ProxyBindings {
         let hold = if trip_only {
             self.try_hold(&r.slug, TURN)
         } else {
-            self.try_for(r.id, &r.slug, TURN)
+            self.try_to(Try::Start, r.id, &r.slug, TURN)
         };
         let Some((h, _guard)) = hold else {
             return Ok(());
@@ -243,7 +243,7 @@ impl ProxyBindings {
         mut live: bool,
     ) {
         let turn = if live { TURN } else { TURN_TO_LOOK };
-        let Some((h, _guard)) = self.try_for(id, slug, turn) else {
+        let Some((h, _guard)) = self.try_to(Try::Stop, id, slug, turn) else {
             self.stop_ended(
                 id,
                 slug,
@@ -260,7 +260,8 @@ impl ProxyBindings {
                     return self.stop_ended(id, slug, Some(e));
                 }
             };
-            let Some(now) = now.filter(|x| !stopped(x)) else {
+            // Its proxy can be gone by now, or the cap lifted.
+            let Some(now) = now.filter(|x| !stopped(x) && !self.lifted(id)) else {
                 return self.stop_ended(id, slug, None);
             };
             live = running(&now.status) || running(&now.tunnel_status);
@@ -397,6 +398,12 @@ impl ProxyBindings {
             .iter()
             .map(|c| (c.clone(), before(c).cloned()))
             .collect();
+        if let Ok(records) = self.read(|db| db.records(0)) {
+            self.keep_tries(|id, slug| {
+                status.iter().any(|c| c.id == id && c.slug == slug)
+                    || records.iter().any(|r| r.id == id && r.slug == slug)
+            });
+        }
         let Ok(ids) = self.read(|db| db.ids()) else {
             return;
         };
@@ -472,7 +479,8 @@ impl ProxyBindings {
             }
             capped.push((id, d, next));
         }
-        stops.sort_by_key(|(id, slug, _)| self.tried(*id, slug));
+        // One that runs uses its proxy, so it waits for no look at one that is down.
+        stops.sort_by_key(|(id, slug, live)| (!live, self.tried(Try::Stop, *id, slug)));
         let mut stops = stops.into_iter();
         loop {
             // Told once nothing of the proxy is left to stop.
@@ -525,7 +533,7 @@ impl ProxyBindings {
                 starts.push((r, clearing));
             }
         }
-        starts.sort_by_key(|(r, _)| self.tried(r.id, &r.slug));
+        starts.sort_by_key(|(r, _)| self.tried(Try::Start, r.id, &r.slug));
         for (r, clearing) in starts {
             let own = if clearing {
                 None

@@ -239,7 +239,9 @@ impl ProxyProvider for Provider {
         if self.fail.load(SeqCst) {
             return answer(Err(ProxyError::Failed("busy".into())));
         }
-        self.live.lock().unwrap().clear();
+        let pair = (req.id, req.held.slug());
+        let mut live = self.live.lock().unwrap();
+        live.retain(|c| (c.id, &*c.slug) != pair);
         answer(Ok(()))
     }
     fn status(&self, counters: bool) -> Operation<'_, Vec<LiveCopy>> {
@@ -2016,6 +2018,72 @@ async fn s43_a_cap_goes_before_the_starts_of_the_same_pass() {
     }
 }
 
+/// A copy that runs is stopped before the pass looks again at others of its proxy that are
+/// down, also when the app started it once, or the one that it replaces.
+#[tokio::test(start_paused = true)]
+async fn s43_a_running_copy_waits_for_no_look_at_one_that_is_down() {
+    for (recovered, replaced) in [(false, true), (true, true), (true, false)] {
+        let h = deployed_copies(1).await;
+        let copy = h.p.live.lock().unwrap()[0].clone();
+        if recovered {
+            h.set_down(1);
+            h.b.tick_once().await;
+            assert!(h.runs(1));
+        }
+        if replaced {
+            h.b.remove_proxied_copy("sample", 1).await.unwrap();
+            assert!(h.b.read(|db| db.records(0)).unwrap().is_empty());
+            let ack = ["account_risk".into()];
+            h.b.deploy_proxied_copy("sample", 1, &ack).await.unwrap();
+            let mut new = copy.clone();
+            new.traffic.tunnel_id = "t2".into();
+            h.p.live.lock().unwrap().push(new);
+        }
+        for slug in ["zeta", "zulu"] {
+            h.sql(&format!(
+                "INSERT INTO proxied_copies(proxy_id,slug,created_at,acknowledged,stopped_by_owner) \
+                 VALUES(1,'{slug}','','',1)"
+            ));
+            let mut down = copy.clone();
+            down.slug = slug.into();
+            (down.status, down.tunnel_status) = ("exited".into(), "exited".into());
+            down.traffic = Traffic::default();
+            h.p.live.lock().unwrap().push(down);
+        }
+        h.b.tick_once().await;
+        let used = h.used(1);
+        let sample = |f: &dyn Fn(&mut LiveCopy)| {
+            let mut live = h.p.live.lock().unwrap();
+            f(live.iter_mut().find(|c| c.slug == "sample").unwrap());
+        };
+        sample(&|c| *c.traffic.rx.as_mut().unwrap() += 900_000_000 - used);
+        *h.p.status_takes.lock().unwrap() = Duration::from_secs(40);
+        h.p.order.lock().unwrap().clear();
+        let began = tokio::time::Instant::now();
+        let traffic = async {
+            loop {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                sample(&|c| {
+                    if c.runs() {
+                        *c.traffic.rx.as_mut().unwrap() += 1_000_000;
+                    }
+                });
+            }
+        };
+        tokio::select! {
+            biased;
+            () = traffic => {}
+            () = async {
+                h.b.tick_once().await;
+                h.b.tick_once().await;
+            } => {}
+        }
+        let at = format!("{recovered} {replaced}");
+        assert_eq!(since(&h, began), ["stop 1 sample 40"], "{at}");
+        assert_eq!(h.used(1), 940_000_000, "{at}");
+    }
+}
+
 /// The same when a new period starts copies again that an earlier cap stopped.
 #[tokio::test(start_paused = true)]
 async fn s43_a_cap_goes_before_the_copies_of_a_new_period() {
@@ -2088,6 +2156,54 @@ async fn s43_a_proxy_deleted_during_its_own_stops_gets_no_further_one() {
     });
     assert_eq!(since(&h, began), ["stop 2 sample 0"]);
     assert_eq!(h.cap_notices(), 0);
+}
+
+/// The same while the pass looks again at one that the listing did not show as running.
+#[tokio::test(start_paused = true)]
+async fn s43_a_proxy_deleted_during_a_look_gets_no_stop_after_it() {
+    let h = capped_copies(2).await;
+    let mut other = h.p.live.lock().unwrap()[1].clone();
+    other.slug = "zzz".into();
+    (other.status, other.tunnel_status) = ("paused".into(), "exited".into());
+    h.p.live.lock().unwrap().push(other);
+    h.p.live.lock().unwrap().remove(0);
+    *h.p.status_takes.lock().unwrap() = Duration::from_secs(15);
+    let began = tokio::time::Instant::now();
+    tokio::join!(h.b.tick_once(), async {
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        h.b.delete_proxy(2).unwrap();
+    });
+    assert_eq!(since(&h, began), ["stop 2 sample 15"]);
+    assert_eq!(h.cap_notices(), 0);
+}
+
+/// When the passes got to a copy is forgotten with the copy.
+#[tokio::test(start_paused = true)]
+async fn s43_nothing_is_kept_of_copies_that_are_gone() {
+    let h = fixture();
+    for _ in 0..32 {
+        let id = h.b.save_proxy(0, &values()).await.unwrap().id;
+        let ack = ["account_risk".into()];
+        h.b.deploy_proxied_copy("sample", id, &ack).await.unwrap();
+        h.p.live.lock().unwrap().push(LiveCopy {
+            id,
+            slug: "sample".into(),
+            status: "running".into(),
+            tunnel_status: "running".into(),
+            traffic: Traffic {
+                tunnel_id: "t1".into(),
+                rx: Some(900_000),
+                tx: Some(0),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        h.b.tick_once().await;
+        assert!(!h.runs(id) && h.b.tries.lock().unwrap().len() == 1);
+        h.b.remove_proxied_copy("sample", id).await.unwrap();
+        h.b.delete_proxy(id).unwrap();
+        assert!(h.b.tries.lock().unwrap().is_empty());
+    }
 }
 
 /// A notice says what the page says when it goes out, also after an edit during the stops.

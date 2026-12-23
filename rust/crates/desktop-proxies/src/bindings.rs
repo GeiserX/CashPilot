@@ -167,7 +167,7 @@ pub struct ProxyBindings {
     /// The app's own passes and the changes that wait for a service take turns.
     pub(crate) turns: Turns,
     /// When the passes last got to a copy to stop or to start it, by proxy and slug.
-    pub(crate) tries: Mutex<BTreeMap<(i64, String), tokio::time::Instant>>,
+    pub(crate) tries: Mutex<BTreeMap<(Try, i64, String), tokio::time::Instant>>,
     pub(crate) provider: Option<Arc<dyn ProxyProvider>>,
     /// The last listing, with what was known of each tunnel when it was asked for.
     pub(crate) last: Mutex<Vec<(LiveCopy, Option<Tunnel>)>>,
@@ -243,6 +243,13 @@ pub(crate) async fn bounded<T>(
 
 pub(crate) fn stop_limit(copy: &Copy<'_>) -> Duration {
     Duration::from_secs(u64::from(copy.stop_timeout_secs) + STOP_ROOM)
+}
+
+/// What a pass does with a copy. A start says nothing about whose cap stop is next.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Try {
+    Stop,
+    Start,
 }
 
 /// Whose turn a service is.
@@ -383,23 +390,30 @@ impl ProxyBindings {
         }
         self.take_in(&mut turns, slug, true).ok()
     }
-    /// The same for a cap stop or a start of a copy, which then comes last in the next pass.
-    pub(crate) fn try_for(
+    /// The same to stop or to start a copy, which then comes last when the next pass does so.
+    pub(crate) fn try_to(
         &self,
+        what: Try,
         id: i64,
         slug: &str,
         turn: Duration,
     ) -> Option<(HeldSlug, Hold<'_>)> {
         let hold = self.try_hold(slug, turn)?;
         let now = tokio::time::Instant::now();
-        self.tries.lock().unwrap().insert((id, slug.into()), now);
+        let mut tries = self.tries.lock().unwrap();
+        tries.insert((what, id, slug.into()), now);
         Some(hold)
     }
-    /// When a pass last got to a copy to stop or to start it. The one that waits longest is
-    /// first, or one that hangs would use up every turn before the others.
-    pub(crate) fn tried(&self, id: i64, slug: &str) -> Option<tokio::time::Instant> {
+    /// When a pass last got to a copy to do this. The one that waits longest is first, or
+    /// one that hangs would use up every turn before the others.
+    pub(crate) fn tried(&self, what: Try, id: i64, slug: &str) -> Option<tokio::time::Instant> {
         let tries = self.tries.lock().unwrap();
-        tries.get(&(id, slug.to_owned())).copied()
+        tries.get(&(what, id, slug.to_owned())).copied()
+    }
+    /// Forget when the passes got to copies that are gone.
+    pub(crate) fn keep_tries(&self, there: impl Fn(i64, &str) -> bool) {
+        let mut tries = self.tries.lock().unwrap();
+        tries.retain(|(_, id, slug), _| there(*id, slug));
     }
     pub(crate) async fn status(
         &self,
@@ -931,6 +945,7 @@ impl ProxyBindings {
             self.owed.lock().unwrap().remove(&(id, slug.to_owned()));
             self.event(&h, id, "proxied_removed");
             self.mark(&h, id, Mark::Remove)?;
+            self.keep_tries(|i, s| (i, s) != (id, slug));
         }
         self.refresh().await;
         Ok(())
