@@ -313,6 +313,7 @@ pub(super) async fn deploy(
         tx.commit()?;Ok(existing)
     }).map_err(internal)?;
     drop(_tunnel);
+    drop(_proxy_lock);
     let undo = || {
         if !existing {
             state
