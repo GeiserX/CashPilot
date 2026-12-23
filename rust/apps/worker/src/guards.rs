@@ -29,6 +29,9 @@ use serde_json::{Map, Value, json};
 
 use crate::{i18n::t, read_routes::container_name, state::WorkerState};
 
+pub const UPDATER_NAME: &str = "cashpilot-updater";
+pub const DOWNGRADE_LABEL: &str = "cashpilot.updater.downgrade";
+
 pub const LABEL_SERVICE: &str = "cashpilot.service";
 pub const LABEL_INSTANCE: &str = "cashpilot.instance";
 pub const LABEL_VERSION: &str = "cashpilot.version";

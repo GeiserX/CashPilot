@@ -892,6 +892,7 @@ pub async fn start_in_ready_run(
         return Ok(false);
     }
 
+    let began = Instant::now();
     let op_res = if restart {
         state
             .docker
@@ -902,7 +903,7 @@ pub async fn start_in_ready_run(
     };
     state.record_docker_result(&op_res);
 
-    let verify_same = async {
+    let verify_same = || async {
         let mut ok = same_run(state, tunnel_id, &run).await;
         if ok && isolated {
             ok = gate::gate_serves(state, &refreshed_tunnel, true).await
@@ -919,10 +920,43 @@ pub async fn start_in_ready_run(
     };
 
     match op_res {
-        Ok(()) => Ok(verify_same.await),
+        Ok(()) => Ok(verify_same().await),
         Err(err) => {
-            let _ = verify_same.await;
-            Err(ProxyError::Docker(err))
+            let outcome_unknown = matches!(
+                err,
+                DockerError::Timeout | DockerError::Connect(_) | DockerError::Protocol(_)
+            );
+            if restart || !outcome_unknown {
+                let _ = verify_same().await;
+                return Err(ProxyError::Docker(err));
+            }
+            // No answer is not a refusal: Docker may have started the earner.
+            // Poll by container ID until it runs or the wait budget expires, then
+            // verify the tunnel is still on the same ready run.
+            let wait_limit = state
+                .proxied
+                .ready_timeout
+                .min(Duration::from_secs(10));
+            let poll_step = state.proxied.ready_poll_interval.max(Duration::from_millis(20));
+            let mut running = false;
+            loop {
+                if let Ok(Some(cur)) = get_container(state, earner_id).await
+                    && status_of(&cur) == "running"
+                {
+                    running = true;
+                    break;
+                }
+                if began.elapsed() >= wait_limit {
+                    break;
+                }
+                tokio::time::sleep(poll_step).await;
+            }
+            let same = verify_same().await;
+            if running {
+                Ok(same)
+            } else {
+                Err(ProxyError::Docker(err))
+            }
         }
     }
 }

@@ -14,7 +14,7 @@ use cashpilot_tunnel_spec::{
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
-use crate::guards::{id_of, label, name_of, status_of};
+use crate::guards::{DOWNGRADE_LABEL, UPDATER_NAME, id_of, label, name_of, status_of};
 use crate::i18n::t;
 use crate::state::WorkerState;
 use cashpilot_worker_runtime::DockerError;
@@ -30,9 +30,6 @@ use super::{
     DOWNGRADE_START_SECONDS, ProxyError, RETIRED_SUFFIX, SIDECAR_STOP_SECONDS,
     STAGED_STALE_SECONDS, STAGED_SUFFIX,
 };
-
-const UPDATER_NAME: &str = "cashpilot-worker-updater";
-const DOWNGRADE_LABEL: &str = "cashpilot.downgrade";
 
 /// Error returned by `in_place` when Docker refuses the container itself so the caller replaces it.
 pub enum InPlaceError {
@@ -586,8 +583,12 @@ pub async fn in_place(
             .collect();
         if let Err(err) = sidecar::put_secret_files(state, &cid, &written).await {
             let detail_msg = redact::redact(&err.to_string(), &secrets);
+            let is_api_err = matches!(err, DockerError::Api { .. } | DockerError::NotFound(_));
             if attempt == 2 {
-                return Err(InPlaceError::Broken(detail_msg));
+                if is_api_err {
+                    return Err(InPlaceError::Broken(detail_msg));
+                }
+                return Err(InPlaceError::Proxy(ProxyError::Docker(err)));
             }
             let _ = writeln!(
                 std::io::stderr(),
@@ -714,18 +715,48 @@ pub async fn in_place(
         Ok(info) => info,
         Err(err) => {
             let is_trip = matches!(err, ProxyError::TunnelTripped { .. });
+            let mut rollback_ok = true;
             if let Some(ref prev) = previous {
-                let _ = state
+                if let Err(undo) = state
                     .docker
                     .stop_container(&cid, Some(SIDECAR_STOP_SECONDS))
-                    .await;
-                if cap_copy.is_none() && !is_trip {
+                    .await
+                {
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "WARNING: Could not stop {} while restoring old settings: {}",
+                        name_of(&current),
+                        redact::redact(&undo.to_string(), &secrets)
+                    );
+                    rollback_ok = false;
+                }
+                if rollback_ok && cap_copy.is_none() && !is_trip {
                     if let Ok(reloaded) = state.docker.inspect_container(&cid).await {
                         current = reloaded;
                     }
-                    let _ = watchdog::hold_others_if_tripped(state, Some(&current), chosen).await;
+                    if let Err(undo) =
+                        watchdog::hold_others_if_tripped(state, Some(&current), chosen).await
+                    {
+                        let _ = writeln!(
+                            std::io::stderr(),
+                            "WARNING: Could not hold tripped copies of {}: {}",
+                            name_of(&current),
+                            redact::redact(&undo.message(), &secrets)
+                        );
+                        rollback_ok = false;
+                    }
                 }
-                let _ = sidecar::put_secret_files(state, &cid, prev).await;
+                if rollback_ok
+                    && let Err(undo) = sidecar::put_secret_files(state, &cid, prev).await
+                {
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "WARNING: Could not put the old settings back into {}: {}",
+                        name_of(&current),
+                        redact::redact(&undo.to_string(), &secrets)
+                    );
+                    rollback_ok = false;
+                }
             }
             if is_trip {
                 return Err(InPlaceError::Proxy(err));
@@ -742,9 +773,12 @@ pub async fn in_place(
                 }
             }
             if previous.is_some() {
-                if gate::gate_up(state, &current, true, retry_gate.as_deref(), cap_copy)
-                    .await
-                    .is_ok()
+                // Only restart the tunnel when stopping it and restoring its old settings
+                // both succeeded; otherwise leave it down (failing closed).
+                if rollback_ok
+                    && gate::gate_up(state, &current, true, retry_gate.as_deref(), cap_copy)
+                        .await
+                        .is_ok()
                     && state.docker.start_container(&cid).await.is_ok()
                 {
                     if let Ok(reloaded) = state.docker.inspect_container(&cid).await {

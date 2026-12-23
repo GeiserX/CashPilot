@@ -305,6 +305,7 @@ pub async fn gate_up(
             .await;
         if let Err(err) = stop_res {
             if let Some(copy) = cap_copy {
+                super::watchdog::hold_copies_and_stop_gate(state, tunnel, Some(copy)).await;
                 return Err(ProxyError::TunnelTripped {
                     message: format!("{copy}: {}", t("fleet.copy.tripped", json!({}))),
                 });
@@ -325,6 +326,7 @@ pub async fn gate_up(
                     || exited_killed(Some(&reloaded))
                     || is_live(&reloaded))
             {
+                super::watchdog::hold_copies_and_stop_gate(state, tunnel, Some(copy)).await;
                 return Err(ProxyError::TunnelTripped {
                     message: format!("{copy}: {}", t("fleet.copy.tripped", json!({}))),
                 });

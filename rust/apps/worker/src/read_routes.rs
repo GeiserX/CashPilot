@@ -974,7 +974,10 @@ async fn api_update_info(State(state): State<Arc<WorkerState>>) -> Response {
         }
         Err(err) => return docker_failure(&state, err),
     }
-    let updater = state.docker.inspect_container("cashpilot-updater").await;
+    let updater = state
+        .docker
+        .inspect_container(crate::guards::UPDATER_NAME)
+        .await;
     state.record_docker_result(&updater);
     match updater {
         Ok(c) => {

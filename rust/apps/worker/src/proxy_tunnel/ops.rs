@@ -387,7 +387,10 @@ pub async fn deploy_routed(
 
     let plock = state.proxied.proxy_lock(proxy_id);
     let _pguard = plock.lock().await;
-    refuse_past(deadline, image)?;
+    if let Err(err) = refuse_past(deadline, image) {
+        route_release_restore(&state.data_dir, slug, before);
+        return Err(err);
+    }
     if only_if_running && let Err(err) = require_running(state, slug, proxy_id).await {
         route_release_restore(&state.data_dir, slug, before);
         return Err(err);
@@ -579,6 +582,16 @@ async fn deploy_inner(
     // tunnels or deploy_raw (which would otherwise treat `-replaced` as a leftover).
     settle_before_deploy(state, &name, slug, proxy_id, None, false).await?;
 
+    let old_tunnel = match get_container(state, &name).await {
+        Ok(Some(prev)) if is_ours(Some(&prev), slug, proxy_id) => {
+            tunnel_of(state, Some(&prev), slug, proxy_id)
+                .await
+                .ok()
+                .flatten()
+        }
+        _ => None,
+    };
+
     // Ensure tunnel is ready via ensure_tunnel (in-place rewrite, prove, staged
     // promotion, keep-aside, or fresh start).
     let final_tunnel_name = shared_tunnel_name(proxy_id, key);
@@ -632,7 +645,7 @@ async fn deploy_inner(
                 return;
             }
             if let Ok(Some(t)) = get_container(state, &tid).await
-                && members(state, &t).await.unwrap_or_default().is_empty()
+                && matches!(members(state, &t).await, Ok(m) if m.is_empty())
             {
                 let _ = remove_quietly(state, &t, SIDECAR_STOP_SECONDS, true, true).await;
             }
@@ -688,6 +701,17 @@ async fn deploy_inner(
         id_of(previous.as_ref().unwrap()).to_owned()
     };
 
+    let stale_new = match markers::read_names(&markers::marker_path(&state.data_dir, NEW_MARKER)) {
+        Ok(set) => set.contains(&name),
+        Err(exc) => {
+            cleanup_tunnel_if_empty(true).await;
+            return Err(ProxyError::tunnel(t(
+                "err.proxy_tunnel.could_not_read_which_deploys",
+                json!({"exc": exc.to_string(), "name": name}),
+            )));
+        }
+    };
+
     if first {
         if let Err(err) = markers::set_id(
             &state.proxied,
@@ -700,25 +724,36 @@ async fn deploy_inner(
             cleanup_tunnel_if_empty(true).await;
             return Err(err);
         }
-    } else if let Err(err) = markers::set_id(
-        &state.proxied,
-        &state.data_dir,
-        KEPT_MARKER,
-        &previous_id,
-        true,
-        true,
-    ) {
-        cleanup_tunnel_if_empty(true).await;
-        return Err(err);
+    } else {
+        if stale_new
+            && let Err(err) = markers::bind_new(&state.proxied, &state.data_dir, &name, &previous_id)
+        {
+            cleanup_tunnel_if_empty(true).await;
+            return Err(err);
+        }
+        if let Err(err) = markers::set_id(
+            &state.proxied,
+            &state.data_dir,
+            KEPT_MARKER,
+            &previous_id,
+            true,
+            true,
+        ) {
+            cleanup_tunnel_if_empty(true).await;
+            return Err(err);
+        }
     }
 
     // Deploy earner inside `container:<tunnel_id>` through `deploy::deploy_raw_proxied`.
     let created_id_cell: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
-    let deploy_spec = build_proxied_deploy_spec(
+    let mut deploy_spec = build_proxied_deploy_spec(
         earner,
         &format!("container:{}", id_of(&tunnel)),
         expected_container,
     );
+    if !own_tunnel {
+        deploy_spec.moved_mounts.clear();
+    }
     let switched = previous
         .as_ref()
         .is_some_and(|p| tunnel_id_of(p) != id_of(&tunnel));
@@ -787,57 +822,105 @@ async fn deploy_inner(
         }),
     };
 
-    let earner_res =
-        crate::deploy::deploy_raw_proxied(state, slug, deploy_spec, deadline, opts).await;
+    let deploy_and_commit = async {
+        let outcome =
+            crate::deploy::deploy_raw_proxied(state, slug, deploy_spec, deadline, opts)
+                .await
+                .map_err(deploy_err_to_proxy_err)?;
+        commit_deploy(
+            state,
+            &name,
+            if first { None } else { previous.as_ref() },
+            first,
+        )
+        .await?;
+        Ok::<String, ProxyError>(outcome.container_id)
+    }
+    .await;
 
-    let container_id = match earner_res {
-        Ok(outcome) => outcome.container_id,
-        Err(deploy_err) => {
-            let err = deploy_err_to_proxy_err(deploy_err);
+    let container_id = match deploy_and_commit {
+        Ok(cid) => cid,
+        Err(err) => {
             let created_id = created_id_cell
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .clone();
-            if let Ok(Some(left)) = get_container(state, &name).await
-                && created_id.as_deref() == Some(id_of(&left))
-            {
-                let lid = id_of(&left).to_owned();
-                let _ = markers::set_id(
-                    &state.proxied,
-                    &state.data_dir,
-                    FAILED_MARKER,
-                    &lid,
-                    true,
-                    false,
-                );
-                if remove_quietly(state, &left, 2, true, true).await.is_ok() {
-                    let _ = markers::set_id(
-                        &state.proxied,
-                        &state.data_dir,
-                        FAILED_MARKER,
-                        &lid,
-                        false,
-                        false,
+            let is_target_changed = matches!(err, ProxyError::DeployTargetChanged { .. });
+            match get_container(state, &name).await {
+                Ok(mut left) => {
+                    let prev_still_here = if first {
+                        true
+                    } else {
+                        match get_container(state, &previous_id).await {
+                            Ok(prev_cur) => !going(prev_cur.as_ref()),
+                            Err(_) => false,
+                        }
+                    };
+                    if !is_target_changed
+                        && let Some(ref l) = left
+                        && created_id.as_deref() == Some(id_of(l))
+                        && prev_still_here
+                    {
+                        let lid = id_of(l).to_owned();
+                        let _ = markers::set_id(
+                            &state.proxied,
+                            &state.data_dir,
+                            FAILED_MARKER,
+                            &lid,
+                            true,
+                            false,
+                        );
+                        if remove_quietly(state, l, 2, false, false).await.is_ok() {
+                            let _ = markers::set_id(
+                                &state.proxied,
+                                &state.data_dir,
+                                FAILED_MARKER,
+                                &lid,
+                                false,
+                                false,
+                            );
+                            left = None;
+                        }
+                    }
+                    if first && (left.is_none() || is_target_changed) {
+                        let _ = markers::set_id(
+                            &state.proxied,
+                            &state.data_dir,
+                            NEW_MARKER,
+                            &name,
+                            false,
+                            false,
+                        );
+                    }
+                    if let Some(ref cid) = created_id
+                        && (left.is_none() || left.as_ref().map(id_of) != Some(cid.as_str()))
+                    {
+                        markers::forget_created(
+                            &state.proxied,
+                            &state.data_dir,
+                            &name,
+                            &previous_id,
+                            cid,
+                        );
+                    }
+                }
+                Err(look) => {
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "WARNING: Could not check what the failed deploy of {name} left: {}",
+                        redact::redact(&look.to_string(), &[])
                     );
                 }
             }
-            if first {
-                let _ = markers::set_id(
-                    &state.proxied,
-                    &state.data_dir,
-                    NEW_MARKER,
-                    &name,
-                    false,
-                    false,
-                );
-            }
-            if let Some(cid) = created_id {
-                markers::forget_created(&state.proxied, &state.data_dir, &name, &previous_id, &cid);
-            }
-            // Restore previous container if moved aside.
-            let aside_name = format!("{name}{REPLACED_SUFFIX}");
-            if let Ok(Some(aside)) = get_container(state, &aside_name).await {
-                let _ = state.docker.rename_container(id_of(&aside), &name).await;
+            // Put the old earner back if moved aside; clear KEPT_MARKER only when
+            // `<name>-replaced` is confirmed absent.
+            put_old_back(state, &name, slug, proxy_id, was_held).await;
+            if !first
+                && matches!(
+                    get_container(state, &format!("{name}{REPLACED_SUFFIX}")).await,
+                    Ok(None)
+                )
+            {
                 let _ = markers::set_id(
                     &state.proxied,
                     &state.data_dir,
@@ -846,44 +929,19 @@ async fn deploy_inner(
                     false,
                     false,
                 );
-                if !was_held
-                    && let Ok(Some(restored)) = get_container(state, &name).await
-                    && let Ok(Some(sidecar)) =
-                        tunnel_of(state, Some(&restored), slug, proxy_id).await
-                {
-                    let _ = start_in_ready_run(state, &restored, &sidecar, slug, false).await;
-                }
             }
             cleanup_tunnel_if_empty(true).await;
             return Err(err);
         }
     };
 
-    // Commit deploy markers.
     if first {
-        let _ = markers::set_id(
-            &state.proxied,
-            &state.data_dir,
-            NEW_MARKER,
-            &name,
-            false,
-            false,
-        );
         markers::forget_created(
             &state.proxied,
             &state.data_dir,
             &name,
             &previous_id,
             &container_id,
-        );
-    } else {
-        let _ = markers::set_id(
-            &state.proxied,
-            &state.data_dir,
-            KEPT_MARKER,
-            &previous_id,
-            false,
-            false,
         );
     }
     markers::record_container(&state.proxied, &state.data_dir, &name, Some(&container_id));
@@ -900,6 +958,16 @@ async fn deploy_inner(
             false,
         );
     }
+    if !first && stale_new {
+        let _ = markers::set_id(
+            &state.proxied,
+            &state.data_dir,
+            NEW_MARKER,
+            &markers::new_key(&name, &previous_id),
+            false,
+            false,
+        );
+    }
     if let Some(prev) = previous.as_ref()
         && id_of(prev) != container_id
         && is_ours(Some(prev), slug, proxy_id)
@@ -910,11 +978,167 @@ async fn deploy_inner(
         let _ = super::tunnel_mgr::drop_if_empty(state, Some(ret)).await;
     }
 
+    // Remove the old/legacy tunnel once the new earner runs in the new tunnel.
+    let legacy_tunnel = match get_container(state, &tunnel_name(slug, proxy_id)).await {
+        Ok(c) => c,
+        Err(exc) => {
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: Could not look for the legacy tunnel of {name}: {}",
+                redact::redact(&exc.to_string(), &[])
+            );
+            None
+        }
+    };
+    let mut seen_old_tunnels: BTreeSet<String> = BTreeSet::new();
+    for candidate in old_tunnel.into_iter().chain(legacy_tunnel) {
+        let cid = id_of(&candidate).to_owned();
+        if cid.is_empty() || cid == id_of(&tunnel) || !seen_old_tunnels.insert(cid) {
+            continue;
+        }
+        if is_tunnel(Some(&candidate), Some(proxy_id))
+            && (is_shared(Some(&candidate), None) || is_ours(Some(&candidate), slug, proxy_id))
+        {
+            let _swap = state.proxied.swap_lock.lock().await;
+            if let Err(exc) = super::move_engine::remove_original(
+                state,
+                &candidate,
+                &tunnel,
+                None,
+                "",
+                None,
+                false,
+            )
+            .await
+            {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "WARNING: Could not remove {}, the legacy tunnel of {name}: {}",
+                    name_of(&candidate),
+                    redact::redact(&exc.into_proxy_error().message(), &[])
+                );
+            }
+        }
+    }
+
     Ok(json!({
         "container_id": container_id,
         "tunnel_id": id_of(&tunnel),
         "exit": exit_info,
     }))
+}
+
+/// Record that the deploy of `name` went through before reporting it (`_commit`).
+async fn commit_deploy(
+    state: &WorkerState,
+    name: &str,
+    previous: Option<&Value>,
+    clear_new: bool,
+) -> Result<(), ProxyError> {
+    if clear_new
+        && !markers::set_id(
+            &state.proxied,
+            &state.data_dir,
+            NEW_MARKER,
+            name,
+            false,
+            false,
+        )
+        .unwrap_or(false)
+    {
+        return Err(ProxyError::tunnel(t(
+            "err.proxy_tunnel.not_deployed_worker_could_not",
+            json!({"name": name}),
+        )));
+    }
+    let Some(prev) = previous else {
+        return Ok(());
+    };
+    let prev_id = id_of(prev);
+    if markers::set_id(
+        &state.proxied,
+        &state.data_dir,
+        KEPT_MARKER,
+        prev_id,
+        false,
+        false,
+    )
+    .unwrap_or(false)
+    {
+        return Ok(());
+    }
+    let aside = match get_container(state, prev_id).await {
+        Ok(c) => c,
+        Err(exc) => {
+            return Err(ProxyError::tunnel(t(
+                "err.proxy_tunnel.may_not_have_been_replaced",
+                json!({"name": name, "exc": redact::redact(&exc.to_string(), &[])}),
+            )));
+        }
+    };
+    let Some(aside_c) = aside else {
+        return Ok(());
+    };
+    if name_of(&aside_c) == name {
+        return Ok(());
+    }
+    let replacement = get_container(state, name).await.ok().flatten();
+    if let Some(ref rep) = replacement {
+        if let Err(exc) =
+            super::move_engine::remove_original(state, &aside_c, rep, None, "", None, false).await
+        {
+            if let Ok(cur) = get_container(state, prev_id).await
+                && going(cur.as_ref())
+            {
+                return Ok(());
+            }
+            return Err(ProxyError::tunnel(t(
+                "err.proxy_tunnel.not_replaced_worker_could_not",
+                json!({"name": name, "exc": redact::redact(&exc.into_proxy_error().message(), &[])}),
+            )));
+        }
+    } else if let Err(exc) = remove_quietly(state, &aside_c, 2, false, false).await {
+        if let Ok(cur) = get_container(state, prev_id).await
+            && going(cur.as_ref())
+        {
+            return Ok(());
+        }
+        return Err(ProxyError::tunnel(t(
+            "err.proxy_tunnel.not_replaced_worker_could_not",
+            json!({"name": name, "exc": redact::redact(&exc.to_string(), &[])}),
+        )));
+    }
+    Ok(())
+}
+
+/// Restore the old earner left aside after a failed redeploy (`_put_old_back`).
+async fn put_old_back(
+    state: &WorkerState,
+    name: &str,
+    slug: &str,
+    proxy_id: i64,
+    was_held: bool,
+) {
+    if was_held {
+        let _ =
+            markers::set_held(&state.proxied, &state.data_dir, name, true, false, false, false);
+    }
+    let aside_name = format!("{name}{REPLACED_SUFFIX}");
+    if let Ok(Some(aside)) = get_container(state, &aside_name).await {
+        let _ = super::recovery::settle_replaced(state, &aside).await;
+    }
+    if was_held {
+        return;
+    }
+    if let Ok(Some(old)) = get_container(state, name).await
+        && is_ours(Some(&old), slug, proxy_id)
+        && is_earner(Some(&old))
+        && status_of(&old) != "running"
+        && let Ok(Some(sidecar)) = tunnel_of(state, Some(&old), slug, proxy_id).await
+        && read_exit(state, &sidecar, true).await.is_some()
+    {
+        let _ = start_in_ready_run(state, &old, &sidecar, slug, false).await;
+    }
 }
 
 fn held_with_committed_aside(state: &WorkerState, current: &Value, aside: &Value) -> bool {
@@ -1631,6 +1855,7 @@ pub async fn start(
             }
         }
         if status_of(&cur_tunnel) != "running" {
+            super::watchdog::hold_others_if_tripped(state, Some(&cur_tunnel), chosen).await?;
             refresh_proxy_ip(state, &cur_tunnel)
                 .await
                 .map_err(|e| e.redact_with(&secrets))?;
@@ -2027,14 +2252,19 @@ pub async fn remove_all(state: &WorkerState, slug: &str) -> Result<Vec<String>, 
 
         for c in &found {
             let cname = name_of(c);
-            let canonical = cname
-                .strip_suffix(REPLACED_SUFFIX)
-                .unwrap_or(&cname)
-                .strip_suffix(MOVING_SUFFIX)
-                .unwrap_or(&cname)
-                .strip_suffix(STAGED_SUFFIX)
-                .unwrap_or(&cname)
-                .to_owned();
+            let mut canonical = cname.as_str();
+            loop {
+                if let Some(s) = canonical.strip_suffix(REPLACED_SUFFIX) {
+                    canonical = s;
+                } else if let Some(s) = canonical.strip_suffix(MOVING_SUFFIX) {
+                    canonical = s;
+                } else if let Some(s) = canonical.strip_suffix(STAGED_SUFFIX) {
+                    canonical = s;
+                } else {
+                    break;
+                }
+            }
+            let canonical = canonical.to_owned();
             let _ = remove_quietly(state, c, SIDECAR_STOP_SECONDS, true, true).await;
             match get_container(state, id_of(c)).await {
                 Ok(None) => {
