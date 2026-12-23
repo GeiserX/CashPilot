@@ -392,18 +392,6 @@ impl ProxyBindings {
             .iter()
             .map(|c| (c.clone(), before(c).cloned()))
             .collect();
-        if status.iter().any(|c| c.tripped) {
-            for r in self.read(|db| db.records(0)).unwrap_or_default() {
-                if !r.tripped
-                    && status
-                        .iter()
-                        .any(|c| c.id == r.id && c.slug == r.slug && c.tripped)
-                {
-                    let _ =
-                        bounded(self.auto_limit(&r.slug), self.recover(p, &r, None, true)).await;
-                }
-            }
-        }
         let Ok(mut ids) = self.read(|db| db.ids()) else {
             return;
         };
@@ -419,6 +407,9 @@ impl ProxyBindings {
         }
         let now = (self.now)();
         let today = Date::from_unix(now);
+        // First the whole listing is counted, without waiting for anything. Then the caps
+        // are held, and only then comes what can start a copy, which can take minutes.
+        let (mut capped, mut others) = (vec![], vec![]);
         for id in ids {
             let mine = status.iter().filter(|x| x.id == id).collect::<Vec<_>>();
             let Ok((d, next, crossed, reset)) = self.write(|db| {
@@ -443,36 +434,21 @@ impl ProxyBindings {
             }) else {
                 continue;
             };
+            if next.capped_at.is_empty() {
+                self.unstopped.lock().unwrap().remove(&id);
+                self.untold.lock().unwrap().remove(&id);
+                others.push((id, mine, reset));
+                continue;
+            }
+            if crossed {
+                self.untold.lock().unwrap().insert(id);
+            }
             let records = self.read(|db| db.records(id)).unwrap_or_else(|e| {
                 if crossed {
                     self.app.emit_error("proxy-cap", &e)
                 }
                 vec![]
             });
-            if next.capped_at.is_empty() {
-                self.unstopped.lock().unwrap().remove(&id);
-                if reset {
-                    let _ = self.release(id, false).await;
-                }
-                let mut own = None;
-                for r in records.iter().filter(|r| !r.tripped && !r.owner) {
-                    let live = mine.iter().find(|c| c.slug == r.slug);
-                    // release already tried every capped record on a period reset.
-                    if (r.capped && reset) || (!r.capped && !live.is_some_and(|x| down(x))) {
-                        continue;
-                    }
-                    let clearing = r.capped && live.is_some_and(|x| x.runs());
-                    if own.is_none() && !clearing {
-                        own = Some(self.own_ip(p).await)
-                    }
-                    let _ = bounded(
-                        self.auto_limit(&r.slug),
-                        self.recover(p, r, own.as_deref(), false),
-                    )
-                    .await;
-                }
-                continue;
-            }
             let mut targets = mine
                 .iter()
                 .filter(|x| !stopped(x))
@@ -493,17 +469,69 @@ impl ProxyBindings {
                     open.entry(slug.clone()).or_default();
                 }
             }
+            capped.push((id, d, next, mine, targets));
+        }
+        for (id, d, next, mine, targets) in capped {
+            if self.lifted(id) {
+                self.untold.lock().unwrap().remove(&id);
+                continue;
+            }
             for slug in targets {
                 let live = mine
                     .iter()
                     .any(|x| x.slug == slug && (running(&x.status) || running(&x.tunnel_status)));
                 self.stop_capped(p, id, &d, &slug, live).await;
             }
-            if crossed {
+            let untold = self.untold.lock().unwrap().remove(&id);
+            if untold {
                 self.app
                     .emit_notice("proxy-cap", &self.message(id, &d, &next))
             }
         }
+        // Each looks again first, and that can take a minute. A cap stop takes no trip away.
+        if status.iter().any(|c| c.tripped) {
+            for r in self.read(|db| db.records(0)).unwrap_or_default() {
+                if !r.tripped
+                    && status
+                        .iter()
+                        .any(|c| c.id == r.id && c.slug == r.slug && c.tripped)
+                {
+                    let _ =
+                        bounded(self.auto_limit(&r.slug), self.recover(p, &r, None, true)).await;
+                }
+            }
+        }
+        for (id, mine, reset) in others {
+            // As they are now: the stops can have taken long.
+            let records = self.read(|db| db.records(id)).unwrap_or_default();
+            if reset {
+                let _ = self.release(id, false).await;
+            }
+            let mut own = None;
+            for r in records.iter().filter(|r| !r.tripped && !r.owner) {
+                let live = mine.iter().find(|c| c.slug == r.slug);
+                // release already tried every capped record on a period reset.
+                if (r.capped && reset) || (!r.capped && !live.is_some_and(|x| down(x))) {
+                    continue;
+                }
+                let clearing = r.capped && live.is_some_and(|x| x.runs());
+                if own.is_none() && !clearing {
+                    own = Some(self.own_ip(p).await)
+                }
+                let _ = bounded(
+                    self.auto_limit(&r.slug),
+                    self.recover(p, r, own.as_deref(), false),
+                )
+                .await;
+            }
+        }
+    }
+
+    /// Whether a proxy is no longer capped, or gone. One that cannot be read still is.
+    fn lifted(&self, id: i64) -> bool {
+        let holds =
+            self.read(|db| Ok(db.ids()?.contains(&id) && !db.load(id)?.1.capped_at.is_empty()));
+        !holds.unwrap_or(true)
     }
 
     /// Clear away old test tunnels, for a minute at most. What went wrong is said once,
