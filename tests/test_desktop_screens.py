@@ -13,8 +13,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import yaml
-
 ROOT = Path(__file__).resolve().parents[1]
 DESKTOP = ROOT / "rust" / "apps" / "desktop"
 ORIGIN = DESKTOP / "frontend" / "ORIGIN"
@@ -218,6 +216,9 @@ def test_the_lockfile_names_only_known_packages_from_the_npm_registry():
 
 def test_no_referral_link_or_code_changes_unnoticed():
     """A wanted change edits tests/desktop_referrals.json in the same pull request."""
+    # Here and not at the top: a workflow step imports this file before any package is there.
+    import yaml
+
     catalog = {}
     for path in sorted((ROOT / "services").glob("[!_]*/*.yml")):
         service = yaml.safe_load(path.read_text(encoding="utf-8"))
