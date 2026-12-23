@@ -1515,7 +1515,7 @@ fn a_full_temporary_folder_is_named_and_is_no_damaged_database() {
 #[test]
 fn a_damaged_second_database_is_found_before_the_stop() {
     let tmp = old_folder();
-    let second = tmp.path().join("data/cashpilot.db");
+    let second = tmp.path().join("data").join("cashpilot.db");
     fs::copy(tmp.path().join(DATABASE), &second).unwrap();
     let mut bytes = fs::read(&second).unwrap();
     let end = bytes.len();
