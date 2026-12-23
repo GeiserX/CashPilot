@@ -2044,6 +2044,8 @@ type Hook = Box<dyn Fn() + Send + Sync>;
 /// One managed copy, and services that remove it before they fail.
 struct OneCopy {
     there: AtomicBool,
+    /// Its engine is gone, and another one is read.
+    moved: AtomicBool,
     services: Mutex<Services>,
     store: Arc<InMemorySweepStore>,
 }
@@ -2056,6 +2058,7 @@ impl OneCopy {
         store.set_deployment("earnfm", "cid", "g");
         let world = Arc::new(Self {
             there: AtomicBool::new(true),
+            moved: AtomicBool::new(false),
             services: Mutex::new(Services::Fail),
             store: store.clone(),
         });
@@ -2066,6 +2069,10 @@ impl OneCopy {
                 let mut scan = managed_scan();
                 if !list.there.load(Ordering::SeqCst) {
                     scan.copies.clear();
+                }
+                if list.moved.load(Ordering::SeqCst) {
+                    scan.copies.clear();
+                    scan.engines_checked = vec![engine_b()];
                 }
                 Ok(scan)
             }),
@@ -2430,6 +2437,33 @@ fn b10_a_removal_is_not_done_while_the_record_of_the_sweep_owes_a_row() {
     assert!(!world.row());
     assert_eq!(Starts::Sweep.run(&sweeper), Ok(true));
     assert_eq!(Starts::Removal.run(&sweeper), Ok(true));
+}
+
+/// A row that a run has cleared is settled in the record of the sweep before
+/// the run says so. No later run waits for the engine it was on, also when the
+/// record could not be written at first.
+#[test]
+fn b10_a_cleared_row_stays_settled_when_its_engine_is_gone() {
+    for clears in [Starts::Removal, Starts::Sweep] {
+        for write_fails in [false, true] {
+            for next in [Starts::Removal, Starts::Sweep] {
+                let case = format!("{clears:?} clears, write fails {write_fails}, then {next:?}");
+                let (world, sweeper) = OneCopy::quiet();
+                assert_eq!(Starts::Sweep.run(&sweeper), Ok(false), "{case}");
+                world.services(Services::Work);
+                world.store.set_fail_next_record(write_fails);
+                let answer = clears.run(&sweeper);
+                assert_eq!(answer == Ok(true), !write_fails, "{case}: {answer:?}");
+                assert!(!world.row(), "{case}");
+                let owed = world.store.get_sweep("i").unwrap().unwrap().owed.len();
+                assert_eq!(owed, usize::from(write_fails), "{case}");
+                world.moved.store(true, Ordering::SeqCst);
+                assert_eq!(next.run(&sweeper), Ok(true), "{case}");
+                let rec = world.store.get_sweep("i").unwrap().unwrap();
+                assert!(rec.owed.is_empty(), "{case}: {rec:?}");
+            }
+        }
+    }
 }
 
 /// Work the sweep of one install could not write is owed to the sweep of the

@@ -171,6 +171,15 @@ fn unique<T: Ord>(v: &mut Vec<T>) {
 }
 
 impl SweepRecord {
+    /// Whether anything is left to do or to write.
+    fn is_open(&self) -> bool {
+        !(self.owed.is_empty()
+            && self.late.is_empty()
+            && self.removed.is_empty()
+            && self.settled.is_empty()
+            && self.cleared.is_empty())
+    }
+
     // Only explicit settlements may erase what another writer recorded.
     fn merge(&mut self, prev: Option<Self>) {
         if let Some(old) = prev {
@@ -741,6 +750,32 @@ impl HostCopySweeper {
         Ok(all)
     }
 
+    /// Write to the record of `install_id` what was settled and could not be
+    /// written before. Without that its next run waits for engines that may be
+    /// gone. What still cannot be written stays for the next try.
+    fn write_settled(&self, install_id: &str) -> Result<(), String> {
+        let left = {
+            let pending = self.pending.lock().map_err(|_| "lock poisoned")?;
+            pending.get(install_id).cloned().unwrap_or_default()
+        };
+        if left.settled.is_empty() && left.cleared.is_empty() {
+            return Ok(());
+        }
+        self.store.record_sweep(SweepRecord {
+            install_id: install_id.into(),
+            settled: left.settled,
+            cleared: left.cleared,
+            ..SweepRecord::default()
+        })?;
+        let mut pending = self.pending.lock().map_err(|_| "lock poisoned")?;
+        if let Some(left) = pending.get_mut(install_id) {
+            left.settled.clear();
+            left.cleared.clear();
+        }
+        pending.retain(|_, l| l.is_open());
+        Ok(())
+    }
+
     /// Take out of `pending` what `rec` settled, and nothing else. `kept`:
     /// the rest of `rec` is in the store, or there is none.
     fn leave(&self, rec: &SweepRecord, kept: bool) -> Result<(), String> {
@@ -761,13 +796,19 @@ impl HostCopySweeper {
             // The next run lists these again.
             left.others.clear();
             left.skipped.clear();
+            if rec.install_id != NO_INSTALL {
+                // The store still owes these.
+                left.settled = rec.settled.clone();
+                left.cleared = rec.cleared.clone();
+            }
             pending.insert(rec.install_id.clone(), left);
         }
-        pending.retain(|_, l| !l.owed.is_empty() || !l.late.is_empty() || !l.removed.is_empty());
+        pending.retain(|_, l| l.is_open());
         Ok(())
     }
 
     fn sweep_inner(&self, ctx: &Ctx, install_id: &str) -> Result<SweepRecord, String> {
+        self.write_settled(install_id)?;
         let mut rec = self
             .store
             .get_sweep(install_id)?
@@ -1018,26 +1059,38 @@ impl HostCopySweeper {
         // the next one still clears the row of a copy that is already gone.
         let _turn = self.turn()?;
         let mut rec = self.left_for(NO_INSTALL)?.unwrap_or_default();
-        // The sweep of the install there is now may still owe a row. Its record
-        // stays as it is: the next sweep finds the row gone and closes it.
+        // The sweep of the install there is now may still owe a row.
         let id = (self.install)();
-        if !id.is_empty()
-            && let Some(sweep) = self.store.get_sweep(&id)?
-        {
-            rec.merge(Some(SweepRecord {
-                owed: sweep.owed,
-                late: sweep.late,
-                ..SweepRecord::default()
-            }));
+        let mut sweep = SweepRecord::default();
+        if !id.is_empty() {
+            self.write_settled(&id)?;
+            if let Some(stored) = self.store.get_sweep(&id)? {
+                (sweep.owed, sweep.late) = (stored.owed, stored.late);
+            }
         }
+        rec.merge(Some(sweep.clone()));
         let held = self.lock_slugs(ctx, &rec)?;
         let result = self.cleanup(ctx, &held, &mut rec);
         let run = rec.clone();
         rec.merge(None);
-        let done =
-            result.as_ref().is_ok_and(|o| !o.blind) && rec.owed.is_empty() && rec.late.is_empty();
+        // What this call settled of that record goes back to it, still under the
+        // service locks.
+        sweep.owed.retain(|o| run.settled.contains(o));
+        sweep.late.retain(|s| run.cleared.contains(s));
+        if !sweep.owed.is_empty() || !sweep.late.is_empty() {
+            let mut pending = self.pending.lock().map_err(|_| "lock poisoned")?;
+            let left = pending.entry(id.clone()).or_default();
+            left.settled.append(&mut sweep.owed);
+            left.cleared.append(&mut sweep.late);
+        }
+        let written = self.write_settled(&id);
+        let done = result.as_ref().is_ok_and(|o| !o.blind)
+            && written.is_ok()
+            && rec.owed.is_empty()
+            && rec.late.is_empty();
         self.leave(&run, done)?;
         let errors = result?.errors;
+        written?;
         if done {
             Ok(rec.removed)
         } else if !errors.is_empty() {
