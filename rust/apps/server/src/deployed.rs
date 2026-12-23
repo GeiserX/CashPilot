@@ -729,6 +729,7 @@ fn load_custom_services(store: &ServerStore) -> BTreeMap<String, Map<String, Val
 pub(crate) async fn get_services_deployed(
     State(state): State<LiveState>,
     Extension(principal): Extension<Principal>,
+    fleet: Option<Extension<cashpilot_server_jobs::FleetHealthState>>,
     headers: HeaderMap,
 ) -> Response {
     let show_route = principal.role != Role::Reader;
@@ -992,7 +993,11 @@ pub(crate) async fn get_services_deployed(
                     None => Value::Null,
                 },
             );
-            detail.insert("hints".to_owned(), json!([]));
+            let hints = fleet
+                .as_ref()
+                .map(|Extension(f)| f.windowed_hints_for(&slug, inst.worker_id, inst.instance))
+                .unwrap_or_default();
+            detail.insert("hints".to_owned(), json!(hints));
             detail.insert("fatal".to_owned(), json!(inst.fatal));
             detail.insert("held".to_owned(), inst.held.clone());
             detail.insert(

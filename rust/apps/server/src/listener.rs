@@ -21,7 +21,7 @@ use cashpilot_config::{
 };
 use cashpilot_fleet_tls::listener::FleetListener;
 use cashpilot_server_auth::{BearerKeys, SecureCookiePolicy};
-use cashpilot_server_jobs::ServerJobs;
+use cashpilot_server_jobs::{ServerJobs, WorkerCaller, WorkerJsonFuture, WorkerRestartFuture};
 use cashpilot_store_server::ServerStore;
 use hyper::{server::conn::http1, service::service_fn};
 use hyper_util::rt::{TokioIo, TokioTimer};
@@ -382,6 +382,8 @@ pub async fn prepare_with_store(
         },
     };
 
+    let fleet_key_for_jobs = bearer.fleet_key.clone();
+    let store_for_jobs = store.clone();
     let routers = build_routers_with_setup_token(
         ServerRouterConfig {
             store,
@@ -408,6 +410,10 @@ pub async fn prepare_with_store(
     jobs.image_tick
         .set(routers.image_tick)
         .map_err(|_| "image runner already bound".to_owned())?;
+    let _ = jobs.worker_caller.set(Arc::new(ServerWorkerCaller {
+        store: store_for_jobs,
+        fleet_key: fleet_key_for_jobs,
+    }));
 
     // Start the 8443 Fleet TLS 1.3 listener beside the UI listener.
     // Never takes down the dashboard if the fleet port fails (app/fleet_tls.py contract).
@@ -426,13 +432,106 @@ pub async fn prepare_with_store(
 
     Ok(PreparedServer {
         tcp,
-        // Publish the actual bind/identity result (including failures) to the Fleet page.
-        ui: routers.ui.layer(axum::Extension(fleet_listener.status())),
+        // Publish the actual bind/identity result (including failures) to the Fleet page,
+        // and share live fleet health state (`windowed_hints`) with `/api/services/deployed`.
+        ui: routers
+            .ui
+            .layer(axum::Extension(fleet_listener.status()))
+            .layer(axum::Extension(jobs.fleet.clone())),
         fleet_listener,
         local_addr,
         header_read_timeout: HEADER_READ_TIMEOUT,
         drain_timeout: DRAIN_TIMEOUT,
     })
+}
+
+struct ServerWorkerCaller {
+    store: Arc<ServerStore>,
+    fleet_key: Option<Secret>,
+}
+
+impl WorkerCaller for ServerWorkerCaller {
+    fn get_json(
+        &self,
+        worker_id: i64,
+        path: String,
+        query: Vec<(String, String)>,
+        timeout: Duration,
+    ) -> WorkerJsonFuture {
+        let store = self.store.clone();
+        let fleet_key = self.fleet_key.clone();
+        Box::pin(async move {
+            let params = if query.is_empty() {
+                None
+            } else {
+                Some(query.as_slice())
+            };
+            crate::worker_proxy::proxy_to_worker(
+                &store,
+                fleet_key.as_ref(),
+                worker_id,
+                reqwest::Method::GET,
+                &path,
+                params,
+                None,
+                None,
+                "en",
+                timeout,
+            )
+            .await
+            .map_err(|e| format!("worker HTTP {}", e.status.as_u16()))
+        })
+    }
+
+    fn restart_copy(
+        &self,
+        worker_id: i64,
+        slug: String,
+        instance: i64,
+        proxy_id: Option<i64>,
+    ) -> WorkerRestartFuture {
+        let store = self.store.clone();
+        let fleet_key = self.fleet_key.clone();
+        Box::pin(async move {
+            let (path, query, timeout) = if let Some(pid) = proxy_id {
+                (
+                    format!("/api/proxied/{slug}/{pid}/restart"),
+                    Vec::new(),
+                    Duration::from_secs(90),
+                )
+            } else {
+                let mut q = Vec::new();
+                if instance > 1 {
+                    q.push(("instance".to_owned(), instance.to_string()));
+                }
+                (
+                    format!("/api/containers/{slug}/restart"),
+                    q,
+                    Duration::from_secs(60),
+                )
+            };
+            let params = if query.is_empty() {
+                None
+            } else {
+                Some(query.as_slice())
+            };
+            crate::worker_proxy::proxy_to_worker(
+                &store,
+                fleet_key.as_ref(),
+                worker_id,
+                reqwest::Method::POST,
+                &path,
+                params,
+                None,
+                None,
+                "en",
+                timeout,
+            )
+            .await
+            .map(|_| ())
+            .map_err(|e| e.status.as_u16())
+        })
+    }
 }
 
 pub fn default_bind_ip() -> IpAddr {
