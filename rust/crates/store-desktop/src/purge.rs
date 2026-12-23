@@ -552,6 +552,9 @@ impl PurgeHandle {
     /// row inside the window (or with an unreadable timestamp) keeps all of its
     /// rows; a silent platform keeps its latest row per `(platform, account_id)`.
     /// Account registry and all other tables are never touched.
+    ///
+    /// Do not call it inside `with_store_mut` or `with_store_and_key_mut`: the purge
+    /// waits for that writer permit until its budget is over.
     pub fn purge_old_data(&self, retention_days: i32) -> Result<u64, PurgeError> {
         if retention_days <= 0 {
             return Ok(0);

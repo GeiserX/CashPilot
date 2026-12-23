@@ -77,10 +77,11 @@ fn retry_busy<T>(budget: Duration, mut attempt: impl FnMut() -> Result<T>) -> Re
 
 /// One connection per handle, shared by neither a pool nor a background task.
 pub struct Store {
+    /// Before `db`: fields are dropped in this order, and a purge must end first.
+    pub(crate) purge_gate: purge::StoreGate,
     db: Connection,
     pub(crate) path: PathBuf,
     layout: Layout,
-    pub(crate) purge_gate: purge::StoreGate,
     pub(crate) retention_warning: Arc<Mutex<String>>,
     #[cfg(any(test, feature = "test-hooks"))]
     pub(crate) purge_hooks: Arc<Mutex<purge::PurgeHooks>>,
