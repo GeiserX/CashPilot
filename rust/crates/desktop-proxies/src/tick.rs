@@ -123,7 +123,7 @@ impl ProxyBindings {
         let back = |r: &CopyRecord| (r.capped || owed(r)) && !r.tripped;
         for r in records.into_iter().filter(back) {
             let (h, _guard) = if wait {
-                self.hold(&r.slug).await?
+                self.wait_for(&r.slug, true).await?
             } else {
                 let Some(hold) = self.try_hold(&r.slug) else {
                     continue;
@@ -368,7 +368,8 @@ impl ProxyBindings {
         let _serial = self.ticking.lock().await;
         let owed = self.owed.lock().unwrap().clone();
         for (id, slug) in owed.keys() {
-            if let Some((h, _guard)) = self.try_hold(slug) {
+            // Over before anybody can look, so it takes no turn.
+            if let Ok((h, _guard)) = self.slugs.try_lock(slug) {
                 let _ = self.settle(&h, *id, |_| Ok(()));
             }
         }

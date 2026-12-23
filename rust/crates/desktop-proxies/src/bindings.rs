@@ -164,8 +164,8 @@ pub struct ProxyBindings {
     pub(crate) app: Arc<DesktopApp>,
     pub(crate) catalog: Arc<DesktopCatalogProvider>,
     pub(crate) slugs: SlugLocker,
-    /// How many changes wait for each service. The app's own passes let them go first.
-    pub(crate) waiting: Mutex<BTreeMap<String, usize>>,
+    /// The app's own passes and the changes that wait for a service take turns.
+    pub(crate) turns: Turns,
     pub(crate) provider: Option<Arc<dyn ProxyProvider>>,
     /// The last listing, with what was known of each tunnel when it was asked for.
     pub(crate) last: Mutex<Vec<(LiveCopy, Option<Tunnel>)>>,
@@ -234,22 +234,28 @@ pub(crate) fn stop_limit(copy: &Copy<'_>) -> Duration {
     Duration::from_secs(u64::from(copy.stop_timeout_secs) + STOP_ROOM)
 }
 
+/// Whose turn a service is.
+#[derive(Default)]
+pub(crate) struct Turn {
+    /// How many changes wait for it.
+    pub waiting: usize,
+    /// Whether the app was the last to have it for something that it did on its own.
+    pub app_had_it: bool,
+}
+pub(crate) type Turns = Mutex<BTreeMap<String, Turn>>;
+
 /// One change that waits for a service, until its wait ends in whatever way.
-struct Waiting<'a>(&'a Mutex<BTreeMap<String, usize>>, &'a str);
+struct Waiting<'a>(&'a Turns, &'a str);
 impl<'a> Waiting<'a> {
-    fn new(all: &'a Mutex<BTreeMap<String, usize>>, slug: &'a str) -> Self {
-        *all.lock().unwrap().entry(slug.into()).or_default() += 1;
+    fn new(all: &'a Turns, slug: &'a str) -> Self {
+        all.lock().unwrap().entry(slug.into()).or_default().waiting += 1;
         Self(all, slug)
     }
 }
 impl Drop for Waiting<'_> {
     fn drop(&mut self) {
-        let mut all = self.0.lock().unwrap();
-        if let Some(n) = all.get_mut(self.1) {
-            *n -= 1;
-            if *n == 0 {
-                all.remove(self.1);
-            }
+        if let Some(turn) = self.0.lock().unwrap().get_mut(self.1) {
+            turn.waiting -= 1;
         }
     }
 }
@@ -264,7 +270,7 @@ impl ProxyBindings {
             app,
             catalog: services.catalog_provider(),
             slugs: services.locker().clone(),
-            waiting: Mutex::default(),
+            turns: Mutex::default(),
             provider,
             last: Mutex::default(),
             unstopped: Mutex::default(),
@@ -291,11 +297,19 @@ impl ProxyBindings {
             .unwrap_or_default()
     }
     pub(crate) async fn hold(&self, slug: &str) -> Result<(HeldSlug, SlugReleaseGuard), String> {
+        self.wait_for(slug, false).await
+    }
+    /// Wait for the service. `app` is for what the app then does on its own.
+    pub(crate) async fn wait_for(
+        &self,
+        slug: &str,
+        app: bool,
+    ) -> Result<(HeldSlug, SlugReleaseGuard), String> {
         let room = Duration::from_secs(u64::from(self.stop_timeout(slug)) + HOLD_ROOM);
         let end = tokio::time::Instant::now() + HOLD.max(room);
-        let _waiting = Waiting::new(&self.waiting, slug);
+        let _waiting = Waiting::new(&self.turns, slug);
         loop {
-            match self.slugs.try_lock(slug) {
+            match self.take(slug, app) {
                 Ok(v) => return Ok(v),
                 Err(ContainerError::Busy(_)) if tokio::time::Instant::now() < end => {
                     tokio::time::sleep(Duration::from_millis(25)).await
@@ -304,14 +318,26 @@ impl ProxyBindings {
             }
         }
     }
-    /// The service for something that the app does on its own: only when nobody has it or
-    /// waits for it. A pass can follow the one before it at once, so whoever waits would
-    /// otherwise lose to it every time.
+    fn take(&self, slug: &str, app: bool) -> Result<(HeldSlug, SlugReleaseGuard), ContainerError> {
+        let mut turns = self.turns.lock().unwrap();
+        let held = self.slugs.try_lock(slug)?;
+        turns.entry(slug.into()).or_default().app_had_it = app;
+        Ok(held)
+    }
+    /// The service for something that the app does on its own, if nobody has it. When the
+    /// app was the last to have it, a change that waits goes first: a pass can follow the
+    /// one before it at once, and would win every time. After such a change the app may
+    /// have its turn although the next one waits, so that a row of them keeps no cap from
+    /// being held.
     pub(crate) fn try_hold(&self, slug: &str) -> Option<(HeldSlug, SlugReleaseGuard)> {
-        if self.waiting.lock().unwrap().contains_key(slug) {
+        let mut turns = self.turns.lock().unwrap();
+        let turn = turns.entry(slug.into()).or_default();
+        if turn.waiting > 0 && turn.app_had_it {
             return None;
         }
-        self.slugs.try_lock(slug).ok()
+        let held = self.slugs.try_lock(slug).ok()?;
+        turn.app_had_it = true;
+        Some(held)
     }
     pub(crate) async fn status(
         &self,

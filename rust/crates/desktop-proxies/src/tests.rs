@@ -1762,7 +1762,7 @@ async fn s43_a_start_that_hangs_gives_way() {
 /// the service still has the next turn, and what they asked for stays.
 #[tokio::test(start_paused = true)]
 async fn s43_the_owner_goes_before_the_next_pass() {
-    for stuck in ["start", "cap stop", "two proxies"] {
+    for stuck in ["start", "cap stop", "two proxies", "reset"] {
         let h = deployed().await;
         if stuck == "two proxies" {
             let mut v = values();
@@ -1774,6 +1774,11 @@ async fn s43_the_owner_goes_before_the_next_pass() {
             let mut other = h.p.live.lock().unwrap()[0].clone();
             other.id = 2;
             h.p.live.lock().unwrap().push(other);
+        }
+        if stuck == "reset" {
+            h.p.live.lock().unwrap()[0].traffic.rx = Some(900_000);
+            h.b.tick_once().await;
+            assert!(h.capped());
         }
         let capped = stuck == "cap stop";
         if capped {
@@ -1788,7 +1793,12 @@ async fn s43_the_owner_goes_before_the_next_pass() {
         h.p.calls.lock().unwrap().clear();
         let cancel = CancellationToken::new();
         let owner = || h.b.read(|db| db.records(1)).unwrap()[0].owner;
-        tokio::join!(h.b.run_ticker(cancel.clone()), async {
+        let reset = async {
+            if stuck == "reset" {
+                assert_eq!(h.b.reset_proxy_usage(1).await.unwrap(), [""; 0]);
+            }
+        };
+        tokio::join!(h.b.run_ticker(cancel.clone()), reset, async {
             tokio::time::sleep(Duration::from_secs(1)).await;
             let said = h.b.stop_proxied_copy("sample", 1).await;
             if capped {
@@ -1804,7 +1814,7 @@ async fn s43_the_owner_goes_before_the_next_pass() {
         });
         let calls = h.p.calls();
         assert!(calls.iter().filter(|c| *c == "tick").count() > 2);
-        if stuck == "start" {
+        if stuck == "start" || stuck == "reset" {
             let last = calls.iter().rposition(|c| c == "auto");
             assert!(last < calls.iter().position(|c| c == "stop"), "{calls:?}");
         }
@@ -1813,8 +1823,59 @@ async fn s43_the_owner_goes_before_the_next_pass() {
             h.b.reset_proxy_usage(1).await.unwrap();
             assert!(!h.up());
         }
-        assert!(owner() && h.b.waiting.lock().unwrap().is_empty());
+        assert!(owner() && h.b.turns.lock().unwrap()["sample"].waiting == 0);
     }
+}
+
+/// Changes of a service that wait one behind the other do not keep the cap from being held:
+/// the pass has its turn after the first of them.
+#[tokio::test(start_paused = true)]
+async fn s43_a_row_of_changes_does_not_keep_the_cap_out() {
+    let h = deployed().await;
+    for id in 2..=5 {
+        let mut v = values();
+        v.insert("host".into(), format!("other-{id}.net"));
+        assert_eq!(h.b.save_proxy(0, &v).await.unwrap().id, id);
+    }
+    h.pair("running", "running");
+    h.p.live.lock().unwrap()[0].traffic.rx = Some(900_000);
+    // A record that is still to be written at the start of a pass uses up no turn.
+    let key = (1, "sample".to_owned());
+    h.b.owed.lock().unwrap().insert(key, None);
+    *h.p.deploy_takes.lock().unwrap() = Duration::from_secs(90);
+    let ack = ["account_risk".to_owned()];
+    let deploy = |id, at| {
+        let (b, ack) = (&h.b, &ack);
+        async move {
+            tokio::time::sleep(Duration::from_secs(at)).await;
+            b.deploy_proxied_copy("sample", id, ack).await.unwrap();
+        }
+    };
+    let cancel = CancellationToken::new();
+    let began = tokio::time::Instant::now();
+    let ticker = async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        h.b.run_ticker(cancel.clone()).await
+    };
+    let stopped = async {
+        while h.up() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let at = began.elapsed().as_secs();
+        tokio::time::sleep(Duration::from_secs(400)).await;
+        cancel.cancel();
+        at
+    };
+    let (_, _, _, _, _, at) = tokio::join!(
+        ticker,
+        deploy(2, 0),
+        deploy(3, 40),
+        deploy(4, 130),
+        deploy(5, 220),
+        stopped
+    );
+    assert_eq!(at, 90);
+    assert!(cap_notice(&h).starts_with("Stopped"));
 }
 
 /// Someone who waited and went away, or whose time ran out, keeps no pass from its turn.
@@ -1824,6 +1885,8 @@ async fn s43_a_wait_that_ended_blocks_no_pass() {
         let h = deployed().await;
         h.pair("exited", "exited");
         h.p.live.lock().unwrap()[0].app_starts = true;
+        // The app had it last, so it is the turn of the one who waits.
+        drop(h.b.try_hold("sample").unwrap());
         let hold = h.b.slugs.try_lock("sample").unwrap();
         let waits = async {
             let stop = h.b.stop_proxied_copy("sample", 1);
