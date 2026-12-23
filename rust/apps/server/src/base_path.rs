@@ -1,10 +1,7 @@
 //! app/base_path.py trusts the direct peer only. The proxy can strip its prefix
 //! or forward it intact. Strip it once, before axum chooses a route.
 
-use std::{
-    net::{IpAddr, Ipv4Addr, SocketAddr},
-    sync::Arc,
-};
+use std::{net::SocketAddr, sync::Arc};
 
 use axum::{
     Router,
@@ -146,8 +143,9 @@ pub(super) fn prefix_location(response: &mut Response, prefix: &str) {
 }
 
 /// Match 3.x: with `CASHPILOT_TRUSTED_PROXY` enabled, trust `X-Forwarded-Proto`
-/// from any peer; otherwise trust it only from uvicorn's default proxy peer
-/// (`127.0.0.1`, checked strictly on the direct socket peer, never headers).
+/// from any peer; otherwise trust it only from uvicorn's default local proxy
+/// peers (`127.0.0.1` and `::1`, checked strictly on the direct socket peer,
+/// never headers).
 fn is_https(request: &Request, trust_proxy: bool) -> bool {
     let forwarded_proto = || {
         request
@@ -164,7 +162,7 @@ fn is_https(request: &Request, trust_proxy: bool) -> bool {
     let peer_is_local_proxy = request
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
-        .is_some_and(|info| info.0.ip() == IpAddr::V4(Ipv4Addr::LOCALHOST));
+        .is_some_and(|info| cashpilot_server_auth::is_trusted_local_proxy(info.0.ip()));
     if peer_is_local_proxy
         && let Some(proto) = forwarded_proto()
         && matches!(proto, "http" | "https")
@@ -442,30 +440,70 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn hsts_trusts_only_loopback_v4_by_default_and_never_headers_or_missing_peer() {
+    async fn hsts_trusts_local_proxy_peers_by_default_and_never_headers_or_missing_peer() {
         let untrusted = app("");
 
-        // Default uvicorn proxy peer (127.0.0.1) with X-Forwarded-Proto: https sets HSTS.
-        let mut local_req = axum::http::Request::builder()
+        // Default uvicorn proxy peers (127.0.0.1, ::1, and IPv4-mapped ::ffff:127.0.0.1)
+        // with X-Forwarded-Proto: https set HSTS.
+        for peer in ["127.0.0.1:50000", "[::1]:50000", "[::ffff:127.0.0.1]:50000"] {
+            let mut local_req = axum::http::Request::builder()
+                .uri("/api/health")
+                .header("x-forwarded-proto", "https")
+                .body(Body::empty())
+                .unwrap();
+            local_req
+                .extensions_mut()
+                .insert(ConnectInfo(peer.parse::<SocketAddr>().unwrap()));
+            let local_resp = untrusted.clone().oneshot(local_req).await.unwrap();
+            assert_eq!(
+                local_resp
+                    .headers()
+                    .get(header::STRICT_TRANSPORT_SECURITY)
+                    .and_then(|v| v.to_str().ok()),
+                Some("max-age=63072000; includeSubDomains"),
+                "local proxy peer {peer} with X-Forwarded-Proto: https must set HSTS"
+            );
+        }
+
+        // Last of two X-Forwarded-Proto headers wins (matches uvicorn).
+        let mut https_then_http = axum::http::Request::builder()
             .uri("/api/health")
+            .header("x-forwarded-proto", "https")
+            .header("x-forwarded-proto", "http")
+            .body(Body::empty())
+            .unwrap();
+        https_then_http.extensions_mut().insert(ConnectInfo(
+            "127.0.0.1:50000".parse::<SocketAddr>().unwrap(),
+        ));
+        let resp_no_hsts = untrusted.clone().oneshot(https_then_http).await.unwrap();
+        assert!(
+            !resp_no_hsts
+                .headers()
+                .contains_key(header::STRICT_TRANSPORT_SECURITY),
+            "last X-Forwarded-Proto header (http) must suppress HSTS"
+        );
+
+        let mut http_then_https = axum::http::Request::builder()
+            .uri("/api/health")
+            .header("x-forwarded-proto", "http")
             .header("x-forwarded-proto", "https")
             .body(Body::empty())
             .unwrap();
-        local_req.extensions_mut().insert(ConnectInfo(
+        http_then_https.extensions_mut().insert(ConnectInfo(
             "127.0.0.1:50000".parse::<SocketAddr>().unwrap(),
         ));
-        let local_resp = untrusted.clone().oneshot(local_req).await.unwrap();
+        let resp_hsts = untrusted.clone().oneshot(http_then_https).await.unwrap();
         assert_eq!(
-            local_resp
+            resp_hsts
                 .headers()
                 .get(header::STRICT_TRANSPORT_SECURITY)
                 .and_then(|v| v.to_str().ok()),
             Some("max-age=63072000; includeSubDomains"),
-            "127.0.0.1 proxy with X-Forwarded-Proto: https must set HSTS"
+            "last X-Forwarded-Proto header (https) must set HSTS"
         );
 
-        // Non-127.0.0.1 peers (including ::1 and remote peers spoofing X-Forwarded-For) get no HSTS.
-        for peer in ["192.168.1.50:50000", "172.30.32.2:50000", "[::1]:50000"] {
+        // Non-local peers (including 127.0.0.2 and remote peers spoofing X-Forwarded-For) get no HSTS.
+        for peer in ["192.168.1.50:50000", "172.30.32.2:50000", "127.0.0.2:50000"] {
             let mut req = axum::http::Request::builder()
                 .uri("/api/health")
                 .header("x-forwarded-proto", "https")

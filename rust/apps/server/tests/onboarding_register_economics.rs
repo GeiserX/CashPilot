@@ -1453,3 +1453,71 @@ async fn worker_list_rent_currency_falls_back_to_tariff_currency() {
         serde_json::from_slice(&to_bytes(resp.into_body(), 1024 * 1024).await.unwrap()).unwrap();
     assert_eq!(list[0]["rent_currency"], "EUR");
 }
+
+#[tokio::test]
+async fn two_visitors_behind_local_proxy_have_separate_login_limits() {
+    use axum::extract::ConnectInfo;
+    use std::net::SocketAddr;
+
+    let env = setup_fresh();
+    env.store.with_connection_mut(|conn| {
+        conn.execute(
+            "INSERT INTO users (username, password, role) VALUES ('alice', 'not-a-valid-hash', 'owner')",
+            [],
+        )
+        .unwrap();
+    });
+
+    let login_from = |peer: &str, xff: &str| {
+        let mut req = Request::post("/login")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header("x-forwarded-for", xff)
+            .body(Body::from("username=alice&password=wrongpassword1"))
+            .unwrap();
+        req.extensions_mut()
+            .insert(ConnectInfo(peer.parse::<SocketAddr>().unwrap()));
+        req
+    };
+
+    // Exhaust the login rate limit for visitor A behind 127.0.0.1.
+    let mut hit_429 = false;
+    for _ in 0..15 {
+        let resp = env
+            .app
+            .clone()
+            .oneshot(login_from("127.0.0.1:50000", "203.0.113.10"))
+            .await
+            .unwrap();
+        if resp.status() == StatusCode::TOO_MANY_REQUESTS {
+            hit_429 = true;
+            break;
+        }
+    }
+    assert!(hit_429, "visitor A should hit login rate limit");
+
+    // Visitor B behind the same 127.0.0.1 proxy must NOT be rate-limited.
+    let resp_b = env
+        .app
+        .clone()
+        .oneshot(login_from("127.0.0.1:50000", "203.0.113.20"))
+        .await
+        .unwrap();
+    assert_ne!(
+        resp_b.status(),
+        StatusCode::TOO_MANY_REQUESTS,
+        "visitor B behind 127.0.0.1 must have an independent login rate limit"
+    );
+
+    // Same for ::1 local proxy.
+    let resp_v6 = env
+        .app
+        .clone()
+        .oneshot(login_from("[::1]:50000", "203.0.113.30"))
+        .await
+        .unwrap();
+    assert_ne!(
+        resp_v6.status(),
+        StatusCode::TOO_MANY_REQUESTS,
+        "visitor behind ::1 must have an independent login rate limit"
+    );
+}
