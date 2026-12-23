@@ -6,24 +6,39 @@ use std::{net::SocketAddr, sync::Arc};
 use axum::{
     Router,
     extract::{ConnectInfo, Request, State},
-    http::{HeaderValue, Uri, header},
+    http::{HeaderName, HeaderValue, Uri, header},
     middleware::{self, Next},
     response::Response,
 };
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use ipnet::IpNet;
+use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::Value;
+
+const PERMISSIONS_POLICY: HeaderName = HeaderName::from_static("permissions-policy");
 
 struct Policy {
     proxies: Vec<IpNet>,
     paths: Vec<String>,
+    trust_proxy: bool,
 }
 
 /// The proxies come from the one settings parser (cashpilot-config), which
 /// also accepts netmask spellings such as 10.0.0.0/255.0.0.0.
 pub fn apply(routes: Router, proxies: Vec<IpNet>, metrics: bool) -> Router {
+    apply_with_trust(routes, proxies, metrics, false)
+}
+
+pub fn apply_with_trust(
+    routes: Router,
+    proxies: Vec<IpNet>,
+    metrics: bool,
+    trust_proxy: bool,
+) -> Router {
     let policy = Policy {
         proxies,
         paths: server_paths(metrics),
+        trust_proxy,
     };
     Router::new()
         .fallback_service(routes)
@@ -149,6 +164,15 @@ async fn handle(State(policy): State<Arc<Policy>>, mut request: Request, next: N
             *request.uri_mut() = Uri::from_parts(parts).expect("unchanged scheme and authority");
         }
     }
+    let is_https = if policy.trust_proxy {
+        request
+            .headers()
+            .get("x-forwarded-proto")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|p| p == "https")
+    } else {
+        request.uri().scheme_str() == Some("https")
+    };
     let mut response = next.run(request).await;
     let (frame, ancestors) = if let Some(prefix) = prefix {
         prefix_location(&mut response, &prefix);
@@ -156,49 +180,71 @@ async fn handle(State(policy): State<Arc<Policy>>, mut request: Request, next: N
     } else {
         ("DENY", "'none'")
     };
-    let frame_policy = format!("frame-ancestors {ancestors}; base-uri 'none'");
-    let policy = if let Some(cashpilot_pages_api::layout::ScriptNonce(nonce)) =
-        response.extensions_mut().remove()
+    let nonce = match response
+        .extensions_mut()
+        .remove::<cashpilot_pages_api::layout::ScriptNonce>()
     {
-        // 3.x app/captcha.py grants extra origins only to the response
-        // rendering that provider's widget, never to the rest of the UI.
-        let provider = response
-            .extensions_mut()
-            .remove::<crate::captcha::Provider>();
-        let (scripts, styles, connects, frames) = match provider.map(|p| p.name) {
-            Some("turnstile") => {
-                let origin = " https://challenges.cloudflare.com";
-                (origin, "", "", origin)
-            }
-            Some("hcaptcha") => {
-                let origins = " https://hcaptcha.com https://*.hcaptcha.com";
-                (origins, origins, origins, origins)
-            }
-            Some("recaptcha") => (
-                " https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/",
-                "",
-                " https://www.google.com/recaptcha/",
-                " https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/",
-            ),
-            _ => ("", "", "", ""),
-        };
-        let frame_src = if frames.is_empty() {
-            String::new()
-        } else {
-            format!("frame-src 'self'{frames}; ")
-        };
-        format!(
-            "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js 'nonce-{nonce}'{scripts}; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'{styles}; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'{connects}; {frame_src}{frame_policy}; object-src 'none'; form-action 'self'"
-        )
-    } else {
-        frame_policy
+        Some(cashpilot_pages_api::layout::ScriptNonce(nonce)) => nonce,
+        None => {
+            let mut raw = [0u8; 16];
+            let _ = SystemRandom::new().fill(&mut raw);
+            URL_SAFE_NO_PAD.encode(raw)
+        }
     };
+    // 3.x app/captcha.py grants extra origins only to the response
+    // rendering that provider's widget, never to the rest of the UI.
+    let provider = response
+        .extensions_mut()
+        .remove::<crate::captcha::Provider>();
+    let (scripts, styles, connects, frames) = match provider.map(|p| p.name) {
+        Some("turnstile") => {
+            let origin = " https://challenges.cloudflare.com";
+            (origin, "", "", origin)
+        }
+        Some("hcaptcha") => {
+            let origins = " https://hcaptcha.com https://*.hcaptcha.com";
+            (origins, origins, origins, origins)
+        }
+        Some("recaptcha") => (
+            " https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/",
+            "",
+            " https://www.google.com/recaptcha/",
+            " https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/",
+        ),
+        _ => ("", "", "", ""),
+    };
+    let frame_src = if frames.is_empty() {
+        String::new()
+    } else {
+        format!("frame-src 'self'{frames}; ")
+    };
+    let policy = format!(
+        "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js 'nonce-{nonce}'{scripts}; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'{styles}; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'{connects}; {frame_src}frame-ancestors {ancestors}; base-uri 'none'; object-src 'none'; form-action 'self'"
+    );
     let headers = response.headers_mut();
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
     headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static(frame));
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("strict-origin-when-cross-origin"),
+    );
+    headers.insert(
+        PERMISSIONS_POLICY,
+        HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
+    );
     headers.insert(
         header::CONTENT_SECURITY_POLICY,
         policy.parse().expect("static policy and base64 nonce"),
     );
+    if is_https {
+        headers.insert(
+            header::STRICT_TRANSPORT_SECURITY,
+            HeaderValue::from_static("max-age=63072000; includeSubDomains"),
+        );
+    }
     response
 }
 

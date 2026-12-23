@@ -910,3 +910,138 @@ async fn register_first_owner_redirects_to_setup_validates_json_422_rejects_padd
     );
     assert!(!owner_err_html.contains("name=\"setup_token\""));
 }
+
+#[tokio::test]
+async fn security_headers_match_3x_across_pages_api_static_errors_redirects_and_proxy() {
+    use axum::extract::ConnectInfo;
+    use std::net::SocketAddr;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    let routers = build_routers(ServerRouterConfig {
+        store: Arc::clone(&store),
+        secret_key: Secret::new("session-secret-headers-test-0001"),
+        bearer: BearerKeys {
+            readonly: Some(Secret::new("ro-key-111111")),
+            admin: Some(Secret::new("adm-key-222222")),
+            fleet: Some(Secret::new("flt-key-333333")),
+            metrics: None,
+        },
+        session_epoch: 0.0,
+        secure_cookie: SecureCookiePolicy::Never,
+        base_path_proxies: vec!["172.30.32.2/32".parse().unwrap()],
+        metrics_enabled: false,
+        fleet_tls_enabled: false,
+        collect_interval_minutes: 60,
+        trusted_proxy: true,
+        scheduler: None,
+        rates: Some(LiveRates::new()),
+        fixed_now: None,
+    })
+    .unwrap();
+    let app = routers.ui;
+
+    let check_headers = |resp: &axum::response::Response, framed: bool, label: &str| {
+        let h = resp.headers();
+        assert_eq!(
+            h.get("x-content-type-options")
+                .and_then(|v| v.to_str().ok()),
+            Some("nosniff"),
+            "{label}: missing nosniff"
+        );
+        assert_eq!(
+            h.get("referrer-policy").and_then(|v| v.to_str().ok()),
+            Some("strict-origin-when-cross-origin"),
+            "{label}: missing Referrer-Policy"
+        );
+        assert_eq!(
+            h.get("permissions-policy").and_then(|v| v.to_str().ok()),
+            Some("camera=(), microphone=(), geolocation=()"),
+            "{label}: missing Permissions-Policy"
+        );
+        assert_eq!(
+            h.get("x-frame-options").and_then(|v| v.to_str().ok()),
+            Some(if framed { "SAMEORIGIN" } else { "DENY" }),
+            "{label}: wrong X-Frame-Options"
+        );
+        let csp = h
+            .get("content-security-policy")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        for part in [
+            "default-src 'self'",
+            "script-src 'self' https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js 'nonce-",
+            "style-src 'self' https://fonts.googleapis.com 'unsafe-inline'",
+            "font-src 'self' https://fonts.gstatic.com",
+            "img-src 'self' data:",
+            "connect-src 'self'",
+            if framed {
+                "frame-ancestors 'self'"
+            } else {
+                "frame-ancestors 'none'"
+            },
+            "base-uri 'none'",
+            "object-src 'none'",
+            "form-action 'self'",
+        ] {
+            assert!(csp.contains(part), "{label}: CSP missing `{part}`: {csp}");
+        }
+    };
+
+    // Pages, API JSON, static, error, redirect.
+    for (label, path, expected_status) in [
+        ("page-onboarding", "/onboarding", StatusCode::OK),
+        ("page-register", "/register", StatusCode::OK),
+        ("api-version", "/api/version", StatusCode::OK),
+        (
+            "api-health-503",
+            "/api/health",
+            StatusCode::SERVICE_UNAVAILABLE,
+        ),
+        (
+            "api-error-401",
+            "/api/fleet/economics",
+            StatusCode::UNAUTHORIZED,
+        ),
+        (
+            "error-404",
+            "/static/no-such-file.svg",
+            StatusCode::NOT_FOUND,
+        ),
+        ("static-favicon", "/static/favicon.svg", StatusCode::OK),
+        ("redirect-login", "/login", StatusCode::SEE_OTHER),
+    ] {
+        let resp = app
+            .clone()
+            .oneshot(Request::get(path).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), expected_status, "{label}");
+        check_headers(&resp, false, label);
+        assert!(
+            !resp.headers().contains_key("strict-transport-security"),
+            "{label}: plain HTTP must not set HSTS"
+        );
+    }
+
+    // Trusted prefix proxy sets SAMEORIGIN + frame-ancestors 'self', and HTTPS proto sets HSTS.
+    let mut proxy_req = Request::get("/api/version")
+        .header("x-ingress-path", "/ingress")
+        .header("x-forwarded-proto", "https")
+        .body(Body::empty())
+        .unwrap();
+    proxy_req.extensions_mut().insert(ConnectInfo(
+        "172.30.32.2:5000".parse::<SocketAddr>().unwrap(),
+    ));
+    let proxy_resp = app.clone().oneshot(proxy_req).await.unwrap();
+    assert_eq!(proxy_resp.status(), StatusCode::OK);
+    check_headers(&proxy_resp, true, "trusted-proxy-https");
+    assert_eq!(
+        proxy_resp
+            .headers()
+            .get("strict-transport-security")
+            .and_then(|v| v.to_str().ok()),
+        Some("max-age=63072000; includeSubDomains")
+    );
+}
