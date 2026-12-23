@@ -1626,7 +1626,12 @@ mod tests {
             )
             .await
             .expect_err(&format!("must refuse path {bad_path:?}"));
-            assert_eq!(err.status, StatusCode::NOT_FOUND, "path {bad_path:?}");
+            assert_eq!(err.status, StatusCode::BAD_REQUEST, "path {bad_path:?}");
+            assert_eq!(
+                err.detail,
+                json!("Invalid worker path"),
+                "path {bad_path:?}"
+            );
         }
         assert!(
             hits.lock().unwrap().is_empty(),
