@@ -189,6 +189,42 @@ impl FleetHealthState {
         .await;
     }
 
+    /// Record the set of slugs collected cleanly in the last collection run (`app/main.py:2933`).
+    pub fn record_collected_ok(&self, slugs: impl IntoIterator<Item = String>) {
+        if let Ok(mut g) = self.inner.lock() {
+            g.collected_ok_last_run = slugs.into_iter().collect();
+            g.collection_has_run = true;
+        }
+    }
+
+    /// Record the latest balance-read timestamp for a service (`app/main.py:2935`).
+    pub fn record_balance_read(&self, slug: &str, at: DateTime<Utc>) {
+        if let Ok(mut g) = self.inner.lock() {
+            g.balance_reads
+                .entry(slug.to_owned())
+                .and_modify(|cur| {
+                    if at > *cur {
+                        *cur = at;
+                    }
+                })
+                .or_insert(at);
+        }
+    }
+
+    /// Record that a collector reported a service's account as disabled (`app/main.py:861`).
+    pub fn set_collector_says_disabled(&self, slug: &str, at: Option<DateTime<Utc>>) {
+        if let Ok(mut g) = self.inner.lock() {
+            g.collector_says_disabled.insert(slug.to_owned(), at);
+        }
+    }
+
+    /// Clear a collector's account-disabled report once collection succeeds again.
+    pub fn clear_collector_says_disabled(&self, slug: &str) {
+        if let Ok(mut g) = self.inner.lock() {
+            g.collector_says_disabled.remove(slug);
+        }
+    }
+
     /// Rename per-worker counters when a phone changes its `client_id` (`app/main.py:16071`).
     pub fn rename_worker_client_id(&self, old_cid: &str, new_cid: &str) {
         if old_cid == new_cid {

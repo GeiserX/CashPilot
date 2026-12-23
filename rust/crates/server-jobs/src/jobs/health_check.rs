@@ -275,7 +275,7 @@ fn collect_parsed_statuses(workers: &[ParsedWorker]) -> Vec<WorkerStatus> {
                     .get("deployed_by")
                     .and_then(Value::as_str)
                     .filter(|s| !s.is_empty())
-                    .unwrap_or(&node)
+                    .unwrap_or("")
                     .to_owned();
                 let route_obj = c.get("route").and_then(Value::as_object);
                 let route_held = route_obj.and_then(|r| r.get("held")) == Some(&Value::Bool(true));
@@ -766,6 +766,7 @@ async fn container_down_check(
             continue;
         }
         let mut stopped_on: BTreeSet<(i64, i64)> = BTreeSet::new();
+        let mut read_failed_on: BTreeSet<(i64, i64)> = BTreeSet::new();
         let unique_copies: BTreeSet<(i64, Option<i64>)> = copies
             .iter()
             .map(|(c, _)| (c.worker_id, c.instance))
@@ -774,23 +775,30 @@ async fn container_down_check(
             let Some(copy_num) = copy_opt else {
                 continue;
             };
-            if let Ok(Some((event, _))) =
-                jobs.store
-                    .get_last_lifecycle_event(slug, Some(wid), copy_num)
-                && matches!(event.as_str(), "stop" | "remove")
+            match jobs
+                .store
+                .get_last_lifecycle_event(slug, Some(wid), copy_num)
             {
-                stopped_on.insert((wid, copy_num));
+                Ok(Some((event, _))) if matches!(event.as_str(), "stop" | "remove") => {
+                    stopped_on.insert((wid, copy_num));
+                }
+                Ok(_) => {}
+                Err(_) => {
+                    read_failed_on.insert((wid, copy_num));
+                }
             }
         }
         let unexplained: Vec<(&WorkerStatus, DateTime<Utc>)> = copies
             .iter()
             .copied()
             .filter(|(c, _)| {
-                c.instance
-                    .is_none_or(|num| !stopped_on.contains(&(c.worker_id, num)))
+                c.instance.is_none_or(|num| {
+                    !stopped_on.contains(&(c.worker_id, num))
+                        && !read_failed_on.contains(&(c.worker_id, num))
+                })
             })
             .collect();
-        if unexplained.is_empty() {
+        if unexplained.is_empty() && read_failed_on.is_empty() {
             stopped_here.insert(slug.clone());
         }
         let long_down: Vec<(&WorkerStatus, DateTime<Utc>)> = unexplained
@@ -1121,8 +1129,19 @@ async fn missing_deployment_check(
             if found.contains_key(&slug) {
                 continue;
             }
-            let has_left = g.deployment_first_missing.keys().any(|(s, _)| s == &slug);
-            if !has_left {
+            // Filter by the open alert's scope (app/main.py:1117): if the open alert
+            // covered specific boxes (e.g. box A), only check whether those boxes are
+            // still missing — so box A recovering clears the row and lets box B alert later.
+            let covered_still_missing = match g.missing_bell.get(&slug) {
+                Some(entry) if entry.everywhere == Some(false) && !entry.boxes.is_empty() => {
+                    entry.boxes.iter().any(|(wid, _)| {
+                        g.deployment_first_missing
+                            .contains_key(&(slug.clone(), Some(*wid)))
+                    })
+                }
+                _ => g.deployment_first_missing.keys().any(|(s, _)| s == &slug),
+            };
+            if !covered_still_missing {
                 if stored.contains(&slug) {
                     to_clear.push(slug.clone());
                 }
@@ -2067,11 +2086,19 @@ pub async fn run_health_check_at(jobs: &ServerJobs, now: DateTime<Utc>) -> Outco
             partial.iter().map(|w| w.label()).collect::<BTreeSet<_>>(),
         );
         if g.blind_workers_logged.as_ref() != Some(&pair) {
+            if !pair.0.is_empty() || !pair.1.is_empty() {
+                eprintln!(
+                    "Fleet inventory incomplete: blind={:?} partial={:?}",
+                    pair.0, pair.1
+                );
+            }
             g.blind_workers_logged = Some(pair);
         }
     }
 
-    let deployments = jobs.store.list_deployments().unwrap_or_default();
+    let Ok(deployments) = jobs.store.list_deployments() else {
+        return Outcome::Failed;
+    };
     if complete {
         for d in &deployments {
             if d.status == "external" || slug_best.contains_key(&d.slug) {
@@ -2087,7 +2114,9 @@ pub async fn run_health_check_at(jobs: &ServerJobs, now: DateTime<Utc>) -> Outco
 
     let _ = jobs.store.record_health_events(&events);
 
-    let placements = jobs.store.list_deployment_placements().unwrap_or_default();
+    let Ok(placements) = jobs.store.list_deployment_placements() else {
+        return Outcome::Failed;
+    };
     missing_deployment_check(jobs, &workers, &deployments, &placements, now).await;
     proxied_copy_check(jobs, &workers, &placements, now).await;
     traffic_stall_check(jobs, &workers, &statuses, now).await;

@@ -351,6 +351,22 @@ impl PreparedServer {
     }
 }
 
+/// Bind `jobs.worker_caller` before the scheduler starts so the initial startup
+/// `WindowedSignals` background run has a live worker caller (`app/main.py:4155`).
+pub fn bind_worker_caller(
+    env: &Env,
+    settings: &ServerSettings,
+    store: Arc<ServerStore>,
+    jobs: &ServerJobs,
+) -> Result<(), String> {
+    let bearer = resolve_bearer_keys(env, &settings.common.fleet_dir)?;
+    let _ = jobs.worker_caller.set(Arc::new(ServerWorkerCaller {
+        store,
+        fleet_key: bearer.fleet,
+    }));
+    Ok(())
+}
+
 /// Build routers on an already-opened shared `ServerStore`, start the 8443 Fleet TLS 1.3
 /// listener, and bind the UI TCP socket without starting the accept loop yet.
 pub async fn prepare_with_store(

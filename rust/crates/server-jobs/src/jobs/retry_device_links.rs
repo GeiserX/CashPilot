@@ -68,9 +68,13 @@ pub fn copy_device_id(device_id: &str, proxy_id: i64) -> Option<String> {
     Some(hex)
 }
 
-fn device_still_deployed(jobs: &ServerJobs, slug: &str, device_id: &str) -> bool {
+fn device_still_deployed(
+    jobs: &ServerJobs,
+    slug: &str,
+    device_id: &str,
+) -> Result<bool, cashpilot_store_server::StoreError> {
     let Some(svc) = jobs.catalog.get(slug) else {
-        return false;
+        return Ok(false);
     };
     let Some(id_env) = svc
         .data()
@@ -79,28 +83,24 @@ fn device_still_deployed(jobs: &ServerJobs, slug: &str, device_id: &str) -> bool
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
     else {
-        return false;
+        return Ok(false);
     };
-    let Ok(deployed) = jobs.store.get_deployed_env_values(slug, id_env) else {
-        return false;
-    };
+    let deployed = jobs.store.get_deployed_env_values(slug, id_env)?;
     if deployed.contains(device_id) {
-        return true;
+        return Ok(true);
     }
-    let Ok(copies) = jobs.store.list_proxied_copies() else {
-        return false;
-    };
+    let copies = jobs.store.list_proxied_copies()?;
     for copy in copies {
         if copy.slug != slug || copy.removing_since.is_some() {
             continue;
         }
         for original in &deployed {
             if copy_device_id(original, copy.proxy_id).as_deref() == Some(device_id) {
-                return true;
+                return Ok(true);
             }
         }
     }
-    false
+    Ok(false)
 }
 
 /// Port of `oracle/app/main.py:_try_register` (`:2266-2283`).
@@ -155,11 +155,18 @@ pub async fn run_retry_device_links_at(jobs: &ServerJobs, now: DateTime<Utc>) ->
         if row.gave_up || row.next_at > now_str {
             continue;
         }
-        if !device_still_deployed(jobs, &row.slug, &row.device_id) {
-            let _ = jobs
-                .store
-                .delete_pending_device_link(&row.slug, &row.device_id);
-            continue;
+        match device_still_deployed(jobs, &row.slug, &row.device_id) {
+            Ok(true) => {}
+            Ok(false) => {
+                let _ = jobs
+                    .store
+                    .delete_pending_device_link(&row.slug, &row.device_id);
+                continue;
+            }
+            Err(_) => {
+                // Failed DB read must never count as "no longer deployed".
+                continue;
+            }
         }
 
         let outcome = try_register(jobs, &row.slug, &row.device_id, &row.name).await;

@@ -687,6 +687,7 @@ fn decode_settings_json(mut bytes: Vec<u8>) -> Result<Value, String> {
 async fn put_notifications(
     State(state): State<CollectorState>,
     Extension(principal): Extension<Principal>,
+    fleet: Option<Extension<cashpilot_server_jobs::FleetHealthState>>,
     headers: HeaderMap,
     request: Request,
 ) -> Response {
@@ -718,11 +719,16 @@ async fn put_notifications(
         ns.save_preferences(&raw, &actor, uid, now)
     });
     match saved {
-        Ok(p) => (
-            StatusCode::OK,
-            Json(render_notifications_view(&state.store, &p, now, locale)),
-        )
-            .into_response(),
+        Ok(p) => {
+            if let Some(Extension(f)) = fleet {
+                f.set_notification_prefs(p.clone());
+            }
+            (
+                StatusCode::OK,
+                Json(render_notifications_view(&state.store, &p, now, locale)),
+            )
+                .into_response()
+        }
         Err(StoreError::InvalidSettings(reason)) => {
             (StatusCode::BAD_REQUEST, Json(json!({ "detail": reason }))).into_response()
         }

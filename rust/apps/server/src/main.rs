@@ -344,6 +344,11 @@ fn run_serve(env: Env, settings: ServerSettings, bind_ip: IpAddr, ui_port: u16) 
     )
     .with_notify(NotifyConfig::from_env(&env));
     let shared_settings = jobs.settings.clone();
+    if let Err(err) =
+        listener::bind_worker_caller(&env, &shared_settings, Arc::new(store.clone()), &jobs)
+    {
+        eprintln!("Warning: could not pre-bind worker caller: {err}");
+    }
 
     let code = runtime.block_on(async move {
         // Keep `store` alive across the entire serve loop so its process-lifetime MigrateLock is held.

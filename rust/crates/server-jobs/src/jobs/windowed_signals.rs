@@ -461,6 +461,7 @@ async fn auto_restart(
         .await;
     match result {
         Ok(()) => {
+            eprintln!("Auto-restarted {slug} on worker {wid} copy {instance}");
             if *instance < PROXIED_COPY_KEY {
                 let _ = jobs.store.record_health_event(
                     slug,
@@ -554,6 +555,10 @@ pub async fn run_windowed_signals(jobs: &ServerJobs) -> Outcome {
 
 /// Deterministic entry point for tests.
 pub async fn run_windowed_signals_at(jobs: &ServerJobs, now: f64) -> Outcome {
+    if jobs.worker_caller.get().is_none() {
+        eprintln!("WindowedSignals skipped: worker_caller is not bound");
+        return Outcome::Failed;
+    }
     let _guard = jobs.fleet.windowed_lock.lock().await;
     let listed_at = now;
     let Ok(workers) = jobs.store.list_workers_full() else {
@@ -678,11 +683,10 @@ pub async fn run_windowed_signals_at(jobs: &ServerJobs, now: f64) -> Outcome {
             signal_hints.insert(key.clone(), logged.clone());
         }
 
+        // Managed set matches `app/constants.py:72`: only `worker` and `direct`
+        // (plus proxied/routed copies). Never `cashpilot`, `dashboard`, or `desktop`.
         let cashpilot_managed = proxy_id.is_some()
-            || matches!(
-                c.deployed_by.as_str(),
-                "cashpilot" | "dashboard" | "worker" | "desktop"
-            )
+            || matches!(c.deployed_by.as_str(), "worker" | "direct")
             || c.route_proxy_id.is_some();
         if restart_due && cashpilot_managed {
             auto_restart(jobs, &key, listed_at, proxy_id, now).await;
