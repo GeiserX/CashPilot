@@ -206,3 +206,11 @@ async fn a_frankfurter_answer_without_rates_keeps_the_held_rates() {
         assert_eq!(snap["lastUpdated"], "2026-11-02T12:00:00Z", "{body}");
     }
 }
+
+#[test]
+fn default_crypto_ids_includes_unmineable_nano() {
+    assert!(
+        cashpilot_desktop_earnings::DEFAULT_CRYPTO_IDS.contains(&("NANO", "nano")),
+        "unMineable Nano (XNO) must map to CoinGecko id 'nano'"
+    );
+}

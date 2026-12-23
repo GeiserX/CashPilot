@@ -34,7 +34,7 @@ use serde_json::Value;
 
 use crate::ServerJobs;
 
-/// All 20 crypto currencies mapped to CoinGecko IDs (`app/exchange_rates.py:CRYPTO_IDS`).
+/// All 21 crypto currencies mapped to CoinGecko IDs (`app/exchange_rates.py:CRYPTO_IDS`).
 pub const CRYPTO_IDS: &[(&str, &str)] = &[
     ("MYST", "mysterium"),
     ("ANYONE", "airtor-protocol"),
@@ -54,6 +54,8 @@ pub const CRYPTO_IDS: &[(&str, &str)] = &[
     ("BNB", "binancecoin"),
     ("DOGE", "dogecoin"),
     ("LTC", "litecoin"),
+    // unMineable's ticker for Nano (XNO); its API refuses "XNO" as a coin.
+    ("NANO", "nano"),
     ("SHIB", "shiba-inu"),
     ("TRX", "tron"),
 ];
