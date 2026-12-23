@@ -1,6 +1,20 @@
 use serde_json::{Value, json};
 use std::process::Command;
 
+/// What every command of a Secure VM prints on Windows.
+const NO_SECURE_VM: &str = "CashPilotClub Desktop: This version cannot manage a Secure VM on Windows, and nothing was changed.\n";
+
+/// A command that must end well, with what it printed if it does not.
+fn check(output: &std::process::Output) {
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 #[test]
 fn unsupported_mode_exits_before_initializing_the_webview() {
     let output = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
@@ -10,8 +24,12 @@ fn unsupported_mode_exits_before_initializing_the_webview() {
     assert_eq!(output.status.code(), Some(2));
     assert!(output.stdout.is_empty());
     let error = String::from_utf8(output.stderr).unwrap();
-    assert!(error.contains("--vm-inspect"));
-    assert!(error.contains("unsupported"));
+    if cfg!(windows) {
+        assert_eq!(error, NO_SECURE_VM);
+    } else {
+        assert!(error.contains("--vm-inspect"));
+        assert!(error.contains("unsupported"));
+    }
     assert!(!error.contains("private-input.json"));
 }
 
@@ -173,7 +191,7 @@ fn check_flag_handles_custom_data_dir_with_spaces_and_refuses_1x() {
         .arg(&spaced)
         .output()
         .unwrap();
-    assert_eq!(ok.status.code(), Some(0));
+    check(&ok);
     let parsed: Value = serde_json::from_slice(&ok.stdout).unwrap();
     assert_eq!(parsed["exitCode"], 0);
     assert_eq!(parsed["appDir"], spaced.display().to_string());
@@ -223,7 +241,7 @@ fn macvm_and_vm_guard_flags_are_dispatched_before_gui_and_fail_closed() {
         .arg(single_dash_dir.path())
         .output()
         .unwrap();
-    assert_eq!(check_single.status.code(), Some(0));
+    check(&check_single);
     assert!(
         single_dash_dir
             .path()
@@ -240,10 +258,11 @@ fn macvm_and_vm_guard_flags_are_dispatched_before_gui_and_fail_closed() {
     assert_eq!(guard.status.code(), Some(2));
     assert!(guard.stdout.is_empty());
     let gerr = String::from_utf8(guard.stderr).unwrap();
-    assert!(
-        gerr.contains("only supported on Windows") || gerr.contains("not implemented"),
-        "{gerr}"
-    );
+    if cfg!(windows) {
+        assert_eq!(gerr, NO_SECURE_VM);
+    } else {
+        assert!(gerr.contains("only supported on Windows"), "{gerr}");
+    }
 
     // Invalid boolean value on --delete-data exits 2 (Minor 7)
     let bad_bool = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
