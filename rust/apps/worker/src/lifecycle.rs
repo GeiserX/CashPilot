@@ -30,14 +30,16 @@ use serde_json::{Map, Value, json};
 
 use crate::{
     guards::{
-        self, LABEL_PROXY, LABEL_ROLE, LABEL_SERVICE, Lookup, PROXY_VOLUMES, ROLE_TUNNEL,
-        SECRET_DIR, SECRET_VOLUME_PREFIX, Work, claim_removal, claim_slug, detail, docker_failure,
-        find_container, gated_container, label, lookup_failure, name_of, network_mode, not_ported,
-        py_repr, refuse_mid_restore, route_check, route_lock, stop_timeout, stop_wait,
+        self, LABEL_PROXY, LABEL_ROLE, LABEL_SERVICE, Lookup, PROXY_VOLUMES, RESTORE_HELPER_SUFFIX,
+        ROLE_TUNNEL, SECRET_DIR, SECRET_VOLUME_PREFIX, Work, claim_removal, claim_slug, detail,
+        docker_failure, find_container, gated_container, label, lookup_failure, name_of,
+        network_mode, not_ported, py_repr, refuse_mid_restore, route_check, route_lock,
+        stop_timeout, stop_wait,
     },
     i18n::t,
     lenient,
-    read_routes::{parse_query_i64, validate_instance},
+    read_routes::{container_name, parse_query_i64, validate_instance},
+    restore,
     state::{MAX_INSTANCES, WorkerState},
     step_up,
 };
@@ -538,23 +540,99 @@ struct Removed {
     result: Map<String, Value>,
 }
 
-/// `orchestrator._remove_service` for a service with no restore left unfinished.
-async fn remove_primary(
+/// `orchestrator._restore_owned`: classify recorded restore volumes into (still owned, replaced).
+async fn restore_owned(
+    state: &WorkerState,
+    slug: &str,
+    recorded: &BTreeMap<String, Option<String>>,
+) -> Result<(Vec<String>, Vec<String>), Response> {
+    let mut owned = Vec::new();
+    let mut replaced = Vec::new();
+    for (volume, nonce_opt) in recorded {
+        let Some(nonce) = nonce_opt.as_deref() else {
+            continue;
+        };
+        let res = state.docker.inspect_volume(volume).await;
+        state.record_docker_result(&res);
+        match res {
+            Ok(found) => {
+                if restore::volume_restore_nonce(&found) == Some(nonce) {
+                    owned.push(volume.clone());
+                } else {
+                    replaced.push(volume.clone());
+                    eprintln!(
+                        "WARN: Volume {volume} is not the one the restore of {slug} made: another client replaced it"
+                    );
+                }
+            }
+            Err(DockerError::NotFound(_)) => continue,
+            Err(exc) => {
+                eprintln!(
+                    "WARN: Could not read the volume {volume} a restore of {slug} made: {exc}"
+                );
+                return Err(detail(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    t(
+                        "err.orchestrator.worker_could_not_read_volume",
+                        json!({"volume": volume, "slug": slug}),
+                    ),
+                ));
+            }
+        }
+    }
+    Ok((owned, replaced))
+}
+
+/// `orchestrator._remove_service` handling both normal services and unfinished restores.
+#[allow(clippy::too_many_arguments)]
+async fn remove_primary_full(
     state: &Arc<WorkerState>,
     slug: &str,
-    container: &Value,
+    container: Option<&Value>,
+    helper: Option<&Value>,
+    recorded: Option<&BTreeMap<String, Option<String>>>,
+    held: &[String],
+    owned: &BTreeSet<String>,
+    swapped: &[String],
     delete_volumes: bool,
     allow_delete_critical: bool,
+    only_if_restore_unfinished: bool,
     approved_critical: Option<&str>,
 ) -> Result<Removed, Response> {
-    let name = name_of(container);
+    let unfinished = helper.is_some() || recorded.is_some();
+    let nonce_on_record: BTreeMap<String, Option<String>> = recorded.cloned().unwrap_or_default();
+    let name = match container {
+        Some(c) => name_of(c),
+        None => format!("{}{RESTORE_HELPER_SUFFIX}", container_name(slug, 1)),
+    };
+
     let mut volume_names: Vec<String> = Vec::new();
     let mut blocked: Vec<Value> = Vec::new();
-    if delete_volumes {
+    if container.is_none() {
+        volume_names = held.to_vec();
+        for v in held {
+            blocked.push(json!({
+                "volume": v,
+                "target": v,
+                "holds": format!("what a restore of {slug} that did not finish wrote"),
+            }));
+        }
+        if !blocked.is_empty() && !allow_delete_critical {
+            let set = entries_set(&critical_entries(state, &blocked).await);
+            return Err(critical_volume_error(
+                slug,
+                &blocked,
+                set,
+                CriticalKind::Refused,
+            ));
+        }
+    } else if let Some(c) = container
+        && delete_volumes
+    {
         let critical: Option<BTreeMap<String, String>> =
             guards::critical_volume_targets(state, slug)
                 .map(|m| m.into_iter().map(|(k, v)| (norm_mount(&k), v)).collect());
-        for (volume, dest) in volume_mounts(container) {
+        for (volume, dest) in volume_mounts(c) {
             volume_names.push(volume.clone());
             let destination = norm_mount(&dest);
             match &critical {
@@ -569,12 +647,63 @@ async fn remove_primary(
                 })),
                 Some(map) => {
                     if let Some(holds) = map.get(&destination) {
-                        blocked.push(json!({"volume": volume, "target": destination, "holds": holds}));
+                        blocked
+                            .push(json!({"volume": volume, "target": destination, "holds": holds}));
                     }
                 }
             }
         }
-        // Checked before the container is touched: refusing after would already destroy something.
+        if only_if_restore_unfinished {
+            let mut replaced_vols: Vec<String> = volume_names
+                .iter()
+                .filter(|v| {
+                    nonce_on_record
+                        .get(v.as_str())
+                        .and_then(Option::as_deref)
+                        .is_some()
+                        && !owned.contains(v.as_str())
+                })
+                .cloned()
+                .collect();
+            replaced_vols.sort();
+            replaced_vols.dedup();
+            if !replaced_vols.is_empty() {
+                return Err(detail(
+                    StatusCode::CONFLICT,
+                    json!({
+                        "error": "restore_cleared",
+                        "message": t(
+                            "err.orchestrator.volume_s_mounts_not_ones",
+                            json!({
+                                "replaced": replaced_vols.join(", "),
+                                "n": replaced_vols.len(),
+                                "slug": slug,
+                            }),
+                        ),
+                    }),
+                ));
+            }
+        }
+        let reviewed: BTreeSet<String> = blocked
+            .iter()
+            .filter_map(|b| {
+                b.get("volume")
+                    .and_then(Value::as_str)
+                    .map(ToOwned::to_owned)
+            })
+            .collect();
+        for volume in held {
+            if !volume_names.contains(volume) {
+                volume_names.push(volume.clone());
+            }
+            if !reviewed.contains(volume) {
+                blocked.push(json!({
+                    "volume": volume,
+                    "target": volume,
+                    "holds": format!("what a restore of {slug} that did not finish wrote"),
+                }));
+            }
+        }
         if !blocked.is_empty() && !allow_delete_critical {
             let set = entries_set(&critical_entries(state, &blocked).await);
             return Err(critical_volume_error(
@@ -585,8 +714,9 @@ async fn remove_primary(
             ));
         }
     }
+
     let mut approved: BTreeMap<String, Option<String>> = BTreeMap::new();
-    if allow_delete_critical && delete_volumes {
+    if allow_delete_critical && (delete_volumes || container.is_none()) {
         approved = critical_entries(state, &blocked).await;
         let now = entries_set(&approved);
         if approved.values().any(Option::is_none) {
@@ -608,60 +738,84 @@ async fn remove_primary(
         }
     }
 
-    let secrets_volume = secret_volume_of(container);
-    let id = container_id(container).to_owned();
-    {
-        let _gated = if guards::fence_gated(state, slug) {
-            match tokio::time::timeout(stop_wait(state, slug), state.gated_lock.lock()).await {
-                Ok(guard) => Some(guard),
-                Err(_) => {
-                    return Err(detail(
-                        StatusCode::CONFLICT,
-                        t(
-                            "err.orchestrator.stop_waits_for_deploy",
-                            json!({"slug": slug}),
-                        ),
-                    ));
+    if helper.is_some() && !guards::mark_restore_unfinished(state, slug, true, held) {
+        return Err(detail(
+            StatusCode::SERVICE_UNAVAILABLE,
+            t(
+                "err.orchestrator.restore_did_not_finish_worker",
+                json!({"slug": slug}),
+            ),
+        ));
+    }
+
+    if let Some(c) = container {
+        let secrets_volume = secret_volume_of(c);
+        let id = container_id(c).to_owned();
+        {
+            let _gated = if guards::fence_gated(state, slug) {
+                match tokio::time::timeout(stop_wait(state, slug), state.gated_lock.lock()).await {
+                    Ok(guard) => Some(guard),
+                    Err(_) => {
+                        return Err(detail(
+                            StatusCode::CONFLICT,
+                            t(
+                                "err.orchestrator.stop_waits_for_deploy",
+                                json!({"slug": slug}),
+                            ),
+                        ));
+                    }
                 }
+            } else {
+                None
+            };
+            let mark = gated_container(state, slug, c);
+            if mark {
+                mark_stopped_strict(state, &name)?;
             }
-        } else {
-            None
-        };
-        let mark = gated_container(state, slug, container);
-        if mark {
-            mark_stopped_strict(state, &name)?;
+            let res = state
+                .docker
+                .stop_container(&id, Some(stop_timeout(state, slug)))
+                .await;
+            state.record_docker_result(&res);
+            res.map_err(|err| docker_failure(state, err))?;
+            let res = state.docker.remove_container(&id, false).await;
+            state.record_docker_result(&res);
+            res.map_err(|err| docker_failure(state, err))?;
+            if mark {
+                guards::mark_stopped(&state.data_dir, &name, false);
+            }
         }
-        let res = state
-            .docker
-            .stop_container(&id, Some(stop_timeout(state, slug)))
-            .await;
-        state.record_docker_result(&res);
-        res.map_err(|err| docker_failure(state, err))?;
-        let res = state.docker.remove_container(&id, false).await;
-        state.record_docker_result(&res);
-        res.map_err(|err| docker_failure(state, err))?;
-        if mark {
-            let _ = guards::mark_stopped(&state.data_dir, &name, false);
+        remove_secret_volume(state, secrets_volume).await;
+    }
+
+    let mut helper_gone = false;
+    if let Some(h) = helper {
+        let hid = container_id(h);
+        match state.docker.remove_container(hid, true).await {
+            Ok(()) | Err(DockerError::NotFound(_)) => {
+                helper_gone = true;
+            }
+            Err(exc) => {
+                eprintln!("WARN: Could not remove the helper a restore of {slug} left: {exc}");
+            }
         }
     }
-    remove_secret_volume(state, secrets_volume).await;
 
     let mut deleted: Vec<String> = Vec::new();
     let mut failed: Vec<String> = Vec::new();
+    let mut not_ours: Vec<String> = Vec::new();
     let mut replaced: Vec<String> = Vec::new();
-    for volume in volume_names {
-        // Read fresh just before the delete: a volume made again under the name since the
-        // owner's review is not the one they confirmed.
-        let res = state.docker.inspect_volume(&volume).await;
+    for volume in &volume_names {
+        let res = state.docker.inspect_volume(volume).await;
         state.record_docker_result(&res);
         let found = match res {
             Ok(v) => v,
             Err(DockerError::NotFound(_)) => {
-                deleted.push(volume);
+                deleted.push(volume.clone());
                 continue;
             }
             Err(_) => {
-                failed.push(volume);
+                failed.push(volume.clone());
                 continue;
             }
         };
@@ -669,25 +823,127 @@ async fn remove_primary(
             .get("CreatedAt")
             .and_then(Value::as_str)
             .map(ToOwned::to_owned);
-        if let Some(confirmed) = approved.get(&volume)
+        let nonce = if held.contains(volume) {
+            nonce_on_record
+                .get(volume.as_str())
+                .and_then(Option::as_deref)
+        } else {
+            None
+        };
+        if let Some(expected_nonce) = nonce
+            && restore::volume_restore_nonce(&found) != Some(expected_nonce)
+        {
+            not_ours.push(volume.clone());
+            failed.push(volume.clone());
+            replaced.push(volume.clone());
+            continue;
+        }
+        if let Some(confirmed) = approved.get(volume)
             && created != *confirmed
         {
             failed.push(volume.clone());
-            replaced.push(volume);
+            replaced.push(volume.clone());
             continue;
         }
-        match state.docker.remove_volume_forced(&volume).await {
-            Ok(()) | Err(DockerError::NotFound(_)) => deleted.push(volume),
-            Err(_) => failed.push(volume),
+        match state.docker.remove_volume_forced(volume).await {
+            Ok(()) | Err(DockerError::NotFound(_)) => deleted.push(volume.clone()),
+            Err(_) => failed.push(volume.clone()),
         }
     }
+
+    for vol_name in swapped {
+        if !volume_names.contains(vol_name) {
+            failed.push(vol_name.clone());
+            replaced.push(vol_name.clone());
+        }
+    }
+
+    let stayed: Vec<String> = if helper_gone {
+        held.iter()
+            .filter(|v| failed.contains(v) && !not_ours.contains(v))
+            .cloned()
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let mut marked: BTreeSet<String> = if helper.is_some() && !helper_gone {
+        held.iter().cloned().collect()
+    } else {
+        BTreeSet::new()
+    };
+    if !stayed.is_empty()
+        && let Some(h) = helper
+    {
+        let image = h.get("Image").and_then(Value::as_str).unwrap_or_default();
+        let hname = name_of(h);
+        if restore::create_restore_helper(state, image, &hname, &stayed)
+            .await
+            .is_ok()
+        {
+            marked = stayed.iter().cloned().collect();
+        }
+    }
+
+    let mut on_record: BTreeMap<String, Option<String>> = BTreeMap::new();
+    if helper.is_some() {
+        for v in held {
+            on_record.insert(v.clone(), None);
+        }
+    }
+    for (k, v) in &nonce_on_record {
+        on_record.insert(k.clone(), v.clone());
+    }
+    let mut unconfirmed: Vec<String> = Vec::new();
+    let mut unverified: Vec<String> = Vec::new();
+    let mut unread: Vec<String> = Vec::new();
+    for (vol_name, nonce) in &on_record {
+        if nonce.is_some() || deleted.contains(vol_name) {
+            continue;
+        }
+        unconfirmed.push(vol_name.clone());
+        if volume_names.contains(vol_name)
+            && (marked.contains(vol_name) || replaced.contains(vol_name))
+        {
+            continue;
+        }
+        match state.docker.inspect_volume(vol_name).await {
+            Err(DockerError::NotFound(_)) => {
+                unconfirmed.retain(|v| v != vol_name);
+            }
+            Err(_) => {
+                unread.push(vol_name.clone());
+                if !failed.contains(vol_name) {
+                    failed.push(vol_name.clone());
+                }
+            }
+            Ok(_) => {
+                unverified.push(vol_name.clone());
+                if !failed.contains(vol_name) {
+                    failed.push(vol_name.clone());
+                }
+            }
+        }
+    }
+
+    let all_held_deleted = held
+        .iter()
+        .filter(|v| !not_ours.contains(v))
+        .all(|v| deleted.contains(v));
+    if unfinished
+        && (!held.is_empty() || recorded.is_some())
+        && all_held_deleted
+        && unconfirmed.is_empty()
+    {
+        guards::mark_restore_unfinished(state, slug, false, &[]);
+    }
+
     let mut result = Map::new();
     result.insert("container".to_owned(), json!(name));
     result.insert("deleted_volumes".to_owned(), json!(deleted));
     result.insert("failed_volumes".to_owned(), json!(failed));
     result.insert("replaced_volumes".to_owned(), json!(replaced));
-    result.insert("unverified_volumes".to_owned(), json!([]));
-    result.insert("unread_volumes".to_owned(), json!([]));
+    result.insert("unverified_volumes".to_owned(), json!(unverified));
+    result.insert("unread_volumes".to_owned(), json!(unread));
     Ok(Removed { result })
 }
 
@@ -831,8 +1087,21 @@ pub async fn remove_service(
         Ok(h) => h,
         Err(err) => return docker_failure(&state, err),
     };
-    let recorded = match guards::restore_marks(&state.data_dir) {
-        Ok(marks) => marks.contains_key(&slug),
+    let recorded: Option<BTreeMap<String, Option<String>>> = match guards::restore_marks_set(&state)
+    {
+        Ok(marks) if marks.contains(&slug) => match guards::restore_mark_nonces(&state, &slug) {
+            Ok(nonces) => Some(nonces),
+            Err(_) => {
+                return detail(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    t(
+                        "err.orchestrator.worker_could_not_read_record_2",
+                        json!({"slug": slug}),
+                    ),
+                );
+            }
+        },
+        Ok(_) => None,
         Err(_) => {
             return detail(
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -843,7 +1112,7 @@ pub async fn remove_service(
             );
         }
     };
-    let unfinished = helper.is_some() || recorded;
+    let unfinished = helper.is_some() || recorded.is_some();
     if flags.only_if_restore_unfinished && !unfinished {
         return detail(
             StatusCode::CONFLICT,
@@ -862,22 +1131,41 @@ pub async fn remove_service(
             }),
         );
     }
+    let mut held: Vec<String> = helper
+        .as_ref()
+        .map(|h| volume_mounts(h).into_iter().map(|(v, _)| v).collect())
+        .unwrap_or_default();
+    let nonce_on_record = recorded.clone().unwrap_or_default();
+    let mut owned: BTreeSet<String> = BTreeSet::new();
+    let mut swapped: Vec<String> = Vec::new();
     if unfinished {
-        // The delete of a half-written restore (its helper, its nonces, its record) is not
-        // ported. CARRIED in rust/PLAN.md.
-        return not_ported(format!(
-            "This worker cannot delete the data a restore of {slug} left unfinished yet, so nothing \
-             was removed."
-        ));
+        let (owned_now, swapped_now) = match restore_owned(&state, &slug, &nonce_on_record).await {
+            Ok(pair) => pair,
+            Err(resp) => return resp,
+        };
+        owned = owned_now.into_iter().collect();
+        swapped = swapped_now;
+        let mut merged: BTreeSet<String> = held
+            .into_iter()
+            .filter(|v| nonce_on_record.get(v).and_then(Option::as_deref).is_none())
+            .collect();
+        merged.extend(owned.iter().cloned());
+        held = merged.into_iter().collect();
     }
     let identity_digests = crate::identity::copy_identity_digests(&state, &slug).await;
     let (mut result, missing_primary) = match find_container(&state, &slug, 1).await {
-        Ok(container) => match remove_primary(
+        Ok(container) => match remove_primary_full(
             &state,
             &slug,
-            &container,
+            Some(&container),
+            helper.as_ref(),
+            recorded.as_ref(),
+            &held,
+            &owned,
+            &swapped,
             flags.delete_volumes,
             flags.allow_delete_critical,
+            flags.only_if_restore_unfinished,
             approved.as_deref(),
         )
         .await
@@ -886,14 +1174,35 @@ pub async fn remove_service(
             Err(resp) => return resp,
         },
         Err(Lookup::Missing(text)) => {
-            if flags.delete_volumes || flags.only_if_restore_unfinished {
+            if unfinished {
+                match remove_primary_full(
+                    &state,
+                    &slug,
+                    None,
+                    helper.as_ref(),
+                    recorded.as_ref(),
+                    &held,
+                    &owned,
+                    &swapped,
+                    flags.delete_volumes,
+                    flags.allow_delete_critical,
+                    flags.only_if_restore_unfinished,
+                    approved.as_deref(),
+                )
+                .await
+                {
+                    Ok(removed) => (removed.result, None),
+                    Err(resp) => return resp,
+                }
+            } else if flags.delete_volumes || flags.only_if_restore_unfinished {
                 return detail(StatusCode::NOT_FOUND, text);
+            } else {
+                // A retry can find the primary already removed while extra copies remain.
+                let mut empty = Map::new();
+                empty.insert("deleted_volumes".to_owned(), json!([]));
+                empty.insert("failed_volumes".to_owned(), json!([]));
+                (empty, Some(text))
             }
-            // A retry can find the primary already removed while extra copies remain.
-            let mut empty = Map::new();
-            empty.insert("deleted_volumes".to_owned(), json!([]));
-            empty.insert("failed_volumes".to_owned(), json!([]));
-            (empty, Some(text))
         }
         Err(Lookup::Docker(err)) => return docker_failure(&state, err),
     };
