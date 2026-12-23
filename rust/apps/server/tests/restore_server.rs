@@ -170,12 +170,9 @@ async fn start_fake_http_worker(behavior: FakeWorkerBehavior) -> (String, FakeWo
                         FakeWorkerBehavior::RawError { status, raw } => {
                             (status, raw).into_response()
                         }
-                        FakeWorkerBehavior::Redirect { location } => (
-                            StatusCode::FOUND,
-                            [(header::LOCATION, location)],
-                            "",
-                        )
-                            .into_response(),
+                        FakeWorkerBehavior::Redirect { location } => {
+                            (StatusCode::FOUND, [(header::LOCATION, location)], "").into_response()
+                        }
                         FakeWorkerBehavior::DelayThenOk {
                             delay,
                             notify,
@@ -1385,4 +1382,551 @@ async fn hanging_worker_times_out_as_outcome_unknown() {
         err.outcome_unknown,
         "timeout must mark outcome_unknown = true"
     );
+}
+
+#[tokio::test]
+async fn lineage_across_two_exports_refuses_second_box() {
+    let (wa_url, _wa) = start_fake_http_worker(FakeWorkerBehavior::Ok {
+        state_id: Some("vol-sa".into()),
+        files: 2,
+        started: true,
+    })
+    .await;
+    let (wb_url, wb) = start_fake_http_worker(FakeWorkerBehavior::Ok {
+        state_id: Some("vol-sb".into()),
+        files: 2,
+        started: true,
+    })
+    .await;
+    let env = setup_env(&wa_url, &wb_url).await;
+    let f1 = make_bundle("mysterium", Some("box-b"), Some(PASSPHRASE));
+    let f2 = make_bundle("mysterium", Some("box-b"), Some(PASSPHRASE));
+    let sha1 = sha256_hex(&f1);
+    let sha2 = sha256_hex(&f2);
+    assert_ne!(sha1, sha2);
+
+    // Record both exports from box-b sharing origin state:2:sid-1.
+    let enc1 = env.store.fernet().encrypt_value(&sha1).unwrap();
+    let enc2 = env.store.fernet().encrypt_value(&sha2).unwrap();
+    env.store.with_connection(|c| {
+        for enc in [&enc1, &enc2] {
+            c.execute(
+                "INSERT INTO device_identities(slug,worker_id,instance,kind,name,value_encrypted,source) \
+                 VALUES('mysterium',2,'1','backup','state:2:sid-1 state:2:sid-1',?,'export')",
+                rusqlite::params![enc],
+            )
+            .unwrap();
+        }
+    });
+
+    // Restore f1 onto box-a (no confirm_name needed since known).
+    let (st, u1) = post_upload(&env.app, &env.owner_cookie, f1, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(u1["known"], true);
+    let (st, resp) = post_restore(
+        &env.app,
+        &env.owner_cookie,
+        json!({
+            "upload_id": u1["upload_id"],
+            "worker_id": 1,
+            "allow_plain_http": true,
+            "passphrase": PASSPHRASE,
+            "step_up_password": OWNER_PASSWORD,
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{resp}");
+
+    // Upload f2 (different hash, same lineage): box-a now holds the identity.
+    let (st, u2) = post_upload(&env.app, &env.owner_cookie, f2, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(u2["known"], true);
+    assert_eq!(u2["live_on"], json!(["box-a"]));
+
+    // Restoring f2 onto box-b must be refused naming box-a.
+    let (st, resp2) = post_restore(
+        &env.app,
+        &env.owner_cookie,
+        json!({
+            "upload_id": u2["upload_id"],
+            "worker_id": 2,
+            "allow_plain_http": true,
+            "passphrase": PASSPHRASE,
+            "step_up_password": OWNER_PASSWORD,
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{resp2}");
+    assert!(resp2["detail"].as_str().unwrap().contains("box-a"));
+    assert!(wb.calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn expiry_timer_and_sweep_spare_inflight_restore() {
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().to_path_buf();
+    let uploads = Arc::new(
+        RestoreUploads::new(Some(data_dir.clone()), None).with_limits(
+            Duration::from_millis(150),
+            Duration::from_millis(50),
+            65 * 1024 * 1024,
+            Duration::from_secs(60),
+        ),
+    );
+    let (store, _) = ServerStore::open(
+        &data_dir,
+        OpenOptions {
+            allow_ephemeral_key: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let store = Arc::new(store);
+    let auth = Arc::new(
+        AuthState::new(
+            Arc::clone(&store),
+            Secret::new("0123456789abcdef0123456789abcdef".to_owned()),
+            BearerKeys::default(),
+            0.0,
+            SecureCookiePolicy::Never,
+            false,
+        )
+        .unwrap(),
+    );
+    let app = identities_routes::routes_with_uploads(
+        Arc::clone(&store),
+        auth,
+        None,
+        Arc::clone(&uploads),
+    );
+
+    let bundle = make_bundle("mysterium", None, Some(PASSPHRASE));
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/restore/upload")
+                .body(Body::from(bundle))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 65536).await.unwrap()).unwrap();
+    let uid = body["upload_id"].as_str().unwrap().to_owned();
+
+    // Hold upload in flight before TTL fires.
+    let (_entry, inflight_guard) = uploads.acquire_inflight(&uid, 0).unwrap();
+
+    // Wait > 1.1s so both the 150ms TTL timer AND integer-second sweep TTL (0s) have elapsed.
+    tokio::time::sleep(Duration::from_millis(1150)).await;
+    assert_eq!(
+        uploads_on_disk(&data_dir).len(),
+        1,
+        "TTL timer must defer while restore is in flight"
+    );
+
+    // Explicit sweep while in flight must also spare the file.
+    uploads.sweep();
+    assert_eq!(
+        uploads_on_disk(&data_dir).len(),
+        1,
+        "sweep must spare an expired upload while restore is in flight"
+    );
+
+    // Release in-flight guard; deferred expiry timer deletes the file.
+    drop(inflight_guard);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(
+        uploads_on_disk(&data_dir).is_empty(),
+        "deferred timer must delete file after restore finishes"
+    );
+}
+
+struct TestChannelBody {
+    rx: tokio::sync::mpsc::Receiver<Result<hyper::body::Frame<Bytes>, axum::Error>>,
+}
+
+impl hyper::body::Body for TestChannelBody {
+    type Data = Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<hyper::body::Frame<Self::Data>, Self::Error>>> {
+        self.rx.poll_recv(cx)
+    }
+}
+
+#[tokio::test]
+async fn sweep_spares_arriving_upload_and_arriving_counts_toward_limit_and_stream_cap() {
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().to_path_buf();
+    let uploads = Arc::new(
+        RestoreUploads::new(Some(data_dir.clone()), None).with_limits(
+            Duration::from_secs(900),
+            Duration::from_secs(1),
+            1024, // 1 KiB stream cap for testing B11
+            Duration::from_secs(60),
+        ),
+    );
+    let (store, _) = ServerStore::open(
+        &data_dir,
+        OpenOptions {
+            allow_ephemeral_key: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let store = Arc::new(store);
+    let auth = Arc::new(
+        AuthState::new(
+            Arc::clone(&store),
+            Secret::new("0123456789abcdef0123456789abcdef".to_owned()),
+            BearerKeys::default(),
+            0.0,
+            SecureCookiePolicy::Never,
+            false,
+        )
+        .unwrap(),
+    );
+    let app = identities_routes::routes_with_uploads(
+        Arc::clone(&store),
+        auth,
+        None,
+        Arc::clone(&uploads),
+    );
+
+    // B11: streaming body > max_bytes without Content-Length is refused with 413 and unlinked.
+    let (tx_big, rx_big) = tokio::sync::mpsc::channel(4);
+    let big_task = tokio::spawn({
+        let app = app.clone();
+        async move {
+            app.oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/restore/upload")
+                    .body(Body::new(TestChannelBody { rx: rx_big }))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+        }
+    });
+    tx_big
+        .send(Ok(hyper::body::Frame::data(Bytes::from(vec![b'A'; 600]))))
+        .await
+        .unwrap();
+    tx_big
+        .send(Ok(hyper::body::Frame::data(Bytes::from(vec![b'B'; 600]))))
+        .await
+        .unwrap();
+    drop(tx_big);
+    assert_eq!(
+        big_task.await.unwrap().status(),
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+    assert!(uploads_on_disk(&data_dir).is_empty());
+
+    // B6 + B10: 4 arriving uploads are spared by sweep and fill all 4 slots so a 5th gets 429.
+    let bundle = make_bundle("mysterium", None, Some(PASSPHRASE));
+    assert!(bundle.len() < 1024);
+    let mut senders = Vec::new();
+    let mut tasks = Vec::new();
+    for _ in 0..4 {
+        let (tx, rx) = tokio::sync::mpsc::channel(4);
+        tx.send(Ok(hyper::body::Frame::data(Bytes::copy_from_slice(
+            &bundle[..4],
+        ))))
+        .await
+        .unwrap();
+        let app = app.clone();
+        tasks.push(tokio::spawn(async move {
+            app.oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/restore/upload")
+                    .body(Body::new(TestChannelBody { rx }))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+        }));
+        senders.push(tx);
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while uploads_on_disk(&data_dir).len() < 4 {
+        assert!(tokio::time::Instant::now() < deadline);
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    // Sweep while all 4 are still arriving must spare all 4.
+    uploads.sweep();
+    assert_eq!(uploads_on_disk(&data_dir).len(), 4);
+
+    // 5th upload while 4 are still arriving -> 429 Too Many Requests.
+    let fifth = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/restore/upload")
+                .body(Body::from(bundle.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(fifth.status(), StatusCode::TOO_MANY_REQUESTS);
+
+    // Finish all 4 arriving uploads -> all 4 succeed (200 OK).
+    for tx in senders {
+        tx.send(Ok(hyper::body::Frame::data(Bytes::copy_from_slice(
+            &bundle[4..],
+        ))))
+        .await
+        .unwrap();
+        drop(tx);
+    }
+    for task in tasks {
+        assert_eq!(task.await.unwrap().status(), StatusCode::OK);
+    }
+    assert_eq!(uploads_on_disk(&data_dir).len(), 4);
+}
+
+#[tokio::test]
+async fn plain_http_checked_at_send_time_blocks_downgrade() {
+    let (wa_url, wa) = start_fake_http_worker(FakeWorkerBehavior::Ok {
+        state_id: None,
+        files: 1,
+        started: true,
+    })
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            allow_ephemeral_key: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let key_enc = store.fernet().encrypt_value(WORKER_KEY_A).unwrap();
+    store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO workers (id, client_id, name, url, status, api_key_enc, key_confirmed) \
+             VALUES (1, 'c1', 'box-a', ?1, 'online', ?2, 1)",
+            rusqlite::params![wa_url, key_enc],
+        )
+        .unwrap();
+    });
+
+    let err = cashpilot_server::worker_proxy::proxy_to_worker_with_options(
+        &store,
+        None,
+        1,
+        reqwest::Method::POST,
+        "/api/containers/mysterium/restore",
+        None,
+        Some(&json!({"passphrase": PASSPHRASE})),
+        None,
+        "en",
+        Duration::from_secs(5),
+        true,
+        false,
+    )
+    .await
+    .expect_err("plain http without allow_plain_http must be refused at send time");
+    assert_eq!(err.status, StatusCode::BAD_REQUEST);
+    assert_eq!(err.detail["error"], "restore_plain_http");
+    assert!(wa.calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn passphrase_masked_in_plain_and_structured_worker_errors() {
+    for body in [
+        json!({"detail": format!("wrong passphrase: {PASSPHRASE}")}),
+        json!({"detail": {"error": "step_up_rejected", "message": format!("rejected {PASSPHRASE}")}}),
+    ] {
+        let (wa_url, _wa) = start_fake_http_worker(FakeWorkerBehavior::Error {
+            status: StatusCode::CONFLICT,
+            body,
+        })
+        .await;
+        let env = setup_env(&wa_url, &wa_url).await;
+        let bundle = make_bundle("mysterium", None, Some(PASSPHRASE));
+        let (_, upload) = post_upload(&env.app, &env.owner_cookie, bundle, None).await;
+        let (st, resp) = post_restore(
+            &env.app,
+            &env.owner_cookie,
+            json!({
+                "upload_id": upload["upload_id"],
+                "worker_id": 1,
+                "allow_plain_http": true,
+                "confirm_name": "Mysterium",
+                "passphrase": PASSPHRASE,
+                "step_up_password": OWNER_PASSWORD,
+            }),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT, "{resp}");
+        let resp_str = resp.to_string();
+        assert!(
+            !resp_str.contains(PASSPHRASE),
+            "passphrase leaked in response: {resp_str}"
+        );
+        assert!(
+            resp_str.contains("***"),
+            "expected masked placeholder in {resp_str}"
+        );
+        for (_, _, detail) in audit_pairs(&env.store) {
+            assert!(
+                !detail.contains(PASSPHRASE),
+                "passphrase leaked in audit detail: {detail}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn post_answer_deploy_save_failure_still_settles_restore() {
+    let (wa_url, _wa) = start_fake_http_worker(FakeWorkerBehavior::Ok {
+        state_id: Some("vol-after-db-fail".into()),
+        files: 2,
+        started: true,
+    })
+    .await;
+    let env = setup_env(&wa_url, &wa_url).await;
+    let bundle = make_bundle("mysterium", None, Some(PASSPHRASE));
+    let digest = sha256_hex(&bundle);
+
+    // Force save_deployment_records to fail AFTER the worker has already answered 200 OK.
+    env.store.with_connection(|c| {
+        c.execute(
+            "CREATE TRIGGER fail_deploy_insert BEFORE INSERT ON deployments \
+             BEGIN SELECT RAISE(ABORT, 'simulated deploy save failure'); END;",
+            [],
+        )
+        .unwrap();
+    });
+
+    let (_, upload) = post_upload(&env.app, &env.owner_cookie, bundle, None).await;
+    let (st, _resp) = post_restore(
+        &env.app,
+        &env.owner_cookie,
+        json!({
+            "upload_id": upload["upload_id"],
+            "worker_id": 1,
+            "allow_plain_http": true,
+            "confirm_name": "Mysterium",
+            "passphrase": PASSPHRASE,
+            "step_up_password": OWNER_PASSWORD,
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::INTERNAL_SERVER_ERROR);
+
+    // The ledger row MUST still be settled to 'restore' (NOT deleted as a refusal).
+    let rows = backup_sources(&env.store, &digest);
+    assert_eq!(rows.len(), 1, "expected settled restore row, got {rows:?}");
+    assert_eq!(rows[0].1, "restore");
+    assert!(rows[0].2.contains("state:1:vol-after-db-fail"));
+}
+
+#[tokio::test]
+async fn offline_old_or_running_worker_is_refused() {
+    let (wa_url, wa) = start_fake_http_worker(FakeWorkerBehavior::Ok {
+        state_id: None,
+        files: 1,
+        started: true,
+    })
+    .await;
+    let env = setup_env(&wa_url, &wa_url).await;
+    let bundle = make_bundle("mysterium", None, Some(PASSPHRASE));
+    let (_, upload) = post_upload(&env.app, &env.owner_cookie, bundle, None).await;
+    let uid = upload["upload_id"].as_str().unwrap().to_owned();
+
+    // 1. Offline worker -> 409 naming offline.
+    env.store.with_connection(|c| {
+        c.execute("UPDATE workers SET status = 'offline' WHERE id = 1", [])
+            .unwrap();
+    });
+    let (st, resp) = post_restore(
+        &env.app,
+        &env.owner_cookie,
+        json!({
+            "upload_id": uid,
+            "worker_id": 1,
+            "allow_plain_http": true,
+            "confirm_name": "Mysterium",
+            "passphrase": PASSPHRASE,
+            "step_up_password": OWNER_PASSWORD,
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{resp}");
+    assert!(resp["detail"].as_str().unwrap().contains("offline"));
+
+    // 2. Online worker without state_restore feature -> 409 naming update it.
+    env.store.with_connection(|c| {
+        c.execute(
+            "UPDATE workers SET status = 'online', system_info = ?1 WHERE id = 1",
+            rusqlite::params![
+                json!({"features": ["instances"], "containers_listed": true}).to_string()
+            ],
+        )
+        .unwrap();
+    });
+    let (st, resp) = post_restore(
+        &env.app,
+        &env.owner_cookie,
+        json!({
+            "upload_id": uid,
+            "worker_id": 1,
+            "allow_plain_http": true,
+            "confirm_name": "Mysterium",
+            "passphrase": PASSPHRASE,
+            "step_up_password": OWNER_PASSWORD,
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{resp}");
+    assert!(resp["detail"].as_str().unwrap().contains("update it"));
+
+    // 3. Online worker with state_restore that already runs mysterium -> 409 naming already runs.
+    env.store.with_connection(|c| {
+        c.execute(
+            "UPDATE workers SET system_info = ?1, containers = ?2 WHERE id = 1",
+            rusqlite::params![
+                json!({"features": ["instances", "state_backup", "state_restore", "isolation_default", "fence_gated"], "containers_listed": true}).to_string(),
+                json!([{"slug": "mysterium", "status": "running"}]).to_string(),
+            ],
+        )
+        .unwrap();
+    });
+    let (st, resp) = post_restore(
+        &env.app,
+        &env.owner_cookie,
+        json!({
+            "upload_id": uid,
+            "worker_id": 1,
+            "allow_plain_http": true,
+            "confirm_name": "Mysterium",
+            "passphrase": PASSPHRASE,
+            "step_up_password": OWNER_PASSWORD,
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{resp}");
+    assert!(resp["detail"].as_str().unwrap().contains("already runs"));
+    assert!(wa.calls.lock().unwrap().is_empty());
 }
