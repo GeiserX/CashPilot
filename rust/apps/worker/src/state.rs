@@ -415,7 +415,9 @@ impl WorkerState {
         };
         names.sort();
         for name in names {
-            eprintln!(
+            use std::io::Write;
+            let _ = writeln!(
+                std::io::stderr(),
                 "WARNING: shutdown requested while {name} is paused or pausing for backup; attempting unpause (if killed before completion, run: docker unpause {name})"
             );
         }
@@ -493,7 +495,9 @@ impl WorkerState {
                     };
                     stuck.sort();
                     for name in &stuck {
-                        eprintln!(
+                        use std::io::Write;
+                        let _ = writeln!(
+                            std::io::stderr(),
                             "ERROR: shutdown timed out after {:.1}s waiting for backup cleanup of {name}; container may still be PAUSED",
                             bound.as_secs_f64()
                         );
@@ -715,7 +719,9 @@ impl WorkerState {
             Ok(()) => {}
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
             Err(err) => {
-                eprintln!(
+                use std::io::Write;
+                let _ = writeln!(
+                    std::io::stderr(),
                     "ERROR: Could not remove the stale per-worker key at {}: {err}. Delete it by \
                      hand and restart this container to re-enrol.",
                     key_path.display()
@@ -731,10 +737,14 @@ impl WorkerState {
         } else {
             "shared key"
         };
-        eprintln!(
-            "WARNING: Discarded this worker's per-worker key ({reason}). Re-enrolling with the \
-             {fallback} on the next heartbeat."
-        );
+        {
+            use std::io::Write;
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: Discarded this worker's per-worker key ({reason}). Re-enrolling with the \
+                 {fallback} on the next heartbeat."
+            );
+        }
         true
     }
 

@@ -265,7 +265,8 @@ pub fn load_or_create_client_id(
     } else {
         let generated = uuid::Uuid::new_v4().simple().to_string();
         if has_worker_key {
-            eprintln!(
+            let _ = writeln!(
+                io::stderr(),
                 "ERROR: This worker holds a per-worker key but no persisted client_id, and its \
                  name ({worker_name}) is a container ID that changes on every recreate. Heartbeats \
                  will be REJECTED (401) under the generated id {generated}, because we authenticate \
@@ -278,7 +279,10 @@ pub fn load_or_create_client_id(
         generated
     };
     if let Err(err) = write_secret_file_atomic(&id_file, &cid) {
-        eprintln!("WARNING: Could not persist worker client_id — using in-memory id: {err}");
+        let _ = writeln!(
+            io::stderr(),
+            "WARNING: Could not persist worker client_id — using in-memory id: {err}"
+        );
     }
     cid
 }
@@ -520,7 +524,8 @@ pub async fn detect_egress_ip(state: &WorkerState) -> Option<String> {
                 .egress_cache = Some((Some(confirmed.clone()), now));
             return Some(confirmed);
         }
-        eprintln!(
+        let _ = writeln!(
+            io::stderr(),
             "WARNING: CASHPILOT_EGRESS_IP is not a public address, ignoring it and looking up instead"
         );
     }
@@ -862,7 +867,10 @@ pub async fn send_heartbeat(state: &WorkerState) -> HeartbeatOutcome {
     let (containers, containers_listed) = match read_routes::list_managed_containers(state).await {
         Ok(list) => (list, true),
         Err(err) => {
-            eprintln!("WARNING: Failed to get container status for heartbeat: {err}");
+            let _ = writeln!(
+                io::stderr(),
+                "WARNING: Failed to get container status for heartbeat: {err}"
+            );
             (Vec::new(), false)
         }
     };
@@ -901,7 +909,7 @@ pub async fn send_heartbeat(state: &WorkerState) -> HeartbeatOutcome {
             }
         };
         if should_log {
-            eprintln!("ERROR: {refusal}");
+            let _ = writeln!(io::stderr(), "ERROR: {refusal}");
         }
         return HeartbeatOutcome::Refused;
     }
@@ -950,9 +958,13 @@ pub async fn send_heartbeat(state: &WorkerState) -> HeartbeatOutcome {
                 }
             };
             let host = ui_host(&state.ui_url);
-            eprintln!("WARNING: Heartbeat to {host} failed: connection failed");
+            let _ = writeln!(
+                io::stderr(),
+                "WARNING: Heartbeat to {host} failed: connection failed"
+            );
             if should_hint {
-                eprintln!(
+                let _ = writeln!(
+                    io::stderr(),
                     "ERROR: Cannot resolve '{host}' from inside this container, so no heartbeat can \
                      reach the UI. If that is a Compose service name, this worker and the UI must \
                      share a Docker network — check `docker inspect {} --format \
@@ -987,7 +999,10 @@ pub async fn send_heartbeat(state: &WorkerState) -> HeartbeatOutcome {
             h.consecutive_heartbeat_failures += 1;
         }
         let host = ui_host(&state.ui_url);
-        eprintln!("WARNING: Heartbeat to {host} failed: HTTP {code}");
+        let _ = writeln!(
+            io::stderr(),
+            "WARNING: Heartbeat to {host} failed: HTTP {code}"
+        );
 
         let mut rt = state
             .heartbeat_state
@@ -1004,7 +1019,8 @@ pub async fn send_heartbeat(state: &WorkerState) -> HeartbeatOutcome {
             if count == AUTH_FAILURE_ALARM_AFTER {
                 let key_path = state.data_dir.join(".worker_key");
                 if has_own_key {
-                    eprintln!(
+                    let _ = writeln!(
+                        io::stderr(),
                         "ERROR: Rejected {count} times with this worker's own key. Either it was \
                          removed in the fleet dashboard, or the UI's credential-encryption key \
                          changed so it can no longer read the copy it stored. This worker will \
@@ -1014,7 +1030,8 @@ pub async fn send_heartbeat(state: &WorkerState) -> HeartbeatOutcome {
                         key_path.display()
                     );
                 } else if has_enroll_token {
-                    eprintln!(
+                    let _ = writeln!(
+                        io::stderr(),
                         "ERROR: Rejected {count} times using the enrollment token in \
                          CASHPILOT_ENROLL_TOKEN. A token enrols one new server, once, within an \
                          hour of being made, and this one has expired, was revoked, or has already \
@@ -1022,7 +1039,8 @@ pub async fn send_heartbeat(state: &WorkerState) -> HeartbeatOutcome {
                          this worker with the new value."
                     );
                 } else {
-                    eprintln!(
+                    let _ = writeln!(
+                        io::stderr(),
                         "ERROR: Rejected {count} times using the shared CASHPILOT_API_KEY. The UI \
                          already has a confirmed enrolment for client_id '{}', so it refuses the \
                          shared key for it — this worker has lost the per-worker key it was issued \
@@ -1077,7 +1095,10 @@ pub async fn send_heartbeat(state: &WorkerState) -> HeartbeatOutcome {
     let body_bytes = match read_capped_body(response, MAX_HEARTBEAT_REPLY_BYTES).await {
         Ok(bytes) => bytes,
         Err(err) => {
-            eprintln!("WARNING: Heartbeat reply read failed (heartbeat itself landed): {err}");
+            let _ = writeln!(
+                io::stderr(),
+                "WARNING: Heartbeat reply read failed (heartbeat itself landed): {err}"
+            );
             return HeartbeatOutcome::Ok;
         }
     };
@@ -1097,12 +1118,16 @@ pub async fn send_heartbeat(state: &WorkerState) -> HeartbeatOutcome {
     {
         match state.adopt_worker_key(issued) {
             Ok(true) => {
-                eprintln!("INFO: Enrolled: received and persisted this worker's own fleet key");
+                let _ = writeln!(
+                    io::stderr(),
+                    "INFO: Enrolled: received and persisted this worker's own fleet key"
+                );
                 return HeartbeatOutcome::Enrolled;
             }
             Ok(false) => {}
             Err(err) => {
-                eprintln!(
+                let _ = writeln!(
+                    io::stderr(),
                     "ERROR: Received per-worker key but could not persist it — staying on shared key: {err}"
                 );
             }

@@ -10,7 +10,7 @@
 //! - Activity loop (`_activity_loop`): deferred to a later PR.
 //! - Miner loop (`_miner_loop`): deferred to a later PR.
 
-use std::{sync::Arc, time::Duration};
+use std::{io::Write, sync::Arc, time::Duration};
 
 use cashpilot_health::HeartbeatError;
 use cashpilot_worker_runtime::MANAGED_LABEL;
@@ -86,19 +86,26 @@ pub fn spawn_background_loops(state: Arc<WorkerState>, config: LoopConfig) -> Lo
     // 2. Heartbeat loop (only when CASHPILOT_UI_URL is configured).
     if !state.ui_url.trim().is_empty() {
         let host = heartbeat::ui_host(&state.ui_url);
-        eprintln!(
+        let _ = writeln!(
+            std::io::stderr(),
             "INFO: Heartbeat enabled -> {host} (every {}s)",
             config.heartbeat_interval.as_secs()
         );
         if state.heartbeat_key().is_none() {
-            eprintln!("WARNING: CASHPILOT_API_KEY not set — heartbeats sent without auth");
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: CASHPILOT_API_KEY not set — heartbeats sent without auth"
+            );
         }
         tasks.push(tokio::spawn(run_heartbeat_loop(
             state,
             config.heartbeat_interval,
         )));
     } else {
-        eprintln!("WARNING: No CASHPILOT_UI_URL — running without UI connection");
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: No CASHPILOT_UI_URL — running without UI connection"
+        );
     }
 
     // Placeholders for later PRs (intentionally NOT started in PR 1):
@@ -150,7 +157,7 @@ async fn run_heartbeat_round_isolated(state: Arc<WorkerState>) -> Option<Heartbe
                 h.consecutive_heartbeat_failures += 1;
                 h.last_error = Some(HeartbeatError::Preparation);
                 h.last_error_text = "internal error preparing the heartbeat".to_owned();
-                eprintln!("ERROR: Heartbeat cycle panicked — continuing");
+                let _ = writeln!(std::io::stderr(), "ERROR: Heartbeat cycle panicked — continuing");
             }
             None
         }
@@ -205,12 +212,15 @@ pub async fn hold_direct_earners(state: &WorkerState) -> Vec<String> {
         if id.is_empty() {
             continue;
         }
-        eprintln!(
+        let _ = writeln!(
+            std::io::stderr(),
             "WARNING: Stopping {name}: CASHPILOT_PROXIED_ONLY is set, so direct earners are held"
         );
         match state.docker.stop_container(id, Some(10)).await {
             Ok(()) => stopped.push(name),
-            Err(err) => eprintln!("WARNING: Could not stop {name}: {err}"),
+            Err(err) => {
+                let _ = writeln!(std::io::stderr(), "WARNING: Could not stop {name}: {err}");
+            }
         }
     }
     stopped
@@ -225,7 +235,7 @@ async fn run_guard_pass_isolated(state: Arc<WorkerState>) {
     match (&mut guard.0).await {
         Ok(()) => {}
         Err(join_err) if join_err.is_panic() => {
-            eprintln!("ERROR: Guard pass panicked — continuing");
+            let _ = writeln!(std::io::stderr(), "ERROR: Guard pass panicked — continuing");
         }
         Err(_) => {}
     }
@@ -275,7 +285,10 @@ pub async fn run_docker_guard_loop(
                 } else {
                     "direct socket"
                 };
-                eprintln!("INFO: Docker: direct ({access}, came back after start)");
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "INFO: Docker: direct ({access}, came back after start)"
+                );
                 run_guard_pass_isolated(state.clone()).await;
             }
         } else {
