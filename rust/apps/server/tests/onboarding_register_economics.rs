@@ -1535,11 +1535,7 @@ async fn live_fleet_economics_keeps_btc_break_even_in_usd_using_live_fiat_list()
     fiat.insert("EUR".to_owned(), 0.5);
     let mut crypto_usd = BTreeMap::new();
     crypto_usd.insert("BTC".to_owned(), 60_000.0);
-    let rates = LiveRates::from_rates(Rates {
-        fiat,
-        crypto_usd,
-        ..Rates::default()
-    });
+    let rates = LiveRates::from_rates(Rates { fiat, crypto_usd });
 
     let routers = build_routers(ServerRouterConfig {
         store: Arc::clone(&store),
