@@ -1,0 +1,350 @@
+//! Out-of-band alert delivery, localization in `_background_locale`, and
+//! catalog device-ID masking for server background jobs.
+//!
+//! Port of `oracle/app/notify.py` and `oracle/app/main.py:_push_alert` /
+//! `_push_account_disabled_alert`.
+
+use std::collections::BTreeMap;
+use std::sync::LazyLock;
+use std::time::Duration;
+
+use cashpilot_catalog::Catalog;
+use cashpilot_collectors_live::HttpClient;
+use cashpilot_config::Env;
+use cashpilot_i18n::Catalog as Messages;
+use cashpilot_notification_store::Store as NotificationStore;
+use cashpilot_notifications::{Alert, Channels, DeviceMasks, LocalTime, Payload};
+use chrono::{DateTime, Datelike, Timelike, Utc};
+use serde_json::Value;
+
+use crate::ServerJobs;
+
+/// Timeout for each outbound notification POST (`oracle/app/notify.py:_TIMEOUT = 10.0`).
+pub const NOTIFY_TIMEOUT: Duration = Duration::from_secs(10);
+/// Cap response body from notification endpoints so a rogue server cannot exhaust memory.
+pub const NOTIFY_MAX_BODY: usize = 64 * 1024;
+const TELEGRAM_API_BASE: &str = "https://api.telegram.org";
+
+/// Configured out-of-band notification targets (held in memory; never logged or printed).
+#[derive(Clone, Default)]
+pub struct NotifyConfig {
+    ntfy_url: Option<String>,
+    webhook_url: Option<String>,
+    telegram_bot_token: Option<String>,
+    telegram_chat_id: Option<String>,
+    /// Override for Telegram API base URL (used only in local tests, never in production).
+    telegram_base: Option<String>,
+}
+
+impl std::fmt::Debug for NotifyConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NotifyConfig")
+            .field("ntfy", &self.ntfy_url.is_some())
+            .field("webhook", &self.webhook_url.is_some())
+            .field(
+                "telegram",
+                &(self.telegram_bot_token.is_some() && self.telegram_chat_id.is_some()),
+            )
+            .finish()
+    }
+}
+
+impl NotifyConfig {
+    pub fn from_env(env: &Env) -> Self {
+        let non_empty = |key: &str| {
+            env.raw(key)
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty())
+        };
+        Self {
+            ntfy_url: non_empty("CASHPILOT_NTFY_URL"),
+            webhook_url: non_empty("CASHPILOT_WEBHOOK_URL"),
+            telegram_bot_token: non_empty("CASHPILOT_TELEGRAM_BOT_TOKEN"),
+            telegram_chat_id: non_empty("CASHPILOT_TELEGRAM_CHAT_ID"),
+            telegram_base: None,
+        }
+    }
+
+    pub fn with_ntfy(mut self, url: impl Into<String>) -> Self {
+        let s = url.into().trim().to_owned();
+        self.ntfy_url = (!s.is_empty()).then_some(s);
+        self
+    }
+
+    pub fn with_webhook(mut self, url: impl Into<String>) -> Self {
+        let s = url.into().trim().to_owned();
+        self.webhook_url = (!s.is_empty()).then_some(s);
+        self
+    }
+
+    pub fn with_telegram(
+        mut self,
+        bot_token: impl Into<String>,
+        chat_id: impl Into<String>,
+        base_override: Option<String>,
+    ) -> Self {
+        let tok = bot_token.into().trim().to_owned();
+        let chat = chat_id.into().trim().to_owned();
+        self.telegram_bot_token = (!tok.is_empty()).then_some(tok);
+        self.telegram_chat_id = (!chat.is_empty()).then_some(chat);
+        self.telegram_base = base_override.map(|b| b.trim_end_matches('/').to_owned());
+        self
+    }
+
+    pub fn channels(&self) -> Channels {
+        Channels {
+            ntfy: self.ntfy_url.is_some(),
+            webhook: self.webhook_url.is_some(),
+            telegram: self.telegram_bot_token.is_some() && self.telegram_chat_id.is_some(),
+        }
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        self.channels().is_enabled()
+    }
+}
+
+static LOCALE_TABLES: LazyLock<BTreeMap<String, Value>> = LazyLock::new(|| {
+    let mut map = BTreeMap::new();
+    for (code, raw) in cashpilot_bundled_assets::locales() {
+        if let Ok(val) = serde_json::from_slice::<Value>(raw) {
+            map.insert(code.clone(), val);
+        }
+    }
+    map
+});
+
+/// Translate `key` in `locale` (falling back to English), interpolating `params`.
+pub fn translate(locale: &str, key: &str, params: &[(&str, Value)]) -> String {
+    let english = LOCALE_TABLES.get("en").unwrap_or(&Value::Null);
+    let resolved = cashpilot_i18n::supported(locale).unwrap_or("en");
+    let translated = if resolved == "en" {
+        &Value::Null
+    } else {
+        LOCALE_TABLES.get(resolved).unwrap_or(&Value::Null)
+    };
+    let cat = Messages::web(resolved, english, translated);
+    let mut map = serde_json::Map::new();
+    for (k, v) in params {
+        map.insert((*k).to_owned(), v.clone());
+    }
+    cat.translate(key, &Value::Object(map))
+}
+
+/// Build `DeviceMasks` from the loaded catalog (`slug = None` covers all unique shapes + claim links).
+pub fn device_masks(catalog: &Catalog, slug: Option<&str>) -> DeviceMasks {
+    DeviceMasks::from_catalog(
+        catalog.services().iter().map(|s| (s.slug.as_str(), s.data())),
+        slug,
+    )
+}
+
+/// Active background locale from `ServerJobs::health`.
+pub fn background_locale(jobs: &ServerJobs) -> String {
+    jobs.health
+        .lock()
+        .map(|h| h.background_locale.clone())
+        .unwrap_or_else(|_| "en".to_owned())
+}
+
+/// Resolve owner's local `(weekday, hour, minute)` for quiet-hours checks.
+pub fn owner_local_time(jobs: &ServerJobs, now: DateTime<Utc>) -> Option<LocalTime> {
+    let tz_name = jobs
+        .store
+        .owner_timezone()
+        .ok()
+        .flatten()
+        .or_else(|| jobs.settings.timezone.clone())
+        .unwrap_or_else(|| "UTC".to_owned());
+    if let Ok(ts) = jiff::Timestamp::from_second(now.timestamp())
+        && let Ok(tz) = jiff::tz::TimeZone::get(tz_name.trim())
+    {
+        let zoned = ts.to_zoned(tz);
+        let day = zoned.weekday().to_monday_zero_offset() as u8;
+        let hour = zoned.hour() as u8;
+        let minute = zoned.minute() as u8;
+        return LocalTime::new(day, hour, minute);
+    }
+    LocalTime::new(
+        now.weekday().num_days_from_monday() as u8,
+        now.hour() as u8,
+        now.minute() as u8,
+    )
+}
+
+/// Deliver one planned payload list using the real TLS `HttpClient` with bounded timeout & size.
+/// Returns the number of targets that accepted the request (never logs secrets or full URLs).
+async fn deliver_payloads(
+    client: &HttpClient,
+    config: &NotifyConfig,
+    payloads: &[Payload],
+) -> usize {
+    let http = client
+        .clone()
+        .with_timeout(NOTIFY_TIMEOUT)
+        .with_max_body(NOTIFY_MAX_BODY);
+    let mut delivered = 0usize;
+    for payload in payloads {
+        let result = match payload {
+            Payload::Ntfy { title, body } => {
+                if let Some(url) = config.ntfy_url.as_deref() {
+                    http.post_bytes(url, &[("Title", title.as_str())], body.clone())
+                        .await
+                } else {
+                    continue;
+                }
+            }
+            Payload::Webhook(body) => {
+                if let Some(url) = config.webhook_url.as_deref() {
+                    http.post_json(url, &[], body, None).await
+                } else {
+                    continue;
+                }
+            }
+            Payload::Telegram(body) => {
+                if let (Some(token), Some(chat_id)) = (
+                    config.telegram_bot_token.as_deref(),
+                    config.telegram_chat_id.as_deref(),
+                ) {
+                    let base = config
+                        .telegram_base
+                        .as_deref()
+                        .unwrap_or(TELEGRAM_API_BASE);
+                    let mut obj = body.as_object().cloned().unwrap_or_default();
+                    obj.insert("chat_id".to_owned(), Value::String(chat_id.to_owned()));
+                    let url = format!("{base}/bot{token}/sendMessage");
+                    http.post_json(&url, &[], &Value::Object(obj), None).await
+                } else {
+                    continue;
+                }
+            }
+        };
+        match result {
+            Ok(_) => delivered += 1,
+            Err(_) => {
+                let target = match payload {
+                    Payload::Ntfy { .. } => "ntfy",
+                    Payload::Webhook(_) => "webhook",
+                    Payload::Telegram(_) => "telegram",
+                };
+                eprintln!("Alert delivery to {target} failed");
+            }
+        }
+    }
+    delivered
+}
+
+/// Port of `oracle/app/main.py:_push_alert`.
+/// Returns `true` when settled (no retry needed) and `false` when the next cycle should retry.
+pub async fn push_alert(
+    jobs: &ServerJobs,
+    kind: &str,
+    subject: &str,
+    title: &str,
+    message: &str,
+    alert_id: i64,
+    urgent: Option<bool>,
+    now: DateTime<Utc>,
+) -> bool {
+    let prefs = jobs.fleet.notification_prefs();
+    let local = if prefs.needs_clock(kind) {
+        owner_local_time(jobs, now)
+    } else {
+        None
+    };
+    let channels = jobs.notify.channels();
+    let masks = device_masks(&jobs.catalog, None);
+    let plan = prefs.plan(
+        Alert {
+            title,
+            message,
+            kind,
+            subject,
+        },
+        local,
+        urgent,
+        channels,
+        &masks,
+    );
+
+    let delivered = if plan.payloads().is_empty() {
+        0
+    } else {
+        deliver_payloads(&jobs.client, &jobs.notify, plan.payloads()).await
+    };
+
+    let settlement = jobs.store.with_connection_mut(|conn| {
+        let ns = NotificationStore::new(conn, &masks)?;
+        ns.settle(alert_id, &plan, delivered)
+    });
+
+    match settlement {
+        Ok(s) => {
+            if s.release_worker_floor {
+                jobs.fleet.release_worker_push_floor(subject);
+            }
+            !s.retry
+        }
+        Err(_) => {
+            if plan.release_worker_floor(delivered) {
+                jobs.fleet.release_worker_push_floor(subject);
+            }
+            false
+        }
+    }
+}
+
+/// Port of `oracle/app/main.py:_push_account_disabled_alert`.
+pub async fn push_account_disabled_alert(
+    jobs: &ServerJobs,
+    subject: &str,
+    title: &str,
+    message: &str,
+    alert_id: i64,
+    now: DateTime<Utc>,
+) {
+    if !jobs.fleet.begin_account_disabled_push(alert_id) {
+        return;
+    }
+    let masks = device_masks(&jobs.catalog, None);
+    let pending = jobs
+        .store
+        .with_connection_mut(|conn| {
+            let ns = NotificationStore::new(conn, &masks)?;
+            ns.alert_push_pending(alert_id)
+        })
+        .unwrap_or(false);
+    if pending {
+        let already_sent = jobs.fleet.is_account_disabled_push_sent(alert_id);
+        let ok = if already_sent {
+            true
+        } else {
+            let sent = push_alert(
+                jobs,
+                "account_disabled",
+                subject,
+                title,
+                message,
+                alert_id,
+                Some(true),
+                now,
+            )
+            .await;
+            if sent {
+                jobs.fleet
+                    .mark_account_disabled_push_sent(alert_id, subject);
+            }
+            sent
+        };
+        if ok {
+            let _ = jobs.store.with_connection_mut(|conn| {
+                let ns = NotificationStore::new(conn, &masks)?;
+                ns.acknowledge_alert_push(alert_id)
+            });
+            jobs.fleet.clear_account_disabled_push_sent(alert_id);
+        }
+    } else {
+        jobs.fleet.clear_account_disabled_push_sent(alert_id);
+    }
+    jobs.fleet.end_account_disabled_push(alert_id);
+}

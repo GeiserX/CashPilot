@@ -13,17 +13,31 @@ cashpilot-collectors-live = { path = "../collectors-live" }
 cashpilot-config = { path = "../config" }
 cashpilot-earnings = { path = "../earnings" }
 cashpilot-i18n = { path = "../i18n" }
+cashpilot-notification-store = { path = "../notification-store" }
 cashpilot-notifications = { path = "../notifications" }
 cashpilot-pricing = { path = "../pricing" }
 cashpilot-scheduler = { path = "../scheduler" }
 cashpilot-scheduler-runtime = { path = "../scheduler-runtime" }
 cashpilot-store-server = { path = "../store-server" }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
+regex = "1"
 rusqlite = { version = "0.37", features = ["hooks"] }
 serde_json = "1"
+sha2 = "0.10"
+shake = "0.1"
 tokio = { version = "1", features = ["sync", "time", "rt"] }
+url = "2"
 
 [dev-dependencies]
 axum = { version = "0.8", default-features = false, features = ["json", "http1", "tokio"] }
+bytes = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+rcgen = "0.13"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pki-types = "1"
 tempfile = "3"
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }

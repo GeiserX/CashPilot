@@ -3,18 +3,19 @@
 //! wired to `ServerStore`, `cashpilot-collectors-live`, and `cashpilot-account-history`.
 //!
 //! Unported jobs and startup steps are intentionally excluded from
-//! [`IMPLEMENTED_JOBS`] and [`IMPLEMENTED_STARTUP_STEPS`] (tracked as CARRIED in
-//! `rust/docs/b17b-p3-t1-PLAN.md`) so they are neither registered nor stamped, and never
-//! return a fake `Success`.
+//! [`IMPLEMENTED_JOBS`] and [`IMPLEMENTED_STARTUP_STEPS`] so they are neither
+//! registered nor stamped, and never return a fake `Success`.
 #![forbid(unsafe_code)]
 
+pub mod fleet_state;
 pub mod jobs;
+pub mod notify;
 pub mod stamps;
 pub mod startup;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use cashpilot_catalog::Catalog;
 use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
@@ -23,13 +24,19 @@ use cashpilot_scheduler::{Job, Outcome, Run, StartupStep};
 use cashpilot_scheduler_runtime::{Failed, Gather, Jobs, Step};
 use cashpilot_store_server::ServerStore;
 
+pub use fleet_state::{CopyKey, FleetHealthState};
 pub use jobs::exchange_rates::{CRYPTO_IDS, ExchangeRatesCache, LiveRates};
+pub use jobs::windowed_signals::{WorkerCaller, WorkerJsonFuture, WorkerRestartFuture};
+pub use notify::NotifyConfig;
 pub use stamps::ServerStoreStamps;
 
 /// Jobs faithfully ported from 3.x and registered with the scheduler.
-/// Every other `Job` variant is CARRIED in `rust/docs/b17b-p3-t1-PLAN.md` and excluded from registration.
 pub const IMPLEMENTED_JOBS: &[Job] = &[
     Job::Collect,
+    Job::RetryDeviceLinks,
+    Job::HealthCheck,
+    Job::StaleWorkers,
+    Job::WindowedSignals,
     Job::DataRetention,
     Job::RateBackfill,
     Job::ExchangeRates,
@@ -39,14 +46,17 @@ pub const IMPLEMENTED_JOBS: &[Job] = &[
     Job::ImageUpdates,
 ];
 
-/// Startup steps faithfully ported from 3.x and executed before the scheduler starts.
-/// Every other `StartupStep` variant is CARRIED in `PLAN.md` and excluded.
+/// Startup steps faithfully ported from 3.x and executed before the scheduler starts,
+/// in `BEFORE_START` order.
 pub const IMPLEMENTED_STARTUP_STEPS: &[StartupStep] = &[
     StartupStep::VerifyKeyPersistence,
     StartupStep::VerifyKeyMatches,
     StartupStep::RestoreLocale,
+    StartupStep::LoadNotificationPreferences,
+    StartupStep::WarmCollectorAlerts,
     StartupStep::TrackConfiguredServices,
     StartupStep::SetupIfNoUsers,
+    StartupStep::CheckNotificationChannels,
 ];
 
 /// Shared live runtime health & state updated by startup steps and implemented jobs.
@@ -79,8 +89,11 @@ pub struct ServerJobs {
     pub overrides: EndpointOverrides,
     pub catalog: Arc<Catalog>,
     pub health: Arc<Mutex<RuntimeHealth>>,
+    pub fleet: FleetHealthState,
+    pub notify: NotifyConfig,
     pub rates: LiveRates,
-    pub image_tick: Arc<std::sync::OnceLock<ImageTick>>,
+    pub image_tick: Arc<OnceLock<ImageTick>>,
+    pub worker_caller: Arc<OnceLock<Arc<dyn WorkerCaller>>>,
 }
 
 /// The service catalog compiled into the binary (`cashpilot-bundled-assets`),
@@ -111,9 +124,17 @@ impl ServerJobs {
             overrides: overrides.clone(),
             catalog: Arc::new(load_default_catalog()),
             health: Arc::new(Mutex::new(health)),
+            fleet: FleetHealthState::new(),
+            notify: NotifyConfig::default(),
             rates: LiveRates::with_provider(client, overrides),
             image_tick: Default::default(),
+            worker_caller: Default::default(),
         }
+    }
+
+    pub fn with_notify(mut self, notify: NotifyConfig) -> Self {
+        self.notify = notify;
+        self
     }
 
     pub fn with_catalog(mut self, catalog: Catalog) -> Self {
