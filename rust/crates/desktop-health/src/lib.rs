@@ -12,9 +12,9 @@ pub mod producer;
 pub mod windowed;
 
 pub use docker::{
-    CatalogServiceLookup, DockerHealthAdapter, FailClosedRestartPolicy, MAX_FILTER_LINE,
-    MAX_LAST_RUN_LOG_BYTES, REFUSED_RUN_PROVEN_AFTER, RestartPolicy, proxied_container_name,
-    tunnel_container_name,
+    CatalogServiceLookup, DirectCopy, DockerHealthAdapter, FailClosedRestartPolicy,
+    MAX_FILTER_LINE, MAX_LAST_RUN_LOG_BYTES, REFUSED_RUN_PROVEN_AFTER, RestartPolicy,
+    proxied_container_name, tunnel_container_name,
 };
 
 pub use events::{

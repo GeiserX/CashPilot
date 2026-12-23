@@ -4,8 +4,9 @@ use bytes::Bytes;
 use cashpilot_catalog::Catalog;
 use cashpilot_desktop_app::SlugLocker;
 use cashpilot_desktop_health::{
-    CatalogServiceLookup, CopyRestarter, CopyWindowReader, DockerHealthAdapter, LogReader,
-    MAX_LAST_RUN_LOG_BYTES, RestartPolicy, Restarter, RunLogReader, ServiceLookup, WindowReader,
+    CatalogServiceLookup, CopyRestarter, CopyWindowReader, DirectCopy, DockerHealthAdapter,
+    LogReader, MAX_LAST_RUN_LOG_BYTES, RestartPolicy, Restarter, RunLogReader, ServiceLookup,
+    WindowReader,
 };
 use cashpilot_docker_engine::{
     DockerEngine, EndpointTarget, ResolveEnv, ResolvedEndpoint, TlsPaths,
@@ -46,11 +47,15 @@ struct MockHealthDocker {
     logs_of: Vec<String>,
     /// The earner was removed, and another container has its name.
     replaced: bool,
+    /// Name and ID of the networks the earner is on.
+    networks: Vec<(String, String)>,
+    /// What happens while the container is read by its ID.
+    meanwhile: Option<Box<dyn FnOnce() + Send>>,
 }
 
 struct TestRestartPolicy {
-    /// What happens while the policy is asked.
-    meanwhile: Mutex<Option<Box<dyn Fn() + Send>>>,
+    /// The ID of the network with the filter, which a copy marked for it must be on.
+    filtered: Mutex<Option<String>>,
     direct_err: Mutex<Option<String>>,
     proxied_err: Mutex<Option<String>>,
 }
@@ -58,7 +63,7 @@ struct TestRestartPolicy {
 impl TestRestartPolicy {
     fn allow_all() -> Self {
         Self {
-            meanwhile: Mutex::new(None),
+            filtered: Mutex::new(None),
             direct_err: Mutex::new(None),
             proxied_err: Mutex::new(None),
         }
@@ -66,9 +71,14 @@ impl TestRestartPolicy {
 }
 
 impl RestartPolicy for TestRestartPolicy {
-    fn direct_start_allowed(&self, _slug: &str) -> Result<(), String> {
-        if let Some(happens) = &*self.meanwhile.lock().unwrap() {
-            happens();
+    fn direct_start_allowed(&self, copy: &DirectCopy<'_>) -> Result<(), String> {
+        let filtered = self.filtered.lock().unwrap().clone();
+        let gated = copy.labels.get("cashpilot.fence-gated");
+        if let Some(id) = filtered.filter(|_| gated.is_some_and(|v| v == "true")) {
+            let only: Vec<_> = copy.networks.iter().collect();
+            if only != [(&"cashpilot-fenced".to_owned(), &id)] {
+                return Err("not on the filtered network".to_owned());
+            }
         }
         match self.direct_err.lock().unwrap().clone() {
             Some(e) => Err(e),
@@ -153,6 +163,8 @@ async fn start_mock_docker() -> (
         restarted_on: Vec::new(),
         logs_of: Vec::new(),
         replaced: false,
+        networks: Vec::new(),
+        meanwhile: None,
     }));
     let state_srv = Arc::clone(&state);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -169,6 +181,12 @@ async fn start_mock_docker() -> (
                 while let Some((method, target)) = read_full_http_request(&mut stream).await {
                     let (path_only, query) = target.split_once('?').unwrap_or((&target, ""));
                     let stripped = path_only.strip_prefix("/v1.45").unwrap_or(path_only);
+                    if stripped.starts_with("/containers/id-") && stripped.ends_with("/json") {
+                        let happens = st.lock().unwrap().meanwhile.take();
+                        if let Some(happens) = happens {
+                            happens();
+                        }
+                    }
 
                     let (status, extra_headers, body): (&str, &str, Vec<u8>) = match (
                         method.as_str(),
@@ -241,6 +259,13 @@ async fn start_mock_docker() -> (
                                             "Id": format!("id-{name}"),
                                             "Config": { "Labels": labels, "StopTimeout": g.stop_timeout },
                                             "HostConfig": { "NetworkMode": g.earner_network_mode },
+                                            "NetworkSettings": { "Networks": g
+                                                .networks
+                                                .iter()
+                                                .map(|(name, id)| {
+                                                    (name.clone(), serde_json::json!({ "NetworkID": id }))
+                                                })
+                                                .collect::<serde_json::Map<_, _>>() },
                                             "State": {
                                                 "Status": g.state_status,
                                                 "StartedAt": g.started_at,
@@ -813,48 +838,104 @@ async fn an_automatic_restart_leaves_another_container_of_that_name_alone() {
     handle.abort();
 }
 
-/// The policy may take its time. The restart stays on the engine that was checked, and what
-/// the owner or a deploy did meanwhile is seen.
+/// Docker may take its time. The restart stays on the engine that was checked, and what the
+/// owner, a deploy or a new setting changed until the last answer is seen.
 #[tokio::test]
-async fn an_automatic_restart_looks_again_after_the_policy_on_the_same_engine() {
+async fn an_automatic_restart_sees_what_changed_while_docker_was_asked() {
     for (case, restarts) in [
         ("another engine answers", 1),
         ("stopped", 0),
         ("replaced", 0),
         ("the owner pressed stop", 0),
+        ("only through a proxy now", 0),
+        ("moved to another network", 0),
     ] {
         for instance in [1, 2] {
             let (engine, state, handle) = start_mock_docker().await;
             let policy = Arc::new(TestRestartPolicy::allow_all());
+            *policy.filtered.lock().unwrap() = Some("net-a".to_owned());
+            {
+                let mut g = state.lock().unwrap();
+                g.labels = [("cashpilot.fence-gated".to_owned(), "true".to_owned())].into();
+                g.networks = vec![("cashpilot-fenced".to_owned(), "net-a".to_owned())];
+            }
             let adapter = Arc::new(
                 DockerHealthAdapter::new(engine, Arc::new(SlugLocker::new()), None, None)
                     .with_policy(Arc::clone(&policy) as Arc<dyn RestartPolicy>),
             );
             let listed_at = UNIX_EPOCH + Duration::from_secs(1_797_789_600);
             let (st, owner) = (Arc::clone(&state), Arc::clone(&adapter));
-            *policy.meanwhile.lock().unwrap() = Some(Box::new(move || match case {
+            let setting = Arc::clone(&policy);
+            state.lock().unwrap().meanwhile = Some(Box::new(move || match case {
                 "another engine answers" => st.lock().unwrap().daemon = "MOCK-OTHER".to_owned(),
                 "stopped" => st.lock().unwrap().state_status = "exited".to_owned(),
                 "replaced" => st.lock().unwrap().replaced = true,
-                _ => owner.note_owner_stop("proxybase", instance, 0, listed_at),
+                "the owner pressed stop" => {
+                    owner.note_owner_stop("proxybase", instance, 0, listed_at);
+                }
+                "only through a proxy now" => {
+                    *setting.direct_err.lock().unwrap() = Some("proxies only".to_owned());
+                }
+                _ => st.lock().unwrap().networks[0].1 = "net-b".to_owned(),
             }));
             let cancel = CancellationToken::new();
-            if instance == 1 {
+            let done = if instance == 1 {
                 adapter.restart_stuck("proxybase", listed_at, "stuck", cancel)
             } else {
                 adapter.restart_stuck_copy("proxybase", 2, 0, listed_at, "stuck", cancel)
             }
-            .await
-            .unwrap();
+            .await;
+            let refused = match case {
+                "only through a proxy now" => Err("proxies only".to_owned()),
+                "moved to another network" => Err("not on the filtered network".to_owned()),
+                _ => Ok(()),
+            };
+            assert_eq!(done, refused, "{case}, copy {instance}");
+            assert!(state.lock().unwrap().meanwhile.is_none(), "{case}");
             assert_eq!(
                 state.lock().unwrap().restarted_on,
                 vec!["MOCK-HEALTH-1"; restarts],
                 "{case}, copy {instance}"
             );
-            policy.meanwhile.lock().unwrap().take();
             handle.abort();
         }
     }
+}
+
+/// A copy that needs the network filter is judged by the ID of each network it is on.
+#[tokio::test]
+async fn a_filtered_copy_is_restarted_only_on_the_filtered_network() {
+    let (engine, state, handle) = start_mock_docker().await;
+    let policy = Arc::new(TestRestartPolicy::allow_all());
+    *policy.filtered.lock().unwrap() = Some("net-a".to_owned());
+    let adapter = DockerHealthAdapter::new(engine, Arc::new(SlugLocker::new()), None, None)
+        .with_policy(policy as Arc<dyn RestartPolicy>);
+    let listed_at = UNIX_EPOCH + Duration::from_secs(1_797_789_600);
+    state.lock().unwrap().labels = [("cashpilot.fence-gated".to_owned(), "true".to_owned())].into();
+    let fenced = "cashpilot-fenced";
+    for (networks, allowed) in [
+        (vec![(fenced, "net-a")], true),
+        (vec![(fenced, "net-b")], false),
+        (vec![(fenced, "")], false),
+        (vec![], false),
+        (vec![(fenced, "net-a"), ("bridge", "net-c")], false),
+    ] {
+        {
+            let mut g = state.lock().unwrap();
+            g.restarted.clear();
+            g.networks = networks
+                .iter()
+                .map(|(name, id)| ((*name).to_owned(), (*id).to_owned()))
+                .collect();
+        }
+        let done = adapter
+            .restart_stuck("proxybase", listed_at, "stuck", CancellationToken::new())
+            .await;
+        assert_eq!(done.is_ok(), allowed, "{networks:?}: {done:?}");
+        let restarts = state.lock().unwrap().restarted.len();
+        assert_eq!(restarts, usize::from(allowed), "{networks:?}");
+    }
+    handle.abort();
 }
 
 /// Logs that decide a service's health are read from its own container only, by its ID.

@@ -67,12 +67,26 @@ pub fn tunnel_container_name(slug: &str, proxy_id: i64) -> String {
     format!("cashpilot-tunnel-{slug}-p{proxy_id}")
 }
 
+/// A direct copy as Docker described it right before its restart.
+#[derive(Debug, Clone, Copy)]
+pub struct DirectCopy<'a> {
+    pub slug: &'a str,
+    /// Its labels: a container can need the network filter by its own label, also when its
+    /// service does not say so any more.
+    pub labels: &'a BTreeMap<String, String>,
+    /// Name and ID of each network it is on. The ID is empty when Docker gave none: two
+    /// networks can have one name, so such a network is not known to be the filtered one.
+    pub networks: &'a BTreeMap<String, String>,
+}
+
 /// Policy gate checked under the slug lock before an automatic health restart
 /// (`internal/services/auto_restart.go:254-301`, `manager.go:816-841`, `routes.go:105-111`).
 pub trait RestartPolicy: Send + Sync {
-    /// Whether a direct (primary or numbered copy) restart of `slug` is allowed
-    /// (not routed through a proxy, not held by `CASHPILOT_PROXIED_ONLY`, direct start allowed).
-    fn direct_start_allowed(&self, slug: &str) -> Result<(), String>;
+    /// Whether a direct (primary or numbered copy) restart of `copy` is allowed
+    /// (not routed through a proxy, not held by `CASHPILOT_PROXIED_ONLY`, direct start allowed,
+    /// and a copy that needs the network filter is on the filtered network and no other).
+    /// Asked right before the restart is sent, so it reads the settings as they are now.
+    fn direct_start_allowed(&self, copy: &DirectCopy<'_>) -> Result<(), String>;
 
     /// Whether a proxied copy `(slug, proxy_id)` is allowed to restart: verifies the proxy
     /// is not over its stored traffic cap and has a proven exit IP.
@@ -85,9 +99,10 @@ pub trait RestartPolicy: Send + Sync {
 pub struct FailClosedRestartPolicy;
 
 impl RestartPolicy for FailClosedRestartPolicy {
-    fn direct_start_allowed(&self, slug: &str) -> Result<(), String> {
+    fn direct_start_allowed(&self, copy: &DirectCopy<'_>) -> Result<(), String> {
         Err(format!(
-            "direct restart policy not configured for {slug}; refusing automatic restart"
+            "direct restart policy not configured for {}; refusing automatic restart",
+            copy.slug
         ))
     }
 
@@ -154,6 +169,20 @@ struct InspectContainerResp {
     host_config: Option<InspectHostConfig>,
     #[serde(rename = "State", default)]
     state: Option<InspectState>,
+    #[serde(rename = "NetworkSettings", default)]
+    network_settings: Option<InspectNetworkSettings>,
+}
+
+#[derive(Debug, Deserialize)]
+struct InspectNetworkSettings {
+    #[serde(rename = "Networks", default)]
+    networks: Option<BTreeMap<String, Option<InspectNetwork>>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct InspectNetwork {
+    #[serde(rename = "NetworkID", default)]
+    network_id: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -187,6 +216,20 @@ impl InspectContainerResp {
 
     fn runs(&self) -> bool {
         self.status().eq_ignore_ascii_case("running")
+    }
+
+    /// Name and ID of each network the container is on.
+    fn networks(&self) -> BTreeMap<String, String> {
+        let networks = self.network_settings.as_ref();
+        let networks = networks.and_then(|n| n.networks.as_ref());
+        networks
+            .into_iter()
+            .flatten()
+            .map(|(name, n)| {
+                let id = n.as_ref().map(|n| n.network_id.clone());
+                (name.clone(), id.unwrap_or_default())
+            })
+            .collect()
     }
 
     fn runs_or_restarts(&self) -> bool {
@@ -563,8 +606,8 @@ impl DockerHealthAdapter {
     }
 
     /// Restart copy `instance` of `slug`; `false` when there is nothing to restart. One checked
-    /// session carries the whole of it, and the container is looked at again after the policy,
-    /// which may take its time, so that a stop or a replacement meanwhile is respected.
+    /// session carries the whole of it. The policy decides last, on the container as it was
+    /// just read, so nothing it allows can change while Docker is asked.
     async fn restart_direct(
         &self,
         slug: &str,
@@ -600,10 +643,6 @@ impl DockerHealthAdapter {
         if !up(&found) {
             return Ok(false);
         }
-        self.policy.direct_start_allowed(slug)?;
-        if self.stopped_since(&copy_stop_key(slug, instance, 0), listed_at) {
-            return Ok(false);
-        }
         let Ok(now) = Self::inspect(session, &found.id, cancel).await else {
             return Ok(false);
         };
@@ -611,6 +650,16 @@ impl DockerHealthAdapter {
             return Ok(false);
         }
         let grace = self.stop_timeout(slug, &now);
+        let networks = now.networks();
+        let labels = now.config.as_ref().and_then(|c| c.labels.clone());
+        if self.stopped_since(&copy_stop_key(slug, instance, 0), listed_at) {
+            return Ok(false);
+        }
+        self.policy.direct_start_allowed(&DirectCopy {
+            slug,
+            labels: &labels.unwrap_or_default(),
+            networks: &networks,
+        })?;
         Self::restart_id(session, &now.id, &name, grace, cancel).await?;
         Ok(true)
     }
