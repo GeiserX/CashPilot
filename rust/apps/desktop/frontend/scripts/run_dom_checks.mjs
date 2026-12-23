@@ -16,13 +16,22 @@ const names = readdirSync(folder)
   .sort();
 const dist = mkdtempSync(join(tmpdir(), "cashpilot-screens-"));
 let failed = [];
+let pages = 0;
 try {
   // Not minified, so a check can name the code it breaks.
   await build({ logLevel: "error", define: ALL_READY, build: { outDir: dist, emptyOutDir: true, minify: false } });
-  failed = names.filter((name) => spawnSync(process.execPath, [folder + name, dist], { stdio: "inherit" }).status !== 0);
+  failed = names.filter((name) => {
+    // The fourth channel has one sign for each page that ran and gave a result. A check
+    // that opens none has checked nothing.
+    const { status, output } = spawnSync(process.execPath, [folder + name, dist], { stdio: ["inherit", "inherit", "inherit", "pipe"] });
+    const ran = output?.[3]?.length ?? 0;
+    pages += ran;
+    if (ran === 0) console.error(`${name}: no page ran`);
+    return status !== 0 || ran === 0;
+  });
 } finally {
   rmSync(dist, { recursive: true, force: true });
 }
 if (names.length === 0) failed.push("no check was found");
-console.log(failed.length === 0 ? `${names.length} browser checks passed` : `failed: ${failed.join(", ")}`);
+console.log(failed.length === 0 ? `${names.length} browser checks passed, ${pages} pages ran` : `failed: ${failed.join(", ")}`);
 process.exitCode = failed.length === 0 ? 0 : 1;

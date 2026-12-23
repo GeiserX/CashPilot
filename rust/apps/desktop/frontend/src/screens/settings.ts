@@ -9,7 +9,7 @@ import { chooseLanguage, languageState } from "../app/language";
 import { refreshState } from "../app/refresh";
 import { copySecret } from "../app/secret_copy";
 import { maybeResetScroll, pageFoot, pageHead, renderNotReady, root, topbar, wireShellNav } from "../app/shell";
-import { activeView, state } from "../app/store";
+import { activeView, Reads, state } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
 import { renderFenceStatusLine } from "../render/fence_status";
 import { escapeHtml } from "../render/format";
@@ -35,7 +35,7 @@ let modeLeft: LeaveResult | null = null;
 
 // Moves on with every Settings draw, so an answer that arrives after the user left
 // Settings, or after a newer draw began, is dropped instead of drawn over the page.
-let settingsRequest = 0;
+const settingsReads = new Reads();
 // A mode saved while a Settings draw waits on its reads wins over what it read.
 const ipChecksSaved = ipChecksSaves();
 
@@ -52,13 +52,14 @@ function restoreSettingDrafts(before: SettingField[]) {
 }
 
 export async function renderSettings(current: AppState) {
-  const request = ++settingsRequest;
+  const newest = settingsReads.begin();
+  const counts = () => newest() && activeView === "settings";
   const ipChecksBegan = ipChecksSaved.began();
   let settings: SettingsState;
   try {
     settings = await GetSettingsState();
   } catch (error) {
-    if (request !== settingsRequest || activeView !== "settings" || renderNotReady("settings", t("main.settings.title"), error)) return;
+    if (!counts() || renderNotReady("settings", t("main.settings.title"), error)) return;
     showErrorToast({scope: "settings", error: String(error)});
     return;
   }
@@ -82,20 +83,20 @@ export async function renderSettings(current: AppState) {
     unfinished = (await UnfinishedRestores()) || [];
   } catch (error) {
     if (error instanceof NotReady) restoreMissing = error.message;
-    else showErrorToast({scope: "restore", error: String(error)});
+    else if (counts()) showErrorToast({scope: "restore", error: String(error)});
   }
   let mode: ModeState | null = null;
   try {
     mode = await GetModeState();
   } catch (error) {
     if (error instanceof NotReady) modeMissing = error.message;
-    else showErrorToast({scope: "mode", error: String(error)});
+    else if (counts()) showErrorToast({scope: "mode", error: String(error)});
   }
   // Kept local until here: a newer draw's mode must not be replaced by an older one.
-  if (request !== settingsRequest || activeView !== "settings") return;
+  if (!counts()) return;
   modeState = mode;
   await refreshRuntimeSnapshot();
-  if (request !== settingsRequest || activeView !== "settings") return;
+  if (!counts()) return;
   current = state ?? current;
   const { runtime } = current;
   // A redraw on this page (a language change, the background-helper toggle)
@@ -302,15 +303,15 @@ function wireModeCard() {
           modeLeft = await SwitchToLead();
           modeCardView = "left";
         }
-        modeState = await GetModeState();
         await loadAppState();
       } catch (error) {
         showErrorToast({scope: "mode", error: String(error)});
         button.disabled = false;
         return;
       }
-      // Redraw the whole page, not only the card: the Environment Variables form
-      // below still holds the server address and hub setting from before the leave.
+      // Redraw the whole page, which reads the mode again. The card alone is not enough:
+      // the Environment Variables form below still holds the server address and hub
+      // setting from before the leave.
       render();
     });
   });
@@ -445,11 +446,20 @@ function wireIPChecks() {
   });
 }
 
+// One save runs after the other, so the last choice is the one that stays. The read after
+// a save that failed waits for nobody: it only shows what is saved, until the next choice.
+const ipChoices = new Reads();
+let ipSaves: Promise<unknown> = Promise.resolve();
+
 async function saveIPChecks(mode: string) {
+  const counts = ipChoices.begin();
+  const save = ipSaves.then(() => SaveSettings({ ipChecks: mode }));
+  ipSaves = save.catch(() => undefined);
   let saved: SettingsState | null = null;
   try {
-    saved = await SaveSettings({ ipChecks: mode });
+    saved = await save;
   } catch (error) {
+    if (!counts()) return;
     showErrorToast({scope: "settings", error: String(error)});
     try {
       saved = await GetSettingsState();
@@ -457,6 +467,7 @@ async function saveIPChecks(mode: string) {
       return;
     }
   }
+  if (!counts()) return;
   if (saved?.ipChecks) ipChecksSaved.saved(saved.ipChecks);
   const slot = document.querySelector<HTMLElement>("#ip-checks-slot");
   if (!slot || activeView !== "settings" || !saved?.ipChecks) return;

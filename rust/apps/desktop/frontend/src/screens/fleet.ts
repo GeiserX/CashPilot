@@ -6,7 +6,7 @@ import { readAcks } from "../app/dom";
 import { loadAppState, render } from "../app/hooks";
 import { copySecret } from "../app/secret_copy";
 import { maybeResetScroll, pageFoot, pageHead, renderNotReady, root, topbar, wireShellNav } from "../app/shell";
-import { activeView, drewDocker, state } from "../app/store";
+import { activeView, drewDocker, Reads, state } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
 import { keepFormDrafts } from "../app/form_drafts";
 import { deployNotice, type DeployStatus, runDeployWithStatus } from "../render/deploy_consent";
@@ -17,10 +17,10 @@ import { escapeHtml } from "../render/format";
 import { ht, t } from "../render/i18n";
 import { renderThisLine, thisLineHolder } from "../render/ipquality";
 import { minerRows, minersToDraw, minerTick, renderMiners, tickGate, watchesMiners } from "../render/miners";
-import { fleetRedrawIsCurrent, keepsLiveProxyEditor, openProxyPasting, proxyListAddDone, proxyListAddInput, proxyListAddStarted, proxyListCheckDone, proxyListCheckFailed, proxyListCheckIsLatest, proxyListCheckStarted, proxyListEdited, type ProxyListInput, proxyListFileRefusal, proxyListValuesFrom, type ProxyPasting, proxyPastingForRedraw, proxyValuesFrom, renderProxiesSection } from "../render/proxies";
+import { keepsLiveProxyEditor, openProxyPasting, proxyListAddDone, proxyListAddInput, proxyListAddStarted, proxyListCheckDone, proxyListCheckFailed, proxyListEdited, type ProxyListInput, proxyListFileRefusal, proxyListValuesFrom, type ProxyPasting, proxyPastingForRedraw, proxyValuesFrom, renderProxiesSection, renderProxyListPreview, sameProxyListInput } from "../render/proxies";
 import { proxiedCopyPlan, removeConfirmText, removedText } from "../render/removal";
 import { copyCommandQuestion, workerCopiesSection } from "../render/workercopies";
-import type { AppState, FleetState, MinerSnapshot, ProxiesState, ProxyImportResult, ProxyView } from "../wails";
+import type { AppState, FleetState, MinerSnapshot, ProxiesState, ProxyView } from "../wails";
 
 let proxyDeployStatus: DeployStatus | undefined;
 
@@ -39,8 +39,8 @@ let proxyPasting: ProxyPasting | null = null;
 let pasteRevision = 0;
 // Numbers each Add of a pasted list, so the one that ends changes only its own box.
 let pasteAddRuns = 0;
-// Numbers each Check, so only the one that started last in its box counts.
-let pasteCheckRuns = 0;
+// The Checks of the open box. Closing it ends them.
+const checkReads = new Reads();
 
 function metricCard(label: string, value: string, caption: string) {
   return `
@@ -57,30 +57,34 @@ function metricCard(label: string, value: string, caption: string) {
 // keep their own live forms.
 const FLEET_FORMS = ".fleet-form, [data-proxy-ack-for]";
 
-// Counts Fleet redraws, so one that finishes after a newer one never writes the page.
-let fleetRequest = 0;
+// The devices and the proxies are read apart: a refresh after an action reads only the
+// proxies, and must not hold back the devices of a page draw.
+const fleetReads = new Reads();
+const proxyReads = new Reads();
 
 export async function renderFleet() {
-  const request = ++fleetRequest;
+  const newest = fleetReads.begin();
+  const counts = () => newest() && activeView === "fleet";
   let fleet: FleetState;
   try {
     fleet = await GetFleetState();
   } catch (error) {
-    if (!fleetRedrawIsCurrent(request, fleetRequest, activeView) || renderNotReady("fleet", t("main.fleet.title"), error)) return;
+    if (!counts() || renderNotReady("fleet", t("main.fleet.title"), error)) return;
     showErrorToast({scope: "fleet", error: String(error)});
     return;
   }
-  // Kept local until this redraw is known to be current: a stale one must not replace
-  // the state wireProxies opens editors from.
-  let proxies: ProxiesState | null;
+  if (!counts()) return;
+  // Null when a newer read of the proxies took over: its answer is there, or comes.
+  let proxies: {value: ProxiesState | null} | null;
   try {
-    proxies = await GetProxiesState();
+    proxies = await proxyReads.ask(GetProxiesState);
   } catch (error) {
-    proxies = null;
-    showErrorToast({scope: "proxies", error: String(error)});
+    proxies = {value: null};
+    if (counts()) showErrorToast({scope: "proxies", error: String(error)});
   }
-  if (!state || !fleetRedrawIsCurrent(request, fleetRequest, activeView)) return;
-  proxiesState = proxies;
+  if (!state || !counts()) return;
+  // Not before: a stale draw must not replace the state wireProxies opens editors from.
+  if (proxies) proxiesState = proxies.value;
   drewDocker(state.runtime);
   // The open proxy editor's typed values live only in the DOM; see keepsLiveProxyEditor.
   const liveEditor = document.querySelector<HTMLFormElement>("[data-proxy-editor]");
@@ -262,8 +266,8 @@ export function redrawFleetProxies(current: AppState) {
 function keepLivePaste(live: HTMLFormElement | null, scope: ParentNode) {
   const fresh = scope.querySelector<HTMLFormElement>("[data-proxy-list-form]");
   if (!live || !fresh) return;
-  // Check the list disabled its button while it ran; the redraw that shows its table
-  // brings the form back ready for the next check.
+  // A button of the box is disabled while its action runs. The redrawn box can be used
+  // again at once: a second Check takes the place of the first.
   live.querySelectorAll<HTMLButtonElement>("button").forEach((button) => { button.disabled = false; });
   fresh.replaceWith(live);
 }
@@ -328,51 +332,10 @@ function wireProxies() {
   on("[data-proxy-edit]", (b) => { proxyEditing = proxyById(Number(b.dataset.proxyEdit)); });
   on("[data-proxy-cancel]", () => { proxyEditing = null; });
   wirePaste();
-  on("[data-proxy-list-open]", () => { pasteRevision += 1; proxyPasting = openProxyPasting(); });
-  on("[data-proxy-list-cancel]", () => { pasteRevision += 1; proxyPasting = null; });
-  // Check adds nothing; the redraw shows its table under the live form. A result for
-  // a list the owner changed while it ran is dropped.
-  on("[data-proxy-list-check]", async () => {
-    const run = ++pasteCheckRuns;
-    const sent = pasteValues();
-    proxyPasting = proxyListCheckStarted(proxyPasting, run);
-    let result: ProxyImportResult;
-    try {
-      result = await CheckProxyList(sent.text, sent.values);
-    } catch (error) {
-      // An older Check, or one of a box that is closed: its error is about nothing shown.
-      if (!proxyListCheckIsLatest(proxyPasting, run)) return false;
-      proxyPasting = proxyListCheckFailed(proxyPasting, run);
-      const preview = document.querySelector<HTMLElement>("[data-proxy-list-preview]");
-      if (preview) preview.innerHTML = "";
-      throw error;
-    }
-    if (!proxyListCheckIsLatest(proxyPasting, run)) return false;
-    proxyPasting = proxyListCheckDone(proxyPasting, sent, pasteValues(), result, run);
-  });
-  // Add sends the list and settings that were checked, never the form read again, and
-  // runs once: a second click while it runs adds nothing.
-  on("[data-proxy-list-add]", async () => {
-    const input = proxyListAddInput(proxyPasting);
-    if (!input || !proxyPasting) return;
-    const run = ++pasteAddRuns;
-    proxyPasting = proxyListAddStarted(proxyPasting, run);
-    let added = false;
-    try {
-      const result = await AddProxyList(input.text, input.values);
-      added = true;
-      showInfoToast({scope: "proxies", message: t("proxies.import.added", {n: result.counts.added})});
-    } finally {
-      // Closes the box only if it still holds the list just added; a failed Add
-      // leaves the checked list in place, ready to try again.
-      proxyPasting = proxyListAddDone(proxyPasting, run, input, added);
-      if (!added) {
-        // A redraw while Add ran drew its button disabled; that one is the one shown.
-        const shown = document.querySelector<HTMLButtonElement>("[data-proxy-list-add]");
-        if (shown) shown.disabled = proxyListAddInput(proxyPasting) === null || !proxyPasting?.result?.counts.ok;
-      }
-    }
-  });
+  on("[data-proxy-list-open]", () => { pasteRevision += 1; checkReads.end(); proxyPasting = openProxyPasting(); });
+  on("[data-proxy-list-cancel]", () => { pasteRevision += 1; checkReads.end(); proxyPasting = null; });
+  document.querySelector<HTMLButtonElement>("[data-proxy-list-check]")?.addEventListener("click", () => void checkPastedList());
+  wireProxyListAdd();
   on("[data-proxy-save]", async () => {
     const form = document.querySelector<HTMLFormElement>("[data-proxy-editor]");
     if (!form) return;
@@ -451,18 +414,71 @@ function wireProxies() {
     // fails, so fetch current proxy state before redrawing the Proxies section.
     // Redraw only the Proxies section so the error stays beside Run a copy and the
     // Add Worker form outside it keeps what was typed and the focus.
-    const request = fleetRequest;
-    let fresh: ProxiesState | null = null;
+    let fresh: {value: ProxiesState} | null = null;
     try {
-      fresh = await GetProxiesState();
+      fresh = await proxyReads.ask(GetProxiesState);
     } catch (error) {
-      showErrorToast({scope: "proxies", error: String(error)});
+      if (activeView === "fleet") showErrorToast({scope: "proxies", error: String(error)});
     }
-    if (!fleetRedrawIsCurrent(request, fleetRequest, activeView) || !state) return false;
-    if (fresh) proxiesState = fresh;
+    if (activeView !== "fleet" || !state) return false;
+    if (fresh) proxiesState = fresh.value;
     redrawFleetProxies(state);
     return false;
   });
+}
+
+// Check adds nothing. Its table and its button are set in place, so they wait for no
+// read of the page. A result for a list the owner changed while it ran is dropped, and
+// so is its error.
+async function checkPastedList() {
+  const sent = pasteValues();
+  const button = () => document.querySelector<HTMLButtonElement>("[data-proxy-list-check]");
+  const started = button();
+  if (started) started.disabled = true;
+  try {
+    const checked = await checkReads.ask(() => CheckProxyList(sent.text, sent.values));
+    if (!checked) return;
+    proxyPasting = proxyListCheckDone(proxyPasting, sent, pasteValues(), checked.value);
+  } catch (error) {
+    // A closed or changed form: its error is about nothing on screen.
+    if (activeView === "fleet" && sameProxyListInput(sent, pasteValues())) {
+      proxyPasting = proxyListCheckFailed(proxyPasting);
+      showErrorToast({scope: "proxies", error: String(error)});
+    }
+  }
+  const preview = document.querySelector<HTMLElement>("[data-proxy-list-preview]");
+  if (preview) {
+    preview.innerHTML = proxyPasting?.result ? renderProxyListPreview(proxyPasting.result, proxiesState?.proxies ?? [], proxyPasting.adding) : "";
+    wireProxyListAdd();
+  }
+  const shown = button();
+  if (shown) shown.disabled = false;
+}
+
+function wireProxyListAdd() {
+  // Add sends the list and settings that were checked, never the form read again, and
+  // runs once: a second click while it runs adds nothing.
+  document.querySelector<HTMLButtonElement>("[data-proxy-list-add]")?.addEventListener("click", (event) => void runProxyAction(event.currentTarget as HTMLButtonElement, async () => {
+    const input = proxyListAddInput(proxyPasting);
+    if (!input || !proxyPasting) return;
+    const run = ++pasteAddRuns;
+    proxyPasting = proxyListAddStarted(proxyPasting, run);
+    let added = false;
+    try {
+      const result = await AddProxyList(input.text, input.values);
+      added = true;
+      showInfoToast({scope: "proxies", message: t("proxies.import.added", {n: result.counts.added})});
+    } finally {
+      // Closes the box only if it still holds the list just added; a failed Add
+      // leaves the checked list in place, ready to try again.
+      proxyPasting = proxyListAddDone(proxyPasting, run, input, added);
+      if (!added) {
+        // A redraw while Add ran drew its button disabled; that one is the one shown.
+        const shown = document.querySelector<HTMLButtonElement>("[data-proxy-list-add]");
+        if (shown) shown.disabled = proxyListAddInput(proxyPasting) === null || !proxyPasting?.result?.counts.ok;
+      }
+    }
+  }));
 }
 
 // A handler that returns false changed nothing and showed why itself: no redraw. Once
