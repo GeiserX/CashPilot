@@ -3216,3 +3216,175 @@ async fn power_currency_uses_loaded_rates_and_localized_error() {
         "localized error must include invalid currency code: {detail}"
     );
 }
+
+#[tokio::test]
+async fn earnings_breakdown_includes_catalog_data_and_respects_link_shown() {
+    let env = setup_server(false, true);
+    let today = chrono::Utc::now().date_naive().to_string();
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO deployments (slug, container_id, status) VALUES ('honeygain', 'c1', 'running')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, balance, currency, date, source) VALUES
+             ('honeygain', 12.5, 'USD', ?1, 'server'),
+             ('earnapp', 4.0, 'USD', ?1, 'server')",
+            rusqlite::params![today],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES ('_removed_deployment:earnapp', '2026-01-01T00:00:00Z')",
+            [],
+        )
+        .unwrap();
+    });
+
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/earnings/breakdown")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let rows: Vec<Value> =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 256 * 1024).await.unwrap()).unwrap();
+    let hg = rows
+        .iter()
+        .find(|r| r["platform"] == "honeygain")
+        .expect("honeygain row");
+    assert_eq!(
+        hg["name"],
+        json!("Honeygain"),
+        "catalog name expected: {hg}"
+    );
+    assert_eq!(
+        hg["cashout"]["min_amount"],
+        json!(20.0),
+        "catalog min_amount expected: {hg}"
+    );
+    assert!(
+        hg["cashout"]["dashboard_url"]
+            .as_str()
+            .is_some_and(|u| u.contains("honeygain")),
+        "active service must include dashboard_url: {hg}"
+    );
+    assert!(
+        hg["cashout"]["notes"]
+            .as_str()
+            .is_some_and(|n| !n.is_empty()),
+        "catalog cashout notes expected: {hg}"
+    );
+
+    let ea = rows
+        .iter()
+        .find(|r| r["platform"] == "earnapp")
+        .expect("earnapp row");
+    assert_eq!(ea["name"], json!("EarnApp"), "catalog name expected: {ea}");
+    assert_eq!(
+        ea["cashout"]["dashboard_url"],
+        json!(""),
+        "removed referral service must have blank dashboard_url: {ea}"
+    );
+}
+
+#[tokio::test]
+async fn worker_command_accepts_dotted_and_cased_names_and_rejects_bad_names_with_400() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let hits = Arc::new(AtomicUsize::new(0));
+    let hits_clone = hits.clone();
+    let mock = axum::Router::new().route(
+        "/api/containers/{slug}/{cmd}",
+        axum::routing::post(move || {
+            let h = hits_clone.clone();
+            async move {
+                h.fetch_add(1, Ordering::SeqCst);
+                (StatusCode::OK, axum::Json(json!({"status": "ok"})))
+            }
+        }),
+    );
+    let lan_ip = std::net::UdpSocket::bind("0.0.0.0:0")
+        .and_then(|s| {
+            s.connect("192.0.2.1:80")?;
+            s.local_addr()
+        })
+        .map(|a| a.ip())
+        .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
+    let listener = tokio::net::TcpListener::bind((lan_ip, 0)).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, mock).await;
+    });
+
+    let env = setup_server(false, true);
+    let wkey = env.store.fernet().encrypt_value("wk-cmd-test").unwrap();
+    let wid: i64 = env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (name, url, client_id, api_key_enc, key_confirmed, status, system_info)
+             VALUES ('w1', ?1, 'w1-cid', ?2, 1, 'online', '{}')",
+            rusqlite::params![format!("http://{addr}"), wkey],
+        )
+        .unwrap();
+        conn.last_insert_rowid()
+    });
+
+    // Valid non-catalog names per PR #1501 rule: my.app and MyApp reach the worker.
+    for slug in ["my.app", "MyApp"] {
+        let resp = env
+            .app
+            .clone()
+            .oneshot(
+                Request::post(format!("/api/workers/{wid}/command"))
+                    .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({"slug": slug, "command": "restart"}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            resp.status(),
+            StatusCode::OK,
+            "valid worker service name {slug:?} must reach worker"
+        );
+    }
+    assert_eq!(hits.load(Ordering::SeqCst), 2);
+
+    // Invalid names: leading dot, .., /, ?, #, %, \, space, newline -> 400 and send nothing.
+    for bad in [
+        ".hidden", "..", "a/b", "a?b", "a#b", "a%20b", "a\\b", "a b", "a\nb",
+    ] {
+        let resp = env
+            .app
+            .clone()
+            .oneshot(
+                Request::post(format!("/api/workers/{wid}/command"))
+                    .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({"slug": bad, "command": "restart"}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            resp.status(),
+            StatusCode::BAD_REQUEST,
+            "bad worker service name {bad:?} must return 400"
+        );
+    }
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        2,
+        "invalid names must send nothing to the worker"
+    );
+}
