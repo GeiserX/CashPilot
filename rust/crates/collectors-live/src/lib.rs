@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod providers;
+pub mod proxy;
 pub mod registry;
 pub mod transport;
 
@@ -13,6 +14,7 @@ pub use providers::mysterium::{
     ClaimOutcome, ClaimResult, MysteriumClaimAdapter, NOT_AWARDED, STATUS_CLAIMED, UNKNOWN_STATUS,
 };
 pub use providers::proxyrack::DeviceRegisterOutcome;
+pub use proxy::{ProxyEnv, matches_no_proxy};
 pub use registry::{
     COLLECTOR_SLUGS, CredentialLifetime, account_setting, collector_args, collector_kwargs,
     credential_lifetime, durable_alternative, fully_configured_slugs, has_credentials,
