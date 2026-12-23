@@ -1,6 +1,6 @@
 //! Money waiting. Evaluation updates only anchor fields in the supplied working state.
 use crate::calendar::{Clock, Facts, clock_start, date, merge_anchor, open_occurrences, stage_for};
-use crate::{array, flag, name, s, t};
+use crate::{array, flag, name, s, tr};
 use chrono::{Duration, NaiveDate as Date};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -212,6 +212,7 @@ fn cashout(
     row: &mut Value,
     today: Date,
     muted: bool,
+    catalog: Option<&cashpilot_i18n::Catalog<'_>>,
 ) -> Option<Value> {
     if !facts.collected || service["cashout"]["method"] == "auto" {
         return None;
@@ -230,11 +231,12 @@ fn cashout(
         return None;
     }
     let mut item = base(service, CASH, CASH, "withdraw");
-    item["title"] = json!(t(
+    item["title"] = json!(tr(
+        catalog,
         "obligations.cash_out.title",
         json!({"name":name(service)})
     ));
-    item["loss"] = json!(t("obligations.cash_out.loss", Value::Null));
+    item["loss"] = json!(tr(catalog, "obligations.cash_out.loss", Value::Null));
     item["how"] = json!(s(&service["cashout"]["notes"]).trim());
     item["url"] = json!(url(service));
     item["occurrence"] = json!(start);
@@ -249,7 +251,13 @@ fn cashout(
     settle(item, row, today, None, true)
 }
 
-fn expiry(service: &Value, fact: &Value, row: &Value, today: Date) -> Option<Value> {
+fn expiry(
+    service: &Value,
+    fact: &Value,
+    row: &Value,
+    today: Date,
+    catalog: Option<&cashpilot_i18n::Catalog<'_>>,
+) -> Option<Value> {
     let status = s(&fact["status"]);
     if flag(&row["muted"])
         || flag(&fact["rejected"])
@@ -261,12 +269,13 @@ fn expiry(service: &Value, fact: &Value, row: &Value, today: Date) -> Option<Val
     let mut item = base(service, &format!("{PREFIX}{field}"), "credential", "renew");
     let due = date(&fact["due"]);
     let expired = status == "likely_expired" || due.is_some_and(|d| d < today);
-    item["title"] = json!(t(
+    item["title"] = json!(tr(
+        catalog,
         "obligations.credential.title",
         json!({"name":name(service),"field":field})
     ));
-    item["loss"] = json!(t("obligations.credential.loss", Value::Null));
-    item["how"] = json!(t("obligations.credential.how", Value::Null));
+    item["loss"] = json!(tr(catalog, "obligations.credential.loss", Value::Null));
+    item["how"] = json!(tr(catalog, "obligations.credential.how", Value::Null));
     item["occurrence"] = json!(s(&fact["occurrence"]));
     item["stage"] = json!(if expired { "expired" } else { "expiring" });
     item["due"] = json!(due);
@@ -275,11 +284,16 @@ fn expiry(service: &Value, fact: &Value, row: &Value, today: Date) -> Option<Val
     settle(item, row, today, Some(0), false)
 }
 
-fn muted_title(service: &Value, rule: &str) -> Option<String> {
+fn muted_title(
+    service: &Value,
+    rule: &str,
+    catalog: Option<&cashpilot_i18n::Catalog<'_>>,
+) -> Option<String> {
     match rule {
-        "*" => Some(t("obligations.muted.every", Value::Null)),
-        CASH => Some(t("obligations.muted.cash_out", Value::Null)),
-        _ if rule.starts_with(PREFIX) => Some(t(
+        "*" => Some(tr(catalog, "obligations.muted.every", Value::Null)),
+        CASH => Some(tr(catalog, "obligations.muted.cash_out", Value::Null)),
+        _ if rule.starts_with(PREFIX) => Some(tr(
+            catalog,
             "obligations.muted.credential",
             json!({"field":&rule[PREFIX.len()..]}),
         )),
@@ -310,6 +324,16 @@ pub fn evaluate(
     state: &mut State,
     today: Date,
 ) -> Evaluation {
+    evaluate_in(services, facts, state, today, None)
+}
+
+pub fn evaluate_in(
+    services: &[Value],
+    facts: &BTreeMap<String, Facts>,
+    state: &mut State,
+    today: Date,
+    catalog: Option<&cashpilot_i18n::Catalog<'_>>,
+) -> Evaluation {
     let mut out = Evaluation::default();
     for service in services {
         let slug = s(&service["slug"]);
@@ -332,6 +356,7 @@ pub fn evaluate(
             rows.entry(CASH.into()).or_default(),
             today,
             muted || withdraw,
+            catalog,
         ));
         if !muted {
             for fact in &f.credentials {
@@ -341,12 +366,13 @@ pub fn evaluate(
                     fact,
                     rows.get(&key).unwrap_or(&Value::Null),
                     today,
+                    catalog,
                 ));
             }
         }
         for (rule, row) in rows.iter() {
             if flag(&row["muted"])
-                && let Some(title) = muted_title(service, rule)
+                && let Some(title) = muted_title(service, rule, catalog)
             {
                 out.muted
                     .push(json!({"slug":slug,"rule":rule,"name":name(service),"title":title}));

@@ -1099,6 +1099,23 @@ impl<'a> Model<'a> {
         int_at(v, &["body", name], errs)
     }
 
+    /// `name: StrictBool` (required).
+    pub fn strict_bool(&self, name: &str, errs: &mut Errors) -> Option<bool> {
+        let v = self.required(name, errs)?;
+        match v {
+            PyVal::Bool(b) => Some(*b),
+            _ => {
+                errs.push(
+                    "bool_type",
+                    loc(&["body", name]),
+                    "Input should be a valid boolean",
+                    v.clone(),
+                );
+                None
+            }
+        }
+    }
+
     /// `name: bool` (required).
     pub fn bool(&self, name: &str, errs: &mut Errors) -> Option<bool> {
         let v = self.value(name, errs)?;

@@ -1,0 +1,100 @@
+[
+  {
+    "body": {},
+    "method": "POST",
+    "path": "/api/ip-scores/refresh",
+    "statuses": {
+      "admin": 422,
+      "anonymous": 422,
+      "fleet": 422,
+      "invalid": 422,
+      "metrics": 422,
+      "owner": 422,
+      "reader": 422,
+      "viewer": 422,
+      "writer": 422
+    }
+  },
+  {
+    "body": {},
+    "method": "POST",
+    "path": "/api/obligations/honeygain/cash-out",
+    "statuses": {
+      "admin": 422,
+      "anonymous": 422,
+      "fleet": 422,
+      "invalid": 422,
+      "metrics": 422,
+      "owner": 422,
+      "reader": 422,
+      "viewer": 422,
+      "writer": 422
+    }
+  },
+  {
+    "body": {},
+    "method": "POST",
+    "path": "/api/claims/honeygain/mark",
+    "statuses": {
+      "admin": 422,
+      "anonymous": 422,
+      "fleet": 422,
+      "invalid": 422,
+      "metrics": 422,
+      "owner": 422,
+      "reader": 422,
+      "viewer": 422,
+      "writer": 422
+    }
+  },
+  {
+    "body": {
+      "enabled": "no"
+    },
+    "method": "PUT",
+    "path": "/api/claims/honeygain/auto",
+    "statuses": {
+      "admin": 422,
+      "anonymous": 422,
+      "fleet": 422,
+      "invalid": 422,
+      "metrics": 422,
+      "owner": 422,
+      "reader": 422,
+      "viewer": 422,
+      "writer": 422
+    }
+  },
+  {
+    "body": null,
+    "method": "GET",
+    "path": "/api/claims/honeygain/log?limit=bad",
+    "statuses": {
+      "admin": 422,
+      "anonymous": 422,
+      "fleet": 422,
+      "invalid": 422,
+      "metrics": 422,
+      "owner": 422,
+      "reader": 422,
+      "viewer": 422,
+      "writer": 422
+    }
+  },
+  {
+    "body": null,
+    "method": "GET",
+    "path": "/api/fleet/egress-groups?check_ip_quality=oops",
+    "statuses": {
+      "admin": 422,
+      "anonymous": 422,
+      "fleet": 422,
+      "invalid": 422,
+      "metrics": 422,
+      "owner": 422,
+      "reader": 422,
+      "viewer": 422,
+      "writer": 422
+    }
+  }
+]

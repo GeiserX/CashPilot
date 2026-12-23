@@ -33,7 +33,7 @@ fn hint(members: &[&Worker], skip_phone: bool) -> &'static str {
     found
 }
 
-fn quality(score: &Value, fallback: &str) -> Value {
+pub fn quality(score: &Value, fallback: &str) -> Value {
     let flags = &score["flags"];
     let proxy = ["vpn", "tor", "proxy"].iter().any(|&k| flags[k] == true);
     let ty = if score.is_null() {
@@ -92,7 +92,7 @@ fn hosting_guess(name: &str) -> bool {
     })
 }
 
-fn score(exit: &str, obs: &Value, hint: &str, mode: &str, now: i64) -> Value {
+pub fn score(exit: &str, obs: &Value, hint: &str, mode: &str, now: i64) -> Value {
     let mut result = json!({"ip":exit,"verdict":"unknown","score":null,"ip_type":"unknown",
         "flags":{"hosting":null,"vpn":null,"proxy":null,"tor":null,"abuse":null},
         "asn":null,"reasons":[],"sources":[],"checked_at":null,"mode":mode,"state":"off"});

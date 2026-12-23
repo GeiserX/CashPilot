@@ -18,7 +18,6 @@
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     sync::Arc,
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 use axum::{
@@ -319,11 +318,16 @@ fn norm_mount(path: &str) -> String {
     }
 }
 
-/// Seconds since the epoch of an RFC 3339 time with an offset, or None when it has none or
-/// does not parse (`datetime.fromisoformat`).
-fn rfc3339_epoch(value: &str) -> Option<Result<i64, ()>> {
+/// Nanoseconds since the epoch of an RFC 3339 time with an offset, preserving fractional
+/// seconds (`datetime.fromisoformat`), or None when it has no offset.
+fn rfc3339_epoch_nanos(value: &str) -> Option<Result<i128, ()>> {
     let bytes = value.as_bytes();
-    if bytes.len() < 19 || bytes[4] != b'-' || bytes[7] != b'-' || !matches!(bytes[10], b'T' | b' ')
+    if bytes.len() < 19
+        || bytes.get(4) != Some(&b'-')
+        || bytes.get(7) != Some(&b'-')
+        || !matches!(bytes.get(10), Some(b'T' | b' '))
+        || bytes.get(13) != Some(&b':')
+        || bytes.get(16) != Some(&b':')
     {
         return Some(Err(()));
     }
@@ -338,33 +342,87 @@ fn rfc3339_epoch(value: &str) -> Option<Result<i64, ()>> {
     ) else {
         return Some(Err(()));
     };
-    let mut rest = &value[19..];
+    let leap = (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
+    let max_day = match mo {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            if leap {
+                29
+            } else {
+                28
+            }
+        }
+        _ => return Some(Err(())),
+    };
+    if !(1..=max_day).contains(&d)
+        || !(0..=23).contains(&h)
+        || !(0..=59).contains(&mi)
+        || !(0..=59).contains(&s)
+    {
+        return Some(Err(()));
+    }
+    let mut rest = value.get(19..)?;
+    let mut nanos: i128 = 0;
     if let Some(frac) = rest.strip_prefix('.') {
         let digits = frac.bytes().take_while(u8::is_ascii_digit).count();
         if digits == 0 {
             return Some(Err(()));
         }
-        rest = &frac[digits..];
+        let mut scale: i128 = 100_000_000;
+        for b in frac.bytes().take(digits.min(9)) {
+            nanos += i128::from(b - b'0') * scale;
+            scale /= 10;
+        }
+        rest = frac.get(digits..)?;
     }
     let offset = match rest {
         "" => return None,
         "Z" | "z" => 0,
         _ => {
-            let sign = match rest.as_bytes()[0] {
-                b'+' => 1,
-                b'-' => -1,
+            let sign = match rest.as_bytes().first() {
+                Some(b'+') => 1,
+                Some(b'-') => -1,
                 _ => return Some(Err(())),
             };
-            let hm = &rest[1..];
-            let (oh, om) = match hm.len() {
-                5 if hm.as_bytes()[2] == b':' => (hm[0..2].parse::<i64>(), hm[3..5].parse::<i64>()),
-                4 => (hm[0..2].parse::<i64>(), hm[2..4].parse::<i64>()),
+            let hm = rest.get(1..)?;
+            let (oh, om, os) = match hm.len() {
+                2 => (
+                    hm.get(0..2).and_then(|v| v.parse::<i64>().ok()),
+                    Some(0),
+                    Some(0),
+                ),
+                5 if hm.as_bytes().get(2) == Some(&b':') => (
+                    hm.get(0..2).and_then(|v| v.parse::<i64>().ok()),
+                    hm.get(3..5).and_then(|v| v.parse::<i64>().ok()),
+                    Some(0),
+                ),
+                4 => (
+                    hm.get(0..2).and_then(|v| v.parse::<i64>().ok()),
+                    hm.get(2..4).and_then(|v| v.parse::<i64>().ok()),
+                    Some(0),
+                ),
+                8 if hm.as_bytes().get(2) == Some(&b':') && hm.as_bytes().get(5) == Some(&b':') => {
+                    (
+                        hm.get(0..2).and_then(|v| v.parse::<i64>().ok()),
+                        hm.get(3..5).and_then(|v| v.parse::<i64>().ok()),
+                        hm.get(6..8).and_then(|v| v.parse::<i64>().ok()),
+                    )
+                }
+                6 => (
+                    hm.get(0..2).and_then(|v| v.parse::<i64>().ok()),
+                    hm.get(2..4).and_then(|v| v.parse::<i64>().ok()),
+                    hm.get(4..6).and_then(|v| v.parse::<i64>().ok()),
+                ),
                 _ => return Some(Err(())),
             };
-            let (Ok(oh), Ok(om)) = (oh, om) else {
+            let (Some(oh), Some(om), Some(os)) = (oh, om, os) else {
                 return Some(Err(()));
             };
-            sign * (oh * 3600 + om * 60)
+            if !(0..=23).contains(&oh) || !(0..=59).contains(&om) || !(0..=59).contains(&os) {
+                return Some(Err(()));
+            }
+            sign * (oh * 3600 + om * 60 + os)
         }
     };
     // Days from the civil date (Howard Hinnant's algorithm).
@@ -375,7 +433,8 @@ fn rfc3339_epoch(value: &str) -> Option<Result<i64, ()>> {
     let doy = (153 * mp + 2) / 5 + d - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let days = era * 146_097 + doe - 719_468;
-    Some(Ok(days * 86_400 + h * 3600 + mi * 60 + s - offset))
+    let secs = i128::from(days * 86_400 + h * 3600 + mi * 60 + s - offset);
+    Some(Ok(secs * 1_000_000_000 + nanos))
 }
 
 /// `orchestrator._volume_created`: when Docker made the volume, `""` when it is gone, None when
@@ -393,12 +452,9 @@ async fn volume_created(state: &WorkerState, name: &str) -> Option<String> {
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())?
         .to_owned();
-    if let Some(Ok(made)) = rfc3339_epoch(&value) {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs_f64();
-        if now - (made as f64) < 2.0 {
+    if let Some(Ok(made_ns)) = rfc3339_epoch_nanos(&value) {
+        let now_ns = state.now_epoch_nanos();
+        if now_ns - made_ns < 2_000_000_000 {
             return None;
         }
     }
@@ -1109,7 +1165,7 @@ fn catalog_list(state: &WorkerState, slug: &str, key: &str) -> Vec<String> {
 }
 
 /// `_validate_deploy_spec`, in 3.x's order, for the checks that need nothing this worker lacks.
-async fn validate_deploy_spec(
+pub(crate) async fn validate_deploy_spec(
     state: &WorkerState,
     slug: &str,
     spec: &Map<String, Value>,
@@ -1440,7 +1496,7 @@ pub async fn deploy(state: Arc<WorkerState>, slug: String, body: Bytes) -> Respo
         Ok(v) => v,
         Err(err) => return err.into_response(),
     };
-    let val = match lenient::pyjson_to_value_strict(&parsed) {
+    let val = match lenient::pyjson_to_value_for_shape(&parsed, &lenient::CHECKED_DEPLOY_SHAPE) {
         Ok(v) => v,
         Err(err) => return err.into_response(),
     };
@@ -1463,4 +1519,28 @@ pub async fn deploy(state: Arc<WorkerState>, slug: String, body: Bytes) -> Respo
         "This worker cannot deploy {slug} yet: its deploy (pull, keep the data mounts, replace the \
          container and roll back on failure) is not ported. Nothing was changed."
     ))
+}
+
+#[cfg(test)]
+mod rfc3339_nit_tests {
+    use super::rfc3339_epoch_nanos;
+
+    #[test]
+    fn parses_short_and_second_offsets_and_rejects_impossible_month() {
+        let base = rfc3339_epoch_nanos("2026-01-01T00:00:00Z")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            rfc3339_epoch_nanos("2026-01-01T00:00:00+00"),
+            Some(Ok(base))
+        );
+        assert_eq!(
+            rfc3339_epoch_nanos("2026-01-01T00:00:00+00:00:00"),
+            Some(Ok(base))
+        );
+        assert!(
+            matches!(rfc3339_epoch_nanos("2026-13-01T00:00:00Z"), Some(Err(()))),
+            "impossible month must return Err so caller keeps raw value"
+        );
+    }
 }
