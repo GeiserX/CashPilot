@@ -25,11 +25,16 @@ use crate::{
 /// Interval between guard / Docker-observation passes (`lan_fence.GUARD_SECONDS`).
 pub const GUARD_INTERVAL: Duration = Duration::from_secs(30);
 
+/// Interval between periodic LAN fence checks (`lan_fence.RECHECK_SECONDS`).
+pub const FENCE_RECHECK_INTERVAL: Duration =
+    Duration::from_secs(cashpilot_lan_fence::RECHECK_SECONDS);
+
 /// Configuration for the worker's background loops.
 #[derive(Debug, Clone, Copy)]
 pub struct LoopConfig {
     pub heartbeat_interval: Duration,
     pub guard_interval: Duration,
+    pub fence_interval: Duration,
     pub initial_docker_available: bool,
 }
 
@@ -38,6 +43,7 @@ impl Default for LoopConfig {
         Self {
             heartbeat_interval: HEARTBEAT_INTERVAL,
             guard_interval: GUARD_INTERVAL,
+            fence_interval: FENCE_RECHECK_INTERVAL,
             initial_docker_available: false,
         }
     }
@@ -83,7 +89,13 @@ pub fn spawn_background_loops(state: Arc<WorkerState>, config: LoopConfig) -> Lo
         config.initial_docker_available,
     )));
 
-    // 2. Heartbeat loop (only when CASHPILOT_UI_URL is configured).
+    // 2. Periodic LAN fence reconcile loop.
+    tasks.push(tokio::spawn(run_fence_loop(
+        state.clone(),
+        config.fence_interval,
+    )));
+
+    // 3. Heartbeat loop (only when CASHPILOT_UI_URL is configured).
     if !state.ui_url.trim().is_empty() {
         let host = heartbeat::ui_host(&state.ui_url);
         let _ = writeln!(
@@ -157,7 +169,10 @@ async fn run_heartbeat_round_isolated(state: Arc<WorkerState>) -> Option<Heartbe
                 h.consecutive_heartbeat_failures += 1;
                 h.last_error = Some(HeartbeatError::Preparation);
                 h.last_error_text = "internal error preparing the heartbeat".to_owned();
-                let _ = writeln!(std::io::stderr(), "ERROR: Heartbeat cycle panicked — continuing");
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "ERROR: Heartbeat cycle panicked — continuing"
+                );
             }
             None
         }
@@ -226,10 +241,47 @@ pub async fn hold_direct_earners(state: &WorkerState) -> Vec<String> {
     stopped
 }
 
+async fn run_fence_reconcile_isolated(state: Arc<WorkerState>) {
+    let state_for_round = state.clone();
+    let mut guard = AbortOnDrop(tokio::spawn(async move {
+        let _ = tokio::time::timeout(
+            Duration::from_secs(30),
+            crate::lan_fence::reconcile(&state_for_round),
+        )
+        .await;
+    }));
+    match (&mut guard.0).await {
+        Ok(()) => {}
+        Err(join_err) if join_err.is_panic() => {
+            let _ = writeln!(
+                std::io::stderr(),
+                "ERROR: Fence reconcile panicked — continuing"
+            );
+        }
+        Err(_) => {}
+    }
+}
+
+/// Periodic LAN fence reconcile loop (`app/worker_api.py:_fence_loop`).
+pub async fn run_fence_loop(state: Arc<WorkerState>, interval: Duration) {
+    let mut shutdown_rx = state.shutdown_rx();
+    loop {
+        if sleep_or_shutdown(&mut shutdown_rx, interval).await {
+            break;
+        }
+        run_fence_reconcile_isolated(state.clone()).await;
+    }
+}
+
 async fn run_guard_pass_isolated(state: Arc<WorkerState>) {
     let state_for_round = state.clone();
     let mut guard = AbortOnDrop(tokio::spawn(async move {
         state_for_round.observe_docker().await;
+        let _ = tokio::time::timeout(
+            Duration::from_secs(30),
+            crate::lan_fence::guard(&state_for_round),
+        )
+        .await;
         let _ = hold_direct_earners(&state_for_round).await;
     }));
     match (&mut guard.0).await {
@@ -245,8 +297,8 @@ async fn run_guard_pass_isolated(state: Arc<WorkerState>) {
 ///
 /// Always observes Docker immediately on entry so `/api/health` tracks outages even when
 /// no external request calls Docker. If Docker starts unreachable (monitor-only), polls
-/// until Docker answers, logs recovery, runs `hold_direct_earners`, and then continues as
-/// the periodic guard/observer loop.
+/// until Docker answers, logs recovery, runs `reconcile`, `guard`, and `hold_direct_earners`,
+/// and then continues as the periodic guard/observer loop.
 pub async fn run_docker_guard_loop(
     state: Arc<WorkerState>,
     interval: Duration,
@@ -256,6 +308,7 @@ pub async fn run_docker_guard_loop(
     let mut docker_ready = initial_docker_available;
 
     if docker_ready {
+        run_fence_reconcile_isolated(state.clone()).await;
         run_guard_pass_isolated(state.clone()).await;
     } else {
         // Immediate observation records an initial Docker outage for `/api/health`.
@@ -289,6 +342,7 @@ pub async fn run_docker_guard_loop(
                     std::io::stderr(),
                     "INFO: Docker: direct ({access}, came back after start)"
                 );
+                run_fence_reconcile_isolated(state.clone()).await;
                 run_guard_pass_isolated(state.clone()).await;
             }
         } else {

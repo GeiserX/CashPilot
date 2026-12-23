@@ -111,8 +111,10 @@ pub async fn start(
         return resp;
     }
     if gated_container(&state, &slug, &container) {
-        // `_require_startable` needs the LAN fence read complete; it cannot be read here.
-        return guards::fence_unconfirmed(&slug);
+        if let Err(msg) = crate::lan_fence::require_startable(&state, &container, &slug).await {
+            return detail(StatusCode::SERVICE_UNAVAILABLE, msg);
+        }
+        let _ = crate::guards::mark_stopped(&state.data_dir, &name_of(&container), false);
     }
     let res = state.docker.start_container(container_id(&container)).await;
     state.record_docker_result(&res);
@@ -204,7 +206,10 @@ pub async fn restart(
         return resp;
     }
     if gated_container(&state, &slug, &container) {
-        return guards::fence_unconfirmed(&slug);
+        if let Err(msg) = crate::lan_fence::require_startable(&state, &container, &slug).await {
+            return detail(StatusCode::SERVICE_UNAVAILABLE, msg);
+        }
+        let _ = crate::guards::mark_stopped(&state.data_dir, &name_of(&container), false);
     }
     let res = state
         .docker

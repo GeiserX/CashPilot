@@ -725,8 +725,11 @@ pub fn advertised_features(docker_ok: bool, has_secure_vm: bool) -> Vec<&'static
         crate::wallet_seed::FEATURE,
     ];
     if docker_ok {
+        features.push("isolation_check");
         features.push("state_backup");
         features.push("image_updates");
+        features.push("isolation_default");
+        features.push("fence_gated");
         features.push("gpu_grant");
         features.push("runtime_choice");
         features.push("gvisor_check");
@@ -899,6 +902,9 @@ pub async fn send_heartbeat(state: &WorkerState) -> HeartbeatOutcome {
     let docker_ok = ping.is_ok() && docker_down_secs.is_none();
 
     let egress_ip = detect_egress_ip(state).await;
+    if crate::lan_fence::set_egress_ip(state, egress_ip.as_deref()) && docker_ok {
+        let _ = crate::lan_fence::reconcile(state).await;
+    }
 
     // Plain-HTTP refusal blocks only the outbound POST, never local upkeep above.
     if let Some(refusal) = ui_url_refusal(&state.ui_url, true) {
@@ -1122,6 +1128,10 @@ pub async fn send_heartbeat(state: &WorkerState) -> HeartbeatOutcome {
         return HeartbeatOutcome::Ok;
     };
 
+    if crate::lan_fence::apply_fleet_exits_reply(state, &reply_json) && docker_ok {
+        let _ = crate::lan_fence::reconcile(state).await;
+    }
+
     // Enrolment: adopt `worker_key` ONLY when we hold no per-worker key yet.
     // A worker that already has a key NEVER adopts a second key from a reply.
     if let Some(issued) = reply_json
@@ -1202,8 +1212,10 @@ mod tests {
 
     #[test]
     fn threshold_contract_matches_3x() {
-        assert!(HEARTBEAT_FAILURES_UNHEALTHY_AFTER > AUTH_FAILURE_DISCARD_AFTER);
-        assert!(AUTH_FAILURE_DISCARD_AFTER > AUTH_FAILURE_ALARM_AFTER);
+        const {
+            assert!(HEARTBEAT_FAILURES_UNHEALTHY_AFTER > AUTH_FAILURE_DISCARD_AFTER);
+            assert!(AUTH_FAILURE_DISCARD_AFTER > AUTH_FAILURE_ALARM_AFTER);
+        }
         assert!(HEARTBEAT_FAILURES_UNHEALTHY_AFTER * HEARTBEAT_INTERVAL.as_secs() <= 900);
         assert!(HEARTBEAT_STALE_AFTER.as_secs() <= 1200);
         let ladder_wall = AUTH_FAILURE_DISCARD_AFTER * (HEARTBEAT_INTERVAL.as_secs() + 30);

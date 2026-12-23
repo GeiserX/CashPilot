@@ -970,12 +970,6 @@ fn past_deadline(deadline: Instant, image: &str, state: &WorkerState) -> Result<
     Ok(())
 }
 
-fn lan_fence_remembered_on(data_dir: &Path) -> bool {
-    std::fs::read_to_string(data_dir.join(".lan_fence"))
-        .map(|s| s.trim().eq_ignore_ascii_case("on") || s.trim() == "1" || s.trim() == "true")
-        .unwrap_or(false)
-}
-
 async fn resolve_container_network(
     state: &WorkerState,
     network_mode: Option<&str>,
@@ -990,17 +984,9 @@ async fn resolve_container_network(
         .map(str::trim)
         .filter(|s| !s.is_empty())
     else {
-        // LAN fence (PR 3) is not ported yet. Refuse before touching anything whenever the
-        // operator explicitly requested isolation (`CASHPILOT_ISOLATION=on`) or the box had
-        // LAN fence turned on (`.lan_fence`).
-        if state.isolation_env.eq_ignore_ascii_case("on")
-            || lan_fence_remembered_on(&state.data_dir)
-        {
-            return Err(DeployError::Network(
-                "LAN isolation (fence) is not ported on this worker yet, so the container was not deployed without its fence. The running container was not touched.".to_owned(),
-            ));
-        }
-        return Ok(None);
+        return crate::lan_fence::network_for_deploy(state)
+            .await
+            .map_err(DeployError::Network);
     };
     let res = state.docker.inspect_network(op_net).await;
     state.record_docker_result(&res);
@@ -2410,16 +2396,11 @@ async fn deploy_raw(
         });
     }
 
-    // Refuse fence-gated services (e.g. mysterium) BEFORE touching anything until PR 3 lands.
-    if guards::fence_gated(state, slug) {
-        return Err(DeployError::Network(t(
-            "err.orchestrator.not_deployed_running_container_not",
-            json!({
-                "slug": slug,
-                "problem": "this worker cannot confirm the LAN fence yet (PR 3)"
-            }),
-        )));
-    }
+    let joined = spec
+        .network_mode
+        .as_deref()
+        .is_some_and(|m| m.starts_with("container:"));
+    let gated = guards::fence_gated(state, slug) && !joined;
 
     let initial_target = deploy_target(state, &name).await?;
     require_deploy_target(spec.expected_container.as_deref(), initial_target.as_ref())?;
@@ -2430,6 +2411,25 @@ async fn deploy_raw(
         .map_err(DeployError::Response)?;
 
     let network = resolve_container_network(state, spec.network_mode.as_deref()).await?;
+    let gated_mode = if gated {
+        let mode = crate::lan_fence::resolve_mode(state)
+            .await
+            .map_err(DeployError::Network)?;
+        if let Some(problem) =
+            crate::lan_fence::mode_problem(mode, &guards::service_name(state, slug))
+        {
+            return Err(DeployError::Network(t(
+                "err.orchestrator.not_deployed_running_container_not",
+                json!({
+                    "slug": slug,
+                    "problem": problem,
+                }),
+            )));
+        }
+        Some(mode)
+    } else {
+        None
+    };
     let runtime = resolve_container_runtime(
         state,
         slug,
@@ -2738,7 +2738,7 @@ async fn deploy_raw(
             catalog_ep.as_deref(),
             spec.command.as_deref(),
         );
-    let create_payload = build_create_payload(
+    let mut create_payload = build_create_payload(
         &spec.image,
         &name,
         &env,
@@ -2761,6 +2761,13 @@ async fn deploy_raw(
         state.pids_limit,
         secrets_plan.as_ref().map(secret_env::Plan::mount_json),
     );
+    if (gated || joined)
+        && let Some(hc) = create_payload
+            .get_mut("HostConfig")
+            .and_then(Value::as_object_mut)
+    {
+        hc.insert("RestartPolicy".into(), json!({"Name": "no"}));
+    }
 
     let began = Instant::now();
     let began_wall = SystemTime::now()
@@ -2808,12 +2815,30 @@ async fn deploy_raw(
                     message: msg,
                 })?;
         }
+        if gated {
+            let _ = guards::mark_stopped(&state.data_dir, &name, false);
+            crate::lan_fence::require_fence(state, slug)
+                .await
+                .map_err(DeployError::Network)?;
+        }
         if let Err(err) = state.docker.start_container(&cid).await {
             if outcome_unknown(&err) {
                 inspected = await_start(state, &name, Some(&cid), began, &err).await?;
             } else {
                 return Err(DeployError::Docker(err));
             }
+        }
+        if gated
+            && let Some(problem) =
+                crate::lan_fence::started_unattached(state, &cid, gated_mode).await
+        {
+            return Err(DeployError::Runtime {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                message: t(
+                    "err.orchestrator.did_not_come_up_network",
+                    json!({"name": name, "problem": problem}),
+                ),
+            });
         }
         if spec.settle_seconds > 0.0 && replaced.is_some() {
             settle(

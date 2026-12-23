@@ -6,6 +6,7 @@ pub mod catalog;
 pub mod container_routes;
 pub mod deploy;
 pub mod docs;
+pub mod fence_helper;
 pub mod gpu;
 pub mod guards;
 mod gvisor;
@@ -13,7 +14,10 @@ pub mod health;
 pub mod heartbeat;
 pub mod i18n;
 pub mod identity;
+pub mod isolation_check;
+pub mod isolation_probe;
 pub mod isolation_routes;
+pub mod lan_fence;
 pub mod layers;
 pub mod lenient;
 pub mod lifecycle;
@@ -370,6 +374,7 @@ impl BoundWorker {
             loops::LoopConfig {
                 heartbeat_interval: heartbeat::HEARTBEAT_INTERVAL,
                 guard_interval: DOCKER_OBSERVE_INTERVAL,
+                fence_interval: loops::FENCE_RECHECK_INTERVAL,
                 initial_docker_available,
             },
         );
@@ -444,6 +449,23 @@ pub async fn bind(
     );
     if let Some(ui_url) = env.raw("CASHPILOT_UI_URL").map(str::trim) {
         state.ui_url = ui_url.to_owned();
+        if !state.ui_url.is_empty() {
+            *state
+                .fence
+                .fleet_exits
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = None;
+        }
+    }
+    if let Some(exits) = env.raw("CASHPILOT_FENCE_EXITS").map(str::trim) {
+        state.fence.fence_exits_env = exits.to_owned();
+    }
+    if let Some(backend) = env
+        .raw("CASHPILOT_FENCE_BACKEND")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        state.fence.fence_backend = backend.to_ascii_lowercase();
     }
     if let Some(raw) = env.raw("CASHPILOT_EGRESS_DETECT") {
         let lower = raw.trim().to_ascii_lowercase();
