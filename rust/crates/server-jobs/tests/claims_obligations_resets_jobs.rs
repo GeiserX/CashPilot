@@ -506,6 +506,57 @@ async fn claims_tick_never_double_sends_rechecks_consent_stops_on_login_clear_an
         "unknown/timeout outcome must hold and never double-send on retry or restart"
     );
 
+    // Case 1b: Simulated crash/restart BETWEEN pre-send persist and post-send store (future
+    // aborted while POST /claim is in flight) MUST still hold and never send a second claim.
+    seed_state(true, fp.as_deref());
+    struct CrashMidClaimRunner {
+        claim_calls: AtomicUsize,
+    }
+    impl ClaimAdapterRunner for CrashMidClaimRunner {
+        fn run(
+            &self,
+            _slug: String,
+            action: ClaimAction,
+            _config: BTreeMap<String, String>,
+        ) -> ClaimAdapterFuture {
+            if action == ClaimAction::Status {
+                Box::pin(async {
+                    ClaimStepOutcome {
+                        result: "due".into(),
+                        amount: None,
+                        currency: None,
+                        detail: String::new(),
+                        posts: None,
+                        retry_after_secs: None,
+                    }
+                })
+            } else {
+                self.claim_calls.fetch_add(1, Ordering::SeqCst);
+                Box::pin(async { std::future::pending::<ClaimStepOutcome>().await })
+            }
+        }
+    }
+    let crash_runner = CrashMidClaimRunner {
+        claim_calls: AtomicUsize::new(0),
+    };
+    let aborted = tokio::time::timeout(
+        Duration::from_millis(80),
+        run_claims_tick_with(&jobs, now, &crash_runner),
+    )
+    .await;
+    assert!(aborted.is_err(), "simulated crash must abort mid-POST");
+    assert_eq!(crash_runner.claim_calls.load(Ordering::SeqCst), 1);
+    // Next tick after restart MUST NOT send a second claim because pre-send hold_until persisted!
+    assert_eq!(
+        run_claims_tick_with(&jobs, now + chrono::Duration::minutes(10), &crash_runner).await,
+        Outcome::Success
+    );
+    assert_eq!(
+        crash_runner.claim_calls.load(Ordering::SeqCst),
+        1,
+        "crash between pre-send persist and post-send store must never double-send"
+    );
+
     // Case 2: Consent re-checked right before send — clearing credentials during status stops claim!
     seed_state(true, fp.as_deref());
     struct ClearCredsDuringStatusRunner {
