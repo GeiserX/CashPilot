@@ -1521,6 +1521,7 @@ dependencies = [
  "blake2",
  "cashpilot-desktop-app",
  "cashpilot-desktop-runtime",
+ "cashpilot-secret-shim",
  "curve25519-dalek",
  "flate2",
  "hex",
@@ -2379,6 +2380,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-secret-shim"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
+]
+
+[[package]]
 name = "cashpilot-securevm-core"
 version = "0.1.0"
 dependencies = [
@@ -2724,6 +2732,7 @@ name = "cashpilot-store-desktop"
 version = "0.1.0"
 dependencies = [
  "cashpilot-desktop-accounts",
+ "cashpilot-store-desktop",
  "fastrand",
  "rusqlite",
  "tempfile",

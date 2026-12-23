@@ -36,5 +36,6 @@ uuid = { version = "1", features = ["v4"] }
 [dev-dependencies]
 cashpilot-desktop-app = { path = "../desktop-app", features = ["fakes"] }
 cashpilot-desktop-earnings = { path = ".", features = ["fakes"] }
+cashpilot-store-desktop = { path = "../store-desktop", features = ["test-hooks"] }
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time", "test-util"] }

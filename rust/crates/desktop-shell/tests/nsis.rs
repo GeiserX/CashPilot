@@ -148,7 +148,7 @@ fn recursive_deletes_are_guarded_against_an_empty_profile_folder() {
             }
         }
     }
-    assert_eq!(checked, 3, "expected the three profile-folder deletes");
+    assert_eq!(checked, 4, "expected the four profile-folder deletes");
 }
 
 /// The generator finds its files from any folder: the defaults hang off the workspace,

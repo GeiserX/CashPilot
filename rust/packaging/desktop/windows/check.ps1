@@ -4,19 +4,21 @@ using namespace System.Reflection.PortableExecutable
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [string] $Candidate,
-    [Parameter(Mandatory)] [ValidatePattern('\A[0-9]+\.[0-9]+\.[0-9]+\z')] [string] $ExpectedVersion
+    [Parameter(Mandatory)] [ValidatePattern('\A[0-9]+\.[0-9]+\.[0-9]+\z')] [string] $ExpectedVersion,
+    [Parameter(Mandatory)] [ValidateSet('amd64', 'arm64')] [string] $Arch
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+$runnerArch, $machine = @{ amd64 = 'X64', 'Amd64'; arm64 = 'ARM64', 'Arm64' }[$Arch]
 
 if (-not $IsWindows -or $env:CI -cne 'true' -or $env:GITHUB_ACTIONS -cne 'true' -or
     $env:DESKTOP_RUNNER -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
-    $env:RUNNER_ARCH -cne 'X64' -or -not [Environment]::Is64BitProcess) {
-    throw 'Requires PowerShell 7 x64 on a disposable GitHub-hosted Windows x64 runner.'
+    $env:RUNNER_ARCH -cne $runnerArch -or -not [Environment]::Is64BitProcess) {
+    throw "Requires 64-bit PowerShell 7 on a disposable GitHub-hosted Windows $runnerArch runner."
 }
 
-$asset = 'CashPilot-Desktop-windows-amd64.exe'
+$asset = "CashPilot-Desktop-windows-$Arch.exe"
 $product = 'CashPilotClub Desktop'
 $identifier = 'com.wails.cashpilot-desktop'
 $config = Get-Content -Raw -LiteralPath "$PSScriptRoot/../../../apps/desktop/tauri.conf.json" | ConvertFrom-Json
@@ -122,13 +124,13 @@ try {
     try {
         $headers = $pe.PEHeaders
         $flags = $headers.CoffHeader.Characteristics
-        if ($headers.CoffHeader.Machine -ne [Machine]::Amd64 -or
+        if ($headers.CoffHeader.Machine -ne [Machine]::$machine -or
             -not ($flags -band [Characteristics]::ExecutableImage) -or
             ($flags -band [Characteristics]::Dll) -or $null -eq $headers.PEHeader -or
             $headers.PEHeader.Magic -ne [PEMagic]::PE32Plus -or
             $headers.PEHeader.Subsystem -ne [Subsystem]::WindowsGui -or
             $headers.PEHeader.AddressOfEntryPoint -eq 0) {
-            throw 'Expected a Windows GUI AMD64 PE32+ executable with an entry point.'
+            throw "Expected a Windows GUI $machine PE32+ executable with an entry point."
         }
         Assert-Manifest $pe
 
@@ -150,4 +152,4 @@ try {
 } finally {
     $stream.Dispose()
 }
-Write-Output "PASS $asset ($product $ExpectedVersion, AMD64 GUI, asInvoker). Portable metadata only."
+Write-Output "PASS $asset ($product $ExpectedVersion, $machine GUI, asInvoker). Portable metadata only."

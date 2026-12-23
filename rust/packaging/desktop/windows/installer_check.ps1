@@ -13,6 +13,9 @@ install folder, the RunOnce value of a guided Docker setup, and the data folder.
 After it, the app, the shortcuts, the Apps & Features entry, the task, its process
 and the RunOnce value must be gone, and the data must still be there.
 
+Before round 1, the setup for the other processor must refuse this PC: exit code 65 and
+nothing installed.
+
 Round 2 installs again and uninstalls with /REMOVEEARNERS /DELETEDATA. Then the
 data folder must be gone too.
 
@@ -24,10 +27,14 @@ It changes this user's profile, so it is for a throwaway CI runner. It exits 1
 when any check fails.
 
 .EXAMPLE
-pwsh -File packaging/desktop/windows/installer_check.ps1 -Installer dist/CashPilot-Desktop-windows-amd64-setup.exe
+pwsh -File packaging/desktop/windows/installer_check.ps1 -Arch amd64 -Installer dist/CashPilot-Desktop-windows-amd64-setup.exe -WrongInstaller dist/other-setup.exe
 #>
 param(
-    [Parameter(Mandatory = $true)] [string] $Installer
+    [Parameter(Mandatory = $true)] [string] $Installer,
+    # The processor of this PC and of the setup.
+    [Parameter(Mandatory = $true)] [ValidateSet('amd64', 'arm64')] [string] $Arch,
+    # The same setup, built for the other processor.
+    [Parameter(Mandatory = $true)] [string] $WrongInstaller
 )
 
 $ErrorActionPreference = 'Stop'
@@ -41,6 +48,7 @@ function Check([bool] $ok, [string] $what) {
 if ($env:CI -ne 'true') { throw 'installer_check.ps1 changes this profile; run it on a throwaway CI runner only' }
 
 $Installer = (Resolve-Path $Installer).Path
+$WrongInstaller = (Resolve-Path $WrongInstaller).Path
 $installDir = Join-Path $env:LOCALAPPDATA 'Programs\CashPilot Desktop'
 $exe = Join-Path $installDir 'CashPilot Desktop.exe'
 $uninstaller = Join-Path $installDir 'uninstall.exe'
@@ -88,6 +96,11 @@ function Seed-OldShortcuts {
 
 function Check-Installed {
     Check (Test-Path $exe) "the app is in $installDir"
+    if (Test-Path $exe) {
+        $reader = [Reflection.PortableExecutable.PEReader]::new([IO.File]::OpenRead($exe))
+        try { $machine = $reader.PEHeaders.CoffHeader.Machine } finally { $reader.Dispose() }
+        Check ("$machine" -ieq $Arch) "the installed app is built for $Arch (got $machine)"
+    }
     Check (Test-Path $uninstaller) 'uninstall.exe is next to it'
     Check (Test-Path $startMenuLink) 'the Start menu shortcut exists'
     Check (Test-Path $desktopLink) 'the desktop shortcut exists'
@@ -126,6 +139,9 @@ Check ($manifest -match 'requestedExecutionLevel\s+level="asInvoker"') 'the inst
 try {
     Write-Host '--- round 1: install, then the default uninstall (keep earners and data)'
     Check (-not (Test-Path $uninstKey)) 'nothing is installed before the test'
+    $p = Start-Process -FilePath $WrongInstaller -ArgumentList '/S' -Wait -PassThru
+    Check ($p.ExitCode -eq 65) "the setup for the other processor exits 65 (got $($p.ExitCode))"
+    Check (-not (Test-Path $installDir) -and -not (Test-Path $uninstKey)) 'the setup for the other processor installs nothing'
     Seed-OldShortcuts
     Install-App
     Check-Installed
