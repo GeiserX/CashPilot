@@ -229,11 +229,19 @@ fn judge(
         return Answer::LeaveAlone;
     }
 
+    let is_window = id
+        .as_ref()
+        .is_some_and(|id| id.role == ObservedProcessRole::Window);
     let refuse = |why: String| {
         Answer::Refuse(Stop::new(
             REASON,
             format!("{exe} (process {pid}) still runs, and {why}"),
-            how_to_end(ctx.os),
+            // A window ends when it is closed. The helper beside it can be another folder's.
+            if is_window {
+                texts::quit_the_old_window(ctx.os)
+            } else {
+                how_to_end(ctx.os)
+            },
         ))
     };
     let Some(id) = id else {
@@ -496,7 +504,7 @@ fn still_the_same(ctx: &TakeoverContext<'_>, helper: &OldHelper) -> Result<bool,
                 "{} (process {}) is no longer what it was a moment ago",
                 helper.process.exe_path, helper.pid
             ),
-            how_to_end(ctx.os),
+            texts::unidentified_process(),
         )),
     }
 }

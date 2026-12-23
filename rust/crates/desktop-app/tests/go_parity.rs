@@ -259,6 +259,14 @@ fn startup_logs_the_secure_vm_of_an_earlier_version() {
         fn task_exists(&self, _: &str) -> Result<bool, String> {
             Ok(true)
         }
+        fn is_file(&self, _: &str) -> Result<bool, String> {
+            Ok(true)
+        }
+        fn task_program(&self, _: &str) -> Result<Option<String>, String> {
+            Ok(Some(
+                r"C:\ProgramData\CashPilot\guard\CashPilot-guard.exe".to_owned(),
+            ))
+        }
     }
     for with_vm in [true, false] {
         let dir = TempDir::new().unwrap();
@@ -275,11 +283,13 @@ fn startup_logs_the_secure_vm_of_an_earlier_version() {
         app.startup(opts).unwrap();
         let log = std::fs::read_to_string(dir.path().join("logs/desktop.log")).unwrap();
         assert_eq!(
-            log.matches("This version cannot manage it, and nothing was changed. CashPilot has looked, and the old guard is still in place.").count(),
+            log.matches("This version cannot manage the Secure VM, and nothing was changed.")
+                .count(),
             usize::from(with_vm),
             "{log}"
         );
-        assert_eq!(log.matches("Secure VM").count(), usize::from(with_vm));
+        let told = log.lines().filter(|line| line.contains("Secure VM"));
+        assert_eq!(told.count(), usize::from(with_vm), "{log}");
         let other = format!("startup: another account, {}", dir.path().display());
         assert_eq!(log.matches(&other).count(), usize::from(with_vm), "{log}");
     }

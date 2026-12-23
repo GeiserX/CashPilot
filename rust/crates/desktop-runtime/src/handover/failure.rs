@@ -109,16 +109,24 @@ mod tests {
     #[test]
     fn a_cause_of_several_lines_is_one_line() {
         let mut failure = stopped();
-        failure.cause =
-            "a.db is damaged: *** in database main ***\nTree 62 page 62: error 11".to_owned();
-        let text = failure.message();
-        assert_eq!(text.lines().count(), stopped().message().lines().count());
-        assert!(
-            text.contains(
-                "Why: a.db is damaged: *** in database main *** Tree 62 page 62: error 11.\n"
-            ),
-            "{text}"
-        );
+        for line_break in ["\n", "\r\n", "\r", "\n\n", "\u{85}", "\u{2028}", "\u{b}"] {
+            failure.cause = format!(
+                "a.db is damaged: *** in database main ***{line_break}Tree 62 page 62: error 11"
+            );
+            failure.next = format!("repair /data/one{line_break}two");
+            let text = failure.message();
+            assert_eq!(text.lines().count(), stopped().message().lines().count());
+            assert!(
+                text.contains("What to do: repair /data/one two.\n"),
+                "{text}"
+            );
+            assert!(
+                text.contains(
+                    "Why: a.db is damaged: *** in database main *** Tree 62 page 62: error 11.\n"
+                ),
+                "{line_break:?}: {text}"
+            );
+        }
     }
 
     #[test]

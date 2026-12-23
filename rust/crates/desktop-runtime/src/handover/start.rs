@@ -107,9 +107,15 @@ pub fn ready_to_open(
     app_dir: &Path,
     env: &BTreeMap<String, String>,
 ) -> Result<(DataState, ConfigSnapshot), String> {
-    let recorded = crate::takeover::read_takeover_record(app_dir)?.and_then(|rec| rec.client_id);
-    let (state, settings) = data_state_and_settings(app_dir, env, recorded.as_deref())
-        .map_err(|stop| format!("{}. {}", stop.cause.trim_end_matches('.'), stop.next))?;
+    let recorded = crate::takeover::read_takeover_record(app_dir)
+        .map_err(|why| texts::one_line(&why))?
+        .and_then(|rec| rec.client_id);
+    let (state, settings) =
+        data_state_and_settings(app_dir, env, recorded.as_deref()).map_err(|stop| {
+            let cause = texts::one_line(&stop.cause);
+            let next = texts::one_line(&stop.next);
+            format!("{}. {next}", cause.trim_end_matches('.'))
+        })?;
     match state {
         DataState::NeedsUpdate(why) => Err(format!(
             "this folder has data of an earlier version ({}), and it was not copied yet. Open CashPilot again",

@@ -21,6 +21,11 @@ pub trait VmHost: Send + Sync {
     fn folder_exists(&self, path: &str) -> Result<bool, String>;
     /// `Ok(false)` can also mean that this account may not see the task.
     fn task_exists(&self, name: &str) -> Result<bool, String>;
+    /// There is a file at `path`, and it is neither a folder nor a link.
+    fn is_file(&self, path: &str) -> Result<bool, String>;
+    /// The one program the task starts. `None`: there is no such task, or it does something
+    /// else too.
+    fn task_program(&self, name: &str) -> Result<Option<String>, String>;
 }
 
 /// Whether the guard of an earlier version is on this computer.
@@ -78,11 +83,13 @@ pub(crate) fn guard_state_of(host: &dyn VmHost, folder: &str, task: &str) -> Gua
     }
 }
 
-/// The guard's program and its task were both seen just now. Only this allows the words that
-/// the guard is still in place.
+/// The guard's program is there, and its task starts exactly this program. Only this allows
+/// the words that the guard is still in place.
 fn guard_was_seen(host: &dyn VmHost) -> bool {
-    host.folder_exists(&format!(r"{WINVM_PRODUCT_DATA_DIR}\{GUARD_PROGRAM}")) == Ok(true)
-        && host.task_exists(GUARD_TASK) == Ok(true)
+    let program = format!(r"{WINVM_PRODUCT_DATA_DIR}\{GUARD_PROGRAM}");
+    host.is_file(&program) == Ok(true)
+        && matches!(host.task_program(GUARD_TASK), Ok(Some(starts))
+            if same_path(starts.trim_matches('"'), &program, TargetOs::Windows))
 }
 
 /// What the user reads when this computer has such a VM, or may have one. `None`: there is
@@ -105,6 +112,9 @@ pub fn command_refusal(host: &dyn VmHost) -> String {
     notice(host).unwrap_or_else(texts::no_secure_vm)
 }
 
+#[cfg(windows)]
+const TASK_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// The real computer. Only Windows can have this VM.
 pub struct OsVmHost;
 
@@ -123,13 +133,30 @@ impl VmHost for OsVmHost {
     fn task_exists(&self, name: &str) -> Result<bool, String> {
         #[cfg(windows)]
         {
-            crate::helper::query_windows_task_state(name, std::time::Duration::from_secs(10))
-                .map(|state| state.is_some())
+            crate::helper::query_windows_task_state(name, TASK_WAIT).map(|state| state.is_some())
         }
         #[cfg(not(windows))]
         {
             let _ = name;
             Ok(false)
+        }
+    }
+
+    fn is_file(&self, path: &str) -> Result<bool, String> {
+        std::fs::symlink_metadata(path)
+            .map(|found| found.is_file())
+            .map_err(|e| format!("cannot look at {path}: {e}"))
+    }
+
+    fn task_program(&self, name: &str) -> Result<Option<String>, String> {
+        #[cfg(windows)]
+        {
+            crate::helper::query_windows_task_program(name, TASK_WAIT)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = name;
+            Ok(None)
         }
     }
 }

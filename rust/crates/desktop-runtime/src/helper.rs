@@ -2380,6 +2380,44 @@ pub(crate) fn query_windows_task_state(
     task_name: &str,
     timeout: Duration,
 ) -> Result<Option<bool>, String> {
+    parse_windows_ps_task_query(ask_windows_task(task_name, "[string]$task.State", timeout))
+}
+
+/// The program that the task starts, when that is all it does.
+#[cfg(target_os = "windows")]
+pub(crate) fn query_windows_task_program(
+    task_name: &str,
+    timeout: Duration,
+) -> Result<Option<String>, String> {
+    parse_windows_task_program(ask_windows_task(
+        task_name,
+        "$(if ($task.Definition.Actions.Count -eq 1) { 'path:' + $task.Definition.Actions.Item(1).Path })",
+        timeout,
+    ))
+}
+
+/// `path:` and the program, `absent`, or nothing when the task does something else too.
+pub fn parse_windows_task_program(
+    result: Result<(bool, String, String), String>,
+) -> Result<Option<String>, String> {
+    let (ok, stdout, stderr) = result?;
+    if !ok {
+        return Err(format!("PowerShell task query failed: {}", stderr.trim()));
+    }
+    Ok(stdout
+        .trim_start_matches('\u{feff}')
+        .trim()
+        .strip_prefix("path:")
+        .map(str::to_owned))
+}
+
+/// Write `value`, a PowerShell expression about `$task`, or `absent`.
+#[cfg(target_os = "windows")]
+fn ask_windows_task(
+    task_name: &str,
+    value: &str,
+    timeout: Duration,
+) -> Result<(bool, String, String), String> {
     use base64::Engine;
     use base64::engine::general_purpose::STANDARD;
 
@@ -2403,7 +2441,7 @@ pub(crate) fn query_windows_task_state(
            }}\n\
            throw\n\
          }}\n\
-         [Console]::Out.Write([string]$task.State)\n\
+         [Console]::Out.Write({value})\n\
          exit 0\n",
         folder = ps_lit(&folder),
         name = ps_lit(name),
@@ -2415,14 +2453,13 @@ pub(crate) fn query_windows_task_state(
     let encoded = STANDARD.encode(utf16_bytes);
     let mut cmd = Command::new("powershell.exe");
     cmd.args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded]);
-    let res = run_command_with_timeout(cmd, timeout, "powershell.exe task state").map(|out| {
+    run_command_with_timeout(cmd, timeout, "powershell.exe task query").map(|out| {
         (
             out.status.success(),
             String::from_utf8_lossy(&out.stdout).into_owned(),
             String::from_utf8_lossy(&out.stderr).into_owned(),
         )
-    });
-    parse_windows_ps_task_query(res)
+    })
 }
 
 #[cfg(test)]

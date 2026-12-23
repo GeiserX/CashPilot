@@ -339,7 +339,8 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
         {
             return Ok(Command::VmEarnerPassword { bad_args: true });
         }
-        return Err(err);
+        // It is still a command of the Secure VM, and all of them get one answer.
+        return Err(if vm_guard.is_some() { "vm-guard" } else { err });
     }
 
     if let Some(mode) = unsupported_hit

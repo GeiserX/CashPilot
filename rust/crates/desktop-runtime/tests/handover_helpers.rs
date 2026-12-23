@@ -107,6 +107,9 @@ impl HelperRegistrar for Registration {
 struct Windows {
     folders: Vec<(&'static str, Option<bool>)>,
     task: Option<bool>,
+    /// Another program than the guard.
+    task_starts: &'static str,
+    program_is_a_folder: bool,
 }
 
 impl VmHost for Windows {
@@ -119,6 +122,15 @@ impl VmHost for Windows {
     fn task_exists(&self, name: &str) -> Result<bool, String> {
         assert_eq!(name, r"CashPilot\VMGuard");
         self.task.ok_or_else(|| "access denied".to_owned())
+    }
+    fn is_file(&self, path: &str) -> Result<bool, String> {
+        Ok(self.folder_exists(path)? && !self.program_is_a_folder)
+    }
+    fn task_program(&self, _: &str) -> Result<Option<String>, String> {
+        Ok(self.task.ok_or("access denied")?.then(|| {
+            let other = self.task_starts;
+            if other.is_empty() { GUARD } else { other }.to_owned()
+        }))
     }
 }
 
@@ -133,6 +145,7 @@ fn with_vm() -> Windows {
             (GUARD, Some(true)),
         ],
         task: Some(true),
+        ..Windows::default()
     }
 }
 
@@ -652,6 +665,7 @@ fn the_guard_of_the_old_vm_is_left_alone() {
     let unread = Windows {
         folders: vec![(VM, None), (r"C:\ProgramData\CashPilot\guard", None)],
         task: None,
+        ..Windows::default()
     };
     let hidden_task = Windows {
         task: Some(false),
@@ -660,6 +674,7 @@ fn the_guard_of_the_old_vm_is_left_alone() {
     let task_only = Windows {
         folders: vec![(VM, None), (r"C:\ProgramData\CashPilot\guard", None)],
         task: Some(true),
+        ..Windows::default()
     };
     for (name, probe, host) in [
         ("an administrator", alive(seen_by_an_admin), with_vm()),
@@ -720,19 +735,39 @@ fn the_notice_and_the_check_say_what_is_known_about_the_old_vm() {
     let hidden = || Windows {
         folders: vec![(VM, None), (guard, None)],
         task: Some(false),
+        ..Windows::default()
     };
     // The guard counts as seen only when its program and its task were.
     let no_program = || Windows {
         folders: vec![(VM, Some(true)), (guard, Some(true)), (GUARD, None)],
         task: Some(true),
+        ..Windows::default()
     };
     let task_unseen = |task| Windows { task, ..with_vm() };
     let no_guard = || Windows {
         folders: vec![(VM, Some(true)), (guard, Some(false))],
         task: Some(false),
+        ..Windows::default()
+    };
+    // An interrupted setup leaves only the folder, and a task of this name can do anything.
+    let only_the_folder = || Windows {
+        folders: vec![(VM, Some(true)), (guard, Some(true))],
+        task: Some(false),
+        ..Windows::default()
+    };
+    let a_folder_as_program = || Windows {
+        program_is_a_folder: true,
+        ..with_vm()
+    };
+    let another_task = || Windows {
+        task_starts: r"C:\Windows\System32\cmd.exe",
+        ..with_vm()
     };
     for (host, part) in [
-        (with_vm(), "the old guard is still in place"),
+        (with_vm(), "is still in place"),
+        (only_the_folder(), "could not confirm"),
+        (a_folder_as_program(), "could not confirm"),
+        (another_task(), "could not confirm"),
         (no_program(), "could not confirm"),
         (task_unseen(Some(false)), "could not confirm"),
         (task_unseen(None), "could not confirm"),
@@ -778,6 +813,7 @@ fn the_folder_and_the_task_say_whether_the_old_guard_is_here() {
     let host = |vm, guard, task| Windows {
         folders: vec![(VM, vm), (r"C:\ProgramData\CashPilot\guard", guard)],
         task,
+        ..Windows::default()
     };
     let (yes, no) = (Some(true), Some(false));
     assert_eq!(guard_state(&host(yes, yes, None)), GuardState::Present);
@@ -915,6 +951,36 @@ fn cashpilot_in_another_account_is_told_and_does_not_block() {
     assert!(found.message.contains(&named), "{}", found.message);
     assert!(!found.message.contains("launchd"), "{}", found.message);
     assert_eq!(table.signals(), []);
+}
+
+/// A window whose folder cannot be read ends when it is closed. The job of the service manager
+/// can belong to another folder, so the steps come to it only when the program returns.
+#[test]
+fn the_steps_end_the_named_program_and_no_other() {
+    let tmp = tempfile::tempdir().unwrap();
+    for os in [TargetOs::Windows, TargetOs::MacOs, TargetOs::Linux] {
+        for role in [ObservedProcessRole::Window, ObservedProcessRole::Daemon] {
+            let is_window = role == ObservedProcessRole::Window;
+            let mut id = daemon(tmp.path());
+            id.role = role;
+            id.env_known = false;
+            id.env_vars.clear();
+            let table = Table::new([(PID, alive(id))]);
+            let mut case = Case::new(tmp.path(), &table);
+            case.os = os;
+            let next = case.find().unwrap_err().next;
+            assert!(next.contains("window of the earlier version"), "{next}");
+            let job = ["Task Scheduler", "launchctl", "systemctl"]
+                .iter()
+                .find_map(|name| next.find(name));
+            assert_eq!(job.is_none(), is_window, "{next}");
+            if let Some(job) = job {
+                assert!(next.find("starts again by itself") < Some(job), "{next}");
+                assert!(next.find("starts again by itself").is_some(), "{next}");
+                assert!(next.find("window") < next.find("end it"), "{next}");
+            }
+        }
+    }
 }
 
 /// The steps name what is on the screen of that system. Only macOS had an icon beside it.

@@ -512,18 +512,26 @@ mod tests {
         fn task_exists(&self, _: &str) -> Result<bool, String> {
             self.0.clone()
         }
+        fn is_file(&self, _: &str) -> Result<bool, String> {
+            self.0.clone()
+        }
+        fn task_program(&self, _: &str) -> Result<Option<String>, String> {
+            let guard = r"C:\ProgramData\CashPilot\guard\CashPilot-guard.exe";
+            Ok(self.0.clone()?.then(|| guard.to_owned()))
+        }
     }
 
     #[test]
     fn every_secure_vm_command_refuses_on_windows_with_one_text() {
         let folder = r"C:\ProgramData\CashPilot";
-        let commands: [&[&str]; 14] = [
+        let commands: [&[&str]; 15] = [
             &["--vm-setup", "params.json"],
             &["--vm-remove", folder],
             &["--vm-inspect=desired.json"],
             &["--vm-guard", folder],
             &["--vm-guard", folder, "--once", "boot"],
             &["--vm-guard", folder, "--once", "nope"],
+            &["--vm-guard", folder, "--once"],
             &["--vm-guard", r"C:\Users\me"],
             &["--vm-guard="],
             &["--vm-setup", "params.json", "--daemon"],
@@ -534,7 +542,7 @@ mod tests {
             &["--vm-earner-password=nope"],
         ];
         for (host, part) in [
-            (Host(Ok(true)), "the old guard is still in place"),
+            (Host(Ok(true)), "is still in place"),
             (Host(Ok(false)), "cannot manage a Secure VM on Windows"),
             (Host(Err("access denied".to_owned())), "cannot tell"),
         ] {

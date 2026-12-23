@@ -2,8 +2,9 @@
 
 use cashpilot_desktop_runtime::helper::{
     LaunchdJob, keep_windows_task_switches, launchd_has_disabled, loaded_job_pid,
-    render_launch_agent_plist, render_systemd_user_unit, render_windows_task_xml,
-    systemd_unit_is_enabled, unknown_setting, unload_job_with, windows_task_is_enabled,
+    parse_windows_task_program, render_launch_agent_plist, render_systemd_user_unit,
+    render_windows_task_xml, systemd_unit_is_enabled, unknown_setting, unload_job_with,
+    windows_task_is_enabled,
 };
 use cashpilot_desktop_runtime::paths::TargetOs;
 use cashpilot_desktop_runtime::takeover::{try_log_file, try_new_file};
@@ -319,4 +320,19 @@ fn a_folder_that_takes_no_new_file_is_named() {
     std::fs::write(&file, b"").unwrap();
     let why = try_new_file(Some(&file)).unwrap_err();
     assert!(why.contains(&file.display().to_string()), "{why}");
+}
+
+#[test]
+fn a_task_names_its_program_only_when_that_is_all_it_does() {
+    let parse = |ok, out: &str| {
+        parse_windows_task_program(Ok((ok, out.to_owned(), "Access is denied".to_owned())))
+    };
+    assert_eq!(
+        parse(true, "\u{feff}path:C:\\a b\\c.exe\r\n"),
+        Ok(Some(r"C:\a b\c.exe".to_owned()))
+    );
+    for other in ["", "absent"] {
+        assert_eq!(parse(true, other), Ok(None), "{other}");
+    }
+    assert!(parse(false, "path:x").unwrap_err().contains("denied"));
 }

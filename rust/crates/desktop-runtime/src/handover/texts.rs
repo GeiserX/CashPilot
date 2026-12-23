@@ -36,14 +36,23 @@ pub fn background_earning(phase: Phase, earning: Earning) -> &'static str {
     }
 }
 
-/// The technical cause, on one line. SQLite reports a damaged database on several.
+/// `text` without a line break of any system. SQLite reports a damaged database on several
+/// lines, and Windows and old programs end a line with other characters.
+pub fn one_line(text: &str) -> String {
+    text.split(|c: char| (c.is_control() && c != '\t') || matches!(c, '\u{2028}' | '\u{2029}'))
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The technical cause, on one line.
 pub fn why(cause: &str) -> String {
-    let lines: Vec<&str> = cause.lines().map(str::trim).collect();
-    format!("Why: {}.", lines.join(" "))
+    format!("Why: {}.", one_line(cause))
 }
 
 pub fn what_to_do(steps: &str) -> String {
-    format!("What to do: {steps}.")
+    format!("What to do: {}.", one_line(steps))
 }
 
 /// A window that shows a refusal does not start again by itself, and a second start only
@@ -155,20 +164,28 @@ pub fn helper_restarted(steps: &str) -> String {
     format!("Try again. If this stays, follow these steps. {steps}")
 }
 
-/// End an old helper without our own window, which is blocked while this is shown. The
-/// registration stays, so the takeover sets background earning up again.
+/// End an old helper without our own window, which is blocked while this is shown. The setup
+/// of background earning can belong to another program than the named one, so it is touched
+/// only when the named program comes back. It stays, and the takeover sets it up again.
 pub fn end_the_old_helper(os: TargetOs) -> String {
     match os {
         TargetOs::MacOs => format!(
-            "If a window of the earlier version is open, go to it and press Command-Q. Then open Terminal and run: launchctl bootout gui/$(id -u)/{DEFAULT_LABEL}. If the named program still runs, end it in Activity Monitor"
+            "If a window of the earlier version is open, go to it and press Command-Q. If the named program still runs, end it in Activity Monitor. If it starts again by itself, open Terminal and run: launchctl bootout gui/$(id -u)/{DEFAULT_LABEL}"
         ),
         TargetOs::Windows => {
-            "Close the window of the earlier version if one is open. Then open Task Scheduler, go to Task Scheduler Library, CashPilot, right-click Helper and choose End. If the named program still runs, end it in Task Manager".to_owned()
+            "Close the window of the earlier version if one is open. If the named program still runs, end it in Task Manager. If it starts again by itself, open Task Scheduler, go to Task Scheduler Library, CashPilot, right-click Helper and choose End".to_owned()
         }
         TargetOs::Linux => format!(
-            "Close the window of the earlier version if one is open. Then open a terminal and run: systemctl --user stop {LINUX_UNIT_NAME}. If the named program still runs, end it with: kill <process number>"
+            "Close the window of the earlier version if one is open. If the named program still runs, open a terminal and end it with: kill <process number>. If it starts again by itself, run: systemctl --user stop {LINUX_UNIT_NAME}"
         ),
     }
+}
+
+/// The service manager has a job loaded that cannot be judged. Only launchd can.
+pub fn unload_the_job() -> String {
+    format!(
+        "Open Terminal and run: launchctl bootout gui/$(id -u)/{DEFAULT_LABEL}. The setup of background earning stays, and it loads again at the next sign-in"
+    )
 }
 
 /// A helper from the place of this program that neither version has noted. This version could
@@ -210,11 +227,11 @@ pub fn other_account_runs_it(programs: &str, folder: &Path) -> String {
 }
 
 pub fn old_vm_with_guard() -> String {
-    "The Secure VM of an earlier version is on this computer. This version cannot manage it, and nothing was changed. CashPilot has looked, and the old guard is still in place.".to_owned()
+    "The guard of an earlier version's Secure VM is still in place on this computer: CashPilot has seen its program and the task that starts it. This version cannot manage the Secure VM, and nothing was changed.".to_owned()
 }
 
 pub fn old_vm_guard_not_confirmed() -> String {
-    "The Secure VM of an earlier version is on this computer. This version cannot manage it, and nothing was changed. CashPilot could not confirm that the old guard is in place.".to_owned()
+    "Files or a task of an earlier version's Secure VM were found on this computer. This version cannot manage it, and nothing was changed. CashPilot could not confirm that the old guard is in place.".to_owned()
 }
 
 pub fn old_vm_unknown(cause: &str) -> String {

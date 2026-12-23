@@ -655,13 +655,7 @@ fn take_over(
         // It is another folder's. What launchd still has loaded may be ours all the same.
         ctx.registrar
             .check_loaded_job_leaves_this_folder(ctx.own_exe)
-            .map_err(|e| {
-                early(Stop::new(
-                    "registration_failed",
-                    e,
-                    texts::end_the_old_helper(ctx.os),
-                ))
-            })?;
+            .map_err(|e| early(Stop::new("registration_failed", e, texts::unload_the_job())))?;
     }
     preflight::check(&Preflight {
         app_dir: ctx.app_dir,

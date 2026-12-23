@@ -1328,6 +1328,21 @@ fn the_app_opens_only_a_new_or_a_current_folder() {
     assert_eq!(ready_to_open(new.path()), Ok(DataState::Fresh));
 }
 
+/// The app shows this text without the takeover's own form of it.
+#[cfg(unix)]
+#[test]
+fn the_app_gets_every_cause_on_one_line() {
+    let tmp = tempfile::tempdir().unwrap();
+    for line_break in ["\n", "\r", "\r\n"] {
+        let app = tmp.path().join(format!("one{line_break}two"));
+        fs::create_dir(&app).unwrap();
+        fs::write(app.join("config.json"), "{").unwrap();
+        let why = ready_to_open(&app, &Env::new()).map(|_| ()).unwrap_err();
+        assert!(why.contains("one two/config.json"), "{why:?}");
+        assert!(!why.contains(['\n', '\r']), "{why:?}");
+    }
+}
+
 /// A daemon has no user who sees a full disk: when each attempt makes another copy and
 /// still fails, it stops making them, and says so.
 #[test]
