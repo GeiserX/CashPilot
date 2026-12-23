@@ -28,7 +28,7 @@ pub const SPIKE_MIN_HOURS: usize = 72;
 pub const SPIKE_RATIO: f64 = 10.0;
 pub const SPIKE_BYTES_FLOOR: f64 = 1024.0 * 1024.0 * 1024.0;
 pub const SPIKE_OPENS_FLOOR: f64 = 2000.0;
-const ACTIVITY_BELL_LIMIT: u32 = 500;
+pub const ACTIVITY_BELL_LIMIT: u32 = 500;
 
 fn is_truthy_flag(raw: &str) -> bool {
     matches!(

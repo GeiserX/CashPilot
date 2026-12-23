@@ -16,6 +16,7 @@ use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
 use cashpilot_config::{Env, ServerSettings};
 use cashpilot_notifications::Preferences;
 use cashpilot_scheduler::Outcome;
+use cashpilot_scheduler_runtime::Jobs;
 use cashpilot_server_jobs::{
     NotifyConfig, ServerJobs, WorkerCaller, WorkerJsonFuture, WorkerRestartFuture,
     jobs::{
@@ -669,10 +670,14 @@ async fn health_check_guards_grace_incomplete_disabled_unjudged_scoped_missing_a
 #[tokio::test]
 async fn everywhere_missing_alert_clears_on_recovery_and_pushes_second_alert_for_returning_box() {
     let dir = tempfile::tempdir().unwrap();
-    let push_mock = spawn_notify_mock().await;
-    let client = HttpClient::with_extra_pem_ca(Duration::from_secs(5), &push_mock.ca_pem).unwrap();
-    let (store, jobs) = open_jobs(dir.path(), client);
-    let jobs = jobs.with_notify(NotifyConfig::default().with_ntfy(&push_mock.url));
+    let push_mock = spawn_tls_webhook(false).await;
+    let client =
+        HttpClient::with_extra_pem_ca(Duration::from_secs(5), push_mock.ca_pem.as_bytes()).unwrap();
+    let (store, jobs) = open_jobs(
+        dir.path(),
+        client,
+        NotifyConfig::default().with_ntfy(&push_mock.base_url),
+    );
 
     let t0 = Utc.with_ymd_and_hms(2026, 6, 15, 12, 0, 0).unwrap();
     let dep_at = "2026-06-15 10:00:00";
@@ -755,7 +760,7 @@ async fn everywhere_missing_alert_clears_on_recovery_and_pushes_second_alert_for
 #[tokio::test]
 async fn stale_worker_purge_enforces_status_key_heartbeat_timing_activity_and_retires_identities() {
     let dir = tempfile::tempdir().unwrap();
-    let (store, jobs) = open_jobs(dir.path(), HttpClient::default());
+    let (store, jobs) = open_jobs(dir.path(), HttpClient::default(), NotifyConfig::default());
     let now = Utc.with_ymd_and_hms(2026, 6, 15, 12, 0, 0).unwrap();
     let old_2h = (now - ChronoDuration::hours(2))
         .format("%Y-%m-%d %H:%M:%S")
@@ -897,7 +902,7 @@ async fn stale_worker_purge_enforces_status_key_heartbeat_timing_activity_and_re
 #[tokio::test]
 async fn proxied_auto_restart_waits_for_shared_copy_lock_and_504_records_only_direct() {
     let dir = tempfile::tempdir().unwrap();
-    let (store, jobs) = open_jobs(dir.path(), HttpClient::default());
+    let (store, jobs) = open_jobs(dir.path(), HttpClient::default(), NotifyConfig::default());
 
     let wid: i64 = store
         .with_connection(|c| {
@@ -963,7 +968,7 @@ async fn proxied_auto_restart_waits_for_shared_copy_lock_and_504_records_only_di
             Box::pin(async { Err(504) })
         }
     }
-    jobs.bind_worker_caller(Arc::new(Lock504Caller {
+    jobs.set_worker_caller(Arc::new(Lock504Caller {
         calls: restart_calls_c,
     }));
 
@@ -1021,7 +1026,7 @@ async fn proxied_auto_restart_waits_for_shared_copy_lock_and_504_records_only_di
 #[tokio::test]
 async fn health_check_rewords_spanish_reasons_handles_read_errors_on_failure_and_dedupes_proxied() {
     let dir = tempfile::tempdir().unwrap();
-    let (store, jobs) = open_jobs(dir.path(), HttpClient::default());
+    let (store, jobs) = open_jobs(dir.path(), HttpClient::default(), NotifyConfig::default());
     let now = Utc.with_ymd_and_hms(2026, 6, 15, 12, 0, 0).unwrap();
     let exited_40m = (now - ChronoDuration::minutes(40)).to_rfc3339();
     store.set_config("_background_locale", "es").unwrap();
