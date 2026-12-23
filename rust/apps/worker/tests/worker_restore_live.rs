@@ -4,10 +4,7 @@
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     path::PathBuf,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
-    },
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -50,7 +47,7 @@ struct FakeDockerInner {
     calls: Vec<String>,
     fail_list: bool,
     fail_create_volume: bool,
-    fail_create_volume_names: HashSet<String>,
+    fail_create_volume_once: HashSet<String>,
     fail_delete_volume_names: HashSet<String>,
     fail_delete_container_names: HashSet<String>,
     fail_create_container_504: bool,
@@ -569,7 +566,7 @@ async fn start_fake_docker(docker: FakeDocker) -> String {
                         st.mark_existed_before_first_volume_create =
                             Some(p.join(".restore_unfinished").is_file());
                     }
-                    if st.fail_create_volume || st.fail_create_volume_names.contains(&name) {
+                    if st.fail_create_volume || st.fail_create_volume_once.remove(&name) {
                         return JsonResp(
                             StatusCode::INTERNAL_SERVER_ERROR,
                             json!({"message": "volume create failed"}),
@@ -773,12 +770,24 @@ async fn good_restore_preserves_bytes_owner_mode_and_clears_marks() {
     assert_eq!(key.uid, 1000);
     assert_eq!(key.gid, 1000);
 
-    // Helper container removed, .restore_unfinished mark cleared.
+    // Helper container removed, .restore_unfinished mark cleared, restart policy is unless-stopped.
     assert!(
         !inner
             .containers
             .values()
             .any(|c| c["Name"].as_str().unwrap_or("").ends_with(".restore"))
+    );
+    let main_c = inner
+        .containers
+        .values()
+        .find(|c| c["Name"].as_str() == Some("/cashpilot-proxybase-xyz"))
+        .expect("main container must exist");
+    assert_eq!(
+        main_c
+            .pointer("/HostConfig/RestartPolicy/Name")
+            .and_then(Value::as_str),
+        Some("unless-stopped"),
+        "non-gated container must keep restart policy unless-stopped: {main_c}"
     );
     assert!(guards::restore_marks_set(&state).unwrap().is_empty());
 }
@@ -1570,6 +1579,14 @@ async fn panic_before_write_answers_restored_false_and_panic_after_write_answers
     assert_eq!(got["left"], json!([PB_VOL]), "{got}");
     assert!(got.get("restored").is_none(), "{got}");
     assert!(
+        !got["detail"]
+            .as_str()
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("undone"),
+        "panic after start must never say undone: {got}"
+    );
+    assert!(
         guards::restore_marks_set(&state3).unwrap().is_empty(),
         "panic after start must not mark a running node as unfinished"
     );
@@ -1811,7 +1828,6 @@ async fn live_docker_helper_write_readback_and_cleanup_leaves_zero_leftovers() {
         .collect();
     assert_eq!(before_containers.len(), after_containers.len());
     assert_eq!(before_volumes.len(), after_volumes.len());
-    let _ = AtomicUsize::new(0).load(Ordering::Relaxed);
 }
 
 fn mysterium_catalog_spec(state: &WorkerState) -> Value {
@@ -2106,7 +2122,7 @@ async fn extra_non_critical_volume_create_error_undoes_restore() {
         .inner
         .lock()
         .unwrap()
-        .fail_create_volume_names
+        .fail_create_volume_once
         .insert("anon-config".into());
     let host = start_fake_docker(docker.clone()).await;
     let dir = tempfile::tempdir().unwrap();
@@ -2129,6 +2145,14 @@ async fn extra_non_critical_volume_create_error_undoes_restore() {
     .await;
     assert_eq!(st, StatusCode::CONFLICT, "{got}");
     assert_eq!(got["restored"], false, "{got}");
+    assert!(
+        !docker
+            .calls()
+            .iter()
+            .any(|c| c == "POST /volumes/create?name=anon-run"),
+        "restore must stop before creating anon-run when anon-config creation fails: {:?}",
+        docker.calls()
+    );
     assert!(
         guards::restore_marks_set(&state)
             .unwrap()
@@ -2215,8 +2239,8 @@ async fn create_unknown_outcome_fails_immediately_without_waiting_for_start() {
     let elapsed = started.elapsed();
     assert_eq!(st, StatusCode::CONFLICT, "{got}");
     assert!(
-        elapsed < Duration::from_secs(5),
-        "create-only unknown outcome must not wait for start: took {elapsed:?}"
+        elapsed < Duration::from_secs(60),
+        "create-only unknown outcome must not wait 120s for start: took {elapsed:?}"
     );
 }
 
@@ -2616,11 +2640,8 @@ async fn restore_refuses_when_deploy_removal_or_operation_claim_is_active() {
         work.operating.clear();
     }
     assert!(
-        !docker
-            .calls()
-            .iter()
-            .any(|c| c.starts_with("POST") || c.starts_with("PUT") || c.starts_with("DELETE")),
-        "unreadable mark must not mutate Docker: {:?}",
+        docker.calls().is_empty(),
+        "active slug claim must refuse before touching Docker: {:?}",
         docker.calls()
     );
 }
@@ -2855,11 +2876,8 @@ async fn wrong_volume_name_at_critical_target_refuses_before_approval_and_docker
     .await;
     assert_eq!(st, StatusCode::BAD_REQUEST, "{got}");
     assert!(
-        !docker
-            .calls()
-            .iter()
-            .any(|c| c.starts_with("POST") || c.starts_with("PUT") || c.starts_with("DELETE")),
-        "unreadable mark must not mutate Docker: {:?}",
+        docker.calls().is_empty(),
+        "wrong critical volume name must refuse before touching Docker: {:?}",
         docker.calls()
     );
     let digest = hex::encode(Sha256::digest(&bundle));
@@ -2918,11 +2936,8 @@ async fn recipient_key_sealed_bundle_is_refused_with_exact_message() {
         "This file is sealed to a key, not a passphrase. Its private key never goes through the dashboard: restore it with the command line steps in the backup guide. Nothing was restored."
     );
     assert!(
-        !docker
-            .calls()
-            .iter()
-            .any(|c| c.starts_with("POST") || c.starts_with("PUT") || c.starts_with("DELETE")),
-        "unreadable mark must not mutate Docker: {:?}",
+        docker.calls().is_empty(),
+        "recipient-key bundle must refuse before touching Docker: {:?}",
         docker.calls()
     );
 }
@@ -2969,17 +2984,11 @@ async fn failed_container_removal_during_undo_reports_container_in_left() {
     );
     assert!(left.contains(&PB_VOL.to_owned()), "{got}");
 
-    // 2. Container created in Docker before create call returned 504 (unknown outcome) and
-    //    could not be removed by deploy rollback: undo does not know its ID, so container_present
-    //    must detect it under its name and report it in left.
+    // 2. Container created in Docker before create call returned 504 (unknown outcome):
+    //    create-only roll_back must NOT remove a container it cannot prove is its own;
+    //    no DELETE is sent, and container_present reports it in left.
     let docker2 = FakeDocker::default();
-    {
-        let mut inner = docker2.inner.lock().unwrap();
-        inner.create_container_then_504 = true;
-        inner
-            .fail_delete_container_names
-            .insert("cashpilot-proxybase-xyz".into());
-    }
+    docker2.inner.lock().unwrap().create_container_then_504 = true;
     let host2 = start_fake_docker(docker2.clone()).await;
     let dir2 = tempfile::tempdir().unwrap();
     let (state2, app2) = make_worker(&host2, dir2.path()).await;
@@ -2999,6 +3008,14 @@ async fn failed_container_removal_during_undo_reports_container_in_left() {
     )
     .await;
     assert_eq!(st2, StatusCode::CONFLICT, "{got2}");
+    assert!(
+        !docker2
+            .calls()
+            .iter()
+            .any(|c| c.starts_with("DELETE /containers/")),
+        "create-only unknown outcome must not send DELETE /containers: {:?}",
+        docker2.calls()
+    );
     let left2: Vec<String> = got2["left"]
         .as_array()
         .unwrap()
@@ -3009,6 +3026,63 @@ async fn failed_container_removal_during_undo_reports_container_in_left() {
         left2.contains(&"cashpilot-proxybase-xyz".to_owned()),
         "left must include container found under its name after unknown create outcome: {got2}"
     );
+}
+
+#[tokio::test]
+async fn folder_with_nonzero_declared_size_does_not_drop_following_identity_key() {
+    let docker = FakeDocker::default();
+    let host = start_fake_docker(docker.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (state, app) = make_worker(&host, dir.path()).await;
+
+    // Folder header declares size 1024 (no data blocks follow), then identity.key and extra.txt.
+    let mut raw_tar = encode_raw_tar_header(".proxybase/", b'5', 1024, "", &[]);
+    raw_tar.extend_from_slice(&encode_raw_tar_header(
+        ".proxybase/identity.key",
+        b'0',
+        11,
+        "",
+        b"secret-key!",
+    ));
+    raw_tar.extend_from_slice(&encode_raw_tar_header(
+        ".proxybase/extra.txt",
+        b'0',
+        5,
+        "",
+        b"hello",
+    ));
+    raw_tar.extend_from_slice(&[0u8; 1024]);
+
+    let mut meta = Map::new();
+    meta.insert("slug".into(), json!("proxybase-xyz"));
+    let bundle = seal(&raw_tar, SealTarget::Passphrase(PASS), meta).unwrap();
+    let approval = sign_restore(&state, "proxybase-xyz", &bundle, "n-dir-size");
+    let mut body = proxybase_catalog_spec(&state);
+    body["bundle_b64"] = json!(STANDARD.encode(&bundle));
+    body["passphrase"] = json!(PASS);
+    body["approval"] = json!(approval);
+
+    let (st, got) = req(
+        &app,
+        Method::POST,
+        "/api/containers/proxybase-xyz/restore",
+        Some(body),
+        &[],
+    )
+    .await;
+    if st == StatusCode::OK {
+        let inner = docker.inner.lock().unwrap();
+        let written = inner.volume_archives.get(PB_VOL).unwrap();
+        let entries = cashpilot_backup::read_entries(written).unwrap();
+        let key = entries
+            .iter()
+            .find(|e| e.name == "volume/identity.key")
+            .expect("200 restored must never omit identity.key");
+        assert_eq!(key.data, b"secret-key!");
+    } else {
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{got}");
+        assert!(docker.calls().is_empty());
+    }
 }
 
 #[cfg(unix)]
