@@ -125,7 +125,7 @@ impl ProxyBindings {
             let (h, _guard) = if wait {
                 self.wait_for(&r.slug, true).await?
             } else {
-                let Some(hold) = self.try_hold(&r.slug) else {
+                let Some(hold) = self.try_hold(id, &r.slug, TURN) else {
                     continue;
                 };
                 hold
@@ -168,7 +168,7 @@ impl ProxyBindings {
         own: Option<&str>,
         trip_only: bool,
     ) -> Result<(), String> {
-        let Some((h, _guard)) = self.try_hold(&r.slug) else {
+        let Some((h, _guard)) = self.try_hold(r.id, &r.slug, TURN) else {
             return Ok(());
         };
         let id = r.id;
@@ -237,7 +237,8 @@ impl ProxyBindings {
         slug: &str,
         mut live: bool,
     ) {
-        let Some((h, _guard)) = self.try_hold(slug) else {
+        let turn = if live { TURN } else { TURN_TO_LOOK };
+        let Some((h, _guard)) = self.try_hold(id, slug, turn) else {
             self.stop_ended(
                 id,
                 slug,
@@ -403,9 +404,19 @@ impl ProxyBindings {
                 }
             }
         }
-        let Ok(ids) = self.read(|db| db.ids()) else {
+        let Ok(mut ids) = self.read(|db| db.ids()) else {
             return;
         };
+        {
+            // One whose copy hangs would otherwise use up every turn before the others.
+            let mut tries = self.tries.lock().unwrap();
+            for t in tries.values_mut() {
+                if !std::mem::take(&mut t.missed) {
+                    t.all = t.last;
+                }
+            }
+            ids.sort_by_key(|id| tries.get(id).and_then(|t| t.all));
+        }
         let now = (self.now)();
         let today = Date::from_unix(now);
         for id in ids {

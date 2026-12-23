@@ -166,6 +166,8 @@ pub struct ProxyBindings {
     pub(crate) slugs: SlugLocker,
     /// The app's own passes and the changes that wait for a service take turns.
     pub(crate) turns: Turns,
+    /// The proxy that the passes got to longest ago is the next one's first.
+    pub(crate) tries: Mutex<BTreeMap<i64, Tries>>,
     pub(crate) provider: Option<Arc<dyn ProxyProvider>>,
     /// The last listing, with what was known of each tunnel when it was asked for.
     pub(crate) last: Mutex<Vec<(LiveCopy, Option<Tunnel>)>>,
@@ -203,6 +205,12 @@ const HOLD: Duration = Duration::from_secs(240);
 /// is a stop at the cap: `STATUS`, `STOP_ROOM` and that timeout.
 const AUTO_ROOM: u64 = 120;
 const HOLD_ROOM: u64 = 180;
+/// How long the app may have had a service on its own and still begin something while a
+/// change waits. This and the longest that can begin then, `AUTO_ROOM`, stay below
+/// `HOLD_ROOM`, so that whoever waits gets the service in time.
+pub(crate) const TURN: Duration = Duration::from_secs(45);
+/// The same for a stop that looks first: `STATUS` and `STOP_ROOM` are more than `AUTO_ROOM`.
+pub(crate) const TURN_TO_LOOK: Duration = Duration::from_secs(15);
 /// How long starting the copies again may keep the one who lifted a cap.
 const RELEASE: u64 = 240;
 /// How long the pass after a change may keep its caller.
@@ -239,8 +247,8 @@ pub(crate) fn stop_limit(copy: &Copy<'_>) -> Duration {
 pub(crate) struct Turn {
     /// How many changes wait for it.
     pub waiting: usize,
-    /// Whether the app was the last to have it for something that it did on its own.
-    pub app_had_it: bool,
+    /// How long the app has had it for what it does on its own, since a change last had it.
+    pub used: Duration,
 }
 pub(crate) type Turns = Mutex<BTreeMap<String, Turn>>;
 
@@ -260,6 +268,34 @@ impl Drop for Waiting<'_> {
     }
 }
 
+/// A service that somebody has. What the app has on its own counts as its time, in the same
+/// step in which the service is free again, however the hold ends.
+pub(crate) struct Hold<'a> {
+    turns: &'a Turns,
+    slug: String,
+    /// Since when the app has it on its own.
+    since: Option<tokio::time::Instant>,
+    guard: Option<SlugReleaseGuard>,
+}
+impl Drop for Hold<'_> {
+    fn drop(&mut self) {
+        let Some(since) = self.since else { return };
+        let mut turns = self.turns.lock().unwrap();
+        turns.entry(self.slug.clone()).or_default().used += since.elapsed();
+        drop(self.guard.take());
+    }
+}
+
+/// When the passes last got to the copies of a proxy.
+#[derive(Default)]
+pub(crate) struct Tries {
+    pub last: Option<tokio::time::Instant>,
+    /// Whether one of its copies was not reached since the last pass began.
+    pub missed: bool,
+    /// `last`, as of the last pass that missed none.
+    pub all: Option<tokio::time::Instant>,
+}
+
 impl ProxyBindings {
     pub fn new(
         app: Arc<DesktopApp>,
@@ -271,6 +307,7 @@ impl ProxyBindings {
             catalog: services.catalog_provider(),
             slugs: services.locker().clone(),
             turns: Mutex::default(),
+            tries: Mutex::default(),
             provider,
             last: Mutex::default(),
             unstopped: Mutex::default(),
@@ -296,7 +333,7 @@ impl ProxyBindings {
             .await
             .unwrap_or_default()
     }
-    pub(crate) async fn hold(&self, slug: &str) -> Result<(HeldSlug, SlugReleaseGuard), String> {
+    pub(crate) async fn hold(&self, slug: &str) -> Result<(HeldSlug, Hold<'_>), String> {
         self.wait_for(slug, false).await
     }
     /// Wait for the service. `app` is for what the app then does on its own.
@@ -304,7 +341,7 @@ impl ProxyBindings {
         &self,
         slug: &str,
         app: bool,
-    ) -> Result<(HeldSlug, SlugReleaseGuard), String> {
+    ) -> Result<(HeldSlug, Hold<'_>), String> {
         let room = Duration::from_secs(u64::from(self.stop_timeout(slug)) + HOLD_ROOM);
         let end = tokio::time::Instant::now() + HOLD.max(room);
         let _waiting = Waiting::new(&self.turns, slug);
@@ -318,26 +355,55 @@ impl ProxyBindings {
             }
         }
     }
-    fn take(&self, slug: &str, app: bool) -> Result<(HeldSlug, SlugReleaseGuard), ContainerError> {
-        let mut turns = self.turns.lock().unwrap();
-        let held = self.slugs.try_lock(slug)?;
-        turns.entry(slug.into()).or_default().app_had_it = app;
-        Ok(held)
+    fn take(&self, slug: &str, app: bool) -> Result<(HeldSlug, Hold<'_>), ContainerError> {
+        self.take_in(&mut self.turns.lock().unwrap(), slug, app)
     }
-    /// The service for something that the app does on its own, if nobody has it. When the
-    /// app was the last to have it, a change that waits goes first: a pass can follow the
-    /// one before it at once, and would win every time. After such a change the app may
-    /// have its turn although the next one waits, so that a row of them keeps no cap from
-    /// being held.
-    pub(crate) fn try_hold(&self, slug: &str) -> Option<(HeldSlug, SlugReleaseGuard)> {
-        let mut turns = self.turns.lock().unwrap();
-        let turn = turns.entry(slug.into()).or_default();
-        if turn.waiting > 0 && turn.app_had_it {
-            return None;
+    fn take_in(
+        &self,
+        turns: &mut BTreeMap<String, Turn>,
+        slug: &str,
+        app: bool,
+    ) -> Result<(HeldSlug, Hold<'_>), ContainerError> {
+        let (held, guard) = self.slugs.try_lock(slug)?;
+        if !app {
+            turns.entry(slug.into()).or_default().used = Duration::ZERO;
         }
-        let held = self.slugs.try_lock(slug).ok()?;
-        turn.app_had_it = true;
-        Some(held)
+        let hold = Hold {
+            turns: &self.turns,
+            slug: slug.into(),
+            since: app.then(tokio::time::Instant::now),
+            guard: Some(guard),
+        };
+        Ok((held, hold))
+    }
+    /// The service for something that a pass does on its own for a proxy, if nobody has it.
+    /// A pass can follow the one before it at once, and would win against a change that
+    /// waits every time. So once the app has had the service for `turn` in all, such a
+    /// change goes first. After it the app has a whole turn again although the next one
+    /// waits, so that a row of them keeps no cap from being held.
+    pub(crate) fn try_hold(
+        &self,
+        id: i64,
+        slug: &str,
+        turn: Duration,
+    ) -> Option<(HeldSlug, Hold<'_>)> {
+        let hold = {
+            let mut turns = self.turns.lock().unwrap();
+            let over = |t: &Turn| t.waiting > 0 && t.used >= turn;
+            if turns.get(slug).is_some_and(over) {
+                None
+            } else {
+                self.take_in(&mut turns, slug, true).ok()
+            }
+        };
+        let mut tries = self.tries.lock().unwrap();
+        let tries = tries.entry(id).or_default();
+        if hold.is_some() {
+            tries.last = Some(tokio::time::Instant::now());
+        } else {
+            tries.missed = true;
+        }
+        hold
     }
     pub(crate) async fn status(
         &self,

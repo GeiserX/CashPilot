@@ -15,6 +15,7 @@ use cashpilot_desktop_app::{
 use cashpilot_desktop_services::{ServiceManager, ServiceRecord, parse_catalog_docker};
 use serde_json::json;
 use std::{
+    collections::BTreeMap,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
@@ -49,6 +50,10 @@ struct Provider {
     start_hangs: AtomicBool,
     own_takes: Mutex<Duration>,
     stop_takes: Mutex<Duration>,
+    /// The copies whose stop only fails, by proxy and slug, and after how long.
+    stop_fails: Mutex<BTreeMap<(i64, &'static str), Duration>>,
+    /// Each deploy and stop with its proxy, its service and when it came.
+    order: Mutex<Vec<(&'static str, i64, String, tokio::time::Instant)>>,
     sweeps: AtomicUsize,
     sweep: Mutex<Sweep>,
 }
@@ -96,6 +101,11 @@ impl Provider {
     fn note(&self, s: &str) {
         self.calls.lock().unwrap().push(s.into())
     }
+    fn came(&self, what: &'static str, req: &Copy<'_>) {
+        let slug = req.held.slug().to_owned();
+        let now = tokio::time::Instant::now();
+        self.order.lock().unwrap().push((what, req.id, slug, now));
+    }
     fn calls(&self) -> Vec<String> {
         self.calls.lock().unwrap().clone()
     }
@@ -125,6 +135,7 @@ impl ProxyProvider for Provider {
         assert_eq!(req.acknowledged, ["account_risk"]);
         assert_eq!(req.service.docker.image, "example/image:2");
         self.note("deploy");
+        self.came("deploy", &req.start.copy);
         if self.hang.load(SeqCst) {
             return Box::pin(std::future::pending());
         }
@@ -175,8 +186,16 @@ impl ProxyProvider for Provider {
         })
     }
     fn stop<'a>(&'a self, req: Copy<'a>) -> Operation<'a, bool> {
-        req.held.verify("sample").unwrap();
+        let slug = req.held.slug();
         self.note("stop");
+        self.came("stop", &req);
+        let mut fails = self.stop_fails.lock().unwrap().clone().into_iter();
+        if let Some((_, after)) = fails.find(|((id, s), _)| (*id, *s) == (req.id, slug)) {
+            return Box::pin(async move {
+                tokio::time::sleep(after).await;
+                Err(ProxyError::Failed("busy".into()))
+            });
+        }
         if self.stop_hangs.load(SeqCst) {
             return Box::pin(std::future::pending());
         }
@@ -184,7 +203,11 @@ impl ProxyProvider for Provider {
             return answer(Err(ProxyError::Failed("busy".into())));
         }
         let mut ran = false;
-        for c in self.live.lock().unwrap().iter_mut() {
+        let mut live = self.live.lock().unwrap();
+        for c in live
+            .iter_mut()
+            .filter(|c| (c.id, &*c.slug) == (req.id, slug))
+        {
             ran |= [&c.status, &c.tunnel_status]
                 .iter()
                 .any(|s| matches!(s.as_str(), "running" | "paused"));
@@ -1878,6 +1901,199 @@ async fn s43_a_row_of_changes_does_not_keep_the_cap_out() {
     assert!(cap_notice(&h).starts_with("Stopped"));
 }
 
+const HANGS: Duration = Duration::from_secs(3600);
+
+/// Proxies 1 to `n`, with a running copy each that reaches its cap in the next listing.
+async fn capped_copies(n: i64) -> Harness {
+    let h = deployed().await;
+    h.p.live.lock().unwrap()[0].traffic.rx = Some(900_000);
+    for id in 2..=n + 5 {
+        let mut v = values();
+        v.insert("host".into(), format!("other-{id}.net"));
+        assert_eq!(h.b.save_proxy(0, &v).await.unwrap().id, id);
+        if id <= n {
+            let mut live = h.p.live.lock().unwrap();
+            let mut copy = live[0].clone();
+            copy.id = id;
+            live.push(copy);
+        }
+    }
+    h.p.order.lock().unwrap().clear();
+    h
+}
+/// The ticker from second 1, and a deploy of the service on five more proxies at `at`. What
+/// the provider was asked for until second `end`, as "stop 1 sample 90".
+async fn passes_and_deploys(h: &Harness, n: i64, at: [u64; 5], end: u64) -> Vec<String> {
+    let began = tokio::time::Instant::now();
+    let ack = ["account_risk".to_owned()];
+    let deploy = |i: usize| {
+        let ack = &ack;
+        async move {
+            tokio::time::sleep(Duration::from_secs(at[i])).await;
+            // One that waited for too long is refused, which is not the subject.
+            let _ =
+                h.b.deploy_proxied_copy("sample", n + 1 + i as i64, ack)
+                    .await;
+        }
+    };
+    let cancel = CancellationToken::new();
+    tokio::join!(
+        async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            h.b.run_ticker(cancel.clone()).await
+        },
+        async {
+            tokio::time::sleep(Duration::from_secs(end)).await;
+            cancel.cancel();
+        },
+        deploy(0),
+        deploy(1),
+        deploy(2),
+        deploy(3),
+        deploy(4),
+    );
+    let order = h.p.order.lock().unwrap();
+    order
+        .iter()
+        .map(|(what, id, slug, at)| format!("{what} {id} {slug} {}", (*at - began).as_secs()))
+        .collect()
+}
+
+/// A turn of the app is long enough for the caps of several proxies that share a service,
+/// although changes of it wait one behind the other.
+#[tokio::test(start_paused = true)]
+async fn s43_all_caps_of_a_service_are_held_in_one_turn() {
+    for (takes, stops, next) in [(0, [90; 4], 90), (10, [90, 100, 110, 120], 130)] {
+        let h = capped_copies(4).await;
+        *h.p.deploy_takes.lock().unwrap() = Duration::from_secs(90);
+        *h.p.stop_takes.lock().unwrap() = Duration::from_secs(takes);
+        let order = passes_and_deploys(&h, 4, [0, 40, 130, 220, 9999], 700).await;
+        let mut want = vec!["deploy 5 sample 0".to_owned()];
+        want.extend(
+            (1..)
+                .zip(stops)
+                .map(|(id, at)| format!("stop {id} sample {at}")),
+        );
+        want.push(format!("deploy 6 sample {next}"));
+        assert_eq!(order[..6], want, "{takes}: {order:?}");
+        assert_eq!(order.iter().filter(|c| c.starts_with("stop")).count(), 4);
+    }
+}
+
+/// A proxy whose stop fails at once uses up no turn of the others.
+#[tokio::test(start_paused = true)]
+async fn s43_a_stop_that_fails_keeps_no_other_cap_out() {
+    let h = capped_copies(2).await;
+    *h.p.deploy_takes.lock().unwrap() = Duration::from_secs(90);
+    h.p.stop_fails
+        .lock()
+        .unwrap()
+        .insert((1, "sample"), Duration::ZERO);
+    let order = passes_and_deploys(&h, 2, [0, 40, 130, 220, 9999], 700).await;
+    let stop = order.iter().find(|c| c.starts_with("stop 2"));
+    assert_eq!(stop.unwrap(), "stop 2 sample 90", "{order:?}");
+}
+
+/// A proxy whose stop hangs has one turn, and the next one is for the others: also for one
+/// with a second copy that the passes do get to each time.
+#[tokio::test(start_paused = true)]
+async fn s43_a_stop_that_hangs_does_not_take_every_turn() {
+    for second in [false, true] {
+        let h = capped_copies(2).await;
+        *h.p.deploy_takes.lock().unwrap() = Duration::from_secs(20);
+        h.p.stop_fails.lock().unwrap().insert((1, "sample"), HANGS);
+        if second {
+            let mut live = h.p.live.lock().unwrap();
+            let mut copy = live[1].clone();
+            copy.slug = "other".into();
+            live.push(copy);
+            let mut fails = h.p.stop_fails.lock().unwrap();
+            fails.insert((2, "other"), Duration::ZERO);
+        }
+        let order = passes_and_deploys(&h, 2, [0, 10, 50, 100, 150], 900).await;
+        let sample = order.iter().filter(|c| c.contains("sample"));
+        let want = [
+            "deploy 3 sample 0",
+            "stop 1 sample 20",
+            "deploy 4 sample 140",
+            "stop 2 sample 160",
+        ];
+        assert_eq!(
+            sample.take(4).collect::<Vec<_>>(),
+            want,
+            "{second}: {order:?}"
+        );
+    }
+}
+
+/// Whoever waits gets the service within the time that a change waits at least, whatever
+/// the app begins on its own meanwhile, also when all of it takes as long as it may.
+#[tokio::test(start_paused = true)]
+async fn s43_the_app_ends_its_turn_before_a_wait_does() {
+    // The stop timeout, and what a change waits at least on top of it.
+    let room = 300 + 180;
+    for (what, at_least) in [("stops", 380), ("a start", 460), ("a look", 40)] {
+        let h = capped_copies(3).await;
+        let mut s = service();
+        s.docker.stop_timeout = 300;
+        h.b.catalog.set_custom(vec![s]);
+        let ack = ["account_risk".to_owned()];
+        if what == "a start" {
+            for c in h.p.live.lock().unwrap().iter_mut() {
+                c.traffic.rx = Some(1);
+            }
+            h.b.deploy_proxied_copy("sample", 2, &ack).await.unwrap();
+            for c in h.p.live.lock().unwrap().iter_mut() {
+                if c.id == 1 {
+                    c.traffic.rx = Some(900_000);
+                    continue;
+                }
+                (c.status, c.tunnel_status) = ("exited".into(), "exited".into());
+            }
+            h.p.start_hangs.store(true, SeqCst);
+            h.p.stop_fails
+                .lock()
+                .unwrap()
+                .insert((1, "sample"), Duration::from_secs(44));
+        } else {
+            let first = if what == "stops" {
+                HANGS
+            } else {
+                Duration::from_secs(40)
+            };
+            let mut fails = h.p.stop_fails.lock().unwrap();
+            fails.extend([
+                ((1, "sample"), first),
+                ((2, "sample"), HANGS),
+                ((3, "sample"), HANGS),
+            ]);
+        }
+        if what == "a look" {
+            *h.p.status_takes.lock().unwrap() = Duration::from_secs(59);
+            for c in h.p.live.lock().unwrap().iter_mut().skip(1) {
+                (c.status, c.tunnel_status) = ("paused".into(), "paused".into());
+            }
+        }
+        h.p.calls.lock().unwrap().clear();
+        let cancel = CancellationToken::new();
+        tokio::join!(h.b.run_ticker(cancel.clone()), async {
+            let stop = async {
+                while !h.p.calls().contains(&"stop".to_owned()) {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            };
+            let stop = tokio::time::timeout(Duration::from_secs(600), stop).await;
+            stop.expect(what);
+            let began = tokio::time::Instant::now();
+            let hold = h.b.hold("sample").await;
+            let took = began.elapsed().as_secs();
+            assert!(hold.is_ok() && took < room, "{what}: {took}");
+            assert!(took >= at_least, "{what}: {took}");
+            cancel.cancel();
+        });
+    }
+}
+
 /// Someone who waited and went away, or whose time ran out, keeps no pass from its turn.
 #[tokio::test(start_paused = true)]
 async fn s43_a_wait_that_ended_blocks_no_pass() {
@@ -1885,8 +2101,10 @@ async fn s43_a_wait_that_ended_blocks_no_pass() {
         let h = deployed().await;
         h.pair("exited", "exited");
         h.p.live.lock().unwrap()[0].app_starts = true;
-        // The app had it last, so it is the turn of the one who waits.
-        drop(h.b.try_hold("sample").unwrap());
+        // The app has used up its turn, so whoever waits is next.
+        let turn = h.b.try_hold(1, "sample", TURN).unwrap();
+        tokio::time::sleep(TURN).await;
+        drop(turn);
         let hold = h.b.slugs.try_lock("sample").unwrap();
         let waits = async {
             let stop = h.b.stop_proxied_copy("sample", 1);
@@ -1895,7 +2113,7 @@ async fn s43_a_wait_that_ended_blocks_no_pass() {
         let ((), stopped) = tokio::join!(
             async {
                 tokio::time::sleep(Duration::from_secs(1)).await;
-                assert!(h.b.try_hold("sample").is_none());
+                assert!(h.b.try_hold(1, "sample", TURN).is_none());
             },
             waits
         );
