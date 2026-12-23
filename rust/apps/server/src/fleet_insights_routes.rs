@@ -664,11 +664,13 @@ async fn get_fleet_economics(State(state): State<InsightsState>, headers: Header
 
     let rates_snap = state.rates.snapshot();
     let mut rates_usd = Map::new();
+    let mut fiat_currencies = Vec::new();
     for (code, &units_per_usd) in &rates_snap.fiat {
         if units_per_usd.is_finite() && units_per_usd > 0.0 {
             let usd_per_unit = 1.0 / units_per_usd;
             if usd_per_unit.is_finite() && usd_per_unit > 0.0 {
                 rates_usd.insert(code.clone(), json!(usd_per_unit));
+                fiat_currencies.push(code.clone());
             }
         }
     }
@@ -696,6 +698,7 @@ async fn get_fleet_economics(State(state): State<InsightsState>, headers: Header
         "deployments": deployment_rows,
         "services": services,
         "rates_usd": rates_usd,
+        "fiat_currencies": fiat_currencies,
         "earned": window.earned,
         "measured": window.measured,
         "covered_days": window.covered_days,

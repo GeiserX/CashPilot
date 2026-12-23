@@ -265,3 +265,25 @@ async fn currency_symbols_and_missing_rate_vs_missing_draw_match_3x() {
             .contains("an exchange rate for your tariff currency")
     );
 }
+
+#[tokio::test]
+async fn btc_tariff_break_even_answers_in_usd() {
+    let result = economics(json!({
+        "rates_usd": {"BTC": 60000.0},
+        "config": {
+            "power_currency": "BTC",
+            "power_price_per_kwh": "0.000003",
+            "worker_1_watts": "100"
+        },
+        "workers": [
+            {"id": 1, "name": "rig", "status": "online", "containers": [{"slug": "a"}]}
+        ],
+        "earned": {"a": 51.67}
+    }))
+    .await;
+    assert_eq!(result["tariff_currency"], "BTC");
+    assert_eq!(
+        result["machines"][0]["break_even_tariff"],
+        json!({"currency": "USD", "price_per_kwh": 0.7078})
+    );
+}

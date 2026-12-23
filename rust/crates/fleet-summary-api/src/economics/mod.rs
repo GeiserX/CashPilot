@@ -13,10 +13,17 @@ fn money(v: f64) -> f64 {
     round(v, 4)
 }
 
+const FRANKFURTER_CURRENCIES: &[&str] = &[
+    "AUD", "BRL", "CAD", "CHF", "CNY", "CZK", "DKK", "EUR", "GBP", "HKD", "HUF", "IDR", "ILS",
+    "INR", "ISK", "JPY", "KRW", "MXN", "MYR", "NOK", "NZD", "PHP", "PLN", "RON", "SEK", "SGD",
+    "THB", "TRY", "USD", "ZAR",
+];
+
 struct Tariff {
     currency: String,
     local: Option<f64>,
     rate: Option<f64>,
+    fiat_rate: Option<f64>,
     today: NaiveDate,
 }
 
@@ -43,7 +50,7 @@ impl Tariff {
         let Some(price) = usd.as_f64() else {
             return Value::Null;
         };
-        if let Some(rate) = self.rate {
+        if let Some(rate) = self.fiat_rate {
             json!({"currency":self.currency,"price_per_kwh":money(price/rate)})
         } else {
             json!({"currency":"USD","price_per_kwh":price})
@@ -90,6 +97,17 @@ impl Snapshot {
         }
     }
 
+    fn is_fiat(&self, cur: &str) -> bool {
+        if cur == "USD" {
+            return true;
+        }
+        if let Some(list) = self.raw["fiat_currencies"].as_array() {
+            list.iter().any(|c| c.as_str() == Some(cur))
+        } else {
+            FRANKFURTER_CURRENCIES.contains(&cur)
+        }
+    }
+
     fn tariff(&self) -> Tariff {
         let cfg = &self.raw["config"];
         let currency = tariff_currency(text(&cfg["power_currency"]));
@@ -108,10 +126,12 @@ impl Snapshot {
                 .date_naive()
         });
         let rate = self.usd_rate(&currency);
+        let fiat_rate = self.is_fiat(&currency).then_some(rate).flatten();
         Tariff {
             currency,
             local,
             rate,
+            fiat_rate,
             today,
         }
     }
