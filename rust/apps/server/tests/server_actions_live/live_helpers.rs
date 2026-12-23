@@ -1320,3 +1320,181 @@ async fn deploy_request_body_validation_matches_3x() {
         );
     }
 }
+
+#[tokio::test]
+async fn model_content_type_deploy_fields_large_422_and_utf8_match_3x() {
+    let env = setup_server();
+    let st_worker = worker(&env).await;
+
+    let send_ct = |path: &str, ct: Option<&str>, raw: Vec<u8>| {
+        let app = env.app.clone();
+        let cookie = env.owner_cookie.clone();
+        let path = path.to_owned();
+        let ct = ct.map(str::to_owned);
+        async move {
+            let mut req = Request::builder()
+                .method(Method::POST)
+                .uri(&path)
+                .header(header::HOST, "localhost:8080")
+                .header(header::ORIGIN, "http://localhost:8080")
+                .header(header::COOKIE, cookie);
+            if let Some(c) = ct {
+                req = req.header(header::CONTENT_TYPE, c);
+            }
+            let resp = app
+                .oneshot(req.body(Body::from(raw)).unwrap())
+                .await
+                .unwrap();
+            let status = resp.status();
+            let bytes = to_bytes(resp.into_body(), 2 * 1024 * 1024).await.unwrap();
+            let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+            (status, body)
+        }
+    };
+
+    // S1: Every worker_routes::model handler rejects non-JSON Content-Type with 422
+    // model_attributes_type and never calls the worker.
+    for path in [
+        "/api/deploy/honeygain?worker_id=1",
+        "/api/workers/1/command",
+        "/api/import/drafts/honeygain/deploy?worker_id=1",
+        "/api/deploy/honeygain/device-names/copies?worker_id=1",
+        "/api/proxies/1/copies",
+        "/api/proxies/1/copies/1/honeygain/start",
+        "/api/services/sia-hostd/wallet-seed/reveal",
+    ] {
+        for ct in [Some("text/plain"), None] {
+            st_worker.lock().unwrap().last_path = None;
+            let (st, body) = send_ct(path, ct, b"{}".to_vec()).await;
+            assert_eq!(
+                st,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "{path} ct={ct:?}: {body}"
+            );
+            assert_eq!(
+                body["detail"][0]["type"], "model_attributes_type",
+                "{path} ct={ct:?}: {body}"
+            );
+            assert_eq!(
+                body["detail"][0]["loc"],
+                json!(["body"]),
+                "{path} ct={ct:?}: {body}"
+            );
+            assert!(
+                st_worker.lock().unwrap().last_path.is_none(),
+                "{path} ct={ct:?} must never call the worker"
+            );
+        }
+    }
+
+    // Optional-body route with zero bytes and no Content-Type still passes validation.
+    let (st, body) = send_ct(
+        "/api/deploy/honeygain/device-names/copies?worker_id=1",
+        None,
+        Vec::new(),
+    )
+    .await;
+    assert_ne!(
+        st,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "empty optional body must pass validation: {body}"
+    );
+
+    // S2: device-names/copies uses full DEPLOY_FIELDS (strict replace_existing + all 12 fields in order).
+    let (st, body) = call(
+        &env,
+        Method::POST,
+        "/api/deploy/honeygain/device-names/copies?worker_id=1",
+        json!({"replace_existing": "yes"}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(
+        body,
+        json!({"detail":[{"type":"bool_type","loc":["body","replace_existing"],"msg":"Input should be a valid boolean"}]})
+    );
+
+    let (st, body) = call(
+        &env,
+        Method::POST,
+        "/api/deploy/honeygain/device-names/copies?worker_id=1",
+        json!({"instances": "abc", "env": null}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(
+        body,
+        json!({"detail":[
+            {"type":"dict_type","loc":["body","env"],"msg":"Input should be a valid dictionary"},
+            {"type":"int_parsing","loc":["body","instances"],"msg":"Input should be a valid integer, unable to parse string as an integer"}
+        ]})
+    );
+
+    // S3: Non-JSON invalid UTF-8 bytes return 422 model_attributes_type, never 500.
+    for path in [
+        "/api/deploy/honeygain?worker_id=1",
+        "/api/workers/1/command",
+    ] {
+        let (st, body) = send_ct(path, Some("text/plain"), vec![0xff, 0xfe]).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{path} utf8: {body}");
+        assert_eq!(
+            body,
+            json!({"detail":[{"type":"model_attributes_type","loc":["body"],"msg":"Input should be a valid dictionary or object to extract fields from"}]})
+        );
+    }
+
+    // S4: A rejected body larger than 1 MiB (~1.2 MB) still returns the sanitized 422 JSON body.
+    let big = format!(r#"{{"env":"{}"}}"#, "x".repeat(1_200_000));
+    let (st, body) = send_ct(
+        "/api/deploy/honeygain?worker_id=1",
+        Some("application/json"),
+        big.into_bytes(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "large 422: {body}");
+    assert_eq!(
+        body,
+        json!({"detail":[{"type":"dict_type","loc":["body","env"],"msg":"Input should be a valid dictionary"}]})
+    );
+
+    // S6: Remaining routes collect path/query + body errors together.
+    let (st, body) = call(
+        &env,
+        Method::POST,
+        "/api/proxies/x/test?worker_id=y",
+        Value::Null,
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["detail"].as_array().unwrap().len(), 2, "{body}");
+
+    let (st, body) = call(
+        &env,
+        Method::POST,
+        "/api/proxies/x/copies/y/honeygain/start",
+        json!({"expected_containers": 1}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["detail"].as_array().unwrap().len(), 3, "{body}");
+
+    let (st, body) = call(
+        &env,
+        Method::POST,
+        "/api/deploy/honeygain/device-names/copies?worker_id=abc",
+        json!({"env": null}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["detail"].as_array().unwrap().len(), 2, "{body}");
+
+    let (st, body) = call(
+        &env,
+        Method::POST,
+        "/api/import/drafts/honeygain/deploy?worker_id=abc",
+        json!({"step_up_password": 12}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["detail"].as_array().unwrap().len(), 2, "{body}");
+}
