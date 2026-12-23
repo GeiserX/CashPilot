@@ -13,7 +13,8 @@ python3 packaging/desktop/macos/check.py target/release/cashpilot-desktop
 The default architecture is the runner's. Pass `--arch arm64` or
 `--arch x86_64` to check the expected matrix entry against the runner too.
 The input may also be the Tauri CLI executable named `CashPilot Desktop`.
-Supply a regular executable file. The check never launches it.
+Supply a regular executable file. The check never launches it. Pass
+`--out DIR` to keep the checked ZIP in an existing folder.
 
 | Native runner | Required Mach-O slice | Temporary ZIP |
 | --- | --- | --- |
@@ -40,14 +41,16 @@ The ZIP contains one `cashpilot-desktop.app` with these paths under `Contents`.
 The check unpacks the ZIP with `ditto`, checks the exact directory tree,
 compares every file byte for byte and verifies the executable bit. A private
 directory under `RUNNER_TEMP` holds the bundle, archive and restored copy.
-They are removed on completion or handled failure. The check leaves Tauri
-bundling disabled. It never registers, installs, signs or uploads an app.
+They are removed on completion or handled failure. The check registers the
+restored copy with Launch Services and requires the name macOS then shows to
+be `CashPilotClub Desktop`. It leaves Tauri bundling disabled and never
+installs, signs or uploads an app.
 Any linker-generated ad hoc signature on the input is preserved.
 
 ## Before shipping
 
 A separate release job must stamp the release version in the binary and
-plist, verify the name macOS actually displays, and sign the complete app
+plist, and sign the complete app
 with Developer ID Application, hardened runtime and a secure timestamp.
 Require strict signature verification and accepted Apple notarization.
 Staple and validate the ticket, check Gatekeeper acceptance, then create

@@ -355,6 +355,27 @@ pub fn deployment_slugs(conn: &Connection) -> rusqlite::Result<Vec<String>> {
     rows.collect()
 }
 
+/// List deployment slugs leniently, skipping any row whose `slug` fails to scan
+/// (logging the error) rather than aborting the list.
+pub fn list_deployment_slugs_lenient(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+    let mut stmt = conn.prepare("SELECT slug FROM deployments ORDER BY slug")?;
+    let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+    let mut out = Vec::new();
+    for row in rows {
+        match row {
+            Ok(slug) => out.push(slug),
+            Err(
+                err @ (rusqlite::Error::FromSqlConversionFailure(..)
+                | rusqlite::Error::InvalidColumnType(..)),
+            ) => {
+                eprintln!("store: skip unreadable deployment row: {err}");
+            }
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(out)
+}
+
 /// Go `RemovedSlugs` (`removed.go:67-82`), strict.
 pub fn removed_slugs(conn: &Connection) -> rusqlite::Result<std::collections::BTreeSet<String>> {
     let mut stmt = conn.prepare("SELECT slug FROM removed_services")?;
