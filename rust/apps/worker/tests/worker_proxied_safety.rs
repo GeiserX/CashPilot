@@ -126,6 +126,7 @@ impl FakeDocker {
             "Image": c.image,
             "State": c.status,
             "Labels": c.labels,
+            "HostConfig": c.host_config,
         })
     }
 }
@@ -1452,6 +1453,11 @@ async fn routed_deploy_refuses_same_service_through_second_proxy() {
     )
     .await;
     assert_eq!(st2, StatusCode::CONFLICT, "{b2}");
+    let detail2 = b2.get("detail").and_then(Value::as_str).unwrap_or("");
+    assert!(
+        detail2.contains("another proxy") || detail2.contains("cashpilot-honeygain-p7"),
+        "expected second-proxy refusal (not direct-copy refusal), got: {b2}"
+    );
 }
 
 #[tokio::test]
@@ -1495,7 +1501,10 @@ async fn routed_deploy_refuses_when_direct_copy_already_runs() {
 #[tokio::test]
 async fn wireguard_config_without_full_tunnel_allowed_ips_is_refused() {
     let h = make_harness(FakeDocker::default()).await;
-    let partial_wg = "[Interface]\nPrivateKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\nAddress = 10.64.0.2/32\nDNS = 1.1.1.1\n\n[Peer]\nPublicKey = BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA=\nEndpoint = 8.8.8.8:51820\nAllowedIPs = 10.0.0.0/8\n";
+    let pub_key = format!("{}A=", "B".repeat(42));
+    let partial_wg = format!(
+        "[Interface]\nPrivateKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\nAddress = 10.64.0.2/32\nDNS = 1.1.1.1\n\n[Peer]\nPublicKey = {pub_key}\nEndpoint = 8.8.8.8:51820\nAllowedIPs = 10.0.0.0/8\n"
+    );
     let (st, b) = send(
         &h.app,
         Method::POST,
@@ -1508,4 +1517,9 @@ async fn wireguard_config_without_full_tunnel_allowed_ips_is_refused() {
     )
     .await;
     assert_eq!(st, StatusCode::BAD_REQUEST, "{b}");
+    let detail = b.get("detail").and_then(Value::as_str).unwrap_or("");
+    assert!(
+        detail.contains("AllowedIPs") || detail.contains("0.0.0.0/0"),
+        "expected AllowedIPs full-tunnel refusal, got: {b}"
+    );
 }

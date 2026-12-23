@@ -1075,7 +1075,7 @@ async fn client_disconnect_does_not_abort_deploy_and_two_requests_serialize() {
         "expected_container": "none"
     });
 
-    // Drop the request future immediately after spawning (simulating client disconnect).
+    // Drop the request future once the deploy has entered Docker, simulating client disconnect.
     let r_clone = router.clone();
     let p_clone = payload.clone();
     let fut = tokio::spawn(async move {
@@ -1088,17 +1088,32 @@ async fn client_disconnect_does_not_abort_deploy_and_two_requests_serialize() {
         )
         .await;
     });
-    tokio::time::sleep(Duration::from_millis(25)).await;
+    let enter_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while tokio::time::Instant::now() < enter_deadline {
+        if !docker.lock().unwrap().containers.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     fut.abort();
-    // Wait for detached task to finish.
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert!(
-        docker
+    // Poll with a bounded deadline for the detached task to finish creating the earner.
+    let finish_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let mut created = false;
+    while tokio::time::Instant::now() < finish_deadline {
+        if docker
             .lock()
             .unwrap()
             .containers
             .values()
-            .any(|c| c.name == "cashpilot-earnapp-p5"),
+            .any(|c| c.name == "cashpilot-earnapp-p5")
+        {
+            created = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+    assert!(
+        created,
         "detached deploy must finish even after client disconnect"
     );
 }

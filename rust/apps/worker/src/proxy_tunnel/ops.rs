@@ -444,6 +444,7 @@ pub async fn deploy_routed(
                 route_release_restore(&state.data_dir, slug, before);
                 return Err(err);
             }
+            let secrets = redact::proxy_secret_values(proxy);
             let left: Vec<String> = match routed_copies(state, slug, Some(proxy_id)).await {
                 Ok(list) => list
                     .into_iter()
@@ -451,7 +452,7 @@ pub async fn deploy_routed(
                     .map(|(_, n)| n)
                     .collect(),
                 Err(look) => {
-                    let short: String = redact::redact(&look.to_string(), &[])
+                    let short: String = redact::redact(&look.to_string(), &secrets)
                         .chars()
                         .take(120)
                         .collect();
@@ -462,6 +463,7 @@ pub async fn deploy_routed(
                 route_release_restore(&state.data_dir, slug, before);
                 Err(err)
             } else {
+                let detail_msg = redact::redact(&err.message(), &secrets);
                 Err(ProxyError::Tunnel {
                     status: StatusCode::CONFLICT,
                     message: json!({
@@ -469,7 +471,7 @@ pub async fn deploy_routed(
                         "message": t(
                             "worker.stays_routed_through_proxy_worker",
                             json!({
-                                "detail": err.message(),
+                                "detail": detail_msg,
                                 "slug": slug,
                                 "proxy_id": proxy_id,
                                 "left": left.join(", "),
@@ -1675,25 +1677,40 @@ pub async fn start(
         expected_container
     };
 
-    for suffix in [STAGED_SUFFIX, MOVING_SUFFIX] {
-        let half = format!("{name}{suffix}");
-        if get_container(state, &half)
-            .await
-            .map_err(ProxyError::Docker)?
-            .is_some()
-        {
-            return Err(ProxyError::RecoveryConflict {
-                message: t(
-                    "err.proxy_tunnel.recovery_skipped_container_still_holds_2",
-                    json!({"name": name, "value": half}),
-                ),
-            });
-        }
-    }
-
     let earner = get_container(state, &name)
         .await
         .map_err(ProxyError::Docker)?;
+    let has_staged = get_container(state, &format!("{name}{STAGED_SUFFIX}"))
+        .await
+        .map_err(ProxyError::Docker)?
+        .is_some();
+    if has_staged {
+        return Err(ProxyError::RecoveryConflict {
+            message: t(
+                "err.proxy_tunnel.recovery_skipped_container_still_holds_2",
+                json!({"name": name, "value": format!("{name}{STAGED_SUFFIX}")}),
+            ),
+        });
+    }
+    let move_aside = get_container(state, &format!("{name}{MOVING_SUFFIX}"))
+        .await
+        .map_err(ProxyError::Docker)?;
+    let mut move_phase: Option<String> = if let Some(ref aside) = move_aside {
+        let phase =
+            super::recovery::committed_move(state, &name, earner.as_ref(), aside, false);
+        if phase.is_none() || (unless_tripped && phase.as_deref() != Some("committed")) {
+            return Err(ProxyError::RecoveryConflict {
+                message: t(
+                    "err.proxy_tunnel.recovery_skipped_container_still_holds_2",
+                    json!({"name": name, "value": format!("{name}{MOVING_SUFFIX}")}),
+                ),
+            });
+        }
+        phase
+    } else {
+        None
+    };
+
     require_deploy_target(effective_expected, earner.as_ref())?;
     if let Some(ref e) = earner {
         let aside = get_container(state, &format!("{name}{REPLACED_SUFFIX}"))
@@ -1749,6 +1766,29 @@ pub async fn start(
     } else {
         Some(name.as_str())
     };
+    let obsolete = tunnel
+        .as_ref()
+        .is_some_and(super::tunnel_mgr::replaced_before_use);
+    let missing_destination = proxy.is_some()
+        && tunnel
+            .as_ref()
+            .is_none_or(|t| tunnel_id_of(&earner) != id_of(t));
+    if move_phase.as_deref() == Some("committed")
+        && (obsolete || missing_destination)
+        && let Some(ref aside) = move_aside
+    {
+        let retired_move = {
+            let _swap = state.proxied.swap_lock.lock().await;
+            super::recovery::retire_committed_move_original(state, &name, aside).await
+        };
+        if !retired_move {
+            return Err(ProxyError::tunnel(t(
+                "err.proxy_tunnel.not_started_not_tunnel_proved",
+                json!({"name": name}),
+            )));
+        }
+        move_phase = None;
+    }
     let target = match expected_containers {
         None => {
             let saved = expected_container.map(str::to_owned).unwrap_or_else(|| {
@@ -1887,64 +1927,143 @@ pub async fn start(
                 json!({"name": name}),
             )));
         };
-        if super::tunnel_mgr::replaced_before_use(&tunnel) {
-            return Err(ProxyError::tunnel(t(
-                "err.proxy_tunnel.replaced_once_runs_worker_s",
-                json!({"name": name_of(&tunnel), "final": shared_tunnel_name(proxy_id, own_key(Some(&tunnel)))}),
-            )));
-        }
         let tid = id_of(&tunnel).to_owned();
         let mut cur_tunnel = get_container(state, &tid)
             .await
             .map_err(ProxyError::Docker)?
             .unwrap_or(tunnel);
-        if status_of(&cur_tunnel) == "running"
-            && gate::is_isolated(Some(&cur_tunnel))
-            && !gate::gate_running(state, &cur_tunnel)
+        let final_name = shared_tunnel_name(proxy_id, own_key(Some(&cur_tunnel)));
+        let needs_replace = is_shared(Some(&cur_tunnel), None)
+            && (super::tunnel_mgr::replaced_before_use(&cur_tunnel)
+                || name_of(&cur_tunnel)
+                    == super::tunnel_mgr::replacement_backup_name(&final_name, &cur_tunnel)
+                || markers::promotion_pending(&state.data_dir, &final_name));
+        if needs_replace {
+            let pull_deadline =
+                Instant::now() + Duration::from_secs(super::REPLACE_PULL_SECONDS);
+            let (replaced_tunnel, info) = super::status::replace_restarting(
+                state,
+                &cur_tunnel,
+                Some(pull_deadline),
+                Some(&target),
+                chosen,
+            )
+            .await?;
+            let Some(refreshed) = get_container(state, &name)
                 .await
                 .map_err(ProxyError::Docker)?
-        {
-            let _ = state
-                .docker
-                .stop_container(&tid, Some(SIDECAR_STOP_SECONDS))
-                .await;
-            cur_tunnel = get_container(state, &tid)
-                .await
-                .map_err(ProxyError::Docker)?
-                .unwrap_or(cur_tunnel);
-            if status_of(&cur_tunnel) == "running" {
+            else {
                 return Err(ProxyError::tunnel(t(
-                    "err.proxy_tunnel.docker_did_not_stop_gate_down",
-                    json!({"name": name_of(&cur_tunnel)}),
+                    "err.proxy_tunnel.disappeared_while_tunnel_replaced",
+                    json!({"name": name}),
+                )));
+            };
+            if unless_tripped && tunnel_id_of(&refreshed) != id_of(&replaced_tunnel) {
+                let src = super::move_engine::source_tunnel(state, &refreshed, proxy_id)
+                    .await
+                    .map_err(ProxyError::Docker)?;
+                let trip = markers::tripped_copies(&state.proxied, &state.data_dir)
+                    .map(|s| s.contains(&name))
+                    .unwrap_or(true)
+                    || match src.as_ref() {
+                        Some(s) => tripped(state, Some(s)).await.unwrap_or(true),
+                        None => false,
+                    };
+                if trip {
+                    return Err(ProxyError::TunnelTripped {
+                        message: format!("{name}: {}", t("fleet.copy.tripped", json!({}))),
+                    });
+                }
+                {
+                    let _swap = state.proxied.swap_lock.lock().await;
+                    super::move_engine::move_copy_checked(
+                        state,
+                        &refreshed,
+                        src.as_ref(),
+                        &replaced_tunnel,
+                        Some(&target),
+                        None,
+                    )
+                    .await?;
+                    if let Some(ref s) = src {
+                        let _ = super::move_engine::remove_original(
+                            state,
+                            s,
+                            &replaced_tunnel,
+                            None,
+                            "",
+                            None,
+                            false,
+                        )
+                        .await;
+                    }
+                }
+            }
+            let Some(final_earner) = get_container(state, &name)
+                .await
+                .map_err(ProxyError::Docker)?
+            else {
+                return Err(ProxyError::tunnel(t(
+                    "err.proxy_tunnel.disappeared_while_tunnel_replaced",
+                    json!({"name": name}),
+                )));
+            };
+            if tunnel_id_of(&final_earner) != id_of(&replaced_tunnel) {
+                return Err(ProxyError::tunnel(t(
+                    "err.proxy_tunnel.not_started_not_tunnel_proved",
+                    json!({"name": name}),
                 )));
             }
-        }
-        if status_of(&cur_tunnel) != "running" {
-            super::watchdog::hold_others_if_tripped(state, Some(&cur_tunnel), chosen).await?;
-            refresh_proxy_ip(state, &cur_tunnel)
-                .await
-                .map_err(|e| e.redact_with(&secrets))?;
-            gate::gate_up(state, &cur_tunnel, false, None, None)
-                .await
-                .map_err(|e| e.redact_with(&secrets))?;
-            if let Err(err) = state.docker.start_container(&tid).await {
-                if let Ok(Some(t)) = get_container(state, &tid).await
-                    && !is_live(&t)
-                {
-                    let _ = gate::stop_gate(state, &t, false).await;
+            (replaced_tunnel, info)
+        } else {
+            if status_of(&cur_tunnel) == "running"
+                && gate::is_isolated(Some(&cur_tunnel))
+                && !gate::gate_running(state, &cur_tunnel)
+                    .await
+                    .map_err(ProxyError::Docker)?
+            {
+                let _ = state
+                    .docker
+                    .stop_container(&tid, Some(SIDECAR_STOP_SECONDS))
+                    .await;
+                cur_tunnel = get_container(state, &tid)
+                    .await
+                    .map_err(ProxyError::Docker)?
+                    .unwrap_or(cur_tunnel);
+                if status_of(&cur_tunnel) == "running" {
+                    return Err(ProxyError::tunnel(t(
+                        "err.proxy_tunnel.docker_did_not_stop_gate_down",
+                        json!({"name": name_of(&cur_tunnel)}),
+                    )));
                 }
-                return Err(ProxyError::Docker(err).redact_with(&secrets));
             }
-            crate::lan_fence::tunnel_started(state).await;
+            if status_of(&cur_tunnel) != "running" {
+                super::watchdog::hold_others_if_tripped(state, Some(&cur_tunnel), chosen).await?;
+                refresh_proxy_ip(state, &cur_tunnel)
+                    .await
+                    .map_err(|e| e.redact_with(&secrets))?;
+                gate::gate_up(state, &cur_tunnel, false, None, None)
+                    .await
+                    .map_err(|e| e.redact_with(&secrets))?;
+                if let Err(err) = state.docker.start_container(&tid).await {
+                    if let Ok(Some(t)) = get_container(state, &tid).await
+                        && !is_live(&t)
+                    {
+                        let _ = gate::stop_gate(state, &t, false).await;
+                    }
+                    return Err(ProxyError::Docker(err).redact_with(&secrets));
+                }
+                crate::lan_fence::tunnel_started(state).await;
+            }
+            let info = match ready_with_gate(state, &cur_tunnel).await {
+                Ok(info) => info,
+                Err(err) => {
+                    stop_if_unwanted(state, &cur_tunnel).await;
+                    return Err(err.redact_with(&secrets));
+                }
+            };
+            (cur_tunnel, info)
         }
-        let info = match ready_with_gate(state, &cur_tunnel).await {
-            Ok(info) => info,
-            Err(err) => {
-                stop_if_unwanted(state, &cur_tunnel).await;
-                return Err(err.redact_with(&secrets));
-            }
-        };
-        (cur_tunnel, info)
     };
 
     let tid = id_of(&cur_tunnel).to_owned();
@@ -1953,12 +2072,70 @@ pub async fn start(
         .map_err(ProxyError::Docker)?
         .unwrap_or(earner);
 
+    // Resume an interrupted committed/clone_unverified move instead of refusing.
+    if let Some(ref phase) = move_phase
+        && let Some(ref aside) = move_aside
+    {
+        if unless_tripped {
+            let trip = tripped(state, Some(&cur_tunnel)).await.unwrap_or(true)
+                || markers::tripped_copies(&state.proxied, &state.data_dir)
+                    .map(|s| s.contains(&name))
+                    .unwrap_or(true);
+            if trip {
+                stop_if_unwanted(state, &cur_tunnel).await;
+                return Err(ProxyError::TunnelTripped {
+                    message: format!("{name}: {}", t("fleet.copy.tripped", json!({}))),
+                });
+            }
+        }
+        let need_start = status_of(&cur_earner) != "running"
+            || super::move_engine::earner_action(&cur_earner, &cur_tunnel, true)
+                == Some("restart");
+        if need_start
+            && let Err(err) = started_or_raise(
+                state,
+                &cur_earner,
+                &cur_tunnel,
+                slug,
+                status_of(&cur_earner) == "running",
+            )
+            .await
+        {
+            stop_if_unwanted(state, &cur_tunnel).await;
+            return Err(err);
+        }
+        let ids = (name.as_str(), id_of(aside), id_of(&cur_earner));
+        if let Err(err) = super::move_engine::finish_copy_move(
+            state,
+            aside,
+            &cur_earner,
+            ids,
+            "",
+            Some(name.as_str()),
+            phase == "committed",
+        )
+        .await
+        {
+            stop_if_unwanted(state, &cur_tunnel).await;
+            return Err(ProxyError::tunnel(format!("{err:?}")));
+        }
+        if !unless_tripped {
+            state
+                .proxied
+                .pending_gate_stops
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&tid);
+        }
+        return Ok(started_reply(exit_info, &name, None));
+    }
+
     // If the earner still points at a different tunnel (e.g. legacy or retired or gone), move it in.
     if tunnel_id_of(&cur_earner) != tid {
         let src = super::move_engine::source_tunnel(state, &cur_earner, proxy_id)
             .await
             .map_err(ProxyError::Docker)?;
-        {
+        let move_res = {
             let _swap = state.proxied.swap_lock.lock().await;
             super::move_engine::move_copy_checked(
                 state,
@@ -1968,7 +2145,11 @@ pub async fn start(
                 Some(&target),
                 chosen,
             )
-            .await?;
+            .await
+        };
+        if let Err(err) = move_res {
+            stop_if_unwanted(state, &cur_tunnel).await;
+            return Err(err);
         }
         if let Some(ref s) = src {
             let _ = super::tunnel_mgr::drop_if_empty(state, Some(s)).await;

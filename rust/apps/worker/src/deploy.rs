@@ -3091,7 +3091,7 @@ async fn deploy_raw_with_opts(
     let mut kept_mounts: Vec<Value> = Vec::new();
     let mut replaced_identity_digest: Option<String> = None;
     let mut already_signals: Option<BTreeSet<String>> = Some(BTreeSet::new());
-    let wallet_result: Option<Value>;
+    let mut wallet_result: Option<Value> = None;
 
     if let Some(old_c) = old {
         let old_slug = guards::label(&old_c, LABEL_SERVICE);
@@ -3140,17 +3140,19 @@ async fn deploy_raw_with_opts(
         refuse_outside_proxy_roots(state, &name, &volumes)?;
 
         ensure_volumes(state, &volumes).await?;
-        wallet_result = wallet_seed::prepare(
-            &state.docker,
-            guards::service_data(state, slug),
-            &name,
-            &spec.image,
-            &mut env,
-            &volumes,
-            spec.wallet_seed.as_ref(),
-        )
-        .await
-        .map_err(DeployError::Wallet)?;
+        if !joined {
+            wallet_result = wallet_seed::prepare(
+                &state.docker,
+                guards::service_data(state, slug),
+                &name,
+                &spec.image,
+                &mut env,
+                &volumes,
+                spec.wallet_seed.as_ref(),
+            )
+            .await
+            .map_err(DeployError::Wallet)?;
+        }
 
         replaced_running = guards::status_of(&old_c) == "running";
         if gated {
@@ -3358,17 +3360,19 @@ async fn deploy_raw_with_opts(
             Err(err) => return Err(DeployError::Docker(err)),
         }
         ensure_volumes(state, &volumes).await?;
-        wallet_result = wallet_seed::prepare(
-            &state.docker,
-            guards::service_data(state, slug),
-            &name,
-            &spec.image,
-            &mut env,
-            &volumes,
-            spec.wallet_seed.as_ref(),
-        )
-        .await
-        .map_err(DeployError::Wallet)?;
+        if !joined {
+            wallet_result = wallet_seed::prepare(
+                &state.docker,
+                guards::service_data(state, slug),
+                &name,
+                &spec.image,
+                &mut env,
+                &volumes,
+                spec.wallet_seed.as_ref(),
+            )
+            .await
+            .map_err(DeployError::Wallet)?;
+        }
     }
 
     // Build labels (caller can never override managed/service or inject proxy/role).

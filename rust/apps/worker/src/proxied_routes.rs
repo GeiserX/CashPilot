@@ -184,9 +184,13 @@ fn map_proxy_error_response(
             status: StatusCode::CONFLICT,
             message,
         } => {
-            if let Ok(parsed) = serde_json::from_str::<Value>(&message)
+            if let Ok(mut parsed) = serde_json::from_str::<Value>(&message)
                 && parsed.get("error").and_then(Value::as_str) == Some("routed_copy_may_exist")
             {
+                if let Some(msg) = parsed.get("message").and_then(Value::as_str) {
+                    let redacted = redact::redact(msg, secrets);
+                    parsed["message"] = Value::String(redacted);
+                }
                 return detail(StatusCode::CONFLICT, parsed);
             }
             detail(StatusCode::CONFLICT, redact::redact(&message, secrets))
