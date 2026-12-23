@@ -13,10 +13,26 @@ use cashpilot_desktop_native::i18n::ts;
 use cashpilot_desktop_services::lifecycle::record_runtime_event;
 use std::{
     collections::{BTreeMap, BTreeSet},
+    future::poll_fn,
+    sync::Mutex,
+    task::Poll,
     time::Duration,
 };
 use tokio_util::sync::CancellationToken;
 
+/// Run them side by side, in this task: whoever drops it drops them all.
+async fn together(all: impl Iterator<Item = impl Future<Output = ()>>) {
+    let mut all = all.map(Box::pin).collect::<Vec<_>>();
+    poll_fn(|cx| {
+        all.retain_mut(|f| f.as_mut().poll(cx).is_pending());
+        if all.is_empty() {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    })
+    .await
+}
 fn running(s: &str) -> bool {
     matches!(s, "running" | "restarting")
 }
@@ -236,7 +252,7 @@ impl ProxyBindings {
     }
 
     /// See to it that a copy of a capped proxy is stopped. `live` is whether the listing had
-    /// it running.
+    /// it running. One that was started since is as good as that.
     async fn stop_capped(
         &self,
         p: &dyn ProxyProvider,
@@ -245,7 +261,8 @@ impl ProxyBindings {
         slug: &str,
         mut live: bool,
     ) {
-        let turn = if live { TURN } else { TURN_TO_LOOK };
+        let runs = live || self.is_started(id, slug);
+        let turn = if runs { TURN } else { TURN_TO_LOOK };
         let Some((h, _guard)) = self.try_to(Try::Stop, id, slug, turn) else {
             self.stop_ended(
                 id,
@@ -254,6 +271,7 @@ impl ProxyBindings {
             );
             return;
         };
+        live |= self.is_started(id, slug);
         if !live {
             // Nothing of the app can start it while its slug is held.
             let now = match self.status(p, false).await {
@@ -418,7 +436,7 @@ impl ProxyBindings {
         let today = Date::from_unix(now);
         // First the whole listing is counted, without waiting for anything. Then the caps
         // are held, and only then comes what can start a copy, which can take minutes.
-        let (mut capped, mut stops, mut others) = (vec![], vec![], vec![]);
+        let (mut capped, mut stops, mut others) = (BTreeMap::new(), vec![], vec![]);
         for id in ids {
             let mine = status.iter().filter(|x| x.id == id).collect::<Vec<_>>();
             let Ok((d, next, crossed, reset)) = self.write(|db| {
@@ -484,36 +502,58 @@ impl ProxyBindings {
                     .any(|x| x.slug == slug && (running(&x.status) || running(&x.tunnel_status)));
                 stops.push((id, slug, live));
             }
-            capped.push((id, d, next));
+            capped.insert(id, (d, next));
         }
-        // One that runs uses its proxy, so it waits for no look at one that is down. One
-        // that was started during the listing is looked at, but as early.
-        let started = self.started.lock().unwrap().clone();
-        stops.sort_by_key(|(id, slug, live)| {
-            let runs = *live || started.contains(&(*id, slug.clone()));
-            (!runs, self.tried(Try::Stop, *id, slug))
-        });
-        let mut stops = stops.into_iter();
-        loop {
-            // Told once nothing of the proxy is left to stop.
-            let left = |id| stops.as_slice().iter().any(|s| s.0 == id);
-            for (id, d, next) in capped.extract_if(.., |c| !left(c.0)) {
-                let untold = self.untold.lock().unwrap().remove(&id);
-                if untold && !self.lifted(id) {
-                    // As it is now: it can have been edited during the stops.
-                    let (d, s) = self.read(|db| db.load(id)).unwrap_or((d, next));
-                    self.app.emit_notice("proxy-cap", &self.message(id, &d, &s))
+        let left = Mutex::new(stops.iter().map(|s| s.0).collect::<Vec<_>>());
+        // Told once nothing of the proxy is left to stop.
+        let tell = |id: i64| {
+            if left.lock().unwrap().contains(&id) || !self.untold.lock().unwrap().remove(&id) {
+                return;
+            }
+            // As it is now: it can have been edited during the stops.
+            let now = self.read(|db| db.load(id)).ok();
+            if let Some((d, s)) = now.as_ref().or(capped.get(&id))
+                && !self.lifted(id)
+            {
+                self.app.emit_notice("proxy-cap", &self.message(id, d, s))
+            }
+        };
+        capped.keys().for_each(|id| tell(*id));
+        let stop = async |id: i64, slug: &str, live: bool| {
+            if !self.lifted(id) {
+                self.stop_capped(p, id, &capped[&id].0, slug, live).await;
+            }
+            {
+                let mut left = left.lock().unwrap();
+                let at = left.iter().position(|x| *x == id);
+                at.map(|at| left.swap_remove(at));
+            }
+            tell(id)
+        };
+        stops.sort_by_key(|(id, slug, _)| self.tried(Try::Stop, *id, slug));
+        // Those that run use their proxies, so no service waits for another one. Within a
+        // service they take turns.
+        let (runs, looks) = stops
+            .into_iter()
+            .partition::<Vec<_>, _>(|(id, slug, live)| *live || self.is_started(*id, slug));
+        let looks = Mutex::new(looks);
+        let mut lanes = BTreeMap::<_, Vec<_>>::new();
+        for (id, slug, live) in runs {
+            lanes.entry(slug).or_default().push((id, live))
+        }
+        together(lanes.iter().map(async |(slug, ids)| {
+            for (id, live) in ids {
+                if *live || self.is_started(*id, slug) {
+                    stop(*id, slug, *live).await
+                } else {
+                    // Its owner stopped it meanwhile.
+                    looks.lock().unwrap().push((*id, slug.clone(), false))
                 }
             }
-            let Some((id, slug, live)) = stops.next() else {
-                break;
-            };
-            if self.lifted(id) {
-                continue;
-            }
-            if let Some((_, d, _)) = capped.iter().find(|c| c.0 == id) {
-                self.stop_capped(p, id, d, &slug, live).await;
-            }
+        }))
+        .await;
+        for (id, slug, live) in looks.into_inner().unwrap() {
+            stop(id, &slug, live).await
         }
         // Each looks again first, and that can take a minute. A cap stop takes no trip away.
         if status.iter().any(|c| c.tripped) {

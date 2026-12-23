@@ -154,6 +154,7 @@ pub trait ProxyProvider: Send + Sync {
     fn deploy<'a>(&'a self, req: Deploy<'a>) -> Operation<'a, (ProxyTestResult, String)>;
     /// The ID of the tunnel that was started.
     fn start<'a>(&'a self, req: Start<'a>) -> Operation<'a, String>;
+    /// Whether it ran. Asked for several services at once, and none may wait for another.
     fn stop<'a>(&'a self, copy: Copy<'a>) -> Operation<'a, bool>;
     fn remove<'a>(&'a self, copy: Copy<'a>) -> Operation<'a, ()>;
     /// With counters for the minute pass, without for the under-lock recheck.
@@ -169,7 +170,7 @@ pub struct ProxyBindings {
     /// When the passes last got to a copy to stop or to start it, by proxy and slug.
     pub(crate) tries: Mutex<BTreeMap<(Try, i64, String), tokio::time::Instant>>,
     /// The copies that were started since the last pass asked for its listing, which can
-    /// still show them as down.
+    /// still show them as down, and that nobody stopped again. Changed under the service.
     pub(crate) started: Mutex<BTreeSet<(i64, String)>>,
     pub(crate) provider: Option<Arc<dyn ProxyProvider>>,
     /// The last listing, with what was known of each tunnel when it was asked for.
@@ -416,6 +417,12 @@ impl ProxyBindings {
     }
     pub(crate) fn has_started(&self, id: i64, slug: &str) {
         self.started.lock().unwrap().insert((id, slug.into()));
+    }
+    pub(crate) fn is_started(&self, id: i64, slug: &str) -> bool {
+        self.started.lock().unwrap().contains(&(id, slug.into()))
+    }
+    fn not_started(&self, id: i64, slug: &str) {
+        self.started.lock().unwrap().remove(&(id, slug.into()));
     }
     /// Forget when the passes got to copies that are gone.
     pub(crate) fn keep_tries(&self, there: impl Fn(i64, &str) -> bool) {
@@ -878,6 +885,7 @@ impl ProxyBindings {
             self.stop(p, self.copy(&h, id))
                 .await
                 .map_err(|e| self.mask_error(id, &e))?;
+            self.not_started(id, slug);
             self.event(&h, id, "proxied_stopped");
         }
         self.refresh().await;
@@ -953,6 +961,7 @@ impl ProxyBindings {
             answered(stop_limit(&copy), p.remove(copy))
                 .await
                 .map_err(|e| self.mask_error(id, &e))?;
+            self.not_started(id, slug);
             self.owed.lock().unwrap().remove(&(id, slug.to_owned()));
             self.event(&h, id, "proxied_removed");
             self.mark(&h, id, Mark::Remove)?;

@@ -166,7 +166,7 @@ impl ProxyProvider for Provider {
         }
     }
     fn start<'a>(&'a self, req: Start<'a>) -> Operation<'a, String> {
-        req.copy.held.verify("sample").unwrap();
+        assert!(["sample", "zeta"].contains(&req.copy.held.slug()));
         assert_eq!(req.own_ip, "203.0.113.9");
         self.note(if req.unless_tripped { "auto" } else { "start" });
         if req.unless_tripped {
@@ -229,7 +229,7 @@ impl ProxyProvider for Provider {
         })
     }
     fn remove<'a>(&'a self, req: Copy<'a>) -> Operation<'a, ()> {
-        req.held.verify("sample").unwrap();
+        assert!(["sample", "zeta"].contains(&req.held.slug()));
         self.note("remove");
         if self.stop_hangs.load(SeqCst) {
             // Docker does it all the same.
@@ -1953,6 +1953,18 @@ impl Harness {
             (c.status, c.tunnel_status) = ("exited".into(), "exited".into())
         });
     }
+    /// One more running copy, of another service.
+    fn add(&self, id: i64, slug: &str) {
+        self.sql(&format!(
+            "INSERT INTO proxied_copies(proxy_id,slug,created_at,acknowledged) \
+             VALUES({id},'{slug}','','')"
+        ));
+        let mut live = self.p.live.lock().unwrap();
+        let mut copy = live.iter().find(|c| c.id == id).unwrap().clone();
+        copy.slug = slug.into();
+        copy.traffic.tunnel_id = format!("{slug}-{id}");
+        live.push(copy);
+    }
     fn copy(&self, slug: &str, f: impl FnOnce(&mut LiveCopy)) {
         let mut live = self.p.live.lock().unwrap();
         f(live.iter_mut().find(|c| c.slug == slug).unwrap())
@@ -2088,18 +2100,15 @@ async fn s43_a_running_copy_waits_for_no_look_at_one_that_is_down() {
     }
 }
 
-/// A proxy with 870 MB of the 900 MB that it may use, all by its copy zeta. The owner has
-/// stopped its copy sample. A listing takes 10 s.
-async fn sample_down_and_zeta_near_the_cap() -> Harness {
+/// A proxy with 870 MB of the 900 MB that it may use, all by its copy `up`. The owner has
+/// stopped the other one, `down`. A listing takes 10 s.
+async fn one_down_and_one_near_the_cap(down: &str, up: &str) -> Harness {
     let h = deployed_copies(1).await;
-    let mut zeta = h.p.live.lock().unwrap()[0].clone();
-    zeta.slug = "zeta".into();
-    zeta.traffic.tunnel_id = "t9".into();
-    h.p.live.lock().unwrap().push(zeta);
-    h.b.stop_proxied_copy("sample", 1).await.unwrap();
-    h.copy("zeta", |c| *c.traffic.rx.as_mut().unwrap() += 870_000_000);
+    h.add(1, "zeta");
+    h.b.stop_proxied_copy(down, 1).await.unwrap();
+    h.copy(up, |c| *c.traffic.rx.as_mut().unwrap() += 870_000_000);
     let used = h.used(1);
-    h.copy("zeta", |c| *c.traffic.rx.as_mut().unwrap() -= used);
+    h.copy(up, |c| *c.traffic.rx.as_mut().unwrap() -= used);
     h.b.tick_once().await;
     assert_eq!(h.used(1), 870_000_000);
     *h.p.status_takes.lock().unwrap() = Duration::from_secs(10);
@@ -2113,13 +2122,13 @@ async fn sample_down_and_zeta_near_the_cap() -> Harness {
 async fn s43_a_copy_started_during_the_listing_waits_for_no_slow_stop() {
     let slow = Duration::from_secs(90);
     for (how, zeta_takes, at, used) in [
-        ("start", slow, 20, 917_500_000),
-        ("deploy", slow, 20, 917_500_000),
-        ("release", slow, 20, 1_817_500_000),
-        ("start", Duration::ZERO, 20, 917_500_000),
+        ("start", slow, 10, 905_000_000),
+        ("deploy", slow, 10, 905_000_000),
+        ("release", slow, 10, 1_805_000_000),
+        ("start", Duration::ZERO, 10, 905_000_000),
         ("start before", slow, 10, 912_500_000),
     ] {
-        let h = sample_down_and_zeta_near_the_cap().await;
+        let h = one_down_and_one_near_the_cap("sample", "zeta").await;
         let add = |slug, bytes| h.copy(slug, |c| *c.traffic.rx.as_mut().unwrap() += bytes);
         let mut fails = BTreeMap::from([((1, "zeta"), Duration::ZERO)]);
         if how == "release" {
@@ -2187,11 +2196,11 @@ async fn s43_a_copy_started_during_the_listing_waits_for_no_slow_stop() {
     }
 }
 
-/// It is looked at before it is stopped: one that the owner has stopped again by then was
-/// not stopped by the cap, and stays down in the next period.
+/// One that the owner has stopped again by then was not stopped by the cap, and stays down
+/// in the next period.
 #[tokio::test(start_paused = true)]
 async fn s43_a_copy_started_and_stopped_during_the_listing_stays_down() {
-    let h = sample_down_and_zeta_near_the_cap().await;
+    let h = one_down_and_one_near_the_cap("sample", "zeta").await;
     h.copy("zeta", |c| *c.traffic.rx.as_mut().unwrap() += 30_000_000);
     let began = tokio::time::Instant::now();
     let (_, started, stopped) = tokio::join!(
@@ -2208,12 +2217,215 @@ async fn s43_a_copy_started_and_stopped_during_the_listing_stays_down() {
     started.unwrap();
     stopped.unwrap();
     // The one at 4 s is the owner's.
-    assert_eq!(since(&h, began), ["stop 1 sample 4", "stop 1 zeta 20"]);
+    assert_eq!(since(&h, began), ["stop 1 sample 4", "stop 1 zeta 10"]);
     let record = h.b.read(|db| db.records(1)).unwrap().remove(0);
     assert!(record.owner && !record.capped);
     h.b.reset_proxy_usage(1).await.unwrap();
     h.b.tick_once().await;
     assert!(!h.p.live.lock().unwrap()[0].runs());
+}
+
+/// Nor does the one that runs wait for a copy that was started during the listing, also when
+/// that one is stopped or removed again before the listing is there.
+#[tokio::test(start_paused = true)]
+async fn s43_a_running_copy_waits_for_none_that_was_started_during_the_listing() {
+    for (down, up) in [("sample", "zeta"), ("zeta", "sample")] {
+        for then in ["runs", "stop", "remove", "crash"] {
+            let h = one_down_and_one_near_the_cap(down, up).await;
+            h.copy(up, |c| *c.traffic.rx.as_mut().unwrap() += 30_000_000);
+            *h.p.status_takes.lock().unwrap() = Duration::from_secs(40);
+            let began = tokio::time::Instant::now();
+            let traffic = async {
+                loop {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    h.copy(up, |c| {
+                        if c.runs() {
+                            *c.traffic.rx.as_mut().unwrap() += 1_500_000
+                        }
+                    });
+                }
+            };
+            let start = async {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                h.b.start_proxied_copy(down, 1).await.unwrap()
+            };
+            let undo = async {
+                tokio::time::sleep(Duration::from_secs(8)).await;
+                match then {
+                    "stop" => h.b.stop_proxied_copy(down, 1).await.unwrap(),
+                    "remove" => h.b.remove_proxied_copy(down, 1).await.unwrap(),
+                    "crash" => h.copy(down, |c| {
+                        (c.status, c.tunnel_status) = ("exited".into(), "exited".into())
+                    }),
+                    _ => {}
+                }
+            };
+            tokio::select! {
+                biased;
+                () = traffic => {}
+                _ = async {
+                    tokio::join!(h.b.tick_once(), start, undo);
+                    h.b.tick_once().await;
+                } => {}
+            }
+            let mut order = since(&h, began);
+            order.sort();
+            let mut want = vec![format!("stop 1 {up} 40")];
+            match then {
+                "stop" => want.push(format!("stop 1 {down} 8")),
+                "remove" => {}
+                _ => want.push(format!("stop 1 {down} 40")),
+            }
+            want.sort();
+            assert_eq!(order, want, "{down} {then}");
+            assert_eq!(h.used(1), 960_000_000, "{down} {then}");
+            // Only what the cap stopped is marked so.
+            let capped = |slug| {
+                let records = h.b.read(|db| db.records(1)).unwrap();
+                records.iter().any(|r| r.slug == slug && r.capped)
+            };
+            assert!(capped(up), "{down} {then}");
+            assert_eq!(capped(down), then == "runs", "{down} {then}");
+        }
+    }
+}
+
+/// Services do not wait for each other, however long a stop takes. Two copies of the same
+/// one are stopped one after the other. Each proxy is told of when its own stops are over.
+#[tokio::test(start_paused = true)]
+async fn s43_no_service_waits_for_the_cap_stop_of_another() {
+    for (slow, quick) in [("sample", "zeta"), ("zeta", "sample")] {
+        for takes in [Duration::from_secs(90), HANGS] {
+            let h = capped_copies(2).await;
+            h.add(1, "zeta");
+            if quick == "zeta" {
+                h.add(2, "zeta");
+            }
+            h.p.live
+                .lock()
+                .unwrap()
+                .retain(|c| c.id == 1 || c.slug == quick);
+            h.p.stop_fails.lock().unwrap().insert((1, slow), takes);
+            *h.p.stop_takes.lock().unwrap() = Duration::from_secs(10);
+            let began = tokio::time::Instant::now();
+            let ((), ()) = tokio::join!(h.b.tick_once(), async {
+                tokio::time::sleep(Duration::from_secs(19)).await;
+                assert_eq!(h.cap_notices(), 0);
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                assert_eq!(h.cap_notices(), 1);
+                assert!(h.b.untold.lock().unwrap().iter().eq([&1]));
+            });
+            let mut order = since(&h, began);
+            order.sort();
+            let mut want = [
+                format!("stop 1 {slow} 0"),
+                format!("stop 1 {quick} 0"),
+                format!("stop 2 {quick} 10"),
+            ];
+            want.sort();
+            assert_eq!(order, want);
+            assert_eq!(h.cap_notices(), 2);
+            // The one that failed is open, and only that.
+            let open = h.b.unstopped.lock().unwrap().clone();
+            assert!(open[&1].keys().eq([slow]) && open[&2].is_empty());
+            let said = h.sink.events().into_iter().filter_map(|e| match e {
+                AppEvent::Notice { scope, message } if scope == "proxy-cap" => Some(message),
+                _ => None,
+            });
+            let said = said.collect::<Vec<_>>();
+            assert!(said[0].starts_with("Stopped: "), "{said:?}");
+            assert!(
+                said[1].contains(&format!("{slow} (")) && !said[1].contains(&format!("{quick} (")),
+                "{said:?}"
+            );
+        }
+    }
+}
+
+/// A pass that is cut off during several stops leaves nothing out, nor does the app when it
+/// closes: the next one stops them all, and they come back in the next period.
+#[tokio::test(start_paused = true)]
+async fn s43_several_open_stops_can_be_cut_off() {
+    for closes in [false, true] {
+        let mut h = capped_copies(3).await;
+        h.p.live.lock().unwrap().retain(|c| c.id == 1);
+        h.add(1, "zeta");
+        h.add(1, "other");
+        h.p.stop_hangs.store(true, SeqCst);
+        let began = tokio::time::Instant::now();
+        let cancel = CancellationToken::new();
+        tokio::join!(h.b.run_ticker(cancel.clone()), async {
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            cancel.cancel();
+        });
+        assert_eq!(began.elapsed(), Duration::from_secs(30));
+        let mut order = since(&h, began);
+        order.sort();
+        assert_eq!(
+            order,
+            ["stop 1 other 0", "stop 1 sample 0", "stop 1 zeta 0"]
+        );
+        assert!(h.runs(1) && h.cap_notices() == 0);
+        for slug in ["other", "sample", "zeta"] {
+            assert!(h.b.slugs.try_lock(slug).is_ok(), "{slug}");
+        }
+        let used = h.used(1);
+        h.p.stop_hangs.store(false, SeqCst);
+        if closes {
+            let services = ServiceManager::new(
+                h.b.app.clone(),
+                Arc::new(Catalog::load_entries([], None).unwrap()),
+            );
+            services.catalog_provider().set_custom(vec![service()]);
+            h.b = ProxyBindings::new(h.b.app.clone(), &services, Some(h.p.clone()));
+            h.b.now = || NOW.get();
+        }
+        for _ in 0..2 {
+            h.b.tick_once().await;
+            // What was not told yet is not known after a restart. The list shows the cap.
+            assert_eq!(h.cap_notices(), usize::from(!closes));
+        }
+        assert!(!h.runs(1) && h.used(1) == used);
+        let records = h.b.read(|db| db.records(1)).unwrap();
+        assert!(records.len() == 3 && records.iter().all(|r| r.capped && !r.owner));
+        assert!(h.b.unstopped.lock().unwrap()[&1].is_empty());
+        assert!(h.b.owed.lock().unwrap().is_empty());
+    }
+}
+
+/// An owner's change of one service goes on while a cap stops others.
+#[tokio::test(start_paused = true)]
+async fn s43_a_start_waits_for_no_cap_stop_of_other_services() {
+    let h = capped_copies(2).await;
+    h.add(2, "zeta");
+    h.p.live
+        .lock()
+        .unwrap()
+        .retain(|c| c.id == 1 || c.slug == "zeta");
+    h.copy("zeta", |c| {
+        c.traffic.rx = Some(0);
+        (c.status, c.tunnel_status) = ("exited".into(), "exited".into())
+    });
+    h.add(1, "other");
+    *h.p.stop_takes.lock().unwrap() = Duration::from_secs(90);
+    let began = tokio::time::Instant::now();
+    let ((), started, ()) = tokio::join!(
+        h.b.tick_once(),
+        async {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            h.b.start_proxied_copy("zeta", 2).await
+        },
+        async {
+            tokio::time::sleep(Duration::from_secs(6)).await;
+            assert!(h.runs(2) && h.cap_notices() == 0);
+        }
+    );
+    started.unwrap();
+    h.b.tick_once().await;
+    let mut order = since(&h, began);
+    order.sort();
+    assert_eq!(order, ["stop 1 other 0", "stop 1 sample 0"]);
+    assert!(h.runs(2) && h.cap_notices() == 1);
 }
 
 /// The same when a new period starts copies again that an earlier cap stopped.
@@ -2272,9 +2484,9 @@ async fn s43_a_cap_lifted_during_the_stops_holds_nothing() {
     }
 }
 
-/// The same during the stops of its own first copy.
+/// Nor is anybody told of a proxy that is deleted during its own stops.
 #[tokio::test(start_paused = true)]
-async fn s43_a_proxy_deleted_during_its_own_stops_gets_no_further_one() {
+async fn s43_a_proxy_deleted_during_its_own_stops_is_not_told_of() {
     let h = capped_copies(2).await;
     let mut other = h.p.live.lock().unwrap()[1].clone();
     other.slug = "zzz".into();
@@ -2286,11 +2498,12 @@ async fn s43_a_proxy_deleted_during_its_own_stops_gets_no_further_one() {
         tokio::time::sleep(Duration::from_secs(10)).await;
         h.b.delete_proxy(2).unwrap();
     });
-    assert_eq!(since(&h, began), ["stop 2 sample 0"]);
+    assert_eq!(since(&h, began), ["stop 2 sample 0", "stop 2 zzz 0"]);
     assert_eq!(h.cap_notices(), 0);
 }
 
-/// The same while the pass looks again at one that the listing did not show as running.
+/// One that is deleted while the pass looks again at a copy that was not running gets no
+/// stop after it.
 #[tokio::test(start_paused = true)]
 async fn s43_a_proxy_deleted_during_a_look_gets_no_stop_after_it() {
     let h = capped_copies(2).await;
