@@ -3,7 +3,8 @@ use crate::docker::{
     fake::{Container, FakeDocker},
     *,
 };
-use cashpilot_desktop_app::{SlugLocker, traits::FakeLanFence};
+use crate::failed_starts::{FailedStart, FailedStartRetrier, RetryHost, failed_starts};
+use cashpilot_desktop_app::{HeldSlug, SlugLocker, traits::FakeLanFence};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
 #[derive(Default)]
@@ -18,6 +19,10 @@ struct Io {
     conflict: AtomicBool,
     idle: AtomicBool,
     absent: AtomicBool,
+    /// What happens while the network is created.
+    race: Mutex<&'static str>,
+    /// Docker refuses to move a container to another network.
+    connect_fails: AtomicBool,
     replaced: AtomicBool,
     fail: AtomicBool,
     remembered: AtomicBool,
@@ -66,12 +71,23 @@ impl FenceIo for Io {
     }
     fn create_network(&self, config: NetworkCreate) -> BoxFuture<'_, Result<Network, String>> {
         self.note("create");
-        ready(Ok(Network {
+        let mut made = Network {
             id: "created".into(),
             config,
             subnets: vec!["172.22.0.0/16".into()],
             in_use: false,
-        }))
+        };
+        match *self.race.lock().unwrap() {
+            "answer without our label" => made.config.labels.clear(),
+            "answer without an ID" => made.id.clear(),
+            "" => {}
+            race => {
+                self.absent.store(race == "refused", SeqCst);
+                self.conflict.store(race == "taken by another", SeqCst);
+                return ready(Err("409 Conflict".into()));
+            }
+        }
+        ready(Ok(made))
     }
     fn attached<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<Vec<Summary>, String>> {
         if let Some(state) = *self.attached_starts.lock().unwrap() {
@@ -90,8 +106,16 @@ impl FenceIo for Io {
         self.note("detach");
         ready(Ok(()))
     }
-    fn connect<'a>(&'a self, _: &'a str, _: &'a str) -> BoxFuture<'a, Result<(), String>> {
+    fn connect<'a>(&'a self, network: &'a str, id: &'a str) -> BoxFuture<'a, Result<(), String>> {
         self.note("attach");
+        if self.connect_fails.load(SeqCst) {
+            return ready(Err("busy".into()));
+        }
+        for c in self.docker.containers.lock().unwrap().iter_mut() {
+            if c.id == id {
+                c.network_ids.insert(FENCE_NETWORK.into(), network.into());
+            }
+        }
         ready(Ok(()))
     }
     fn stop<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<(), String>> {
@@ -242,7 +266,9 @@ async fn go_five_minute_recheck_and_independent_guards() {
             .count(),
         10
     );
-    assert_eq!(*io.trace.lock().unwrap(), ["hold", "retry"].repeat(10));
+    let mut want = vec!["hold"];
+    want.extend(["hold", "retry"].repeat(10));
+    assert_eq!(*io.trace.lock().unwrap(), want);
 }
 
 /// A retry that is starting an earner when the app quits is finished, not cut off.
@@ -515,4 +541,168 @@ async fn a_failed_apply_outside_a_reconcile_stops_gated_earners() {
             assert_eq!(*io.trace.lock().unwrap(), ["lookup", "apply", "node"]);
         }
     }
+}
+
+/// The app's own jobs on the fake Docker, as the app does them: the hold stops what runs from
+/// this IP, and only when that is not allowed; the retry starts what Docker could not start.
+struct Jobs {
+    docker: FakeDocker,
+    retrier: FailedStartRetrier,
+    holds: Mutex<Vec<usize>>,
+}
+impl Jobs {
+    fn new(f: &Reconciler<FakeDocker>) -> Arc<Self> {
+        Arc::new(Self {
+            docker: f.gated.docker.clone(),
+            retrier: FailedStartRetrier::new(f.gated.slugs.clone()),
+            holds: Mutex::default(),
+        })
+    }
+}
+impl DirectStart for Jobs {
+    fn direct_start_allowed(&self, slug: &str) -> Result<(), String> {
+        self.docker.direct_start_allowed(slug)
+    }
+}
+impl RetryHost for Jobs {
+    fn failed_starts(&self) -> BoxFuture<'_, Option<Result<Vec<FailedStart>, String>>> {
+        Box::pin(async { Some(failed_starts(&self.docker).await.map_err(|e| e.to_string())) })
+    }
+    fn on_docker(&self, _: &str) -> bool {
+        true
+    }
+    fn start<'a>(
+        &'a self,
+        _: &'a HeldSlug,
+        _: &'a str,
+        _: i64,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async { self.docker.start("node").await.map_err(|e| e.to_string()) })
+    }
+    fn record_event(&self, _: &str, _: &str, _: &str) {}
+}
+impl GuardJobs for Jobs {
+    fn hold_direct(&self, _: CancellationToken) -> BoxFuture<'_, ()> {
+        // How many calls Docker had by then.
+        let calls = self.docker.calls.lock().unwrap().len();
+        self.holds.lock().unwrap().push(calls);
+        if self.docker.no_direct.lock().unwrap().is_some() {
+            for c in self.docker.containers.lock().unwrap().iter_mut() {
+                if is_live(&c.state) {
+                    c.state = "exited".into();
+                }
+            }
+        }
+        ready(())
+    }
+    fn start_failed_starts(&self, _: CancellationToken) -> BoxFuture<'_, ()> {
+        Box::pin(async {
+            self.retrier.start_failed_starts(self).await;
+        })
+    }
+}
+
+/// The three ways the loop starts an earner: the start behind the filter, the repair of a lost
+/// network, and the retry of a start that Docker could not make.
+const WAYS: [&str; 3] = ["gated", "repair", "retry"];
+
+fn left_down(way: &str, state: &str) -> (Reconciler<FakeDocker>, Arc<Io>) {
+    let (f, io) = fixture(state);
+    if way != "gated" {
+        let mut all = io.docker.containers.lock().unwrap();
+        all[0].labels.insert(LABEL_SERVICE.into(), "other".into());
+        all[0].state_error = "network old not found".into();
+        if way == "retry" {
+            all[0].state_error = "port taken".into();
+            all[0].restart_policy = "always".into();
+        }
+    }
+    io.replaced.store(way == "repair", SeqCst);
+    (f, io)
+}
+
+const NOT_DIRECT: [&str; 3] = [
+    "only proxies are allowed",
+    "it runs through a proxy",
+    "its route could not be read",
+];
+
+/// After a reboot the stop round finds the service down and the filter is applied after it.
+/// The service stays down however long the loop runs, and Docker is never asked to start it.
+#[tokio::test(start_paused = true)]
+async fn nothing_starts_from_this_ip_after_a_reboot_when_that_is_not_allowed() {
+    for way in WAYS {
+        for (state, why) in [
+            ("exited", Some(NOT_DIRECT[0])),
+            ("exited", Some(NOT_DIRECT[1])),
+            ("exited", Some(NOT_DIRECT[2])),
+            // Docker started this one itself: the first round stops it.
+            ("running", Some(NOT_DIRECT[0])),
+            ("exited", None),
+        ] {
+            let case = format!("{way}, {state}, {why:?}");
+            let (f, io) = left_down(way, state);
+            *io.docker.no_direct.lock().unwrap() = why.map(Into::into);
+            let jobs = Jobs::new(&f);
+            let cancel = CancellationToken::new();
+            let task = tokio::spawn({
+                let (jobs, cancel) = (jobs.clone(), cancel.clone());
+                async move { run_fence(&f, jobs, cancel).await }
+            });
+            tokio::time::sleep(Duration::from_secs(11 * 60)).await;
+            cancel.cancel();
+            task.await.unwrap();
+            let runs = io.docker.container("cashpilot-node").unwrap().state == "running";
+            assert_eq!(runs, why.is_none(), "{case}");
+            assert_eq!(io.docker.starts(), usize::from(why.is_none()), "{case}");
+            assert_eq!(
+                jobs.holds.lock().unwrap()[0],
+                0,
+                "{case}: the hold is first"
+            );
+            assert!(io.trace.lock().unwrap().contains(&"apply".into()), "{case}");
+        }
+    }
+}
+
+/// The decision is asked at the start itself: one that changes after the pass began counts.
+#[tokio::test]
+async fn the_direct_route_is_checked_right_before_each_start() {
+    for way in ["gated", "repair"] {
+        for why in NOT_DIRECT {
+            let (f, io) = left_down(way, "exited");
+            // The repair inspects the container last, the gated start lists it again.
+            let (last, nth) = if way == "repair" {
+                ("GET /containers/node/json", 1)
+            } else {
+                ("GET /containers/json", 6)
+            };
+            let d = io.docker.clone();
+            io.docker.before_call(last, move || {
+                let calls = d.calls.lock().unwrap();
+                if calls.iter().filter(|c| *c == last).count() >= nth {
+                    *d.no_direct.lock().unwrap() = Some(why.into());
+                }
+                Box::pin(async {})
+            });
+            f.reconcile_once().await;
+            assert_eq!(io.docker.starts(), 0, "{way}: {why}");
+            if way == "gated" {
+                let error = f.snapshot().error;
+                assert!(error.contains(why), "the user sees why: {error}");
+            }
+        }
+    }
+}
+
+/// A tunnel is how a service leaves through its proxy, so the repair starts it.
+#[tokio::test]
+async fn the_repair_still_starts_a_tunnel_of_a_routed_service() {
+    let (f, io) = left_down("repair", "exited");
+    io.docker.containers.lock().unwrap()[0]
+        .labels
+        .insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+    *io.docker.no_direct.lock().unwrap() = Some(NOT_DIRECT[1].into());
+    f.reconcile_once().await;
+    assert_eq!(io.docker.starts(), 1);
 }

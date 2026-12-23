@@ -72,6 +72,8 @@ pub trait FenceIo: Send + Sync {
 }
 
 pub trait GuardJobs: Send + Sync {
+    /// Stop every direct copy that is up, a paused one too, when nothing may run from this
+    /// computer's own IP. The loop calls it before its first check, and then again and again.
     fn hold_direct(&self, cancel: CancellationToken) -> BoxFuture<'_, ()>;
     fn start_failed_starts(&self, cancel: CancellationToken) -> BoxFuture<'_, ()>;
 }
@@ -83,6 +85,9 @@ pub async fn run_fence(fence: &dyn LanFence, jobs: Arc<dyn GuardJobs>, cancel: C
     check.set_missed_tick_behavior(MissedTickBehavior::Skip);
     guard.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut retries = tokio::task::JoinSet::new();
+    if !cancel.is_cancelled() {
+        jobs.hold_direct(cancel.clone()).await;
+    }
     loop {
         tokio::select! {
             biased;
@@ -241,7 +246,8 @@ impl<D: Docker> Reconciler<D> {
 
     /// Move stopped earners off a fence network that is gone. One that Docker could not start
     /// for that reason is started again, but never a fence-gated one: only
-    /// [`GatedStarts::start_gated`] starts those, after its own checks.
+    /// [`GatedStarts::start_gated`] starts those, after its own checks. A tunnel is not an
+    /// earner on the direct route, any other one is.
     async fn reattach(&self, net: &str) {
         for e in self.earners().await.unwrap_or_default() {
             if e.running || !stale_endpoint(&e, net) {
@@ -268,8 +274,13 @@ impl<D: Docker> Reconciler<D> {
                     .unwrap_or_default();
                 let _ = self.io.disconnect_force(net, &e.id).await;
                 self.io.connect(net, &e.id).await.ok()?;
-                if !self.gated(&summary) && err.contains("network") && err.contains("not found") {
-                    let _ = self.gated.docker.start(&e.id).await;
+                let docker = &self.gated.docker;
+                if !self.gated(&summary)
+                    && err.contains("network")
+                    && err.contains("not found")
+                    && (fresh.tunnel || docker.direct_start_allowed(&fresh.slug).is_ok())
+                {
+                    let _ = docker.start(&e.id).await;
                 }
                 Some(())
             })

@@ -474,11 +474,8 @@ impl<D: Docker> SetAside<D> {
                 return ts("go.runtime.aside.previousFenced", &[("problem", &problem)]);
             }
         }
-        if let Err(e) = within(deadline, self.docker.start(&old.id)).await {
-            return ts(
-                "go.runtime.aside.previousNotStarted",
-                &[("error", &e.to_string())],
-            );
+        if let Err(e) = start_direct(&self.docker, deadline, &now).await {
+            return ts("go.runtime.aside.previousNotStarted", &[("error", &e)]);
         }
         ts("go.runtime.aside.previousRunning", &[])
     }
@@ -535,10 +532,24 @@ async fn rename_back<D: Docker + ?Sized>(
         .map_err(|e| wrap("go.runtime.aside.checkFailed", &[("name", name)], &e))
 }
 
+/// Starts the container of a service that may run from this computer's own IP.
+async fn start_direct<D: Docker + ?Sized>(
+    docker: &D,
+    deadline: Instant,
+    c: &Inspect,
+) -> Result<(), String> {
+    let slug = c.labels.as_ref().and_then(|l| l.get(LABEL_SERVICE));
+    docker.direct_start_allowed(slug.map_or("", String::as_str))?;
+    within(deadline, docker.start(&c.id))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// Starts `old`, which has its name back, if the update is what stopped it: it ran
 /// before, has not run since `restart` was recorded, and is not fence-gated by its label
 /// or by the catalog (the fence guard starts those). `false` when it is not for this to
-/// start. What Docker does not say is an error, so that the mark stays.
+/// start. What Docker does not say is an error, and so is a service that may not run from
+/// this computer's own IP, so that the mark stays.
 async fn start_again<D: Docker + ?Sized>(
     docker: &D,
     deadline: Instant,
@@ -563,12 +574,9 @@ async fn start_again<D: Docker + ?Sized>(
     if old.started_at != restart.started_at || is_gated(labels, gated_slug) {
         return Ok(false);
     }
-    within(deadline, docker.start(&old.id)).await.map_err(|e| {
-        ts(
-            "go.runtime.aside.previousNotStarted",
-            &[("error", &e.to_string())],
-        )
-    })?;
+    start_direct(docker, deadline, old)
+        .await
+        .map_err(|e| ts("go.runtime.aside.previousNotStarted", &[("error", &e)]))?;
     Ok(true)
 }
 
@@ -1547,6 +1555,49 @@ mod tests {
         assert_eq!(s.recover(far(), PAWNS).await.unwrap(), "");
         assert_eq!((calls(&d, START), state(&d).as_str()), (1, "exited"));
         assert!(!s.settling.pending(PAWNS));
+    }
+
+    /// An update that is undone, at once or by a later pass, starts nothing from this IP when
+    /// that is not allowed. The mark stays, so it is started once that is allowed again.
+    #[tokio::test]
+    async fn an_undone_update_does_not_start_from_this_ip_when_not_allowed() {
+        for later in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let d = if later {
+                let d = undone_up_to(dir.path(), START).await;
+                d.calls.lock().unwrap().clear();
+                d
+            } else {
+                let d = FakeDocker::default();
+                d.add(aside("pawns"));
+                app(&d, dir.path()).settling.mark(PAWNS).unwrap();
+                d
+            };
+            *d.no_direct.lock().unwrap() = Some("only proxies".into());
+            app(&d, dir.path()).recover_all().await;
+            assert_eq!((d.starts(), state(&d).as_str()), (0, "exited"), "{later}");
+            let err = app(&d, dir.path()).recover(far(), PAWNS).await.unwrap_err();
+            assert!(err.contains("only proxies"), "{err}");
+            *d.no_direct.lock().unwrap() = None;
+            app(&d, dir.path()).recover_all().await;
+            assert_eq!((d.starts(), state(&d).as_str()), (1, "running"), "{later}");
+        }
+        let d = FakeDocker::default();
+        d.add(aside("pawns"));
+        *d.no_direct.lock().unwrap() = Some("only proxies".into());
+        let old = Inspect {
+            id: "id-old-pawns".into(),
+            ..Default::default()
+        };
+        let said = put_back_direct(&d, &old).await;
+        assert!(said.contains("only proxies"), "{said}");
+        assert_eq!((d.starts(), state(&d).as_str()), (0, "exited"));
+    }
+
+    async fn put_back_direct(d: &FakeDocker, old: &Inspect) -> String {
+        SetAside::new(d.clone(), Arc::new(FenceLocks::default()), |_| false)
+            .put_back(old, true, false, PAWNS)
+            .await
     }
 
     #[tokio::test]

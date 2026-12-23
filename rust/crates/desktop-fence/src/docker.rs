@@ -81,8 +81,17 @@ pub struct Summary {
     pub networks: BTreeMap<String, String>,
 }
 
+/// Whether a service may run from this computer's own IP. Every start the app makes on its
+/// own asks this under the service's lock, right before the start.
+pub trait DirectStart: Send + Sync {
+    /// The decision that a start by the user takes, without leaving a route: an error, with
+    /// its reason, when only proxies are allowed, when `slug` has a route, or when its
+    /// route cannot be read.
+    fn direct_start_allowed(&self, slug: &str) -> Result<(), String>;
+}
+
 /// The Docker calls of the fence rows.
-pub trait Docker: Send + Sync {
+pub trait Docker: DirectStart {
     /// `ContainerList(All, label=cashpilot.managed=true, label=cashpilot.runtime=existing-docker)`,
     /// with `status=exited` too when `exited_only`.
     fn list_desktop(&self, exited_only: bool) -> BoxFuture<'_, Result<Vec<Summary>, DockerError>>;
@@ -264,6 +273,8 @@ pub mod fake {
         pub restart_policy: String,
         pub network_mode: String,
         pub networks: Vec<String>,
+        /// Network IDs that are not `{name}-id`.
+        pub network_ids: BTreeMap<String, String>,
     }
 
     type Hook = Arc<dyn Fn() -> BoxFuture<'static, ()> + Send + Sync>;
@@ -273,6 +284,8 @@ pub mod fake {
         pub containers: Arc<Mutex<Vec<Container>>>,
         pub calls: Arc<Mutex<Vec<String>>>,
         pub fail: Arc<Mutex<BTreeMap<String, String>>>,
+        /// Why no service may run from this computer's own IP.
+        pub no_direct: Arc<Mutex<Option<String>>>,
         hooks: Arc<Mutex<BTreeMap<String, Hook>>>,
     }
 
@@ -287,6 +300,11 @@ pub mod fake {
                 .iter()
                 .find(|c| c.name == name)
                 .cloned()
+        }
+        /// How many starts were asked of Docker, refused ones too.
+        pub fn starts(&self) -> usize {
+            let calls = self.calls.lock().unwrap();
+            calls.iter().filter(|c| c.ends_with("/start")).count()
         }
         pub fn set_state(&self, id: &str, state: &str) {
             for c in self.containers.lock().unwrap().iter_mut() {
@@ -347,6 +365,12 @@ pub mod fake {
         }
     }
 
+    impl DirectStart for FakeDocker {
+        fn direct_start_allowed(&self, _slug: &str) -> Result<(), String> {
+            self.no_direct.lock().unwrap().clone().map_or(Ok(()), Err)
+        }
+    }
+
     impl Docker for FakeDocker {
         fn list_desktop(
             &self,
@@ -371,7 +395,10 @@ pub mod fake {
                         networks: c
                             .networks
                             .iter()
-                            .map(|n| (n.clone(), format!("{n}-id")))
+                            .map(|n| {
+                                let id = c.network_ids.get(n).cloned();
+                                (n.clone(), id.unwrap_or_else(|| format!("{n}-id")))
+                            })
                             .collect(),
                     })
                     .collect())

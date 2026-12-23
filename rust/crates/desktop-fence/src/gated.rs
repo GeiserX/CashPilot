@@ -329,7 +329,8 @@ impl<D: Docker> GatedStarts<D> {
     }
 
     /// Go `startWaiting` (fence_gated_start.go:380-404): the stop record and the
-    /// node read again under the service's lock, which `held` proves.
+    /// node read again under the service's lock, which `held` proves, and whether the
+    /// service may run from this computer's own IP.
     pub async fn start_waiting(
         &self,
         held: &HeldSlug,
@@ -348,6 +349,9 @@ impl<D: Docker> GatedStarts<D> {
         if !self.waits_for_fence(c, &stopped) {
             return Err(StartWaiting::NotWaiting);
         }
+        self.docker
+            .direct_start_allowed(slug)
+            .map_err(StartWaiting::Failed)?;
         bounded(self.docker.start(id))
             .await
             .map_err(|e| StartWaiting::Failed(e.to_string()))

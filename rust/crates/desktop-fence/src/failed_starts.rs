@@ -5,8 +5,8 @@
 //! [`START_RETRY`].
 
 use crate::docker::{
-    Docker, DockerError, Inspect, LABEL_SERVICE, first_name, instance_of, is_desktop_container,
-    is_proxied,
+    DirectStart, Docker, DockerError, Inspect, LABEL_SERVICE, first_name, instance_of,
+    is_desktop_container, is_proxied,
 };
 use crate::setaside::{SET_ASIDE_SUFFIX, lock_within, set_aside_base};
 use cashpilot_desktop_app::{BoxFuture, HeldSlug, SlugLocker};
@@ -88,13 +88,11 @@ pub async fn failed_starts<D: Docker + ?Sized>(
     Ok(failed)
 }
 
-/// The Manager calls a retry makes (Go services.Manager): the route, the runtime
-/// the service is on now, the start and the event log.
-pub trait RetryHost: Send + Sync {
+/// The Manager calls a retry makes (Go services.Manager): the runtime the service is on
+/// now, the start and the event log. Its route is part of [`DirectStart`].
+pub trait RetryHost: DirectStart {
     /// `FailedStarts` of the Docker provider; `None` when no provider lists them.
     fn failed_starts(&self) -> BoxFuture<'_, Option<Result<Vec<FailedStart>, String>>>;
-    /// Go `m.Route(slug)`: it runs as its proxy's copy.
-    fn routed(&self, slug: &str) -> bool;
     /// Go `m.providerForSlug(slug) == provider`: still deployed on Docker.
     fn on_docker(&self, slug: &str) -> bool;
     /// Go `m.start` / `m.startCopy` (instance > 1), with their own refusals.
@@ -183,7 +181,7 @@ impl FailedStartRetrier {
         f: &FailedStart,
     ) -> Result<(), String> {
         held.verify(&f.slug).map_err(|e| e.to_string())?;
-        if host.routed(&f.slug) || !host.on_docker(&f.slug) {
+        if !host.on_docker(&f.slug) {
             return Err(ERR_NO_LONGER_FAILED.into());
         }
         let now = match host.failed_starts().await {
@@ -193,6 +191,7 @@ impl FailedStartRetrier {
         if !now.iter().any(|g| g.id == f.id) {
             return Err(ERR_NO_LONGER_FAILED.into());
         }
+        host.direct_start_allowed(&f.slug)?;
         self.tried_at
             .lock()
             .unwrap()
@@ -314,14 +313,20 @@ mod tests {
         starts: Mutex<Vec<(String, i64)>>,
     }
 
+    impl DirectStart for Host {
+        fn direct_start_allowed(&self, slug: &str) -> Result<(), String> {
+            if self.routed {
+                return Err("it runs through a proxy".into());
+            }
+            self.docker.direct_start_allowed(slug)
+        }
+    }
+
     impl RetryHost for Host {
         fn failed_starts(&self) -> BoxFuture<'_, Option<Result<Vec<FailedStart>, String>>> {
             Box::pin(
                 async move { Some(failed_starts(&self.docker).await.map_err(|e| e.to_string())) },
             )
-        }
-        fn routed(&self, _slug: &str) -> bool {
-            self.routed
         }
         fn on_docker(&self, _slug: &str) -> bool {
             true
@@ -389,5 +394,54 @@ mod tests {
         let r = FailedStartRetrier::new(SlugLocker::default());
         assert!(r.start_failed_starts(&routed).await.is_empty());
         assert_eq!(routed.starts.lock().unwrap().len(), 2);
+    }
+
+    /// The decision counts at the start itself, not when the pass began.
+    #[tokio::test]
+    async fn no_retry_from_this_ip_when_that_is_not_allowed() {
+        for late in [false, true] {
+            let d = FakeDocker::default();
+            d.add(earner(
+                "pawns",
+                "cashpilot-pawns",
+                "exited",
+                "port taken",
+                "always",
+            ));
+            let refuse = {
+                let d = d.clone();
+                move || *d.no_direct.lock().unwrap() = Some("only proxies".into())
+            };
+            if late {
+                // The service is read again under its lock: the last call before the start.
+                d.before_call("GET /containers/id-cashpilot-pawns/json", {
+                    let d = d.clone();
+                    move || {
+                        if d.calls.lock().unwrap().len() > 2 {
+                            refuse();
+                        }
+                        Box::pin(async {})
+                    }
+                });
+            } else {
+                refuse();
+            }
+            let host = Host {
+                docker: d.clone(),
+                routed: false,
+                events: Mutex::default(),
+                starts: Mutex::default(),
+            };
+            let r = FailedStartRetrier::new(SlugLocker::default());
+            assert!(r.start_failed_starts(&host).await.is_empty(), "late {late}");
+            assert!(host.starts.lock().unwrap().is_empty(), "late {late}");
+            assert!(host.events.lock().unwrap().is_empty(), "late {late}");
+            // A refusal is no try: it is started as soon as it may be.
+            d.before_call("GET /containers/id-cashpilot-pawns/json", || {
+                Box::pin(async {})
+            });
+            *d.no_direct.lock().unwrap() = None;
+            assert_eq!(r.start_failed_starts(&host).await, ["cashpilot-pawns"]);
+        }
     }
 }
