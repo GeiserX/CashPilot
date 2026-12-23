@@ -298,13 +298,150 @@ fn base64_encode(bytes: &[u8]) -> String {
 }
 
 /// Match `host` (and optional explicit `port`) against a comma-separated `NO_PROXY` list
-/// using `httpx` semantics (exact host, optional `:port`, `.domain` subdomains only,
-/// optional `scheme://`, or `*`; CIDR ranges and bracketed IPv6 literals are not matched).
+/// using `httpx` semantics.
 pub fn matches_no_proxy(host: &str, port: Option<u16>, no_proxy: &str) -> bool {
     matches_no_proxy_with_scheme("", host, port, no_proxy)
 }
 
-/// Match `(scheme, host, explicit_port)` against `NO_PROXY` using exact `httpx` semantics.
+fn is_ipv4_hostname(hostname: &str) -> bool {
+    hostname
+        .split('/')
+        .next()
+        .unwrap_or("")
+        .parse::<std::net::Ipv4Addr>()
+        .is_ok()
+}
+
+fn is_ipv6_hostname(hostname: &str) -> bool {
+    hostname
+        .split('/')
+        .next()
+        .unwrap_or("")
+        .parse::<std::net::Ipv6Addr>()
+        .is_ok()
+}
+
+/// Step 1 of `httpx._utils.get_environment_proxies`: convert one `NO_PROXY` entry into a
+/// `URLPattern` string (`scheme://host[:port]`).
+fn no_proxy_entry_to_pattern(hostname: &str) -> String {
+    if hostname.contains("://") {
+        hostname.to_owned()
+    } else if is_ipv4_hostname(hostname) {
+        format!("all://{hostname}")
+    } else if is_ipv6_hostname(hostname) {
+        format!("all://[{hostname}]")
+    } else if hostname.eq_ignore_ascii_case("localhost") {
+        format!("all://{hostname}")
+    } else {
+        format!("all://*{hostname}")
+    }
+}
+
+struct UrlPattern {
+    scheme: String,
+    host: String,
+    port: Option<u16>,
+}
+
+impl UrlPattern {
+    /// Step 2 of `httpx._utils.URLPattern`: parse a pattern string into `(scheme, host, port)`.
+    ///
+    /// Entries that make `httpx` raise `InvalidURL` (for example bracketed IPv6 `[::1]`,
+    /// which becomes `all://*[::1]`) return `None` and therefore never match.
+    fn parse(pattern: &str) -> Option<Self> {
+        let (raw_scheme, after_scheme) = pattern.split_once("://")?;
+        let scheme_lc = raw_scheme.to_ascii_lowercase();
+        let scheme = if scheme_lc == "all" {
+            String::new()
+        } else {
+            scheme_lc
+        };
+        // Strip path/query/fragment from authority, matching `httpx.URL`.
+        let authority = after_scheme.split(['/', '?', '#']).next().unwrap_or("");
+        if authority.is_empty() {
+            return Some(Self {
+                scheme,
+                host: String::new(),
+                port: None,
+            });
+        }
+        // Bracketed IPv6 literal (`[::1]` or `[::1]:8080`). Note that `*[::1]` does NOT start
+        // with `[` and contains `[` / `]`, so it is rejected below as invalid, matching httpx.
+        let (raw_host, port) = if let Some(rest) = authority.strip_prefix('[') {
+            let (h, tail) = rest.split_once(']')?;
+            if h.parse::<std::net::Ipv6Addr>().is_err() {
+                return None;
+            }
+            let port = if tail.is_empty() {
+                None
+            } else if let Some(p_str) = tail.strip_prefix(':') {
+                Some(p_str.parse::<u16>().ok()?)
+            } else {
+                return None;
+            };
+            (h.to_ascii_lowercase(), port)
+        } else {
+            if authority.contains('[') || authority.contains(']') {
+                return None;
+            }
+            let (h, port) = if let Some((h, p_str)) = authority.rsplit_once(':') {
+                if h.contains(':') {
+                    return None;
+                }
+                let p = if p_str.is_empty() {
+                    None
+                } else {
+                    Some(p_str.parse::<u16>().ok()?)
+                };
+                (h, p)
+            } else {
+                (authority, None)
+            };
+            (h.to_ascii_lowercase(), port)
+        };
+        // Normalize default port to None for http/https patterns, matching `httpx.URL.port`.
+        let port = match (scheme.as_str(), port) {
+            ("http", Some(80)) | ("https", Some(443)) => None,
+            _ => port,
+        };
+        let host = if raw_host == "*" {
+            String::new()
+        } else {
+            raw_host
+        };
+        Some(Self { scheme, host, port })
+    }
+
+    fn matches(&self, target_scheme: &str, target_host: &str, target_port: Option<u16>) -> bool {
+        if !self.scheme.is_empty() && !self.scheme.eq_ignore_ascii_case(target_scheme) {
+            return false;
+        }
+        if !self.host.is_empty() {
+            if let Some(domain) = self.host.strip_prefix("*.") {
+                // `*.example.com` matches subdomains only, not `example.com`.
+                if domain.is_empty() || !target_host.ends_with(&format!(".{domain}")) {
+                    return false;
+                }
+            } else if let Some(domain) = self.host.strip_prefix('*') {
+                // `*example.com` matches `example.com` and subdomains (not `notexample.com`).
+                if target_host != domain && !target_host.ends_with(&format!(".{domain}")) {
+                    return false;
+                }
+            } else if target_host != self.host {
+                return false;
+            }
+        }
+        if let Some(p) = self.port
+            && target_port != Some(p)
+        {
+            return false;
+        }
+        true
+    }
+}
+
+/// Match `(scheme, host, explicit_port)` against `NO_PROXY` using exact `httpx` semantics
+/// (`get_environment_proxies` entry-to-pattern conversion + `URLPattern.matches`).
 pub fn matches_no_proxy_with_scheme(
     scheme: &str,
     host: &str,
@@ -321,63 +458,14 @@ pub fn matches_no_proxy_with_scheme(
         if entry == "*" {
             return true;
         }
-        let rest = if let Some((entry_scheme, after)) = entry.split_once("://") {
-            if scheme.is_empty() || !entry_scheme.eq_ignore_ascii_case(scheme) {
-                continue;
-            }
-            after
-        } else {
-            entry
-        };
-        // CIDR ranges or path components do not match in httpx.
-        if rest.contains('/') {
-            continue;
-        }
-        // Bracketed IPv6 like `[::1]` is rejected as InvalidURL by httpx and never matches.
-        if rest.starts_with('[') {
-            continue;
-        }
-        let (entry_host, entry_port) = split_host_port(rest);
-        if let Some(ep) = entry_port
-            && explicit_port != Some(ep)
+        let pattern_str = no_proxy_entry_to_pattern(entry);
+        if let Some(pat) = UrlPattern::parse(&pattern_str)
+            && pat.matches(scheme, &target_host, explicit_port)
         {
-            continue;
-        }
-        let pattern = entry_host.to_ascii_lowercase();
-        if pattern.is_empty() {
-            continue;
-        }
-        if let Some(suffix) = pattern.strip_prefix('.') {
-            if !suffix.is_empty() && target_host.ends_with(&format!(".{suffix}")) {
-                return true;
-            }
-        } else if pattern.contains('.') {
-            if target_host == pattern || target_host.ends_with(&format!(".{pattern}")) {
-                return true;
-            }
-        } else if target_host == pattern {
             return true;
         }
     }
     false
-}
-
-fn split_host_port(entry: &str) -> (&str, Option<u16>) {
-    if let Some(rest) = entry.strip_prefix('[') {
-        if let Some((host, tail)) = rest.split_once(']') {
-            let port = tail.strip_prefix(':').and_then(|p| p.parse::<u16>().ok());
-            return (host, port);
-        }
-        return (entry, None);
-    }
-    // Only split on `:` when there is a single colon (otherwise it's bare IPv6).
-    if let Some((host, port_s)) = entry.rsplit_once(':')
-        && !host.contains(':')
-        && let Ok(p) = port_s.parse::<u16>()
-    {
-        return (host, Some(p));
-    }
-    (entry, None)
 }
 
 /// Dial an outbound stream to `proxy` (TCP, wrapped in TLS if `https://` proxy).

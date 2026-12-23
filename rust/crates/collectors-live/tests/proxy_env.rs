@@ -514,3 +514,54 @@ fn retry_after_parses_http_date_and_caps_at_31_days() {
     let capped = parse_retry_after_at(&make_resp("Wed, 15 Jun 2027 12:00:00 GMT"), now);
     assert_eq!(capped, Some(31.0 * 86_400.0));
 }
+
+#[test]
+fn no_proxy_matches_httpx_513_case_fixture_with_zero_differences() {
+    #[derive(serde::Deserialize)]
+    struct Case {
+        no_proxy: String,
+        url: String,
+        httpx: String,
+    }
+
+    let cases: Vec<Case> =
+        serde_json::from_str(include_str!("fixtures/httpx_no_proxy.json")).unwrap();
+    assert!(
+        cases.len() >= 500,
+        "expected comprehensive httpx NO_PROXY table"
+    );
+
+    let mut diffs = Vec::new();
+    for c in &cases {
+        let env = ProxyEnv {
+            all_proxy: Some("http://p:3128".to_owned()),
+            no_proxy: Some(c.no_proxy.clone()),
+            ..ProxyEnv::default()
+        };
+        let resolved = env.resolve_for(&url::Url::parse(&c.url).unwrap());
+        let rust_outcome = if resolved.is_none() {
+            "direct"
+        } else {
+            "proxy"
+        };
+        // Entries that make httpx raise InvalidURL (e.g. `[::1]`) never match in Rust -> "proxy".
+        let expected = if c.httpx.starts_with("error:") {
+            "proxy"
+        } else {
+            c.httpx.as_str()
+        };
+        if rust_outcome != expected {
+            diffs.push(format!(
+                "NO_PROXY={:?} url={} rust={} httpx={}",
+                c.no_proxy, c.url, rust_outcome, c.httpx
+            ));
+        }
+    }
+    assert!(
+        diffs.is_empty(),
+        "NO_PROXY differed from httpx on {} / {} cases:\n{}",
+        diffs.len(),
+        cases.len(),
+        diffs.join("\n")
+    );
+}
