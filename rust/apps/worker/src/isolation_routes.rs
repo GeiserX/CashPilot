@@ -130,6 +130,15 @@ async fn api_isolation_check(State(state): State<Arc<WorkerState>>) -> Response 
     )
 }
 
+fn spawn_with_request_locale<F>(fut: F) -> tokio::task::JoinHandle<F::Output>
+where
+    F: std::future::Future + Send + 'static,
+    F::Output: Send + 'static,
+{
+    let locale = crate::i18n::current_locale();
+    tokio::spawn(crate::i18n::with_locale(locale, fut))
+}
+
 async fn api_gvisor_check(State(state): State<Arc<WorkerState>>) -> Response {
     if !state.try_acquire_gvisor_check() {
         return detail(
@@ -141,8 +150,7 @@ async fn api_gvisor_check(State(state): State<Arc<WorkerState>>) -> Response {
         );
     }
     // A disconnected caller must not cancel cleanup or admit a second probe.
-    let locale = crate::i18n::current_locale();
-    let task = tokio::spawn(crate::i18n::with_locale(locale, async move {
+    let task = spawn_with_request_locale(async move {
         struct Check(Arc<WorkerState>);
         impl Drop for Check {
             fn drop(&mut self) {
@@ -155,7 +163,7 @@ async fn api_gvisor_check(State(state): State<Arc<WorkerState>>) -> Response {
             guard.0.layers.set_last_check(result.clone());
         }
         res
-    }));
+    });
     match task.await {
         Ok(Ok(result)) => Json(result).into_response(),
         _ => detail(
@@ -234,4 +242,20 @@ async fn api_update_self(State(state): State<Arc<WorkerState>>) -> Response {
         StatusCode::CONFLICT,
         json!({"error":"self_update_unavailable","message":message}),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn gvisor_check_spawn_preserves_request_locale() {
+        let seen = crate::i18n::with_locale("es", async {
+            spawn_with_request_locale(async { crate::i18n::current_locale() })
+                .await
+                .unwrap()
+        })
+        .await;
+        assert_eq!(seen, "es");
+    }
 }

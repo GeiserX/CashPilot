@@ -254,6 +254,21 @@ impl Drop for CleanupTaskGuard {
     }
 }
 
+/// Format the shutdown-drain timeout message for a tracked cleanup task.
+pub fn format_shutdown_timeout(name: &str, bound: Duration) -> String {
+    if name.starts_with("deploy:") {
+        format!(
+            "ERROR: shutdown timed out after {:.1}s waiting for {name} to finish",
+            bound.as_secs_f64()
+        )
+    } else {
+        format!(
+            "ERROR: shutdown timed out after {:.1}s waiting for backup cleanup of {name}; container may still be PAUSED",
+            bound.as_secs_f64()
+        )
+    }
+}
+
 /// The catalog the worker image ships, as 3.x's worker reads `services/`.
 pub fn bundled_catalog() -> Arc<Catalog> {
     static CATALOG: LazyLock<Arc<Catalog>> = LazyLock::new(|| {
@@ -535,17 +550,7 @@ impl WorkerState {
                     stuck.sort();
                     for name in &stuck {
                         use std::io::Write;
-                        let msg = if name.starts_with("deploy:") {
-                            format!(
-                                "ERROR: shutdown timed out after {:.1}s waiting for {name} to finish",
-                                bound.as_secs_f64()
-                            )
-                        } else {
-                            format!(
-                                "ERROR: shutdown timed out after {:.1}s waiting for backup cleanup of {name}; container may still be PAUSED",
-                                bound.as_secs_f64()
-                            )
-                        };
+                        let msg = format_shutdown_timeout(name, bound);
                         let _ = writeln!(std::io::stderr(), "{msg}");
                     }
                     return stuck;
