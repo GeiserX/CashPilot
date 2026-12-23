@@ -295,11 +295,17 @@ pub(crate) async fn inject_verified_callers(mut request: Request, next: Next) ->
 }
 
 /// Real `ServerStore`-backed `/api/config` and `/api/config/{slug}` routes (matching `app/main.py`).
-pub(crate) fn config_routes(store: Arc<ServerStore>) -> Router {
+pub(crate) fn config_routes_with_fleet(
+    store: Arc<ServerStore>,
+    fleet: Option<cashpilot_server_jobs::FleetHealthState>,
+) -> Router {
+    let delete_router = Router::new()
+        .route("/api/config/{slug}", delete(delete_config_slug))
+        .with_state((store.clone(), fleet));
     Router::new()
         .route("/api/config", get(get_config).post(post_config))
-        .route("/api/config/{slug}", delete(delete_config_slug))
         .with_state(store)
+        .merge(delete_router)
 }
 
 /// Port of `app/database.py:get_config_masked` (`app/main.py:15144`).
@@ -867,7 +873,10 @@ async fn post_config(State(store): State<Arc<ServerStore>>, body: Bytes) -> Resp
 /// Deletes only the service's known collector keys (+ signup_bonus + import_waiting),
 /// never `LIKE '{slug}_%'`, and returns 404 for unknown slugs.
 async fn delete_config_slug(
-    State(store): State<Arc<ServerStore>>,
+    State((store, fleet)): State<(
+        Arc<ServerStore>,
+        Option<cashpilot_server_jobs::FleetHealthState>,
+    )>,
     Path(slug): Path<String>,
 ) -> Response {
     let Some(arg_keys) = collector_args_for(&slug) else {
@@ -884,6 +893,14 @@ async fn delete_config_slug(
         .collect();
     config_keys.push(format!("{slug}_signup_bonus"));
     config_keys.push(import_waiting_key(&slug));
+
+    let clear_guard = match &fleet {
+        Some(f) => Some(f.login_clear_lock.lock().await),
+        None => None,
+    };
+    if let Some(f) = &fleet {
+        f.bump_login_clear(&slug);
+    }
 
     let res = store.with_connection_mut(|conn| -> rusqlite::Result<()> {
         conn.execute_batch("BEGIN IMMEDIATE")?;
@@ -914,6 +931,13 @@ async fn delete_config_slug(
             }
         }
     });
+
+    if res.is_ok()
+        && let Some(f) = &fleet
+    {
+        f.prune_cleared_bell_alerts(&slug);
+    }
+    drop(clear_guard);
 
     match res {
         Ok(()) => (StatusCode::OK, Json(json!({ "status": "cleared" }))).into_response(),
