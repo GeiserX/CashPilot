@@ -14,7 +14,7 @@ use crate::windowed::{
     WindowReader,
 };
 use cashpilot_catalog::Catalog;
-use cashpilot_desktop_app::{BoxFuture, ContainerRuntime, DesktopApp, SlugLocker};
+use cashpilot_desktop_app::{BoxFuture, DesktopApp, SlugLocker};
 use cashpilot_docker_engine::{
     DockerEngine, EndpointTarget, EngineSession, LABEL_INSTANCE, LABEL_PROXY, LABEL_ROLE,
     LABEL_SERVICE, ROLE_TUNNEL, container_name, demux_docker_logs, is_desktop_container,
@@ -643,6 +643,34 @@ impl DockerHealthAdapter {
         Ok(())
     }
 
+    /// The last `lines` lines of the service's own container, by the ID its labels were
+    /// read with.
+    async fn tail_logs(
+        session: &EngineSession,
+        slug: &str,
+        lines: usize,
+        cancel: &CancellationToken,
+    ) -> Result<String, String> {
+        let name = container_name(slug, 1);
+        let copy = Wanted::Direct { slug, instance: 1 };
+        let own = Self::inspect_copy(session, &name, copy, cancel).await?;
+        let path = format!(
+            "/containers/{}/logs?stdout=1&stderr=1&tail={lines}",
+            percent_encode(&own.id)
+        );
+        let resp = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err("cancelled".to_owned()),
+            r = session.request(Method::GET, &path, None, None, LOGS_TIMEOUT) => {
+                r.map_err(|e| e.to_string())?
+            }
+        };
+        if !resp.status.is_success() {
+            return Err(format!("docker logs {name} returned {}", resp.status));
+        }
+        Ok(demux_docker_logs(&resp.body))
+    }
+
     async fn logs_matching_named(
         &self,
         name: &str,
@@ -771,10 +799,17 @@ impl LogReader for DockerHealthAdapter {
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<String, String>> {
         Box::pin(async move {
-            self.engine
-                .logs(slug, 1, lines, cancel)
+            if cancel.is_cancelled() {
+                return Err("cancelled".to_owned());
+            }
+            let session = self
+                .engine
+                .open_engine_session()
                 .await
-                .map_err(|e| e.to_string())
+                .map_err(|e| e.to_string())?;
+            let res = Self::tail_logs(&session, slug, lines, &cancel).await;
+            session.close().await;
+            res
         })
     }
 }

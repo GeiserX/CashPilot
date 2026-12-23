@@ -1244,6 +1244,13 @@ mod tests {
         // Logs demux
         let logs = engine.logs("pawns", 1, 50, cancel.clone()).await.unwrap();
         assert_eq!(logs, "started!\n");
+        {
+            // Read by the ID that was checked, never by the name.
+            let g = state.lock().unwrap();
+            let id = g.containers["cashpilot-pawns"]["Id"].as_str().unwrap();
+            let read = g.requests.iter().rfind(|r| r.ends_with("/logs")).unwrap();
+            assert!(read.ends_with(&format!("/containers/{id}/logs")), "{read}");
+        }
 
         // Digests
         assert_eq!(

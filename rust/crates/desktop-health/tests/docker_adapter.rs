@@ -257,11 +257,19 @@ async fn start_mock_docker() -> (
                             g.last_logs_query = query.to_owned();
                             let of = p.trim_start_matches("/containers/");
                             g.logs_of.push(of.trim_end_matches("/logs").to_owned());
-                            (
-                                "200 OK",
-                                "Content-Type: application/octet-stream\r\n",
-                                g.log_payload.clone(),
-                            )
+                            if g.replaced && of.starts_with("id-") {
+                                (
+                                    "404 Not Found",
+                                    "Content-Type: application/json\r\n",
+                                    br#"{"message":"no such container"}"#.to_vec(),
+                                )
+                            } else {
+                                (
+                                    "200 OK",
+                                    "Content-Type: application/octet-stream\r\n",
+                                    g.log_payload.clone(),
+                                )
+                            }
                         }
                         ("POST", p) if p.starts_with("/containers/") && p.ends_with("/restart") => {
                             let name = p
@@ -862,6 +870,8 @@ async fn logs_of_another_container_of_that_name_are_never_read() {
         state.lock().unwrap().labels = [(key.to_owned(), value.to_owned())].into();
         let last = adapter.last_run_logs("proxybase", 20, cancel.clone()).await;
         assert!(last.is_err(), "{key}={value}: {last:?}");
+        let tail = adapter.logs("proxybase", 20, cancel.clone()).await;
+        assert!(tail.is_err(), "{key}={value}: {tail:?}");
         let window = adapter
             .logs_matching("proxybase", hour, &any, 5, cancel.clone())
             .await;
@@ -875,13 +885,26 @@ async fn logs_of_another_container_of_that_name_are_never_read() {
     state.lock().unwrap().labels.clear();
     let last = adapter.last_run_logs("proxybase", 20, cancel.clone()).await;
     assert!(last.unwrap().contains("relay dead 3"));
+    let tail = adapter.logs("proxybase", 20, cancel.clone()).await;
+    assert!(tail.unwrap().contains("relay dead 3"));
     adapter
         .copy_logs_matching("proxybase", 0, 7, hour, &any, 5, cancel)
         .await
         .unwrap();
     assert_eq!(
         state.lock().unwrap().logs_of,
-        ["id-cashpilot-proxybase", "id-cashpilot-proxybase-p7"]
+        [
+            "id-cashpilot-proxybase",
+            "id-cashpilot-proxybase",
+            "id-cashpilot-proxybase-p7"
+        ]
     );
+
+    // Replaced between the check and the read: the other one's logs are not taken.
+    state.lock().unwrap().replaced = true;
+    let tail = adapter
+        .logs("proxybase", 20, CancellationToken::new())
+        .await;
+    assert!(tail.is_err(), "{tail:?}");
     handle.abort();
 }

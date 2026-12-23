@@ -2842,9 +2842,10 @@ pub async fn fetch_container_logs(
     } else {
         lines.to_string()
     };
+    // By the ID that was checked: the name can go to another container meanwhile.
     let path = format!(
         "/containers/{}/logs?stdout=1&stderr=1&tail={tail}",
-        encode_seg(&name)
+        encode_seg(&raw.id)
     );
     let resp = session
         .request(Method::GET, &path, None, None, DEFAULT_REQUEST_TIMEOUT)
