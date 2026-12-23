@@ -2068,6 +2068,23 @@ async fn serve_ephemeral(app: axum::Router) -> std::net::SocketAddr {
     addr
 }
 
+async fn serve_ephemeral_notifying(
+    app: axum::Router,
+) -> (std::net::SocketAddr, Arc<tokio::sync::Notify>) {
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let notify = Arc::clone(&entered);
+    let wrapped = app.layer(axum::middleware::from_fn(
+        move |req: axum::extract::Request, next: axum::middleware::Next| {
+            let notify = Arc::clone(&notify);
+            async move {
+                notify.notify_one();
+                next.run(req).await
+            }
+        },
+    ));
+    (serve_ephemeral(wrapped).await, entered)
+}
+
 async fn send_raw_http(
     addr: std::net::SocketAddr,
     method: &str,
@@ -2545,7 +2562,7 @@ fn slow_owner_bcrypt_hash() -> String {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn c4_confirm_failed_password_disconnect_still_audits() {
-    tokio::time::timeout(std::time::Duration::from_secs(60), async {
+    tokio::time::timeout(std::time::Duration::from_secs(120), async {
         let slow_hash = slow_owner_bcrypt_hash();
         for (path, action) in [
             ("/api/settings/encryption-key/reveal", "reveal-encryption-key"),
@@ -2560,7 +2577,7 @@ async fn c4_confirm_failed_password_disconnect_still_audits() {
                     db.execute("UPDATE users SET password = ?1 WHERE id = 1", [&slow_hash])
                 })
                 .unwrap();
-            let addr = serve_ephemeral(env.app.clone()).await;
+            let (addr, entered) = serve_ephemeral_notifying(env.app.clone()).await;
             let sql = format!(
                 "SELECT COUNT(*) FROM audit_events WHERE action='{action}' AND outcome='failed'"
             );
@@ -2573,11 +2590,16 @@ async fn c4_confirm_failed_password_disconnect_still_audits() {
                 r#"{"step_up_password":"wrong-password"}"#,
             )
             .await;
-            // Let the server read the request and enter the ~1 s+ cost-14 bcrypt check,
-            // then disconnect well before verification finishes.
-            tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+            // Wait until the server has accepted and routed the request, then give the
+            // handler a brief moment to enter the detached cost-14 bcrypt check (~5-11 s in
+            // debug builds) before disconnecting.
+            tokio::time::timeout(std::time::Duration::from_secs(10), entered.notified())
+                .await
+                .expect("request should reach the server");
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
             drop(stream);
-            for _ in 0..400 {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(45);
+            while std::time::Instant::now() < deadline {
                 if query_i64(&env.store, &sql) > before {
                     break;
                 }
@@ -3074,7 +3096,7 @@ async fn c8a_s6a1_deferred_guard_early_stop_all_nine_routes() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn d3_m1_key_actions_correct_password_disconnect() {
-    tokio::time::timeout(std::time::Duration::from_secs(60), async {
+    tokio::time::timeout(std::time::Duration::from_secs(120), async {
         let pw = test_owner_pw();
         let slow_hash = slow_owner_bcrypt_hash();
         let body = json!({"step_up_password": pw}).to_string();
@@ -3094,7 +3116,7 @@ async fn d3_m1_key_actions_correct_password_disconnect() {
             .unwrap()
             .join(".fernet_key");
         assert!(key_file.exists(), "data folder key copy must exist initially");
-        let addr = serve_ephemeral(env.app.clone()).await;
+        let (addr, entered) = serve_ephemeral_notifying(env.app.clone()).await;
         let stream = send_raw_http(
             addr,
             "POST",
@@ -3103,9 +3125,13 @@ async fn d3_m1_key_actions_correct_password_disconnect() {
             &body,
         )
         .await;
-        tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+        tokio::time::timeout(std::time::Duration::from_secs(10), entered.notified())
+            .await
+            .expect("remove-data-copy request should reach the server");
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         drop(stream);
-        for _ in 0..400 {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(45);
+        while std::time::Instant::now() < deadline {
             if !key_file.exists()
                 && query_i64(
                     &env.store,
@@ -3137,7 +3163,7 @@ async fn d3_m1_key_actions_correct_password_disconnect() {
             })
             .unwrap();
         let secret_key = env.store.fernet().as_base64();
-        let addr = serve_ephemeral(env.app.clone()).await;
+        let (addr, entered) = serve_ephemeral_notifying(env.app.clone()).await;
         let stream = send_raw_http(
             addr,
             "POST",
@@ -3146,9 +3172,13 @@ async fn d3_m1_key_actions_correct_password_disconnect() {
             &body,
         )
         .await;
-        tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+        tokio::time::timeout(std::time::Duration::from_secs(10), entered.notified())
+            .await
+            .expect("reveal request should reach the server");
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         drop(stream);
-        for _ in 0..400 {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(45);
+        while std::time::Instant::now() < deadline {
             if query_i64(
                 &env.store,
                 "SELECT COUNT(*) FROM audit_events WHERE action='encryption_key_reveal' AND outcome='revealed'",
