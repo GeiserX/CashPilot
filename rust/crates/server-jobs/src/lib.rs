@@ -9,6 +9,7 @@
 
 pub mod fleet_state;
 pub mod jobs;
+pub mod network_stats;
 pub mod notify;
 pub mod part2_state;
 pub mod stamps;
@@ -25,9 +26,10 @@ use cashpilot_scheduler::{Job, Outcome, Run, StartupStep};
 use cashpilot_scheduler_runtime::{Failed, Gather, Jobs, Step};
 use cashpilot_store_server::ServerStore;
 
-pub use fleet_state::{CopyKey, FleetHealthState};
+pub use fleet_state::{CopyKey, FleetHealthState, LiveBellEntry, UnlinkedDeviceInfo};
 pub use jobs::exchange_rates::{CRYPTO_IDS, ExchangeRatesCache, LiveRates};
 pub use jobs::windowed_signals::{WorkerCaller, WorkerJsonFuture, WorkerRestartFuture};
+pub use network_stats::{NetworkStatsState, PoolHashrateReading};
 pub use notify::NotifyConfig;
 pub use part2_state::{ActivityBellEntry, ActivityBellState, IpChecksState, UpdateCheckState};
 pub use stamps::ServerStoreStamps;
@@ -104,6 +106,7 @@ pub struct ServerJobs {
     pub activity_bell: ActivityBellState,
     pub notify: NotifyConfig,
     pub rates: LiveRates,
+    pub network_stats: NetworkStatsState,
     pub image_tick: Arc<OnceLock<ImageTick>>,
     pub worker_caller: Arc<OnceLock<Arc<dyn WorkerCaller>>>,
 }
@@ -143,6 +146,7 @@ impl ServerJobs {
             activity_bell: ActivityBellState::new(),
             notify: NotifyConfig::default(),
             rates: LiveRates::with_provider(client, overrides),
+            network_stats: NetworkStatsState::new(),
             image_tick: Default::default(),
             worker_caller: Default::default(),
         }
