@@ -183,6 +183,7 @@ jobs:
   # Raspberry Pi OS is Debian. Its two current versions get only the packages the README names.
   open-debian:
     needs: native
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:

@@ -6,7 +6,7 @@ on:
       - "rust/**"
       - ".github/workflows/rust-desktop.yml"
   push:
-    branches: ["rust/ci-**"]
+    branches: ["rust/ci-**", "desktop-trial/**"]
 
 concurrency:
   group: rust-desktop-${{ github.ref }}
