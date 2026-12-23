@@ -420,6 +420,9 @@ async fn heartbeat_payload_matches_3x_schema_and_advertises_only_working_feature
         "copy_volumes",
         "wallet_seed_file",
         "image_updates",
+        "isolation_check",
+        "isolation_default",
+        "fence_gated",
         "gpu_grant",
         "runtime_choice",
     ] {
@@ -431,13 +434,10 @@ async fn heartbeat_payload_matches_3x_schema_and_advertises_only_working_feature
 
     // Every still-unported feature MUST stay out of the list.
     for unported in [
-        "isolation_check",
         "activity",
         "proxy_tunnel",
         "proxy_wireguard",
         "miner_read",
-        "isolation_default",
-        "fence_gated",
         "route_at_deploy",
         "proxied_if_running",
         "state_restore",
@@ -576,7 +576,7 @@ async fn flaky_link_non_401_resets_auth_failure_counter_and_keeps_key() {
         post(move || {
             let n = seq_clone.fetch_add(1, Ordering::SeqCst);
             async move {
-                if n % 2 == 0 {
+                if n.is_multiple_of(2) {
                     StatusCode::UNAUTHORIZED.into_response()
                 } else {
                     StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -945,6 +945,7 @@ async fn heartbeat_loop_survives_errors_confirms_enrolment_at_once_and_stops_cle
             heartbeat_interval: Duration::from_millis(50),
             guard_interval: Duration::from_secs(60),
             initial_docker_available: true,
+            ..Default::default()
         },
     );
 

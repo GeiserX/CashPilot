@@ -545,6 +545,7 @@ fn make_worker_state(docker: DockerClient, data_dir: &std::path::Path) -> Arc<Wo
     let mut state = WorkerState::new(auth, docker);
     state.data_dir = data_dir.to_path_buf();
     state.client_id = "test-worker-id".into();
+    state.isolation_env = "off".into();
     state.settle_poll_interval = Duration::from_millis(20);
     state.settle_grace = Duration::from_millis(200);
     state.restart_look_step = Duration::from_millis(10);
@@ -690,6 +691,7 @@ async fn safety_rule_2_fault_injection_at_every_step_restores_old_container() {
             docker,
         );
         raw_state.data_dir = tmp.path().to_path_buf();
+        raw_state.isolation_env = "off".into();
         raw_state.earner_secrets_mode = secret_env::MODE_FILE.into();
         raw_state.shim_binary = shim;
         raw_state.settle_poll_interval = Duration::from_millis(10);
@@ -776,6 +778,7 @@ async fn secret_env_keeps_passwords_out_of_container_config_and_uses_put_archive
         docker,
     );
     raw_state.data_dir = tmp.path().to_path_buf();
+    raw_state.isolation_env = "off".into();
     raw_state.earner_secrets_mode = secret_env::MODE_FILE.into();
     raw_state.shim_binary = shim;
     let router = build_worker_router_with_state(Arc::new(raw_state));

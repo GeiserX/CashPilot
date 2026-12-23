@@ -394,7 +394,10 @@ pub(super) async fn spawn_fake_docker(state: Arc<Mutex<FakeDockerState>>) -> Doc
                     let val: Value = serde_json::from_slice(&body).unwrap_or_default();
                     let name = val["Name"].as_str().unwrap_or("net").to_owned();
                     let id = format!("net-{name}-id");
-                    guard.networks.insert(name, json!({"Id": id}));
+                    guard.networks.insert(
+                        name.clone(),
+                        json!({"Id": id, "Name": name, "Labels": val.get("Labels").cloned().unwrap_or_else(|| json!({}))}),
+                    );
                     (StatusCode::CREATED, Json(json!({"Id": id}))).into_response()
                 },
             ),
