@@ -8695,6 +8695,33 @@ async def _desktop_deploy_body(path: str, spec: dict[str, Any], desktop_json: di
     return body
 
 
+_WORKER_SLUG_RE = re.compile(r"[a-z0-9][a-z0-9_-]*", re.ASCII)
+_WORKER_LIFECYCLE_COMMANDS = frozenset({"stop", "restart", "start", "remove"})
+
+
+def _validate_worker_slug(slug: str) -> str:
+    """Refuse any slug that could alter a worker URL path or query string."""
+    if not isinstance(slug, str) or not _WORKER_SLUG_RE.fullmatch(slug):
+        raise HTTPException(status_code=400, detail="Invalid service slug")
+    return slug
+
+
+def _validate_worker_path(path: str) -> str:
+    """Refuse any non-canonical worker path before it reaches httpx."""
+    if (
+        not isinstance(path, str)
+        or not path.startswith("/")
+        or path.startswith("//")
+        or any(ch in path for ch in ("?", "#", "\\", "%"))
+        or any(ord(ch) < 0x20 or ord(ch) == 0x7F or ch.isspace() for ch in path)
+    ):
+        raise HTTPException(status_code=400, detail="Invalid worker path")
+    segments = path.split("/")[1:]
+    if not segments or any(seg in ("", ".", "..") for seg in segments):
+        raise HTTPException(status_code=400, detail="Invalid worker path")
+    return path
+
+
 async def _proxy_to_worker(
     worker_id: int,
     method: str,
@@ -8719,6 +8746,7 @@ async def _proxy_to_worker(
     ``allow_plain_http=False`` refuses to send to an http:// worker: decided on
     the URL this call sends to, not one read earlier (the restore's passphrase).
     """
+    _validate_worker_path(path)
     worker = await database.get_worker(worker_id)
     if json is not None and worker and placement.is_desktop(placement.system_info(worker)):
         json = await _desktop_deploy_body(path, json, desktop_json)
@@ -8829,6 +8857,9 @@ async def _proxy_worker_command(
     copy is addressed without it, so an older worker sees the request it always did.
     ``headers`` go with a remove only: the owner's approval of a critical delete.
     """
+    _validate_worker_slug(slug)
+    if command not in _WORKER_LIFECYCLE_COMMANDS:
+        raise HTTPException(status_code=400, detail=t("api.unknown_command", command=command))
     # A stop, restart or removal waits for the container to stop cleanly (300 s
     # for storj). Cut off sooner, a stop that went through answers 504 and is
     # never recorded, so the copy raises a container-down alert.
@@ -8925,6 +8956,7 @@ async def _worker_deploy_target(
     worker_id: int, slug: str, instance: int = 1, proxy_id: int | None = None
 ) -> tuple[str, bool]:
     """Read the live deploy target, with a compatibility check for old workers."""
+    _validate_worker_slug(slug)
     desktop = proxy_id is None and await _worker_is_desktop(worker_id)
     base = f"/api/containers/{slug}" if proxy_id is None else f"/api/proxied/{slug}/{proxy_id}"
     params = {"instance": str(instance)} if proxy_id is None else None
@@ -9109,6 +9141,7 @@ async def _send_worker_deploy(
     """
     if not isinstance(expected, str) or not _DEPLOY_TARGET_ID.fullmatch(expected):
         raise HTTPException(status_code=422, detail=t("api.expected_container_id_none"))
+    _validate_worker_slug(slug)
     instance = _copy_number(spec) or 1
     body = {**spec, "expected_container": expected}
     body.pop("replace_existing", None)
@@ -9337,6 +9370,7 @@ async def _proxy_worker_restore(
 
 async def _proxy_worker_logs(worker_id: int, slug: str, lines: int = 50, instance: int = 1) -> dict[str, str]:
     """Forward a logs request to a worker."""
+    _validate_worker_slug(slug)
     params = {"lines": min(lines, 1000)}
     if instance > 1:
         params["instance"] = instance
@@ -16290,6 +16324,10 @@ async def _worker_command(request: Request, worker_id: int, body: WorkerCommand)
         _require_owner(request)
     else:
         _require_writer(request)
+
+    if body.command not in ("deploy", "stop", "restart", "start", "remove"):
+        raise HTTPException(status_code=400, detail=t("api.unknown_command", command=body.command))
+    _validate_worker_slug(body.slug)
 
     if body.command == "deploy":
         # This is a THIRD deploy path. Without the same status gate, a broken or
