@@ -1137,7 +1137,7 @@ pub async fn proxy_to_worker(
                 "The connection to the worker dropped before it answered. It may still be working on it; check the worker.",
             ));
         }
-        Err(_) => bytes::Bytes::new(),
+        Err(_) => Default::default(),
     };
     let parsed: Value = match serde_json::from_slice(&body) {
         Ok(value) => value,
