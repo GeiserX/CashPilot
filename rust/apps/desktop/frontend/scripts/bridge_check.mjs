@@ -114,7 +114,7 @@ for (const refused of [real.SecureVMPlace("honeygain", "vm"), real.GetSettingsSt
   assert.equal((await rejection(refused)).message, NOT_READY);
 }
 assert.equal(sent.length, 1, "a refused command is not sent");
-assert.equal(TABLE.size, Object.values(real).filter((value) => typeof value === "function").length, "the table was read whole");
+assert.equal(TABLE.size, Object.keys(real).filter((name) => typeof real[name] === "function" && !["NotReady", "orWithout"].includes(name)).length, "the table was read whole");
 
 // Events: the payload alone, and listening() waits for every listener.
 let open;
