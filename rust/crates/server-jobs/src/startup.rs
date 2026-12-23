@@ -203,8 +203,9 @@ pub fn warm_collector_alerts(jobs: &ServerJobs) {
 
 pub async fn run_step(jobs: &ServerJobs, step: Step) -> Result<(), Failed> {
     match step {
-        Step::StopScheduler => {
-            // Bounded wait for in-flight background alert pushes before exiting.
+        Step::StopIpChecks => {
+            // Drain in-flight background alert pushes AFTER all scheduled jobs have ended
+            // so a push started late during shutdown is never orphaned.
             jobs.fleet
                 .drain_pushes(std::time::Duration::from_secs(5))
                 .await;
@@ -212,7 +213,7 @@ pub async fn run_step(jobs: &ServerJobs, step: Step) -> Result<(), Failed> {
         }
         Step::StartFleetListener
         | Step::StopFleetListener
-        | Step::StopIpChecks
+        | Step::StopScheduler
         | Step::CloseDatabase
         | Step::CloseCollectors => Ok(()),
         other => {
