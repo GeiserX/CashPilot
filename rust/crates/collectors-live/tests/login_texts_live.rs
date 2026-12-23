@@ -598,7 +598,9 @@ async fn live_login_status_matrix_matches_3x_for_all_login_providers() {
 
 #[tokio::test]
 async fn live_storj_unreachable_advice_and_userinfo_stripping() {
-    let client = HttpClient::new(Duration::from_secs(2)).with_retry_backoff(Duration::ZERO);
+    // Windows takes about two seconds to report a closed port, so the limit is well above that.
+    // A shorter one gives the timeout text and not the text checked here.
+    let client = HttpClient::new(Duration::from_secs(20)).with_retry_backoff(Duration::ZERO);
     // Bind and immediately drop a local listener so the port refuses connections deterministically.
     let closed_port = {
         let l = TcpListener::bind("127.0.0.1:0").await.unwrap();

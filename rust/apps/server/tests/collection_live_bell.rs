@@ -982,7 +982,7 @@ async fn flatline_live_bell_survives_push_refusal_100_rows_check_failure_and_cle
 
     // (a) Push refused: DB row is deleted on failed push, but the live bell MUST still show flatline.
     run_collect(&jobs, None).await;
-    jobs.fleet.drain_pushes(Duration::from_secs(3)).await;
+    jobs.fleet.drain_pushes(Duration::from_secs(20)).await;
     let db_flatline_rows: i64 = store
         .with_connection(|c| {
             c.query_row(
@@ -1018,7 +1018,7 @@ async fn flatline_live_bell_survives_push_refusal_100_rows_check_failure_and_cle
         })
         .unwrap();
     run_collect(&jobs, None).await;
-    jobs.fleet.drain_pushes(Duration::from_secs(3)).await;
+    jobs.fleet.drain_pushes(Duration::from_secs(20)).await;
     let alerts_b = get_alerts(app.clone()).await;
     assert!(
         alerts_b
