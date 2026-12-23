@@ -104,7 +104,7 @@ jobs:
         run: cargo fmt --all --check
 
       - name: Run workspace tests including contract fixtures
-        run: cargo test --workspace --all-targets --locked
+        run: cargo test --workspace --all-targets --locked --no-fail-fast
 
       - name: Check the Desktop foreground helper without a window
         run: |
