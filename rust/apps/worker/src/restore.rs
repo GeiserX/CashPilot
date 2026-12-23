@@ -4,6 +4,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    io::Write as _,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -48,6 +49,7 @@ const REPLACED_SUFFIX: &str = "-replaced";
 pub enum RestoreFault {
     PanicBeforeWrite,
     PanicAfterWrite,
+    PanicAfterMarksCleared,
     PanicAfterStart,
 }
 
@@ -354,11 +356,15 @@ async fn restore_refusal(
             }
             match state.docker.remove_container(candidate, true).await {
                 Ok(()) | Err(DockerError::NotFound(_)) => {
-                    eprintln!("WARN: Removed {candidate}, left by a restore that did not finish");
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "WARN: Removed {candidate}, left by a restore that did not finish"
+                    );
                     continue;
                 }
                 Err(exc) => {
-                    eprintln!(
+                    let _ = writeln!(
+                        std::io::stderr(),
                         "WARN: Could not remove {candidate}, left by a restore that did not finish: {exc}"
                     );
                     return Ok(Some((
@@ -420,7 +426,10 @@ async fn restore_refusal(
             Err(exc) => {
                 let refusal = deploy::proxy_refusal(&exc);
                 if refusal.is_none() {
-                    eprintln!("WARN: Could not check the volume {volume} for a restore: {exc}");
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "WARN: Could not check the volume {volume} for a restore: {exc}"
+                    );
                 }
                 return Ok(Some((
                     StatusCode::CONFLICT,
@@ -549,7 +558,8 @@ async fn restore_cleanup(
                 secret_env::remove_volume(&state.docker, container.secrets_volume.as_deref()).await;
             }
             Err(exc) => {
-                eprintln!(
+                let _ = writeln!(
+                    std::io::stderr(),
                     "ERROR: Restore cleanup could not remove {}: {exc}",
                     container.name
                 );
@@ -563,7 +573,8 @@ async fn restore_cleanup(
         match state.docker.inspect_volume(volume).await {
             Ok(found) => {
                 if volume_restore_nonce(&found) != Some(nonce.as_str()) {
-                    eprintln!(
+                    let _ = writeln!(
+                        std::io::stderr(),
                         "WARN: Restore cleanup left the volume {volume} alone: another client replaced it"
                     );
                     if written.iter().any(|w| w == volume) {
@@ -575,7 +586,10 @@ async fn restore_cleanup(
             }
             Err(DockerError::NotFound(_)) => continue,
             Err(exc) => {
-                eprintln!("ERROR: Restore cleanup could not read the volume {volume}: {exc}");
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "ERROR: Restore cleanup could not read the volume {volume}: {exc}"
+                );
                 kept.push(volume.clone());
             }
         }
@@ -591,7 +605,8 @@ async fn restore_cleanup(
             && !left.contains(&helper)
             && let Err(exc) = create_restore_helper(state, &service.image, &helper, &stayed).await
         {
-            eprintln!(
+            let _ = writeln!(
+                std::io::stderr(),
                 "ERROR: The half-written volume(s) {} stay, and their restore mark could not be put back: {exc}",
                 stayed.join(", ")
             );
@@ -610,11 +625,31 @@ async fn start_restored(
     // Caller (`restore_locked`) already holds `gated_lock` when `fence_gated(state, slug)`.
     if guards::fence_gated(state, slug) {
         crate::lan_fence::remember_identity(state, container_name, None);
-        let _ = guards::mark_stopped(&state.data_dir, container_name, false);
+        if let Err(err) = guards::mark_stopped(&state.data_dir, container_name, false) {
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: Could not clear stopped mark for {container_name}: {err}"
+            );
+        }
         crate::lan_fence::mark_failed(state, container_name, false);
+        // Once the failed mark is cleared, the verified container is ready for the guard:
+        // a panic from here on must never re-mark it unfinished or claim it was undone.
+        started_ok.store(true, Ordering::Release);
+        #[cfg(feature = "fault-injection")]
+        if state
+            .restore_fault
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            == Some(&RestoreFault::PanicAfterMarksCleared)
+        {
+            panic!("injected restore panic after marks cleared");
+        }
         if let Err(exc) = crate::lan_fence::require_fence(state, slug).await {
-            eprintln!("INFO: Restored {slug} waits for the LAN fence: {exc}");
-            started_ok.store(true, Ordering::Release);
+            let _ = writeln!(
+                std::io::stderr(),
+                "INFO: Restored {slug} waits for the LAN fence: {exc}"
+            );
             return Ok(false);
         }
     }
@@ -709,7 +744,10 @@ pub async fn restore_state_tracked(
     if let Err(exc) = state.docker.ping().await
         && matches!(exc, DockerError::Connect(_) | DockerError::Timeout)
     {
-        eprintln!("WARN: Restore of {slug}: Docker cannot be reached: {exc}");
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARN: Restore of {slug}: Docker cannot be reached: {exc}"
+        );
         return Err(RestoreError::new(
             StatusCode::SERVICE_UNAVAILABLE,
             t(
@@ -828,7 +866,10 @@ async fn restore_locked(
             }
             let refusal = deploy::proxy_refusal(&exc);
             if refusal.is_none() {
-                eprintln!("WARN: Restore of {slug}: Docker refused to list the box: {exc}");
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "WARN: Restore of {slug}: Docker refused to list the box: {exc}"
+                );
             }
             return Err(RestoreError::new(
                 StatusCode::CONFLICT,
@@ -1062,7 +1103,8 @@ async fn restore_locked(
         Ok((container, files, started)) => {
             let sorted_targets: Vec<String> = targets.keys().cloned().collect();
             let sid = crate::state_backup::state_id(state, &container, &sorted_targets).await;
-            eprintln!(
+            let _ = writeln!(
+                std::io::stderr(),
                 "INFO: Restored {slug} from a backup: {files} files in {}",
                 sorted_targets.join(", ")
             );
@@ -1150,7 +1192,8 @@ async fn restore_locked(
                     left,
                 )),
                 InternalError::Deploy(de) => {
-                    eprintln!(
+                    let _ = writeln!(
+                        std::io::stderr(),
                         "WARN: Restore of {slug}: {name} could not be created: {}",
                         de.message
                     );
@@ -1170,7 +1213,10 @@ async fn restore_locked(
                 InternalError::Docker(exc) => {
                     let is_api = matches!(exc, DockerError::Api { .. } | DockerError::NotFound(_));
                     if !is_api {
-                        eprintln!("WARN: Restore of {slug}: lost Docker answer: {exc}");
+                        let _ = writeln!(
+                            std::io::stderr(),
+                            "WARN: Restore of {slug}: lost Docker answer: {exc}"
+                        );
                         return Err(RestoreError::with_left(
                             StatusCode::INTERNAL_SERVER_ERROR,
                             t(
@@ -1182,7 +1228,10 @@ async fn restore_locked(
                     }
                     let refusal = deploy::proxy_refusal(&exc);
                     if refusal.is_none() {
-                        eprintln!("WARN: Restore of {slug}: Docker refused it: {exc}");
+                        let _ = writeln!(
+                            std::io::stderr(),
+                            "WARN: Restore of {slug}: Docker refused it: {exc}"
+                        );
                     }
                     Err(RestoreError::with_left(
                         StatusCode::CONFLICT,

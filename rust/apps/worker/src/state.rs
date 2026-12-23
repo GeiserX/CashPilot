@@ -242,10 +242,13 @@ pub struct WorkerState {
     pub slug_work: Mutex<SlugWork>,
     pub route_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// Worker lock acquisition order (every path must follow this order; never invert):
-    /// 1. `route_locks` (deploy/restart) OR `restore_lock` (restore) — never both at once.
-    /// 2. `slug_work` mutex (`claim_slug` / `claim_removal` / `claim_restore` — leaf mutex, released immediately).
-    /// 3. `gated_lock` (deploy when `start && gated`, start/restart/stop/remove when `gated`, `restore_locked` when `gated`, `lan_fence::guard` / `reconcile`).
-    /// 4. `fence.helper_lock` (inside `lan_fence::run_helper`).
+    /// - Deploy / restart: `route_locks` -> `slug_work` claim -> `gated_lock` -> `fence.helper_lock`.
+    /// - Restore: `restore_lock` (non-blocking `try_lock`) -> `slug_work` claim -> `route_locks` -> `gated_lock` (held for all of `restore_locked`) -> `fence.helper_lock`.
+    /// - Backup / remove: `slug_work` claim -> `gated_lock` (when gated) -> `fence.helper_lock`.
+    /// - Guard / reconcile: `gated_lock` (`try_lock` in guard) -> `fence.helper_lock`.
+    ///
+    /// No deadlock can arise between deploy and restore because `restore_lock` (`try_lock`) and
+    /// `slug_work` claims never block waiting for another lock.
     ///
     /// All synchronous mutexes (`restore_mark_lock`, `restore_mark_unwritten`, `fence.*`, `isolation`,
     /// `step_up_nonces`) are leaf locks never held across `.await`.

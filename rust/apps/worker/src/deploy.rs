@@ -2155,7 +2155,10 @@ async fn start_again(
         && let Some(fence) =
             crate::lan_fence::fence_problem(state, &guards::service_name(state, slug)).await
     {
-        eprintln!("WARNING: Not starting {name} again yet: {fence}");
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: Not starting {name} again yet: {fence}"
+        );
         return (
             format!(
                 "is kept stopped until the LAN fence is complete again ({fence}); the worker starts it then."
@@ -2221,7 +2224,10 @@ async fn roll_back(
     }
     crate::lan_fence::restore_identity(state, name, identity_before, held_before);
     if let Err(err) = guards::mark_stopped(&state.data_dir, name, stopped_before) {
-        eprintln!("WARNING: Could not restore stopped mark for {name}: {err}");
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: Could not restore stopped mark for {name}: {err}"
+        );
     }
     if gated && !leftover_gone && !taken {
         crate::lan_fence::mark_failed(state, name, true);
@@ -2910,8 +2916,8 @@ async fn deploy_raw_inner(
             .await
             .map_err(DeployError::Response)?;
     }
-    // Lock order: route_lock / restore_lock -> slug_work claim -> gated_lock -> fence.helper_lock.
-    // On create-only restore (`!start`), restore takes gated_lock around start_restored instead.
+    // Lock order: see `WorkerState::gated_lock`.
+    // On create-only restore (`!start`), `restore_locked` holds `gated_lock` for the entire gated restore.
     let _gated_lock = if start && guards::fence_gated(state, slug) {
         Some(state.gated_lock.lock().await)
     } else {
@@ -3505,7 +3511,7 @@ async fn deploy_raw_inner(
                 if start {
                     if gated {
                         if let Err(err) = guards::mark_stopped(&state.data_dir, &name, false) {
-                            eprintln!("WARNING: Could not clear stopped mark for {name}: {err}");
+                            let _ = writeln!(std::io::stderr(), "WARNING: Could not clear stopped mark for {name}: {err}");
                         }
                         crate::lan_fence::require_fence(state, slug)
                             .await
@@ -3578,7 +3584,10 @@ async fn deploy_raw_inner(
             if let Some(ref old_c) = replaced
                 && let Err(err) = remove_container_for_slug(state, old_c, slug).await
             {
-                eprintln!("WARNING: Could not remove replaced {name}: {err}");
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "WARNING: Could not remove replaced {name}: {err}"
+                );
             }
             return Err(DeployError::Network(msg));
         }

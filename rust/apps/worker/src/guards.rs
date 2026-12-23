@@ -762,7 +762,9 @@ pub fn mark_restore_unfinished(
     let mut marks = match restore_marks(&state.data_dir) {
         Ok(m) => m,
         Err(err) => {
-            eprintln!(
+            use std::io::Write as _;
+            let _ = writeln!(
+                std::io::stderr(),
                 "WARN: Could not read the record of restores that did not finish, so it was left as it is: {err}"
             );
             return false;
@@ -842,7 +844,9 @@ pub fn mark_restore_unfinished(
             } else {
                 unwritten.remove(slug);
             }
-            eprintln!(
+            use std::io::Write as _;
+            let _ = writeln!(
+                std::io::stderr(),
                 "WARN: Could not record that a restore of {slug} {}: {err}",
                 if held { "did not finish" } else { "ended" }
             );

@@ -622,28 +622,6 @@ async fn api_restore(
         )
             .into_response();
     }
-    // Check fence isolation mode before spending the one-time approval or touching Docker:
-    // mode `on` and operator network pass here and let `start_restored` decide whether the
-    // fence is confirmed now (`started: true`) or waits for the guard (`started: false`).
-    if guards::fence_gated(&state, &slug) {
-        let mode_err = match crate::lan_fence::resolve_mode(&state).await {
-            Ok(mode) => crate::lan_fence::mode_problem(mode, &guards::service_name(&state, &slug)),
-            Err(exc) => Some(exc),
-        };
-        if let Some(problem) = mode_err {
-            return (
-                StatusCode::CONFLICT,
-                Json(json!({
-                    "detail": t(
-                        "err.orchestrator.not_deployed_running_container_not",
-                        json!({"slug": slug, "problem": problem})
-                    ),
-                    "restored": false,
-                })),
-            )
-                .into_response();
-        }
-    }
     let found = deploy::critical_spec_deviations(&state, &slug, &spec);
     if !found.is_empty() {
         return (
@@ -684,6 +662,50 @@ async fn api_restore(
             .into_response();
     };
     drop(bundle_b64);
+    // Check fence isolation mode before spending the one-time approval:
+    // - Docker unreachable -> 503 with `nothing_restored_2`, approval kept.
+    // - Mode problem (off / legacy / unsupported) -> 409, approval kept.
+    // - Mode `on` and operator network pass here and let `start_restored` decide whether the
+    //   fence is confirmed now (`started: true`) or waits for the guard (`started: false`).
+    if guards::fence_gated(&state, &slug) {
+        match crate::lan_fence::resolve_mode(&state).await {
+            Ok(mode) => {
+                if let Some(problem) =
+                    crate::lan_fence::mode_problem(mode, &guards::service_name(&state, &slug))
+                {
+                    return (
+                        StatusCode::CONFLICT,
+                        Json(json!({
+                            "detail": t(
+                                "err.orchestrator.not_deployed_running_container_not",
+                                json!({"slug": slug, "problem": problem})
+                            ),
+                            "restored": false,
+                        })),
+                    )
+                        .into_response();
+                }
+            }
+            Err(exc) => {
+                use std::io::Write as _;
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "WARN: Restore of {slug}: Docker cannot be reached: {exc}"
+                );
+                return (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    Json(json!({
+                        "detail": t(
+                            "err.orchestrator.nothing_restored_2",
+                            json!({"docker_unreachable_text": guards::docker_unreachable_text(&state)})
+                        ),
+                        "restored": false,
+                    })),
+                )
+                    .into_response();
+            }
+        }
+    }
     let digest = hex::encode(Sha256::digest(&bundle));
     let wk = state.own_worker_key();
     let wk = wk.as_ref().map(|s| s.expose());
@@ -829,7 +851,12 @@ async fn api_restore(
             Json(result).into_response()
         }
         Ok(Err(exc)) => {
-            eprintln!("WARN: Restore of {slug} refused or undone: {}", exc.detail);
+            use std::io::Write as _;
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARN: Restore of {slug} refused or undone: {}",
+                exc.detail
+            );
             if !exc.left.is_empty() {
                 (
                     exc.status,
