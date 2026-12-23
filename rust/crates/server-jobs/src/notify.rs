@@ -122,6 +122,18 @@ static LOCALE_TABLES: LazyLock<BTreeMap<String, Value>> = LazyLock::new(|| {
     map
 });
 
+/// Return a `cashpilot_i18n::Catalog` for `locale` (falling back to English).
+pub fn i18n_catalog(locale: &str) -> cashpilot_i18n::Catalog<'static> {
+    let english = LOCALE_TABLES.get("en").unwrap_or(&Value::Null);
+    let resolved = cashpilot_i18n::supported(locale).unwrap_or("en");
+    let translated = if resolved == "en" {
+        &Value::Null
+    } else {
+        LOCALE_TABLES.get(resolved).unwrap_or(&Value::Null)
+    };
+    cashpilot_i18n::Catalog::web(resolved, english, translated)
+}
+
 /// Translate `key` in `locale` (falling back to English), interpolating `params`.
 pub fn translate(locale: &str, key: &str, params: &[(&str, Value)]) -> String {
     let english = LOCALE_TABLES.get("en").unwrap_or(&Value::Null);
