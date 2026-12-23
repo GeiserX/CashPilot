@@ -1216,7 +1216,7 @@ async fn tunnel_env_reads_secret_files_for_socks5_wireguard_and_tailscale() {
 }
 
 // ---------------------------------------------------------------------------
-// 4. Coverage for all 11 breaks that previously stayed green (B05..B18)
+// 4. Fence apply, attachment, cleanup, counter proof, restore hold, and off-mode
 // ---------------------------------------------------------------------------
 
 #[tokio::test]

@@ -132,7 +132,13 @@ async fn start_inner(
         if let Err(msg) = crate::lan_fence::require_startable(&state, &container, &slug).await {
             return detail(StatusCode::SERVICE_UNAVAILABLE, msg);
         }
-        let _ = crate::guards::mark_stopped(&state.data_dir, &name_of(&container), false);
+        if let Err(err) = crate::guards::mark_stopped(&state.data_dir, &name_of(&container), false)
+        {
+            eprintln!(
+                "WARNING: Could not clear stopped mark for {}: {err}",
+                name_of(&container)
+            );
+        }
     }
     let res = state.docker.start_container(container_id(&container)).await;
     state.record_docker_result(&res);
@@ -245,7 +251,13 @@ async fn restart_inner(
         if let Err(msg) = crate::lan_fence::require_startable(&state, &container, &slug).await {
             return detail(StatusCode::SERVICE_UNAVAILABLE, msg);
         }
-        let _ = crate::guards::mark_stopped(&state.data_dir, &name_of(&container), false);
+        if let Err(err) = crate::guards::mark_stopped(&state.data_dir, &name_of(&container), false)
+        {
+            eprintln!(
+                "WARNING: Could not clear stopped mark for {}: {err}",
+                name_of(&container)
+            );
+        }
     }
     let res = state
         .docker

@@ -367,8 +367,14 @@ fn remember_on(data_dir: &Path, on: bool) {
     let path = on_marker_path(data_dir);
     if on {
         if !path.is_file() {
-            if let Some(parent) = path.parent() {
-                let _ = std::fs::create_dir_all(parent);
+            if let Some(parent) = path.parent()
+                && let Err(err) = std::fs::create_dir_all(parent)
+            {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "WARNING: Could not create directory for {}: {err}",
+                    path.display()
+                );
             }
             if let Err(err) = std::fs::write(&path, "on\n") {
                 let _ = writeln!(
@@ -1266,14 +1272,21 @@ pub fn deploy_failed(state: &WorkerState) -> std::io::Result<BTreeSet<String>> {
 }
 
 pub fn mark_failed(state: &WorkerState, name: &str, failed: bool) {
-    let Ok(mut names) = read_failed_disk(&state.data_dir) else {
-        state
-            .fence
-            .failed_unwritten
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(name.to_owned(), failed);
-        return;
+    let mut names = match read_failed_disk(&state.data_dir) {
+        Ok(n) => n,
+        Err(err) => {
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: Could not read failed-deploy marks for {name}: {err}"
+            );
+            state
+                .fence
+                .failed_unwritten
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(name.to_owned(), failed);
+            return;
+        }
     };
     if names.contains(name) == failed {
         state
@@ -1290,20 +1303,24 @@ pub fn mark_failed(state: &WorkerState, name: &str, failed: bool) {
         names.remove(name);
     }
     let body: String = names.iter().map(|n| format!("{n}\n")).collect();
-    if std::fs::write(state.data_dir.join(".fence_gated_failed"), body).is_ok() {
-        state
-            .fence
-            .failed_unwritten
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(name);
-    } else {
+    if let Err(err) = std::fs::write(state.data_dir.join(".fence_gated_failed"), body) {
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: Could not write failed-deploy marks for {name}: {err}"
+        );
         state
             .fence
             .failed_unwritten
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .insert(name.to_owned(), failed);
+    } else {
+        state
+            .fence
+            .failed_unwritten
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(name);
     }
 }
 

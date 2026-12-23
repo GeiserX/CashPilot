@@ -2216,7 +2216,9 @@ async fn roll_back(
         }
     }
     crate::lan_fence::restore_identity(state, name, identity_before, held_before);
-    let _ = guards::mark_stopped(&state.data_dir, name, stopped_before);
+    if let Err(err) = guards::mark_stopped(&state.data_dir, name, stopped_before) {
+        eprintln!("WARNING: Could not restore stopped mark for {name}: {err}");
+    }
     if gated && !leftover_gone && !taken {
         crate::lan_fence::mark_failed(state, name, true);
     }
@@ -3098,6 +3100,12 @@ async fn deploy_raw(
         }
 
         if state.is_shutting_down() {
+            crate::lan_fence::restore_identity(
+                state,
+                &name,
+                identity_before.as_deref(),
+                held_before,
+            );
             return Err(DeployError::Runtime {
                 status: StatusCode::SERVICE_UNAVAILABLE,
                 message: t(
@@ -3395,7 +3403,9 @@ async fn deploy_raw(
                         })?;
                 }
                 if gated {
-                    let _ = guards::mark_stopped(&state.data_dir, &name, false);
+                    if let Err(err) = guards::mark_stopped(&state.data_dir, &name, false) {
+                        eprintln!("WARNING: Could not clear stopped mark for {name}: {err}");
+                    }
                     crate::lan_fence::require_fence(state, slug)
                         .await
                         .map_err(DeployError::Network)?;
