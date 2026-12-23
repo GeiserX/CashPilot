@@ -269,7 +269,7 @@ async fn wallet_seed_goes_to_the_file_not_the_env() {
         .await
         .1;
     let mut vars = json!({});
-    let sample_phrase = format!("{} about", vec!["abandon"; 11].join(" "));
+    let sample_phrase = format!("{} about", ["abandon"; 11].join(" "));
     let key = svc["docker"]["env"]
         .as_array()
         .unwrap()
