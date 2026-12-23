@@ -377,7 +377,14 @@ pub fn run(
 }
 
 fn create_out_dir(out: &str) -> io::Result<()> {
-    cashpilot_backup::create_private_dir(Path::new(out))
+    let mut b = std::fs::DirBuilder::new();
+    b.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        b.mode(0o700);
+    }
+    b.create(out)
 }
 
 /// Archive group names come from untrusted backup bytes. They must remain one
@@ -586,5 +593,28 @@ mod tests {
                 .unwrap()
                 .contains("could not flush key output")
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn create_out_dir_keeps_existing_mode_and_accepts_symlink() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempfile::tempdir().unwrap();
+        let existing = root.path().join("shared");
+        std::fs::create_dir(&existing).unwrap();
+        std::fs::set_permissions(&existing, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        create_out_dir(existing.to_str().unwrap()).unwrap();
+        let mode = std::fs::symlink_metadata(&existing)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o755, "existing folder permissions must not change");
+
+        let link = root.path().join("link-out");
+        std::os::unix::fs::symlink(&existing, &link).unwrap();
+        create_out_dir(link.to_str().unwrap()).unwrap();
     }
 }
