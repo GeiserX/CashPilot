@@ -683,7 +683,7 @@ fn worker_refusal_text(status: u16, body: &Value, sent: Option<&Value>) -> Optio
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
     {
-        text = text.replace(passphrase, "***");
+        mask_passphrase_str(&mut text, passphrase);
     }
     if let Some(env) = sent.and_then(|s| s.get("env")).and_then(Value::as_object) {
         let mut vals: Vec<String> = env
@@ -713,6 +713,18 @@ fn worker_refusal_text(status: u16, body: &Value, sent: Option<&Value>) -> Optio
     }
 }
 
+fn mask_passphrase_str(text: &mut String, passphrase: &str) {
+    if let Ok(quoted) = serde_json::to_string(passphrase) {
+        let escaped = &quoted[1..quoted.len() - 1];
+        if escaped != passphrase && text.contains(escaped) {
+            *text = text.replace(escaped, "***");
+        }
+    }
+    if text.contains(passphrase) {
+        *text = text.replace(passphrase, "***");
+    }
+}
+
 fn mask_passphrase_value(val: &mut Value, sent: Option<&Value>) {
     let Some(passphrase) = sent
         .and_then(|s| s.get("passphrase"))
@@ -723,12 +735,13 @@ fn mask_passphrase_value(val: &mut Value, sent: Option<&Value>) {
     };
     match val {
         Value::String(s) => {
-            if s.contains(passphrase) {
-                *s = s.replace(passphrase, "***");
-            }
+            mask_passphrase_str(s, passphrase);
         }
         Value::Object(map) => {
-            for v in map.values_mut() {
+            for (k, v) in map.iter_mut() {
+                if k == "error" {
+                    continue;
+                }
                 mask_passphrase_value(v, sent);
             }
         }
@@ -1221,7 +1234,13 @@ pub async fn proxy_to_worker_with_options(
             ));
         }
     };
-    let parsed: Value = match serde_json::from_slice(&body_bytes) {
+    let parsed: Value = match serde_json::from_slice::<Value>(&body_bytes) {
+        Ok(value) if status_u16 < 400 && marked && !value.is_object() => {
+            let mut err = ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")
+                .with_kind(ApiErrorKind::MalformedWorkerJson);
+            err.outcome_unknown = true;
+            return Err(err);
+        }
         Ok(value) => value,
         Err(_) if status_u16 < 400 => {
             let mut err = ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")
@@ -1240,22 +1259,24 @@ pub async fn proxy_to_worker_with_options(
             )
             .with_kind(ApiErrorKind::WorkerRefusedKey));
         }
-        let safe = safe_worker_detail(&parsed)
+        let mut safe = safe_worker_detail(&parsed)
             .or_else(|| worker_refusal_text(status_u16, &parsed, json_body).map(Value::String));
+        if let Some(val) = safe.as_mut() {
+            mask_passphrase_value(val, json_body);
+        }
         let worker_text = safe.is_some();
-        let mut detail = safe.unwrap_or_else(|| Value::String(worker_failure_text(status_u16)));
-        mask_passphrase_value(&mut detail, json_body);
-        let gateway = matches!(status_u16, 502 | 504 | 520 | 524) || (marked && status_u16 == 503);
+        let detail = safe.unwrap_or_else(|| Value::String(worker_failure_text(status_u16)));
         let worker_restored_nothing = parsed.get("restored") == Some(&Value::Bool(false));
         let worker_left_restore = parsed.get("left").is_some_and(|v| match v {
             Value::Array(a) => !a.is_empty(),
             Value::String(s) => !s.is_empty(),
             Value::Bool(b) => *b,
+            Value::Number(n) => n.as_f64() != Some(0.0),
             Value::Object(m) => !m.is_empty(),
-            _ => false,
+            Value::Null => false,
         });
         let unknown = if marked {
-            (gateway && !worker_restored_nothing) || worker_left_restore
+            (status_u16 >= 500 && !worker_restored_nothing) || worker_left_restore
         } else {
             matches!(status_u16, 502 | 504 | 520 | 524)
         };
