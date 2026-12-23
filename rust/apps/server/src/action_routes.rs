@@ -31,13 +31,13 @@ use std::{
 use axum::{
     Extension, Json, Router,
     body::Bytes,
-    extract::{Path, Query, State},
+    extract::{Path, RawQuery, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{delete, get, post},
 };
 use cashpilot_config::secrets::Secret;
-use cashpilot_server_auth::{AuthMethod, Principal, Role};
+use cashpilot_server_auth::{AuthMethod, GuardDeferred, Principal, Role};
 use cashpilot_store_server::ServerStore;
 use regex::Regex;
 use reqwest::Method;
@@ -863,31 +863,120 @@ fn record_health_event_best_effort(
     });
 }
 
-#[derive(Deserialize)]
+fn parse_opt_query_int(
+    raw_query: Option<&str>,
+    name: &str,
+    with_input: bool,
+    errs: &mut Vec<Value>,
+) -> Option<i64> {
+    let raw = crate::s6a_support::query_last(raw_query, name)?;
+    match crate::s6a_support::parse_query_int_checked(&raw) {
+        crate::s6a_support::QueryInt::InRange(v) => Some(v),
+        crate::s6a_support::QueryInt::Overflow => {
+            errs.push(crate::s6a_support::issue(
+                json!(["query", name]),
+                "int_parsing_size",
+                "Unable to parse input string as an integer, exceeded maximum size",
+                with_input.then(|| json!(raw)),
+            ));
+            None
+        }
+        crate::s6a_support::QueryInt::Invalid(kind, msg) => {
+            errs.push(crate::s6a_support::issue(
+                json!(["query", name]),
+                kind,
+                msg,
+                with_input.then(|| json!(raw)),
+            ));
+            None
+        }
+    }
+}
+
+fn parse_query_bool_default(
+    raw_query: Option<&str>,
+    name: &str,
+    with_input: bool,
+    errs: &mut Vec<Value>,
+) -> bool {
+    let Some(raw) = crate::s6a_support::query_last(raw_query, name) else {
+        return false;
+    };
+    match crate::pycompat::lax_bool_str(&raw) {
+        Some(v) => v,
+        None => {
+            errs.push(crate::s6a_support::issue(
+                json!(["query", name]),
+                "bool_parsing",
+                "Input should be a valid boolean, unable to interpret input",
+                with_input.then(|| json!(raw)),
+            ));
+            false
+        }
+    }
+}
+
+fn parse_path_int(raw: &str, name: &str, with_input: bool) -> Result<i64, Response> {
+    match crate::s6a_support::parse_query_int_checked(raw) {
+        crate::s6a_support::QueryInt::InRange(v) => Ok(v),
+        crate::s6a_support::QueryInt::Overflow => Err(crate::s6a_support::validation(vec![
+            crate::s6a_support::issue(
+                json!(["path", name]),
+                "int_parsing_size",
+                "Unable to parse input string as an integer, exceeded maximum size",
+                with_input.then(|| json!(raw)),
+            ),
+        ])),
+        crate::s6a_support::QueryInt::Invalid(kind, msg) => {
+            Err(crate::s6a_support::validation(vec![
+                crate::s6a_support::issue(
+                    json!(["path", name]),
+                    kind,
+                    msg,
+                    with_input.then(|| json!(raw)),
+                ),
+            ]))
+        }
+    }
+}
+
 struct LogsQuery {
-    #[serde(default = "default_lines")]
     lines: i64,
     worker_id: Option<i64>,
-    #[serde(default = "default_instance")]
     instance: i64,
 }
 
-fn default_lines() -> i64 {
-    50
-}
-
-fn default_instance() -> i64 {
-    1
+fn parse_logs_query(raw_query: Option<&str>) -> Result<LogsQuery, Response> {
+    let mut errs = Vec::new();
+    let lines = parse_opt_query_int(raw_query, "lines", false, &mut errs).unwrap_or(50);
+    let worker_id = parse_opt_query_int(raw_query, "worker_id", false, &mut errs);
+    let instance = parse_opt_query_int(raw_query, "instance", false, &mut errs).unwrap_or(1);
+    if !errs.is_empty() {
+        return Err(crate::s6a_support::validation(errs));
+    }
+    Ok(LogsQuery {
+        lines,
+        worker_id,
+        instance,
+    })
 }
 
 /// Port of `app/main.py:api_service_logs` (`GET /api/services/{slug}/logs`, lines 11279-11300).
 async fn api_service_logs(
     State(state): State<ActionState>,
     Path(slug): Path<String>,
-    Query(query): Query<LogsQuery>,
+    RawQuery(raw_query): RawQuery,
+    deferred: Option<Extension<GuardDeferred>>,
     headers: HeaderMap,
     principal: Option<Extension<Principal>>,
 ) -> Response {
+    let query = match parse_logs_query(raw_query.as_deref()) {
+        Ok(q) => q,
+        Err(resp) => return resp,
+    };
+    if deferred.is_some() {
+        return StatusCode::OK.into_response();
+    }
     let locale = resolve_locale(&headers);
     if let Err(e) = crate::worker_proxy::validate_slug(&slug, locale) {
         return e.into_response();
@@ -968,16 +1057,26 @@ async fn api_service_logs(
     (StatusCode::OK, Json(resp)).into_response()
 }
 
-#[derive(Deserialize)]
 struct LifecycleQuery {
     worker_id: Option<i64>,
-    #[serde(default = "default_instance")]
     instance: i64,
 }
 
-#[derive(Deserialize)]
-struct LegacyLifecycleQuery {
-    worker_id: Option<i64>,
+fn parse_lifecycle_query(raw_query: Option<&str>) -> Result<LifecycleQuery, Response> {
+    let mut errs = Vec::new();
+    let worker_id = parse_opt_query_int(raw_query, "worker_id", false, &mut errs);
+    let instance = parse_opt_query_int(raw_query, "instance", false, &mut errs).unwrap_or(1);
+    if !errs.is_empty() {
+        return Err(crate::s6a_support::validation(errs));
+    }
+    Ok(LifecycleQuery {
+        worker_id,
+        instance,
+    })
+}
+
+fn parse_legacy_lifecycle_query(raw_query: Option<&str>) -> Result<Option<i64>, Response> {
+    crate::s6a_support::query_int(raw_query, "worker_id", true)
 }
 
 async fn run_lifecycle_command(
@@ -1217,9 +1316,17 @@ async fn run_lifecycle_detached(
 async fn api_service_start(
     State(state): State<ActionState>,
     Path(slug): Path<String>,
-    Query(q): Query<LifecycleQuery>,
+    RawQuery(raw_query): RawQuery,
+    deferred: Option<Extension<GuardDeferred>>,
     headers: HeaderMap,
 ) -> Response {
+    let q = match parse_lifecycle_query(raw_query.as_deref()) {
+        Ok(q) => q,
+        Err(resp) => return resp,
+    };
+    if deferred.is_some() {
+        return StatusCode::OK.into_response();
+    }
     run_lifecycle_detached(state, slug, "start", q.worker_id, q.instance, headers).await
 }
 
@@ -1227,9 +1334,17 @@ async fn api_service_start(
 async fn api_service_stop(
     State(state): State<ActionState>,
     Path(slug): Path<String>,
-    Query(q): Query<LifecycleQuery>,
+    RawQuery(raw_query): RawQuery,
+    deferred: Option<Extension<GuardDeferred>>,
     headers: HeaderMap,
 ) -> Response {
+    let q = match parse_lifecycle_query(raw_query.as_deref()) {
+        Ok(q) => q,
+        Err(resp) => return resp,
+    };
+    if deferred.is_some() {
+        return StatusCode::OK.into_response();
+    }
     run_lifecycle_detached(state, slug, "stop", q.worker_id, q.instance, headers).await
 }
 
@@ -1237,9 +1352,17 @@ async fn api_service_stop(
 async fn api_service_restart(
     State(state): State<ActionState>,
     Path(slug): Path<String>,
-    Query(q): Query<LifecycleQuery>,
+    RawQuery(raw_query): RawQuery,
+    deferred: Option<Extension<GuardDeferred>>,
     headers: HeaderMap,
 ) -> Response {
+    let q = match parse_lifecycle_query(raw_query.as_deref()) {
+        Ok(q) => q,
+        Err(resp) => return resp,
+    };
+    if deferred.is_some() {
+        return StatusCode::OK.into_response();
+    }
     run_lifecycle_detached(state, slug, "restart", q.worker_id, q.instance, headers).await
 }
 
@@ -1247,36 +1370,73 @@ async fn api_service_restart(
 async fn api_stop(
     State(state): State<ActionState>,
     Path(slug): Path<String>,
-    Query(q): Query<LegacyLifecycleQuery>,
+    RawQuery(raw_query): RawQuery,
+    deferred: Option<Extension<GuardDeferred>>,
     headers: HeaderMap,
 ) -> Response {
-    run_lifecycle_detached(state, slug, "stop", q.worker_id, 1, headers).await
+    let worker_id = match parse_legacy_lifecycle_query(raw_query.as_deref()) {
+        Ok(id) => id,
+        Err(resp) => return resp,
+    };
+    if deferred.is_some() {
+        return StatusCode::OK.into_response();
+    }
+    run_lifecycle_detached(state, slug, "stop", worker_id, 1, headers).await
 }
 
 /// Port of `app/main.py:api_restart` (`POST /api/restart/{slug}`, lines 8405-8407).
 async fn api_restart(
     State(state): State<ActionState>,
     Path(slug): Path<String>,
-    Query(q): Query<LegacyLifecycleQuery>,
+    RawQuery(raw_query): RawQuery,
+    deferred: Option<Extension<GuardDeferred>>,
     headers: HeaderMap,
 ) -> Response {
-    run_lifecycle_detached(state, slug, "restart", q.worker_id, 1, headers).await
+    let worker_id = match parse_legacy_lifecycle_query(raw_query.as_deref()) {
+        Ok(id) => id,
+        Err(resp) => return resp,
+    };
+    if deferred.is_some() {
+        return StatusCode::OK.into_response();
+    }
+    run_lifecycle_detached(state, slug, "restart", worker_id, 1, headers).await
 }
 
 // ---------------------------------------------------------------------------
 // DELETE /api/services/{slug} and DELETE /api/remove/{slug}
 // ---------------------------------------------------------------------------
 
-#[derive(Deserialize)]
 struct RemoveQuery {
     worker_id: Option<i64>,
-    #[serde(default)]
     delete_volumes: bool,
-    #[serde(default)]
     allow_delete_critical: bool,
-    #[serde(default)]
     only_if_restore_unfinished: bool,
     critical_set: Option<String>,
+}
+
+fn parse_remove_query(raw_query: Option<&str>, with_input: bool) -> Result<RemoveQuery, Response> {
+    let mut errs = Vec::new();
+    let worker_id = parse_opt_query_int(raw_query, "worker_id", with_input, &mut errs);
+    let delete_volumes = parse_query_bool_default(raw_query, "delete_volumes", with_input, &mut errs);
+    let allow_delete_critical =
+        parse_query_bool_default(raw_query, "allow_delete_critical", with_input, &mut errs);
+    let only_if_restore_unfinished = parse_query_bool_default(
+        raw_query,
+        "only_if_restore_unfinished",
+        with_input,
+        &mut errs,
+    );
+    let critical_set = crate::s6a_support::query_last(raw_query, "critical_set");
+    if !errs.is_empty() {
+        return Err(crate::s6a_support::validation(errs));
+    }
+    Ok(RemoveQuery {
+        worker_id,
+        delete_volumes,
+        allow_delete_critical,
+        only_if_restore_unfinished,
+        critical_set,
+    })
 }
 
 async fn svc_remove(
@@ -1528,11 +1688,19 @@ async fn api_service_remove(
     Extension(ClientIp(ip)): Extension<ClientIp>,
     State(state): State<ActionState>,
     Path(slug): Path<String>,
-    Query(q): Query<RemoveQuery>,
+    RawQuery(raw_query): RawQuery,
+    deferred: Option<Extension<GuardDeferred>>,
     headers: HeaderMap,
     principal: Option<Extension<Principal>>,
     body: Bytes,
 ) -> Response {
+    let q = match parse_remove_query(raw_query.as_deref(), false) {
+        Ok(q) => q,
+        Err(resp) => return resp,
+    };
+    if deferred.is_some() {
+        return StatusCode::OK.into_response();
+    }
     crate::detached::spawn(async move {
         svc_remove(
             &ip,
@@ -1554,11 +1722,19 @@ async fn api_remove(
     Extension(ClientIp(ip)): Extension<ClientIp>,
     State(state): State<ActionState>,
     Path(slug): Path<String>,
-    Query(q): Query<RemoveQuery>,
+    RawQuery(raw_query): RawQuery,
+    deferred: Option<Extension<GuardDeferred>>,
     headers: HeaderMap,
     principal: Option<Extension<Principal>>,
     body: Bytes,
 ) -> Response {
+    let q = match parse_remove_query(raw_query.as_deref(), true) {
+        Ok(q) => q,
+        Err(resp) => return resp,
+    };
+    if deferred.is_some() {
+        return StatusCode::OK.into_response();
+    }
     crate::detached::spawn(async move {
         svc_remove(
             &ip,
@@ -1579,7 +1755,6 @@ async fn api_remove(
 // POST /api/deploy/{slug} (`app/main.py:5576-6278`)
 // ---------------------------------------------------------------------------
 
-#[derive(Deserialize)]
 struct DeployQuery {
     worker_id: Option<i64>,
 }
@@ -2085,18 +2260,23 @@ async fn api_deploy(
     Extension(ClientIp(ip)): Extension<ClientIp>,
     State(state): State<ActionState>,
     Path(slug): Path<String>,
-    Query(q): Query<DeployQuery>,
+    RawQuery(raw_query): RawQuery,
     headers: HeaderMap,
     principal: Option<Extension<Principal>>,
     Json(body): Json<DeployRequest>,
 ) -> Response {
+    let worker_id = match crate::s6a_support::query_int(raw_query.as_deref(), "worker_id", false) {
+        Ok(id) => id,
+        Err(resp) => return resp,
+    };
+    let q = DeployQuery { worker_id };
     crate::detached::spawn(async move {
         let _claim = state.claim(&slug).await;
         deploy_locked(
             Extension(ClientIp(ip)),
             State(state),
             Path(slug),
-            Query(q),
+            q,
             headers,
             principal,
             Json(body),
@@ -2111,7 +2291,7 @@ async fn deploy_locked(
     Extension(ClientIp(ip)): Extension<ClientIp>,
     State(state): State<ActionState>,
     Path(slug): Path<String>,
-    Query(q): Query<DeployQuery>,
+    q: DeployQuery,
     headers: HeaderMap,
     principal: Option<Extension<Principal>>,
     Json(body): Json<DeployRequest>,
@@ -3021,13 +3201,45 @@ struct WorkerCommandBody {
 async fn api_worker_command(
     ip: Extension<ClientIp>,
     state: State<ActionState>,
-    worker_id: Path<i64>,
+    Path(raw_worker_id): Path<String>,
+    deferred: Option<Extension<GuardDeferred>>,
     headers: HeaderMap,
     principal: Option<Extension<Principal>>,
-    body: Json<WorkerCommandBody>,
+    bytes: Bytes,
 ) -> Response {
+    let worker_id = match parse_path_int(&raw_worker_id, "worker_id", false) {
+        Ok(id) => id,
+        Err(resp) => return resp,
+    };
+    let body: WorkerCommandBody = match serde_json::from_slice(&bytes) {
+        Ok(b) => b,
+        Err(_) => {
+            return crate::s6a_support::validation(vec![crate::s6a_support::issue(
+                json!(["body"]),
+                if bytes.trim_ascii().is_empty() {
+                    "missing"
+                } else {
+                    "json_invalid"
+                },
+                if bytes.trim_ascii().is_empty() {
+                    "Field required"
+                } else {
+                    "JSON decode error"
+                },
+                None,
+            )]);
+        }
+    };
+    if deferred.is_some() {
+        return StatusCode::OK.into_response();
+    }
     crate::detached::spawn(api_worker_command_inner(
-        ip, state, worker_id, headers, principal, body,
+        ip,
+        state,
+        worker_id,
+        headers,
+        principal,
+        Json(body),
     ))
     .await
     .unwrap_or_else(|_| crate::pycompat::internal_server_error())
@@ -3036,7 +3248,7 @@ async fn api_worker_command(
 async fn api_worker_command_inner(
     Extension(ClientIp(ip)): Extension<ClientIp>,
     State(state): State<ActionState>,
-    Path(worker_id): Path<i64>,
+    worker_id: i64,
     headers: HeaderMap,
     principal: Option<Extension<Principal>>,
     Json(body): Json<WorkerCommandBody>,

@@ -7,12 +7,13 @@ use std::{
 };
 
 use axum::{
-    Json, Router,
-    extract::{Path, Query, State},
+    Extension, Json, Router,
+    extract::{Path, RawQuery, State},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
     routing::get,
 };
+use cashpilot_server_auth::GuardDeferred;
 use cashpilot_store_server::ServerStore;
 use regex::Regex;
 use serde::Deserialize;
@@ -44,10 +45,15 @@ pub(crate) fn routes(store: Arc<ServerStore>) -> Router {
         .with_state(ComposeState { store })
 }
 
-#[derive(Deserialize)]
 struct ComposeQuery {
     arch: Option<String>,
     worker_id: Option<i64>,
+}
+
+fn parse_compose_query(raw_query: Option<&str>) -> Result<ComposeQuery, Response> {
+    let worker_id = crate::s6a_support::query_int(raw_query, "worker_id", true)?;
+    let arch = crate::s6a_support::query_last(raw_query, "arch");
+    Ok(ComposeQuery { arch, worker_id })
 }
 
 #[derive(Deserialize)]
@@ -632,9 +638,17 @@ fn dump_compose(services: Mapping, named_volumes: BTreeSet<String>, name: &str) 
 async fn api_compose_single(
     State(state): State<ComposeState>,
     Path(slug): Path<String>,
-    Query(query): Query<ComposeQuery>,
+    RawQuery(raw_query): RawQuery,
+    deferred: Option<Extension<GuardDeferred>>,
     headers: HeaderMap,
 ) -> Response {
+    let query = match parse_compose_query(raw_query.as_deref()) {
+        Ok(q) => q,
+        Err(resp) => return resp,
+    };
+    if deferred.is_some() {
+        return StatusCode::OK.into_response();
+    }
     let lang = resolve_locale(&headers);
     let cat = load_catalog();
     let Some(svc) = cat.get(&slug) else {
@@ -773,9 +787,17 @@ async fn api_compose_multi(
 /// Port of `app/main.py:api_compose_all` (`GET /api/compose`, lines 11385-11393).
 async fn api_compose_all(
     State(state): State<ComposeState>,
-    Query(query): Query<ComposeQuery>,
+    RawQuery(raw_query): RawQuery,
+    deferred: Option<Extension<GuardDeferred>>,
     headers: HeaderMap,
 ) -> Response {
+    let query = match parse_compose_query(raw_query.as_deref()) {
+        Ok(q) => q,
+        Err(resp) => return resp,
+    };
+    if deferred.is_some() {
+        return StatusCode::OK.into_response();
+    }
     let lang = resolve_locale(&headers);
     let arch = match compose_arch(query.arch.as_deref(), lang) {
         Ok(a) => a,

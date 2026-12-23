@@ -621,3 +621,248 @@ async fn command_write_rolls_back() {
         0
     );
 }
+
+#[tokio::test]
+async fn action_and_compose_query_and_path_validation_matches_3x() {
+    // Expected answers recorded from real 3.x FastAPI TestClient (app/main.py).
+    // 64-bit integer overflow returns 422 int_parsing_size per PLAN.md.
+    let env = setup_server();
+
+    // 1. Auth vs validation order (unauthenticated caller).
+    let unauth_cases: &[(Method, &str, StatusCode)] = &[
+        (
+            Method::GET,
+            "/api/services/honeygain/logs?worker_id=abc",
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            Method::POST,
+            "/api/services/honeygain/start?worker_id=abc",
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            Method::POST,
+            "/api/stop/honeygain?worker_id=abc",
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            Method::DELETE,
+            "/api/services/honeygain?worker_id=abc",
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            Method::DELETE,
+            "/api/remove/honeygain?worker_id=abc",
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            Method::POST,
+            "/api/deploy/honeygain?worker_id=abc",
+            StatusCode::UNAUTHORIZED,
+        ),
+        (
+            Method::POST,
+            "/api/workers/abc/command",
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            Method::GET,
+            "/api/compose?worker_id=abc",
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            Method::GET,
+            "/api/compose/honeygain?worker_id=abc",
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+    ];
+    for (method, path, expected) in unauth_cases {
+        let req = Request::builder()
+            .method(method.clone())
+            .uri(*path)
+            .header(header::HOST, "localhost:8080")
+            .header(header::ORIGIN, "http://localhost:8080")
+            .body(Body::empty())
+            .unwrap();
+        let resp = env.app.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), *expected, "unauth {method} {path}");
+    }
+
+    // 2. Integer query and path parameters (owner caller).
+    let int_cases: &[(Method, &str, Value, StatusCode, Option<(&str, Value)>)] = &[
+        (
+            Method::GET,
+            "/api/services/honeygain/logs?worker_id=1.0",
+            Value::Null,
+            StatusCode::NOT_FOUND,
+            None,
+        ),
+        (
+            Method::GET,
+            "/api/services/honeygain/logs?worker_id=1_0",
+            Value::Null,
+            StatusCode::NOT_FOUND,
+            None,
+        ),
+        (
+            Method::GET,
+            "/api/services/honeygain/logs?worker_id=1.5",
+            Value::Null,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some(("int_parsing", json!(["query", "worker_id"]))),
+        ),
+        (
+            Method::GET,
+            "/api/services/honeygain/logs?worker_id=99999999999999999999",
+            Value::Null,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some(("int_parsing_size", json!(["query", "worker_id"]))),
+        ),
+        (
+            Method::GET,
+            "/api/services/honeygain/logs?lines=abc",
+            Value::Null,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some(("int_parsing", json!(["query", "lines"]))),
+        ),
+        (
+            Method::GET,
+            "/api/services/honeygain/logs?instance=abc",
+            Value::Null,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some(("int_parsing", json!(["query", "instance"]))),
+        ),
+        (
+            Method::POST,
+            "/api/services/honeygain/start?worker_id=1_0&instance=1_0",
+            Value::Null,
+            StatusCode::NOT_FOUND,
+            None,
+        ),
+        (
+            Method::POST,
+            "/api/services/honeygain/start?worker_id=abc",
+            Value::Null,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some(("int_parsing", json!(["query", "worker_id"]))),
+        ),
+        (
+            Method::POST,
+            "/api/stop/honeygain?worker_id=abc",
+            Value::Null,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some(("int_parsing", json!(["query", "worker_id"]))),
+        ),
+        (
+            Method::POST,
+            "/api/deploy/honeygain?worker_id=abc",
+            json!({}),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some(("int_parsing", json!(["query", "worker_id"]))),
+        ),
+        (
+            Method::POST,
+            "/api/workers/abc/command",
+            json!({"command": "status"}),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some(("int_parsing", json!(["path", "worker_id"]))),
+        ),
+        (
+            Method::POST,
+            "/api/workers/99999999999999999999/command",
+            json!({"command": "status"}),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some(("int_parsing_size", json!(["path", "worker_id"]))),
+        ),
+        (
+            Method::POST,
+            "/api/workers/1_0/command",
+            json!({"command": "status"}),
+            StatusCode::BAD_REQUEST,
+            None,
+        ),
+        (
+            Method::GET,
+            "/api/compose?worker_id=abc",
+            Value::Null,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some(("int_parsing", json!(["query", "worker_id"]))),
+        ),
+        (
+            Method::GET,
+            "/api/compose?worker_id=1_0",
+            Value::Null,
+            StatusCode::NOT_FOUND,
+            None,
+        ),
+        (
+            Method::GET,
+            "/api/compose/honeygain?worker_id=abc",
+            Value::Null,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some(("int_parsing", json!(["query", "worker_id"]))),
+        ),
+        (
+            Method::GET,
+            "/api/compose/honeygain?worker_id=1_0",
+            Value::Null,
+            StatusCode::NOT_FOUND,
+            None,
+        ),
+    ];
+    for (method, path, body, expected_status, expected_err) in int_cases {
+        let (st, resp) = call(&env, method.clone(), path, body.clone()).await;
+        assert_eq!(st, *expected_status, "{method} {path}: {resp}");
+        if let Some((kind, loc)) = expected_err {
+            assert_eq!(resp["detail"][0]["type"], *kind, "{method} {path}: {resp}");
+            assert_eq!(resp["detail"][0]["loc"], *loc, "{method} {path}: {resp}");
+        }
+    }
+
+    // 3. delete_volumes spellings against real 3.x: invalid values must return 422
+    // and never call the worker or delete volumes.
+    let st_worker = worker(&env).await;
+    for raw in ["true", "True", "TRUE", "1", "yes", "y", "on", "t"] {
+        let path = format!("/api/services/honeygain?worker_id=1&delete_volumes={raw}");
+        let (st, body) = call(&env, Method::DELETE, &path, Value::Null).await;
+        assert_eq!(st, StatusCode::OK, "delete_volumes={raw}: {body}");
+        let req_path = st_worker.lock().unwrap().last_path.clone().unwrap();
+        assert!(
+            req_path.contains("delete_volumes=true"),
+            "delete_volumes={raw} must forward delete_volumes=true, got {req_path}"
+        );
+    }
+    for raw in ["false", "False", "0", "no", "n", "off", "f"] {
+        let path = format!("/api/services/honeygain?worker_id=1&delete_volumes={raw}");
+        let (st, body) = call(&env, Method::DELETE, &path, Value::Null).await;
+        assert_eq!(st, StatusCode::OK, "delete_volumes={raw}: {body}");
+        let req_path = st_worker.lock().unwrap().last_path.clone().unwrap();
+        assert!(
+            !req_path.contains("delete_volumes=true"),
+            "delete_volumes={raw} must not forward delete_volumes=true, got {req_path}"
+        );
+    }
+    for raw in ["maybe", "", "2", "1.0", "0.0", "%20true%20"] {
+        st_worker.lock().unwrap().last_path = None;
+        let path = format!("/api/services/honeygain?worker_id=1&delete_volumes={raw}");
+        let (st, body) = call(&env, Method::DELETE, &path, Value::Null).await;
+        assert_eq!(
+            st,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "delete_volumes={raw}: {body}"
+        );
+        assert_eq!(
+            body["detail"][0]["type"], "bool_parsing",
+            "delete_volumes={raw}: {body}"
+        );
+        assert_eq!(
+            body["detail"][0]["loc"],
+            json!(["query", "delete_volumes"]),
+            "delete_volumes={raw}: {body}"
+        );
+        assert!(
+            st_worker.lock().unwrap().last_path.is_none(),
+            "invalid delete_volumes={raw} must never reach the worker"
+        );
+    }
+}
