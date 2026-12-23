@@ -5,7 +5,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, LazyLock, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -131,6 +131,8 @@ pub struct WorkerState {
     pub copy_removals: Mutex<HashMap<(String, i64), usize>>,
     pub isolation_check_busy: AtomicBool,
     pub gvisor_check_busy: AtomicBool,
+    /// Deadline for `POST /api/containers/{slug}/image-check` pulls (`orchestrator.check_image`, 900s).
+    pub image_check_timeout: std::time::Duration,
     pub step_up_nonces: NonceReplayStore,
     pub proxy_start_key: [u8; 32],
     /// This worker's own catalog (the bundled `services/`), which every guard reads.
@@ -151,6 +153,65 @@ pub struct WorkerState {
     pub probe_resume: tokio::sync::Mutex<Resume>,
     /// The health probe's reads in flight (`health_probe._slots`).
     pub probe_slots: Arc<tokio::sync::Semaphore>,
+    /// Latched shutdown signal set on SIGTERM / Ctrl-C so background cleanup tasks cancel reads
+    /// and finish unpausing before the runtime exits.
+    shutdown_tx: tokio::sync::watch::Sender<bool>,
+    next_cleanup_id: AtomicU64,
+    cleanup_tasks: Mutex<HashMap<u64, CleanupTaskEntry>>,
+    /// Upper bound for waiting on tracked cleanup tasks during shutdown.
+    pub cleanup_drain_timeout: Duration,
+    /// Optional fixed Unix epoch nanoseconds for deterministic time-boundary tests.
+    pub clock_override_ns: Option<i128>,
+    /// Shared background image pulls keyed by image ref (`orchestrator._PULLS`).
+    image_pulls: Mutex<HashMap<String, SharedImagePull>>,
+}
+
+struct SharedImagePull {
+    started_at: Instant,
+    done: tokio::sync::watch::Receiver<Option<Result<(), DockerError>>>,
+    abort: tokio::task::AbortHandle,
+}
+
+struct CleanupTaskEntry {
+    container_name: Arc<Mutex<String>>,
+    pause_active: Arc<AtomicBool>,
+    done: tokio::sync::watch::Receiver<bool>,
+}
+
+/// Keeps a backup/verify cleanup task registered in [`WorkerState`] until the task finishes
+/// (including unpause and guard release) or panics.
+pub struct CleanupTaskGuard {
+    state: Arc<WorkerState>,
+    id: u64,
+    container_name: Arc<Mutex<String>>,
+    pause_active: Arc<AtomicBool>,
+    done_tx: tokio::sync::watch::Sender<bool>,
+}
+
+impl CleanupTaskGuard {
+    pub fn set_container_name(&self, name: &str) {
+        if !name.is_empty() {
+            *self
+                .container_name
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = name.to_owned();
+        }
+    }
+
+    pub fn set_pause_active(&self, active: bool) {
+        self.pause_active.store(active, Ordering::SeqCst);
+    }
+}
+
+impl Drop for CleanupTaskGuard {
+    fn drop(&mut self) {
+        let _ = self.done_tx.send_replace(true);
+        self.state
+            .cleanup_tasks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.id);
+    }
 }
 
 /// The catalog the worker image ships, as 3.x's worker reads `services/`.
@@ -210,6 +271,7 @@ impl WorkerState {
             copy_removals: Mutex::new(HashMap::new()),
             isolation_check_busy: AtomicBool::new(false),
             gvisor_check_busy: AtomicBool::new(false),
+            image_check_timeout: DockerClient::IMAGE_CHECK_PULL_TIMEOUT,
             step_up_nonces: NonceReplayStore::default(),
             proxy_start_key,
             catalog: bundled_catalog(),
@@ -222,6 +284,196 @@ impl WorkerState {
             gated_lock: tokio::sync::Mutex::new(()),
             probe_resume: tokio::sync::Mutex::new(Resume::default()),
             probe_slots: Arc::new(tokio::sync::Semaphore::new(4)),
+            shutdown_tx: tokio::sync::watch::channel(false).0,
+            next_cleanup_id: AtomicU64::new(1),
+            cleanup_tasks: Mutex::new(HashMap::new()),
+            cleanup_drain_timeout: Duration::from_secs(120),
+            clock_override_ns: None,
+            image_pulls: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Run or join a background image pull for `image_ref` (`orchestrator.py:1280-1296`).
+    /// The pull continues past a caller's deadline or disconnect, the next check within one hour
+    /// joins it rather than pulling twice, and worker shutdown cancels it cleanly.
+    pub async fn pull_image_shared(
+        self: &Arc<Self>,
+        image_ref: &str,
+        deadline: Duration,
+    ) -> Result<(), DockerError> {
+        const PULL_JOIN_WINDOW: Duration = Duration::from_secs(3600);
+        if self.is_shutting_down() {
+            return Err(DockerError::Connect("worker is shutting down".into()));
+        }
+        let mut done_rx = {
+            let mut pulls = self.image_pulls.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(existing) = pulls.get(image_ref)
+                && existing.done.borrow().is_none()
+                && existing.started_at.elapsed() < PULL_JOIN_WINDOW
+            {
+                existing.done.clone()
+            } else {
+                let (tx, rx) = tokio::sync::watch::channel(None);
+                let state_bg = self.clone();
+                let image_bg = image_ref.to_owned();
+                let mut shutdown_rx = self.shutdown_rx();
+                let handle = tokio::spawn(async move {
+                    let res = tokio::select! {
+                        biased;
+                        _ = shutdown_rx.wait_for(|stop| *stop) => {
+                            Err(DockerError::Connect("worker is shutting down".into()))
+                        }
+                        res = state_bg.docker.pull_image_stream(&image_bg) => res,
+                    };
+                    let _ = tx.send_replace(Some(res));
+                });
+                pulls.insert(
+                    image_ref.to_owned(),
+                    SharedImagePull {
+                        started_at: Instant::now(),
+                        done: rx.clone(),
+                        abort: handle.abort_handle(),
+                    },
+                );
+                rx
+            }
+        };
+        match tokio::time::timeout(deadline, done_rx.wait_for(|v| v.is_some())).await {
+            Ok(Ok(guard)) => guard
+                .clone()
+                .unwrap_or(Err(DockerError::Protocol("missing pull result".into()))),
+            Ok(Err(_)) => Err(DockerError::Protocol("image pull task ended".into())),
+            Err(_) => Err(DockerError::Timeout),
+        }
+    }
+
+    pub fn now_epoch_nanos(&self) -> i128 {
+        self.clock_override_ns.unwrap_or_else(|| {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos() as i128
+        })
+    }
+
+    pub fn shutdown_rx(&self) -> tokio::sync::watch::Receiver<bool> {
+        self.shutdown_tx.subscribe()
+    }
+
+    pub fn is_shutting_down(&self) -> bool {
+        *self.shutdown_tx.borrow()
+    }
+
+    pub fn request_shutdown(&self) {
+        let _ = self.shutdown_tx.send_replace(true);
+    }
+
+    /// Log immediately on SIGTERM/shutdown every container that is currently paused or has a
+    /// pause in flight, so the operator still has the name if the process is killed before
+    /// unpause completes.
+    pub fn log_active_paused_containers(&self) {
+        let mut names: Vec<String> = {
+            let tasks = self.cleanup_tasks.lock().unwrap_or_else(|e| e.into_inner());
+            tasks
+                .values()
+                .filter(|entry| !*entry.done.borrow() && entry.pause_active.load(Ordering::SeqCst))
+                .map(|entry| {
+                    entry
+                        .container_name
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clone()
+                })
+                .collect()
+        };
+        names.sort();
+        for name in names {
+            eprintln!(
+                "WARNING: shutdown requested while {name} is paused or pausing for backup; attempting unpause (if killed before completion, run: docker unpause {name})"
+            );
+        }
+    }
+
+    pub fn register_cleanup_task(
+        self: &Arc<Self>,
+        initial_label: impl Into<String>,
+    ) -> CleanupTaskGuard {
+        let id = self.next_cleanup_id.fetch_add(1, Ordering::Relaxed);
+        let container_name = Arc::new(Mutex::new(initial_label.into()));
+        let pause_active = Arc::new(AtomicBool::new(false));
+        let (done_tx, done_rx) = tokio::sync::watch::channel(false);
+        self.cleanup_tasks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(
+                id,
+                CleanupTaskEntry {
+                    container_name: container_name.clone(),
+                    pause_active: pause_active.clone(),
+                    done: done_rx,
+                },
+            );
+        CleanupTaskGuard {
+            state: self.clone(),
+            id,
+            container_name,
+            pause_active,
+            done_tx,
+        }
+    }
+
+    /// Wait for all tracked backup/verify cleanup tasks to finish (including unpause) up to
+    /// `bound`. Logs an error naming every unfinished container if the bound is hit and returns
+    /// those container names.
+    pub async fn drain_cleanup_tasks(&self, bound: Duration) -> Vec<String> {
+        {
+            let mut pulls = self.image_pulls.lock().unwrap_or_else(|e| e.into_inner());
+            for (_, entry) in pulls.drain() {
+                entry.abort.abort();
+            }
+        }
+        let deadline = tokio::time::Instant::now() + bound;
+        loop {
+            let pending: Vec<tokio::sync::watch::Receiver<bool>> = {
+                let tasks = self.cleanup_tasks.lock().unwrap_or_else(|e| e.into_inner());
+                tasks
+                    .values()
+                    .filter(|entry| !*entry.done.borrow())
+                    .map(|entry| entry.done.clone())
+                    .collect()
+            };
+            if pending.is_empty() {
+                return Vec::new();
+            }
+            for mut done in pending {
+                if tokio::time::timeout_at(deadline, done.wait_for(|finished| *finished))
+                    .await
+                    .is_err()
+                {
+                    let mut stuck: Vec<String> = {
+                        let tasks = self.cleanup_tasks.lock().unwrap_or_else(|e| e.into_inner());
+                        tasks
+                            .values()
+                            .filter(|entry| !*entry.done.borrow())
+                            .map(|entry| {
+                                entry
+                                    .container_name
+                                    .lock()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .clone()
+                            })
+                            .collect()
+                    };
+                    stuck.sort();
+                    for name in &stuck {
+                        eprintln!(
+                            "ERROR: shutdown timed out after {:.1}s waiting for backup cleanup of {name}; container may still be PAUSED",
+                            bound.as_secs_f64()
+                        );
+                    }
+                    return stuck;
+                }
+            }
         }
     }
 
@@ -472,4 +724,65 @@ pub fn classify_outside_earners(
 /// single-label name is let through.
 pub fn ui_url_refused(raw: &str) -> bool {
     !cashpilot_enrollment_api::cleartext::bearer_allowed(raw)
+}
+
+#[cfg(test)]
+mod shutdown_cleanup_tests {
+    use super::*;
+    use crate::WorkerAuthConfig;
+    use cashpilot_worker_runtime::DockerEndpoint;
+
+    #[tokio::test]
+    async fn drain_cleanup_tasks_bounds_wait_and_names_stuck_container() {
+        let state = Arc::new(WorkerState::new(
+            WorkerAuthConfig {
+                worker_key: None,
+                fleet_key: None,
+                key_pending: false,
+                worker_name: String::new(),
+                worker_url: String::new(),
+            },
+            DockerClient::new(DockerEndpoint::Tcp {
+                host: "127.0.0.1".to_owned(),
+                port: 1,
+            }),
+        ));
+        let guard = state.register_cleanup_task("mysterium");
+        guard.set_container_name("cashpilot-mysterium");
+
+        let stuck = state.drain_cleanup_tasks(Duration::from_millis(50)).await;
+        assert_eq!(stuck, vec!["cashpilot-mysterium".to_owned()]);
+
+        drop(guard);
+        let after = state.drain_cleanup_tasks(Duration::from_millis(50)).await;
+        assert!(after.is_empty());
+    }
+
+    #[test]
+    fn request_shutdown_persists_when_no_receiver_is_subscribed() {
+        let state = WorkerState::new(
+            WorkerAuthConfig {
+                worker_key: None,
+                fleet_key: None,
+                key_pending: false,
+                worker_name: String::new(),
+                worker_url: String::new(),
+            },
+            DockerClient::new(DockerEndpoint::Tcp {
+                host: "127.0.0.1".to_owned(),
+                port: 1,
+            }),
+        );
+        assert!(!state.is_shutting_down());
+        state.request_shutdown();
+        assert!(
+            state.is_shutting_down(),
+            "shutdown flag must be stored even when no receiver is subscribed"
+        );
+        let rx = state.shutdown_rx();
+        assert!(
+            *rx.borrow(),
+            "receivers subscribed after shutdown must observe the latched shutdown state"
+        );
+    }
 }

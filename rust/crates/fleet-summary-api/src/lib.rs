@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod economics;
-mod egress;
+pub mod egress;
 mod isolation;
 mod usage;
 
