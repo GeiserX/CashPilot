@@ -1039,7 +1039,7 @@ pub async fn proxy_to_worker(
         || path
             .split('/')
             .skip(1)
-            .any(|seg| seg.is_empty() || seg == "." || seg == ".." || seg.contains(".."))
+            .any(|seg| seg.is_empty() || seg == "." || seg == "..")
     {
         return Err(ApiError::new(
             StatusCode::NOT_FOUND,
