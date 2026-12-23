@@ -2558,6 +2558,7 @@ dependencies = [
  "cashpilot-account-history",
  "cashpilot-bundled-assets",
  "cashpilot-catalog",
+ "cashpilot-claims-api",
  "cashpilot-collectors-live",
  "cashpilot-config",
  "cashpilot-earnings",

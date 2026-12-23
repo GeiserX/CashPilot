@@ -9,6 +9,7 @@ publish.workspace = true
 cashpilot-account-history = { path = "../account-history" }
 cashpilot-bundled-assets = { path = "../bundled-assets" }
 cashpilot-catalog = { path = "../catalog" }
+cashpilot-claims-api = { path = "../claims-api" }
 cashpilot-collectors-live = { path = "../collectors-live" }
 cashpilot-config = { path = "../config" }
 cashpilot-earnings = { path = "../earnings" }

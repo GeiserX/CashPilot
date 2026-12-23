@@ -53,6 +53,8 @@ pub const IMPLEMENTED_JOBS: &[Job] = &[
     Job::UpdateCheckAndroid,
     Job::UpdateCheckSecurity,
     Job::ProxyCapResets,
+    Job::Obligations,
+    Job::ClaimsTick,
     Job::ExchangeRates,
     Job::ActivityPurge,
     Job::PrivacyPurge,
