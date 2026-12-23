@@ -1343,39 +1343,52 @@ def test_a_selftest_with_no_live_control_is_not_green():
     assert rc == 1 and "FAIL  no forbidden target answered from outside the fence" in lines
 
 
-@pytest.mark.parametrize("disk_deletes", [False, True])
-def test_remove_keeps_the_disk_path_until_the_disk_is_gone(disk_deletes):
+@pytest.mark.parametrize("stuck", ["none", "disk", "seed"])
+def test_remove_keeps_the_disk_path_until_the_disk_is_gone(stuck):
     # A remove that cannot delete the disk must leave a record of where it is,
-    # or the next run looks in the default place and calls the host clean.
+    # or the next run looks in the default place and calls the host clean. The
+    # same for the first-boot disk, which holds the key: remove goes on to its
+    # list of what is left and names it, and a second run can finish.
     out = _run(
         """
-DELETES=$1
+STUCK=$1
 need_root() { :; }; flock() { :; }; guest_pid() { return 1; }; svc_remove() { :; }; guest_stop() { :; }
 host_rules_remove() { :; }; ns_exists() { return 1; }; ip() { :; }; pkill() { :; }; has() { return 1; }
-is_unraid() { return 1; }; id() { return 1; }; leftovers() { [ -e "$STATE" ] && echo "folder $STATE"; true; }
+is_unraid() { return 1; }; id() { return 1; }; leftovers() { local d; for d in "$STATE" "$RUN_DIR.seed"; do [ -e "$d" ] && echo "folder $d"; done; true; }
 BIN=$(mktemp); RUN_DIR=$(mktemp -d)/run
 CONF_DIR=$(mktemp -d)/cashpilot-vm; mkdir -p "$CONF_DIR"; CONF=$CONF_DIR/config
 DISK=$(mktemp -d)/custom/cashpilot-vm; mkdir -p "$DISK"
 printf 'CPVM_HOME=%q\nWORKER_NAME=w\n' "$DISK" >"$CONF"
 set_state() { STATE=$CPVM_HOME; }
 eval "real_$(declare -f cmd_remove)"
-rm() { if [ "$DELETES" = no ] && [ "$*" = "-rf $DISK" ]; then return 1; fi; command rm "$@"; }
-(real_cmd_remove --yes) >/dev/null 2>&1 && echo RC=0 || echo RC=1
+mkdir -p "$RUN_DIR.seed"; echo key >"$RUN_DIR.seed/seed.img"
+case "$STUCK" in disk) KEEP=$DISK ;; seed) KEEP=$RUN_DIR.seed ;; *) KEEP= ;; esac
+rm() {
+  local a args=() rc=0
+  for a in "$@"; do if [ -n "$KEEP" ] && [ "$a" = "$KEEP" ]; then rc=1; else args+=("$a"); fi; done
+  command rm "${args[@]}" || rc=1
+  return "$rc"
+}
+# Only GNU mv has -T.
+mv() { [ "$1" != -fT ] || { shift; set -- -f "$@"; }; command mv "$@"; }
+# Not in an && list, which would turn errexit off inside it.
+set +e; (set -e; real_cmd_remove --yes) >"$BIN.out" 2>&1; echo "RC=$?"; set -e
+[ -n "$KEEP" ] && grep -qxF "  folder $KEEP" "$BIN.out" && echo LISTED || echo NOT-LISTED
 [ -f "$CONF.removing" ] && grep -q "$DISK" "$CONF.removing" && echo MARKER || echo NO-MARKER
 [ -e "$CONF_DIR" ] && echo CONF_DIR-KEPT || echo CONF_DIR-GONE
 # The message says to run the command again, so it must still be there.
 [ -e "$BIN" ] && echo BIN-KEPT || echo BIN-GONE
 # The retry finds the disk through the marker.
-unset -f rm; DELETES=yes
+unset -f rm
 (real_cmd_remove --yes) >/dev/null 2>&1 && echo RETRY=0 || echo RETRY=1
-[ -e "$DISK" ] && echo DISK-LEFT || echo DISK-GONE
+{ [ -e "$DISK" ] || [ -e "$RUN_DIR.seed" ]; } && echo LEFT || echo GONE
 """,
-        "yes" if disk_deletes else "no",
+        stuck,
     )
-    if disk_deletes:
-        assert out.split()[:4] == ["RC=0", "NO-MARKER", "CONF_DIR-GONE", "BIN-GONE"]
+    if stuck == "none":
+        assert out.split()[:5] == ["RC=0", "NOT-LISTED", "NO-MARKER", "CONF_DIR-GONE", "BIN-GONE"]
     else:
-        assert out.split() == ["RC=1", "MARKER", "CONF_DIR-KEPT", "BIN-KEPT", "RETRY=0", "DISK-GONE"]
+        assert out.split() == ["RC=1", "LISTED", "MARKER", "CONF_DIR-KEPT", "BIN-KEPT", "RETRY=0", "GONE"]
 
 
 @needs_flock
@@ -2644,6 +2657,40 @@ true
         assert out[0] != "rc=0" and "SAID-SO" in out, out
         assert "UNITS-WRITTEN" not in out and "BIN-RUNS" not in out and "CONF-WRITTEN" not in out, out
         assert {"RETRY-UNITS", "RETRY-OK"} <= set(out), out
+
+
+@needs_flock
+@pytest.mark.skipif(sys.platform != "linux", reason="GNU coreutils (sha256sum, stat -c)")
+@pytest.mark.parametrize("lock", ["held", "finished"])
+def test_a_second_server_install_changes_nothing(tmp_path, lock):
+    # The first-boot disk has one place on the computer, so two installs with
+    # different CPVM_HOME folders must not run at once: the second stops at
+    # the lock, or finds the first one's config once it has the lock.
+    owner = str(os.getuid() or 65534)
+    body = (
+        _INSTALL_STUBS
+        + r"""
+resolve_ui() { UI_IP=192.168.1.5; UI_PORT=8080; }; check_net_free() { :; }; pick_host_port() { HOST_PORT=18081; }
+ip() {
+  case "$*" in
+    "-4 -o addr show") echo "2: eth0    inet 192.168.1.10/24 brd 192.168.1.255 scope global eth0" ;;
+    "-4 route get 192.168.1.5") echo "192.168.1.5 dev eth0 src 192.168.1.10 uid 0" ;;
+    "-4 route show table all") echo "default via 192.168.1.1 dev eth0" ;;
+  esac
+  true
+}
+curl() { :; }
+if [ "$4" = held ]; then
+  exec 5>"$RUN_DIR.install.lock"; flock -n 5
+else
+  eval "real_$(declare -f install_lock)"; install_lock() { load_conf() { :; }; real_install_lock; }
+fi
+rc=0; ( CASHPILOT_API_KEY=0123456789abcdef0123 cmd_install --ui http://192.168.1.5:8080 --yes >/dev/null 2>"$T/err" ) || rc=$?
+echo "rc=$rc"; cat "$LOG" 2>/dev/null; grep -oE "still running|already installed" "$T/err"
+"""
+    )
+    out = _ok(_desktop(body, owner, str(SCRIPT), str(tmp_path), lock, detached=True)).splitlines()
+    assert out == ["rc=1", "still running" if lock == "held" else "already installed"], out
 
 
 @pytest.mark.parametrize("bin_", ["absent", "folder"])

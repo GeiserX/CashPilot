@@ -2624,7 +2624,7 @@ proof_start() {
     # 9>&-: the guard pass that starts it holds the guard lock on fd 9, and a
     # detached proof that inherits it would hold that lock through its probes.
     # The same for the fence lock on fd 8.
-    setsid "$BIN" proof </dev/null >/dev/null 2>&1 8>&- 9>&- &
+    setsid "$BIN" proof </dev/null >/dev/null 2>&1 6>&- 8>&- 9>&- &
   else
     systemctl start --no-block cashpilot-vm-proof.service >/dev/null 2>&1 || true
   fi
@@ -3670,7 +3670,7 @@ fw_lists_veth() {
 }
 firewalld_has_veth() { fw_lists_veth "$(firewalld_saved_trusted || true)"; }
 
-# The install lock. A Desktop install takes it exclusive before its first write
+# The install lock. An install takes it exclusive before its first write
 # and holds it to its end; remove takes it exclusive before it reads any state;
 # Start takes it shared (non-blocking) for its whole run. So remove never takes
 # a live install for one that stopped or collides with a running Start, and an
@@ -4149,8 +4149,9 @@ download_image() {
 
 # A subshell, so its EXIT trap removes the folder with the plain-text fleet
 # key on every path, a failed mkfs.vfat or mcopy included. Both the folder and
-# the disk live in $RUN_DIR.seed, on /run, so in memory: a computer that loses
-# power during the install, when no trap runs, keeps neither.
+# the disk live in $RUN_DIR.seed, on /run, which is empty after a restart: a
+# computer that loses power during the install, when no trap runs, has neither.
+# /run is in memory, but Linux may still write its pages to swap.
 write_seed() (
   local d
   rm -rf "$RUN_DIR.seed"
@@ -4553,10 +4554,11 @@ EOF
     [[ "$answer" =~ ^[Yy] ]] || die "nothing was changed"
   fi
   local api_key
+  # One install at a time: the first-boot disk has one place on this computer.
+  install_lock || die "another install, a remove or a Start is still running; nothing was changed"
+  install_absent
   if is_desktop; then
     # From here on Undo works. Root makes the worker's key, so none is asked for.
-    install_lock || die "another install, a remove or a Start is still running; nothing was changed"
-    install_absent
     desktop_persist_first
     api_key=$(desktop_make_key)
     install_step key
@@ -4598,7 +4600,7 @@ EOF
     kvm_usable
     install_step kvm
   else
-    pkg_install
+    pkg_install 6>&-
   fi
   netfilter_modules 6>&-
   # The same for the user: Undo deletes it only when it is there.
@@ -6156,7 +6158,7 @@ cmd_remove() {
     # these three. One that is there but cannot be read may come from an
     # install that went much further: the whole remove below runs, and the
     # three stay unless nothing else is left.
-    rm -rf "$RUN_DIR" "$RUN_DIR.lock" "$RUN_DIR.seed"
+    rm -rf "$RUN_DIR" "$RUN_DIR.lock"
     if ! desktop_entry_points_remove; then
       LEFT=$ENTRY_LEFT
       desktop_remove_result "$json"
@@ -6280,16 +6282,18 @@ cmd_remove() {
   if has semanage && [ -n "$STATE" ]; then semanage fcontext -d "$STATE(/.*)?" 2>/dev/null || true; fi
   # The config marker and this command stay until the disk is gone, so the
   # second run that the message asks for can find both.
+  # The first-boot disk of an install that was cut short holds the key, so it
+  # counts as one with them.
   local disk_gone=0
-  if rm -rf "$STATE"; then
+  if rm -rf "$STATE" "$RUN_DIR.seed"; then
     rm -rf "$CONF_DIR"
     disk_gone=1
     REMOVED+=("folder $STATE")
   else
-    say "Could not delete $STATE. Run \"sudo $BIN remove\" again once it can be written: it still knows where the disk is."
+    say "Could not delete $STATE or $RUN_DIR.seed. Run \"sudo $BIN remove\" again once it can be written: it still knows where the disk is."
   fi
   qemu_pf_note
-  rm -rf "$RUN_DIR" "$RUN_DIR.lock" "$RUN_DIR.seed"
+  rm -rf "$RUN_DIR" "$RUN_DIR.lock"
   # The domains share's folder is the user's: install never makes it, so remove never takes it.
   if is_unraid; then unraid_remove; fi
   if is_desktop; then

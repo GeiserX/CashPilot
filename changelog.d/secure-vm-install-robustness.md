@@ -1,1 +1,0 @@
-The Linux Secure VM installer now retries an image download that stalls instead of waiting without end, and it keeps the first-boot disk in memory, so an install cut short by a power loss leaves none behind.
