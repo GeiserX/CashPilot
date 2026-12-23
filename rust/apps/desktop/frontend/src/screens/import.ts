@@ -4,7 +4,7 @@ import { ApplyImport, DeployAdminStep, DeployService, DeployServiceWithAdminAppr
 import { askDeployConsent, isConsentPanelActive } from "../app/deploy_consent";
 import { loadAppState } from "../app/hooks";
 import { maybeResetScroll, pageFoot, pageHead, root, topbar, wireShellNav } from "../app/shell";
-import { activeView, drewDocker, state } from "../app/store";
+import { activeView, drewDocker, Reads, state } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
 import { cancelledText, deployErrorText, type DeployFeedback, runCheckedDeploy } from "../render/deploy_consent";
 import { deviceLinkText, deviceLinkValues } from "../render/details";
@@ -44,7 +44,7 @@ const importConsentOwner = new WeakMap<HTMLElement, Record<string, DeployFeedbac
 let importDeploying = new Set<string>();
 
 // Bumped by each preview, so a slower earlier one cannot land over a later one.
-let importPreviewSeq = 0;
+const previewReads = new Reads();
 
 // The preview the page last drew: a redraw of the same preview keeps the ticks and
 // typed values, which live only in the page until Save.
@@ -171,17 +171,18 @@ async function readImportFiles(): Promise<ImportFile[]> {
 }
 
 async function runImportPreview() {
-  const seq = ++importPreviewSeq;
+  const counts = previewReads.begin();
   let files: ImportFile[];
   try {
     files = await readImportFiles();
   } catch (error) {
+    if (!counts() || activeView !== "import") return;
     showErrorToast({ scope: "import", error: error instanceof Error ? error.message : String(error) });
     return;
   }
   try {
     const preview = await PreviewImport({ source: importSource, files });
-    if (seq !== importPreviewSeq) return;
+    if (!counts()) return;
     importRequest = { source: preview.source, files };
     importPreview = preview;
     importResult = null;
@@ -190,7 +191,7 @@ async function runImportPreview() {
     importDeploys = {};
     renderImportIfShown();
   } catch (error) {
-    showErrorToast({ scope: "import", error: String(error) });
+    if (counts() && activeView === "import") showErrorToast({ scope: "import", error: String(error) });
   }
 }
 

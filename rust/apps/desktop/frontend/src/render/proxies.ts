@@ -242,11 +242,9 @@ export interface ProxyPasting {
   result: ProxyImportResult | null;
   checked: ProxyListInput | null;
   adding: boolean;
-  /** The Check that started last in this box; kept through edits. */
-  checkRun?: number;
   /** Which Add runs now (proxyListAddStarted); kept through edits made while it runs. */
   addRun?: number;
-  /** The check no longer holds, but its Add still runs: the form went away or a newer Check failed. */
+  /** The form that held the checked list went away while its Add ran. */
   formLost?: boolean;
 }
 
@@ -262,24 +260,13 @@ export function sameProxyListInput(a: ProxyListInput, b: ProxyListInput): boolea
   return keys.every((k) => a.values[k] === b.values[k]);
 }
 
-/** The box as Check number run starts: from now on only its answer counts. */
-export function proxyListCheckStarted(pasting: ProxyPasting | null, run: number): ProxyPasting | null {
-  return pasting && { ...pasting, checkRun: run };
-}
-
-/** Whether Check number run is the one that started last in this box. */
-export function proxyListCheckIsLatest(pasting: ProxyPasting | null, run: number): boolean {
-  return pasting?.checkRun === run;
-}
-
 /**
  * The box once its last Check failed: a result from before it says nothing about the
- * list now. A running Add still needs that check to know its box when it ends, so
- * proxyListAddDone drops it then.
+ * list now, so its table goes at once. A running Add still needs the list that was
+ * checked, to know its box when it ends.
  */
-export function proxyListCheckFailed(pasting: ProxyPasting | null, run: number): ProxyPasting | null {
-  if (!pasting || !proxyListCheckIsLatest(pasting, run)) return pasting;
-  return pasting.adding ? { ...pasting, formLost: true } : proxyListEdited(pasting);
+export function proxyListCheckFailed(pasting: ProxyPasting | null): ProxyPasting | null {
+  return pasting?.adding ? { ...pasting, result: null } : proxyListEdited(pasting);
 }
 
 /**
@@ -287,11 +274,11 @@ export function proxyListCheckFailed(pasting: ProxyPasting | null, run: number):
  * form holds as it returns: when the owner changed the list or a setting meanwhile,
  * the result describes a list that is no longer there, so it is dropped. The box is
  * left as it is: the edit already dropped the check it had, and a newer Check of the
- * list now in the form may have come back first. For the same reason only the Check
- * that started last in this box counts, whether a newer one worked, failed or runs.
+ * list now in the form may have come back first. The screen asks only for the Check
+ * that started last (Reads in app/store.ts).
  */
-export function proxyListCheckDone(pasting: ProxyPasting | null, sent: ProxyListInput, now: ProxyListInput, result: ProxyImportResult, run: number): ProxyPasting | null {
-  if (!pasting || !proxyListCheckIsLatest(pasting, run)) return pasting;
+export function proxyListCheckDone(pasting: ProxyPasting | null, sent: ProxyListInput, now: ProxyListInput, result: ProxyImportResult): ProxyPasting | null {
+  if (!pasting) return null;
   if (!sameProxyListInput(sent, now)) return pasting;
   return { ...pasting, result, checked: { text: sent.text, values: { ...sent.values } }, formLost: false };
 }
@@ -424,15 +411,6 @@ export function renderProxyList(result: ProxyImportResult | null, proxies: Proxy
       </form>
       <div data-proxy-list-preview aria-live="polite">${result ? renderProxyListPreview(result, proxies, adding) : ""}</div>
     </div>`;
-}
-
-/**
- * Whether a Fleet redraw that started as `request` may still write the page. The
- * page reads the backend twice before it draws, so the owner may have opened another
- * view, or a newer redraw may have started, in the meantime; then this one is dropped.
- */
-export function fleetRedrawIsCurrent(request: number, latest: number, activeView: string): boolean {
-  return request === latest && activeView === "fleet";
 }
 
 /**

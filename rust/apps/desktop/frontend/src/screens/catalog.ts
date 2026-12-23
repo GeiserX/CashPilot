@@ -3,7 +3,7 @@
 import { DeleteCustomService, ListCustomServices, SaveCustomService } from "../bridge/app";
 import { loadAppState, openWizard, render } from "../app/hooks";
 import { capitalize, maybeResetScroll, pageFoot, pageHead, root, topbar, wireShellNav } from "../app/shell";
-import { activeView, state } from "../app/store";
+import { activeView, Reads, state } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
 import { catalogFilterTabs, kindLabel, renderCatalogTable } from "../render/catalog";
 import { wireCatalogRows } from "../render/catalog_open";
@@ -89,10 +89,21 @@ export function renderCatalog(current: AppState) {
   if (customViews === null && !customLoadError) void loadCustomViews();
 }
 
+// The list is read when the page opens, and again after a save or a removal.
+const customReads = new Reads();
+
+/** False when a newer read took over. */
+async function readCustomViews(): Promise<boolean> {
+  const read = await customReads.ask(ListCustomServices);
+  if (!read) return false;
+  customViews = read.value;
+  customLoadError = "";
+  return true;
+}
+
 async function loadCustomViews() {
   try {
-    customViews = await ListCustomServices();
-    customLoadError = "";
+    if (!await readCustomViews()) return;
   } catch (error) {
     customViews = [];
     customLoadError = t("main.custom.loadFailed", {error: String(error)});
@@ -158,7 +169,7 @@ async function saveCustomService(editor: HTMLFormElement) {
     // form must update it, not add a second one.
     editor.dataset.customEditor = saved.slug;
     customEditing = saved;
-    customViews = await ListCustomServices();
+    await readCustomViews();
     await loadAppState();
     customEditing = null;
     render();
@@ -179,7 +190,7 @@ async function deleteCustomService(slug: string) {
   try {
     await DeleteCustomService(slug);
     showInfoToast({ scope: "custom service", message: t("main.custom.deleted", { name: view.name }) });
-    customViews = await ListCustomServices();
+    await readCustomViews();
     await loadAppState();
     render();
   } catch (error) {
