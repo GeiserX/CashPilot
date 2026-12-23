@@ -29,7 +29,9 @@ pub(super) async fn restore(
     let lang = resolve_locale(&headers);
     session(&user, lang)?;
     object(&bytes, lang)?;
-    // No upload route populates a per-owner upload entry in this server yet.
+    // `identities_routes.rs` holds `UploadSlots` (header metadata and hash, not the file bytes),
+    // and `/api/restore` does not read it yet, so an upload is followed by "no longer here"
+    // and its slot stays used for up to 15 minutes.
     Err(error(
         StatusCode::NOT_FOUND,
         lang,
