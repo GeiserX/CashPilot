@@ -547,10 +547,15 @@ async fn claims_tick_never_double_sends_rechecks_consent_stops_on_login_clear_an
     assert!(aborted.is_err(), "simulated crash must abort mid-POST");
     assert_eq!(crash_runner.claim_calls.load(Ordering::SeqCst), 1);
     // Next tick after restart MUST NOT send a second claim because pre-send hold_until persisted!
-    assert_eq!(
-        run_claims_tick_with(&jobs, now + chrono::Duration::minutes(10), &crash_runner).await,
-        Outcome::Success
+    let retry_res = tokio::time::timeout(
+        Duration::from_secs(2),
+        run_claims_tick_with(&jobs, now + chrono::Duration::minutes(10), &crash_runner),
+    )
+    .await
+    .expect(
+        "crash between pre-send persist and post-send store must hold rather than re-entering POST",
     );
+    assert_eq!(retry_res, Outcome::Success);
     assert_eq!(
         crash_runner.claim_calls.load(Ordering::SeqCst),
         1,
