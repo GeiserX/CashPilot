@@ -2291,16 +2291,11 @@ fn made_up_legacy_sia_phrase() -> String {
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
         .collect();
     assert_eq!(words.len(), 1626);
-    // Use the exact 29 word indices for bytes(range(1, 33)) + blake2b_256(bytes(range(1, 33)))[:6].
-    // Verify via contains_pasted_phrase in unit test; here we compute via the public helper or inline.
-    // Since server_actions_live is an integration test, compute using the same deterministic phrase:
-    // Actually we can verify via Python-equivalent indices:
+    // Compute the 29 word indices for bytes(range(1, 33)) plus its 6-byte Blake2b-256 checksum (44 1e dc 56 ce bc).
     let mut ent = [0u8; 32];
     for (i, b) in ent.iter_mut().enumerate() {
         *b = (i + 1) as u8;
     }
-    // Checksum of bytes(range(1,33)) with blake2b(digest_size=32)[:6] = [0x90, 0x3b, 0x34, 0x3f, 0x56, 0x5c]
-    // Wait: let's compute via a tiny helper so there is no hardcoded constant to get wrong.
     let mut d = [0u8; 38];
     d[..32].copy_from_slice(&ent);
     // Standard RFC 7693 Blake2b-256 on 32 bytes:
