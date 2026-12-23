@@ -61,8 +61,16 @@ pub fn legacy_destination_name(
 
 /// Move legacy per-copy tunnels into shared/routed tunnels (`migrate_legacy`).
 pub async fn migrate_legacy(state: &WorkerState) -> Vec<String> {
-    let Ok(all) = state.docker.list_containers(true).await else {
-        return Vec::new();
+    let all = match state.docker.list_containers(true).await {
+        Ok(list) => list,
+        Err(err) => {
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: Could not list containers for legacy tunnel migration: {}",
+                redact::redact(&err.to_string(), &[])
+            );
+            return Vec::new();
+        }
     };
     let mut legacy: BTreeMap<i64, Vec<Value>> = BTreeMap::new();
     for item in all {

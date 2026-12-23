@@ -769,7 +769,10 @@ pub fn clear_move_records(
             && parts.next() == Some(old_id)
             && parts.next() == Some(clone_id)
             && key.starts_with(&prefix)
-            && set_id(state, data_dir, MOVE_MARKER, &key, false, false).is_err()
+            && !matches!(
+                set_id(state, data_dir, MOVE_MARKER, &key, false, false),
+                Ok(true)
+            )
         {
             all_ok = false;
         }

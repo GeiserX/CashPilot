@@ -194,6 +194,15 @@ pub fn hold_for_trip(state: &WorkerState, name: &str) -> Result<(), ProxyError> 
         false,
         false,
     );
+    let clearing = format!("{name}{}", markers::WATCHDOG_CLEAR_SUFFIX);
+    let _ = markers::set_id(
+        &state.proxied,
+        &state.data_dir,
+        TRIPPED_MARKER,
+        &clearing,
+        false,
+        false,
+    );
     let trip_res = markers::set_id(
         &state.proxied,
         &state.data_dir,
@@ -771,6 +780,11 @@ pub fn watchdog_name(container: &Value) -> String {
 /// Flush any in-memory unrecorded trips to disk (`_record_unrecorded_trips`).
 /// Returns the names that succeeded in writing to disk.
 pub fn record_unrecorded_trips(state: &WorkerState) -> std::collections::BTreeSet<String> {
+    let _held_guard = state
+        .proxied
+        .held_lock
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let pending: Vec<String> = state
         .proxied
         .trips_unrecorded
@@ -780,27 +794,24 @@ pub fn record_unrecorded_trips(state: &WorkerState) -> std::collections::BTreeSe
         .cloned()
         .collect();
     let mut recorded = std::collections::BTreeSet::new();
+    let held_path = markers::marker_path(&state.data_dir, markers::HELD_MARKER);
+    let trip_path = markers::marker_path(&state.data_dir, TRIPPED_MARKER);
     for name in pending {
-        let held_ok = markers::set_held(
-            &state.proxied,
-            &state.data_dir,
-            &name,
-            true,
-            true,
-            false,
-            false,
-        )
-        .is_ok();
-        let trip_ok = markers::set_id(
-            &state.proxied,
-            &state.data_dir,
-            TRIPPED_MARKER,
-            &name,
-            true,
-            true,
-        )
-        .is_ok();
-        if held_ok && trip_ok {
+        let mut held_set = match markers::read_names(&held_path) {
+            Ok(s) => s,
+            Err(_) => continue,
+        };
+        held_set.insert(name.clone());
+        if markers::write_names(&state.proxied, &held_path, &held_set).is_err() {
+            continue;
+        }
+        let mut trip_set = match markers::read_names(&trip_path) {
+            Ok(s) => s,
+            Err(_) => continue,
+        };
+        trip_set.remove(&format!("{name}{}", markers::WATCHDOG_CLEAR_SUFFIX));
+        trip_set.insert(name.clone());
+        if markers::write_names(&state.proxied, &trip_path, &trip_set).is_ok() {
             recorded.insert(name);
         }
     }
@@ -809,10 +820,18 @@ pub fn record_unrecorded_trips(state: &WorkerState) -> std::collections::BTreeSe
 
 /// Drop trip entries for copies whose `.proxied_held` was already cleared (`_drop_cleared_trips`).
 pub fn drop_cleared_trips(state: &WorkerState) {
-    let Ok(held_set) = markers::held(&state.proxied, &state.data_dir) else {
+    let _guard = state
+        .proxied
+        .held_lock
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let Ok(held_set) = markers::read_names(&markers::marker_path(
+        &state.data_dir,
+        markers::HELD_MARKER,
+    )) else {
         return;
     };
-    let Ok(tripped_set) =
+    let Ok(mut tripped_set) =
         markers::read_names(&markers::marker_path(&state.data_dir, TRIPPED_MARKER))
     else {
         return;
@@ -823,10 +842,19 @@ pub fn drop_cleared_trips(state: &WorkerState) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone();
-    for name in tripped_set {
-        if !held_set.contains(&name) && !unrecorded.contains(&name) {
-            markers::clear_trip_record(&state.proxied, &state.data_dir, &name);
-        }
+    let before = tripped_set.len();
+    tripped_set.retain(|entry| {
+        let base = entry
+            .strip_suffix(markers::WATCHDOG_CLEAR_SUFFIX)
+            .unwrap_or(entry);
+        held_set.contains(base) || unrecorded.contains(base)
+    });
+    if tripped_set.len() != before {
+        let _ = markers::write_names(
+            &state.proxied,
+            &markers::marker_path(&state.data_dir, TRIPPED_MARKER),
+            &tripped_set,
+        );
     }
 }
 

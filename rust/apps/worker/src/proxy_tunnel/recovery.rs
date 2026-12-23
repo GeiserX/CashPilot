@@ -1110,16 +1110,17 @@ pub async fn retry_failed_gates(
     found_ids: &HashSet<String>,
 ) {
     let failed_ids: Vec<(String, String)> = {
-        let mut map = state
+        let map = state
             .proxied
             .failed_gates
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        map.retain(|tid, _| found_ids.contains(tid));
         map.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
     };
     for (tid, gid) in failed_ids {
-        if gate::retire_failed_gate(state, &gid).await.unwrap_or(false) {
+        let tunnel_gone = !found_ids.contains(&tid)
+            && matches!(sidecar::get_container(state, &tid).await, Ok(None));
+        if tunnel_gone || gate::retire_failed_gate(state, &gid).await.unwrap_or(false) {
             let mut map = state
                 .proxied
                 .failed_gates

@@ -521,9 +521,13 @@ async fn status_inner(
         }
         if let Some(ref conf) = conflict {
             entry.insert("recovery_skipped".into(), json!(conf));
+            entry.insert(
+                "recovery_skipped_wire".into(),
+                json!({"key": "err.proxy_tunnel.recovery_skipped_generic", "params": {"reason": conf}}),
+            );
         } else if let Some(t_c) = sidecar_c {
             let tid = id_of(t_c);
-            let fail_reason = {
+            let fail_info = {
                 let failed_map = state
                     .proxied
                     .replace_failed
@@ -537,10 +541,14 @@ async fn status_inner(
                 failed_map
                     .get(tid)
                     .or_else(|| wait_map.get(tid).and_then(|w| failed_map.get(w)))
-                    .map(|f| f.reason.clone())
+                    .map(|f| (f.reason.clone(), f.reason_wire.clone()))
             };
-            if let Some(reason) = fail_reason {
+            if let Some((reason, reason_wire)) = fail_info {
                 entry.insert("recovery_skipped".into(), json!(reason));
+                if let Some(wire) = reason_wire {
+                    entry.insert("recovery_skipped_wire".into(), wire.clone());
+                    entry.insert("reason_wire".into(), wire);
+                }
             }
         }
 
@@ -773,10 +781,6 @@ pub async fn start_down_tunnel(
         return;
     }
 
-    let state_bg = Arc::new(());
-    let _ = state_bg;
-    // Start synchronously-ish (non-blocking relative to heartbeat via quick start + fence hook):
-    // Keep it simple and safe without leaking detached tasks on test teardown.
     if restart_inner && let Some(ref cl) = clone_c {
         if let Ok(re_cl) = state.docker.inspect_container(id_of(cl)).await
             && LIVE_STATES.contains(&status_of(&re_cl))

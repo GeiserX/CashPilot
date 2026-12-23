@@ -837,7 +837,7 @@ pub async fn build_heartbeat_payload_arc(
     egress_ip: Option<String>,
 ) -> Value {
     let (proxied, proxied_listed) = if !docker_ok {
-        (Value::Null, false)
+        (Value::Array(Vec::new()), false)
     } else {
         match crate::proxy_tunnel::status::status_with_inventory(state, true).await {
             Ok((list, listed)) => (Value::Array(list), listed),

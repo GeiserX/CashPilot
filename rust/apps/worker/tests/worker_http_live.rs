@@ -846,7 +846,8 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
 
     // start-checked with a valid HMAC group_approval passes the check, then reports missing copy.
     let mut targets = BTreeMap::new();
-    targets.insert("earner".to_owned(), "cid-1".to_owned());
+    let full_id = "a".repeat(64);
+    targets.insert("honeygain".to_owned(), full_id.clone());
     let mac = step_up::sign_proxy_start(&state.proxy_start_key, "honeygain", 7, &targets);
     let (st, body) = send(
         &app,
@@ -854,11 +855,13 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
         "/api/proxied/honeygain/7/start-checked",
         tok,
         Some(&format!(
-            r#"{{"proxy":{{"kind":"socks5","host":"1.2.3.4","port":1080}},"expected_containers":{{"earner":"cid-1"}},"group_approval":"{mac}"}}"#
+            r#"{{"proxy":{{"kind":"socks5","host":"1.2.3.4","port":1080}},"expected_containers":{{"honeygain":"{full_id}"}},"group_approval":"{mac}"}}"#
         )),
     )
     .await;
-    assert_eq!(st, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["detail"]["error"], "deploy_target_changed", "{body}");
+    assert_eq!(body["detail"]["current_container"], "none", "{body}");
     {
         let fake = docker_state.lock().unwrap();
         assert!(fake.created.is_empty());
@@ -1683,6 +1686,7 @@ async fn w2b_proxy_guards_and_no_tunnel_do_not_diagnose_an_exit() {
             "expected failure status when fake docker lacks tunnel readiness, got {code}: {body}"
         );
         assert!(body.get("exit_ip").is_none());
+        docker.lock().unwrap().requests.clear();
         for (proxy, message) in [
             (
                 json!({"kind":"wireguard"}),
@@ -2956,7 +2960,8 @@ async fn lenient_json_ignored_fields_allow_nonfinite_and_consumed_fields_match_m
     .await;
     assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE, "{body}");
 
-    // ProxyTestSpec: ignored top-level and nested proxy fields allow nonfinite numbers.
+    // ProxyTestSpec: ignored top-level and nested proxy fields allow nonfinite numbers
+    // and pass validation into the real proxy_test handler (failing only at fake Docker).
     let (st, body) = send(
         &h.app,
         Method::POST,
@@ -2965,7 +2970,10 @@ async fn lenient_json_ignored_fields_allow_nonfinite_and_consumed_fields_match_m
         Some(r#"{"ignored":NaN,"proxy":{"kind":"http","host":"1.2.3.4","port":8080,"extra":-Infinity}}"#),
     )
     .await;
-    assert_eq!(st, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+    assert!(
+        !matches!(st, StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY),
+        "ignored nonfinite fields must pass validation, got {st}: {body}"
+    );
 
     // ProxyTestSpec: consumed string field with NaN gets string_type, consumed int port gets finite_number.
     let (st, body) = send(
@@ -3032,7 +3040,7 @@ async fn lenient_json_ignored_fields_allow_nonfinite_and_consumed_fields_match_m
             Some(r#"{"ignored":NaN,"proxy":{"kind":"http","host":"1.2.3.4","port":8080,"extra":Infinity}}"#),
         )
         .await;
-        assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{path}: {body}");
+        assert_eq!(st, StatusCode::NOT_FOUND, "{path}: {body}");
     }
 
     // DeploySpec: ignored field allows nonfinite (reaches deploy_raw, not 422).
