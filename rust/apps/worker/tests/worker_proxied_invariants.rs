@@ -1502,7 +1502,19 @@ async fn recover_moves_aborts_move_into_tunnel_running_stale_without_ready() {
     )
     .unwrap();
 
+    let dst_tid = fake
+        .lock()
+        .unwrap()
+        .by_name
+        .get(&shared_tunnel_name(7, None))
+        .unwrap()
+        .clone();
     let _ = recovery::recover_moves(&state, Some(0.0), None, None).await;
+    assert_eq!(
+        fake.lock().unwrap().containers[&dst_tid].status,
+        "exited",
+        "stale unready destination tunnel must be stopped when move is undone"
+    );
     let _ = status::status_with_inventory(&state, false).await.unwrap();
     let g = fake.lock().unwrap();
     assert!(
@@ -1515,6 +1527,120 @@ async fn recover_moves_aborts_move_into_tunnel_running_stale_without_ready() {
         "original must be restored to canonical name"
     );
     assert_eq!(g.containers[&orig_id].status, "running");
+    srv.abort();
+}
+
+#[tokio::test]
+async fn move_into_young_unready_tunnel_run_and_saved_clone_are_not_undone_early() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+
+    // Case A: holder is old (2026-01-01), but destination tunnel started 3s ago -> NOT undone!
+    let cname = earner_name("honeygain", 7);
+    let moving_name = format!("{cname}{MOVING_SUFFIX}");
+    let (dst_tid, orig_id, clone_id) = {
+        let mut g = fake.lock().unwrap();
+        let src_tid = g.next_id();
+        let dst_tid = g.next_id();
+        let orig_id = g.next_id();
+        let clone_id = g.next_id();
+
+        let mut stl = BTreeMap::new();
+        stl.insert(LABEL_MANAGED.into(), "true".into());
+        stl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+        stl.insert(LABEL_SERVICE.into(), "honeygain".into());
+        stl.insert(LABEL_PROXY.into(), "7".into());
+        g.by_name.insert(tunnel_name("honeygain", 7), src_tid.clone());
+        g.containers.insert(
+            src_tid.clone(),
+            FakeContainer {
+                id: src_tid.clone(),
+                name: tunnel_name("honeygain", 7),
+                status: "running".into(),
+                started_at: "2026-01-01T00:00:00Z".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: stl,
+                host_config: json!({"RestartPolicy": {"Name": "no"}}),
+                ready_json: Some(r#"{"ip":"8.8.4.4"}"#.into()),
+                ..Default::default()
+            },
+        );
+        let mut dtl = BTreeMap::new();
+        dtl.insert(LABEL_MANAGED.into(), "true".into());
+        dtl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+        dtl.insert(LABEL_SERVICE.into(), "proxy-tunnel".into());
+        dtl.insert(LABEL_PROXY.into(), "7".into());
+        g.by_name.insert(shared_tunnel_name(7, None), dst_tid.clone());
+        g.containers.insert(
+            dst_tid.clone(),
+            FakeContainer {
+                id: dst_tid.clone(),
+                name: shared_tunnel_name(7, None),
+                status: "running".into(),
+                started_at: (chrono::Utc::now() - chrono::Duration::seconds(3)).to_rfc3339(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: dtl,
+                host_config: json!({"RestartPolicy": {"Name": "no"}}),
+                ready_json: None,
+                ..Default::default()
+            },
+        );
+        let mut el = BTreeMap::new();
+        el.insert(LABEL_MANAGED.into(), "true".into());
+        el.insert(LABEL_SERVICE.into(), "honeygain".into());
+        el.insert(LABEL_PROXY.into(), "7".into());
+        g.by_name.insert(moving_name.clone(), orig_id.clone());
+        g.containers.insert(
+            orig_id.clone(),
+            FakeContainer {
+                id: orig_id.clone(),
+                name: moving_name,
+                status: "exited".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: el.clone(),
+                host_config: json!({"NetworkMode": format!("container:{src_tid}")}),
+                ..Default::default()
+            },
+        );
+        g.by_name.insert(cname.clone(), clone_id.clone());
+        g.containers.insert(
+            clone_id.clone(),
+            FakeContainer {
+                id: clone_id.clone(),
+                name: cname.clone(),
+                status: "created".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: el,
+                host_config: json!({"NetworkMode": format!("container:{dst_tid}")}),
+                ..Default::default()
+            },
+        );
+        (dst_tid, orig_id, clone_id)
+    };
+    std::fs::write(
+        markers::marker_path(&state.data_dir, markers::MOVE_MARKER),
+        format!("{cname}@{orig_id}@{clone_id}@renamed\n"),
+    )
+    .unwrap();
+
+    let _ = recovery::recover_moves(&state, Some(0.0), None, None).await;
+    assert!(
+        fake.lock().unwrap().containers.contains_key(&clone_id),
+        "Case A: move into young unready tunnel run (3s < 300s) must NOT be undone early"
+    );
+
+    // Case B: make destination run stale (>300s), but save `cname@clone_id` in `.proxied_containers`
+    // (as an older 3.x worker would) -> clone must STILL be kept!
+    fake.lock().unwrap().containers.get_mut(&dst_tid).unwrap().started_at =
+        "2026-01-01T00:00:00Z".into();
+    markers::record_container(&state.proxied, &state.data_dir, &cname, Some(&clone_id));
+    let _ = recovery::recover_moves(&state, Some(0.0), None, None).await;
+    assert!(
+        fake.lock().unwrap().containers.contains_key(&clone_id),
+        "Case B: clone saved in .proxied_containers must NOT be deleted"
+    );
     srv.abort();
 }
 

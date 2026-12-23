@@ -577,13 +577,8 @@ pub async fn settle_move(
             && gate::is_isolated(Some(dest))
             && !gate::gate_running(state, dest).await.unwrap_or(false);
         let down = gate_down || status_of(dest) == "exited";
-        let running_unready = status_of(dest) == "running"
-            && !gate_down
-            && age_seconds(h) >= state.proxied.staged_stale_seconds as f64
-            && sidecar::read_exit(state, dest, true).await.is_none();
-        let failed_run = ((status_of(dest) == "exited"
-            && watchdog::exit_code_of(Some(dest)) == Some(1))
-            || running_unready)
+        let failed_run = status_of(dest) == "exited"
+            && watchdog::exit_code_of(Some(dest)) == Some(1)
             && age_seconds(h) >= state.proxied.staged_stale_seconds as f64;
         if down && !failed_run {
             if !move_engine::ever_started(h)
@@ -599,15 +594,85 @@ pub async fn settle_move(
                     .await?;
             }
             can_finish = false;
-        } else if failed_run {
-            if matches!(phase.as_str(), "started-and-ready" | "committed") || going(aside.as_ref())
-            {
-                return Ok(SettleMoveOutcome::StartDownTunnel {
-                    tunnel: dest.clone(),
-                    clone_id,
-                });
+        }
+        // `pt.py:5951-5989`: clock is the start of the destination's run (`StartedAt`),
+        // not the age of the holder.
+        if can_finish {
+            let run = sidecar::started_at(dest).to_owned();
+            let stale_unready = !down
+                && sidecar::seconds_since(&run) >= state.proxied.staged_stale_seconds as f64
+                && sidecar::ready_missing(state, dest).await;
+            if failed_run || stale_unready {
+                let saved_as_copy = markers::read_names(&markers::marker_path(
+                    &state.data_dir,
+                    markers::CONTAINER_MARKER,
+                ))?
+                .contains(&format!("{name}@{clone_id}"));
+                let run_changed = !down && !sidecar::same_run(state, id_of(dest), &run).await;
+                if matches!(phase.as_str(), "started-and-ready" | "committed")
+                    || going(aside.as_ref())
+                    || saved_as_copy
+                    || run_changed
+                {
+                    return Ok(if down {
+                        SettleMoveOutcome::StartDownTunnel {
+                            tunnel: dest.clone(),
+                            clone_id,
+                        }
+                    } else {
+                        SettleMoveOutcome::Nothing
+                    });
+                }
+                if !down {
+                    if sidecar::read_exit(state, dest, true).await.is_some() {
+                        return Ok(SettleMoveOutcome::Nothing);
+                    }
+                    let gate_c = if gate::is_isolated(Some(dest)) {
+                        gate::gate_of(state, dest).await?
+                    } else {
+                        None
+                    };
+                    let mut seen = Vec::with_capacity(2);
+                    for c in [Some(dest), gate_c.as_ref()] {
+                        let s = match c {
+                            Some(ct)
+                                if status_of(ct) != "running"
+                                    && watchdog::exited_killed(Some(ct)) =>
+                            {
+                                None
+                            }
+                            other => watchdog::trip_file(state, other).await,
+                        };
+                        seen.push(s);
+                    }
+                    let seen_true = seen.contains(&Some(true));
+                    if seen_true {
+                        watchdog::hold_trip_in(
+                            state,
+                            dest,
+                            name,
+                            aside.as_ref().unwrap(),
+                            h,
+                            true,
+                        )
+                        .await?;
+                    }
+                    let trip = watchdog::stop_and_read_trip(state, dest, &seen).await;
+                    destination_clean = trip == Some(false);
+                    if trip != Some(false) && !seen_true {
+                        watchdog::hold_trip_in(
+                            state,
+                            dest,
+                            name,
+                            aside.as_ref().unwrap(),
+                            h,
+                            trip == Some(true),
+                        )
+                        .await?;
+                    }
+                }
+                can_finish = false;
             }
-            can_finish = false;
         }
     }
 
