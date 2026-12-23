@@ -1664,8 +1664,7 @@ async fn svc_remove(
 async fn api_service_remove(
     Extension(ClientIp(ip)): Extension<ClientIp>,
     State(state): State<ActionState>,
-    Path(slug): Path<String>,
-    RawQuery(raw_query): RawQuery,
+    (Path(slug), RawQuery(raw_query)): (Path<String>, RawQuery),
     deferred: Option<Extension<GuardDeferred>>,
     headers: HeaderMap,
     principal: Option<Extension<Principal>>,
@@ -1698,8 +1697,7 @@ async fn api_service_remove(
 async fn api_remove(
     Extension(ClientIp(ip)): Extension<ClientIp>,
     State(state): State<ActionState>,
-    Path(slug): Path<String>,
-    RawQuery(raw_query): RawQuery,
+    (Path(slug), RawQuery(raw_query)): (Path<String>, RawQuery),
     deferred: Option<Extension<GuardDeferred>>,
     headers: HeaderMap,
     principal: Option<Extension<Principal>>,
@@ -3530,13 +3528,11 @@ async fn import_deploy_inner(
 ) -> Response {
     use crate::worker_routes::Field;
     let mut errs = Vec::new();
-    let worker_id = match crate::worker_routes::collect_422(
-        crate::worker_routes::query_id(&uri),
-        &mut errs,
-    ) {
-        Ok(v) => v,
-        Err(e) => return e.into_response(),
-    };
+    let worker_id =
+        match crate::worker_routes::collect_422(crate::worker_routes::query_id(&uri), &mut errs) {
+            Ok(v) => v,
+            Err(e) => return e.into_response(),
+        };
     let body = match crate::worker_routes::collect_422(
         crate::worker_routes::model(
             &headers,
