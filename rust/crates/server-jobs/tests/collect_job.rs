@@ -2211,3 +2211,90 @@ async fn concurrent_collectors_fx_rate_observed_on_recovery_and_all_failed() {
         "collector alert must be cleared on recovery"
     );
 }
+
+#[tokio::test]
+async fn login_help_texts_reach_alerts_table_live_bell_and_push() {
+    let (_dir, store) = open_temp_store();
+    let (hook_url, pushes) = spawn_webhook_capture().await;
+
+    let efm_base = spawn_http(Router::new().route(
+        "/auth/v1/token",
+        post(|| async {
+            (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"error": "invalid_grant"})),
+            )
+        }),
+    ))
+    .await;
+    let grass_base = spawn_http(
+        Router::new().route("/retrieveUser", get(|| async { StatusCode::UNAUTHORIZED })),
+    )
+    .await;
+
+    store.save_deployment("earnfm", "", "external").unwrap();
+    store.set_config("earnfm_email", "u@example.com").unwrap();
+    store.set_config("earnfm_password", "secret-pw").unwrap();
+    store.save_deployment("grass", "", "external").unwrap();
+    store
+        .set_config("grass_access_token", "expired-tok-xyz")
+        .unwrap();
+
+    let jobs = make_jobs(
+        store.clone(),
+        HttpClient::default().with_retry_backoff(Duration::ZERO),
+        EndpointOverrides::new()
+            .with_base("earnfm", &efm_base)
+            .with_base("grass", &grass_base),
+        Some(hook_url),
+    );
+    run_collect(&jobs, None).await;
+    jobs.fleet.drain_pushes(Duration::from_secs(2)).await;
+
+    let efm_expected = "Invalid credentials — check Earn.fm email/password in Settings";
+    let grass_expected = "Token expired — get a new accessToken from app.grass.io Local Storage";
+
+    // 1. Live bell carries exact texts and auth category.
+    let bell = jobs.fleet.collector_alerts_snapshot();
+    for (slug, expected) in [("earnfm", efm_expected), ("grass", grass_expected)] {
+        let entry = bell
+            .iter()
+            .find(|a| a.kind == "collector" && a.platform == slug)
+            .unwrap_or_else(|| panic!("missing bell entry for {slug}"));
+        assert_eq!(entry.error, expected);
+        assert_eq!(entry.category.as_deref(), Some("auth"));
+    }
+
+    // 2. Stored alerts table carries exact texts and auth category, with no secrets leaked.
+    for (slug, expected) in [("earnfm", efm_expected), ("grass", grass_expected)] {
+        let (msg, cat): (String, Option<String>) = store
+            .with_connection(|c| {
+                c.query_row(
+                    "SELECT message, category FROM alerts WHERE kind = 'collector' AND subject = ?1",
+                    [slug],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+            })
+            .unwrap();
+        assert_eq!(msg, expected);
+        assert_eq!(cat.as_deref(), Some("auth"));
+        assert!(
+            !msg.contains("u@example.com")
+                && !msg.contains("secret-pw")
+                && !msg.contains("expired-tok-xyz")
+        );
+    }
+
+    // 3. Push notifications deliver the exact texts.
+    let sent = pushes.lock().unwrap();
+    assert!(
+        sent.iter()
+            .any(|p| p["message"].as_str() == Some(efm_expected)),
+        "expected earnfm push in {sent:?}"
+    );
+    assert!(
+        sent.iter()
+            .any(|p| p["message"].as_str() == Some(grass_expected)),
+        "expected grass push in {sent:?}"
+    );
+}
