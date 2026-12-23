@@ -452,13 +452,33 @@ async fn restore_execute(
     };
 
     let landed = backup_origin(worker_id, outcome.state_id.as_deref());
-    if let Ok(()) = settle_backup_row(store, pending_id, true, landed.as_deref())
-        && let Ok(rows) = backup_records(store, &entry.sha256, None, &BTreeSet::new())
-    {
-        for row in rows {
-            if row.source == "pending" && row.worker_id == worker_id && row.id != pending_id {
-                let _ = settle_backup_row(store, row.id, false, None);
+    match settle_backup_row(store, pending_id, true, landed.as_deref()) {
+        Ok(()) => match backup_records(store, &entry.sha256, None, &BTreeSet::new()) {
+            Ok(rows) => {
+                for row in rows {
+                    if row.source == "pending" && row.worker_id == worker_id && row.id != pending_id
+                    {
+                        if let Err(err) = settle_backup_row(store, row.id, false, None) {
+                            eprintln!(
+                                "Could not record the restore of {} on worker {}: status {}",
+                                entry.slug, worker_id, err.status
+                            );
+                        }
+                    }
+                }
             }
+            Err(_) => {
+                eprintln!(
+                    "Could not record the restore of {} on worker {}",
+                    entry.slug, worker_id
+                );
+            }
+        },
+        Err(err) => {
+            eprintln!(
+                "Could not record the restore of {} on worker {}: status {}",
+                entry.slug, worker_id, err.status
+            );
         }
     }
 
