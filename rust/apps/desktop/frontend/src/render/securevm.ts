@@ -282,7 +282,8 @@ function actions(s: SecureVMStatus, askUndo: boolean, media: SecureVMMedia, plan
  * same way. Start is offered whenever the network is not connected: a stopped
  * VM, a leak hold or a guard cut (Start lifts the hold and runs a guard
  * pass), or a status that cannot be read fresh. Stop stays while the VM is
- * not off, and Verify can wait for the next proof.
+ * not off, and Verify can wait for the next proof. After a failed refresh the
+ * network on s is the last one read, not the one now, so both are offered.
  */
 function linuxActions(s: SecureVMStatus, askUndo: boolean, plan: SecureVMUndoPlan | null, planError = ""): string {
   const dis = s.busy ? " disabled" : "";
@@ -312,12 +313,13 @@ function linuxActions(s: SecureVMStatus, askUndo: boolean, plan: SecureVMUndoPla
     const install = s.leftovers || s.unfinished ? "" : `<button class="btn btn-primary" data-securevm-action="install"${dis}>${ht("securevm.install")}</button>`;
     return `${why}<div class="header-actions">${install}${s.leftovers || s.unfinished ? undo : ""}</div>`;
   }
-  const off = s.network === "off" || s.network === "absent";
+  const network = s.fence === "unread" ? "unknown" : s.network;
+  const off = network === "off" || network === "absent";
   const start = `<button class="btn btn-ghost" data-securevm-action="start"${dis}>${ht("securevm.start")}</button>`;
   const stop = `<button class="btn btn-ghost" data-securevm-action="stop"${dis}>${ht("securevm.stop")}</button>`;
   return `${why}<div class="header-actions">
     <button class="btn btn-ghost" data-securevm-action="verify"${dis || (off ? " disabled" : "")}>${ht("securevm.verify")}</button>
-    ${off ? start : s.network === "connected" ? stop : start + stop}
+    ${off ? start : network === "connected" ? stop : start + stop}
     ${undo}
   </div>`;
 }
