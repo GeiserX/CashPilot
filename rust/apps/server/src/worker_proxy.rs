@@ -1005,6 +1005,31 @@ fn desktop_deploy_body(
     })
 }
 
+pub(crate) fn validate_worker_path(path: &str) -> Result<(), ApiError> {
+    if !path.starts_with('/')
+        || path.starts_with("//")
+        || path.chars().any(|ch| {
+            matches!(ch, '?' | '#' | '\\' | '%')
+                || (ch as u32) < 0x20
+                || ch == '\x7f'
+                || ch.is_whitespace()
+        })
+    {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Invalid worker path",
+        ));
+    }
+    let mut segments = path.split('/').skip(1).peekable();
+    if segments.peek().is_none() || segments.any(|seg| matches!(seg, "" | "." | "..")) {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Invalid worker path",
+        ));
+    }
+    Ok(())
+}
+
 /// Port of `app/main.py:_proxy_to_worker` (lines 8964-9080).
 #[allow(clippy::too_many_arguments)]
 pub async fn proxy_to_worker(
@@ -1019,6 +1044,7 @@ pub async fn proxy_to_worker(
     locale: &str,
     timeout: Duration,
 ) -> Result<Value, ApiError> {
+    validate_worker_path(path)?;
     let worker = try_worker(store, worker_id)?;
     let desktop_projected: Option<Value> = if let Some(body) = json_body
         && worker.as_ref().is_some_and(WorkerRecord::is_desktop)
@@ -1030,22 +1056,6 @@ pub async fn proxy_to_worker(
     let effective_body = desktop_projected.as_ref().or(json_body);
     let (mut parsed_url, auth_key, pin) =
         get_verified_worker_url(store, fleet_key, worker.as_ref(), locale).await?;
-    if !path.starts_with('/')
-        || path.contains('?')
-        || path.contains('#')
-        || path.contains('\\')
-        || path.contains('%')
-        || path.bytes().any(|b| b < 0x20 || b == 0x7f)
-        || path
-            .split('/')
-            .skip(1)
-            .any(|seg| seg.is_empty() || seg == "." || seg == ".." || seg.contains(".."))
-    {
-        return Err(ApiError::new(
-            StatusCode::NOT_FOUND,
-            tr(locale, "api.service_not_found", json!({"slug": path})),
-        ));
-    }
     parsed_url.set_path(&format!(
         "{}{}",
         parsed_url.path().trim_end_matches('/'),

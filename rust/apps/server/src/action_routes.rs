@@ -3239,8 +3239,15 @@ async fn api_worker_command_inner(
         )
         .into_response();
     }
+    if !matches!(cmd, "deploy" | "stop" | "restart" | "start" | "remove") {
+        return ApiError::new(
+            StatusCode::BAD_REQUEST,
+            tr(locale, "api.unknown_command", json!({"command": cmd})),
+        )
+        .into_response();
+    }
     if !is_valid_worker_service_name(&body.slug) {
-        return ApiError::new(StatusCode::BAD_REQUEST, "Invalid service name").into_response();
+        return ApiError::new(StatusCode::BAD_REQUEST, "Invalid service slug").into_response();
     }
     if cmd == "deploy" {
         let cat = load_catalog();

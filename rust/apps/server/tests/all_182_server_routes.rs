@@ -2949,7 +2949,36 @@ async fn worker_command_accepts_dotted_and_cased_names_and_rejects_bad_names_wit
             StatusCode::BAD_REQUEST,
             "bad worker service name {bad:?} must return 400"
         );
+        let detail: Value =
+            serde_json::from_slice(&to_bytes(resp.into_body(), 16 * 1024).await.unwrap()).unwrap();
+        assert_eq!(detail["detail"], json!("Invalid service slug"));
     }
+    // Order of checks: unknown command is reported before invalid slug.
+    let unknown_cmd_resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post(format!("/api/workers/{wid}/command"))
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"slug": "../bad", "command": "bogus"}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unknown_cmd_resp.status(), StatusCode::BAD_REQUEST);
+    let unknown_detail: Value =
+        serde_json::from_slice(&to_bytes(unknown_cmd_resp.into_body(), 16 * 1024).await.unwrap())
+            .unwrap();
+    assert!(
+        unknown_detail["detail"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("bogus"),
+        "expected unknown command error before slug check: {unknown_detail}"
+    );
     assert_eq!(
         hits.load(Ordering::SeqCst),
         2,
