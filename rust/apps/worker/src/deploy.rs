@@ -3365,8 +3365,10 @@ async fn deploy_raw(
             if gated {
                 crate::lan_fence::mark_failed(state, &name, false);
             }
-            if let Some(ref old_c) = replaced {
-                remove_container_for_slug(state, old_c, slug).await;
+            if let Some(ref old_c) = replaced
+                && let Err(err) = remove_container_for_slug(state, old_c, slug).await
+            {
+                eprintln!("WARNING: Could not remove replaced {name}: {err}");
             }
             return Err(DeployError::Network(msg));
         }
