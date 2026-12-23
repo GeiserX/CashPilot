@@ -1403,7 +1403,7 @@ async fn invalid_model_fields_are_reported_before_the_worker_call() {
         .await,
         (
             StatusCode::UNPROCESSABLE_ENTITY,
-            json!({"detail":[{"type":"missing","loc":["body"],"msg":"Field required","input":null}]})
+            json!({"detail":[{"type":"model_attributes_type","loc":["body"],"msg":"Input should be a valid dictionary or object to extract fields from","input":null}]})
         )
     );
     seen.empty();
