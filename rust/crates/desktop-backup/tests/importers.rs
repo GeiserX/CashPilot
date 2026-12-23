@@ -10,8 +10,8 @@ use cashpilot_desktop_backup::host::AppContext;
 use cashpilot_desktop_backup::importers::{
     FIELD_IMPORTED, FIELD_INVALID, FIELD_PLACEHOLDER, FIELD_RETYPE, ImportApplyRequest,
     ImportCatalogEnvVar, ImportCatalogService, ImportFile, ImportHost, ImportRequest, MAX_FILES,
-    MAX_JSON_DEPTH, MAX_TOTAL_BYTES, ROW_INVALID, ROW_MISSING_FIELDS, ROW_READY, ROW_UNUSABLE,
-    apply_import, catalog_service_from_catalog, preview_import, run_import,
+    MAX_JSON_DEPTH, MAX_LINE_BYTES, MAX_TOTAL_BYTES, ROW_INVALID, ROW_MISSING_FIELDS, ROW_READY,
+    ROW_UNUSABLE, apply_import, catalog_service_from_catalog, preview_import, run_import,
 };
 use rusqlite::Connection;
 use std::cell::RefCell;
@@ -364,56 +364,45 @@ fn b08_refuses_hostile_or_encrypted_inputs() {
     let host = FakeImportHost::sample();
     // Empty files
     assert!(run_import(&[], "auto", |s| host.get_service(s), None, "en").is_err());
-    // Too many files
-    let too_many: Vec<ImportFile> = (0..=MAX_FILES)
-        .map(|i| ImportFile {
-            name: format!("f{i}.env"),
-            content: "A=1".to_owned(),
-        })
-        .collect();
-    assert!(run_import(&too_many, "auto", |s| host.get_service(s), None, "en").is_err());
-    // Too large
-    assert!(
-        run_import(
-            &[ImportFile {
-                name: "big.env".to_owned(),
-                content: "A".repeat(MAX_TOTAL_BYTES + 1),
-            }],
-            "auto",
-            |s| host.get_service(s),
-            None,
-            "en"
-        )
-        .is_err()
-    );
-    // M4B_ENCRYPTED:
-    assert!(
-        run_import(
-            &[ImportFile {
-                name: "user-config.json".to_owned(),
-                content: "M4B_ENCRYPTED:gAAAAAB...".to_owned(),
-            }],
-            "auto",
-            |s| host.get_service(s),
-            None,
-            "en"
-        )
-        .is_err()
-    );
-    // NUL byte
-    assert!(
-        run_import(
-            &[ImportFile {
-                name: "bin.env".to_owned(),
-                content: "A=1\0B=2".to_owned(),
-            }],
-            "auto",
-            |s| host.get_service(s),
-            None,
-            "en"
-        )
-        .is_err()
-    );
+    // Each input breaks one limit only, so no other check can refuse it.
+    let file = |name: &str, content: String| ImportFile {
+        name: name.to_owned(),
+        content,
+    };
+    let line = format!("A={}\n", "x".repeat(MAX_LINE_BYTES - 2));
+    for (files, why) in [
+        (
+            (0..=MAX_FILES)
+                .map(|i| file(&format!("f{i}.env"), "A=1".to_owned()))
+                .collect(),
+            "At most 4 files at a time.",
+        ),
+        (
+            vec![file(
+                "big.env",
+                line.repeat(MAX_TOTAL_BYTES / line.len() + 1),
+            )],
+            "The files add up to more than 64 KiB.",
+        ),
+        (
+            vec![file("long.env", format!("{}x", line.trim_end()))],
+            "long.env has a line longer than 8 KiB.",
+        ),
+        (
+            vec![file("user.env", "M4B_ENCRYPTED:gAAAAAB...".to_owned())],
+            "user.env is an encrypted money4band 5.0 file. In your money4band folder, run `config edit` with the release file for your system (for example `./Money4Band-linux-amd64 config edit`), or `python run.py config edit` from source. Copy the decrypted JSON it opens, and paste it here.",
+        ),
+        (
+            vec![file("bin.env", "A=1\0B=2".to_owned())],
+            "bin.env is not a text file.",
+        ),
+    ] {
+        let got = run_import(&files, "money4band", |s| host.get_service(s), None, "en");
+        assert_eq!(got.err().as_deref(), Some(why));
+    }
+    // The longest line that is allowed.
+    let longest = [file("long.env", line)];
+    assert!(run_import(&longest, "money4band", |s| host.get_service(s), None, "en").is_ok());
     // JSON depth > MAX_JSON_DEPTH
     let deep = format!(
         "{}{}",

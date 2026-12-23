@@ -121,6 +121,10 @@ fn go_list_files_merge_ranges_and_keep_good_copy() {
             "a list line is longer than any real one",
         ),
         ("203.0.113.7".into(), "dc: 1 rows, fewer than any real list"),
+        (
+            with("\n".repeat(MAX_BYTES)),
+            "the list is larger than any real one",
+        ),
     ] {
         assert_eq!(dc.build(&e.path(dc), &[list]), Err(why.into()));
     }
@@ -163,12 +167,16 @@ fn go_list_files_merge_ranges_and_keep_good_copy() {
 #[tokio::test]
 async fn go_refresh_cancellation_and_busy() {
     let dir = tempfile::tempdir().unwrap();
-    let e = Engine::new(dir.path().into(), |_| panic!());
-    assert!(fetch("http://example.invalid/").await.is_err());
+    let mut e = Engine::new(dir.path().into(), |_| panic!());
+    e.download = |_| Box::pin(async { Err("downloaded".into()) });
+    let plain = fetch("http://example.invalid/").await;
+    assert_eq!(plain, Err("a list URL must use https".into()));
     let cancel = CancellationToken::new();
     cancel.cancel();
     let due = e.due();
-    assert_eq!(e.refresh(&cancel, &due).await.0.len(), 8);
+    let canceled = due.iter().map(|id| (id.clone(), "context canceled".into()));
+    assert_eq!(e.refresh(&cancel, &due).await, (canceled.collect(), None));
+    assert_eq!(due.len(), 8);
     let _lock = e.refreshing.lock().await;
     assert_eq!(e.refresh(&cancel, &due).await.1.as_deref(), Some(ERR_BUSY));
     assert_eq!(dir.path().read_dir().unwrap().count(), 0);
