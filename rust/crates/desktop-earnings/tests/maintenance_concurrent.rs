@@ -1,5 +1,5 @@
 //! Post-collection maintenance (`DesktopPostCycle`) and concurrent two-instance
-//! tests, covering rules R9–R11 of `RULE-6B.md`.
+//! tests.
 
 use cashpilot_desktop_app::{AppEvent, BoxFuture};
 use cashpilot_desktop_earnings::testing::{Harness, started};
@@ -86,15 +86,21 @@ impl ContainerLister for StubContainers {
 struct StubFleet {
     result: Mutex<Result<(u64, u64), String>>,
     order: Option<Arc<Mutex<Vec<&'static str>>>>,
+    thresholds: Mutex<Vec<(i64, i64, i64)>>,
 }
 
 impl FleetSweeper for StubFleet {
     fn sweep_stale_fleet_devices(
         &self,
-        _offline_after_secs: i64,
-        _mobile_offline_after_secs: i64,
-        _reap_after_secs: i64,
+        offline_after_secs: i64,
+        mobile_offline_after_secs: i64,
+        reap_after_secs: i64,
     ) -> Result<(u64, u64), String> {
+        self.thresholds.lock().unwrap().push((
+            offline_after_secs,
+            mobile_offline_after_secs,
+            reap_after_secs,
+        ));
         if let Some(order) = &self.order {
             order.lock().unwrap().push("sweep");
         }
@@ -200,22 +206,29 @@ async fn post_cycle_runs_health_then_purge_then_sweep_and_isolates_failures() {
     let mut running = BTreeSet::new();
     running.insert("honeygain".to_owned());
 
+    let fleet = Arc::new(StubFleet {
+        result: Mutex::new(Ok((0, 0))),
+        order: Some(Arc::clone(&order)),
+        thresholds: Mutex::new(Vec::new()),
+    });
     let post = DesktopPostCycle::new(
         Arc::clone(&h.earnings),
         Some(Arc::new(StubContainers {
             result: Mutex::new(Ok(running)),
             order: Some(Arc::clone(&order)),
         })),
-        Some(Arc::new(StubFleet {
-            result: Mutex::new(Ok((0, 0))),
-            order: Some(Arc::clone(&order)),
-        })),
+        Some(Arc::clone(&fleet) as Arc<_>),
         None,
     );
 
     post.after_collect(CancellationToken::new()).await;
 
     assert_eq!(*order.lock().unwrap(), vec!["health", "purge", "sweep"]);
+    assert_eq!(
+        *fleet.thresholds.lock().unwrap(),
+        vec![(180, 45 * 60, 60 * 60)],
+        "sweep_fleet must pass the canonical offline, mobile-offline, and reap thresholds"
+    );
 
     let events: Vec<(String, String)> = h
         .desktop
@@ -265,6 +278,7 @@ async fn post_cycle_runs_health_then_purge_then_sweep_and_isolates_failures() {
         Some(Arc::new(StubFleet {
             result: Mutex::new(Err("fleet db err".to_owned())),
             order: None,
+            thresholds: Mutex::new(Vec::new()),
         })),
         Some(Arc::new(move || {
             ann.fetch_add(1, Ordering::SeqCst);
@@ -306,6 +320,7 @@ async fn post_cycle_emits_deployment_changed_only_when_sweep_changes_state() {
     let fleet = Arc::new(StubFleet {
         result: Mutex::new(Ok((0, 0))),
         order: None,
+        thresholds: Mutex::new(Vec::new()),
     });
     let ann = Arc::clone(&announcements);
     let post = DesktopPostCycle::new(
@@ -611,5 +626,187 @@ async fn two_instances_same_folder_collect_and_maintain_without_corruption() {
         "month mismatch: shared={} single={}",
         shared_summary.month,
         single_summary.month
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn purge_does_not_block_with_store_reads_or_current_thread_runtime() {
+    let dir = TempDir::new().unwrap();
+    let h = started(dir.path(), vec![], NOW_MS, &[], &[]);
+    h.desktop
+        .with_store_mut(|s| {
+            s.write(|tx| {
+                tx.execute(
+                    "INSERT INTO earnings(platform, account_id, balance, currency, created_at) \
+                     VALUES('expired', 'acct-1', 1.0, 'USD', '2020-01-01T00:00:00Z')",
+                    [],
+                )?;
+                tx.execute(
+                    "INSERT INTO earnings(platform, account_id, balance, currency, created_at) \
+                     VALUES('expired', 'acct-1', 2.0, 'USD', '2020-02-01T00:00:00Z')",
+                    [],
+                )?;
+                Ok(())
+            })
+        })
+        .unwrap()
+        .unwrap();
+
+    let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
+    let entered_tx = Mutex::new(Some(entered_tx));
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    h.desktop
+        .with_store_mut(|s| {
+            s.set_purge_after_delete_hook(Some(Box::new(move |_conn, _ids, _deadline| {
+                if let Some(tx) = entered_tx.lock().unwrap().take() {
+                    let _ = tx.send(());
+                }
+                let _ = release_rx.recv_timeout(Duration::from_millis(600));
+                Ok(())
+            })));
+        })
+        .unwrap();
+
+    let post = DesktopPostCycle::new(Arc::clone(&h.earnings), None, None, None);
+    let desktop = Arc::clone(&h.desktop);
+    let observer = async move {
+        entered_rx.await.expect("purge reached hook");
+        let timer_start = std::time::Instant::now();
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        let timer_elapsed = timer_start.elapsed();
+        let read_start = std::time::Instant::now();
+        let count: i64 = desktop
+            .with_store(|s| {
+                s.connection()
+                    .query_row("SELECT COUNT(*) FROM earnings", [], |r| r.get(0))
+                    .unwrap()
+            })
+            .unwrap();
+        let read_elapsed = read_start.elapsed();
+        let _ = release_tx.send(());
+        (count, timer_elapsed, read_elapsed)
+    };
+
+    let (_, (count, timer_elapsed, read_elapsed)) =
+        tokio::join!(post.after_collect(CancellationToken::new()), observer);
+
+    assert_eq!(count, 2, "reader sees pre-commit rows while purge is held");
+    assert!(
+        timer_elapsed < Duration::from_millis(250),
+        "current-thread timer must not stall behind purge, took {timer_elapsed:?}"
+    );
+    assert!(
+        read_elapsed < Duration::from_millis(250),
+        "with_store read must not wait for purge, took {read_elapsed:?}"
+    );
+}
+
+#[tokio::test]
+async fn post_cycle_uses_configured_retention_days() {
+    let dir = TempDir::new().unwrap();
+    let h = started(dir.path(), vec![], NOW_MS, &[], &[]);
+    h.desktop
+        .with_store_mut(|s| {
+            s.write(|tx| {
+                tx.execute(
+                    "INSERT INTO earnings(platform, account_id, balance, currency, created_at) \
+                     VALUES('silent', 'acct-1', 1.0, 'USD', strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-100 days'))",
+                    [],
+                )?;
+                tx.execute(
+                    "INSERT INTO earnings(platform, account_id, balance, currency, created_at) \
+                     VALUES('silent', 'acct-1', 2.0, 'USD', strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-99 days'))",
+                    [],
+                )?;
+                Ok(())
+            })
+        })
+        .unwrap()
+        .unwrap();
+
+    let post = DesktopPostCycle::new(Arc::clone(&h.earnings), None, None, None);
+    post.after_collect(CancellationToken::new()).await;
+
+    let count: i64 = h
+        .desktop
+        .with_store(|s| {
+            s.connection()
+                .query_row(
+                    "SELECT COUNT(*) FROM earnings WHERE platform = 'silent'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        })
+        .unwrap();
+    assert_eq!(
+        count, 2,
+        "100-day-old silent platform rows must be kept under 400-day retention"
+    );
+}
+
+#[tokio::test]
+async fn sample_health_continues_when_one_event_write_fails() {
+    let dir = TempDir::new().unwrap();
+    let h = started(
+        dir.path(),
+        vec![svc("aaa-bad"), svc("zzz-good")],
+        NOW_MS,
+        &[],
+        &[],
+    );
+    h.desktop
+        .with_store_mut(|s| {
+            s.write(|tx| {
+                for slug in ["aaa-bad", "zzz-good"] {
+                    tx.execute(
+                        "INSERT INTO deployments(slug, container_id, name, image, status, runtime, created_at, updated_at) \
+                         VALUES(?1, 'cid', ?1, 'img:1', 'running', 'docker', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+                        params![slug],
+                    )?;
+                }
+                tx.execute_batch(
+                    "CREATE TRIGGER reject_bad_health BEFORE INSERT ON runtime_events \
+                     WHEN NEW.slug = 'aaa-bad' \
+                     BEGIN SELECT RAISE(ABORT, 'injected event write error'); END;",
+                )?;
+                Ok(())
+            })
+        })
+        .unwrap()
+        .unwrap();
+
+    let mut running = BTreeSet::new();
+    running.insert("aaa-bad".to_owned());
+    running.insert("zzz-good".to_owned());
+
+    let post = DesktopPostCycle::new(
+        Arc::clone(&h.earnings),
+        Some(Arc::new(StubContainers {
+            result: Mutex::new(Ok(running)),
+            order: None,
+        })),
+        None,
+        None,
+    );
+    post.sample_health(CancellationToken::new()).await;
+
+    let recorded: Vec<(String, String)> = h
+        .desktop
+        .with_store(|s| {
+            let mut stmt = s
+                .connection()
+                .prepare("SELECT slug, event FROM runtime_events ORDER BY slug")
+                .unwrap();
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap()
+        })
+        .unwrap();
+    assert_eq!(
+        recorded,
+        vec![("zzz-good".to_owned(), "health_up".to_owned())],
+        "failure recording one deployment must not stop subsequent health samples"
     );
 }

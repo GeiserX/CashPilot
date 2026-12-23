@@ -16,6 +16,10 @@ use tokio_util::sync::CancellationToken;
 
 /// Lists service slugs whose copy 1 (`instance <= 1`) is currently running
 /// (`status == "running"`), matching Go `sampleHealth` (`app.go:2574-2586`).
+///
+/// Implementations must return `Err` when `cancel` fires or listing is
+/// incomplete; returning `Ok` with a partial list would record false
+/// `health_down` events for running services.
 pub trait ContainerLister: Send + Sync {
     fn list_running_copy1_slugs<'a>(
         &'a self,
@@ -78,10 +82,17 @@ impl DesktopPostCycle {
         let deployments = match self
             .earnings
             .app()
-            .with_store(|s| store::deployment_slugs(s.connection()))
+            .with_store(|s| store::list_deployment_slugs_lenient(s.connection()))
         {
             Ok(Ok(slugs)) => slugs,
-            Ok(Err(_)) | Err(_) => return,
+            Ok(Err(err)) => {
+                eprintln!("health: list deployments: {err}");
+                return;
+            }
+            Err(err) => {
+                eprintln!("health: list deployments: {err}");
+                return;
+            }
         };
         if deployments.is_empty() {
             return;
@@ -93,30 +104,43 @@ impl DesktopPostCycle {
                 return;
             }
         };
-        let _ = self.earnings.app().with_store_mut(|s| {
-            let _ = s.write(|tx| {
-                for slug in &deployments {
-                    let event = if running.contains(slug) {
-                        "health_up"
-                    } else {
-                        "health_down"
-                    };
+        for slug in &deployments {
+            let event = if running.contains(slug) {
+                "health_up"
+            } else {
+                "health_down"
+            };
+            match self.earnings.app().with_store_mut(|s| {
+                s.write(|tx| {
                     store::record_event(tx, slug, event, "")?;
+                    Ok(())
+                })
+            }) {
+                Ok(Ok(())) => {}
+                Ok(Err(err)) => {
+                    eprintln!("store: record event {slug}/{event}: {err}");
                 }
-                Ok(())
-            });
-        });
+                Err(err) => {
+                    eprintln!("store: record event {slug}/{event}: {err}");
+                }
+            }
+        }
     }
 
-    /// Go `collectAll` retention step (`app.go:2520-2526`): deferred runs log
-    /// only; refusals and other store errors emit `app:error("store", ...)`.
-    pub fn purge_old_data(&self) {
+    /// Go `collectAll` retention step (`app.go:2520-2526`): runs on a dedicated
+    /// SQLite connection off the async thread without holding the app store
+    /// lock. Deferred runs log only; refusals and other store errors emit
+    /// `app:error("store", ...)`.
+    pub async fn purge_old_data(&self) {
         let days = self.earnings.retention_days();
-        match self
-            .earnings
-            .app()
-            .with_store_mut(|s| s.purge_old_data(days))
-        {
+        let handle = match self.earnings.app().with_store(|s| s.purge_handle()) {
+            Ok(handle) => handle,
+            Err(err) => {
+                self.earnings.app().emit_error("store", &err);
+                return;
+            }
+        };
+        match tokio::task::spawn_blocking(move || handle.purge_old_data(days)).await {
             Ok(Ok(_)) => {}
             Ok(Err(PurgeError::Deferred(msg))) => {
                 eprintln!("store: data retention deferred: {msg}");
@@ -124,8 +148,10 @@ impl DesktopPostCycle {
             Ok(Err(err)) => {
                 self.earnings.app().emit_error("store", &err.to_string());
             }
-            Err(err) => {
-                self.earnings.app().emit_error("store", &err);
+            Err(join_err) => {
+                self.earnings
+                    .app()
+                    .emit_error("store", &join_err.to_string());
             }
         }
     }
@@ -159,7 +185,7 @@ impl PostCycle for DesktopPostCycle {
     fn after_collect<'a>(&'a self, cancel: CancellationToken) -> BoxFuture<'a, ()> {
         Box::pin(async move {
             self.sample_health(cancel).await;
-            self.purge_old_data();
+            self.purge_old_data().await;
             self.sweep_fleet();
         })
     }
