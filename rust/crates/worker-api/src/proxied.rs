@@ -743,9 +743,9 @@ impl Context<'_> {
     fn old_ui(&self, then: &str) -> Failure {
         let build = self.version.trim().trim_start_matches('v');
         let version = if matches(r"^[0-9]+\.[0-9]+", build) {
-            format!("CashPilot v{build}")
+            format!("CashPilotClub v{build}")
         } else {
-            "a newer CashPilot".to_owned()
+            "a newer CashPilotClub".to_owned()
         };
         conflict(format!(
             "This worker runs {version} and replaces an existing container only when the UI confirms which container it replaces, and this UI is too old to do that. Update the UI, then {then}. Nothing was changed."

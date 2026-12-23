@@ -192,7 +192,7 @@ fn gpu_problem(grant: &Value, vendors: &Value) -> Option<String> {
             .join(", ");
         let seen = if seen.is_empty() { "no GPU" } else { &seen };
         return Some(format!(
-            "This machine has no {label} GPU CashPilot can pass in (it sees: {seen})."
+            "This machine has no {label} GPU CashPilotClub can pass in (it sees: {seen})."
         ));
     };
     if vendor != "nvidia"
@@ -203,7 +203,7 @@ fn gpu_problem(grant: &Value, vendors: &Value) -> Option<String> {
         })
     {
         return Some(format!(
-            "This machine's {label} GPU has no render node CashPilot can pass in (/dev/dri/renderD128 to renderD135): its driver is not loaded, or the machine has more GPUs than CashPilot passes in."
+            "This machine's {label} GPU has no render node CashPilotClub can pass in (/dev/dri/renderD128 to renderD135): its driver is not loaded, or the machine has more GPUs than CashPilotClub passes in."
         ));
     }
     if grant["rocm"] == true && !present(&found["kfd"]) {

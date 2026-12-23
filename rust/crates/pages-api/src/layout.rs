@@ -13,6 +13,15 @@ use std::sync::LazyLock;
 #[derive(Clone)]
 pub struct ScriptNonce(pub String);
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RegisterHeading {
+    First,
+    Add,
+    AddShort,
+}
+
+pub const SETUP_TOKEN_MARKER: &str = "Setup token to create the owner account";
+
 static TEMPLATES: LazyLock<Environment<'static>> = LazyLock::new(|| {
     let mut env = Environment::new();
     for (name, source) in cashpilot_bundled_assets::page_templates() {
@@ -168,6 +177,69 @@ impl<'a> Layout<'a> {
                 title => &title, button_text => &title,
                 subtitle => messages.t("auth.login.subtitle", &Value::Null),
                 error, username, next_path, captcha,
+            ),
+        )
+    }
+
+    /// Render the registration form for first-run setup or owner user creation.
+    pub fn register(
+        &self,
+        is_first: bool,
+        heading: RegisterHeading,
+        error: &str,
+        setup_token: &str,
+    ) -> Response {
+        let messages = render::messages(self.locale);
+        let (title_key, subtitle_key) = match heading {
+            RegisterHeading::First => ("auth.register.first.title", "auth.register.first.subtitle"),
+            RegisterHeading::Add => ("auth.register.add.title", "auth.register.add.subtitle"),
+            RegisterHeading::AddShort => (
+                "auth.register.add.title",
+                "auth.register.add.subtitle_short",
+            ),
+        };
+        let title = messages.t(title_key, &Value::Null);
+        let subtitle = messages.t(subtitle_key, &Value::Null);
+        let button_text = messages.t("auth.register.button", &Value::Null);
+        self.document(
+            "auth.html",
+            context!(
+                mode => "register",
+                action => "/register",
+                is_first,
+                title,
+                subtitle,
+                button_text,
+                error,
+                setup_token,
+            ),
+        )
+    }
+
+    /// Render the guided first-run onboarding page with sign-up providers.
+    pub fn onboarding(&self) -> Response {
+        let Ok(rows) = crate::providers::providers(self.locale) else {
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        };
+        let providers: Vec<Value> = rows
+            .into_iter()
+            .map(|p| {
+                json!({
+                    "slug": p.slug,
+                    "name": p.name,
+                    "category": p.category,
+                    "grade": p.grade,
+                    "signup_url": p.signup_url,
+                    "referee_bonus": p.bonus,
+                    "code_entry": p.code_entry,
+                })
+            })
+            .collect();
+        self.document(
+            "onboarding.html",
+            context!(
+                providers,
+                setup_token_marker => SETUP_TOKEN_MARKER,
             ),
         )
     }

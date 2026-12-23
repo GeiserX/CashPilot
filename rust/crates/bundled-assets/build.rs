@@ -143,6 +143,7 @@ fn main() {
     let mut templates = BTreeMap::new();
     for name in [
         "auth.html",
+        "onboarding.html",
         "base.html",
         "dashboard.html",
         "activity.html",

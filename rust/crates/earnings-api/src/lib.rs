@@ -102,6 +102,14 @@ pub fn demo_router(
     provider: impl Fn() -> Option<Arc<Snapshot>> + Send + Sync + 'static,
     clock: impl Fn() -> i64 + Send + Sync + 'static,
 ) -> Router {
+    demo_router_with_headers(move |_headers| provider(), clock)
+}
+
+/// Same as [`demo_router`], passing request headers to `provider` (for locale selection).
+pub fn demo_router_with_headers(
+    provider: impl Fn(&axum::http::HeaderMap) -> Option<Arc<Snapshot>> + Send + Sync + 'static,
+    clock: impl Fn() -> i64 + Send + Sync + 'static,
+) -> Router {
     let source = Arc::new((provider, clock));
     let mut router = Router::new();
     for (path, endpoint) in [
@@ -114,28 +122,30 @@ pub fn demo_router(
         router = router
             .route(
                 path,
-                any(move |method: Method, uri: Uri| {
-                    let source = source.clone();
-                    async move {
-                        // axum::routing::get would also accept HEAD.
-                        if method != Method::GET {
-                            return (
-                                StatusCode::METHOD_NOT_ALLOWED,
-                                [(header::ALLOW, "GET")],
-                                Json(json!({"detail":"Method Not Allowed"})),
-                            )
-                                .into_response();
+                any(
+                    move |method: Method, uri: Uri, headers: axum::http::HeaderMap| {
+                        let source = source.clone();
+                        async move {
+                            // axum::routing::get would also accept HEAD.
+                            if method != Method::GET {
+                                return (
+                                    StatusCode::METHOD_NOT_ALLOWED,
+                                    [(header::ALLOW, "GET")],
+                                    Json(json!({"detail":"Method Not Allowed"})),
+                                )
+                                    .into_response();
+                            }
+                            let view = match endpoint.query(&uri) {
+                                Ok(view) => view,
+                                Err(error) => return error.into_response(),
+                            };
+                            let (observe, now) = &*source;
+                            observe(&headers)
+                                .and_then(|data| data.render(view, now().div_euclid(86_400)))
+                                .unwrap_or_else(unavailable)
                         }
-                        let view = match endpoint.query(&uri) {
-                            Ok(view) => view,
-                            Err(error) => return error.into_response(),
-                        };
-                        let (observe, now) = &*source;
-                        observe()
-                            .and_then(|data| data.render(view, now().div_euclid(86_400)))
-                            .unwrap_or_else(unavailable)
-                    }
-                }),
+                    },
+                ),
             )
             .route(
                 &format!("{path}/"),
