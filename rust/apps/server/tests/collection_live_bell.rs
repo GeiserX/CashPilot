@@ -265,3 +265,105 @@ async fn fleet_economics_includes_live_pool_hashrate_and_network_stats() {
     assert_eq!(body["network_stats"]["state"], json!("known"));
     assert_eq!(body["network_stats"]["reward_blocks"], json!(144));
 }
+
+#[tokio::test]
+async fn bell_reads_db_health_alerts_immediately_and_never_panics_on_splice() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs, app, admin_key) = build_live_app(dir.path(), EndpointOverrides::new());
+
+    // Simulate a failed/in-progress collection (`succeeded = 0`) + stored container row while live list is empty.
+    jobs.fleet.mark_collection_finished();
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT OR REPLACE INTO collection_status (id, succeeded) VALUES (1, 0)",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO alerts (kind, subject, message, created_at)
+                 VALUES ('container', 'honeygain', 'Honeygain has not been running', datetime('now'))",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO alerts (kind, subject, message, created_at)
+                 VALUES ('missing', 'earnapp', 'EarnApp is missing from worker box-1', datetime('now'))",
+                [],
+            )?;
+            c.execute(
+                "INSERT INTO payouts (platform, amount, currency, confirmed, detected_at)
+                 VALUES ('traffmonetizer', 15.0, 'USD', 0, datetime('now'))",
+                [],
+            )
+        })
+        .unwrap();
+
+    // Must not panic on proxy_caps splice even when DB has more rows than the empty live bell!
+    let get_bell = |app: Router, token: String| async move {
+        let resp = app
+            .oneshot(
+                Request::builder()
+                    .method(Method::GET)
+                    .uri("/api/collector-alerts")
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        serde_json::from_slice::<Value>(
+            &axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+                .await
+                .unwrap(),
+        )
+        .unwrap()
+    };
+
+    let body = get_bell(app.clone(), admin_key.clone()).await;
+    let alerts = body["alerts"].as_array().unwrap();
+    assert!(
+        alerts
+            .iter()
+            .any(|a| a["kind"] == "container" && a["platform"] == "honeygain"),
+        "container down must appear at once without waiting for collection: {alerts:?}"
+    );
+    let missing = alerts
+        .iter()
+        .find(|a| a["kind"] == "missing" && a["platform"] == "earnapp")
+        .expect("missing deployment must appear at once");
+    assert!(
+        !missing["error"].as_str().unwrap_or("").is_empty(),
+        "missing deployment must keep its text"
+    );
+    assert!(
+        alerts
+            .iter()
+            .any(|a| a["kind"] == "payout" && a["platform"] == "traffmonetizer"),
+        "pending payout must appear at once"
+    );
+
+    // Recovery / payout rejection in DB removes both immediately on the next request.
+    store
+        .with_connection(|c| {
+            c.execute(
+                "DELETE FROM alerts WHERE kind = 'container' AND subject = 'honeygain'",
+                [],
+            )?;
+            c.execute("DELETE FROM payouts WHERE platform = 'traffmonetizer'", [])
+        })
+        .unwrap();
+    let body_after = get_bell(app.clone(), admin_key.clone()).await;
+    let alerts_after = body_after["alerts"].as_array().unwrap();
+    assert!(
+        !alerts_after
+            .iter()
+            .any(|a| a["kind"] == "container" && a["platform"] == "honeygain"),
+        "recovered container must vanish at once"
+    );
+    assert!(
+        !alerts_after
+            .iter()
+            .any(|a| a["kind"] == "payout" && a["platform"] == "traffmonetizer"),
+        "rejected payout must vanish at once"
+    );
+}

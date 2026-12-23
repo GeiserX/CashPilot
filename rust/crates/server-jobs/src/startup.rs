@@ -180,14 +180,7 @@ pub fn warm_collector_alerts(jobs: &ServerJobs) {
                 .entry(alert.subject.clone())
                 .or_insert_with(MissingBellEntry::default);
         }
-        if alert.kind == "retention"
-            && let Ok(mut g) = jobs.fleet.inner.lock()
-        {
-            g.retention_bell
-                .entry(alert.subject.clone())
-                .or_insert_with(|| alert.message.clone());
-        }
-        if alert.kind != "account_disabled" {
+        if matches!(alert.kind.as_str(), "collector" | "notice") {
             let mut entry = LiveBellEntry::simple(
                 alert.kind.clone(),
                 alert.subject.clone(),

@@ -603,46 +603,6 @@ fn kept_unless_cleared_sync(
     false
 }
 
-/// Port of `app/main.py:_pending_payout_alerts` (`:1910-1945`).
-fn pending_payout_alerts_sync(
-    jobs: &ServerJobs,
-    seen: &mut BTreeSet<String>,
-    locale: &str,
-    rates: Rates<'_>,
-) -> Vec<LiveBellEntry> {
-    let rows = jobs
-        .store
-        .with_connection(|conn| payout_store::list(conn, "", false))
-        .unwrap_or_default();
-    let mut pending = Vec::new();
-    for row in rows {
-        if row.confirmed() || seen.contains(&row.platform) {
-            continue;
-        }
-        seen.insert(row.platform.clone());
-        let currency = row.currency.trim();
-        let amount_text = rates.format_amount(row.amount, currency);
-        let msg = if !currency.is_empty() {
-            translate(
-                locale,
-                "alert.payout.pending",
-                &[
-                    ("amount", json!(amount_text)),
-                    ("currency", json!(currency)),
-                ],
-            )
-        } else {
-            translate(
-                locale,
-                "alert.payout.pending_no_unit",
-                &[("amount", json!(amount_text))],
-            )
-        };
-        pending.push(LiveBellEntry::simple("payout", row.platform, msg));
-    }
-    pending
-}
-
 /// Port of `app/main.py:_flatline_message` + `_flatline_check` (`:2022-2117`).
 fn flatline_check_sync(
     jobs: &ServerJobs,
@@ -822,36 +782,6 @@ fn flatline_check_sync(
         }
     }
     bell
-}
-
-/// Port of `app/main.py:_offline_worker_alerts` (`:1981-2010`).
-fn offline_worker_alerts_sync(jobs: &ServerJobs, locale: &str) -> Vec<LiveBellEntry> {
-    let Ok(workers) = jobs.store.list_workers_full() else {
-        return Vec::new();
-    };
-    let mut entries = Vec::new();
-    for w in workers {
-        if w.status == "offline"
-            && let Some(since) = w.last_heartbeat.as_deref().filter(|s| !s.is_empty())
-        {
-            let mut entry = LiveBellEntry::simple(
-                "worker",
-                w.name.clone(),
-                translate(
-                    locale,
-                    "alert.worker.offline_since",
-                    &[("since", json!(since))],
-                ),
-            );
-            entry.focus_target = Some(if w.client_id.is_empty() {
-                w.name.clone()
-            } else {
-                w.client_id.clone()
-            });
-            entries.push(entry);
-        }
-    }
-    entries
 }
 
 struct CollectedItem {
@@ -1528,19 +1458,6 @@ async fn run_collect_inner(
                 }
             }
 
-            // Re-add pending payouts still awaiting confirmation (`app/main.py:2911-2913`).
-            let mut seen_payouts: BTreeSet<String> = alerts
-                .iter()
-                .filter(|a| a.kind == "payout")
-                .map(|a| a.platform.clone())
-                .collect();
-            alerts.extend(pending_payout_alerts_sync(
-                &jobs_c,
-                &mut seen_payouts,
-                &locale,
-                rates_view,
-            ));
-
             let all_succeeded = configured == 0 || platforms_ok > 0;
             Ok::<_, usize>((
                 platforms_ok,
@@ -1628,13 +1545,17 @@ async fn run_collect_inner(
         .map_err(|_| configured)?
     };
 
-    // 6. Flatline check + offline workers + carried health/activity bell entries (`app/main.py:2951-2976`).
+    // 6. Flatline check and live collector/notice bell update (`app/main.py:2951-2976`).
+    // Health kinds (container, proxied, stall, docker, worker, retention, account_disabled,
+    // payout, missing, flatline, activity) are read fresh from the database by
+    // `GET /api/collector-alerts` on each request, so the live list carries only
+    // `collector` and `notice` entries (including owner-only unlinked device details).
     let (fleet, collected_ok) = fleet_statuses;
     let jobs_c = jobs.clone();
     tokio::task::spawn_blocking(move || {
         let now = Utc::now();
         let locale = background_locale(&jobs_c);
-        alerts.extend(flatline_check_sync(
+        let _ = flatline_check_sync(
             &jobs_c,
             &collected_ok,
             &deployments,
@@ -1642,52 +1563,14 @@ async fn run_collect_inner(
             &unlinked_ok,
             &locale,
             now,
-        ));
-        alerts.extend(offline_worker_alerts_sync(&jobs_c, &locale));
-
-        // Carry health/retention/activity bell entries so the hourly rebuild keeps them.
-        {
-            let g = jobs_c.fleet.inner.lock().unwrap_or_else(|e| e.into_inner());
-            for (slug, msg) in &g.retention_bell {
-                alerts.push(LiveBellEntry::simple("retention", slug, msg));
-            }
-            for (slug, info) in &g.missing_bell {
-                let mut entry = LiveBellEntry::simple("missing", slug, "");
-                entry.everywhere = info.everywhere;
-                entry.boxes = info.boxes.clone();
-                if let Some(prev) = g
-                    .collector_alerts
-                    .iter()
-                    .find(|a| a.kind == "missing" && a.platform == *slug)
-                {
-                    entry.error = prev.error.clone();
-                    entry.name = prev.name.clone();
-                }
-                alerts.push(entry);
-            }
-            for a in &g.collector_alerts {
-                if matches!(
-                    a.kind.as_str(),
-                    "container" | "proxied" | "stall" | "docker"
-                ) {
-                    alerts.push(a.clone());
-                }
-            }
-        }
-        for act in jobs_c.activity_bell.snapshot() {
-            let mut entry = LiveBellEntry::simple(act.kind, act.platform, act.error);
-            if !act.subject.is_empty() {
-                entry.focus_target = Some(act.subject);
-            }
-            alerts.push(entry);
-        }
+        );
 
         // Strip collector/notice entries for any login cleared during this run (`app/main.py:2971-2975`).
         alerts.retain(|a| {
-            !(matches!(a.kind.as_str(), "collector" | "notice")
-                && jobs_c
+            matches!(a.kind.as_str(), "collector" | "notice")
+                && !jobs_c
                     .fleet
-                    .login_cleared_since(&read_gen_post, &a.platform))
+                    .login_cleared_since(&read_gen_post, &a.platform)
         });
         jobs_c
             .fleet

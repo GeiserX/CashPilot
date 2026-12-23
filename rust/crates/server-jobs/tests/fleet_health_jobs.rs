@@ -1196,11 +1196,6 @@ async fn warm_collector_alerts_restores_retention_alerts() {
         inner.collection_has_run,
         "restoring a retention alert must mark collection_has_run"
     );
-    assert_eq!(
-        inner.retention_bell.get("honeygain").map(String::as_str),
-        Some("Data retention stopped because deleting old honeygain rows would change a report."),
-        "retention alert must be restored into retention_bell"
-    );
 }
 
 #[test]

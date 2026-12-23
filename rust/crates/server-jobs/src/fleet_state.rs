@@ -12,7 +12,6 @@ use std::time::{Duration, Instant};
 use cashpilot_catalog::Catalog;
 use cashpilot_notifications::Preferences;
 use chrono::{DateTime, Utc};
-use serde_json::Value;
 
 /// Single process-wide per-copy lock map shared by HTTP lifecycle/proxy routes and
 /// `WindowedSignals` auto-restart (`app/main.py:_copy_locks` / `_proxy_copy_lock`).
@@ -137,7 +136,6 @@ pub struct FleetInner {
     pub container_first_seen_down: BTreeMap<(i64, String), DateTime<Utc>>,
     pub deployment_first_missing: BTreeMap<(String, Option<i64>), DateTime<Utc>>,
     pub missing_bell: BTreeMap<String, MissingBellEntry>,
-    pub retention_bell: BTreeMap<String, String>,
     pub proxied_first_seen: BTreeMap<String, DateTime<Utc>>,
     pub docker_first_seen: BTreeMap<String, DateTime<Utc>>,
     pub proxy_start_needs_approval: BTreeSet<(i64, i64, String)>,
@@ -181,7 +179,6 @@ impl Default for FleetInner {
             container_first_seen_down: BTreeMap::new(),
             deployment_first_missing: BTreeMap::new(),
             missing_bell: BTreeMap::new(),
-            retention_bell: BTreeMap::new(),
             proxied_first_seen: BTreeMap::new(),
             docker_first_seen: BTreeMap::new(),
             proxy_start_needs_approval: BTreeSet::new(),
@@ -470,7 +467,7 @@ impl FleetHealthState {
         }
     }
 
-    /// Snapshot the live in-process bell list.
+    /// Snapshot the live in-process bell list (`collector`, `notice`, and `collection` entries).
     pub fn collector_alerts_snapshot(&self) -> Vec<LiveBellEntry> {
         self.inner
             .lock()
@@ -478,41 +475,31 @@ impl FleetHealthState {
             .unwrap_or_default()
     }
 
-    /// Replace the live bell list, applying `_with_account_disabled` (`app/main.py:1045-1070`).
+    /// Snapshot live missing-deployment scope metadata (`slug -> MissingBellEntry`).
+    pub fn missing_bell_snapshot(&self) -> BTreeMap<String, MissingBellEntry> {
+        self.inner
+            .lock()
+            .map(|g| g.missing_bell.clone())
+            .unwrap_or_default()
+    }
+
+    /// Replace the live `collector`/`notice` bell list, suppressing `collector` entries
+    /// for services whose account is currently disabled (`app/main.py:1045-1070`).
     pub fn set_collector_alerts_with_disabled(
         &self,
         alerts: Vec<LiveBellEntry>,
-        catalog: &Catalog,
+        _catalog: &Catalog,
     ) {
         let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let disabled = g.account_disabled.clone();
-        let mut kept: Vec<LiveBellEntry> = alerts
+        g.collector_alerts = alerts
             .into_iter()
             .filter(|a| {
-                a.kind != "account_disabled"
+                matches!(a.kind.as_str(), "collector" | "notice" | "")
                     && !(disabled.contains_key(&a.platform)
-                        && matches!(a.kind.as_str(), "collector" | "container" | ""))
+                        && matches!(a.kind.as_str(), "collector" | ""))
             })
             .collect();
-        for (slug, msg) in disabled {
-            let svc = catalog.get(&slug);
-            let name = svc
-                .and_then(|s| s.data().get("name"))
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-                .unwrap_or(&slug)
-                .to_owned();
-            let support_url = svc
-                .and_then(|s| s.data().get("support_url"))
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned();
-            let mut entry = LiveBellEntry::simple("account_disabled", slug, msg);
-            entry.name = Some(name);
-            entry.support_url = Some(support_url);
-            kept.push(entry);
-        }
-        g.collector_alerts = kept;
     }
 
     /// Mark that a collection run has finished (success or failure) (`app/main.py:3020-3026`).

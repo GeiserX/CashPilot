@@ -224,12 +224,16 @@ async fn tls_first_run_payout_detection_withdrawal_and_currency_change() {
         .unwrap();
     assert_eq!(amount, 15.0);
     assert_eq!(confirmed, 0);
-    assert!(
-        jobs.fleet
-            .collector_alerts_snapshot()
-            .iter()
-            .any(|a| a.kind == "payout" && a.platform == "traffmonetizer")
-    );
+    let payout_alerts: i64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM alerts WHERE kind = 'payout' AND subject = 'traffmonetizer'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(payout_alerts, 1);
     assert!(
         pushes
             .lock()
@@ -238,14 +242,18 @@ async fn tls_first_run_payout_detection_withdrawal_and_currency_change() {
             .any(|p| p["kind"] == "payout" && p["subject"] == "traffmonetizer")
     );
 
-    // 4. Subsequent run with same balance: pending payout stays in bell.
+    // 4. Subsequent run with same balance: pending payout stays in DB for the bell.
     run_collect(&jobs, None).await;
-    assert!(
-        jobs.fleet
-            .collector_alerts_snapshot()
-            .iter()
-            .any(|a| a.kind == "payout" && a.platform == "traffmonetizer")
-    );
+    let pending_payouts: i64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM payouts WHERE platform = 'traffmonetizer' AND confirmed = 0",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(pending_payouts, 1);
 
     // 5. Balance recovers (+15): probable payout is withdrawn and payout alert cleared.
     *balance.lock().unwrap() = 20.0;
@@ -565,17 +573,31 @@ async fn account_disabled_suppresses_collector_push_and_restores_across_restart(
     run_collect(&jobs, None).await;
     jobs.fleet.drain_pushes(Duration::from_secs(2)).await;
 
-    // Bell must have account_disabled instead of collector, and NO collector push sent.
+    // Live collector bell suppresses `collector` for disabled slug; DB holds `account_disabled` and NO collector push sent.
     let bell = jobs.fleet.collector_alerts_snapshot();
-    assert!(
-        bell.iter()
-            .any(|a| a.kind == "account_disabled" && a.platform == "ocean")
-    );
     assert!(
         !bell
             .iter()
             .any(|a| a.kind == "collector" && a.platform == "ocean")
     );
+    assert!(
+        jobs.fleet
+            .inner
+            .lock()
+            .unwrap()
+            .account_disabled
+            .contains_key("ocean")
+    );
+    let disabled_rows: i64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM alerts WHERE kind = 'account_disabled' AND subject = 'ocean'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(disabled_rows, 1);
     let sent = pushes.lock().unwrap().clone();
     assert!(sent.iter().all(|p| p["kind"] != "collector"));
     assert!(sent.iter().any(|p| p["kind"] == "account_disabled"));
@@ -586,9 +608,11 @@ async fn account_disabled_suppresses_collector_push_and_restores_across_restart(
     assert!(
         jobs2
             .fleet
-            .collector_alerts_snapshot()
-            .iter()
-            .any(|a| a.kind == "account_disabled" && a.platform == "ocean")
+            .inner
+            .lock()
+            .unwrap()
+            .account_disabled
+            .contains_key("ocean")
     );
 
     // Recovery: good reading clears account_disabled.
@@ -597,10 +621,22 @@ async fn account_disabled_suppresses_collector_push_and_restores_across_restart(
     assert!(
         !jobs2
             .fleet
-            .collector_alerts_snapshot()
-            .iter()
-            .any(|a| a.kind == "account_disabled" && a.platform == "ocean")
+            .inner
+            .lock()
+            .unwrap()
+            .account_disabled
+            .contains_key("ocean")
     );
+    let disabled_rows_after: i64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM alerts WHERE kind = 'account_disabled' AND subject = 'ocean'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(disabled_rows_after, 0);
 }
 
 struct MockWorkerCaller {

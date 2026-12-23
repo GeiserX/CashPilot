@@ -467,6 +467,11 @@ async fn get_collector_alerts(
         .as_ref()
         .map(|f| f.collector_alerts_snapshot())
         .unwrap_or_default();
+    let missing_scope = state
+        .fleet
+        .as_ref()
+        .map(|f| f.missing_bell_snapshot())
+        .unwrap_or_default();
     let fleet_collected = state.fleet.as_ref().is_some_and(|f| f.collection_has_run());
     let use_live = state.fleet.is_some() && (fleet_collected || !live_entries.is_empty());
 
@@ -481,138 +486,197 @@ async fn get_collector_alerts(
         }
     };
 
-    let mut alerts: Vec<Value> = if use_live {
-        live_entries
-            .iter()
-            .filter(|entry| {
-                owner || (!entry.kind.starts_with("activity_") && entry.kind != "image_update")
-            })
-            .map(|entry| {
-                let kind = if entry.kind.is_empty() {
-                    "collector"
-                } else {
-                    entry.kind.as_str()
-                };
-                let mut row = json!({
+    let disabled_slugs: std::collections::BTreeSet<&str> = bell
+        .alerts
+        .iter()
+        .filter(|e| e.kind == "account_disabled")
+        .map(|e| e.platform.as_str())
+        .collect();
+
+    let mut alerts: Vec<Value> = Vec::new();
+    let mut live_collection_entry: Option<Value> = None;
+
+    if use_live {
+        for entry in &live_entries {
+            let kind = if entry.kind.is_empty() {
+                "collector"
+            } else {
+                entry.kind.as_str()
+            };
+            if entry.platform == "collection" {
+                live_collection_entry = Some(json!({
                     "kind": kind,
-                    "platform": entry.platform,
+                    "platform": "collection",
                     "error": clip_error(&entry.error),
-                });
-                if let Some(target) = &entry.focus_target {
-                    row["focus_id"] = json!(focus_id(kind, target));
-                }
-                if let Some(category) = &entry.category {
-                    row["category"] = json!(category);
-                }
-                if signed_in_owner && !entry.devices.is_empty() {
-                    let shown = in_use.link_shown(&entry.platform, cat);
-                    let devs: Vec<Value> = entry
-                        .devices
-                        .iter()
-                        .map(|d| {
-                            json!({
-                                "id": d.id,
-                                "masked": d.masked,
-                                "url": if shown { d.url.as_str() } else { "" },
-                            })
+                }));
+                continue;
+            }
+            if !matches!(kind, "collector" | "notice") {
+                continue;
+            }
+            if kind == "collector" && disabled_slugs.contains(entry.platform.as_str()) {
+                continue;
+            }
+            let mut row = json!({
+                "kind": kind,
+                "platform": entry.platform,
+                "error": clip_error(&entry.error),
+            });
+            if let Some(target) = &entry.focus_target {
+                row["focus_id"] = json!(focus_id(kind, target));
+            }
+            if let Some(category) = &entry.category {
+                row["category"] = json!(category);
+            }
+            if signed_in_owner && !entry.devices.is_empty() {
+                let shown = in_use.link_shown(&entry.platform, cat);
+                let devs: Vec<Value> = entry
+                    .devices
+                    .iter()
+                    .map(|d| {
+                        json!({
+                            "id": d.id,
+                            "masked": d.masked,
+                            "url": if shown { d.url.as_str() } else { "" },
                         })
-                        .collect();
-                    row["devices"] = json!(devs);
-                    row["device_steps"] = json!(entry.device_steps.as_deref().unwrap_or(""));
-                }
-                if kind == "missing"
-                    && let Some(everywhere) = entry.everywhere
-                {
-                    row["everywhere"] = json!(everywhere);
-                    row["name"] = json!(entry.name.as_deref().unwrap_or(&entry.platform));
-                    let boxes: Vec<Value> = entry
-                        .boxes
-                        .iter()
-                        .map(|(wid, name)| json!({"worker_id": wid, "name": name}))
-                        .collect();
-                    row["boxes"] = json!(boxes);
-                }
-                if kind == "account_disabled" {
-                    let svc = cat.get(&entry.platform);
-                    let name = entry
-                        .name
-                        .as_deref()
-                        .filter(|s| !s.is_empty())
-                        .or_else(|| {
-                            svc.and_then(|s| s.data().get("name"))
-                                .and_then(Value::as_str)
-                                .filter(|s| !s.is_empty())
-                        })
-                        .unwrap_or(&entry.platform);
-                    let support_url = if in_use.link_shown(&entry.platform, cat) {
-                        entry
-                            .support_url
-                            .as_deref()
-                            .filter(|s| !s.is_empty())
-                            .or_else(|| {
-                                svc.and_then(|s| s.data().get("support_url"))
-                                    .and_then(Value::as_str)
-                            })
-                            .unwrap_or("")
-                    } else {
-                        ""
-                    };
-                    row["name"] = json!(name);
-                    row["support_url"] = json!(support_url);
-                }
-                row
-            })
-            .collect()
-    } else {
-        bell.alerts
-            .iter()
-            .map(|entry| {
-                let mut row = json!({
-                    "kind": entry.kind,
-                    "platform": entry.platform,
-                    "error": entry.error,
-                });
-                if let Some(target) = &entry.focus_target {
-                    row["focus_id"] = json!(focus_id(&entry.kind, target));
-                }
-                if let Some(category) = &entry.category {
-                    row["category"] = json!(category);
-                }
-                if entry.kind == "account_disabled" {
-                    let svc = cat.get(&entry.platform);
-                    let name = svc
-                        .and_then(|s| s.data().get("name"))
-                        .and_then(Value::as_str)
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or(&entry.platform);
-                    let support_url = if in_use.link_shown(&entry.platform, cat) {
-                        svc.and_then(|s| s.data().get("support_url"))
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                    } else {
-                        ""
-                    };
-                    row["name"] = json!(name);
-                    row["support_url"] = json!(support_url);
-                }
-                row
-            })
-            .collect()
-    };
+                    })
+                    .collect();
+                row["devices"] = json!(devs);
+                row["device_steps"] = json!(entry.device_steps.as_deref().unwrap_or(""));
+            }
+            alerts.push(row);
+        }
+    }
+
+    let pending_payouts: Vec<(String, f64, String)> = state
+        .store
+        .with_connection(|conn| -> rusqlite::Result<Vec<(String, f64, String)>> {
+            let mut stmt = conn.prepare(
+                "SELECT platform, amount, COALESCE(currency, '') FROM payouts WHERE confirmed = 0 ORDER BY detected_at DESC",
+            )?;
+            let rows = stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, f64>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })?;
+            Ok(rows.flatten().collect())
+        })
+        .unwrap_or_default();
+    let pending_payout_platforms: std::collections::BTreeSet<&str> =
+        pending_payouts.iter().map(|(p, _, _)| p.as_str()).collect();
+    let mut seen_payout_platforms: std::collections::BTreeSet<String> =
+        std::collections::BTreeSet::new();
+
+    for entry in &bell.alerts {
+        if use_live
+            && matches!(entry.kind.as_str(), "collector" | "notice")
+            && entry.platform != "collection"
+        {
+            continue;
+        }
+        if entry.platform == "collection" && live_collection_entry.is_some() {
+            continue;
+        }
+        if entry.kind == "payout" {
+            if !pending_payout_platforms.contains(entry.platform.as_str()) {
+                continue;
+            }
+            seen_payout_platforms.insert(entry.platform.clone());
+        }
+        let mut row = json!({
+            "kind": entry.kind,
+            "platform": entry.platform,
+            "error": entry.error,
+        });
+        if let Some(target) = &entry.focus_target {
+            row["focus_id"] = json!(focus_id(&entry.kind, target));
+        }
+        if let Some(category) = &entry.category {
+            row["category"] = json!(category);
+        }
+        if entry.kind == "missing"
+            && let Some(scope) = missing_scope.get(&entry.platform)
+            && let Some(everywhere) = scope.everywhere
+        {
+            let svc = cat.get(&entry.platform);
+            let name = svc
+                .and_then(|s| s.data().get("name"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&entry.platform);
+            let boxes: Vec<Value> = scope
+                .boxes
+                .iter()
+                .map(|(wid, bname)| json!({"worker_id": wid, "name": bname}))
+                .collect();
+            row["everywhere"] = json!(everywhere);
+            row["name"] = json!(name);
+            row["boxes"] = json!(boxes);
+        }
+        if entry.kind == "account_disabled" {
+            let svc = cat.get(&entry.platform);
+            let name = svc
+                .and_then(|s| s.data().get("name"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&entry.platform);
+            let support_url = if in_use.link_shown(&entry.platform, cat) {
+                svc.and_then(|s| s.data().get("support_url"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+            } else {
+                ""
+            };
+            row["name"] = json!(name);
+            row["support_url"] = json!(support_url);
+        }
+        alerts.push(row);
+    }
+
+    let m = messages_for(locale);
+    for (platform, amount, currency) in &pending_payouts {
+        if !seen_payout_platforms.insert(platform.clone()) {
+            continue;
+        }
+        let amount_text = format!("{amount:.2}");
+        let cur = currency.trim();
+        let error = if !cur.is_empty() {
+            m.t(
+                "alert.payout.pending",
+                &json!({"amount": amount_text, "currency": cur}),
+            )
+        } else {
+            m.t(
+                "alert.payout.pending_no_unit",
+                &json!({"amount": amount_text}),
+            )
+        };
+        alerts.push(json!({
+            "kind": "payout",
+            "platform": platform,
+            "error": error,
+        }));
+    }
+
+    if let Some(col_entry) = live_collection_entry {
+        alerts.push(col_entry);
+    }
 
     // Startup adds caps before disabled accounts, collection failures and activity.
+    // Always compute the splice index on `alerts` itself (never `bell.alerts`).
     let caps = proxy_caps(&state.store, locale).unwrap_or_else(|_| {
         eprintln!("Could not derive proxy cap alerts");
         Vec::new()
     });
     let capped = !caps.is_empty();
-    let at = bell
-        .alerts
+    let at = alerts
         .iter()
-        .position(|entry| {
-            entry.kind == "account_disabled"
-                || entry.kind.starts_with("activity_")
-                || entry.platform == "collection"
+        .position(|row| {
+            let kind = row.get("kind").and_then(Value::as_str).unwrap_or("");
+            let platform = row.get("platform").and_then(Value::as_str).unwrap_or("");
+            kind == "account_disabled" || kind.starts_with("activity_") || platform == "collection"
         })
         .unwrap_or(alerts.len());
     alerts.splice(at..at, caps);
