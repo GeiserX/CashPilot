@@ -59,6 +59,8 @@ struct FakeContainer {
     network_ips: BTreeMap<String, String>,
 }
 
+type StartErrorHook = (StatusCode, Option<(Duration, String, String)>);
+
 #[derive(Default)]
 struct FakeDocker {
     seq: u64,
@@ -73,7 +75,7 @@ struct FakeDocker {
     fail_exec_ids: HashSet<String>,
     kill_on_trip_exec_ids: HashSet<String>,
     unanswered_start_ids: HashSet<String>,
-    start_error_once: HashMap<String, (StatusCode, Option<(Duration, String, String)>)>,
+    start_error_once: HashMap<String, StartErrorHook>,
     unanswered_put_archive_ids: HashSet<String>,
     trip_on_put_archive_ids: HashSet<String>,
     record_watchdog_on_put_archive: Option<(String, PathBuf, String)>,
