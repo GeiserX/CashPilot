@@ -26,4 +26,11 @@ assert.ok(files.length > 90, "the source was read");
 const found = [...files, "index.html"].flatMap((name) => readFileSync(new URL(name, root), "utf8").split("\n")
   .flatMap((line, i) => (/^\s*(\/\/|\*)/.test(line) ? [] : broken(line).map((what) => `${name}:${i + 1}: ${what}`))));
 assert.deepEqual(found, []);
+
+// A name in var() that nobody gives a value falls back in silence, here to a light grey.
+const css = readFileSync(new URL("src/style.css", root), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const named = (pattern) => new Set([...css.matchAll(pattern)].map((match) => match[1]));
+const used = named(/var\(\s*(--[\w-]+)/g);
+assert.ok(used.size > 20, "the style sheet was read");
+assert.deepEqual([...used].filter((name) => !named(/(--[\w-]+)\s*:/g).has(name)), [], "a style uses a name without a value");
 console.log(`page_policy_check: ${files.length + 1} files, passed`);
