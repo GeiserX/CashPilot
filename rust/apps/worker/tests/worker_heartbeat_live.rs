@@ -581,7 +581,7 @@ async fn flaky_link_non_401_resets_auth_failure_counter_and_keeps_key() {
         post(move || {
             let n = seq_clone.fetch_add(1, Ordering::SeqCst);
             async move {
-                if n % 2 == 0 {
+                if n.is_multiple_of(2) {
                     StatusCode::UNAUTHORIZED.into_response()
                 } else {
                     StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -1157,7 +1157,8 @@ async fn secure_vm_info_reads_guard_files_and_advertises_secure_vm_feature() {
 
 #[tokio::test]
 async fn hold_direct_earners_stops_only_non_proxied_containers_when_proxied_only() {
-    let stopped_calls: Arc<Mutex<Vec<(String, Option<String>)>>> = Arc::new(Mutex::new(Vec::new()));
+    type StopCalls = Arc<Mutex<Vec<(String, Option<String>)>>>;
+    let stopped_calls: StopCalls = Arc::new(Mutex::new(Vec::new()));
     let stopped_clone = stopped_calls.clone();
     let app = Router::new()
         .route(
@@ -1397,7 +1398,7 @@ async fn heartbeat_includes_external_containers_real_stats_iso_created_runtime_a
                                 }
                             }
                         ]))
-                    } else if q.get("filters").is_some() {
+                    } else if q.contains_key("filters") {
                         Json(json!([]))
                     } else {
                         // All containers: includes an external Storj node with no CashPilot labels!
