@@ -1118,7 +1118,17 @@ pub async fn proxy_to_worker(
 
     let status_u16 = resp.status().as_u16();
     let status = StatusCode::from_u16(status_u16).unwrap_or(StatusCode::BAD_GATEWAY);
-    let parsed: Value = match resp.json().await {
+    let body = match resp.bytes().await {
+        Ok(body) => body,
+        Err(_) if status_u16 < 400 => {
+            return Err(ApiError::no_answer(
+                StatusCode::GATEWAY_TIMEOUT,
+                "The connection to the worker dropped before it answered. It may still be working on it; check the worker.",
+            ));
+        }
+        Err(_) => bytes::Bytes::new(),
+    };
+    let parsed: Value = match serde_json::from_slice(&body) {
         Ok(value) => value,
         Err(_) if status_u16 < 400 => {
             return Err(
