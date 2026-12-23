@@ -23,8 +23,10 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use crate::{
-    auth_routes, base_path, collector_routes, deployed, fleet_admin_routes, fleet_bridge,
-    live_routes, metadata_routes, net_earnings_routes, store_bridge, ui_routes, users_routes,
+    activity_layers_routes, auth_routes, base_path, collector_routes, custom_services_routes,
+    deployed, fleet_admin_routes, fleet_bridge, fleet_insights_routes, identities_routes,
+    live_routes, metadata_routes, net_earnings_routes, proxy_routes, status_routes, store_bridge,
+    ui_routes, users_routes,
 };
 
 /// Configuration for building the authenticated production server routers.
@@ -221,6 +223,21 @@ pub fn build_routers_with_setup_token(
     cfg: ServerRouterConfig,
     arm_setup_token: bool,
 ) -> Result<ServerRouters, String> {
+    build_routers_with_clients(
+        cfg,
+        arm_setup_token,
+        Arc::new(crate::outside::Live::default()),
+        crate::ip_checks::Settings::from_env(),
+    )
+}
+
+/// Override the upstream boundary for deterministic integration tests.
+pub fn build_routers_with_clients(
+    cfg: ServerRouterConfig,
+    arm_setup_token: bool,
+    client: Arc<dyn crate::outside::Client>,
+    settings: crate::outside::Settings,
+) -> Result<ServerRouters, String> {
     let auth = Arc::new(
         AuthState::new(
             cfg.store.clone(),
@@ -373,6 +390,34 @@ pub fn build_routers_with_setup_token(
         .merge(cashpilot_updates_api::env_info_routes(
             |key| std::env::var(key).ok(),
             env_info_labels,
+        ))
+        .merge(custom_services_routes::routes(cfg.store.clone()))
+        .merge(status_routes::routes(cfg.store.clone()))
+        .merge(proxy_routes::routes(cfg.store.clone(), fixed_now))
+        .merge(fleet_insights_routes::routes(
+            cfg.store.clone(),
+            shared_rates.clone(),
+            fixed_now,
+        ))
+        .merge(identities_routes::routes(
+            cfg.store.clone(),
+            auth.clone(),
+            fixed_now,
+        ))
+        .merge(activity_layers_routes::routes(cfg.store.clone(), fixed_now))
+        .merge(crate::credential_routes::routes(auth.clone()))
+        .merge(crate::import_routes::routes(cfg.store.clone()))
+        .merge(crate::reward_routes::routes(
+            cfg.store.clone(),
+            fixed_now,
+            client.clone(),
+            shared_rates.clone(),
+        ))
+        .merge(crate::network_routes::routes(
+            cfg.store.clone(),
+            fixed_now,
+            client,
+            settings,
         ))
         .merge(earnings_router)
         .merge(payout_router.reset_fallback())
