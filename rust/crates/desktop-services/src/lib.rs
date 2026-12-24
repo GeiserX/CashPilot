@@ -5085,24 +5085,35 @@ requirements:
             "remove_copy",
             "remove",
             "refused",
+            "",
         ];
-        let fewer = ["deploy", "open_session", "copies", "remove_copy", "refused"];
+        let fewer = [
+            "deploy",
+            "open_session",
+            "copies",
+            "remove_copy",
+            "refused",
+            "",
+        ];
         let removal = removal.map(|step| (step, true, 1));
         let fewer = fewer.map(|step| (step, false, 2));
         let mut cases = tokio::task::JoinSet::new();
         for (step, remove, from) in removal.into_iter().chain(fewer) {
             for copy in from..=3 {
-                cases.spawn(a_start_waits_meanwhile(step, remove, copy));
+                cases.spawn(a_start_waits_meanwhile(step, remove, 1, copy));
             }
         }
+        // A copy that stays is still wanted.
+        cases.spawn(a_start_waits_meanwhile("deploy", false, 2, 2));
         while let Some(case) = cases.join_next().await {
             case.unwrap();
         }
     }
 
     /// One case of [`a_start_that_waits_sees_what_the_user_does_not_want_any_more`].
-    async fn a_start_waits_meanwhile(step: &'static str, remove: bool, copy: u32) {
-        let case = format!("{step}, remove {remove}, copy {copy}");
+    /// `step` fails, or none when it is empty. `keep`: how many copies the deploy is for.
+    async fn a_start_waits_meanwhile(step: &'static str, remove: bool, keep: u32, copy: u32) {
+        let case = format!("{step}, remove {remove}, keep {keep}, copy {copy}");
         let (h, vals) = three_fenced_copies().await;
         let mgr = Arc::downgrade(&h.mgr);
         let runtime = Arc::clone(&h.runtime);
@@ -5119,8 +5130,8 @@ requirements:
                 runtime.set_fail_step(step);
             }
             let image = (step == "refused").then(|| "not an image".to_owned());
-            let one = DeployOptions {
-                instances: Some(1),
+            let fewer = DeployOptions {
+                instances: Some(keep),
                 image,
                 ..DeployOptions::default()
             };
@@ -5128,13 +5139,13 @@ requirements:
                 if remove {
                     mgr.remove_service("honeygain", true, false).await
                 } else {
-                    let done = mgr.deploy_service("honeygain", &vals, one).await;
+                    let done = mgr.deploy_service("honeygain", &vals, fewer).await;
                     done.map(drop)
                 }
             };
             let done =
                 tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(request));
-            done.expect_err(&of_check);
+            assert_eq!(done.is_ok(), step.is_empty(), "{of_check}: {done:?}");
             runtime.set_fail_step("");
         });
         h.runtime.set_off_network(1);
@@ -5145,7 +5156,7 @@ requirements:
         };
         let calls = h.runtime.calls().split_off(before);
         let started = calls.contains(&format!("start:honeygain:{copy}"));
-        if step == "refused" {
+        if step == "refused" || !remove && copy <= keep {
             done.expect(&case);
             assert!(started, "{case}: {calls:?}");
         } else {
@@ -5155,7 +5166,7 @@ requirements:
         }
     }
 
-    /// The copy that a deploy with fewer copies keeps is still wanted.
+    /// A deploy with fewer copies counts only the copies above the new number.
     #[tokio::test]
     async fn fewer_copies_count_only_those_that_go() {
         let (h, vals) = three_fenced_copies().await;
