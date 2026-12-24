@@ -2037,10 +2037,22 @@ async fn unmarked_5xx_and_numeric_left_keep_pending_while_restored_false_frees()
 }
 
 #[tokio::test]
-async fn non_object_success_body_keeps_pending_and_audits_failed() {
-    for raw_body in ["[]", "\"restored\"", "null", "5"] {
+async fn unclear_restore_answers_keep_pending_and_audit_failed() {
+    // A redirect never comes from the worker itself, so whatever its body says,
+    // the worker behind it may have done the restore.
+    for (answer, raw_body, expected) in [
+        (200, "[]", 500),
+        (200, "\"restored\"", 500),
+        (200, "null", 500),
+        (200, "5", 500),
+        (302, "", 500),
+        (302, "[]", 500),
+        (302, "{}", 502),
+        (307, "{\"detail\":\"moved\"}", 502),
+        (302, "{\"left\":[\"v\"]}", 502),
+    ] {
         let (wa_url, wa) = start_fake_http_worker(FakeWorkerBehavior::RawError {
-            status: StatusCode::OK,
+            status: StatusCode::from_u16(answer).unwrap(),
             raw: raw_body.to_owned(),
         })
         .await;
@@ -2070,9 +2082,9 @@ async fn non_object_success_body_keeps_pending_and_audits_failed() {
         )
         .await;
         assert_eq!(
-            st1,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "body {raw_body}: {resp1}"
+            st1.as_u16(),
+            expected,
+            "answer {answer} {raw_body}: {resp1}"
         );
         assert_eq!(wa.calls.lock().unwrap().len(), 1);
         let sources: Vec<(i64, String)> = backup_sources(&env.store, &digest)
@@ -2082,20 +2094,20 @@ async fn non_object_success_body_keeps_pending_and_audits_failed() {
         assert_eq!(
             sources,
             vec![(1, "pending".to_owned())],
-            "body {raw_body} must keep pending row"
+            "answer {answer} {raw_body} must keep pending row"
         );
         let audits = audit_pairs(&env.store);
         assert!(
             audits
                 .iter()
                 .any(|(a, o, _)| a == "restore" && o == "failed"),
-            "body {raw_body} must audit failed, got {audits:?}"
+            "answer {answer} {raw_body} must audit failed, got {audits:?}"
         );
         assert!(
             !audits
                 .iter()
                 .any(|(a, o, _)| a == "restore" && o == "restored"),
-            "body {raw_body} must not audit restored, got {audits:?}"
+            "answer {answer} {raw_body} must not audit restored, got {audits:?}"
         );
 
         let (_, up2) = post_upload(&env.app, &env.owner_cookie, bundle, None).await;
@@ -2113,7 +2125,11 @@ async fn non_object_success_body_keeps_pending_and_audits_failed() {
             None,
         )
         .await;
-        assert_eq!(st2, StatusCode::CONFLICT, "body {raw_body}: {resp2}");
+        assert_eq!(
+            st2,
+            StatusCode::CONFLICT,
+            "answer {answer} {raw_body}: {resp2}"
+        );
         assert!(wb.calls.lock().unwrap().is_empty());
     }
 }

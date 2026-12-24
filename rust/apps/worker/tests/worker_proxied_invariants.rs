@@ -7797,6 +7797,21 @@ async fn stale_move_holds_neighbour_when_destination_trip_file_is_seen() {
 }
 
 #[tokio::test]
+async fn stale_move_holds_neighbour_when_destination_trips_during_stop() {
+    let f = setup_stale_move("exited", false, false, false).await;
+    f.fake
+        .lock()
+        .unwrap()
+        .trip_on_stop_ids
+        .insert(f.dst.clone());
+    f.recover().await;
+    assert!(
+        f.held(&f.neighbour),
+        "neighbour must be held at once when the destination tunnel trips while it stops"
+    );
+}
+
+#[tokio::test]
 async fn stale_move_does_not_hold_copy_on_single_unreadable_gate_check() {
     let f = setup_stale_move("exited", true, true, true).await;
     f.fake

@@ -1266,10 +1266,11 @@ pub async fn proxy_to_worker_with_options(
 
     if !is_success {
         if status_u16 < 400 {
-            return Err(ApiError::new(
-                StatusCode::BAD_GATEWAY,
-                worker_failure_text(status_u16),
-            ));
+            // The worker never redirects: something in front of it answered, so a
+            // marked call may still have been carried out.
+            let mut err = ApiError::new(StatusCode::BAD_GATEWAY, worker_failure_text(status_u16));
+            err.outcome_unknown = marked;
+            return Err(err);
         }
         if status_u16 == 401 {
             return Err(ApiError::new(
