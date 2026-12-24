@@ -963,8 +963,26 @@ pub fn check_not_containing_protected_vm_dir(
     }
 
     let canon_target = fs::canonicalize(target).ok();
+    let Some(real_target) = crate::handover::folder::real_path(target) else {
+        return Err(format!(
+            "refusing to delete {} because it goes back (..) over a folder that does not exist",
+            target.display()
+        ));
+    };
+    // Every folder above a named VM is above the default one too, so only the place itself is
+    // left to ask about.
+    for target in [target, &real_target] {
+        if let Some(vm) = crate::handover::folder::named_vm_folder(target) {
+            return Err(format!(
+                "refusing to delete {} because it belongs to a protected Secure VM ({vm}...)",
+                target.display()
+            ));
+        }
+    }
     for vm_root in protected {
-        if path_is_same_or_ancestor(target, &vm_root) {
+        if path_is_same_or_ancestor(target, &vm_root)
+            || path_is_same_or_ancestor(&real_target, &vm_root)
+        {
             return Err(format!(
                 "refusing to delete {} because it is or contains protected Secure VM directory {}",
                 target.display(),
@@ -984,39 +1002,63 @@ pub fn check_not_containing_protected_vm_dir(
     Ok(())
 }
 
-pub(crate) fn path_is_same_or_ancestor(ancestor: &Path, descendant: &Path) -> bool {
-    let norm = |p: &Path| -> String {
-        let raw = p.to_string_lossy();
-        let is_win = raw.contains('\\')
-            || (raw.len() >= 2
-                && raw.as_bytes()[0].is_ascii_alphabetic()
-                && raw.as_bytes()[1] == b':');
-        let unified = if is_win {
-            raw.replace('\\', "/").to_ascii_lowercase()
-        } else {
-            raw.into_owned()
-        };
-        let mut out = String::with_capacity(unified.len());
-        let mut prev = false;
-        for ch in unified.chars() {
-            if ch == '/' {
-                if !prev {
-                    out.push('/');
-                    prev = true;
-                }
-            } else {
-                out.push(ch);
-                prev = false;
+/// Is this the text of a Windows path? One is judged by its text on every system. Elsewhere a
+/// `\`, or a dot or space at the end, may be a part of any other name.
+pub(crate) fn is_windows_path(raw: &str) -> bool {
+    let raw = raw.as_bytes();
+    cfg!(windows)
+        || raw.starts_with(b"\\")
+        || (raw.len() >= 2 && raw[0].is_ascii_alphabetic() && raw[1] == b':')
+}
+
+/// `p` as text that can be compared: one kind of separator. A Windows path also loses what
+/// Windows itself ignores: large letters, the prefixes `\\?\` and `\\.\`, and the dots and
+/// spaces at the end of a name. Below `\\?\` those count, but here two places are rather one
+/// too many times than one too few the same.
+pub(crate) fn comparable_path(p: &Path) -> String {
+    let raw = p.to_string_lossy();
+    let windows = is_windows_path(&raw);
+    let mut text = if windows || raw.contains('\\') {
+        raw.replace('\\', "/").to_ascii_lowercase()
+    } else {
+        raw.into_owned()
+    };
+    if windows {
+        for (prefix, place) in [
+            ("//?/unc/", "//"),
+            ("//./unc/", "//"),
+            ("//?/", ""),
+            ("//./", ""),
+            ("/??/", ""),
+        ] {
+            if let Some(rest) = text.strip_prefix(prefix) {
+                text = format!("{place}{}", rest.trim_start_matches('/'));
+                break;
             }
         }
-        if out.len() > 1 {
-            out.trim_end_matches('/').to_owned()
-        } else {
-            out
+    }
+    let mut out = String::with_capacity(text.len());
+    if text.starts_with('/') {
+        out.push('/');
+    }
+    for mut part in text.split('/') {
+        if windows && part != ".." {
+            part = part.trim_end_matches(['.', ' ']);
         }
-    };
-    let a = norm(ancestor);
-    let d = norm(descendant);
+        if part.is_empty() {
+            continue;
+        }
+        if !out.is_empty() && !out.ends_with('/') {
+            out.push('/');
+        }
+        out.push_str(part);
+    }
+    out
+}
+
+pub(crate) fn path_is_same_or_ancestor(ancestor: &Path, descendant: &Path) -> bool {
+    let a = comparable_path(ancestor);
+    let d = comparable_path(descendant);
     if a == d {
         return true;
     }
@@ -1095,6 +1137,18 @@ pub fn run_uninstall(
     // already cleared. Symlinks are not resolved; `..` stays and is refused below.
     let normalized: PathBuf = app_dir.components().collect();
     let app_dir = normalized.as_path();
+
+    // Nothing is written into the folder of a Secure VM, not even a lock file.
+    let vm_free = crate::handover::folder::check_not_secure_vm(app_dir)
+        .map_err(|problem| problem.to_string())
+        .and_then(|()| {
+            check_not_containing_protected_vm_dir(app_dir, hooks.secure_vm_dir().as_deref())
+        });
+    if let Err(refusal) = vm_free {
+        report.failures.push(refusal);
+        report.exit_code = 1;
+        return report;
+    }
 
     // An earlier cleanup of this path stopped because another installation took the
     // folder's place. While that installation is still there, this cleanup is not
@@ -2089,6 +2143,56 @@ fn run_powershell_status(script: &str, envs: &[(&str, &str)]) -> Result<bool, St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_windows_path_is_compared_as_windows_reads_it() {
+        let same = r"c:/programdata/cashpilot";
+        for (path, text) in [
+            (r"C:\ProgramData\CashPilot", same),
+            (r"C:\\ProgramData\.\CashPilot\", same),
+            (r"C:/ProgramData/CashPilot", same),
+            (r"C:\ProgramData\CashPilot.", same),
+            (r"C:\ProgramData\CashPilot . ", same),
+            (r"C:\ProgramData.\CashPilot\ ", same),
+            (r"\\?\C:\ProgramData\CashPilot", same),
+            (r"\\.\c:\ProgramData\CashPilot", same),
+            (r"\\.\\C:\ProgramData\CashPilot", same),
+            (r"\??\C:\ProgramData\CashPilot", same),
+            (r"\\?\UNC\Host\Share\New.", "/host/share/new"),
+            (r"\\Host\Share\New", "/host/share/new"),
+            (r"C:\a\..\b", "c:/a/../b"),
+            (r"C:\a.b\ c", "c:/a.b/ c"),
+            (r"C:\", "c:"),
+        ] {
+            assert_eq!(comparable_path(Path::new(path)), text, "{path}");
+        }
+        // On the other systems a dot or a space at the end belongs to the name.
+        #[cfg(not(windows))]
+        for (path, text) in [
+            ("/Users/Me/New.", "/Users/Me/New."),
+            ("/Users/Me./New ", "/Users/Me./New "),
+            ("/Users/Me/...//New/", "/Users/Me/.../New"),
+            ("//?/C:/New", "/?/C:/New"),
+            ("/", "/"),
+        ] {
+            assert_eq!(comparable_path(Path::new(path)), text, "{path}");
+        }
+    }
+
+    /// In doubt nothing is deleted.
+    #[test]
+    fn no_other_way_to_write_the_folder_of_a_secure_vm_is_deleted() {
+        for path in crate::handover::folder::SECURE_VM_PATHS {
+            check_not_containing_protected_vm_dir(Path::new(path), None).expect_err(path);
+        }
+        for path in crate::handover::folder::OTHER_PATHS {
+            assert_eq!(
+                check_not_containing_protected_vm_dir(Path::new(path), None),
+                Ok(()),
+                "{path}"
+            );
+        }
+    }
 
     /// CodeRabbit #1434 uninstall.rs:1413: an erase that refuses an unlocked folder (one
     /// that appeared while cleanup ran) writes no erase marker into it.

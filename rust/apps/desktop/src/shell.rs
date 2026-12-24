@@ -1,6 +1,5 @@
-//! B19j window wiring: the background helper bindings (L20–L22), keeping the helper
-//! on the copy that was opened (L23) and the daily release check with its note
-//! (L24–L25). The rules live in `cashpilot-desktop-shell`; this module only hands
+//! B19j window wiring: the background helper bindings (L20–L22) and the daily release
+//! check with its note (L24–L25). The rules live in `cashpilot-desktop-shell`; this module only hands
 //! them the window's data folder, version and events.
 
 use std::path::PathBuf;
@@ -95,8 +94,7 @@ pub async fn dismiss_release_notice(
     blocking(move || release::dismiss_release_notice(&dir, &version)).await
 }
 
-/// Once the window's startup succeeded: remember its folder, move an older helper to
-/// this copy (Go `DomReady` → `keepHelperOnThisCopy`), and start the release check
+/// Once the window's startup succeeded: remember its folder, and start the release check
 /// (Go `startReleaseCheck`; only the window asks, never the helper).
 pub fn after_startup(handle: &AppHandle, cli_data_dir: Option<&std::path::Path>) {
     let Ok((dir, custom)) =
@@ -107,22 +105,9 @@ pub fn after_startup(handle: &AppHandle, cli_data_dir: Option<&std::path::Path>)
     let Some(shell) = handle.try_state::<ShellState>() else {
         return;
     };
-    if shell.dirs.set((dir.clone(), custom.clone())).is_err() {
+    if shell.dirs.set((dir.clone(), custom)).is_err() {
         return;
     }
-
-    let follow_dir = dir.clone();
-    std::thread::spawn(move || {
-        let manager = OsHelperManager::new(&follow_dir);
-        if let Some(line) = helper::keep_helper_on_this_copy(
-            &manager,
-            &follow_dir,
-            custom.as_deref(),
-            crate::app_version(),
-        ) {
-            eprintln!("{line}");
-        }
-    });
 
     let fetcher = match release::GithubFetcher::new(release::LATEST_URL) {
         Ok(f) => f,

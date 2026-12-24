@@ -19,16 +19,18 @@ mod shell;
 mod tray;
 
 use cashpilot_desktop_runtime::{
+    handover::{
+        folder,
+        old_vm::{self, OsVmHost, VmHost},
+    },
     helper::OsHelperManager,
     keychain::OsKeychain,
     paths::{TargetOs, resolve_app_dir, resolve_app_dir_and_override},
     takeover::{
-        self, CallerRole, OsHelperRegistrar, OsProcessTable, SystemClock, TakeoverContext,
-        TakeoverState,
+        self, CallerRole, CheckFinding, CheckReport, Clock, OsHelperRegistrar, OsProcessTable,
+        SystemClock, TakeoverContext, TakeoverState,
     },
     uninstall::{LiveUninstallHooks, UninstallOptions, run_uninstall},
-    upgrade::{CheckFinding, CheckReport, UpgradeContext, run_preflight},
-    vm_roles::VmGuardOnce,
 };
 use std::path::Path;
 use std::process::ExitCode;
@@ -70,28 +72,36 @@ fn check_setup_refusal(json: bool, app_dir: Option<&Path>, code: &str, err: &str
 }
 
 fn run_check_cmd(json: bool, data_dir: Option<&Path>) -> ExitCode {
-    let app_dir = match resolve_app_dir(data_dir) {
-        Ok(dir) => dir,
+    let (app_dir, custom_data_dir) = match resolve_app_dir_and_override(data_dir) {
+        Ok(res) => res,
         Err(err) => return check_setup_refusal(json, None, "invalid_data_dir", &err),
     };
     let env = match cashpilot_desktop_runtime::config::current_env_map_for_cli(data_dir) {
         Ok(env) => env,
         Err(err) => return check_setup_refusal(json, Some(&app_dir), "invalid_environment", &err),
     };
-    let helper = OsHelperManager::new(&app_dir);
     let exe = current_exe_string();
-    let ctx = UpgradeContext::new(
+    let procs = OsProcessTable::new();
+    let own_start_time_ms = match procs.current_start_time_ms() {
+        Ok(ms) => ms,
+        Err(err) => return check_setup_refusal(json, Some(&app_dir), "old_helper_alive", &err),
+    };
+    let registrar = OsHelperRegistrar::new(&app_dir);
+    let report = takeover::run_check(&TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::current(),
         &app_dir,
-        data_dir,
+        custom_data_dir.as_deref(),
         &env,
-        &OsKeychain,
-        &helper,
+        std::process::id(),
+        OsProcessTable::current_parent_pid(),
         &exe,
-        env!("CARGO_PKG_VERSION"),
-        None,
-        false,
-    );
-    let report = run_preflight(&ctx);
+        own_start_time_ms,
+        &procs,
+        &registrar,
+        &OsKeychain,
+        &SystemClock,
+    ));
     if json {
         if let Ok(out) = serde_json::to_string_pretty(&report) {
             println!("{out}");
@@ -111,7 +121,7 @@ fn run_check_cmd(json: bool, data_dir: Option<&Path>) -> ExitCode {
 /// `--daemon` (`C1B-SPEC.md`, Finding 5):
 /// - Runs `takeover::run(ctx)` at start under `.takeover.lock`.
 /// - Never stops its own OS service job, never launches a window, never writes `helper-version`;
-///   it records itself in `helper-run.json` instead (L23).
+///   it records itself in `helper-run.json` instead.
 /// - On refusal, idles with exponential backoff (30s -> 60s -> 120s -> 300s cap) rather than
 ///   exiting with FAILURE into a launchd KeepAlive / systemd Restart=always storm.
 /// - After takeover it hands over to [`run_background_workload`]. This build has no 4.0
@@ -132,26 +142,37 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    // L23: record who this helper is before anything else, so a window that opens
-    // during the start does not take it for an older copy (Go `daemon.go`
-    // `writeHelperRecord`). A failure is logged only.
-    if let Err(err) = cashpilot_desktop_shell::helper::this_process_record(app_version())
-        .and_then(|rec| cashpilot_desktop_shell::helper::write_helper_run_record(&app_dir, &rec))
-    {
-        eprintln!("background helper: {err}");
-    }
+    // Record who this helper is before anything else, so a later version can read which
+    // program works on the folder. A failure is logged only. A folder that this version may not
+    // write in gets the record once it is repaired.
+    let recorded = std::cell::Cell::new(false);
+    let record = || {
+        if recorded.get() || folder::check_data_folder(&app_dir).is_err() {
+            return;
+        }
+        // A full disk can keep the record out now. Each try makes room first, so the next
+        // one writes it.
+        match cashpilot_desktop_shell::helper::this_process_record(app_version()).and_then(|rec| {
+            cashpilot_desktop_shell::helper::write_helper_run_record(&app_dir, &rec)
+        }) {
+            Ok(()) => recorded.set(true),
+            Err(err) => eprintln!("background helper: {err}"),
+        }
+    };
     let exe = current_exe_string();
     let registrar = OsHelperRegistrar::new(&app_dir);
     let clock = SystemClock;
+    let last_try = std::cell::Cell::new(0);
 
     let _ = takeover::run_daemon_with_backoff(
-        || {
+        |published_last_time| {
+            last_try.set(clock.now_ms());
             run_daemon_attempt(
                 || {
                     // A new one for each try, with new time for second looks.
                     let procs = OsProcessTable::new();
                     let own_start_time_ms = procs.current_start_time_ms()?;
-                    let ctx = TakeoverContext::new(
+                    let mut ctx = TakeoverContext::new(
                         CallerRole::Daemon,
                         TargetOs::current(),
                         &app_dir,
@@ -166,11 +187,14 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
                         &OsKeychain,
                         &clock,
                     );
+                    ctx.published_last_time = published_last_time;
+                    record();
                     takeover::run(&ctx)
                 },
                 |msg| eprintln!("{msg}"),
             )
         },
+        || takeover::is_done_since(&app_dir, last_try.get()),
         std::thread::sleep,
         None,
     );
@@ -239,52 +263,26 @@ fn run_macvm_cmd(role: &str, args: &[String]) -> ExitCode {
     ExitCode::from(u8::try_from(rc).unwrap_or(1))
 }
 
-/// `--vm-guard <dir> [--once boot|pass]` (M5): validates OS, the guard's data
-/// folder and `--once`, then fails closed (exit 2). NEVER creates `C:\ProgramData\CashPilot`.
-fn run_vm_guard_cmd(dir: &str, once: Option<&str>) -> ExitCode {
-    ExitCode::from(vm_guard_cmd(
-        dir,
-        once,
-        cfg!(target_os = "windows"),
-        &mut std::io::stderr(),
-    ))
-}
-
-fn vm_guard_cmd(
-    dir: &str,
-    once: Option<&str>,
+/// The refusal of a Secure VM command on Windows, one text for all of them: this version
+/// has no Secure VM there. `None`: another command, or another system.
+fn vm_command_refusal(
+    parsed: &Result<cli::Command, &'static str>,
     on_windows: bool,
-    stderr: &mut dyn std::io::Write,
-) -> u8 {
-    if !on_windows {
-        let _ = writeln!(
-            stderr,
-            "vm-guard: Windows Secure VM guard is only supported on Windows"
-        );
-        return 2;
-    }
-    // The Secure VM crate's folder check: the product's and the lab folders of
-    // Go vm_guard.go:100-113, plus an instance's `CashPilot-SecureVM-<slug>`
-    // folder, which the instance-keyed guard task passes.
-    if let Err(msg) = cashpilot_securevm_windows::guard_dir(dir) {
-        let _ = writeln!(stderr, "vm-guard: {msg}");
-        return 2;
-    }
-    if let Err(msg) = VmGuardOnce::parse(once) {
-        let _ = writeln!(stderr, "vm-guard: {msg}");
-        return 2;
-    }
-    let _ = writeln!(
-        stderr,
-        "vm-guard: Windows Secure VM guard is not implemented in this build; leaving installed guard task untouched"
-    );
-    2
+    host: &dyn VmHost,
+) -> Option<String> {
+    let is_vm_command = match parsed {
+        Ok(cli::Command::VmGuard { .. } | cli::Command::VmEarnerPassword { .. }) => true,
+        Err(mode) => cli::VM_COMMANDS.contains(mode),
+        Ok(_) => false,
+    };
+    (on_windows && is_vm_command).then(|| old_vm::command_refusal(host))
 }
 
 /// The folder startup records this process in, or `None` to record nothing: the folder
 /// the command will use, only when it exists, and never for the VM role stubs. An uninstall cleanup records only in a
 /// folder it may act on (`safe_data_dir`, the check that decides whether cleanup locks
-/// it), so a symlinked or unsafe target is never written through.
+/// it), so a symlinked or unsafe target is never written through. No command records in a
+/// folder whose paths lead somewhere else, or in the one of a Secure VM.
 fn startup_record_dir<R, E>(
     parsed: &Result<cli::Command, &'static str>,
     home: Option<&Path>,
@@ -305,7 +303,7 @@ where
         return None;
     }
     let app_dir = resolve(cmd.data_dir()).ok()?;
-    if !app_dir.exists() {
+    if !app_dir.exists() || folder::check_data_folder(&app_dir).is_err() {
         return None;
     }
     if matches!(cmd, cli::Command::UninstallCleanup { .. })
@@ -320,6 +318,11 @@ fn main() -> ExitCode {
     // Parse CLI arguments once so startup process registration and command dispatch
     // always resolve the exact same `--data-dir` / `-data-dir` directory.
     let parsed = cli::command(std::env::args_os().skip(1));
+
+    if let Some(refusal) = vm_command_refusal(&parsed, cfg!(windows), &OsVmHost) {
+        eprintln!("CashPilotClub Desktop: {refusal}");
+        return ExitCode::from(2);
+    }
 
     // Finding 3: Record this 3.0 process into `.takeover.run/3x-processes.json` as the
     // very first step of `main()` for every mode that uses a Desktop folder (window,
@@ -336,7 +339,10 @@ fn main() -> ExitCode {
             cashpilot_desktop_runtime::uninstall::user_home_dir().as_deref(),
             resolve_app_dir,
         )
-        && let Err(err) = takeover::record_current_process_at_startup(&app_dir)
+        && let Err(err) = takeover::enter_folder(
+            &app_dir,
+            !matches!(cmd, cli::Command::Window(_) | cli::Command::Daemon { .. }),
+        )
     {
         eprintln!(
             "CashPilotClub Desktop: could not record this process in {}: {err}",
@@ -394,7 +400,10 @@ fn main() -> ExitCode {
             );
         }
         Ok(cli::Command::MacVm { role, args }) => return run_macvm_cmd(&role, &args),
-        Ok(cli::Command::VmGuard { dir, once }) => return run_vm_guard_cmd(&dir, once.as_deref()),
+        Ok(cli::Command::VmGuard { .. }) => {
+            eprintln!("vm-guard: Windows Secure VM guard is only supported on Windows");
+            return ExitCode::from(2);
+        }
         Ok(cli::Command::VmEarnerPassword { bad_args }) => {
             let rc = cashpilot_securevm_windows::vm_earner_password_product(bad_args);
             return ExitCode::from(u8::try_from(rc).unwrap_or(1));
@@ -474,6 +483,19 @@ mod tests {
             "a missing folder is not created"
         );
         assert_eq!(record(&["--check"]), Some(default.clone()));
+        // A path in the folder that leads somewhere else, and the folder of a Secure VM.
+        let bent = tmp.path().join("bent");
+        std::fs::create_dir(&bent).unwrap();
+        std::os::unix::fs::symlink(&real, bent.join(".takeover.run")).unwrap();
+        let bent_s = bent.to_str().unwrap();
+        for args in [
+            &["--check", "--data-dir", bent_s][..],
+            &["--daemon", "--data-dir", bent_s],
+            &["--data-dir", bent_s],
+            &["--uninstall-cleanup", "--data-dir", bent_s],
+        ] {
+            assert_eq!(record(args), None, "{args:?}");
+        }
         assert_eq!(
             record(&["--data-dir", real_s, "--check=nope"]),
             None,
@@ -481,56 +503,77 @@ mod tests {
         );
     }
 
-    /// The app's `--vm-guard` takes the same data
-    /// folders as the Secure VM crate, an instance's
-    /// `C:\ProgramData\CashPilot-SecureVM-<slug>` included, and only then
-    /// reaches the not-implemented refusal.
+    /// A computer with, without, or with a hidden Secure VM.
+    struct Host(Result<bool, String>);
+
+    impl VmHost for Host {
+        fn folder_exists(&self, _: &str) -> Result<bool, String> {
+            self.0.clone()
+        }
+        fn task_exists(&self, _: &str) -> Result<bool, String> {
+            self.0.clone()
+        }
+        fn is_file(&self, _: &str) -> Result<bool, String> {
+            self.0.clone()
+        }
+        fn task_program(&self, _: &str) -> Result<Option<String>, String> {
+            let guard = r"C:\ProgramData\CashPilot\guard\CashPilot-guard.exe";
+            Ok(self.0.clone()?.then(|| guard.to_owned()))
+        }
+    }
+
     #[test]
-    fn vm_guard_accepts_the_instance_keyed_folder() {
-        let run = |dir: &str| {
-            let mut err = Vec::new();
-            let rc = vm_guard_cmd(dir, Some("boot"), true, &mut err);
-            (rc, String::from_utf8(err).unwrap())
-        };
-        for dir in [
-            r"C:\ProgramData\CashPilot",
-            r"C:\ProgramData\CashPilot\lab\cpd-svm-3",
-            r"C:\ProgramData\CashPilot-SecureVM-work-2",
-            r"c:\programdata\cashpilot-securevm-Work-2\",
+    fn every_secure_vm_command_refuses_on_windows_with_one_text() {
+        let folder = r"C:\ProgramData\CashPilot";
+        let commands: [&[&str]; 17] = [
+            &["--vm-setup", "params.json"],
+            &["--vm-remove", folder],
+            &["--vm-inspect=desired.json"],
+            &["--vm-guard", folder],
+            &["--vm-guard", folder, "--once", "boot"],
+            &["--vm-guard", folder, "--once", "nope"],
+            &["--vm-guard", folder, "--once"],
+            &["--vm-guard", r"C:\Users\me"],
+            &["--vm-guard="],
+            &["--vm-setup", "params.json", "--daemon"],
+            &["--vm-setup", "params.json", "--resume-setup=bogus"],
+            &["--vm-remove", folder, "--daemon=bogus"],
+            &["--vm-earner-password"],
+            &["--vm-earner-password", "extra"],
+            &["--vm-earner-password", "--bogus"],
+            &["--vm-earner-password", "--data-dir"],
+            &["--vm-earner-password=nope"],
+        ];
+        for (host, part) in [
+            (Host(Ok(true)), "is still in place"),
+            (Host(Ok(false)), "cannot manage a Secure VM on Windows"),
+            (Host(Err("access denied".to_owned())), "cannot tell"),
         ] {
-            let (rc, err) = run(dir);
-            assert_eq!(rc, 2, "{dir}");
-            assert!(
-                err.contains("not implemented in this build"),
-                "{dir}: {err}"
-            );
+            let texts: std::collections::BTreeSet<_> = commands
+                .iter()
+                .map(|args| {
+                    vm_command_refusal(&cli::command(*args), true, &host)
+                        .unwrap_or_else(|| panic!("{args:?} does not refuse"))
+                })
+                .collect();
+            assert_eq!(texts.len(), 1, "{texts:?}");
+            let text = texts.first().unwrap();
+            assert!(text.contains(part), "{text}");
+            assert!(text.contains("nothing was changed"), "{text}");
         }
-        for dir in [
-            r"C:\Users\me",
-            r"C:\ProgramData\CashPilot-SecureVM-default",
-            r"C:\ProgramData\CashPilot\SecureVM-work-2",
-        ] {
-            let (rc, err) = run(dir);
-            assert_eq!(rc, 2, "{dir}");
-            assert!(
-                err.contains("is not the Secure VM's data folder"),
-                "{dir}: {err}"
-            );
-        }
-        let mut err = Vec::new();
+        let host = Host(Ok(true));
         assert_eq!(
-            vm_guard_cmd(
-                r"C:\ProgramData\CashPilot-SecureVM-work-2",
-                Some("nope"),
-                true,
-                &mut err
-            ),
-            2
+            vm_command_refusal(&cli::command(["--check"]), true, &host),
+            None
         );
-        assert!(
-            String::from_utf8(err)
-                .unwrap()
-                .contains("--once takes boot or pass")
+        assert_eq!(
+            vm_command_refusal(&cli::command(["--vm-setup", "x"]), false, &host),
+            None
+        );
+        // Other systems still answer this one themselves.
+        assert_eq!(
+            vm_command_refusal(&cli::command(["--vm-earner-password"]), false, &host),
+            None
         );
     }
 

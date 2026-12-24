@@ -53,10 +53,10 @@ pub use catalog_spec::{
 };
 pub use device_links::{
     DEVICE_LINK_CALL_TIMEOUT, DEVICE_LINK_FIRST_RETRY, DEVICE_LINK_GIVE_UP, DEVICE_LINK_MAX_RETRY,
-    DEVICE_LINK_TICK, DeviceLinkPassFn, DeviceLinkRegistrar, DeviceLinkRetry, DeviceLinkSpec,
-    DeviceStateUpdateFn, LiveDeviceLinkRegistrar, RegisterOutcome, UnlinkedDevicesFn,
-    drop_other_device_links, gave_up_notifications, new_pending_device_link, next_retry_wait,
-    retry_device_links_once,
+    DEVICE_LINK_TICK, DeviceLinkCredentialsFn, DeviceLinkPassFn, DeviceLinkRegistrar,
+    DeviceLinkRetry, DeviceLinkSpec, DeviceStateUpdateFn, LiveDeviceLinkRegistrar, RegisterOutcome,
+    UnlinkedDevicesFn, drop_other_device_links, gave_up_notifications, new_pending_device_link,
+    next_retry_wait, retry_device_links_once,
 };
 pub use fleet_state::{
     FleetState, FleetStateInputs, WorkerCommandsView, add_fleet_device, get_fleet_state,

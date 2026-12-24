@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
-use tokio_util::sync::CancellationToken;
+use tokio_util::sync::{CancellationToken, DropGuard};
 
 /// Go: native.go:37.
 pub const NATIVE_RUNTIME_KIND: &str = "native";
@@ -56,6 +56,8 @@ const CHANGE_MARGIN: Duration = Duration::from_secs(180);
 const LIST_POLL: Duration = Duration::from_millis(10);
 /// How long a process that cannot be identified is looked at again.
 const LOOK_AGAIN: Duration = Duration::from_secs(1);
+/// How often to look whether a child that was just killed has ended.
+const KILL_POLL: Duration = Duration::from_millis(2);
 /// How long a killed process may take to end.
 const KILL_WAIT: Duration = Duration::from_secs(5);
 /// Go deploy_target.go:16.
@@ -458,6 +460,14 @@ fn is_certain(found: &EntryOwnership) -> bool {
     !matches!(found, EntryOwnership::Unknown(_))
 }
 
+/// Without a start time only `started_at` tells an entry from the next one, and it has whole
+/// seconds. The caller holds the service until that second is over.
+async fn outlast_the_second_of(entry: &NativeRegistryEntry) {
+    while entry.create_time == 0 && rfc3339_now() == entry.started_at {
+        tokio::time::sleep(POLL_INTERVAL).await;
+    }
+}
+
 fn not_confirmed(name: &str, why: &str) -> NativeError {
     NativeError::Text(ts(
         "go.runtime.native.stopNotConfirmed",
@@ -478,7 +488,8 @@ struct ManagedInner {
     stopping: bool,
     /// How long a stop leaves the child to end by itself.
     grace: Duration,
-    recorded: ProcIdentity,
+    /// The entry as this process last wrote it.
+    recorded: Option<NativeRegistryEntry>,
 }
 
 /// Go `managedProcess` (native.go:225-245).
@@ -503,11 +514,22 @@ impl Managed {
     fn pid(&self) -> Option<u32> {
         self.inner.lock().unwrap().pid
     }
-    /// The child, to end it. Its pid goes with it: it can soon be another process.
-    fn take_child(&self) -> Option<tokio::process::Child> {
+    /// Kill the child of a start that failed. `true` once it has ended.
+    fn kill_child(&self, signal: &SignalFn) -> bool {
         let mut g = self.inner.lock().unwrap();
-        g.pid = None;
-        g.child.take()
+        let ended = g.child.as_mut().is_none_or(|child| {
+            // Nobody has waited for it yet, so the pid is still its own.
+            if let Some(pid) = child.id() {
+                let _ = signal(pid, true);
+            }
+            !matches!(child.try_wait(), Ok(None))
+        });
+        if ended {
+            // Its pid goes with it: it can soon be another process.
+            g.pid = None;
+            g.child = None;
+        }
+        ended
     }
     /// Go `beginStop`: asks the supervisor to end the child. Only the supervisor signals it.
     fn begin_stop(&self, grace: Duration) {
@@ -520,14 +542,26 @@ impl Managed {
 }
 
 /// A new child that the registry does not name yet. When its start is dropped before that, it
-/// ends here, because nobody would find it again.
-struct Unrecorded<'a>(Option<&'a Managed>);
+/// ends here, because nobody would find it again. A drop cannot wait in the async way, so this
+/// holds up its thread, for milliseconds as a rule. The start borrows the lock of the service,
+/// so that lock is let go only after this: no other change meets a child that still ends.
+struct Unrecorded<'a>(Option<(&'a Arc<NativeProvider>, &'a Arc<Managed>)>);
 
 impl Drop for Unrecorded<'_> {
     fn drop(&mut self) {
-        if let Some(mut child) = self.0.take().and_then(Managed::take_child) {
-            let _ = child.start_kill();
+        let Some((native, mp)) = self.0.take() else {
+            return;
+        };
+        let deadline = Instant::now() + KILL_WAIT;
+        while !mp.kill_child(&native.signal_fn) {
+            if Instant::now() >= deadline {
+                native.keep_ending(mp);
+                break;
+            }
+            std::thread::sleep(KILL_POLL);
         }
+        // A last line of the child would make the folder again after a removal.
+        mp.log.close();
     }
 }
 
@@ -952,6 +986,14 @@ impl NativeProvider {
     ) -> Result<(), NativeError> {
         self.check_held(held, slug)?;
         let mp = self.procs.lock().unwrap().get(slug).cloned();
+        if let Some(mp) = &mp
+            && mp.is_stopping()
+            && tokio::time::timeout(KILL_WAIT, mp.done.cancelled())
+                .await
+                .is_err()
+        {
+            return Err(not_confirmed(slug, "an earlier start has not ended yet"));
+        }
         if let Some(mp) = mp
             && self.proc_alive(&mp)
         {
@@ -1211,7 +1253,7 @@ impl NativeProvider {
                 child: None,
                 stopping: false,
                 grace: Duration::ZERO,
-                recorded: ProcIdentity::default(),
+                recorded: None,
             }),
             stop: CancellationToken::new(),
             done: CancellationToken::new(),
@@ -1221,7 +1263,11 @@ impl NativeProvider {
             mp.log.close();
             return Err(e);
         }
-        if let Err(e) = Self::recorded(&mp, self.persist_running(held, &mp, &desc)).await {
+        let record = self.persist_running(held, &mp, &desc);
+        if let Err(e) = self.recorded(&mp, record).await {
+            if mp.pid().is_some() {
+                self.keep_ending(&mp);
+            }
             mp.log.close();
             return Err(e);
         }
@@ -1229,28 +1275,49 @@ impl NativeProvider {
             .lock()
             .unwrap()
             .insert(slug.to_owned(), Arc::clone(&mp));
-        let me = Arc::clone(self);
-        let sup = Arc::clone(&mp);
-        tokio::spawn(async move { me.supervise(sup).await });
+        self.spawn_supervisor(&mp);
         Ok(mp)
     }
 
+    /// The guard is made here and not in the task: a runtime that ends can drop the task before
+    /// it ran for the first time, and then too no stop may wait for ever.
+    fn spawn_supervisor(self: &Arc<Self>, mp: &Arc<Managed>) {
+        let done = mp.done.clone().drop_guard();
+        tokio::spawn(Arc::clone(self).supervise(Arc::clone(mp), done));
+    }
+
+    /// A new child that no entry names was killed and has not ended in time. Its supervisor
+    /// waits for it from now on, so this app still knows it and starts nothing beside it.
+    fn keep_ending(self: &Arc<Self>, mp: &Arc<Managed>) {
+        mp.begin_stop(Duration::ZERO);
+        self.procs
+            .lock()
+            .unwrap()
+            .insert(mp.slug.clone(), Arc::clone(mp));
+        // Without a runtime the app is about to end.
+        if tokio::runtime::Handle::try_current().is_ok() {
+            self.spawn_supervisor(mp);
+        }
+    }
+
     /// Run `record`, which writes the new child of `mp` into the registry. A child that the
-    /// registry does not name would outlive the app untracked, so when that fails it has ended
-    /// before this returns, and when this is dropped it is killed.
+    /// registry does not name would outlive the app untracked, so when that fails it is
+    /// killed, also when this is dropped. It has ended before this returns, or `mp` still has
+    /// it after [`KILL_WAIT`].
     async fn recorded(
-        mp: &Managed,
+        self: &Arc<Self>,
+        mp: &Arc<Managed>,
         record: impl Future<Output = Result<(), NativeError>>,
     ) -> Result<(), NativeError> {
-        let mut unrecorded = Unrecorded(Some(mp));
+        let mut unrecorded = Unrecorded(Some((self, mp)));
         let done = record.await;
-        unrecorded.0 = None;
-        if done.is_err()
-            && let Some(mut child) = mp.take_child()
-        {
-            let _ = child.start_kill();
-            let _ = child.wait().await;
+        if done.is_err() {
+            let deadline = Instant::now() + KILL_WAIT;
+            while !mp.kill_child(&self.signal_fn) && Instant::now() < deadline {
+                tokio::time::sleep(KILL_POLL).await;
+            }
         }
+        unrecorded.0 = None;
         done
     }
 
@@ -1286,9 +1353,8 @@ impl NativeProvider {
     }
 
     /// Go `supervise` (native.go:680-744).
-    async fn supervise(self: Arc<Self>, mp: Arc<Managed>) {
-        // Also when this task ends in another way, so that no stop waits for ever.
-        let _done = mp.done.clone().drop_guard();
+    /// `_done` says that it has ended, also when it is dropped.
+    async fn supervise(self: Arc<Self>, mp: Arc<Managed>, _done: DropGuard) {
         let mut backoff = self.backoff_min;
         let mut restarts: u32 = 0;
         let mut last_err: Option<NativeError> = None;
@@ -1374,7 +1440,7 @@ impl NativeProvider {
     /// Go `respawn` (native.go:753-771): under the service's lock, waiting at most
     /// [`HELD_CHANGE_BOUND`] and no longer than this process's own stop. The wish to run
     /// is read after the wait, not before it.
-    async fn respawn(&self, mp: &Arc<Managed>) -> Result<bool, NativeError> {
+    async fn respawn(self: &Arc<Self>, mp: &Arc<Managed>) -> Result<bool, NativeError> {
         let deadline = Instant::now() + HELD_CHANGE_BOUND;
         let mut waiter = self.locks.waiter(&mp.slug);
         let held = loop {
@@ -1410,7 +1476,7 @@ impl NativeProvider {
     /// Go `respawnHeld` (native.go:779-820). `false` means that the service was stopped,
     /// removed or started anew since the exit, so this process has nothing left to run.
     async fn respawn_held(
-        &self,
+        self: &Arc<Self>,
         held: &ServiceLock,
         mp: &Arc<Managed>,
     ) -> Result<bool, NativeError> {
@@ -1426,18 +1492,23 @@ impl NativeProvider {
         }
         let reg = self.read_registry()?;
         let e = reg.entries.get(&mp.slug);
-        let recorded = mp.inner.lock().unwrap().recorded;
-        if e.is_none_or(|e| e.desired == "stopped") || identity_of(e) != recorded {
+        let Some(e) = e.filter(|e| e.desired != "stopped") else {
+            return Ok(false);
+        };
+        // Not the pid and start time alone: a child that ended before it was identified has
+        // neither, and the entry of a newer start can look the same.
+        if mp.inner.lock().unwrap().recorded.as_ref() != Some(e) {
             return Ok(false);
         }
-        let e = e.expect("checked above");
         if e.create_time == 0 && e.pid > 0 && (self.stat_fn)(e.pid).2 {
             return Ok(false);
         }
         // An update that failed after its new files were in place left the old entry.
         self.check_installed(&mp.slug, e)?;
         self.start_once(held, mp)?;
-        Self::recorded(mp, self.update_pid(held, mp)).await?;
+        // A child that has not ended when this fails is still the one of this supervisor.
+        self.recorded(mp, self.update_pid(held, mp, e.clone()))
+            .await?;
         Ok(true)
     }
 
@@ -1469,7 +1540,7 @@ impl NativeProvider {
         mp.log.close();
         let g = mp.inner.lock().unwrap();
         Some(if g.pid.is_none() {
-            g.recorded
+            identity_of(g.recorded.as_ref())
         } else {
             ProcIdentity::default()
         })
@@ -1504,15 +1575,19 @@ impl NativeProvider {
 
     /// Go `procAlive` (native.go:891-898).
     fn proc_alive(&self, mp: &Managed) -> bool {
-        mp.pid().is_some_and(|pid| (self.stat_fn)(pid as i32).2)
+        // Without its supervisor nobody waits for the child, so its pid can be given away.
+        !mp.done.is_cancelled() && mp.pid().is_some_and(|pid| (self.stat_fn)(pid as i32).2)
     }
 
-    /// Whether the registry names the child that this process supervises.
+    /// Whether the registry names the child that this process supervises, or one that it saw
+    /// end. A child whose supervisor is gone is looked at like that of any other process.
     fn is_own_child(&self, slug: &str, e: &NativeRegistryEntry) -> bool {
         let procs = self.procs.lock().unwrap();
-        procs
-            .get(slug)
-            .is_some_and(|mp| mp.inner.lock().unwrap().recorded == identity_of(Some(e)))
+        procs.get(slug).is_some_and(|mp| {
+            let g = mp.inner.lock().unwrap();
+            identity_of(g.recorded.as_ref()) == identity_of(Some(e))
+                && (g.pid.is_none() || !mp.done.is_cancelled())
+        })
     }
 
     /// Whether the process of an entry is the one the entry was written for.
@@ -1738,53 +1813,53 @@ impl NativeProvider {
         let pid = mp.pid().map_or(0, |p| p as i32);
         let (exe_path, create_time) = self.process_identity(pid);
         let pid = self.pid_to_record(pid, create_time);
-        self.update_entry(held, |current| {
-            let mut entry = NativeRegistryEntry {
-                slug: mp.slug.clone(),
-                pid,
-                bin_path: mp.bin_path.clone(),
-                args: mp.args.clone(),
-                env: mp.env.clone(),
-                url: desc.url.clone(),
-                sha256: desc.sha256.clone(),
-                archive: desc.archive.clone(),
-                firewall_block: desc.firewall_block.clone(),
-                exe_path: exe_path.clone(),
-                create_time,
-                started_at: rfc3339_now(),
-                desired: "running".into(),
-                ..Default::default()
-            };
-            mp.res.store(&mut entry);
-            *current = Some(entry);
-        })
-        .await?;
-        mp.inner.lock().unwrap().recorded = ProcIdentity {
+        let mut entry = NativeRegistryEntry {
+            slug: mp.slug.clone(),
             pid,
-            created: create_time,
+            bin_path: mp.bin_path.clone(),
+            args: mp.args.clone(),
+            env: mp.env.clone(),
+            url: desc.url.clone(),
+            sha256: desc.sha256.clone(),
+            archive: desc.archive.clone(),
+            firewall_block: desc.firewall_block.clone(),
+            exe_path,
+            create_time,
+            started_at: rfc3339_now(),
+            desired: "running".into(),
+            ..Default::default()
         };
+        mp.res.store(&mut entry);
+        self.update_entry(held, |current| *current = Some(entry.clone()))
+            .await?;
+        mp.inner.lock().unwrap().recorded = Some(entry.clone());
+        outlast_the_second_of(&entry).await;
         Ok(())
     }
 
-    /// Go `updatePID` (native.go:1586-1605).
-    async fn update_pid(&self, held: &ServiceLock, mp: &Managed) -> Result<(), NativeError> {
+    /// Go `updatePID` (native.go:1586-1605). `entry` is the one in the list, which nobody else
+    /// changes while the service is held.
+    async fn update_pid(
+        &self,
+        held: &ServiceLock,
+        mp: &Managed,
+        mut entry: NativeRegistryEntry,
+    ) -> Result<(), NativeError> {
         let pid = mp.pid().map_or(0, |p| p as i32);
         let (exe_path, create_time) = self.process_identity(pid);
         let pid = self.pid_to_record(pid, create_time);
-        self.update_entry(held, |entry| {
-            if let Some(e) = entry {
-                e.pid = pid;
-                e.exe_path = exe_path.clone();
-                e.create_time = create_time;
-                e.started_at = rfc3339_now();
-                e.desired = "running".into();
+        entry.pid = pid;
+        entry.exe_path = exe_path;
+        entry.create_time = create_time;
+        entry.started_at = rfc3339_now();
+        self.update_entry(held, |current| {
+            if let Some(e) = current {
+                *e = entry.clone();
             }
         })
         .await?;
-        mp.inner.lock().unwrap().recorded = ProcIdentity {
-            pid,
-            created: create_time,
-        };
+        mp.inner.lock().unwrap().recorded = Some(entry.clone());
+        outlast_the_second_of(&entry).await;
         Ok(())
     }
 }

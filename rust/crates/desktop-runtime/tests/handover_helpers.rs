@@ -9,7 +9,7 @@ use cashpilot_desktop_runtime::handover::texts;
 use cashpilot_desktop_runtime::paths::TargetOs;
 use cashpilot_desktop_runtime::takeover::{
     CallerRole, Clock, HelperRegistrar, ObservedProcessRole, ProcIdentity, ProcProbe, ProcessTable,
-    RewriteResult, StopSignal, TakeoverContext, record_self_process,
+    RewriteResult, StopSignal, TakeoverContext, record_self_process, run_check,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -815,7 +815,7 @@ fn a_program_that_only_has_the_name_of_the_guard_is_not_trusted() {
 
 /// What the user reads about the old VM is only what is known.
 #[test]
-fn the_notice_says_what_is_known_about_the_old_vm() {
+fn the_notice_and_the_check_say_what_is_known_about_the_old_vm() {
     let guard = r"C:\ProgramData\CashPilot\guard";
     let hidden = || Windows {
         folders: vec![(VM, None), (guard, None)],
@@ -874,6 +874,20 @@ fn the_notice_says_what_is_known_about_the_old_vm() {
             text.contains("still in place"),
             part.contains("still in place"),
             "{text}"
+        );
+
+        let tmp = tempfile::tempdir().unwrap();
+        let table = Table::new([]);
+        let mut case = Case::windows(tmp.path(), &table);
+        case.host = host;
+        let report = case.with(run_check);
+        assert_eq!(report.exit_code, 2);
+        let [found] = &report.findings[..] else {
+            panic!("{:?}", report.findings);
+        };
+        assert_eq!(
+            (found.level.as_str(), found.code.as_str(), &found.message),
+            ("warn", "old_secure_vm", &text)
         );
     }
     assert_eq!(notice(&Windows::default()), None);
@@ -998,15 +1012,29 @@ fn a_helper_whose_program_was_renamed_is_found_by_its_record() {
     }
 }
 
-/// Its folder cannot be read, so it does not block.
+/// Its folder cannot be read, so it does not block, but the user reads about it.
 #[test]
-fn cashpilot_in_another_account_does_not_block() {
+fn cashpilot_in_another_account_is_told_and_does_not_block() {
     let program = "/Applications/CashPilot Desktop.app/Contents/MacOS/CashPilot Desktop";
     let tmp = tempfile::tempdir().unwrap();
     let mut table = Table::new([]);
+    assert_eq!(Case::new(tmp.path(), &table).with(run_check).exit_code, 0);
     table.elsewhere = vec![(812, program.to_owned()), (1, "/sbin/launchd".to_owned())];
     let case = Case::new(tmp.path(), &table);
     assert_eq!(case.find(), Ok(vec![]));
+    let report = case.with(run_check);
+    assert_eq!(report.exit_code, 2, "{:?}", report.findings);
+    let [found] = &report.findings[..] else {
+        panic!("{:?}", report.findings);
+    };
+    assert_eq!(
+        (found.level.as_str(), found.code.as_str()),
+        ("warn", "other_account")
+    );
+    let named =
+        format!("Another account of this computer runs CashPilot: {program} (process 812).");
+    assert!(found.message.contains(&named), "{}", found.message);
+    assert!(!found.message.contains("launchd"), "{}", found.message);
     assert_eq!(table.signals(), []);
 }
 
