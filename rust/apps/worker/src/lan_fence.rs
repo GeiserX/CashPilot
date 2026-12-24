@@ -1950,18 +1950,39 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
         return held;
     }
 
-    let Ok(managed) = managed_containers(state).await else {
-        let mut iso = state.isolation.lock().unwrap_or_else(|e| e.into_inner());
-        iso.unfenced.clear();
-        iso.clear_guard();
-        return held;
+    let filters = json!({
+        "label": [format!("{MANAGED_LABEL}=true")],
+    });
+    let list_res = state
+        .docker
+        .list_containers_with_filters(true, Some(&filters))
+        .await;
+    let managed = match list_res {
+        Ok(items) => items,
+        Err(err) => {
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: LAN fence could not list managed containers: {err}"
+            );
+            state.record_listing_result_scoped(
+                &Err::<(), DockerError>(err),
+                crate::state::ListingOutageScope::Managed,
+            );
+            let mut iso = state.isolation.lock().unwrap_or_else(|e| e.into_inner());
+            iso.unfenced.clear();
+            iso.clear_guard();
+            return held;
+        }
     };
 
     // Inspect managed containers that are fence-gated so HostConfig/Config are complete.
-    // If Docker cannot describe a gated container, abort the pass rather than judging a
-    // short list summary and stopping healthy nodes.
+    // If Docker cannot describe one gated container, skip only that node (keeping its
+    // last held reason and recording the Managed outage for /api/health) and continue
+    // checking every other inspectable node. Never judge an unread node as fenced or unfenced.
     let mut unfenced = Vec::new();
     let mut gated = Vec::new();
+    let mut skipped_names = BTreeSet::new();
+    let mut inspect_err: Option<DockerError> = None;
     for item in &managed {
         let slug = label(item, LABEL_SERVICE).unwrap_or("");
         if !fence_gated(state, slug) {
@@ -1979,10 +2000,14 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
                         std::io::stderr(),
                         "WARNING: Fence guard could not inspect {cid}: {err}"
                     );
-                    let mut iso = state.isolation.lock().unwrap_or_else(|e| e.into_inner());
-                    iso.unfenced.clear();
-                    iso.clear_guard();
-                    return held;
+                    if inspect_err.is_none() {
+                        inspect_err = Some(err);
+                    }
+                    let cname = name_of(item);
+                    if !cname.is_empty() {
+                        skipped_names.insert(cname);
+                    }
+                    continue;
                 }
             }
         };
@@ -1996,19 +2021,41 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
             gated.push(full);
         }
     }
-    state
-        .isolation
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .unfenced = unfenced;
+    if let Some(err) = inspect_err {
+        state.record_listing_result_scoped(
+            &Err::<(), DockerError>(err),
+            crate::state::ListingOutageScope::Managed,
+        );
+    } else {
+        state.record_listing_result_scoped(
+            &Ok::<(), DockerError>(()),
+            crate::state::ListingOutageScope::Managed,
+        );
+    }
 
-    if gated.is_empty() {
-        state
-            .isolation
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clear_guard();
-        return held;
+    let mut preserved_held: BTreeMap<String, (String, Option<Value>)> = BTreeMap::new();
+    {
+        let mut iso = state.isolation.lock().unwrap_or_else(|e| e.into_inner());
+        iso.unfenced = unfenced;
+        for cname in &skipped_names {
+            if let Some(entry) = iso.held_entry(cname) {
+                preserved_held.insert(cname.clone(), entry);
+            }
+        }
+        if gated.is_empty() {
+            let mut guard_map = Map::new();
+            let mut wire_map = BTreeMap::new();
+            for (cname, (text, wire)) in preserved_held {
+                held.insert(cname.clone(), text.clone());
+                guard_map.insert(cname.clone(), Value::String(text));
+                if let Some(w) = wire {
+                    wire_map.insert(cname, w);
+                }
+            }
+            iso.guard = Value::Object(guard_map);
+            iso.guard_reasons = wire_map;
+            return held;
+        }
     }
 
     let lock_guard = state.gated_lock.try_lock().ok();
@@ -2028,6 +2075,13 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
         ),
     };
 
+    // Stop both running and restarting containers so Docker cannot keep bringing a held
+    // node back up while the fence is missing or its restart policy is wrong.
+    let is_active = |c: &Value| {
+        let st = status_of(c);
+        st.eq_ignore_ascii_case("running") || st.eq_ignore_ascii_case("restarting")
+    };
+
     let mut stopped_now = BTreeSet::new();
     let mut gone_now = BTreeSet::new();
     let mut stop_errors: HashMap<String, String> = HashMap::new();
@@ -2035,7 +2089,7 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
         && matches!(mode, Some(MODE_ON) | None)
     {
         for c in &gated {
-            if status_of(c).eq_ignore_ascii_case("running") {
+            if is_active(c) {
                 match guard_stop(state, c, &f_reason.text).await {
                     Ok(()) => {
                         stopped_now.insert(name_of(c));
@@ -2079,7 +2133,7 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
             continue;
         }
         let slug = label(c, LABEL_SERVICE).unwrap_or("");
-        let running = status_of(c).eq_ignore_ascii_case("running") && !stopped_now.contains(&cname);
+        let running = is_active(c) && !stopped_now.contains(&cname);
         let direct_prob = if state.proxied_only && !is_proxied(c) {
             Some(HeldReason::plain(t(
                 "err.route_gate.proxied_only",
@@ -2178,14 +2232,23 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
     }
     drop(lock_guard);
 
-    let guard_map: Map<String, Value> = held_reasons
+    let mut guard_map: Map<String, Value> = held_reasons
         .iter()
         .map(|(k, v)| (k.clone(), Value::String(v.text.clone())))
         .collect();
-    let wire_map: BTreeMap<String, Value> = held_reasons
+    let mut wire_map: BTreeMap<String, Value> = held_reasons
         .into_iter()
         .filter_map(|(k, v)| v.wire.map(|w| (k, w)))
         .collect();
+    for (cname, (text, wire)) in preserved_held {
+        if !guard_map.contains_key(&cname) {
+            held.insert(cname.clone(), text.clone());
+            guard_map.insert(cname.clone(), Value::String(text));
+            if let Some(w) = wire {
+                wire_map.insert(cname, w);
+            }
+        }
+    }
     {
         let mut iso = state.isolation.lock().unwrap_or_else(|e| e.into_inner());
         iso.guard = Value::Object(guard_map);
