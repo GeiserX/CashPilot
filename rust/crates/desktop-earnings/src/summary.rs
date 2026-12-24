@@ -9,6 +9,11 @@ use cashpilot_readings::PoolRow;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Whether the last good balance of a service that its provider ended counts in the total
+/// and in the points, as it does on the server. This is the only place that decides it, and
+/// the tests follow it. "Earned all time" has that balance either way.
+pub const DISCONTINUED_COUNTS_IN_TOTAL: bool = true;
+
 /// Go `EarningsSummary` (`app.go:633-661`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -125,7 +130,7 @@ fn window_start(today: Day) -> Option<Day> {
 
 impl EarningsApp {
     /// Return each platform's latest reading and update obsolete missing-key messages.
-    /// For services without a reader, show the last successful balance if one exists.
+    /// For services without a reader and for those that ended, show the last successful balance if one exists.
     /// A balance of another account than the one that is signed in is left out.
     pub fn latest_earnings(&self) -> Result<Vec<store::StoredEarnings>, String> {
         let locale = self.locale();
@@ -134,7 +139,9 @@ impl EarningsApp {
             .with_store(|s| store::list_latest_earnings(s.connection()))?;
         let mut out = Vec::with_capacity(all.len());
         for mut record in all {
-            let reader = crate::legacy_messages::has_reader(&record.platform);
+            // A service that ended is never read again, so a failed read is not its last word.
+            let reader = crate::legacy_messages::has_reader(&record.platform)
+                && !self.discontinued(&record.platform);
             if !record.error.is_empty() && reader {
                 record.error = crate::legacy_messages::current_message(
                     &record.platform,
@@ -216,16 +223,28 @@ impl EarningsApp {
             return summary;
         };
 
-        // The daily closes and pool histories inside the window, read once.
+        // The daily closes and pool histories inside the window, read once. No new reading
+        // comes for a service that ended, so its window stands still at its last one: the
+        // balance does not drop out when it gets old.
+        let mut ended_since: BTreeMap<String, Day> = BTreeMap::new();
         let (mut closes, mut accounts, pool_rows) = self
             .app
             .with_store(|s| {
                 let closes = cashpilot_readings::load_desktop(s).unwrap_or_default();
+                for (stream, reading) in &closes {
+                    let slug = stream.platform();
+                    if self.discontinued(slug) {
+                        // The closes are in the order of their days, so the last one stays.
+                        let since = window_start(reading.day).unwrap_or(cutoff).min(cutoff);
+                        ended_since.insert(slug.to_owned(), since);
+                    }
+                }
                 let accounts = store::list_latest_account_balances(s.connection());
                 let mut pools: BTreeMap<String, Vec<PoolRow>> = BTreeMap::new();
                 for (stream, reading) in &closes {
                     let slug = stream.platform();
-                    if reading.day < cutoff
+                    let since = ended_since.get(slug).copied().unwrap_or(cutoff);
+                    if reading.day < since
                         || pools.contains_key(slug)
                         || !fields::pool_address_hash(slug, None).1
                     {
@@ -234,7 +253,7 @@ impl EarningsApp {
                     let rows = cashpilot_readings::load_pool(s, slug, i64::MAX / 86_400)
                         .unwrap_or_default()
                         .into_iter()
-                        .filter(|r| r.reading.day >= cutoff)
+                        .filter(|r| r.reading.day >= since)
                         .collect();
                     pools.insert(slug.to_owned(), rows);
                 }
@@ -242,12 +261,16 @@ impl EarningsApp {
             })
             .unwrap_or_default();
 
+        let in_window = |s: &Stream, r: &Reading| {
+            r.day >= ended_since.get(s.platform()).copied().unwrap_or(cutoff)
+        };
+
         // Per-series day -> close, and the platforms with an account in window.
         type Series = (String, String);
         let mut per_plat: BTreeMap<Series, Vec<&Reading>> = BTreeMap::new();
         let window_accounts: BTreeSet<String> = closes
             .iter()
-            .filter(|(s, r)| r.day >= cutoff && s.account_id().is_some_and(|a| !a.is_empty()))
+            .filter(|(s, r)| in_window(s, r) && s.account_id().is_some_and(|a| !a.is_empty()))
             .map(|(s, _)| s.platform().to_owned())
             .collect();
 
@@ -276,7 +299,7 @@ impl EarningsApp {
         accounts.retain(|b| b.platform != myst || b.account_id == counted);
 
         for (stream, reading) in &closes {
-            if reading.day < cutoff {
+            if !in_window(stream, reading) {
                 continue;
             }
             let account = stream.account_id().unwrap_or_default().to_owned();
@@ -315,6 +338,8 @@ impl EarningsApp {
         }
 
         let mut total = 0.0;
+        // What only "Earned all time" has.
+        let mut not_in_total = 0.0;
         let (mut priced, mut unpriced) = (0, 0);
         for ((platform, account), days) in &per_plat {
             let Some(last) = days.last() else { continue };
@@ -330,7 +355,11 @@ impl EarningsApp {
                 // An unassigned close is not evidence of another current account.
                 continue;
             }
+            let counts = DISCONTINUED_COUNTS_IN_TOTAL || !ended_since.contains_key(platform);
             if self.exchange.is_points(&cur) {
+                if !counts {
+                    continue;
+                }
                 summary.points.push(PointsBalance {
                     platform: platform.clone(),
                     name: self.service_name(platform),
@@ -340,7 +369,11 @@ impl EarningsApp {
                 continue;
             }
             if let Some(conv) = self.exchange.to_display(bal, &cur, &disp) {
-                total += conv;
+                *(if counts {
+                    &mut total
+                } else {
+                    &mut not_in_total
+                }) += conv;
                 priced += 1;
                 continue;
             }
@@ -349,7 +382,7 @@ impl EarningsApp {
         }
         summary.total = total;
         summary.total_known = priced > 0 || unpriced == 0;
-        self.add_lifetime(&mut summary);
+        self.add_lifetime(&mut summary, not_in_total);
 
         // E15: today, month and the 30-day chart from desktop-periods.
         let rows: Vec<(Stream, Reading)> = closes
@@ -385,6 +418,7 @@ impl EarningsApp {
             };
             // A balance that no reader can refresh, or that may be of an earlier login.
             let current = crate::legacy_messages::has_reader(&rec.platform)
+                && !self.discontinued(&rec.platform)
                 && self.signed_in(&rec.platform).owner(&rec.account_id) == Owner::Current;
             if !current && rec.error.is_empty() {
                 se.as_of = rec.created_at.clone();

@@ -67,8 +67,8 @@ pub use settings::{
     validate_new_server_url, validate_server_url,
 };
 pub use state::{
-    AppState, DeploymentRecord, EarningsRecord, EarningsSummary, PendingDeviceLink, ReminderItem,
-    RemindersView, RouteState,
+    AppState, DeploymentRecord, EarningsRecord, EarningsSummary, NotOffered, PendingDeviceLink,
+    ReminderItem, RemindersView, RouteState,
 };
 pub use traits::{
     BoundContainerSession, BoxFuture, CatalogProvider, ContainerDetails, ContainerError,

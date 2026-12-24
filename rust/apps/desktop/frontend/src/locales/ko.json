@@ -2910,5 +2910,12 @@
   "go.app.link.failed": "브라우저가 열리지 않았습니다. 다시 시도하거나 이 주소를 직접 여십시오: {url}",
   "go.app.link.noServer": "저장된 서버 주소가 없어 아무것도 열지 않았습니다.",
   "go.app.link.server": "저장된 서버 주소를 열지 않았습니다. 주소는 http 또는 https로 시작해야 하며 사용자 이름이나 비밀번호가 없어야 합니다.",
-  "go.app.link.refused": "이 링크는 사용할 수 없어 열지 않았습니다."
+  "go.app.link.refused": "이 링크는 사용할 수 없어 열지 않았습니다.",
+  "app.attn.discontinued_why": "{name}에서 이 서비스를 종료하여 더 이상 수익이 발생하지 않으며 CashPilotClub도 잔액 확인을 중단했습니다. 이전 수익 기록은 CashPilotClub에 그대로 남습니다. 직접 제거하기 전까지 CashPilotClub은 컨테이너를 건드리지 않습니다.",
+  "app.attn.discontinued_why_balance": "{name}에서 이 서비스를 종료하여 더 이상 수익이 발생하지 않으며 CashPilotClub도 잔액 확인을 중단했습니다. 마지막으로 기록된 잔액({amount})과 수익 기록은 CashPilotClub에 그대로 남습니다. 직접 제거하기 전까지 CashPilotClub은 컨테이너를 건드리지 않습니다.",
+  "app.attn.tag.discontinued": "서비스 종료",
+  "app.row.discontinued": "서비스 종료",
+  "app.row.discontinued_title": "이 서비스는 종료되어 더 이상 수익이 발생하지 않습니다. 원할 때 제거하세요. 이전 수익 기록은 유지됩니다.",
+  "services.lastKnown": "마지막 확인, {date}",
+  "services.noneKnown": "알려진 잔액이 없습니다."
 }

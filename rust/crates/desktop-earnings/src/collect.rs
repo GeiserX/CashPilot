@@ -438,6 +438,9 @@ impl EarningsApp {
         creds: &BTreeMap<String, String>,
         cancel: CancellationToken,
     ) -> Result<store::StoredEarnings, CollectError> {
+        if self.discontinued(slug) {
+            return Err(CollectError::Other(self.discontinued_message(slug)));
+        }
         let (hash, pool) = fields::pool_address_hash(slug, Some(creds));
         let (mut record, withdrawable_only) =
             self.collect_record(slug, creds, cancel.clone()).await;
@@ -508,6 +511,21 @@ impl EarningsApp {
         }
     }
 
+    /// Whether the provider ended the service. Nobody asks it for a balance then.
+    pub fn discontinued(&self, slug: &str) -> bool {
+        self.catalog.get(slug).is_some_and(|s| s.discontinued())
+    }
+
+    fn discontinued_message(&self, slug: &str) -> String {
+        let name = self.service_name(slug);
+        self.t("app.attn.discontinued_why", &[("name", &name)])
+    }
+
+    /// Whether a balance of `slug` can be read: a reader exists and the service does too.
+    pub fn collects(&self, slug: &str) -> bool {
+        self.collectors.supports(slug) && !self.discontinued(slug)
+    }
+
     /// Explain the missing reader based on whether the service needs an account.
     pub fn no_reader_message(&self, slug: &str) -> String {
         let (name, account) = match self.catalog.get(slug) {
@@ -529,6 +547,9 @@ impl EarningsApp {
         self.app.ready()?;
         if self.joined() {
             return Err(ERR_JOINED_NO_COLLECT.to_owned());
+        }
+        if self.discontinued(slug) {
+            return Err(self.discontinued_message(slug));
         }
         if !self.collectors.supports(slug) {
             return Err(self.no_reader_message(slug));
@@ -557,7 +578,7 @@ impl EarningsApp {
 
     /// Go `collectOne` (`app.go:2200-2218`).
     async fn collect_one(&self, slug: &str, cancel: CancellationToken) {
-        if self.joined() {
+        if self.joined() || self.discontinued(slug) {
             return;
         }
         let creds = match self.app.get_credentials(slug) {
@@ -669,7 +690,7 @@ impl EarningsApp {
                 .into_iter()
                 .chain(self.credential_slugs())
             {
-                if seen.contains(&slug) || !self.collectors.supports(&slug) {
+                if seen.contains(&slug) || !self.collects(&slug) {
                     continue;
                 }
                 seen.insert(slug.clone());

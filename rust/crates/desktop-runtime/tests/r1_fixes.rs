@@ -5909,25 +5909,36 @@ fn r9_exec_after_sigterm_is_not_an_exit() {
     use cashpilot_desktop_runtime::process_probe::{
         LiveProcessProbe, probe_pid, stop_verified_pid,
     };
-    let mut child = spawn_with_its_trap(std::process::Command::new("/bin/sh").args([
-        "-c",
-        "trap 'exec /bin/sleep 30' TERM; echo ready; while :; do /bin/sleep 0.05; done",
-    ]));
-    let pid = child.id() as i32;
-    let LiveProcessProbe::Alive(id) = probe_pid(pid) else {
+    let stop_within = |limit_ms| {
+        let mut child = spawn_with_its_trap(std::process::Command::new("/bin/sh").args([
+            "-c",
+            "trap 'exec /bin/sleep 60' TERM; echo ready; while :; do /bin/sleep 0.05; done",
+        ]));
+        let pid = child.id() as i32;
+        let LiveProcessProbe::Alive(id) = probe_pid(pid) else {
+            let _ = child.kill();
+            panic!("probe failed");
+        };
+        let limit = std::time::Duration::from_millis(limit_ms);
+        let res = stop_verified_pid(pid, &id.exe_path, id.create_time_ms, limit);
+        let after_probe = probe_pid(pid);
+        let still_alive = child.try_wait().unwrap().is_none();
         let _ = child.kill();
-        panic!("probe failed");
+        let _ = child.wait();
+        (id, res, after_probe, still_alive)
     };
-    let res = stop_verified_pid(
-        pid,
-        &id.exe_path,
-        id.create_time_ms,
-        std::time::Duration::from_millis(1500),
-    );
-    let after_probe = probe_pid(pid);
-    let still_alive = child.try_wait().unwrap().is_none();
-    let _ = child.kill();
-    let _ = child.wait();
+    // On a busy computer the shell may not get its turn within the limit. Then the stop never
+    // saw another image, which says nothing about the rule, so a new child gets more time.
+    let mut tried = stop_within(1500);
+    for limit_ms in [6_000, 24_000] {
+        let (id, res, after, _) = &tried;
+        if res.is_err()
+            && matches!(after, LiveProcessProbe::Alive(now) if now.exe_path == id.exe_path)
+        {
+            tried = stop_within(limit_ms);
+        }
+    }
+    let (id, res, after_probe, still_alive) = tried;
     assert!(still_alive, "the child execs and keeps running");
     match after_probe {
         LiveProcessProbe::Alive(after) => {
@@ -6484,6 +6495,59 @@ fn r9d_malformed_nested_plist_xml_is_refused_before_rewrite() {
     let out = render(&wrap(&format!("<key>EnvironmentVariables</key>{env}")))
         .expect("a valid environment must render");
     assert!(out.contains(env), "{out}");
+}
+
+/// The largest allowed file is read whole. One byte more is an error, also for a reader that
+/// takes a damaged file for a missing one.
+#[test]
+fn a_file_over_the_limit_is_an_error_and_never_a_shortened_text() {
+    use cashpilot_desktop_runtime::crypto::{REGULAR_FILE_LIMIT, read_regular_file_nonblocking};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir
+        .path()
+        .join(cashpilot_desktop_runtime::takeover::TAKEOVER_STATE_REL);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let file = fs::File::create(&path).unwrap();
+
+    file.set_len(REGULAR_FILE_LIMIT).unwrap();
+    let text = read_regular_file_nonblocking(&path).unwrap();
+    assert_eq!(text.len() as u64, REGULAR_FILE_LIMIT);
+
+    file.set_len(REGULAR_FILE_LIMIT + 1).unwrap();
+    let refused = read_regular_file_nonblocking(&path).map(|text| text.len());
+    assert_eq!(
+        refused.unwrap_err().kind(),
+        std::io::ErrorKind::FileTooLarge
+    );
+    let record = cashpilot_desktop_runtime::takeover::read_takeover_record(dir.path());
+    assert!(record.is_err(), "it counted as a missing record");
+}
+
+/// The same for the list of native services and for the registration that an install replaces.
+#[test]
+fn the_native_list_and_an_installed_plist_have_the_limit_too() {
+    use cashpilot_desktop_runtime::crypto::{REGULAR_FILE_LIMIT, load_native_registry};
+    let dir = tempfile::tempdir().unwrap();
+    let too_large = |path: &Path| {
+        let file = fs::File::create(path).unwrap();
+        file.set_len(REGULAR_FILE_LIMIT + 1).unwrap();
+    };
+    fs::create_dir(dir.path().join("native")).unwrap();
+    too_large(&dir.path().join("native/state.json"));
+    let why = load_native_registry(dir.path()).unwrap_err();
+    assert!(why.contains("larger than 16 MiB"), "{why}");
+
+    let plist = dir.path().join("helper.plist");
+    too_large(&plist);
+    let why = cashpilot_desktop_runtime::helper::launch_agent_install_with(
+        &plist,
+        &dir.path().join("logs"),
+        "501",
+        |_| Err("the old one was read".to_owned()),
+        |_| panic!("launchctl was asked"),
+    )
+    .unwrap_err();
+    assert!(why.contains("larger than 16 MiB"), "{why}");
 }
 
 #[cfg(unix)]

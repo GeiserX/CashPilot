@@ -16,6 +16,7 @@ import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in 
 import { accountLink, type UseSnapshot, useStateOf } from "./domain.js";
 import { ht, t } from "./i18n.js";
 import { notReady, notReadyLine } from "./not_ready.js";
+import { discontinuedSlugs, lastKnownBalance, serviceName } from "./not_offered.js";
 import { dockerBlocked, dockerBlockedNote, runtimeAttention, runtimeState, type RuntimeInput } from "./runtime_state.js";
 
 export interface AttentionInput {
@@ -23,7 +24,11 @@ export interface AttentionInput {
   services: { slug: string; name: string; supportUrl?: string; referral?: Service["referral"] }[];
   deployments: { slug: string; name: string; status: string; runtime?: string }[];
   copies?: Record<string, ServiceCopy[]> | null;
-  earnings: { platform: string; error?: string; errorKind?: string }[];
+  /** The services here that the catalog does not offer any more (AppState.notOffered). */
+  notOffered?: AppState["notOffered"];
+  /** Why this version cannot remove a service, or "". */
+  noRemove?: string;
+  earnings: { platform: string; error?: string; errorKind?: string; balance?: number; currency?: string; createdAt?: string }[];
   outdated?: string[] | null;
   health?: Record<string, HealthScore> | null;
   /** Per slug, how its container differs from what a redeploy would build. */
@@ -75,7 +80,7 @@ function gatedNote(slugs: string[], nameOf: (slug: string) => string): string {
 
 export function attentionItems(input: AttentionInput): AttentionItem[] {
   const items: AttentionItem[] = [];
-  const nameOf = (slug: string) => input.services.find((s) => s.slug === slug)?.name || slug;
+  const nameOf = (slug: string) => serviceName(input, slug);
   const known = (slug: string) => input.services.some((s) => s.slug === slug);
   // Start, Redeploy and Turn on isolation run containers: they wait for Docker.
   const blocked = dockerBlocked(input.runtime);
@@ -87,6 +92,28 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
   const runtime = runtimeAttention(input.runtime, input.deployments.some((dep) => dep.runtime && dep.runtime !== "native"));
   if (runtime) items.push(runtime);
 
+  // The stored status is no news about a container that nobody can look at.
+  const unseen = runtimeState(input.runtime).kind === "not-available";
+
+  // A provider that ended the service is the one cause of all that is wrong with it. One
+  // card says so, and no other row about the service stands beside it. Nothing is removed
+  // without the click, and there is no button while this version cannot remove.
+  const ended = discontinuedSlugs(input);
+  for (const slug of new Set(input.deployments.map((dep) => dep.slug).filter((slug) => ended.has(slug)))) {
+    const name = nameOf(slug);
+    const amount = lastKnownBalance(input.earnings.find((record) => record.platform === slug));
+    const native = input.deployments.some((dep) => dep.slug === slug && dep.runtime === "native");
+    const canRemove = !unseen && !input.noRemove;
+    items.push({
+      level: "fail",
+      tag: t("app.attn.tag.discontinued"),
+      what: name,
+      why: amount ? ht("app.attn.discontinued_why_balance", { name, amount }) : `${ht("app.attn.discontinued_why", { name })} ${ht("services.noneKnown")}`,
+      actions: canRemove ? `<button class="btn danger btn-sm" data-row-action="remove" data-slug="${escapeHtml(slug)}"${native ? "" : blockedAttr}>${ht("services.action.remove")}</button>` : "",
+      blocked: canRemove && !native ? blockedNote || undefined : undefined,
+    });
+  }
+
   // A provider that disabled the account is ONE cause for the stopped container, its
   // copies, its crashes and the missing balance. Each of those rows would point at a
   // fix that cannot work (Start, Fix credentials), so the service gets one card that
@@ -95,7 +122,10 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
     Object.values(input.producerStates || {})
       .filter((r) => r && r.state === "account_disabled")
       .map((r) => r.slug)
+      .filter((slug) => !ended.has(slug))
   );
+  // Their own card says it all.
+  const told = new Set([...disabled, ...ended]);
   for (const slug of disabled) {
     const svc = input.services.find((s) => s.slug === slug);
     const name = nameOf(slug);
@@ -117,10 +147,17 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
   // A fence-gated earner (Mysterium) has no Docker restart policy: CashPilot starts
   // it itself, only behind a confirmed fence. Down and waiting for that, it is not a
   // container to start by hand.
-  const fence = input.isolation;
+  // A service that ended is not named beside the ones that can move behind the fence.
+  const others = (slugs?: string[] | null) => (slugs || []).filter((slug) => !ended.has(slug));
+  const fence = input.isolation && {
+    ...input.isolation,
+    waiting: others(input.isolation.waiting),
+    outside: others(input.isolation.outside),
+    outsideStopped: others(input.isolation.outsideStopped),
+  };
   const waiting = new Set(fence?.waiting || []);
   const down = (slug: string, name: string, status: string, copy: number, native = false) => {
-    if (disabled.has(slug)) return;
+    if (told.has(slug)) return;
     const st = containerState(status);
     if (st === "ok") return;
     if (waiting.has(slug)) {
@@ -160,7 +197,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
   // second card for the same loop; the loop shows whatever the crash count is.
   const looping = new Map(
     Object.values(input.producerStates || {})
-      .filter((r) => r && r.looping && !disabled.has(r.slug))
+      .filter((r) => r && r.looping && !told.has(r.slug))
       .map((r) => [r.slug, r] as const)
   );
   for (const [slug, report] of looping) {
@@ -173,8 +210,6 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
     });
   }
 
-  // The stored status is no news about a container that nobody can look at.
-  const unseen = runtimeState(input.runtime).kind === "not-available";
   for (const dep of input.deployments) {
     if (!unseen && !looping.has(dep.slug)) down(dep.slug, dep.name, dep.status, 1, dep.runtime === "native");
   }
@@ -184,13 +219,13 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
 
   for (const dep of input.deployments) {
     const crashes = input.health?.[dep.slug]?.crashes ?? 0;
-    if (crashes >= 3 && !disabled.has(dep.slug) && !looping.has(dep.slug)) {
+    if (crashes >= 3 && !told.has(dep.slug) && !looping.has(dep.slug)) {
       items.push({ level: "warn", tag: t("attention.tag.unstable"), what: nameOf(dep.slug), why: ht("attention.crashes", { n: crashes }), actions: "" });
     }
   }
 
   for (const record of input.earnings) {
-    if (!record.error || disabled.has(record.platform)) continue;
+    if (!record.error || told.has(record.platform)) continue;
     const retry = hasBalanceReader(record.platform, input.balanceReaders)
       ? `<button class="btn btn-ghost btn-sm" data-row-action="collect" data-slug="${escapeHtml(record.platform)}">${ht("attention.retry")}</button>`
       : "";
@@ -225,7 +260,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
   // A container made before a catalog fix: it runs, and so looks healthy, without
   // what the catalog now gives it. Bitping ran three months without NET_RAW this way.
   for (const [slug, found] of Object.entries(input.drift || {})) {
-    if (!found || !found.length) continue;
+    if (!found || !found.length || ended.has(slug)) continue;
     const s = escapeHtml(slug);
     const status = input.driftDeploys?.[slug];
     items.push({
@@ -289,6 +324,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
   }
 
   for (const slug of input.outdated || []) {
+    if (ended.has(slug)) continue;
     items.push({
       level: "warn",
       tag: t("attention.tag.outdated"),

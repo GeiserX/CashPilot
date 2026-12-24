@@ -2910,5 +2910,12 @@
   "go.app.link.failed": "浏览器未打开。请重试，或自行打开此地址：{url}",
   "go.app.link.noServer": "未保存服务器地址，因此未打开任何内容。",
   "go.app.link.server": "未打开已保存的服务器地址。该地址必须以 http 或 https 开头，并且不能包含用户名或密码。",
-  "go.app.link.refused": "此链接不可用，因此未打开。"
+  "go.app.link.refused": "此链接不可用，因此未打开。",
+  "app.attn.discontinued_why": "{name} 已停止此服务，不再产生收益，CashPilotClub 也已停止检查其余额。你过去的收益记录仍保留在 CashPilotClub 中。在你手动移除前，CashPilotClub 不会改动你的容器。",
+  "app.attn.discontinued_why_balance": "{name} 已停止此服务，不再产生收益，CashPilotClub 也已停止检查其余额。你最后记录的余额（{amount}）和收益记录仍保留在 CashPilotClub 中。在你手动移除前，CashPilotClub 不会改动你的容器。",
+  "app.attn.tag.discontinued": "已停运",
+  "app.row.discontinued": "已停运",
+  "app.row.discontinued_title": "此服务已停止运营，不再产生收益。准备好后可将其移除；过往收益记录会保留。",
+  "services.lastKnown": "最后已知，{date}",
+  "services.noneKnown": "没有已知余额。"
 }

@@ -2910,5 +2910,12 @@
   "go.app.link.failed": "Le navigateur ne s'est pas ouvert. Réessayez ou ouvrez vous-même cette adresse : {url}",
   "go.app.link.noServer": "Aucune adresse de serveur n'est enregistrée, rien n'a donc été ouvert.",
   "go.app.link.server": "L'adresse de serveur enregistrée n'a pas été ouverte. Elle doit commencer par http ou https et ne contenir ni nom d'utilisateur ni mot de passe.",
-  "go.app.link.refused": "Ce lien n'est pas disponible, il n'a donc pas été ouvert."
+  "go.app.link.refused": "Ce lien n'est pas disponible, il n'a donc pas été ouvert.",
+  "app.attn.discontinued_why": "{name} a arrêté ce service : il ne rapporte plus rien et CashPilotClub a cessé de vérifier son solde. Votre historique de gains reste dans CashPilotClub. CashPilotClub laisse vos conteneurs en place jusqu'à ce que vous les supprimiez.",
+  "app.attn.discontinued_why_balance": "{name} a arrêté ce service : il ne rapporte plus rien et CashPilotClub a cessé de vérifier son solde. Votre dernier solde enregistré ({amount}) et votre historique de gains restent dans CashPilotClub. CashPilotClub laisse vos conteneurs en place jusqu'à ce que vous les supprimiez.",
+  "app.attn.tag.discontinued": "Arrêté",
+  "app.row.discontinued": "Arrêté",
+  "app.row.discontinued_title": "Ce service a été arrêté et ne rapporte plus rien. Supprimez-le quand vous le souhaitez ; l'historique des gains est conservé.",
+  "services.lastKnown": "dernier connu, {date}",
+  "services.noneKnown": "Aucun solde n'est connu."
 }

@@ -231,3 +231,60 @@ fn the_record_has_the_fields_of_the_screens() {
         "not sent: {not_sent:?}, not known: {unknown:?}"
     );
 }
+
+/// A service that is here and that nobody can set up any more: its name and its status, and
+/// nothing that leads to the provider.
+#[test]
+fn a_service_that_is_not_on_offer_is_named_and_never_offered() {
+    let made_up = b"name: Made Up\nslug: made-up\ncategory: bandwidth\nstatus: dead\n\
+        website: https://made-up.example\ndescription: A test\n\
+        referral:\n  signup_url: https://made-up.example/join\n  code: example-code\n\
+        docker:\n  image: example/made-up:1\n";
+    let real = cashpilot_bundled_assets::service_entries().map(|(p, b)| (PathBuf::from(p), b));
+    let one = (PathBuf::from("bandwidth/made-up.yml"), &made_up[..]);
+    let shipped = Shipped::from_entries(real.chain([one]), cashpilot_bundled_assets::ratings_yml());
+    assert_eq!(shipped.skipped(), []);
+
+    let here = [
+        "made-up",
+        "iproyal",
+        "peer2profit",
+        "honeygain",
+        "custom-x",
+        "iproyal",
+    ];
+    let sent = serde_json::to_value(shipped.not_offered(here.into_iter())).unwrap();
+    let mut sent = sent.as_array().unwrap().clone();
+    sent.sort_by_key(|s| text(&s["slug"]).to_owned());
+    let name = |slug: &str| {
+        let catalog = shipped.catalog();
+        let service = catalog.services().iter().find(|s| s.slug() == slug);
+        service.unwrap().data()["name"].clone()
+    };
+    let expected = ["iproyal", "made-up", "peer2profit"]
+        .map(|slug| serde_json::json!({"slug": slug, "name": name(slug), "status": "dead", "discontinued": true}));
+    assert_eq!(sent, expected);
+    assert_eq!(shipped.not_offered(std::iter::empty()), []);
+    // One that is broken or left out is not on offer either, and its provider did not end it.
+    for service in shipped.catalog().services().iter().filter(|s| !s.visible()) {
+        let sent = shipped.not_offered([service.slug()].into_iter());
+        assert_eq!(sent.len(), 1, "{}", service.slug());
+        assert_eq!(sent[0].discontinued, service.status() == "dead");
+    }
+
+    let dead = shipped.discontinued();
+    assert!(dead.contains("made-up") && dead.contains("peer2profit"));
+    for service in shipped.catalog().services() {
+        assert_eq!(dead.contains(service.slug()), service.status() == "dead");
+    }
+    for locale in LOCALES {
+        let offered = shipped.services(locale);
+        assert!(offered.iter().all(|s| !dead.contains(text(&s["slug"]))));
+    }
+    assert!(
+        !shipped
+            .links()
+            .iter()
+            .any(|l| l.contains("made-up.example"))
+    );
+}

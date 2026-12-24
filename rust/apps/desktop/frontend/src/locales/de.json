@@ -2910,5 +2910,12 @@
   "go.app.link.failed": "Der Browser wurde nicht geöffnet. Versuche es noch einmal oder öffne diese Adresse selbst: {url}",
   "go.app.link.noServer": "Es ist keine Serveradresse gespeichert, deshalb wurde nichts geöffnet.",
   "go.app.link.server": "Die gespeicherte Serveradresse wurde nicht geöffnet. Sie muss mit http oder https beginnen und darf weder Benutzernamen noch Passwort enthalten.",
-  "go.app.link.refused": "Dieser Link ist nicht verfügbar und wurde deshalb nicht geöffnet."
+  "go.app.link.refused": "Dieser Link ist nicht verfügbar und wurde deshalb nicht geöffnet.",
+  "app.attn.discontinued_why": "{name} hat diesen Dienst eingestellt, daher verdient er nichts mehr und CashPilotClub prüft den Kontostand nicht weiter. Dein bisheriger Einnahmenverlauf bleibt in CashPilotClub erhalten. CashPilotClub belässt deine Container, bis du sie entfernst.",
+  "app.attn.discontinued_why_balance": "{name} hat diesen Dienst eingestellt, daher verdient er nichts mehr und CashPilotClub prüft den Kontostand nicht weiter. Dein zuletzt erfasster Kontostand ({amount}) und der Einnahmenverlauf bleiben in CashPilotClub erhalten. CashPilotClub belässt deine Container, bis du sie entfernst.",
+  "app.attn.tag.discontinued": "Eingestellt",
+  "app.row.discontinued": "Eingestellt",
+  "app.row.discontinued_title": "Dieser Dienst wurde eingestellt und verdient nichts mehr. Entferne ihn, wenn du bereit bist; der Einnahmenverlauf bleibt erhalten.",
+  "services.lastKnown": "zuletzt bekannt, {date}",
+  "services.noneKnown": "Es ist kein Kontostand bekannt."
 }

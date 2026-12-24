@@ -12,7 +12,7 @@
 //
 // Pure: takes plain state, returns HTML.
 
-import type { Deployment, HealthScore, ProducerReport, Service, ServiceCopy, ServiceEarning } from "../wails";
+import type { AppState, Deployment, EarningsRecord, HealthScore, ProducerReport, Service, ServiceCopy, ServiceEarning } from "../wails";
 import { escapeHtml, formatBalance } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht, t } from "./i18n.js";
 import { renderHealthBadge, renderLoopBadge, renderProducerBadge } from "./health.js";
@@ -21,6 +21,7 @@ import { copyRows, firstCopyLabel } from "./instances.js";
 import { renderMystNodes } from "./myst.js";
 import { hasBalanceReader, rowButton } from "./actions.js";
 import { containerState } from "./attention.js";
+import { discontinuedSlugs, lastKnownDate, serviceName } from "./not_offered.js";
 import { customBadge } from "./custom.js";
 import { outdatedBadge } from "./catalog.js";
 import { walletDetail } from "./wallet.js";
@@ -31,7 +32,7 @@ export const SERVICE_COLUMNS = 8;
 export interface ServicesTableInput {
   services: Service[];
   deployments: Deployment[];
-  earnings: { platform: string; balance: number; currency: string; error?: string }[];
+  earnings: EarningsRecord[];
   breakdown?: ServiceEarning[] | null;
   health?: Record<string, HealthScore> | null;
   serviceDetails?: Record<string, string> | null;
@@ -48,8 +49,12 @@ export interface ServicesTableInput {
    * Collect, which the backend would refuse. No list keeps every Collect.
    */
   balanceReaders?: string[] | null;
+  /** The services here that the catalog does not offer any more (AppState.notOffered). */
+  notOffered?: AppState["notOffered"];
   /** Why this version cannot show a log, or "". */
   noLogs?: string;
+  /** Why this version cannot remove a service, or "". */
+  noRemove?: string;
 }
 
 /** Status as a square and a word, the web console's form. */
@@ -90,6 +95,18 @@ export function balanceCell(
   return `<span class="muted">&mdash;</span>`;
 }
 
+/** The badge of a service that its provider ended. */
+function discontinuedBadge(): string {
+  return `<span class="badge tone-fail" data-discontinued title="${ht("app.row.discontinued_title")}">${ht("app.row.discontinued")}</span>`;
+}
+
+/** The balance of a service that ended: the last good reading with its day, never a current one. */
+function lastKnownCell(item: ServiceEarning | undefined, record: EarningsRecord | undefined, displayCurrency: string): string {
+  const date = lastKnownDate(record);
+  if (!date) return `<span class="muted">&mdash;</span><div class="cell-sub">${ht("services.noneKnown")}</div>`;
+  return `${balanceCell(item, record, displayCurrency)}<div class="cell-sub">${ht("services.lastKnown", { date })}</div>`;
+}
+
 /** How far the balance is to the cash-out minimum, or a dash when that cannot be said. */
 export function payoutCell(item: ServiceEarning | undefined): string {
   const cashout = item?.cashout;
@@ -125,7 +142,11 @@ export function renderServicesTable(input: ServicesTableInput): string {
   // Nobody can look at the containers: the stored status and figures are the last ones
   // that somebody saw, and no action may run on them.
   const unseen = input.runtime !== undefined && runtimeState(input.runtime).kind === "not-available";
-  const nameOf = (slug: string) => services.find((svc) => svc.slug === slug)?.name || itemBy.get(slug)?.name || slug;
+  const nameOf = (slug: string) => {
+    const name = serviceName(input, slug);
+    return name === slug ? itemBy.get(slug)?.name || slug : name;
+  };
+  const ended = discontinuedSlugs(input);
 
   const rows = deployments.map((deployment) => {
     const slug = deployment.slug;
@@ -136,17 +157,19 @@ export function renderServicesTable(input: ServicesTableInput): string {
     const dash = `<span class="muted">&mdash;</span>`;
     const off = unseen ? blocked : "";
     const running = deployment.status === "running";
-    // The provider refuses the client: starting it again cannot help.
-    const disabledAccount = input.producerStates?.[slug]?.state === "account_disabled";
+    // The provider ended the service or refuses the client: starting it again cannot help.
+    const over = ended.has(slug);
+    const noStart = over || input.producerStates?.[slug]?.state === "account_disabled";
     // A confirmed loop replaces the health pill, which counts none of its restarts.
     const loop = input.producerStates?.[slug];
     const nodeDetail = slug === "mysterium" ? renderMystNodes(input.serviceDetails?.["mysterium"]) : walletDetail(service, deployment);
     const tags = [
-      unseen ? "" : renderProducerBadge(input.producerStates?.[slug], deployment.status),
+      over ? discontinuedBadge() : "",
+      unseen || over ? "" : renderProducerBadge(input.producerStates?.[slug], deployment.status),
       customBadge(service),
       customImageBadge(deployment.customImage),
-      outdatedSet.has(slug) ? outdatedBadge(service) : "",
-      input.drift?.[slug]?.length ? `<span class="badge warn" title="${ht("services.drift.title", { diffs: input.drift[slug].join("; ") })}">${ht("services.drift.badge")}</span>` : "",
+      outdatedSet.has(slug) && !over ? outdatedBadge(service) : "",
+      input.drift?.[slug]?.length && !over ? `<span class="badge warn" title="${ht("services.drift.title", { diffs: input.drift[slug].join("; ") })}">${ht("services.drift.badge")}</span>` : "",
     ].filter(Boolean).join(" ");
     const instances = copies && copies.length ? ` <span class="badge-instances">${copies.length + 1}x</span>` : "";
     return `
@@ -157,36 +180,37 @@ export function renderServicesTable(input: ServicesTableInput): string {
         </td>
         <td>${statusCell(unseen ? t("runtime_state.attention.tag.unknown") : deployment.status, instances)}${tags ? `<div class="cell-tags">${tags}</div>` : ""}</td>
         <td class="c-num">${loop?.looping ? renderLoopBadge(loop) : renderHealthBadge(input.health?.[slug]) || `<span class="muted">&mdash;</span>`}</td>
-        <td class="c-num c-bal">${custom ? `<span class="muted" title="${ht("services.custom.title")}">&mdash;</span><div class="cell-sub">${ht("services.custom.noCollector")}</div>` : balanceCell(itemBy.get(slug), recordBy.get(slug), displayCurrency, service?.collector?.accrual === "pool")}</td>
+        <td class="c-num c-bal">${custom ? `<span class="muted" title="${ht("services.custom.title")}">&mdash;</span><div class="cell-sub">${ht("services.custom.noCollector")}</div>` : over ? lastKnownCell(itemBy.get(slug), recordBy.get(slug), displayCurrency) : balanceCell(itemBy.get(slug), recordBy.get(slug), displayCurrency, service?.collector?.accrual === "pool")}</td>
         <td class="c-num">${unseen ? dash : `${deployment.cpuPercent.toFixed(1)}%`}</td>
         <td class="c-num">${unseen ? dash : `${deployment.memoryMb.toFixed(0)} MB`}</td>
         <td class="c-pay">${payoutCell(itemBy.get(slug))}</td>
         <td class="c-act">
           <div class="action-btns">
-            ${custom || !hasBalanceReader(slug, input.balanceReaders) ? "" : rowButton("collect", slug, t("services.action.collect"))}
+            ${custom || over || !hasBalanceReader(slug, input.balanceReaders) ? "" : rowButton("collect", slug, t("services.action.collect"))}
             ${rowButton("logs", slug, t("services.action.logs"), 1, input.noLogs)}
             ${unseen ? rowButton("start", slug, t("services.action.start"), 1, off) + rowButton("stop", slug, t("services.action.stop"), 1, off)
-              : running ? rowButton("stop", slug, t("services.action.stop")) : disabledAccount ? "" : rowButton("start", slug, t("services.action.start"), 1, deployment.runtime === "native" ? "" : blocked)}
-            ${rowButton("remove", slug, t("services.action.remove"), 1, off)}
+              : running ? rowButton("stop", slug, t("services.action.stop")) : noStart ? "" : rowButton("start", slug, t("services.action.start"), 1, deployment.runtime === "native" ? "" : blocked)}
+            ${rowButton("remove", slug, t("services.action.remove"), 1, off || input.noRemove)}
           </div>
         </td>
       </tr>
-      ${copyRows(name, copies, disabledAccount, blocked)}
+      ${copyRows(name, copies, noStart, blocked)}
       ${nodeDetail ? `<tr class="detail-row"><td colspan="${SERVICE_COLUMNS}">${nodeDetail}</td></tr>` : ""}
     `;
   });
 
   for (const slug of elsewhere) {
+    const over = ended.has(slug);
     rows.push(`
       <tr class="breakdown-row">
         <td class="c-name"><span class="svc-name">${escapeHtml(nameOf(slug))}</span><div class="cell-sub">${ht("services.elsewhere.sub")}</div></td>
-        <td><span class="badge badge-external"><span class="status-dot external"></span>${ht("services.elsewhere.badge")}</span></td>
+        <td><span class="badge badge-external"><span class="status-dot external"></span>${ht("services.elsewhere.badge")}</span>${over ? `<div class="cell-tags">${discontinuedBadge()}</div>` : ""}</td>
         <td class="c-num"><span class="muted">&mdash;</span></td>
-        <td class="c-num c-bal">${balanceCell(itemBy.get(slug), recordBy.get(slug), displayCurrency, services.find((svc) => svc.slug === slug)?.collector?.accrual === "pool")}</td>
+        <td class="c-num c-bal">${over ? lastKnownCell(itemBy.get(slug), recordBy.get(slug), displayCurrency) : balanceCell(itemBy.get(slug), recordBy.get(slug), displayCurrency, services.find((svc) => svc.slug === slug)?.collector?.accrual === "pool")}</td>
         <td class="c-num"><span class="muted">&mdash;</span></td>
         <td class="c-num"><span class="muted">&mdash;</span></td>
         <td class="c-pay">${payoutCell(itemBy.get(slug))}</td>
-        <td class="c-act"><div class="action-btns">${hasBalanceReader(slug, input.balanceReaders) ? rowButton("collect", slug, t("services.action.collect")) : ""}</div></td>
+        <td class="c-act"><div class="action-btns">${!over && hasBalanceReader(slug, input.balanceReaders) ? rowButton("collect", slug, t("services.action.collect")) : ""}</div></td>
       </tr>
     `);
   }

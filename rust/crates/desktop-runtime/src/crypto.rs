@@ -290,10 +290,14 @@ impl fmt::Debug for NativeRegistryEntry {
     }
 }
 
+/// The largest file [`read_regular_file_nonblocking`] reads: far more than any of the settings,
+/// records and service definitions it is asked for.
+pub const REGULAR_FILE_LIMIT: u64 = 16 << 20;
+
 /// Read a file as text, refusing anything but a regular file. On Unix the open does
-/// not wait for a writer, so a FIFO planted in its place fails at once.
+/// not wait for a writer, so a FIFO planted in its place fails at once. A file over
+/// [`REGULAR_FILE_LIMIT`] is an error (`FileTooLarge`), never a shortened text.
 pub fn read_regular_file_nonblocking(path: &Path) -> std::io::Result<String> {
-    use std::io::Read;
     let mut opts = fs::OpenOptions::new();
     opts.read(true);
     #[cfg(unix)]
@@ -301,16 +305,33 @@ pub fn read_regular_file_nonblocking(path: &Path) -> std::io::Result<String> {
         use std::os::unix::fs::OpenOptionsExt;
         opts.custom_flags(libc::O_NONBLOCK);
     }
-    let mut file = opts.open(path)?;
+    read_regular_file(opts.open(path)?)
+}
+
+/// The text of an open file, by the rules of [`read_regular_file_nonblocking`].
+fn read_regular_file(file: fs::File) -> std::io::Result<String> {
+    use std::io::Read;
     if !file.metadata()?.is_file() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "not a regular file",
         ));
     }
-    let mut text = String::new();
-    file.read_to_string(&mut text)?;
-    Ok(text)
+    // Counted while it is read, because a file can grow after its size was asked for.
+    let mut bytes = Vec::new();
+    file.take(REGULAR_FILE_LIMIT + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > REGULAR_FILE_LIMIT {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::FileTooLarge,
+            format!("larger than {} MiB", REGULAR_FILE_LIMIT >> 20),
+        ));
+    }
+    String::from_utf8(bytes).map_err(|_| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "stream did not contain valid UTF-8",
+        )
+    })
 }
 
 /// Open a lock file for advisory locking without blocking on Unix non-regular files
@@ -352,7 +373,6 @@ pub fn load_native_registry(app_dir: &Path) -> Result<Option<NativeRegistry>, St
 #[allow(unsafe_code)]
 pub(crate) fn read_native_state_no_follow(app_dir: &Path) -> std::io::Result<Option<String>> {
     use std::ffi::CString;
-    use std::io::Read;
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::io::FromRawFd;
 
@@ -390,16 +410,8 @@ pub(crate) fn read_native_state_no_follow(app_dir: &Path) -> std::io::Result<Opt
         }
         return Err(err);
     }
-    let mut file = unsafe { fs::File::from_raw_fd(file_fd) };
-    if !file.metadata()?.is_file() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "not a regular file",
-        ));
-    }
-    let mut text = String::new();
-    file.read_to_string(&mut text)?;
-    Ok(Some(text))
+    let file = unsafe { fs::File::from_raw_fd(file_fd) };
+    read_regular_file(file).map(Some)
 }
 
 #[cfg(not(unix))]

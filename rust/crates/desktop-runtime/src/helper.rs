@@ -578,7 +578,7 @@ pub fn launch_agent_install_with(
         fs::create_dir_all(parent).map_err(|e| format!("create LaunchAgents dir: {e}"))?;
     }
     fs::create_dir_all(log_dir).map_err(|e| format!("create log dir: {e}"))?;
-    let existing = match fs::read_to_string(plist) {
+    let existing = match crate::crypto::read_regular_file_nonblocking(plist) {
         Ok(text) => Some(text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(format!("read plist: {e}")),
@@ -2272,10 +2272,14 @@ impl HelperManager for OsHelperManager {
         }
         #[cfg(target_os = "windows")]
         {
+            // An open step must not answer with the task from before this change, whatever
+            // comes of it.
+            crate::task_read::forget();
             let out = Command::new("schtasks")
                 .args(["/delete", "/tn", WINDOWS_TASK_NAME, "/f"])
-                .output()
-                .map_err(|e| format!("failed to run schtasks /delete: {e}"))?;
+                .output();
+            crate::task_read::forget();
+            let out = out.map_err(|e| format!("failed to run schtasks /delete: {e}"))?;
             if !out.status.success() {
                 let combined = format!(
                     "{}{}",
@@ -2356,11 +2360,13 @@ impl HelperManager for OsHelperManager {
             let tmp =
                 std::env::temp_dir().join(format!("cashpilot-task-{}.xml", std::process::id()));
             fs::write(&tmp, utf16le_with_bom(&xml)).map_err(|e| e.to_string())?;
+            crate::task_read::forget();
             let out = Command::new("schtasks")
                 .args(["/create", "/tn", WINDOWS_TASK_NAME, "/xml"])
                 .arg(&tmp)
                 .arg("/f")
                 .output();
+            crate::task_read::forget();
             let _ = fs::remove_file(&tmp);
             let out = out.map_err(|e| e.to_string())?;
             if !out.status.success() {

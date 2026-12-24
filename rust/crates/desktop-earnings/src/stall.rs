@@ -330,7 +330,11 @@ impl StallAlerts {
         server_judges: bool,
         now: i64,
     ) {
-        self.judge_all(locale, infos, specs, names, rows, server_judges, now);
+        // A service that its provider ended has its own notice. The bell and the list on the
+        // Dashboard both show `current`, so it is left out here, once for both.
+        let ended = |slug: &str| self.app.as_ref().is_some_and(|app| app.discontinued(slug));
+        let infos: Vec<ListedCopy> = infos.iter().filter(|i| !ended(&i.slug)).cloned().collect();
+        self.judge_all(locale, &infos, specs, names, rows, server_judges, now);
         if let Some(app) = &self.app {
             let _ = app.set_stall_notifications(stall_notifications(locale, &self.current()));
         }

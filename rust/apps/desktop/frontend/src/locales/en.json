@@ -2910,5 +2910,12 @@
   "ipq.settings.localHelp": "CashPilotClub downloads public datacentre, VPN, Tor and abuse lists and rates each exit on this computer. IP checks send no address to a lookup service.",
   "ipq.settings.off": "Off",
   "ipq.settings.offHelp": "No ratings, and no IP-check list downloads. While Activity is on, it still downloads its network table.",
-  "ipq.settings.status": "Lists on this computer: {present} of {total}."
+  "ipq.settings.status": "Lists on this computer: {present} of {total}.",
+  "app.attn.discontinued_why": "{name} has discontinued this service, so it earns nothing and CashPilotClub stopped checking its balance. Your past earnings history stays in CashPilotClub. CashPilotClub leaves your containers alone until you remove them.",
+  "app.attn.discontinued_why_balance": "{name} has discontinued this service, so it earns nothing and CashPilotClub stopped checking its balance. Your last recorded balance ({amount}) and earnings history stay in CashPilotClub. CashPilotClub leaves your containers alone until you remove them.",
+  "app.attn.tag.discontinued": "Discontinued",
+  "app.row.discontinued": "Discontinued",
+  "app.row.discontinued_title": "This service has been discontinued and no longer earns. Remove it when you are ready; past earnings history is kept.",
+  "services.lastKnown": "last known, {date}",
+  "services.noneKnown": "No balance is known."
 }

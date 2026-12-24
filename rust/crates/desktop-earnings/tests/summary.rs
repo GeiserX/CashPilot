@@ -2,6 +2,7 @@
 //! `9aeb83bc`: MYST at 0.25 USD, the clock at 2026-11-02 12:00 UTC.
 
 use cashpilot_desktop_earnings::store::{self, StoredEarnings};
+use cashpilot_desktop_earnings::summary::DISCONTINUED_COUNTS_IN_TOTAL;
 use cashpilot_desktop_earnings::testing::{Harness, started};
 use cashpilot_desktop_earnings::{
     Cashout, Collected, EarningsCatalog, EarningsSummary, LiveEarningsCatalog, ServiceMeta,
@@ -454,7 +455,12 @@ async fn a_balance_just_read_is_shown_for_every_reader() {
     let mut deploy_is_enough = Vec::new();
     let mut hidden = Vec::new();
     for slug in reader_slugs() {
-        let service = catalog.get(&slug).unwrap();
+        // A reader stays in the code when its provider ends the service. It is checked as if
+        // the service lived, because nobody reads one that ended.
+        let service = ServiceMeta {
+            status: "active".into(),
+            ..catalog.get(&slug).unwrap()
+        };
         let deploy = deploy_values(&service);
         let mut both = deploy.clone();
         let login: BTreeMap<String, String> =
@@ -526,4 +532,110 @@ async fn an_old_row_without_an_account_stays_behind_another_account() {
         let of_a = Some((12.0, YESTERDAY.to_owned()));
         assert_eq!(old_balance(&h), of_a, "back at A, {error_row}");
     }
+}
+
+/// A failed read is the last word about a service that lives, and not about one that its
+/// provider ended: that one shows its last good balance as an old one, with the date.
+#[tokio::test]
+async fn only_an_ended_service_shows_its_last_good_balance_after_an_error() {
+    let shown = |status: &str, rows: &[(&str, &str, f64, &str, &str, &str)]| {
+        let dir = TempDir::new().unwrap();
+        let service = ServiceMeta {
+            status: status.into(),
+            cashout: Cashout {
+                min_amount: 4.0,
+                currency: "USD".into(),
+                ..Default::default()
+            },
+            ..svc("honeygain", "Honeygain")
+        };
+        let h = started(dir.path(), vec![service], NOW_MS, &[], &[]);
+        login(&h, "honeygain", &[("HONEYGAIN_EMAIL", "a@example.com")]);
+        seed(&h, rows);
+        let sum = h.earnings.get_earnings_summary().unwrap();
+        sum.breakdown.first().map(|s| {
+            let ready = s.cashout.comparable || s.cashout.eligible;
+            (s.balance, s.error.clone(), s.as_of.clone(), ready)
+        })
+    };
+    let good = ("honeygain", "a@example.com", 4.5, "USD", "", YESTERDAY);
+    let failed = ("honeygain", "", 0.0, "USD", "HTTP 403", TODAY);
+    let old = Some((4.5, String::new(), YESTERDAY.to_owned(), false));
+    assert_eq!(shown("dead", &[good, failed]), old);
+    assert_eq!(shown("dead", &[good]), old, "without an error too");
+    assert_eq!(shown("dead", &[failed]), None, "no zero");
+    for living in ["active", "beta", "broken"] {
+        let error = Some((0.0, "HTTP 403".to_owned(), String::new(), false));
+        assert_eq!(shown(living, &[good, failed]), error, "{living}");
+    }
+}
+
+/// A service that ended is never read again. Its last good balance counts whatever its age,
+/// after failed reads too; the balance of a service that lives drops out when it gets old.
+/// `DISCONTINUED_COUNTS_IN_TOTAL` decides about the total and the points, never about
+/// "Earned all time".
+#[tokio::test]
+async fn the_last_balance_of_an_ended_service_never_drops_out() {
+    const LONG_AGO: &str = "2025-03-01T10:00:00Z";
+    for at in [YESTERDAY, LONG_AGO] {
+        let dir = TempDir::new().unwrap();
+        let dead = |slug, name| ServiceMeta {
+            status: "dead".into(),
+            ..svc(slug, name)
+        };
+        let services = vec![
+            svc("honeygain", "Honeygain"),
+            svc("grass", "Grass"),
+            dead("nosana", "Nosana"),
+            dead("koii", "Koii"),
+        ];
+        let h = started(dir.path(), services, NOW_MS, &[], &[]);
+        seed(
+            &h,
+            &[
+                // An account that was left long before the last reading did not count then.
+                ("nosana", A, 99.0, "USD", "", "2024-01-01T10:00:00Z"),
+                ("nosana", B, 3.0, "USD", "", "2025-02-28T10:00:00Z"),
+                ("nosana", B, 4.5, "USD", "", at),
+                ("koii", "", 70.0, "GRASS", "", at),
+                ("honeygain", "", 10.0, "USD", "", TODAY),
+                ("grass", "", 5.0, "GRASS", "", TODAY),
+                ("nosana", "", 0.0, "USD", "HTTP 403", TODAY),
+                ("koii", "", 0.0, "USD", "HTTP 403", TODAY),
+            ],
+        );
+        h.earnings
+            .record_payout_at("honeygain", 2.0, "USD", "", "2026-10-01", NOW_MS)
+            .unwrap();
+
+        let sum = h.earnings.get_earnings_summary().unwrap();
+        let points: Vec<_> = sum
+            .points
+            .iter()
+            .map(|p| (&*p.platform, p.balance))
+            .collect();
+        if DISCONTINUED_COUNTS_IN_TOTAL {
+            assert_eq!(sum.total, 14.5, "{at}");
+            assert_eq!(points, [("grass", 5.0), ("koii", 70.0)], "{at}");
+        } else {
+            assert_eq!(sum.total, 10.0, "{at}");
+            assert_eq!(points, [("grass", 5.0)], "{at}");
+        }
+        assert!(sum.total_known);
+        assert_eq!(sum.earned_all_time, Some(16.5), "{at}");
+
+        let old = |slug: &str| {
+            let row = sum.breakdown.iter().find(|s| s.platform == slug).unwrap();
+            (row.balance, row.as_of.clone())
+        };
+        assert_eq!(old("nosana"), (4.5, at.to_owned()));
+        assert_eq!(old("koii"), (70.0, at.to_owned()));
+    }
+
+    let dir = TempDir::new().unwrap();
+    let services = vec![svc("honeygain", "Honeygain")];
+    let h = started(dir.path(), services, NOW_MS, &[], &[]);
+    seed(&h, &[("honeygain", "", 10.0, "USD", "", LONG_AGO)]);
+    let sum = h.earnings.get_earnings_summary().unwrap();
+    assert_eq!((sum.total, sum.earned_all_time), (0.0, Some(0.0)));
 }

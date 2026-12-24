@@ -2910,5 +2910,12 @@
   "go.app.link.failed": "Trình duyệt không mở. Hãy thử lại hoặc tự mở địa chỉ này: {url}",
   "go.app.link.noServer": "Chưa lưu địa chỉ máy chủ nào nên không có gì được mở.",
   "go.app.link.server": "Địa chỉ máy chủ đã lưu không được mở. Địa chỉ phải bắt đầu bằng http hoặc https và không chứa tên người dùng hay mật khẩu.",
-  "go.app.link.refused": "Liên kết này không khả dụng nên không được mở."
+  "go.app.link.refused": "Liên kết này không khả dụng nên không được mở.",
+  "app.attn.discontinued_why": "{name} đã ngừng dịch vụ này nên không còn tạo thu nhập và CashPilotClub đã dừng kiểm tra số dư. Lịch sử thu nhập trước đây của bạn vẫn được giữ trong CashPilotClub. CashPilotClub giữ nguyên các container cho đến khi bạn gỡ chúng.",
+  "app.attn.discontinued_why_balance": "{name} đã ngừng dịch vụ này nên không còn tạo thu nhập và CashPilotClub đã dừng kiểm tra số dư. Số dư ghi nhận gần nhất ({amount}) và lịch sử thu nhập vẫn được giữ trong CashPilotClub. CashPilotClub giữ nguyên các container cho đến khi bạn gỡ chúng.",
+  "app.attn.tag.discontinued": "Đã ngừng",
+  "app.row.discontinued": "Đã ngừng",
+  "app.row.discontinued_title": "Dịch vụ này đã ngừng hoạt động và không còn sinh lời. Hãy gỡ khi bạn sẵn sàng; lịch sử thu nhập trước đây vẫn được giữ.",
+  "services.lastKnown": "lần cuối biết được, {date}",
+  "services.noneKnown": "Không có số dư nào được biết."
 }

@@ -75,6 +75,8 @@ pub fn started_with_checker(
     let mut opts = StartupOptions::new(dir);
     opts.os_locales = vec!["en-US".to_owned()];
     opts.hostname = "test-host".to_owned();
+    let ended = services.iter().filter(|s| s.discontinued());
+    opts.discontinued = ended.map(|s| s.slug.clone()).collect();
     desktop.startup(opts).expect("startup succeeds");
     let clock = Arc::new(ManualClock::new(now_ms));
     let exchange = Arc::new(Exchange::new(

@@ -2910,5 +2910,12 @@
   "go.app.link.failed": "لم يُفتح المتصفح. حاول مرة أخرى، أو افتح هذا العنوان بنفسك: {url}",
   "go.app.link.noServer": "لا يوجد عنوان خادم محفوظ، لذا لم يُفتح أي شيء.",
   "go.app.link.server": "لم يُفتح عنوان الخادم المحفوظ. يجب أن يبدأ بـ http أو https وألا يحتوي على اسم مستخدم أو كلمة مرور.",
-  "go.app.link.refused": "هذا الرابط غير متاح، لذا لم يُفتح."
+  "go.app.link.refused": "هذا الرابط غير متاح، لذا لم يُفتح.",
+  "app.attn.discontinued_why": "أوقفت {name} هذه الخدمة، لذا لم تعد تحقق أي أرباح وتوقف CashPilotClub عن فحص رصيدها. يبقى سجل أرباحك السابق في CashPilotClub. ويترك CashPilotClub حاوياتك كما هي حتى تزيلها بنفسك.",
+  "app.attn.discontinued_why_balance": "أوقفت {name} هذه الخدمة، لذا لم تعد تحقق أي أرباح وتوقف CashPilotClub عن فحص رصيدها. يبقى آخر رصيد مسجل لك ({amount}) وسجل أرباحك في CashPilotClub. ويترك CashPilotClub حاوياتك كما هي حتى تزيلها بنفسك.",
+  "app.attn.tag.discontinued": "متوقف",
+  "app.row.discontinued": "متوقف",
+  "app.row.discontinued_title": "توقفت هذه الخدمة ولم تعد تحقق أرباحًا. أزلها عندما تكون مستعدًا؛ يُحفظ سجل الأرباح السابق.",
+  "services.lastKnown": "آخر رصيد معروف، {date}",
+  "services.noneKnown": "لا يوجد رصيد معروف."
 }

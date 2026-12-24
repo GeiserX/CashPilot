@@ -317,6 +317,9 @@ async fn get_app_state(
     state.in_use = used.in_use.into_iter().collect();
     state.in_use_unknown = used.unknown.into_iter().collect();
     state.in_use_all_unknown = used.all_unknown;
+    let deployed = state.deployments.iter().map(|d| d.slug.as_str());
+    let earned = state.earnings.iter().map(|e| e.platform.as_str());
+    state.not_offered = shipped().not_offered(deployed.chain(earned));
     Ok(state)
 }
 
@@ -631,6 +634,7 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                             let mut opts = StartupOptions::new(app_dir);
                             opts.env = startup_env(|key| std::env::var_os(key));
                             opts.note = note;
+                            opts.discontinued = shipped().discontinued();
                             opts.os_locales = sys_locale::get_locales().collect();
                             match desktop_app.startup(opts) {
                                 Ok(()) => {

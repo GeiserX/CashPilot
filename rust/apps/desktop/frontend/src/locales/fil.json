@@ -2910,5 +2910,12 @@
   "go.app.link.failed": "Hindi bumukas ang browser. Subukan ulit, o ikaw mismo ang magbukas ng address na ito: {url}",
   "go.app.link.noServer": "Walang naka-save na address ng server, kaya walang binuksan.",
   "go.app.link.server": "Hindi binuksan ang naka-save na address ng server. Dapat itong magsimula sa http o https at walang user name o password.",
-  "go.app.link.refused": "Hindi available ang link na ito, kaya hindi ito binuksan."
+  "go.app.link.refused": "Hindi available ang link na ito, kaya hindi ito binuksan.",
+  "app.attn.discontinued_why": "Itinigil na ng {name} ang serbisyong ito, kaya wala na itong kinikita at itinigil na ng CashPilotClub ang pagsuri ng balanse nito. Nananatili sa CashPilotClub ang nakaraan mong kasaysayan ng kita. Hindi gagalawin ng CashPilotClub ang mga container mo hanggang alisin mo ang mga ito.",
+  "app.attn.discontinued_why_balance": "Itinigil na ng {name} ang serbisyong ito, kaya wala na itong kinikita at itinigil na ng CashPilotClub ang pagsuri ng balanse nito. Nananatili sa CashPilotClub ang huling naitalang balanse ({amount}) at kasaysayan ng kita. Hindi gagalawin ng CashPilotClub ang mga container mo hanggang alisin mo ang mga ito.",
+  "app.attn.tag.discontinued": "Itinigil na",
+  "app.row.discontinued": "Itinigil na",
+  "app.row.discontinued_title": "Itinigil na ang serbisyong ito at hindi na kumikita. Alisin ito kapag handa ka na; pananatilihin ang nakaraang kasaysayan ng kita.",
+  "services.lastKnown": "huling alam, {date}",
+  "services.noneKnown": "Walang alam na balanse."
 }
