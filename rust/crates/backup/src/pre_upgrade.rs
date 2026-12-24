@@ -65,11 +65,12 @@ pub const WORKER_RESTORE_RECORD_FILENAME: &str = ".restore_unfinished";
 /// back, so restore keeps the live copy like [`WORKER_RESTORE_RECORD_FILENAME`] and never writes
 /// the snapshot's: an older copy would drop a later stop or pending move, and revive a mark,
 /// route history, isolation flag, or promotion that Docker has since moved past.
-pub const WORKER_DOCKER_RECORD_FILENAMES: [&str; 4] = [
+pub const WORKER_DOCKER_RECORD_FILENAMES: [&str; 5] = [
     ".fence_gated_stopped",
     ".fence_gated_failed",
     ".isolation_on",
     ".routed",
+    ".recovered_asides",
 ];
 /// Folder of per-container records (see [`WORKER_DOCKER_RECORD_FILENAMES`]).
 pub const WORKER_DOCKER_RECORD_DIR: &str = ".fence_gated_identity";

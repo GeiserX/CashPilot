@@ -119,6 +119,19 @@ impl Preferences {
     }
 }
 
+/// Alert kinds backed by the `alerts` table in the UI bell that must remain
+/// visible (including across restarts) when an out-of-band push fails,
+/// retrying via `push_pending = 1` instead of deleting the row.
+const KEEP_PENDING_ON_FAILURE: &[&str] = &[
+    "account_disabled",
+    "container",
+    "worker",
+    "docker",
+    "stall",
+    "proxied",
+    "missing",
+];
+
 impl Plan<'_> {
     /// Try every payload even after a transport failure. Count successes only.
     pub fn payloads(&self) -> &[Payload] {
@@ -133,7 +146,7 @@ impl Plan<'_> {
         match self.decision {
             PushDecision::Defer => RowAction::Release,
             PushDecision::Send if !self.payloads.is_empty() && delivered == 0 => {
-                if self.kind == "account_disabled" {
+                if KEEP_PENDING_ON_FAILURE.contains(&self.kind) {
                     RowAction::KeepPending
                 } else {
                     RowAction::Release
@@ -148,7 +161,7 @@ impl Plan<'_> {
     pub fn should_retry(&self, delivered: usize, row_released: bool) -> bool {
         match self.row_action(delivered) {
             RowAction::Keep => false,
-            RowAction::KeepPending => true,
+            RowAction::KeepPending => row_released || self.kind == "account_disabled",
             RowAction::Release => {
                 self.decision == PushDecision::Defer || row_released || self.kind == "claim"
             }
@@ -160,6 +173,9 @@ impl Plan<'_> {
     pub fn release_worker_floor(&self, delivered: usize) -> bool {
         self.kind == "worker"
             && (self.decision == PushDecision::Suppress
-                || self.row_action(delivered) == RowAction::Release)
+                || matches!(
+                    self.row_action(delivered),
+                    RowAction::Release | RowAction::KeepPending
+                ))
     }
 }
