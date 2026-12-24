@@ -42,9 +42,9 @@ async fn dead_proxy_fails_without_direct_fallback_and_redacts_credentials() {
         let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
         l.local_addr().unwrap().port()
     };
-    let secret = "super-secret-proxy-pass-999";
+    let proxy_pass = "super-secret-proxy-pass-999";
     let env = ProxyEnv {
-        http_proxy: Some(format!("http://alice:{secret}@127.0.0.1:{dead_port}")),
+        http_proxy: Some(format!("http://alice:{proxy_pass}@127.0.0.1:{dead_port}")),
         ..ProxyEnv::default()
     };
     let client = HttpClient::new(Duration::from_secs(3)).with_proxy_env(env);
@@ -54,7 +54,7 @@ async fn dead_proxy_fails_without_direct_fallback_and_redacts_credentials() {
         .expect_err("dead HTTP_PROXY must fail instead of falling back to direct");
     let msg = err.to_string();
     assert!(
-        !msg.contains(secret) && !msg.contains("alice"),
+        !msg.contains(proxy_pass) && !msg.contains("alice"),
         "proxy error must never leak credentials, got: {msg}"
     );
     assert_eq!(
