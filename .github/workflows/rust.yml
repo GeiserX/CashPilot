@@ -27,8 +27,10 @@ permissions:
   contents: read
 
 # CI builds are thrown away, so incremental compiler state is wasted work.
+# Full debug data filled the disk of the Linux runner; line tables keep backtraces readable.
 env:
   CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 defaults:
   run:
