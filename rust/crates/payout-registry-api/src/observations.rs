@@ -88,7 +88,7 @@ fn receipt(chain: &str, address: &str, obs: &Value, fresh: bool) -> Value {
         "monero" => Some(("monero", "Monero transfers are private by design.")),
         "ethereum-classic" => Some((
             "ethereum_classic",
-            "No explorer CashPilot can use lists Ethereum Classic transfers.",
+            "No explorer CashPilotClub can use lists Ethereum Classic transfers.",
         )),
         "solana" => Some((
             "solana",

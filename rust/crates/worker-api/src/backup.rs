@@ -420,7 +420,7 @@ async fn verify(
         .decode(body["bundle_b64"].as_str().unwrap_or_default())
         .map_err(|_| bad("Bundle is not valid base64"))?;
     let (metadata, raw, tail) =
-        header(&bundle).map_err(|_| bad("That file is not a CashPilot backup bundle"))?;
+        header(&bundle).map_err(|_| bad("That file is not a CashPilotClub backup bundle"))?;
     let live = read(&slug, obs, &catalog(&slug, obs))?;
     let backup = match opened(&metadata, raw, tail, &body, obs) {
         Ok(digest) => digest,

@@ -480,7 +480,7 @@ fn preflight(f: &Value, services: &[(&str, &Value)]) -> Result<(), Failure> {
         }
         if !refused.is_empty() {
             return Err(Refused(format!(
-                "Not updating: the Docker socket proxy would refuse to recreate {}. Compose would stop halfway. A host folder can be allowed by adding it to CASHPILOT_PROXY_BIND_MOUNTS in the .env next to your compose file; anything else has to go from the CashPilot services in that file, or update by hand: {MANUAL}",
+                "Not updating: the Docker socket proxy would refuse to recreate {}. Compose would stop halfway. A host folder can be allowed by adding it to CASHPILOT_PROXY_BIND_MOUNTS in the .env next to your compose file; anything else has to go from the CashPilotClub services in that file, or update by hand: {MANUAL}",
                 refused.join("; ")
             )));
         }

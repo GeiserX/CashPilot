@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
-use cashpilot_account_history::{RetainError, retain_in_tx};
+use cashpilot_account_history::{RetainError, retain_in_tx, retain_in_tx_at};
 use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
 use cashpilot_scheduler::Outcome;
 use chrono::{DateTime, Utc};
@@ -25,13 +25,12 @@ static EN_MESSAGES: LazyLock<Value> = LazyLock::new(|| {
 });
 
 fn format_retention_alert(locale: &str, platform: &str, figure: &str, day: Option<&str>) -> String {
-    let template = EN_MESSAGES
-        .get(ALERT_RETENTION_KEY)
-        .and_then(Value::as_str)
-        .unwrap_or(ALERT_RETENTION_KEY);
-    cashpilot_i18n::format_message(
-        locale,
-        template,
+    let active = cashpilot_bundled_assets::locale_json(locale)
+        .and_then(|raw| serde_json::from_slice::<Value>(raw).ok())
+        .unwrap_or(Value::Null);
+    let catalog = cashpilot_i18n::Catalog::web(locale, &EN_MESSAGES, &active);
+    catalog.t(
+        ALERT_RETENTION_KEY,
         &json!({
             "platform": platform,
             "figure": figure,
@@ -119,10 +118,15 @@ fn purge_other_expired_in_tx(tx: &Transaction<'_>, now: DateTime<Utc>) -> rusqli
 /// Clears any stored `retention` alert on success; surfaces `WouldChangeReport`/`Incomplete`
 /// to both `RuntimeHealth.retention_warning` and the `alerts` table.
 pub async fn run_data_retention(jobs: &ServerJobs) -> Outcome {
-    let today_days = Utc::now().timestamp().div_euclid(86_400);
-    let cutoff = today_days - DEFAULT_RETENTION_DAYS;
-    run_data_retention_with_cutoff_and_budget(jobs, cutoff, Duration::from_secs(PURGE_BUDGET_SECS))
-        .await
+    let cutoff_utc = (Utc::now() - chrono::Duration::days(DEFAULT_RETENTION_DAYS))
+        .format("%Y-%m-%d %H:%M:%S")
+        .to_string();
+    run_data_retention_with_cutoff_str_and_budget(
+        jobs,
+        &cutoff_utc,
+        Duration::from_secs(PURGE_BUDGET_SECS),
+    )
+    .await
 }
 
 pub async fn run_data_retention_with_cutoff(jobs: &ServerJobs, cutoff_day: i64) -> Outcome {
@@ -183,11 +187,29 @@ pub async fn run_data_retention_with_cutoff_and_budget(
     cutoff_day: i64,
     budget: Duration,
 ) -> Outcome {
+    run_data_retention_inner(jobs, budget, |tx| retain_in_tx(tx, cutoff_day)).await
+}
+
+async fn run_data_retention_with_cutoff_str_and_budget(
+    jobs: &ServerJobs,
+    cutoff_utc: &str,
+    budget: Duration,
+) -> Outcome {
+    run_data_retention_inner(jobs, budget, |tx| retain_in_tx_at(tx, cutoff_utc)).await
+}
+
+async fn run_data_retention_inner(
+    jobs: &ServerJobs,
+    budget: Duration,
+    retain_fn: impl FnOnce(
+        &Transaction<'_>,
+    ) -> Result<cashpilot_account_history::RetainReport, RetainError>,
+) -> Outcome {
     let now = Utc::now();
     let result = jobs.store.with_connection_mut(|conn| {
         with_retention_budget(conn, budget, |conn, deadline| {
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let report = retain_in_tx(&tx, cutoff_day)?;
+            let report = retain_fn(&tx)?;
             if Instant::now() >= deadline {
                 return Err(RetainError::Sqlite(rusqlite::Error::SqliteFailure(
                     rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_INTERRUPT),
@@ -221,17 +243,21 @@ pub async fn run_data_retention_with_cutoff_and_budget(
             Outcome::Success
         }
         Err(err @ (RetainError::WouldChangeReport { .. } | RetainError::Incomplete { .. })) => {
-            let (subject, figure) = match &err {
-                RetainError::WouldChangeReport { table, platform } => (platform.as_str(), *table),
-                RetainError::Incomplete { platform } => (platform.as_str(), "earnings"),
-                _ => ("earnings", "earnings"),
+            let (subject, figure, day) = match &err {
+                RetainError::WouldChangeReport {
+                    table,
+                    platform,
+                    day,
+                } => (platform.as_str(), *table, day.as_deref()),
+                RetainError::Incomplete { platform } => (platform.as_str(), "earnings", None),
+                _ => ("earnings", "earnings", None),
             };
             let locale = jobs
                 .health
                 .lock()
                 .map(|h| h.background_locale.clone())
                 .unwrap_or_else(|_| "en".to_owned());
-            let msg = format_retention_alert(&locale, subject, figure, None);
+            let msg = format_retention_alert(&locale, subject, figure, day);
             if let Ok(mut h) = jobs.health.lock() {
                 h.retention_warning = Some(msg.clone());
             }

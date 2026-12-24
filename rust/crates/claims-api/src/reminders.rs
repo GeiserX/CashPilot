@@ -100,10 +100,7 @@ fn base(service: &Value, rule: &str, kind: &str, action: &str) -> Value {
 }
 
 fn url(service: &Value) -> &str {
-    service["cashout"]["dashboard_url"]
-        .as_str()
-        .filter(|u| !u.is_empty())
-        .unwrap_or_else(|| s(&service["website"]))
+    s(&service["cashout"]["dashboard_url"])
 }
 
 fn clear_anchor(row: &mut Value) {
@@ -395,4 +392,24 @@ pub fn evaluate_in(
             .then_with(|| s(&a["rule"]).cmp(s(&b["rule"])))
     });
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn account_url_never_falls_back_to_website() {
+        let with_dash = json!({
+            "website": "https://ref.example/signup",
+            "cashout": {"dashboard_url": "https://dash.example/account"}
+        });
+        assert_eq!(url(&with_dash), "https://dash.example/account");
+
+        let website_only = json!({
+            "website": "https://ref.example/signup",
+            "cashout": {}
+        });
+        assert_eq!(url(&website_only), "");
+    }
 }

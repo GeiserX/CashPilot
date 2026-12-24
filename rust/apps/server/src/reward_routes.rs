@@ -810,6 +810,15 @@ async fn handle(
         }) else {
             return failed(op, msgs);
         };
+        if matches!(op, Op::Reminders) {
+            let (catalog, _) = loaded_catalog();
+            let elig = crate::eligibility::compute_eligibility_from_store(store, catalog);
+            for svc in catalog.services() {
+                if !elig.link_shown(svc.slug(), catalog) {
+                    scene.no_account_link.insert(svc.slug().to_owned());
+                }
+            }
+        }
         if let Err(e) = scene.prepare() {
             return e.into_response();
         }
