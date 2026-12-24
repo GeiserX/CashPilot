@@ -22,7 +22,7 @@ function without(names) {
   return bundle.replace(list, () => shorter);
 }
 
-function scenario({ clicks = [], place = "[data-not-ready]", waitMs = 0, starts = [], setupAsked = false, late = false }) {
+function scenario({ clicks = [], place = "[data-not-ready]", waitMs = 0, starts = [], setupAsked = false, late = false, hangs = null, fixed = {} }) {
   const state = {
     config: { firstRunComplete: true, displayCurrency: "USD", mode: "lead", sessionConsent: {} },
     runtime: { available: true, kind: "docker", reason: "running", nativeAvailable: false, nativeServices: null, message: "" },
@@ -38,11 +38,13 @@ function scenario({ clicks = [], place = "[data-not-ready]", waitMs = 0, starts 
     PlanServiceRemoval: () => { throw Error("the runtime does not answer"); },
     ListPayouts: () => [],
     GetCredentials: () => ({ values: {}, savedSecrets: {} }),
+    ...Object.fromEntries(Object.entries(fixed).map(([name, value]) => [name, () => structuredClone(value)])),
   };
   const sent = [];
   let asked = 0;
   window.answers = new Proxy({}, { get: (_, name) => async (...args) => {
     sent.push(name);
+    if (name === hangs && sent.filter((one) => one === name).length === 1) await new Promise(() => {});
     return answers[name]?.(...args) ?? null;
   } });
   window.onQuestion = () => { asked++; return false; };
@@ -77,10 +79,19 @@ function scenario({ clicks = [], place = "[data-not-ready]", waitMs = 0, starts 
       await find(".start-note");
       endLate();
     }
-    for (const selector of clicks) (await find(selector)).click();
+    if (hangs) {
+      for (let i = 0; i < 800 && !q("[data-boot-retry]"); i++) await wait(100);
+      q("[data-boot-retry]").click();
+    }
+    for (const step of clicks) {
+      if (typeof step === "string") (await find(step)).click();
+      else (await find(step[0])).value = step[1];
+    }
     await find(place);
     await wait(300 + waitMs);
     return {
+      heading: document.activeElement?.tagName === "H1" ? document.activeElement.textContent : document.activeElement?.tagName,
+      role: q(place).closest('[role="status"], [role="alert"]')?.role ?? q(place).querySelector('[role="status"], [role="alert"]')?.role ?? null,
       text: q(place).textContent.replace(/\s+/g, " ").trim(),
       page: q("main").textContent.replace(/\s+/g, " ").trim(),
       numbers: document.querySelectorAll("main .stat-value, main table").length,
@@ -95,9 +106,10 @@ const run = (options, names = []) => openPage(scenario, options, { script: witho
 
 // A page whose first read is not ready: its title and the reason, nothing else.
 const pages = { fleet: "GetFleetState", activity: "GetActivity", settings: "GetSettingsState" };
+const headings = { fleet: "Fleet", activity: "Activity", settings: "Settings" };
 await checkPages("not ready DOM, the page", pages, async (view, name) => {
-  const { text, page, numbers, view: active, sent, error } = await run({ clicks: [`[data-view="${view}"]`] }, [name]);
-  assert.deepEqual({ text, numbers, active, error }, { text: TEXT, numbers: 0, active: view, error: undefined });
+  const { text, page, numbers, view: active, sent, error, heading, role } = await run({ clicks: [`[data-view="${view}"]`] }, [name]);
+  assert.deepEqual({ text, numbers, active, error, heading, role }, { text: TEXT, numbers: 0, active: view, error: undefined, heading: headings[view], role: "status" });
   assert.ok(page.endsWith(TEXT), page);
   assert.ok(!sent.includes(name), "nothing was sent");
 });
@@ -111,8 +123,8 @@ const parts = {
   "the check before a deploy": [["PreflightService"], { clicks: setUp, place: "[data-preflight-slug] [data-not-ready]" }],
 };
 await checkPages("not ready DOM, a part", parts, async (_, [names, options]) => {
-  const { text, toasts, error } = await run(options, names);
-  assert.deepEqual({ text, toasts, error }, { text: TEXT, toasts: 0, error: undefined });
+  const { text, toasts, error, role } = await run(options, names);
+  assert.deepEqual({ text, toasts, error, role }, { text: TEXT, toasts: 0, error: undefined, role: "status" });
 });
 
 // Without the plan nobody can say what a removal keeps, so there is no question to answer.
@@ -121,6 +133,35 @@ await checkPages("not ready DOM, a removal", { "the plan": "PlanServiceRemoval",
   const { text, asked, sent, error } = await run(remove, [name]);
   assert.deepEqual({ text, asked, error }, { text: `Error: ${TEXT}`, asked: 0, error: undefined });
   assert.ok(!sent.includes("RemoveServiceReport"));
+});
+
+// The same for a copy behind a proxy, whose question names the command line.
+const copy = { slug: "earnapp", name: "EarnApp", status: "running", tunnelStatus: "running", exitIp: "", exitCountry: "", exitScore: null, stoppedByCap: false, tripped: false, reduced: [] };
+const fleet = {
+  GetFleetState: { workers: 0, mobiles: 0, online: 0, services: 0, uiUrl: "", localApiUrl: "", apiKeySaved: false, apiListening: true, workerSnippet: "", mobileSnippet: "",
+    reach: { open: false, thisPcOnly: true, listen: "127.0.0.1:8090" }, thisLine: null, devices: [], workerCommands: null },
+  GetProxiesState: { candidates: [], tunnelImage: "example/tunnel:1", tunnelImageError: "",
+    proxies: [{ id: 1, name: "Rented", kind: "socks5", host: "proxy.example.net", port: 1080, exitNode: "", loginServer: "", rotating: false, secrets: {},
+      cap: { enabled: false, capBytes: 0, thresholdPct: 90, resetDay: 0, usedBytes: 0, periodStart: "", cappedAt: "", capReason: "" },
+      lastExitIp: "", lastCountry: "", lastCheckedAt: "", lastTest: null, lastExitScore: null, copies: [copy] }] },
+};
+// And a deploy after an import: the check before it must not be skipped without a word.
+const imported = {
+  PreviewImport: { source: "compose", sourceName: "Compose", notImported: [], notices: [],
+    rows: [{ slug: "honeygain", name: "Honeygain", app: "Honeygain", selected: true, offInSource: false, state: "ready", reason: "", fields: [], existing: { configured: false, deployed: false } }] },
+  ApplyImport: { saved: ["honeygain"], kept: {} },
+};
+const orWithout = {
+  "remove a copy behind a proxy": ["ContainerCLI", "RemoveProxiedCopy",
+    { clicks: ['[data-view="fleet"]', '[data-proxy-copy-remove="1"]'], place: "#toast-stack small", fixed: fleet }],
+  "deploy an imported service": ["PreflightService", "DeployService",
+    { clicks: ['[data-view="settings"]', '[data-view="import"]', ["#import-paste", "A=1"], "#import-preview-btn", "#import-apply-btn", '[data-import-deploy="honeygain"]'],
+      place: '[data-import-deploy-panel="honeygain"] :not(:empty)', fixed: { ...imported, GetSettingsState: { environment: [], collectors: [] } } }],
+};
+await checkPages("not ready DOM, a step before a change", orWithout, async (_, [name, change, options]) => {
+  const { text, asked, sent, error } = await run(options, [name]);
+  assert.deepEqual({ told: text?.includes(TEXT), asked, error }, { told: true, asked: 0, error: undefined }, text);
+  assert.ok(!sent.includes(change), "nothing was changed");
 });
 
 const pending = { state: "pending", reason: "in_progress", detail: "Checking" };
@@ -133,9 +174,23 @@ const starts = {
   "refused": [{ starts: [{ state: "refused", reason: "lock_timeout", detail: "another program holds <the folder>" }], place: '[data-boot="failed"]' },
     { text: "CashPilotClub failed to startCashPilotClub cannot start until this is solved. Close it, solve the problem below, then open it again.lock_timeout: another program holds <the folder>",
       seen: ["failed"], retry: false, view: null, read: false }],
+  "failed": [{ starts: [{ state: "failed", reason: "copy", detail: "the disk is full" }], place: '[data-boot="failed"]' },
+    { text: "CashPilotClub failed to startCashPilotClub cannot start until this is solved. Close it, solve the problem below, then open it again.copy: the disk is full",
+      seen: ["failed"], retry: false, view: null, read: false }],
+  "asked to go on, and that read never ends": [{ setupAsked: true, hangs: "SetupResume", place: '.topbar-runtime.active' }, { text: "Runtime ready", seen: ["failed"], retry: false, view: null, read: true }],
   "asked to go on with the setup": [{ setupAsked: true, place: '.topnav [data-view="runtime"].active, .topbar-runtime.active' }, { text: "Runtime ready", seen: [], retry: false, view: null, read: true }],
 };
 await checkPages("start DOM", starts, async (_, [options, wanted]) => {
   const { text, seen, retry, view, sent, error } = await run(options);
   assert.deepEqual({ text, seen, retry, view, read: sent?.includes("GetAppState"), error }, { ...wanted, error: undefined });
+});
+
+// The page that replaced another one has the focus on its heading, and says its reason.
+const places = {
+  "starting": [{ starts: [pending], place: '[data-boot="starting"]' }, { heading: "Starting CashPilotClub…", role: "status" }],
+  "failed": [{ starts: [{ state: "refused", reason: "busy", detail: "" }], place: '[data-boot="failed"]' }, { heading: "CashPilotClub failed to start", role: "alert" }],
+};
+await checkPages("start DOM, the focus", places, async (_, [options, wanted]) => {
+  const { heading, role, error } = await run(options);
+  assert.deepEqual({ heading, role, error }, { ...wanted, error: undefined });
 });

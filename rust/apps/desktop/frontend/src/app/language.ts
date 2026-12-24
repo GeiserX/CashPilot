@@ -12,10 +12,15 @@ export let languageState: LanguageState | null = null;
 // The language comes from Rust: the saved choice, else the OS language, else the
 // webview's. A failed read keeps English, which is bundled.
 export async function loadLanguage() {
+  applyLanguage(await readLanguage());
+}
+
+/** What Rust says now, or null. It switches nothing: that is applyLanguage. */
+export async function readLanguage(): Promise<LanguageState | null> {
   try {
-    applyLanguage(await GetLanguageState(webviewLanguages()));
+    return await GetLanguageState(webviewLanguages());
   } catch {
-    applyLanguage(null);
+    return null;
   }
 }
 
@@ -23,7 +28,7 @@ function webviewLanguages(): string[] {
   return [...(navigator.languages ?? [])];
 }
 
-function applyLanguage(next: LanguageState | null) {
+export function applyLanguage(next: LanguageState | null) {
   languageState = next;
   setLocale(next?.active ?? "en", next?.messages ?? {});
   const html = document.documentElement;

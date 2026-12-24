@@ -66,7 +66,14 @@ function scenario({ view, clicks = [], link, fails = {}, answer = "copied" }) {
 const COPIED = "The key is in the clipboard. CashPilotClub tries to empty the clipboard after 2 minutes, so paste it before then.";
 const LATER = "This link is not available in this version yet, so it was not opened.";
 const UNREADABLE = "Could not be read. A key may be saved.";
+const guide = "https://github.com/GeiserX/CashPilot/blob/main/docs/backup.md#restore-a-backup-from-the-command-line";
+const foot = (n) => `.page-foot button:nth-of-type(${n})`;
+const opens = (url, label) => ({ sent: [["OpenLink", url]], label, toasts: [], unknown: UNREADABLE });
 const cases = {
+  "Source code": [{ view: "settings", clicks: [foot(1)] }, opens("https://github.com/GeiserX/CashPilot", "Source")],
+  "Report a problem": [{ view: "settings", clicks: [foot(2)] }, opens("https://github.com/GeiserX/CashPilot/issues", "Report a problem")],
+  "Sponsor": [{ view: "settings", clicks: [foot(3)] }, opens("https://github.com/sponsors/GeiserX", "Sponsor")],
+  "the backup guide": [{ view: "settings", clicks: ["#restore-card [data-url]"] }, opens(guide, "Open the backup guide")],
   "copy the fleet key": [{ view: "settings", clicks: ["[data-secret-copy]"] },
     { sent: [["CopySecret", "fleet-key"]], label: "Copied", toasts: [COPIED], unknown: UNREADABLE }],
   "copy the worker lines": [{ view: "fleet", clicks: ['[data-fleet-copy="worker"]'] },

@@ -1,6 +1,7 @@
 // The page chrome every screen draws: the top bar, the page head and foot, and the
 // wiring they all share (navigation, the currency picker, the release note).
 import { DismissReleaseNotice, NotReady, SaveSettings } from "../bridge/app";
+import { focusHeading } from "../render/focus";
 import { escapeHtml } from "../render/format";
 import { ht, t } from "../render/i18n";
 import { notificationMessage } from "../render/reminders";
@@ -44,8 +45,8 @@ export function pageFoot() {
   return `
     <footer class="page-foot">
       <span>CashPilotClub Desktop${version ? ` v${escapeHtml(version)}` : ""}</span>
-      <button class="footer-link" data-url="https://github.com/GeiserX/CashPilot-Desktop">${ht("main.foot.source")}</button>
-      <button class="footer-link" data-url="https://github.com/GeiserX/CashPilot-Desktop/issues">${ht("main.foot.reportProblem")}</button>
+      <button class="footer-link" data-url="https://github.com/GeiserX/CashPilot">${ht("main.foot.source")}</button>
+      <button class="footer-link" data-url="https://github.com/GeiserX/CashPilot/issues">${ht("main.foot.reportProblem")}</button>
       <button class="footer-link" data-url="https://github.com/sponsors/GeiserX">${ht("main.foot.sponsor")}</button>
     </footer>
   `;
@@ -129,6 +130,7 @@ function renderNotReady(view: View, title: string, error: unknown): boolean {
       </div>
     </div>
   `);
+  focusHeading(root);
   return true;
 }
 
@@ -502,6 +504,25 @@ export function formSaved(at: string) {
 // A write that has no answer after this long says so. Rust waits up to 30 s for a busy
 // database and then answers with an error: that answer comes first.
 const NO_ANSWER_MS = 45_000;
+
+/** No answer in time to a read that a locked area waits for. */
+export class NoAnswer extends Error {
+  toString() {
+    return this.message;
+  }
+}
+
+/**
+ * The answer of `read`, or NoAnswer after the same time. A question that needs a read first
+ * keeps its area locked meanwhile, so the read has to end. An answer after that is dropped.
+ */
+export async function inTime<T>(name: string, read: Promise<T>): Promise<T> {
+  let timer = 0;
+  const end = new Promise<never>((_, reject) => {
+    timer = window.setTimeout(() => reject(new NoAnswer(`${name}: ${t("runtime_state.attention.tag.unknown")}. ${t("runtimepage.checkAgain")}.`)), NO_ANSWER_MS);
+  });
+  return Promise.race([read, end]).finally(() => clearTimeout(timer));
+}
 
 interface Lock {
   /** What was on the page when it was sent. After a return to the page it is drawn anew. */
