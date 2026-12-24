@@ -34,6 +34,7 @@ pub mod outside;
 pub mod placement;
 pub mod proxy_routes;
 pub mod pycompat;
+pub mod restore_uploads;
 mod reward_routes;
 pub mod router;
 pub mod s6a_support;

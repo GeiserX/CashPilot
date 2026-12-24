@@ -160,8 +160,9 @@ pub enum Job {
     RestoreSweep,
     /// Startup purges addresses without running the rest of the hourly job.
     ActivityPurge,
-    /// Hourly privacy purge (24 h raw activity + 30 d IP-check cache) while full
-    /// `ActivityHourly` and `IpChecksHourly` remain carried.
+    /// Hourly privacy purge (24 h raw activity + 30 d IP-check cache).
+    /// Registered on its own for its saved stamp, whether or not `ActivityHourly` and
+    /// `IpChecksHourly` are.
     PrivacyPurge,
 }
 

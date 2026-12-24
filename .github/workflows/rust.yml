@@ -27,8 +27,10 @@ permissions:
   contents: read
 
 # CI builds are thrown away, so incremental compiler state is wasted work.
+# Full debug data filled the disk of the Linux runner; line tables keep backtraces readable.
 env:
   CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 defaults:
   run:
@@ -78,8 +80,9 @@ jobs:
     needs: dedup
     if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' }}
     runs-on: ${{ matrix.os }}
-    # A run without a cache took over 34 minutes on Windows and hit 35 on Ubuntu.
-    timeout-minutes: 50
+    # Full runs take 33 to 50 minutes on Ubuntu and Windows. A limit of 50 cut off runs whose
+    # tests had all passed, while they saved the build cache.
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:

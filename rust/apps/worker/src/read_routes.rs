@@ -187,8 +187,9 @@ pub async fn list_managed_containers(state: &WorkerState) -> Result<Vec<Value>, 
     let raw_list = list_managed_containers_raw(state).await?;
     let mut rows = Vec::new();
     for c in raw_list {
-        // `get_status_light` lists proxied copies and tunnels apart (`is_proxied`).
-        if is_proxied(&c) {
+        // `get_status_light` lists proxied copies and tunnels apart (`is_proxied`), and skips
+        // restore helpers (`LABEL_RESTORE == "helper"`).
+        if is_proxied(&c) || label(&c, crate::guards::LABEL_RESTORE) == Some("helper") {
             continue;
         }
         let labels = c.get("Labels").and_then(Value::as_object);
@@ -974,7 +975,10 @@ async fn api_update_info(State(state): State<Arc<WorkerState>>) -> Response {
         }
         Err(err) => return docker_failure(&state, err),
     }
-    let updater = state.docker.inspect_container("cashpilot-updater").await;
+    let updater = state
+        .docker
+        .inspect_container(crate::guards::UPDATER_NAME)
+        .await;
     state.record_docker_result(&updater);
     match updater {
         Ok(c) => {

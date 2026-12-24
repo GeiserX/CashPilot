@@ -1,0 +1,1266 @@
+//! Integration tests for proxied copies and `/api/proxy-test` through the real
+//! Axum worker router against a realistic HTTP Docker Engine stand-in.
+//!
+//! The stand-in's `/containers/json` list returns ONLY list fields (no inspect-only
+//! `HostConfig`, `Mounts`, `State.StartedAt`, or `State.ExitCode`) so every inspect path
+//! is exercised as against a real Docker daemon.
+
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use axum::{
+    Json, Router,
+    body::{Body, Bytes},
+    extract::{Path, Query, State},
+    http::{Method, Request, StatusCode, header},
+    response::{IntoResponse, Response},
+    routing::{delete, get, post},
+};
+use cashpilot_config::secrets::Secret;
+use cashpilot_tunnel_spec::{SECRET_DIR, percent_encode_strict, tar::secret_tar};
+use cashpilot_worker::{WorkerAuthConfig, WorkerState, build_worker_router_with_state};
+use cashpilot_worker_runtime::DockerClient;
+use serde_json::{Value, json};
+use tempfile::TempDir;
+use tokio::net::TcpListener;
+use tower::ServiceExt;
+
+const TEST_API_KEY: &str = "test-worker-key-proxied-0123456789";
+const TUNNEL_IMG: &str = "drumsergio/cashpilot-tunnel:3.9.0";
+
+#[derive(Clone, Default)]
+struct FakeContainer {
+    id: String,
+    name: String,
+    image: String,
+    labels: BTreeMap<String, String>,
+    env: Vec<String>,
+    host_config: Value,
+    status: String,
+    started_at: String,
+    created: String,
+    exit_code: i64,
+    network_ips: BTreeMap<String, String>,
+    mounts: Vec<Value>,
+    secrets: BTreeMap<String, String>,
+    ready_payload: Option<String>,
+    logs: String,
+    create_body: Value,
+}
+
+#[derive(Default)]
+struct FakeDockerState {
+    next_id: usize,
+    containers: BTreeMap<String, FakeContainer>, // keyed by id
+    networks: BTreeMap<String, Value>,           // keyed by name
+    images: BTreeMap<String, Value>,
+    execs: HashMap<String, (i64, String)>,
+    call_log: Vec<String>,
+    // Fault injection knobs
+    fail_create_status: Option<(u16, String)>,
+    fail_put_archive: Option<(u16, String)>,
+    fail_start_status: Option<(u16, String)>,
+    fail_remove_contains: Option<String>,
+    default_ready_json: Option<String>,
+    ready_never: bool,
+    start_delay: Option<Duration>,
+    tunnel_logs: String,
+}
+
+impl FakeDockerState {
+    fn new() -> Self {
+        Self {
+            default_ready_json: Some(r#"{"ip":"8.8.4.4","country":"DE"}"#.to_owned()),
+            ..Self::default()
+        }
+    }
+
+    fn find_by_id_or_name(&self, key: &str) -> Option<&FakeContainer> {
+        if let Some(c) = self.containers.get(key) {
+            return Some(c);
+        }
+        let needle = key.trim_start_matches('/');
+        self.containers.values().find(|c| c.name == needle)
+    }
+
+    fn find_by_id_or_name_mut(&mut self, key: &str) -> Option<&mut FakeContainer> {
+        if self.containers.contains_key(key) {
+            return self.containers.get_mut(key);
+        }
+        let needle = key.trim_start_matches('/').to_owned();
+        self.containers.values_mut().find(|c| c.name == needle)
+    }
+
+    fn list_entry(c: &FakeContainer) -> Value {
+        // Real Docker list entry: NO HostConfig, NO Mounts, NO State.StartedAt, NO State.ExitCode.
+        json!({
+            "Id": c.id,
+            "Names": [format!("/{}", c.name)],
+            "Image": c.image,
+            "Created": 1_700_000_000i64,
+            "State": c.status,
+            "Status": c.status,
+            "Labels": c.labels,
+        })
+    }
+
+    fn inspect_entry(c: &FakeContainer) -> Value {
+        let mut nets = serde_json::Map::new();
+        for (net_name, ip) in &c.network_ips {
+            nets.insert(net_name.clone(), json!({"IPAddress": ip}));
+        }
+        json!({
+            "Id": c.id,
+            "Name": format!("/{}", c.name),
+            "Created": c.created,
+            "State": {
+                "Status": c.status,
+                "Running": c.status == "running",
+                "StartedAt": c.started_at,
+                "ExitCode": c.exit_code,
+            },
+            "Config": {
+                "Image": c.image,
+                "Env": c.env,
+                "Labels": c.labels,
+            },
+            "HostConfig": c.host_config,
+            "NetworkSettings": {
+                "Networks": nets,
+            },
+            "Mounts": c.mounts,
+        })
+    }
+}
+
+type SharedDocker = Arc<Mutex<FakeDockerState>>;
+
+async fn spawn_fake_docker(state: SharedDocker) -> String {
+    let app = Router::new()
+        .route("/_ping", get(|| async { "OK" }))
+        .route(
+            "/version",
+            get(|| async { Json(json!({"Version": "27.0.0", "ApiVersion": "1.45"})) }),
+        )
+        .route("/info", get(|| async { Json(json!({"OSType": "linux"})) }))
+        .route("/images/create", post(fake_pull_image))
+        .route("/images/{*rest}", get(fake_inspect_image))
+        .route("/containers/json", get(fake_list_containers))
+        .route("/containers/create", post(fake_create_container))
+        .route("/containers/{id}/json", get(fake_inspect_container))
+        .route("/containers/{id}/start", post(fake_start_container))
+        .route("/containers/{id}/stop", post(fake_stop_container))
+        .route("/containers/{id}/restart", post(fake_restart_container))
+        .route("/containers/{id}/rename", post(fake_rename_container))
+        .route(
+            "/containers/{id}/archive",
+            get(fake_get_archive).put(fake_put_archive),
+        )
+        .route("/containers/{id}/exec", post(fake_exec_create))
+        .route("/containers/{id}/logs", get(fake_logs))
+        .route("/containers/{id}", delete(fake_remove_container))
+        .route("/exec/{id}/start", post(fake_exec_start))
+        .route("/exec/{id}/json", get(fake_exec_inspect))
+        .route("/networks", get(fake_list_networks))
+        .route("/networks/create", post(fake_create_network))
+        .route(
+            "/networks/{id}",
+            get(fake_inspect_network).delete(fake_remove_network),
+        )
+        .route("/networks/{id}/connect", post(fake_connect_network))
+        .route(
+            "/volumes/create",
+            post(|Json(body): Json<Value>| async move {
+                let name = body
+                    .get("Name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("vol")
+                    .to_owned();
+                (StatusCode::CREATED, Json(json!({"Name": name}))).into_response()
+            }),
+        )
+        .route(
+            "/volumes/{id}",
+            get(|Path(id): Path<String>| async move { Json(json!({"Name": id})).into_response() })
+                .delete(|| async { StatusCode::NO_CONTENT }),
+        )
+        .with_state(state);
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    format!("tcp://{addr}")
+}
+
+async fn fake_pull_image(
+    State(st): State<SharedDocker>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    let img = q.get("fromImage").cloned().unwrap_or_default();
+    let full = match q.get("tag").filter(|t| !t.is_empty()) {
+        Some(tag) if !img.contains(':') => format!("{img}:{tag}"),
+        _ => img.clone(),
+    };
+    let mut s = st.lock().unwrap();
+    s.call_log.push(format!("POST /images/create {full}"));
+    s.images
+        .insert(full, json!({"Id": "sha256:1111", "Config": {}}));
+    s.images
+        .insert(img, json!({"Id": "sha256:1111", "Config": {}}));
+    (StatusCode::OK, "{\"status\":\"Pull complete\"}\n").into_response()
+}
+
+async fn fake_inspect_image(State(st): State<SharedDocker>, Path(rest): Path<String>) -> Response {
+    let name = rest.trim_end_matches("/json");
+    let s = st.lock().unwrap();
+    if let Some(v) = s
+        .images
+        .get(name)
+        .or_else(|| name.strip_suffix(":latest").and_then(|n| s.images.get(n)))
+    {
+        Json(v.clone()).into_response()
+    } else {
+        (
+            StatusCode::NOT_FOUND,
+            Json(json!({"message": "No such image"})),
+        )
+            .into_response()
+    }
+}
+
+async fn fake_list_containers(
+    State(st): State<SharedDocker>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    let s = st.lock().unwrap();
+    let label_filters: Vec<String> = q
+        .get("filters")
+        .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+        .and_then(|v| v.get("label").and_then(Value::as_array).cloned())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(ToOwned::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let out: Vec<Value> = s
+        .containers
+        .values()
+        .filter(|c| {
+            label_filters.iter().all(|f| {
+                if let Some((k, v)) = f.split_once('=') {
+                    c.labels.get(k).map(String::as_str) == Some(v)
+                } else {
+                    c.labels.contains_key(f)
+                }
+            })
+        })
+        .map(FakeDockerState::list_entry)
+        .collect();
+    Json(Value::Array(out)).into_response()
+}
+
+async fn fake_create_container(
+    State(st): State<SharedDocker>,
+    Query(q): Query<HashMap<String, String>>,
+    Json(body): Json<Value>,
+) -> Response {
+    let name = q.get("name").cloned().unwrap_or_default();
+    let mut s = st.lock().unwrap();
+    s.call_log.push(format!("POST /containers/create {name}"));
+    if let Some((code, msg)) = s.fail_create_status.clone() {
+        return (
+            StatusCode::from_u16(code).unwrap_or(StatusCode::CONFLICT),
+            Json(json!({"message": msg})),
+        )
+            .into_response();
+    }
+    if s.containers.values().any(|c| c.name == name) {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({"message": format!("Conflict. The container name \"/{name}\" is already in use")})),
+        )
+            .into_response();
+    }
+    let joined = body
+        .pointer("/HostConfig/NetworkMode")
+        .and_then(Value::as_str)
+        .is_some_and(|m| m.starts_with("container:"));
+    if joined
+        && body
+            .get("Hostname")
+            .and_then(Value::as_str)
+            .is_some_and(|h| !h.is_empty())
+    {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"message": "conflicting options: hostname and the network mode"})),
+        )
+            .into_response();
+    }
+    s.next_id += 1;
+    let id = format!("{:064x}", s.next_id);
+    let mut labels = BTreeMap::new();
+    if let Some(obj) = body.get("Labels").and_then(Value::as_object) {
+        for (k, v) in obj {
+            if let Some(sv) = v.as_str() {
+                labels.insert(k.clone(), sv.to_owned());
+            }
+        }
+    }
+    let env = body
+        .get("Env")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(ToOwned::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    let image = body
+        .get("Image")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let host_config = body.get("HostConfig").cloned().unwrap_or_else(|| json!({}));
+    let ready_payload = if s.ready_never {
+        None
+    } else {
+        s.default_ready_json.clone()
+    };
+    let logs = s.tunnel_logs.clone();
+    s.containers.insert(
+        id.clone(),
+        FakeContainer {
+            id: id.clone(),
+            name,
+            image,
+            labels,
+            env,
+            host_config,
+            status: "created".to_owned(),
+            started_at: "0001-01-01T00:00:00Z".to_owned(),
+            created: "2026-12-23T00:00:00Z".to_owned(),
+            exit_code: 0,
+            network_ips: BTreeMap::new(),
+            mounts: Vec::new(),
+            secrets: BTreeMap::new(),
+            ready_payload,
+            logs,
+            create_body: body,
+        },
+    );
+    (StatusCode::CREATED, Json(json!({"Id": id}))).into_response()
+}
+
+async fn fake_inspect_container(
+    State(st): State<SharedDocker>,
+    Path(id): Path<String>,
+) -> Response {
+    let s = st.lock().unwrap();
+    match s.find_by_id_or_name(&id) {
+        Some(c) => Json(FakeDockerState::inspect_entry(c)).into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            Json(json!({"message": format!("No such container: {id}")})),
+        )
+            .into_response(),
+    }
+}
+
+async fn fake_start_container(State(st): State<SharedDocker>, Path(id): Path<String>) -> Response {
+    let delay = {
+        let mut s = st.lock().unwrap();
+        s.call_log.push(format!("POST /containers/{id}/start"));
+        if let Some((code, msg)) = s.fail_start_status.clone() {
+            return (
+                StatusCode::from_u16(code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                Json(json!({"message": msg})),
+            )
+                .into_response();
+        }
+        s.start_delay
+    };
+    if let Some(d) = delay {
+        tokio::time::sleep(d).await;
+    }
+    let mut s = st.lock().unwrap();
+    let Some(c) = s.find_by_id_or_name_mut(&id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({"message": "No such container"})),
+        )
+            .into_response();
+    };
+    c.status = "running".to_owned();
+    c.started_at = "2026-12-23T12:00:00Z".to_owned();
+    StatusCode::NO_CONTENT.into_response()
+}
+
+async fn fake_stop_container(State(st): State<SharedDocker>, Path(id): Path<String>) -> Response {
+    let mut s = st.lock().unwrap();
+    s.call_log.push(format!("POST /containers/{id}/stop"));
+    let Some(c) = s.find_by_id_or_name_mut(&id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({"message": "No such container"})),
+        )
+            .into_response();
+    };
+    c.status = "exited".to_owned();
+    StatusCode::NO_CONTENT.into_response()
+}
+
+async fn fake_restart_container(
+    State(st): State<SharedDocker>,
+    Path(id): Path<String>,
+) -> Response {
+    let mut s = st.lock().unwrap();
+    s.call_log.push(format!("POST /containers/{id}/restart"));
+    let Some(c) = s.find_by_id_or_name_mut(&id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({"message": "No such container"})),
+        )
+            .into_response();
+    };
+    c.status = "running".to_owned();
+    c.started_at = "2026-12-23T12:01:00Z".to_owned();
+    StatusCode::NO_CONTENT.into_response()
+}
+
+async fn fake_rename_container(
+    State(st): State<SharedDocker>,
+    Path(id): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    let new_name = q.get("name").cloned().unwrap_or_default();
+    let mut s = st.lock().unwrap();
+    s.call_log
+        .push(format!("POST /containers/{id}/rename {new_name}"));
+    let Some(c) = s.find_by_id_or_name_mut(&id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({"message": "No such container"})),
+        )
+            .into_response();
+    };
+    c.name = new_name;
+    StatusCode::NO_CONTENT.into_response()
+}
+
+async fn fake_remove_container(State(st): State<SharedDocker>, Path(id): Path<String>) -> Response {
+    let mut s = st.lock().unwrap();
+    s.call_log.push(format!("DELETE /containers/{id}"));
+    let target = s
+        .find_by_id_or_name(&id)
+        .map(|c| (c.id.clone(), c.name.clone()));
+    let Some((cid, cname)) = target else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({"message": "No such container"})),
+        )
+            .into_response();
+    };
+    if let Some(ref needle) = s.fail_remove_contains
+        && (cname.contains(needle) || cid.contains(needle))
+    {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"message": "removal refused by daemon"})),
+        )
+            .into_response();
+    }
+    s.containers.remove(&cid);
+    StatusCode::NO_CONTENT.into_response()
+}
+
+async fn fake_put_archive(
+    State(st): State<SharedDocker>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Response {
+    let mut s = st.lock().unwrap();
+    s.call_log.push(format!("PUT /containers/{id}/archive"));
+    if let Some((code, msg)) = s.fail_put_archive.clone() {
+        return (
+            StatusCode::from_u16(code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+            Json(json!({"message": msg})),
+        )
+            .into_response();
+    }
+    let members = cashpilot_worker::tar::members(&body, false).unwrap_or_default();
+    let Some(c) = s.find_by_id_or_name_mut(&id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({"message": "No such container"})),
+        )
+            .into_response();
+    };
+    for m in members {
+        if m.is_file()
+            && let Ok(data) = cashpilot_worker::tar::data(&body, &m)
+        {
+            c.secrets
+                .insert(m.name.clone(), String::from_utf8_lossy(data).into_owned());
+        }
+    }
+    StatusCode::OK.into_response()
+}
+
+async fn fake_get_archive(
+    State(st): State<SharedDocker>,
+    Path(id): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    let path = q.get("path").cloned().unwrap_or_default();
+    let file = path.trim_start_matches(SECRET_DIR).trim_start_matches('/');
+    let s = st.lock().unwrap();
+    let Some(c) = s.find_by_id_or_name(&id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({"message": "No such container"})),
+        )
+            .into_response();
+    };
+    let Some(val) = c.secrets.get(file) else {
+        return (StatusCode::NOT_FOUND, Json(json!({"message": "not found"}))).into_response();
+    };
+    let mut map = BTreeMap::new();
+    map.insert(file.to_owned(), val.clone());
+    let tar = secret_tar(&map, 1_700_000_000);
+    (StatusCode::OK, tar).into_response()
+}
+
+async fn fake_exec_create(
+    State(st): State<SharedDocker>,
+    Path(id): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    let mut s = st.lock().unwrap();
+    let cmd: Vec<String> = body
+        .get("Cmd")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(ToOwned::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    let result = match s.find_by_id_or_name(&id) {
+        Some(c) if cmd == ["cat", "/run/ready"] => match &c.ready_payload {
+            Some(p) => (0i64, format!("{p}\n")),
+            None => (1i64, String::new()),
+        },
+        _ => (1i64, String::new()),
+    };
+    s.next_id += 1;
+    let eid = format!("exec-{}", s.next_id);
+    s.execs.insert(eid.clone(), result);
+    (StatusCode::CREATED, Json(json!({"Id": eid}))).into_response()
+}
+
+async fn fake_exec_start(State(st): State<SharedDocker>, Path(id): Path<String>) -> Response {
+    let s = st.lock().unwrap();
+    let out = s.execs.get(&id).map(|(_, o)| o.clone()).unwrap_or_default();
+    // Docker multiplexed stream frame: [1, 0, 0, 0, len(4 bytes BE), payload...]
+    let mut frame = vec![1u8, 0, 0, 0];
+    frame.extend_from_slice(&(out.len() as u32).to_be_bytes());
+    frame.extend_from_slice(out.as_bytes());
+    (StatusCode::OK, frame).into_response()
+}
+
+async fn fake_exec_inspect(State(st): State<SharedDocker>, Path(id): Path<String>) -> Response {
+    let s = st.lock().unwrap();
+    let code = s.execs.get(&id).map(|(c, _)| *c).unwrap_or(1);
+    Json(json!({"Running": false, "ExitCode": code})).into_response()
+}
+
+async fn fake_logs(State(st): State<SharedDocker>, Path(id): Path<String>) -> Response {
+    let s = st.lock().unwrap();
+    let out = s
+        .find_by_id_or_name(&id)
+        .map(|c| c.logs.clone())
+        .unwrap_or_default();
+    let mut frame = vec![2u8, 0, 0, 0];
+    frame.extend_from_slice(&(out.len() as u32).to_be_bytes());
+    frame.extend_from_slice(out.as_bytes());
+    (StatusCode::OK, frame).into_response()
+}
+
+async fn fake_list_networks(State(st): State<SharedDocker>) -> Response {
+    let s = st.lock().unwrap();
+    Json(Value::Array(s.networks.values().cloned().collect())).into_response()
+}
+
+async fn fake_create_network(State(st): State<SharedDocker>, Json(body): Json<Value>) -> Response {
+    let mut s = st.lock().unwrap();
+    let name = body
+        .get("Name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    s.call_log.push(format!("POST /networks/create {name}"));
+    let mut net = body.clone();
+    net["Id"] = json!(format!("net-{name}"));
+    s.networks.insert(name.clone(), net);
+    (
+        StatusCode::CREATED,
+        Json(json!({"Id": format!("net-{name}")})),
+    )
+        .into_response()
+}
+
+async fn fake_inspect_network(State(st): State<SharedDocker>, Path(id): Path<String>) -> Response {
+    let s = st.lock().unwrap();
+    match s.networks.get(&id) {
+        Some(n) => Json(n.clone()).into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            Json(json!({"message": "network not found"})),
+        )
+            .into_response(),
+    }
+}
+
+async fn fake_remove_network(State(st): State<SharedDocker>, Path(id): Path<String>) -> Response {
+    let mut s = st.lock().unwrap();
+    s.call_log.push(format!("DELETE /networks/{id}"));
+    s.networks.remove(&id);
+    StatusCode::NO_CONTENT.into_response()
+}
+
+async fn fake_connect_network(
+    State(st): State<SharedDocker>,
+    Path(net_id): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    let cid = body
+        .get("Container")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let mut s = st.lock().unwrap();
+    s.call_log
+        .push(format!("POST /networks/{net_id}/connect {cid}"));
+    if let Some(c) = s.find_by_id_or_name_mut(&cid) {
+        c.network_ips.insert(net_id, "172.29.0.2".to_owned());
+    }
+    StatusCode::OK.into_response()
+}
+
+async fn make_worker(docker_host: &str, data_dir: &TempDir) -> (Arc<WorkerState>, Router) {
+    let client = DockerClient::from_host(docker_host).unwrap();
+    let auth = WorkerAuthConfig {
+        worker_key: Some(Secret::new(TEST_API_KEY)),
+        fleet_key: None,
+        key_pending: false,
+        worker_name: "box-proxied".to_owned(),
+        worker_url: "http://127.0.0.1:8081".to_owned(),
+    };
+    let mut state = WorkerState::new(auth, client);
+    state.data_dir = data_dir.path().to_path_buf();
+    state.version = "3.9.0".to_owned();
+    state.isolation_env = "off".to_owned();
+    state.proxied.ready_timeout = Duration::from_millis(120);
+    state.proxied.ready_poll_interval = Duration::from_millis(10);
+    state.proxied.tunnel_image_override = Some(TUNNEL_IMG.to_owned());
+    let mut dns = HashMap::new();
+    dns.insert(
+        "proxy.example.test".to_owned(),
+        Ok("198.51.100.10".to_owned()),
+    );
+    dns.insert(
+        "vpn.example.test".to_owned(),
+        Ok("198.51.100.20".to_owned()),
+    );
+    dns.insert("bad.example.test".to_owned(), Err("NXDOMAIN".to_owned()));
+    *state.proxied.resolver_override.lock().unwrap() = Some(dns);
+    *state.proxied.egress_ip_override.lock().unwrap() = Some(Some("203.0.113.5".to_owned()));
+    let arc = Arc::new(state);
+    let router = build_worker_router_with_state(arc.clone());
+    (arc, router)
+}
+
+async fn send_json(
+    router: &Router,
+    method: Method,
+    path: &str,
+    body: Option<Value>,
+    lang: Option<&str>,
+) -> (StatusCode, Value) {
+    let mut req = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::AUTHORIZATION, format!("Bearer {TEST_API_KEY}"));
+    if let Some(l) = lang {
+        req = req.header(header::ACCEPT_LANGUAGE, l);
+    }
+    let body_bytes = match body {
+        Some(v) => {
+            req = req.header(header::CONTENT_TYPE, "application/json");
+            serde_json::to_vec(&v).unwrap()
+        }
+        None => Vec::new(),
+    };
+    let resp = router
+        .clone()
+        .oneshot(req.body(Body::from(body_bytes)).unwrap())
+        .await
+        .unwrap();
+    let status = resp.status();
+    let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let json = serde_json::from_slice(&bytes)
+        .unwrap_or_else(|_| json!(String::from_utf8_lossy(&bytes).into_owned()));
+    (status, json)
+}
+
+fn valid_wg_config() -> String {
+    let priv_key = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+    let pub_key = "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=";
+    format!(
+        "[Interface]\nPrivateKey = {priv_key}\nAddress = 10.64.0.2/32\nDNS = 10.64.0.1\n\n[Peer]\nPublicKey = {pub_key}\nEndpoint = vpn.example.test:51820\nAllowedIPs = 0.0.0.0/0\n"
+    )
+}
+
+#[tokio::test]
+async fn proxy_test_all_four_kinds_and_cleanup() {
+    let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+    let host = spawn_fake_docker(docker.clone()).await;
+    let dir = TempDir::new().unwrap();
+    let (_state, router) = make_worker(&host, &dir).await;
+
+    let cases = [
+        json!({"kind": "socks5", "host": "proxy.example.test", "port": 1080, "username": "u", "password": "p"}),
+        json!({"kind": "http", "host": "proxy.example.test", "port": 8080, "username": "u", "password": "p"}),
+        json!({"kind": "tailscale", "auth_key": "tskey-auth-secret", "exit_node": "100.64.0.9"}),
+        json!({"kind": "wireguard", "wg_config": valid_wg_config()}),
+    ];
+
+    for proxy in cases {
+        let (status, body) = send_json(
+            &router,
+            Method::POST,
+            "/api/proxy-test",
+            Some(json!({"proxy": proxy})),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "body={body}");
+        assert_eq!(body["exit_ip"], "8.8.4.4");
+        assert_eq!(body["country"], "DE");
+        assert!(body["ms"].is_u64());
+        // Throwaway sidecar must be removed on success.
+        assert!(docker.lock().unwrap().containers.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn proxy_test_refuses_private_exit_ip() {
+    let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+    docker.lock().unwrap().default_ready_json =
+        Some(r#"{"ip":"192.168.1.10","country":""}"#.to_owned());
+    let host = spawn_fake_docker(docker.clone()).await;
+    let dir = TempDir::new().unwrap();
+    let (_state, router) = make_worker(&host, &dir).await;
+
+    let (status, body) = send_json(
+        &router,
+        Method::POST,
+        "/api/proxy-test",
+        Some(json!({"proxy": {"kind": "socks5", "host": "proxy.example.test", "port": 1080}})),
+        Some("en"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "body={body}");
+    assert!(docker.lock().unwrap().containers.is_empty());
+}
+
+#[tokio::test]
+async fn secret_never_leaks_in_create_body_or_errors() {
+    let secret = "p@ss/w:o?r#d%20+ñ!";
+    let encoded = percent_encode_strict(secret);
+    let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+    docker.lock().unwrap().ready_never = true;
+    docker.lock().unwrap().tunnel_logs =
+        format!("connect failed socks5://user:{encoded}@198.51.100.10:1080 raw={secret}");
+    let host = spawn_fake_docker(docker.clone()).await;
+    let dir = TempDir::new().unwrap();
+    let (_state, router) = make_worker(&host, &dir).await;
+
+    let (status, body) = send_json(
+        &router,
+        Method::POST,
+        "/api/proxy-test",
+        Some(json!({
+            "proxy": {
+                "kind": "socks5",
+                "host": "proxy.example.test",
+                "port": 1080,
+                "username": "user",
+                "password": secret,
+            }
+        })),
+        Some("en"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let text = body.to_string();
+    assert!(!text.contains(secret), "raw secret leaked in error: {text}");
+    assert!(
+        !text.contains(&encoded),
+        "encoded secret leaked in error: {text}"
+    );
+    assert!(docker.lock().unwrap().containers.is_empty());
+}
+
+#[tokio::test]
+async fn deploy_stop_restart_start_remove_and_worker_restart_keeps_held() {
+    let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+    let host = spawn_fake_docker(docker.clone()).await;
+    let dir = TempDir::new().unwrap();
+    let (_state, router) = make_worker(&host, &dir).await;
+
+    let proxy = json!({
+        "kind": "socks5",
+        "host": "proxy.example.test",
+        "port": 1080,
+        "username": "u",
+        "password": "s3cr3t!@#"
+    });
+    let earner = json!({
+        "image": "honeygain/honeygain:latest",
+        "env": {"HONEYGAIN_EMAIL": "a@example.com"},
+        "volumes": {"hg_data-p7": {"bind": "/data", "mode": "rw"}}
+    });
+
+    // 1. Deploy copy
+    let (status, body) = send_json(
+        &router,
+        Method::POST,
+        "/api/proxied/honeygain/7/deploy",
+        Some(json!({
+            "earner": earner,
+            "proxy": proxy,
+            "acknowledged": ["account_risk"],
+            "expected_container": "none"
+        })),
+        Some("en"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "deploy failed: {body}");
+    assert_eq!(body["status"], "deployed");
+    let earner_id = body["container_id"].as_str().unwrap().to_owned();
+    let tunnel_id = body["tunnel_id"].as_str().unwrap().to_owned();
+
+    // Verify earner joined container:<tunnel_id>, restart_policy=no, and zero secrets in create JSON.
+    {
+        let s = docker.lock().unwrap();
+        let e = s.containers.get(&earner_id).unwrap();
+        assert_eq!(
+            e.host_config["NetworkMode"],
+            format!("container:{tunnel_id}")
+        );
+        assert_eq!(e.host_config["RestartPolicy"]["Name"], "no");
+        let t_c = s.containers.get(&tunnel_id).unwrap();
+        assert_eq!(t_c.name, "cashpilot-tunnel-p7");
+        assert!(!t_c.create_body.to_string().contains("s3cr3t"));
+        assert!(!e.create_body.to_string().contains("s3cr3t"));
+    }
+
+    // 2. Stop copy -> writes .proxied_held and stops earner + shared tunnel
+    let (status, body) = send_json(
+        &router,
+        Method::POST,
+        "/api/proxied/honeygain/7/stop",
+        None,
+        Some("en"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "stop failed: {body}");
+    assert_eq!(body["status"], "stopped");
+    assert_eq!(body["was_running"], true);
+    let held_text = std::fs::read_to_string(dir.path().join(".proxied_held")).unwrap();
+    assert_eq!(held_text, "cashpilot-honeygain-p7\n");
+
+    // 3. Simulate worker restart (brand new WorkerState on same data_dir): stays held!
+    let (_state2, router2) = make_worker(&host, &dir).await;
+    let (status, body) = send_json(
+        &router2,
+        Method::POST,
+        "/api/proxied/honeygain/7/restart",
+        Some(json!({"report_stopped": true})),
+        Some("en"),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "restart of held must refuse: {body}"
+    );
+    assert_eq!(body["detail"]["error"], "proxied_copy_stopped");
+
+    // 4. Start-checked brings tunnel back up, clears .proxied_held, and starts earner.
+    let (status, body) = send_json(
+        &router2,
+        Method::POST,
+        "/api/proxied/honeygain/7/start-checked",
+        Some(json!({"proxy": proxy, "expected_container": earner_id})),
+        Some("en"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "start failed: {body}");
+    assert_eq!(body["status"], "started");
+    let held_after = std::fs::read_to_string(dir.path().join(".proxied_held")).unwrap();
+    assert!(held_after.trim().is_empty());
+
+    // 5. Restart running copy works.
+    let (status, body) = send_json(
+        &router2,
+        Method::POST,
+        "/api/proxied/honeygain/7/restart",
+        None,
+        Some("en"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "restart failed: {body}");
+    assert_eq!(body["restarted"], "cashpilot-honeygain-p7");
+
+    // 6. Remove copy removes earner and empty shared tunnel.
+    let (status, body) = send_json(
+        &router2,
+        Method::DELETE,
+        "/api/proxied/honeygain/7",
+        None,
+        Some("en"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "remove failed: {body}");
+    assert!(docker.lock().unwrap().containers.is_empty());
+}
+
+#[tokio::test]
+async fn isolated_copy_creates_macvlan_gate_and_inner_with_inner_dns() {
+    let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+    let host = spawn_fake_docker(docker.clone()).await;
+    let dir = TempDir::new().unwrap();
+    let (state, router) = make_worker(&host, &dir).await;
+    let myst_docker = &state.catalog.get("mysterium").unwrap().data()["docker"];
+    let myst_img = myst_docker["image"].as_str().unwrap().to_owned();
+    let myst_cmd = myst_docker["command"].as_str().unwrap().to_owned();
+
+    let (status, body) = send_json(
+        &router,
+        Method::POST,
+        "/api/proxied/mysterium/9/deploy",
+        Some(json!({
+            "earner": {
+                "image": myst_img,
+                "command": myst_cmd,
+                "cap_add": ["NET_ADMIN"],
+                "devices": ["/dev/net/tun"],
+            },
+            "proxy": {"kind": "tailscale", "auth_key": "tskey-auth-1", "exit_node": "100.64.0.9"},
+            "acknowledged": ["net_admin", "tun_device", "no_inbound"],
+            "expected_container": "none"
+        })),
+        Some("en"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "isolated deploy failed: {body}");
+    let tid = body["tunnel_id"].as_str().unwrap();
+    let s = docker.lock().unwrap();
+    let inner = s.containers.get(tid).unwrap();
+    assert_eq!(inner.name, "cashpilot-tunnel-p9-mysterium.own");
+    assert_eq!(inner.host_config["Dns"], json!(["1.1.1.1"]));
+    assert_eq!(inner.host_config["Devices"], json!([]));
+    assert_eq!(inner.secrets.get("role").map(String::as_str), Some("inner"));
+    assert_eq!(
+        inner.secrets.get("gate_ip").map(String::as_str),
+        Some("172.29.0.2")
+    );
+    let tag = inner.labels.get("cashpilot.gate").unwrap();
+    let gate_net = s
+        .networks
+        .get(&format!("cashpilot-tunnel-gate-{tag}"))
+        .unwrap();
+    assert_eq!(gate_net["Driver"], "macvlan");
+    assert_eq!(gate_net["Internal"], true);
+}
+
+#[tokio::test]
+async fn routed_deploy_marks_route_and_refuses_foreign_tunnel_name() {
+    let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+    // Plant a foreign container holding the routed tunnel name.
+    docker.lock().unwrap().containers.insert(
+        "foreign-id".to_owned(),
+        FakeContainer {
+            id: "foreign-id".to_owned(),
+            name: "cashpilot-tunnel-p4-earnapp".to_owned(),
+            image: "alpine:3".to_owned(),
+            status: "running".to_owned(),
+            ..FakeContainer::default()
+        },
+    );
+    let host = spawn_fake_docker(docker.clone()).await;
+    let dir = TempDir::new().unwrap();
+    let (_state, router) = make_worker(&host, &dir).await;
+
+    let (status, body) = send_json(
+        &router,
+        Method::POST,
+        "/api/proxied/earnapp/4/deploy",
+        Some(json!({
+            "earner": {"image": "earnapp/earnapp:latest"},
+            "proxy": {"kind": "socks5", "host": "proxy.example.test", "port": 1080},
+            "routed": true,
+            "expected_container": "none"
+        })),
+        Some("en"),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "foreign tunnel must refuse: {body}"
+    );
+    // Foreign container untouched and .routed released.
+    assert!(docker.lock().unwrap().containers.contains_key("foreign-id"));
+    let routed_map = cashpilot_worker::guards::routed(dir.path()).unwrap();
+    assert!(!routed_map.contains_key("earnapp"));
+
+    // Spanish error text matches 3.x i18n catalog word-for-word.
+    let (status_es, body_es) = send_json(
+        &router,
+        Method::POST,
+        "/api/proxied/earnapp/4/deploy",
+        Some(json!({
+            "earner": {"image": "earnapp/earnapp:latest"},
+            "proxy": {"kind": "socks5", "host": "proxy.example.test", "port": 1080},
+            "routed": true,
+            "expected_container": "none"
+        })),
+        Some("es"),
+    )
+    .await;
+    assert_eq!(status_es, StatusCode::CONFLICT);
+    assert_ne!(
+        body["detail"], body_es["detail"],
+        "Spanish error must be translated"
+    );
+}
+
+#[tokio::test]
+async fn client_disconnect_does_not_abort_deploy_and_two_requests_serialize() {
+    let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+    docker.lock().unwrap().start_delay = Some(Duration::from_millis(80));
+    let host = spawn_fake_docker(docker.clone()).await;
+    let dir = TempDir::new().unwrap();
+    let (_state, router) = make_worker(&host, &dir).await;
+
+    let payload = json!({
+        "earner": {"image": "earnapp/earnapp:latest"},
+        "proxy": {"kind": "socks5", "host": "proxy.example.test", "port": 1080},
+        "expected_container": "none"
+    });
+
+    // Drop the request future once the deploy has entered Docker, simulating client disconnect.
+    let r_clone = router.clone();
+    let p_clone = payload.clone();
+    let fut = tokio::spawn(async move {
+        let _ = send_json(
+            &r_clone,
+            Method::POST,
+            "/api/proxied/earnapp/5/deploy",
+            Some(p_clone),
+            None,
+        )
+        .await;
+    });
+    let enter_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while tokio::time::Instant::now() < enter_deadline {
+        if !docker.lock().unwrap().containers.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    fut.abort();
+    // Poll with a bounded deadline for the detached task to finish creating the earner.
+    let finish_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let mut created = false;
+    while tokio::time::Instant::now() < finish_deadline {
+        if docker
+            .lock()
+            .unwrap()
+            .containers
+            .values()
+            .any(|c| c.name == "cashpilot-earnapp-p5")
+        {
+            created = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+    assert!(
+        created,
+        "detached deploy must finish even after client disconnect"
+    );
+}
+
+#[tokio::test]
+async fn stop_not_flushed_reports_durable_false_and_remove_all_reports_docker_failure() {
+    let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+    let host = spawn_fake_docker(docker.clone()).await;
+    let dir = TempDir::new().unwrap();
+    let (state, router) = make_worker(&host, &dir).await;
+
+    let (status, _) = send_json(
+        &router,
+        Method::POST,
+        "/api/proxied/earnapp/11/deploy",
+        Some(json!({
+            "earner": {"image": "earnapp/earnapp:latest"},
+            "proxy": {"kind": "socks5", "host": "proxy.example.test", "port": 1080},
+            "expected_container": "none"
+        })),
+        Some("en"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Inject folder fsync failure -> stop still succeeds with durable=false and warning_wire.
+    *state.proxied.folder_sync_error.lock().unwrap() = Some("EIO simulated".to_owned());
+    let (status, body) = send_json(
+        &router,
+        Method::POST,
+        "/api/proxied/earnapp/11/stop",
+        None,
+        Some("en"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "body={body}");
+    assert_eq!(body["durable"], false);
+    assert_eq!(
+        body["warning_wire"]["key"],
+        "reason.tunnel.stop_not_durable"
+    );
+    *state.proxied.folder_sync_error.lock().unwrap() = None;
+
+    // Inject Docker remove failure on DELETE /api/containers/earnapp (remove_all).
+    docker.lock().unwrap().fail_remove_contains = Some("cashpilot-earnapp-p11".to_owned());
+    let (status, body) = send_json(
+        &router,
+        Method::DELETE,
+        "/api/containers/earnapp",
+        None,
+        Some("en"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "body={body}");
+    assert!(
+        body["detail"]
+            .as_str()
+            .unwrap_or("")
+            .contains("cashpilot-earnapp-p11")
+    );
+}
+
+#[tokio::test]
+async fn settings_change_on_second_deploy_updates_tunnel_in_place() {
+    let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+    let host = spawn_fake_docker(docker.clone()).await;
+    let dir = TempDir::new().unwrap();
+    let (_state, router) = make_worker(&host, &dir).await;
+
+    let (status, first_body) = send_json(
+        &router,
+        Method::POST,
+        "/api/proxied/earnapp/12/deploy",
+        Some(json!({
+            "earner": {"image": "earnapp/earnapp:latest"},
+            "proxy": {"kind": "socks5", "host": "proxy.example.test", "port": 1080},
+            "expected_container": "none"
+        })),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "body={first_body}");
+    let first_tunnel = first_body["tunnel_id"].as_str().unwrap().to_owned();
+
+    // Deploy a second service through proxy 12 with a different port (in-place rewrite).
+    let (status, body) = send_json(
+        &router,
+        Method::POST,
+        "/api/proxied/pawns/12/deploy",
+        Some(json!({
+            "earner": {"image": "iproyal/pawns-cli:latest"},
+            "proxy": {"kind": "socks5", "host": "proxy.example.test", "port": 1081},
+            "expected_container": "none"
+        })),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "body={body}");
+    assert_eq!(body["tunnel_id"].as_str().unwrap(), first_tunnel);
+}
+
+#[tokio::test]
+async fn proxied_redeploy_keeps_the_used_mark_when_the_old_copy_stays() {
+    let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+    let host = spawn_fake_docker(docker.clone()).await;
+    let dir = TempDir::new().unwrap();
+    let (_state, router) = make_worker(&host, &dir).await;
+    let copy_id = || {
+        docker
+            .lock()
+            .unwrap()
+            .containers
+            .values()
+            .find(|c| c.name == "cashpilot-earnapp-p21")
+            .map_or_else(|| "none".to_owned(), |c| c.id.clone())
+    };
+    let deploy = || {
+        send_json(
+            &router,
+            Method::POST,
+            "/api/proxied/earnapp/21/deploy",
+            Some(json!({
+                "earner": {"image": "earnapp/earnapp:latest"},
+                "proxy": {"kind": "socks5", "host": "proxy.example.test", "port": 1080},
+                "expected_container": copy_id()
+            })),
+            Some("en"),
+        )
+    };
+    let marks =
+        || std::fs::read_to_string(dir.path().join(".recovered_asides")).unwrap_or_default();
+
+    let (status, body) = deploy().await;
+    assert_eq!(status, StatusCode::OK, "body={body}");
+    let first = copy_id();
+
+    // A removal that works leaves no mark behind.
+    let (status, body) = deploy().await;
+    assert_eq!(status, StatusCode::OK, "body={body}");
+    let second = copy_id();
+    assert_ne!(first, second);
+    assert!(!marks().contains(&first), "{}", marks());
+
+    // Docker refuses the removal: the old copy stays, and its mounts must stay blocked.
+    docker.lock().unwrap().fail_remove_contains = Some("-replaced".to_owned());
+    let (status, body) = deploy().await;
+    assert_eq!(status, StatusCode::OK, "body={body}");
+    assert!(docker.lock().unwrap().containers.contains_key(&second));
+    assert!(marks().contains(&second), "{}", marks());
+}

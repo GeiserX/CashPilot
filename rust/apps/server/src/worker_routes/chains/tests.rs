@@ -165,6 +165,7 @@ async fn s6b2_overdue_checks_only_current_account_and_replaces_initial_receipt()
         baselines: Default::default(),
         proxies: Default::default(),
         chains,
+        uploads: Arc::new(crate::restore_uploads::RestoreUploads::new(None, None)),
     });
     let Json(first) = receipts(State(api.clone()), HeaderMap::new())
         .await
