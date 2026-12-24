@@ -9,7 +9,7 @@ import type { RestorePreview, RestoreResult, UnfinishedRestore } from "../wails"
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht, raw, t } from "./i18n.js";
 
-const GUIDE = "https://github.com/GeiserX/CashPilot-Desktop/blob/main/docs/backup.md#restore-a-backup-from-the-command-line";
+const GUIDE = "https://github.com/GeiserX/CashPilot/blob/main/docs/backup.md#restore-a-backup-from-the-command-line";
 
 /** The Settings card: what it does, the unfinished restores, and the file button. */
 /** `missing`: why this version cannot restore. It stands in place of the button and the list. */
@@ -30,7 +30,7 @@ export function renderRestoreCard(unfinished: UnfinishedRestore[] | null | undef
       <div class="card-header">
         <div>
           <span class="card-title">${ht("restore.title")}</span>
-          <p class="muted compact-copy">${ht("restore.help", { ext: ".cpbackup", guide: GUIDE })}</p>
+          <p class="muted compact-copy">${ht("restore.help", { ext: ".cpbackup", guide: raw(`<button class="guide-link" data-url="${escapeHtml(GUIDE)}">${ht("restore.guide")}</button>`) })}</p>
         </div>
         ${missing ? "" : `<button class="compact-btn" id="restore-choose">${ht("restore.choose")}</button>`}
       </div>

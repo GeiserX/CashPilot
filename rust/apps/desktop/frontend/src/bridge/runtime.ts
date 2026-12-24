@@ -4,6 +4,8 @@ interface Listener {
   start(): Promise<unknown>;
   /** Null after Tauri refused it: listening() asks again. */
   started: Promise<unknown> | null;
+  /** Whether Tauri answered the last call. */
+  answered: boolean;
 }
 const listeners: Listener[] = [];
 
@@ -11,7 +13,21 @@ export function EventsOn(event: string, listener: (payload: any) => void): void 
   const tauri = window.__TAURI_INTERNALS__;
   const handler = tauri.transformCallback((message: { payload: unknown }) => listener(message.payload));
   const start = () => tauri.invoke("plugin:event|listen", { event, target: { kind: "Any" }, handler });
-  listeners.push({ start, started: start() });
+  const entry: Listener = {
+    answered: false,
+    started: null,
+    start: () => {
+      entry.answered = false;
+      return start().finally(() => { entry.answered = true; });
+    },
+  };
+  entry.started = entry.start();
+  listeners.push(entry);
+}
+
+/** Whether Tauri has not answered for a listener. Asking twice could give two of it. */
+export function listenersHang(): boolean {
+  return listeners.some((entry) => !entry.answered);
 }
 
 /**
