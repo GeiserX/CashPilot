@@ -35,6 +35,8 @@ import { renderCustomServiceCard } from "./custom.js";
 import { isExternalMiner, needsSessionConsent, renderSessionSlot } from "./session.js";
 import { walletChoiceSection } from "./wallet.js";
 import { minerFee } from "./preflight.js";
+import { lacksLine } from "./not_ready.js";
+import { thisComputerTips } from "./this_computer.js";
 import { thirdPartyAckSection, thirdPartyBadge } from "./third_party.js";
 
 /**
@@ -138,6 +140,10 @@ export function wizardServiceDeployedMark(slug: string, here: DeployedHereState 
  *
  * `workerTargets` are the Docker workers a lead can deploy to (the Where box;
  * absent or empty, no box) and `whereDraft` the owner's pick from before a redraw.
+ *
+ * `closed` says why this version cannot save a login or deploy. The card then shows the
+ * facts, the links and the code, and this line in the place of everything the user could
+ * fill in or start.
  */
 export function renderWizardServiceSetup(
   service: Service,
@@ -158,9 +164,10 @@ export function renderWizardServiceSetup(
   inUse?: InUse,
   balanceReaders?: string[] | null,
   joined?: boolean,
+  closed = "",
 ): string {
   // A custom service runs its saved definition: no credentials, no Image box.
-  if (service.custom) return renderCustomServiceCard(service, scaling, instances, deployFeedback);
+  if (service.custom && !closed) return renderCustomServiceCard(service, scaling, instances, deployFeedback);
   // A referral provider shows its signup only before use and its account links
   // only after (signupLink, accountLink); inUse is the backend's one decision
   // (AppState.inUse). The dashboard never repeats the page Create account opens.
@@ -206,7 +213,11 @@ export function renderWizardServiceSetup(
       ${referralNote(service, used)}
       </div>
       ${ratingBlock(service)}
-      ${gated ? `<div data-session-slot="${escapeHtml(service.slug)}">${renderSessionSlot(service, consent, false, tracked)}</div>` : ""}
+      ${thisComputerTips(service)}
+      ${closed ? `${lacksLine(closed)}
+      ${minerFee(service)}
+      ${serviceFacts(service, balance, used, closed)}
+    </article>` : `${gated ? `<div data-session-slot="${escapeHtml(service.slug)}">${renderSessionSlot(service, consent, false, tracked)}</div>` : ""}
       <div data-reader-tips="${escapeHtml(service.slug)}">
       ${gated ? ""
         : pool ? `<p class="tip">${ht(canCollect ? "wizard.poolTip" : joined ? "wizard.poolTipJoined" : "wizard.poolTipSaveOnly")}</p>`
@@ -247,7 +258,7 @@ export function renderWizardServiceSetup(
       ${serviceFacts(service, balance, used)}
       <pre class="output wizard-output" data-output-slug="${escapeHtml(service.slug)}"></pre>
       <div data-wallet-panel="${escapeHtml(service.slug)}"></div>
-    </article>
+    </article>`}
   `;
 }
 

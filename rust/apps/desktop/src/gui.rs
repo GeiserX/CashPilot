@@ -5,8 +5,9 @@ use std::sync::{Arc, Mutex};
 
 use cashpilot_desktop_app::{
     AppEvent, AppState, DesktopApp, Engines, EventSink, LanguageState, SecretCopier, SettingsState,
-    StartupOptions,
+    StartupOptions, i18n,
 };
+use cashpilot_desktop_services::{catalog_view::shipped, in_use};
 use cashpilot_desktop_winsetup::{
     EngineStatusFn, FirmwareRestart, HostCheckResult, SetupResumeView, SetupStepResult,
     WinSetupService,
@@ -303,6 +304,19 @@ async fn get_app_state(
         .collect::<Result<_, _>>()
         .map_err(|e| e.to_string())?;
     state.release_notice = shell.release_notice();
+    let locale = app_state.0.active_locale().unwrap_or_else(i18n::current);
+    let app = Arc::clone(&app_state.0);
+    // The first call in a language reads its texts, and the other part reads the store.
+    let read = tauri::async_runtime::spawn_blocking(move || {
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        let used = in_use::read(&app, &shipped().catalog(), now_ms);
+        (shipped().services(&locale), used)
+    });
+    let (services, used) = read.await.map_err(|e| e.to_string())?;
+    state.services = services.to_vec();
+    state.in_use = used.in_use.into_iter().collect();
+    state.in_use_unknown = used.unknown.into_iter().collect();
+    state.in_use_all_unknown = used.all_unknown;
     Ok(state)
 }
 

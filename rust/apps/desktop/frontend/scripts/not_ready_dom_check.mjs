@@ -117,7 +117,10 @@ await checkPages("not ready DOM, the page", pages, async (view, name) => {
 
 // A part of a page.
 const setUp = ['[data-view="catalog"]', '[data-service="honeygain"]'];
+const closedCard = { clicks: setUp, place: "[data-form-slug]:not(:has([data-wizard-action], [data-wizard-env])) [data-not-ready]" };
 const parts = {
+  "a setup that cannot save a login": [["SaveCredentials"], closedCard],
+  "a setup that cannot deploy": [["DeployService"], closedCard],
   "resource use": [["GetUsage"], { place: "#usage-panel [data-not-ready]" }],
   "the Secure VM": [["SecureVMStatus"], { clicks: ['[data-view="security"]'], place: "#securevm-slot [data-not-ready]", waitMs: 10_000 }],
   "cash-outs": [["ListPayouts"], { clicks: setUp, place: "[data-payouts-slug] .tip" }],
@@ -198,15 +201,16 @@ const places = readdirSync(new URL("screens/", source)).filter((file) => file.en
   });
 });
 const page = { GetFleetState: "fleet", GetActivity: "activity", GetSettingsState: "settings" };
-const part = { ExportIncomeCSV: "dashboard", ListCustomServices: "catalog", PreviewImport: "import", GetUsage: "dashboard", SecureVMStatus: "security", ListPayouts: "wizard", PreflightService: "wizard", GetModeState: "settings", GetImageUpdates: "settings", UnfinishedRestores: "settings" };
+const part = { ExportIncomeCSV: "dashboard", ListCustomServices: "catalog", PreviewImport: "import", GetUsage: "dashboard", SecureVMStatus: "security", ListPayouts: "wizard", PreflightService: "wizard", SaveCredentials: "wizard", DeployService: "wizard", GetModeState: "settings", GetImageUpdates: "settings", UnfinishedRestores: "settings" };
 const step = { PreflightService: "import", ContainerCLI: "fleet" };
 assert.deepEqual(places.sort(), [
   ...Object.values(refreshes).flatMap(([names]) => names).map((name) => `dashboard.ts lacks ${name}`),
   "dashboard.ts lacks StartAsLead", // the first run: stand_in_dom_check.mjs
   // A button that is off: offered_dom_check.mjs finds these itself.
   "dashboard.ts lacks GetLogs", "settings.ts lacks RevokeSessionRisk",
+  "catalog.ts lacks DeployService", // no Add in a row: catalog_dom_check.mjs
   ...Object.values(pages).map((name) => `${page[name]}.ts renderPageError ${name}`),
-  ...Object.values(parts).map(([[name]]) => `${part[name]}.ts ${["ExportIncomeCSV", "ListCustomServices", "PreviewImport"].includes(name) ? "lacks" : "NotReady"} ${name}`),
+  ...Object.values(parts).map(([[name]]) => `${part[name]}.ts ${["ExportIncomeCSV", "ListCustomServices", "PreviewImport", "SaveCredentials", "DeployService"].includes(name) ? "lacks" : "NotReady"} ${name}`),
   ...Object.values(removals).map((name) => `dashboard.ts orWithout ${name}`),
   ...Object.values(orWithout).map(([name]) => `${step[name]}.ts orWithout ${name}`),
 ].sort(), "every place that knows of a call that is not ready is a case");

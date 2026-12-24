@@ -7,9 +7,11 @@
 #![deny(unsafe_code)]
 
 pub mod catalog_ops;
+pub mod catalog_view;
 pub mod compose;
 pub mod deploy_rules;
 pub mod image_updates;
+pub mod in_use;
 pub mod lifecycle;
 pub mod preflight;
 

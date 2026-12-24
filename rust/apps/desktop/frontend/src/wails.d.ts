@@ -1238,7 +1238,10 @@ export interface InstallGuide {
   notes: string[] | null;
 }
 
+// One service of the catalog, as Rust sends it (desktop-services/src/catalog_view.rs). A test
+// there compares the fields: Rust sends every field below, and nothing else.
 export interface Service {
+  // Not sent yet: the settings of a service that runs without Docker.
   native?: { env?: EnvVar[] };
   name: string;
   slug: string;
@@ -1249,16 +1252,13 @@ export interface Service {
   supportUrl: string;
   description: string;
   shortDescription: string;
-  // program is three-valued: true/false are verified answers, null means nobody has
-  // checked whether the provider runs a referral programme.
   referral: {
     signupUrl: string;
     code: string;
     // The code to type by hand where the signup does not read it from the link
     // (Dawn's extension). "" or absent when the link carries it.
     codeEntry?: string;
-    program: boolean | null;
-    bonus: { referrer: string; referee: string };
+    bonus: { referee: string };
     // false: the provider has no account to sign up for, so the link is labelled
     // Visit. null or absent: an account is needed.
     account?: boolean | null;
@@ -1267,37 +1267,32 @@ export interface Service {
   requirements: {
     residentialIp: boolean;
     vpsIp: boolean;
-    devicesPerAccount: number;
     // null means nobody has documented a per-IP limit, which is not the same as 0
     // ("the provider imposes none"). Rendering null as 0 would tell the user a second
     // instance is allowed when nobody has checked.
     devicesPerIp: number | null;
     containerProhibited: boolean;
-    minBandwidth: string;
     gpu: boolean;
-    minStorage: string;
-    note: string;
-    noteColumn: string;
   };
   payment: {
     methods: string[];
-    cryptoToken: string;
     minimumPayout: string;
     currency: string;
     frequency: string;
   };
-  earnings: { monthlyLow: number; monthlyHigh: number; currency: string; per: string; notes: string };
-  cashout: { method: string; dashboardUrl: string; minAmount: number; minAfterFirst?: number; minExclusive?: boolean; currency: string; preferPayoutCurrency?: boolean; notes: string };
-  platforms: string[];
-  collector: { type: string; notes: string; credentialHint: string; perNodeEarnings: boolean; accrual?: string };
-  payout: {
-    model: string;
-    chain: string;
-    addressEnv: string;
-    addressSource: string;
-    addressRead?: { command: string[]; pattern: string };
+  cashout: {
+    dashboardUrl: string;
+    // null: no minimum is documented. That is not 0, "no minimum".
+    minAmount: number | null;
+    minAfterFirst?: number;
+    minExclusive?: boolean;
+    currency: string;
+    preferPayoutCurrency?: boolean;
     notes: string;
   };
+  platforms: string[];
+  collector: { type: string; credentialHint: string; accrual?: string };
+  payout: { model: string };
   disclosure: {
     sells: string;
     thirdPartyTraffic: string;
@@ -1316,12 +1311,15 @@ export interface Service {
   // was refused; exists false when the provider has none. The terms verdict for
   // auto-claim never comes here: Desktop never claims.
   dailyReward?: DailyReward | null;
-  resurrectionChecked: string;
   // The provider's grade, computed in Rust from services/_ratings.yml. Null for a
   // service the user added, which nobody has reviewed.
   ratingResult?: RatingResult | null;
   manualOnly: boolean;
-  // A service the user added from an image reference, not a reviewed catalog entry.
+  // Whether there is a build for the processor of this computer. "unknown" is never
+  // shown as "yes". Processors are amd64, arm64 or arm; arch is "" when not known.
+  thisComputer: { build: "yes" | "no" | "unknown" | "noImage"; arch: string; builds: string[] };
+  // Not sent yet: a service the user added from an image reference, not a reviewed
+  // catalog entry.
   custom?: boolean;
 }
 
@@ -1339,14 +1337,10 @@ export interface DailyReward {
   // The registrable domain url shares with the provider's own links (Rust reads
   // the public-suffix list). The claim button is offered only under it.
   site?: string;
-  source?: string;
-  checked: string;
 }
 
 export interface RatingItem {
   text: string;
-  criterion: string;
-  kind: string;
   source: string;
   checkedOn: string;
 }
@@ -1356,46 +1350,21 @@ export interface RatingItem {
 export interface RatingResult {
   rated: boolean;
   grade: string;
-  bandGrade: string;
   score: number;
   max: number;
-  percent: number;
-  caps: { key: string; maxGrade: string; reason: string }[] | null;
+  caps: { reason: string }[] | null;
   unknownCount: number;
   thinEvidence: boolean;
-  reviewedOn: string;
-  verdicts: { key: string; title: string; verdict: string }[] | null;
-  notes: Record<string, string> | null;
-  cons: RatingItem[] | null;
   pros: RatingItem[] | null;
   topCons: RatingItem[] | null;
-  summary: string;
 }
 
 export interface DockerConfig {
   image: string;
-  imageByArch: Record<string, string> | null;
   /** false when a third party maintains the image; absent means official. */
   official?: boolean;
-  /** The deploy maps the USB receiver SERIAL_DEVICE names. */
-  serialDevices?: boolean;
-  platforms: string[] | null;
   env: EnvVar[];
-  ports: string[] | null;
   volumes: string[] | null;
-  /** Copy N mounts its own "<volume>-N"; copy 1 the catalog's volumes. */
-  volumePerCopy?: boolean;
-  criticalVolumes: { target: string; holds: string }[] | null;
-  command: string;
-  networkMode: string;
-  capAdd: string[] | null;
-  devices: string[] | null;
-  healthSignals: { pattern: string; means: string; state: string }[] | null;
-  advertisedAddressEnv: string;
-  privileged: boolean;
-  stopTimeout: number;
-  setup: string;
-  notes: string;
 }
 
 // CollectorField is one credential input the earnings collector needs that the
@@ -1418,8 +1387,6 @@ export interface EnvVar {
   description: string;
   default: string;
   pattern?: string;
-  /** "start:end" with 1 <= start <= end <= 65535, checked by the Rust side. */
-  portRange?: boolean;
   /**
    * Set when the value is a wallet seed phrase that lives in a file in the service's
    * own volume (catalog.SeedFile): never a form field, never stored, never sent.
