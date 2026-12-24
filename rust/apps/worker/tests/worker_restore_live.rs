@@ -4104,3 +4104,104 @@ async fn lost_docker_reply_during_put_archive_returns_500_with_left() {
         "{got}"
     );
 }
+
+#[tokio::test]
+async fn restore_checks_live_worker_key_issued_after_startup() {
+    let docker = FakeDocker::default();
+    let host = start_fake_docker(docker.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let fleet_key = ["fleet", "shared", "restore", "key"].join("-");
+    let rotated_key = ["worker", "rotated", "after", "start"].join("-");
+
+    let auth = WorkerAuthConfig {
+        worker_key: None,
+        fleet_key: Some(Secret::new(fleet_key.clone())),
+        key_pending: false,
+        worker_name: "test-worker".into(),
+        worker_url: "http://127.0.0.1:8081".into(),
+    };
+    let client = DockerClient::new(DockerEndpoint::parse(&host).unwrap());
+    let mut state = WorkerState::new(auth, client);
+    state.docker_host = host;
+    state.data_dir = dir.path().to_path_buf();
+    state.client_id = "worker-test-id".into();
+    state.isolation_env = "off".into();
+    let state = Arc::new(state);
+    let app = build_worker_router_with_state(state.clone());
+
+    // Issue and confirm the worker's own key AFTER startup.
+    assert!(state.adopt_worker_key(&rotated_key).unwrap());
+    state.confirm_worker_key(&rotated_key);
+
+    let bundle = make_bundle(
+        "proxybase-xyz",
+        PB_FOLDER,
+        b"rotated-key-material",
+        1000,
+        0o600,
+    );
+    let digest = hex::encode(Sha256::digest(&bundle));
+    let target = step_up::restore_target("proxybase-xyz", &state.client_id, &digest);
+
+    // A step-up approval signed with the old fleet key must be rejected by api_restore.
+    let bad_approval = step_up::sign(
+        &fleet_key,
+        step_up::ACTION_RESTORE,
+        &target,
+        300,
+        None,
+        "n-fleet-wrong",
+    )
+    .unwrap();
+    let mut bad_body = proxybase_catalog_spec(&state);
+    bad_body["bundle_b64"] = json!(STANDARD.encode(&bundle));
+    bad_body["passphrase"] = json!(PASS);
+    bad_body["approval"] = json!(bad_approval);
+    let bad_req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/containers/proxybase-xyz/restore")
+        .header(header::AUTHORIZATION, format!("Bearer {rotated_key}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(serde_json::to_vec(&bad_body).unwrap()))
+        .unwrap();
+    let bad_resp = app.clone().oneshot(bad_req).await.unwrap();
+    assert_eq!(bad_resp.status(), StatusCode::FORBIDDEN);
+    let bad_bytes = axum::body::to_bytes(bad_resp.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let bad_json: Value = serde_json::from_slice(&bad_bytes).unwrap();
+    assert_eq!(
+        bad_json["detail"]["error"], "step_up_rejected",
+        "{bad_json}"
+    );
+
+    // A step-up approval signed with the live key issued after startup must succeed.
+    let good_approval = step_up::sign(
+        &rotated_key,
+        step_up::ACTION_RESTORE,
+        &target,
+        300,
+        None,
+        "n-rotated-ok",
+    )
+    .unwrap();
+    let mut good_body = proxybase_catalog_spec(&state);
+    good_body["bundle_b64"] = json!(STANDARD.encode(&bundle));
+    good_body["passphrase"] = json!(PASS);
+    good_body["approval"] = json!(good_approval);
+    let good_req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/containers/proxybase-xyz/restore")
+        .header(header::AUTHORIZATION, format!("Bearer {rotated_key}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(serde_json::to_vec(&good_body).unwrap()))
+        .unwrap();
+    let good_resp = app.clone().oneshot(good_req).await.unwrap();
+    let good_st = good_resp.status();
+    let good_bytes = axum::body::to_bytes(good_resp.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let good_json: Value = serde_json::from_slice(&good_bytes).unwrap();
+    assert_eq!(good_st, StatusCode::OK, "{good_json}");
+    assert_eq!(good_json["status"], "restored", "{good_json}");
+}

@@ -12913,11 +12913,11 @@
   },
   "reason.held.start_failed": {
     "text": "варта огорожі не змогла запустити контейнер ({error})",
-    "source": "5855d4338dd4"
+    "source": "23eef89a3415"
   },
   "reason.held.stop_failed": {
     "text": "не вдалося зупинити, контейнер продовжує працювати ({error}); причина: {reason}",
-    "source": "24072712e24b"
+    "source": "ab2b3b07c83e"
   },
   "reason.held.unread_after_start": {
     "text": "після запуску його не вдалося прочитати ({error})",

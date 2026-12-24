@@ -845,8 +845,26 @@ mod unix_serve_tests {
                 if logged.contains("cashpilot-worker ready") {
                     return (child, port, buf);
                 }
-                if logged.contains("Address already in use") {
+                let lower = logged.to_ascii_lowercase();
+                if lower.contains("address already in use") || lower.contains("addrinuse") {
                     break;
+                }
+                if let Some(status) = child.try_wait().expect("poll serve status") {
+                    // The reader thread drops its copy of the buffer once it has read every line.
+                    let drained = Instant::now() + Duration::from_secs(5);
+                    while Arc::strong_count(&buf) > 1 && Instant::now() < drained {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    let final_log = buf.lock().unwrap().clone();
+                    let final_lower = final_log.to_ascii_lowercase();
+                    if final_lower.contains("address already in use")
+                        || final_lower.contains("addrinuse")
+                    {
+                        break;
+                    }
+                    panic!(
+                        "cashpilot-worker serve exited early ({status}) before ready; stderr:\n{final_log}"
+                    );
                 }
                 assert!(
                     Instant::now() < deadline,
@@ -1027,5 +1045,54 @@ mod unix_serve_tests {
                 "{mode}: unexpected CRITICAL log on 409 refused pause; stderr={logged}"
             );
         }
+    }
+
+    #[test]
+    fn serve_sigterm_logs_active_paused_container_warning_immediately() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        let fleet_dir = dir.path().join("fleet");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        std::fs::create_dir_all(&fleet_dir).unwrap();
+
+        let fake = BackupSigtermDocker::start_full(
+            Duration::ZERO,
+            Duration::from_secs(30),
+            Duration::from_secs(30),
+            None,
+        );
+        let api_key = ["worker", "sigterm", "paused", "log", "key"].join("-");
+
+        let (mut child, port, stderr_buf) = start_serve(
+            free_local_port,
+            &data_dir,
+            &fleet_dir,
+            &api_key,
+            &fake.addr.to_string(),
+        );
+
+        let _client = send_backup_request(port, &api_key);
+        fake.archive_started_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("worker never started archive read");
+
+        send_sigterm(child.id());
+        let expected = "WARNING: shutdown requested while cashpilot-mysterium is paused or pausing for backup; attempting unpause (if killed before completion, run: docker unpause cashpilot-mysterium)";
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut saw_warning = false;
+        while Instant::now() < deadline {
+            if stderr_buf.lock().unwrap().contains(expected) {
+                saw_warning = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        let logged = stderr_buf.lock().unwrap().clone();
+        assert!(
+            saw_warning,
+            "SIGTERM must log active paused containers immediately via log_active_paused_containers; expected {expected:?} in stderr={logged}"
+        );
     }
 }

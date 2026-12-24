@@ -12913,11 +12913,11 @@
   },
   "reason.held.start_failed": {
     "text": "隔离守护无法将其启动 ({error})",
-    "source": "5855d4338dd4"
+    "source": "23eef89a3415"
   },
   "reason.held.stop_failed": {
     "text": "无法停止且仍在运行 ({error})；原因：{reason}",
-    "source": "24072712e24b"
+    "source": "ab2b3b07c83e"
   },
   "reason.held.unread_after_start": {
     "text": "启动后无法回读它的信息（{error}）",
