@@ -1,6 +1,6 @@
 // The setup wizard: pick categories and services, fill each service's form, and
 // deploy it here or on a worker. Also the new wallet it can create, and payouts.
-import { CollectService, DeployAdminStep, DeployService, DeployServiceLeavingRoute, DeployServiceRouted, DeployServiceWallet, DeployServiceWithAdminApproval, DeployToWorker, ExportCompose, GetCredentials, ListPayouts, PreflightService, RecordPayout, RemovePayout, SaveCredentials, TestServiceCredentials } from "../bridge/app";
+import { NotReady, CollectService, DeployAdminStep, DeployService, DeployServiceLeavingRoute, DeployServiceRouted, DeployServiceWallet, DeployServiceWithAdminApproval, DeployToWorker, ExportCompose, GetCredentials, ListPayouts, PreflightService, RecordPayout, RemovePayout, SaveCredentials, TestServiceCredentials } from "../bridge/app";
 import { ask } from "../app/ask";
 import { wireSessionConsent } from "../app/consent";
 import { askDeployConsent, isConsentPanelActive } from "../app/deploy_consent";
@@ -293,7 +293,7 @@ function wireWizard(page: ParentNode, services: Service[], selectedServices: Ser
     const box = page.querySelector<HTMLElement>(payoutBox(service.slug));
     const known = payoutsRead.get(service.slug);
     if (box && known !== undefined) {
-      box.innerHTML = payoutLedger(service, known);
+      box.innerHTML = payoutLedger(service, known, payoutsWhy.get(service.slug));
       wirePayouts(service, box);
     }
     if (service.collector?.accrual !== "pool") continue;
@@ -314,12 +314,15 @@ function wireWizard(page: ParentNode, services: Service[], selectedServices: Ser
 const payoutReads = new ReadsByName("wizard");
 // null: the list could not be read. The form to record one is there all the same.
 const payoutsRead = new Map<string, Payout[] | null>();
+// Why it could not, when this version cannot read it yet.
+const payoutsWhy = new Map<string, string | undefined>();
 const payoutBox = (slug: string) => `[data-payouts-slug="${slug}"]`;
 
-function drawPayouts(service: Service, payouts: Payout[] | null) {
+function drawPayouts(service: Service, payouts: Payout[] | null, why?: string) {
   payoutsRead.set(service.slug, payouts);
+  payoutsWhy.set(service.slug, why);
   const box = document.querySelector<HTMLElement>(payoutBox(service.slug));
-  if (box) draw(box, payoutLedger(service, payouts), (list) => wirePayouts(service, list));
+  if (box) draw(box, payoutLedger(service, payouts, why), (list) => wirePayouts(service, list));
 }
 
 // Check again. It throws when it fails: only a read that worked frees the form.
@@ -333,7 +336,7 @@ async function hydratePayouts(service: Service) {
   await payoutReads.of(service.slug).read(() => ListPayouts(service.slug), (payouts) => drawPayouts(service, payouts), (error) => {
     // A list that was read before stays.
     if (payoutsRead.get(service.slug)) payoutFailed(error);
-    else drawPayouts(service, null);
+    else drawPayouts(service, null, error instanceof NotReady ? error.message : undefined);
   });
 }
 
@@ -567,6 +570,7 @@ async function hydrateWizardForm(service: Service) {
 // Deploy button and setup message while those findings load.
 async function hydrateWizardPreflight(service: Service) {
   let report: PreflightReport | null = null;
+  let notReady = "";
   const draw = () => {
     const slot = document.querySelector<HTMLDivElement>(`[data-preflight-slug="${service.slug}"]`);
     if (!slot || !state) return;
@@ -574,7 +578,9 @@ async function hydrateWizardPreflight(service: Service) {
     const gap = localDockerGap(service, state.runtime);
     const deploy = document.querySelector<HTMLButtonElement>(`[data-wizard-action="deploy"][data-slug="${service.slug}"]`);
     if (deploy) deploy.disabled = service.manualOnly || (worker === null && !!gap);
-    slot.innerHTML = renderPreflight(report, worker, gap, service);
+    slot.innerHTML = notReady && worker === null && !gap
+      ? `<p class="tip" role="status" data-not-ready>${escapeHtml(notReady)}</p>`
+      : renderPreflight(report, worker, gap, service);
     slot.querySelector('[data-view="runtime"]')?.addEventListener("click", () => {
       ({ step: wizardStep, drafts: wizardRouteDrafts } = wizardAfterNav("runtime", wizardStep));
       wizardWhereDrafts = {};
@@ -584,7 +590,12 @@ async function hydrateWizardPreflight(service: Service) {
   };
   wizardPreflightDraws.set(service.slug, draw);
   draw();
-  report = await PreflightService(service.slug).catch(() => null);
+  try {
+    report = await PreflightService(service.slug);
+  } catch (error) {
+    // No panel after an error: an empty one would look like an answer.
+    if (error instanceof NotReady) notReady = error.message;
+  }
   if (wizardPreflightDraws.get(service.slug) === draw) draw();
 }
 

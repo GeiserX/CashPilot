@@ -19,6 +19,8 @@ async function load(file, ready) {
 }
 const app = await load("src/bridge/app.ts", ["deploy_service", "run_setup_step", "get_app_state"]);
 const runtime = await load("src/bridge/runtime.ts");
+const NOT_READY = "Not available in this version yet. Nothing was changed.";
+const LINK_REFUSED = "This link was not opened: only https addresses open in the browser.";
 
 let sent = [];
 let answer = async () => null;
@@ -58,7 +60,9 @@ answer = async () => [];
 for (const name of TABLE.keys()) {
   if (["DeployService", "RunSetupStep", "GetAppState"].includes(name)) continue;
   const refused = await rejection(app[name](...TABLE.get(name).args.map(() => "")));
-  assert.equal(refused.message, app.NOT_READY, name);
+  assert.equal(refused.message, NOT_READY, name);
+  assert.ok(refused instanceof app.NotReady, name);
+  assert.throws(() => app.orWithout("")(refused), app.NotReady, "a screen that can do without the answer still hears that it is not ready");
 }
 assert.deepEqual(sent, [], "a command that is not ready is never sent");
 
@@ -77,9 +81,9 @@ for (const url of [
   "http://localhost:9981", "http://localhost:9980/", "http://localhost:9980@example.com", "http://127.0.0.1:9980", "HTTP://localhost:9980",
   "https://user@example.com", "https://user:x@example.com", "https://", " https://example.com", "https://example.com\n", "https:\\\\example.com",
   "java\nscript:alert(1)", "//example.com", "example.com", "", null, undefined, { toString: () => "https://example.com" },
-]) assert.equal((await rejection(links.OpenLink(url))).message, links.LINK_REFUSED, String(url));
+]) assert.equal((await rejection(links.OpenLink(url))).message, LINK_REFUSED, String(url));
 assert.deepEqual(sent, [], "a refused address is never sent");
-assert.equal((await rejection(app.OpenMyServer())).message, app.NOT_READY);
+assert.equal((await rejection(app.OpenMyServer())).message, NOT_READY);
 assert.deepEqual(TABLE.get("OpenMyServer").args, [], "the server's address is not an argument");
 
 // Every answer with settings or with the fleet is refused when a key is in it.
@@ -100,15 +104,17 @@ for (const [, name, shape] of checked) {
 sent = [];
 answer = async () => null;
 
+assert.equal(app.orWithout("")(new Error("another error")), "");
+
 // Built as the app is built, the finished commands are the ones the window may call.
 const real = await load("src/bridge/app.ts");
 await real.GetAppState();
 assert.equal(sent.length, 1, "get_app_state is in permissions/local.toml");
 for (const refused of [real.SecureVMPlace("honeygain", "vm"), real.GetSettingsState(), real.SaveSettings({ displayCurrency: "EUR" })]) {
-  assert.equal((await rejection(refused)).message, app.NOT_READY);
+  assert.equal((await rejection(refused)).message, NOT_READY);
 }
 assert.equal(sent.length, 1, "a refused command is not sent");
-assert.equal(TABLE.size, Object.values(real).filter((value) => typeof value === "function").length, "the table was read whole");
+assert.equal(TABLE.size, Object.keys(real).filter((name) => typeof real[name] === "function" && !["NotReady", "orWithout"].includes(name)).length, "the table was read whole");
 
 // Events: the payload alone, and listening() waits for every listener.
 let open;
