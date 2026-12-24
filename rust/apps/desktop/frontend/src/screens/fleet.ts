@@ -1,6 +1,7 @@
 // The Fleet page: the workers and phones that report here, how they reach this
 // computer, and the proxies.
 import { AddFleetDevice, AddProxyList, CheckProxyList, CommandWorkerCopy, ContainerCLI, CopySecret, DeleteProxy, DeployProxiedCopy, GetFleetState, GetProxiesState, RemoveFleetDevice, RemoveProxiedCopy, ResetProxyUsage, SaveProxy, StartProxiedCopy, StopProxiedCopy, TestProxy } from "../bridge/app";
+import { ask } from "../app/ask";
 import { readAcks } from "../app/dom";
 import { loadAppState, render } from "../app/hooks";
 import { capitalize, closeForm, draw, drawPage, pageFoot, pageHead, renderPageError, send, type Sending, topbar, wireShellNav } from "../app/shell";
@@ -406,10 +407,10 @@ function wireProxies(section: ParentNode) {
   }));
   // The rest locks the card of its proxy.
   const card = (id?: string) => `[data-proxy="${id}"]`;
-  on("[data-proxy-delete]", (b) => {
+  on("[data-proxy-delete]", async (b) => {
     // Its Test would go with it.
     if (document.querySelector(`[data-proxy-test="${b.dataset.proxyDelete}"][inert]`)) showErrorToast(capitalize(t("go.app.setup.busy")));
-    else if (confirm(t("main.proxy.deleteConfirm"))) sendProxy(card(b.dataset.proxyDelete), () => DeleteProxy(Number(b.dataset.proxyDelete)));
+    else if ((await ask(t("main.proxy.deleteConfirm"))) === "yes") sendProxy(card(b.dataset.proxyDelete), () => DeleteProxy(Number(b.dataset.proxyDelete)));
   });
   on("[data-proxy-reset]", (b) => sendProxy(card(b.dataset.proxyReset), () => ResetProxyUsage(Number(b.dataset.proxyReset)), (started) => {
     showInfoToast({scope: "proxy", message: started.length ? t("main.proxy.periodStartedWith", {started: started.join(", ")}) : t("main.proxy.periodStarted")});
@@ -424,7 +425,7 @@ function wireProxies(section: ParentNode) {
     const plan = proxiedCopyPlan(slug, state?.deployments);
     const name = proxyById(id)?.copies.find((c) => c.slug === slug)?.name || slug;
     const cli = plan ? await ContainerCLI(slug).catch(() => "") : "";
-    if (!confirm(plan ? removeConfirmText(name, plan, cli) : t("main.proxy.removeCopyConfirm"))) return;
+    if ((await ask(plan ? removeConfirmText(name, plan, cli) : t("main.proxy.removeCopyConfirm"))) !== "yes") return;
     await RemoveProxiedCopy(slug, id);
     // Asked again: the runtime may not have answered before the removal.
     if (plan) showInfoToast({scope: "proxy", message: removedText(slug, plan, false, null, cli || await ContainerCLI(slug).catch(() => ""))});
@@ -532,14 +533,14 @@ const fleetFailed = (error: unknown) => showErrorToast({scope: "fleet", error: S
 const deviceArea = (id: number) => `[data-device="${id}"], [data-worker-copy][data-worker-id="${id}"]`;
 
 // One command to one copy on a worker (render/workercopies.ts). Only Remove asks first.
-function commandWorkerCopy(button: HTMLButtonElement, fleet: FleetState) {
+async function commandWorkerCopy(button: HTMLButtonElement, fleet: FleetState) {
   const workerId = Number(button.dataset.workerId || 0);
   const slug = button.dataset.slug || "";
   const command = button.dataset.workerCopy || "";
   const instance = Number(button.dataset.instance || 1);
   const worker = fleet.devices.find((device) => device.id === workerId);
   const question = copyCommandQuestion(command, slug, instance, worker?.name || t("main.worker.this"), fleet.workerCommands?.[String(workerId)]?.copies || []);
-  if (question && !confirm(question)) return;
+  if (question && (await ask(question)) !== "yes") return;
   void send(deviceArea(workerId), () => CommandWorkerCopy(workerId, slug, command, instance), async (message) => {
     showInfoToast({scope: "worker", message});
     // A removal can take the service out of use: read the state again, so its
@@ -549,8 +550,8 @@ function commandWorkerCopy(button: HTMLButtonElement, fleet: FleetState) {
   }, (error) => showErrorToast({scope: "worker", error: String(error)}));
 }
 
-function removeFleetDevice(id: number) {
-  if (!confirm(t("main.fleet.removeConfirm"))) return;
+async function removeFleetDevice(id: number) {
+  if ((await ask(t("main.fleet.removeConfirm"))) !== "yes") return;
   void send(deviceArea(id), () => RemoveFleetDevice(id), async () => {
     // The worker's copies go with it, and with them maybe a service's use.
     await loadAppState().catch(() => {});

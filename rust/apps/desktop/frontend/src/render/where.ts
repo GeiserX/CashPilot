@@ -1,4 +1,4 @@
-// The Where box on a service's setup card (lead_workers.go).
+// The Where box on a service's setup card.
 //
 // A lead Desktop that accepts workers deploys to this computer or to one of the
 // CashPilot Docker workers that report to it, as the web UI does. The box lists the
@@ -7,6 +7,7 @@
 //
 // Pure: takes the catalog entry and the workers, returns HTML strings or values.
 
+import type { Answer } from "../app/ask";
 import type { Service, WorkerDeployResult, WorkerTarget } from "../wails";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht, t } from "./i18n.js";
@@ -70,9 +71,9 @@ export type WorkerDeployOutcome =
   | { kind: "cancelled" }
   | { kind: "deployed"; result: WorkerDeployResult };
 
-/** The calls a deploy to a worker makes; main.ts passes the Wails bindings and window.confirm. */
+/** The calls a deploy to a worker makes; main.ts passes the commands and the question of app/ask.ts. */
 export interface WorkerDeployCalls {
-  confirm(message: string): boolean;
+  ask(message: string): Promise<Answer>;
   /** One deploy, with the owner's yes so far. */
   deploy(yes: WorkerDeployYes): Promise<WorkerDeployResult>;
 }
@@ -134,7 +135,7 @@ export async function runWorkerDeploy(
     if (result.ask === "worker_changed" && asker !== yes.workerIdentity) {
       if (last) break;
       const message = result.message || t("where.workerChanged", { worker: worker.name, slug });
-      if (!calls.confirm(message)) return { kind: "cancelled" };
+      if ((await calls.ask(message)) !== "yes") return { kind: "cancelled" };
       Object.assign(yes, { confirmed: false, allowSharedIdentity: false, replaceExisting: false, expectedContainer: "", workerIdentity: asker });
       continue;
     }
@@ -143,7 +144,7 @@ export async function runWorkerDeploy(
       yes.replaceExisting = false;
       yes.expectedContainer = "";
       const message = result.message || t("where.replace", { slug, worker: worker.name });
-      if (!calls.confirm(message)) return { kind: "cancelled" };
+      if ((await calls.ask(message)) !== "yes") return { kind: "cancelled" };
       yes.replaceExisting = true;
       yes.expectedContainer = container;
       yes.workerIdentity = asker;
@@ -151,14 +152,14 @@ export async function runWorkerDeploy(
     }
     if (result.ask === "identity_in_use" && !yes.allowSharedIdentity) {
       if (last) break;
-      if (!calls.confirm(`${result.message}\n\n${t("where.deployAnyway")}`)) return { kind: "cancelled" };
+      if ((await calls.ask(`${result.message}\n\n${t("where.deployAnyway")}`)) !== "yes") return { kind: "cancelled" };
       yes.allowSharedIdentity = true;
       yes.workerIdentity = asker;
       continue;
     }
     if (result.ask === "step_up_required" && !yes.confirmed) {
       if (last) break;
-      if (!calls.confirm(`${result.message}\n\n${t("where.deployItAnyway")}`)) return { kind: "cancelled" };
+      if ((await calls.ask(`${result.message}\n\n${t("where.deployItAnyway")}`)) !== "yes") return { kind: "cancelled" };
       yes.confirmed = true;
       yes.workerIdentity = asker;
       continue;

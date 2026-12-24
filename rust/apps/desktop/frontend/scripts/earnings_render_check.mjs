@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Browser-free checks on a platform's balance and cash-out cells in the
-// dashboard's services table. CashPilot-Desktop-tft.
+// dashboard's services table.
 //
 // THE RULE THIS GUARDS, and it is about money being misreported:
 //
@@ -153,7 +153,7 @@ check("and says it was not converted", notConvertible.includes("not converted"),
 // ---------------------------------------------------------------------------
 // The cash-out bar.
 // ---------------------------------------------------------------------------
-check("a comparable threshold renders a bar", payoutCell(earning()).includes("payout-progress-bar"));
+check("a comparable threshold renders a bar", /<progress class="payout-progress[^>]* max="100" value="\d/.test(payoutCell(earning())));
 check(
   "an INCOMPARABLE threshold renders none -- a bar implies a comparison we cannot make",
   !payoutCell(earning({ cashout: { ...earning().cashout, comparable: false } })).includes("payout-progress")
@@ -167,9 +167,9 @@ check(
   !payoutCell(earning({ error: "x" })).includes("payout-progress")
 );
 const over = payoutCell(earning({ cashout: { ...earning().cashout, percent: 250 } }));
-check("a percentage over 100 is clamped", /width:\s*100\.0%/.test(over), over);
+check("a percentage over 100 is clamped", / value="100\.0"/.test(over), over);
 const under = payoutCell(earning({ cashout: { ...earning().cashout, percent: -40 } }));
-check("a negative percentage is clamped to zero", /width:\s*0\.0%/.test(under), under);
+check("a negative percentage is clamped to zero", / value="0\.0"/.test(under), under);
 check("an eligible balance says it is ready", payoutCell(earning({ cashout: { ...earning().cashout, eligible: true } })).includes("ready"));
 
 // ---------------------------------------------------------------------------

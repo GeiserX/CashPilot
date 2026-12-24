@@ -93,7 +93,7 @@ check("a clean report still lists what was not checked", clean.includes("Not che
 check("and it says so without inventing findings", !clean.includes("<li"), clean);
 
 // ---------------------------------------------------------------------------
-// The rest: ordering, tone, escaping, and the shapes Go can actually send.
+// The rest: ordering, tone, escaping, and the shapes Rust can actually send.
 // ---------------------------------------------------------------------------
 const reassuring = report({ verdict: "looks_fine", summary: "Nothing stands out — should work normally here.", findings: [] });
 const ratingResult = { rated: true, grade: "A", summary: "A, 19 of 20", score: 19, max: 20, thinEvidence: false };
@@ -101,7 +101,7 @@ const disclosure = { sells: "Bandwidth", thirdPartyTraffic: "Yes", dataCollected
 const panelFor = (overrides = {}) => renderPreflight(reassuring, null, "", { ratingResult, disclosure, ...overrides });
 for (const grade of ["A", "B", "C"]) {
   const panel = panelFor({ ratingResult: { ...ratingResult, grade } });
-  check(grade + " with full evidence keeps the green local verdict", panel.includes("looks fine") && panel.includes("var(--success)") &&
+  check(grade + " with full evidence keeps the green local verdict", panel.includes("looks fine") && panel.includes('class="preflight tone-good"') &&
     panel.includes("No problems found on this computer.") && !/check these|should work normally|Rating/.test(panel));
 }
 check("connection prose alone does not change the local verdict",
@@ -114,7 +114,7 @@ for (const [reason, rating] of [
   const panel = panelFor({ ratingResult: rating });
   check(reason + " alone prompts review without claiming missing disclosures", panel.includes("check these") &&
     panel.includes(rating?.rated ? rating.grade : "not rated") && panel.includes("Review the provider rating") &&
-    // Never Go's English summary: the score is printed as every other screen prints it.
+    // Never Rust's English summary: the score is printed as every other screen prints it.
     !panel.includes("A, 19 of 20") && (!rating?.max || panel.includes("19 of 20 points")) &&
     !/looks fine|Nothing stands out|A dash|Fleet/.test(panel));
 }
@@ -157,7 +157,7 @@ check("a summary is escaped, never executed", !hostile.includes("<script"), host
 check("a finding is escaped too", !hostile.includes("<img"), hostile);
 check("and so is the not-checked list", !hostile.includes("<b>"), hostile);
 
-// Go marshals an empty slice as [] and a nil slice as null; both reach the UI.
+// An empty list arrives as [] or as null; both reach the UI.
 const nulls = renderPreflight(report({ findings: null, notChecked: null }));
 check("a report with null lists still renders its summary", nulls.includes("<section"), nulls);
 check("with no findings list", !nulls.includes("<li"), nulls);
@@ -179,7 +179,7 @@ function miner(mining) {
     name: "XMRig (Monero CPU mining)",
     slug: "xmrig",
     category: "mining",
-    // Go never sends requirements.hosting_note (json:"-"). Even if a build did,
+    // Rust never sends requirements.hosting_note. Even if a build did,
     // it must not render: Desktop cannot see what connection this PC is on.
     requirements: { hostingNote },
     mining,

@@ -1,6 +1,7 @@
 // Settings > Import: read another tool's configuration, show what it would add,
 // save it, and deploy what it found.
 import { ApplyImport, DeployAdminStep, DeployService, DeployServiceWithAdminApproval, GetCredentials, PreflightService, PreviewImport } from "../bridge/app";
+import { ask } from "../app/ask";
 import { askDeployConsent } from "../app/deploy_consent";
 import { loadAppState } from "../app/hooks";
 import { closeForm, drawPage, pageFoot, pageHead, send, topbar } from "../app/shell";
@@ -246,7 +247,7 @@ async function deployImported(slug: string, statuses: typeof importDeploys): Pro
     }
     const outcome = await runCheckedDeploy(fields, saved.values, true, t("main.deploy.deploying", {name}), {
       confirmReplace: (message) => {
-        return confirm(report?.summary ? `${message}\n\n${report.summary}` : message);
+        return ask(report?.summary ? `${message}\n\n${report.summary}` : message);
       },
       adminStep: () => DeployAdminStep(slug),
       askConsent: (step) => {
