@@ -29,6 +29,8 @@ EN = json.loads((ROOT / "app/i18n/en.json").read_text(encoding="utf-8"))
 CALL = re.compile(r"""(?<![\w$])t\(\s*(['"])([^'"]+)\1\s*(?=[,)])""")
 # A worker's reason (app.i18n.Reason, lan_fence._reason): its key is a literal too.
 REASON_CALL = re.compile(r"""(?<![\w$])_?[Rr]eason\(\s*(['"])(reason\.[^'"]+)\1\s*(?=[,)])""")
+# Rust worker held/block reasons (HeldReason::coded("reason....", ...)).
+RUST_REASON_CALL = re.compile(r"""HeldReason::coded\(\s*"(reason\.[^"]+)"\s*,""")
 # Any t( that is not a lone literal key: t(key), t(`a.${b}`), t('a.' ~ b), t('a' + b).
 ANY_CALL = re.compile(r"""(?<![\w$])t\((?!\s*\))(?!\s*(['"])[^'"]+\1\s*[,)])""")
 LISTED = re.compile(r"i18n-keys:\s*([\w.\-]+(?:\s*,\s*[\w.\-]+)*)")
@@ -72,6 +74,9 @@ def _scan() -> tuple[set[str], list[str]]:
             if number in listed_lines or line.lstrip().startswith(("#", "//", "*", "{#")):
                 continue
             dynamic.append(f"{rel}:{number}: {line.strip()[:120]}")
+    for path in sorted((ROOT / "rust/apps/worker/src").rglob("*.rs")):
+        text = path.read_text(encoding="utf-8")
+        used.update(m.group(1) for m in RUST_REASON_CALL.finditer(text))
     return used, dynamic
 
 

@@ -1,6 +1,5 @@
 //! Dispatch for faithfully-ported jobs.
-//! Unported jobs are cut from [`crate::IMPLEMENTED_JOBS`] and return [`Outcome::Failed`]
-//! if ever invoked directly (never a fake [`Outcome::Success`]).
+//! Every [`Job`] has its own arm, so a new job without a port does not compile.
 
 pub mod activity_hourly;
 pub mod claims_tick;
@@ -12,6 +11,7 @@ pub mod maintenance;
 pub mod network;
 pub mod obligations;
 pub mod proxy_cap_resets;
+pub mod restore_sweep;
 pub mod retry_device_links;
 pub mod stale_workers;
 pub mod startup_sync;
@@ -47,6 +47,6 @@ pub async fn dispatch(jobs: &ServerJobs, job: Job) -> Outcome {
             Some(tick) => tick().await,
             None => Outcome::Failed,
         },
-        _ => Outcome::Failed,
+        Job::RestoreSweep => restore_sweep::run_restore_sweep(jobs),
     }
 }

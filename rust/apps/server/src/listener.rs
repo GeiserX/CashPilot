@@ -442,6 +442,9 @@ pub async fn prepare_with_store(
         store: store_for_jobs,
         fleet_key: fleet_key_for_jobs,
     }));
+    jobs.restore_sweep
+        .set(routers.restore_sweep)
+        .map_err(|_| "restore sweep already bound".to_owned())?;
 
     // Start the 8443 Fleet TLS 1.3 listener beside the UI listener.
     // Never takes down the dashboard if the fleet port fails (app/fleet_tls.py contract).

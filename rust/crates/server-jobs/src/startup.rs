@@ -380,6 +380,10 @@ fn run_step_sync(jobs: &ServerJobs, step: Step) -> Result<(), Failed> {
             }
             Ok(())
         }
+        Step::Startup(StartupStep::RestoreSweep) => {
+            crate::jobs::restore_sweep::run_restore_sweep(jobs);
+            Ok(())
+        }
         // Cut/CARRIED startup steps must never silently return Ok(()).
         Step::Startup(_) => Err(Failed),
         // Async lifecycle hooks are handled in `run_step` before `spawn_blocking`.

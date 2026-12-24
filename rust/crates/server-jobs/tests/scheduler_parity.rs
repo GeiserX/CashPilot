@@ -155,26 +155,44 @@ async fn cut_jobs_and_cut_startup_steps_are_not_registered_and_never_return_succ
         Job::UpdateCheck,
         Job::UpdateCheckAndroid,
         Job::UpdateCheckSecurity,
+        Job::ProxyCapResets,
+        Job::Obligations,
     ] {
         assert!(IMPLEMENTED_JOBS.contains(&ported_job));
     }
 
-    // Every cut job (RestoreSweep is handled separately) must return Outcome::Failed if dispatched directly.
-    for cut_job in [Job::RestoreSweep] {
-        assert!(!IMPLEMENTED_JOBS.contains(&cut_job));
-        assert_eq!(
-            jobs::dispatch(&srv, cut_job).await,
-            Outcome::Failed,
-            "cut job {cut_job:?} must never return Success"
-        );
-    }
+    assert!(IMPLEMENTED_JOBS.contains(&Job::RestoreSweep));
+    assert!(IMPLEMENTED_STARTUP_STEPS.contains(&StartupStep::RestoreSweep));
+
+    // StartupStep::RestoreSweep and Job::RestoreSweep delete orphan files without following symlinks.
+    let uploads_dir = dir.path().join("restore-uploads");
+    std::fs::create_dir_all(&uploads_dir).unwrap();
+    let orphan = uploads_dir.join("orphan-before-restart");
+    std::fs::write(&orphan, b"stale").unwrap();
+    let outside = dir.path().join("outside-keep.txt");
+    std::fs::write(&outside, b"keep").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&outside, uploads_dir.join("link-out")).unwrap();
+
+    assert!(
+        srv.step(Step::Startup(StartupStep::RestoreSweep))
+            .await
+            .is_ok()
+    );
+    assert!(!orphan.exists());
+    #[cfg(unix)]
+    assert!(!uploads_dir.join("link-out").exists());
+    assert_eq!(std::fs::read(&outside).unwrap(), b"keep");
+
+    std::fs::write(&orphan, b"stale2").unwrap();
+    assert_eq!(
+        jobs::dispatch(&srv, Job::RestoreSweep).await,
+        Outcome::Success
+    );
+    assert!(!orphan.exists());
 
     // Cut startup steps must return Err(Failed), never Ok(()).
-    for cut_step in [
-        StartupStep::CheckCaptcha,
-        StartupStep::LoadCatalog,
-        StartupStep::RestoreSweep,
-    ] {
+    for cut_step in [StartupStep::CheckCaptcha, StartupStep::LoadCatalog] {
         assert!(!IMPLEMENTED_STARTUP_STEPS.contains(&cut_step));
         assert!(
             srv.step(Step::Startup(cut_step)).await.is_err(),
@@ -678,7 +696,7 @@ async fn hourly_privacy_purge_is_scheduled_and_purges_activity_and_ip_checks() {
         snap.next_at.contains_key(&Job::PrivacyPurge),
         "PrivacyPurge must have an active hourly timer"
     );
-    assert!(!snap.next_at.contains_key(&Job::RestoreSweep));
+    assert!(snap.next_at.contains_key(&Job::RestoreSweep));
     handle.shutdown();
     let _ = owner_task.await.unwrap();
 }
