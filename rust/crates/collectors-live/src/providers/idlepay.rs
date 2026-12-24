@@ -23,7 +23,9 @@ pub async fn collect(
         .map(String::as_str)
         .unwrap_or_default();
     if email.is_empty() || password.is_empty() {
-        return Output::error(ErrorKind::Auth);
+        return Output::unclassified(
+            "No credentials configured — enter the IdlePay email and password",
+        );
     }
 
     let jar = CookieJar::new();
@@ -35,8 +37,11 @@ pub async fn collect(
         Ok(r) => r,
         Err(e) => return e.into_output("IdlePay login page failed"),
     };
-    if matches!(login_page.status, 429 | 500..=599) {
-        return Output::error(ErrorKind::Transient);
+    match login_page.status {
+        200..=299 => {}
+        401 | 403 => return Output::error(ErrorKind::Auth),
+        500..=599 => return Output::error(ErrorKind::Transient),
+        status => return Output::unclassified(format!("HTTP {status}")),
     }
     let Some(csrf) = jar.get_for_url(base, CSRF_COOKIE) else {
         return Output::error(ErrorKind::Shape);
@@ -60,7 +65,7 @@ pub async fn collect(
         Err(e) => return Output::unclassified(format!("IdlePay sign-in failed: {e}")),
     };
     if sign_in.status == 401 {
-        return Output::error_with_message(
+        return Output::with_error(
             ErrorKind::Auth,
             "Invalid credentials — check the IdlePay email and password in Settings",
         );
@@ -73,7 +78,7 @@ pub async fn collect(
             .unwrap_or("")
             .to_ascii_lowercase();
         if msg.contains("verification") {
-            return Output::error_with_message(
+            return Output::with_error(
                 ErrorKind::Shape,
                 "IdlePay blocked the automatic sign-in with a verification check, so CashPilot can't read the balance. Your email and password are not the problem.",
             );
@@ -81,12 +86,9 @@ pub async fn collect(
         return Output::unclassified("HTTP 400");
     }
     if sign_in.status == 403 {
-        return Output::error_with_message(
-            ErrorKind::Shape,
-            "IdlePay refused the sign-in (HTTP 403)",
-        );
+        return Output::with_error(ErrorKind::Shape, "IdlePay refused the sign-in (HTTP 403)");
     }
-    if matches!(sign_in.status, 429 | 500..=599) {
+    if (500..=599).contains(&sign_in.status) {
         return Output::error(ErrorKind::Transient);
     }
     if !(200..=299).contains(&sign_in.status) {

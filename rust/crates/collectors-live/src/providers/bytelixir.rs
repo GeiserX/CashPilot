@@ -49,7 +49,10 @@ pub async fn collect(
         .map(|s| unquote(s.trim()))
         .unwrap_or_default();
     if session.is_empty() {
-        return Output::error(ErrorKind::Auth);
+        return Output::with_error(
+            ErrorKind::Auth,
+            "Session expired — refresh bytelixir_session cookie in Settings",
+        );
     }
     let base = overrides.resolve("bytelixir", DEFAULT_BASE);
     let jar = CookieJar::new();

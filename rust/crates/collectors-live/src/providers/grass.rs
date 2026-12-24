@@ -55,6 +55,13 @@ async fn get_with_429_retry(
     Ok(attempts)
 }
 
+fn rate_limited() -> Output {
+    Output::with_error(
+        ErrorKind::Transient,
+        "Cloudflare rate limit — will retry next collection cycle",
+    )
+}
+
 pub async fn collect(
     kwargs: &BTreeMap<String, String>,
     context: Context,
@@ -67,7 +74,10 @@ pub async fn collect(
         .map(|s| s.trim())
         .unwrap_or_default();
     if token.is_empty() {
-        return Output::error(ErrorKind::Auth);
+        return Output::with_error(
+            ErrorKind::Auth,
+            "Token expired — get a new accessToken from app.grass.io Local Storage",
+        );
     }
     let base = overrides.resolve("grass", DEFAULT_BASE);
     let headers = [
@@ -96,6 +106,15 @@ pub async fn collect(
 
     // Match GrassCollector._get_settled_points: classify HTTP status before
     // touching the response body, since denials may be plain text or empty.
+    if matches!(user_status, 401 | 403) {
+        return Output::with_error(
+            ErrorKind::Auth,
+            "Token expired — get a new accessToken from app.grass.io Local Storage",
+        );
+    }
+    if user_status == 429 {
+        return rate_limited();
+    }
     if let Some(error) = status_error(user_status) {
         return error;
     }
@@ -120,6 +139,9 @@ pub async fn collect(
             Ok(dev_attempts) => {
                 // The parser retries a 429 itself. These are all the answers there are.
                 let status = dev_attempts.last().expect("at least one attempt").status;
+                if status == 429 {
+                    return rate_limited();
+                }
                 if let Some(error) = status_error(status) {
                     return error;
                 }
