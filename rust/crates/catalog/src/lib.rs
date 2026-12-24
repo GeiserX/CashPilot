@@ -224,7 +224,10 @@ impl Catalog {
                 .into_iter()
                 .map(|(k, _)| k)
                 .collect();
-            if !keys.is_empty() {
+            if keys.is_empty() {
+                // The last service of a slug wins, as in `get`.
+                out.remove(svc.slug());
+            } else {
                 out.insert(svc.slug().to_owned(), keys);
             }
         }

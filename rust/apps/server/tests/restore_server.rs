@@ -1795,7 +1795,7 @@ async fn passphrase_masked_in_plain_and_structured_worker_errors() {
 
 #[tokio::test]
 async fn post_answer_deploy_save_failure_still_settles_restore() {
-    let (wa_url, _wa) = start_fake_http_worker(FakeWorkerBehavior::Ok {
+    let (wa_url, wa) = start_fake_http_worker(FakeWorkerBehavior::Ok {
         state_id: Some("vol-after-db-fail".into()),
         files: 2,
         started: true,
@@ -1815,7 +1815,7 @@ async fn post_answer_deploy_save_failure_still_settles_restore() {
         .unwrap();
     });
 
-    let (_, upload) = post_upload(&env.app, &env.owner_cookie, bundle, None).await;
+    let (_, upload) = post_upload(&env.app, &env.owner_cookie, bundle.clone(), None).await;
     let (st, _resp) = post_restore(
         &env.app,
         &env.owner_cookie,
@@ -1837,6 +1837,57 @@ async fn post_answer_deploy_save_failure_still_settles_restore() {
     assert_eq!(rows.len(), 1, "expected settled restore row, got {rows:?}");
     assert_eq!(rows[0].1, "restore");
     assert!(rows[0].2.contains("state:1:vol-after-db-fail"));
+
+    // No deployment is saved and no heartbeat has come since: the box still counts as
+    // running this identity, so no other box may take it.
+    let restore_on_b = async || {
+        let bundle = bundle.clone();
+        let (_, upload) = post_upload(&env.app, &env.owner_cookie, bundle, None).await;
+        post_restore(
+            &env.app,
+            &env.owner_cookie,
+            json!({
+                "upload_id": upload["upload_id"],
+                "worker_id": 2,
+                "allow_plain_http": true,
+                "confirm_name": "Mysterium",
+                "passphrase": PASSPHRASE,
+                "step_up_password": OWNER_PASSWORD,
+            }),
+            None,
+        )
+        .await
+    };
+    let calls = wa.calls.lock().unwrap().len();
+    let (st, resp) = restore_on_b().await;
+    assert_eq!(st, StatusCode::CONFLICT, "{resp}");
+    assert_eq!(wa.calls.lock().unwrap().len(), calls, "nothing was sent");
+
+    env.store.with_connection(|c| {
+        c.execute_batch("DROP TRIGGER fail_deploy_insert;").unwrap();
+    });
+    let heartbeat = |after: &str, listed: bool| {
+        env.store.with_connection(|c| {
+            c.execute(
+                "UPDATE workers SET last_heartbeat = datetime('now', ?1), \
+                 system_info = json_set(system_info, '$.containers_listed', json(?2)) WHERE id = 1",
+                rusqlite::params![after, listed.to_string()],
+            )
+            .unwrap();
+        });
+    };
+    // One that arrives just after the restore can hold a container list from before it, and
+    // a partial one may have left the service out. Neither ends the protection.
+    for (after, listed) in [("+30 seconds", true), ("+10 minutes", false)] {
+        heartbeat(after, listed);
+        let (st, resp) = restore_on_b().await;
+        assert_eq!(st, StatusCode::CONFLICT, "{after} {listed}: {resp}");
+    }
+
+    // A full heartbeat well after the restore, without the service, does.
+    heartbeat("+10 minutes", true);
+    let (st, resp) = restore_on_b().await;
+    assert_eq!(st, StatusCode::OK, "{resp}");
 }
 
 #[tokio::test]

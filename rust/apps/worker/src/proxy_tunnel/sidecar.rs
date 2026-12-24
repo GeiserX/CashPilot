@@ -448,13 +448,15 @@ pub async fn container_network_bridge(state: &WorkerState) -> Result<Option<Stri
         .map_err(ProxyError::tunnel)
 }
 
-/// Resolvers for a container on `network` (`orchestrator.container_dns`).
-pub fn container_dns(network: Option<&str>) -> Option<Vec<String>> {
-    if network == Some(cashpilot_lan_fence::NETWORK_NAME) {
-        Some(vec!["1.1.1.1".to_owned(), "9.9.9.9".to_owned()])
-    } else {
-        None
-    }
+/// The owner's resolvers for a tunnel or gate on `network`, or a refusal when the list is bad.
+pub(super) fn container_dns(
+    state: &WorkerState,
+    network: Option<&str>,
+) -> Result<Option<Vec<String>>, ProxyError> {
+    crate::deploy::resolve_container_dns(state, network).map_err(|err| match err {
+        crate::deploy::DeployError::Network(message) => ProxyError::tunnel(message),
+        other => ProxyError::tunnel(format!("{other:?}")),
+    })
 }
 
 fn secret_volume_of(container: &Value) -> Option<String> {
@@ -757,7 +759,7 @@ pub async fn start_sidecar(
         files.insert("role".to_owned(), "inner".to_owned());
         (Some(net_name), Some(vec![INNER_DNS.to_owned()]), Some(tag))
     } else {
-        let dns = container_dns(network.as_deref());
+        let dns = container_dns(state, network.as_deref())?;
         (network, dns, None)
     };
 
@@ -1080,4 +1082,34 @@ pub async fn started_or_raise(
         )));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tunnels_and_gates_use_the_owners_resolvers_and_refuse_a_bad_list() {
+        let auth = crate::WorkerAuthConfig {
+            worker_key: None,
+            fleet_key: None,
+            key_pending: false,
+            worker_name: "box".to_owned(),
+            worker_url: String::new(),
+        };
+        let docker = crate::DockerClient::from_host("tcp://127.0.0.1:1").unwrap();
+        let mut state = WorkerState::new(auth, docker);
+        let net = Some(cashpilot_lan_fence::NETWORK_NAME);
+
+        let own = vec!["192.0.2.53".to_owned()];
+        state.container_dns = Ok(Some(own.clone()));
+        assert_eq!(container_dns(&state, net).unwrap(), Some(own));
+        assert_eq!(container_dns(&state, None).unwrap(), None);
+
+        state.container_dns = Ok(None);
+        assert_eq!(container_dns(&state, net).unwrap(), None);
+
+        state.container_dns = Err(());
+        assert!(container_dns(&state, net).is_err());
+    }
 }

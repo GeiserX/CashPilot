@@ -610,7 +610,10 @@ pub async fn in_place(
                 if is_api_err {
                     return Err(InPlaceError::Broken(detail_msg));
                 }
-                return Err(InPlaceError::Proxy(ProxyError::Docker(err)));
+                // Docker gave no answer. The tunnel is already stopped, so the
+                // rollback below puts the old settings back and starts it again.
+                start_failure = Some(ProxyError::Docker(err));
+                break;
             }
             let _ = writeln!(
                 std::io::stderr(),

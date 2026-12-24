@@ -1322,6 +1322,10 @@ fn all_state_ids(workers: &[WorkerRow]) -> BTreeMap<(i64, String), Vec<Option<St
     out
 }
 
+/// How long after a restore a heartbeat without the service is not believed. The server knows
+/// when a heartbeat arrived, not when the worker listed its containers for it.
+const RESTORE_UNREPORTED: chrono::Duration = chrono::Duration::minutes(2);
+
 /// `_restore_preview(entry)`: what a restore of this upload would create, and where.
 /// Returns `(preview_json, min_origin)`.
 pub(crate) fn restore_preview_with_origin(
@@ -1427,6 +1431,14 @@ pub(crate) fn restore_preview_with_origin(
                     continue;
                 }
             }
+            live_ids.insert(w);
+        } else if r.source == "restore"
+            && !sqlite_time(r.last_seen.as_deref())
+                .zip(beats.get(&w).copied().flatten())
+                .is_some_and(|(seen, beat)| beat > seen + RESTORE_UNREPORTED)
+        {
+            // Restored there and not reported yet: the box runs it, also when its
+            // deployment could not be saved.
             live_ids.insert(w);
         }
     }

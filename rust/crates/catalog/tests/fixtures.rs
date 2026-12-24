@@ -15,6 +15,21 @@ fn write(root: &Path, path: &str, data: &str) {
 }
 
 #[test]
+fn identity_keys_follow_the_last_service_of_a_slug() {
+    let dir = tempdir().unwrap();
+    let with_key = service("duplicate", "active", "").replace(
+        "docker: {}",
+        "docker:\n  env:\n    - key: DEVICE_ID\n      label: Device\n      per_device: true",
+    );
+    write(dir.path(), "a.yml", &with_key);
+    let keys = Catalog::load(dir.path()).unwrap().all_identity_keys();
+    assert_eq!(keys["duplicate"], ["DEVICE_ID"]);
+    write(dir.path(), "b.yml", &service("duplicate", "active", ""));
+    let catalog = Catalog::load(dir.path()).unwrap();
+    assert!(catalog.all_identity_keys().is_empty());
+}
+
+#[test]
 fn discovery_priority_and_last_slug_wins() {
     let dir = tempdir().unwrap();
     let root = dir.path();
