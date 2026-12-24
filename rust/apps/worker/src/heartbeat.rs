@@ -833,10 +833,8 @@ pub fn advertised_features(docker_ok: bool, has_secure_vm: bool) -> Vec<&'static
 }
 
 async fn unfinished_restores(state: &WorkerState) -> Option<Vec<String>> {
-    let mut slugs: std::collections::BTreeSet<String> = guards::restore_marks(&state.data_dir)
-        .ok()
-        .map(|m| m.into_keys().collect())
-        .unwrap_or_default();
+    let marks = guards::restore_marks(&state.data_dir).ok()?;
+    let mut slugs: std::collections::BTreeSet<String> = marks.into_keys().collect();
     let filters = json!({ "label": ["cashpilot.restore=helper"] });
     let helpers = state
         .docker
