@@ -3898,9 +3898,7 @@ mod tests {
     async fn a_new_child_is_recorded_with_its_own_program() {
         for shows_it in [true, false] {
             let dir = tempfile::tempdir().unwrap();
-            let body = script(
-                "d=\"${0%/*}\"; while [ ! -e \"$d/go\" ]; do sleep 0.05; done; rm \"$d/go\"",
-            );
+            let body = waits_for_go();
             let (mut p, _) = provider(dir.path(), &[("https://x/1", body.clone())]);
             let own = os_identity(std::process::id() as i32).unwrap().0;
             let looks = Arc::new(Mutex::new(BTreeMap::<i32, usize>::new()));
@@ -3958,10 +3956,13 @@ mod tests {
         }
     }
 
-    /// Ends when the file `go` is beside it.
+    /// Ends when the file `go` is beside it, and after about a minute without one, so that a
+    /// failed test leaves no process behind.
     #[cfg(unix)]
     fn waits_for_go() -> Vec<u8> {
-        script("d=\"${0%/*}\"; while [ ! -e \"$d/go\" ]; do sleep 0.05; done; rm \"$d/go\"")
+        script(
+            "d=\"${0%/*}\"; i=0; while [ ! -e \"$d/go\" ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done; rm \"$d/go\"",
+        )
     }
 
     // The wait for a new child's own program lets the other tasks run, also on one thread.
