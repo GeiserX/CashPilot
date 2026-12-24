@@ -40,11 +40,11 @@ export function renderEnvSetting(item: EnvSetting, extra = "") {
   `;
 }
 
-// A Secret setting never puts its stored value in the page. The box starts empty
-// and its placeholder says whether a value is saved. Show reveals only what the
-// user types; a read-only secret is copied from memory by main.ts.
+// The stored value of a Secret setting never comes to the window. The box starts
+// empty and its placeholder says whether a value is saved. Show reveals only what
+// the user types; Rust copies a read-only secret (screens/settings.ts).
 function secretInput(item: EnvSetting): string {
-  const saved = item.value !== "";
+  const saved = item.saved === true;
   const common = `type="password" autocomplete="new-password" spellcheck="false" aria-label="${escapeHtml(item.label)}"`;
   if (item.readOnly) {
     return `<span class="secret-field">
@@ -107,23 +107,6 @@ export function settingsSaveValues(fields: SettingField[]): Record<string, strin
     values[f.name] = f.value;
   }
   return values;
-}
-
-/**
- * The plain fields to fill back in after the settings page is drawn again: each
- * one the user had typed into and not saved, keyed by name. A field whose saved
- * value changed underneath (a Save, or another card) keeps the new value, so a
- * redraw never puts back text that is no longer what the user was editing.
- * Secrets are left out; their box starts empty on every draw.
- */
-export function unsavedDrafts(before: SettingField[], after: SettingField[]): Map<string, string> {
-  const drawn = new Map(after.filter((f) => !f.secret && !f.readOnly).map((f) => [f.name, f.initial]));
-  const out = new Map<string, string>();
-  for (const f of before) {
-    if (f.secret || f.readOnly || f.initial === undefined || f.value === f.initial) continue;
-    if (drawn.has(f.name) && drawn.get(f.name) === f.initial) out.set(f.name, f.value);
-  }
-  return out;
 }
 
 /** The two places people who like the app can support it. Opened in the system browser. */

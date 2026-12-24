@@ -2,8 +2,8 @@
 //!
 //! The window and the background helper run the same services. The lock is for whoever
 //! changes a service's containers, native process or stored rows, for the whole change.
-//! It keeps out only those who take it too. So far that is the clean-up of the
-//! uninstaller; the changes the app makes itself follow.
+//! It keeps out only those who take it too. So far these are the changes of native
+//! services and the clean-up of the uninstaller; the changes of Docker services follow.
 //!
 //! A lock has two halves: a name in this process, and an exclusive system lock on
 //! `<app folder>/data/locks/<slug>.lock`. The system frees the second one when its
@@ -12,6 +12,9 @@
 //!
 //! A lock that cannot be taken is an error of its own ([`LockError::Failed`]). The first
 //! half alone is never enough, because the other process would not see it.
+//!
+//! The list of native services has one more lock of the same kind. Whoever needs both
+//! takes the service first: see [`crate::native_registry`].
 
 use crate::takeover::file_identity;
 use std::collections::BTreeSet;
@@ -27,6 +30,16 @@ pub const POLL_INTERVAL: Duration = Duration::from_millis(100);
 
 /// How long a change a person asked for waits for another change of the same service.
 pub const USER_WAIT: Duration = Duration::from_secs(240);
+
+/// The file name of the lock of the native list, without its extension. No service gets
+/// it: see [`file_stem`].
+const LIST_STEM: &str = "_native-list";
+
+/// What the errors of the lock of the native list name.
+const LIST_NAME: &str = "native/state.json";
+
+/// How often a wait for the native list tries again. Its holders need milliseconds.
+const LIST_POLL_INTERVAL: Duration = Duration::from_millis(10);
 
 /// Why a lock was not taken. The caller holds nothing in every case.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,7 +85,9 @@ pub struct ServiceLocks {
 }
 
 struct Inner {
+    app_dir: PathBuf,
     dir: PathBuf,
+    /// The file names, without extension, of the locks this process holds.
     held: Mutex<BTreeSet<String>>,
     /// `File::try_lock`, except in the test of a file system that refuses locks.
     try_lock: fn(&File) -> Result<(), TryLockError>,
@@ -87,6 +102,7 @@ impl ServiceLocks {
     fn with_try_lock(app_dir: &Path, try_lock: fn(&File) -> Result<(), TryLockError>) -> Self {
         Self {
             inner: Arc::new(Inner {
+                app_dir: app_dir.to_owned(),
                 dir: app_dir.join("data").join("locks"),
                 held: Mutex::default(),
                 try_lock,
@@ -96,7 +112,40 @@ impl ServiceLocks {
 
     /// The lock file of `slug`.
     pub fn path(&self, slug: &str) -> PathBuf {
-        self.inner.path(slug, "lock")
+        self.inner.path(&file_stem(slug), "lock")
+    }
+
+    /// The installation these locks are for.
+    pub fn app_dir(&self) -> &Path {
+        &self.inner.app_dir
+    }
+
+    /// Whether `held` is the lock of `slug` in this installation. A change asks this
+    /// first, because the lock of another service or folder protects nothing here.
+    pub fn check(&self, held: &ServiceLock, slug: &str) -> Result<(), String> {
+        if held.slug() != slug {
+            return Err(format!(
+                "the lock of {:?} does not cover a change of {slug:?}",
+                held.slug()
+            ));
+        }
+        if held.app_dir() != self.app_dir() {
+            return Err(format!(
+                "the lock of {slug:?} is for another data folder: {}",
+                held.app_dir().display()
+            ));
+        }
+        Ok(())
+    }
+
+    /// The lock of the native list, for [`crate::native_registry`] only.
+    pub(crate) fn lock_list(&self, limit: Duration) -> Result<ServiceLock, LockError> {
+        wait_for(
+            Inner::list_waiter(&self.inner),
+            limit,
+            LIST_POLL_INTERVAL,
+            &|| false,
+        )
     }
 
     /// Take the lock only if nobody holds it now, else [`LockError::Busy`].
@@ -114,21 +163,7 @@ impl ServiceLocks {
         limit: Duration,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<ServiceLock, LockError> {
-        let started = Instant::now();
-        let mut waiter = self.waiter(slug);
-        loop {
-            if cancelled() {
-                return Err(LockError::Cancelled { slug: slug.into() });
-            }
-            if let Some(lock) = waiter.poll()? {
-                return Ok(lock);
-            }
-            let left = limit.saturating_sub(started.elapsed());
-            if left.is_zero() {
-                return Err(LockError::TimeOver { slug: slug.into() });
-            }
-            std::thread::sleep(left.min(POLL_INTERVAL));
-        }
+        wait_for(self.waiter(slug), limit, POLL_INTERVAL, cancelled)
     }
 
     /// Take the lock of every service in `slugs`, or of none. `limit` is for all of them
@@ -155,39 +190,75 @@ impl ServiceLocks {
         ServiceWaiter {
             inner: Arc::clone(&self.inner),
             slug: slug.into(),
+            stem: file_stem(slug),
             file: None,
             mark: None,
         }
     }
 }
 
-impl Inner {
-    /// A plain slug names its file as it is. Any other, and any that starts with `x-`,
-    /// becomes `x-<hex>`, so two slugs never share a file.
-    fn path(&self, slug: &str, extension: &str) -> PathBuf {
-        let plain = slug.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
-            && slug
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
-            && !slug.starts_with("x-");
-        let mut name = String::new();
-        if plain {
-            name.push_str(slug);
-        } else {
-            name.push_str("x-");
-            for byte in slug.bytes() {
-                let _ = write!(name, "{byte:02x}");
-            }
+fn wait_for(
+    mut waiter: ServiceWaiter,
+    limit: Duration,
+    interval: Duration,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<ServiceLock, LockError> {
+    let started = Instant::now();
+    loop {
+        if cancelled() {
+            return Err(LockError::Cancelled { slug: waiter.slug });
         }
-        self.dir.join(format!("{name}.{extension}"))
+        if let Some(lock) = waiter.poll()? {
+            return Ok(lock);
+        }
+        let left = limit.saturating_sub(started.elapsed());
+        if left.is_zero() {
+            return Err(LockError::TimeOver { slug: waiter.slug });
+        }
+        std::thread::sleep(left.min(interval));
+    }
+}
+
+/// A plain slug names its file as it is. Any other, and any that starts with `x-`,
+/// becomes `x-<hex>`, so two slugs never share a file.
+fn file_stem(slug: &str) -> String {
+    let plain = slug.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && slug
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+        && !slug.starts_with("x-");
+    if plain {
+        return slug.to_owned();
+    }
+    let mut stem = String::from("x-");
+    for byte in slug.bytes() {
+        let _ = write!(stem, "{byte:02x}");
+    }
+    stem
+}
+
+impl Inner {
+    fn path(&self, stem: &str, extension: &str) -> PathBuf {
+        self.dir.join(format!("{stem}.{extension}"))
     }
 
-    fn slot(self: &Arc<Self>, slug: &str) -> Option<Slot> {
+    fn slot(self: &Arc<Self>, slug: &str, stem: &str) -> Option<Slot> {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
-        held.insert(slug.into()).then(|| Slot {
+        held.insert(stem.into()).then(|| Slot {
             inner: Arc::clone(self),
             slug: slug.into(),
+            stem: stem.into(),
         })
+    }
+
+    fn list_waiter(this: &Arc<Self>) -> ServiceWaiter {
+        ServiceWaiter {
+            inner: Arc::clone(this),
+            slug: LIST_NAME.into(),
+            stem: LIST_STEM.into(),
+            file: None,
+            mark: None,
+        }
     }
 }
 
@@ -196,6 +267,7 @@ impl Inner {
 pub struct ServiceWaiter {
     inner: Arc<Inner>,
     slug: String,
+    stem: String,
     file: Option<File>,
     mark: Option<LockedFile>,
 }
@@ -209,7 +281,7 @@ impl ServiceWaiter {
         } else if self.mark.is_none() {
             // Without the mark only the order of the turns suffers, so an error is no
             // reason to refuse. The next poll tries again.
-            self.mark = open_lock_file(&self.inner.path(&self.slug, "wait"), true)
+            self.mark = open_lock_file(&self.inner.path(&self.stem, "wait"), true)
                 .ok()
                 .and_then(|file| file.try_lock_shared().is_ok().then(|| LockedFile(file)));
         }
@@ -217,13 +289,13 @@ impl ServiceWaiter {
     }
 
     fn attempt(&mut self) -> Result<Option<ServiceLock>, LockError> {
-        let path = self.inner.path(&self.slug, "lock");
+        let path = self.inner.path(&self.stem, "lock");
         let failed = |reason: String| LockError::Failed {
             slug: self.slug.clone(),
             path: path.clone(),
             reason,
         };
-        let Some(slot) = self.inner.slot(&self.slug) else {
+        let Some(slot) = self.inner.slot(&self.slug, &self.stem) else {
             return Ok(None);
         };
         let file = match self.file.take() {
@@ -253,6 +325,13 @@ impl ServiceWaiter {
 }
 
 /// The held lock of one service. Dropping it frees the service.
+///
+/// A function that takes a `&ServiceLock` cannot be called without the lock, because only
+/// [`ServiceLocks`] makes one, and always with its file. Nobody can write one by hand:
+/// ```compile_fail
+/// use cashpilot_desktop_runtime::service_lock::ServiceLock;
+/// let held = ServiceLock { slug: "demo".to_owned() };
+/// ```
 #[must_use = "the service is free again as soon as this is dropped"]
 pub struct ServiceLock {
     // Declared first, so dropped first: the file is free before the name is.
@@ -265,10 +344,24 @@ impl ServiceLock {
         &self.slot.slug
     }
 
+    /// The installation this lock is for.
+    pub fn app_dir(&self) -> &Path {
+        &self.slot.inner.app_dir
+    }
+
+    /// One try for the lock of the native list, for [`crate::native_registry`] only.
+    pub(crate) fn try_lock_list(&self) -> Result<ServiceLock, LockError> {
+        Inner::list_waiter(&self.slot.inner)
+            .attempt()?
+            .ok_or_else(|| LockError::Busy {
+                slug: LIST_NAME.into(),
+            })
+    }
+
     /// Whether someone waits for this lock now, in this process or another one. On an
     /// error the answer is no: it decides only who goes first, never who holds the lock.
     pub fn someone_waits(&self) -> bool {
-        let path = self.slot.inner.path(self.slug(), "wait");
+        let path = self.slot.inner.path(&self.slot.stem, "wait");
         let Ok(file) = open_lock_file(&path, false) else {
             return false;
         };
@@ -293,6 +386,7 @@ impl fmt::Debug for ServiceLock {
 struct Slot {
     inner: Arc<Inner>,
     slug: String,
+    stem: String,
 }
 
 impl Drop for Slot {
@@ -301,7 +395,7 @@ impl Drop for Slot {
             .held
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .remove(&self.slug);
+            .remove(&self.stem);
     }
 }
 

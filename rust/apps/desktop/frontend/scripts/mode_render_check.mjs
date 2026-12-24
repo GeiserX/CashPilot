@@ -128,7 +128,7 @@ for (const [code, message] of [
   check("banner says where the earnings are", text(html).includes("Your earnings are shown on your CashPilotClub at http://192.168.1.10:8080"), text(html));
   check("banner says this computer does not log in", text(html).includes("It logs in to your provider accounts"));
   check("banner shows the last heartbeat", text(html).includes("Last heartbeat 2 minutes ago"), text(html));
-  check("banner opens the server", html.includes('data-url="http://192.168.1.10:8080"'));
+  check("banner opens the server without sending its address", html.includes("data-open-server>") && !html.includes("data-url"), html);
   const bad = renderJoinedBanner({ ...good, lastError: "Cannot reach 192.168.1.10:8080.", errorCode: "unreachable" }, now);
   check("banner shows the last error", text(bad).includes("Last try failed: Cannot reach 192.168.1.10:8080."), text(bad));
   const never = pairingLine({ ...good, lastHeartbeat: "" }, now);

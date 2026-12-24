@@ -235,87 +235,38 @@ export interface ProxyListInput {
 
 /**
  * The open Add many proxies box: its last Check the list, the exact list and settings
- * that check was sent (Add sends these, never the form read again), and whether an
- * Add runs now.
+ * that check was sent (Add sends these, never the form read again).
  */
 export interface ProxyPasting {
   result: ProxyImportResult | null;
   checked: ProxyListInput | null;
-  adding: boolean;
-  /** Which Add runs now (proxyListAddStarted); kept through edits made while it runs. */
-  addRun?: number;
-  /** The form that held the checked list went away while its Add ran. */
-  formLost?: boolean;
 }
 
-/** A box just opened: nothing checked, nothing running. */
+/** A box just opened: nothing checked. */
 export function openProxyPasting(): ProxyPasting {
-  return { result: null, checked: null, adding: false };
-}
-
-/** Whether two inputs are the same list with the same settings. */
-export function sameProxyListInput(a: ProxyListInput, b: ProxyListInput): boolean {
-  if (a.text !== b.text) return false;
-  const keys = [...new Set([...Object.keys(a.values), ...Object.keys(b.values)])];
-  return keys.every((k) => a.values[k] === b.values[k]);
+  return { result: null, checked: null };
 }
 
 /**
- * The box once a Check comes back. sent is what the check was sent and now what the
- * form holds as it returns: when the owner changed the list or a setting meanwhile,
- * the result describes a list that is no longer there, so it is dropped. The box is
- * left as it is: the edit already dropped the check it had, and a newer Check of the
- * list now in the form may have come back first.
+ * The box once its last Check worked. sent is what that Check was sent, and still what
+ * the form holds: a change to the list or a setting ends the Check (screens/fleet.ts).
  */
-export function proxyListCheckDone(pasting: ProxyPasting | null, sent: ProxyListInput, now: ProxyListInput, result: ProxyImportResult): ProxyPasting | null {
-  if (!pasting) return null;
-  if (!sameProxyListInput(sent, now)) return pasting;
-  return { ...pasting, result, checked: { text: sent.text, values: { ...sent.values } }, formLost: false };
+export function proxyListCheckDone(pasting: ProxyPasting | null, sent: ProxyListInput, result: ProxyImportResult): ProxyPasting | null {
+  return pasting && { ...pasting, result, checked: { text: sent.text, values: { ...sent.values } } };
 }
 
 /**
  * What Add sends: the list and settings the shown check was sent, or null when there
- * is no check to add or an Add already runs (a double click adds once).
+ * is no check to add.
  */
 export function proxyListAddInput(pasting: ProxyPasting | null): ProxyListInput | null {
-  if (!pasting || pasting.adding || !pasting.result || !pasting.checked) return null;
+  if (!pasting || !pasting.result || !pasting.checked) return null;
   return pasting.checked;
-}
-
-/** The box as Add number run starts: a second Add waits for this one to end. */
-export function proxyListAddStarted(pasting: ProxyPasting, run: number): ProxyPasting {
-  return { ...pasting, adding: true, addRun: run };
-}
-
-/**
- * The box once Add number run ends. sent is what it added. Only a box this Add
- * started from is changed: one the owner closed, or closed and opened again for
- * another list, is left alone. An added list closes its box only if the box still
- * holds that list; one edited meanwhile stays open with the new text. A failed Add
- * leaves the checked list in place, ready to try again, unless its form went away
- * meanwhile: the box then holds an empty form, and the check goes too.
- */
-export function proxyListAddDone(pasting: ProxyPasting | null, run: number, sent: ProxyListInput, added: boolean): ProxyPasting | null {
-  if (!pasting || pasting.addRun !== run) return pasting;
-  if (added && pasting.checked && sameProxyListInput(pasting.checked, sent)) return null;
-  const ended = { ...pasting, adding: false, addRun: undefined, formLost: false };
-  return pasting.formLost ? proxyListEdited(ended) : ended;
 }
 
 /** The box once its list or a setting changed: the last check no longer holds. */
 export function proxyListEdited(pasting: ProxyPasting | null): ProxyPasting | null {
   return pasting && { ...pasting, result: null, checked: null };
-}
-
-/**
- * The box as a redraw finds it. With no live form to carry over (the owner left
- * Fleet and came back), the fresh form is empty, so a check of the list it held is
- * dropped: a preview is only ever drawn beside the list it describes. A running Add
- * still needs its check to know its box when it ends, so proxyListAddDone drops it.
- */
-export function proxyPastingForRedraw(pasting: ProxyPasting | null, hasLiveForm: boolean): ProxyPasting | null {
-  if (!pasting || hasLiveForm) return pasting;
-  return pasting.adding ? { ...pasting, formLost: true } : proxyListEdited(pasting);
 }
 
 /** A line's check: why it is refused, which line or proxy it repeats, or ready. */
@@ -335,7 +286,7 @@ function proxyListCheck(line: ProxyImportLine, proxies: ProxyView[]): string {
  * its check; then Add for the ready lines. proxies are the stored ones, to name the
  * proxy a line repeats.
  */
-export function renderProxyListPreview(result: ProxyImportResult, proxies: ProxyView[], adding = false): string {
+export function renderProxyListPreview(result: ProxyImportResult, proxies: ProxyView[]): string {
   const set = (on: boolean) => (on ? ht("proxies.import.set") : ht("proxies.import.none"));
   const rows = (result.lines || []).map((x) => `
         <tr data-proxy-list-line="${x.line}">
@@ -356,16 +307,16 @@ export function renderProxyListPreview(result: ProxyImportResult, proxies: Proxy
       </table></div>
       <p class="muted compact-copy">${ht("proxies.import.secretsNote")} ${ht("proxies.import.termsNote")}</p>
       <div class="actions left">
-        <button class="primary" data-proxy-list-add type="button"${c.ok && !adding ? "" : " disabled"}>${c.ok ? ht("proxies.import.add", { n: c.ok }) : ht("proxies.import.nothing")}</button>
+        <button class="primary" data-proxy-list-add type="button"${c.ok ? "" : " disabled"}>${c.ok ? ht("proxies.import.add", { n: c.ok }) : ht("proxies.import.nothing")}</button>
       </div>`;
 }
 
 /**
  * The Add many proxies box. Its boxes are drawn empty: across a redraw the screen
  * keeps the live form, as it keeps the proxy editor, so a pasted list is not lost.
- * result is the last Check the list, or null; adding is whether its Add runs now.
+ * result is the last Check the list, or null.
  */
-export function renderProxyList(result: ProxyImportResult | null, proxies: ProxyView[], adding = false): string {
+export function renderProxyList(result: ProxyImportResult | null, proxies: ProxyView[]): string {
   const field = (name: string, label: string, attrs: string, help = "") => `
           <label>
             <span>${escapeHtml(label)}</span>
@@ -399,27 +350,16 @@ export function renderProxyList(result: ProxyImportResult | null, proxies: Proxy
           <button class="secondary" data-proxy-list-cancel type="button">${ht("proxies.cancel")}</button>
         </div>
       </form>
-      <div data-proxy-list-preview aria-live="polite">${result ? renderProxyListPreview(result, proxies, adding) : ""}</div>
+      <div data-proxy-list-preview aria-live="polite">${result ? renderProxyListPreview(result, proxies) : ""}</div>
     </div>`;
 }
 
 /**
- * Whether a Fleet redraw that started as `request` may still write the page. The
- * page reads the backend twice before it draws, so the owner may have opened another
- * view, or a newer redraw may have started, in the meantime; then this one is dropped.
+ * Where a proxy leads. Editing a proxy keeps its ID, so each option of Run a copy carries
+ * this: another one invalidates the consent ticks (screens/fleet.ts).
  */
-export function fleetRedrawIsCurrent(request: number, latest: number, activeView: string): boolean {
-  return request === latest && activeView === "fleet";
-}
-
-/**
- * Whether the open proxy editor in the DOM is carried over a redraw. Its typed values
- * (a new password included) live only in the DOM until Save, so a redraw caused by an
- * action on another card keeps it when the redraw opens the same proxy's editor ("0"
- * for the Add form). Another proxy's editor, or none, is drawn fresh.
- */
-export function keepsLiveProxyEditor(liveId: string | null | undefined, freshId: string | null | undefined): boolean {
-  return liveId != null && freshId != null && liveId === freshId;
+export function proxyRoute(p: ProxyView): string {
+  return JSON.stringify([p.kind, p.host, p.port, p.exitNode, p.loginServer, Boolean(p.rotating)]);
 }
 
 /**
@@ -428,7 +368,7 @@ export function keepsLiveProxyEditor(liveId: string | null | undefined, freshId:
  * Run a copy and Start wait for it, with the way to Runtime beside them. pasting is
  * the open Add many proxies box with its last check, or null when it is closed.
  */
-export function renderProxiesSection(state: ProxiesState, editing: ProxyView | "new" | null, deployStatus?: DeployStatus, runtime?: Pick<RuntimeInput, "available" | "reason">, pasting: { result: ProxyImportResult | null; adding?: boolean } | null = null): string {
+export function renderProxiesSection(state: ProxiesState, editing: ProxyView | "new" | null, deployStatus?: DeployStatus, runtime?: Pick<RuntimeInput, "available" | "reason">, pasting: { result: ProxyImportResult | null } | null = null): string {
   const proxies = state.proxies || [];
   const blocked = runtime ? dockerBlocked(runtime) : "";
   const blockedNote = runtime ? dockerBlockedNote(runtime) : "";
@@ -448,17 +388,16 @@ export function renderProxiesSection(state: ProxiesState, editing: ProxyView | "
       ...(c.needs || []).map((key) => `<label class="muted compact-copy"><input type="checkbox" data-proxy-ack-for="${escapeHtml(c.slug)}" name="proxy-ack:${escapeHtml(c.slug)}:${escapeHtml(key)}" value="${escapeHtml(key)}"> ${escapeHtml(ackText(key))}</label>`),
     ])
     .join("");
-  // Route signature on each proxy option: editing a proxy keeps its ID, so a redraw
-  // that changed its endpoint invalidates any preserved consent ticks (form_drafts.ts).
-  const routeSig = (p: ProxyView) => JSON.stringify([p.kind, p.host, p.port, p.exitNode, p.loginServer, Boolean(p.rotating)]);
-  const proxyOptions = proxies.map((p) => `<option value="${p.id}" data-draft-sig="${escapeHtml(routeSig(p))}" ${p.cap.cappedAt ? "disabled" : ""}>${p.cap.cappedAt ? ht("proxies.proxyCapped", { name: p.name }) : escapeHtml(p.name)}</option>`).join("");
+  const proxyOptions = proxies.map((p) => `<option value="${p.id}" data-draft-sig="${escapeHtml(proxyRoute(p))}" ${p.cap.cappedAt ? "disabled" : ""}>${p.cap.cappedAt ? ht("proxies.proxyCapped", { name: p.name }) : escapeHtml(p.name)}</option>`).join("");
   const runForm = proxies.length && candidates.some((c) => !c.refusal)
     ? `
+      <div data-proxy-copy-form>
       <div class="fleet-form proxy-run-form" data-proxy-run>
         <select data-proxy-run-service name="proxy-run-service">${options}</select>
         <select data-proxy-run-proxy name="proxy-run-proxy">${proxyOptions}</select>
         <button class="primary compact-btn" data-proxy-run-deploy${deployStatus?.kind === "busy" || blocked ? " disabled" : ""}>${ht("proxies.runCopy")}</button>
-      </div>${acks}`
+      </div>${acks}
+      </div>`
     : `<p class="muted compact-copy">${proxies.length ? ht("proxies.deployFirst") : ht("proxies.addFirst")}</p>`;
   return `
     <section class="card proxies-panel">
@@ -472,7 +411,7 @@ export function renderProxiesSection(state: ProxiesState, editing: ProxyView | "
       <p class="muted">${ht("proxies.intro")} <button class="text-link" data-url="${PROXIES_DOCS_URL}">${ht("proxies.howItWorks")}</button></p>
       ${state.tunnelImageError ? `<p class="tip">${escapeHtml(state.tunnelImageError)}</p>` : ""}
       ${editor}
-      ${pasting ? renderProxyList(pasting.result, proxies, pasting.adding ?? false) : ""}
+      ${pasting ? renderProxyList(pasting.result, proxies) : ""}
       ${runForm}
       ${proxies.length ? blockedNote : ""}
       <div class="deploy-panel" data-proxy-deploy-status aria-live="polite">${deployStatus ? deployNotice(deployStatus.kind, deployStatus.text) : ""}</div>

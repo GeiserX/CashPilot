@@ -453,25 +453,84 @@ pub fn strip_linux_deleted_suffix(raw: &str) -> (&str, bool) {
     }
 }
 
-/// Probe a live PID using the OS-native kernel APIs (never `ps -o comm=` or `lstart`).
+/// Time to look again at programs that are just ending. Questions that share it wait no longer
+/// than this all together, and after that each one gets a single look.
+pub struct SecondLooks {
+    left: std::sync::Mutex<std::time::Duration>,
+}
+
+impl SecondLooks {
+    /// For one question about one process, or for all questions of one search.
+    pub fn one_second() -> Self {
+        Self {
+            left: std::sync::Mutex::new(std::time::Duration::from_secs(1)),
+        }
+    }
+
+    /// For a caller that asks again by itself, or that must not wait.
+    pub fn none() -> Self {
+        Self {
+            left: std::sync::Mutex::default(),
+        }
+    }
+
+    /// Wait a moment for the next look. `false`, and no wait, when no time is left.
+    pub fn wait(&self) -> bool {
+        let mut left = self.left.lock().unwrap_or_else(|e| e.into_inner());
+        if left.is_zero() {
+            return false;
+        }
+        let start = std::time::Instant::now();
+        std::thread::sleep(std::time::Duration::from_millis(10).min(*left));
+        *left = left.saturating_sub(start.elapsed());
+        true
+    }
+}
+
+/// Probe a live PID using the OS-native kernel APIs (never `ps -o comm=` or `lstart`). A
+/// process that is just ending gets up to one second.
 pub fn probe_pid(pid: i32) -> LiveProcessProbe {
+    probe_pid_within(pid, &SecondLooks::one_second())
+}
+
+/// [`probe_pid`] with a single look.
+pub fn look_at_pid(pid: i32) -> LiveProcessProbe {
+    probe_pid_within(pid, &SecondLooks::none())
+}
+
+/// [`probe_pid`] with the time that `looks` has left.
+pub fn probe_pid_within(pid: i32, looks: &SecondLooks) -> LiveProcessProbe {
     if pid <= 0 {
         return LiveProcessProbe::NotFound;
     }
     #[cfg(target_os = "macos")]
     {
-        macos_probe_pid(pid)
+        until_settled(|ending| macos_probe_pid(pid, ending), || looks.wait())
     }
     #[cfg(target_os = "linux")]
     {
-        linux_probe_pid(pid)
+        until_settled(
+            |ending| linux_probe_pid(std::path::Path::new("/proc"), pid, ending),
+            || looks.wait(),
+        )
     }
     #[cfg(target_os = "windows")]
     {
-        windows_probe_pid(pid)
+        until_settled(
+            |ending| {
+                let mut unread = None;
+                let answer = windows_probe_pid(pid, &mut unread);
+                *ending = unread.is_some_and(|why| {
+                    windows_may_settle(why, windows_is_of_another_account(pid as u32))
+                });
+                answer
+            },
+            || looks.wait(),
+        )
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
+        let _ = looks;
         LiveProcessProbe::Unreadable {
             exe_hint: None,
             create_time_ms: None,
@@ -480,10 +539,37 @@ pub fn probe_pid(pid: i32) -> LiveProcessProbe {
     }
 }
 
+/// Look again at a process that is just ending, until it is gone or `wait` says that it took
+/// too long. A look sets its flag when the process may be ending: the system then takes the
+/// path, the arguments and the environment away one after the other, so what is missing says
+/// nothing about the program.
+#[cfg(any(
+    target_os = "macos",
+    target_os = "linux",
+    target_os = "windows",
+    all(test, unix)
+))]
+fn until_settled(
+    mut look: impl FnMut(&mut bool) -> LiveProcessProbe,
+    mut wait: impl FnMut() -> bool,
+) -> LiveProcessProbe {
+    loop {
+        let mut ending = false;
+        let answer = look(&mut ending);
+        if !ending || !wait() {
+            return answer;
+        }
+    }
+}
+
 /// Probe a PID, attaching an optional exe basename hint (e.g. Windows ToolHelp `szExeFile`)
 /// if the process is unreadable.
-pub fn probe_pid_with_hint(pid: i32, hint: Option<String>) -> LiveProcessProbe {
-    match probe_pid(pid) {
+pub fn probe_pid_with_hint(
+    pid: i32,
+    hint: Option<String>,
+    looks: &SecondLooks,
+) -> LiveProcessProbe {
+    match probe_pid_within(pid, looks) {
         LiveProcessProbe::Unreadable {
             exe_hint,
             create_time_ms,
@@ -494,6 +580,20 @@ pub fn probe_pid_with_hint(pid: i32, hint: Option<String>) -> LiveProcessProbe {
             reason,
         },
         other => other,
+    }
+}
+
+/// Whether the system says that another computer account owns this process. `false` also when
+/// it does not say. On Unix only this account's processes are listed at all.
+pub fn is_of_another_account(pid: u32) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        windows_is_of_another_account(pid) == Some(true)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = pid;
+        false
     }
 }
 
@@ -650,7 +750,8 @@ fn wait_for_verified_pid_exit(
 ) -> Result<(), String> {
     let deadline = std::time::Instant::now() + timeout;
     loop {
-        match probe_pid(pid) {
+        // This loop asks again by itself, so no look waits past the deadline.
+        match look_at_pid(pid) {
             LiveProcessProbe::NotFound => return Ok(()),
             // A process that executes another image keeps its pid and start time, so
             // a new path alone is the same instance still running. Only a different
@@ -999,6 +1100,14 @@ pub fn signal_pid(pid: u32, kill: bool) -> Result<(), String> {
 // macOS: proc_pidpath + proc_pidinfo (PROC_PIDTBSDINFO)
 // ---------------------------------------------------------------------------
 
+/// The list is read while the locks of a takeover are held, so `ps` has a limit.
+#[cfg(target_os = "macos")]
+fn run_ps(args: &[&str]) -> Result<std::process::Output, String> {
+    let mut cmd = std::process::Command::new("ps");
+    cmd.args(args);
+    crate::helper::run_command_with_timeout(cmd, std::time::Duration::from_secs(10), "ps")
+}
+
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 fn macos_list_user_pids() -> Result<Vec<(u32, Option<String>)>, String> {
@@ -1101,9 +1210,33 @@ fn macos_proc_argv_and_env(pid: i32) -> Option<(Vec<String>, Option<FolderEnv>)>
     parse_macos_procargs2_argv_and_folder_env(&buf)
 }
 
+/// Whether the process is ending, or has ended since the last look.
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
-fn macos_probe_pid(pid: i32) -> LiveProcessProbe {
+fn macos_is_ending(pid: i32) -> bool {
+    /// `PROC_FLAG_INEXIT` of `<sys/proc_info.h>`.
+    const IN_EXIT: u32 = 4;
+    // SAFETY: the struct holds only numbers, and the call writes at most `size` bytes to it.
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    let got = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            (&mut info as *mut libc::proc_bsdinfo).cast::<libc::c_void>(),
+            size,
+        )
+    };
+    if got <= 0 {
+        return std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
+    }
+    info.pbi_flags & IN_EXIT != 0
+}
+
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+fn macos_probe_pid(pid: i32, ending: &mut bool) -> LiveProcessProbe {
     // Addendum #4: Read start time FIRST from unprivileged sysctl KERN_PROC_PID so
     // recycled root PIDs (e.g. pid 1) return their real create_time_ms even when
     // proc_pidpath/proc_pidinfo return EPERM.
@@ -1132,6 +1265,7 @@ fn macos_probe_pid(pid: i32) -> LiveProcessProbe {
         if err.raw_os_error() == Some(libc::ESRCH) {
             return LiveProcessProbe::NotFound;
         }
+        *ending = macos_is_ending(pid);
         return LiveProcessProbe::Unreadable {
             exe_hint: None,
             create_time_ms: Some(create_time_ms),
@@ -1142,6 +1276,7 @@ fn macos_probe_pid(pid: i32) -> LiveProcessProbe {
     let argv_and_env = macos_proc_argv_and_env(pid);
     let argv_known = argv_and_env.is_some();
     let env_known = argv_and_env.as_ref().is_some_and(|(_, env)| env.is_some());
+    *ending = !(argv_known && env_known) && macos_is_ending(pid);
     let role = argv_and_env
         .as_ref()
         .map(|(argv, _)| classify_process_argv(argv))
@@ -1207,11 +1342,184 @@ fn linux_zombie_leader_has_exited(stat_threads: Option<u64>, status: Option<&str
     Some(threads <= 1)
 }
 
+/// The kernel keeps only this much of a program's file name.
+pub(crate) const LINUX_NAME_BYTES: usize = 15;
+
+/// The file name of a program whose path is hidden from this account, such as `ssh-agent`:
+/// the kernel's name of the process, completed by the first argument where the kernel has cut
+/// it. A program can change either one, so a CashPilot in the first argument counts too.
+/// `None`: the kernel gives no name.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn linux_program_name(comm: Option<&[u8]>, cmdline: Option<&[u8]>) -> Option<String> {
+    let name = String::from_utf8_lossy(comm?);
+    let name = name.trim_end_matches('\n');
+    let first = cmdline
+        .and_then(|line| line.split(|&b| b == 0).next())
+        .map(String::from_utf8_lossy)
+        .unwrap_or_default();
+    let file = first.rsplit('/').next().unwrap_or_default();
+    let completes = name.len() >= LINUX_NAME_BYTES && file.starts_with(name);
+    let program = if completes || file.to_ascii_lowercase().starts_with("cashpilot") {
+        file
+    } else {
+        name
+    };
+    (!program.is_empty()).then(|| program.to_owned())
+}
+
 #[cfg(target_os = "linux")]
+fn linux_name_of(proc_dir: &std::path::Path) -> Option<String> {
+    linux_program_name(
+        std::fs::read(proc_dir.join("comm")).ok().as_deref(),
+        std::fs::read(proc_dir.join("cmdline")).ok().as_deref(),
+    )
+}
+
+/// The start of the command line of a process, whole. A program can change it.
+pub fn called_as(pid: u32) -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        let line = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+        let first = line.split(|&b| b == 0).next()?;
+        (!first.is_empty()).then(|| String::from_utf8_lossy(first).into_owned())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
+/// The programs that other accounts of this computer run and whose name is `wanted`: process
+/// ID, and path or name. Their data folder cannot be read. Only for a note to the user, so
+/// what cannot be listed is left out.
+pub fn programs_of_other_accounts(wanted: &dyn Fn(&str) -> bool) -> Vec<(u32, String)> {
+    #[cfg(target_os = "macos")]
+    #[allow(unsafe_code)]
+    let mut found = {
+        // SAFETY: the call has no arguments and cannot fail.
+        let uid = unsafe { libc::getuid() };
+        run_ps(&["-axo", "pid=,uid=,comm="])
+            .map(|out| of_other_accounts(&String::from_utf8_lossy(&out.stdout), uid))
+            .unwrap_or_default()
+    };
+    #[cfg(target_os = "linux")]
+    #[allow(unsafe_code)]
+    let mut found: Vec<(u32, String)> = {
+        use std::os::unix::fs::MetadataExt;
+        // SAFETY: the call has no arguments and cannot fail.
+        let uid = unsafe { libc::getuid() };
+        std::fs::read_dir("/proc")
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| entry.metadata().is_ok_and(|meta| meta.uid() != uid))
+            .filter_map(|entry| {
+                let pid = entry.file_name().to_str()?.parse().ok()?;
+                Some((pid, linux_name_of(&entry.path())?))
+            })
+            .collect()
+    };
+    #[cfg(target_os = "windows")]
+    let mut found: Vec<(u32, String)> = windows_list_pids_with_names()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(pid, name)| Some((pid, name?)))
+        .filter(|(pid, name)| wanted(name) && is_of_another_account(*pid))
+        .collect();
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+    let mut found: Vec<(u32, String)> = Vec::new();
+    found.retain(|(_, name)| wanted(name));
+    found
+}
+
+/// The lines of `ps -axo pid=,uid=,comm=` of other accounts than `uid`. A path has spaces.
+#[cfg(any(target_os = "macos", all(test, unix)))]
+fn of_other_accounts(listed: &str, uid: u32) -> Vec<(u32, String)> {
+    listed
+        .lines()
+        .filter_map(|line| {
+            let (pid, rest) = line.trim().split_once(' ')?;
+            let (owner, program) = rest.trim_start().split_once(' ')?;
+            (owner.parse::<u32>().ok()? != uid)
+                .then(|| Some((pid.parse().ok()?, program.trim_start().to_owned())))?
+        })
+        .collect()
+}
+
+/// The flags of the kernel in a `/proc/<pid>/stat` record: field 9, the 7th from the state.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn linux_flags(after_comm: &str) -> u64 {
+    after_comm
+        .split_whitespace()
+        .nth(6)
+        .and_then(|flags| flags.parse().ok())
+        .unwrap_or(0)
+}
+
+/// Whether the system says that this is not there. Any other error is no answer.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn is_gone(path: &std::path::Path) -> bool {
+    std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// Whether the process is ending, or has ended since the last look. A main thread that has
+/// ended alone says nothing: the process lives for as long as another thread runs.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn linux_is_ending(proc_dir: &std::path::Path) -> bool {
+    let Ok(stat) = std::fs::read_to_string(proc_dir.join("stat")) else {
+        return is_gone(proc_dir);
+    };
+    if !linux_has_begun_to_end(&stat) {
+        return false;
+    }
+    match std::fs::read_dir(proc_dir.join("task")) {
+        Ok(threads) => threads
+            .flatten()
+            .all(|thread| linux_thread_is_ending(&thread.path())),
+        Err(_) => is_gone(proc_dir),
+    }
+}
+
+/// Whether this thread is ending, has ended, or may have been told to end with its process.
+/// Between the signal and the first sign of the end a thread runs, so one that rests without
+/// that signal lives on.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn linux_thread_is_ending(dir: &std::path::Path) -> bool {
+    const SIGKILL_WAITS: u64 = 1 << 8;
+    // First, because the signal is taken away just before the thread ends.
+    let told = std::fs::read_to_string(dir.join("status")).is_ok_and(|status| {
+        status
+            .lines()
+            .find_map(|line| line.strip_prefix("SigPnd:"))
+            .and_then(|set| u64::from_str_radix(set.trim(), 16).ok())
+            .is_some_and(|set| set & SIGKILL_WAITS != 0)
+    });
+    let Ok(stat) = std::fs::read_to_string(dir.join("stat")) else {
+        return is_gone(dir);
+    };
+    let rests = stat.rsplit_once(')').is_none_or(|(_, rest)| {
+        matches!(rest.split_whitespace().next(), Some("S" | "I" | "T" | "t"))
+    });
+    told || !rests || linux_has_begun_to_end(&stat)
+}
+
+/// What the `stat` record of a process or thread says about its end.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn linux_has_begun_to_end(stat: &str) -> bool {
+    const PF_EXITING: u64 = 0x4;
+    stat.rsplit_once(')').is_some_and(|(_, rest)| {
+        matches!(rest.split_whitespace().next(), Some("Z" | "X" | "x"))
+            || linux_flags(rest) & PF_EXITING != 0
+    })
+}
+
+/// One look at `<proc_root>/<pid>`. `proc_root` is `/proc`, except in a test.
+#[cfg(any(target_os = "linux", all(test, unix)))]
 #[allow(unsafe_code)]
-fn linux_probe_pid(pid: i32) -> LiveProcessProbe {
-    let proc_dir = std::path::PathBuf::from(format!("/proc/{pid}"));
-    if !proc_dir.exists() {
+fn linux_probe_pid(proc_root: &std::path::Path, pid: i32, ending: &mut bool) -> LiveProcessProbe {
+    let proc_dir = proc_root.join(pid.to_string());
+    if is_gone(&proc_dir) {
         return LiveProcessProbe::NotFound;
     }
 
@@ -1220,7 +1528,8 @@ fn linux_probe_pid(pid: i32) -> LiveProcessProbe {
     let stat = match std::fs::read_to_string(proc_dir.join("stat")) {
         Ok(s) => s,
         Err(e) => {
-            if e.kind() == std::io::ErrorKind::NotFound && !proc_dir.exists() {
+            // "No such process" is another error than "not found".
+            if is_gone(&proc_dir) {
                 return LiveProcessProbe::NotFound;
             }
             return LiveProcessProbe::Unreadable {
@@ -1280,7 +1589,7 @@ fn linux_probe_pid(pid: i32) -> LiveProcessProbe {
         };
     };
 
-    let proc_stat = match std::fs::read_to_string("/proc/stat") {
+    let proc_stat = match std::fs::read_to_string(proc_root.join("stat")) {
         Ok(s) => s,
         Err(e) => {
             return LiveProcessProbe::Unreadable {
@@ -1314,9 +1623,11 @@ fn linux_probe_pid(pid: i32) -> LiveProcessProbe {
     let raw_exe = match std::fs::read_link(proc_dir.join("exe")) {
         Ok(p) => p.to_string_lossy().into_owned(),
         Err(e) => {
-            if e.kind() == std::io::ErrorKind::NotFound && !proc_dir.exists() {
+            if is_gone(&proc_dir) {
                 return LiveProcessProbe::NotFound;
             }
+            // A process that ends loses its program before its state says so.
+            *ending = e.kind() == std::io::ErrorKind::NotFound && linux_is_ending(&proc_dir);
             return LiveProcessProbe::Unreadable {
                 exe_hint: None,
                 create_time_ms: Some(create_time_ms),
@@ -1359,7 +1670,11 @@ fn linux_probe_pid(pid: i32) -> LiveProcessProbe {
             .map(|part| String::from_utf8_lossy(part).into_owned())
             .collect()
     });
-    let env_known = envp.is_some();
+    // A process that ends has no arguments, and an environment that is empty or unreadable.
+    // One that has just started shows neither for a moment, so both empty say nothing.
+    let no_env = envp.as_deref().is_none_or(<[String]>::is_empty);
+    let env_known = envp.is_some() && (argv_known || !no_env);
+    *ending = (!argv_known || no_env) && linux_is_ending(&proc_dir);
     let env_vars = envp.as_deref().map(extract_folder_env).unwrap_or_default();
 
     LiveProcessProbe::Alive(LiveProcessIdentity {
@@ -1416,6 +1731,40 @@ fn windows_list_pids_with_names() -> Result<Vec<(u32, Option<String>)>, String> 
     Ok(pids)
 }
 
+/// Compare the owner of a process with the owner of this one. Terminal Services knows the
+/// owner of processes this account may not open. `None`: it does not say.
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+fn windows_is_of_another_account(pid: u32) -> Option<bool> {
+    use windows_sys::Win32::Security::EqualSid;
+    use windows_sys::Win32::System::RemoteDesktop::{
+        WTS_CURRENT_SERVER_HANDLE, WTS_PROCESS_INFOW, WTSEnumerateProcessesW, WTSFreeMemory,
+    };
+
+    let mut first: *mut WTS_PROCESS_INFOW = std::ptr::null_mut();
+    let mut count: u32 = 0;
+    // SAFETY: the call fills both values, and the list is freed below after its last use.
+    let ok =
+        unsafe { WTSEnumerateProcessesW(WTS_CURRENT_SERVER_HANDLE, 0, 1, &mut first, &mut count) };
+    if ok == 0 || first.is_null() {
+        return None;
+    }
+    let listed = unsafe { std::slice::from_raw_parts(first, count as usize) };
+    let owner = |wanted: u32| {
+        listed
+            .iter()
+            .find(|p| p.ProcessId == wanted)
+            .map(|p| p.pUserSid)
+            .filter(|sid| !sid.is_null())
+    };
+    let answer = match (owner(pid), owner(std::process::id())) {
+        (Some(theirs), Some(ours)) => Some(unsafe { EqualSid(theirs, ours) } == 0),
+        _ => None,
+    };
+    unsafe { WTSFreeMemory(first.cast()) };
+    answer
+}
+
 #[cfg(target_os = "windows")]
 #[repr(C)]
 struct WindowsUnicodeString {
@@ -1443,7 +1792,7 @@ unsafe extern "system" {
 #[allow(unsafe_code)]
 fn windows_query_process_command_line(
     handle: windows_sys::Win32::Foundation::HANDLE,
-) -> Option<String> {
+) -> Result<String, i32> {
     const PROCESS_COMMAND_LINE_INFORMATION: u32 = 60;
 
     let mut needed: u32 = 0;
@@ -1460,6 +1809,7 @@ fn windows_query_process_command_line(
         needed = 4096;
     }
 
+    let mut last = 0;
     for _ in 0..2 {
         let cap = (needed as usize)
             .max(std::mem::size_of::<WindowsUnicodeString>())
@@ -1480,26 +1830,39 @@ fn windows_query_process_command_line(
         if status >= 0 {
             let us = unsafe { &*(buf.as_ptr().cast::<WindowsUnicodeString>()) };
             if us.buffer.is_null() || us.length == 0 || !us.length.is_multiple_of(2) {
-                return None;
+                return Err(status);
             }
             let buf_start = buf.as_ptr() as usize;
             let buf_end = buf_start + buf.len() * std::mem::size_of::<u64>();
             let str_start = us.buffer as usize;
-            let str_end = str_start.checked_add(us.length as usize)?;
+            let str_end = str_start.saturating_add(us.length as usize);
             if str_start < buf_start || str_end > buf_end {
-                return None;
+                return Err(status);
             }
             let units = unsafe { std::slice::from_raw_parts(us.buffer, (us.length as usize) / 2) };
-            return Some(String::from_utf16_lossy(units));
+            return Ok(String::from_utf16_lossy(units));
         }
-        if ret_len > byte_len {
-            needed = ret_len;
-        } else {
-            return None;
+        last = status;
+        if ret_len <= byte_len {
+            break;
         }
+        needed = ret_len;
     }
-    None
+    Err(last)
 }
+
+/// Whether a program or a command line that Windows does not give, with this status, may still
+/// come or be gone a moment later. A process that ends loses them before its exit code says so.
+/// A refusal stays, and so does the answer for processes of the system, which have neither.
+#[cfg(any(target_os = "windows", test))]
+fn windows_may_settle(status: i32, of_another_account: Option<bool>) -> bool {
+    const INVALID_INFO_CLASS: i32 = 0xC000_0003_u32 as i32;
+    !matches!(status, WINDOWS_ACCESS_DENIED | INVALID_INFO_CLASS)
+        && of_another_account != Some(true)
+}
+
+#[cfg(any(target_os = "windows", test))]
+const WINDOWS_ACCESS_DENIED: i32 = 0xC000_0022_u32 as i32;
 
 /// Check whether the Go Desktop 2.x Wails single-instance window mutex exists (H1 fallback).
 /// Returns `Some(true)` if the mutex exists (or exists with `ERROR_ACCESS_DENIED`),
@@ -1531,17 +1894,20 @@ fn windows_wails_window_mutex_exists() -> Option<bool> {
     }
 }
 
+/// `unread` gets the status of a program or a command line that Windows did not give.
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
-fn windows_probe_pid(pid: i32) -> LiveProcessProbe {
+fn windows_probe_pid(pid: i32, unread: &mut Option<i32>) -> LiveProcessProbe {
     use windows_sys::Win32::Foundation::{
-        CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, GetLastError,
+        CloseHandle, ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, FILETIME, GetLastError,
     };
     use windows_sys::Win32::System::Threading::{
-        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+        GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
     };
 
     const WINDOWS_EPOCH_DIFF_100NS: u64 = 116_444_736_000_000_000;
+    const STILL_ACTIVE: u32 = 259;
 
     let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid as u32) };
     if handle.is_null() {
@@ -1591,11 +1957,29 @@ fn windows_probe_pid(pid: i32) -> LiveProcessProbe {
     };
     let cmdline = if got_name != 0 && got_times != 0 {
         windows_query_process_command_line(handle)
+            .map_err(|status| *unread = Some(status))
+            .ok()
     } else {
+        // `STATUS_UNSUCCESSFUL`, for any error but a refusal.
+        const FAILED: i32 = 0xC000_0001_u32 as i32;
+        let denied = [name_err, times_err].contains(&ERROR_ACCESS_DENIED);
+        *unread = Some(if denied {
+            WINDOWS_ACCESS_DENIED
+        } else {
+            FAILED
+        });
         None
     };
+    // An exited process can still be opened while its parent keeps a handle on it. Asked last,
+    // because the process can end between the questions above.
+    let mut code: u32 = 0;
+    let has_exited = unsafe { GetExitCodeProcess(handle, &mut code) } != 0 && code != STILL_ACTIVE;
     unsafe {
         CloseHandle(handle);
+    }
+    if has_exited {
+        *unread = None;
+        return LiveProcessProbe::NotFound;
     }
 
     let create_time_ms_opt = if got_times != 0 {
@@ -1853,6 +2237,16 @@ mod windows_verified_kill_tests {
     }
 
     #[test]
+    fn an_exited_process_is_gone_while_its_parent_keeps_the_handle() {
+        let mut child = std::process::Command::new("cmd")
+            .args(["/C", "exit 3"])
+            .spawn()
+            .unwrap();
+        child.wait().unwrap();
+        assert_eq!(probe_pid(child.id() as i32), LiveProcessProbe::NotFound);
+    }
+
+    #[test]
     fn h1_windows_probe_reads_own_command_line() {
         let own_pid = std::process::id() as i32;
         let probe = probe_pid(own_pid);
@@ -1878,6 +2272,60 @@ mod windows_verified_kill_tests {
 
 #[cfg(test)]
 mod r4_probe_unit_tests {
+    /// `ssh-agent`, `(sd-pam)` and others hide their path, but not their name.
+    #[cfg(unix)]
+    #[test]
+    fn a_hidden_program_has_the_name_the_kernel_gives() {
+        for (comm, cmdline, name) in [
+            (&b"(sd-pam)\n"[..], &b"(sd-pam)\0"[..], "(sd-pam)"),
+            (b"ssh-agent\n", b"", "ssh-agent"),
+            (b"sshd\n", b"sshd: me@pts/0\0", "sshd"),
+            // Cut by the kernel: the first argument completes it, or it stays cut.
+            (
+                b"CashPilot Deskt\n",
+                b"/opt/x/CashPilot Desktop\0--daemon\0",
+                "CashPilot Desktop",
+            ),
+            (b"CashPilot Deskt\n", b"", "CashPilot Deskt"),
+            (
+                b"mattermost-desk\n",
+                b"/opt/m/m --path=/x/y\0",
+                "mattermost-desk",
+            ),
+            // A name that the program has changed itself.
+            (
+                b"worker\n",
+                b"/opt/x/CashPilot Desktop\0--daemon\0",
+                "CashPilot Desktop",
+            ),
+            // Cut in the middle of a letter.
+            (b"caf\xc3\n", b"", "caf\u{fffd}"),
+        ] {
+            assert_eq!(
+                super::linux_program_name(Some(comm), Some(cmdline)).as_deref(),
+                Some(name)
+            );
+        }
+        assert_eq!(super::linux_program_name(None, Some(b"/usr/bin/x\0")), None);
+        assert_eq!(super::linux_program_name(Some(b"\n"), None), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_programs_of_other_accounts_are_read_with_their_whole_path() {
+        let listed = "    1     0 /sbin/launchd\n  812   501 /Applications/CashPilot Desktop.app/x\n 4711   502 /Applications/CashPilot Desktop.app/Contents/MacOS/CashPilot Desktop\nbroken\n";
+        assert_eq!(
+            super::of_other_accounts(listed, 501),
+            [
+                (1, "/sbin/launchd".to_owned()),
+                (
+                    4711,
+                    "/Applications/CashPilot Desktop.app/Contents/MacOS/CashPilot Desktop"
+                        .to_owned()
+                )
+            ]
+        );
+    }
 
     #[test]
     fn r7_zombie_leader_with_live_threads_is_not_reported_gone() {
@@ -1906,6 +2354,361 @@ mod r4_probe_unit_tests {
         );
     }
     use super::*;
+
+    /// A `/proc` with one process, 7, that runs `/opt/cashpilot-desktop --daemon`.
+    #[cfg(unix)]
+    struct FakeProc(tempfile::TempDir);
+
+    #[cfg(unix)]
+    impl FakeProc {
+        fn new() -> Self {
+            let root = tempfile::tempdir().unwrap();
+            std::fs::write(root.path().join("stat"), "btime 1700000000\n").unwrap();
+            let one = Self(root);
+            std::fs::create_dir(one.dir()).unwrap();
+            std::fs::create_dir_all(one.dir().join("task/7")).unwrap();
+            one.state("R", 0);
+            std::os::unix::fs::symlink("/opt/cashpilot-desktop", one.dir().join("exe")).unwrap();
+            one.write("cmdline", "/opt/cashpilot-desktop\0--daemon\0");
+            one.write("environ", "HOME=/home/a\0");
+            one
+        }
+        fn dir(&self) -> std::path::PathBuf {
+            self.0.path().join("7")
+        }
+        fn write(&self, name: &str, text: &str) {
+            std::fs::write(self.dir().join(name), text).unwrap();
+        }
+        fn state(&self, state: &str, flags: u64) {
+            let threads = std::fs::read_dir(self.dir().join("task")).unwrap().count();
+            let stat = format!(
+                "7 (cash) pilot) {state} 1 7 7 0 -1 {flags} 0 0 0 0 0 0 0 0 20 0 {threads} 0 500 0 0\n"
+            );
+            self.write("stat", &stat);
+            self.write("task/7/stat", &stat);
+        }
+        /// A second thread, with the signals that wait for it.
+        fn thread(&self, state: &str, flags: u64, signals: &str) {
+            std::fs::create_dir_all(self.dir().join("task/8")).unwrap();
+            self.write(
+                "task/8/stat",
+                &format!("8 (worker) {state} 1 7 7 0 -1 {flags} 0\n"),
+            );
+            self.write(
+                "task/8/status",
+                &format!("Name:\tworker\nSigPnd:\t{signals}\n"),
+            );
+        }
+        fn remove(&self, name: &str) {
+            std::fs::remove_file(self.dir().join(name)).unwrap();
+        }
+        /// The answer, with `then` done in the first of at most three waits, and the waits.
+        fn probe(&self, then: impl Fn(&Self)) -> (LiveProcessProbe, usize) {
+            let mut waits = 0;
+            let answer = until_settled(
+                |ending| linux_probe_pid(self.0.path(), 7, ending),
+                || {
+                    if waits == 0 {
+                        then(self);
+                    }
+                    waits += 1;
+                    waits < 3
+                },
+            );
+            (answer, waits)
+        }
+    }
+
+    /// An old version that is just closing must not stop the start of this one: it is gone a
+    /// moment later.
+    #[cfg(unix)]
+    #[test]
+    fn a_process_that_is_ending_is_looked_at_again_until_it_is_gone() {
+        const ENDING: u64 = 0x4;
+        let nothing = |_: &FakeProc| {};
+        let zombie = |of: &FakeProc| of.state("Z", ENDING);
+        let reaped = |of: &FakeProc| std::fs::remove_dir_all(of.dir()).unwrap();
+        // Its program is gone first, and the state still says that it runs.
+        for then in [&zombie as &dyn Fn(&FakeProc), &reaped] {
+            let of = FakeProc::new();
+            of.state("R", ENDING);
+            of.remove("exe");
+            assert_eq!(of.probe(then), (LiveProcessProbe::NotFound, 1));
+            // It ends between two reads: the path is there, and the rest is not.
+            let of = FakeProc::new();
+            of.state("R", ENDING);
+            of.write("cmdline", "");
+            of.write("environ", "");
+            assert_eq!(of.probe(then), (LiveProcessProbe::NotFound, 1));
+            // The arguments were read just before.
+            let of = FakeProc::new();
+            of.state("R", ENDING);
+            of.remove("environ");
+            assert_eq!(of.probe(then), (LiveProcessProbe::NotFound, 1));
+        }
+
+        // What stays as it is gets the answer that it always got, after all waits.
+        let of = FakeProc::new();
+        of.state("R", ENDING);
+        of.remove("exe");
+        let (answer, waits) = of.probe(nothing);
+        assert!(
+            matches!(answer, LiveProcessProbe::Unreadable { .. }),
+            "{answer:?}"
+        );
+        assert_eq!(waits, 3);
+
+        // No wait for a thread of the kernel, for another error, and for a process that lives
+        // without arguments or an environment.
+        let kernel = FakeProc::new();
+        kernel.state("S", 0x20_0000);
+        kernel.remove("exe");
+        let denied = FakeProc::new();
+        denied.remove("exe");
+        denied.write("exe", "not a link");
+        for of in [kernel, denied] {
+            let (answer, waits) = of.probe(nothing);
+            assert!(
+                matches!(answer, LiveProcessProbe::Unreadable { .. }),
+                "{answer:?}"
+            );
+            assert_eq!(waits, 0);
+        }
+        let of = FakeProc::new();
+        of.write("cmdline", "");
+        of.write("environ", "");
+        let (answer, waits) = of.probe(nothing);
+        let LiveProcessProbe::Alive(id) = answer else {
+            panic!("{answer:?}")
+        };
+        assert!(!id.argv_known && !id.env_known);
+        assert_eq!(waits, 0);
+        // An empty environment beside arguments is one that is known.
+        let of = FakeProc::new();
+        of.write("environ", "");
+        let (answer, waits) = of.probe(nothing);
+        assert!(
+            matches!(&answer, LiveProcessProbe::Alive(id)
+                if id.argv_known && id.env_known && id.env_vars.is_empty()),
+            "{answer:?}"
+        );
+        assert_eq!(waits, 0);
+    }
+
+    /// The main thread can end alone, and the program lives on in the others. Then there is
+    /// nothing to wait for. A program that ends as a whole can look the same for a moment, but
+    /// its other threads are ending too.
+    #[cfg(unix)]
+    #[test]
+    fn a_program_whose_main_thread_has_ended_gets_its_answer_at_once() {
+        const ENDING: u64 = 0x4;
+        const NONE: &str = "0000000000000000";
+        const KILL: &str = "0000000000000100";
+        for (state, flags, signals, waits) in [
+            ("S", 0, NONE, 0),
+            ("T", 0, NONE, 0),
+            ("S", 0, KILL, 3),
+            ("R", 0, NONE, 3),
+            ("R", ENDING, NONE, 3),
+            ("Z", ENDING, NONE, 3),
+        ] {
+            for no_program in [true, false] {
+                let of = FakeProc::new();
+                of.thread(state, flags, signals);
+                of.state("Z", ENDING);
+                of.write("cmdline", "");
+                of.write("environ", "");
+                if no_program {
+                    of.remove("exe");
+                }
+                let (answer, waited) = of.probe(|_| {});
+                assert_eq!(waited, waits, "{state} {flags} {signals}");
+                match answer {
+                    LiveProcessProbe::Unreadable { .. } if no_program => {}
+                    LiveProcessProbe::Alive(id) if !no_program && !id.argv_known => {}
+                    other => panic!("{other:?}"),
+                }
+            }
+        }
+    }
+
+    /// "Gone" is what the system says, and not that it could not be asked.
+    #[cfg(unix)]
+    #[test]
+    fn a_process_that_cannot_be_asked_for_is_not_gone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut ending = false;
+        assert_eq!(
+            linux_probe_pid(tmp.path(), 7, &mut ending),
+            LiveProcessProbe::NotFound
+        );
+        // No folder, so the system answers with another error than "not found".
+        let file = tmp.path().join("file");
+        std::fs::write(&file, "").unwrap();
+        let answer = linux_probe_pid(&file, 7, &mut ending);
+        assert!(
+            matches!(answer, LiveProcessProbe::Unreadable { .. }),
+            "{answer:?}"
+        );
+        assert!(!ending);
+    }
+
+    /// Many programs that never finish ending keep a search waiting for one second in all.
+    #[cfg(unix)]
+    #[test]
+    fn all_questions_of_one_search_share_their_time() {
+        let stuck = FakeProc::new();
+        stuck.state("D", 0x4);
+        stuck.remove("exe");
+        let looks = SecondLooks::one_second();
+        let looked = std::cell::Cell::new(0);
+        for _ in 0..20 {
+            let answer = until_settled(
+                |ending| {
+                    looked.set(looked.get() + 1);
+                    linux_probe_pid(stuck.0.path(), 7, ending)
+                },
+                || looks.wait(),
+            );
+            assert!(
+                matches!(answer, LiveProcessProbe::Unreadable { .. }),
+                "{answer:?}"
+            );
+        }
+        // One look each, and one more after every wait of 10 ms. The last wait can be shorter.
+        assert!((21..=121).contains(&looked.get()), "{}", looked.get());
+        assert!(!looks.wait());
+        assert!(!SecondLooks::none().wait());
+    }
+
+    /// [`probe_pid`]. On Windows it also notes the status of each look that lacked something.
+    fn probe_and_note(pid: i32, unread: &mut Vec<i32>) -> LiveProcessProbe {
+        #[cfg(windows)]
+        {
+            let looks = SecondLooks::one_second();
+            until_settled(
+                |ending| {
+                    let mut why = None;
+                    let answer = windows_probe_pid(pid, &mut why);
+                    *ending = why.is_some_and(|why| {
+                        windows_may_settle(why, windows_is_of_another_account(pid as u32))
+                    });
+                    unread.extend(why);
+                    answer
+                },
+                || looks.wait(),
+            )
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = unread;
+            probe_pid(pid)
+        }
+    }
+
+    /// Nothing waits for an answer that Windows refuses, and for the processes of the system.
+    #[test]
+    fn windows_looks_again_only_at_what_can_settle() {
+        const ENDS: i32 = 0xC000_010A_u32 as i32;
+        const OLD_WINDOWS: i32 = 0xC000_0003_u32 as i32;
+        for (status, of_another_account, again) in [
+            (ENDS, Some(false), true),
+            (ENDS, None, true),
+            (0, Some(false), true),
+            (ENDS, Some(true), false),
+            (0, Some(true), false),
+            (WINDOWS_ACCESS_DENIED, Some(false), false),
+            (OLD_WINDOWS, Some(false), false),
+        ] {
+            assert_eq!(
+                windows_may_settle(status, of_another_account),
+                again,
+                "{status:x} {of_another_account:?}"
+            );
+        }
+    }
+
+    /// Start a program and look at it until it is gone, or until an answer lacks what the
+    /// system gives.
+    fn follow_to_the_end(command: &mut std::process::Command) -> LiveProcessProbe {
+        const MARK: (&str, &str) = ("XDG_DATA_HOME", "/the/child");
+        let mut child = command.env(MARK.0, MARK.1).spawn().unwrap();
+        let pid = child.id() as i32;
+        let start = std::time::Instant::now();
+        // On Linux a start can return while the child is still a copy of this program, and a
+        // new program shows neither arguments nor environment for a moment. The mark says
+        // that both are over.
+        let mut has_started = !cfg!(target_os = "linux");
+        let mut unread = Vec::new();
+        let answer = loop {
+            match probe_and_note(pid, &mut unread) {
+                LiveProcessProbe::Alive(id)
+                    if start.elapsed() < std::time::Duration::from_secs(20) =>
+                {
+                    let known = id.argv_known && (cfg!(windows) || id.env_known);
+                    if has_started && !known {
+                        eprintln!("looks without an answer, and their status: {unread:x?}");
+                        break LiveProcessProbe::Alive(id);
+                    }
+                    has_started |= id.env_vars.get(MARK.0).is_some_and(|v| v == MARK.1);
+                }
+                answer => break answer,
+            }
+        };
+        assert!(child.wait().unwrap().success());
+        answer
+    }
+
+    /// The program of the next test. It does nothing when it runs as a test.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_program_with_threads() {
+        if std::env::var_os("CASHPILOT_TEST_THREADS").is_some() {
+            for _ in 0..16 {
+                std::thread::spawn(|| std::thread::sleep(std::time::Duration::from_secs(60)));
+            }
+            std::process::exit(0);
+        }
+    }
+
+    /// The main thread of a program that ends is often gone before the others.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_program_with_threads_is_never_unreadable_while_it_ends() {
+        for _ in 0..200 {
+            let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+            command
+                .args([
+                    "--exact",
+                    "process_probe::r4_probe_unit_tests::a_program_with_threads",
+                ])
+                .env("CASHPILOT_TEST_THREADS", "1")
+                .stdout(std::process::Stdio::null());
+            assert_eq!(follow_to_the_end(&mut command), LiveProcessProbe::NotFound);
+        }
+    }
+
+    /// Real programs that end while they are looked at. Nobody has collected their exit yet,
+    /// so the system still lists them.
+    #[test]
+    fn a_short_program_is_never_unreadable_while_it_ends() {
+        std::thread::scope(|threads| {
+            for _ in 0..4 {
+                threads.spawn(|| {
+                    for _ in 0..60 {
+                        let mut command = if cfg!(windows) {
+                            let mut cmd = std::process::Command::new("cmd.exe");
+                            cmd.args(["/C", "exit"]);
+                            cmd
+                        } else {
+                            std::process::Command::new("true")
+                        };
+                        assert_eq!(follow_to_the_end(&mut command), LiveProcessProbe::NotFound);
+                    }
+                });
+            }
+        });
+    }
 
     /// CodeRabbit #1446 4949085597: a successful termination request is not an
     /// exit. Timeout and failure are reported separately from success.

@@ -65,6 +65,10 @@ const backendFields = {
 // ---------------------------------------------------------------------------
 // THE RULE.
 // ---------------------------------------------------------------------------
+const [apiKey, accountEmail] = serviceFormFields(repocket, backendFields);
+check("a field the container needs has the asterisk", fieldMark(apiKey) === " *", JSON.stringify(fieldMark(apiKey)));
+check("a login only the earnings collector needs has no asterisk", accountEmail.earnings === true && !fieldMark(accountEmail).includes("*") && fieldMark(accountEmail).trim() !== "", JSON.stringify(fieldMark(accountEmail)));
+
 const repocketKeys = serviceFormFields(repocket, backendFields).map((f) => f.key);
 
 check(
