@@ -429,6 +429,7 @@ async fn read(
         device_ids: ["mock-a".to_owned(), "mock-b".to_owned()].into(),
         node_readings: Some(vec![json!({"node":"0xa","balance":3.25,"lifetime":4})]),
         previous_balance: None,
+        ..Context::default()
     };
     if slug == "vast-ai" {
         providers::vast::collect(&config, context, None, &client, &overrides).await
@@ -541,7 +542,10 @@ async fn grass_devices_and_vast_failures_are_temporary() {
             for code in [429, 503] {
                 let rules = vec![always(path, Fault::Status(code))];
                 let out = read(slug, reader.config, reader.replies.clone(), rules, mode).await;
-                if out.error_kind != Some(ErrorKind::Transient) || out.balance.is_some() {
+                let text_ok = (slug, code) != ("grass", 429)
+                    || out.error == "Cloudflare rate limit — will retry next collection cycle";
+                if out.error_kind != Some(ErrorKind::Transient) || out.balance.is_some() || !text_ok
+                {
                     failures.push(format!("{slug} {mode:?} {code}: {out:?}"));
                 }
             }
