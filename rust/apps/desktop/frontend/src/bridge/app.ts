@@ -83,6 +83,10 @@ function mayOpen(url: unknown): boolean {
 }
 
 const ready = new Set(__READY_COMMANDS__);
+const missing = new Set<unknown>();
+
+/** Why this version cannot carry out a call, or "": for a form, before the user types in it. */
+export const lacks = (call: unknown): string => (missing.has(call) ? t("bridge.notReady") : "");
 
 // Every answer with settings or with the fleet is checked here, so no screen can forget
 // it: an answer with a saved key in it is refused (render/no_secrets.ts).
@@ -118,6 +122,7 @@ function command<F extends Call>(rust: string, ...names: Names<Parameters<F>>): 
     const check = CHECKS[rust];
     return check ? check(answer) : answer;
   };
+  if (!ready.has(rust)) missing.add(call);
   return call as unknown as F;
 }
 

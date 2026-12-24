@@ -20,6 +20,7 @@ import {
   RunSetupStep,
   RestartNow,
   SignOutNow,
+  lacks,
   patiently,
 } from "./bridge/app";
 import { ht, t } from "./render/i18n";
@@ -54,6 +55,10 @@ import { closeWizardDeployDrafts, dropNewWalletPhrase, openWizard, redrawWizardL
 let onboardingStep: "welcome" | "mode" | "join" | "providers" | "runtime" = "welcome";
 // The path the first run is on: "lead" (Run everything here), "follower" (Join my
 // CashPilot), or "" before the choice. It decides which steps the bar shows.
+// Whether the app itself is on show, and not the first run. A version that cannot ask how
+// this computer will run opens the app too: the dashboard says so (screens/dashboard.ts).
+// Nothing is stored for it, so a later version still asks.
+const opened = (current: AppState | null | undefined) => Boolean(current && (current.config.firstRunComplete || lacks(StartAsLead)));
 let firstRunPath: Mode = "";
 // A first run that chose a mode on an earlier start carries on from the runtime step.
 let onboardingResumeChecked = false;
@@ -172,7 +177,7 @@ function wireBackendEvents() {
 // A setup a restart interrupted, or a start with --resume-setup, lands on the
 // Docker checklist, which reads every step again.
 function landOnSetup() {
-  if (state?.config.firstRunComplete) setActiveView("runtime");
+  if (opened(state)) setActiveView("runtime");
   else onboardingStep = "runtime";
 }
 
@@ -194,7 +199,7 @@ async function openAskedSetup() {
   if (!dockerGuide) {
     landOnSetup();
     render();
-    if (state?.config.firstRunComplete) return; // the Runtime page reads the rest itself
+    if (opened(state)) return; // the Runtime page reads the rest itself
   }
   const resume = await readSetupResume();
   if (!resume?.active) return;
@@ -211,7 +216,7 @@ async function hostCheck(): Promise<HostCheckResult> {
     const request = ++runtimeCheckStarted;
     const publish = (result: HostCheckResult | null) => {
       if (!state || !completeRuntimeCheck(request)) return false;
-      if (!state.config.firstRunComplete) {
+      if (!opened(state)) {
         firstRunHost = result;
         if (result) firstRunHasChecklist = !!result.facts?.supported && !!result.steps?.length;
       }
@@ -277,7 +282,7 @@ async function loadAppState(scope: "all" | "runtime" = "all", quiet = false) {
       const reminders = state.reminders && !state.reminders.joined ? { ...state.reminders, unknown: true, items: [] } : state.reminders;
       const current = { ...state, inUse: [], inUseUnknown: [], inUseAllUnknown: true, reminders };
       setState(current);
-      if (current.config.firstRunComplete) updateRuntimeSurfaces(current, quiet);
+      if (opened(current)) updateRuntimeSurfaces(current, quiet);
     }
     if (scope === "all") throw error;
     return;
@@ -311,7 +316,7 @@ function publishRead(scope: "all" | "runtime", request: number, next: AppState, 
   setState(current);
   syncWizardDeviceLinks(current);
   // The caller draws the first screen and the transition out of onboarding.
-  if (previous && (previous.config.firstRunComplete || !current.config.firstRunComplete)) updateRuntimeSurfaces(current, quiet);
+  if (previous && (opened(previous) || !opened(current))) updateRuntimeSurfaces(current, quiet);
 }
 
 // The summary alone, in one order with the full reads: the one that began last stays.
@@ -331,7 +336,7 @@ async function loadSummary() {
 function publishState(next: AppState) {
   lastFullRead = lastSummaryRead = ++runtimeCheckStarted;
   setState(next);
-  if (next.config.firstRunComplete) updateRuntimeSurfaces(next);
+  if (opened(next)) updateRuntimeSurfaces(next);
 }
 
 function onBackendEvent() {
@@ -347,7 +352,7 @@ function liveRefresh() {
 
 async function queueRead(live: boolean) {
   if (!state && !live) eventDuringStart = true;
-  if (!state || !state.config.firstRunComplete) return;
+  if (!state || !opened(state)) return;
   if (live && !liveRefreshWanted()) return;
   if (eventRefreshInFlight) {
     if (live) liveRefreshPending = true;
@@ -384,7 +389,7 @@ const LIVE_REFRESH_MS = 30_000;
 let liveRefreshTimer: number | undefined;
 
 function liveRefreshWanted(): boolean {
-  return !document.hidden && activeView === "dashboard" && Boolean(state?.config.firstRunComplete);
+  return !document.hidden && activeView === "dashboard" && Boolean(opened(state));
 }
 
 function syncLiveRefresh() {
@@ -439,7 +444,7 @@ function render() {
   if (activeView !== "dashboard") hideRevealedSeed();
   if (activeView !== "wizard") dropNewWalletPhrase();
   if (activeView !== "wizard" || wizardStep !== 3) closeWizardDeployDrafts();
-  if (!state.config.firstRunComplete) {
+  if (!opened(state)) {
     renderOnboarding(state);
     return;
   }
@@ -580,7 +585,7 @@ async function firstRunHostCheck() {
   } finally {
     firstRunHostTried = true;
     firstRunHostPending = false;
-    if (state && !state.config.firstRunComplete && onboardingStep === "runtime") render();
+    if (state && !opened(state) && onboardingStep === "runtime") render();
   }
 }
 
@@ -752,7 +757,7 @@ function updateRuntimeSurfaces(current: AppState, quiet = false) {
     const go = document.querySelector<HTMLButtonElement>("#continue-btn");
     if (go) go.disabled = !card.canContinue;
   }
-  if (!current.config.firstRunComplete) return;
+  if (!opened(current)) return;
   if (activeView === "dashboard") {
     // The dashboard's own read found what is already drawn: keep the page, with
     // whatever the user opened or typed on it.
@@ -794,7 +799,7 @@ function updateRuntimeSurfaces(current: AppState, quiet = false) {
 // surfaces without replacing any in-progress form.
 async function refreshRuntimeSnapshot() {
   // The checklist already starts its own host check.
-  if (!state?.config.firstRunComplete || activeView === "runtime") return;
+  if (!opened(state) || activeView === "runtime") return;
   await loadAppState("runtime");
 }
 

@@ -22,6 +22,11 @@ export function notReadyLine(tag: "p" | "div" = "p"): string {
   return `<${tag} class="muted compact-copy" data-not-ready>${ht("notReady.short")}</${tag}>`;
 }
 
+/** The same for a call that this version lacks: its text stands where the form would. */
+export function lacksLine(why: string): string {
+  return `<p class="tip" role="status" data-not-ready>${escapeHtml(why)}</p>`;
+}
+
 // The parts a user knows by a name on the screens, in the order of the dashboard.
 const NAMES: [part: string, text: string][] = [
   ["runtime", "runtime_state.attention.what.docker"],

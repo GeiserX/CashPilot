@@ -1,6 +1,6 @@
 // The Dashboard: the earnings, the services running here and their actions, usage,
 // reminders, backups and the wallet details.
-import { NotReady, AllowServerCommandsThroughFirewall, CollectService, ConfirmStateBackup, ContainerCLI, DeployService, EnableIsolation, ExportIncomeCSV, ExportStateBackup, GetCopyLogs, GetLogs, GetUsage, IgnoreDrift, PlanServiceRemoval, ReminderAction, RemoveServiceReport, RevealWalletSeed, SetServerCommands, StartService, StartServiceCopy, StopService, StopServiceCopy, UndoStateBackup, orWithout } from "../bridge/app";
+import { NotReady, StartAsLead, lacks, AllowServerCommandsThroughFirewall, CollectService, ConfirmStateBackup, ContainerCLI, DeployService, EnableIsolation, ExportIncomeCSV, ExportStateBackup, GetCopyLogs, GetLogs, GetUsage, IgnoreDrift, PlanServiceRemoval, ReminderAction, RemoveServiceReport, RevealWalletSeed, SetServerCommands, StartService, StartServiceCopy, StopService, StopServiceCopy, UndoStateBackup, orWithout } from "../bridge/app";
 import { ask } from "../app/ask";
 import { loadAppState, openWizard, render } from "../app/hooks";
 import { refreshState } from "../app/refresh";
@@ -18,7 +18,7 @@ import { escapeHtml, formatBalance } from "../render/format";
 import { ht, t } from "../render/i18n";
 import { renderIncomeExport } from "../render/income_export";
 import { renderLogLines } from "../render/logs";
-import { missingLine, notReady, notReadyLine } from "../render/not_ready";
+import { lacksLine, missingLine, notReady, notReadyLine } from "../render/not_ready";
 import { renderJoinedBanner } from "../render/mode";
 import { renderReminders, withReminders } from "../render/reminders";
 import { deleteDataConfirmText, type RemovalChoice, removalChoice, removeConfirmText, removedText, volumesToCheck } from "../render/removal";
@@ -121,7 +121,8 @@ export function renderDashboard(current: AppState) {
         ${pageHead(t("main.dashboard.title"), `
           <button class="btn btn-ghost btn-sm" id="refresh">${ht("main.dashboard.refresh")}</button>
         `)}
-        ${missingLine(current)}
+        ${!current.config.firstRunComplete && lacks(StartAsLead) ? lacksLine(t("notReady.firstRun")) : ""}
+          ${missingLine(current)}
         ${current.pairing ? renderJoinedBanner(current.pairing) : ""}
         ${current.serverCommands ? renderServerCommands(current.serverCommands) : ""}
         <!-- The money first and largest; the container count sits at the far

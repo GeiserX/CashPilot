@@ -2381,8 +2381,9 @@ const called = {};
 for (const file of files) {
   const text = readFileSync(new URL(file, source), "utf8");
   const names = text.match(/import \{([^}]*)\} from "[^"]*bridge\/app"/)?.[1].split(",").map((name) => name.trim()).filter((name) => TABLE.has(name)) ?? [];
-  const code = text.replace(/^import [^;]*;/gm, "").replace(/\/\*.*?\*\/|(?<![:"])\/\/[^\n]*/gs, "");
-  for (const name of names) called[name] = (called[name] ?? 0) + code.match(new RegExp(`\\b${name}\\b`, "g")).length;
+  const code = text.replace(/^import [^;]*;/gm, "").replace(/\/\*.*?\*\/|(?<![:"])\/\/[^\n]*/gs, "")
+    .replace(/\blacks\(\w+\)/g, ""); // asks whether the command is there, and sends nothing
+  for (const name of names) called[name] = (called[name] ?? 0) + (code.match(new RegExp(`\\b${name}\\b`, "g")) ?? []).length;
 }
 const writes = Object.keys(called).filter((name) => ![...READS, ...words(NO_LOCK)].includes(name)).flatMap((name) => Array(called[name]).fill(name));
 const listed = [...words(LIMIT), ...words(NO_LIMIT)];

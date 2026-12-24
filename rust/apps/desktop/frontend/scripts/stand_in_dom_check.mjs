@@ -7,7 +7,7 @@
 // shows the numbers, so the check can tell the two apart.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { checkPages, openPage } from "./app_page.mjs";
+import { bundle, checkPages, openPage } from "./app_page.mjs";
 
 const table = readFileSync(new URL("../../../../crates/desktop-app/src/not_ready.rs", import.meta.url), "utf8");
 const NAMES = [...table.matchAll(/^ {4}(?:partly\()?entry\("([^"]+)"/gm)].map(([, name]) => name);
@@ -134,10 +134,11 @@ function page({ view, notReady, helper, docker, turnOff }) {
   const card = () => ({ on: q("#bg-helper-toggle").checked, off: q("#bg-helper-toggle").disabled, title: text(q(".bg-toggle-status strong")), detail: text(q(".bg-toggle-status small")), other: text(q("[data-helper-version]")) });
   (async () => {
     (await find(`[data-view="${view}"]`)).click();
-    await find(view === "settings" ? "#background-card" : "#runtime-card-slot");
+    await find({ settings: "#background-card", runtime: "#runtime-card-slot" }[view] ?? `main:not([inert]) .page-content, main.page-content:not([inert])`);
     await wait(500);
     const toasts = [...document.querySelectorAll("#toast-stack small")].map(text);
     if (view === "runtime") return { toasts, card: text(q("#runtime-card-slot")), guide: text(q("#docker-guide")), buttons: document.querySelectorAll("#docker-guide button").length, guides: document.querySelectorAll("#install-guides .guide").length };
+    if (view !== "settings") return { toasts, page: text(q("main")), forms: document.querySelectorAll("main input, main select, main textarea").length, next: Boolean(q("#wizard-next")) };
     const before = card();
     if (turnOff) {
       q("#bg-helper-toggle").click();
@@ -168,4 +169,39 @@ await checkPages("stand-in DOM, the Runtime page", { "the shipped window": false
   assert.equal(guide === "This version cannot set up Docker yet. Nothing was changed on this computer.", !docker, guide);
   assert.equal(card === `${YET} ${DOCKER}`, !docker, card);
   assert.equal(buttons > 0, docker);
+});
+// Nobody read the catalog: "nothing matches" and an empty choice would be claims.
+await checkPages("stand-in DOM, the catalog", { "the catalog": "catalog", "adding a service": "wizard" }, async (_, view) => {
+  const { toasts, page: shown, forms, next } = await openPage(page, { view, notReady: NAMES, helper: null });
+  assert.deepEqual({ toasts, forms, next }, { toasts: [], forms: 0, next: false }, shown);
+  assert.ok(shown.endsWith(YET), shown);
+  const ready = await openPage(page, { view, notReady: [], docker: true, helper: null });
+  assert.ok(ready.page && !ready.page.includes(YET), ready.page ?? ready.error);
+});
+
+// A version that cannot ask how this computer will run opens the app and says so once. Who
+// finished the setup, also in an earlier version, is told nothing. Nothing is stored.
+const shipped = bundle.replace(/(new Set\(\[[^\]]*?)"start_as_lead",?/, "$1");
+assert.notEqual(shipped, bundle);
+function start({ finished }) {
+  const runtime = { available: false, kind: "", reason: "not_implemented", nativeAvailable: false, nativeServices: null, message: "" };
+  const state = { config: { firstRunComplete: finished, displayCurrency: "USD", mode: "" }, runtime, services: [], deployments: [], earnings: [], notifications: [], guides: [], currencies: ["USD"], outdatedServices: [], workerTargets: [], notReady: [] };
+  const sent = [];
+  window.answers = new Proxy({}, { get: (_, name) => async () => { sent.push(name); return name === "GetAppState" ? structuredClone(state) : name === "HostCheck" ? { facts: {}, runtime, runtimeNotice: null, steps: null, setupFinished: false } : null; } });
+  const q = (selector) => document.querySelector(selector);
+  (async () => {
+    for (let i = 0; i < 500 && !q(".services-block, .gate-bar"); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    return { app: Boolean(q(".services-block")), gate: Boolean(q(".gate-bar")),
+      lines: [...document.querySelectorAll("main p[data-not-ready]")].map((line) => line.textContent.trim()).filter((line) => line.includes("how this computer will run")).length,
+      stored: sent.filter((name) => /^(CompleteOnboarding|StartAsLead|SaveSettings|JoinCashPilot)$/.test(name)) };
+  })().then((result) => { q("#result").textContent = JSON.stringify(result); }, (error) => { q("#result").textContent = JSON.stringify({ error: String(error) }); });
+}
+await checkPages("stand-in DOM, the first run", {
+  "a new folder": [false, shipped, { app: true, gate: false, lines: 1, stored: [] }],
+  "a folder whose setup is finished": [true, shipped, { app: true, gate: false, lines: 0, stored: [] }],
+  "a new folder, once it can be asked": [false, bundle, { app: false, gate: true, lines: 0, stored: [] }],
+  "a finished one, once it can be asked": [true, bundle, { app: true, gate: false, lines: 0, stored: [] }],
+}, async (_, [finished, script, wanted]) => {
+  assert.deepEqual(await openPage(start, { finished }, { script }), wanted);
 });

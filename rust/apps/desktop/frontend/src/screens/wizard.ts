@@ -20,6 +20,7 @@ import { escapeHtml, formatBalance } from "../render/format";
 import { ht, t } from "../render/i18n";
 import { imageChoice } from "../render/image";
 import { instancesChoice } from "../render/instances";
+import { notReady, notReadyLine } from "../render/not_ready";
 import { localDockerGap, renderPreflight } from "../render/preflight";
 import { routeChoice, routedDeployText, runRouteDeploy, wizardAfterNav } from "../render/route";
 import { thirdPartyAckGiven } from "../render/third_party";
@@ -188,7 +189,7 @@ export function renderSetupWizard(current: AppState) {
       <main class="page-content setup-content">
         ${pageHead(t("main.wizard.title"), `<button class="btn btn-ghost btn-sm" id="close-wizard">${ht("main.wizard.backToDashboard")}</button>`)}
         <p class="page-lede">${ht("main.wizard.lede")}</p>
-        ${renderWizardProgress()}
+        ${notReady(current, "services") ? notReadyLine() : `${renderWizardProgress()}
         <section class="panel wizard-panel active">
           ${wizardStep === 1 ? renderWizardCategories(categories) : ""}
           ${wizardStep === 2 ? renderWizardServices(filtered) : ""}
@@ -198,7 +199,7 @@ export function renderSetupWizard(current: AppState) {
         <div class="wizard-footer">
           <button class="secondary" id="wizard-prev" ${wizardStep === 1 ? "disabled" : ""}>${ht("main.wizard.back")}</button>
           <button class="primary" id="wizard-next" ${(wizardStep === 1 && !wizardCategories.length) || (wizardStep === 2 && !wizardSelected.length) ? "disabled" : ""}>${wizardStep === 4 ? ht("main.wizard.goToDashboard") : wizardStep === 3 ? ht("main.wizard.toSummary") : ht("main.wizard.next")}</button>
-        </div>
+        </div>`}
       </main>
         ${pageFoot()}
       </div>

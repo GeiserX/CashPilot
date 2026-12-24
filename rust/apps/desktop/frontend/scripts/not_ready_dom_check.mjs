@@ -124,6 +124,8 @@ const parts = {
   "the check before a deploy": [["PreflightService"], { clicks: setUp, place: "[data-preflight-slug] [data-not-ready]" }],
   "the mode": [["GetModeState"], { clicks: ['[data-view="settings"]'], place: "#mode-card-slot [data-not-ready]", fixed: { GetSettingsState: { environment: [], collectors: [] } } }],
   "the updates of app images": [["GetImageUpdates"], { clicks: ['[data-view="settings"]'], place: "#image-updates-slot [data-not-ready]", fixed: { GetSettingsState: { environment: [], collectors: [] } } }],
+  "custom services": [["ListCustomServices"], { clicks: ['[data-view="catalog"]'], place: "main:not(:has([data-custom-new])) .custom-services [data-not-ready]" }],
+  "the import": [["PreviewImport"], { clicks: ['[data-view="settings"]', '[data-view="import"]'], place: "main:not(:has(#import-input)) [data-not-ready]", fixed: { GetSettingsState: { environment: [], collectors: [] } } }],
   "restores that did not finish": [["UnfinishedRestores"], { clicks: ['[data-view="settings"]'], place: "#restore-card [data-not-ready]", fixed: { GetSettingsState: { environment: [], collectors: [] } } }],
 };
 await checkPages("not ready DOM, a part", parts, async (_, [names, options]) => {
@@ -171,21 +173,26 @@ await checkPages("not ready DOM, a step before a change", orWithout, async (_, [
 
 // THE LIST. Every place in the screens that tells a call that is not ready from an error is
 // a case above: a page (renderPageError), a part (instanceof NotReady), and a step before a
-// change (orWithout). The command is the last one that the code before the place names.
+// change (orWithout). The command is the last one that the code before the place names. A
+// form that is not offered at all (lacks) names its command itself.
 const source = new URL("../src/", import.meta.url);
 const places = readdirSync(new URL("screens/", source)).filter((file) => file.endsWith(".ts")).flatMap((file) => {
   const code = readFileSync(new URL(`screens/${file}`, source), "utf8").replace(/^import [^;]*;/gm, "").replace(/\/\*.*?\*\/|(?<![:"])\/\/[^\n]*/gs, "");
-  return [...code.matchAll(/\b(renderPageError\(|instanceof NotReady\b|orWithout\()/g)].map(({ 1: how, index }) => {
+  const forms = [...new Set([...code.matchAll(/\blacks\((\w+)\)/g)].map(([, name]) => `${file} lacks ${name}`))];
+  return [...forms, ...code.matchAll(/\b(renderPageError\(|instanceof NotReady\b|orWithout\()/g)].map((found) => {
+    if (typeof found === "string") return found;
+    const { 1: how, index } = found;
     const named = [...code.slice(0, index).matchAll(/\b([A-Z]\w+)\b/g)].map(([, name]) => name).filter((name) => TABLE.has(name));
     return `${file} ${how.match(/\w+$|\w+(?=\()/)[0]} ${named.at(-1)}`;
   });
 });
 const page = { GetFleetState: "fleet", GetActivity: "activity", GetSettingsState: "settings" };
-const part = { GetUsage: "dashboard", SecureVMStatus: "security", ListPayouts: "wizard", PreflightService: "wizard", GetModeState: "settings", GetImageUpdates: "settings", UnfinishedRestores: "settings" };
+const part = { ListCustomServices: "catalog", PreviewImport: "import", GetUsage: "dashboard", SecureVMStatus: "security", ListPayouts: "wizard", PreflightService: "wizard", GetModeState: "settings", GetImageUpdates: "settings", UnfinishedRestores: "settings" };
 const step = { PreflightService: "import", ContainerCLI: "fleet" };
 assert.deepEqual(places.sort(), [
+  "dashboard.ts lacks StartAsLead", // the first run: stand_in_dom_check.mjs
   ...Object.values(pages).map((name) => `${page[name]}.ts renderPageError ${name}`),
-  ...Object.values(parts).map(([[name]]) => `${part[name]}.ts NotReady ${name}`),
+  ...Object.values(parts).map(([[name]]) => `${part[name]}.ts ${["ListCustomServices", "PreviewImport"].includes(name) ? "lacks" : "NotReady"} ${name}`),
   ...Object.values(removals).map((name) => `dashboard.ts orWithout ${name}`),
   ...Object.values(orWithout).map(([name]) => `${step[name]}.ts orWithout ${name}`),
 ].sort(), "every place that knows of a call that is not ready is a case");
