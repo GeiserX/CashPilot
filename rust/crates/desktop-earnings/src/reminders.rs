@@ -345,9 +345,12 @@ impl EarningsApp {
     pub async fn get_app_state(&self) -> Result<cashpilot_desktop_app::AppState, String> {
         self.app.ready()?;
         // Go `refreshConfig` (`reminders_app.go:41`). Another process can hold
-        // config.json.lock, so the wait runs on a blocking task and ends when the
-        // app stops, never on this async worker.
-        let _ = self.app.reload_config_off_worker().await;
+        // config.json.lock, so the wait runs on a blocking task with an end, never on
+        // this async worker.
+        match self.app.reload_config_off_worker().await {
+            Err(error) if error == cashpilot_desktop_app::ERR_SETTINGS_LOCKED => return Err(error),
+            _ => {}
+        }
         let view = self.reminders_loaded();
         let _ = self.app.set_reminders(if view.joined {
             Vec::new()

@@ -59,6 +59,11 @@ under "Accepted for a release" (`tests/release_gate.rs`).
 Later starts follow the same rules, so an earlier version that came back is taken over
 again. Settings can turn a helper off. It cannot turn one on yet.
 
+An account has one helper. Turning it off removes it, also when it serves another data
+folder. The version in Settings comes from the record in this data folder, so it is not
+known for the helper of another folder. On Windows it is never known, because the
+registered program is not read there.
+
 ## Accepted for a release
 
 Nothing is accepted. An entry needs a written reason and a decision of the owner. It goes

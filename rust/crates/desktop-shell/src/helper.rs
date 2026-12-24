@@ -16,11 +16,13 @@
 
 use std::path::Path;
 
+use cashpilot_desktop_runtime::crypto::read_regular_file_nonblocking;
 use cashpilot_desktop_runtime::helper::{
     HelperManager, RegistrationLock, helper_args, is_on_a_disk_image, is_temporary_place,
     read_helper_record,
 };
 use cashpilot_desktop_runtime::paths::TargetOs;
+use cashpilot_desktop_runtime::takeover::{HelperRegistrar, OsHelperRegistrar, same_path};
 use serde::{Deserialize, Serialize};
 
 /// The file in the data folder where a running 4.0 helper records who it is.
@@ -76,16 +78,17 @@ pub fn remove_background_helper(manager: &dyn HelperManager) -> Result<(), Strin
 }
 
 /// L22: whether the login helper is installed and running, and which version it is next
-/// to `window_version`. It only reads.
+/// to `window_version`. `registered` is [`registered_program`]. It only reads.
 pub fn background_helper_status(
     manager: &dyn HelperManager,
     app_dir: &Path,
     window_version: &str,
     process_start: &dyn Fn(i64) -> Option<i64>,
+    registered: &dyn Fn() -> Option<String>,
 ) -> Result<BackgroundHelperStatus, String> {
     let st = manager.status()?;
     let version = if st.installed && st.running {
-        running_version(app_dir, process_start).unwrap_or_default()
+        running_version(app_dir, process_start, registered).unwrap_or_default()
     } else {
         String::new()
     };
@@ -102,9 +105,16 @@ pub fn background_helper_status(
 /// in [`HELPER_RUN_RECORD`], a 2.x one in `helper-version`. Only the record of a live process
 /// counts. The takeover leaves the old record in place, so for a helper that has not started
 /// yet it would name the version that was replaced.
-fn running_version(app_dir: &Path, process_start: &dyn Fn(i64) -> Option<i64>) -> Option<String> {
-    let new = std::fs::read(app_dir.join(HELPER_RUN_RECORD)).ok();
-    let new = new.and_then(|data| serde_json::from_slice::<HelperRunRecord>(&data).ok());
+///
+/// A 4.0 helper records itself before it knows whether it may work on the folder. So the
+/// record must also name the registered program, and a 2.x helper that still runs comes first.
+fn running_version(
+    app_dir: &Path,
+    process_start: &dyn Fn(i64) -> Option<i64>,
+    registered: &dyn Fn() -> Option<String>,
+) -> Option<String> {
+    let new = read_regular_file_nonblocking(&app_dir.join(HELPER_RUN_RECORD)).ok();
+    let new = new.and_then(|data| serde_json::from_str::<HelperRunRecord>(&data).ok());
     let old = read_helper_record(app_dir).map(|r| HelperRunRecord {
         version: r.version,
         exe: r.exe,
@@ -114,8 +124,28 @@ fn running_version(app_dir: &Path, process_start: &dyn Fn(i64) -> Option<i64>) -
     let live = |r: &HelperRunRecord| {
         r.pid > 0 && r.started != 0 && process_start(r.pid) == Some(r.started)
     };
-    let mut records = [new, old].into_iter().flatten();
-    records.find(live).map(|record| record.version)
+    let mut records = [old, new].into_iter().flatten().filter(live).peekable();
+    records.peek()?;
+    let program = registered()?;
+    records
+        .find(|record| same_program(&record.exe, &program))
+        .map(|record| record.version)
+}
+
+/// Whether two paths name one program, also through a link or in another letter case.
+fn same_program(a: &str, b: &str) -> bool {
+    let real = |path: &str| std::fs::canonicalize(path).ok();
+    same_path(a, b, TargetOs::current()) || real(a).is_some_and(|a| Some(a) == real(b))
+}
+
+/// The program that the login helper is registered with. Not known on Windows: each look at
+/// the scheduled task starts a PowerShell there.
+pub fn registered_program(app_dir: &Path) -> Option<String> {
+    if cfg!(windows) {
+        return None;
+    }
+    let registrar = OsHelperRegistrar::new(app_dir);
+    registrar.registered_exe().ok().flatten()
 }
 
 /// Which process the running helper is and what it runs (Go `helperRecord`). The PID

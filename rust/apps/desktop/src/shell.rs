@@ -71,6 +71,7 @@ pub async fn background_helper_status(
             &dir,
             crate::app_version(),
             &helper::live_process_start,
+            &|| helper::registered_program(&dir),
         )
     })
     .await

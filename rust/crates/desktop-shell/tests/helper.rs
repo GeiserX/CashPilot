@@ -1,5 +1,6 @@
 //! L20–L22 against Go `app.go:2788-2829` at `9aeb83bc`, and the record of the helper.
 
+use std::cell::Cell;
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -128,7 +129,8 @@ fn install_and_remove_wait_for_nobody_else_holding_the_registration() {
 #[test]
 fn remove_unregisters_and_status_has_go_json() {
     let dir = tempfile::tempdir().unwrap();
-    let status = |m: &FakeManager| background_helper_status(m, dir.path(), "4.0.0", &|_| None);
+    let status =
+        |m: &FakeManager| background_helper_status(m, dir.path(), "4.0.0", &|_| None, &|| None);
     let m = FakeManager::installed(true);
     let st = status(&m).unwrap();
     // Go bgservice.Status JSON: {"installed","running","label"}, and the version.
@@ -158,9 +160,16 @@ fn remove_unregisters_and_status_has_go_json() {
 #[test]
 fn the_status_tells_which_version_the_installed_helper_is() {
     let dir = tempfile::tempdir().unwrap();
-    let live = |pid: i64| (pid == 42).then_some(7);
+    // 42 is the 2.x helper, which the takeover ends, and 43 the 4.0 one.
+    let old_runs = Cell::new(true);
+    let live = |pid: i64| match pid {
+        42 => old_runs.get().then_some(7),
+        43 => Some(7),
+        _ => None,
+    };
     let read = |m: &FakeManager| {
-        let st = background_helper_status(m, dir.path(), "4.0.0", &live).unwrap();
+        let program = || Some(EXE.to_owned());
+        let st = background_helper_status(m, dir.path(), "4.0.0", &live, &program).unwrap();
         (st.version, st.same_version)
     };
     let running = FakeManager::installed(true);
@@ -169,8 +178,8 @@ fn the_status_tells_which_version_the_installed_helper_is() {
 
     assert_eq!(read(&running), of("", false), "no record");
     // A 2.x helper wrote `helper-version`.
-    let old = r#"{"version":"2.3.0","exe":"/opt/cp","pid":42,"started":7}"#;
-    std::fs::write(dir.path().join("helper-version"), old).unwrap();
+    let old = serde_json::json!({"version":"2.3.0","exe":EXE,"pid":42,"started":7});
+    std::fs::write(dir.path().join("helper-version"), old.to_string()).unwrap();
     assert_eq!(read(&running), of("2.3.0", false));
     // The takeover sets up this version and leaves that record. Until the new helper has
     // started, nothing says which version ran last.
@@ -178,11 +187,13 @@ fn the_status_tells_which_version_the_installed_helper_is() {
     // A 4.0 record left behind by a process that is gone hides no running helper.
     record(dir.path(), "4.0.0", EXE, 41, 7);
     assert_eq!(read(&running), of("2.3.0", false));
-    record(dir.path(), "4.0.0", EXE, 42, 7);
+    // This version waits, because it may not take the running one over.
+    record(dir.path(), "4.0.0", EXE, 43, 7);
+    assert_eq!(read(&running), of("2.3.0", false));
+    old_runs.set(false);
     assert_eq!(read(&running), of("4.0.0", true));
     assert_eq!(read(&stopped), of("", false));
-    record(dir.path(), "4.0.0", EXE, 42, 8);
-    std::fs::remove_file(dir.path().join("helper-version")).unwrap();
+    record(dir.path(), "4.0.0", EXE, 43, 8);
     assert_eq!(
         read(&running),
         of("", false),
@@ -194,6 +205,63 @@ fn the_status_tells_which_version_the_installed_helper_is() {
     assert!(running.trace().iter().all(|call| call == "status"));
     remove_background_helper(&running).unwrap();
     assert_eq!(running.calls(), ["uninstall"]);
+}
+
+/// Another copy of the program can record itself and then wait. Its version is not that of
+/// the registered helper.
+#[test]
+fn only_the_record_of_the_registered_program_counts() {
+    let dir = tempfile::tempdir().unwrap();
+    let place = |name: &str| dir.path().join(name).display().to_string();
+    let (program, other) = (place("Helper"), place("other"));
+    std::fs::write(&program, "").unwrap();
+    std::fs::write(&other, "").unwrap();
+    let read = |registered: Option<&str>| {
+        let m = FakeManager::installed(true);
+        let registered = || registered.map(str::to_owned);
+        background_helper_status(&m, dir.path(), "4.0.0", &|_| Some(7), &registered)
+            .unwrap()
+            .version
+    };
+    record(dir.path(), "4.0.0", &program, 42, 7);
+    assert_eq!(read(Some(&program)), "4.0.0");
+    assert_eq!(read(Some(&other)), "");
+    assert_eq!(
+        read(None),
+        "",
+        "it is not known which program is registered"
+    );
+    #[cfg(unix)]
+    {
+        let link = place("link");
+        std::os::unix::fs::symlink(&program, &link).unwrap();
+        assert_eq!(read(Some(&link)), "4.0.0", "a link to it");
+    }
+    // Only where the disk takes both spellings for one file.
+    let small = place("helper");
+    if Path::new(&small).exists() {
+        assert_eq!(read(Some(&small)), "4.0.0", "another letter case");
+    }
+}
+
+/// Settings waits for this answer.
+#[cfg(unix)]
+#[test]
+fn a_record_that_is_no_regular_file_is_no_record() {
+    let dir = tempfile::tempdir().unwrap();
+    let pipe = dir.path().join(HELPER_RUN_RECORD);
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    let folder = dir.path().to_owned();
+    let (tell, told) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let m = FakeManager::installed(true);
+        let program = || Some(EXE.to_owned());
+        let st = background_helper_status(&m, &folder, "4.0.0", &|_| Some(7), &program);
+        let _ = tell.send(st.unwrap().version);
+    });
+    let version = told.recv_timeout(std::time::Duration::from_secs(10));
+    assert_eq!(version.as_deref(), Ok(""), "it waits for a writer");
 }
 
 const EXE: &str = "/Applications/cashpilot-desktop.app/Contents/MacOS/CashPilot Desktop";

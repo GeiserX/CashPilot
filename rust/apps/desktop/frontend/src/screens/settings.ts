@@ -512,7 +512,7 @@ function renderBackgroundCard(background: BackgroundStatus | null, backgroundErr
   const statusClass = unavailable ? "is-unavailable" : on && running && !yet ? "is-on" : "";
   // Only a running helper tells its version. After an update the old one runs until the
   // next sign-in.
-  const other = !background?.installed || background.sameVersion ? "" : background.version ? ht("notReady.helperOther", { version: background.version }) : ht("notReady.helperUnknown");
+  const other = !background?.running || background.sameVersion ? "" : background.version ? ht("notReady.helperOther", { version: background.version }) : ht("notReady.helperUnknown");
   return `
     <section class="card" id="background-card">
       <div class="card-header">

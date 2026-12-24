@@ -8,6 +8,9 @@ use std::sync::Mutex;
 /// Matches Go `app.go:2726` (`errStillStarting`) and frontend `STILL_STARTING`.
 pub const ERR_STILL_STARTING: &str = "app is still starting";
 
+/// The saved settings could not be read, because another process kept them locked.
+pub const ERR_SETTINGS_LOCKED: &str = "another program keeps the settings (config.json) locked";
+
 /// Event name emitted on startup or runtime errors (matches Go `app.go:2747`).
 pub const EVENT_APP_ERROR: &str = "app:error";
 /// Event name emitted on advisory notices (matches Go `app.go:2758`).

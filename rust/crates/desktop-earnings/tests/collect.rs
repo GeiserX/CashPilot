@@ -414,3 +414,35 @@ fn app_state_does_not_wait_on_the_worker_for_a_held_config_lock() {
         "GetAppState held the async worker on another process's config lock"
     );
 }
+
+/// The window gives up after 45 seconds and asks again at the next refresh. A wait that went
+/// on would add one thread each time. And settings that nobody could read are not shown.
+#[test]
+fn a_config_lock_that_stays_held_ends_the_read_of_the_state() {
+    let dir = TempDir::new().unwrap();
+    let h = app(&dir);
+    let lock = dir
+        .path()
+        .join(cashpilot_desktop_runtime::config::CONFIG_LOCK_FILE);
+    let held = std::fs::File::create(lock).unwrap();
+    held.lock().unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    // Two of these waits fit into the 45 seconds.
+    let limit = std::time::Duration::from_secs(22);
+    let (window, earnings) = rt.block_on(async {
+        tokio::join!(
+            tokio::time::timeout(limit, h.desktop.get_app_state()),
+            tokio::time::timeout(limit, h.earnings.get_app_state()),
+        )
+    });
+    held.unlock().unwrap();
+    let locked = cashpilot_desktop_app::ERR_SETTINGS_LOCKED;
+    for (who, answer) in [("the window", window), ("the earnings", earnings)] {
+        let answer = answer.unwrap_or_else(|_| panic!("{who}: the read still waits"));
+        assert_eq!(answer.map(|_| ()), Err(locked.to_owned()), "{who}");
+    }
+    assert!(rt.block_on(h.earnings.get_app_state()).is_ok());
+}

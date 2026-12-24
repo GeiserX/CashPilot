@@ -37,7 +37,8 @@ pub use credentials::{
 #[cfg(any(test, feature = "fakes"))]
 pub use events::RecordingEventSink;
 pub use events::{
-    AppEvent, ERR_STILL_STARTING, EVENT_APP_ERROR, EVENT_APP_NOTICE, EventSink, NoopEventSink,
+    AppEvent, ERR_SETTINGS_LOCKED, ERR_STILL_STARTING, EVENT_APP_ERROR, EVENT_APP_NOTICE,
+    EventSink, NoopEventSink,
 };
 pub use language::{LanguageOption, LanguageState, shipped_languages, tray_labels_for};
 pub use links::{check_link, server_link, shown_address};
