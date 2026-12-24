@@ -16,7 +16,7 @@ use crate::store_fleet::{
     update_pending_device_link_attempt,
 };
 use cashpilot_desktop_app::{BoxFuture, Notification};
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -191,16 +191,28 @@ fn lock_conn(conn: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
     conn.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+fn commit(tx: Transaction<'_>) -> Result<(), String> {
+    tx.commit().map_err(|e| format!("device link retry: {e}"))
+}
+
+/// Reads the saved credentials of one service, see [`retry_device_links_once`].
+pub type DeviceLinkCredentialsFn =
+    dyn Fn(&Connection, &str) -> Option<BTreeMap<String, String>> + Send + Sync;
+
 /// Run one retry pass over `pending_device_links` at Unix timestamp `now_unix` (F28, Go
 /// `retryDeviceLinks`, app_device_links.go:93-145).
 ///
 /// The store sits behind a lock that is never held across the provider call, so a pass
 /// can run on the retry loop's own task ([`DeviceLinkRetry`]). Each provider call gets
 /// [`DEVICE_LINK_CALL_TIMEOUT`]; a call that runs out counts as a refusal to retry.
+///
+/// `credentials` reads the saved credentials of one service on the given connection, or
+/// `None` when there are none or they cannot be read. It runs before each provider call
+/// and again when the answer is written, so an answer for a replaced login changes nothing.
 pub async fn retry_device_links_once(
     conn: &Mutex<Connection>,
     specs: &BTreeMap<String, DeviceLinkSpec>,
-    credentials: &BTreeMap<String, BTreeMap<String, String>>,
+    credentials: &DeviceLinkCredentialsFn,
     registrar: &dyn DeviceLinkRegistrar,
     now_unix: i64,
     cancel: CancellationToken,
@@ -215,14 +227,15 @@ pub async fn retry_device_links_once(
         let Some(spec) = specs.get(&row.slug) else {
             continue;
         };
-        {
+        let creds = {
             let c = lock_conn(conn);
             if !has_deployment(&c, &row.slug)? {
                 delete_pending_device_link(&c, &row.slug, &row.device_id)?;
                 continue;
             }
-        }
-        let Some(creds) = credentials.get(&row.slug) else {
+            credentials(&c, &row.slug)
+        };
+        let Some(creds) = creds else {
             continue;
         };
         let current_id = creds.get(&spec.id_env).map(|s| s.trim()).unwrap_or("");
@@ -233,7 +246,7 @@ pub async fn retry_device_links_once(
         let call = cancel.child_token();
         let outcome = tokio::time::timeout(
             DEVICE_LINK_CALL_TIMEOUT,
-            registrar.register_device(&row.slug, creds, call.clone()),
+            registrar.register_device(&row.slug, &creds, call.clone()),
         )
         .await
         .unwrap_or(RegisterOutcome::RetryLater);
@@ -244,6 +257,14 @@ pub async fn retry_device_links_once(
             break;
         }
         let c = lock_conn(conn);
+        // A write lock, so no login can be saved between this check and the update below.
+        let c = Transaction::new_unchecked(&c, TransactionBehavior::Immediate)
+            .map_err(|e| format!("device link retry: {e}"))?;
+        // The answer came for the login that asked. After a change the row stays due, and
+        // the next pass asks again with the new login.
+        if credentials(&c, &row.slug).as_ref() != Some(&creds) {
+            continue;
+        }
         // The provider result belongs to the attempt that started the call: a redeploy
         // that reset this row meanwhile keeps its own row and schedule.
         // Failed also covers temporary outages. Only a confirmed addition ends retries early.
@@ -257,6 +278,7 @@ pub async fn retry_device_links_once(
                 "device_linked",
                 &format!("{} added to the account", row.device_id),
             )?;
+            commit(c)?;
             linked.push(format!("{}:{}", row.slug, row.device_id));
             continue;
         }
@@ -264,11 +286,13 @@ pub async fn retry_device_links_once(
         let attempts = row.attempts + 1;
         if now_unix.saturating_sub(row.first_at) >= DEVICE_LINK_GIVE_UP.as_secs() as i64 {
             update_pending_device_link_attempt(&c, &row, attempts, row.next_at, true)?;
+            commit(c)?;
             continue;
         }
         let wait = next_retry_wait(attempts);
         let next_at = now_unix.saturating_add(wait.as_secs() as i64);
         update_pending_device_link_attempt(&c, &row, attempts, next_at, false)?;
+        commit(c)?;
     }
 
     Ok(linked)

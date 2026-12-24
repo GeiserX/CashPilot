@@ -43,19 +43,21 @@ pub const ERR_SNOOZE_DAYS: &str = "a snooze is a day or a week";
 pub const ERR_TOO_CLOSE: &str = "too close to its deadline to snooze";
 pub const ERR_UNKNOWN_ACTION: &str = "the action must be done, snooze, mute or unmute";
 
-/// Go `catalog.ObligationWhen`.
+/// Go `catalog.ObligationWhen`. The window reads camelCase names, and the service files
+/// write snake_case.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct When {
     pub date: String,
     pub every: String,
     pub on: i64,
+    #[serde(alias = "due_days")]
     pub due_days: i64,
     pub since: String,
     pub days: i64,
 }
 
-/// Go `catalog.Obligation`.
+/// Go `catalog.Obligation`, with the names of [`When`].
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Rule {
@@ -66,6 +68,7 @@ pub struct Rule {
     pub how: String,
     pub url: String,
     pub when: When,
+    #[serde(alias = "warn_days")]
     pub warn_days: Vec<i64>,
     pub source: String,
     pub checked: String,

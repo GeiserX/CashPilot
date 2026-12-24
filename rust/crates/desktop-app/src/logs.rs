@@ -5,6 +5,7 @@
 //! to `<path>` with 0600 permissions, rotates `<path>` -> `<path>.1` once a write
 //! would exceed `cap`, and bounds total disk usage to ~`2 * cap`.
 
+use cashpilot_desktop_runtime::handover::folder::{is_link, link_count_of};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -23,6 +24,12 @@ pub fn logs_dir(app_dir: &Path) -> PathBuf {
 /// Ensure `<appDir>/logs` exists with private permissions (0700 on Unix).
 pub fn ensure_logs_dir(app_dir: &Path) -> io::Result<PathBuf> {
     let dir = logs_dir(app_dir);
+    create_real_folder(&dir)?;
+    Ok(dir)
+}
+
+/// Create the folder of the logs when it is missing. A link there is not followed.
+fn create_real_folder(dir: &Path) -> io::Result<()> {
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
@@ -30,8 +37,57 @@ pub fn ensure_logs_dir(app_dir: &Path) -> io::Result<PathBuf> {
         use std::os::unix::fs::DirBuilderExt;
         builder.mode(0o700);
     }
-    builder.create(&dir)?;
-    Ok(dir)
+    builder.create(dir)?;
+    check_real_folder(dir)
+}
+
+fn check_real_folder(dir: &Path) -> io::Result<()> {
+    let meta = fs::symlink_metadata(dir)?;
+    if is_link(&meta) || !meta.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{} is not a real folder", dir.display()),
+        ));
+    }
+    Ok(())
+}
+
+/// Open or create the log at `path`. A link there is not followed, and a file with a second
+/// name is refused: what else it names is not ours to write to. Nothing is changed before the opened file is known to be a real one.
+fn open_real_file(path: &Path, opts: &mut OpenOptions) -> io::Result<File> {
+    opts.create(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
+        opts.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let file = opts.open(path)?;
+    let meta = file.metadata()?;
+    if is_link(&meta) || !meta.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{} is not a real file", path.display()),
+        ));
+    }
+    if link_count_of(&file)? > 1 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{} has a second name (a hard link)", path.display()),
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = file.set_permissions(fs::Permissions::from_mode(0o600));
+    }
+    Ok(file)
 }
 
 struct WriterInner {
@@ -96,48 +152,19 @@ impl RotatingLogWriter {
 
     fn open_append(path: &Path) -> io::Result<(File, u64)> {
         if let Some(parent) = path.parent() {
-            let mut builder = fs::DirBuilder::new();
-            builder.recursive(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::DirBuilderExt;
-                builder.mode(0o700);
-            }
-            builder.create(parent)?;
+            create_real_folder(parent)?;
         }
-        let mut opts = OpenOptions::new();
-        opts.create(true).append(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        let f = opts.open(path)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = f.set_permissions(fs::Permissions::from_mode(0o600));
-        }
+        let f = open_real_file(path, OpenOptions::new().append(true))?;
         let size = f.metadata().map(|m| m.len()).unwrap_or(0);
         Ok((f, size))
     }
 
     fn open_trunc(path: &Path) -> io::Result<File> {
-        let mut opts = OpenOptions::new();
-        opts.create(true).write(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        let f = opts.open(path)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = f.set_permissions(fs::Permissions::from_mode(0o600));
-        }
+        let f = open_real_file(path, OpenOptions::new().write(true))?;
+        f.set_len(0)?;
         Ok(f)
     }
+
     fn write_locked(&self, buf: &[u8]) -> io::Result<(usize, Option<io::Error>)> {
         let mut st = self
             .inner
@@ -157,6 +184,10 @@ impl RotatingLogWriter {
         if self.cap > 0 && st.size.saturating_add(buf.len() as u64) > self.cap {
             if let Some(mut old) = st.file.take() {
                 let _ = old.flush();
+            }
+            // The rename would move the log of another folder, too.
+            if let Some(parent) = self.path.parent() {
+                check_real_folder(parent)?;
             }
             let backup = rotated_path(&self.path);
             // A failed rename must not reach `open_trunc`, which would erase the live
@@ -283,6 +314,109 @@ fn write_counted<W: Write + ?Sized>(w: &mut W, buf: &[u8]) -> (usize, Option<io:
 #[cfg(test)]
 mod write_counted_tests {
     use super::*;
+
+    /// A link that appears after the check of the folder. Neither the text nor the
+    /// permissions of what it names change, also when the log starts anew.
+    #[cfg(unix)]
+    #[test]
+    fn a_log_that_is_a_link_is_never_written_through() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let dir = tempfile::tempdir().unwrap();
+        let other = dir.path().join("config.json");
+        fs::write(&other, "{}").unwrap();
+        fs::set_permissions(&other, fs::Permissions::from_mode(0o640)).unwrap();
+        let log = dir.path().join("desktop.log");
+        symlink(&other, &log).unwrap();
+        RotatingLogWriter::new(&log, 8).log_line("startup");
+        assert!(RotatingLogWriter::open_trunc(&log).is_err());
+        assert_eq!(fs::read_to_string(&other).unwrap(), "{}");
+        let mode = fs::metadata(&other).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o640);
+    }
+
+    /// The log is a second name of the settings. Neither the text nor the permissions change,
+    /// at the first line and when the log starts anew.
+    #[test]
+    fn a_log_with_a_second_name_is_never_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let other = dir.path().join("config.json");
+        fs::write(&other, "{}").unwrap();
+        #[cfg(unix)]
+        let mode = || {
+            use std::os::unix::fs::PermissionsExt;
+            fs::metadata(&other).unwrap().permissions().mode() & 0o777
+        };
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&other, fs::Permissions::from_mode(0o640)).unwrap();
+        }
+        let log = dir.path().join("logs").join("desktop.log");
+        fs::create_dir(log.parent().unwrap()).unwrap();
+        fs::hard_link(&other, &log).unwrap();
+        let writer = RotatingLogWriter::new(&log, 8);
+        assert!((&writer).write_all(b"startup").is_err());
+        assert_eq!(fs::read_to_string(&other).unwrap(), "{}");
+        assert!(RotatingLogWriter::open_trunc(&log).is_err());
+        assert_eq!(fs::read_to_string(&other).unwrap(), "{}");
+        #[cfg(unix)]
+        assert_eq!(mode(), 0o640);
+
+        // It goes on once the log is a file of its own.
+        fs::remove_file(&log).unwrap();
+        (&writer).write_all(b"again\n").unwrap();
+        assert_eq!(fs::read_to_string(&log).unwrap(), "again\n");
+        assert_eq!(fs::read_to_string(&other).unwrap(), "{}");
+    }
+
+    /// The folder of the logs is a link: what it leads to is neither written, nor renamed,
+    /// nor emptied, at the first line and when the log starts anew.
+    #[cfg(unix)]
+    #[test]
+    fn a_log_folder_that_is_a_link_is_never_written_through() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let other = dir.path().join("elsewhere");
+        fs::create_dir(&other).unwrap();
+        fs::write(other.join("desktop.log"), "theirs").unwrap();
+        let untouched = || {
+            let names: Vec<_> = fs::read_dir(&other)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect();
+            assert_eq!(names, ["desktop.log"]);
+            let text = fs::read_to_string(other.join("desktop.log")).unwrap();
+            assert_eq!(text, "theirs");
+        };
+        let logs = logs_dir(dir.path());
+
+        symlink(&other, &logs).unwrap();
+        assert!(ensure_logs_dir(dir.path()).is_err());
+        let writer = RotatingLogWriter::new(logs.join("desktop.log"), 64);
+        assert!((&writer).write_all(b"startup\n").is_err());
+        untouched();
+
+        fs::remove_file(&logs).unwrap();
+        (&writer).write_all(&[b'x'; 60]).unwrap();
+        fs::rename(&logs, dir.path().join("moved")).unwrap();
+        symlink(&other, &logs).unwrap();
+        assert!((&writer).write_all(b"starts anew\n").is_err());
+        untouched();
+
+        // It goes on once the folder is a real one again.
+        fs::remove_file(&logs).unwrap();
+        (&writer).write_all(b"again\n").unwrap();
+        let text = fs::read_to_string(logs.join("desktop.log")).unwrap();
+        assert_eq!(text, "again\n");
+    }
+
+    #[test]
+    fn a_file_in_place_of_the_log_folder_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(logs_dir(dir.path()), "a file").unwrap();
+        assert!(ensure_logs_dir(dir.path()).is_err());
+        assert!(check_real_folder(&logs_dir(dir.path())).is_err());
+    }
 
     /// Accepts `room` bytes, then fails.
     struct Short {

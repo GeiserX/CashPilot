@@ -28,9 +28,9 @@ use std::fmt;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::time::{Duration, Instant};
-use tokio_util::sync::CancellationToken;
+use tokio_util::sync::{CancellationToken, DropGuard};
 
 /// Go: native.go:37.
 pub const NATIVE_RUNTIME_KIND: &str = "native";
@@ -54,10 +54,15 @@ pub const HELD_CHANGE_BOUND: Duration = Duration::from_secs(2 * 60 + 10 * 60);
 const CHANGE_MARGIN: Duration = Duration::from_secs(180);
 /// How often a change tries again while another one writes the list.
 const LIST_POLL: Duration = Duration::from_millis(10);
-/// How long a process that cannot be identified is looked at again.
+/// How long a process that cannot be identified is looked at again, and how often one that
+/// does not end is killed again.
 const LOOK_AGAIN: Duration = Duration::from_secs(1);
+/// How often to look whether a child that was just killed has ended.
+const KILL_POLL: Duration = Duration::from_millis(2);
 /// How long a killed process may take to end.
 const KILL_WAIT: Duration = Duration::from_secs(5);
+/// Why nothing starts beside a killed process that no entry names.
+const STILL_ENDS: &str = "an earlier start has not ended yet";
 /// Go deploy_target.go:16.
 pub const NO_CONTAINER: &str = "none";
 /// Names the checksum of the artifact whose files are installed (Go native.go:1096).
@@ -446,6 +451,8 @@ type SignalFn = Arc<dyn Fn(u32, bool) -> Result<(), String> + Send + Sync>;
 type ProbeFn = Arc<dyn Fn(i32) -> ProcessProbe + Send + Sync>;
 type VerifiedSignalFn = Arc<dyn Fn(u32, &str, i64, bool) -> Result<(), String> + Send + Sync>;
 type EventFn = Arc<dyn Fn(&str, &str, &str) + Send + Sync>;
+#[cfg(test)]
+type RespawnedFn = Box<dyn Fn(&Managed) + Send + Sync>;
 
 /// Go `procIdentity` (native.go:249-252).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -456,6 +463,14 @@ struct ProcIdentity {
 
 fn is_certain(found: &EntryOwnership) -> bool {
     !matches!(found, EntryOwnership::Unknown(_))
+}
+
+/// Without a start time only `started_at` tells an entry from the next one, and it has whole
+/// seconds. The caller holds the service until that second is over.
+async fn outlast_the_second_of(entry: &NativeRegistryEntry) {
+    while entry.create_time == 0 && rfc3339_now() == entry.started_at {
+        tokio::time::sleep(POLL_INTERVAL).await;
+    }
 }
 
 fn not_confirmed(name: &str, why: &str) -> NativeError {
@@ -478,7 +493,31 @@ struct ManagedInner {
     stopping: bool,
     /// How long a stop leaves the child to end by itself.
     grace: Duration,
-    recorded: ProcIdentity,
+    /// The entry as this process last wrote it.
+    recorded: Option<NativeRegistryEntry>,
+    /// The lock of the service while a killed child that no entry names has not ended. Only this
+    /// process knows such a child, so no other one may get the service before its end.
+    kept: Option<Arc<ServiceLock>>,
+}
+
+impl ManagedInner {
+    /// See [`Managed::kill_child`].
+    fn kill_child(&mut self, signal: &SignalFn) -> bool {
+        let ended = self.child.as_mut().is_none_or(|child| {
+            // Nobody has waited for it yet, so the pid is still its own.
+            if let Some(pid) = child.id() {
+                let _ = signal(pid, true);
+            }
+            !matches!(child.try_wait(), Ok(None))
+        });
+        if ended {
+            // Its pid goes with it: it can soon be another process.
+            self.pid = None;
+            self.child = None;
+            self.kept = None;
+        }
+        ended
+    }
 }
 
 /// Go `managedProcess` (native.go:225-245).
@@ -492,8 +531,27 @@ struct Managed {
     inner: Mutex<ManagedInner>,
     stop: CancellationToken,
     done: CancellationToken,
+    /// Says `done` once the last supervisor has ended. After a panic of the first one there
+    /// can be a second one for a child that still ends.
+    supervised: Mutex<Weak<DropGuard>>,
     /// Whether the event for a lock that does not work was sent. It says so once.
     lock_failure_sent: AtomicBool,
+}
+
+/// The child while its supervisor waits for it. When that ends early, by a panic or with its
+/// runtime, a child that keeps the lock goes back, so that the next change can end the wait.
+struct Waited<'a>(&'a Managed, Option<tokio::process::Child>);
+
+impl Drop for Waited<'_> {
+    fn drop(&mut self) {
+        // One that was waited for has no number any more.
+        if let Some(child) = self.1.take().filter(|child| child.id().is_some()) {
+            let mut g = self.0.inner.lock().unwrap();
+            if g.kept.is_some() {
+                g.child = Some(child);
+            }
+        }
+    }
 }
 
 impl Managed {
@@ -503,11 +561,13 @@ impl Managed {
     fn pid(&self) -> Option<u32> {
         self.inner.lock().unwrap().pid
     }
-    /// The child, to end it. Its pid goes with it: it can soon be another process.
-    fn take_child(&self) -> Option<tokio::process::Child> {
-        let mut g = self.inner.lock().unwrap();
-        g.pid = None;
-        g.child.take()
+    /// Kill the child of a start that failed. `true` once it has ended.
+    fn kill_child(&self, signal: &SignalFn) -> bool {
+        self.inner.lock().unwrap().kill_child(signal)
+    }
+    /// The killed child has not ended in time. It has the lock of its service until it has.
+    fn keep(&self, held: &Arc<ServiceLock>) {
+        self.inner.lock().unwrap().kept = Some(Arc::clone(held));
     }
     /// Go `beginStop`: asks the supervisor to end the child. Only the supervisor signals it.
     fn begin_stop(&self, grace: Duration) {
@@ -520,14 +580,34 @@ impl Managed {
 }
 
 /// A new child that the registry does not name yet. When its start is dropped before that, it
-/// ends here, because nobody would find it again.
-struct Unrecorded<'a>(Option<&'a Managed>);
+/// ends here, because nobody would find it again. A drop cannot wait in the async way, so this
+/// holds up its thread, for milliseconds as a rule. The start borrows the lock of the service,
+/// so that lock is let go only after this, and a child that has not ended by then keeps it: no
+/// other change meets a child that still ends.
+struct Unrecorded<'a>(
+    Option<(
+        &'a Arc<NativeProvider>,
+        &'a Arc<Managed>,
+        &'a Arc<ServiceLock>,
+    )>,
+);
 
 impl Drop for Unrecorded<'_> {
     fn drop(&mut self) {
-        if let Some(mut child) = self.0.take().and_then(Managed::take_child) {
-            let _ = child.start_kill();
+        let Some((native, mp, held)) = self.0.take() else {
+            return;
+        };
+        let deadline = Instant::now() + KILL_WAIT;
+        while !mp.kill_child(&native.signal_fn) {
+            if Instant::now() >= deadline {
+                mp.keep(held);
+                native.keep_ending(mp);
+                break;
+            }
+            std::thread::sleep(KILL_POLL);
         }
+        // A last line of the child would make the folder again after a removal.
+        mp.log.close();
     }
 }
 
@@ -559,6 +639,8 @@ pub struct NativeProvider {
     pub backoff_max: Duration,
     pub max_restarts: u32,
     pub stop_timeout: Duration,
+    /// How long a new child may still show this program as its own.
+    identity_wait: Duration,
     pub log_cap: u64,
     pub max_download: u64,
     pub max_extract: u64,
@@ -576,6 +658,9 @@ pub struct NativeProvider {
     /// How long a change tries to write its entry.
     pub list_wait: Duration,
     procs: Mutex<HashMap<String, Arc<Managed>>>,
+    /// Called when a restart has given the service back, and before its result is looked at.
+    #[cfg(test)]
+    on_respawned: Option<RespawnedFn>,
 }
 
 /// Go `GOOS` / `GOARCH` of this build.
@@ -648,6 +733,7 @@ impl NativeProvider {
             backoff_max: Duration::from_secs(60),
             max_restarts: 0,
             stop_timeout: DEFAULT_NATIVE_STOP_TIMEOUT,
+            identity_wait: Duration::from_secs(1),
             log_cap: NATIVE_LOG_CAP,
             max_download: MAX_DOWNLOAD_BYTES,
             max_extract: MAX_EXTRACTED_BYTES,
@@ -662,6 +748,8 @@ impl NativeProvider {
             locks: ServiceLocks::new(app_dir),
             list_wait: LIST_WAIT,
             procs: Mutex::new(HashMap::new()),
+            #[cfg(test)]
+            on_respawned: None,
         }
     }
 
@@ -717,30 +805,60 @@ impl NativeProvider {
     /// The lock for a change a person asked for. `name` is what they know the service as.
     /// While another change runs, this waits, and it answers with a text for that person
     /// when the wait is over. What was read before this call may be out of date after it.
+    ///
+    /// The lock is shared: a process that a failed start could not end keeps it until it has
+    /// ended. The wait for such a process of this app is short, because it may never end.
     pub async fn lock_for_change(
         &self,
         slug: &str,
         name: &str,
         stop_timeout_seconds: i64,
-    ) -> Result<ServiceLock, NativeError> {
+    ) -> Result<Arc<ServiceLock>, NativeError> {
         let limit = USER_WAIT.max(self.grace_for(stop_timeout_seconds) + CHANGE_MARGIN);
         let deadline = tokio::time::Instant::now() + limit;
         let mut waiter = self.locks.waiter(slug);
+        let mut kept_since = None;
         loop {
             match waiter.poll() {
-                Ok(Some(held)) => return Ok(held),
-                Ok(None) if tokio::time::Instant::now() < deadline => {
-                    tokio::time::sleep(POLL_INTERVAL).await;
+                Ok(Some(held)) => return Ok(Arc::new(held)),
+                Ok(None) => {}
+                Err(e) => return Err(lock_broken(name, &e)),
+            }
+            let now = tokio::time::Instant::now();
+            if self.child_keeps_lock(slug) {
+                let since = *kept_since.get_or_insert(now);
+                if now >= deadline.min(since + KILL_WAIT) {
+                    return Err(not_confirmed(name, STILL_ENDS));
                 }
-                Ok(None) => {
+            } else {
+                kept_since = None;
+                if now >= deadline {
                     return Err(NativeError::Text(ts(
                         "go.runtime.native.changeRunning",
                         &[("name", name)],
                     )));
                 }
-                Err(e) => return Err(lock_broken(name, &e)),
             }
+            tokio::time::sleep(POLL_INTERVAL).await;
         }
+    }
+
+    /// Whether the lock of `slug` waits for the end of a child that no entry names. When no
+    /// supervisor waits for that child, this ends it, and lets go of the lock once it has ended.
+    fn child_keeps_lock(&self, slug: &str) -> bool {
+        let Some(mp) = self.procs.lock().unwrap().get(slug).cloned() else {
+            return false;
+        };
+        let mut g = mp.inner.lock().unwrap();
+        if g.child.is_some() && g.kept.is_some() && g.kill_child(&self.signal_fn) {
+            drop(g);
+            // Else its supervisor says so, now that it finds no child.
+            if mp.supervised.lock().unwrap().strong_count() == 0 {
+                mp.done.cancel();
+            }
+            return false;
+        }
+        g.kept.is_some()
     }
 
     fn check_held(&self, held: &ServiceLock, slug: &str) -> Result<(), NativeError> {
@@ -810,7 +928,7 @@ impl NativeProvider {
     /// approval is checked and the old process has stopped.
     pub async fn deploy(
         self: &Arc<Self>,
-        held: &ServiceLock,
+        held: &Arc<ServiceLock>,
         spec: &NativeDeploySpec,
         progress: Option<&(dyn Fn(String) + Send + Sync)>,
     ) -> Result<NativeInfo, NativeError> {
@@ -947,11 +1065,19 @@ impl NativeProvider {
     /// they come back from the registry.
     pub async fn start(
         self: &Arc<Self>,
-        held: &ServiceLock,
+        held: &Arc<ServiceLock>,
         slug: &str,
     ) -> Result<(), NativeError> {
         self.check_held(held, slug)?;
         let mp = self.procs.lock().unwrap().get(slug).cloned();
+        if let Some(mp) = &mp
+            && mp.is_stopping()
+            && tokio::time::timeout(KILL_WAIT, mp.done.cancelled())
+                .await
+                .is_err()
+        {
+            return Err(not_confirmed(slug, STILL_ENDS));
+        }
         if let Some(mp) = mp
             && self.proc_alive(&mp)
         {
@@ -1094,7 +1220,7 @@ impl NativeProvider {
     /// stop could not be confirmed, nothing is changed.
     pub async fn restart(
         self: &Arc<Self>,
-        held: &ServiceLock,
+        held: &Arc<ServiceLock>,
         slug: &str,
         stop_timeout_seconds: i64,
     ) -> Result<(), NativeError> {
@@ -1182,7 +1308,7 @@ impl NativeProvider {
     #[allow(clippy::too_many_arguments)]
     async fn launch_process(
         self: &Arc<Self>,
-        held: &ServiceLock,
+        held: &Arc<ServiceLock>,
         bin_path: &str,
         args: Vec<String>,
         env: Vec<String>,
@@ -1211,17 +1337,23 @@ impl NativeProvider {
                 child: None,
                 stopping: false,
                 grace: Duration::ZERO,
-                recorded: ProcIdentity::default(),
+                recorded: None,
+                kept: None,
             }),
             stop: CancellationToken::new(),
             done: CancellationToken::new(),
+            supervised: Mutex::default(),
             lock_failure_sent: AtomicBool::new(false),
         });
         if let Err(e) = self.start_once(held, &mp) {
             mp.log.close();
             return Err(e);
         }
-        if let Err(e) = Self::recorded(&mp, self.persist_running(held, &mp, &desc)).await {
+        let record = self.persist_running(held, &mp, &desc);
+        if let Err(e) = self.recorded(held, &mp, record).await {
+            if mp.pid().is_some() {
+                self.keep_ending(&mp);
+            }
             mp.log.close();
             return Err(e);
         }
@@ -1229,28 +1361,61 @@ impl NativeProvider {
             .lock()
             .unwrap()
             .insert(slug.to_owned(), Arc::clone(&mp));
-        let me = Arc::clone(self);
-        let sup = Arc::clone(&mp);
-        tokio::spawn(async move { me.supervise(sup).await });
+        self.spawn_supervisor(&mp);
         Ok(mp)
     }
 
+    /// The guard is made here and not in the task: a runtime that ends can drop the task before
+    /// it ran for the first time, and then too no stop may wait for ever.
+    fn spawn_supervisor(self: &Arc<Self>, mp: &Arc<Managed>) {
+        let done = {
+            let mut supervised = mp.supervised.lock().unwrap();
+            supervised.upgrade().unwrap_or_else(|| {
+                let done = Arc::new(mp.done.clone().drop_guard());
+                *supervised = Arc::downgrade(&done);
+                done
+            })
+        };
+        tokio::spawn(Arc::clone(self).supervise(Arc::clone(mp), done));
+    }
+
+    /// A new child that no entry names was killed and has not ended in time. Its supervisor
+    /// waits for it from now on, so this app still knows it and starts nothing beside it.
+    fn keep_ending(self: &Arc<Self>, mp: &Arc<Managed>) {
+        mp.begin_stop(Duration::ZERO);
+        self.procs
+            .lock()
+            .unwrap()
+            .insert(mp.slug.clone(), Arc::clone(mp));
+        // Without a runtime the app is about to end.
+        if tokio::runtime::Handle::try_current().is_ok() {
+            self.spawn_supervisor(mp);
+        }
+    }
+
     /// Run `record`, which writes the new child of `mp` into the registry. A child that the
-    /// registry does not name would outlive the app untracked, so when that fails it has ended
-    /// before this returns, and when this is dropped it is killed.
+    /// registry does not name would outlive the app untracked, so when that fails it is
+    /// killed, also when this is dropped. It has ended before this returns, or `mp` still has
+    /// it after [`KILL_WAIT`], and the lock of the service with it.
     async fn recorded(
-        mp: &Managed,
+        self: &Arc<Self>,
+        held: &Arc<ServiceLock>,
+        mp: &Arc<Managed>,
         record: impl Future<Output = Result<(), NativeError>>,
     ) -> Result<(), NativeError> {
-        let mut unrecorded = Unrecorded(Some(mp));
+        let mut unrecorded = Unrecorded(Some((self, mp, held)));
         let done = record.await;
-        unrecorded.0 = None;
-        if done.is_err()
-            && let Some(mut child) = mp.take_child()
-        {
-            let _ = child.start_kill();
-            let _ = child.wait().await;
+        if done.is_err() {
+            let deadline = Instant::now() + KILL_WAIT;
+            while !mp.kill_child(&self.signal_fn) {
+                if Instant::now() >= deadline {
+                    mp.keep(held);
+                    break;
+                }
+                tokio::time::sleep(KILL_POLL).await;
+            }
         }
+        unrecorded.0 = None;
         done
     }
 
@@ -1286,9 +1451,8 @@ impl NativeProvider {
     }
 
     /// Go `supervise` (native.go:680-744).
-    async fn supervise(self: Arc<Self>, mp: Arc<Managed>) {
-        // Also when this task ends in another way, so that no stop waits for ever.
-        let _done = mp.done.clone().drop_guard();
+    /// `_done` says that it has ended, also when it is dropped.
+    async fn supervise(self: Arc<Self>, mp: Arc<Managed>, _done: Arc<DropGuard>) {
         let mut backoff = self.backoff_min;
         let mut restarts: u32 = 0;
         let mut last_err: Option<NativeError> = None;
@@ -1302,7 +1466,11 @@ impl NativeProvider {
                     Ok(st) => exit_detail(&st),
                     Err(e) => format!("exited: {e}"),
                 };
-                mp.inner.lock().unwrap().pid = None;
+                let mut g = mp.inner.lock().unwrap();
+                g.pid = None;
+                g.child = None;
+                // The service is free again, also for the restart below.
+                g.kept = None;
             }
             if mp.is_stopping() {
                 return;
@@ -1327,11 +1495,15 @@ impl NativeProvider {
                 _ = tokio::time::sleep(backoff) => {}
             }
             backoff = (backoff * 2).min(self.backoff_max);
-            match self.respawn(&mp).await {
+            let respawned = self.respawn(&mp).await;
+            #[cfg(test)]
+            if let Some(f) = &self.on_respawned {
+                f(&mp);
+            }
+            match respawned {
+                // The next round first waits for a child that could not be recorded and has
+                // not ended yet.
                 Err(e) => {
-                    if mp.is_stopping() {
-                        return;
-                    }
                     last_err = Some(e);
                     continue;
                 }
@@ -1350,8 +1522,19 @@ impl NativeProvider {
     async fn run_child(
         &self,
         mp: &Managed,
-        mut child: tokio::process::Child,
+        child: tokio::process::Child,
     ) -> io::Result<std::process::ExitStatus> {
+        let mut waited = Waited(mp, Some(child));
+        let child = waited.1.as_mut().expect("just put there");
+        // Nobody else can end this one: a stop does not get the service before its end.
+        while mp.inner.lock().unwrap().kept.is_some() {
+            if let Some(pid) = child.id() {
+                let _ = (self.signal_fn)(pid, true);
+            }
+            if let Ok(ended) = tokio::time::timeout(LOOK_AGAIN, child.wait()).await {
+                return ended;
+            }
+        }
         tokio::select! {
             biased;
             ended = child.wait() => return ended,
@@ -1374,12 +1557,12 @@ impl NativeProvider {
     /// Go `respawn` (native.go:753-771): under the service's lock, waiting at most
     /// [`HELD_CHANGE_BOUND`] and no longer than this process's own stop. The wish to run
     /// is read after the wait, not before it.
-    async fn respawn(&self, mp: &Arc<Managed>) -> Result<bool, NativeError> {
+    async fn respawn(self: &Arc<Self>, mp: &Arc<Managed>) -> Result<bool, NativeError> {
         let deadline = Instant::now() + HELD_CHANGE_BOUND;
         let mut waiter = self.locks.waiter(&mp.slug);
         let held = loop {
             match waiter.poll() {
-                Ok(Some(held)) => break held,
+                Ok(Some(held)) => break Arc::new(held),
                 Ok(None) if Instant::now() < deadline => {}
                 Ok(None) => {
                     return Err(NativeError::Text(
@@ -1410,8 +1593,8 @@ impl NativeProvider {
     /// Go `respawnHeld` (native.go:779-820). `false` means that the service was stopped,
     /// removed or started anew since the exit, so this process has nothing left to run.
     async fn respawn_held(
-        &self,
-        held: &ServiceLock,
+        self: &Arc<Self>,
+        held: &Arc<ServiceLock>,
         mp: &Arc<Managed>,
     ) -> Result<bool, NativeError> {
         self.check_held(held, &mp.slug)?;
@@ -1426,18 +1609,23 @@ impl NativeProvider {
         }
         let reg = self.read_registry()?;
         let e = reg.entries.get(&mp.slug);
-        let recorded = mp.inner.lock().unwrap().recorded;
-        if e.is_none_or(|e| e.desired == "stopped") || identity_of(e) != recorded {
+        let Some(e) = e.filter(|e| e.desired != "stopped") else {
+            return Ok(false);
+        };
+        // Not the pid and start time alone: a child that ended before it was identified has
+        // neither, and the entry of a newer start can look the same.
+        if mp.inner.lock().unwrap().recorded.as_ref() != Some(e) {
             return Ok(false);
         }
-        let e = e.expect("checked above");
         if e.create_time == 0 && e.pid > 0 && (self.stat_fn)(e.pid).2 {
             return Ok(false);
         }
         // An update that failed after its new files were in place left the old entry.
         self.check_installed(&mp.slug, e)?;
         self.start_once(held, mp)?;
-        Self::recorded(mp, self.update_pid(held, mp)).await?;
+        // A child that has not ended when this fails is still the one of this supervisor.
+        self.recorded(held, mp, self.update_pid(held, mp, e.clone()))
+            .await?;
         Ok(true)
     }
 
@@ -1469,7 +1657,7 @@ impl NativeProvider {
         mp.log.close();
         let g = mp.inner.lock().unwrap();
         Some(if g.pid.is_none() {
-            g.recorded
+            identity_of(g.recorded.as_ref())
         } else {
             ProcIdentity::default()
         })
@@ -1504,15 +1692,19 @@ impl NativeProvider {
 
     /// Go `procAlive` (native.go:891-898).
     fn proc_alive(&self, mp: &Managed) -> bool {
-        mp.pid().is_some_and(|pid| (self.stat_fn)(pid as i32).2)
+        // Without its supervisor nobody waits for the child, so its pid can be given away.
+        !mp.done.is_cancelled() && mp.pid().is_some_and(|pid| (self.stat_fn)(pid as i32).2)
     }
 
-    /// Whether the registry names the child that this process supervises.
+    /// Whether the registry names the child that this process supervises, or one that it saw
+    /// end. A child whose supervisor is gone is looked at like that of any other process.
     fn is_own_child(&self, slug: &str, e: &NativeRegistryEntry) -> bool {
         let procs = self.procs.lock().unwrap();
-        procs
-            .get(slug)
-            .is_some_and(|mp| mp.inner.lock().unwrap().recorded == identity_of(Some(e)))
+        procs.get(slug).is_some_and(|mp| {
+            let g = mp.inner.lock().unwrap();
+            identity_of(g.recorded.as_ref()) == identity_of(Some(e))
+                && (g.pid.is_none() || !mp.done.is_cancelled())
+        })
     }
 
     /// Whether the process of an entry is the one the entry was written for.
@@ -1547,6 +1739,29 @@ impl NativeProvider {
             return (String::new(), 0);
         }
         (self.identity_fn)(pid).unwrap_or_default()
+    }
+
+    /// The identity of the child that was just started. On Linux a start can return a moment
+    /// before the child shows its own program, and until then it shows this one. That path is
+    /// never recorded: the entry would not be ours at the next app start. When it stays, that is
+    /// an error, and the caller ends its child, so no process is left without a record.
+    async fn child_identity(&self, pid: i32, bin_path: &str) -> Result<(String, i64), NativeError> {
+        let own = self.process_identity(std::process::id() as i32).0;
+        let file = |path: &str| std::fs::canonicalize(path).ok();
+        let runs_this = !own.is_empty() && file(&own).is_some_and(|f| file(bin_path) == Some(f));
+        let deadline = Instant::now() + self.identity_wait;
+        loop {
+            let found = self.process_identity(pid);
+            if found.0.is_empty() || found.0 != own || runs_this {
+                return Ok(found);
+            }
+            if Instant::now() >= deadline {
+                return Err(NativeError::Text(format!(
+                    "the new process of {bin_path} did not show its own program, so it was stopped; try again"
+                )));
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
     }
 
     /// A child that has ended before it could be identified leaves no pid in the list. It
@@ -1736,55 +1951,55 @@ impl NativeProvider {
         desc: &RegistryDesc,
     ) -> Result<(), NativeError> {
         let pid = mp.pid().map_or(0, |p| p as i32);
-        let (exe_path, create_time) = self.process_identity(pid);
+        let (exe_path, create_time) = self.child_identity(pid, &mp.bin_path).await?;
         let pid = self.pid_to_record(pid, create_time);
-        self.update_entry(held, |current| {
-            let mut entry = NativeRegistryEntry {
-                slug: mp.slug.clone(),
-                pid,
-                bin_path: mp.bin_path.clone(),
-                args: mp.args.clone(),
-                env: mp.env.clone(),
-                url: desc.url.clone(),
-                sha256: desc.sha256.clone(),
-                archive: desc.archive.clone(),
-                firewall_block: desc.firewall_block.clone(),
-                exe_path: exe_path.clone(),
-                create_time,
-                started_at: rfc3339_now(),
-                desired: "running".into(),
-                ..Default::default()
-            };
-            mp.res.store(&mut entry);
-            *current = Some(entry);
-        })
-        .await?;
-        mp.inner.lock().unwrap().recorded = ProcIdentity {
+        let mut entry = NativeRegistryEntry {
+            slug: mp.slug.clone(),
             pid,
-            created: create_time,
+            bin_path: mp.bin_path.clone(),
+            args: mp.args.clone(),
+            env: mp.env.clone(),
+            url: desc.url.clone(),
+            sha256: desc.sha256.clone(),
+            archive: desc.archive.clone(),
+            firewall_block: desc.firewall_block.clone(),
+            exe_path,
+            create_time,
+            started_at: rfc3339_now(),
+            desired: "running".into(),
+            ..Default::default()
         };
+        mp.res.store(&mut entry);
+        self.update_entry(held, |current| *current = Some(entry.clone()))
+            .await?;
+        mp.inner.lock().unwrap().recorded = Some(entry.clone());
+        outlast_the_second_of(&entry).await;
         Ok(())
     }
 
-    /// Go `updatePID` (native.go:1586-1605).
-    async fn update_pid(&self, held: &ServiceLock, mp: &Managed) -> Result<(), NativeError> {
+    /// Go `updatePID` (native.go:1586-1605). `entry` is the one in the list, which nobody else
+    /// changes while the service is held.
+    async fn update_pid(
+        &self,
+        held: &ServiceLock,
+        mp: &Managed,
+        mut entry: NativeRegistryEntry,
+    ) -> Result<(), NativeError> {
         let pid = mp.pid().map_or(0, |p| p as i32);
-        let (exe_path, create_time) = self.process_identity(pid);
+        let (exe_path, create_time) = self.child_identity(pid, &mp.bin_path).await?;
         let pid = self.pid_to_record(pid, create_time);
-        self.update_entry(held, |entry| {
-            if let Some(e) = entry {
-                e.pid = pid;
-                e.exe_path = exe_path.clone();
-                e.create_time = create_time;
-                e.started_at = rfc3339_now();
-                e.desired = "running".into();
+        entry.pid = pid;
+        entry.exe_path = exe_path;
+        entry.create_time = create_time;
+        entry.started_at = rfc3339_now();
+        self.update_entry(held, |current| {
+            if let Some(e) = current {
+                *e = entry.clone();
             }
         })
         .await?;
-        mp.inner.lock().unwrap().recorded = ProcIdentity {
-            pid,
-            created: create_time,
-        };
+        mp.inner.lock().unwrap().recorded = Some(entry.clone());
+        outlast_the_second_of(&entry).await;
         Ok(())
     }
 }
@@ -2716,7 +2931,7 @@ mod tests {
     }
 
     /// The lock of a service. Its supervisor may have it for a moment.
-    async fn hold(p: &NativeProvider, slug: &str) -> ServiceLock {
+    async fn hold(p: &NativeProvider, slug: &str) -> Arc<ServiceLock> {
         p.lock_for_change(slug, slug, 0).await.unwrap()
     }
 
@@ -3113,7 +3328,11 @@ mod tests {
 
     /// Deploys and waits until the earner's TERM trap is set.
     #[cfg(unix)]
-    async fn deploy_ready(p: &Arc<NativeProvider>, held: &ServiceLock, spec: &NativeDeploySpec) {
+    async fn deploy_ready(
+        p: &Arc<NativeProvider>,
+        held: &Arc<ServiceLock>,
+        spec: &NativeDeploySpec,
+    ) {
         let ready = p.base_dir().join("demo/ready");
         let _ = std::fs::remove_file(&ready);
         p.deploy(held, spec, None).await.unwrap();
@@ -3317,7 +3536,7 @@ mod tests {
     fn a_publish_that_fails_halfway_is_undone() {
         let dir = tempfile::tempdir().unwrap();
         let demo = dir.path().join("demo");
-        let held = ServiceLocks::new(dir.path()).try_lock("demo").unwrap();
+        let held = Arc::new(ServiceLocks::new(dir.path()).try_lock("demo").unwrap());
         let update = staged(&demo);
         // The executable is published last; without it every other file is in place.
         std::fs::remove_file(update.new_dir().join("earner")).unwrap();
@@ -3477,6 +3696,198 @@ mod tests {
         assert!(err.contains("move that folder away"), "{err}");
         assert_eq!(kept(&demo).len(), 4 * MAX_KEPT - 1);
         assert_eq!(std::fs::read(demo.join("earner")).unwrap(), b"v2");
+    }
+
+    // A new child can show this program for a moment. That is not recorded, neither at the first
+    // start nor at a restart after a crash. When it stays so, the child ends and the start fails.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_new_child_is_recorded_with_its_own_program() {
+        for shows_it in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let body = script(
+                "d=\"${0%/*}\"; while [ ! -e \"$d/go\" ]; do sleep 0.05; done; rm \"$d/go\"",
+            );
+            let (mut p, _) = provider(dir.path(), &[("https://x/1", body.clone())]);
+            let own = os_identity(std::process::id() as i32).unwrap().0;
+            let looks = Arc::new(Mutex::new(BTreeMap::<i32, usize>::new()));
+            let seen = looks.clone();
+            let provider = Arc::get_mut(&mut p).unwrap();
+            if !shows_it {
+                provider.identity_wait = Duration::ZERO;
+            }
+            let this = own.clone();
+            provider.set_identity_fn(move |pid| {
+                let (exe, created) = os_identity(pid)?;
+                let mut seen = seen.lock().unwrap();
+                let n = seen.entry(pid).or_default();
+                *n += 1;
+                let early = *n <= 3 || !shows_it;
+                Some((if early { this.clone() } else { exe }, created))
+            });
+            let held = hold(&p, "demo").await;
+            let done = p
+                .deploy(&held, &deploy_spec("https://x/1", &body, "none"), None)
+                .await;
+            if !shows_it {
+                let err = done.unwrap_err().to_string();
+                assert!(err.contains("did not show its own program"), "{err}");
+                assert!(p.read_registry().unwrap().entries.is_empty());
+                assert!(p.procs.lock().unwrap().is_empty());
+                let looked: Vec<i32> = looks.lock().unwrap().keys().copied().collect();
+                let left = looked
+                    .into_iter()
+                    .filter(|pid| *pid != std::process::id() as i32 && os_stats(*pid).2);
+                assert_eq!(left.count(), 0, "the child runs on");
+                continue;
+            }
+            done.unwrap();
+            let first = p.read_registry().unwrap().entries["demo"].clone();
+            drop(held);
+            std::fs::write(p.base_dir().join("demo/go"), "").unwrap();
+            let again = tokio::time::timeout(Duration::from_secs(20), async {
+                loop {
+                    let now = p.read_registry().unwrap().entries["demo"].clone();
+                    if now.pid != first.pid {
+                        return now;
+                    }
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .expect("it starts again");
+            let ours = p.ownership(&again) == EntryOwnership::Ours;
+            let held = hold(&p, "demo").await;
+            p.stop(&held, "demo", 5).await.unwrap();
+            assert_ne!(first.exe_path, own);
+            assert_ne!(again.exe_path, own);
+            assert!(ours);
+        }
+    }
+
+    /// Ends when the file `go` is beside it.
+    #[cfg(unix)]
+    fn waits_for_go() -> Vec<u8> {
+        script("d=\"${0%/*}\"; while [ ! -e \"$d/go\" ]; do sleep 0.05; done; rm \"$d/go\"")
+    }
+
+    // The wait for a new child's own program lets the other tasks run, also on one thread.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_wait_for_a_new_child_lets_others_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = waits_for_go();
+        let (mut p, _) = provider(dir.path(), &[("https://x/1", body.clone())]);
+        let own = os_identity(std::process::id() as i32).unwrap().0;
+        let (looked, ran) = (
+            Arc::new(tokio::sync::Notify::new()),
+            CancellationToken::new(),
+        );
+        let (look, seen) = (looked.clone(), ran.clone());
+        let provider = Arc::get_mut(&mut p).unwrap();
+        provider.identity_wait = Duration::from_secs(10);
+        provider.set_identity_fn(move |pid| {
+            let (exe, created) = os_identity(pid)?;
+            look.notify_one();
+            Some((
+                if seen.is_cancelled() {
+                    exe
+                } else {
+                    own.clone()
+                },
+                created,
+            ))
+        });
+        tokio::spawn(async move {
+            looked.notified().await;
+            ran.cancel();
+        });
+        let held = hold(&p, "demo").await;
+        p.deploy(&held, &deploy_spec("https://x/1", &body, "none"), None)
+            .await
+            .unwrap();
+        p.stop(&held, "demo", 5).await.unwrap();
+    }
+
+    // A start that is dropped while it waits for the child leaves no process behind, and nothing
+    // that a later stop or deploy could wait for.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_dropped_start_ends_its_child() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = waits_for_go();
+        let (mut p, _) = provider(dir.path(), &[("https://x/1", body.clone())]);
+        let me = std::process::id() as i32;
+        let own = os_identity(me).unwrap().0;
+        let (child, mut looks) = tokio::sync::watch::channel(0);
+        let provider = Arc::get_mut(&mut p).unwrap();
+        provider.identity_wait = Duration::from_secs(60);
+        provider.set_identity_fn(move |pid| {
+            let (_, created) = os_identity(pid)?;
+            if pid != me {
+                child.send_replace(pid);
+            }
+            Some((own.clone(), created))
+        });
+        let held = hold(&p, "demo").await;
+        let spec = deploy_spec("https://x/1", &body, "none");
+        let pid = {
+            let deploy = p.deploy(&held, &spec, None);
+            tokio::select! {
+                done = deploy => panic!("it ended by itself: {:?}", done.map(|_| ())),
+                pid = looks.wait_for(|pid| *pid != 0) => *pid.unwrap(),
+            }
+        };
+        let gone = tokio::time::timeout(Duration::from_secs(20), async {
+            while os_stats(pid).2 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        });
+        let gone = gone.await.is_ok();
+        let _ = os_signal(pid as u32, true);
+        assert!(gone, "the child runs on");
+        assert!(p.procs.lock().unwrap().is_empty());
+        assert!(p.read_registry().unwrap().entries.is_empty());
+    }
+
+    // A restart after a crash that cannot be recorded has ended its child when it returns, and
+    // its pid is not kept.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_restart_that_is_not_recorded_keeps_no_pid() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = waits_for_go();
+        let (mut p, _) = provider(dir.path(), &[("https://x/1", body.clone())]);
+        let me = std::process::id() as i32;
+        let own = os_identity(me).unwrap().0;
+        let pids = Arc::new(Mutex::new(Vec::new()));
+        let seen = pids.clone();
+        let provider = Arc::get_mut(&mut p).unwrap();
+        provider.identity_wait = Duration::ZERO;
+        provider.max_restarts = 1;
+        provider.set_identity_fn(move |pid| {
+            let (exe, created) = os_identity(pid)?;
+            let mut seen = seen.lock().unwrap();
+            if pid != me && !seen.contains(&pid) {
+                seen.push(pid);
+            }
+            let hides = pid == me || seen.first() != Some(&pid);
+            Some((if hides { own.clone() } else { exe }, created))
+        });
+        let held = hold(&p, "demo").await;
+        p.deploy(&held, &deploy_spec("https://x/1", &body, "none"), None)
+            .await
+            .unwrap();
+        let mp = p.procs.lock().unwrap()["demo"].clone();
+        drop(held);
+        std::fs::write(p.base_dir().join("demo/go"), "").unwrap();
+        tokio::time::timeout(Duration::from_secs(20), mp.done.cancelled())
+            .await
+            .expect("the supervisor gives up");
+        let pids = pids.lock().unwrap().clone();
+        assert_eq!(pids.len(), 2, "{pids:?}");
+        assert_eq!(mp.pid(), None);
+        assert!(!os_stats(pids[1]).2, "the child runs on");
     }
 
     // A broken link where a folder must go is refused while the old process runs.
@@ -3796,6 +4207,273 @@ mod tests {
         bin.bin = "other".into();
         let err = extract("none", &bin, "z").err().unwrap().to_string();
         assert!(err.contains("not found after extracting"), "{err}");
+    }
+
+    #[cfg(unix)]
+    async fn until(what: &str, mut done: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !done() {
+            assert!(Instant::now() < deadline, "never: {what}");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    /// Crashes the running earner. The next one hangs in the kernel: no signal ends it. Answers
+    /// it as soon as it runs, while the restart still holds the service.
+    #[cfg(unix)]
+    async fn crash_into_one_that_hangs(p: &NativeProvider) -> (Arc<Managed>, u32) {
+        let mp = Arc::clone(&p.procs.lock().unwrap()["demo"]);
+        let first = mp.pid().unwrap();
+        os_signal(first, true).unwrap();
+        let next = || mp.pid().filter(|pid| *pid != first);
+        until("a restart", || next().is_some()).await;
+        let pid = next().unwrap();
+        (mp, pid)
+    }
+
+    // A restart could not be recorded, and its killed child has not ended yet. The service stays
+    // locked from then on, also before the supervisor looks at that child again.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+    async fn a_failed_restart_keeps_the_service_until_its_child_has_ended() {
+        let dir = tempfile::tempdir().unwrap();
+        let v1 = earner("v1", "");
+        let (mut p, _) = provider(dir.path(), &[("https://x/1", v1.clone())]);
+        let set = Arc::get_mut(&mut p).unwrap();
+        set.list_wait = Duration::ZERO;
+        let hangs = Arc::new(AtomicBool::new(true));
+        let signals = Arc::clone(&hangs);
+        set.set_signal_fn(move |pid, kill| {
+            if signals.load(Ordering::SeqCst) {
+                return Ok(());
+            }
+            os_signal(pid, kill)
+        });
+        // Another Desktop process on the same folder would see the same.
+        let other = ServiceLocks::new(dir.path());
+        let failed = Arc::new(Mutex::new(None));
+        let seen = Arc::clone(&failed);
+        set.on_respawned = Some(Box::new(move |mp| {
+            let mut first = seen.lock().unwrap();
+            if first.is_none() {
+                *first = Some((mp.pid().is_some(), other.try_lock("demo").is_err()));
+            }
+        }));
+        let held = hold(&p, "demo").await;
+        deploy_ready(&p, &held, &deploy_spec("https://x/1", &v1, "none")).await;
+        // The list cannot be written, so the restart is not recorded.
+        let list = std::fs::File::create(dir.path().join("data/locks/_native-list.lock")).unwrap();
+        list.lock().unwrap();
+        drop(held);
+        let (_, pid) = crash_into_one_that_hangs(&p).await;
+        until("a failed restart", || failed.lock().unwrap().is_some()).await;
+        list.unlock().unwrap();
+        let refused = p.lock_for_change("demo", "demo", 0).await.map(drop);
+        // From now on a signal works, and the supervisor tries again by itself.
+        hangs.store(false, Ordering::SeqCst);
+        let held = hold(&p, "demo").await;
+        let alive = os_stats(pid as i32).2;
+        p.stop(&held, "demo", 1).await.unwrap();
+        let (hung, locked) = failed.lock().unwrap().unwrap();
+        assert!(hung, "the child was meant to hang");
+        assert!(locked, "another process could get the service");
+        let refused = refused.unwrap_err().to_string();
+        assert!(refused.contains(STILL_ENDS), "{refused}");
+        assert!(!alive, "the service was free before the child had ended");
+        assert_eq!(recorded_pid(&p), 0);
+    }
+
+    /// A process that does not run, as the provider knows it.
+    fn idle(slug: &str) -> Arc<Managed> {
+        Arc::new(Managed {
+            slug: slug.into(),
+            bin_path: String::new(),
+            args: Vec::new(),
+            env: Vec::new(),
+            res: ResourceLimits::default(),
+            log: Arc::new(RotatingLog::new(PathBuf::new(), 0)),
+            inner: Mutex::new(ManagedInner {
+                pid: None,
+                child: None,
+                stopping: false,
+                grace: Duration::ZERO,
+                recorded: None,
+                kept: None,
+            }),
+            stop: CancellationToken::new(),
+            done: CancellationToken::new(),
+            supervised: Mutex::default(),
+            lock_failure_sent: AtomicBool::new(false),
+        })
+    }
+
+    // Each child that keeps the lock gets the same time, and no wait goes over its limit.
+    #[tokio::test(start_paused = true)]
+    async fn a_wait_for_a_kept_lock_starts_anew_and_keeps_its_limit() {
+        // From when to when a child keeps the lock, and when the wait ends, in seconds.
+        for (kept, end) in [
+            (vec![(0, 3), (60, 300)], 65),
+            (vec![(238, 300)], 240),
+            (vec![(10, 14)], 240),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let (p, _) = provider(dir.path(), &[]);
+            let mp = idle("demo");
+            p.procs.lock().unwrap().insert("demo".into(), mp.clone());
+            let held = hold(&p, "demo").await;
+            let started = tokio::time::Instant::now();
+            let at = |second| tokio::time::sleep_until(started + Duration::from_secs(second));
+            let children = async {
+                for (from, to) in &kept {
+                    at(*from).await;
+                    mp.keep(&held);
+                    at(*to).await;
+                    mp.inner.lock().unwrap().kept = None;
+                }
+                std::future::pending::<()>().await;
+            };
+            let refused = tokio::select! {
+                done = p.lock_for_change("demo", "demo", 0) => done.map(drop).unwrap_err(),
+                () = children => unreachable!(),
+            };
+            let waited = started.elapsed().as_secs();
+            assert_eq!(waited, end, "{kept:?}: {refused}");
+        }
+    }
+
+    // The supervisor panics while it waits for a child that keeps the lock. The service stays
+    // locked while that child runs, and the next change after its end gets it.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+    async fn a_panic_of_the_supervisor_does_not_lock_the_service_for_ever() {
+        let dir = tempfile::tempdir().unwrap();
+        let v1 = earner("v1", "");
+        let (mut p, _) = provider(dir.path(), &[("https://x/1", v1.clone())]);
+        let set = Arc::get_mut(&mut p).unwrap();
+        set.list_wait = Duration::ZERO;
+        let hangs = Arc::new(AtomicBool::new(true));
+        let armed = Arc::new(AtomicBool::new(false));
+        let (signals, panics) = (Arc::clone(&hangs), Arc::clone(&armed));
+        set.set_signal_fn(move |pid, kill| {
+            assert!(!panics.swap(false, Ordering::SeqCst), "the test ends it");
+            if signals.load(Ordering::SeqCst) {
+                return Ok(());
+            }
+            os_signal(pid, kill)
+        });
+        // The next signal is the one of the supervisor.
+        set.on_respawned = Some(Box::new(move |_| armed.store(true, Ordering::SeqCst)));
+        let held = hold(&p, "demo").await;
+        deploy_ready(&p, &held, &deploy_spec("https://x/1", &v1, "none")).await;
+        let list = std::fs::File::create(dir.path().join("data/locks/_native-list.lock")).unwrap();
+        list.lock().unwrap();
+        drop(held);
+        let (mp, pid) = crash_into_one_that_hangs(&p).await;
+        until("the panic", || mp.done.is_cancelled()).await;
+        list.unlock().unwrap();
+        let early = p.lock_for_change("demo", "demo", 0).await.map(drop);
+        let alive = os_stats(pid as i32).2;
+        hangs.store(false, Ordering::SeqCst);
+        let late = p.lock_for_change("demo", "demo", 0).await;
+        let ended = !os_stats(pid as i32).2;
+        let _ = os_signal(pid, true);
+        assert!(alive, "the child was meant to hang");
+        let early = early.unwrap_err().to_string();
+        assert!(early.contains(STILL_ENDS), "{early}");
+        let held = late.expect("locked although nobody waits for the child");
+        assert!(ended, "the service was free before the child had ended");
+        p.start(&held, "demo").await.unwrap();
+        p.stop(&held, "demo", 1).await.unwrap();
+    }
+
+    // A start is dropped outside of any runtime, so nobody waits for its child.
+    #[cfg(unix)]
+    #[test]
+    fn a_child_without_a_supervisor_does_not_lock_the_service_for_ever() {
+        let runtime = || tokio::runtime::Runtime::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let v1 = earner("v1", "");
+        let (mut p, _) = provider(dir.path(), &[("https://x/1", v1.clone())]);
+        let set = Arc::get_mut(&mut p).unwrap();
+        let hangs = Arc::new(AtomicBool::new(false));
+        let signals = Arc::clone(&hangs);
+        set.set_signal_fn(move |pid, kill| {
+            if signals.load(Ordering::SeqCst) {
+                return Ok(());
+            }
+            os_signal(pid, kill)
+        });
+        let child = Arc::new(Mutex::new(0));
+        let seen = Arc::clone(&child);
+        set.set_identity_fn(move |pid| {
+            *seen.lock().unwrap() = pid;
+            os_identity(pid)
+        });
+        let first = runtime();
+        let held = first.block_on(async {
+            let held = hold(&p, "demo").await;
+            deploy_ready(&p, &held, &deploy_spec("https://x/1", &v1, "none")).await;
+            p.stop(&held, "demo", 1).await.unwrap();
+            held
+        });
+        let list = std::fs::File::create(dir.path().join("data/locks/_native-list.lock")).unwrap();
+        list.lock().unwrap();
+        *child.lock().unwrap() = 0;
+        hangs.store(true, Ordering::SeqCst);
+        let mut start = Box::pin(p.start(&held, "demo"));
+        first.block_on(async {
+            tokio::select! {
+                done = &mut start => panic!("the list was locked: {done:?}"),
+                () = until("a child", || *child.lock().unwrap() != 0) => {}
+            }
+        });
+        drop(start);
+        list.unlock().unwrap();
+        drop((held, first));
+        let pid = *child.lock().unwrap();
+        let alive = os_stats(pid).2;
+        hangs.store(false, Ordering::SeqCst);
+        runtime().block_on(async {
+            let late = p.lock_for_change("demo", "demo", 0).await;
+            let ended = !os_stats(pid).2;
+            let _ = os_signal(pid as u32, true);
+            assert!(alive, "the child was meant to hang");
+            let held = late.expect("locked although nobody waits for the child");
+            assert!(ended, "the service was free before the child had ended");
+            p.start(&held, "demo").await.unwrap();
+            p.stop(&held, "demo", 1).await.unwrap();
+        });
+    }
+
+    // The supervisor panics while it records a restart, and the child does not end. The second
+    // supervisor waits for that child, and until then nobody is told that it has ended.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+    async fn a_panic_during_a_restart_does_not_tell_that_its_child_has_ended() {
+        let dir = tempfile::tempdir().unwrap();
+        let v1 = earner("v1", "");
+        let (mut p, _) = provider(dir.path(), &[("https://x/1", v1.clone())]);
+        let set = Arc::get_mut(&mut p).unwrap();
+        set.set_signal_fn(|_, _| Ok(()));
+        let armed = Arc::new(AtomicBool::new(false));
+        let panics = Arc::clone(&armed);
+        set.set_identity_fn(move |pid| {
+            assert!(!panics.swap(false, Ordering::SeqCst), "the test ends it");
+            os_identity(pid)
+        });
+        let held = hold(&p, "demo").await;
+        deploy_ready(&p, &held, &deploy_spec("https://x/1", &v1, "none")).await;
+        armed.store(true, Ordering::SeqCst);
+        drop(held);
+        let (mp, pid) = crash_into_one_that_hangs(&p).await;
+        // Each supervisor has the provider. Only the second one has it now, and the child.
+        let second = || mp.inner.lock().unwrap().child.is_none() && Arc::strong_count(&p) == 2;
+        until("a second supervisor", || mp.done.is_cancelled() || second()).await;
+        let told = mp.done.is_cancelled();
+        os_signal(pid, true).unwrap();
+        until("the end", || mp.done.is_cancelled()).await;
+        assert!(!told, "it was called ended");
+        assert!(mp.pid().is_none() && !os_stats(pid as i32).2);
     }
 
     // Start and Restart run the earner under the limits it was deployed with.

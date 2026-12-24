@@ -465,12 +465,17 @@ fn parse_node_read(val: Option<&Value>) -> Option<NodeReadSpec> {
     })
 }
 
-fn parse_obligations(val: Option<&Value>) -> Vec<cashpilot_desktop_obligations::Rule> {
+/// A rule that cannot be read is a reminder the user never gets, so it is reported.
+fn parse_obligations(slug: &str, val: Option<&Value>) -> Vec<cashpilot_desktop_obligations::Rule> {
     let Some(arr) = val.and_then(|v| v.as_array()) else {
         return Vec::new();
     };
     arr.iter()
-        .filter_map(|item| serde_json::from_value(item.clone()).ok())
+        .filter_map(|item| {
+            serde_json::from_value(item.clone())
+                .inspect_err(|error| eprintln!("catalog: {slug}: obligation dropped: {error}"))
+                .ok()
+        })
         .collect()
 }
 
@@ -498,6 +503,12 @@ impl LiveEarningsCatalog {
         };
         if let Err(error) = &overlay {
             eprintln!("Desktop overlay disabled: {error}");
+        }
+        // The catalog already leaves out a reminder that it cannot accept. Say so.
+        for found in catalog.diagnostics() {
+            if found.reason.contains("obligation") {
+                eprintln!("catalog: {}: {}", found.path.display(), found.reason);
+            }
         }
 
         let mut metas = Vec::with_capacity(catalog.services().len());
@@ -570,7 +581,7 @@ impl LiveEarningsCatalog {
                 referral_account,
                 referral_account_fields,
                 rating: svc.rating().clone(),
-                obligations: parse_obligations(d.get("obligations")),
+                obligations: parse_obligations(&slug, d.get("obligations")),
             };
 
             let idx = metas.len();

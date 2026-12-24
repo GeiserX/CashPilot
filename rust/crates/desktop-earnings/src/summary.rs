@@ -2,6 +2,7 @@
 //! (periods and charts, `desktop-periods`) and E16 (pool holdings across
 //! address changes, `desktop-pools`) wired in.
 
+use crate::collect::Owner;
 use crate::{EarningsApp, fields, store};
 use cashpilot_earnings::{Day, Reading, Stream};
 use cashpilot_readings::PoolRow;
@@ -56,6 +57,10 @@ pub struct ServiceEarning {
     pub balance_display: f64,
     pub convertible: bool,
     pub error: String,
+    /// When `balance` was read, if it may be old: the service has no reader, or the login
+    /// does not show that the balance is of its account.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub as_of: String,
     pub cashout: CashoutProgress,
 }
 
@@ -121,34 +126,56 @@ fn window_start(today: Day) -> Option<Day> {
 impl EarningsApp {
     /// Return each platform's latest reading and update obsolete missing-key messages.
     /// For services without a reader, show the last successful balance if one exists.
+    /// A balance of another account than the one that is signed in is left out.
     pub fn latest_earnings(&self) -> Result<Vec<store::StoredEarnings>, String> {
         let locale = self.locale();
-        self.app.with_store(|s| {
-            let conn = s.connection();
-            let all = store::list_latest_earnings(conn);
-            let mut out = Vec::with_capacity(all.len());
-            for mut record in all {
-                if !record.error.is_empty() && !crate::legacy_messages::has_reader(&record.platform)
-                {
-                    if let Some(earlier) =
-                        store::latest_successful_earning(conn, &record.platform, None)
-                            .map_err(|e| e.to_string())?
-                    {
-                        out.push(earlier);
-                    }
-                    continue;
-                }
-                if !record.error.is_empty() {
-                    record.error = crate::legacy_messages::current_message(
-                        &record.platform,
-                        &record.error,
-                        &locale,
-                    );
-                }
+        let all = self
+            .app
+            .with_store(|s| store::list_latest_earnings(s.connection()))?;
+        let mut out = Vec::with_capacity(all.len());
+        for mut record in all {
+            let reader = crate::legacy_messages::has_reader(&record.platform);
+            if !record.error.is_empty() && reader {
+                record.error = crate::legacy_messages::current_message(
+                    &record.platform,
+                    &record.error,
+                    &locale,
+                );
                 out.push(record);
+                continue;
             }
-            Ok(out)
-        })?
+            let signed_in = self.signed_in(&record.platform);
+            if record.error.is_empty() && signed_in.owner(&record.account_id) != Owner::Other {
+                out.push(record);
+                continue;
+            }
+            if reader {
+                // The next read brings the balance of the new account.
+                continue;
+            }
+            // The last balance of this account, else the newest one if it does not belong to
+            // another account. Rows from before accounts were kept name none.
+            let earlier = self
+                .app
+                .with_store(|s| {
+                    let last = |account: Option<&str>| {
+                        store::latest_successful_earning(s.connection(), &record.platform, account)
+                    };
+                    if signed_in.named && !signed_in.id.is_empty() {
+                        let own = last(Some(&signed_in.id))?;
+                        if own.is_some() {
+                            return Ok(own);
+                        }
+                    }
+                    let newest = last(None)?;
+                    Ok(newest.filter(|r| signed_in.owner(&r.account_id) != Owner::Other))
+                })?
+                .map_err(|e: rusqlite::Error| e.to_string())?;
+            if let Some(earlier) = earlier {
+                out.push(earlier);
+            }
+        }
+        Ok(out)
     }
 
     /// E02: Go `GetEarningsSummary`.
@@ -190,7 +217,7 @@ impl EarningsApp {
         };
 
         // The daily closes and pool histories inside the window, read once.
-        let (closes, accounts, pool_rows) = self
+        let (mut closes, mut accounts, pool_rows) = self
             .app
             .with_store(|s| {
                 let closes = cashpilot_readings::load_desktop(s).unwrap_or_default();
@@ -218,15 +245,41 @@ impl EarningsApp {
         // Per-series day -> close, and the platforms with an account in window.
         type Series = (String, String);
         let mut per_plat: BTreeMap<Series, Vec<&Reading>> = BTreeMap::new();
-        let mut window_accounts: BTreeSet<String> = BTreeSet::new();
+        let window_accounts: BTreeSet<String> = closes
+            .iter()
+            .filter(|(s, r)| r.day >= cutoff && s.account_id().is_some_and(|a| !a.is_empty()))
+            .map(|(s, _)| s.platform().to_owned())
+            .collect();
+
+        // The nodes here hold the Mysterium balance, and each cloud account that reads them
+        // reads the same balance. So one account counts: the one that is signed in, or the
+        // one read on the last day when the login does not name it.
+        let myst = "mysterium";
+        let signed_in = self.signed_in(myst);
+        let counted = if signed_in.named {
+            signed_in.id
+        } else {
+            closes
+                .iter()
+                .rev()
+                .filter(|(s, _)| s.platform() == myst)
+                .find_map(|(s, _)| s.account_id().filter(|a| !a.is_empty()))
+                .unwrap_or_default()
+                .to_owned()
+        };
+        // A reading without an account is from before accounts were kept.
+        closes.retain(|(s, _)| {
+            s.platform() != myst
+                || matches!(s.account_id(), None | Some(""))
+                || s.account_id() == Some(&counted)
+        });
+        accounts.retain(|b| b.platform != myst || b.account_id == counted);
+
         for (stream, reading) in &closes {
             if reading.day < cutoff {
                 continue;
             }
             let account = stream.account_id().unwrap_or_default().to_owned();
-            if !account.is_empty() {
-                window_accounts.insert(stream.platform().to_owned());
-            }
             per_plat
                 .entry((stream.platform().to_owned(), account))
                 .or_default()
@@ -330,6 +383,12 @@ impl EarningsApp {
                 error: rec.error.clone(),
                 ..Default::default()
             };
+            // A balance that no reader can refresh, or that may be of an earlier login.
+            let current = crate::legacy_messages::has_reader(&rec.platform)
+                && self.signed_in(&rec.platform).owner(&rec.account_id) == Owner::Current;
+            if !current && rec.error.is_empty() {
+                se.as_of = rec.created_at.clone();
+            }
             let mut cash = crate::Cashout::default();
             if let Some(svc) = self.catalog.get(&rec.platform) {
                 se.name = svc.name;
@@ -348,7 +407,8 @@ impl EarningsApp {
                 method: cash.method.clone(),
                 dashboard_url: cash.dashboard_url.clone(),
                 notes: cash.notes.clone(),
-                comparable: rec.currency == cash.currency,
+                // An old balance does not say that a payout is ready today.
+                comparable: current && rec.currency == cash.currency,
                 ..Default::default()
             };
             if cp.comparable

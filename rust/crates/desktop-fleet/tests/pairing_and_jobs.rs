@@ -419,6 +419,14 @@ async fn f27_miners_parser_security_and_reader() {
     assert_eq!(snap.devices[0].hashrate_ghs, Some(500.0));
 }
 
+/// Saved credentials that do not change during the pass.
+fn saved(
+    creds: &BTreeMap<String, BTreeMap<String, String>>,
+) -> impl Fn(&Connection, &str) -> Option<BTreeMap<String, String>> + Send + Sync + use<> {
+    let creds = creds.clone();
+    move |_, slug| creds.get(slug).cloned()
+}
+
 struct FakeRegistrar {
     outcome: std::sync::Mutex<RegisterOutcome>,
 }
@@ -482,7 +490,7 @@ async fn f28_device_link_retry_backoff_and_give_up() {
     let linked = retry_device_links_once(
         &conn,
         &specs,
-        &creds,
+        &saved(&creds),
         &reg,
         t0 + DEVICE_LINK_FIRST_RETRY.as_secs() as i64,
         CancellationToken::new(),
@@ -494,10 +502,16 @@ async fn f28_device_link_retry_backoff_and_give_up() {
     // Failed also covers connection failures, rate limits and provider outages.
     *reg.outcome.lock().unwrap() = RegisterOutcome::Failed;
     let now = t0 + 18 * 60;
-    let linked =
-        retry_device_links_once(&conn, &specs, &creds, &reg, now, CancellationToken::new())
-            .await
-            .unwrap();
+    let linked = retry_device_links_once(
+        &conn,
+        &specs,
+        &saved(&creds),
+        &reg,
+        now,
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
     assert!(linked.is_empty());
     let rows = list_pending_device_links(&conn.lock().unwrap()).unwrap();
     assert_eq!(rows.len(), 1);
@@ -507,7 +521,7 @@ async fn f28_device_link_retry_backoff_and_give_up() {
     let _ = retry_device_links_once(
         &conn,
         &specs,
-        &creds,
+        &saved(&creds),
         &reg,
         t0 + DEVICE_LINK_GIVE_UP.as_secs() as i64,
         CancellationToken::new(),
@@ -1009,7 +1023,9 @@ async fn f28_the_retry_runs_on_its_own_loop() {
         );
         Box::pin(async move {
             let conn = std::sync::Mutex::new(Connection::open(db).unwrap());
-            let _ = retry_device_links_once(&conn, &specs, &creds, reg.as_ref(), now, cancel).await;
+            let _ =
+                retry_device_links_once(&conn, &specs, &saved(&creds), reg.as_ref(), now, cancel)
+                    .await;
         })
     });
     let retry = DeviceLinkRetry::start(&CancellationToken::new(), DEVICE_LINK_TICK, pass);
@@ -1079,7 +1095,7 @@ async fn f28_a_silent_provider_call_runs_out_after_20s() {
     let linked = retry_device_links_once(
         &conn,
         &specs,
-        &creds,
+        &saved(&creds),
         &SilentRegistrar,
         now,
         CancellationToken::new(),
@@ -1569,10 +1585,16 @@ async fn f28_a_provider_result_never_lands_on_a_reset_attempt() {
             reset_at: now,
             outcome,
         };
-        let linked =
-            retry_device_links_once(&conn, &specs, &creds, &reg, now, CancellationToken::new())
-                .await
-                .unwrap();
+        let linked = retry_device_links_once(
+            &conn,
+            &specs,
+            &saved(&creds),
+            &reg,
+            now,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
         assert!(linked.is_empty(), "{outcome:?}: the old attempt was linked");
         let rows = list_pending_device_links(&conn.lock().unwrap()).unwrap();
         assert_eq!(
@@ -1590,6 +1612,100 @@ async fn f28_a_provider_result_never_lands_on_a_reset_attempt() {
             )
             .unwrap();
         assert_eq!(events, 0, "{outcome:?}");
+    }
+}
+
+/// Saves a second API key while the provider call for the first one runs.
+struct RekeyingRegistrar {
+    key: Arc<std::sync::Mutex<Option<&'static str>>>,
+    next: Option<&'static str>,
+    outcome: RegisterOutcome,
+    asked: std::sync::Mutex<Vec<String>>,
+}
+
+impl DeviceLinkRegistrar for RekeyingRegistrar {
+    fn register_device<'a>(
+        &'a self,
+        _slug: &'a str,
+        creds: &'a BTreeMap<String, String>,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, RegisterOutcome> {
+        Box::pin(async move {
+            self.asked.lock().unwrap().push(creds["API_KEY"].clone());
+            *self.key.lock().unwrap() = self.next;
+            self.outcome
+        })
+    }
+    fn unlinked_devices(&self, _slug: &str) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+/// The device id stays when only the API key is replaced. An answer for the old key says
+/// nothing about the new account: the entry waits, and the next pass asks with the new key.
+#[tokio::test]
+async fn f28_a_provider_result_for_a_replaced_key_changes_nothing() {
+    for outcome in [RegisterOutcome::Added, RegisterOutcome::RetryLater] {
+        for next in [Some("second"), None] {
+            let (_dir, conn) = open_test_db();
+            conn.execute(
+                "INSERT INTO deployments(slug,container_id,name,image,status,runtime,created_at,updated_at) \
+                 VALUES('proxyrack','c1','pr','img','running','docker',datetime('now'),datetime('now'))",
+                [],
+            )
+            .unwrap();
+            let t0 = 1_700_000_000i64;
+            let row = new_pending_device_link("proxyrack", "dev-1", t0);
+            upsert_pending_device_link(&conn, &row).unwrap();
+            let specs = BTreeMap::from([(
+                "proxyrack".to_owned(),
+                DeviceLinkSpec {
+                    slug: "proxyrack".to_owned(),
+                    service_name: "ProxyRack".to_owned(),
+                    id_env: "UUID".to_owned(),
+                    url_template: String::new(),
+                    steps: String::new(),
+                },
+            )]);
+            let key = Arc::new(std::sync::Mutex::new(Some("first")));
+            let stored = Arc::clone(&key);
+            let creds = move |_: &Connection, _: &str| {
+                let key = (*stored.lock().unwrap())?;
+                Some(BTreeMap::from([
+                    ("UUID".to_owned(), "dev-1".to_owned()),
+                    ("API_KEY".to_owned(), key.to_owned()),
+                ]))
+            };
+            let conn = std::sync::Mutex::new(conn);
+            let reg = RekeyingRegistrar {
+                key,
+                next,
+                outcome,
+                asked: std::sync::Mutex::new(Vec::new()),
+            };
+            // Long past the last retry too: the new key gets its own chance.
+            let now = t0 + DEVICE_LINK_GIVE_UP.as_secs() as i64;
+            let pass = || {
+                retry_device_links_once(&conn, &specs, &creds, &reg, now, CancellationToken::new())
+            };
+            assert!(pass().await.unwrap().is_empty(), "{outcome:?} {next:?}");
+            let rows = list_pending_device_links(&conn.lock().unwrap()).unwrap();
+            assert_eq!(rows, vec![row], "{outcome:?} {next:?}");
+            let events: i64 = conn
+                .lock()
+                .unwrap()
+                .query_row("SELECT COUNT(*) FROM runtime_events", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(events, 0, "{outcome:?} {next:?}");
+
+            pass().await.unwrap();
+            let asked = reg.asked.lock().unwrap().clone();
+            let expected: Vec<_> = Some("first").into_iter().chain(next).collect();
+            assert_eq!(asked, expected);
+            let rows = list_pending_device_links(&conn.lock().unwrap()).unwrap();
+            let done = next.is_some() && outcome == RegisterOutcome::Added;
+            assert_eq!(rows.is_empty(), done, "{outcome:?} {next:?}");
+        }
     }
 }
 

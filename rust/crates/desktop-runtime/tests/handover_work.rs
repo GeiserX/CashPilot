@@ -181,6 +181,67 @@ fn twenty_tries_on_unchanged_data_keep_one_copy() {
     assert_eq!(picture(&first.path, &|_| false), published);
 }
 
+/// `owner` is also the name of our proof in the work folder.
+#[test]
+fn a_file_with_the_name_of_our_proof_is_copied_and_the_proof_stays() {
+    let tmp = old_folder();
+    let app = tmp.path().to_path_buf();
+    fs::write(app.join("owner"), "the user's").unwrap();
+    let left = tempfile::tempdir().unwrap();
+    let killed = left.path().join("app");
+    let (from, to) = (app.clone(), killed.clone());
+    set_hook(Some(Box::new(move |point| {
+        if point.starts_with("restored ") {
+            copy_tree(&from, &to);
+        }
+        Ok(())
+    })));
+    let made = make_copy(&app);
+    set_hook(None);
+    let made = made.unwrap();
+    assert_eq!(fs::read(made.path.join("owner")).unwrap(), b"the user's");
+    assert_eq!(work_folders(&app), Vec::<PathBuf>::new());
+    // After a kill at the test restore, the folder still proves that it is ours.
+    assert_eq!(work_folders(&killed).len(), 1);
+    assert_eq!(remove_abandoned(&killed).unwrap(), Vec::<PathBuf>::new());
+    assert_eq!(work_folders(&killed), Vec::<PathBuf>::new());
+    assert_eq!(fs::read(killed.join("owner")).unwrap(), b"the user's");
+}
+
+/// Only the staged files that our own writes name do not count.
+#[test]
+fn a_changed_file_of_the_user_that_ends_in_tmp_gets_a_new_copy() {
+    let tmp = old_folder();
+    let app = tmp.path();
+    for ours in [
+        ".config.json.7.1.tmp",
+        ".helper-version.7.1.tmp",
+        "data/.takeover.json.7.1.tmp",
+        "data/..client_id.7.1.tmp",
+        ".takeover-probe.tmp",
+        "data/.takeover-probe.tmp",
+    ] {
+        make_copy(app).unwrap();
+        fs::write(app.join(ours), "staged").unwrap();
+        assert!(!make_copy(app).unwrap().is_new, "{ours}");
+    }
+    for theirs in [
+        "native/.credential.tmp",
+        ".credential.tmp",
+        ".notes.7.1.tmp",
+        "native/.config.json.7.1.tmp",
+        ".config.json.old.1.tmp",
+        ".config.json.7.tmp",
+    ] {
+        for text in ["one", "two"] {
+            fs::write(app.join(theirs), text).unwrap();
+            let made = make_copy(app).unwrap();
+            assert!(made.is_new, "{theirs}: {text}");
+            assert_eq!(fs::read(made.path.join(theirs)).unwrap(), text.as_bytes());
+        }
+    }
+}
+
 #[test]
 fn changed_data_gets_the_next_number_and_old_copies_stay() {
     let tmp = old_folder();
@@ -525,7 +586,7 @@ fn a_copy_that_does_not_restore_is_not_published() {
         let run = app.join(".takeover.run");
         set_hook(Some(Box::new(move |point| {
             if let Some(name) = point.strip_prefix(at) {
-                let work = run.join(name);
+                let work = run.join(name).join("root");
                 let mut target = work.clone();
                 if at == "restore " {
                     let mut copies = fs::read_dir(work.join("backups")).unwrap();
