@@ -479,6 +479,10 @@ pub struct ContainerShape {
 
 /// Async, cancellable engine trait for Docker / Podman / native earner providers.
 pub trait ContainerRuntime: Send + Sync {
+    /// Whether this is a stand-in that does nothing. See `crate::not_ready`.
+    fn stand_in(&self) -> bool {
+        false
+    }
     /// Go `shapeReader.ContainerShapes` (`internal/services/container_drift.go:20-60`):
     /// how every managed container was created. A runtime that cannot say returns an
     /// error, which is the default.
@@ -597,18 +601,26 @@ pub trait ContainerRuntime: Send + Sync {
     ) -> BoxFuture<'_, Result<Box<dyn BoundContainerSession>, ContainerError>>;
 }
 
+/// The `reason` of a runtime that is a stand-in. Nobody looked at Docker, so this
+/// status is no news about it: no alert is made from it.
+pub const STAND_IN_REASON: &str = "not_implemented";
+
 /// Honest production stub wired in the GUI until B19b supplies the real Docker engine.
 /// Always reports `available: false` and `reason: "not_implemented"`.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct UnavailableContainerRuntime;
 
 impl ContainerRuntime for UnavailableContainerRuntime {
+    fn stand_in(&self) -> bool {
+        true
+    }
+
     fn status(&self, _cancel: CancellationToken) -> BoxFuture<'_, RuntimeStatus> {
         Box::pin(async {
             RuntimeStatus {
                 available: false,
                 native_available: false,
-                reason: "not_implemented".to_owned(),
+                reason: STAND_IN_REASON.to_owned(),
                 message: "Container runtime is not available in this build.".to_owned(),
                 ..RuntimeStatus::default()
             }

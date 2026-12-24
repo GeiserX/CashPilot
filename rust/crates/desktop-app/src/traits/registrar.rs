@@ -73,6 +73,10 @@ impl std::error::Error for RegistrarError {}
 
 /// Async, cancellable engine trait for user and system OS service registrations.
 pub trait ServiceRegistrar: Send + Sync {
+    /// Whether this is a stand-in that does nothing. See `crate::not_ready`.
+    fn stand_in(&self) -> bool {
+        false
+    }
     fn status<'a>(
         &'a self,
         def: &'a ServiceDefinition,
@@ -105,6 +109,10 @@ pub trait ServiceRegistrar: Send + Sync {
 pub struct UnavailableServiceRegistrar;
 
 impl ServiceRegistrar for UnavailableServiceRegistrar {
+    fn stand_in(&self) -> bool {
+        true
+    }
+
     fn status<'a>(
         &'a self,
         _def: &'a ServiceDefinition,

@@ -236,4 +236,8 @@ pub struct AppState {
     pub stalls_server: String,
     pub worker_targets: Vec<serde_json::Value>,
     pub release_notice: Option<serde_json::Value>,
+    /// The parts this build does not fill, by name (`crate::not_ready`). The screens
+    /// show "not available yet" there, never the empty value.
+    #[serde(default)]
+    pub not_ready: Vec<String>,
 }
