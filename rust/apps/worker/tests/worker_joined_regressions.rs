@@ -1043,3 +1043,58 @@ async fn restore_through_proxy_uses_container_network_and_no_restart_policy() {
     );
     srv.abort();
 }
+
+#[tokio::test]
+async fn shutdown_wakes_a_caller_that_joined_a_running_reconcile() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    fake.lock().unwrap().list_delay = Some(Duration::from_millis(300));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+
+    let first = tokio::spawn(loops::run_fence_reconcile_isolated(state.clone()));
+    let joined = tokio::spawn(loops::run_fence_reconcile_isolated(state.clone()));
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    while state.fence.reconcile_state.load(Ordering::Acquire) != lan_fence::RECONCILE_RUNNING_AGAIN
+    {
+        assert!(tokio::time::Instant::now() < deadline);
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    state.request_shutdown();
+    let covered = tokio::time::timeout(Duration::from_secs(5), joined)
+        .await
+        .expect("the joined caller must not wait for its 30 s limit")
+        .unwrap();
+    assert!(!covered, "no pass covered the joined caller");
+    first.await.unwrap();
+    srv.abort();
+}
+
+#[tokio::test]
+async fn proxied_background_work_ends_with_the_worker() {
+    use cashpilot_worker::proxy_tunnel::status;
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    fake.lock().unwrap().list_delay = Some(Duration::from_secs(3));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+
+    status::spawn_resume_proxied_work(state.clone());
+    status::replace_soon(state.clone());
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(
+        Arc::strong_count(&state) >= 3,
+        "both tasks must still wait for Docker"
+    );
+    state.request_shutdown();
+    state
+        .drain_background_rounds(tokio::time::Instant::now() + Duration::from_millis(50))
+        .await;
+    assert_eq!(Arc::strong_count(&state), 1, "a task outlived the shutdown");
+
+    // Nothing new starts once the worker stops.
+    status::spawn_resume_proxied_work(state.clone());
+    status::replace_soon(state.clone());
+    assert_eq!(Arc::strong_count(&state), 1);
+    srv.abort();
+}

@@ -1214,3 +1214,53 @@ async fn settings_change_on_second_deploy_updates_tunnel_in_place() {
     assert_eq!(status, StatusCode::OK, "body={body}");
     assert_eq!(body["tunnel_id"].as_str().unwrap(), first_tunnel);
 }
+
+#[tokio::test]
+async fn proxied_redeploy_keeps_the_used_mark_when_the_old_copy_stays() {
+    let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+    let host = spawn_fake_docker(docker.clone()).await;
+    let dir = TempDir::new().unwrap();
+    let (_state, router) = make_worker(&host, &dir).await;
+    let copy_id = || {
+        docker
+            .lock()
+            .unwrap()
+            .containers
+            .values()
+            .find(|c| c.name == "cashpilot-earnapp-p21")
+            .map_or_else(|| "none".to_owned(), |c| c.id.clone())
+    };
+    let deploy = || {
+        send_json(
+            &router,
+            Method::POST,
+            "/api/proxied/earnapp/21/deploy",
+            Some(json!({
+                "earner": {"image": "earnapp/earnapp:latest"},
+                "proxy": {"kind": "socks5", "host": "proxy.example.test", "port": 1080},
+                "expected_container": copy_id()
+            })),
+            Some("en"),
+        )
+    };
+    let marks =
+        || std::fs::read_to_string(dir.path().join(".recovered_asides")).unwrap_or_default();
+
+    let (status, body) = deploy().await;
+    assert_eq!(status, StatusCode::OK, "body={body}");
+    let first = copy_id();
+
+    // A removal that works leaves no mark behind.
+    let (status, body) = deploy().await;
+    assert_eq!(status, StatusCode::OK, "body={body}");
+    let second = copy_id();
+    assert_ne!(first, second);
+    assert!(!marks().contains(&first), "{}", marks());
+
+    // Docker refuses the removal: the old copy stays, and its mounts must stay blocked.
+    docker.lock().unwrap().fail_remove_contains = Some("-replaced".to_owned());
+    let (status, body) = deploy().await;
+    assert_eq!(status, StatusCode::OK, "body={body}");
+    assert!(docker.lock().unwrap().containers.contains_key(&second));
+    assert!(marks().contains(&second), "{}", marks());
+}
