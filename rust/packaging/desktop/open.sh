@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Open the application from its packed file and require it to live for 20 seconds with a
-# window of its own on the screen.
+# window of its own on the screen. On macOS the page in it is read too (macos/page.sh);
+# window.sh does that on Linux.
 #
 #   packaging/desktop/open.sh CashPilot-Desktop-darwin-ARCH.zip
 #   dbus-run-session -- xvfb-run -a packaging/desktop/open.sh CashPilot-Desktop-linux-ARCH.tar.gz
@@ -26,7 +27,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Print one line per window of process $1 that is at least 300 by 300 points.
+# Print one line per window of process $1 that is at least 300 by 300 points: its size, and
+# on macOS its number.
 windows_of() {
 	if [ "$(uname)" = Darwin ]; then
 		osascript -l JavaScript - "$1" <<-'JS'
@@ -36,9 +38,8 @@ windows_of() {
 				const all = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(17, 0)))
 				return all
 					.filter(w => w.kCGWindowOwnerPID === Number(pid) && w.kCGWindowLayer === 0)
-					.map(w => w.kCGWindowBounds)
-					.filter(b => b.Width >= 300 && b.Height >= 300)
-					.map(b => `window ${b.Width}x${b.Height}`)
+					.filter(({ kCGWindowBounds: b }) => b.Width >= 300 && b.Height >= 300)
+					.map(({ kCGWindowBounds: b, kCGWindowNumber: n }) => `window ${b.Width}x${b.Height} number ${n}`)
 					.join('\n')
 			}
 		JS
@@ -74,4 +75,10 @@ for ((second = 1; second <= 20; second++)); do
 done
 windows=$(windows_of "$app")
 [ -n "$windows" ] || { echo "::error::the application runs but shows no window" >&2; exit 1; }
+if [ "$(uname)" = Darwin ]; then
+	[[ "$windows" =~ ^window\ [0-9]+x[0-9]+\ number\ ([0-9]+)$ ]] || { echo "::error::more than one window: $windows" >&2; exit 1; }
+	screencapture -x -o -l "${BASH_REMATCH[1]}" "$scratch/window.png"
+	page=$(bash "$(dirname "$0")/macos/page.sh" "$scratch/window.png")
+	windows="$windows, $page"
+fi
 echo "$(basename "$archive"): open for 20 s, $windows"

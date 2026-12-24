@@ -99,10 +99,11 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: |
           timeout -k 5s 240s dbus-run-session -- xvfb-run -a -s "-screen 0 1200x800x24" bash packaging/desktop/window.sh target/debug/cashpilot-desktop
-      - name: Verify the macOS bundle and ZIP archive
+      - name: Verify the macOS bundle and ZIP archive, and open the packed application
         if: runner.os == 'macOS'
         run: |
-          python3 -IB packaging/desktop/macos/check.py target/debug/cashpilot-desktop
+          python3 -IB packaging/desktop/macos/check.py --out "$RUNNER_TEMP" target/debug/cashpilot-desktop
+          bash packaging/desktop/open.sh "$RUNNER_TEMP"/CashPilot-Desktop-darwin-*.zip
       - name: Verify the portable Windows executable without installing it
         if: runner.os == 'Windows'
         shell: pwsh

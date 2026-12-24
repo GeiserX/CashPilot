@@ -40,7 +40,7 @@ as artifacts of the run. Their version is `0.0.<run number>`.
 | --- | --- |
 | `cashpilot-env` | [start_program.sh](linux/start_program.sh): static for amd64 and arm64, and it starts in an empty root folder. |
 | Each system and processor | Release build and Desktop tests, then the package checks above with `--out`, which keeps the checked archive. |
-| Open | [open.sh](open.sh) and [open.ps1](windows/open.ps1): the packed application lives for 20 seconds with its own window. |
+| Open | [open.sh](open.sh) and [open.ps1](windows/open.ps1): the packed application lives for 20 seconds with its own window. On macOS and Windows the page in it is read too: a heading, a text that needs an answer of Rust, and the colour of the style sheet ([page.sh](macos/page.sh), [page.ps1](windows/page.ps1)). |
 | Windows setup | [nsis.ps1](windows/nsis.ps1) installs one fixed NSIS version, then the setup is built and checked. Each setup accepts only its own processor. |
 | Debian 12 and 13 | [debian.sh](linux/debian.sh): each Linux file opens with only the packages a user is told to install. |
 | All files | Exactly the eight Desktop files, one `SHA256SUMS`, and a dry run of the package manifests. |
