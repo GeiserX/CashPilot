@@ -9,7 +9,7 @@
 
 new - frontend/.gitignore
 same ac84bd2ecb3e55e4d632586f7c2466e38cf7db576d2b04eb30d38f10bc260539 frontend/index.html
-same ef3daaa051120b4033222af2112eaa78498d5bf968164e2b8447c652454430bd frontend/package-lock.json
+edited ef3daaa051120b4033222af2112eaa78498d5bf968164e2b8447c652454430bd frontend/package-lock.json
 edited 48b13472c9c58e95a9b180d4577a34cb7d9c46bd8a8ea3914abf6d30a85508e1 frontend/package.json
 same 23b0a9d0c6d3f140a0b77e483c5cfa6bba574325ef5cb189ed9f2fec4884533f frontend/public/fonts/OFL-IBM-Plex-Mono.txt
 same d0283623ef57e722fd0eb688a8041589670c608ab780cd3612d06ba6f153d3fd frontend/public/fonts/OFL-IBM-Plex-Sans.txt
