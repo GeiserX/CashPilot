@@ -211,7 +211,8 @@ pub fn save_service_detail(
     Ok(())
 }
 
-/// Return the latest successful earnings row for this platform, if any.
+/// Return the latest successful earnings row for this platform, if any. `account` limits
+/// it to one account id.
 pub fn latest_successful_earning(
     conn: &Connection,
     platform: &str,
@@ -249,6 +250,30 @@ pub fn account_key(master: &MasterKey) -> [u8; 32] {
     mac.finalize().into_bytes().into()
 }
 
+fn account_lookup(master: &MasterKey, platform: &str, selector: &str) -> Vec<u8> {
+    let key = account_key(master);
+    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&key).expect("HMAC key");
+    mac.update(platform.as_bytes());
+    mac.update(&[0]);
+    mac.update(selector.as_bytes());
+    mac.finalize().into_bytes().to_vec()
+}
+
+/// The id of a provider account that was read here before.
+pub fn known_account_id(
+    conn: &Connection,
+    master: &MasterKey,
+    platform: &str,
+    selector: &str,
+) -> rusqlite::Result<Option<String>> {
+    conn.query_row(
+        "SELECT account_id FROM earnings_accounts WHERE platform=?1 AND lookup=?2",
+        params![platform, account_lookup(master, platform, selector)],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
 /// Go `Store.accountID` (`store.go:709-725`): the installation-local UUID of
 /// one provider account, minted on first sight.
 pub fn account_id(
@@ -257,22 +282,10 @@ pub fn account_id(
     platform: &str,
     selector: &str,
 ) -> rusqlite::Result<String> {
-    let key = account_key(master);
-    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&key).expect("HMAC key");
-    mac.update(platform.as_bytes());
-    mac.update(&[0]);
-    mac.update(selector.as_bytes());
-    let lookup = mac.finalize().into_bytes().to_vec();
-    if let Some(id) = tx
-        .query_row(
-            "SELECT account_id FROM earnings_accounts WHERE platform=?1 AND lookup=?2",
-            params![platform, lookup],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()?
-    {
+    if let Some(id) = known_account_id(tx, master, platform, selector)? {
         return Ok(id);
     }
+    let lookup = account_lookup(master, platform, selector);
     let id = uuid::Uuid::new_v4().to_string();
     tx.execute(
         "INSERT INTO earnings_accounts(platform, lookup, account_id) VALUES(?1,?2,?3)",

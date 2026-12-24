@@ -9,6 +9,7 @@ pub use purge::{PURGE_BUDGET, PurgeError, PurgeHandle, WriteGate, WritePermit};
 #[cfg(any(test, feature = "test-hooks"))]
 pub use purge::{PurgeAfterDeleteHook, PurgeNowFn};
 
+use rusqlite::config::DbConfig;
 use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction, TransactionBehavior};
 use schema::Layout;
 use std::fmt;
@@ -93,6 +94,26 @@ fn retry_busy<T>(budget: Duration, mut attempt: impl FnMut() -> Result<T>) -> Re
     }
 }
 
+/// Why a database is opened.
+#[derive(Clone, Copy)]
+enum Purpose<'a> {
+    /// To use it. What the schema needs is added first.
+    Use,
+    /// To use it, unless old data must be upgraded first.
+    UseCurrent,
+    /// To upgrade it for a takeover. Holds how long a wait may still take.
+    TakeOver(&'a dyn Fn() -> Duration),
+}
+
+impl Purpose<'_> {
+    fn wait(self) -> Duration {
+        match self {
+            Self::TakeOver(left) => left().min(RETRY_BUDGET),
+            _ => RETRY_BUDGET,
+        }
+    }
+}
+
 /// One connection per handle, shared by neither a pool nor a background task.
 pub struct Store {
     /// Before `db`: fields are dropped in this order, and a purge must end first.
@@ -137,7 +158,7 @@ impl Store {
         Self::open_dir_with_hook(
             data_dir.as_ref(),
             Layout::Accounts,
-            false,
+            Purpose::Use,
             |_| Ok(()),
             |_| Ok(()),
             before_commit,
@@ -151,7 +172,7 @@ impl Store {
         Self::open_dir_with_hook(
             data_dir.as_ref(),
             Layout::Accounts,
-            true,
+            Purpose::UseCurrent,
             |_| Ok(()),
             |_| Ok(()),
             |_| Ok(()),
@@ -160,33 +181,41 @@ impl Store {
 
     /// Upgrade a database for a takeover, and close it.
     ///
-    /// - `after_open` runs once on the new connection, before anything is written: no WAL
-    ///   switch and no schema step.
+    /// The journal mode stays as it is, and a WAL is not moved into the main file before the
+    /// upgrade is saved: when `before_change` refuses, the files are as they were. The next
+    /// normal open switches to WAL.
+    ///
+    /// - `wait` says how long another program may still be waited for. It is asked at the
+    ///   start of each wait, and no wait is longer than [`Store::write`] has.
+    /// - `after_open` runs once on the new connection, before anything is written.
     /// - `before_change` runs inside the writer transaction, before its first change.
     ///   Nobody else can commit from there on, so what it reads is what is upgraded.
     /// - `before_commit` runs inside the same transaction, after the last change.
     ///
     /// The two transaction hooks run again on every busy retry. An error from any hook
-    /// rolls back and is returned.
+    /// rolls back and is returned. Every error means that nothing was upgraded.
     pub fn migrate_accounts(
         data_dir: impl AsRef<Path>,
+        wait: &dyn Fn() -> Duration,
         after_open: impl FnOnce(&Connection) -> Result<()>,
         before_change: impl FnMut(&Transaction<'_>) -> Result<()>,
         before_commit: impl FnMut(&Transaction<'_>) -> Result<()>,
     ) -> Result<()> {
-        Self::open_dir_with_hook(
+        let store = Self::open_dir_with_hook(
             data_dir.as_ref(),
             Layout::Accounts,
-            false,
+            Purpose::TakeOver(wait),
             after_open,
             before_change,
             before_commit,
-        )?
-        .close()
+        )?;
+        // An error here would say that nothing was changed, but the upgrade is saved.
+        let _ = store.close();
+        Ok(())
     }
 
     /// What a writable open would do to the database behind `conn`, without changing it.
-    /// The database must have passed one of the `validate_accounts_readonly` checks.
+    /// The database must have passed [`Store::validate_accounts_readonly`].
     pub fn accounts_schema_work(conn: &Connection) -> Result<SchemaWork> {
         let expected = schema::Reference::new(Layout::Accounts)?;
         if !conn.is_autocommit() {
@@ -194,30 +223,6 @@ impl Store {
         }
         let read = conn.unchecked_transaction()?;
         expected.work(&read)
-    }
-
-    /// Open or upgrade a Desktop database with the account schema installed, like
-    /// [`Store::open_with_accounts_before_commit`], and run `after_open` on the
-    /// connection right after SQLite opens (or creates) the file, before anything is
-    /// written to it: no pragma that changes the file, no WAL switch, no schema step.
-    /// An error from `after_open` closes the connection and is returned.
-    pub fn open_with_accounts_checked<O, F>(
-        data_dir: impl AsRef<Path>,
-        after_open: O,
-        before_commit: F,
-    ) -> Result<Self>
-    where
-        O: FnOnce(&Connection) -> Result<()>,
-        F: FnMut(&Transaction<'_>) -> Result<()>,
-    {
-        Self::open_dir_with_hook(
-            data_dir.as_ref(),
-            Layout::Accounts,
-            false,
-            after_open,
-            |_| Ok(()),
-            before_commit,
-        )
     }
 
     /// Validate that an already-opened read-only SQLite connection has a compatible
@@ -228,36 +233,26 @@ impl Store {
         expected.validate(conn)
     }
 
-    /// For an already-migrated install (the takeover `Done` path): like
-    /// `validate_accounts_readonly`, but every Desktop table must exist, and a known
-    /// table may also carry plain columns appended by `ALTER TABLE ... ADD COLUMN`.
-    /// Any other change to a table's definition, unknown objects, and non-zero
-    /// `application_id`/`user_version` are refused.
-    pub fn validate_accounts_readonly_allowing_additive_columns(conn: &Connection) -> Result<()> {
-        let expected = schema::Reference::new(Layout::Accounts)?;
-        if !conn.is_autocommit() {
-            return expected.validate_allowing_additive_columns(conn);
-        }
-        // Every schema read in one read snapshot, so a concurrent change cannot split them.
-        let read = conn.unchecked_transaction()?;
-        let checked = expected.validate_allowing_additive_columns(&read);
-        drop(read);
-        checked
-    }
-
     /// Whether this handle opened with the account schema installed.
     pub fn has_accounts(&self) -> bool {
         matches!(self.layout, Layout::Accounts)
     }
 
     fn open_dir(data_dir: &Path, layout: Layout) -> Result<Self> {
-        Self::open_dir_with_hook(data_dir, layout, false, |_| Ok(()), |_| Ok(()), |_| Ok(()))
+        Self::open_dir_with_hook(
+            data_dir,
+            layout,
+            Purpose::Use,
+            |_| Ok(()),
+            |_| Ok(()),
+            |_| Ok(()),
+        )
     }
 
     fn open_dir_with_hook(
         data_dir: &Path,
         layout: Layout,
-        only_current: bool,
+        purpose: Purpose<'_>,
         after_open: impl FnOnce(&Connection) -> Result<()>,
         before_change: impl FnMut(&Transaction<'_>) -> Result<()>,
         before_commit: impl FnMut(&Transaction<'_>) -> Result<()>,
@@ -274,7 +269,7 @@ impl Store {
             &data_dir.join(DATABASE_NAME),
             layout,
             schema::SEED_REMOVALS,
-            only_current,
+            purpose,
             after_open,
             before_change,
             before_commit,
@@ -286,7 +281,7 @@ impl Store {
             path,
             layout,
             seed,
-            false,
+            Purpose::Use,
             |_| Ok(()),
             |_| Ok(()),
             |_| Ok(()),
@@ -297,7 +292,7 @@ impl Store {
         path: &Path,
         layout: Layout,
         seed: &str,
-        only_current: bool,
+        purpose: Purpose<'_>,
         after_open: impl FnOnce(&Connection) -> Result<()>,
         mut before_change: impl FnMut(&Transaction<'_>) -> Result<()>,
         mut before_commit: impl FnMut(&Transaction<'_>) -> Result<()>,
@@ -306,22 +301,35 @@ impl Store {
             | OpenFlags::SQLITE_OPEN_CREATE
             | OpenFlags::SQLITE_OPEN_NO_MUTEX;
         let mut db = Connection::open_with_flags(path, flags)?;
+        let taking_over = matches!(purpose, Purpose::TakeOver(_));
+        let mut wal = path.as_os_str().to_owned();
+        wal.push("-wal");
+        if taking_over && std::fs::symlink_metadata(wal).is_ok_and(|meta| meta.len() > 0) {
+            // Closing the last connection would move the WAL into the main file, also after a
+            // refusal.
+            db.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
+        }
         after_open(&db)?;
         db.busy_timeout(BUSY_TIMEOUT)?;
         db.pragma_update(None, "foreign_keys", true)?;
         let expected = schema::Reference::new(layout)?;
         let refuse_upgrade = |conn: &Connection| match expected.work(conn)? {
-            SchemaWork::Pending(why) if only_current => Err(Error::UpgradeNeeded(why)),
+            SchemaWork::Pending(why) if matches!(purpose, Purpose::UseCurrent) => {
+                Err(Error::UpgradeNeeded(why))
+            }
             _ => Ok(()),
         };
 
         // WAL is persistent and cannot be enabled inside the migration. Check
         // compatibility before changing it, then recheck under the writer lock.
-        retry_busy(RETRY_BUDGET, || {
+        retry_busy(purpose.wait(), || {
             let read = db.transaction()?;
             expected.validate(&read)?;
             refuse_upgrade(&read)?;
             read.commit()?;
+            if taking_over {
+                return Ok(());
+            }
             let mode: String = db.query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0))?;
             if !mode.eq_ignore_ascii_case("wal") {
                 return Err(Error::Unsupported("WAL unavailable".into()));
@@ -340,13 +348,19 @@ impl Store {
             #[cfg(any(test, feature = "test-hooks"))]
             write_retry_budget: None,
         };
-        store.write(|tx| {
+        store.write_within(purpose.wait(), |tx| {
             expected.validate(tx)?;
             refuse_upgrade(tx)?;
             before_change(tx)?;
             layout.upgrade(tx, seed)?;
             before_commit(tx)
         })?;
+        if taking_over {
+            // The upgrade is saved, so this must not look like a failure of it.
+            let _ = store
+                .db
+                .set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false);
+        }
         Ok(store)
     }
 
@@ -362,7 +376,7 @@ impl Store {
 
     /// Acquire the writer lock before reading mutable state. A busy error can
     /// replay the whole transaction, so keep external side effects out of `op`.
-    pub fn write<T>(&mut self, mut op: impl FnMut(&Transaction<'_>) -> Result<T>) -> Result<T> {
+    pub fn write<T>(&mut self, op: impl FnMut(&Transaction<'_>) -> Result<T>) -> Result<T> {
         let budget = {
             #[cfg(any(test, feature = "test-hooks"))]
             {
@@ -375,6 +389,15 @@ impl Store {
                 RETRY_BUDGET
             }
         };
+        self.write_within(budget, op)
+    }
+
+    /// [`Store::write`] that waits for another writer no longer than `budget`.
+    fn write_within<T>(
+        &mut self,
+        budget: Duration,
+        mut op: impl FnMut(&Transaction<'_>) -> Result<T>,
+    ) -> Result<T> {
         self.purge_gate.wait();
         let mut deadline = Instant::now() + budget;
         loop {

@@ -1112,10 +1112,7 @@ fn run_ps(args: &[&str]) -> Result<std::process::Output, String> {
 #[allow(unsafe_code)]
 fn macos_list_user_pids() -> Result<Vec<(u32, Option<String>)>, String> {
     let uid = unsafe { libc::getuid() };
-    let out = std::process::Command::new("ps")
-        .args(["-u", &uid.to_string(), "-o", "pid="])
-        .output()
-        .map_err(|e| format!("failed to enumerate user processes: {e}"))?;
+    let out = run_ps(&["-u", &uid.to_string(), "-o", "pid="])?;
     if !out.status.success() {
         return Err(format!(
             "ps -u failed: {}",
@@ -1367,7 +1364,7 @@ fn linux_program_name(comm: Option<&[u8]>, cmdline: Option<&[u8]>) -> Option<Str
     (!program.is_empty()).then(|| program.to_owned())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", all(test, unix)))]
 fn linux_name_of(proc_dir: &std::path::Path) -> Option<String> {
     linux_program_name(
         std::fs::read(proc_dir.join("comm")).ok().as_deref(),
@@ -1629,7 +1626,7 @@ fn linux_probe_pid(proc_root: &std::path::Path, pid: i32, ending: &mut bool) -> 
             // A process that ends loses its program before its state says so.
             *ending = e.kind() == std::io::ErrorKind::NotFound && linux_is_ending(&proc_dir);
             return LiveProcessProbe::Unreadable {
-                exe_hint: None,
+                exe_hint: linux_name_of(&proc_dir),
                 create_time_ms: Some(create_time_ms),
                 reason: format!("readlink /proc/{pid}/exe failed: {e}"),
             };

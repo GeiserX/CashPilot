@@ -256,7 +256,93 @@ pub fn account_selector(slug: &str, creds: &BTreeMap<String, String>) -> String 
     }
 }
 
+/// The value that names the account in a login: the payout address of a pool, else the
+/// email. Empty when the login holds only a key, a token or a list of nodes: another key
+/// can belong to the same account.
+fn account_name(slug: &str, creds: &BTreeMap<String, String>) -> String {
+    let is_email = |key: &str| key.to_ascii_lowercase().ends_with("email");
+    let (hash, pool) = fields::pool_address_hash(slug, Some(creds));
+    if pool {
+        return hash;
+    }
+    let known = account_fields(slug);
+    if known.iter().any(|key| is_email(key)) {
+        return fields::first_credential(creds, known);
+    }
+    // An email that the reader does not use, such as the contact email of a Storj node, does
+    // not name the account.
+    if crate::legacy_messages::has_reader(slug) {
+        return String::new();
+    }
+    // A service that has no reader now. Its account was its email.
+    let emails: Vec<&str> = creds
+        .keys()
+        .map(String::as_str)
+        .filter(|key| is_email(key))
+        .collect();
+    fields::first_credential(creds, &emails)
+}
+
+/// Whose balance a saved reading is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Owner {
+    Current,
+    /// Certainly another account than the one that is signed in.
+    Other,
+    Unknown,
+}
+
+/// The account of the saved login of one service.
+#[derive(Debug, Default)]
+pub(crate) struct SignedIn {
+    /// Whether the login names its account. If not, a new id proves nothing.
+    pub named: bool,
+    /// Its id, empty when it was never read or when the login says nothing.
+    pub id: String,
+}
+
+impl SignedIn {
+    pub fn owner(&self, account_id: &str) -> Owner {
+        if account_id.is_empty() {
+            Owner::Unknown
+        } else if self.id == account_id {
+            Owner::Current
+        } else if self.named {
+            Owner::Other
+        } else {
+            Owner::Unknown
+        }
+    }
+}
+
 impl EarningsApp {
+    /// The account that is signed in to `slug` now. A login that cannot be read says nothing.
+    pub(crate) fn signed_in(&self, slug: &str) -> SignedIn {
+        let Ok(creds) = self.app.get_credentials(slug) else {
+            return SignedIn::default();
+        };
+        let name = account_name(slug, &creds);
+        let named = !name.is_empty();
+        let selector = if named {
+            name
+        } else {
+            account_selector(slug, &creds)
+        };
+        let id = self
+            .app
+            .with_store_and_key(|s, key| {
+                store::known_account_id(s.connection(), key, slug, &selector)
+            })
+            .and_then(|id| id.map_err(|e| e.to_string()));
+        match id {
+            Ok(id) => SignedIn {
+                named,
+                id: id.unwrap_or_default(),
+            },
+            Err(_) => SignedIn::default(),
+        }
+    }
+
     /// Where `earnings:changed` goes.
     pub fn set_events(&self, events: Arc<dyn EarningsEvents>) {
         if let Ok(mut e) = self.sched.events.lock() {

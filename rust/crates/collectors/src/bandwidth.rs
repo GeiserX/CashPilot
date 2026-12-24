@@ -33,7 +33,7 @@ pub fn parse(slug: &str, input: &Input) -> Output {
         return Output::error(ErrorKind::Shape);
     };
     let amount = match (slug, raw) {
-        ("proxyrack", Value::String(s)) => number(&Value::String(s.replace('$', ""))),
+        ("proxyrack", _) => proxyrack_amount(raw),
         ("repocket", _) => number(raw).map(|cents| cents / 100.0),
         _ => number(raw),
     };
@@ -45,6 +45,15 @@ pub fn parse(slug: &str, input: &Input) -> Output {
         output.unlinked_devices = unlinked_devices(input);
     }
     output
+}
+
+/// The ProxyRack balance, a number or a text such as `"$1.50"`. The login check uses the
+/// same rule as the reader.
+pub fn proxyrack_amount(raw: &Value) -> Option<f64> {
+    match raw {
+        Value::String(s) => number(&Value::String(s.replace('$', ""))),
+        _ => number(raw),
+    }
 }
 
 fn get_with_refresh<'a>(input: &'a Input, path: &str) -> &'a Response {
