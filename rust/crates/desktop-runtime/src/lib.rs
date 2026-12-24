@@ -9,11 +9,14 @@
 pub mod client_id;
 pub mod config;
 pub mod crypto;
+pub mod fault;
 pub mod final_backup;
 pub mod fleet_times;
+pub mod handover;
 pub mod helper;
 pub mod hub_metrics;
 pub mod keychain;
+pub mod lock_wait;
 pub mod native_registry;
 pub mod paths;
 pub mod process_probe;

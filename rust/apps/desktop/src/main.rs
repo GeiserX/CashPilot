@@ -141,7 +141,6 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
         eprintln!("background helper: {err}");
     }
     let exe = current_exe_string();
-    let procs = OsProcessTable::new();
     let registrar = OsHelperRegistrar::new(&app_dir);
     let clock = SystemClock;
 
@@ -149,6 +148,8 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
         || {
             run_daemon_attempt(
                 || {
+                    // A new one for each try, with new time for second looks.
+                    let procs = OsProcessTable::new();
                     let own_start_time_ms = procs.current_start_time_ms()?;
                     let ctx = TakeoverContext::new(
                         CallerRole::Daemon,
