@@ -231,6 +231,11 @@ Runs only when `release.yml` calls it (`workflow_call`) or by hand (`workflow_di
 
 **Required GitHub Secrets:** `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`
 
+### `rust.yml` and `rust-desktop.yml`: side CI on `rust/ci-**`
+
+- `rust/ci-<lane>-<sha7>` checks one lane, on Linux only.
+- `rust/ci-train-<name>-<sha7>` checks the combined tip, on Linux, macOS and Windows. When it passes and the PR has the same commit with `main` merged in, the PR skips the repeat run. No other prefix counts for that.
+
 ## Deployment Notes
 
 ### Performance Learnings

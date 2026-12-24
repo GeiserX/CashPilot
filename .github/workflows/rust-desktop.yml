@@ -6,6 +6,7 @@ on:
       - "rust/**"
       - ".github/workflows/rust-desktop.yml"
   push:
+    # Lanes run on Linux only, trains on every system: see rust.yml.
     branches: ["rust/ci-**"]
 
 concurrency:
@@ -24,7 +25,44 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
+  # The same rule as `dedup` in rust.yml, for the runs of this workflow.
+  dedup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      skip: ${{ steps.find.outputs.skip }}
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          skip=false
+          if [ "$EVENT" = pull_request ]; then
+            status=$(gh api "repos/$REPO/compare/$BASE...$HEAD" --jq .status 2>/dev/null || true)
+            if [ "$status" = ahead ] || [ "$status" = identical ]; then
+              passed=$(gh api "repos/$REPO/actions/workflows/rust-desktop.yml/runs?head_sha=$HEAD&event=push&status=success&per_page=100" \
+                --jq '[.workflow_runs[] | select(.head_sha == env.HEAD and (.head_branch | startswith("rust/ci-train-")) and .conclusion == "success")] | length' 2>/dev/null || true)
+              if [ "${passed:-0}" -gt 0 ] 2>/dev/null; then
+                skip=true
+              fi
+            fi
+            echo "base..head status: ${status:-unknown}; passed rust/ci-train-* push runs: ${passed:-0}"
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+
   frontend:
+    needs: dedup
+    if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -47,12 +85,15 @@ jobs:
 
   native:
     needs: frontend
+    # Without this, a failed dedup would skip these builds although frontend passed.
+    if: ${{ !cancelled() && needs.frontend.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
         # The release files for Linux are built on 22.04. Its text recognition is too old
         # for the window test, which runs on ubuntu-latest.
         os: [ubuntu-latest, ubuntu-22.04, ubuntu-22.04-arm, windows-latest, windows-11-arm, macos-latest]
+        exclude: ${{ fromJSON(startsWith(github.ref, 'refs/heads/rust/ci-') && !startsWith(github.ref, 'refs/heads/rust/ci-train-') && '[{"os":"macos-latest"},{"os":"windows-latest"},{"os":"windows-11-arm"}]' || '[]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -146,6 +187,8 @@ jobs:
           ./packaging/desktop/windows/installer_check.ps1 -Installer $setup -Arch $arch -WrongInstaller $wrong
 
   windows-task-proof:
+    needs: dedup
+    if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' && (!startsWith(github.ref, 'refs/heads/rust/ci-') || startsWith(github.ref, 'refs/heads/rust/ci-train-')) }}
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
