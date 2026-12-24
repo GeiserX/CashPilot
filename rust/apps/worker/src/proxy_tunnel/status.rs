@@ -96,11 +96,14 @@ async fn status_with_inventory_inner(
     match res {
         Ok((rows, listed, down_tunnels)) => {
             for (tunnel_c, pid, ename, clone_id) in down_tunnels {
+                if state.is_shutting_down() {
+                    break;
+                }
                 if let Some(ref arc) = bg_state {
                     let st = arc.clone();
-                    tokio::spawn(async move {
+                    state.track_background_round(tokio::spawn(async move {
                         start_down_tunnel(&st, &tunnel_c, pid, &ename, clone_id.as_deref()).await;
-                    });
+                    }));
                 } else {
                     start_down_tunnel(state, &tunnel_c, pid, &ename, clone_id.as_deref()).await;
                 }
@@ -1178,12 +1181,16 @@ pub async fn replace_restarting(
 
 /// Spawn `replace_restarting_tunnels` in the background if not already running (`_replace_soon`).
 pub fn replace_soon(state: Arc<WorkerState>) {
+    if state.is_shutting_down() {
+        return;
+    }
     let lock = state.proxied.replacing.clone();
     if let Ok(guard) = lock.try_lock_owned() {
-        tokio::spawn(async move {
+        let st = state.clone();
+        state.track_background_round(tokio::spawn(async move {
             let _g = guard;
-            replace_restarting_tunnels(&state).await;
-        });
+            replace_restarting_tunnels(&st).await;
+        }));
     }
 }
 
@@ -1377,10 +1384,14 @@ pub async fn replace_restarting_tunnels(state: &WorkerState) {
 
 /// Resume interrupted proxied work on worker start and when Docker comes up (`worker_api.py:1385-1404`).
 pub fn spawn_resume_proxied_work(state: Arc<WorkerState>) {
-    tokio::spawn(async move {
-        let _ = recovery::recover_moves(&state, Some(0.0), None, None).await;
-        let min_age = state.proxied.started_at.elapsed().as_secs_f64();
-        let _ = super::ops::sweep_test_tunnels(&state, min_age).await;
-        replace_restarting_tunnels(&state).await;
-    });
+    if state.is_shutting_down() {
+        return;
+    }
+    let st = state.clone();
+    state.track_background_round(tokio::spawn(async move {
+        let _ = recovery::recover_moves(&st, Some(0.0), None, None).await;
+        let min_age = st.proxied.started_at.elapsed().as_secs_f64();
+        let _ = super::ops::sweep_test_tunnels(&st, min_age).await;
+        replace_restarting_tunnels(&st).await;
+    }));
 }

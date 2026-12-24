@@ -588,3 +588,31 @@ async fn loop_handles_shutdown_waits_for_in_flight_detached_round() {
         finished.load(Ordering::SeqCst)
     );
 }
+
+#[tokio::test]
+async fn proxied_start_answers_before_the_dashboard_gives_up() {
+    let docker = spawn_fake_docker(Arc::new(Mutex::new(FakeDockerState::default()))).await;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut ws = WorkerState::new(default_auth(), docker);
+    ws.data_dir = tmp.path().to_path_buf();
+    ws.start_wait = Duration::from_millis(50);
+    let state = Arc::new(ws);
+    let _deploy = guards::route_lock(&state, "honeygain").lock_owned().await;
+    let err = tokio::time::timeout(
+        Duration::from_secs(5),
+        cashpilot_worker::proxy_tunnel::ops::start(
+            &state,
+            "honeygain",
+            3,
+            None,
+            None,
+            None,
+            None,
+            false,
+        ),
+    )
+    .await
+    .expect("a proxied start must not wait without a limit")
+    .expect_err("a busy service must refuse the start");
+    assert!(err.message().contains("not restarted"), "{err:?}");
+}

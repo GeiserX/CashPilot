@@ -492,12 +492,17 @@ async fn refresh_egress_ip(state: &WorkerState) {
     }
 }
 
-struct ReconcileStateGuard<'a>(&'a std::sync::atomic::AtomicU8);
+/// Ends a reconcile round that stopped early (shutdown, abort) and wakes the callers that joined it.
+struct ReconcileStateGuard<'a>(&'a crate::lan_fence::FenceRuntime);
 
 impl Drop for ReconcileStateGuard<'_> {
     fn drop(&mut self) {
         self.0
+            .reconcile_state
             .store(crate::lan_fence::RECONCILE_IDLE, Ordering::Release);
+        self.0
+            .reconcile_done
+            .send_modify(|g| *g = g.wrapping_add(1));
     }
 }
 
@@ -529,7 +534,8 @@ pub async fn run_fence_reconcile_isolated(state: Arc<WorkerState>) -> bool {
                             == crate::lan_fence::RECONCILE_IDLE)
             });
             return match tokio::time::timeout(Duration::from_secs(30), wait).await {
-                Ok(Ok(_)) => true,
+                // A round that ended early for shutdown did not cover this caller.
+                Ok(Ok(_)) => !state.is_shutting_down(),
                 _ => {
                     let _ = writeln!(
                         std::io::stderr(),
@@ -545,7 +551,7 @@ pub async fn run_fence_reconcile_isolated(state: Arc<WorkerState>) -> bool {
     // Detached task: a 30s wait timeout stops waiting without aborting helper cleanup,
     // while LoopHandles::shutdown tracks and drains it within the shutdown bound.
     let round_handle = tokio::spawn(async move {
-        let state_guard = ReconcileStateGuard(&state_for_round.fence.reconcile_state);
+        let state_guard = ReconcileStateGuard(&state_for_round.fence);
         let mut done_tx = Some(done_tx);
         loop {
             let state_inner = state_for_round.clone();

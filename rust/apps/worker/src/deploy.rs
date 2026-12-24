@@ -2938,7 +2938,15 @@ pub(crate) type ProxiedFuture =
     std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), DeployError>> + Send>>;
 pub(crate) type OnCreatedFn = Box<dyn FnOnce(&str) -> Result<(), DeployError> + Send>;
 pub(crate) type StartCreatedFn = Box<dyn FnOnce(Value) -> ProxiedFuture + Send>;
-pub(crate) type RetireReplacedFn = Box<dyn FnOnce(Value, Value) -> ProxiedFuture + Send>;
+/// Removes the replaced copy. `Ok(false)` means it is still there and stays marked as used.
+pub(crate) type RetireReplacedFn = Box<
+    dyn FnOnce(
+            Value,
+            Value,
+        ) -> std::pin::Pin<
+            Box<dyn std::future::Future<Output = Result<bool, DeployError>> + Send>,
+        > + Send,
+>;
 
 /// Callbacks and overrides supplied by `proxy_tunnel::ops::deploy` when sending a proxied
 /// copy through `deploy_raw`.
@@ -3819,8 +3827,14 @@ async fn deploy_raw_inner(
         // or failed removal never lets a later fresh deploy reuse this container's mounts.
         let mark_res = mark_aside_recovered(&state.data_dir, aside_id);
         if let Some(retire_cb) = retire_replaced_cb {
-            retire_cb(aside_c.clone(), started_container.clone()).await?;
-            let _ = unmark_aside_recovered(&state.data_dir, aside_id);
+            if retire_cb(aside_c.clone(), started_container.clone()).await? {
+                let _ = unmark_aside_recovered(&state.data_dir, aside_id);
+            } else if let Err(mark_err) = mark_res {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "ERROR: Could not remove {name}{REPLACED_SUFFIX} or persist {RECOVERED_ASIDES_FILE} ({mark_err}); holding {aside_id} blocked in memory"
+                );
+            }
         } else {
             match remove_container_for_slug(state, aside_c, slug).await {
                 Ok(()) => {

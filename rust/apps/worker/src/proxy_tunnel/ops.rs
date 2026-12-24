@@ -872,7 +872,15 @@ async fn deploy_inner(
                 )
                 .await
                 {
-                    Ok(_) => Ok(()),
+                    // `remove_original` also answers `true` when Docker refused the removal, so
+                    // only a missing container counts as removed.
+                    Ok(_) => Ok(matches!(
+                        retire_state
+                            .docker
+                            .inspect_container(id_of(&original))
+                            .await,
+                        Err(DockerError::NotFound(_))
+                    )),
                     Err(super::move_engine::FinishMoveError::Proxy(ProxyError::Docker(err))) => {
                         let _ = writeln!(
                             std::io::stderr(),
@@ -880,7 +888,7 @@ async fn deploy_inner(
                             name_of(&original),
                             redact::redact(&err.to_string(), &[])
                         );
-                        Ok(())
+                        Ok(false)
                     }
                     Err(other) => Err(proxy_err_to_deploy_err(other.into_proxy_error())),
                 }
@@ -1646,7 +1654,12 @@ pub async fn start(
     unless_tripped: bool,
 ) -> Result<Value, ProxyError> {
     let rlock = route_lock(state, slug);
-    let _rguard = rlock.lock().await;
+    let Ok(_rguard) = tokio::time::timeout(state.start_wait, rlock.lock()).await else {
+        return Err(ProxyError::tunnel(t(
+            "err.orchestrator.restart_waits_for_deploy",
+            json!({"slug": slug}),
+        )));
+    };
     let plock = state.proxied.proxy_lock(proxy_id);
     let _pguard = plock.lock().await;
 
