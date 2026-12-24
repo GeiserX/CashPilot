@@ -1057,7 +1057,7 @@ async fn heartbeat_loop_survives_errors_confirms_enrolment_at_once_and_stops_cle
         },
     );
     let confirm_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    while confirm_calls.load(Ordering::SeqCst) < 2 {
+    while confirm_calls.load(Ordering::SeqCst) < 2 || state2.is_key_pending() {
         assert!(
             tokio::time::Instant::now() < confirm_deadline,
             "confirming heartbeat waited for the 60s interval instead of firing at once"
@@ -4387,6 +4387,24 @@ async fn external_digest_pinned_container_with_missing_image_keeps_row_and_liste
     assert_eq!(containers[0]["slug"], json!("iproyal"));
     assert_eq!(containers[0]["deployed_by"], json!("external"));
     assert_eq!(containers[0]["image"], json!(digest_ref));
+
+    docker_handle.abort();
+}
+
+#[tokio::test]
+async fn unreadable_restore_unfinished_omits_field_from_heartbeat() {
+    let (docker_addr, docker_handle) = spawn_mock_docker(vec![], json!({})).await;
+    let dir = tempfile::tempdir().unwrap();
+    // Directory at .restore_unfinished makes guards::restore_marks return Err.
+    std::fs::create_dir(dir.path().join(".restore_unfinished")).unwrap();
+    let state = make_worker_state(dir.path(), docker_addr, "", None, None);
+
+    let payload = heartbeat::build_heartbeat_payload(&state, vec![], true, true, None, None).await;
+    assert!(
+        payload["system_info"].get("restore_unfinished").is_none(),
+        "unreadable .restore_unfinished must omit restore_unfinished instead of sending []: {}",
+        payload["system_info"]
+    );
 
     docker_handle.abort();
 }

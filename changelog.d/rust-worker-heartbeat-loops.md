@@ -1,3 +1,0 @@
-- The Rust worker sends periodic heartbeats with full container status, stats, layers/gVisor facts, and identity digests; enrols and persists its per-worker key atomically with mode 0600; handles key cutover and 401 self-healing; holds direct earners on proxied-only hosts; retries failed Docker boot starts; and runs its wait-for-Docker and shutdown loops cleanly.
-- The Rust worker deploys services: it pulls the image with a time limit, keeps data mounts, sets the old container aside and brings it back when the new one does not start.
-- The Rust worker applies and checks the home network protection (nftables or iptables), refuses to start a protected service without it, and answers the isolation check.

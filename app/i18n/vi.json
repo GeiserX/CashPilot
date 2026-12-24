@@ -12912,7 +12912,7 @@
     "source": "d83142d49060"
   },
   "reason.held.start_failed": {
-    "text": "bộ bảo vệ hàng rào không thể khởi động ({error})",
+    "text": "bộ bảo vệ hàng rào không thể khởi động container ({error})",
     "source": "5855d4338dd4"
   },
   "reason.held.stop_failed": {

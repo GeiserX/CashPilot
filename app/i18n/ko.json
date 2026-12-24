@@ -12912,7 +12912,7 @@
     "source": "d83142d49060"
   },
   "reason.held.start_failed": {
-    "text": "펜스 가드가 시작하지 못했습니다 ({error})",
+    "text": "펜스 가드가 컨테이너를 시작하지 못했습니다 ({error})",
     "source": "5855d4338dd4"
   },
   "reason.held.stop_failed": {

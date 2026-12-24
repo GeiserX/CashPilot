@@ -52,6 +52,9 @@ pub struct HealthTracker {
     /// A container listing failed (`orchestrator._docker_listing_failed`): only a listing of
     /// the same or wider scope that works ends the outage, never a ping or narrower listing.
     pub docker_listing_failed: Option<ListingOutageScope>,
+    /// Since when the fence guard cannot read at least one gated node. A ping or a listing says
+    /// nothing about that node, so only a guard pass that read every node ends it.
+    pub guard_unread_since: Option<Instant>,
     pub ui_connected: bool,
     pub last_heartbeat: String,
     pub last_heartbeat_ok: Instant,
@@ -65,6 +68,7 @@ impl Default for HealthTracker {
         Self {
             docker_unreachable_since: None,
             docker_listing_failed: None,
+            guard_unread_since: None,
             ui_connected: false,
             last_heartbeat: "never".to_owned(),
             last_heartbeat_ok: Instant::now(),
@@ -280,8 +284,14 @@ pub struct WorkerState {
     shutdown_tx: tokio::sync::watch::Sender<bool>,
     next_cleanup_id: AtomicU64,
     cleanup_tasks: Mutex<HashMap<u64, CleanupTaskEntry>>,
+    /// Detached background loop rounds (fence reconcile, guard, direct-earner hold, failed starts)
+    /// tracked so shutdown drains or aborts them within its bound instead of leaking tasks.
+    in_flight_rounds: Mutex<Vec<tokio::task::JoinHandle<()>>>,
     /// Upper bound for waiting on tracked cleanup tasks during shutdown.
     pub cleanup_drain_timeout: Duration,
+    /// How long a start waits for the route lock. The dashboards give a start 30 s, so the
+    /// answer must come before that.
+    pub start_wait: Duration,
     /// Optional fixed Unix epoch nanoseconds for deterministic time-boundary tests.
     pub clock_override_ns: Option<i128>,
     /// Shared background image pulls keyed by image ref (`orchestrator._PULLS`).
@@ -473,7 +483,9 @@ impl WorkerState {
             shutdown_tx: tokio::sync::watch::channel(false).0,
             next_cleanup_id: AtomicU64::new(1),
             cleanup_tasks: Mutex::new(HashMap::new()),
+            in_flight_rounds: Mutex::new(Vec::new()),
             cleanup_drain_timeout: Duration::from_secs(120),
+            start_wait: Duration::from_secs(20),
             clock_override_ns: None,
             image_pulls: Mutex::new(HashMap::new()),
             earner_secrets_mode: crate::secret_env::MODE_ENV_VALUE.to_owned(),
@@ -564,6 +576,46 @@ impl WorkerState {
 
     pub fn request_shutdown(&self) {
         let _ = self.shutdown_tx.send_replace(true);
+    }
+
+    /// Track a detached background loop round so `LoopHandles::shutdown` can drain or abort it.
+    pub fn track_background_round(&self, handle: tokio::task::JoinHandle<()>) {
+        let mut rounds = self
+            .in_flight_rounds
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        rounds.retain(|h| !h.is_finished());
+        rounds.push(handle);
+    }
+
+    /// Abort any tracked detached loop rounds without waiting (used on `LoopHandles::drop`).
+    pub fn abort_background_rounds(&self) {
+        let rounds = std::mem::take(
+            &mut *self
+                .in_flight_rounds
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()),
+        );
+        for handle in rounds {
+            handle.abort();
+        }
+    }
+
+    /// Wait for tracked detached loop rounds until `deadline`, aborting any that do not finish.
+    pub async fn drain_background_rounds(&self, deadline: tokio::time::Instant) {
+        let mut rounds = std::mem::take(
+            &mut *self
+                .in_flight_rounds
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()),
+        );
+        for handle in &mut rounds {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() || tokio::time::timeout(remaining, &mut *handle).await.is_err() {
+                handle.abort();
+                let _ = handle.await;
+            }
+        }
     }
 
     /// Log immediately on SIGTERM/shutdown every container that is currently paused or has a
@@ -783,7 +835,11 @@ impl WorkerState {
                 error: tracker.last_error,
             }
         };
-        let docker = match tracker.docker_unreachable_since {
+        let outage_since = [tracker.docker_unreachable_since, tracker.guard_unread_since]
+            .into_iter()
+            .flatten()
+            .min();
+        let docker = match outage_since {
             Some(since) => HealthDocker::Unreachable {
                 outage_ms: since.elapsed().as_millis() as u64,
                 proxied: self.docker_proxied,

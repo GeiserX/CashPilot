@@ -83,6 +83,50 @@ esac
 exit 0
 "#;
 
+const FAKE_IPT_RESTORE: &str = r#"#!/bin/sh
+set -e
+d="$FAKE_NFT_DIR/ipt"; mkdir -p "$d"
+stage="$d/stage.$$"; mkdir -p "$stage"
+trap 'rm -rf "$stage"' EXIT
+committed=0
+while IFS= read -r line; do
+  case "$line" in
+    ""|\#*) ;;
+    \*mangle|\*nat) ;;
+    :*)
+      chain=$(printf '%s\n' "$line" | sed 's/^:\([^ ]*\).*/\1/')
+      if [ -f "$d/chain-$chain" ] && [ ! -f "$stage/chain-$chain" ]; then
+        cp "$d/chain-$chain" "$stage/chain-$chain"
+      elif [ ! -f "$stage/chain-$chain" ]; then
+        : > "$stage/chain-$chain"
+      fi
+      ;;
+    "-F "*)
+      chain=$(printf '%s\n' "$line" | sed 's/^-F //')
+      : > "$stage/chain-$chain"
+      ;;
+    "-A "*)
+      chain=$(printf '%s\n' "$line" | awk '{print $2}')
+      name=$(printf '%s\n' "$line" | sed -n 's/.*--comment \([^ ]*\).*/\1/p')
+      target=$(printf '%s\n' "$line" | sed -n 's/.*-j \([^ ]*\).*/\1/p')
+      echo "       0        0 $target  0 -- * * 0.0.0.0/0 0.0.0.0/0 /* $name */" >> "$stage/chain-$chain"
+      ;;
+    COMMIT)
+      for f in "$stage"/chain-*; do
+        [ -f "$f" ] && mv "$f" "$d/$(basename "$f")"
+      done
+      committed=1
+      ;;
+    *)
+      echo "bad restore line: $line" >&2
+      exit 2
+      ;;
+  esac
+done
+[ "$committed" -eq 1 ] || exit 2
+exit 0
+"#;
+
 const ROUTE_FIXTURE: &str = "\
 Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT
 eth0\t00000000\t0171A8C0\t0003\t0\t0\t0\t00000000\t0\t0\t0
@@ -97,6 +141,8 @@ fn setup_fake_tools(dir: &Path) -> std::path::PathBuf {
         ("nft", FAKE_NFT),
         ("iptables-legacy", FAKE_IPT),
         ("ip6tables-legacy", FAKE_IPT),
+        ("iptables-legacy-restore", FAKE_IPT_RESTORE),
+        ("ip6tables-legacy-restore", FAKE_IPT_RESTORE),
     ] {
         let path = bin_dir.join(name);
         std::fs::write(&path, body).unwrap();
@@ -1430,13 +1476,20 @@ async fn gated_spec_checks_mysterium_multi_address_webui_ports_and_udp_range() {
         "missing UDP port in range must be refused"
     );
 
-    // Missing UI port binding -> refused.
+    // Restore 50001/udp so the missing-UI-port check isolates UI-port validation.
+    c["HostConfig"]["PortBindings"]
+        .as_object_mut()
+        .unwrap()
+        .insert("50001/udp".into(), json!([{ "HostPort": "50001" }]));
     c["HostConfig"]["PortBindings"]
         .as_object_mut()
         .unwrap()
         .remove("4449/tcp");
-    assert!(
-        lan_fence::gated_spec_problem(&state, &c, Some("on")).is_some(),
-        "missing UI port must be refused"
+    let no_ui = lan_fence::gated_spec_problem_reason(&state, &c, Some("on"))
+        .expect("missing UI port must be refused");
+    assert_eq!(
+        no_ui.wire.as_ref().and_then(|w| w.get("code")),
+        Some(&json!("reason.spec.no_ui_port")),
+        "missing UI port must report reason.spec.no_ui_port, got {no_ui:?}"
     );
 }

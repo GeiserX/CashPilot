@@ -1852,22 +1852,33 @@ async fn aside_taken(
 
 const RECOVERED_ASIDES_FILE: &str = ".recovered_asides";
 
-static RECOVERED_ASIDES_LOCK: LazyLock<std::sync::Mutex<()>> =
-    LazyLock::new(|| std::sync::Mutex::new(()));
+// Serializes `.recovered_asides` I/O and holds any consumed aside IDs whose journal
+// write failed so a later fresh deploy in this worker process still refuses to reuse them.
+static RECOVERED_ASIDES_LOCK: LazyLock<
+    std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, BTreeSet<String>>>,
+> = LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
 static RECOVERED_ASIDES_TMP_SEQ: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(0);
 
-fn aside_already_recovered(data_dir: &Path, id: &str) -> bool {
+fn aside_already_recovered(data_dir: &Path, id: &str) -> std::io::Result<bool> {
     if id.is_empty() {
-        return false;
+        return Ok(false);
     }
-    let _guard = RECOVERED_ASIDES_LOCK
+    let guard = RECOVERED_ASIDES_LOCK
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    let Ok(raw) = std::fs::read_to_string(data_dir.join(RECOVERED_ASIDES_FILE)) else {
-        return false;
+    if guard
+        .get(data_dir)
+        .is_some_and(|pending| pending.contains(id))
+    {
+        return Ok(true);
+    }
+    let raw = match std::fs::read_to_string(data_dir.join(RECOVERED_ASIDES_FILE)) {
+        Ok(raw) => raw,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(err) => return Err(err),
     };
-    raw.lines().any(|line| line.trim() == id)
+    Ok(raw.lines().any(|line| line.trim() == id))
 }
 
 fn write_recovered_asides_atomic(data_dir: &Path, ids: &BTreeSet<String>) -> std::io::Result<()> {
@@ -1894,11 +1905,11 @@ fn write_recovered_asides_atomic(data_dir: &Path, ids: &BTreeSet<String>) -> std
     res
 }
 
-fn update_recovered_asides(data_dir: &Path, id: &str, add: bool) {
+fn update_recovered_asides(data_dir: &Path, id: &str, add: bool) -> std::io::Result<()> {
     if id.is_empty() {
-        return;
+        return Ok(());
     }
-    let _guard = RECOVERED_ASIDES_LOCK
+    let mut pending_map = RECOVERED_ASIDES_LOCK
         .lock()
         .unwrap_or_else(|e| e.into_inner());
     let path = data_dir.join(RECOVERED_ASIDES_FILE);
@@ -1915,32 +1926,59 @@ fn update_recovered_asides(data_dir: &Path, id: &str, add: bool) {
                 std::io::stderr(),
                 "WARNING: Could not read {RECOVERED_ASIDES_FILE} for {id}: {err}"
             );
+            if add {
+                pending_map
+                    .entry(data_dir.to_path_buf())
+                    .or_default()
+                    .insert(id.to_owned());
+            } else if let Some(pending) = pending_map.get_mut(data_dir) {
+                pending.remove(id);
+            }
             // Writing a new list now would drop the marks of the other containers.
-            return;
+            return Err(err);
         }
     };
+    let had_pending = pending_map.get(data_dir).is_some_and(|p| !p.is_empty());
+    if let Some(pending) = pending_map.get(data_dir) {
+        ids.extend(pending.iter().cloned());
+    }
     let changed = if add {
-        ids.insert(id.to_owned())
+        ids.insert(id.to_owned()) || had_pending
     } else {
-        ids.remove(id)
+        let removed_file = ids.remove(id);
+        let removed_pending = pending_map.get_mut(data_dir).is_some_and(|p| p.remove(id));
+        removed_file || removed_pending || had_pending
     };
     if !changed {
-        return;
+        return Ok(());
     }
-    if let Err(err) = write_recovered_asides_atomic(data_dir, &ids) {
-        let _ = writeln!(
-            std::io::stderr(),
-            "WARNING: Could not update {RECOVERED_ASIDES_FILE} for {id}: {err}"
-        );
+    match write_recovered_asides_atomic(data_dir, &ids) {
+        Ok(()) => {
+            pending_map.remove(data_dir);
+            Ok(())
+        }
+        Err(err) => {
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: Could not update {RECOVERED_ASIDES_FILE} for {id}: {err}"
+            );
+            if add {
+                pending_map
+                    .entry(data_dir.to_path_buf())
+                    .or_default()
+                    .insert(id.to_owned());
+            }
+            Err(err)
+        }
     }
 }
 
-pub fn mark_aside_recovered(data_dir: &Path, id: &str) {
-    update_recovered_asides(data_dir, id, true);
+pub fn mark_aside_recovered(data_dir: &Path, id: &str) -> std::io::Result<()> {
+    update_recovered_asides(data_dir, id, true)
 }
 
-pub fn unmark_aside_recovered(data_dir: &Path, id: &str) {
-    update_recovered_asides(data_dir, id, false);
+pub fn unmark_aside_recovered(data_dir: &Path, id: &str) -> std::io::Result<()> {
+    update_recovered_asides(data_dir, id, false)
 }
 
 async fn remove_container_for_slug(
@@ -3419,7 +3457,23 @@ async fn deploy_raw_inner(
                                 ),
                             });
                         }
-                        if !aside_already_recovered(&state.data_dir, guards::id_of(&aside_c)) {
+                        let already_recovered = aside_already_recovered(
+                            &state.data_dir,
+                            guards::id_of(&aside_c),
+                        )
+                        .map_err(|err| DeployError::Runtime {
+                            status: StatusCode::CONFLICT,
+                            message: t(
+                                "err.orchestrator.not_deployed_running_container_not",
+                                json!({
+                                    "slug": slug,
+                                    "problem": format!(
+                                        "{aside_name} could not be checked against {RECOVERED_ASIDES_FILE} ({err}), so its mounts were not recovered. Fix {RECOVERED_ASIDES_FILE} or remove {aside_name}, then deploy again."
+                                    ),
+                                }),
+                            ),
+                        })?;
+                        if !already_recovered {
                             let keep_targets: BTreeSet<String> =
                                 guards::catalog_volumes(state, slug)
                                     .into_iter()
@@ -3763,18 +3817,27 @@ async fn deploy_raw_inner(
         let aside_id = guards::id_of(aside_c);
         // Mark before removal on both normal-replace and recovery paths so a kill
         // or failed removal never lets a later fresh deploy reuse this container's mounts.
-        mark_aside_recovered(&state.data_dir, aside_id);
+        let mark_res = mark_aside_recovered(&state.data_dir, aside_id);
         if let Some(retire_cb) = retire_replaced_cb {
             retire_cb(aside_c.clone(), started_container.clone()).await?;
-            unmark_aside_recovered(&state.data_dir, aside_id);
+            let _ = unmark_aside_recovered(&state.data_dir, aside_id);
         } else {
             match remove_container_for_slug(state, aside_c, slug).await {
-                Ok(()) => unmark_aside_recovered(&state.data_dir, aside_id),
+                Ok(()) => {
+                    let _ = unmark_aside_recovered(&state.data_dir, aside_id);
+                }
                 Err(exc) => {
-                    let _ = writeln!(
-                        std::io::stderr(),
-                        "WARNING: Could not remove {name}{REPLACED_SUFFIX} after its replacement started: {exc}"
-                    );
+                    if let Err(mark_err) = mark_res {
+                        let _ = writeln!(
+                            std::io::stderr(),
+                            "ERROR: Could not remove {name}{REPLACED_SUFFIX} ({exc}) or persist {RECOVERED_ASIDES_FILE} ({mark_err}); holding {aside_id} blocked in memory"
+                        );
+                    } else {
+                        let _ = writeln!(
+                            std::io::stderr(),
+                            "WARNING: Could not remove {name}{REPLACED_SUFFIX} after its replacement started: {exc}"
+                        );
+                    }
                 }
             }
         }

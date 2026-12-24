@@ -12912,7 +12912,7 @@
     "source": "d83142d49060"
   },
   "reason.held.start_failed": {
-    "text": "ตัวป้องกันไม่สามารถเริ่มทำงานได้ ({error})",
+    "text": "ตัวป้องกันไม่สามารถเริ่มคอนเทนเนอร์ได้ ({error})",
     "source": "5855d4338dd4"
   },
   "reason.held.stop_failed": {
