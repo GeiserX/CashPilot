@@ -704,6 +704,8 @@ async fn purge_does_not_block_with_store_reads_or_current_thread_runtime() {
 #[tokio::test]
 async fn post_cycle_uses_configured_retention_days() {
     let dir = TempDir::new().unwrap();
+    // Settings without an identity are the folder of an earlier version, which is copied first.
+    cashpilot_desktop_runtime::client_id::ClientIdentity::load_or_init(dir.path(), None).unwrap();
     std::fs::write(dir.path().join("config.json"), r#"{"retentionDays": 3650}"#).unwrap();
     let h = started(dir.path(), vec![], NOW_MS, &[], &[]);
     assert_eq!(h.earnings.retention_days(), 3650);

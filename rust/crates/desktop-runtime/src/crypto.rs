@@ -435,15 +435,6 @@ fn read_native_state_no_follow(app_dir: &Path) -> std::io::Result<Option<String>
     }
 }
 
-/// Load `<appDir>/native/state.json`, treating missing OR corrupt JSON as an empty
-/// registry (matching Go's `NativeProcessProvider.readRegistry()`).
-pub fn load_native_registry_or_empty(app_dir: &Path) -> NativeRegistry {
-    load_native_registry(app_dir)
-        .ok()
-        .flatten()
-        .unwrap_or_default()
-}
-
 /// Returns true if `<appDir>/native/state.json` contains any non-empty `envEnc` ciphertext.
 /// Uses the strict `load_native_registry` so a corrupt or unreadable `state.json` refuses
 /// instead of counting as "no ciphertext" (Addendum #2: "can't tell -> refuse").

@@ -67,6 +67,15 @@ impl Command {
 // arguments are returned to the caller.
 const UNSUPPORTED: &[&str] = &["vm-inspect", "vm-setup", "vm-remove", "disposable"];
 
+/// The commands of the Windows Secure VM. No other switch reaches it.
+pub const VM_COMMANDS: &[&str] = &[
+    "vm-setup",
+    "vm-remove",
+    "vm-inspect",
+    "vm-guard",
+    "vm-earner-password",
+];
+
 /// The flags Go's `cashpilot-desktop` FlagSet defines (Go main.go:51-73). Any
 /// other flag is a Go `parseErr`, which `--vm-earner-password` turns into its
 /// usage refusal (Go main.go:85-87, vm_setup.go:287-291).
@@ -330,7 +339,12 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
         {
             return Ok(Command::VmEarnerPassword { bad_args: true });
         }
-        return Err(err);
+        // It is still a command of the Secure VM, and all of them get one answer.
+        return Err(match unsupported_hit {
+            _ if vm_guard.is_some() => "vm-guard",
+            Some(mode) if VM_COMMANDS.contains(&mode) => mode,
+            _ => err,
+        });
     }
 
     if let Some(mode) = unsupported_hit
