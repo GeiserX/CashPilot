@@ -2074,6 +2074,7 @@
   "main.dashboard.title": "แดชบอร์ด",
   "main.dashboard.refresh": "รีเฟรช",
   "main.dashboard.refreshed": "รีเฟรชแดชบอร์ดแล้ว",
+  "main.dashboard.refreshedStored": "แสดงหน้านี้อีกครั้งจากค่าที่บันทึกไว้ ไม่ได้อ่านยอดคงเหลือใหม่",
   "main.dashboard.earningsLabel": "รายได้",
   "main.dashboard.balance": "ยอดคงเหลือ",
   "main.dashboard.today": "วันนี้",

@@ -2074,6 +2074,7 @@
   "main.dashboard.title": "仪表板",
   "main.dashboard.refresh": "刷新",
   "main.dashboard.refreshed": "仪表板已刷新。",
+  "main.dashboard.refreshedStored": "页面已用保存的数值重新显示。没有读取新的余额。",
   "main.dashboard.earningsLabel": "收益",
   "main.dashboard.balance": "余额",
   "main.dashboard.today": "今天",

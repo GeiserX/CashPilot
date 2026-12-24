@@ -176,15 +176,18 @@ export async function openPage(scenario, argument, { size, frame, script, html, 
   }
   const profile = mkdtempSync(join(tmpdir(), "cashpilot-page-"));
   try {
-    const { stdout } = await promisify(execFile)(process.env.CHROME_BIN, [
+    const { stdout, stderr } = await promisify(execFile)(process.env.CHROME_BIN, [
       "--headless", "--disable-background-networking", "--no-first-run", "--hide-scrollbars", `--user-data-dir=${profile}`,
       ...(size ? [`--window-size=${size}`] : []), "--virtual-time-budget=120000", "--dump-dom", base + address,
     ], { encoding: "utf8", timeout: 120_000, maxBuffer: 16_000_000 });
-    const read = (name) => (stdout.match(new RegExp(`<pre id="${name}">(.*?)</pre>`, "s"))?.[1] ?? "no page")
+    const read = (name) => (stdout.match(new RegExp(`<pre id="${name}">(.*?)</pre>`, "s"))?.[1] ?? "")
       .replace(/&(amp|lt|gt|nbsp);/g, (_, entity) => ({ amp: "&", lt: "<", gt: ">", nbsp: "\u00a0" })[entity]);
+    // Seen on a busy computer: the browser ends well and gives back another document.
+    const start = (output) => output.trim().slice(0, 600) || "(empty)";
+    own.ok(stdout.includes('<pre id="violations">'), `the browser gave back a document without the page\nstdout: ${start(stdout)}\nstderr: ${start(stderr)}`);
     // A page that breaks the policy was opened as well: some checks want just that.
     const mine = oneCase.getStore();
-    if (mine && read("violations") !== "no page") mine.pages++;
+    if (mine) mine.pages++;
     own.equal(read("violations"), "", "the page loads and keeps to the window's policy");
     const text = read("result");
     own.ok(text, "the page left no result");

@@ -134,6 +134,16 @@ await checkPages("not ready DOM, a part", parts, async (_, [names, options]) => 
   assert.deepEqual({ text, toasts, error, role }, { text: TEXT, toasts: 0, error: undefined, role: "status" });
 });
 
+// Refresh says whether it asked for new values or only read the stored ones again.
+const refreshes = {
+  "only stored values": [["RefreshDeployments"], "The page was drawn again from the stored values. No new balance was read."],
+  "new values": [[], "Dashboard refreshed."],
+};
+await checkPages("not ready DOM, Refresh", refreshes, async (_, [names, said]) => {
+  const { text, error } = await run({ clicks: ["#refresh"], place: "#toast-stack small", fixed: { RefreshDeployments: [] } }, names);
+  assert.deepEqual({ text, error }, { text: said, error: undefined });
+});
+
 // Without the plan nobody can say what a removal keeps, so there is no question to answer.
 const remove = { clicks: ['[data-row-action="remove"][data-slug="honeygain"]'], place: "#service-output:not(:empty)" };
 const removals = { "the plan": "PlanServiceRemoval", "the command line": "ContainerCLI" };
@@ -191,6 +201,7 @@ const page = { GetFleetState: "fleet", GetActivity: "activity", GetSettingsState
 const part = { ExportIncomeCSV: "dashboard", ListCustomServices: "catalog", PreviewImport: "import", GetUsage: "dashboard", SecureVMStatus: "security", ListPayouts: "wizard", PreflightService: "wizard", GetModeState: "settings", GetImageUpdates: "settings", UnfinishedRestores: "settings" };
 const step = { PreflightService: "import", ContainerCLI: "fleet" };
 assert.deepEqual(places.sort(), [
+  ...Object.values(refreshes).flatMap(([names]) => names).map((name) => `dashboard.ts lacks ${name}`),
   "dashboard.ts lacks StartAsLead", // the first run: stand_in_dom_check.mjs
   // A button that is off: offered_dom_check.mjs finds these itself.
   "dashboard.ts lacks GetLogs", "settings.ts lacks RevokeSessionRisk",

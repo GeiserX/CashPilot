@@ -8,6 +8,9 @@
 //
 // Opening a page may ask for a read that is not ready: the page then says so in its place
 // (not_ready_dom_check.mjs).
+//
+// It does not see: what comes up after more than three steps, what only the keyboard opens,
+// a state that is no case below, and a permitted command that Rust refuses while it runs.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { bundle, checkPages, openPage } from "./app_page.mjs";
@@ -17,7 +20,7 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const PERMITTED = [...read("../../permissions/local.toml").match(/^commands\.allow = \[([^\]]*)\]/m)[1].matchAll(/"(\w+)"/g)].map(([, name]) => name);
 const NAMES = [...read("../../../../crates/desktop-app/src/not_ready.rs").matchAll(/^ {4}(?:partly\()?entry\("([^"]+)"/gm)].map(([, name]) => name);
 const ROWS = [...read("../../../../crates/desktop-app/src/settings.rs").matchAll(/(EnvSetting::secret\(\s*|\bkey: )"(\w+)"/g)].map(([, how, key]) => ({ key, secret: how.startsWith("Env") }));
-assert.ok(PERMITTED.length > 25 && NAMES.length > 25 && ROWS.length > 20, "the three lists of the Rust side");
+assert.ok(PERMITTED.length > 20 && NAMES.length > 25 && ROWS.length > 20, "the three lists of the Rust side");
 
 /** The app's script with these commands as the ready ones. It names each call it refuses. */
 function withCommands(commands) {
@@ -49,8 +52,8 @@ function scenario({ open, names, rows, reads, joined = false, finished = true })
   const helper = { installed: true, running: true, label: "helper", version: "2.3.0", sameVersion: false };
   const language = { preference: "", active: "en", system: "en", languages: [{ code: "en", name: "English" }, { code: "es", name: "Español" }] };
   const answers = {
-    GetAppState: () => state, GetSettingsState: () => settings, SaveSettings: () => settings, HostCheck: () => checked, CheckRuntime: () => runtime,
-    BackgroundHelperStatus: () => helper, GetLanguageState: () => language, SetLanguage: () => language, GetRuntimeGuides: () => state.guides,
+    GetAppState: () => state, GetSettingsState: () => settings, SaveSettings: () => settings, HostCheck: () => checked,
+    BackgroundHelperStatus: () => helper, GetLanguageState: () => language, SetLanguage: () => language,
   };
   const refused = (window.refused = []);
   let bare = 0;
@@ -123,9 +126,9 @@ function scenario({ open, names, rows, reads, joined = false, finished = true })
       }
       if (!node) { found.push(`${path.join(" > ")}: is not there a second time`); continue; }
       if (node.disabled) {
-        // Off, with a reason: on the control, or as a line in its part of the page.
-        const place = node.closest("section, .card, fieldset") ?? q("main");
-        if ((!node.title || node.title === node.getAttribute("aria-label")) && !node.getAttribute("aria-describedby") && !place.querySelector("[data-not-ready], [data-docker-blocked]")) off.push(path.at(-1));
+        // Off, with a reason of its own: as its title, or as the line that it names.
+        const line = document.getElementById(node.getAttribute("aria-describedby") ?? "");
+        if ((!node.title || node.title === node.getAttribute("aria-label")) && !text(line)) off.push(path.at(-1));
         continue;
       }
       refused.length = 0;

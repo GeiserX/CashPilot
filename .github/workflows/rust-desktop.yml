@@ -31,17 +31,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Prepare one offline Leptos client for both native builds
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          package-manager-cache: false
+      # No package needs its install script here, so none runs.
+      - name: Build the screens once for every native build
+        working-directory: rust/apps/desktop/frontend
         run: |
-          rustup target add wasm32-unknown-unknown
-          version=$(python3 -c 'import tomllib; print(next(p["version"] for p in tomllib.load(open("Cargo.lock", "rb"))["package"] if p["name"] == "wasm-bindgen"))')
-          cargo install wasm-bindgen-cli --version "=$version" --locked
-          cargo fetch --locked --target wasm32-unknown-unknown --target "$(rustc -vV | sed -n 's/^host: //p')"
-          sh apps/web/build.sh desktop
+          npm ci --ignore-scripts
+          npm run build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-frontend
-          path: rust/apps/web/dist-desktop/
+          path: rust/apps/desktop/frontend/dist/
           if-no-files-found: error
           retention-days: 1
 
@@ -50,8 +53,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The release files for Linux are built on 22.04. Its text recognition is too old
-        # for the window test, which runs on ubuntu-latest.
+        # The release files for Linux are built on 22.04.
         os: [ubuntu-latest, ubuntu-22.04, ubuntu-22.04-arm, windows-latest, windows-11-arm, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
@@ -62,7 +64,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-frontend
-          path: rust/apps/web/dist-desktop
+          path: rust/apps/desktop/frontend/dist
       - name: Prepare WebKitGTK and a disposable Linux display
         if: runner.os == 'Linux'
         run: |
@@ -92,14 +94,15 @@ jobs:
         run: |
           python3 -IB packaging/desktop/linux/check.py --smoke --out "$RUNNER_TEMP" target/debug/cashpilot-desktop
           dbus-run-session -- xvfb-run -a -s "-screen 0 1200x800x24" bash packaging/desktop/open.sh "$RUNNER_TEMP"/CashPilot-Desktop-linux-*.tar.gz
-      - name: Verify setup, account review and daily chart navigation in the window
+      - name: Use the screens in the window
         if: matrix.os == 'ubuntu-latest'
         run: |
           timeout -k 5s 240s dbus-run-session -- xvfb-run -a -s "-screen 0 1200x800x24" bash packaging/desktop/window.sh target/debug/cashpilot-desktop
-      - name: Verify the macOS bundle and ZIP archive
+      - name: Verify the macOS bundle and ZIP archive, and open the packed application
         if: runner.os == 'macOS'
         run: |
-          python3 -IB packaging/desktop/macos/check.py target/debug/cashpilot-desktop
+          python3 -IB packaging/desktop/macos/check.py --out "$RUNNER_TEMP" target/debug/cashpilot-desktop
+          bash packaging/desktop/open.sh "$RUNNER_TEMP"/CashPilot-Desktop-darwin-*.zip
       - name: Verify the portable Windows executable without installing it
         if: runner.os == 'Windows'
         shell: pwsh

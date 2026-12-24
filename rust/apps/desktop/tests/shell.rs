@@ -31,7 +31,7 @@ fn default_build_explains_the_missing_gui() {
 }
 
 #[test]
-fn package_uses_the_shared_static_client_and_one_local_capability() {
+fn package_holds_the_screens_their_policy_and_one_local_capability() {
     let config: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
     let mac: Value = serde_json::from_str(include_str!("../tauri.macos.conf.json")).unwrap();
     assert_eq!(config["productName"], "CashPilotClub Desktop");
@@ -40,20 +40,22 @@ fn package_uses_the_shared_static_client_and_one_local_capability() {
     assert_eq!(mac["productName"], "cashpilot-desktop");
     assert_eq!(config["bundle"]["createUpdaterArtifacts"], false);
     assert_eq!(config["bundle"]["active"], false);
-    assert_eq!(config["build"]["frontendDist"], "../web/dist-desktop");
+    assert_eq!(config["build"]["frontendDist"], "frontend/dist");
     assert!(config["build"].get("devUrl").is_none());
-    assert_eq!(config["app"]["withGlobalTauri"], true);
+    assert_eq!(config["app"]["withGlobalTauri"], false);
     let windows = config["app"]["windows"].as_array().unwrap();
     assert_eq!(windows.len(), 1);
     assert_eq!(windows[0]["label"], "main");
     assert_eq!(windows[0]["create"], false);
     assert!(windows[0].get("url").is_none());
-    let csp = config["app"]["security"]["csp"].as_str().unwrap();
-    let directives: Vec<_> = csp.split(';').map(str::trim).collect();
-    assert!(directives.contains(&"default-src 'none'"));
-    assert!(directives.contains(&"script-src 'self' 'wasm-unsafe-eval'"));
-    assert!(directives.contains(&"connect-src 'self' ipc: http://ipc.localhost"));
-    assert!(directives.contains(&"frame-src 'none'"));
+    // The whole text: no code from a text, no style in the markup, nothing from outside.
+    // The browser checks open the screens with the same policy (scripts/app_page.mjs).
+    assert_eq!(
+        config["app"]["security"]["csp"],
+        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; \
+         font-src 'self'; connect-src ipc: http://ipc.localhost; base-uri 'none'; \
+         form-action 'none'; frame-src 'none'; object-src 'none'"
+    );
     let caps = config["app"]["security"]["capabilities"]
         .as_array()
         .unwrap();
@@ -87,37 +89,27 @@ fn local_permission_exposes_only_the_desktop_commands() {
         [
             "background_helper_status",
             "cancel_setup",
-            "check_runtime",
             "complete_onboarding",
             "copy_secret",
-            "demo_accounts",
-            "demo_dashboard",
             "desktop_info",
-            "desktop_locale",
             "dismiss_release_notice",
             "docker_desktop_engine_ready",
             "get_app_state",
             "get_language_state",
-            "get_notifications",
-            "get_runtime_guides",
             "get_settings_state",
             "host_check",
-            "managed_runtime_plan",
             "open_link",
             "open_my_server",
             "open_windows_update",
-            "refresh_dashboard",
             "remove_background_helper",
             "restart_now",
             "restart_to_firmware",
             "run_setup_step",
             "save_settings",
             "set_language",
-            "set_tray_locale",
             "setup_resume",
             "sign_out_now",
             "start_docker_desktop",
-            "startup_status",
             "take_setup_resume",
             "takeover_status",
         ]

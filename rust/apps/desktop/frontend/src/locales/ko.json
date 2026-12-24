@@ -2074,6 +2074,7 @@
   "main.dashboard.title": "대시보드",
   "main.dashboard.refresh": "새로 고침",
   "main.dashboard.refreshed": "대시보드를 새로 고쳤습니다.",
+  "main.dashboard.refreshedStored": "저장된 값으로 페이지를 다시 표시했습니다. 새 잔액은 읽지 않았습니다.",
   "main.dashboard.earningsLabel": "수익",
   "main.dashboard.balance": "잔액",
   "main.dashboard.today": "오늘",

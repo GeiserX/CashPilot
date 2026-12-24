@@ -2074,6 +2074,7 @@
   "main.dashboard.title": "Tableau de bord",
   "main.dashboard.refresh": "Actualiser",
   "main.dashboard.refreshed": "Tableau de bord actualisé.",
+  "main.dashboard.refreshedStored": "La page a été réaffichée avec les valeurs enregistrées. Aucun nouveau solde n'a été lu.",
   "main.dashboard.earningsLabel": "Gains",
   "main.dashboard.balance": "Solde",
   "main.dashboard.today": "Aujourd'hui",

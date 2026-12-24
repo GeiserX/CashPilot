@@ -2074,6 +2074,7 @@
   "main.dashboard.title": "ダッシュボード",
   "main.dashboard.refresh": "更新",
   "main.dashboard.refreshed": "ダッシュボードを更新しました。",
+  "main.dashboard.refreshedStored": "保存済みの値でページを表示し直しました。新しい残高は読み取っていません。",
   "main.dashboard.earningsLabel": "収益",
   "main.dashboard.balance": "残高",
   "main.dashboard.today": "今日",

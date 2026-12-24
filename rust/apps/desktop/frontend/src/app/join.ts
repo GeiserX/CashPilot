@@ -49,7 +49,7 @@ export function wireJoinForm(scope: ParentNode, onBack: () => void, onContinue: 
     }
     loadAppState().catch(joinFailed);
     shown.querySelector("#join-connect")?.closest(".gate-actions")?.remove();
-    out.querySelector<HTMLButtonElement>("#join-continue")?.addEventListener("click", () => void onContinue());
+    out.querySelector<HTMLButtonElement>("#join-continue")?.addEventListener("click", () => void Promise.resolve(onContinue()).catch(joinFailed));
   };
 }
 

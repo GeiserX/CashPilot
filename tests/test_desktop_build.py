@@ -25,6 +25,7 @@ ACTIONS = {
     "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
     "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
     "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+    "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
 }
 RUNNERS = {
     "ubuntu-22.04",
@@ -143,6 +144,8 @@ def _step_problems(where: str, step: dict) -> list[str]:
         found.append(f"{where}: files must be kept 1 day")
     elif uses.startswith("actions/download-artifact@") and options.keys() - DOWNLOAD_KEYS:
         found.append(f"{where}: files of another run")
+    elif uses.startswith("actions/setup-node@") and options != {"node-version": "26", "package-manager-cache": False}:
+        found.append(f"{where}: node with another version, a cache or a registry")
     return found
 
 
@@ -272,9 +275,15 @@ CHANGES = {
     "a checkout that keeps its token": ("persist-credentials: false", "persist-credentials: true", "keep its token"),
     "files kept longer": ("retention-days: 1\n", "retention-days: 30\n", "kept 1 day"),
     "files of another run": (
-        "          name: desktop-frontend\n          path: rust/apps/web/dist-desktop\n",
+        "          name: desktop-frontend\n          path: rust/apps/desktop/frontend/dist\n",
         "          name: desktop-frontend\n          run-id: 1\n",
         "files of another run",
+    ),
+    "node with a cache": ("package-manager-cache: false", "cache: npm", "a cache or a registry"),
+    "node with a registry of its own": (
+        "          package-manager-cache: false\n",
+        "          package-manager-cache: false\n          registry-url: https://example.org\n",
+        "a cache or a registry",
     ),
     "a Docker Hub name": (*_step("echo ${{ secrets.DOCKERHUB_TOKEN }}"), "credentials secrets"),
     "the job token": (*_step("echo ${{ github.token }}"), "credentials github.token"),

@@ -2074,6 +2074,7 @@
   "main.dashboard.title": "Dashboard",
   "main.dashboard.refresh": "Vernieuwen",
   "main.dashboard.refreshed": "Dashboard vernieuwd.",
+  "main.dashboard.refreshedStored": "De pagina toont opnieuw de opgeslagen waarden. Er is geen nieuw saldo gelezen.",
   "main.dashboard.earningsLabel": "Inkomsten",
   "main.dashboard.balance": "Saldo",
   "main.dashboard.today": "Vandaag",

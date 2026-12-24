@@ -72,7 +72,7 @@ def test_the_start_test_installs_exactly_the_packages_a_user_is_told_to_install(
     script = (LINUX / "debian.sh").read_text()
     installed = re.findall(r"^apt-get install -y -qq --no-install-recommends (.+) > /dev/null$", script, re.M)
     assert installed[0] == command
-    # Everything after the first install is the display and the window tool of the test.
-    assert installed[1:] == ["xvfb xauth dbus-x11 xdotool"]
+    # Everything after the first install is the display and the tools that look at the window.
+    assert installed[1:] == ["xvfb xauth dbus-x11 xdotool ffmpeg tesseract-ocr"]
     desktop = (LINUX.parents[2] / "apps/desktop/README.md").read_text()
     assert f"sudo apt install {command}\n" in desktop

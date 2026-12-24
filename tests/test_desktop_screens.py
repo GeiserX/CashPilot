@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -269,6 +270,20 @@ def test_the_screens_call_the_rust_commands_by_their_names_and_arguments():
         re.findall(r'"(\w+)"', (DESKTOP / "permissions" / "local.toml").read_text().split("commands.allow")[1])
     )
     assert not (calls.keys() & allowed) - commands.keys(), "the window may call a command that does not exist"
+
+
+def test_the_window_may_call_only_what_a_screen_uses():
+    screens = DESKTOP / "frontend" / "src"
+    adapter = (screens / "bridge" / "app.ts").read_text(encoding="utf-8")
+    calls = dict(re.findall(r'^export const (\w+) = command<.*>\("(\w+)"', adapter, re.M))
+    others = [path for path in screens.rglob("*.ts") if path.name not in ("app.ts", "wails.d.ts")]
+    words = {word for path in others for word in re.findall(r"\w+", path.read_text(encoding="utf-8"))}
+    used = {command for call, command in calls.items() if call in words}
+    allowed = set(
+        tomllib.loads((DESKTOP / "permissions" / "local.toml").read_text())["permission"][0]["commands"]["allow"]
+    )
+    assert len(used) > 100 and len(allowed) > 20
+    assert allowed - used == set(), "a permitted command that no screen calls"
 
 
 def test_the_window_knows_the_text_that_rust_sends_while_it_starts():

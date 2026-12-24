@@ -194,7 +194,10 @@ code { color: var(--text-primary); }
   font-weight: 600; font-size: 15px; color: var(--text-primary); white-space: nowrap;
 }
 .brand-logo { width: 20px; height: 20px; flex-shrink: 0; }
-.topnav { display: flex; align-items: stretch; gap: 2px; flex: 1; min-width: 0; }
+/* The tabs keep their width in every language. When the bar is full, the state of the
+   runtime gets shorter first and then "Add service"; the title and the aria-label have
+   the whole text. */
+.topnav { display: flex; align-items: stretch; gap: 2px; flex: 1 0 auto; min-width: 0; }
 .sidebar-link {
   display: flex; align-items: center; padding: 0 10px;
   color: var(--text-secondary); background: none; border: 0;
@@ -203,12 +206,16 @@ code { color: var(--text-primary); }
 }
 .sidebar-link:hover { color: var(--text-primary); background: var(--bg-hover); }
 .sidebar-link.active { color: var(--text-primary); border-bottom-color: var(--text-primary); font-weight: 600; }
-.topbar-right { display: flex; align-items: center; gap: 10px; margin-inline-start: auto; }
-.topbar-add { flex-shrink: 0; gap: 2px; white-space: nowrap; }
+.topbar-right { display: flex; align-items: center; gap: 10px; min-width: 0; margin-inline-start: auto; }
+.topbar-right > * { flex-shrink: 0; }
+.topbar-right > .topbar-add { flex-shrink: 1; min-width: 28px; justify-content: flex-start; gap: 2px; }
+.topbar-add-label { overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 /* On the wizard itself: a ring, since the button is already filled. */
 .topbar-add.active { box-shadow: 0 0 0 2px var(--bg-secondary), 0 0 0 3px var(--text-primary); }
 .topbar-add:focus-visible { outline-offset: 4px; }
-.topbar-runtime { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-2); color: var(--text-muted); white-space: nowrap; }
+.topbar-right > .topbar-runtime { flex-shrink: 1000; min-width: 8px; }
+.topbar-runtime { overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-2); color: var(--text-muted); white-space: nowrap; }
+.topbar-runtime .runtime-dot { margin-inline-end: 6px; }
 .runtime-dot { display: inline-block; width: 8px; height: 8px; border-radius: 1px; background: var(--text-muted); flex-shrink: 0; }
 .runtime-dot.ok { background: var(--success); }
 .runtime-dot.warn { background: var(--warning); }
