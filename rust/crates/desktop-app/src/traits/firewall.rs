@@ -73,6 +73,10 @@ impl std::error::Error for FirewallError {}
 
 /// Async, cancellable engine trait for host firewall rule management (B19e).
 pub trait Firewall: Send + Sync {
+    /// Whether this is a stand-in that does nothing. See `crate::not_ready`.
+    fn stand_in(&self) -> bool {
+        false
+    }
     fn rule_needed(&self) -> bool;
     fn read_rule<'a>(
         &'a self,
@@ -98,6 +102,10 @@ pub trait Firewall: Send + Sync {
 pub struct UnavailableFirewall;
 
 impl Firewall for UnavailableFirewall {
+    fn stand_in(&self) -> bool {
+        true
+    }
+
     fn rule_needed(&self) -> bool {
         cfg!(target_os = "windows")
     }

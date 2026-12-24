@@ -30,8 +30,8 @@ pub use container::FakeContainerRuntime;
 pub use container::{
     BoundContainerSession, ContainerDetails, ContainerError, ContainerEvent, ContainerInfo,
     ContainerRuntime, ContainerShape, ContainerStats, DataMount, DeploySpec, HeldSlug, MountSpec,
-    PortMapping, RemovalPlan, RemoveOptions, RuntimeStatus, SlugLocker, SlugReleaseGuard,
-    UnavailableContainerRuntime,
+    PortMapping, RemovalPlan, RemoveOptions, RuntimeStatus, STAND_IN_REASON, SlugLocker,
+    SlugReleaseGuard, UnavailableContainerRuntime,
 };
 
 #[cfg(any(test, feature = "fakes"))]

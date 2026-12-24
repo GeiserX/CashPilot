@@ -5,7 +5,7 @@ import { ask } from "../app/ask";
 import { readAcks } from "../app/dom";
 import { loadAppState, render } from "../app/hooks";
 import { copySecret } from "../app/secret_copy";
-import { capitalize, closeForm, draw, drawPage, inTime, pageFoot, pageHead, renderPageError, send, type Sending, topbar, wireShellNav } from "../app/shell";
+import { capitalize, closeForm, draw, drawPage, pageFoot, pageHead, renderPageError, sayMeanwhile, send, type Sending, topbar, wireShellNav } from "../app/shell";
 import { activeView, drewDocker, Reads, state, visit } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
 import { deployNotice, type DeployStatus, runDeployWithStatus } from "../render/deploy_consent";
@@ -418,13 +418,15 @@ function wireProxies(section: ParentNode) {
     const plan = proxiedCopyPlan(slug, state?.deployments);
     const name = proxyById(id)?.copies.find((c) => c.slug === slug)?.name || slug;
     const askedIn = visit;
-    const cli = plan ? await inTime(name, ContainerCLI(slug).catch(orWithout(""))) : "";
+    const cli = plan ? await ContainerCLI(slug).catch(orWithout("")) : "";
+    sayMeanwhile(card(b.dataset.proxyCopyRemove));
     // An answer that comes after the user left the page opens no question.
     if (visit !== askedIn || (await ask(plan ? removeConfirmText(name, plan, cli) : t("main.proxy.removeCopyConfirm"))) !== "yes") return;
+    sayMeanwhile(card(b.dataset.proxyCopyRemove), t("removal.removing"));
     await RemoveProxiedCopy(slug, id);
     // Asked again: the runtime may not have answered before the removal.
-    if (plan) showInfoToast({scope: "proxy", message: removedText(slug, plan, false, null, cli || await inTime(name, ContainerCLI(slug)).catch(() => ""))});
-  }));
+    if (plan) showInfoToast({scope: "proxy", message: removedText(slug, plan, false, null, cli || await ContainerCLI(slug).catch(() => ""))});
+  }, undefined, { say: t("dockerguide.checking") }));
   // A tick is consent for the proxy it was given with, so another proxy starts without.
   section.querySelector("[data-proxy-run-proxy]")?.addEventListener("change", () => {
     document.querySelectorAll<HTMLInputElement>("[data-proxy-ack-for]").forEach((tick) => { tick.checked = false; });

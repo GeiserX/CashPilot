@@ -14,6 +14,13 @@ export const TABLE = new Map([...source.matchAll(/^export const (\w+) = command<
 }));
 const byRust = new Map([...TABLE].map(([name, { rust, args }]) => [rust, { name, args }]));
 
+/** The commands that change nothing. Every other one is a case in late_answers_dom_check. */
+export const READS = `BackgroundHelperStatus CheckProxyList ChooseRestoreFile ContainerCLI DeployAdminStep DockerDesktopEngineReady
+  GetActivity GetActivityDetail GetAppState GetCopyLogs GetCredentials GetDesktopInfo GetEarningsSummary GetFleetState
+  GetImageUpdates GetLanguageState GetLogs GetModeState GetProxiesState GetSettingsState GetUsage HostCheck
+  ListCustomServices ListPayouts PlanServiceRemoval PreflightService PreviewImport RefreshDeployments SecureVMStatus
+  SecureVMUndoPlan SetupResume TakeoverStatus TakeSetupResume TestServiceCredentials UnfinishedRestores`.trim().split(/\s+/);
+
 /** What vite's define needs, so that every command counts as ready in a check. */
 export const ALL_READY = { __READY_COMMANDS__: JSON.stringify([...byRust.keys()]) };
 

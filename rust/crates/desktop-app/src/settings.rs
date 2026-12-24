@@ -264,6 +264,24 @@ fn is_zero_i32(v: &i32) -> bool {
     *v == 0
 }
 
+/// One risk notice that the user accepted (`cashpilot-desktop-fence` stores it).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionConsentView {
+    pub text_version: String,
+    /// RFC 3339, UTC.
+    pub accepted_at: String,
+}
+
+/// The accepted notices in config.json. Only these two values leave the unknown part of
+/// the config, which can hold anything a newer version wrote.
+fn session_consent(cfg: &DesktopConfig) -> BTreeMap<String, SessionConsentView> {
+    cfg.extra
+        .get("sessionConsent")
+        .and_then(|saved| serde_json::from_value(saved.clone()).ok())
+        .unwrap_or_default()
+}
+
 /// Explicit renderer-facing projection of [`DesktopConfig`].
 ///
 /// Omits persisted collector keys (`collectorKeys`), legacy key fields, and any
@@ -332,6 +350,9 @@ pub struct DesktopConfigView {
     pub pids_limit: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tunnel_image: Option<String>,
+    /// The risk notices that the user accepted, by service.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub session_consent: BTreeMap<String, SessionConsentView>,
 }
 
 impl From<&DesktopConfig> for DesktopConfigView {
@@ -367,6 +388,7 @@ impl From<&DesktopConfig> for DesktopConfigView {
             earner_secrets: cfg.earner_secrets.clone(),
             pids_limit: cfg.pids_limit,
             tunnel_image: cfg.tunnel_image.clone(),
+            session_consent: session_consent(cfg),
         }
     }
 }

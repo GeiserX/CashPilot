@@ -1,6 +1,6 @@
 // The Settings page: language, how this computer runs, the runtime, variables,
 // collectors, image updates, restore and the background helper.
-import { BackgroundHelperStatus, ChooseRestoreFile, DiscardPartialRestore, GetImageUpdates, GetModeState, GetSettingsState, InstallBackgroundHelper, NotReady, RemoveBackgroundHelper, RestoreStateBackup, RetryServerCommandsFirewallRemoval, RunImageUpdates, SaveImageUpdates, SaveSettings, SwitchToLead, UnfinishedRestores } from "../bridge/app";
+import { BackgroundHelperStatus, ChooseRestoreFile, DiscardPartialRestore, GetImageUpdates, GetModeState, GetSettingsState, InstallBackgroundHelper, lacks, NotReady, RemoveBackgroundHelper, RestoreStateBackup, RetryServerCommandsFirewallRemoval, RevokeSessionRisk, RunImageUpdates, SaveImageUpdates, SaveSettings, SwitchToLead, UnfinishedRestores } from "../bridge/app";
 import { ask } from "../app/ask";
 import { wireSessionConsent } from "../app/consent";
 import { loadAppState, openWizard, refreshRuntimeSnapshot, render } from "../app/hooks";
@@ -17,6 +17,7 @@ import { ht, t } from "../render/i18n";
 import { renderImageUpdatesCard } from "../render/imageupdates";
 import { renderIPChecksCard } from "../render/ipquality";
 import { renderLanguageCard } from "../render/language";
+import { lacksLine, notReady, notReadyLine } from "../render/not_ready";
 import { type ModeCardView, renderModeCard, renderModeCardMissing } from "../render/mode";
 import { renderRestoreCard, renderRestorePreview, restoreResultText } from "../render/restore";
 import { renderRuntimeSettings, runtimeProviderNote } from "../render/runtime_state";
@@ -130,9 +131,9 @@ export async function renderSettings(current: AppState) {
                 <p class="muted compact-copy">${ht("main.settings.collection.help")}</p>
               </div>
             </div>
-            <div class="collector-grid">
+            ${notReady(current, "services", "collection") ? notReadyLine() : `<div class="collector-grid">
               ${settings.collectors.map(renderCollectorSetting).join("")}
-            </div>
+            </div>`}
           </section>
 
           <div id="image-updates-slot"></div>
@@ -153,15 +154,29 @@ export async function renderSettings(current: AppState) {
 
           ${renderRestoreCard(unfinished, restoreMissing)}
 
-          ${renderBackgroundCard(background, backgroundError)}
+          ${renderBackgroundCard(background, backgroundError, notReady(current, "backgroundHelper"))}
 
           ${renderSupportLine()}
         </main>
         ${pageFoot()}
       </div>
     </div>
-  `, wireSettings);
+  `, (page) => {
+    wireSettings(page);
+    // Rust refuses the whole save when one of these two changes.
+    if (notReady(current, "pairing")) {
+      for (const key of ["upstreamUrl", "upstreamKey"]) close(page.querySelector(`[data-setting="${key}"]`)?.closest(".setting-row"), `<small data-not-ready>${ht("notReady.short")}</small>`);
+    }
+    const noWithdraw = lacks(RevokeSessionRisk);
+    if (noWithdraw && page.querySelector("[data-session-revoke]")) close(page.querySelector("[data-session-consent-card]"), lacksLine(noWithdraw));
+  });
   void loadImageUpdates();
+}
+
+/** Turns off every control in one part of the page and says why under it. */
+function close(place: Element | null | undefined, why: string) {
+  place?.querySelectorAll<HTMLInputElement | HTMLButtonElement>("input, button").forEach((control) => { control.disabled = true; });
+  place?.insertAdjacentHTML("beforeend", why);
 }
 
 function wireSettings(page: ParentNode) {
@@ -187,7 +202,7 @@ export async function loadImageUpdates() {
   };
   await imageReads.read(GetImageUpdates, (view) => show(renderImageUpdatesCard(view)), (error) => {
     // A card on screen stays when it could not be read again.
-    if (!document.querySelector("#image-updates-slot select")) show(renderImageUpdatesCard(null, String(error)));
+    if (!document.querySelector("#image-updates-slot select")) show(error instanceof NotReady ? renderImageUpdatesCard(null, error.message, true) : renderImageUpdatesCard(null, String(error)));
   });
 }
 
@@ -449,6 +464,8 @@ function saveSettingsFromForm() {
     showSaveNote(document);
   };
   const saved = () => {
+    // A page that was read before this save would bring back the older values.
+    settingsReads.end();
     formSaved("#settings-variables");
     for (const input of inputs) if (input.dataset.initial !== undefined) input.dataset.initial = input.value;
     ended({ state: "saved" });
@@ -467,7 +484,10 @@ function saveSettingsFromForm() {
 // renderBackgroundCard renders the "Background Earning" settings card. The toggle
 // reflects the live OS state (background.installed); when the status call rejected
 // (app not ready), the toggle is disabled and the reason is shown.
-function renderBackgroundCard(background: BackgroundStatus | null, backgroundError: string) {
+// yet: this version's helper does no work, so it cannot be turned on. One that is
+// installed, by the takeover of an earlier version or for another data folder, can be
+// turned off.
+function renderBackgroundCard(background: BackgroundStatus | null, backgroundError: string, yet: boolean) {
   const unavailable = background === null;
   const on = Boolean(background?.installed);
   const running = Boolean(background?.running);
@@ -476,6 +496,9 @@ function renderBackgroundCard(background: BackgroundStatus | null, backgroundErr
   if (unavailable) {
     title = t("main.background.unavailable.title");
     detail = backgroundError || t("main.background.unavailable.detail");
+  } else if (yet) {
+    title = on ? t("notReady.helperOn") : t("notReady.short");
+    detail = t("notReady.background");
   } else if (on && running) {
     title = t("main.background.on.title");
     detail = t("main.background.on.detail");
@@ -486,7 +509,10 @@ function renderBackgroundCard(background: BackgroundStatus | null, backgroundErr
     title = t("main.background.off.title");
     detail = t("main.background.off.detail");
   }
-  const statusClass = unavailable ? "is-unavailable" : on && running ? "is-on" : "";
+  const statusClass = unavailable ? "is-unavailable" : on && running && !yet ? "is-on" : "";
+  // Only a running helper tells its version. After an update the old one runs until the
+  // next sign-in.
+  const other = !background?.installed || background.sameVersion ? "" : background.version ? ht("notReady.helperOther", { version: background.version }) : ht("notReady.helperUnknown");
   return `
     <section class="card" id="background-card">
       <div class="card-header">
@@ -497,12 +523,13 @@ function renderBackgroundCard(background: BackgroundStatus | null, backgroundErr
       </div>
       <div class="bg-toggle-row">
         <label class="switch" title="${ht("main.background.toggle")}">
-          <input type="checkbox" id="bg-helper-toggle" role="switch" ${on ? "checked" : ""} ${unavailable ? "disabled" : ""} aria-label="${ht("main.background.toggle")}" />
+          <input type="checkbox" id="bg-helper-toggle" role="switch" ${on ? "checked" : ""} ${unavailable || (yet && !on) ? "disabled" : ""} aria-label="${ht("main.background.toggle")}" />
           <span class="switch-track"><span class="switch-thumb"></span></span>
         </label>
         <div class="bg-toggle-status ${statusClass}">
           <strong>${escapeHtml(title)}</strong>
           <small>${escapeHtml(detail)}</small>
+          ${other ? `<small data-helper-version>${other}</small>` : ""}
         </div>
       </div>
     </section>
