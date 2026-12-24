@@ -21,7 +21,10 @@ pub async fn collect(
         .map(|s| s.trim())
         .unwrap_or_default();
     if auth_cookie.is_empty() {
-        return Output::error(ErrorKind::Auth);
+        return Output::with_error(
+            ErrorKind::Auth,
+            "Auth cookie expired — get a new 'auth' cookie from salad.com",
+        );
     }
     let base = overrides.resolve("salad", DEFAULT_BASE);
     let jar = CookieJar::new();

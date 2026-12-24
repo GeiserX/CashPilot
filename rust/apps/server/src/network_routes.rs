@@ -1,6 +1,6 @@
 //! Fleet and proxy egress visibility, IP scoring, network table and node earnings.
 use crate::{
-    ip_checks::{Checks, Settings, build_asn},
+    ip_checks::{Checks, Settings},
     live_routes::load_catalog,
     outside::Client,
     stored_json,
@@ -548,12 +548,14 @@ async fn refresh(State(ctx): State<Ctx>, headers: axum::http::HeaderMap) -> Answ
             msgs.t("api.download_disabled_cashpilot_activity_asn", &Value::Null),
         ));
     }
-    let guard = ctx.download.clone().try_lock_owned().map_err(|_| {
-        error(
-            StatusCode::CONFLICT,
-            msgs.t("api.download_already_running", &Value::Null),
-        )
-    })?;
+    let guard = cashpilot_server_jobs::jobs::ip_checks::shared_ipgeo_lock()
+        .try_lock_owned()
+        .map_err(|_| {
+            error(
+                StatusCode::CONFLICT,
+                msgs.t("api.download_already_running", &Value::Null),
+            )
+        })?;
     let problem = || {
         error(
             StatusCode::BAD_GATEWAY,
@@ -564,10 +566,12 @@ async fn refresh(State(ctx): State<Ctx>, headers: axum::http::HeaderMap) -> Answ
         let _guard = guard;
         let bytes = ctx.client.download(&url).await.map_err(|_| ())?;
         let path = ctx.dir.join("ipgeo.sqlite");
-        tokio::task::spawn_blocking(move || build_asn(&path, &bytes))
-            .await
-            .map_err(|_| ())?
-            .map_err(|_| ())?;
+        tokio::task::spawn_blocking(move || {
+            cashpilot_server_jobs::jobs::ip_checks::build_ipgeo_from_gzip(&bytes, &path, None)
+        })
+        .await
+        .map_err(|_| ())?
+        .map_err(|_| ())?;
         Ok::<Value, ()>(ctx.asn_status())
     });
     match job.await {
