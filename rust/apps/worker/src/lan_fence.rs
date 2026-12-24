@@ -1977,12 +1977,12 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
 
     // Inspect managed containers that are fence-gated so HostConfig/Config are complete.
     // If Docker cannot describe one gated container, skip only that node (keeping its
-    // last held reason and recording the Managed outage for /api/health) and continue
+    // last held reason and opening an outage of its own for /api/health) and continue
     // checking every other inspectable node. Never judge an unread node as fenced or unfenced.
     let mut unfenced = Vec::new();
     let mut gated = Vec::new();
     let mut skipped_names = BTreeSet::new();
-    let mut inspect_err: Option<DockerError> = None;
+    let mut unread = false;
     for item in &managed {
         let slug = label(item, LABEL_SERVICE).unwrap_or("");
         if !fence_gated(state, slug) {
@@ -2000,9 +2000,7 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
                         std::io::stderr(),
                         "WARNING: Fence guard could not inspect {cid}: {err}"
                     );
-                    if inspect_err.is_none() {
-                        inspect_err = Some(err);
-                    }
+                    unread = true;
                     let cname = name_of(item);
                     if !cname.is_empty() {
                         skipped_names.insert(cname);
@@ -2021,16 +2019,17 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
             gated.push(full);
         }
     }
-    if let Some(err) = inspect_err {
-        state.record_listing_result_scoped(
-            &Err::<(), DockerError>(err),
-            crate::state::ListingOutageScope::Managed,
-        );
-    } else {
-        state.record_listing_result_scoped(
-            &Ok::<(), DockerError>(()),
-            crate::state::ListingOutageScope::Managed,
-        );
+    state.record_listing_result_scoped(
+        &Ok::<(), DockerError>(()),
+        crate::state::ListingOutageScope::Managed,
+    );
+    {
+        let mut tracker = state.health.lock().unwrap_or_else(|e| e.into_inner());
+        if unread {
+            tracker.guard_unread_since.get_or_insert_with(Instant::now);
+        } else {
+            tracker.guard_unread_since = None;
+        }
     }
 
     let mut preserved_held: BTreeMap<String, (String, Option<Value>)> = BTreeMap::new();

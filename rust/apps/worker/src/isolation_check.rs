@@ -864,7 +864,11 @@ pub fn apply_dns_notes(outcome: &mut [Value]) {
 }
 
 /// Remove a stale probe container only after confirming it carries `cashpilot.probe=isolation-check`.
-async fn remove_stale_probe(client: &DockerClient, name: &str) -> Result<(), String> {
+async fn remove_stale_probe(
+    client: &DockerClient,
+    name: &str,
+    leftovers: &mut Vec<String>,
+) -> Result<(), String> {
     let info = match client.inspect_container(name).await {
         Ok(info) => info,
         Err(DockerError::NotFound(_)) => return Ok(()),
@@ -888,7 +892,10 @@ async fn remove_stale_probe(client: &DockerClient, name: &str) -> Result<(), Str
         .unwrap_or(name);
     match client.remove_container_and_anonymous_volumes(target).await {
         Ok(()) | Err(DockerError::NotFound(_)) => Ok(()),
-        Err(err) => Err(err.to_string()),
+        Err(err) => {
+            leftovers.push(name.to_owned());
+            Err(err.to_string())
+        }
     }
 }
 
@@ -916,7 +923,7 @@ async fn run_probe(
     params: ProbeParams<'_>,
     leftovers: &mut Vec<String>,
 ) -> Result<Value, String> {
-    remove_stale_probe(client, params.name).await?;
+    remove_stale_probe(client, params.name, leftovers).await?;
     let env = vec![
         format!(
             "PROBE_TARGETS={}",
@@ -959,10 +966,14 @@ async fn run_probe(
         "HostConfig": host_config,
     });
 
-    let cid = client
-        .create_container(params.name, &body)
-        .await
-        .map_err(|e| e.to_string())?;
+    let cid = match client.create_container(params.name, &body).await {
+        Ok(cid) => cid,
+        Err(err) => {
+            // Docker may have made it although the answer was lost.
+            let _ = remove_stale_probe(client, params.name, leftovers).await;
+            return Err(err.to_string());
+        }
+    };
     let outcome = async {
         client
             .start_container(&cid)
@@ -1420,6 +1431,8 @@ mod tests {
         created: Vec<String>,
         removed: Vec<String>,
         next_id: String,
+        remove_fails: bool,
+        create_answer_lost: bool,
     }
 
     async fn spawn_probe_fake(state: Arc<Mutex<ProbeFake>>) -> DockerClient {
@@ -1465,6 +1478,13 @@ mod tests {
                                 "Config": { "Labels": { PROBE_LABEL: "isolation-check" } }
                             }),
                         );
+                        if guard.create_answer_lost {
+                            return (
+                                StatusCode::INTERNAL_SERVER_ERROR,
+                                Json(json!({"message": "answer lost"})),
+                            )
+                                .into_response();
+                        }
                         (StatusCode::CREATED, Json(json!({"Id": cid}))).into_response()
                     },
                 ),
@@ -1492,6 +1512,9 @@ mod tests {
                 delete(
                     |State(st): State<Arc<Mutex<ProbeFake>>>, Path(id): Path<String>| async move {
                         let mut guard = st.lock().unwrap();
+                        if guard.remove_fails {
+                            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                        }
                         guard.removed.push(id.clone());
                         if guard.containers.remove(&id).is_some() {
                             return StatusCode::NO_CONTENT.into_response();
@@ -1617,5 +1640,51 @@ mod tests {
             "final cleanup must remove by created container ID, not name: {:?}",
             guard.removed
         );
+    }
+
+    async fn probe_host(state: &Arc<Mutex<ProbeFake>>) -> (Result<Value, String>, Vec<String>) {
+        let client = spawn_probe_fake(state.clone()).await;
+        let mut leftovers = Vec::new();
+        let params = ProbeParams {
+            image: "worker:test",
+            name: HOST_PROBE,
+            mode: "host",
+            network_mode: Some("host"),
+            network: None,
+            targets: &[],
+            first: &[],
+            published: &[],
+            extra: &[],
+        };
+        let res = run_probe(&client, params, &mut leftovers).await;
+        (res, leftovers)
+    }
+
+    #[tokio::test]
+    async fn stale_probe_docker_will_not_remove_is_named_as_leftover() {
+        let mut fake = ProbeFake {
+            remove_fails: true,
+            ..ProbeFake::default()
+        };
+        fake.containers.insert(
+            HOST_PROBE.to_owned(),
+            json!({"Id": "old-1", "Config": {"Labels": {PROBE_LABEL: "isolation-check"}}}),
+        );
+        let state = Arc::new(Mutex::new(fake));
+        let (res, leftovers) = probe_host(&state).await;
+        assert!(res.is_err());
+        assert_eq!(leftovers, [HOST_PROBE]);
+    }
+
+    #[tokio::test]
+    async fn probe_made_although_the_answer_was_lost_is_removed() {
+        let state = Arc::new(Mutex::new(ProbeFake {
+            create_answer_lost: true,
+            ..ProbeFake::default()
+        }));
+        let (res, leftovers) = probe_host(&state).await;
+        assert!(res.is_err());
+        assert!(leftovers.is_empty(), "{leftovers:?}");
+        assert!(state.lock().unwrap().containers.is_empty());
     }
 }

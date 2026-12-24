@@ -1084,15 +1084,33 @@ async fn inspect_error_in_guard_skips_only_failed_node_keeps_hold_and_stops_othe
         h.state.isolation.lock().unwrap().unfenced.is_empty(),
         "unread node must never be judged as unfenced"
     );
-    {
-        let health = h.state.health.lock().unwrap();
-        assert_eq!(
-            health.docker_listing_failed,
-            Some(cashpilot_worker::state::ListingOutageScope::Managed),
-            "failed inspect must stay visible as a Managed outage in /api/health"
-        );
-        assert!(health.docker_unreachable_since.is_some());
-    }
+    // The rest of the round: a ping, a status read and a managed listing all work, and none of
+    // them says anything about the node that could not be read.
+    h.state.observe_docker().await;
+    cashpilot_worker::read_routes::list_managed_containers_raw(&h.state)
+        .await
+        .unwrap();
+    let unread_since = h.state.health.lock().unwrap().guard_unread_since;
+    assert!(unread_since.is_some());
+    assert!(
+        matches!(
+            h.state.health_snapshot().docker,
+            cashpilot_health::Docker::Unreachable { .. }
+        ),
+        "an unread node must stay visible in /api/health"
+    );
+    // Another failed pass must not start the clock again, or it never gets past the grace time.
+    let _ = lan_fence::guard(&h.state).await;
+    assert_eq!(
+        h.state.health.lock().unwrap().guard_unread_since,
+        unread_since
+    );
+    h.mock.lock().unwrap().inspect_500 = String::new();
+    let _ = lan_fence::guard(&h.state).await;
+    assert!(matches!(
+        h.state.health_snapshot().docker,
+        cashpilot_health::Docker::Reachable
+    ));
 }
 
 #[tokio::test]

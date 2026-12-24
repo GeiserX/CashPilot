@@ -52,6 +52,9 @@ pub struct HealthTracker {
     /// A container listing failed (`orchestrator._docker_listing_failed`): only a listing of
     /// the same or wider scope that works ends the outage, never a ping or narrower listing.
     pub docker_listing_failed: Option<ListingOutageScope>,
+    /// Since when the fence guard cannot read at least one gated node. A ping or a listing says
+    /// nothing about that node, so only a guard pass that read every node ends it.
+    pub guard_unread_since: Option<Instant>,
     pub ui_connected: bool,
     pub last_heartbeat: String,
     pub last_heartbeat_ok: Instant,
@@ -65,6 +68,7 @@ impl Default for HealthTracker {
         Self {
             docker_unreachable_since: None,
             docker_listing_failed: None,
+            guard_unread_since: None,
             ui_connected: false,
             last_heartbeat: "never".to_owned(),
             last_heartbeat_ok: Instant::now(),
@@ -258,6 +262,9 @@ pub struct WorkerState {
     in_flight_rounds: Mutex<Vec<tokio::task::JoinHandle<()>>>,
     /// Upper bound for waiting on tracked cleanup tasks during shutdown.
     pub cleanup_drain_timeout: Duration,
+    /// How long a start waits for the route lock. The dashboards give a start 30 s, so the
+    /// answer must come before that.
+    pub start_wait: Duration,
     /// Optional fixed Unix epoch nanoseconds for deterministic time-boundary tests.
     pub clock_override_ns: Option<i128>,
     /// Shared background image pulls keyed by image ref (`orchestrator._PULLS`).
@@ -445,6 +452,7 @@ impl WorkerState {
             cleanup_tasks: Mutex::new(HashMap::new()),
             in_flight_rounds: Mutex::new(Vec::new()),
             cleanup_drain_timeout: Duration::from_secs(120),
+            start_wait: Duration::from_secs(20),
             clock_override_ns: None,
             image_pulls: Mutex::new(HashMap::new()),
             earner_secrets_mode: crate::secret_env::MODE_ENV_VALUE.to_owned(),
@@ -794,7 +802,11 @@ impl WorkerState {
                 error: tracker.last_error,
             }
         };
-        let docker = match tracker.docker_unreachable_since {
+        let outage_since = [tracker.docker_unreachable_since, tracker.guard_unread_since]
+            .into_iter()
+            .flatten()
+            .min();
+        let docker = match outage_since {
             Some(since) => HealthDocker::Unreachable {
                 outage_ms: since.elapsed().as_millis() as u64,
                 proxied: self.docker_proxied,

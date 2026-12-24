@@ -225,6 +225,28 @@ async fn start_waits_for_route_lock_before_starting() {
     );
 }
 
+#[tokio::test]
+async fn start_answers_before_the_dashboard_gives_up() {
+    let docker = spawn_fake_docker(Arc::new(Mutex::new(FakeDockerState::default()))).await;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut ws = WorkerState::new(default_auth(), docker);
+    ws.data_dir = tmp.path().to_path_buf();
+    assert!(ws.start_wait < Duration::from_secs(30));
+    ws.start_wait = Duration::from_millis(50);
+    let state = Arc::new(ws);
+    let _deploy = guards::route_lock(&state, "honeygain").lock_owned().await;
+    let resp = tokio::time::timeout(
+        Duration::from_secs(5),
+        lifecycle::start(state.clone(), "honeygain".to_owned(), HashMap::new()),
+    )
+    .await
+    .expect("start must not wait as long as a stop");
+    assert_eq!(resp.status(), StatusCode::CONFLICT);
+    let body = axum::body::to_bytes(resp.into_body(), 65536).await.unwrap();
+    let text = String::from_utf8_lossy(&body);
+    assert!(text.contains("not restarted"), "{text}");
+}
+
 // ---------------------------------------------------------------------------
 // Item 4b: retry loop skips when route_lock is taken and revalidates ID &
 // failed state under the lock
@@ -285,24 +307,27 @@ async fn failed_start_retry_skips_immediately_when_route_lock_held() {
     assert!(docker_state.lock().unwrap().started.is_empty());
 }
 
-#[tokio::test]
-async fn failed_start_retry_refuses_to_start_replaced_container() {
+/// Runs one retry round against a Docker whose second look at the container differs from the
+/// first: a new container, or the same one without its start error.
+async fn retry_after_change(replaced: bool) {
     // Fake Docker that returns cid-old on first list+inspect, then swaps the canonical
     // container to cid-new before start_failed_starts resolves it under route_lock.
     struct SwapFake {
         inspects: AtomicUsize,
         started: Mutex<Vec<String>>,
+        replaced: bool,
     }
     let st = Arc::new(SwapFake {
         inspects: AtomicUsize::new(0),
         started: Mutex::new(Vec::new()),
+        replaced,
     });
     let app = Router::new()
         .route(
             "/containers/json",
             get(|State(st): State<Arc<SwapFake>>| async move {
                 let n = st.inspects.load(Ordering::SeqCst);
-                let id = if n == 0 { "cid-old" } else { "cid-new" };
+                let id = if n == 0 || !st.replaced { "cid-old" } else { "cid-new" };
                 Json(json!([{
                     "Id": id,
                     "Names": ["/cashpilot-honeygain"],
@@ -335,12 +360,12 @@ async fn failed_start_retry_refuses_to_start_replaced_container() {
                         }))
                         .into_response();
                     }
-                    // After the first inspect, the old container was replaced by cid-new.
-                    if id == "cashpilot-honeygain" || id == "cid-new" {
+                    let now = if st.replaced { "cid-new" } else { "cid-old" };
+                    if id == "cashpilot-honeygain" || id == now {
                         return Json(json!({
-                            "Id": "cid-new",
+                            "Id": now,
                             "Name": "/cashpilot-honeygain",
-                            "State": {"Status": "created", "Error": ""},
+                            "State": {"Status": if st.replaced { "created" } else { "exited" }, "Error": ""},
                             "HostConfig": {"NetworkMode": "bridge", "RestartPolicy": {"Name": "unless-stopped"}},
                             "Config": {"Labels": {
                                 "cashpilot.managed": "true",
@@ -387,13 +412,23 @@ async fn failed_start_retry_refuses_to_start_replaced_container() {
     let started = loops::start_failed_starts(&state).await;
     assert!(
         started.is_empty(),
-        "retry loop must not start replacement container cid-new: {started:?}"
+        "retry must start only what it checked: {started:?}"
     );
     assert!(
         st.started.lock().unwrap().is_empty(),
-        "docker start must not be called on replacement container: {:?}",
+        "docker start must not be called: {:?}",
         st.started.lock().unwrap()
     );
+}
+
+#[tokio::test]
+async fn failed_start_retry_refuses_to_start_replaced_container() {
+    retry_after_change(true).await;
+}
+
+#[tokio::test]
+async fn failed_start_retry_leaves_a_container_that_no_longer_failed() {
+    retry_after_change(false).await;
 }
 
 // ---------------------------------------------------------------------------

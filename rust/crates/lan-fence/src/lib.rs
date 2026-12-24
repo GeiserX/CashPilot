@@ -689,7 +689,7 @@ ip6tables-legacy -w -t mangle -A CP6-IN -m comment --comment ipv6-host -j DROP
         );
 
         // Must use iptables-legacy-restore --noflush and ip6tables-legacy-restore --noflush,
-        // one COMMIT per table, with IPv4 mangle -> IPv6 mangle -> IPv4 nat ordering,
+        // one COMMIT per table, with IPv4 mangle -> IPv4 nat -> IPv6 mangle ordering,
         // and each chain populated before its jump is installed.
         let pos_v4_mangle = got
             .find("iptables-legacy-restore --noflush")
@@ -712,16 +712,16 @@ ip6tables-legacy -w -t mangle -A CP6-IN -m comment --comment ipv6-host -j DROP
             "IPv4 mangle chains must populate before jump"
         );
         assert!(
-            pos_v4_fwd_jump < pos_v6_mangle,
-            "IPv4 mangle must precede IPv6 mangle"
+            pos_v4_fwd_jump < pos_v4_nat,
+            "IPv4 filters must precede nat masquerade"
         );
         assert!(
             pos_v6_mangle < pos_v6_fwd_jump,
             "IPv6 mangle chains must populate before jump"
         );
         assert!(
-            pos_v6_fwd_jump < pos_v4_nat,
-            "mangle filters must precede nat masquerade"
+            pos_v4_post_jump < pos_v6_mangle,
+            "a failing IPv6 part must not cost the nat rule"
         );
         assert!(
             pos_v4_nat < pos_v4_post_jump,
@@ -730,7 +730,7 @@ ip6tables-legacy -w -t mangle -A CP6-IN -m comment --comment ipv6-host -j DROP
         assert_eq!(
             got.matches("\nCOMMIT\n").count(),
             3,
-            "one COMMIT per table (v4 mangle, v6 mangle, v4 nat)"
+            "one COMMIT per table (v4 mangle, v4 nat, v6 mangle)"
         );
     }
 

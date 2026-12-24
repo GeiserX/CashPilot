@@ -567,9 +567,9 @@ pub fn render_nft(
 /// Each table is swapped atomically via `iptables-legacy-restore --noflush -w`
 /// (`ip6tables-legacy-restore --noflush -w` for IPv6) with one `COMMIT` per table,
 /// so an active chain is never flushed empty while its jump is in place and a
-/// failed restore leaves the previous rules intact. Filter tables (`mangle` IPv4,
-/// then `mangle` IPv6) are populated and linked before `nat` masquerade so a fresh
-/// install never opens a forwarding gap.
+/// failed restore leaves the previous rules intact. IPv4 `mangle` is populated and
+/// linked before `nat`, so a fresh install never opens a forwarding gap. IPv6 comes
+/// last, so its failure costs no IPv4 rule.
 pub fn render_iptables(
     iface: &str,
     subnet: &str,
@@ -667,7 +667,27 @@ pub fn render_iptables(
         "CP-IN",
     );
 
-    // 2. IPv6 mangle (DROP rules) before nat MASQUERADE.
+    // 2. IPv4 nat (MASQUERADE), once the IPv4 DROP rules and jumps are in place.
+    out.push(format!("{ipt_restore} <<'EOF'"));
+    out.push("*nat".to_owned());
+    out.push(":CP-POST - [0:0]".to_owned());
+    out.push("-F CP-POST".to_owned());
+    out.push(format!(
+        "-A CP-POST ! -o {iface} {} -j MASQUERADE",
+        comment(&masq_rule(subnet))
+    ));
+    out.push("COMMIT".to_owned());
+    out.push("EOF".to_owned());
+    jump(
+        &mut out,
+        ipt,
+        "nat",
+        "POSTROUTING",
+        &format!("-s {subnet}"),
+        "CP-POST",
+    );
+
+    // 3. IPv6 mangle last: a host without a working ip6tables still gets its nat rule, as in 3.x.
     if ipv6 {
         let ip6t = "ip6tables-legacy -w";
         let ip6t_restore = "ip6tables-legacy-restore --noflush -w";
@@ -700,26 +720,6 @@ pub fn render_iptables(
             "CP6-IN",
         );
     }
-
-    // 3. IPv4 nat (MASQUERADE) last, after filter chains and jumps are in place.
-    out.push(format!("{ipt_restore} <<'EOF'"));
-    out.push("*nat".to_owned());
-    out.push(":CP-POST - [0:0]".to_owned());
-    out.push("-F CP-POST".to_owned());
-    out.push(format!(
-        "-A CP-POST ! -o {iface} {} -j MASQUERADE",
-        comment(&masq_rule(subnet))
-    ));
-    out.push("COMMIT".to_owned());
-    out.push("EOF".to_owned());
-    jump(
-        &mut out,
-        ipt,
-        "nat",
-        "POSTROUTING",
-        &format!("-s {subnet}"),
-        "CP-POST",
-    );
 
     Ok(format!("{}\n", out.join("\n")))
 }

@@ -113,11 +113,11 @@ async fn start_inner(
         Err(resp) => return resp,
     };
     let route = route_lock(&state, &slug);
-    let Ok(route_guard) = tokio::time::timeout(stop_wait(&state, &slug), route.lock()).await else {
+    let Ok(route_guard) = tokio::time::timeout(state.start_wait, route.lock()).await else {
         return detail(
             StatusCode::CONFLICT,
             t(
-                "err.orchestrator.stop_waits_for_deploy",
+                "err.orchestrator.restart_waits_for_deploy",
                 json!({"slug": slug}),
             ),
         );
