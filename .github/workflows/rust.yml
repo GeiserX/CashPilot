@@ -10,6 +10,7 @@ on:
       - "app/static/**"
       - "app/templates/**"
       - "services/**"
+      - "tests/desktop_links.json"
       - "app/database.py"
       - "docker-compose*.yml"
       - "unraid/**"

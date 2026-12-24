@@ -9,7 +9,9 @@
 //! replaces only the transport implementation.
 
 use base64::Engine;
-use cashpilot_desktop_app::{BoxFuture, Keychain, KeychainBackendAdapter, validate_server_url};
+use cashpilot_desktop_app::{
+    BoxFuture, Keychain, KeychainBackendAdapter, shown_address, validate_server_url,
+};
 use cashpilot_desktop_runtime::keychain::{
     ACCOUNT_FLEET_KEY, FALLBACK_FLEET_KEY, KEYRING_SERVICE, KeychainBackend, KeychainError, Secret,
     read_secret, write_secret,
@@ -333,7 +335,11 @@ impl UpstreamTransport for HttpUpstreamTransport {
             if let Err(reason) = validate_server_url(server_url) {
                 return Err(TransportError::InvalidAddress(reason));
             }
-            let endpoint = format!("{}/api/workers/heartbeat", server_url.trim_end_matches('/'));
+            // An older version accepted an address with a user name and password. Go never
+            // sends them, because the request has its own key. `reqwest` would send both, and
+            // a server could then read the wrong one.
+            let server = shown_address(server_url.trim());
+            let endpoint = format!("{}/api/workers/heartbeat", server.trim_end_matches('/'));
             let req = self
                 .client
                 .post(&endpoint)
@@ -671,7 +677,8 @@ pub fn server_host(server_url: &str) -> String {
             None => host.to_owned(),
         };
     }
-    server_url.to_owned()
+    // The window and the messages show this text.
+    shown_address(server_url)
 }
 
 /// Choose the bearer token to present on a heartbeat (matches Go `upstream.AuthToken`).

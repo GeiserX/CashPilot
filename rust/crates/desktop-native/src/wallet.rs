@@ -201,14 +201,13 @@ pub struct WalletChoice {
     pub phrase: String,
 }
 
-/// Go `WalletOutcome` (wallet_app.go:30-35).
+/// What a deploy says about the wallet. A new wallet's phrase is not in it: the user
+/// clicked Deploy, and [`reveal_wallet_seed`] shows the words on their own click.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WalletOutcome {
     pub created: bool,
     pub migrated: bool,
     pub address: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub phrase: String,
 }
 
 /// Go `WalletDeployResult` (wallet_app.go:38-42).
@@ -240,7 +239,6 @@ where
             created: w.created,
             migrated: w.migrated,
             address: w.address,
-            phrase: w.phrase,
         }),
     })
 }
@@ -581,9 +579,9 @@ mod tests {
         assert_eq!(key, "HOSTD_WALLET_SEED");
     }
 
-    // Go wallet_app.go:46-60: the JSON the window gets.
+    // The JSON the window gets. A new wallet's phrase is not in it.
     #[tokio::test]
-    async fn deploy_service_wallet_answers_go_json() {
+    async fn deploy_service_wallet_answers_without_the_phrase() {
         let got = deploy_service_wallet(
             WalletChoice {
                 mode: "generate".into(),
@@ -606,7 +604,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             serde_json::to_value(&got).unwrap(),
-            serde_json::json!({"deployment": {"slug": "sia-hostd"}, "wallet": {"created": true, "migrated": false, "address": "ab", "phrase": PHRASE_B.as_str()}})
+            serde_json::json!({"deployment": {"slug": "sia-hostd"}, "wallet": {"created": true, "migrated": false, "address": "ab"}})
         );
         let none = deploy_service_wallet(WalletChoice::default(), |_| async {
             Ok((serde_json::json!({}), None))
@@ -621,7 +619,6 @@ mod tests {
             created: true,
             migrated: true,
             address: "a".into(),
-            phrase: String::new(),
         };
         assert_eq!(
             serde_json::to_value(&moved).unwrap(),

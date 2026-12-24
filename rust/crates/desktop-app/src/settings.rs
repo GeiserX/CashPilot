@@ -9,6 +9,7 @@
 //! - `EnvSetting` and `SettingsState` use a redacting `Debug` impl (never log secrets).
 
 use crate::i18n;
+use crate::links::shown_address;
 use cashpilot_desktop_runtime::config::{DesktopConfig, ImageUpdates};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -62,6 +63,27 @@ pub struct EnvSetting {
     pub secret: bool,
     pub read_only: bool,
     pub help: String,
+    /// Only on a secret row: whether a value is stored. Left out when Rust could not find
+    /// out, because "not saved" would then be a wrong answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved: Option<bool>,
+}
+
+impl EnvSetting {
+    /// A secret row. It takes whether a value is stored and never the value, so the
+    /// window cannot get it. The tests of the window's commands list every secret row.
+    fn secret(key: &str, label: String, source: String, help: String, saved: Option<bool>) -> Self {
+        Self {
+            key: key.to_owned(),
+            label,
+            value: String::new(),
+            source,
+            secret: true,
+            read_only: false,
+            help,
+            saved,
+        }
+    }
 }
 
 impl fmt::Debug for EnvSetting {
@@ -78,6 +100,7 @@ impl fmt::Debug for EnvSetting {
             .field("source", &self.source)
             .field("secret", &self.secret)
             .field("read_only", &self.read_only)
+            .field("saved", &self.saved)
             .finish()
     }
 }
@@ -324,10 +347,10 @@ impl From<&DesktopConfig> for DesktopConfigView {
             fleet_port: cfg.fleet_port,
             metrics_enabled: cfg.metrics_enabled,
             fleet_server_enabled: cfg.fleet_server_enabled,
-            upstream_url: cfg.upstream_url.clone(),
+            upstream_url: shown_address(&cfg.upstream_url),
             miners: cfg.miners.clone(),
             upstream_interval_minutes: cfg.upstream_interval_minutes,
-            upstream_history_pushed_to: cfg.upstream_history_pushed_to.clone(),
+            upstream_history_pushed_to: shown_address(&cfg.upstream_history_pushed_to),
             drift_warnings_off: cfg.drift_warnings_off,
             drift_ignored: cfg.drift_ignored.clone(),
             isolation: cfg.isolation.clone(),
@@ -600,7 +623,21 @@ fn is_valid_dns_host(host: &str) -> bool {
     })
 }
 
-/// Validate an upstream pairing server URL matching Go `internal/upstream/serverurl.go`.
+/// Check a server address that the user enters: [`validate_server_url`], and no user name
+/// or password in it.
+pub fn validate_new_server_url(server_url: &str) -> Result<(), String> {
+    if url::Url::parse(server_url.trim())
+        .is_ok_and(|url| !url.username().is_empty() || url.password().is_some())
+    {
+        return Err("server URL must not contain a user name or password".to_owned());
+    }
+    validate_server_url(server_url)
+}
+
+/// Whether this Desktop may send its keys to `server_url`, a stored address too. The same
+/// rule as Go `internal/upstream/serverurl.go`, so an address with a user name and password
+/// that an older version stored still passes. An error never repeats the address: it could
+/// hold a password.
 pub fn validate_server_url(server_url: &str) -> Result<(), String> {
     let trimmed = server_url.trim();
     let parsed =
@@ -635,7 +672,7 @@ pub fn validate_server_url(server_url: &str) -> Result<(), String> {
                 Ok(())
             } else {
                 Err(format!(
-                    "server URL {server_url} is plain http to a host that is not provably private; \
+                    "server URL is plain http to {host}, which is not provably private; \
                      use https, or http only to an IP on this machine, the LAN or Tailscale, \
                      a single-label name, or a .local, .lan, .home.arpa, .internal or .ts.net name, \
                      so the pairing key is not sent in clear text"
@@ -720,9 +757,9 @@ pub fn build_env_settings(
     locale: &str,
     cfg: &DesktopConfig,
     app_dir: &Path,
-    fleet_key: &str,
+    fleet_key_saved: Option<bool>,
     fleet_ui_url: &str,
-    upstream_key: &str,
+    upstream_key_saved: Option<bool>,
 ) -> Vec<EnvSetting> {
     let src_cfg = i18n::t(locale, "go.app.settings.source.config", &[]);
     let src_rt = i18n::t(locale, "go.app.settings.source.runtime", &[]);
@@ -733,6 +770,9 @@ pub fn build_env_settings(
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
 
+    // An empty text means that the user removed the key.
+    let stored = |key: &Option<String>| Some(key.as_ref().is_some_and(|k| !k.is_empty()));
+
     vec![
         EnvSetting {
             key: "hostnamePrefix".to_owned(),
@@ -742,6 +782,7 @@ pub fn build_env_settings(
             secret: false,
             read_only: false,
             help: i18n::t(locale, "go.app.settings.hostnamePrefix.help", &[]),
+            saved: None,
         },
         EnvSetting {
             key: "collectIntervalMinutes".to_owned(),
@@ -751,6 +792,7 @@ pub fn build_env_settings(
             secret: false,
             read_only: false,
             help: i18n::t(locale, "go.app.settings.collectInterval.help", &[]),
+            saved: None,
         },
         EnvSetting {
             key: "displayCurrency".to_owned(),
@@ -760,15 +802,17 @@ pub fn build_env_settings(
             secret: false,
             read_only: false,
             help: i18n::t(locale, "go.app.settings.displayCurrency.help", &[]),
+            saved: None,
         },
         EnvSetting {
-            key: "fleetApiKey".to_owned(),
-            label: i18n::t(locale, "go.app.settings.apiKey.label", &[]),
-            value: fleet_key.to_owned(),
-            source: src_cfg.clone(),
-            secret: true,
             read_only: true,
-            help: i18n::t(locale, "go.app.settings.apiKey.help", &[]),
+            ..EnvSetting::secret(
+                "fleetApiKey",
+                i18n::t(locale, "go.app.settings.apiKey.label", &[]),
+                src_cfg.clone(),
+                i18n::t(locale, "go.app.settings.apiKey.help", &[]),
+                fleet_key_saved,
+            )
         },
         EnvSetting {
             key: "fleetUiUrl".to_owned(),
@@ -782,6 +826,7 @@ pub fn build_env_settings(
                 "go.app.settings.uiUrl.help",
                 &[("var", "CASHPILOT_UI_URL")],
             ),
+            saved: None,
         },
         EnvSetting {
             key: "fleetServerEnabled".to_owned(),
@@ -791,6 +836,7 @@ pub fn build_env_settings(
             secret: false,
             read_only: false,
             help: i18n::t(locale, "go.app.settings.fleetServer.help", &[]),
+            saved: None,
         },
         EnvSetting {
             key: "fleetBindAddress".to_owned(),
@@ -800,6 +846,7 @@ pub fn build_env_settings(
             secret: false,
             read_only: false,
             help: i18n::t(locale, "go.app.settings.fleetBind.help", &[]),
+            saved: None,
         },
         EnvSetting {
             key: "fleetPort".to_owned(),
@@ -809,6 +856,7 @@ pub fn build_env_settings(
             secret: false,
             read_only: false,
             help: i18n::t(locale, "go.app.settings.fleetPort.help", &[]),
+            saved: None,
         },
         EnvSetting {
             key: "updateCheck".to_owned(),
@@ -818,6 +866,7 @@ pub fn build_env_settings(
             secret: false,
             read_only: false,
             help: i18n::t(locale, "go.app.settings.updateCheck.help", &[]),
+            saved: None,
         },
         EnvSetting {
             key: "driftWarnings".to_owned(),
@@ -827,6 +876,7 @@ pub fn build_env_settings(
             secret: false,
             read_only: false,
             help: i18n::t(locale, "go.app.settings.driftWarnings.help", &[]),
+            saved: None,
         },
         EnvSetting {
             key: "isolation".to_owned(),
@@ -836,6 +886,7 @@ pub fn build_env_settings(
             secret: false,
             read_only: false,
             help: i18n::t(locale, "go.app.settings.isolation.help", &[]),
+            saved: None,
         },
         EnvSetting {
             key: "miners".to_owned(),
@@ -845,29 +896,29 @@ pub fn build_env_settings(
             secret: false,
             read_only: false,
             help: i18n::t(locale, "go.app.settings.miners.help", &[]),
+            saved: None,
         },
         EnvSetting {
             key: "upstreamUrl".to_owned(),
             label: i18n::t(locale, "go.app.settings.upstreamUrl.label", &[]),
-            value: cfg.upstream_url.clone(),
+            value: shown_address(&cfg.upstream_url),
             source: src_cfg.clone(),
             secret: false,
             read_only: false,
             help: i18n::t(locale, "go.app.settings.upstreamUrl.help", &[]),
+            saved: None,
         },
-        EnvSetting {
-            key: "upstreamKey".to_owned(),
-            label: i18n::t(locale, "go.app.settings.upstreamKey.label", &[]),
-            value: upstream_key.to_owned(),
-            source: src_cfg.clone(),
-            secret: true,
-            read_only: false,
-            help: i18n::t(
+        EnvSetting::secret(
+            "upstreamKey",
+            i18n::t(locale, "go.app.settings.upstreamKey.label", &[]),
+            src_cfg.clone(),
+            i18n::t(
                 locale,
                 "go.app.settings.upstreamKey.help",
                 &[("var", "CASHPILOT_API_KEY")],
             ),
-        },
+            upstream_key_saved,
+        ),
         EnvSetting {
             key: "dataDir".to_owned(),
             label: i18n::t(locale, "go.app.settings.dataDir.label", &[]),
@@ -876,6 +927,7 @@ pub fn build_env_settings(
             secret: false,
             read_only: true,
             help: i18n::t(locale, "go.app.settings.dataDir.help", &[]),
+            saved: None,
         },
         EnvSetting {
             key: "runtimeProvider".to_owned(),
@@ -889,6 +941,7 @@ pub fn build_env_settings(
                 "go.app.settings.runtimeProvider.help",
                 &[("provider", "existing-docker")],
             ),
+            saved: None,
         },
         // Six §3.7 advanced settings carried over from environment into config.json.
         EnvSetting {
@@ -899,6 +952,7 @@ pub fn build_env_settings(
             secret: false,
             read_only: false,
             help: i18n::t(locale, "go.app.settings.proxiedOnly.help", &[]),
+            saved: None,
         },
         EnvSetting {
             key: "earnerSecrets".to_owned(),
@@ -911,6 +965,7 @@ pub fn build_env_settings(
             secret: false,
             read_only: false,
             help: i18n::t(locale, "go.app.settings.earnerSecrets.help", &[]),
+            saved: None,
         },
         EnvSetting {
             key: "pidsLimit".to_owned(),
@@ -923,6 +978,7 @@ pub fn build_env_settings(
             secret: false,
             read_only: false,
             help: i18n::t(locale, "go.app.settings.pidsLimit.help", &[]),
+            saved: None,
         },
         EnvSetting {
             key: "tunnelImage".to_owned(),
@@ -932,29 +988,24 @@ pub fn build_env_settings(
             secret: false,
             read_only: false,
             help: i18n::t(locale, "go.app.settings.tunnelImage.help", &[]),
+            saved: None,
         },
-        // Collector override keys are write-only in the settings bridge: never serialize
-        // persisted values back to the renderer. Blank/omitted values on save keep the
-        // stored key; clearing requires `clearEarnfmSupabaseAnonKey=true` or
+        // Blank or left-out values on save keep the stored key; clearing requires `clearEarnfmSupabaseAnonKey=true` or
         // `clearRepocketFirebaseKey=true`.
-        EnvSetting {
-            key: "earnfmSupabaseAnonKey".to_owned(),
-            label: i18n::t(locale, "go.app.settings.earnfmSupabaseAnonKey.label", &[]),
-            value: String::new(),
-            source: src_cfg.clone(),
-            secret: true,
-            read_only: false,
-            help: i18n::t(locale, "go.app.settings.earnfmSupabaseAnonKey.help", &[]),
-        },
-        EnvSetting {
-            key: "repocketFirebaseKey".to_owned(),
-            label: i18n::t(locale, "go.app.settings.repocketFirebaseKey.label", &[]),
-            value: String::new(),
-            source: src_cfg,
-            secret: true,
-            read_only: false,
-            help: i18n::t(locale, "go.app.settings.repocketFirebaseKey.help", &[]),
-        },
+        EnvSetting::secret(
+            "earnfmSupabaseAnonKey",
+            i18n::t(locale, "go.app.settings.earnfmSupabaseAnonKey.label", &[]),
+            src_cfg.clone(),
+            i18n::t(locale, "go.app.settings.earnfmSupabaseAnonKey.help", &[]),
+            stored(&cfg.collector_keys.earnfm_supabase_anon_key),
+        ),
+        EnvSetting::secret(
+            "repocketFirebaseKey",
+            i18n::t(locale, "go.app.settings.repocketFirebaseKey.label", &[]),
+            src_cfg,
+            i18n::t(locale, "go.app.settings.repocketFirebaseKey.help", &[]),
+            stored(&cfg.collector_keys.repocket_firebase_key),
+        ),
     ]
 }
 

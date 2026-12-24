@@ -506,18 +506,16 @@ fn l10_get_settings_state_localized_complete_redacting_and_all_required_keys() {
         AppEvent::Error { scope, .. } if scope == "credentials"
     )));
 
-    // Redacting Debug must NEVER leak the fleet API key value.
-    let fleet_val = settings
+    // The fleet key is saved, and the row says only that.
+    let fleet_row = settings
         .environment
         .iter()
         .find(|r| r.key == "fleetApiKey")
-        .unwrap()
-        .value
-        .clone();
-    assert!(!fleet_val.is_empty());
-    let dbg = format!("{settings:?}");
-    assert!(!dbg.contains(&fleet_val), "Debug leaked fleetApiKey!");
-    assert!(dbg.contains("<hidden>"));
+        .unwrap();
+    assert_eq!(
+        (fleet_row.value.as_str(), fleet_row.saved),
+        ("", Some(true))
+    );
 
     // Spanish locale translates Settings labels via go.app.settings.*.
     app.set_language("es", &[]).unwrap();
