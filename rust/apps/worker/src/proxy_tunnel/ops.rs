@@ -64,7 +64,10 @@ pub async fn test_proxy(
     )
     .await?;
     let ms = began.elapsed().as_millis() as u64;
-    let _ = remove_quietly(state, &sidecar, SIDECAR_STOP_SECONDS, true, true).await;
+    // As in 3.x, a test tunnel that Docker does not remove is an error, not a passed test.
+    remove_quietly(state, &sidecar, SIDECAR_STOP_SECONDS, true, true)
+        .await
+        .map_err(ProxyError::Docker)?;
     Ok(json!({
         "ip": exit_info.get("ip").cloned().unwrap_or(Value::Null),
         "country": exit_info.get("country").and_then(Value::as_str).unwrap_or(""),
@@ -2331,6 +2334,20 @@ async fn start_unlocked(
         }
     }
 
+    // Read before the hold is cleared: when Docker cannot answer, the copy stays held.
+    let reread = async {
+        let earner = get_container(state, id_of(&cur_earner)).await?;
+        Ok((earner, get_container(state, &tid).await?))
+    }
+    .await;
+    let (cur_earner, cur_tunnel) = match reread {
+        Ok((earner, tunnel)) => (earner.unwrap_or(cur_earner), tunnel.unwrap_or(cur_tunnel)),
+        Err(err) => {
+            stop_if_unwanted(state, &cur_tunnel).await;
+            return Err(ProxyError::Docker(err));
+        }
+    };
+
     let not_durable =
         match markers::clear_held_for_start(&state.proxied, &state.data_dir, &name, false) {
             Ok(nd) => nd,
@@ -2339,15 +2356,6 @@ async fn start_unlocked(
                 return Err(err);
             }
         };
-
-    let cur_earner = get_container(state, id_of(&cur_earner))
-        .await
-        .map_err(ProxyError::Docker)?
-        .unwrap_or(cur_earner);
-    let cur_tunnel = get_container(state, &tid)
-        .await
-        .map_err(ProxyError::Docker)?
-        .unwrap_or(cur_tunnel);
 
     if status_of(&cur_earner) == "running" {
         if started_at(&cur_tunnel) > started_at(&cur_earner) {

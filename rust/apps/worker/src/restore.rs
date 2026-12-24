@@ -256,7 +256,7 @@ pub async fn create_restore_helper(
     image: &str,
     name: &str,
     volumes: &[String],
-) -> Result<Value, DockerError> {
+) -> Result<String, DockerError> {
     let mut mounts = Vec::with_capacity(volumes.len());
     if let Some(first) = volumes.first() {
         mounts.push(json!({
@@ -285,10 +285,7 @@ pub async fn create_restore_helper(
     });
     let res = state.docker.create_container(name, &body).await;
     state.record_docker_result(&res);
-    let cid = res?;
-    let ins = state.docker.inspect_container(&cid).await;
-    state.record_docker_result(&ins);
-    ins
+    res
 }
 
 /// `orchestrator._restore_refusal`: why `slug` cannot be restored on this box now, or `None`.
@@ -480,11 +477,11 @@ async fn write_through_helper(
 ) -> Result<MadeContainer, InternalError> {
     let helper_name = format!("{}{RESTORE_HELPER_SUFFIX}", service.name);
     let vol_list: Vec<String> = writes.iter().map(|(v, _)| v.clone()).collect();
-    let mark_val = create_restore_helper(state, &service.image, &helper_name, &vol_list)
+    let mark_id = create_restore_helper(state, &service.image, &helper_name, &vol_list)
         .await
         .map_err(InternalError::Docker)?;
     let mark = MadeContainer {
-        id: guards::id_of(&mark_val).to_owned(),
+        id: mark_id,
         name: helper_name.clone(),
         image: service.image.clone(),
         secrets_volume: None,
@@ -497,12 +494,12 @@ async fn write_through_helper(
             mark.clone()
         } else {
             let wname = format!("{helper_name}-{n}");
-            let wval =
+            let writer_id =
                 create_restore_helper(state, &service.image, &wname, std::slice::from_ref(volume))
                     .await
                     .map_err(InternalError::Docker)?;
             let w = MadeContainer {
-                id: guards::id_of(&wval).to_owned(),
+                id: writer_id,
                 name: wname,
                 image: service.image.clone(),
                 secrets_volume: None,
@@ -552,10 +549,17 @@ async fn restore_cleanup(
 ) -> (Vec<String>, Vec<String>, Vec<String>) {
     let mut left = Vec::new();
     for container in containers.iter().rev() {
+        let mut secrets_volume = container.secrets_volume.clone();
+        if container.image.is_empty()
+            && let Ok(found) = state.docker.inspect_container(&container.id).await
+        {
+            // Never read after its creation: its secrets volume is not known yet.
+            secrets_volume = secret_volume_of(&found);
+        }
         let rm = state.docker.remove_container(&container.id, true).await;
         match rm {
             Ok(()) | Err(DockerError::NotFound(_)) => {
-                secret_env::remove_volume(&state.docker, container.secrets_volume.as_deref()).await;
+                secret_env::remove_volume(&state.docker, secrets_volume.as_deref()).await;
             }
             Err(exc) => {
                 let _ = writeln!(
@@ -967,6 +971,13 @@ async fn restore_locked(
         let cid = deploy::deploy_raw_create_only(state, slug, spec, deadline)
             .await
             .map_err(InternalError::Deploy)?;
+        // On record before the next call can fail, so an undo always removes it.
+        containers.push(MadeContainer {
+            id: cid.clone(),
+            name: name.to_owned(),
+            image: String::new(),
+            secrets_volume: None,
+        });
         let container_res = state.docker.inspect_container(&cid).await;
         state.record_docker_result(&container_res);
         let container = container_res.map_err(InternalError::Docker)?;
@@ -980,7 +991,7 @@ async fn restore_locked(
                 .to_owned(),
             secrets_volume: secret_volume_of(&container),
         };
-        containers.push(service_mc.clone());
+        containers[0] = service_mc.clone();
 
         let cur_status = status_of(&container);
         if cur_status != "created" {

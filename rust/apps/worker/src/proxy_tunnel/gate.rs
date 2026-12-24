@@ -289,6 +289,10 @@ pub async fn gate_up(
         ))
     };
 
+    // Both can be refused by the owner's settings: before the old gate is touched.
+    let bridge_net = container_network_bridge(state).await?;
+    let dns = container_dns(state, bridge_net.as_deref())?;
+
     if let Some(old) = get_container(state, &gname).await.map_err(&map_gate_err)? {
         if label(&old, LABEL_GATE_OF) != Some(tag) {
             return Err(ProxyError::tunnel(t(
@@ -345,9 +349,7 @@ pub async fn gate_up(
     }
 
     let net_name = gate_network(state, tag).await?;
-    let bridge_net = container_network_bridge(state).await?;
     let image = resolve_tunnel_image(state)?;
-    let dns = container_dns(bridge_net.as_deref());
     let host = hostname_for(&gname);
     let body = sidecar_create_body(&SidecarSpec {
         image: &image,

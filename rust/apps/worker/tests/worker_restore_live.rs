@@ -61,6 +61,8 @@ struct FakeDockerInner {
     mutate_readback_mode: bool,
     hold_put_archive: bool,
     created_container_status: Option<String>,
+    /// Container name, and which of its inspects by id fails (1 = the first).
+    fail_inspect_of: Option<(String, u32)>,
     mark_container_running_on_get_archive: bool,
     check_mark_on_first_volume_create: Option<PathBuf>,
     mark_existed_before_first_volume_create: Option<bool>,
@@ -420,7 +422,25 @@ async fn start_fake_docker(docker: FakeDocker) -> String {
             "/containers/{id}/json",
             get(
                 |AxumState(d): AxumState<FakeDocker>, AxumPath(id): AxumPath<String>| async move {
-                    let st = d.inner.lock().unwrap();
+                    let mut st = d.inner.lock().unwrap();
+                    let name = st
+                        .containers
+                        .get(&id)
+                        .and_then(|c| c["Name"].as_str())
+                        .map(|n| n.trim_start_matches('/').to_owned());
+                    if let Some((wanted, left)) = st.fail_inspect_of.as_mut()
+                        && name.as_deref() == Some(wanted.as_str())
+                        && *left > 0
+                    {
+                        *left -= 1;
+                    }
+                    if st.fail_inspect_of.as_ref().is_some_and(|(_, left)| *left == 0) {
+                        st.fail_inspect_of = None;
+                        return JsonResp(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            json!({"message": "inspect failed"}),
+                        );
+                    }
                     let found = st.containers.get(&id).or_else(|| {
                         st.containers.values().find(|c| {
                             c["Name"].as_str().unwrap_or("").trim_start_matches('/') == id
@@ -1854,7 +1874,7 @@ async fn live_docker_helper_write_readback_and_cleanup_leaves_zero_leftovers() {
     )
     .await
     .unwrap();
-    let helper_id = guards::id_of(&helper).to_owned();
+    let helper_id = helper;
     let orig_tar = encode_tar(&[
         ArchiveEntry {
             name: "data/".into(),
@@ -2793,6 +2813,46 @@ async fn container_not_in_created_state_after_create_undoes_restore() {
             .any(|c| c.starts_with("PUT /containers/")),
         "must undo before writing when container is not in created state"
     );
+}
+
+#[tokio::test]
+async fn container_that_cannot_be_inspected_after_create_is_removed_again() {
+    // The first inspect is the deploy's own, the second one is the restore's.
+    for nth in [1, 2] {
+        let docker = FakeDocker::default();
+        docker.inner.lock().unwrap().fail_inspect_of =
+            Some(("cashpilot-proxybase-xyz".into(), nth));
+        let host = start_fake_docker(docker.clone()).await;
+        let dir = tempfile::tempdir().unwrap();
+        let (state, app) = make_worker(&host, dir.path()).await;
+
+        let bundle = make_bundle("proxybase-xyz", PB_FOLDER, b"no-inspect", 0, 0o600);
+        let approval = sign_restore(&state, "proxybase-xyz", &bundle, "n-no-inspect");
+        let mut body = proxybase_catalog_spec(&state);
+        body["bundle_b64"] = json!(STANDARD.encode(&bundle));
+        body["passphrase"] = json!(PASS);
+        body["approval"] = json!(approval);
+
+        let (st, got) = req(
+            &app,
+            Method::POST,
+            "/api/containers/proxybase-xyz/restore",
+            Some(body),
+            &[],
+        )
+        .await;
+        assert_ne!(st, StatusCode::OK, "inspect {nth}: {got}");
+        let inner = docker.inner.lock().unwrap();
+        assert!(
+            inner.fail_inspect_of.is_none(),
+            "inspect {nth} must have failed"
+        );
+        assert!(
+            inner.containers.is_empty(),
+            "inspect {nth}: {:?}",
+            inner.containers
+        );
+    }
 }
 
 #[tokio::test]
