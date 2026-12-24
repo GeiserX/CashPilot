@@ -57,13 +57,14 @@ use crate::handover::{Stop, texts};
 use crate::helper::LINUX_UNIT_NAME;
 #[cfg(target_os = "macos")]
 use crate::helper::{
-    DEFAULT_LABEL, Launchctl, LoadedLaunchAgent, bootstrap_launch_agent, launch_agent_is_disabled,
+    DEFAULT_LABEL, Launchctl, bootstrap_launch_agent, launch_agent_is_disabled,
     launchctl_print_helper, loaded_job_fence_needs_bootout, loaded_job_leaves_this_folder,
     loaded_launch_agent, try_render_launch_agent_plist_preserving_env, unload_job_with,
 };
 use crate::helper::{
-    HELPER_DESCRIPTION, RegistrationBinding, RegistrationLock, helper_args, quote_windows_arg,
-    read_helper_record_strict, render_systemd_user_unit, xml_unescape,
+    HELPER_DESCRIPTION, LoadedLaunchAgent, RegistrationBinding, RegistrationLock,
+    classify_loaded_launch_agent, helper_args, quote_windows_arg, read_helper_record_strict,
+    render_systemd_user_unit, xml_unescape,
 };
 #[cfg(target_os = "windows")]
 use crate::helper::{
@@ -366,10 +367,16 @@ pub trait HelperRegistrar: Send + Sync {
         false
     }
 
-    /// Whether the service manager has a helper job loaded, also without a registration on
-    /// disk. Only launchd can.
-    fn has_loaded_job(&self) -> Result<bool, String> {
-        Ok(false)
+    /// The helper job the service manager has loaded, whatever the registration on disk
+    /// says. Only launchd keeps one after its plist changed or went away, so other systems
+    /// and test doubles that do not model it answer `None` and ask nothing. `is_ours` tells
+    /// whether this version has run from a program.
+    fn loaded_job(
+        &self,
+        _own_exe: &str,
+        _is_ours: IsOurs<'_>,
+    ) -> Result<Option<LoadedJob>, String> {
+        Ok(None)
     }
 
     /// Try to take the account-wide registration lock
@@ -2868,7 +2875,7 @@ impl OsHelperRegistrar {
                 Ok((_, out, _)) => out.clone(),
                 Err(_) => String::new(),
             };
-            match crate::helper::classify_loaded_launch_agent(print, "") {
+            match classify_loaded_launch_agent(print, "") {
                 Ok(LoadedLaunchAgent::NotLoaded) => None,
                 Ok(_) => Some(Ok(loaded_print_binding(&stdout, app_dir))),
                 Err(e) => Some(Err(e)),
@@ -2928,6 +2935,44 @@ impl OsHelperRegistrar {
             )),
         }
     }
+}
+
+/// Whether this version has run from a program.
+pub type IsOurs<'a> = &'a dyn Fn(&str) -> Result<bool, String>;
+
+/// The helper job that launchd has loaded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoadedJob {
+    /// It starts a program of this version. No earlier version comes back through it.
+    Ours,
+    /// It starts another program.
+    Other {
+        exe: String,
+        serves: RegistrationBinding,
+    },
+}
+
+/// Judge the loaded job from its `launchctl print` result. `folder` asks launchd more, so it
+/// runs only for a program that is not this version's.
+pub fn judge_loaded_job(
+    print: Result<(bool, String, String), String>,
+    own_exe: &str,
+    is_ours: IsOurs<'_>,
+    folder: &dyn Fn(&str) -> RegistrationBinding,
+) -> Result<Option<LoadedJob>, String> {
+    let stdout = match &print {
+        Ok((_, out, _)) => out.clone(),
+        Err(_) => String::new(),
+    };
+    Ok(match classify_loaded_launch_agent(print, own_exe)? {
+        LoadedLaunchAgent::NotLoaded => None,
+        LoadedLaunchAgent::Ours => Some(LoadedJob::Ours),
+        LoadedLaunchAgent::Foreign(exe) if is_ours(&exe)? => Some(LoadedJob::Ours),
+        LoadedLaunchAgent::Foreign(exe) => Some(LoadedJob::Other {
+            serves: folder(&stdout),
+            exe,
+        }),
+    })
 }
 
 /// The data folder a loaded launchd job serves, from its `launchctl print` output.
@@ -3357,8 +3402,13 @@ impl HelperRegistrar for OsHelperRegistrar {
     }
 
     #[cfg(target_os = "macos")]
-    fn has_loaded_job(&self) -> Result<bool, String> {
-        loaded_launch_agent("", LAUNCHCTL_TIMEOUT).map(|job| job != LoadedLaunchAgent::NotLoaded)
+    fn loaded_job(&self, own_exe: &str, is_ours: IsOurs<'_>) -> Result<Option<LoadedJob>, String> {
+        judge_loaded_job(
+            launchctl_print_helper(LAUNCHCTL_TIMEOUT),
+            own_exe,
+            is_ours,
+            &|print| loaded_print_binding(print, &self.app_dir),
+        )
     }
 
     fn check_loaded_job_leaves_this_folder(&self, exec_path: &str) -> Result<(), String> {

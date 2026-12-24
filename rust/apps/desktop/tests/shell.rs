@@ -1,8 +1,13 @@
 use serde_json::{Value, json};
 use std::process::Command;
 
-/// What every command of a Secure VM prints on Windows.
-const NO_SECURE_VM: &str = "CashPilotClub Desktop: This version cannot manage a Secure VM on Windows, and nothing was changed.\n";
+/// What every command of a Secure VM prints on Windows. The text also says what this computer
+/// has of the Secure VM of an earlier version, and a test computer can have one.
+fn is_secure_vm_refusal(error: &str) -> bool {
+    error.starts_with("CashPilotClub Desktop: ")
+        && error.contains("This version cannot manage ")
+        && error.contains("nothing was changed.")
+}
 
 /// A command that must end well, with what it printed if it does not.
 fn check(output: &std::process::Output) {
@@ -25,7 +30,7 @@ fn unsupported_mode_exits_before_initializing_the_webview() {
     assert!(output.stdout.is_empty());
     let error = String::from_utf8(output.stderr).unwrap();
     if cfg!(windows) {
-        assert_eq!(error, NO_SECURE_VM);
+        assert!(is_secure_vm_refusal(&error), "{error}");
     } else {
         assert!(error.contains("--vm-inspect"));
         assert!(error.contains("unsupported"));
@@ -259,7 +264,7 @@ fn macvm_and_vm_guard_flags_are_dispatched_before_gui_and_fail_closed() {
     assert!(guard.stdout.is_empty());
     let gerr = String::from_utf8(guard.stderr).unwrap();
     if cfg!(windows) {
-        assert_eq!(gerr, NO_SECURE_VM);
+        assert!(is_secure_vm_refusal(&gerr), "{gerr}");
     } else {
         assert!(gerr.contains("only supported on Windows"), "{gerr}");
     }

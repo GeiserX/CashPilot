@@ -874,7 +874,7 @@ fn run_window_takeover(data_dir: Option<&std::path::Path>) -> (TakeoverUiStatus,
         &OsKeychain,
         &clock,
     );
-    let status = match takeover::run(&ctx) {
+    let mut status = match takeover::run(&ctx) {
         Ok(out) if out.state == TakeoverState::Done => TakeoverUiStatus {
             state: "done".to_owned(),
             reason: out.reason,
@@ -894,7 +894,18 @@ fn run_window_takeover(data_dir: Option<&std::path::Path>) -> (TakeoverUiStatus,
     let note = (status.state == "done")
         .then(|| cashpilot_desktop_runtime::handover::flow::earning_note(&ctx))
         .flatten();
+    if let Some(note) = &note {
+        add_note(&mut status.detail, note);
+    }
     (status, note)
+}
+
+/// The page shows the detail of a finished takeover above the normal screens.
+fn add_note(detail: &mut String, note: &str) {
+    if !detail.is_empty() {
+        detail.push_str(if detail.ends_with('.') { " " } else { ". " });
+    }
+    detail.push_str(note);
 }
 
 #[cfg(test)]
@@ -996,6 +1007,19 @@ mod tests {
             tauri::async_runtime::block_on(demo_dashboard()),
             Ok(snapshot)
         );
+    }
+
+    #[test]
+    fn a_note_on_background_earning_is_shown_beside_the_detail() {
+        for (detail, shown) in [
+            ("", "Note."),
+            ("One value was kept", "One value was kept. Note."),
+            ("One value was kept.", "One value was kept. Note."),
+        ] {
+            let mut text = detail.to_owned();
+            add_note(&mut text, "Note.");
+            assert_eq!(text, shown);
+        }
     }
 
     #[test]

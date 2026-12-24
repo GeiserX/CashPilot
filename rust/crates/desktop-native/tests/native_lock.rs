@@ -107,7 +107,7 @@ async fn peer() {
             unidentified(native);
         }
     });
-    let mut held: Option<ServiceLock> = None;
+    let mut held: Option<Arc<ServiceLock>> = None;
     let mut list = None;
     // Waiting for a command takes a thread of its own, so it never holds up a supervisor.
     let (commands, mut next) = tokio::sync::mpsc::unbounded_channel();
@@ -170,7 +170,7 @@ fn unidentified(native: &mut NativeProvider) {
     native.set_probe_fn(|_| ProcessProbe::NotFound);
 }
 
-fn lock_list(app_dir: &Path) -> File {
+fn lock_list(app_dir: &Path) -> LockedList {
     let dir = app_dir.join("data").join("locks");
     fs::create_dir_all(&dir).unwrap();
     let file = File::options()
@@ -181,7 +181,17 @@ fn lock_list(app_dir: &Path) -> File {
         .open(dir.join("_native-list.lock"))
         .unwrap();
     file.lock().unwrap();
-    file
+    LockedList(file)
+}
+
+/// Closing the file is not enough: a process that another test starts at that moment has it
+/// open too, until it runs its own program.
+struct LockedList(File);
+
+impl Drop for LockedList {
+    fn drop(&mut self) {
+        self.0.unlock().unwrap();
+    }
 }
 
 #[track_caller]
@@ -200,6 +210,9 @@ fn until(mut done: impl FnMut() -> bool) -> impl Future<Output = ()> {
 /// An earner that notes each start and end in its folder. It crashes once `crash` is
 /// there. The version `stubborn` ignores SIGTERM. Two at once leave `overlap`. It ends by
 /// itself after a while, so a failed test leaves no process behind.
+///
+/// The shell makes every file itself. A helper like `mkdir` outlives a kill of the shell for a
+/// moment, and would write into the folder while a removal deletes it.
 fn earner(version: &str) -> Vec<u8> {
     let shell = if cfg!(target_os = "macos") {
         "/bin/bash"
@@ -208,17 +221,18 @@ fn earner(version: &str) -> Vec<u8> {
     };
     let on_term = match version {
         "stubborn" => "",
-        _ => r#"rmdir "$d/running"; exit 0"#,
+        _ => r#"rm "$d/running"; exit 0"#,
     };
     format!(
         r#"#!{shell}
 d="${{0%/*}}"
 trap '{on_term}' TERM
-mkdir "$d/running" 2>/dev/null || : > "$d/overlap"
+set -C
+echo 2>/dev/null > "$d/running" || echo >> "$d/overlap"
 echo {version} >> "$d/starts"
 i=0
 while [ $i -lt 1200 ]; do
-  if [ -e "$d/crash" ]; then rm "$d/crash"; rmdir "$d/running"; exit 3; fi
+  if [ -e "$d/crash" ]; then rm "$d/crash"; rm "$d/running"; exit 3; fi
   sleep 0.05; i=$((i+1))
 done
 "#
@@ -274,7 +288,7 @@ impl App {
         }
     }
 
-    async fn lock(&self) -> ServiceLock {
+    async fn lock(&self) -> Arc<ServiceLock> {
         self.native
             .lock_for_change("demo", "Demo", 5)
             .await
@@ -282,7 +296,7 @@ impl App {
     }
 
     /// `start`, `stop`, `restart`, `remove`, or a version to deploy.
-    async fn change(&self, held: &ServiceLock, change: &str) -> Result<(), NativeError> {
+    async fn change(&self, held: &Arc<ServiceLock>, change: &str) -> Result<(), NativeError> {
         match change {
             "start" => self.native.start(held, "demo").await,
             "stop" => self.native.stop(held, "demo", 5).await,
@@ -559,7 +573,7 @@ impl Named {
             LiveProcessProbe::Alive(id) => (id.exe_path, id.create_time_ms),
             other => panic!("the new process shows no identity: {other:?}"),
         };
-        update_entry(&app.lock().await, |entry| {
+        update_entry(&*app.lock().await, |entry| {
             let entry = entry.as_mut().unwrap();
             entry.pid = pid;
             entry.exe_path = exe;
@@ -941,7 +955,7 @@ async fn a_child_that_is_not_recorded_and_does_not_end_is_not_forgotten() {
         assert_eq!(starts, ["v1"], "started beside the first one");
         until(|| has_ended(pid)).await;
         // `running` stays behind, because the kill gave the earner no time to remove it.
-        let _ = fs::remove_dir(app.folder().join("running"));
+        let _ = fs::remove_file(app.folder().join("running"));
         app.change(&held, "start").await.unwrap();
         until(|| app.starts() == ["v1", "v1"]).await;
         let pid = app.entry().unwrap().pid;
@@ -951,33 +965,83 @@ async fn a_child_that_is_not_recorded_and_does_not_end_is_not_forgotten() {
     }
 }
 
-/// The same for a restart after a crash. The service is let go, and the supervisor keeps the
-/// child it could not record.
+/// The same for a restart after a crash. A second manager on the folder gets the service only
+/// once that child has ended, and this app says meanwhile why it does not.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_restart_that_is_not_recorded_and_does_not_end_lets_go_of_the_service() {
+async fn a_restart_that_is_not_recorded_keeps_the_service_until_it_has_ended() {
     let dir = tempfile::tempdir().unwrap();
     let (app, child) = with_children_that_hang(dir.path());
+    let second = App::new(dir.path());
     app.deploy_first().await;
     let first = app.entry().unwrap().pid;
     let list = lock_list(dir.path());
     app.crash().await;
     until(|| app.starts() == ["v1", "v1"]).await;
+    until(|| *child.lock().unwrap() != first).await;
     let pid = *child.lock().unwrap();
-    assert_ne!(pid, first);
-    let kill = || cashpilot_desktop_native::native::os_signal(pid as u32, true).unwrap();
-    let Ok(held) = tokio::time::timeout(LONG / 2, app.lock()).await else {
-        kill();
-        panic!("the service is held without a limit");
+    let stop = async {
+        let held = second.lock().await;
+        let alive = is_alive(pid);
+        (alive, second.change(&held, "stop").await)
     };
-    drop(list);
-    let mut stop = std::pin::pin!(app.change(&held, "stop"));
-    let early = tokio::time::timeout(Duration::from_millis(300), &mut stop).await;
-    let alive = is_alive(pid);
-    kill();
-    assert!(early.is_err() && alive, "the stop does not know the child");
-    stop.await.unwrap();
-    assert!(!is_alive(pid));
-    assert_eq!(app.starts(), ["v1", "v1"]);
+    let refused = async {
+        let refused = app.native.lock_for_change("demo", "Demo", 5).await;
+        let refused = refused.map(drop);
+        drop(list);
+        cashpilot_desktop_native::native::os_signal(pid as u32, true).unwrap();
+        refused
+    };
+    let ((alive, stopped), refused) = tokio::join!(stop, refused);
+    assert!(!alive, "the second manager got the service too early");
+    assert_not_confirmed(refused);
+    stopped.unwrap();
+    assert!(!is_alive(pid) && !is_alive(app.entry().unwrap().pid));
+}
+
+/// A start in this process fails or is given up, and its child does not end. The other Desktop
+/// process starts the same service only after that end.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn another_process_starts_nothing_beside_a_child_that_is_not_recorded() {
+    for given_up in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut other = Peer::start(dir.path());
+        assert_eq!(other.ask("user v1 1"), "ok");
+        assert_eq!(other.ask("user stop 1"), "ok");
+        let (app, child) = with_children_that_hang(dir.path());
+        let before = app.starts().len();
+        let list = lock_list(dir.path());
+        let held = app.lock().await;
+        other.send("user start 1");
+        until(|| held.someone_waits()).await;
+        let known = until(|| given_up && *child.lock().unwrap() != 0);
+        let first = tokio::select! {
+            done = app.change(&held, "start") => Some(done),
+            () = known => None,
+        };
+        let pid = *child.lock().unwrap();
+        until(|| app.starts().len() > before).await;
+        drop(list);
+        drop(held);
+        // The other process tries much more often than this one gives up.
+        let refused = app.native.lock_for_change("demo", "Demo", 5).await;
+        let refused = refused.map(drop);
+        // If this one gets the service, so does the other one.
+        let beside = refused.is_ok().then(|| other.answer());
+        let (starts, alive) = (app.starts().len(), is_alive(pid));
+        cashpilot_desktop_native::native::os_signal(pid as u32, true).unwrap();
+        assert_eq!(beside, None, "the other process started beside the child");
+        assert_eq!(other.answer(), "ok");
+        let ended = !is_alive(pid);
+        let next = app.entry().unwrap().pid;
+        let runs = is_alive(next);
+        assert_eq!(other.ask("user stop 1"), "ok");
+        assert_eq!(first.is_none(), given_up);
+        assert!(first.is_none_or(|done| done.is_err()));
+        assert!(alive, "the child was meant to hang");
+        assert_eq!(starts, before + 1, "started beside the first one");
+        assert_not_confirmed(refused);
+        assert!(ended && runs && next != pid);
+    }
 }
 
 /// Two such entries can differ only in `started_at`, which has whole seconds.
@@ -1024,12 +1088,14 @@ async fn a_start_that_is_given_up_has_ended_its_child_before_the_next_change() {
         *started.lock().unwrap() = 0;
         let list = lock_list(dir.path());
         let held = app.lock().await;
+        let started_at = Instant::now();
         let start = app.native.start(&held, "demo");
         let given_up = tokio::time::timeout(Duration::from_millis(200), start).await;
+        let took = started_at.elapsed();
         let pid = *started.lock().unwrap();
         let alive = is_alive(pid);
         assert!(given_up.is_err() && pid > 0);
-        assert!(!alive, "round {round}: the child still ends");
+        assert!(!alive, "round {round}: the child still ends after {took:?}");
         drop(list);
     }
     app.change(&app.lock().await, "remove").await.unwrap();
@@ -1060,7 +1126,7 @@ async fn a_process_number_that_was_given_away_gets_no_second_signal() {
         });
     })
     .await;
-    update_entry(&app.lock().await, |entry| {
+    update_entry(&*app.lock().await, |entry| {
         let entry = entry.as_mut().unwrap();
         entry.pid = 4242;
         entry.exe_path = "/bin/theirs".into();
@@ -1321,7 +1387,9 @@ async fn the_lock_of_another_service_or_folder_changes_nothing() {
         ServiceLocks::new(elsewhere.path())
             .try_lock("demo")
             .unwrap(),
-    ] {
+    ]
+    .map(Arc::new)
+    {
         for change in ["start", "stop", "restart", "remove", "v2"] {
             assert!(app.change(&wrong, change).await.is_err(), "{change}");
         }

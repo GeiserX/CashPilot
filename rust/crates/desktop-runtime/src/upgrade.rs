@@ -203,10 +203,13 @@ pub(crate) fn with_database_in_place<T>(
     let files = || -> Result<_, ReadError> {
         let hot_journal = is_hot_journal(&beside(db_path, "journal")).map_err(ReadError::Failed)?;
         let there = |suffix| beside(db_path, suffix).exists();
-        Ok((hot_journal, there("wal"), there("shm")))
+        let main = fs::metadata(db_path)
+            .and_then(|meta| Ok((meta.len(), meta.modified()?)))
+            .ok();
+        Ok(((hot_journal, there("wal"), there("shm")), main))
     };
     let before = files()?;
-    let in_place = match before {
+    let in_place = match before.0 {
         (false, false, _) => "mode=ro&immutable=1",
         (false, true, true) => "mode=ro&readonly_shm=1",
         _ => return in_private_copy(),
@@ -218,7 +221,9 @@ pub(crate) fn with_database_in_place<T>(
     )
     .map_err(|e| ReadError::Failed(format!("cannot open {}: {e}", db_path.display())))
     .and_then(|conn| answer(&conn));
-    if found.is_err() && files()? != before {
+    // Nothing locks a database that is read as immutable, so an answer can be old, or mixed
+    // from two states, when a writer came meanwhile.
+    if files()? != before {
         return in_private_copy();
     }
     found

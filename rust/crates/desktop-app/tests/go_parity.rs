@@ -251,21 +251,21 @@ fn l02_dom_ready_fits_window_and_uses_real_go_tray_labels() {
 #[test]
 fn startup_logs_the_secure_vm_of_an_earlier_version() {
     use cashpilot_desktop_runtime::handover::old_vm::VmHost;
-    struct WithVm;
-    impl VmHost for WithVm {
+    /// A computer with or without such a VM, whatever the test computer has.
+    struct Vm(bool);
+    impl VmHost for Vm {
         fn folder_exists(&self, _: &str) -> Result<bool, String> {
-            Ok(true)
+            Ok(self.0)
         }
         fn task_exists(&self, _: &str) -> Result<bool, String> {
-            Ok(true)
+            Ok(self.0)
         }
         fn is_file(&self, _: &str) -> Result<bool, String> {
-            Ok(true)
+            Ok(self.0)
         }
         fn task_program(&self, _: &str) -> Result<Option<String>, String> {
-            Ok(Some(
-                r"C:\ProgramData\CashPilot\guard\CashPilot-guard.exe".to_owned(),
-            ))
+            let program = r"C:\ProgramData\CashPilot\guard\CashPilot-guard.exe";
+            Ok(self.0.then(|| program.to_owned()))
         }
     }
     for with_vm in [true, false] {
@@ -276,8 +276,8 @@ fn startup_logs_the_secure_vm_of_an_earlier_version() {
         );
         let mut opts = StartupOptions::new(dir.path());
         opts.other_accounts = |_| None;
+        opts.vm_host = if with_vm { &Vm(true) } else { &Vm(false) };
         if with_vm {
-            opts.vm_host = &WithVm;
             opts.other_accounts = |folder| Some(format!("another account, {}", folder.display()));
         }
         app.startup(opts).unwrap();

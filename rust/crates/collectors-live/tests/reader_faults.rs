@@ -15,6 +15,7 @@ use cashpilot_collectors_live::{
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::task::JoinSet;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Fault {
@@ -335,14 +336,16 @@ async fn request_target(stream: &mut TcpStream) -> Option<String> {
     }
 }
 
-/// Serve `replies`, except where one of `rules` says otherwise.
-async fn serve(replies: Vec<(&'static str, Value)>, rules: Vec<Rule>) -> String {
+/// Serve `replies`, except where one of `rules` says otherwise. The server stops when the
+/// returned set is dropped.
+async fn serve(replies: Vec<(&'static str, Value)>, rules: Vec<Rule>) -> (String, JoinSet<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let counts: Arc<Vec<AtomicUsize>> =
         Arc::new(replies.iter().map(|_| AtomicUsize::new(0)).collect());
     let shared = Arc::new((replies, rules));
-    tokio::spawn(async move {
+    let mut server = JoinSet::new();
+    server.spawn(async move {
         while let Ok((mut stream, _)) = listener.accept().await {
             let (shared, counts) = (Arc::clone(&shared), Arc::clone(&counts));
             tokio::spawn(async move {
@@ -382,7 +385,7 @@ async fn serve(replies: Vec<(&'static str, Value)>, rules: Vec<Rule>) -> String 
             });
         }
     });
-    base
+    (base, server)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -400,7 +403,7 @@ async fn read(
     rules: Vec<Rule>,
     mode: Mode,
 ) -> Output {
-    let base = serve(replies, rules).await;
+    let (base, _server) = serve(replies, rules).await;
     let mut config: BTreeMap<String, String> = config
         .iter()
         .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
@@ -450,7 +453,7 @@ const KNOWN: &str = include_str!("fixtures/reader_faults_known.txt");
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn no_provider_failure_reads_as_a_replay_mismatch() {
     let gate = Arc::new(tokio::sync::Semaphore::new(64));
-    let mut jobs = tokio::task::JoinSet::new();
+    let mut jobs = JoinSet::new();
     for reader in readers() {
         let paths: Vec<_> = reader.replies.iter().map(|r| r.0).collect();
         let mut plans = vec![vec![]];

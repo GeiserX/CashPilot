@@ -652,6 +652,31 @@ fn the_two_questions_to_the_database_see_one_state() {
     assert!(matches!(state(app), Ok(DataState::NeedsUpdate(_))));
 }
 
+/// A database without a WAL is read without a lock. A program that starts to write right then
+/// makes that answer an old one, although the read itself succeeds.
+#[test]
+fn a_writer_that_comes_during_the_read_is_seen() {
+    // One stays, and its WAL is there. One comes and goes between the two questions.
+    for (point, stays_open) in [("in place ", true), ("validated ", false)] {
+        let tmp = old_folder();
+        let app = tmp.path();
+        update(app).unwrap();
+        assert_eq!(state(app), Ok(DataState::Current));
+        let database = app.join(DATABASE);
+        let peer = Rc::new(RefCell::new(None));
+        let keep = peer.clone();
+        at_point(point, move || {
+            let other = Connection::open(&database).unwrap();
+            other.execute_batch("DROP TABLE earnings").unwrap();
+            // A connection that closes moves its WAL into the main file.
+            *keep.borrow_mut() = stays_open.then_some(other);
+        });
+        let seen = state(app);
+        set_hook(None);
+        assert_ne!(seen, Ok(DataState::Current), "{point}");
+    }
+}
+
 /// A database may be created before the comparison. When that refuses, every page is as it
 /// was, and a file we created is gone.
 #[test]

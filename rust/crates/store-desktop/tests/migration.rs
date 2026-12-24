@@ -1116,6 +1116,50 @@ fn a_refused_migration_leaves_the_wal_as_it_is() {
     assert_eq!(kept, 1);
 }
 
+/// SQLite waits by itself too, and that wait ends with the time of the caller.
+#[test]
+fn a_migration_without_time_left_does_not_wait_for_another_writer() {
+    let dir = tempfile::tempdir().unwrap();
+    Store::open(dir.path()).unwrap().close().unwrap();
+    let migrate = |left, wait_was: &std::cell::Cell<i64>| {
+        Store::migrate_accounts(
+            dir.path(),
+            &|| left,
+            |_| Ok(()),
+            |tx| {
+                wait_was.set(tx.query_row("PRAGMA busy_timeout", [], |r| r.get(0))?);
+                Ok(())
+            },
+            |_| Ok(()),
+        )
+    };
+    let wait_was = std::cell::Cell::new(-1);
+    migrate(std::time::Duration::from_millis(90), &wait_was).unwrap();
+    assert!((0..=90).contains(&wait_was.get()), "{}", wait_was.get());
+
+    let peer = Connection::open(dir.path().join(DATABASE_NAME)).unwrap();
+    for hold in [
+        "BEGIN IMMEDIATE",
+        "PRAGMA journal_mode=DELETE; BEGIN EXCLUSIVE",
+    ] {
+        peer.execute_batch(hold).unwrap();
+        // The fastest of some tries, so that a busy computer does not count.
+        let fastest = (0..8)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                assert!(migrate(std::time::Duration::ZERO, &wait_was).is_err());
+                start.elapsed()
+            })
+            .min()
+            .unwrap();
+        assert!(
+            fastest < std::time::Duration::from_millis(200),
+            "{hold}: {fastest:?}"
+        );
+        peer.execute_batch("ROLLBACK").unwrap();
+    }
+}
+
 /// The caller holds other locks meanwhile, so its end time counts here too.
 #[test]
 fn a_migration_waits_for_another_writer_only_as_long_as_it_may() {

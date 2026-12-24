@@ -76,10 +76,12 @@ impl From<rusqlite::Error> for Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-fn retry_busy<T>(budget: Duration, mut attempt: impl FnMut() -> Result<T>) -> Result<T> {
+/// `attempt` gets how long SQLite may wait by itself: never longer than what is left.
+fn retry_busy<T>(budget: Duration, mut attempt: impl FnMut(Duration) -> Result<T>) -> Result<T> {
     let deadline = Instant::now() + budget;
     loop {
-        match attempt() {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match attempt(BUSY_TIMEOUT.min(left)) {
             Err(Error::Sqlite(err)) if err.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) => {
                 let remaining = deadline.saturating_duration_since(Instant::now());
                 if remaining.is_zero() {
@@ -322,7 +324,8 @@ impl Store {
 
         // WAL is persistent and cannot be enabled inside the migration. Check
         // compatibility before changing it, then recheck under the writer lock.
-        retry_busy(purpose.wait(), || {
+        retry_busy(purpose.wait(), |wait| {
+            db.busy_timeout(wait)?;
             let read = db.transaction()?;
             expected.validate(&read)?;
             refuse_upgrade(&read)?;
@@ -400,8 +403,10 @@ impl Store {
     ) -> Result<T> {
         self.purge_gate.wait();
         let mut deadline = Instant::now() + budget;
-        loop {
+        let result = loop {
+            let left = deadline.saturating_duration_since(Instant::now());
             let attempt = (|| {
+                self.db.busy_timeout(BUSY_TIMEOUT.min(left))?;
                 let tx = self
                     .db
                     .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -419,15 +424,18 @@ impl Store {
                     }
                     let remaining = deadline.saturating_duration_since(Instant::now());
                     if remaining.is_zero() {
-                        return Err(Error::Sqlite(err));
+                        break Err(Error::Sqlite(err));
                     }
                     // Restart SQLite's short busy handler at a different phase from a peer.
                     let pause = Duration::from_nanos(fastrand::u64(..RETRY_PAUSE_NS));
                     std::thread::sleep(pause.min(remaining));
                 }
-                other => return other,
+                other => break other,
             }
-        }
+        };
+        // What uses the connection next has its own time.
+        self.db.busy_timeout(BUSY_TIMEOUT)?;
+        result
     }
 
     /// Close the connection. No [`PurgeHandle`] of this store deletes anything afterwards:
@@ -549,13 +557,33 @@ mod tests {
             .unwrap();
     }
 
+    /// SQLite waits inside a write no longer than the write may take. What comes next has the
+    /// normal wait again.
+    #[test]
+    fn a_short_write_leaves_the_connection_its_normal_wait() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(dir.path()).unwrap();
+        let wait = |db: &Connection| {
+            db.query_row("PRAGMA busy_timeout", [], |row| row.get::<_, i64>(0))
+                .unwrap()
+        };
+        let normal = i64::try_from(BUSY_TIMEOUT.as_millis()).unwrap();
+        let inside = store
+            .write_within(Duration::from_millis(90), |tx| Ok(wait(tx)))
+            .unwrap();
+        assert!(inside <= 90, "{inside}");
+        assert_eq!(wait(&store.db), normal);
+        assert_eq!(store.write(|tx| Ok(wait(tx))).unwrap(), normal);
+    }
+
     #[test]
     fn retry_budget_expires_and_other_errors_do_not_replay() {
         let dir = tempfile::tempdir().unwrap();
         let mut store = Store::open(dir.path()).unwrap();
         let peer = Connection::open(dir.path().join(DATABASE_NAME)).unwrap();
         peer.execute_batch("BEGIN IMMEDIATE").unwrap();
-        let error = retry_busy(Duration::ZERO, || {
+        let error = retry_busy(Duration::ZERO, |wait| {
+            assert!(wait.is_zero());
             store.db.execute("DELETE FROM routes", [])?;
             Ok(())
         })

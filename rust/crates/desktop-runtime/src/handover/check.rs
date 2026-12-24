@@ -149,6 +149,13 @@ fn describe(plan: &Plan, steps: &mut Vec<String>) {
             "set up background earning with this version, not {exe}"
         ));
     }
+    if let Some(exe) = &plan.loaded_job
+        && plan.old_registration.is_none()
+    {
+        steps.push(format!(
+            "unload the background job of the earlier version, which macOS still has loaded ({exe}), and set up background earning with this version"
+        ));
+    }
     for helper in &plan.helpers {
         steps.push(format!(
             "stop the background helper of the earlier version ({}, process {})",

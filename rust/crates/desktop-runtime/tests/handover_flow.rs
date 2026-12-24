@@ -8,12 +8,13 @@ use cashpilot_desktop_runtime::fault::set_hook;
 use cashpilot_desktop_runtime::handover::flow::earning_note;
 use cashpilot_desktop_runtime::handover::start::{DataState, data_state, ready_to_open};
 use cashpilot_desktop_runtime::handover::texts::earning_uses_another_copy;
+use cashpilot_desktop_runtime::helper::RegistrationBinding;
 use cashpilot_desktop_runtime::paths::TargetOs;
 use cashpilot_desktop_runtime::takeover::{
-    CallerRole, CheckReport, Clock, HelperRegistrar, ObservedProcessRole, ProcIdentity, ProcProbe,
-    ProcessTable, RegistrationStatus, RewriteResult, StopSignal, TakeoverContext, TakeoverOutcome,
-    TakeoverState, enter_folder, is_done_since, read_takeover_record, run, run_check,
-    run_daemon_with_backoff,
+    CallerRole, CheckReport, Clock, HelperRegistrar, IsOurs, LoadedJob, ObservedProcessRole,
+    ProcIdentity, ProcProbe, ProcessTable, RegistrationStatus, RewriteResult, StopSignal,
+    TakeoverContext, TakeoverOutcome, TakeoverState, enter_folder, is_done_since, judge_loaded_job,
+    read_takeover_record, run, run_check, run_daemon_with_backoff,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -73,6 +74,12 @@ struct Computer {
     /// This program runs from here, not from [`OWN`].
     runs_from: Option<&'static str>,
     on_a_disk_image: bool,
+    /// launchd does not answer.
+    launchd_silent: bool,
+    /// It cannot be told which folder the loaded job serves.
+    job_folder_unclear: bool,
+    /// How often launchd was asked about the loaded job.
+    job_questions: usize,
     /// The unload fails after its note, and the job stays.
     unload_fails: bool,
     free: Option<u64>,
@@ -321,8 +328,26 @@ impl HelperRegistrar for World {
     fn is_on_a_disk_image(&self, _: &str) -> bool {
         self.get(|is| is.on_a_disk_image)
     }
-    fn has_loaded_job(&self) -> Result<bool, String> {
-        Ok(self.get(|is| is.loaded.is_some()))
+    fn loaded_job(&self, own: &str, is_ours: IsOurs<'_>) -> Result<Option<LoadedJob>, String> {
+        let print = self.set(|is| {
+            is.job_questions += 1;
+            if is.launchd_silent {
+                return Err("launchctl print gave no answer in time".to_owned());
+            }
+            Ok(printed(is.loaded.as_ref()))
+        });
+        judge_loaded_job(print, own, is_ours, &|_| {
+            self.set(|is| {
+                is.job_questions += 1;
+                match is.loaded.as_ref().and_then(|job| job.folder.as_ref()) {
+                    _ if is.job_folder_unclear => {
+                        RegistrationBinding::Unknown("launchctl getenv failed".to_owned())
+                    }
+                    Some(dir) => RegistrationBinding::AnotherFolder(dir.display().to_string()),
+                    None => RegistrationBinding::ThisFolder,
+                }
+            })
+        })
     }
     fn check_loaded_job_leaves_this_folder(&self, exe: &str) -> Result<(), String> {
         let is_this_folders = |job: &Job| job.exe != exe && job.folder.is_none();
@@ -364,6 +389,7 @@ impl HelperRegistrar for World {
             if is.fence_fails {
                 return Err("launchctl said no".to_owned());
             }
+            another_folders_job_stays(is)?;
             if is.fence_does_nothing {
                 return Ok(RewriteResult::Unchanged);
             }
@@ -380,6 +406,7 @@ impl HelperRegistrar for World {
         if self.get(|is| is.loaded.is_none()) {
             return Ok(false);
         }
+        self.get(another_folders_job_stays)?;
         if let Some(pid) = self.job_process() {
             may_end(pid)?;
         }
@@ -407,6 +434,26 @@ impl HelperRegistrar for World {
             }
             Ok(register(is, exe, args))
         })
+    }
+}
+
+/// As the real fence: only a job of this folder may be unloaded.
+fn another_folders_job_stays(is: &Computer) -> Result<(), String> {
+    match is.loaded.as_ref().and_then(|job| job.folder.as_ref()) {
+        Some(dir) => Err(format!("launchd has the job of {} loaded", dir.display())),
+        None => Ok(()),
+    }
+}
+
+/// What `launchctl print` says about the job.
+fn printed(job: Option<&Job>) -> (bool, String, String) {
+    match job {
+        Some(job) => (
+            true,
+            format!("gui/501/helper = {{\n\tprogram = {}\n}}\n", job.exe),
+            String::new(),
+        ),
+        None => (false, String::new(), "Could not find service".to_owned()),
     }
 }
 
@@ -1143,6 +1190,202 @@ fn an_unloaded_job_without_a_registration_is_replaced() {
             .exists()
     );
     assert_taken_over(&world, "the owed job");
+}
+
+fn job(exe: &str, folder: Option<&str>) -> Job {
+    Job {
+        exe: exe.to_owned(),
+        args: vec!["--daemon".to_owned()],
+        folder: folder.map(PathBuf::from),
+    }
+}
+
+/// A folder of this version. Background earning is set up when `registered`.
+fn current_folder(registered: bool) -> (tempfile::TempDir, Arc<World>) {
+    let tmp = old_folder();
+    let world = World::old(tmp.path());
+    world.done();
+    world.set(|is| {
+        if !registered {
+            is.registration = None;
+        }
+        is.events.clear();
+        is.job_questions = 0;
+    });
+    (tmp, world)
+}
+
+/// Neither `--check` nor the start changed anything, and both gave the same reason.
+fn refused_and_left_alone(world: &World, reason: &str, said: &str) {
+    let setup = || {
+        world.get(|is| {
+            (
+                is.registration.clone(),
+                is.loaded.clone(),
+                is.events.clone(),
+            )
+        })
+    };
+    let before = (setup(), data(&world.app), copies(&world.app));
+    let report = world.check();
+    assert_eq!(report.exit_code, 1, "{report:?}");
+    assert_eq!(report.findings[0].code, reason, "{report:?}");
+    let out = world.refused();
+    assert_eq!(out.reason, reason, "{}", out.detail);
+    assert!(out.detail.contains(said), "{}", out.detail);
+    assert!(out.detail.contains("launchctl bootout"), "{}", out.detail);
+    assert!(
+        out.detail
+            .starts_with("CashPilot has not changed anything."),
+        "{}",
+        out.detail
+    );
+    assert_eq!(before, (setup(), data(&world.app), copies(&world.app)));
+}
+
+/// A start that has nothing to do asks launchd one question about the job, not more.
+#[test]
+fn a_direct_start_asks_launchd_once_about_the_job() {
+    for registered in [false, true] {
+        for loaded in [
+            None,
+            Some(job(OWN, None)),
+            Some(job(OWN, Some("/another/folder"))),
+        ] {
+            let (_tmp, world) = current_folder(registered);
+            world.set(|is| is.loaded = loaded.clone());
+            assert!(!world.done().migrated, "{registered} {loaded:?}");
+            assert_eq!(
+                world.get(|is| is.job_questions),
+                1,
+                "{registered} {loaded:?}"
+            );
+            assert_eq!(world.get(|is| is.loaded.clone()), loaded, "{registered}");
+        }
+    }
+}
+
+/// launchd keeps a job after its plist is gone or is this version's. The earlier version would
+/// come back through it, so it goes although the data needs nothing.
+#[test]
+fn an_old_job_of_this_folder_is_replaced_although_the_data_is_current() {
+    for registered in [false, true] {
+        let (tmp, world) = current_folder(registered);
+        world.set(|is| is.loaded = Some(job(OLD, None)));
+        world.done();
+        assert_eq!(world.get(|is| is.loaded.clone()), None, "{registered}");
+        let taken_away = if registered { "fence" } else { "unload" };
+        assert_eq!(world.events(), [taken_away, "install"]);
+        assert_eq!(world.get(|is| is.registration.clone().unwrap().exe), OWN);
+        // Nothing is left to do.
+        let steps = world.check().planned_steps;
+        assert_eq!(steps, ["start with the data as it is"], "{registered}");
+        assert_taken_over(&world, &tmp.path().display().to_string());
+    }
+}
+
+/// The check says what the start will do about the job, and does not touch it.
+#[test]
+fn the_check_names_the_old_job_that_is_still_loaded() {
+    for registered in [false, true] {
+        let (_tmp, world) = current_folder(registered);
+        world.set(|is| is.loaded = Some(job(OLD, None)));
+        let report = world.check();
+        assert_eq!(report.exit_code, 0, "{report:?}");
+        let step = &report.planned_steps[0];
+        assert!(
+            step.starts_with("unload the background job of the earlier version")
+                && step.contains(OLD),
+            "{report:?}"
+        );
+        assert!(world.get(|is| is.loaded.is_some()), "{registered}");
+        assert!(world.events().is_empty(), "{registered}");
+    }
+}
+
+/// The setup on disk is another folder's, so nothing may be put in the place of the old job.
+#[test]
+fn an_old_job_of_this_folder_refuses_when_the_setup_is_another_folders() {
+    let (_tmp, world) = current_folder(true);
+    world.set(|is| {
+        is.registration = Some(job(OLD, Some("/another/folder")));
+        is.loaded = Some(job(OLD, None));
+    });
+    refused_and_left_alone(
+        &world,
+        "registration_failed",
+        "still has the background helper",
+    );
+}
+
+#[test]
+fn an_old_job_of_another_folder_is_left_alone() {
+    let another = || Some(job(OLD, Some("/another/folder")));
+    for registered in [false, true] {
+        let (_tmp, world) = current_folder(registered);
+        world.set(|is| is.loaded = another());
+        assert_eq!(world.check().exit_code, 0, "{registered}");
+        world.done();
+        assert_eq!(world.get(|is| is.loaded.clone()), another(), "{registered}");
+    }
+    // Old data is taken over beside it. No setup is written over the other folder's job.
+    let tmp = old_folder();
+    let world = World::old(tmp.path());
+    noted_by_the_old_helper(tmp.path());
+    world.set(|is| {
+        is.registration = None;
+        is.loaded = another();
+    });
+    assert!(world.done().migrated);
+    assert_eq!(world.get(|is| is.loaded.clone()), another());
+    assert_eq!(world.get(|is| is.registration.clone()), None);
+    // This folder's own setup cannot take its place.
+    let tmp = old_folder();
+    let world = World::old(tmp.path());
+    world.set(|is| is.loaded = another());
+    refused_and_left_alone(&world, "registration_failed", "/another/folder");
+}
+
+/// What an earlier attempt still owes is not forgotten beside another folder's job.
+#[test]
+fn an_owed_setup_waits_while_the_job_of_another_folder_is_loaded() {
+    let tmp = old_folder();
+    let world = World::old(tmp.path());
+    noted_by_the_old_helper(tmp.path());
+    world.set(|is| {
+        is.loaded = is.registration.take();
+        is.install_fails = true;
+    });
+    world.refused();
+    world.set(|is| {
+        is.install_fails = false;
+        is.loaded = Some(job(OLD, Some("/another/folder")));
+    });
+    world.done();
+    assert_eq!(world.get(|is| is.registration.clone()), None);
+    let owed = tmp.path().join(".takeover.run/replace-unloaded-job");
+    assert!(owed.exists());
+}
+
+#[test]
+fn a_loaded_job_that_cannot_be_judged_refuses() {
+    for registered in [false, true] {
+        let (_tmp, world) = current_folder(registered);
+        world.set(|is| {
+            is.loaded = Some(job(OLD, None));
+            is.job_folder_unclear = true;
+        });
+        refused_and_left_alone(&world, "registration_unknown", "for which data folder");
+    }
+}
+
+#[test]
+fn a_launchd_that_does_not_answer_refuses() {
+    for registered in [false, true] {
+        let (_tmp, world) = current_folder(registered);
+        world.set(|is| is.launchd_silent = true);
+        refused_and_left_alone(&world, "registration_failed", "gave no answer in time");
+    }
 }
 
 /// An attempt that ended before the unload leaves nothing to set up: when the user takes the
@@ -1941,7 +2184,25 @@ fn a_full_disk_never_keeps_the_start_from_making_room() {
 /// A kill leaves the private copy of the database in the temporary folder.
 #[test]
 fn the_private_copy_of_a_killed_start_is_removed() {
+    // In a process with a temporary folder of its own. The shared one has other tests' files.
+    const CHILD: &str = "CASHPILOT_TEST_OWN_TEMP_FOLDER";
+    if std::env::var_os(CHILD).is_none() {
+        let own = tempfile::tempdir().unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child.args(["--exact", "the_private_copy_of_a_killed_start_is_removed"]);
+        for name in [CHILD, "TMPDIR", "TMP", "TEMP"] {
+            child.env(name, own.path());
+        }
+        let out = child.output().unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && said.contains("1 passed"), "{said}");
+        return;
+    }
     let temp = std::env::temp_dir();
+    assert_eq!(
+        Some(&temp),
+        std::env::var_os(CHILD).map(PathBuf::from).as_ref()
+    );
     // No system gives this process ID.
     let dead = temp.join(format!("cashpilot-preflight-{}-00112233445566aa", i32::MAX));
     let lives = temp.join(format!(
@@ -1967,6 +2228,7 @@ fn no_room_to_replay_the_private_copy_is_no_damaged_database() {
     let tmp = old_folder();
     interrupt_a_write(&tmp.path().join(DATABASE));
     let world = World::old(tmp.path());
+    let before = data(tmp.path());
     let out = hooked(
         |point| match point.starts_with("replay ") {
             true => Err(Error::new(ErrorKind::StorageFull, "disk full")),
@@ -1980,6 +2242,9 @@ fn no_room_to_replay_the_private_copy_is_no_damaged_database() {
         "{text}"
     );
     assert!(!text.contains("damaged"), "{text}");
+    // The cut-off write is still beside the database, as it was.
+    assert!(before.keys().any(|name| name.ends_with("-journal")));
+    assert_eq!(before, data(tmp.path()));
     world.done();
 }
 

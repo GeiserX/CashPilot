@@ -13,17 +13,17 @@ use super::{texts, work};
 use crate::client_id::{ClientIdentity, device_hostname};
 use crate::crypto::{write_private_atomic, write_private_atomic_report_published};
 use crate::fault::reached;
-use crate::helper::{helper_args, read_helper_record_strict};
+use crate::helper::{RegistrationBinding, helper_args, read_helper_record_strict};
 use crate::lock_wait::{LockDeadline, LockWaitError};
 use crate::takeover::{
-    CallerRole, FENCED_FROM_FILE, ObservedProcessRole, ProcProbe, REPLACE_UNLOADED_JOB_FILE,
-    REPLACEMENT_PENDING_DETAIL, RegistrationStatus, RewriteResult, TAKEOVER_LOCK_FILE,
-    TAKEOVER_RUN_DIR, TakeoverContext, TakeoverOutcome, TakeoverRecord, TakeoverState,
-    TargetFolderMatch, available_disk_space, is_program_of_ours, known_programs_of_ours,
-    lock_file_still_linked, lost_lock_error, matches_any_target, old_program_paths,
-    published_status, read_recorded_3x, read_takeover_record, record_self_process,
-    registration_folder_match, registration_snapshot, replacement_helper_args, same_path,
-    write_takeover_record,
+    CallerRole, FENCED_FROM_FILE, LoadedJob, ObservedProcessRole, ProcProbe,
+    REPLACE_UNLOADED_JOB_FILE, REPLACEMENT_PENDING_DETAIL, RegistrationStatus, RewriteResult,
+    TAKEOVER_LOCK_FILE, TAKEOVER_RUN_DIR, TakeoverContext, TakeoverOutcome, TakeoverRecord,
+    TakeoverState, TargetFolderMatch, available_disk_space, is_program_of_ours,
+    known_programs_of_ours, lock_file_still_linked, lost_lock_error, matches_any_target,
+    old_program_paths, published_status, read_recorded_3x, read_takeover_record,
+    record_self_process, registration_folder_match, registration_snapshot, replacement_helper_args,
+    same_path, write_takeover_record,
 };
 use cashpilot_backup::{MigrateLock, PreUpgradeError};
 use std::cell::RefCell;
@@ -251,6 +251,9 @@ pub struct Plan {
     pub unfinished: bool,
     /// The program of an earlier version that background earning starts for this folder.
     pub old_registration: Option<String>,
+    /// The program of an earlier version that launchd still has loaded for this folder. Its
+    /// registration may be another one by now, or gone.
+    pub loaded_job: Option<String>,
     pub helpers: Vec<OldHelper>,
 }
 
@@ -260,6 +263,7 @@ impl Plan {
         !matches!(self.data, DataState::NeedsUpdate(_))
             && !self.unfinished
             && self.old_registration.is_none()
+            && self.loaded_job.is_none()
             && self.helpers.is_empty()
     }
 }
@@ -274,14 +278,88 @@ pub fn plan(ctx: &TakeoverContext<'_>, recorded_id: Option<&str>) -> Result<Plan
     let mut old_registration = None;
     if !registration.ours && registration.may_be_replaced(ctx)? {
         has_a_lasting_place(ctx)?;
-        old_registration = registration.exe;
+        old_registration = registration.exe.clone();
     }
-    Ok(Plan {
+    let job = loaded_job(ctx)?;
+    let mut plan = Plan {
         data,
         unfinished,
         old_registration,
+        loaded_job: None,
         helpers,
-    })
+    };
+    if let Some(LoadedJob::Other {
+        exe,
+        serves: RegistrationBinding::ThisFolder,
+    }) = &job
+    {
+        // Only a registration that this version may write can take its place.
+        if registration.exe.is_some() && !registration.may_be_replaced(ctx)? {
+            return Err(job_stays(format!(
+                "launchd still has the background helper of an earlier version loaded for this folder ({exe}), and the setup of background earning is not this one's"
+            )));
+        }
+        has_a_lasting_place(ctx)?;
+        plan.loaded_job = Some(exe.clone());
+    }
+    if !plan.is_direct() {
+        job_makes_room(ctx, job.as_ref(), &registration)?;
+    }
+    Ok(plan)
+}
+
+/// What launchd has loaded. `Err` when it gives no answer, or when it cannot be told which
+/// folder the job of an earlier version serves: that version could start again at any time.
+fn loaded_job(ctx: &TakeoverContext<'_>) -> Result<Option<LoadedJob>, Stop> {
+    let is_ours = |exe: &str| is_program_of_ours(ctx.app_dir, exe, ctx.own_exe, ctx.os);
+    let job = ctx
+        .registrar
+        .loaded_job(ctx.own_exe, &is_ours)
+        .map_err(job_stays)?;
+    if let Some(LoadedJob::Other {
+        exe,
+        serves: RegistrationBinding::Unknown(why),
+    }) = &job
+    {
+        return Err(Stop::new(
+            "registration_unknown",
+            format!(
+                "launchd has a background helper loaded that starts {exe}, and it cannot be told for which data folder ({why})"
+            ),
+            texts::unload_the_job(),
+        ));
+    }
+    Ok(job)
+}
+
+fn serves_another_folder(job: Option<&LoadedJob>) -> Option<&str> {
+    match job {
+        Some(LoadedJob::Other {
+            serves: RegistrationBinding::AnotherFolder(dir),
+            ..
+        }) => Some(dir),
+        _ => None,
+    }
+}
+
+/// launchd has one job per account. The job of another folder is never unloaded, so this
+/// folder's setup cannot be put in its place.
+fn job_makes_room(
+    ctx: &TakeoverContext<'_>,
+    job: Option<&LoadedJob>,
+    registration: &Registration,
+) -> Result<(), Stop> {
+    match serves_another_folder(job) {
+        Some(dir) if registration.may_be_replaced(ctx)? => Err(job_stays(format!(
+            "launchd has the background helper of another data folder loaded ({dir}), and it was left as it is"
+        ))),
+        _ => Ok(()),
+    }
+}
+
+/// The user takes the job away. Nothing was changed.
+fn job_stays(cause: String) -> Stop {
+    Stop::new("registration_failed", cause, texts::unload_the_job())
 }
 
 /// Take over the folder, or find that nothing has to be taken over.
@@ -706,6 +784,9 @@ fn take_over(
     let registration = Registration::read(ctx).map_err(early)?;
     let ours_to_replace = registration.may_be_replaced(ctx).map_err(early)?;
     let owed = replacement_is_owed(ctx).map_err(early)?;
+    let job = loaded_job(ctx).map_err(early)?;
+    job_makes_room(ctx, job.as_ref(), &registration).map_err(early)?;
+    let another_folders_job = serves_another_folder(job.as_ref()).is_some();
     let not_written = |e: String| registration_not_written(ctx, e);
     let unread = |e: String| registration_unread(ctx, e);
     let args = if ours_to_replace {
@@ -715,12 +796,7 @@ fn take_over(
         helper_args(Some(ctx.app_dir))
     };
     let will_be_written = ours_to_replace
-        || (registration.exe.is_none()
-            && (owed
-                || ctx
-                    .registrar
-                    .has_loaded_job()
-                    .map_err(|e| early(unread(e)))?));
+        || (registration.exe.is_none() && !another_folders_job && (owed || job.is_some()));
     if will_be_written {
         has_a_lasting_place(ctx).map_err(early)?;
         ctx.registrar
@@ -734,7 +810,7 @@ fn take_over(
         let another_copy = registration.exe.as_deref().filter(|_| registration.ours);
         check(ctx.own_exe)
             .or_else(|why| another_copy.map_or(Err(why), check))
-            .map_err(|e| early(Stop::new("registration_failed", e, texts::unload_the_job())))?;
+            .map_err(|e| early(job_stays(e)))?;
     }
     preflight::check(&Preflight {
         app_dir: ctx.app_dir,
@@ -776,6 +852,11 @@ fn take_over(
         ctx.registrar
             .fence_launch_authority(ctx.own_exe, &args, &may_end)
             .map(|written| status_of(written) == RegistrationStatus::Rewritten)
+    } else if another_folders_job {
+        // It stays. Only what launchd has loaded now counts.
+        ctx.registrar
+            .check_loaded_job_leaves_this_folder(ctx.own_exe)
+            .map(|()| false)
     } else if registration.exe.is_none() {
         // Written after the job is proven and before it is unloaded, and taken back when it
         // was not: a job that somebody else removes later is not set up again.
@@ -932,7 +1013,9 @@ fn take_over(
     // A registration that came back is reported, not written over.
     nothing_came_back(ctx).map_err(|stop| came_back(stop, fence_status))?;
     let snapshot = registration_snapshot(ctx);
-    let (registration, installed) = install_registration(ctx, unloaded).map_err(|e| {
+    // What is owed stays owed while launchd has another folder's job.
+    let may_install = unloaded && !another_folders_job;
+    let (registration, installed) = install_registration(ctx, may_install).map_err(|e| {
         last(
             not_written(e),
             published_status(ctx, &snapshot, fence_status),
