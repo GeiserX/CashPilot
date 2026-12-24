@@ -1167,3 +1167,31 @@ async fn a_later_try_takes_back_only_a_stop_that_is_older() {
         assert_eq!(stopped.contains("cashpilot-node"), stopped_since);
     }
 }
+
+/// A stop is noted at the same moment as the later try. Whichever comes first, the stop stands.
+#[tokio::test]
+async fn a_stop_at_the_moment_of_a_later_try_stands() {
+    let (f, _io) = fixture("exited");
+    let name = "cashpilot-node";
+    let both = std::sync::Barrier::new(2);
+    std::thread::scope(|threads| {
+        let stops = threads.spawn(|| {
+            for _ in 0..20_000 {
+                both.wait();
+                f.gated.stopped.mark(name, true).unwrap();
+                both.wait();
+            }
+        });
+        let mut lost = 0;
+        for _ in 0..20_000 {
+            let to_clear = &f.gated.stopped.to_clear;
+            to_clear.lock().unwrap().insert(name.to_owned());
+            both.wait();
+            f.clear_again(name).unwrap();
+            both.wait();
+            lost += usize::from(!f.gated.stopped.read().unwrap().contains(name));
+        }
+        stops.join().unwrap();
+        assert_eq!(lost, 0);
+    });
+}

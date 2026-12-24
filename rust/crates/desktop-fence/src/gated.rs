@@ -35,9 +35,10 @@ pub const HELD_CHANGE_BOUND: Duration = Duration::from_secs(2 * 60 + MAX_STOP_GR
 /// memory has the stops that could not be written, so that the guard knows them too.
 #[derive(Default)]
 pub struct StopRecord {
+    /// Locked after `to_clear` where both are.
     inner: Mutex<(Option<PathBuf>, BTreeSet<String>)>,
     /// The stops that the user took back, and the file still has them.
-    to_clear: Mutex<BTreeSet<String>>,
+    pub(crate) to_clear: Mutex<BTreeSet<String>>,
 }
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -56,16 +57,32 @@ impl StopRecord {
         Ok(names)
     }
 
-    /// Whether the user took back the stop of `name`, that could not be saved, and nobody noted
-    /// a stop since.
-    pub fn still_to_clear(&self, name: &str) -> bool {
+    /// Try once more to clear the stop of `name`. `None`: that is not wanted, or a stop was noted
+    /// since. Nobody can note one between this look and the clearing.
+    pub fn clear_again(&self, name: &str) -> Option<Result<bool, String>> {
+        let mut to_clear = self.to_clear.lock().unwrap();
+        let wanted = to_clear.contains(name);
+        wanted.then(|| self.note(&mut to_clear, name, false))
+    }
+
+    #[cfg(test)]
+    fn still_to_clear(&self, name: &str) -> bool {
         self.to_clear.lock().unwrap().contains(name)
     }
 
     /// Go `markStopped`: records (`stopped`) or clears the user's stop of `name`. Answers
     /// whether that changed the record.
     pub fn mark(&self, name: &str, stopped: bool) -> Result<bool, String> {
-        let mut to_clear = self.to_clear.lock().unwrap();
+        self.note(&mut self.to_clear.lock().unwrap(), name, stopped)
+    }
+
+    /// [`Self::mark`], with the lock on `to_clear` held from the look to the end.
+    fn note(
+        &self,
+        to_clear: &mut BTreeSet<String>,
+        name: &str,
+        stopped: bool,
+    ) -> Result<bool, String> {
         // This is the newest wish.
         let took_back = to_clear.remove(name);
         let done = self.save(name, stopped);

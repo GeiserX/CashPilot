@@ -119,7 +119,7 @@ impl LanFence for UnavailableLanFence {
 mod fake {
     use super::*;
     use std::collections::BTreeSet;
-    use std::sync::Mutex;
+    use std::sync::{Arc, Mutex};
 
     struct FakeLanFenceState {
         status: FenceStatus,
@@ -135,7 +135,7 @@ mod fake {
         before_reconcile: Mutex<Option<Hook>>,
     }
 
-    type Hook = Box<dyn Fn() + Send + Sync>;
+    type Hook = Arc<dyn Fn() + Send + Sync>;
 
     impl Default for FakeLanFence {
         fn default() -> Self {
@@ -178,7 +178,7 @@ mod fake {
 
         /// What happens at each [`LanFence::reconcile`].
         pub fn set_before_reconcile(&self, f: impl Fn() + Send + Sync + 'static) {
-            *self.before_reconcile.lock().unwrap() = Some(Box::new(f));
+            *self.before_reconcile.lock().unwrap() = Some(Arc::new(f));
         }
 
         /// The containers noted as stopped on purpose.
@@ -205,7 +205,9 @@ mod fake {
                 if cancel.is_cancelled() {
                     return Err(FirewallError::Cancelled);
                 }
-                if let Some(hook) = &*self.before_reconcile.lock().unwrap() {
+                // Not under the lock: what happens can ask the fence too.
+                let hook = self.before_reconcile.lock().unwrap().clone();
+                if let Some(hook) = hook {
                     hook();
                 }
                 let mut st = self.inner.lock().unwrap();

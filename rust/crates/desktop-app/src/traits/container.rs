@@ -1079,7 +1079,9 @@ mod fake {
         undescribed: Vec<String>,
         stop_wants: Vec<Option<String>>,
         fail_stops: bool,
-        fail_removals: bool,
+        /// The step of a removal or a deploy that fails.
+        fail_step: &'static str,
+        critical: bool,
         fail_proxied: bool,
         fail_not_wanted: bool,
         warnings: Vec<String>,
@@ -1169,6 +1171,16 @@ mod fake {
         }
     }
 
+    impl FakeContainerState {
+        /// The answer to a call that may fail ([`FakeContainerRuntime::set_fail_step`]).
+        fn fails(&self, step: &str) -> Result<(), ContainerError> {
+            if self.fail_step == step {
+                return Err(ContainerError::Failed(format!("{step} failed")));
+            }
+            Ok(())
+        }
+    }
+
     impl FakeContainerRuntime {
         pub fn new(status: RuntimeStatus) -> Self {
             Self {
@@ -1247,9 +1259,14 @@ mod fake {
             self.inner.lock().unwrap().fail_stops = fail;
         }
 
-        /// Every removal of a direct container fails, after it was noted.
-        pub fn set_fail_removals(&self, fail: bool) {
-            self.inner.lock().unwrap().fail_removals = fail;
+        /// This step of every removal or deploy fails, by the name of its call. Empty: none.
+        pub fn set_fail_step(&self, step: &'static str) {
+            self.inner.lock().unwrap().fail_step = step;
+        }
+
+        /// Every removal finds a volume that must not be deleted without a second question.
+        pub fn set_critical(&self, critical: bool) {
+            self.inner.lock().unwrap().critical = critical;
         }
 
         /// The copies behind a proxy cannot be removed.
@@ -1469,6 +1486,7 @@ mod fake {
                 .await?;
                 let mut st = self.inner.lock().unwrap();
                 st.calls.push(call);
+                st.fails("deploy")?;
                 if let Some(ref err) = st.fail_with {
                     return Err(err.clone());
                 }
@@ -1927,6 +1945,7 @@ mod fake {
                 let mut st = self.inner.lock().unwrap();
                 let inst = normalize_instance(instance);
                 st.calls.push(format!("plan_removal:{slug}:{inst}"));
+                st.fails("plan_removal")?;
                 if let Some(ref err) = st.fail_with {
                     return Err(err.clone());
                 }
@@ -1971,6 +1990,15 @@ mod fake {
                             });
                         }
                     }
+                }
+                if st.critical {
+                    volumes.push(DataMount {
+                        target: "/data".to_owned(),
+                        source: "data".to_owned(),
+                        volume: true,
+                        critical: true,
+                        holds: "keys".to_owned(),
+                    });
                 }
                 Ok(RemovalPlan {
                     slug: slug.to_owned(),
@@ -2021,6 +2049,7 @@ mod fake {
                 if let Some(ref err) = st.fail_with {
                     return Err(err.clone());
                 }
+                st.fails("open_session")?;
                 st.next_session += 1;
                 let sid = format!("fake-session-{}", st.next_session);
                 st.calls.push(format!("open_session:{sid}"));
@@ -2050,9 +2079,7 @@ mod fake {
         if let Some(ref err) = st.fail_with {
             return Err(err.clone());
         }
-        if st.fail_removals {
-            return Err(ContainerError::Failed("removal failed".to_owned()));
-        }
+        st.fails("remove")?;
         if opts.delete_data && plan.has_critical() && !opts.allow_critical {
             return Err(ContainerError::Conflict(format!(
                 "refusing to delete critical volumes for {} without allow_critical",
@@ -2159,6 +2186,7 @@ mod fake {
                 let mut st = self.inner.lock().unwrap();
                 st.calls
                     .push(format!("session:{}:copies:{slug}", self.session_id));
+                st.fails("copies")?;
                 if let Some(ref err) = st.fail_with {
                     return Err(err.clone());
                 }
@@ -2190,6 +2218,7 @@ mod fake {
                     "session:{}:remove_copy:{slug}:{copy_index}",
                     self.session_id
                 ));
+                st.fails("remove_copy")?;
                 if let Some(ref err) = st.fail_with {
                     return Err(err.clone());
                 }
@@ -2220,6 +2249,7 @@ mod fake {
                     "session:{}:remove_all_proxied:{slug}",
                     self.session_id
                 ));
+                st.fails("remove_all_proxied")?;
                 if st.fail_proxied {
                     return Err(ContainerError::Failed("removal failed".to_owned()));
                 }

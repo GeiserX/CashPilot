@@ -107,8 +107,9 @@ pub struct ServiceManager {
     fence_lock: tokio::sync::Mutex<()>,
     /// Builds undone in this run of the app, by `slug\0image` (Go `imageupdates.Holds`).
     update_holds: std::sync::Mutex<BTreeMap<String, ImageUpdateRecord>>,
-    /// How often the user stopped each container, so that a start which waited can tell.
-    user_stops: std::sync::Mutex<BTreeMap<String, u64>>,
+    /// How often the user did not want these copies to run, so that a start which waited can tell:
+    /// by service, the first and the last copy.
+    user_stops: std::sync::Mutex<BTreeMap<(String, u32, u32), u64>>,
     /// Containers that the user wants to run, by name, with their service: the note of an earlier
     /// stop could not be removed. The next pass of [`Self::hold_direct`] tries again.
     still_noted: std::sync::Mutex<BTreeMap<String, String>>,
@@ -516,6 +517,7 @@ impl ServiceManager {
             )?);
         }
 
+        self.count_user_stop(slug, instances.saturating_add(1), u32::MAX);
         if left_proxy.is_some() {
             let runtime = &self.app.engines().runtime;
             // An image that this deploy cannot use must not cost the copy that runs.
@@ -810,7 +812,7 @@ impl ServiceManager {
         instance: u32,
         container: Option<&str>,
     ) -> Result<(), String> {
-        self.count_user_stop(slug, instance);
+        self.count_user_stop(slug, instance, instance);
         let engines = self.app.engines();
         let mark_stopped = |name: &str, stopped: bool| self.note_stopped(name, stopped);
         let container = container.filter(|id| !id.is_empty());
@@ -838,7 +840,8 @@ impl ServiceManager {
         }
     }
 
-    /// The user removes copy `instance` of `slug`, which follows. What the user has to know when
+    /// The user removes copy `instance` of `slug`, which follows. The whole request is counted
+    /// before ([`Self::count_user_stop`]). What the user has to know when
     /// that is done.
     async fn not_wanted_by_user(
         &self,
@@ -847,7 +850,6 @@ impl ServiceManager {
         slug: &str,
         instance: u32,
     ) -> Result<Option<String>, String> {
-        self.count_user_stop(slug, instance);
         let mark_stopped = |name: &str, stopped: bool| self.note_stopped(name, stopped);
         let note = self.stop_note(slug, None, &mark_stopped);
         let cancel = self.app.cancellation_token();
@@ -855,14 +857,24 @@ impl ServiceManager {
         noted.map_err(|e| e.to_string())
     }
 
-    /// The user does not want copy `instance` of `slug` to run. Before that is noted anywhere, so
-    /// that a start which waits sees it, whatever becomes of the stop or the removal.
-    fn count_user_stop(&self, slug: &str, instance: u32) {
-        let name = container_name(slug, instance);
-        *self.lock_user_stops().entry(name).or_default() += 1;
+    /// The user does not want the copies `from` to `to` of `slug` to run. Once for the whole
+    /// request, after its checks and before it changes anything, so that a start which waits sees
+    /// it whichever step fails.
+    fn count_user_stop(&self, slug: &str, from: u32, to: u32) {
+        let copies = (slug.to_owned(), from, to);
+        *self.lock_user_stops().entry(copies).or_default() += 1;
     }
 
-    fn lock_user_stops(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, u64>> {
+    /// How often the user did not want copy `instance` of `slug` to run.
+    fn user_stops_of(&self, slug: &str, instance: u32) -> u64 {
+        let stops = self.lock_user_stops();
+        let of_it = stops.iter().filter(|((service, from, to), _)| {
+            service == slug && (*from..=*to).contains(&instance)
+        });
+        of_it.map(|(_, times)| times).sum()
+    }
+
+    fn lock_user_stops(&self) -> std::sync::MutexGuard<'_, BTreeMap<(String, u32, u32), u64>> {
         self.user_stops
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -1040,7 +1052,7 @@ impl ServiceManager {
         restart: bool,
     ) -> Result<cashpilot_desktop_app::SlugReleaseGuard, String> {
         let name = container_name(slug, instance);
-        let stops = || self.lock_user_stops().get(&name).copied().unwrap_or(0);
+        let stops = || self.user_stops_of(slug, instance);
         // The container of the first try, and how often the user had stopped it by then.
         let mut first: Option<(FirstTry, u64)> = None;
         // The last deploy did not finish, and it was undone: what became of the container that it
@@ -1316,14 +1328,14 @@ impl ServiceManager {
             .engines()
             .runtime
             .plan_removal(slug, 1, critical.as_ref(), cancel.clone())
-            .await
-            .map_err(|e| e.to_string())?;
-
-        if delete_data && plan.has_critical() && !allow_critical {
+            .await;
+        if delete_data && !allow_critical && plan.as_ref().is_ok_and(RemovalPlan::has_critical) {
             return Err(format!(
                 "refusing to delete critical volumes for {slug} without allow_critical"
             ));
         }
+        self.count_user_stop(slug, 1, u32::MAX);
+        let plan = plan.map_err(|e| e.to_string())?;
 
         let session = self
             .app
@@ -4985,8 +4997,7 @@ requirements:
                         }
                     });
                 } else if let Some(mgr) = mgr.upgrade() {
-                    let name = container_name("mysterium", 1);
-                    *mgr.lock_user_stops().entry(name).or_default() += 1;
+                    mgr.count_user_stop("mysterium", 1, 1);
                 }
             });
             h.runtime.set_off_network(1);
@@ -5010,12 +5021,10 @@ requirements:
 
         // A stop by the user is what counts there.
         let h = hold_harness().await;
+        let before = [1, 2].map(|n| h.mgr.user_stops_of("mysterium", n));
         h.mgr.stop_service("mysterium").await.unwrap();
-        let counted = h.mgr.lock_user_stops().clone();
-        assert_eq!(
-            counted,
-            BTreeMap::from([(container_name("mysterium", 1), 1)])
-        );
+        let after = [1, 2].map(|n| h.mgr.user_stops_of("mysterium", n));
+        assert_eq!(after, [before[0] + 1, before[1]]);
     }
 
     /// The user removes the service while its start waits for the check of the fence, and the
@@ -5032,7 +5041,7 @@ requirements:
                 done.unwrap_err();
             });
         });
-        h.runtime.set_fail_removals(true);
+        h.runtime.set_fail_step("remove");
         h.runtime.set_off_network(1);
         let err = h.mgr.start_service("mysterium").await.unwrap_err();
         assert!(err.contains("was stopped meanwhile"), "{err}");
@@ -5040,41 +5049,125 @@ requirements:
         assert_eq!(h.fence.stopped(), ["cashpilot-mysterium"]);
     }
 
-    /// Whatever the user does not want to run is counted: a service with its copies, one copy,
-    /// and the copies that a deploy with fewer of them removes.
-    #[tokio::test]
-    async fn every_way_to_not_want_a_container_is_counted() {
-        for (what, counted) in [
-            ("stop", vec![1]),
-            ("stop a copy", vec![2]),
-            ("remove", vec![1, 2]),
-            ("fewer copies", vec![2]),
-        ] {
-            let h = hold_harness().await;
-            match what {
-                "stop" => h.mgr.stop_service("honeygain").await.unwrap(),
-                "stop a copy" => h.mgr.stop_service_copy("honeygain", 2).await.unwrap(),
-                "remove" => {
-                    let done = h.mgr.remove_service("honeygain", false, false).await;
-                    done.unwrap();
-                }
-                _ => {
-                    let vals = BTreeMap::from([
-                        ("HONEYGAIN_EMAIL".to_owned(), "a@example.com".to_owned()),
-                        ("HONEYGAIN_PASSWORD".to_owned(), sample("hg")),
-                    ]);
-                    let one = DeployOptions {
-                        instances: Some(1),
-                        ..DeployOptions::default()
-                    };
-                    let done = h.mgr.deploy_service("honeygain", &vals, one).await;
-                    done.unwrap();
-                }
-            }
-            let names: Vec<String> = h.mgr.lock_user_stops().keys().cloned().collect();
-            let want = counted.iter().map(|n| container_name("honeygain", *n));
-            assert_eq!(names, want.collect::<Vec<_>>(), "{what}");
+    /// `honeygain` with three copies that run only behind the fence, as their label says.
+    async fn three_fenced_copies() -> (TestHarness, BTreeMap<String, String>) {
+        let h = hold_harness().await;
+        let vals = BTreeMap::from([
+            ("HONEYGAIN_EMAIL".to_owned(), "a@example.com".to_owned()),
+            ("HONEYGAIN_PASSWORD".to_owned(), sample("hg")),
+        ]);
+        let three = DeployOptions {
+            instances: Some(3),
+            ..DeployOptions::default()
+        };
+        let done = h.mgr.deploy_service("honeygain", &vals, three).await;
+        done.unwrap();
+        for n in 1..=3 {
+            h.runtime.change_details("honeygain", n, |c| {
+                let gated = (LABEL_FENCE_GATED.to_owned(), "true".to_owned());
+                c.labels.extend([gated]);
+            });
         }
+        (h, vals)
+    }
+
+    /// A start of any copy waits for the check of the fence, and the user removes the service or
+    /// wants fewer copies meanwhile. The start sees that, whichever step of it fails, also one
+    /// before its own copy has its turn, and when it succeeds. One that is refused by its checks
+    /// changes nothing.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_start_that_waits_sees_what_the_user_does_not_want_any_more() {
+        let removal = [
+            "plan_removal",
+            "open_session",
+            "remove_all_proxied",
+            "copies",
+            "remove_copy",
+            "remove",
+            "refused",
+        ];
+        let fewer = ["deploy", "open_session", "copies", "remove_copy", "refused"];
+        let removal = removal.map(|step| (step, true, 1));
+        let fewer = fewer.map(|step| (step, false, 2));
+        let mut cases = tokio::task::JoinSet::new();
+        for (step, remove, from) in removal.into_iter().chain(fewer) {
+            for copy in from..=3 {
+                cases.spawn(a_start_waits_meanwhile(step, remove, copy));
+            }
+        }
+        while let Some(case) = cases.join_next().await {
+            case.unwrap();
+        }
+    }
+
+    /// One case of [`a_start_that_waits_sees_what_the_user_does_not_want_any_more`].
+    async fn a_start_waits_meanwhile(step: &'static str, remove: bool, copy: u32) {
+        let case = format!("{step}, remove {remove}, copy {copy}");
+        let (h, vals) = three_fenced_copies().await;
+        let mgr = Arc::downgrade(&h.mgr);
+        let runtime = Arc::clone(&h.runtime);
+        let of_check = case.clone();
+        h.fence.set_before_reconcile(move || {
+            let mgr = mgr.upgrade().unwrap();
+            // Between the two tries, not during the first one.
+            if mgr.locker.try_lock("honeygain").is_err() {
+                return;
+            }
+            if step == "refused" {
+                runtime.set_critical(remove);
+            } else {
+                runtime.set_fail_step(step);
+            }
+            let image = (step == "refused").then(|| "not an image".to_owned());
+            let one = DeployOptions {
+                instances: Some(1),
+                image,
+                ..DeployOptions::default()
+            };
+            let request = async {
+                if remove {
+                    mgr.remove_service("honeygain", true, false).await
+                } else {
+                    let done = mgr.deploy_service("honeygain", &vals, one).await;
+                    done.map(drop)
+                }
+            };
+            let done =
+                tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(request));
+            done.expect_err(&of_check);
+            runtime.set_fail_step("");
+        });
+        h.runtime.set_off_network(1);
+        let before = h.runtime.calls().len();
+        let done = match copy {
+            1 => h.mgr.start_service("honeygain").await,
+            n => h.mgr.start_service_copy("honeygain", n).await,
+        };
+        let calls = h.runtime.calls().split_off(before);
+        let started = calls.contains(&format!("start:honeygain:{copy}"));
+        if step == "refused" {
+            done.expect(&case);
+            assert!(started, "{case}: {calls:?}");
+        } else {
+            let err = done.expect_err(&case);
+            assert!(err.contains("was stopped meanwhile"), "{case}: {err}");
+            assert!(!started, "{case}: {calls:?}");
+        }
+    }
+
+    /// The copy that a deploy with fewer copies keeps is still wanted.
+    #[tokio::test]
+    async fn fewer_copies_count_only_those_that_go() {
+        let (h, vals) = three_fenced_copies().await;
+        let two = DeployOptions {
+            instances: Some(2),
+            ..DeployOptions::default()
+        };
+        let before = [1, 2, 3].map(|n| h.mgr.user_stops_of("honeygain", n));
+        let done = h.mgr.deploy_service("honeygain", &vals, two).await;
+        done.unwrap();
+        let after = [1, 2, 3].map(|n| h.mgr.user_stops_of("honeygain", n));
+        assert_eq!(after, [before[0], before[1], before[2] + 1]);
     }
 
     /// Another deploy came while the start waited for the check of the fence, and it did not
@@ -5871,11 +5964,11 @@ requirements:
             h.mgr.wanted_by_user("mysterium", 1);
             assert!(!h.mgr.lock_still_noted().is_empty());
             if remove {
-                h.runtime.set_fail_removals(true);
+                h.runtime.set_fail_step("remove");
                 let done = h.mgr.remove_service("mysterium", false, false).await;
                 done.unwrap_err();
             } else {
-                h.mgr.note_stopped("cashpilot-mysterium", true).unwrap_err();
+                h.mgr.stop_service("mysterium").await.unwrap_err();
             }
             h.fence.set_failure(None);
             h.mgr.hold_direct().await;

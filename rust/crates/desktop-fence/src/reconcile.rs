@@ -653,10 +653,11 @@ impl<D: Docker> LanFence for Reconciler<D> {
             .map_err(FirewallError::Failed)
     }
     fn clear_again(&self, name: &str) -> Result<bool, FirewallError> {
-        if !self.gated.stopped.still_to_clear(name) {
+        let Some(done) = self.gated.stopped.clear_again(name) else {
             return Ok(false);
-        }
-        self.mark_stopped(name, false)
+        };
+        self.gated.started_by_user(name);
+        done.map_err(FirewallError::Failed)
     }
     fn status(&self, _: CancellationToken) -> BoxFuture<'_, AppStatus> {
         Box::pin(async { self.snapshot().into() })
