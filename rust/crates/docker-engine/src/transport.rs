@@ -65,6 +65,9 @@ pub enum TransportError {
     /// The engine closed the connection after its last answer, so this request was not
     /// sent at all and can go out again on a new connection.
     Closed(String),
+    /// The caller's last question said no, so this request was not sent. The connection is
+    /// as it was.
+    Withheld,
     UnsupportedPlatform(String),
 }
 
@@ -78,6 +81,7 @@ impl fmt::Display for TransportError {
             Self::Timeout(msg) => write!(f, "timed out: {msg}"),
             Self::ConnectionLost(msg) => write!(f, "engine connection lost: {msg}"),
             Self::Closed(msg) => write!(f, "engine connection closed: {msg}"),
+            Self::Withheld => write!(f, "the request was not sent: it is not allowed any more"),
             Self::UnsupportedPlatform(msg) => write!(f, "unsupported transport on this OS: {msg}"),
         }
     }
@@ -180,6 +184,35 @@ impl PinnedConnection {
         extra_headers: &[(&str, &str)],
         timeout: Duration,
     ) -> Result<HttpResponse, TransportError> {
+        self.request_if(
+            method,
+            path_and_query,
+            body,
+            content_type,
+            extra_headers,
+            timeout,
+            &mut || true,
+        )
+        .await
+    }
+
+    /// [`Self::request`] that asks `allowed` once this connection can take the request, right
+    /// before it is sent, and sends nothing on `false`.
+    ///
+    /// `allowed` runs while the connection is held. It may read a file, the store or the
+    /// memory of this app. It must not use this connection or its session, take a service's
+    /// lock, or wait for anything that waits for an answer of the engine.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn request_if(
+        &self,
+        method: Method,
+        path_and_query: &str,
+        body: Option<Bytes>,
+        content_type: Option<&str>,
+        extra_headers: &[(&str, &str)],
+        timeout: Duration,
+        allowed: &mut (dyn FnMut() -> bool + Send),
+    ) -> Result<HttpResponse, TransportError> {
         let mut buf = Vec::new();
         let (status, headers, end) = self
             .send_streaming(
@@ -189,6 +222,7 @@ impl PinnedConnection {
                 content_type,
                 extra_headers,
                 timeout,
+                allowed,
                 &mut |chunk| {
                     let fits = chunk.len() <= MAX_ANSWER_BYTES - buf.len();
                     if fits {
@@ -235,6 +269,7 @@ impl PinnedConnection {
                 None,
                 &[],
                 timeout,
+                &mut || true,
                 &mut |chunk| {
                     let take = chunk.len().min(limit - buf.len());
                     buf.extend_from_slice(&chunk[..take]);
@@ -285,6 +320,7 @@ impl PinnedConnection {
                 content_type,
                 extra_headers,
                 timeout,
+                &mut || true,
                 &mut |chunk| {
                     sink(chunk);
                     true
@@ -308,6 +344,7 @@ impl PinnedConnection {
         content_type: Option<&str>,
         extra_headers: &[(&str, &str)],
         timeout: Duration,
+        allowed: &mut (dyn FnMut() -> bool + Send),
         sink: &mut (dyn FnMut(&[u8]) -> bool + Send),
     ) -> Result<(StatusCode, HeaderMap, BodyEnd), TransportError> {
         let full_path = if self.base_path.is_empty() {
@@ -355,6 +392,10 @@ impl PinnedConnection {
             .map_err(|_| TransportError::Timeout(format!("waiting for connection on {full_path}")))?
             .map_err(|e| TransportError::Closed(format!("connection closed: {e}")))?;
 
+        // Nothing waits between this answer and the request: the call below queues it.
+        if !allowed() {
+            return Err(TransportError::Withheld);
+        }
         let resp = tokio::time::timeout_at(deadline, sender.send_request(req))
             .await
             .map_err(|_| TransportError::Timeout(format!("request {full_path} timed out")))?
@@ -419,7 +460,16 @@ impl PinnedConnection {
         sink: &mut (dyn FnMut(&[u8]) -> bool + Send),
     ) -> Result<StatusCode, TransportError> {
         match self
-            .send_streaming(method, path_and_query, None, None, &[], timeout, sink)
+            .send_streaming(
+                method,
+                path_and_query,
+                None,
+                None,
+                &[],
+                timeout,
+                &mut || true,
+                sink,
+            )
             .await?
         {
             (status, _, BodyEnd::Complete | BodyEnd::Stopped) => Ok(status),
@@ -445,6 +495,10 @@ pub async fn dial_target(target: &EndpointTarget) -> Result<BoxedStream, Transpo
         EndpointTarget::Tcp {
             host, port, tls, ..
         } => {
+            #[cfg(test)]
+            if let Some(stream) = crate::memory_net::dial(host) {
+                return Ok(Box::new(stream?));
+            }
             let tcp = TcpStream::connect((host.as_str(), *port)).await?;
             match tls {
                 None => Ok(Box::new(tcp)),
@@ -773,7 +827,7 @@ mod tests {
     }
 
     /// Read one request without a body; `false` when the connection is closed.
-    async fn read_request(engine: &mut tokio::io::DuplexStream) -> bool {
+    async fn read_request(engine: &mut (impl AsyncRead + Unpin)) -> bool {
         use tokio::io::AsyncReadExt;
         let mut req = Vec::new();
         while !req.ends_with(b"\r\n\r\n") {
@@ -1063,6 +1117,73 @@ mod tests {
             .unwrap_err();
         assert!(matches!(err, TransportError::Closed(_)), "{err}");
         server.abort();
+    }
+
+    fn at(addr: std::net::SocketAddr) -> EndpointTarget {
+        EndpointTarget::Tcp {
+            host: addr.ip().to_string(),
+            port: addr.port(),
+            base_path: String::new(),
+            tls: None,
+        }
+    }
+
+    /// Nobody listens on the own port of an open connection, and no other program can get it.
+    #[tokio::test]
+    async fn a_refused_connection_says_that_the_engine_cannot_be_reached() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let open = TcpStream::connect(listener.local_addr().unwrap()).await;
+        let open = open.unwrap();
+        let target = at(open.local_addr().unwrap());
+        let err = PinnedConnection::connect(&target).await.unwrap_err();
+        let TransportError::Io(why) = &err else {
+            panic!("{err}");
+        };
+        assert_eq!(why.kind(), io::ErrorKind::ConnectionRefused, "{why}");
+        let told = crate::api::map_transport_err(err);
+        let expected = matches!(told, cashpilot_desktop_app::ContainerError::Unavailable(_));
+        assert!(expected, "{told:?}");
+    }
+
+    /// The engine goes away in the middle of an answer, with an orderly end and with a reset.
+    /// The part that came is never taken for the whole answer. It is not `Closed` either, which
+    /// would send the request a second time.
+    #[tokio::test]
+    async fn an_answer_that_breaks_off_on_a_real_connection_is_an_error() {
+        use tokio::io::AsyncWriteExt;
+        for reset in [false, true] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let target = at(listener.local_addr().unwrap());
+            let (arrived, first_part) = tokio::sync::oneshot::channel();
+            let server = tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                assert!(read_request(&mut stream).await);
+                let head = b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhello";
+                stream.write_all(head).await.unwrap();
+                // A reset can overtake what the client has not read yet.
+                first_part.await.unwrap();
+                if reset {
+                    stream.set_zero_linger().unwrap();
+                }
+            });
+            let conn = PinnedConnection::connect(&target).await.unwrap();
+            let long = Duration::from_secs(60);
+            let (mut got, mut arrived) = (Vec::new(), Some(arrived));
+            let mut sink = |piece: &[u8]| {
+                got.extend_from_slice(piece);
+                if got == b"hello" {
+                    arrived.take().unwrap().send(()).unwrap();
+                }
+            };
+            let err = conn
+                .request_each_chunk(Method::GET, "/x", None, None, &[], long, &mut sink)
+                .await
+                .unwrap_err();
+            assert!(matches!(err, TransportError::Http(_)), "{reset}: {err}");
+            assert_eq!(got, b"hello", "{reset}");
+            server.await.unwrap();
+            assert!(get(&conn, long).await.is_err(), "{reset}");
+        }
     }
 
     #[tokio::test]
