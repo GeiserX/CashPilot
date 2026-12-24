@@ -130,6 +130,8 @@ button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: 0.4; }
 :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* A heading takes the focus when its page is new (render/focus.ts). It is no control. */
+h1:focus { outline: none; }
 
 a { color: var(--text-primary); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 2px; }
 a:hover { color: var(--accent-hover); text-decoration-color: currentColor; }

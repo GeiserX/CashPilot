@@ -35,7 +35,7 @@ export function routeChoiceSection(service: Service, route: RouteState | null | 
   if (proxies.length === 0 && !route.proxiedOnly && !gone) return "";
   const options = [
     route.proxiedOnly ? "" : `<option value="">${ht("route.direct")}</option>`,
-    gone ? `<option value="${current}" selected>${escapeHtml(goneProxyText(current))}</option>` : "",
+    gone ? `<option value="${current}" selected>${ht("route.proxyGone", { id: current })}</option>` : "",
     ...proxies.map((p) => {
       const exit = [p.exitIp, p.country ? `(${p.country})` : ""].filter(Boolean).join(" ");
       const proxy = p.name || t("route.proxyN", { id: p.id });
@@ -59,11 +59,6 @@ export function routeChoiceSection(service: Service, route: RouteState | null | 
 /** Whether a proxy is no longer in the list of this computer's proxies. */
 function proxyGone(id: number, route: RouteState): boolean {
   return !(route.proxies || []).some((p) => p.id === id);
-}
-
-/** What the Route box and a refused deploy say of a proxy that is gone; only its id is left. */
-function goneProxyText(id: number): string {
-  return `${t("route.through", { proxy: t("route.proxyN", { id }) })}: ${t("securevm.unavailable")}`;
 }
 
 /** The words of one tick a service needs behind a proxy (proxies.Acknowledgements). */
@@ -151,7 +146,7 @@ export async function runRouteDeploy<D, R>(
   calls: RouteDeployCalls<D, R>,
 ): Promise<RouteDeployOutcome<D, R>> {
   if (proxyId !== null && route && proxyGone(proxyId, route)) {
-    return { kind: "refused", message: `${goneProxyText(proxyId)} ${t("where.nothingDeployed")}` };
+    return { kind: "refused", message: t("route.proxyGoneRefused", { id: proxyId }) };
   }
   if (proxyId !== null && (image || (instances !== null && instances > 1))) {
     return {
