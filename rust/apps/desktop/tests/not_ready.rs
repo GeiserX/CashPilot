@@ -2,10 +2,16 @@
 //! window.
 
 use cashpilot_desktop_app::not_ready::{ACCEPTED, NOT_READY, NotReady, Place};
+use std::sync::LazyLock;
 
-const PAGE: &str = include_str!("../NOT-READY.md");
-const TYPES: &str = include_str!("../frontend/src/wails.d.ts");
-const WINDOW: &str = include_str!("../src/gui.rs");
+static PAGE: LazyLock<String> = LazyLock::new(|| lf(include_str!("../NOT-READY.md")));
+static TYPES: LazyLock<String> = LazyLock::new(|| lf(include_str!("../frontend/src/wails.d.ts")));
+static WINDOW: LazyLock<String> = LazyLock::new(|| lf(include_str!("../src/gui.rs")));
+
+/// A file of the repository as every system reads it here: Git writes CRLF on Windows.
+fn lf(file: &str) -> String {
+    file.replace('\r', "")
+}
 
 /// The rows of the Markdown table below `heading`, without its two head lines.
 fn rows(page: &str, heading: &str) -> Vec<String> {
@@ -26,12 +32,12 @@ fn row(e: &NotReady) -> String {
 #[test]
 fn the_page_lists_the_same_names_as_the_table() {
     let expected: Vec<String> = NOT_READY.iter().map(row).collect();
-    assert_eq!(rows(PAGE, "\n## Not ready\n"), expected);
+    assert_eq!(rows(&PAGE, "\n## Not ready\n"), expected);
     let accepted: Vec<String> = ACCEPTED
         .iter()
         .map(|(name, why)| format!("| `{name}` | {why} |"))
         .collect();
-    assert_eq!(rows(PAGE, "\n## Accepted for a release\n"), accepted);
+    assert_eq!(rows(&PAGE, "\n## Accepted for a release\n"), accepted);
 }
 
 /// The names of the fields of a TypeScript interface.
@@ -57,8 +63,8 @@ fn each_field_the_screens_know_is_sent_or_named() {
             .iter()
             .any(|e| e.name == name && e.place == Place::NotSent)
     };
-    let state = include_str!("../../../crates/desktop-app/src/state.rs");
-    let config = include_str!("../../../crates/desktop-app/src/settings.rs");
+    let state = lf(include_str!("../../../crates/desktop-app/src/state.rs"));
+    let config = lf(include_str!("../../../crates/desktop-app/src/settings.rs"));
     // Not read by any screen: the older app sent them.
     let unread = ["config.autoUpdate", "config.timezone"];
     let mut missing = Vec::new();
@@ -73,7 +79,7 @@ fn each_field_the_screens_know_is_sent_or_named() {
     ] {
         let body = source.split_once(item).expect("the struct is there").1;
         let body = body.split_once("\n}").expect("it ends").0;
-        let fields = interface_fields(TYPES, types);
+        let fields = interface_fields(&TYPES, types);
         assert!(fields.len() > 10, "{types}: only {fields:?}");
         for field in fields {
             let mut snake = String::new();
