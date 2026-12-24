@@ -9,6 +9,8 @@ publish.workspace = true
 bytes = "1"
 cashpilot-collectors = { path = "../collectors" }
 cashpilot-store-server = { path = "../store-server" }
+fastrand = "2"
+httpdate = "1"
 http = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "client"] }

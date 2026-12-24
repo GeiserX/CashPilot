@@ -1,0 +1,9 @@
+# --- Desktop-only (catalog-overlay/append/depin/uprock.yml) -----------------
+# Never in a Secure VM: UpRock's earn-rate article says networks must follow its
+# terms, "no Proxies, no Servers, no VMs", or the account may be terminated.
+#   https://help.uprock.com/en/articles/5220025-how-to-increase-earn-rateupt-earned,
+#   read 2026-12-08 (the web catalog cites it as a terms_fit con).
+# Existing guest installations remain visible so users can move them
+# back to "This computer".
+guest:
+  refused: terms

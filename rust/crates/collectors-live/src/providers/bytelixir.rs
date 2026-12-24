@@ -75,6 +75,9 @@ pub async fn collect(
         Ok(r) => r,
         Err(e) => return e.into_output("Bytelixir page request failed"),
     };
+    if client.desktop && matches!(page.status, 401 | 403) {
+        return Output::error(ErrorKind::Auth);
+    }
     let page_resp = page.into_collector_response();
     let mut responses = vec![page_resp];
 
@@ -114,6 +117,21 @@ pub async fn collect(
             Ok(r) => r,
             Err(e) => return e.into_output("Bytelixir API request failed"),
         };
+        if client.desktop && (200..300).contains(&api_resp.status) {
+            // A partial balance would inflate earnings when the dashboard returns.
+            let amount = api_resp.json().pointer("/data/balance").and_then(|raw| {
+                raw.as_f64()
+                    .or_else(|| raw.as_str()?.trim().parse::<f64>().ok())
+            });
+            if context.previous_balance.is_some() || amount != Some(0.0) {
+                return Output::error(ErrorKind::Unread);
+            }
+            // As in the shared parser, warning marks a withdrawable-only API reading.
+            return Output {
+                warning: true,
+                ..Output::reading(0.0)
+            };
+        }
         responses.push(api_resp.into_collector_response());
     }
 

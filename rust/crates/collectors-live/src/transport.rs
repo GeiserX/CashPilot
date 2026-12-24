@@ -376,6 +376,21 @@ fn origin_key(url: &Url) -> (String, String, Option<u16>) {
     )
 }
 
+fn retry_delay(raw: &str) -> Option<Duration> {
+    let value = raw.trim();
+    let wait = if let Ok(s) = value.parse::<u64>() {
+        Duration::from_secs(s)
+    } else {
+        httpdate::parse_http_date(value)
+            .ok()?
+            .duration_since(std::time::SystemTime::now())
+            .unwrap_or_default()
+    };
+    Some(wait.min(Duration::from_secs(30)))
+}
+
+type Probe = Arc<dyn Fn(Option<&HttpResponse>) + Send + Sync>;
+
 #[derive(Clone)]
 pub struct HttpClient {
     timeout: Duration,
@@ -385,6 +400,8 @@ pub struct HttpClient {
     retry_backoff: Duration,
     /// Stop reading a response body after this many bytes (`None`: read it all).
     max_body: Option<usize>,
+    probe: Option<Probe>,
+    pub(crate) desktop: bool,
     /// Explicit per-client proxy URL override (wins over env vars).
     proxy_override: Option<String>,
     /// Optional explicit proxy env snapshot (defaults to live process env when `None`).
@@ -406,6 +423,29 @@ impl HttpClient {
     /// Useful for testing HTTPS root availability in minimal container images.
     pub fn with_webpki_roots_only(req_timeout: Duration) -> Self {
         Self::build(req_timeout, false, DEFAULT_RETRY_BACKOFF)
+    }
+
+    /// Report each login check response synchronously, without retrying.
+    pub fn single_attempt(
+        mut self,
+        probe: impl Fn(Option<&HttpResponse>) + Send + Sync + 'static,
+    ) -> Self {
+        self.probe = Some(Arc::new(probe));
+        self
+    }
+
+    pub(crate) fn checking(&self) -> bool {
+        self.probe.is_some()
+    }
+
+    /// Desktop uses one retry budget per read, including endpoints accessed via POST.
+    pub fn desktop_reads(mut self) -> Self {
+        self.desktop = true;
+        self.with_max_body(8 << 20)
+    }
+
+    pub(crate) fn manages_retries(&self) -> bool {
+        self.desktop || self.checking()
     }
 
     /// Build an `HttpClient` trusting an additional PEM root CA certificate (for local TLS tests).
@@ -433,6 +473,8 @@ impl HttpClient {
             root_count,
             retry_backoff: DEFAULT_RETRY_BACKOFF,
             max_body: None,
+            probe: None,
+            desktop: false,
             proxy_override: None,
             proxy_env: None,
         })
@@ -506,6 +548,8 @@ impl HttpClient {
             root_count,
             retry_backoff,
             max_body: None,
+            probe: None,
+            desktop: false,
             proxy_override: None,
             proxy_env: None,
         }
@@ -547,6 +591,9 @@ impl HttpClient {
         cookies: Option<&CookieJar>,
         follow_redirects: bool,
     ) -> Result<HttpResponse, HttpError> {
+        if self.manages_retries() {
+            return self.get(url, headers, cookies, follow_redirects).await;
+        }
         retry_transient(DEFAULT_RETRY_COUNT, self.retry_backoff, || {
             self.send(Method::GET, url, headers, None, cookies, follow_redirects)
         })
@@ -620,6 +667,56 @@ impl HttpClient {
     }
 
     pub async fn send(
+        &self,
+        method: Method,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: Option<Bytes>,
+        cookies: Option<&CookieJar>,
+        follow_redirects: bool,
+    ) -> Result<HttpResponse, HttpError> {
+        if self.desktop && !self.checking() {
+            let target = Url::parse(url).map_err(|e| HttpError::InvalidUrl(e.to_string()))?;
+            let path = target.path();
+            let repeatable = (method == Method::GET && !path.ends_with("/rotate_xsrf"))
+                || (method == Method::POST
+                    && matches!(path, "/api/balance" | "/api/device/status"));
+            if repeatable {
+                for attempt in 0..2 {
+                    let result = self
+                        .send_request(
+                            method.clone(),
+                            url,
+                            headers,
+                            body.clone(),
+                            cookies,
+                            follow_redirects,
+                        )
+                        .await;
+                    let after = match &result {
+                        Ok(r) if r.status == 429 || r.status >= 500 => {
+                            r.header("retry-after").and_then(retry_delay)
+                        }
+                        Err(e) if e.is_transient() => None,
+                        _ => return result,
+                    };
+                    let wait = after.unwrap_or_else(|| {
+                        Duration::from_millis((500 << attempt) + fastrand::u64(0..500))
+                    });
+                    sleep(wait).await;
+                }
+            }
+        }
+        let result = self
+            .send_request(method, url, headers, body, cookies, follow_redirects)
+            .await;
+        if let Some(probe) = &self.probe {
+            probe(result.as_ref().ok());
+        }
+        result
+    }
+
+    async fn send_request(
         &self,
         method: Method,
         url: &str,

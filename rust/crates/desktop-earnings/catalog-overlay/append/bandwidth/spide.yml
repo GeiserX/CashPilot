@@ -1,0 +1,4 @@
+# --- Desktop-only (catalog-overlay/append/bandwidth/spide.yml) ----------
+# The unsigned macOS app cannot pass the Secure VM trust check.
+guest:
+  refused: unsigned

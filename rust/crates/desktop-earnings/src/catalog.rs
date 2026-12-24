@@ -55,7 +55,7 @@ impl Cashout {
 }
 
 /// The catalog fields of one service that the earnings bindings use.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ServiceMeta {
     pub slug: String,
     pub name: String,
@@ -71,8 +71,40 @@ pub struct ServiceMeta {
     pub website: String,
     /// `referral.signup_url`.
     pub signup_url: String,
+    /// `referral.code`.
+    pub referral_code: String,
+    /// `referral.account` (defaults to `true` when omitted in YAML).
+    pub referral_account: bool,
+    /// `referral.account_fields` (e.g. Mysterium: `["email", "password"]`).
+    /// When non-empty, the referral signup stays visible until those sign-in
+    /// fields are saved.
+    pub referral_account_fields: Vec<String>,
+    /// Computed provider rating from `services/_ratings.yml` (grade, label, etc.).
+    pub rating: serde_json::Value,
     /// `obligations:` in the window's language (Go `Catalog.Localized`).
     pub obligations: Vec<cashpilot_desktop_obligations::Rule>,
+}
+
+impl Default for ServiceMeta {
+    fn default() -> Self {
+        Self {
+            slug: String::new(),
+            name: String::new(),
+            docker_env: Vec::new(),
+            native_env: Vec::new(),
+            cashout: Cashout::default(),
+            node_read: None,
+            status: String::new(),
+            custom: false,
+            website: String::new(),
+            signup_url: String::new(),
+            referral_code: String::new(),
+            referral_account: true,
+            referral_account_fields: Vec::new(),
+            rating: serde_json::Value::Null,
+            obligations: Vec::new(),
+        }
+    }
 }
 
 /// Go `catalog.NodeRead`: the command run inside a running container to read a

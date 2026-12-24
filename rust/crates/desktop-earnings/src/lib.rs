@@ -15,7 +15,11 @@ pub mod credentials;
 pub mod exchange;
 pub mod fields;
 pub mod history;
+pub mod legacy_messages;
+pub mod live_catalog;
+pub mod live_collectors;
 pub mod maintenance;
+pub mod mysterium;
 pub mod noderead;
 pub mod payouts;
 pub mod reminders;
@@ -35,7 +39,7 @@ pub use catalog::{
 };
 pub use collect::{
     CollectError, Collected, CollectorRegistry, EarningsEvents, NoopEarningsEvents, PostCycle,
-    ProviderError, SchedulerState, account_selector, redact_url_secrets,
+    ProviderError, SchedulerState, account_selector, redact_url_secrets, scrub_credentials,
 };
 #[cfg(any(test, feature = "fakes"))]
 pub use collect::{FakeCollectorRegistry, RecordingEarningsEvents};
@@ -43,7 +47,14 @@ pub use collect::{FakeCollectorRegistry, RecordingEarningsEvents};
 pub use credentials::FakeCredentialChecker;
 pub use credentials::{CheckResult, CredentialChecker, CredentialView};
 pub use exchange::{Exchange, HttpRateSource, RateSource, RatesSnapshot};
+pub use legacy_messages::{DESKTOP_READER_SLUGS, current_message, has_reader, reader_slugs};
+pub use live_catalog::{
+    DesktopOverlay, GuestPolicy, LiveEarningsCatalog, OVERLAY_ALLOWED_FIELDS, OverlayError,
+    ServiceOverlay,
+};
+pub use live_collectors::{CHECK_TIMEOUT, DeviceState, LiveCollectorRegistry, PreviousBalanceFn};
 pub use maintenance::{AnnounceDeploymentsFn, ContainerLister, DesktopPostCycle, FleetSweeper};
+pub use mysterium::{DetailSaverFn, MystNode, NodeReaderFn, collect_mysterium, with_node_readings};
 pub use reminders::RemindersView;
 pub use store::{Payout, StoredEarnings};
 pub use summary::{

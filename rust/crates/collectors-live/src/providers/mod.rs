@@ -21,6 +21,7 @@ pub mod supportxmr;
 pub mod traffmonetizer;
 pub mod twominers;
 pub mod unmineable;
+pub mod vast;
 
 use std::collections::BTreeMap;
 

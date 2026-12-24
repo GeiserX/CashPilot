@@ -491,6 +491,18 @@ async fn f28_device_link_retry_backoff_and_give_up() {
     .unwrap();
     assert!(linked.is_empty());
 
+    // Failed also covers connection failures, rate limits and provider outages.
+    *reg.outcome.lock().unwrap() = RegisterOutcome::Failed;
+    let now = t0 + 18 * 60;
+    let linked =
+        retry_device_links_once(&conn, &specs, &creds, &reg, now, CancellationToken::new())
+            .await
+            .unwrap();
+    assert!(linked.is_empty());
+    let rows = list_pending_device_links(&conn.lock().unwrap()).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!((rows[0].attempts, rows[0].next_at), (2, now + 24 * 60));
+
     // At t0 + 24h -> gives up and emits notification.
     let _ = retry_device_links_once(
         &conn,
@@ -1621,4 +1633,161 @@ async fn worker_deploy_save_wins_over_a_local_deploy_already_running() {
         }
     }
     assert_eq!(app.get_credentials("earnapp").unwrap(), after_worker);
+}
+
+/// `LiveDeviceLinkRegistrar` maps ProxyRack registration outcomes
+/// (`Added`, `RetryLater` on "try again", fallback to `/api/device/status` on already-added)
+/// and forwards `unlinked_devices` / state updates through the shared callbacks.
+#[tokio::test]
+async fn live_device_link_registrar_proxyrack() {
+    use axum::{Json, Router, http::StatusCode, routing::post};
+    use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
+    use cashpilot_desktop_fleet::LiveDeviceLinkRegistrar;
+    use serde_json::json;
+    use std::sync::Mutex;
+    use tokio::net::TcpListener;
+
+    let mode = Arc::new(Mutex::new("added".to_owned()));
+    let mode_add = Arc::clone(&mode);
+
+    let router = Router::new()
+        .route(
+            "/api/device/add",
+            post(move || {
+                let m = mode_add.lock().unwrap().clone();
+                async move {
+                    match m.as_str() {
+                        "added" => (StatusCode::OK, Json(json!({"status": "success"}))),
+                        "permanent" => (StatusCode::FORBIDDEN, Json(json!({}))),
+                        "try_again" => (
+                            StatusCode::BAD_REQUEST,
+                            Json(json!({"details": "Device not seen yet, please try again"})),
+                        ),
+                        _ => (
+                            StatusCode::CONFLICT,
+                            Json(json!({"details": "Device already added"})),
+                        ),
+                    }
+                }
+            }),
+        )
+        .route(
+            "/api/device/status",
+            post({
+                let current = mode.clone();
+                move || {
+                    let failed = *current.lock().unwrap() == "permanent";
+                    async move {
+                        if failed {
+                            return Json(json!({}));
+                        }
+                        Json(json!({
+                            "status": "success",
+                            "device": {"id": "pr-dev-01"}
+                        }))
+                    }
+                }
+            }),
+        );
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+    let base = format!("http://{addr}");
+
+    let overrides = EndpointOverrides::new().with_base("proxyrack", &base);
+
+    type DeviceStateLog = Arc<Mutex<Vec<(String, String, Option<bool>)>>>;
+    let recorded_states: DeviceStateLog = Arc::new(Mutex::new(Vec::new()));
+    let states_ref = Arc::clone(&recorded_states);
+
+    let reg = LiveDeviceLinkRegistrar::new(HttpClient::default(), overrides)
+        .with_unlinked_fn(Arc::new(|slug| {
+            if slug == "proxyrack" {
+                vec!["pr-dev-01".to_owned()]
+            } else {
+                Vec::new()
+            }
+        }))
+        .with_state_update_fn(Arc::new(move |slug, id, linked| {
+            states_ref
+                .lock()
+                .unwrap()
+                .push((slug.to_owned(), id.to_owned(), linked));
+        }));
+
+    let creds = BTreeMap::from([
+        (
+            "PROXYRACK_API_KEY".to_owned(),
+            "pr-marker-key-01".to_owned(),
+        ),
+        ("UUID".to_owned(), "pr-dev-01".to_owned()),
+    ]);
+
+    assert_eq!(reg.unlinked_devices("proxyrack"), vec!["pr-dev-01"]);
+
+    // 1. Direct Added.
+    *mode.lock().unwrap() = "added".to_owned();
+    assert_eq!(
+        reg.register_device("proxyrack", &creds, CancellationToken::new())
+            .await,
+        RegisterOutcome::Added
+    );
+
+    // 2. "try again" -> RetryLater.
+    *mode.lock().unwrap() = "try_again".to_owned();
+    assert_eq!(
+        reg.register_device("proxyrack", &creds, CancellationToken::new())
+            .await,
+        RegisterOutcome::RetryLater
+    );
+
+    // 3. Already-added conflict -> falls back to `/api/device/status` and confirms Added.
+    *mode.lock().unwrap() = "already_added".to_owned();
+    assert_eq!(
+        reg.register_device("proxyrack", &creds, CancellationToken::new())
+            .await,
+        RegisterOutcome::Added
+    );
+
+    *mode.lock().unwrap() = "permanent".into();
+    let failed = reg
+        .register_device("proxyrack", &creds, CancellationToken::new())
+        .await;
+    assert_ne!(failed, RegisterOutcome::RetryLater);
+    assert_ne!(failed, RegisterOutcome::Added);
+
+    assert!(
+        recorded_states
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(s, id, linked)| s == "proxyrack" && id == "pr-dev-01" && *linked == Some(true))
+    );
+}
+
+#[tokio::test]
+async fn cancel_registration() {
+    use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
+    let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let reg = cashpilot_desktop_fleet::LiveDeviceLinkRegistrar::new(
+        HttpClient::default(),
+        EndpointOverrides::new().with_base(
+            "proxyrack",
+            format!("http://{}", server.local_addr().unwrap()),
+        ),
+    );
+    let creds = BTreeMap::from([
+        ("API_KEY".into(), "mock-key".into()),
+        ("UUID".into(), "mock-device".into()),
+    ]);
+    let stop = CancellationToken::new();
+    let mut task = reg.register_device("proxyrack", &creds, stop.clone());
+    let _socket = tokio::select! {v=server.accept()=>v.unwrap(),_=&mut task=>panic!()};
+    stop.cancel();
+    tokio::time::timeout(Duration::from_secs(1), task)
+        .await
+        .unwrap();
 }
