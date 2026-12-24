@@ -200,7 +200,7 @@ const hgFields = serviceFormFields(hg, {});
 
 // RULE 6
 {
-  // What the Go binding rejects with after a No at the Windows prompt.
+  // What a command rejects with after a No at the Windows prompt.
   const declined = "mysterium is not running: you chose No at the Windows permission prompt, so CashPilotClub did not add the Windows Firewall rule that blocks it from 100.64.0.0/10, 169.254.0.0/16, and it never runs without that rule. If it was running before this deploy, CashPilotClub stopped it for the deploy, and it stays stopped. To run it, click Deploy again and choose Yes at the prompt";
   const rejected = calls({ deploy: () => Promise.reject(declined) });
   const outcome = await runCheckedDeploy(fields, full, true, BUSY, rejected);
@@ -302,7 +302,7 @@ const hgFields = serviceFormFields(hg, {});
 // Declining an ordinary replacement says only what happened to the deploy.
 {
   const c = calls();
-  c.confirmReplace = () => false;
+  c.confirmReplace = async () => "no";
   await runCheckedDeploy(fields, full, true, BUSY, c, { localReplacement: "Replace this computer's copy?" });
   check("declining a replacement writes a cancellation without any Windows message",
     c.said.at(-1)?.kind === "cancelled" && c.said.at(-1)?.text === "Nothing was deployed." && !c.log.includes("adminStep"),
@@ -331,7 +331,7 @@ for (const continueImport of [false, true]) {
     confirmReplace: async () => {
       await Promise.resolve();
       trace.push("import confirmation");
-      return continueImport;
+      return continueImport ? "yes" : "no";
     },
     adminStep: async () => { trace.push("firewall check"); return step; },
     askConsent: async () => { trace.push("CashPilotClub consent"); return true; },
@@ -369,7 +369,7 @@ for (const continueImport of [false, true]) {
   const trace = [];
   const answer = await runDeployWithStatus(BUSY, (kind, text) => trace.push([kind, text]), async () => {
     const deployed = await runWorkerDeploy("honeygain", { id: 2, name: "attic", online: true, reason: "", services: [] }, null, null, {
-      confirm: () => false,
+      ask: async () => "no",
       deploy: async () => ({ ask: "", worker: "attic", credentialWarning: "CashPilotClub could not save the credentials on this computer." }),
     });
     return { kind: "ok", text: workerDeployText(deployed.result) };

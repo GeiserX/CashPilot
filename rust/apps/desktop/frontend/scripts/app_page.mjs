@@ -50,9 +50,9 @@ own.ok(dist, "Run it with: node scripts/run_dom_checks.mjs [check...]");
 own.ok(process.env.CHROME_BIN, "Set CHROME_BIN to your Chromium executable.");
 
 // The window's policy. The one inline script here is the stand-in for Rust: it has a
-// nonce. These pages still have inline attributes, so only those are allowed for now.
+// nonce. A style has none, so an inline style is always a violation.
 const policy = (nonce) => `default-src 'none'; script-src 'self' 'nonce-${nonce}'; style-src 'self'; img-src 'self'; font-src 'self'; `
-  + "script-src-attr 'unsafe-inline'; style-src-attr 'unsafe-inline'; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'";
+  + "connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'";
 
 /** Runs first in the head, so that it sees what the page itself breaks as well. */
 function watch() {
@@ -179,11 +179,12 @@ export async function openPage(scenario, argument, { size, frame, script, html, 
     ], { encoding: "utf8", timeout: 120_000, maxBuffer: 16_000_000 });
     const read = (name) => (stdout.match(new RegExp(`<pre id="${name}">(.*?)</pre>`, "s"))?.[1] ?? "no page")
       .replace(/&(amp|lt|gt|nbsp);/g, (_, entity) => ({ amp: "&", lt: "<", gt: ">", nbsp: "\u00a0" })[entity]);
+    // A page that breaks the policy was opened as well: some checks want just that.
+    const mine = oneCase.getStore();
+    if (mine && read("violations") !== "no page") mine.pages++;
     own.equal(read("violations"), "", "the page loads and keeps to the window's policy");
     const text = read("result");
     own.ok(text, "the page left no result");
-    const mine = oneCase.getStore();
-    if (mine) mine.pages++;
     return JSON.parse(text);
   } finally {
     rmSync(profile, { recursive: true, force: true, maxRetries: 5 });

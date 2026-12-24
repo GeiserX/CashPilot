@@ -7,8 +7,6 @@
 // third-party API, so "we could not read it" is a state that genuinely occurs
 // and must not be dressed up as "you earned 0.0000 MYST".
 //
-// See CashPilot-Desktop-tft.
-//
 // Pure: takes the raw JSON string (or undefined), returns an HTML string.
 
 import type { MystNode } from "../wails";
@@ -34,19 +32,18 @@ export function renderMystNodes(json: string | undefined): string {
   }
   const items = nodes.map((node) => {
     const label = (node.name || "").trim() || shortenIdentity(node.identity);
-    const dotColor = node.online ? "var(--success)" : "var(--text-muted)";
-    const dot = `<span title="${node.online ? ht("myst.online") : ht("myst.offline")}" style="display:inline-block;width:8px;height:8px;border-radius:50%;flex:0 0 auto;background:${dotColor};"></span>`;
+    const dot = `<span class="myst-dot${node.online ? " online" : ""}" title="${node.online ? ht("myst.online") : ht("myst.offline")}"></span>`;
     return `
-      <div style="display:flex;align-items:center;gap:0.6rem;font-size:0.82rem;padding:0.15rem 0;">
-        <span style="display:flex;align-items:center;gap:0.4rem;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-secondary);">${dot}${escapeHtml(label)}</span>
-        <span style="flex:0 0 auto;color:var(--text-muted);" title="${ht("myst.last30Title")}">${ht("myst.last30", { amount: formatMyst(node.earnings30dMyst) })}</span>
-        <span style="flex:0 0 auto;color:var(--text-secondary);" title="${ht("myst.lifetimeTitle")}">${ht("myst.lifetime", { amount: formatMyst(node.lifetimeMyst) })}</span>
+      <div class="myst-node">
+        <span class="myst-name">${dot}${escapeHtml(label)}</span>
+        <span class="myst-month" title="${ht("myst.last30Title")}">${ht("myst.last30", { amount: formatMyst(node.earnings30dMyst) })}</span>
+        <span class="myst-lifetime" title="${ht("myst.lifetimeTitle")}">${ht("myst.lifetime", { amount: formatMyst(node.lifetimeMyst) })}</span>
       </div>
     `;
   }).join("");
   return `
-    <div style="display:flex;flex-direction:column;gap:0.1rem;">
-      <span style="font-size:0.72rem;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-muted);margin-bottom:0.2rem;">${ht("myst.perNode")}</span>
+    <div class="myst-nodes">
+      <span class="myst-title">${ht("myst.perNode")}</span>
       ${items}
     </div>
   `;
