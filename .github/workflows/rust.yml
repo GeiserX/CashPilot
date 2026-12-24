@@ -78,8 +78,9 @@ jobs:
     needs: dedup
     if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' }}
     runs-on: ${{ matrix.os }}
-    # A run without a cache took over 34 minutes on Windows and hit 35 on Ubuntu.
-    timeout-minutes: 50
+    # Full runs take 33 to 50 minutes on Ubuntu and Windows. A limit of 50 cut off runs whose
+    # tests had all passed, while they saved the build cache.
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
