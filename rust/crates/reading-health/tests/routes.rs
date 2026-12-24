@@ -282,3 +282,53 @@ async fn flatlines_respect_mapping_rule_end_date() {
         "group-1 grew 10 -> 15 on 2026-10-29 once acc-a left it at 2026-10-20, so honeygain must not flatline"
     );
 }
+
+#[tokio::test]
+async fn flatlines_report_the_balance_of_the_last_canonical_series() {
+    let app = demo_router(
+        support::context(),
+        || NOW.parse().unwrap(),
+        |db| {
+            // `server` and `z` are one account (group-2, 20.0) and `worker` is another (group-1,
+            // 10.0). 3.x sorts by the canonical series, so group-2 supplies the balance. Sorting
+            // by the sampler would put `worker` last and report 10.0.
+            for (source, account, group, top) in [
+                ("server", "acc-a", "group-2", 20.0),
+                ("z", "acc-b", "group-2", 20.0),
+                ("worker", "acc-c", "group-1", 10.0),
+            ] {
+                for (day, below) in [
+                    ("10", 5.0),
+                    ("11", 4.0),
+                    ("12", 3.0),
+                    ("13", 2.0),
+                    ("14", 1.0),
+                    ("15", 0.0),
+                    ("20", 0.0),
+                    ("25", 0.0),
+                    ("29", 0.0),
+                ] {
+                    db.execute(
+                        "INSERT INTO earnings (platform, source, account_id, date, balance, currency)
+                         VALUES ('honeygain', ?1, ?2, '2026-10-' || ?3, ?4, 'USD')",
+                        rusqlite::params![source, account, day, top - below],
+                    )?;
+                }
+                db.execute(
+                    "INSERT INTO account_rules (stream, effective, canonical)
+                     SELECT id, '2026-10-01', ?1 FROM source_accounts
+                     WHERE platform = 'honeygain' AND account_id = ?2",
+                    [group, account],
+                )?;
+            }
+            Ok(())
+        },
+    )
+    .unwrap();
+    let flat = get(&app, FLATLINES, Some(Caller::Writer), StatusCode::OK).await;
+    let row = flat
+        .as_array()
+        .and_then(|list| list.iter().find(|row| row["platform"] == "honeygain"))
+        .unwrap_or_else(|| panic!("honeygain is flat, got: {flat}"));
+    assert_eq!(row["balance"], 20.0, "{flat}");
+}
