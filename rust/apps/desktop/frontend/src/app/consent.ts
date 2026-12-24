@@ -7,7 +7,7 @@ import { renderSessionConsentCard, renderSessionSlot } from "../render/session";
 import { oneAtATime, wireSessionConsent as wireSessionConsentGate } from "../render/session_wire";
 import type { SessionConsent } from "../wails";
 import { loadAppState } from "./hooks";
-import { send } from "./shell";
+import { send, showLocks } from "./shell";
 import { setState, state } from "./store";
 import { showErrorToast } from "./toast";
 
@@ -53,4 +53,6 @@ function applySessionConsents(consents: Record<string, SessionConsent> | null, s
     card.remove();
     if (fresh) wireSessionConsent(fresh);
   }
+  // Another choice that is still being sent stays locked in the new markup.
+  showLocks();
 }

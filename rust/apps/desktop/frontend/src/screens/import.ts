@@ -182,7 +182,13 @@ function runImportApply() {
   previewReads.end();
   void send("#import-preview, #import-preview-btn", () => ApplyImport({ ...request, slugs, extra }), async (result) => {
     // A newer preview took over: the result belongs to rows that are gone.
-    if (request === importRequest) setImportResult(result);
+    if (request === importRequest) {
+      setImportResult(result);
+      // As after Check again: what was typed in the rows is done, and the saved ones say so.
+      closeForm("#import-preview");
+      importPreview = importPreview && { ...importPreview, rows: importPreview.rows.map((row) =>
+        (result.saved.includes(row.slug) ? { ...row, existing: { ...row.existing, configured: true } } : row)) };
+    }
     showInfoToast({ scope: "import", message: t("main.import.saved", {n: result.saved.length}) });
     renderImportIfShown();
     await loadAppState().catch(importFailed);

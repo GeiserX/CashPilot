@@ -113,7 +113,7 @@ export async function renderSettings(current: AppState) {
               <div class="save-row">${saveNoteSlot("save-settings-note")}<button class="primary compact-btn" id="save-settings">${ht("main.settings.env.save")}</button></div>
             </div>
             <div class="settings-list">
-              ${settings.environment.map((item) => renderEnvSetting(item, item.key === "CASHPILOT_ISOLATION" ? renderFenceStatusLine(current.isolation, runtime, "small") : item.key === "CASHPILOT_RUNTIME_PROVIDER" ? runtimeProviderNote(runtime) : "")).join("")}
+              ${settings.environment.map((item) => renderEnvSetting(item, item.key === "isolation" ? renderFenceStatusLine(current.isolation, runtime, "small") : item.key === "runtimeProvider" ? runtimeProviderNote(runtime) : "")).join("")}
             </div>
           </section>
 

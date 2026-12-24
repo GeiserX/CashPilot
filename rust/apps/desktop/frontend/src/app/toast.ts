@@ -6,21 +6,28 @@ import { t } from "../render/i18n";
 // Backend app:error / app:notice events arrive outside a normal state render, so they
 // cannot flow through the notification bell (which is rebuilt from GetAppState); this
 // is their surface. title + message are escapeHtml'd before the innerHTML sink.
-function showToast(className: string, borderVar: string, title: string, message: string) {
-  if (!message) return;
+function toastStack(): HTMLElement {
   let stack = document.querySelector<HTMLDivElement>("#toast-stack");
   if (!stack) {
     stack = document.createElement("div");
     stack.id = "toast-stack";
+    stack.ariaLive = "polite";
     stack.style.cssText = "position:fixed;bottom:16px;inset-inline-end:16px;z-index:9999;display:grid;gap:8px;width:320px;max-width:calc(100vw - 32px);";
     document.body.appendChild(stack);
   }
+  return stack;
+}
+// There from the start: a screen reader tells only what comes into a live region that it knows.
+toastStack();
+
+function showToast(className: string, borderVar: string, title: string, message: string) {
+  if (!message) return;
   const toast = document.createElement("div");
   toast.className = className;
   toast.style.cssText = `border-inline-start-color:var(${borderVar});background:var(--bg-secondary);box-shadow:0 18px 60px rgba(0,0,0,0.45);`;
   // pre-line: a message's own line breaks show, so a command stays on its own line.
   toast.innerHTML = `<span>${escapeHtml(title)}</span><small style="white-space:pre-line">${escapeHtml(message)}</small>`;
-  stack.appendChild(toast);
+  toastStack().appendChild(toast);
   setTimeout(() => toast.remove(), 8000);
 }
 

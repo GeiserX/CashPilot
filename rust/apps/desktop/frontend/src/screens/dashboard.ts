@@ -4,7 +4,7 @@ import { AllowServerCommandsThroughFirewall, CollectService, ConfirmStateBackup,
 import { loadAppState, openWizard, render } from "../app/hooks";
 import { refreshState } from "../app/refresh";
 import { closeForm, draw, drawPage, pageFoot, pageHead, send, showLocks, topbar } from "../app/shell";
-import { Reads, state } from "../app/store";
+import { Reads, state, visit } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
 import { wireWalletCopy } from "../app/wallet_copy";
 import { attentionItems, renderAttention } from "../render/attention";
@@ -68,6 +68,10 @@ function wireUsagePanel(panel: ParentNode) {
 }
 
 export function renderDashboard(current: AppState) {
+  if (exportOf !== visit) {
+    exportOf = visit;
+    Object.assign(incomeExportDraft, { start: "", end: "", currency: "", statusText: "", statusClass: "" });
+  }
   const services = current.services || [];
   const deployments = current.deployments || [];
   const earnings = current.earnings || [];
@@ -287,6 +291,8 @@ function wireDashboard(page: ParentNode) {
   });
 }
 
+// The visit that the export form and its message belong to. Another one starts empty.
+let exportOf = visit;
 const incomeExportDraft = {
   start: "",
   end: "",
@@ -296,9 +302,14 @@ const incomeExportDraft = {
 };
 
 function sayIncomeExport(text: string, tone: string) {
-  Object.assign(incomeExportDraft, { statusText: text, statusClass: tone });
   const status = document.querySelector<HTMLElement>("#income-export-status");
-  if (!status) return;
+  if (!status) {
+    // The page was left, and the form starts empty when it is opened again.
+    if (tone === "text-err") showErrorToast(text);
+    else showInfoToast(text);
+    return;
+  }
+  Object.assign(incomeExportDraft, { statusText: text, statusClass: tone });
   status.className = tone ? `income-export-status ${tone}` : "income-export-status";
   status.textContent = text;
 }

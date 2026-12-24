@@ -96,7 +96,7 @@ edited cae1aa02c7fd1830b6a59af1eeda77c9b3bf2bb168e4d218c349f9a883f47b06 frontend
 edited 430eb6b99d0553f6aabe5e3a3431123c6f6c9362d91a00743b1c97977cfd6a1c frontend/src/app/refresh.ts
 edited f6673f888ca2336c07b22b6746b45ac7ac0d5118aea09f48373c0caf905f5bc7 frontend/src/app/shell.ts
 edited 11ab215693a17db51b9bed172542b43092b54abdcd331a1122b4cbb7b166a335 frontend/src/app/store.ts
-same d560a6ae56e4f8b244904a7ae77426617211ca80c7554c276bdec426dd457f87 frontend/src/app/toast.ts
+edited d560a6ae56e4f8b244904a7ae77426617211ca80c7554c276bdec426dd457f87 frontend/src/app/toast.ts
 same 62bf2a867b0c01a26cc1ffc1368b1ade563f244e379522b374ab235542478b06 frontend/src/app/wallet_copy.ts
 new - frontend/src/bridge/app.ts
 new - frontend/src/bridge/runtime.ts

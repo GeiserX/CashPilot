@@ -142,7 +142,7 @@ const evil = line({ mode: "on", state: "applied", setting: '<img src=x onerror=1
 check("the setting is escaped", !evil.includes("<img"), evil);
 
 // Settings › LAN isolation: the line sits in the row, as inline content of its label.
-const row = renderEnvSetting({ key: "CASHPILOT_ISOLATION", label: "LAN isolation", value: "auto", source: "Config", help: "auto (default), on or off.", readOnly: false, secret: false }, renderFenceStatusLine(fence({ mode: "on", state: "applied", inside: ["earnapp"] }), ready, "small"));
+const row = renderEnvSetting({ key: "isolation", label: "LAN isolation", value: "auto", source: "Config", help: "auto (default), on or off.", readOnly: false, secret: false }, renderFenceStatusLine(fence({ mode: "on", state: "applied", inside: ["earnapp"] }), ready, "small"));
 check("Settings row: shows the fence now under the help", row.includes("<small class=\"muted compact-copy\" data-fence-status=\"on\">") && row.includes("1 running earner behind it") && row.indexOf("auto (default)") < row.indexOf("LAN fence now"), row);
 check("Settings row: no block element inside the label", !/<label[\s\S]*<p[\s>][\s\S]*<\/label>/.test(row), row);
 

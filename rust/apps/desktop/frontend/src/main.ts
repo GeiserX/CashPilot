@@ -590,8 +590,11 @@ function renderModeStep() {
           firstRunPath = "lead";
           onboardingStep = "providers";
         };
-        void send(".mode-choice", StartAsLead, async () => {
+        // Locked until the state is read again: Rust has stored the choice by then.
+        void send(".mode-choice", async () => {
+          await StartAsLead();
           await loadAppState().catch(modeFailed);
+        }, () => {
           chosen();
           render();
         }, modeFailed, {readAgain: async () => {

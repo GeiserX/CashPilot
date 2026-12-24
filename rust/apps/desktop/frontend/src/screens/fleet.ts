@@ -71,6 +71,7 @@ export async function renderFleet() {
     closePasteBox();
   }
   const counts = fleetReads.begin();
+  const asked = ++fleetAsked;
   let fleet: FleetState;
   try {
     fleet = await GetFleetState();
@@ -85,6 +86,8 @@ export async function renderFleet() {
     if (counts()) showErrorToast({scope: "proxies", error: String(error)});
   });
   if (!state || !counts()) return;
+  // A refresh that began after this read and has answered already knows more.
+  if (asked < fleetRefreshed && fleetMinersLast) fleet = fleetMinersLast;
   const { runtime } = state;
   drewDocker(runtime);
   const shownMiners = minersToDraw(fleetMinersLast, fleet);
@@ -165,6 +168,9 @@ function wireFleet(page: ParentNode, fleet: FleetState) {
 // draws the last one again, so it still turns stale.
 let fleetMinersTimer: number | undefined;
 let fleetMinersLast: FleetState | null = null;
+// The reads of the fleet in the order they began, and the last one that a refresh drew.
+let fleetAsked = 0;
+let fleetRefreshed = 0;
 const fleetMinersGate = tickGate();
 function keepFleetMinersFresh(drawn: FleetState) {
   fleetMinersGate.drew();
@@ -178,6 +184,7 @@ function keepFleetMinersFresh(drawn: FleetState) {
     }
     const token = fleetMinersGate.start();
     if (token === null) return;
+    const asked = ++fleetAsked;
     let next: FleetState | null = null;
     try {
       next = await GetFleetState();
@@ -188,6 +195,7 @@ function keepFleetMinersFresh(drawn: FleetState) {
     const fleet = minerTick(fleetMinersLast, next);
     if (!fleet) return;
     fleetMinersLast = fleet;
+    if (next) fleetRefreshed = asked;
     const holders = [...document.querySelectorAll<HTMLElement>("[data-fleet-miners]")];
     const rows = minerRows(fleet, holders.map((holder) => holder.dataset.fleetMiners || ""));
     for (const holder of holders) holder.innerHTML = rows[holder.dataset.fleetMiners || ""] ?? "";
@@ -334,12 +342,17 @@ function refreshFleet() {
 
 const proxyFailed = (error: unknown) => showErrorToast({scope: "proxies", error: String(error)});
 /** Sends one change of the Proxies section, and shows what came of it. */
-const sendProxy = <T>(area: string, write: () => Promise<T>, use: (value: T) => void = () => {}, how?: Sending) =>
+const sendProxy = <T>(area: string, write: () => Promise<T>, use: (value: T) => void = () => {}, how?: Sending<ProxiesState>) =>
   void send(area, write, (value) => {
     use(value);
     refreshFleet();
   }, proxyFailed, how);
-const QUICK: Sending = { readAgain: GetProxiesState };
+const QUICK: Sending<ProxiesState> = { readAgain: GetProxiesState, stored: (proxies) => {
+  // Shown at once: the draw that follows shows nothing when the fleet cannot be read.
+  proxyReads.end();
+  takeProxies(proxies);
+  if (state && activeView === "fleet") redrawFleetProxies(state);
+} };
 
 function wireProxies(section: ParentNode) {
   const on = (selector: string, handler: (button: HTMLButtonElement) => void) => {

@@ -321,8 +321,11 @@ function drawPayouts(service: Service, payouts: Payout[] | null) {
   if (box) draw(box, payoutLedger(service, payouts), (list) => wirePayouts(service, list));
 }
 
+// Check again. It throws when it fails: only a read that worked frees the form.
 async function readPayouts(service: Service) {
-  drawPayouts(service, await ListPayouts(service.slug));
+  const counts = payoutReads.of(service.slug).begin();
+  const payouts = await ListPayouts(service.slug);
+  if (counts()) drawPayouts(service, payouts);
 }
 
 async function hydratePayouts(service: Service) {
@@ -751,6 +754,11 @@ function runWizardAction(slug: string, action: string) {
   // card hides the button then. A card drawn before the list arrived still only saves.
   const reads = () => action === "collect" && hasBalanceReader(slug, state?.balanceReaders);
   const collect = reads();
+  const service = state?.services?.find((item) => item.slug === slug);
+  // The stored values that are on their way are older than what is sent now. Read again
+  // afterwards, also when the save failed: they fill what the user left alone.
+  credentialReads.of(slug).end();
+  const readStored = () => { if (service) void hydrateWizardForm(service); };
   const { values, secretKeys, typedSecrets } = readWizardForm(slug, false);
   void send(cardArea(slug), () => {
     collecting.delete(slug);
@@ -760,6 +768,7 @@ function runWizardAction(slug: string, action: string) {
   }, async () => {
     formSaved(`[data-form-slug="${slug}"] [data-wizard-env]`);
     markWizardSecretsSaved(slug, typedSecrets);
+    readStored();
     const feedback = wizardDeployFeedback[slug];
     if (feedback?.retrySecret) {
       delete feedback.retrySecret;
@@ -780,7 +789,10 @@ function runWizardAction(slug: string, action: string) {
       sayOutput(slug, `${t("main.wizard.credentialsSaved")} ${t("main.deploy.refreshFailed")} ${deployErrorText(error)}`);
     }
     redrawWizardLinks(slug);
-  }, (error) => sayFailed(slug, error), { readAgain: () => GetCredentials(slug) });
+  }, (error) => {
+    sayFailed(slug, error);
+    readStored();
+  }, { readAgain: () => GetCredentials(slug) });
 }
 
 // Reads the balance after a save. That can take long and changes nothing in the card, so
@@ -799,7 +811,7 @@ function collectFromCard(slug: string) {
     }
     await loadAppState().catch((error) => sayFailed(slug, error));
     redrawWizardLinks(slug);
-  }, (error) => { if (newest()) sayFailed(slug, error); });
+  }, (error) => { if (newest() && counts()) sayFailed(slug, error); });
 }
 
 function setWizardDeployFeedback(slug: string, status: DeployFeedback) {

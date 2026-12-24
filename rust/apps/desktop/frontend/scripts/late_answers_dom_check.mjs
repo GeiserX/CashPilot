@@ -1290,6 +1290,216 @@ function scenario(name) {
       Element.prototype.querySelector = find;
       return [errors > 0, Boolean(q(row1("stop")).closest("[inert]"))];
     },
+    async "Wizard: the stored values come after a Save"() {
+      rich();
+      await fresh();
+      const seen = [];
+      const email = '[data-form-slug="honeygain"] [data-wizard-env="EMAIL"]';
+      for (const action of ["save", "collect"]) {
+        await page("fleet", "h1")();
+        await page("catalog", '[data-catalog-open="honeygain"]')();
+        const older = await reads("GetCredentials", () => raw('[data-catalog-open="honeygain"]'));
+        held.GetCredentials = null;
+        set(email, "new");
+        answers.SaveCredentials = (_, values) => {
+          seen.push(values.EMAIL);
+          answers.GetCredentials = () => ({ values: { EMAIL: values.EMAIL }, savedSecrets: { TOKEN: true } });
+        };
+        answers.CollectService = () => ({ balance: 1, currency: "USD" });
+        click(`[data-wizard-action="${action}"]`);
+        await settle();
+        older.works({ values: { EMAIL: "old" }, savedSecrets: {} });
+        await settle();
+        seen.push(q(email).value, q('[data-wizard-env="TOKEN"]').dataset.savedSecret);
+        click('[data-wizard-action="save"]');
+        await settle();
+      }
+      return seen;
+    },
+    async "Wizard: the stored values come after a Save that fails"() {
+      rich();
+      await fresh();
+      await page("catalog", '[data-catalog-open="honeygain"]')();
+      const older = await reads("GetCredentials", () => raw('[data-catalog-open="honeygain"]'));
+      held.GetCredentials = null;
+      set('[data-wizard-env="TOKEN"]', "mine");
+      answers.SaveCredentials = () => Promise.reject("the save");
+      click('[data-wizard-action="save"]');
+      await settle();
+      older.works({ values: { EMAIL: "older" }, savedSecrets: {} });
+      await settle();
+      return [q('[data-wizard-env="EMAIL"]').value, q('[data-wizard-env="TOKEN"]').value];
+    },
+    async "Wizard: the stored values come while an empty field is saved"() {
+      rich();
+      await fresh();
+      await page("catalog", '[data-catalog-open="honeygain"]')();
+      const older = await reads("GetCredentials", () => raw('[data-catalog-open="honeygain"]'));
+      held.GetCredentials = null;
+      answers.GetCredentials = () => ({ values: {}, savedSecrets: {} });
+      const saving = await reads("SaveCredentials", () => click('[data-wizard-action="save"]'));
+      older.works({ values: { EMAIL: "old" }, savedSecrets: {} });
+      await settle();
+      saving.works(null);
+      await settle();
+      return [q('[data-wizard-env="EMAIL"]').value];
+    },
+    async "consent: an answer while another choice is sent"() {
+      rich();
+      const both = { session: consented.session, helper: consented.session };
+      state.config.sessionConsent = both;
+      answers.GetSettingsState = () => settings("local");
+      await fresh();
+      await settingsPage()();
+      const button = (slug) => q(`[data-session-revoke="${slug}"]`);
+      const one = await reads("RevokeSessionRisk", () => button("session").click());
+      button("helper").click();
+      await settle();
+      one.works({ helper: both.helper });
+      await settle();
+      return [Boolean(button("session")), Boolean(button("helper").closest("[inert]"))];
+    },
+    async "page: a form that was in use is let go with its page"() {
+      const sets = new Set();
+      const add = Set.prototype.add;
+      Set.prototype.add = function (value) {
+        if (value instanceof Element) add.call(sets, this);
+        return add.call(this, value);
+      };
+      await open("fleet", "#fleet-name");
+      set("#fleet-name", "mine");
+      await redraw();
+      const kept = () => [...sets].flatMap((one) => [...one]).filter((one) => one.matches("[data-device-form]")).length;
+      const during = kept();
+      await open("catalog", "#catalog-search");
+      return [during, kept()];
+    },
+    async "toast: a live region that is there before the first one"() {
+      const stack = q("#toast-stack");
+      const seen = [stack?.getAttribute("aria-live"), stack?.children.length];
+      events["app:error"]({ scope: "", error: "the first" });
+      return [...seen, stack === q("#toast-stack"), said("the first")];
+    },
+    async "Dashboard: the export form after the page was left"() {
+      await open("dashboard", "#income-export-form");
+      const draft = () => [q("#income-export-form [name=start]").value, q("#income-export-status").textContent];
+      set("#income-export-form [name=start]", "2026-02-03");
+      answers.ExportIncomeCSV = () => Promise.reject("the export");
+      submit("#income-export-form");
+      await settle();
+      await redraw("dashboard");
+      const seen = [draft()];
+      const later = await reads("ExportIncomeCSV", () => submit("#income-export-form"));
+      await open("catalog", "#catalog-search");
+      later.works("/tmp/x.csv");
+      await settle();
+      seen.push(said("/tmp/x.csv"));
+      await open("dashboard", "#income-export-form");
+      return [...seen, draft()];
+    },
+    async "Fleet: a refresh of the miners that is newer than the page"() {
+      const fleet = (rate, status = "online") => ({ ...base, devices: [{ id: 4, name: `shed ${rate}`, kind: "worker", status, services: [], endpoint: "", lastSeen: "" }],
+        miners: { 4: { read_at: new Date().toISOString(), errors: [], devices: [{ target: "x", protocol: "axeos", ok: true, error: null, read_at: new Date().toISOString(), hashrate_ghs: rate }] } } });
+      const base = answers.GetFleetState();
+      answers.GetFleetState = () => fleet(1000);
+      await open("fleet", "#fleet-name");
+      const drawn = see("1 TH/s");
+      const older = await reads("GetFleetState", () => click('[data-view="fleet"]'));
+      await until(() => held.GetFleetState.length > 0, "the refresh").catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, 15_000));
+      const polls = held.GetFleetState.length;
+      held.GetFleetState.shift().works(fleet(3000));
+      await settle();
+      const refreshed = see("3 TH/s");
+      older.works(fleet(2000));
+      await settle();
+      const page = see("3 TH/s", "2 TH/s");
+      // One that fails knows nothing newer.
+      const next = await reads("GetFleetState", () => click('[data-view="fleet"]'));
+      await new Promise((resolve) => setTimeout(resolve, 15_000));
+      held.GetFleetState.shift().fails("the refresh");
+      await settle();
+      next.works(fleet(4000));
+      await settle();
+      return [...drawn, polls, ...refreshed, ...page, ...see("4 TH/s")];
+    },
+    async "Fleet: Check again shows the proxies while the fleet cannot be read"() {
+      rich();
+      await fresh();
+      await fleetPage()();
+      await reads("ResetProxyUsage", () => click('[data-proxy-reset="1"]'));
+      await new Promise((resolve) => setTimeout(resolve, 46_000));
+      const view = answers.GetProxiesState();
+      view.proxies[0].name = "renamed";
+      answers.GetProxiesState = () => view;
+      answers.GetFleetState = () => Promise.reject("the page");
+      click("[data-check-again]");
+      await settle();
+      return [...see("renamed"), Boolean(q('[data-proxy="1"]').closest("[inert]")), said("the page")];
+    },
+    async "Settings: the two notes on the rows as Rust sends them"() {
+      const line = (key, readOnly) => ({ key, label: key, value: "auto", source: "Config", secret: false, readOnly, help: "" });
+      answers.GetSettingsState = () => ({ ...settings("local"), environment: [line("isolation", false), line("runtimeProvider", true)] });
+      state.isolation = { mode: "on", setting: "on", state: "applied", backend: "x", error: "", outside: [], inside: [], outsideStopped: [], waiting: [] };
+      await fresh();
+      await open("settings", "#settings-variables");
+      return ["[data-fence-status]", "[data-runtime-provider-state]"].map((one) => Boolean(q(`#settings-variables ${one}`)));
+    },
+    async "cash-outs: Check again and a newer list"() {
+      rich();
+      await fresh();
+      await payouts();
+      await reads("RecordPayout", () => click("[data-record-payout]"));
+      await new Promise((resolve) => setTimeout(resolve, 46_000));
+      const again = await reads("ListPayouts", () => click("[data-check-again]"));
+      const newer = await reads("ListPayouts", () => pick("#currency-select", "EUR"));
+      newer.works([paid(1, 5, "newer")]);
+      await settle();
+      again.works([paid(1, 5, "older")]);
+      await settle();
+      return see("newer", "older");
+    },
+    async "Wizard: a Collect of another address fails"() {
+      service.collector = { accrual: "pool" };
+      rich();
+      await fresh();
+      await setupCard("honeygain")();
+      const text = () => q('[data-output-slug="honeygain"]').textContent;
+      const seen = [];
+      for (const change of [false, true]) {
+        const one = await reads("CollectService", () => click('[data-wizard-action="collect"]'));
+        if (change) set('[data-wizard-env="EMAIL"]', "another");
+        one.fails("the collect");
+        await settle();
+        seen.push(text().includes("the collect"));
+      }
+      return seen;
+    },
+    async "first run: StartAsLead"() {
+      raw("#get-started");
+      await until(() => q('[data-mode-choice="lead"]'), "the choice");
+      hold("GetAppState");
+      raw('[data-mode-choice="lead"]');
+      await settle();
+      const locked = Boolean(q('[data-mode-choice="follower"]').closest("[inert]"));
+      if (!locked) raw('[data-mode-choice="follower"]');
+      const join = Boolean(q("#join-form"));
+      state.config.mode = "lead";
+      held.GetAppState[0].works(structuredClone(state));
+      await settle();
+      return [locked, join, Boolean(q("#providers-continue"))];
+    },
+    async "Import: the rows after they were saved"() {
+      rich();
+      await fresh();
+      await importRows();
+      set(".import-extra", "mine");
+      const before = q("#import-preview");
+      raw("#import-apply-btn");
+      await until(() => q("#import-saved"), "the saved apps");
+      await settle();
+      return [q("#import-preview") === before, q(".import-extra").value, q("#import-preview").textContent.includes("already set up here")];
+    },
   });
 
   // THE TWO RULES ON THE LISTS. A world in which every form and every button is on a page.
@@ -1761,6 +1971,12 @@ function scenario(name) {
     hold(...Object.keys(answers).filter((one) => /^(Get|List|Unfinished|Background|Preflight|Refresh|Container)/.test(one)));
     held[command][0].works(gives);
     await settle();
+    if (command === "StartAsLead") {
+      // Rust has stored the choice: the other one stays locked until the state is read.
+      must("it is free before the state is read", locked());
+      held.GetAppState.forEach((one) => one.works(structuredClone(state)));
+      await settle();
+    }
     must("the answer does not free it", free());
     return [again ? "45 s" : "no limit", ...wrong];
   }
@@ -2006,6 +2222,20 @@ const wanted = {
   "Wizard: a Save while a Collect runs": [[1, "Credentials saved.", true, true, true, false], [1, "Credentials saved.", true, true, true, false], "Error: the newer login"],
   "Wizard: a Deploy while a Collect runs": [1],
   "send: a page that fails while it is wired keeps the lock": [true, true],
+  "Wizard: the stored values come after a Save": ["new", "new", "true", "new", "new", "new", "true", "new"],
+  "Wizard: the stored values come after a Save that fails": ["stored", "mine"],
+  "Wizard: the stored values come while an empty field is saved": [""],
+  "consent: an answer while another choice is sent": [false, true],
+  "page: a form that was in use is let go with its page": [1, 0],
+  "toast: a live region that is there before the first one": ["polite", 0, true, true],
+  "Dashboard: the export form after the page was left": [["2026-02-03", "Error: the export"], true, ["", ""]],
+  "Fleet: a refresh of the miners that is newer than the page": [true, 1, true, true, false, true],
+  "Fleet: Check again shows the proxies while the fleet cannot be read": [true, false, true],
+  "Settings: the two notes on the rows as Rust sends them": [true, true],
+  "cash-outs: Check again and a newer list": [true, false],
+  "Wizard: a Collect of another address fails": [true, false],
+  "first run: StartAsLead": [true, false, true],
+  "Import: the rows after they were saved": [false, "", true],
 };
 
 // THE LISTS. Every form of app/shell.ts is a case below. So is every place in the screens

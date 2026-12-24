@@ -435,7 +435,11 @@ let drawn = "";
 /** Draws the page of the active view. Another page or another step ends the forms. */
 export function drawPage(html: string, wire: (scope: ParentNode) => void = () => {}, step = "") {
   const page = `${activeView} ${visit} ${step}`;
-  if (page !== drawn) root.innerHTML = "";
+  if (page !== drawn) {
+    root.innerHTML = "";
+    // Nor are they kept in memory, with what was typed in them.
+    held.clear();
+  }
   drawn = page;
   draw(root, html, (scope) => {
     wireShellNav(scope);
