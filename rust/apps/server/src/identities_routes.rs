@@ -14,7 +14,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     future::poll_fn,
     pin::Pin,
-    sync::{Arc, Mutex},
+    sync::Arc,
 };
 
 use axum::{
@@ -41,6 +41,7 @@ use crate::{
     custom_services_routes::load_custom_service,
     live_routes,
     net_earnings_routes::add_audit_event,
+    restore_uploads::RESTORE_HEADER_MAX,
     s6a_support::{
         Tr, detail, heartbeat_partial, internal_error, is_android, is_desktop, list_workers,
         or_500, query_int, query_last, runs_on, sqlite_time, system_info, worker_apps,
@@ -58,58 +59,15 @@ const PENDING_IDENTITY_SECONDS: i64 = 6 * 3600;
 const PENDING_COPY_PREFIX: &str = "u";
 /// `step_up.ACTION_EXPORT_IDENTITIES`.
 const ACTION_EXPORT_IDENTITIES: &str = "export-device-ids";
-const RESTORE_UPLOAD_MAX: usize = 65 * 1024 * 1024;
-/// `RESTORE_UPLOAD_TTL`: an upload no restore used is forgotten after 15 minutes.
-const RESTORE_UPLOAD_TTL: i64 = 15 * 60;
-/// `RESTORE_UPLOAD_IDLE`: per-chunk deadline while streaming a restore upload (`app/main.py:18296`).
-const RESTORE_UPLOAD_IDLE: std::time::Duration = std::time::Duration::from_secs(60);
-const RESTORE_UPLOAD_MAX_PENDING: usize = 4;
-/// `_RESTORE_HEADER_MAX`.
-const RESTORE_HEADER_MAX: usize = 64 * 1024;
 /// `constants.UNDEPLOYABLE_STATUSES`.
 const UNDEPLOYABLE_STATUSES: [&str; 3] = ["broken", "dead", "dropped"];
-
-/// One upload waiting for its restore (`_restore_uploads` entry).
-#[derive(Clone, Debug)]
-pub(crate) struct UploadEntry {
-    pub slug: String,
-    pub sha256: String,
-    pub size: usize,
-    /// Read by `POST /api/restore` (CARRIED to S6b), which restores only the
-    /// uploader's own file.
-    #[allow(dead_code)]
-    pub uid: i64,
-    pub made_on: Option<String>,
-    pub created: i64,
-}
-
-#[derive(Default)]
-struct UploadSlots {
-    uploads: BTreeMap<String, UploadEntry>,
-    receiving: usize,
-}
-
-struct ReceivingGuard {
-    slots: Arc<Mutex<UploadSlots>>,
-    armed: bool,
-}
-
-impl Drop for ReceivingGuard {
-    fn drop(&mut self) {
-        if self.armed
-            && let Ok(mut slots) = self.slots.lock()
-        {
-            slots.receiving = slots.receiving.saturating_sub(1);
-        }
-    }
-}
 
 #[derive(Clone)]
 struct IdentitiesState {
     store: Arc<ServerStore>,
     auth: Arc<AuthState>,
     fixed_now: Option<DateTime<Utc>>,
-    uploads: Arc<Mutex<UploadSlots>>,
+    uploads: Arc<crate::restore_uploads::RestoreUploads>,
 }
 
 fn now_utc(fixed_now: Option<DateTime<Utc>>) -> DateTime<Utc> {
@@ -1249,18 +1207,19 @@ fn read_bundle_header(tr: Tr, bundle: &[u8]) -> Result<Value, Response> {
 }
 
 /// A backup row of the ledger (`database.backup_records`).
-struct BackupRecord {
-    worker_id: i64,
-    slug: String,
-    source: String,
-    origin: Option<String>,
-    here: Option<String>,
-    first_seen: Option<String>,
-    last_seen: Option<String>,
-    file: bool,
+pub(crate) struct BackupRecord {
+    pub id: i64,
+    pub worker_id: i64,
+    pub slug: String,
+    pub source: String,
+    pub origin: Option<String>,
+    pub here: Option<String>,
+    pub first_seen: Option<String>,
+    pub last_seen: Option<String>,
+    pub file: bool,
 }
 
-fn backup_parse(name: &str) -> (Option<String>, Option<String>) {
+pub(crate) fn backup_parse(name: &str) -> (Option<String>, Option<String>) {
     let parts: Vec<&str> = name.split(' ').collect();
     let origin = parts[0].starts_with("state:").then(|| parts[0].to_owned());
     if parts.len() == 2 && parts[1].starts_with("state:") {
@@ -1269,7 +1228,7 @@ fn backup_parse(name: &str) -> (Option<String>, Option<String>) {
     (origin, None)
 }
 
-fn backup_records(
+pub(crate) fn backup_records(
     store: &ServerStore,
     sha256: &str,
     slug: Option<&str>,
@@ -1306,7 +1265,7 @@ fn backup_records(
         .collect()
     })?;
     let mut out = Vec::new();
-    for (_, row_slug, worker_id, source, name, first_seen, last_seen, enc) in rows {
+    for (id, row_slug, worker_id, source, name, first_seen, last_seen, enc) in rows {
         let (origin, here) = backup_parse(name.as_deref().unwrap_or(""));
         let own = !sha.is_empty()
             && store
@@ -1319,6 +1278,7 @@ fn backup_records(
             .is_some_and(|o| origins.contains(o) && Some(row_slug.as_str()) == slug);
         if own || linked {
             out.push(BackupRecord {
+                id,
                 worker_id,
                 slug: row_slug,
                 source: source.unwrap_or_default(),
@@ -1334,7 +1294,7 @@ fn backup_records(
 }
 
 /// `database.backup_origin(worker_id, state_id)`.
-fn backup_origin(worker_id: i64, state_id: Option<&str>) -> Option<String> {
+pub(crate) fn backup_origin(worker_id: i64, state_id: Option<&str>) -> Option<String> {
     let s = state_id?;
     if s.is_empty() || s.contains(':') || s.chars().any(char::is_whitespace) {
         return None;
@@ -1363,12 +1323,13 @@ fn all_state_ids(workers: &[WorkerRow]) -> BTreeMap<(i64, String), Vec<Option<St
 }
 
 /// `_restore_preview(entry)`: what a restore of this upload would create, and where.
-fn restore_preview(
+/// Returns `(preview_json, min_origin)`.
+pub(crate) fn restore_preview_with_origin(
     store: &ServerStore,
     tr: Tr,
     upload_id: &str,
-    entry: &UploadEntry,
-) -> Result<Value, Response> {
+    entry: &crate::restore_uploads::UploadEntry,
+) -> Result<(Value, Option<String>), Response> {
     let slug = entry.slug.as_str();
     let (svc, targets) = restore_service(tr, Some(slug))?;
     let workers = or_500(list_workers(store))?;
@@ -1390,9 +1351,11 @@ fn restore_preview(
             .filter(|r| r.slug == slug)
             .collect();
     let origins: BTreeSet<String> = own.iter().filter_map(|r| r.origin.clone()).collect();
+    let min_origin = origins.iter().next().cloned();
     let linked = if origins.is_empty() {
         own.iter()
             .map(|r| BackupRecord {
+                id: r.id,
                 worker_id: r.worker_id,
                 slug: r.slug.clone(),
                 source: r.source.clone(),
@@ -1512,26 +1475,24 @@ fn restore_preview(
     }
     let mut runs_on_names: Vec<String> = running.iter().map(|w| names[w].clone()).collect();
     runs_on_names.sort();
-    Ok(json!({
-        "upload_id": upload_id,
-        "slug": slug,
-        "service": svc_name,
-        "bytes": entry.size,
-        "sha256": entry.sha256,
-        "known": own.iter().any(|r| r.source != "pending"),
-        "history": history,
-        "live_on": live.iter().map(|w| names[w].clone()).collect::<Vec<_>>(),
-        "live_ids": live,
-        "runs_on": runs_on_names,
-        "container": format!("cashpilot-{slug}"),
-        "creates": targets.iter().map(|(t, v)| json!({ "target": t, "volume": v })).collect::<Vec<_>>(),
-        "workers": boxes,
-    }))
-}
-
-/// `_restore_sweep()`: forget uploads past `RESTORE_UPLOAD_TTL`.
-pub(crate) fn sweep_uploads(uploads: &mut BTreeMap<String, UploadEntry>, now: i64) {
-    uploads.retain(|_, e| now - e.created <= RESTORE_UPLOAD_TTL);
+    Ok((
+        json!({
+            "upload_id": upload_id,
+            "slug": slug,
+            "service": svc_name,
+            "bytes": entry.size,
+            "sha256": entry.sha256,
+            "known": own.iter().any(|r| r.source != "pending"),
+            "history": history,
+            "live_on": live.iter().map(|w| names[w].clone()).collect::<Vec<_>>(),
+            "live_ids": live,
+            "runs_on": runs_on_names,
+            "container": format!("cashpilot-{slug}"),
+            "creates": targets.iter().map(|(t, v)| json!({ "target": t, "volume": v })).collect::<Vec<_>>(),
+            "workers": boxes,
+        }),
+        min_origin,
+    ))
 }
 
 fn upload_token() -> Option<String> {
@@ -1548,46 +1509,46 @@ async fn restore_upload(
     principal: Option<Extension<Principal>>,
     mut body: Body,
 ) -> Response {
-    let now = now_utc(state.fixed_now).timestamp();
-    let mut slot_guard = {
-        let Ok(mut slots) = state.uploads.lock() else {
-            return internal_error();
-        };
-        sweep_uploads(&mut slots.uploads, now);
-        if slots.uploads.len() + slots.receiving >= RESTORE_UPLOAD_MAX_PENDING {
+    use crate::restore_uploads::{BeginError, RESTORE_HEADER_MAX, UploadEntry};
+    use std::io::Write as _;
+
+    let declared = headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let declared_len = if !declared.is_empty() && declared.bytes().all(|b| b.is_ascii_digit()) {
+        Some(declared.parse::<u128>().unwrap_or(u128::MAX))
+    } else {
+        None
+    };
+    let Some(upload_id) = upload_token() else {
+        return internal_error();
+    };
+    let (slot_guard, mut file) = match state.uploads.begin_receiving(declared_len, &upload_id) {
+        Ok(pair) => pair,
+        Err(BeginError::TooManyPending) => {
             return detail(
                 StatusCode::TOO_MANY_REQUESTS,
                 tr.s("api.too_many_backup_files_waiting"),
             );
         }
-        let declared = headers
-            .get(header::CONTENT_LENGTH)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("");
-        if !declared.is_empty()
-            && declared.bytes().all(|b| b.is_ascii_digit())
-            && declared
-                .parse::<u128>()
-                .map_or(true, |n| n > RESTORE_UPLOAD_MAX as u128)
-        {
+        Err(BeginError::TooLarge) => {
             return detail(
                 StatusCode::PAYLOAD_TOO_LARGE,
                 tr.s("api.file_larger_than_any_backup"),
             );
         }
-        slots.receiving += 1;
-        ReceivingGuard {
-            slots: Arc::clone(&state.uploads),
-            armed: true,
-        }
+        Err(BeginError::Io(_)) => return internal_error(),
     };
+    let max_bytes = state.uploads.max_bytes();
+    let idle_timeout = state.uploads.idle_timeout();
     let mut size: usize = 0;
     let mut hasher = DigestContext::new(&SHA256);
     let header_cap = 4 + RESTORE_HEADER_MAX;
     let mut header_buf = Vec::new();
     loop {
         let next = tokio::time::timeout(
-            RESTORE_UPLOAD_IDLE,
+            idle_timeout,
             poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)),
         )
         .await;
@@ -1608,11 +1569,14 @@ async fn restore_upload(
         };
         if let Ok(chunk) = frame.into_data() {
             size = size.saturating_add(chunk.len());
-            if size > RESTORE_UPLOAD_MAX {
+            if size > max_bytes {
                 return detail(
                     StatusCode::PAYLOAD_TOO_LARGE,
                     tr.s("api.file_larger_than_any_backup"),
                 );
+            }
+            if file.write_all(&chunk).is_err() {
+                return internal_error();
             }
             hasher.update(&chunk);
             if header_buf.len() < header_cap {
@@ -1621,6 +1585,10 @@ async fn restore_upload(
             }
         }
     }
+    if file.flush().is_err() {
+        return internal_error();
+    }
+    drop(file);
     let header = match read_bundle_header(tr, &header_buf) {
         Ok(h) => h,
         Err(r) => return r,
@@ -1643,11 +1611,10 @@ async fn restore_upload(
         return r;
     }
     let slug = slug.and_then(Value::as_str).unwrap_or("").to_owned();
-    let Some(upload_id) = upload_token() else {
-        return internal_error();
-    };
     let created = now_utc(state.fixed_now).timestamp();
     let entry = UploadEntry {
+        id: upload_id.clone(),
+        path: slot_guard.path().to_path_buf(),
         slug,
         sha256: hex::encode(hasher.finish().as_ref()),
         size,
@@ -1655,17 +1622,9 @@ async fn restore_upload(
         made_on,
         created,
     };
-    {
-        let Ok(mut slots) = state.uploads.lock() else {
-            return internal_error();
-        };
-        // Transfer the reserved receiving slot to the pending uploads map under one lock.
-        slots.receiving = slots.receiving.saturating_sub(1);
-        slot_guard.armed = false;
-        slots.uploads.insert(upload_id.clone(), entry.clone());
-    }
-    match restore_preview(&state.store, tr, &upload_id, &entry) {
-        Ok(v) => Json(v).into_response(),
+    state.uploads.finish_receiving(slot_guard, entry.clone());
+    match restore_preview_with_origin(&state.store, tr, &upload_id, &entry) {
+        Ok((v, _)) => Json(v).into_response(),
         Err(r) => r,
     }
 }
@@ -1675,11 +1634,27 @@ pub fn routes(
     auth: Arc<AuthState>,
     fixed_now: Option<DateTime<Utc>>,
 ) -> Router {
+    let data_dir = store
+        .db_path()
+        .and_then(std::path::Path::parent)
+        .map(std::path::Path::to_path_buf);
+    let uploads = Arc::new(crate::restore_uploads::RestoreUploads::new(
+        data_dir, fixed_now,
+    ));
+    routes_with_uploads(store, auth, fixed_now, uploads)
+}
+
+pub fn routes_with_uploads(
+    store: Arc<ServerStore>,
+    auth: Arc<AuthState>,
+    fixed_now: Option<DateTime<Utc>>,
+    uploads: Arc<crate::restore_uploads::RestoreUploads>,
+) -> Router {
     let state = IdentitiesState {
         store,
         auth,
         fixed_now,
-        uploads: Arc::new(Mutex::new(UploadSlots::default())),
+        uploads,
     };
     Router::new()
         .route("/api/identities", get(list_identities).post(add_identity))
@@ -1697,27 +1672,39 @@ pub fn routes(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn entry(created: i64) -> UploadEntry {
-        UploadEntry {
-            slug: "mysterium".to_owned(),
-            sha256: String::new(),
-            size: 1,
-            uid: 1,
-            made_on: None,
-            created,
-        }
-    }
+    use crate::restore_uploads::{RESTORE_UPLOAD_TTL_SECS, RestoreUploads};
 
     #[test]
     fn uploads_free_their_slot_after_the_ttl() {
-        let mut uploads = BTreeMap::new();
-        uploads.insert("a".to_owned(), entry(0));
-        uploads.insert("b".to_owned(), entry(500));
-        sweep_uploads(&mut uploads, RESTORE_UPLOAD_TTL);
-        assert_eq!(uploads.len(), 2);
-        sweep_uploads(&mut uploads, RESTORE_UPLOAD_TTL + 1);
-        assert_eq!(uploads.keys().collect::<Vec<_>>(), vec!["b"]);
+        let dir = tempfile::tempdir().unwrap();
+        let uploads = Arc::new(RestoreUploads::new(
+            Some(dir.path().to_path_buf()),
+            Some(DateTime::from_timestamp(0, 0).unwrap()),
+        ));
+        let (g1, f1) = uploads.begin_receiving(None, "a").unwrap();
+        // Closed first, as after a real upload: Windows does not delete an open file.
+        drop(f1);
+        uploads.finish_receiving(
+            g1,
+            crate::restore_uploads::UploadEntry {
+                id: "a".to_owned(),
+                path: dir.path().join("restore-uploads").join("a"),
+                slug: "mysterium".to_owned(),
+                sha256: "a".repeat(64),
+                size: 1,
+                uid: 1,
+                made_on: None,
+                created: 0,
+            },
+        );
+        assert_eq!(uploads.upload_count(), 1);
+        uploads.set_created_for_test("a", -RESTORE_UPLOAD_TTL_SECS);
+        uploads.sweep();
+        assert_eq!(uploads.upload_count(), 1);
+        uploads.set_created_for_test("a", -(RESTORE_UPLOAD_TTL_SECS + 1));
+        uploads.sweep();
+        assert_eq!(uploads.upload_count(), 0);
+        assert!(!dir.path().join("restore-uploads").join("a").exists());
     }
 
     #[test]
@@ -1780,7 +1767,7 @@ mod tests {
             )
             .unwrap(),
         );
-        let uploads = Arc::new(Mutex::new(UploadSlots::default()));
+        let uploads = Arc::new(RestoreUploads::new(Some(dir.path().to_path_buf()), None));
         let state = IdentitiesState {
             store,
             auth,
@@ -1834,9 +1821,11 @@ mod tests {
         let resp = handle.await.unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
 
-        let slots = uploads.lock().unwrap();
-        assert_eq!(slots.uploads.len(), 1);
-        let entry = slots.uploads.values().next().unwrap();
+        assert_eq!(uploads.upload_count(), 1);
+        let body_bytes = axum::body::to_bytes(resp.into_body(), 65536).await.unwrap();
+        let body: Value = serde_json::from_slice(&body_bytes).unwrap();
+        let upload_id = body["upload_id"].as_str().unwrap();
+        let (entry, _guard) = uploads.acquire_inflight(upload_id, 0).unwrap();
         assert!(
             entry.created >= after_delay,
             "expected created ({}) >= after_delay ({}) (started at {})",
@@ -1844,5 +1833,6 @@ mod tests {
             after_delay,
             before
         );
+        assert!(entry.path.exists());
     }
 }

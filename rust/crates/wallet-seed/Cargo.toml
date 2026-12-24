@@ -1,0 +1,12 @@
+[package]
+name = "cashpilot-wallet-seed"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sha2 = "0.10"
+
+[dev-dependencies]
+hex = "0.4"

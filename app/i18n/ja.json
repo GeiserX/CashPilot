@@ -12911,6 +12911,14 @@
     "text": "このサービスの復元が完了しなかったため、データが中途半端に書き込まれている可能性があります。CashPilotClub のダッシュボードからサービスをデータごと削除してから、もう一度バックアップを復元してください",
     "source": "d83142d49060"
   },
+  "reason.held.start_failed": {
+    "text": "フェンスガードがコンテナを起動できませんでした ({error})",
+    "source": "5855d4338dd4"
+  },
+  "reason.held.stop_failed": {
+    "text": "停止できず実行中のままです ({error})。理由: {reason}",
+    "source": "24072712e24b"
+  },
   "reason.held.unread_after_start": {
     "text": "開始後に読み戻せませんでした ({error})",
     "source": "7d31f8905cd3"

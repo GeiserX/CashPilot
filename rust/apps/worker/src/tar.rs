@@ -29,8 +29,8 @@ pub struct Member {
     pub kind: Kind,
     pub size: u64,
     pub mode: u32,
-    pub uid: u64,
-    pub gid: u64,
+    pub uid: i64,
+    pub gid: i64,
     pub mtime: f64,
     /// The member's own PAX records (`TarInfo.pax_headers`).
     pub pax: BTreeMap<String, String>,
@@ -53,23 +53,43 @@ pub struct TarError(pub String);
 /// blocks, as `tarfile.open(..., ignore_zeros=True)` does.
 pub fn members(archive: &[u8], ignore_zeros: bool) -> Result<Vec<Member>, TarError> {
     let mut out = Vec::new();
+    each_member(
+        archive,
+        ignore_zeros,
+        |member| {
+            out.push(member);
+            Ok(())
+        },
+        |err| err,
+    )?;
+    Ok(out)
+}
+
+/// Stream each member of `archive` as its header is parsed, so callers can enforce
+/// size or safety caps before the end of the archive is reached.
+pub fn each_member<E>(
+    archive: &[u8],
+    ignore_zeros: bool,
+    mut on_member: impl FnMut(Member) -> Result<(), E>,
+    on_tar_err: impl FnOnce(TarError) -> E,
+) -> Result<(), E> {
     let mut offset = 0usize;
     let mut global = false;
     let mut pending: Option<Pending> = None;
     loop {
         let Some(block) = archive.get(offset..offset + BLOCK) else {
             if offset == 0 && archive.is_empty() {
-                return Err(TarError("empty file".into()));
+                return Err(on_tar_err(TarError("empty file".into())));
             }
             if offset < archive.len() && offset == 0 {
-                return Err(TarError("truncated header".into()));
+                return Err(on_tar_err(TarError("truncated header".into())));
             }
             if pending.is_some() {
-                return Err(TarError("unexpected end of data".into()));
+                return Err(on_tar_err(TarError("unexpected end of data".into())));
             }
             // `TarFile.next`: the last member's padded data must end inside the archive.
             if offset > archive.len() {
-                return Err(TarError("unexpected end of data".into()));
+                return Err(on_tar_err(TarError("unexpected end of data".into())));
             }
             break;
         };
@@ -79,7 +99,7 @@ pub fn members(archive: &[u8], ignore_zeros: bool) -> Result<Vec<Member>, TarErr
                 continue;
             }
             if offset == 0 {
-                return Err(TarError("empty file".into()));
+                return Err(on_tar_err(TarError("empty file".into())));
             }
             break;
         }
@@ -87,14 +107,14 @@ pub fn members(archive: &[u8], ignore_zeros: bool) -> Result<Vec<Member>, TarErr
             Ok(h) => h,
             Err(why) => {
                 if pending.is_some() {
-                    return Err(TarError(why));
+                    return Err(on_tar_err(TarError(why)));
                 }
                 if ignore_zeros {
                     offset += BLOCK;
                     continue;
                 }
                 if offset == 0 {
-                    return Err(TarError(why));
+                    return Err(on_tar_err(TarError(why)));
                 }
                 break;
             }
@@ -104,15 +124,21 @@ pub fn members(archive: &[u8], ignore_zeros: bool) -> Result<Vec<Member>, TarErr
         let data_end = data_start.saturating_add(header.size as usize);
         match header.typeflag {
             b'x' | b'g' | b'L' | b'K' => {
-                let data = archive
-                    .get(data_start..data_end)
-                    .ok_or_else(|| TarError("unexpected end of data".into()))?;
+                let data = match archive.get(data_start..data_end) {
+                    Some(d) => d,
+                    None => return Err(on_tar_err(TarError("unexpected end of data".into()))),
+                };
                 let (pax, long_name, long_link) =
                     pending.get_or_insert_with(|| (BTreeMap::new(), None, None));
                 match header.typeflag {
-                    b'x' => pax.extend(parse_pax(data)?),
+                    b'x' => match parse_pax(data) {
+                        Ok(p) => pax.extend(p),
+                        Err(e) => return Err(on_tar_err(e)),
+                    },
                     b'g' => {
-                        parse_pax(data)?;
+                        if let Err(e) = parse_pax(data) {
+                            return Err(on_tar_err(e));
+                        }
                         global = true;
                     }
                     b'L' => *long_name = Some(nul_terminated(data)),
@@ -134,7 +160,9 @@ pub fn members(archive: &[u8], ignore_zeros: bool) -> Result<Vec<Member>, TarErr
         if let Some(link) = long_link {
             member.linkname = link;
         }
-        apply_pax(&mut member, &pax)?;
+        if let Err(e) = apply_pax(&mut member, &pax) {
+            return Err(on_tar_err(e));
+        }
         member.pax = pax;
         if member.kind == Kind::Dir {
             let trimmed = member.name.trim_end_matches('/');
@@ -150,10 +178,10 @@ pub fn members(archive: &[u8], ignore_zeros: bool) -> Result<Vec<Member>, TarErr
         };
         let body_padded = body.div_ceil(BLOCK) * BLOCK;
         member.offset = data_start;
-        out.push(member);
+        on_member(member)?;
         offset = data_start.saturating_add(body_padded);
     }
-    Ok(out)
+    Ok(())
 }
 
 /// The data of a regular file member (`TarFile.extractfile(member).read()`).
@@ -169,8 +197,8 @@ struct Header {
     typeflag: u8,
     size: u64,
     mode: u32,
-    uid: u64,
-    gid: u64,
+    uid: i64,
+    gid: i64,
     mtime: f64,
 }
 
@@ -284,8 +312,10 @@ fn parse_header(block: &[u8]) -> Result<Header, String> {
         typeflag,
         size: number(&block[124..136])?,
         mode: number(&block[100..108])? as u32,
-        uid: number(&block[108..116])?,
-        gid: number(&block[116..124])?,
+        uid: i64::try_from(signed_number(&block[108..116])?)
+            .map_err(|_| "invalid header".to_owned())?,
+        gid: i64::try_from(signed_number(&block[116..124])?)
+            .map_err(|_| "invalid header".to_owned())?,
         mtime: signed_number(&block[136..148])? as f64,
     })
 }
@@ -337,6 +367,153 @@ fn apply_pax(member: &mut Member, pax: &BTreeMap<String, String>) -> Result<(), 
         member.kind = Kind::Sparse;
     }
     Ok(())
+}
+
+/// One regular file entry to pack into a ustar archive for Docker `put_archive`.
+pub struct FileEntry<'a> {
+    pub name: &'a str,
+    pub data: &'a [u8],
+    pub mode: u32,
+    pub uid: u64,
+    pub gid: u64,
+    pub mtime: u64,
+}
+
+const MAX_OCTAL_7: u64 = 0o7_777_777;
+const MAX_OCTAL_11: u64 = 0o77_777_777_777;
+
+fn push_pax_record(buf: &mut Vec<u8>, key: &str, value: &str) {
+    let tail_len = 1 + key.len() + 1 + value.len() + 1;
+    let mut total = tail_len + 1;
+    while total.to_string().len() + tail_len != total {
+        total = total.to_string().len() + tail_len;
+    }
+    buf.extend_from_slice(format!("{total} {key}={value}\n").as_bytes());
+}
+
+fn write_octal(field: &mut [u8], value: u64) {
+    let width = field.len() - 1;
+    let text = format!("{value:0width$o}");
+    let bytes = text.as_bytes();
+    debug_assert!(bytes.len() <= width);
+    field[..width].copy_from_slice(bytes);
+    field[width] = 0;
+}
+
+fn write_base256(field: &mut [u8], value: u64) {
+    field.fill(0);
+    field[0] = 0x80;
+    let be = value.to_be_bytes();
+    let dest_len = field.len() - 1;
+    if dest_len >= be.len() {
+        let start = field.len() - be.len();
+        field[start..].copy_from_slice(&be);
+    } else {
+        let src_start = be.len() - dest_len;
+        field[1..].copy_from_slice(&be[src_start..]);
+    }
+}
+
+fn build_pax_records(uid: u64, gid: u64, size: u64, mtime: u64) -> Vec<u8> {
+    let mut pax = Vec::new();
+    if uid > MAX_OCTAL_7 {
+        push_pax_record(&mut pax, "uid", &uid.to_string());
+    }
+    if gid > MAX_OCTAL_7 {
+        push_pax_record(&mut pax, "gid", &gid.to_string());
+    }
+    if size > MAX_OCTAL_11 {
+        push_pax_record(&mut pax, "size", &size.to_string());
+    }
+    if mtime > MAX_OCTAL_11 {
+        push_pax_record(&mut pax, "mtime", &mtime.to_string());
+    }
+    pax
+}
+
+fn finish_ustar_header(block: &mut [u8; BLOCK]) {
+    block[148..156].copy_from_slice(b"        ");
+    block[257..263].copy_from_slice(b"ustar\0");
+    block[263..265].copy_from_slice(b"00");
+    let sum: u32 = block.iter().map(|b| u32::from(*b)).sum();
+    let text = format!("{sum:06o}\0 ");
+    block[148..156].copy_from_slice(text.as_bytes());
+}
+
+/// Build a POSIX ustar archive (with PAX extended headers when numeric fields exceed
+/// ustar octal limits), matching Python's `tarfile.open(..., "w")`.
+pub fn write_files(entries: &[FileEntry<'_>]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for entry in entries {
+        let size = entry.data.len() as u64;
+        let pax_data = build_pax_records(entry.uid, entry.gid, size, entry.mtime);
+        if !pax_data.is_empty() {
+            let mut pax_block = [0u8; BLOCK];
+            let pax_name = format!("PaxHeader/{}", entry.name);
+            let pax_name_bytes = pax_name.as_bytes();
+            let pax_copy = pax_name_bytes.len().min(100);
+            pax_block[..pax_copy].copy_from_slice(&pax_name_bytes[..pax_copy]);
+            write_octal(&mut pax_block[100..108], 0o644);
+            write_octal(&mut pax_block[108..116], 0);
+            write_octal(&mut pax_block[116..124], 0);
+            write_octal(&mut pax_block[124..136], pax_data.len() as u64);
+            write_octal(&mut pax_block[136..148], 0);
+            pax_block[156] = b'x';
+            finish_ustar_header(&mut pax_block);
+            out.extend_from_slice(&pax_block);
+            out.extend_from_slice(&pax_data);
+            out.resize(out.len().div_ceil(BLOCK) * BLOCK, 0);
+        }
+
+        let mut block = [0u8; BLOCK];
+        let name_bytes = entry.name.as_bytes();
+        let copy_len = name_bytes.len().min(100);
+        block[..copy_len].copy_from_slice(&name_bytes[..copy_len]);
+        let mode_u64 = u64::from(entry.mode);
+        if mode_u64 <= MAX_OCTAL_7 {
+            write_octal(&mut block[100..108], mode_u64);
+        } else {
+            // PAX has no standard mode keyword; GNU base-256 preserves full u32 modes.
+            write_base256(&mut block[100..108], mode_u64);
+        }
+        write_octal(
+            &mut block[108..116],
+            if entry.uid <= MAX_OCTAL_7 {
+                entry.uid
+            } else {
+                0
+            },
+        );
+        write_octal(
+            &mut block[116..124],
+            if entry.gid <= MAX_OCTAL_7 {
+                entry.gid
+            } else {
+                0
+            },
+        );
+        write_octal(
+            &mut block[124..136],
+            if size <= MAX_OCTAL_11 { size } else { 0 },
+        );
+        write_octal(
+            &mut block[136..148],
+            if entry.mtime <= MAX_OCTAL_11 {
+                entry.mtime
+            } else {
+                0
+            },
+        );
+        block[156] = b'0';
+        finish_ustar_header(&mut block);
+        out.extend_from_slice(&block);
+        if !entry.data.is_empty() {
+            out.extend_from_slice(entry.data);
+            out.resize(out.len().div_ceil(BLOCK) * BLOCK, 0);
+        }
+    }
+    out.extend_from_slice(&[0u8; BLOCK * 2]);
+    out
 }
 
 /// A plain ustar archive for tests.
@@ -441,5 +618,53 @@ mod tests {
         archive[0] = b'g';
         assert!(members(&archive, false).is_err());
         assert!(members(&archive, true).unwrap().is_empty());
+    }
+
+    #[test]
+    fn write_files_preserves_large_uid_gid_mtime_and_mode() {
+        let big_uid = 2_097_152u64; // 0o10000000: overflows 7 octal digits
+        let big_gid = 4_294_967_294u64;
+        let big_mtime = (1u64 << 33) + 42; // overflows 11 octal digits
+        let big_mode = 0o10_000_600u32; // overflows 7 octal digits
+        let archive = write_files(&[FileEntry {
+            name: "creds",
+            data: b"k=v\n",
+            mode: big_mode,
+            uid: big_uid,
+            gid: big_gid,
+            mtime: big_mtime,
+        }]);
+        let found = members(&archive, false).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].name, "creds");
+        assert_eq!(found[0].uid, i64::try_from(big_uid).unwrap());
+        assert_eq!(found[0].gid, i64::try_from(big_gid).unwrap());
+        assert_eq!(found[0].mode, big_mode);
+        assert_eq!(found[0].mtime, big_mtime as f64);
+        assert_eq!(data(&archive, &found[0]).unwrap(), b"k=v\n");
+
+        // Normal values still emit plain ustar without PAX overhead (1 header + 1 data + 2 EOF blocks).
+        let small = write_files(&[FileEntry {
+            name: "ok",
+            data: b"hi",
+            mode: 0o400,
+            uid: 1000,
+            gid: 1000,
+            mtime: 1_700_000_000,
+        }]);
+        assert_eq!(small.len(), BLOCK * 4);
+        let small_found = members(&small, false).unwrap();
+        assert_eq!(small_found.len(), 1);
+        assert_eq!(small_found[0].uid, 1000);
+        assert_eq!(small_found[0].gid, 1000);
+        assert_eq!(small_found[0].mode, 0o400);
+
+        // Oversized size (> 8 GiB, 11 octal digits) also emits a valid PAX size record.
+        let big_size = MAX_OCTAL_11 + 1;
+        let size_pax = parse_pax(&build_pax_records(0, 0, big_size, 0)).unwrap();
+        assert_eq!(
+            size_pax.get("size").map(String::as_str),
+            Some(big_size.to_string().as_str())
+        );
     }
 }
