@@ -361,13 +361,30 @@ impl EngineSession {
         }
     }
 
+    /// Send a request without a body on the connection the session has now, if `allowed` still
+    /// says so right before it goes out ([`PinnedConnection::request_if`]). A closed
+    /// connection is an error, never replaced here: nothing was sent, and the caller decides
+    /// again before it goes on over the connection that [`EngineSession::reopen`] brings.
+    pub async fn request_here(
+        &self,
+        method: Method,
+        path_and_query: &str,
+        timeout: Duration,
+        allowed: &mut (dyn FnMut() -> bool + Send),
+    ) -> Result<HttpResponse, TransportError> {
+        let path = versioned_path(&self.engine_ref.api_version, path_and_query);
+        self.conn
+            .request_if(method, &path, None, None, &[], timeout, allowed)
+            .await
+    }
+
     /// The one way a session goes on after `TransportError::Closed`: the engine closed the
     /// connection after its last answer (`Connection: close`), or a request before this one
     /// was cut off, so nothing of this request was sent. Go's pooled client goes on over a
     /// new connection (runtime.go:1486); this goes on over one checked as `redial` checks
     /// it. The caller sends its request once more and returns a second close as is. A
     /// session that does not reconnect fails here.
-    async fn reopen(&self, msg: String) -> Result<(), TransportError> {
+    pub(crate) async fn reopen(&self, msg: String) -> Result<(), TransportError> {
         if !self.reconnects {
             return Err(TransportError::Closed(msg));
         }

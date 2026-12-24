@@ -1,44 +1,12 @@
-//! Port of Go `internal/services/routes.go` (S06 DeployServiceRouted, R38
-//! HoldDirect) and the route rows of `internal/store/routes.go`: a service can run
-//! through one of the owner's proxies from its first start, so it never runs once
-//! from this machine's own IP, and `CASHPILOT_PROXIED_ONLY` holds every direct one.
+//! Port of Go `internal/services/routes.go` (S06 DeployServiceRouted) and the route rows of
+//! `internal/store/routes.go`: a service can run through one of the owner's proxies from its
+//! first start, so it never runs once from this machine's own IP.
 
 use cashpilot_desktop_native::i18n::{Arg, t, ts};
 use cashpilot_store_desktop::Store;
 use rusqlite::{OptionalExtension, params};
 use std::collections::BTreeMap;
 use std::fmt;
-
-/// Go routes.go:24.
-pub const PROXIED_ONLY_ENV: &str = "CASHPILOT_PROXIED_ONLY";
-
-/// Go `ProxiedOnly` (routes.go:27-33) over the variable's value.
-pub fn proxied_only_value(raw: &str) -> bool {
-    matches!(
-        raw.trim().to_lowercase().as_str(),
-        "1" | "true" | "yes" | "on"
-    )
-}
-
-/// Go `ProxiedOnly`: only whoever starts the app can set it.
-pub fn proxied_only() -> bool {
-    proxied_only_value(&std::env::var(PROXIED_ONLY_ENV).unwrap_or_default())
-}
-
-/// Go `RouteError` (routes.go:37-42): code is route_locked, route_unknown or proxied_only.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RouteError {
-    pub code: &'static str,
-    pub message: String,
-}
-
-impl fmt::Display for RouteError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.message)
-    }
-}
-
-impl std::error::Error for RouteError {}
 
 /// The route rows of the store (Go store/routes.go), and the rows the route rules
 /// read beside them.
@@ -52,9 +20,6 @@ pub trait RouteStore {
     fn has_deployment(&self, slug: &str) -> Result<bool, String>;
     /// Go `ListProxiedCopies(proxyID)`'s slugs.
     fn proxied_copy_slugs(&self, proxy_id: i64) -> Result<Vec<String>, String>;
-    /// Go `UpsertDeployment` of the status, when the deployment exists.
-    fn set_deployment_status(&mut self, slug: &str, status: &str) -> Result<(), String>;
-    fn record_event(&mut self, slug: &str, event: &str, detail: &str);
 }
 
 /// [`RouteStore`] over the Desktop database, with Go's SQL.
@@ -131,24 +96,6 @@ impl RouteStore for SqlRoutes<'_> {
             .map_err(e)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(e)
     }
-    fn set_deployment_status(&mut self, slug: &str, status: &str) -> Result<(), String> {
-        self.0
-            .write(|tx| {
-                tx.execute("UPDATE deployments SET status = ?, updated_at = datetime('now') WHERE slug = ?", params![status, slug])
-                    .map_err(Into::into)
-            })
-            .map(|_| ())
-            .map_err(e)
-    }
-    fn record_event(&mut self, slug: &str, event: &str, detail: &str) {
-        let _ = self.0.write(|tx| {
-            tx.execute(
-                "INSERT INTO runtime_events(slug, event, detail, created_at) VALUES(?, ?, ?, datetime('now'))",
-                params![slug, event, detail],
-            )
-            .map_err(Into::into)
-        });
-    }
 }
 
 /// Go `orText`.
@@ -158,41 +105,6 @@ pub fn or_text(s: &str, fallback: &str) -> String {
     } else {
         s.to_owned()
     }
-}
-
-/// Go `directAllowed` (routes.go:52-71): the proxy the service leaves, when
-/// `leave_route` lets it.
-pub fn direct_allowed(
-    store: &dyn RouteStore,
-    svc_name: &str,
-    slug: &str,
-    leave_route: bool,
-    proxied_only: bool,
-) -> Result<Option<i64>, RouteError> {
-    let name = or_text(svc_name, slug);
-    if proxied_only {
-        return Err(RouteError {
-            code: "proxied_only",
-            message: format!(
-                "This computer runs services only through a proxy ({PROXIED_ONLY_ENV} is set), so {name} was not started from its own IP. \
-                 Deploy it with a route through one of your proxies."
-            ),
-        });
-    }
-    let route = store.get_route(slug).map_err(|err| RouteError {
-        code: "route_unknown",
-        message: format!("Could not read whether {name} runs through a proxy ({err}), so it was not started from this computer's own IP."),
-    })?;
-    if route.is_some() && !leave_route {
-        return Err(RouteError {
-            code: "route_locked",
-            message: format!(
-                "{name} runs through a proxy on this computer. Running it from this computer's own IP shows that IP to {name}. \
-                 Confirm to switch it, or deploy it again with its route. Nothing was deployed."
-            ),
-        });
-    }
-    Ok(route)
 }
 
 /// Go `routeLeftError` (routes.go:87-100).
@@ -324,72 +236,6 @@ pub fn deploy_routed(
     }
 }
 
-/// One unit `Manager.List` answers.
-#[derive(Debug, Clone)]
-pub struct Unit {
-    pub slug: String,
-    pub instance: i64,
-    pub status: String,
-}
-
-/// The Manager steps HoldDirect takes.
-pub trait HoldHost {
-    fn list(&mut self) -> Result<Vec<Unit>, String>;
-    /// Go `tryLockWithin`: false when another change holds the lock.
-    fn try_lock(&mut self, slug: &str) -> bool;
-    fn unlock(&mut self, slug: &str);
-    /// Go `providerForSlug(slug).Stop` or `stopCopy` for n > 1.
-    fn stop(&mut self, slug: &str, n: i64) -> Result<(), String>;
-}
-
-/// Go `HoldDirect` (routes.go:130-162) and `holdDirect` (routes.go:166-183): the
-/// slugs it stopped, "-N" for copy N.
-pub fn hold_direct(
-    store: &mut dyn RouteStore,
-    host: &mut dyn HoldHost,
-    proxied_only: bool,
-) -> Vec<String> {
-    if !proxied_only {
-        return Vec::new();
-    }
-    let Ok(units) = host.list() else {
-        return Vec::new();
-    };
-    let mut stopped = Vec::new();
-    for u in units {
-        if u.status != "running" && u.status != "restarting" {
-            continue;
-        }
-        let name = if u.instance > 1 {
-            format!("{}-{}", u.slug, u.instance)
-        } else {
-            u.slug.clone()
-        };
-        if !host.try_lock(&u.slug) {
-            continue;
-        }
-        let r = host.stop(&u.slug, u.instance);
-        if r.is_ok() && u.instance <= 1 && store.has_deployment(&u.slug).unwrap_or(false) {
-            let _ = store.set_deployment_status(&u.slug, "stopped");
-        }
-        host.unlock(&u.slug);
-        match r {
-            Err(err) => store.record_event(&u.slug, "stop_error", &err),
-            Ok(()) => {
-                store.record_event(
-                    &u.slug,
-                    "stopped",
-                    &format!(
-                        "{PROXIED_ONLY_ENV} is set, so nothing runs from this computer's own IP"
-                    ),
-                );
-                stopped.push(name);
-            }
-        }
-    }
-    stopped
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -413,51 +259,8 @@ mod tests {
             .unwrap();
     }
 
-    fn events(store: &Store) -> Vec<(String, String, String)> {
-        let mut stmt = store
-            .connection()
-            .prepare("SELECT slug, event, detail FROM runtime_events ORDER BY id")
-            .unwrap();
-        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-            .unwrap()
-            .map(Result::unwrap)
-            .collect()
-    }
-
     #[test]
-    fn proxied_only_and_the_route_lock_are_gos() {
-        for (raw, want) in [
-            ("1", true),
-            (" TRUE ", true),
-            ("on", true),
-            ("yes", true),
-            ("0", false),
-            ("", false),
-        ] {
-            assert_eq!(proxied_only_value(raw), want, "{raw:?}");
-        }
-        let (_d, mut store) = open();
-        let mut s = SqlRoutes(&mut store);
-        let err = direct_allowed(&s, "Pawns", "pawns", false, true).unwrap_err();
-        assert_eq!(err.code, "proxied_only");
-        assert_eq!(
-            err.message,
-            "This computer runs services only through a proxy (CASHPILOT_PROXIED_ONLY is set), so Pawns was not started from its own IP. Deploy it with a route through one of your proxies."
-        );
-        assert_eq!(direct_allowed(&s, "", "pawns", false, false).unwrap(), None);
-        assert_eq!(s.set_route("pawns", 3).unwrap(), None);
-        let err = direct_allowed(&s, "", "pawns", false, false).unwrap_err();
-        assert_eq!(
-            (err.code, err.message.as_str()),
-            (
-                "route_locked",
-                "pawns runs through a proxy on this computer. Running it from this computer's own IP shows that IP to pawns. Confirm to switch it, or deploy it again with its route. Nothing was deployed."
-            )
-        );
-        assert_eq!(
-            direct_allowed(&s, "", "pawns", true, false).unwrap(),
-            Some(3)
-        );
+    fn a_route_left_error_names_the_proxy() {
         assert_eq!(
             route_left_error("Pawns", "pawns", 3, None, "port taken "),
             "Pawns did not start from this computer's own IP: port taken Its copy through proxy 3 had already been removed, so Pawns does not run through that proxy now. To run it through the proxy again, deploy Pawns with proxy 3 chosen in the Route box."
@@ -577,7 +380,7 @@ mod tests {
         }
     }
 
-    // The route left behind keeps refusing a direct start, so the error names it.
+    // The route left behind (read above) keeps refusing a direct start, so the error names it.
     #[test]
     fn a_route_that_cannot_be_taken_back_is_reported() {
         for before in [None, Some(2), Some(1)] {
@@ -598,12 +401,6 @@ mod tests {
                 err.contains("The route of Svc pawns through proxy 1 is still recorded")
                     && err.contains("disk trouble"),
                 "{err}"
-            );
-            assert_eq!(
-                direct_allowed(&s, "", "pawns", false, false)
-                    .unwrap_err()
-                    .code,
-                "route_locked"
             );
         }
     }
@@ -652,12 +449,6 @@ mod tests {
         }
         fn proxied_copy_slugs(&self, id: i64) -> Result<Vec<String>, String> {
             self.0.proxied_copy_slugs(id)
-        }
-        fn set_deployment_status(&mut self, slug: &str, status: &str) -> Result<(), String> {
-            self.0.set_deployment_status(slug, status)
-        }
-        fn record_event(&mut self, slug: &str, event: &str, detail: &str) {
-            self.0.record_event(slug, event, detail)
         }
     }
 
@@ -720,12 +511,6 @@ mod tests {
             self.check("copies")?;
             self.inner.proxied_copy_slugs(id)
         }
-        fn set_deployment_status(&mut self, slug: &str, status: &str) -> Result<(), String> {
-            self.inner.set_deployment_status(slug, status)
-        }
-        fn record_event(&mut self, slug: &str, event: &str, detail: &str) {
-            self.inner.record_event(slug, event, detail)
-        }
     }
 
     // A copy may run through proxy 2: until that is read, its route stays and nothing
@@ -763,87 +548,5 @@ mod tests {
             deploy_routed(&mut s, &mut dep, "pawns", 1).unwrap();
             assert_eq!(s.inner.get_route("pawns").unwrap(), Some(1), "{read}");
         }
-    }
-
-    struct Hold {
-        units: Vec<Unit>,
-        busy: &'static str,
-        stops: Vec<(String, i64)>,
-    }
-
-    impl HoldHost for Hold {
-        fn list(&mut self) -> Result<Vec<Unit>, String> {
-            Ok(self.units.clone())
-        }
-        fn try_lock(&mut self, slug: &str) -> bool {
-            slug != self.busy
-        }
-        fn unlock(&mut self, _slug: &str) {}
-        fn stop(&mut self, slug: &str, n: i64) -> Result<(), String> {
-            self.stops.push((slug.into(), n));
-            if slug == "broken" {
-                Err("daemon refused".into())
-            } else {
-                Ok(())
-            }
-        }
-    }
-
-    // routes.go:130-183: running and restarting units stop, a held lock waits for the
-    // next run, and the DB rows and events are Go's.
-    #[test]
-    fn hold_direct_stops_what_runs_from_this_ip() {
-        let (_d, mut store) = open();
-        deploy_row(&mut store, "pawns", "running");
-        let mut s = SqlRoutes(&mut store);
-        let u = |slug: &str, n: i64, st: &str| Unit {
-            slug: slug.into(),
-            instance: n,
-            status: st.into(),
-        };
-        let mut host = Hold {
-            units: vec![
-                u("pawns", 1, "running"),
-                u("pawns", 2, "restarting"),
-                u("grass", 1, "exited"),
-                u("busy", 1, "running"),
-                u("broken", 1, "running"),
-            ],
-            busy: "busy",
-            stops: vec![],
-        };
-        assert!(hold_direct(&mut s, &mut host, false).is_empty());
-        assert_eq!(hold_direct(&mut s, &mut host, true), ["pawns", "pawns-2"]);
-        assert_eq!(
-            host.stops,
-            [
-                ("pawns".to_owned(), 1),
-                ("pawns".to_owned(), 2),
-                ("broken".to_owned(), 1)
-            ]
-        );
-        let status: String = store
-            .connection()
-            .query_row(
-                "SELECT status FROM deployments WHERE slug = 'pawns'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(status, "stopped");
-        let why =
-            "CASHPILOT_PROXIED_ONLY is set, so nothing runs from this computer's own IP".to_owned();
-        assert_eq!(
-            events(&store),
-            [
-                ("pawns".to_owned(), "stopped".to_owned(), why.clone()),
-                ("pawns".to_owned(), "stopped".to_owned(), why),
-                (
-                    "broken".to_owned(),
-                    "stop_error".to_owned(),
-                    "daemon refused".to_owned()
-                ),
-            ]
-        );
     }
 }

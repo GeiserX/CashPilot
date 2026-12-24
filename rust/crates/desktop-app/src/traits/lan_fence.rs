@@ -27,6 +27,10 @@ pub struct FenceStatus {
     pub outside_stopped: Vec<String>,
     #[serde(default)]
     pub waiting: Vec<String>,
+    /// The ID of the network that is filtered now. Empty unless `state` is `"applied"`, and
+    /// while a check changes the filter. For the starts only: no page or report gets it.
+    #[serde(skip)]
+    pub network_id: String,
 }
 
 /// Async, cancellable LAN-fence engine trait.
@@ -45,6 +49,18 @@ pub trait LanFence: Send + Sync {
         cancel: CancellationToken,
     ) -> BoxFuture<'_, Result<(), FirewallError>>;
     fn known_egress_ip(&self) -> Option<String>;
+    /// The ID of the network that the filter holds now, `None` when it holds none. Answers
+    /// without a wait, so that a start can ask right before it is sent.
+    fn filtered_network(&self) -> Option<String>;
+    /// Note that the container `name` was stopped on purpose, so that the guard does not
+    /// start it again, or, with `stopped` false, that the user started it. Answers whether
+    /// that is new.
+    fn mark_stopped(&self, name: &str, stopped: bool) -> Result<bool, FirewallError>;
+    /// Try once more to note that the user started `name`, after that failed. A stop noted since,
+    /// by anybody, is newer, and then nothing is left to do.
+    fn clear_again(&self, name: &str) -> Result<bool, FirewallError> {
+        self.mark_stopped(name, false)
+    }
 }
 
 /// Honest production stub wired until B19c supplies the real LAN-fence implementation.
@@ -88,24 +104,38 @@ impl LanFence for UnavailableLanFence {
     fn known_egress_ip(&self) -> Option<String> {
         None
     }
+
+    fn filtered_network(&self) -> Option<String> {
+        None
+    }
+
+    /// No guard here starts anything.
+    fn mark_stopped(&self, _name: &str, _stopped: bool) -> Result<bool, FirewallError> {
+        Ok(false)
+    }
 }
 
 #[cfg(any(test, feature = "fakes"))]
 mod fake {
     use super::*;
-    use std::sync::Mutex;
+    use std::collections::BTreeSet;
+    use std::sync::{Arc, Mutex};
 
     struct FakeLanFenceState {
         status: FenceStatus,
         egress_ip: Option<String>,
         fail_with: Option<FirewallError>,
         calls: Vec<String>,
+        stopped: BTreeSet<String>,
     }
 
     /// In-memory fake implementation of [`LanFence`].
     pub struct FakeLanFence {
         inner: Mutex<FakeLanFenceState>,
+        before_reconcile: Mutex<Option<Hook>>,
     }
+
+    type Hook = Arc<dyn Fn() + Send + Sync>;
 
     impl Default for FakeLanFence {
         fn default() -> Self {
@@ -114,6 +144,7 @@ mod fake {
                 setting: "auto".to_owned(),
                 state: "applied".to_owned(),
                 backend: "nft".to_owned(),
+                network_id: "fence-net-1".to_owned(),
                 ..FenceStatus::default()
             })
         }
@@ -127,7 +158,9 @@ mod fake {
                     egress_ip: None,
                     fail_with: None,
                     calls: Vec::new(),
+                    stopped: BTreeSet::new(),
                 }),
+                before_reconcile: Mutex::new(None),
             }
         }
 
@@ -141,6 +174,16 @@ mod fake {
 
         pub fn set_failure(&self, err: Option<FirewallError>) {
             self.inner.lock().unwrap().fail_with = err;
+        }
+
+        /// What happens at each [`LanFence::reconcile`].
+        pub fn set_before_reconcile(&self, f: impl Fn() + Send + Sync + 'static) {
+            *self.before_reconcile.lock().unwrap() = Some(Arc::new(f));
+        }
+
+        /// The containers noted as stopped on purpose.
+        pub fn stopped(&self) -> Vec<String> {
+            self.inner.lock().unwrap().stopped.iter().cloned().collect()
         }
 
         pub fn calls(&self) -> Vec<String> {
@@ -161,6 +204,11 @@ mod fake {
             Box::pin(async move {
                 if cancel.is_cancelled() {
                     return Err(FirewallError::Cancelled);
+                }
+                // Not under the lock: what happens can ask the fence too.
+                let hook = self.before_reconcile.lock().unwrap().clone();
+                if let Some(hook) = hook {
+                    hook();
                 }
                 let mut st = self.inner.lock().unwrap();
                 st.calls.push("reconcile".to_owned());
@@ -186,6 +234,7 @@ mod fake {
                 }
                 st.status.mode = "on".to_owned();
                 st.status.state = "applied".to_owned();
+                st.status.network_id = "fence-net-1".to_owned();
                 Ok(st.status.clone())
             })
         }
@@ -209,6 +258,28 @@ mod fake {
 
         fn known_egress_ip(&self) -> Option<String> {
             self.inner.lock().unwrap().egress_ip.clone()
+        }
+
+        fn filtered_network(&self) -> Option<String> {
+            let st = self.inner.lock().unwrap();
+            let id = &st.status.network_id;
+            (st.status.state == "applied" && !id.is_empty()).then(|| id.clone())
+        }
+
+        fn mark_stopped(&self, name: &str, stopped: bool) -> Result<bool, FirewallError> {
+            let mut st = self.inner.lock().unwrap();
+            if let Some(err) = st.fail_with.clone() {
+                // A stop counts all the same, as in the record of the real one.
+                if stopped {
+                    st.stopped.insert(name.to_owned());
+                }
+                return Err(err);
+            }
+            Ok(if stopped {
+                st.stopped.insert(name.to_owned())
+            } else {
+                st.stopped.remove(name)
+            })
         }
     }
 }

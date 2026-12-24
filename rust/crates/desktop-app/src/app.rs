@@ -18,17 +18,18 @@ use crate::notifications::{Notification, NotificationInputs, build_notifications
 use crate::secret_copy::{SecretName, fleet_snippets};
 use crate::settings::{
     CollectorSetting, DesktopConfigView, IpChecksView, SettingsState, apply_settings,
-    build_env_settings, effective_ip_checks_mode, first_lan_address, fleet_url_for,
-    inspect_ip_quality_lists, join_host_port, supported_currencies, validate_new_server_url,
+    build_env_settings, effective_ip_checks_mode, env_proxied_only, first_lan_address,
+    fleet_url_for, inspect_ip_quality_lists, join_host_port, proxied_only, supported_currencies,
+    validate_new_server_url,
 };
 use crate::state::{
     AppState, DeploymentRecord, EarningsRecord, EarningsSummary, PendingDeviceLink, ReminderItem,
     RemindersView, RouteState,
 };
 use crate::traits::{
-    CatalogProvider, ContainerRuntime, Firewall, FirewallRuleGuard, JoinRequest, Keychain,
-    KeychainBackendAdapter, LanFence, PairingEnroller, SchedulerProvider, ServiceRegistrar,
-    UpstreamProvider,
+    CatalogProvider, ContainerRuntime, DirectStart, Firewall, FirewallRuleGuard, JoinRequest,
+    Keychain, KeychainBackendAdapter, LanFence, PairingEnroller, RouteError, SchedulerProvider,
+    ServiceRegistrar, UpstreamProvider,
 };
 use crate::window_fit::{DomReadyPlan, fit_window};
 use base64::Engine;
@@ -54,8 +55,9 @@ use cashpilot_desktop_runtime::keychain::{
 use cashpilot_desktop_runtime::paths::TargetOs;
 use cashpilot_desktop_runtime::takeover::OsProcessTable;
 use cashpilot_store_desktop::Store;
+use rusqlite::OptionalExtension;
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -238,6 +240,8 @@ struct RunningCore {
     logs_dir: PathBuf,
     log_writer: Option<Arc<RotatingLogWriter>>,
     config: DesktopConfig,
+    /// Read once at startup from [`StartupOptions::env`].
+    env_proxied_only: bool,
     started_fleet_bind: String,
     started_fleet_port: u16,
     master_key: Arc<MasterKey>,
@@ -250,6 +254,8 @@ struct RunningCore {
     unlinked_devices: BTreeMap<String, Vec<String>>,
     reminders: Vec<ReminderItem>,
     stalls: Vec<Notification>,
+    /// Direct containers that a pass could not bring in line with what may run here.
+    unsettled: Vec<String>,
 }
 
 enum Lifecycle {
@@ -691,6 +697,7 @@ impl DesktopApp {
             logs_dir: logs_path,
             log_writer: log_writer.clone(),
             config: cfg,
+            env_proxied_only: env_proxied_only(&opts.env),
             started_fleet_bind,
             started_fleet_port,
             master_key: Arc::new(resolved_key.key),
@@ -703,6 +710,7 @@ impl DesktopApp {
             unlinked_devices: BTreeMap::new(),
             reminders: Vec::new(),
             stalls: Vec::new(),
+            unsettled: Vec::new(),
         };
 
         // Publish store and Ready state atomically under a single state -> store lock transition,
@@ -1065,9 +1073,10 @@ impl DesktopApp {
     /// L10: Return the current Settings state (localized Go labels, dead settings dropped,
     /// `upstreamKey` + 6 §3.7 rows + `ipChecks.lists`, and K06 collector checks).
     pub fn get_settings_state(&self) -> Result<SettingsState, String> {
-        let app_dir = {
+        let (app_dir, env_proxied_only) = {
             let guard = self.lock_state()?;
-            require_ready(&guard)?.app_dir.clone()
+            let core = require_ready(&guard)?;
+            (core.app_dir.clone(), core.env_proxied_only)
         };
         let kc_adapter = KeychainBackendAdapter(self.engines.keychain.as_ref());
         // Copy the live config and read the pairing credential under the config lock.
@@ -1103,6 +1112,7 @@ impl DesktopApp {
         let environment = build_env_settings(
             &locale,
             &cfg,
+            env_proxied_only,
             &app_dir,
             fleet_key_saved,
             &fleet_ui_url,
@@ -1162,19 +1172,20 @@ impl DesktopApp {
         &self,
         values: &BTreeMap<String, String>,
     ) -> Result<SettingsState, String> {
-        let (locale, app_dir, snapshot_cfg) = {
+        let (locale, app_dir, snapshot_cfg, env_proxied_only) = {
             let guard = self.lock_state()?;
             let core = require_ready(&guard)?;
             (
                 core.active_locale.clone(),
                 core.app_dir.clone(),
                 core.config.clone(),
+                core.env_proxied_only,
             )
         };
 
         // Pre-validate non-pairing settings before touching pairing or disk.
         let mut preview_cfg = snapshot_cfg.clone();
-        let _ = apply_settings(&locale, &mut preview_cfg, values)?;
+        let _ = apply_settings(&locale, &mut preview_cfg, env_proxied_only, values)?;
 
         let has_addr = values.contains_key("upstreamUrl");
         let has_key = values.contains_key("upstreamKey");
@@ -1319,7 +1330,7 @@ impl DesktopApp {
                     // delivered, as on the direct publication path; the caller gets the error.
                     let (committed_cfg, _) = load_config(&dir)?;
                     let mut disk_cfg = committed_cfg.clone();
-                    match apply_settings(&locale, &mut disk_cfg, &values) {
+                    match apply_settings(&locale, &mut disk_cfg, env_proxied_only, &values) {
                         Ok(outcome) => {
                             match write_config_atomic_report_published(&dir, &disk_cfg) {
                                 Ok(()) => {
@@ -1411,6 +1422,7 @@ impl DesktopApp {
                     &kc_adapter,
                     &kc_lock,
                     firewall_needed,
+                    env_proxied_only,
                     &values,
                     &pairing_plan,
                     write_file_atomic,
@@ -1704,6 +1716,14 @@ impl DesktopApp {
         Ok(())
     }
 
+    /// Name the direct containers that are not in line yet with what may run from this
+    /// computer's own IP. The bell shows them until this is called without any.
+    pub fn set_unsettled(&self, unsettled: Vec<String>) -> Result<(), String> {
+        let mut guard = self.lock_state()?;
+        require_ready_mut(&mut guard)?.unsettled = unsettled;
+        Ok(())
+    }
+
     /// The config this app holds in memory, read without the config lock, as Go
     /// reads `a.cfg.Config()` (`mode.go:45-47`, `reminders_app.go:42-45`).
     pub fn live_config(&self) -> Result<DesktopConfig, String> {
@@ -1795,9 +1815,10 @@ impl DesktopApp {
         };
 
         let outdated = outdated_services(&deployments, &catalog_meta);
-        let stalls = {
+        let (stalls, unsettled) = {
             let guard = self.lock_state()?;
-            require_ready(&guard)?.stalls.clone()
+            let core = require_ready(&guard)?;
+            (core.stalls.clone(), core.unsettled.clone())
         };
         Ok(build_notifications(&NotificationInputs {
             locale: &locale,
@@ -1812,6 +1833,7 @@ impl DesktopApp {
             pending_device_links: &pending_links,
             reminders: &reminders,
             stalls: &stalls,
+            unsettled: &unsettled,
         }))
     }
 
@@ -1828,12 +1850,22 @@ impl DesktopApp {
                 .await,
         );
 
-        let (locale, cfg, hostname, catalog_meta, unlinked_devices, reminders, master_key) = {
+        let (
+            locale,
+            cfg,
+            env_proxied_only,
+            hostname,
+            catalog_meta,
+            unlinked_devices,
+            reminders,
+            master_key,
+        ) = {
             let guard = self.lock_state()?;
             let core = require_ready(&guard)?;
             (
                 core.active_locale.clone(),
                 core.config.clone(),
+                core.env_proxied_only,
                 core.hostname.clone(),
                 core.catalog_meta.clone(),
                 core.unlinked_devices.clone(),
@@ -1866,9 +1898,10 @@ impl DesktopApp {
         let joined = cfg.mode == "follower";
         let active_reminders = if joined { Vec::new() } else { reminders };
 
-        let stalls = {
+        let (stalls, unsettled) = {
             let guard = self.lock_state()?;
-            require_ready(&guard)?.stalls.clone()
+            let core = require_ready(&guard)?;
+            (core.stalls.clone(), core.unsettled.clone())
         };
         let notifications = build_notifications(&NotificationInputs {
             locale: &locale,
@@ -1883,6 +1916,7 @@ impl DesktopApp {
             pending_device_links: &pending_links,
             reminders: &active_reminders,
             stalls: &stalls,
+            unsettled: &unsettled,
         });
 
         let mut retrying_devices = BTreeMap::new();
@@ -1916,7 +1950,7 @@ impl DesktopApp {
         };
 
         let route = RouteState {
-            proxied_only: cfg.proxied_only.unwrap_or(false),
+            proxied_only: proxied_only(env_proxied_only, cfg.proxied_only),
             ..RouteState::default()
         };
 
@@ -1967,6 +2001,80 @@ impl DesktopApp {
             .as_ref()
             .ok_or_else(|| "desktop store is closed".to_owned())?;
         Ok(f(store))
+    }
+
+    /// Whether this computer runs services only through a proxy, with the setting read from
+    /// `config.json` now. A file that is missing or cannot be read is an error and not "off":
+    /// startup always leaves one.
+    pub fn proxied_only(&self) -> Result<bool, RouteError> {
+        let unknown = |err: String| RouteError {
+            code: "setting_unknown",
+            message: format!(
+                "Could not read whether this computer runs services only through a proxy ({err})."
+            ),
+        };
+        let (app_dir, env_on) = {
+            let guard = self.lock_state().map_err(unknown)?;
+            let core = require_ready(&guard).map_err(unknown)?;
+            (core.app_dir.clone(), core.env_proxied_only)
+        };
+        if env_on {
+            return Ok(true);
+        }
+        match load_config(&app_dir) {
+            Ok((cfg, true)) => Ok(proxied_only(env_on, cfg.proxied_only)),
+            Ok((_, false)) => Err(unknown("config.json is missing".to_owned())),
+            Err(err) => Err(unknown(err)),
+        }
+    }
+
+    /// The proxy that the service's recorded route names, read from the store now.
+    pub fn route_of(&self, slug: &str) -> Result<Option<i64>, RouteError> {
+        self.with_store(|store| {
+            store
+                .connection()
+                .query_row(
+                    "SELECT proxy_id FROM routes WHERE slug = ?1",
+                    [slug],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(|e| e.to_string())
+        })
+        .and_then(|read| read)
+        .map_err(|err| RouteError {
+            code: "route_unknown",
+            message: format!(
+                "Could not read whether {} runs through a proxy ({err}), so it was not started from this computer's own IP.",
+                self.service_name(slug)
+            ),
+        })
+    }
+
+    /// The services that have a recorded route, read from the store now.
+    pub fn routed_services(&self) -> Result<BTreeSet<String>, String> {
+        self.with_store(|store| {
+            let mut stmt = store
+                .connection()
+                .prepare("SELECT slug FROM routes")
+                .map_err(|e| e.to_string())?;
+            let slugs = stmt
+                .query_map([], |row| row.get(0))
+                .map_err(|e| e.to_string())?;
+            slugs.collect::<Result<_, _>>().map_err(|e| e.to_string())
+        })
+        .and_then(|read| read)
+    }
+
+    fn service_name(&self, slug: &str) -> String {
+        let named = self.lock_state().ok().and_then(|guard| {
+            let core = require_ready(&guard).ok()?;
+            let entry = core.catalog_meta.iter().find(|m| m.slug == slug)?;
+            Some(entry.name.clone())
+        });
+        named
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| slug.to_owned())
     }
 
     /// Execute a mutable closure against the live SQLite store (for Wave 1 crates and tests).
@@ -2067,6 +2175,47 @@ impl DesktopApp {
         let guard = self.lock_state()?;
         let core = require_ready(&guard)?;
         Ok(Arc::clone(&core.master_key))
+    }
+}
+
+impl DirectStart for DesktopApp {
+    fn direct_start_allowed(&self, slug: &str, leaving: Option<i64>) -> Result<(), RouteError> {
+        // The route first: it can wait for the store, and the setting can change meanwhile. The
+        // service's lock keeps the route as it is, but nothing keeps the setting.
+        let route = if slug.is_empty() {
+            Err(RouteError {
+                code: "route_unknown",
+                message: "It is not known which service this container is for, so it was not started from this computer's own IP.".to_owned(),
+            })
+        } else {
+            self.route_of(slug)
+        };
+        if self.proxied_only().map_err(|err| RouteError {
+            message: format!(
+                "{} {} was not started.",
+                err.message,
+                self.service_name(slug)
+            ),
+            ..err
+        })? {
+            return Err(RouteError {
+                code: "proxied_only",
+                message: format!(
+                    "This computer runs services only through a proxy, so {} was not started from its own IP. Deploy it with a route through one of your proxies.",
+                    self.service_name(slug)
+                ),
+            });
+        }
+        match route? {
+            Some(proxy) if leaving != Some(proxy) => Err(RouteError {
+                code: "route_locked",
+                message: format!(
+                    "{} runs through a proxy on this computer. Confirm leaving its route to run it from this computer's own IP.",
+                    self.service_name(slug)
+                ),
+            }),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -2582,6 +2731,7 @@ fn save_settings_locked_with(
     backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
     keychain_lock: &KeychainLockPath,
     firewall_needed: bool,
+    env_proxied_only: bool,
     values: &BTreeMap<String, String>,
     pairing_plan: &PairingPlan,
     write_pairing: impl FnOnce(&Path, &[u8]) -> Result<(), String>,
@@ -2589,7 +2739,7 @@ fn save_settings_locked_with(
 ) -> Result<LockedSave, String> {
     let (disk_cfg, _) = load_config(app_dir)?;
     let mut next_cfg = disk_cfg.clone();
-    let mut outcome = apply_settings(locale, &mut next_cfg, values)?;
+    let mut outcome = apply_settings(locale, &mut next_cfg, env_proxied_only, values)?;
 
     let PairingPlan::Publish {
         expected_revision,
@@ -5958,6 +6108,7 @@ mod tests {
             &backend,
             &Ok(None),
             false,
+            false,
             &values,
             &plan,
             write_file_atomic,
@@ -6409,6 +6560,7 @@ mod tests {
             "en",
             &backend,
             &Ok(None),
+            false,
             false,
             &values,
             &plan,

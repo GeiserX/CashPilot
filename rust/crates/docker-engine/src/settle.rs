@@ -9,7 +9,7 @@
 use crate::api::{ApiInspectResponse, DeployContext, encode_seg, inspect_raw, map_transport_err};
 use crate::session::EngineSession;
 use crate::transport::DEFAULT_REQUEST_TIMEOUT;
-use cashpilot_desktop_app::ContainerError;
+use cashpilot_desktop_app::{ContainerError, if_there, remove_note, write_note};
 use http::{Method, StatusCode};
 use regex::bytes::Regex;
 use serde::{Deserialize, Serialize};
@@ -65,8 +65,8 @@ impl Default for SettleTiming {
 /// Longest log line the check keeps (Go `settleLineBytes`, 1 MiB).
 const SETTLE_LINE_BYTES: usize = 1 << 20;
 
-/// Marks of replacements still in their check period (Go `settlingMarks`). With a
-/// folder they survive a restart; without one they live in memory only.
+/// Notes that say something by being there, by name. With a folder they outlive the app;
+/// without one they are in memory only.
 #[derive(Debug, Default)]
 pub struct SettlingMarks {
     inner: Mutex<SettlingState>,
@@ -79,14 +79,12 @@ struct SettlingState {
 }
 
 impl SettlingMarks {
-    /// Keep the marks in `dir` (Go `SetSettlingDir`; Go wires `<data>/image_update_settling`).
     pub fn set_dir(&self, dir: PathBuf) {
         if let Ok(mut st) = self.inner.lock() {
             st.dir = Some(dir);
         }
     }
 
-    /// Record that `name`'s replacement is in its check period.
     pub fn mark(&self, name: &str) -> Result<(), String> {
         let mut st = self
             .inner
@@ -97,11 +95,8 @@ impl SettlingMarks {
                 st.mem.insert(name.to_owned());
                 Ok(())
             }
-            Some(dir) => {
-                create_private_dir(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
-                write_empty_private(&dir.join(name))
-                    .map_err(|e| format!("write settling mark for {name}: {e}"))
-            }
+            Some(dir) => write_note(&dir, name, "")
+                .map_err(|e| format!("write settling mark for {name} in {}: {e}", dir.display())),
         }
     }
 
@@ -116,52 +111,112 @@ impl SettlingMarks {
                 st.mem.remove(name);
                 Ok(())
             }
-            Some(dir) => match std::fs::remove_file(dir.join(name)) {
-                Ok(()) => Ok(()),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                Err(e) => Err(format!("remove settling mark for {name}: {e}")),
-            },
+            Some(dir) => {
+                remove_note(&dir, name).map_err(|e| format!("remove settling mark for {name}: {e}"))
+            }
         }
     }
 
-    /// Whether `name`'s replacement was left in its check period. A mark that cannot be
-    /// read counts as there: undoing an update is the safe side. A mark that is not empty
-    /// is of the LAN fence crate's recovery and names the containers it is about: whatever
-    /// holds the name now is not for this crate to remove.
-    pub fn pending(&self, name: &str) -> bool {
-        let Ok(st) = self.inner.lock() else {
-            return true;
+    /// Every name that has a mark.
+    pub fn all(&self) -> Result<BTreeSet<String>, String> {
+        let st = self
+            .inner
+            .lock()
+            .map_err(|_| "settling marks poisoned".to_owned())?;
+        let Some(dir) = &st.dir else {
+            return Ok(st.mem.clone());
         };
-        match &st.dir {
-            None => st.mem.contains(name),
-            Some(dir) => match std::fs::metadata(dir.join(name)) {
-                Ok(mark) => mark.len() == 0,
-                Err(e) => e.kind() != std::io::ErrorKind::NotFound,
-            },
+        let failed = |e: std::io::Error| format!("read {}: {e}", dir.display());
+        let entries = if_there(dir, std::fs::read_dir(dir)).map_err(failed)?;
+        entries
+            .into_iter()
+            .flatten()
+            .map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
+            // One that was never finished is no mark.
+            .filter(|name| !matches!(name, Ok(name) if name.contains('+')))
+            .collect::<Result<_, _>>()
+            .map_err(failed)
+    }
+}
+
+/// What went wrong after the work itself was done, for the user, once each.
+#[derive(Debug, Default)]
+pub struct Warnings(Mutex<Vec<String>>);
+
+impl Warnings {
+    pub(crate) fn say(&self, what: String) {
+        let mut all = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if !all.contains(&what) {
+            all.push(what);
         }
     }
+
+    pub(crate) fn take(&self) -> Vec<String> {
+        std::mem::take(&mut *self.0.lock().unwrap_or_else(|e| e.into_inner()))
+    }
 }
 
-fn create_private_dir(dir: &std::path::Path) -> std::io::Result<()> {
-    let mut builder = std::fs::DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    builder.create(dir)
+/// What a pass over the direct containers did, by container ID.
+#[derive(Debug, Default)]
+pub struct HoldMarks {
+    /// The containers that got the restart policy `no`. Docker cannot tell that `no` from
+    /// one the user set, and only the first one is given back.
+    pub(crate) policy: SettlingMarks,
+    /// Stopped ones that the fence's guard could not be told about. Not in the same files:
+    /// each of the two comes and goes alone, and a file for both would have to be written
+    /// again to take one away.
+    pub(crate) untold: SettlingMarks,
+    /// Those that could not be written either. In memory only, so that the guard is told as
+    /// soon as it can be, and the user sees them until then.
+    unsaved: SettlingMarks,
 }
 
-fn write_empty_private(path: &std::path::Path) -> std::io::Result<()> {
-    let mut opts = std::fs::OpenOptions::new();
-    opts.create(true).write(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
+impl HoldMarks {
+    /// Whether there is certainly no mark.
+    pub(crate) fn is_empty(&self) -> bool {
+        matches!(self.all(), Ok(all) if all.is_empty())
     }
-    opts.open(path).map(drop)
+
+    /// Note that the container `id` is stopped and the guard does not know.
+    pub(crate) fn note_untold(&self, id: &str) {
+        if self.untold.mark(id).is_err() {
+            let _ = self.unsaved.mark(id);
+        }
+    }
+
+    /// `None` when the notes cannot be read. [`HoldMarks::all`] says that once.
+    pub(crate) fn is_untold(&self, id: &str) -> Option<bool> {
+        let has = |notes: &SettlingMarks| notes.all().ok().map(|all| all.contains(id));
+        if has(&self.unsaved) == Some(true) {
+            return Some(true);
+        }
+        has(&self.untold)
+    }
+
+    /// The guard knows by now, or the container was started since.
+    pub(crate) fn told(&self, id: &str) -> Result<(), String> {
+        self.unsaved.clear(id)?;
+        self.untold.clear(id)
+    }
+
+    /// The containers that are stopped without the guard knowing.
+    pub(crate) fn open_stops(&self) -> Result<BTreeSet<String>, String> {
+        let mut open = self.untold.all()?;
+        open.extend(self.unsaved.all()?);
+        Ok(open)
+    }
+
+    pub(crate) fn all(&self) -> Result<BTreeSet<String>, ContainerError> {
+        let mut all = self.policy.all().map_err(ContainerError::Failed)?;
+        all.extend(self.open_stops().map_err(ContainerError::Failed)?);
+        Ok(all)
+    }
+
+    /// Drop the marks of the container `id`, which is gone.
+    pub(crate) fn forget(&self, id: &str) -> Result<(), String> {
+        self.policy.clear(id)?;
+        self.told(id)
+    }
 }
 
 /// Watch container `id` for `seconds`, polled as `ctx.timing` says. `Ok` when it passed;
@@ -201,7 +256,7 @@ pub async fn settle(
         if !problem.is_empty() {
             // Go go.runtime.update.failed.
             return Err(ContainerError::Failed(format!(
-                "The new {name} {problem} within its {seconds} s check, so it was undone"
+                "The new {name} {problem} within its {seconds} s check"
             )));
         }
         if cancel.is_cancelled() {
@@ -214,7 +269,7 @@ pub async fn settle(
         if now >= deadline + timing.grace {
             // Go go.runtime.update.unreadable.
             return Err(ContainerError::Failed(format!(
-                "Docker did not describe the new {name} at the end of its {seconds} s check, so it was undone"
+                "Docker did not describe the new {name} at the end of its {seconds} s check"
             )));
         }
         let wait = if now < deadline {
@@ -245,7 +300,11 @@ async fn settle_problem(
         Err(_) => return (String::new(), false),
     };
     let st = &got.state;
-    if !st.running || st.restarting {
+    if st.running.is_none() {
+        // Docker did not say it, which is no reason to undo the update.
+        return (String::new(), false);
+    }
+    if st.running == Some(false) || st.restarting {
         return (format!("stopped ({})", st.status), true);
     }
     if got.restart_count > 0 {
@@ -558,14 +617,14 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let marks = SettlingMarks::default();
         marks.set_dir(tmp.path().join("image_update_settling"));
-        assert!(!marks.pending("cashpilot-honeygain"));
+        assert_eq!(marks.all(), Ok(BTreeSet::new()));
         marks.mark("cashpilot-honeygain").unwrap();
         // A second set of marks on the same folder (an app restart) still sees it.
         let after_restart = SettlingMarks::default();
         after_restart.set_dir(tmp.path().join("image_update_settling"));
-        assert!(after_restart.pending("cashpilot-honeygain"));
+        assert!(after_restart.all().unwrap().contains("cashpilot-honeygain"));
         after_restart.clear("cashpilot-honeygain").unwrap();
-        assert!(!marks.pending("cashpilot-honeygain"));
+        assert_eq!(marks.all(), Ok(BTreeSet::new()));
         after_restart.clear("cashpilot-honeygain").unwrap();
     }
 }

@@ -2,7 +2,7 @@
 
 use bytes::Bytes;
 use cashpilot_catalog::Catalog;
-use cashpilot_desktop_app::SlugLocker;
+use cashpilot_desktop_app::{DirectStart, RouteError, SlugLocker};
 use cashpilot_desktop_health::{
     CatalogServiceLookup, CopyRestarter, CopyWindowReader, DirectCopy, DockerHealthAdapter,
     LogReader, MAX_LAST_RUN_LOG_BYTES, RestartPolicy, Restarter, RunLogReader, ServiceLookup,
@@ -53,29 +53,58 @@ struct MockHealthDocker {
     meanwhile: Option<Box<dyn FnOnce() + Send>>,
     /// The container after whose answer the engine closes the connection.
     closes_after: String,
+    /// The containers that were asked for by name; the engine lists them.
+    asked: std::collections::BTreeSet<String>,
+    /// Beside them the engine lists the previous container of this one.
+    left_beside: String,
+    /// The list has this name for the one that was asked for: somebody changed it meanwhile.
+    renamed: String,
     /// What happens once the engine has closed it and is reached again.
     reached_again: Option<Box<dyn FnOnce() + Send>>,
+    /// Docker does not answer the list of all containers, and cancels this when it is asked.
+    list_hangs: Option<CancellationToken>,
 }
 
 struct TestRestartPolicy {
     /// The ID of the network with the filter, which a copy marked for it must be on.
     filtered: Mutex<Option<String>>,
+    /// What the filtered network is after the next answer about the direct start.
+    moves_to: Mutex<Option<String>>,
     direct_err: Mutex<Option<String>>,
     proxied_err: Mutex<Option<String>>,
+    asked: Mutex<usize>,
 }
 
 impl TestRestartPolicy {
     fn allow_all() -> Self {
         Self {
             filtered: Mutex::new(None),
+            moves_to: Mutex::new(None),
             direct_err: Mutex::new(None),
             proxied_err: Mutex::new(None),
+            asked: Mutex::new(0),
+        }
+    }
+}
+
+impl DirectStart for TestRestartPolicy {
+    fn direct_start_allowed(&self, _: &str, _: Option<i64>) -> Result<(), RouteError> {
+        *self.asked.lock().unwrap() += 1;
+        if let Some(id) = self.moves_to.lock().unwrap().take() {
+            *self.filtered.lock().unwrap() = Some(id);
+        }
+        match self.direct_err.lock().unwrap().clone() {
+            Some(message) => Err(RouteError {
+                code: "proxied_only",
+                message,
+            }),
+            None => Ok(()),
         }
     }
 }
 
 impl RestartPolicy for TestRestartPolicy {
-    fn direct_start_allowed(&self, copy: &DirectCopy<'_>) -> Result<(), String> {
+    fn behind_its_filter(&self, copy: &DirectCopy<'_>) -> Result<(), String> {
         let filtered = self.filtered.lock().unwrap().clone();
         let gated = copy.labels.get("cashpilot.fence-gated");
         if let Some(id) = filtered.filter(|_| gated.is_some_and(|v| v == "true")) {
@@ -84,12 +113,10 @@ impl RestartPolicy for TestRestartPolicy {
                 return Err("not on the filtered network".to_owned());
             }
         }
-        match self.direct_err.lock().unwrap().clone() {
-            Some(e) => Err(e),
-            None => Ok(()),
-        }
+        Ok(())
     }
     fn proxied_restart_allowed(&self, _slug: &str, _proxy_id: i64) -> Result<(), String> {
+        *self.asked.lock().unwrap() += 1;
         match self.proxied_err.lock().unwrap().clone() {
             Some(e) => Err(e),
             None => Ok(()),
@@ -142,6 +169,26 @@ async fn read_full_http_request(stream: &mut tokio::net::TcpStream) -> Option<(S
     Some((parts.next()?.to_owned(), parts.next()?.to_owned()))
 }
 
+/// The labels of the container `name`, with `more`.
+fn labels_of(name: &str, more: &BTreeMap<String, String>) -> serde_json::Value {
+    let mut labels = serde_json::json!({
+        "cashpilot.managed": "true",
+        "cashpilot.runtime": "existing-docker",
+        "cashpilot.service":
+            if name.contains("storj") { "storj" } else { "proxybase" }
+    });
+    if name.ends_with("-p7") {
+        labels["cashpilot.proxy"] = serde_json::json!("7");
+    }
+    if name.ends_with("-2") {
+        labels["cashpilot.instance"] = serde_json::json!("2");
+    }
+    for (key, value) in more {
+        labels[key.as_str()] = serde_json::json!(value);
+    }
+    labels
+}
+
 async fn start_mock_docker() -> (
     Arc<DockerEngine>,
     Arc<Mutex<MockHealthDocker>>,
@@ -170,7 +217,11 @@ async fn start_mock_docker() -> (
         networks: Vec::new(),
         meanwhile: None,
         closes_after: String::new(),
+        asked: std::collections::BTreeSet::new(),
+        left_beside: String::new(),
+        renamed: String::new(),
         reached_again: None,
+        list_hangs: None,
     }));
     let state_srv = Arc::clone(&state);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -206,6 +257,14 @@ async fn start_mock_docker() -> (
                         }
                     }
 
+                    if stripped == "/containers/json" {
+                        let hangs = st.lock().unwrap().list_hangs.clone();
+                        if let Some(asked) = hangs {
+                            asked.cancel();
+                            std::future::pending::<()>().await;
+                        }
+                    }
+
                     let (status, extra_headers, body): (&str, &str, Vec<u8>) = match (
                         method.as_str(),
                         stripped,
@@ -216,13 +275,48 @@ async fn start_mock_docker() -> (
                             "Content-Type: application/json\r\n",
                             serde_json::json!({ "ID": daemon }).to_string().into_bytes(),
                         ),
+                        ("GET", "/containers/json") => {
+                            let g = st.lock().unwrap();
+                            let one = |name: &String| {
+                                let called = if g.renamed.is_empty() {
+                                    name
+                                } else {
+                                    &g.renamed
+                                };
+                                serde_json::json!({
+                                    "Id": format!("id-{name}"), "Names": [format!("/{called}")],
+                                    "Labels": labels_of(name, &g.labels), "State": g.state_status
+                                })
+                            };
+                            let mut all: Vec<_> = g.asked.iter().map(one).collect();
+                            if !g.left_beside.is_empty() {
+                                let service = g.left_beside.trim_start_matches("cashpilot-");
+                                all.push(serde_json::json!({
+                                    "Id": "left", "Names": [format!("/{}-replaced", g.left_beside)],
+                                    "Labels": {
+                                        "cashpilot.managed": "true",
+                                        "cashpilot.runtime": "existing-docker",
+                                        "cashpilot.service": service
+                                    },
+                                    "State": "exited"
+                                }));
+                            }
+                            (
+                                "200 OK",
+                                "Content-Type: application/json\r\n",
+                                serde_json::json!(all).to_string().into_bytes(),
+                            )
+                        }
                         ("GET", p) if p.starts_with("/containers/") && p.ends_with("/json") => {
                             let name = p
                                 .trim_start_matches("/containers/")
                                 .trim_end_matches("/json");
-                            let g = st.lock().unwrap();
+                            let mut g = st.lock().unwrap();
                             // By name, or by the ID an earlier answer gave.
                             let by_id = name.strip_prefix("id-");
+                            if by_id.is_none() {
+                                g.asked.insert(name.to_owned());
+                            }
                             let name = by_id.unwrap_or(name);
                             if g.replaced && by_id.is_some() {
                                 (
@@ -255,21 +349,7 @@ async fn start_mock_docker() -> (
                                     .into_bytes(),
                                 )
                             } else {
-                                let mut labels = serde_json::json!({
-                                    "cashpilot.managed": "true",
-                                    "cashpilot.runtime": "existing-docker",
-                                    "cashpilot.service":
-                                        if name.contains("storj") { "storj" } else { "proxybase" }
-                                });
-                                if name.ends_with("-p7") {
-                                    labels["cashpilot.proxy"] = serde_json::json!("7");
-                                }
-                                if name.ends_with("-2") {
-                                    labels["cashpilot.instance"] = serde_json::json!("2");
-                                }
-                                for (key, value) in &g.labels {
-                                    labels[key.as_str()] = serde_json::json!(value);
-                                }
+                                let labels = labels_of(name, &g.labels);
                                 (
                                         "200 OK",
                                         "Content-Type: application/json\r\n",
@@ -804,6 +884,88 @@ async fn an_automatic_restart_gives_the_earner_its_own_grace_period() {
     handle.abort();
 }
 
+/// Docker does not answer the list of all containers. A restart that is cancelled then ends at
+/// once and lets go of the service.
+#[tokio::test]
+async fn a_cancelled_restart_does_not_wait_for_the_list() {
+    let (engine, state, handle) = start_mock_docker().await;
+    let listed_at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_797_789_600);
+    let locker = Arc::new(SlugLocker::new());
+    let adapter = DockerHealthAdapter::new(engine, Arc::clone(&locker), None, None)
+        .with_policy(Arc::new(TestRestartPolicy::allow_all()) as Arc<dyn RestartPolicy>);
+    for (instance, proxy) in [(1, 0), (2, 0), (0, 7)] {
+        let cancel = CancellationToken::new();
+        state.lock().unwrap().list_hangs = Some(cancel.clone());
+        let restart = async {
+            if instance == 1 {
+                let done = adapter.restart_stuck("proxybase", listed_at, "stuck", cancel.clone());
+                done.await
+            } else {
+                let cancel = cancel.clone();
+                let done = adapter.restart_stuck_copy(
+                    "proxybase",
+                    instance,
+                    proxy,
+                    listed_at,
+                    "stuck",
+                    cancel,
+                );
+                done.await
+            }
+        };
+        // Docker gets 30 seconds for a list.
+        let done = tokio::time::timeout(Duration::from_secs(15), restart).await;
+        let err = done.expect("it waits for the list").unwrap_err();
+        assert!(err.contains("cancelled"), "{err}");
+        assert!(cancel.is_cancelled());
+        assert!(locker.try_lock("proxybase").is_ok());
+    }
+    assert!(state.lock().unwrap().restarted.is_empty());
+    handle.abort();
+}
+
+/// A copy whose last deploy is not over is left to whoever settles that: there is a note, or the
+/// previous container is still there.
+#[tokio::test]
+async fn a_copy_whose_last_deploy_is_not_over_is_not_restarted() {
+    let (engine, state, handle) = start_mock_docker().await;
+    let listed_at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_797_789_600);
+    let adapter =
+        DockerHealthAdapter::new(Arc::clone(&engine), Arc::new(SlugLocker::new()), None, None)
+            .with_policy(Arc::new(TestRestartPolicy::allow_all()) as Arc<dyn RestartPolicy>);
+    let restarts = async || {
+        let cancel = CancellationToken::new();
+        let _ = adapter
+            .restart_stuck("storj", listed_at, "stuck", cancel)
+            .await;
+        std::mem::take(&mut state.lock().unwrap().restarted).len()
+    };
+    let name = "cashpilot-storj";
+    let note = cashpilot_desktop_app::OpenDeploy {
+        service: "storj".to_owned(),
+        old: "old".to_owned(),
+        attempt: "a".to_owned(),
+        ..Default::default()
+    };
+    engine.open_deploys().write(name, &note).unwrap();
+    assert_eq!(restarts().await, 0, "noted");
+    engine.open_deploys().over(name, false).unwrap();
+    state.lock().unwrap().left_beside = name.to_owned();
+    assert_eq!(restarts().await, 0, "left beside it");
+    state.lock().unwrap().left_beside.clear();
+    // One that has another name now can be the previous one, with a note or without.
+    for renamed in ["0123456789ab_cashpilot-storj-replaced", "kept-by-me"] {
+        state.lock().unwrap().renamed = renamed.to_owned();
+        assert_eq!(restarts().await, 0, "{renamed}");
+        engine.open_deploys().write(name, &note).unwrap();
+        assert_eq!(restarts().await, 0, "{renamed}, noted");
+        engine.open_deploys().over(name, false).unwrap();
+    }
+    state.lock().unwrap().renamed.clear();
+    assert_eq!(restarts().await, 1);
+    handle.abort();
+}
+
 /// The owner's stopped service is left alone, and no failed restart is told about it.
 #[tokio::test]
 async fn a_stopped_earner_is_left_alone_before_the_policy_is_asked() {
@@ -1019,6 +1181,8 @@ async fn an_automatic_restart_is_dropped_when_its_connection_closes() {
             sent.push(last);
             continue;
         }
+        // Nobody is asked before a connection can take the restart.
+        assert_eq!(*policy.asked.lock().unwrap(), 0, "{last}");
         // A restart that was not sent is told; a pair that could not be read is left alone.
         assert!(done.is_err() || last.contains("-tunnel-"), "{last}");
         let refused = if proxy_id == 0 {
@@ -1090,7 +1254,7 @@ async fn a_filtered_copy_is_restarted_only_on_the_filtered_network() {
     let policy = Arc::new(TestRestartPolicy::allow_all());
     *policy.filtered.lock().unwrap() = Some("net-a".to_owned());
     let adapter = DockerHealthAdapter::new(engine, Arc::new(SlugLocker::new()), None, None)
-        .with_policy(policy as Arc<dyn RestartPolicy>);
+        .with_policy(Arc::clone(&policy) as Arc<dyn RestartPolicy>);
     let listed_at = UNIX_EPOCH + Duration::from_secs(1_797_789_600);
     state.lock().unwrap().labels = [("cashpilot.fence-gated".to_owned(), "true".to_owned())].into();
     let fenced = "cashpilot-fenced";
@@ -1116,6 +1280,18 @@ async fn a_filtered_copy_is_restarted_only_on_the_filtered_network() {
         let restarts = state.lock().unwrap().restarted.len();
         assert_eq!(restarts, usize::from(allowed), "{networks:?}");
     }
+    // The filter goes to another network while the other question waits for its answer.
+    {
+        let mut g = state.lock().unwrap();
+        g.restarted.clear();
+        g.networks = vec![(fenced.to_owned(), "net-a".to_owned())];
+    }
+    *policy.moves_to.lock().unwrap() = Some("net-b".to_owned());
+    let done = adapter
+        .restart_stuck("proxybase", listed_at, "stuck", CancellationToken::new())
+        .await;
+    assert_eq!(done, Err("not on the filtered network".to_owned()));
+    assert!(state.lock().unwrap().restarted.is_empty());
     handle.abort();
 }
 

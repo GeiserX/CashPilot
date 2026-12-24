@@ -92,7 +92,8 @@ fn apply_failed_untouched(error: &str, gated: bool) -> String {
 /// or legacy), [`FENCE_NETWORK`] once the fence is applied. With isolation on, the fence is
 /// applied first and a fence that cannot be applied refuses the deploy before the running
 /// container is touched (Go `networkForDeploy`, `lanfence.go:1045-1072`). `gated` changes
-/// only the advice.
+/// only the advice. The answer is the ID of that network, which can be empty for a service
+/// that is not `gated`: a gated one is refused then, since its start is bound to the ID.
 ///
 /// A fence that reports no mode (no fence on this build, `UnavailableLanFence`) while the
 /// setting is `on` is refused the same way: the owner asked for isolation and none can be
@@ -101,7 +102,7 @@ pub async fn network_for_deploy(
     fence: &dyn LanFence,
     gated: bool,
     cancel: CancellationToken,
-) -> Result<Option<&'static str>, String> {
+) -> Result<Option<String>, String> {
     let status = fence.status(cancel.clone()).await;
     match status.mode.as_str() {
         "unsupported" => {
@@ -114,8 +115,12 @@ pub async fn network_for_deploy(
             Ok(None)
         }
         "on" => match fence.reconcile(cancel).await {
-            Ok(applied) if applied.mode == "on" && applied.state == "applied" => {
-                Ok(Some(FENCE_NETWORK))
+            Ok(applied)
+                if applied.mode == "on"
+                    && applied.state == "applied"
+                    && !(gated && applied.network_id.is_empty()) =>
+            {
+                Ok(Some(applied.network_id))
             }
             Ok(not_applied) => Err(apply_failed_untouched(
                 &apply_failed_text(&not_applied),
