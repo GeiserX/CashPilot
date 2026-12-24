@@ -68,12 +68,25 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev xvfb xauth dbus-x11 ffmpeg xdotool tesseract-ocr xclip
+      # bash with pipefail on every system: PowerShell would go on after a failed command.
       - name: Build and test the native application
+        shell: bash
         run: |
           cargo check --locked -p cashpilot-desktop --features gui,headless
           cargo build --locked -p cashpilot-desktop --features gui
-          cargo test --locked -p cashpilot-desktop --features gui
+          cargo test --locked -p cashpilot-desktop --features gui | tee "$RUNNER_TEMP/gui.log"
+          # The clipboard test has to run on every system. Linux needs a display: next step.
+          test "$RUNNER_OS" = Linux || grep -q 'a_copied_key_is_marked_and_removed_only_while_it_is_ours \.\.\. ok' "$RUNNER_TEMP/gui.log"
           cargo test --locked -p cashpilot-desktop-runtime --features fault-injection
+      # The clipboard of the disposable display. Without a match cargo runs no test and is
+      # content, so the line with the name and the result is asked for.
+      - name: Copy a key and remove it again in a Linux window session
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          timeout -k 5s 300s dbus-run-session -- xvfb-run -a cargo test --locked -p cashpilot-desktop --features gui \
+            system::tests::a_copied_key_is_marked_and_removed_only_while_it_is_ours -- --ignored --exact | tee "$RUNNER_TEMP/clipboard.log"
+          grep -q 'a_copied_key_is_marked_and_removed_only_while_it_is_ours \.\.\. ok' "$RUNNER_TEMP/clipboard.log"
       - name: Verify the Linux archive and launch guard, and open the packed application
         if: startsWith(matrix.os, 'ubuntu-22.04')
         run: |

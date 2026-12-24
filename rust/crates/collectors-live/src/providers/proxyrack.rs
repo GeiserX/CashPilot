@@ -78,7 +78,7 @@ pub async fn collect(
 ) -> Output {
     let api_key = kwargs.get("api_key").map(|s| s.trim()).unwrap_or_default();
     if api_key.is_empty() {
-        return Output::error(ErrorKind::Auth);
+        return Output::with_error(ErrorKind::Auth, "Authentication failed — check API key");
     }
     let base = overrides.resolve("proxyrack", DEFAULT_BASE);
     let headers = [("Api-Key", api_key)];

@@ -18,7 +18,10 @@ pub async fn collect(
 ) -> Output {
     let address = kwargs.get("address").map(|s| s.trim()).unwrap_or_default();
     if address.is_empty() {
-        return Output::error(ErrorKind::Auth);
+        return Output::with_error(
+            ErrorKind::Auth,
+            "Enter the full KAS payout address your miner uses on HeroMiners.",
+        );
     }
     let base = overrides.resolve("herominers-kas", DEFAULT_BASE);
     let encoded: String = url::form_urlencoded::Serializer::new(String::new())

@@ -202,6 +202,46 @@ pub fn login_fingerprint(slug: &str, config: &BTreeMap<String, String>) -> Optio
     Some(hex)
 }
 
+/// Whether the saved login is now another account than the one auto-claim was switched on for
+/// (`app/routers/claims.py:_login_changed`).
+///
+/// Returns `false` when no full login is saved (that case is handled as `no_credentials`).
+/// When a full login IS saved and no fingerprint was stored (`stored_login_fp == None`),
+/// the consent is for an unknown login and counts as changed (`true`).
+pub fn login_changed(
+    slug: &str,
+    stored_login_fp: Option<&str>,
+    config: &BTreeMap<String, String>,
+) -> bool {
+    let current = login_fingerprint(slug, config);
+    current.is_some() && current.as_deref() != stored_login_fp
+}
+
+/// Why the consented login is confirmed gone (`"no_credentials"` or `"login_changed"`), or `None`
+/// (`app/routers/claims.py:_login_gone`).
+///
+/// Returns `None` when credentials are missing only because a `{slug}_*` key could not be
+/// decrypted (not removed by the owner).
+pub fn login_gone_reason(
+    slug: &str,
+    stored_login_fp: Option<&str>,
+    config: &BTreeMap<String, String>,
+    unreadable_keys: &std::collections::BTreeSet<String>,
+) -> Option<&'static str> {
+    if !has_credentials(slug, config) {
+        let prefix = format!("{slug}_");
+        if unreadable_keys.iter().any(|k| k.starts_with(&prefix)) {
+            None
+        } else {
+            Some("no_credentials")
+        }
+    } else if login_changed(slug, stored_login_fp, config) {
+        Some("login_changed")
+    } else {
+        None
+    }
+}
+
 /// Slugs whose every REQUIRED credential key has a value in `config` (`fully_configured_slugs`).
 /// A collector with no required args (like `storj`) is NOT included.
 pub fn fully_configured_slugs(config: &BTreeMap<String, String>) -> BTreeSet<String> {

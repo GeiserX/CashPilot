@@ -394,6 +394,7 @@ type Probe = Arc<dyn Fn(Option<&HttpResponse>) + Send + Sync>;
 #[derive(Clone)]
 pub struct HttpClient {
     timeout: Duration,
+    idle_timeout: Option<Duration>,
     tls: Arc<ClientConfig>,
     root_count: usize,
     retry_backoff: Duration,
@@ -401,6 +402,10 @@ pub struct HttpClient {
     max_body: Option<usize>,
     probe: Option<Probe>,
     pub(crate) desktop: bool,
+    /// Explicit per-client proxy URL override (wins over env vars).
+    proxy_override: Option<String>,
+    /// Optional explicit proxy env snapshot (defaults to live process env when `None`).
+    proxy_env: Option<crate::proxy::ProxyEnv>,
 }
 
 impl Default for HttpClient {
@@ -443,6 +448,38 @@ impl HttpClient {
         self.desktop || self.checking()
     }
 
+    /// Build an `HttpClient` trusting an additional PEM root CA certificate (for local TLS tests).
+    #[allow(deprecated)]
+    pub fn with_extra_pem_ca(req_timeout: Duration, pem: &[u8]) -> Result<Self, HttpError> {
+        let mut roots = load_roots(false);
+        let mut cursor = pem;
+        let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_reader_iter(&mut cursor)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| HttpError::Tls(format!("invalid PEM CA: {e}")))?;
+        for cert in certs {
+            let _ = roots.add(cert);
+        }
+        let root_count = roots.len();
+        let config =
+            ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+                .with_safe_default_protocol_versions()
+                .expect("default TLS versions")
+                .with_root_certificates(roots)
+                .with_no_client_auth();
+        Ok(Self {
+            timeout: req_timeout,
+            idle_timeout: None,
+            tls: Arc::new(config),
+            root_count,
+            retry_backoff: DEFAULT_RETRY_BACKOFF,
+            max_body: None,
+            probe: None,
+            desktop: false,
+            proxy_override: None,
+            proxy_env: None,
+        })
+    }
+
     pub fn timeout(&self) -> Duration {
         self.timeout
     }
@@ -450,6 +487,24 @@ impl HttpClient {
     /// Override per-request timeout on a cloned client.
     pub fn with_timeout(mut self, req_timeout: Duration) -> Self {
         self.timeout = req_timeout;
+        self
+    }
+
+    /// Override per-chunk idle read timeout while streaming a response body.
+    pub fn with_idle_timeout(mut self, idle: Duration) -> Self {
+        self.idle_timeout = Some(idle);
+        self
+    }
+
+    /// Set an explicit proxy URL for this client (overrides `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`).
+    pub fn with_proxy(mut self, proxy_url: impl Into<String>) -> Self {
+        self.proxy_override = Some(proxy_url.into());
+        self
+    }
+
+    /// Override the proxy environment snapshot (used in deterministic tests without mutating env).
+    pub fn with_proxy_env(mut self, env: crate::proxy::ProxyEnv) -> Self {
+        self.proxy_env = Some(env);
         self
     }
 
@@ -488,12 +543,15 @@ impl HttpClient {
                 .with_no_client_auth();
         Self {
             timeout: req_timeout,
+            idle_timeout: None,
             tls: Arc::new(config),
             root_count,
             retry_backoff,
             max_body: None,
             probe: None,
             desktop: false,
+            proxy_override: None,
+            proxy_env: None,
         }
     }
 
@@ -563,6 +621,23 @@ impl HttpClient {
             &all_headers,
             Some(Bytes::from(payload)),
             cookies,
+            false,
+        )
+        .await
+    }
+
+    pub async fn post_bytes(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: Vec<u8>,
+    ) -> Result<HttpResponse, HttpError> {
+        self.send(
+            Method::POST,
+            url,
+            headers,
+            Some(Bytes::from(body)),
+            None,
             false,
         )
         .await
@@ -724,20 +799,75 @@ impl HttpClient {
         let port = url
             .port_or_known_default()
             .ok_or_else(|| HttpError::InvalidUrl("unsupported scheme".into()))?;
-        let addr = format!("{host}:{port}");
-        let stream = match pinned {
-            Some(ip) => TcpStream::connect((ip, port)).await,
-            None => TcpStream::connect(&addr).await,
-        }
-        .map_err(|e| HttpError::Connect(e.to_string()))?;
 
-        let path_and_query = match url.query() {
-            Some(q) => format!("{}?{q}", url.path()),
-            None => url.path().to_owned(),
+        // Resolve outbound proxy: pinned connections must never silently bypass the pin through a
+        // proxy, so combining a pinned address with an explicit proxy is refused.
+        let proxy_url = if pinned.is_some() {
+            if self.proxy_override.is_some() {
+                return Err(HttpError::InvalidUrl(
+                    "cannot combine pinned IP address with explicit proxy".into(),
+                ));
+            }
+            None
+        } else if let Some(explicit) = self.proxy_override.as_deref() {
+            Some(explicit.to_owned())
+        } else {
+            let env = self
+                .proxy_env
+                .clone()
+                .unwrap_or_else(crate::proxy::ProxyEnv::from_process_env);
+            env.resolve_for(url)
         };
-        let uri: Uri = path_and_query
-            .parse()
-            .map_err(|e: http::uri::InvalidUri| HttpError::InvalidUrl(e.to_string()))?;
+        let parsed_proxy = match proxy_url.as_deref() {
+            Some(raw) => Some(crate::proxy::ParsedProxy::parse(raw)?),
+            None => None,
+        };
+
+        let is_plain_http_via_http_proxy = scheme == "http"
+            && parsed_proxy.as_ref().is_some_and(|p| {
+                matches!(
+                    p.scheme,
+                    crate::proxy::ProxyScheme::Http | crate::proxy::ProxyScheme::Https
+                )
+            });
+
+        let stream: crate::proxy::TransportStream = match parsed_proxy.as_ref() {
+            None => {
+                let addr = format!("{host}:{port}");
+                let tcp = match pinned {
+                    Some(ip) => TcpStream::connect((ip, port)).await,
+                    None => TcpStream::connect(&addr).await,
+                }
+                .map_err(|e| HttpError::Connect(e.to_string()))?;
+                crate::proxy::TransportStream::Tcp(tcp)
+            }
+            Some(proxy) => match proxy.scheme {
+                crate::proxy::ProxyScheme::Socks5 | crate::proxy::ProxyScheme::Socks5h => {
+                    crate::proxy::connect_socks5(proxy, host, port).await?
+                }
+                crate::proxy::ProxyScheme::Http | crate::proxy::ProxyScheme::Https => {
+                    if scheme == "https" {
+                        crate::proxy::connect_http_tunnel(proxy, host, port, &self.tls).await?
+                    } else {
+                        crate::proxy::dial_http_proxy(proxy, &self.tls).await?
+                    }
+                }
+            },
+        };
+
+        let uri: Uri = if is_plain_http_via_http_proxy {
+            url.as_str()
+                .parse()
+                .map_err(|e: http::uri::InvalidUri| HttpError::InvalidUrl(e.to_string()))?
+        } else {
+            let path_and_query = match url.query() {
+                Some(q) => format!("{}?{q}", url.path()),
+                None => url.path().to_owned(),
+            };
+            path_and_query
+                .parse()
+                .map_err(|e: http::uri::InvalidUri| HttpError::InvalidUrl(e.to_string()))?
+        };
 
         let mut req_headers = HeaderMap::new();
         let host_header = match url.port() {
@@ -750,12 +880,25 @@ impl HttpClient {
                 .map_err(|e| HttpError::InvalidUrl(e.to_string()))?,
         );
         req_headers.insert(USER_AGENT, HeaderValue::from_static(DEFAULT_USER_AGENT));
+        if is_plain_http_via_http_proxy
+            && let Some(auth) = parsed_proxy
+                .as_ref()
+                .and_then(crate::proxy::ParsedProxy::basic_auth_header)
+            && let Ok(val) = HeaderValue::from_str(&auth)
+        {
+            req_headers.insert(http::header::PROXY_AUTHORIZATION, val);
+        }
         for &(k, v) in headers {
-            if let (Ok(name), Ok(val)) = (
+            match (
                 HeaderName::from_bytes(k.as_bytes()),
                 HeaderValue::from_str(v),
             ) {
-                req_headers.insert(name, val);
+                (Ok(name), Ok(val)) => {
+                    req_headers.insert(name, val);
+                }
+                _ => {
+                    eprintln!("Dropping invalid HTTP request header '{k}'");
+                }
             }
         }
         if let Some(jar) = cookies
@@ -795,7 +938,7 @@ impl HttpClient {
                 .map_err(|e| HttpError::Protocol(e.to_string()))?;
             let status = res.status().as_u16();
             let hdrs = res.headers().clone();
-            let bytes = read_body(res.into_body(), self.max_body).await?;
+            let bytes = read_body(res.into_body(), self.max_body, self.idle_timeout).await?;
             (status, hdrs, bytes)
         } else {
             let io = TokioIo::new(stream);
@@ -811,7 +954,7 @@ impl HttpClient {
                 .map_err(|e| HttpError::Protocol(e.to_string()))?;
             let status = res.status().as_u16();
             let hdrs = res.headers().clone();
-            let bytes = read_body(res.into_body(), self.max_body).await?;
+            let bytes = read_body(res.into_body(), self.max_body, self.idle_timeout).await?;
             (status, hdrs, bytes)
         };
 
@@ -847,26 +990,35 @@ impl HttpClient {
     }
 }
 
-/// Read a response body, stopping once `max` bytes are in hand when a cap is set.
+/// Read a response body, stopping once `max` bytes are in hand when a cap is set,
+/// and enforcing `idle_timeout` per frame when set.
 async fn read_body(
     mut body: hyper::body::Incoming,
     max: Option<usize>,
+    idle_timeout: Option<Duration>,
 ) -> Result<Bytes, HttpError> {
-    let Some(max) = max else {
+    if max.is_none() && idle_timeout.is_none() {
         return Ok(body
             .collect()
             .await
             .map_err(|e| HttpError::Protocol(e.to_string()))?
             .to_bytes());
-    };
+    }
     let mut out = Vec::new();
-    while out.len() < max {
-        let Some(frame) = body.frame().await else {
+    let limit = max.unwrap_or(usize::MAX);
+    while out.len() < limit {
+        let next = match idle_timeout {
+            Some(idle) => timeout(idle, body.frame())
+                .await
+                .map_err(|_| HttpError::Timeout)?,
+            None => body.frame().await,
+        };
+        let Some(frame) = next else {
             break;
         };
         let frame = frame.map_err(|e| HttpError::Protocol(e.to_string()))?;
         if let Ok(data) = frame.into_data() {
-            let take = data.len().min(max - out.len());
+            let take = data.len().min(limit - out.len());
             out.extend_from_slice(&data[..take]);
         }
     }

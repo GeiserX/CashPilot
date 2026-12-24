@@ -3,12 +3,13 @@
 // THE RULE: only a click on OK is a yes. The real app in Chromium with a stand-in for
 // Rust: each kind of question is asked twice. After Cancel no command that changes
 // anything was sent. After OK the command was sent, so the button was the right one.
-// A question that is closed without an answer is a no as well.
+// A question that is closed without an answer is a no as well. A question that comes too
+// late, after the user left the page, is not asked, and two clicks ask once.
 import assert from "node:assert/strict";
 import { checkPages, openPage } from "./app_page.mjs";
 
 // steps: a selector is clicked, a [selector, value] is filled in.
-function scenario({ steps = [], trigger, answers: replies, change = {}, broken = false }) {
+function scenario({ steps = [], trigger, answers: replies, change = {}, broken = false, hold, holdFrom = 1, silent, leave }) {
   const service = (slug, name) => ({
     slug, name, category: "bandwidth", status: "active", website: `https://${slug}.example`, description: "", shortDescription: "",
     docker: { image: `example/${slug}:1`, env: [], volumes: [], ports: [] }, requirements: {}, manualOnly: false,
@@ -25,7 +26,7 @@ function scenario({ steps = [], trigger, answers: replies, change = {}, broken =
   const answers = {
     GetAppState: () => structuredClone(state),
     HostCheck: () => ({ facts: {}, runtime: state.runtime, runtimeNotice: null, steps: null, setupFinished: false }),
-    ContainerCLI: () => "docker",
+    ContainerCLI: () => change.cli ?? "docker",
     PlanServiceRemoval: (slug) => {
       if (change.noPlan) throw Error("the runtime does not answer");
       return { slug, name: `cashpilot-${slug}`, catalogKnown: true, routed: false, fingerprint: "fp", binds: null, leftWhenKept: ["honeygain-data"], leftWhenDeleted: [],
@@ -68,9 +69,12 @@ function scenario({ steps = [], trigger, answers: replies, change = {}, broken =
   };
   const sent = [];
   const asked = [];
+  const held = [];
+  let calls = 0;
   window.answers = new Proxy({}, { get: (_, name) => async (...args) => {
     // What only reads, or only chooses a file, changes nothing.
     if (!/^(Get|List|Plan|Preflight|Preview|Choose|HostCheck|ContainerCLI|SetupResume|UnfinishedRestores|BackgroundHelperStatus|SecureVMStatus|DeployAdminStep|VolumesOnComputer)/.test(name)) sent.push([name, ...args]);
+    if (name === hold && ++calls >= holdFrom) await new Promise((done) => { held.push(done); });
     return answers[name]?.(...args) ?? null;
   } });
   window.onQuestion = (text) => {
@@ -82,14 +86,18 @@ function scenario({ steps = [], trigger, answers: replies, change = {}, broken =
   // The page's clock runs ahead of the browser: a second of waiting can pass before the
   // browser has drawn once, and only then it tells of a closed dialog. A request to the
   // page's server takes real time, and the clock stands still for it. So this waits for
-  // the state itself. It gives up after many requests, and the state is still wrong then.
+  // the state itself. It gives up after many requests, and the check fails.
   const moment = (i) => new Promise((done) => {
     const image = new Image();
     image.onload = image.onerror = done;
     image.src = `/moment-${i}`;
   });
   async function until(state) {
-    for (let i = 0; i < 3000 && !state(); i++) await moment(i);
+    for (let i = 0; i < 3000; i++) {
+      if (state()) return;
+      await moment(i);
+    }
+    throw Error(`still not so: ${state}`);
   }
   async function find(selector) {
     for (let i = 0; i < 100 && (!q(selector) || q(selector).disabled); i++) await wait(10);
@@ -109,6 +117,53 @@ function scenario({ steps = [], trigger, answers: replies, change = {}, broken =
     await find(trigger);
     sent.length = 0;
     let unshown;
+    if (silent) {
+      // Rust never answers in time. locked: before the 45 s are over, and after them.
+      const state = () => [Boolean(q(trigger).closest("[inert]")), asked.length];
+      const said = () => `${q("#service-output")?.textContent ?? ""} ${q("#toast-stack")?.textContent ?? ""}`.includes(`${silent}: Unknown. Check again.`);
+      (await find(trigger)).click();
+      await wait(43_000);
+      const before = [...state(), said()];
+      await wait(4_000);
+      const after = [...state(), said()];
+      const page = q("#app").innerHTML;
+      for (const answer of held.splice(0)) answer();
+      await wait(500);
+      const late = [asked.length, q("#app").innerHTML === page];
+      const sentLate = sent.length;
+      if (holdFrom > 1) return { before, after, late, sent: sentLate };
+      // The next click asks, with an answer in time.
+      q(trigger).click();
+      await until(() => held.length);
+      for (const answer of held) answer();
+      await wait(500);
+      return { before, after, late, sent: sentLate, again: asked.length };
+    }
+    if (hold) {
+      // A redraw brings the button back ready while the first click still waits.
+      const click = async () => {
+        const button = q(trigger) ?? await find(trigger);
+        button.disabled = false;
+        button.click();
+        await wait(50);
+      };
+      await click();
+      for (const view of leave ?? []) (await find(`[data-view="${view}"]`)).click();
+      if (!leave) await click();
+      if (leave?.length === 2) await click();
+      // Every answer comes, the oldest first.
+      const answerAll = async () => {
+        for (const answer of held.splice(0)) answer();
+        await wait(500);
+      };
+      await answerAll();
+      if (leave?.length !== 2) return { asked: asked.length, sent };
+      // Back on the page: the row was locked until the old answer came. Now it is free.
+      const locked = asked.length;
+      await click();
+      await answerAll();
+      return { locked, asked: asked.length, sent };
+    }
     if (broken) {
       const real = HTMLDialogElement.prototype.showModal;
       HTMLDialogElement.prototype.showModal = () => { throw Error("no dialog"); };
@@ -199,4 +254,35 @@ await checkPages("question DOM, deploy to a worker", workerAsks, async (ask, car
 await checkPages("question DOM, the words of a new wallet", { no: true, yes: false }, async (answer, still) => {
   const result = await openPage(scenario, { steps: ['[data-view="catalog"]', '[data-service="sia-hostd"]', deploy], trigger: "[data-wallet-dismiss]", answers: [answer] });
   assert.deepEqual({ ...result, asked: result.asked?.length }, { asked: 1, sent: [], left: 0, still });
+});
+
+// The answers a question about a removal waits for come late.
+const waits = {
+  "a service": [{ ...removal, hold: "PlanServiceRemoval" }, "fleet", "dashboard"],
+  "a service nobody can describe": [{ ...removal, hold: "PlanServiceRemoval", change: { noPlan: true } }, "fleet", "dashboard"],
+  "a copy behind a proxy": [{ ...cases["remove a copy behind a proxy"], hold: "ContainerCLI" }, "dashboard", "fleet"],
+};
+await checkPages("question DOM, a late answer", waits, async (_, [page, away, back]) => {
+  const run = (options) => openPage(scenario, { ...page, answers: ["no", "no"], ...options });
+  assert.deepEqual(await run({}), { asked: 1, sent: [] }, "two clicks");
+  assert.deepEqual(await run({ leave: [away] }), { asked: 0, sent: [] }, "after the user left");
+  assert.deepEqual(await run({ leave: [away, back] }), { locked: 0, asked: 1, sent: [] }, "after the user came back, only a click after the old answer asks");
+});
+
+// The row is locked while its read runs, so the read ends after 45 s: no question, a line
+// that says so, and a free row. The answer that comes later changes nothing.
+const tool = { hold: "ContainerCLI" };
+const copy = waits["a copy behind a proxy"][0];
+await checkPages("question DOM, no answer in time", {
+  "a service": [waits["a service"][0], "Honeygain"],
+  "a service, its container tool": [{ ...waits["a service"][0], ...tool }, "Honeygain"],
+  "a copy behind a proxy": [copy, "EarnApp"],
+}, async (_, [page, silent]) => {
+  assert.deepEqual(await openPage(scenario, { ...page, answers: ["no"], silent }),
+    { before: [true, 0, false], after: [false, 0, true], late: [0, true], sent: 0, again: 1 });
+});
+// After the removal only the words of the message wait for the container tool.
+await checkPages("question DOM, no answer in time", { "after a copy is removed": copy }, async (_, page) => {
+  assert.deepEqual(await openPage(scenario, { ...page, change: { ...page.change, cli: "" }, holdFrom: 2, answers: ["yes"], silent: "EarnApp" }),
+    { before: [true, 1, false], after: [false, 1, false], late: [1, true], sent: 1 });
 });

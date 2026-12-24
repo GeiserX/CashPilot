@@ -9,10 +9,11 @@ import type { RestorePreview, RestoreResult, UnfinishedRestore } from "../wails"
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht, raw, t } from "./i18n.js";
 
-const GUIDE = "https://github.com/GeiserX/CashPilot-Desktop/blob/main/docs/backup.md#restore-a-backup-from-the-command-line";
+const GUIDE = "https://github.com/GeiserX/CashPilot/blob/main/docs/backup.md#restore-a-backup-from-the-command-line";
 
 /** The Settings card: what it does, the unfinished restores, and the file button. */
-export function renderRestoreCard(unfinished: UnfinishedRestore[] | null | undefined): string {
+/** `missing`: why this version cannot restore. It stands in place of the button and the list. */
+export function renderRestoreCard(unfinished: UnfinishedRestore[] | null | undefined, missing = ""): string {
   const rows = (unfinished || []).map((u) => `
         <li class="restore-unfinished" data-restore-unfinished="${escapeHtml(u.slug)}">
           ${ht("restore.unfinished", { service: u.service || u.slug, at: String(u.startedAt || "").replace("T", " ").slice(0, 16) })}
@@ -29,11 +30,11 @@ export function renderRestoreCard(unfinished: UnfinishedRestore[] | null | undef
       <div class="card-header">
         <div>
           <span class="card-title">${ht("restore.title")}</span>
-          <p class="muted compact-copy">${ht("restore.help", { ext: ".cpbackup", guide: GUIDE })}</p>
+          <p class="muted compact-copy">${ht("restore.help", { ext: ".cpbackup", guide: raw(`<button class="guide-link" data-url="${escapeHtml(GUIDE)}">${ht("restore.guide")}</button>`) })}</p>
         </div>
-        <button class="compact-btn" id="restore-choose">${ht("restore.choose")}</button>
+        ${missing ? "" : `<button class="compact-btn" id="restore-choose">${ht("restore.choose")}</button>`}
       </div>
-      ${stuck}
+      ${missing ? `<p class="tip" role="status" data-not-ready>${escapeHtml(missing)}</p>` : stuck}
       <div id="restore-preview"></div>
     </section>`;
 }

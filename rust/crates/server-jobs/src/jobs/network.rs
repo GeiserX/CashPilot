@@ -2,9 +2,8 @@
 //! `PrivacyPurge` (24 h raw activity purge + 30-day IP-check cache purge,
 //! both with `PRAGMA secure_delete = ON`).
 //!
-//! Note: `activity_hourly` spike detection / ipgeo refresh (`app/main.py:_run_activity_hourly`)
-//! and `ip_checks_hourly` list / ipgeo refresh (`app/main.py:_run_ip_checks_hourly`) remain
-//! CARRIED in `rust/docs/b17b-p3-t1-PLAN.md`.
+//! `PrivacyPurge` remains registered alongside `ActivityHourly` and `IpChecksHourly`
+//! so its durable scheduler stamp (`privacy_purge`) continues to be preserved.
 
 use cashpilot_scheduler::Outcome;
 use chrono::Utc;

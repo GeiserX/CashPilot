@@ -8,7 +8,10 @@ export interface DesktopInfo {
 }
 
 /** The saved values Rust copies to the clipboard on a click (CopySecret in bridge/app.ts). */
-export type SecretName = "fleet-key" | "pairing-key" | "fleet-worker-snippet" | "fleet-mobile-snippet";
+export type SecretName = "fleet-key" | "fleet-worker-snippet" | "fleet-mobile-snippet";
+
+/** "copied-not-marked": this system cannot keep the copy out of a clipboard history. */
+export type Copied = "copied" | "copied-not-marked";
 
 export interface ImageUpdateSettings {
   mode: string;
@@ -941,7 +944,8 @@ export interface EnvSetting {
   label: string;
   value: string;
   source: string;
-  // A secret has an empty value, and saved says whether one is stored.
+  // A secret has an empty value, and saved says whether one is stored. Without saved,
+  // Rust could not find out.
   secret: boolean;
   saved?: boolean;
   readOnly: boolean;

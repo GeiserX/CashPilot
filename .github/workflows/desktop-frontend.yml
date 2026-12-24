@@ -9,6 +9,9 @@ on:
       - "rust/apps/desktop/frontend/**"
       # The build puts the finished commands into the screens.
       - "rust/apps/desktop/permissions/local.toml"
+      # The screens and Rust refuse the same addresses.
+      - "tests/desktop_links.json"
+      - "tests/desktop_referrals.json"
       # The message formatter runs on the cases of the Rust one.
       - "rust/crates/i18n/tests/desktop_vectors.json"
       # The checks read the texts and links of the real service catalog.

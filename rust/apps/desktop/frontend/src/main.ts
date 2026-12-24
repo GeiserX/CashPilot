@@ -1,5 +1,5 @@
 import "./style.css";
-import { EventsOn, listening } from "./bridge/runtime";
+import { EventsOn, listenersHang, listening } from "./bridge/runtime";
 import {
   CompleteOnboarding,
   GetAppState,
@@ -43,7 +43,7 @@ import type { AppState, HostCheckResult, InstallGuide, NotificationItem, Runtime
 import { redrawActivity, renderActivity } from "./screens/activity";
 import { renderSecurityView } from "./screens/security";
 import { redrawFleetProxies, renderFleet } from "./screens/fleet";
-import { loadLanguage } from "./app/language";
+import { applyLanguage, readLanguage } from "./app/language";
 import { loadImageUpdates, renderSettings } from "./screens/settings";
 import { wireJoinForm } from "./app/join";
 import { renderCatalog } from "./screens/catalog";
@@ -70,26 +70,46 @@ let dockerGuide: DockerGuide | null = null;
 // wait for it on a calm page, and keep a Try again on the failed page.
 const boot = createBoot({
   root,
-  load: async () => {
+  // Everything it reads stays here until it draws: an older try that ends late, or an
+  // event meanwhile, finds no state, so it can neither draw nor switch the language.
+  load: async (beforePage, stillMine) => {
     wireBackendEvents();
-    await listening();
-    setVersion((await GetDesktopInfo()).version);
-    const note = startNote(await TakeoverStatus());
-    await loadLanguage();
-    await loadAppState();
-    const landOnSetup = await setupResumeStep();
+    await stillMine(listening());
+    const { version } = await stillMine(GetDesktopInfo());
+    const note = startNote(await stillMine(TakeoverStatus()));
+    const language = await stillMine(readLanguage());
+    beforePage(() => applyLanguage(language));
+    const request = ++runtimeCheckStarted;
+    const next = await stillMine(GetAppState());
+    // This try takes every request up to now. A later one sets the note again.
+    setupDuringStart = false;
+    await stillMine(takeSetupRequest().then(() => {
+      // Only a newer try has drawn already. A request that this one took is shown now.
+      if (state && setupAsked) void openAskedSetup();
+    }));
+    const resume = await stillMine(readSetupResume());
     return () => {
+      setVersion(version);
       setStartNote(note);
-      landOnSetup();
+      publishRead("all", request, next);
+      if (resume?.active) setupResume = resume;
+      if (resume?.active || setupAsked) landOnSetup();
+      setupAsked = false;
       render();
-      if (hostReadingPending) {
-        hostReadingPending = false;
-        void refreshRuntimeSnapshot();
-      }
+      if (hostReadingPending) void refreshRuntimeSnapshot();
+      if (eventDuringStart) void onBackendEvent();
+      if (setupDuringStart) void openAskedSetup();
+      hostReadingPending = eventDuringStart = setupDuringStart = false;
     };
   },
+  // A listener that never answers would hold every new try as well.
+  reload: () => {
+    if (!listenersHang()) return false;
+    window.location.reload();
+    return true;
+  },
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  now: () => Date.now(),
+  after: (ms, fn) => void setTimeout(fn, ms),
 });
 
 let backendEventsWired = false;
@@ -103,6 +123,9 @@ let lastFullRead = 0;
 // The read, a full one or one of the summary alone, that the summary shown came from.
 let lastSummaryRead = 0;
 let hostReadingPending = false;
+// What came before the first screen. It runs right after it.
+let eventDuringStart = false;
+let setupDuringStart = false;
 let runtimeCheckStarted = 0;
 let runtimeCheckCompleted = 0;
 
@@ -139,24 +162,44 @@ function wireBackendEvents() {
   EventsOn("app:error", (payload) => showErrorToast(payload));
   EventsOn("app:notice", (payload) => showInfoToast(payload));
   // Windows reopened CashPilot after a restart while this window was open.
-  EventsOn("setup:resume", () => void setupResumeStep().then((landOnSetup) => {
-    landOnSetup();
-    if (dockerGuide) dockerGuide.showResume(setupResume);
-    else render();
-  }));
+  EventsOn("setup:resume", () => {
+    if (state) void openAskedSetup();
+    else setupDuringStart = true;
+  });
 }
 
 // A setup a restart interrupted, or a start with --resume-setup, lands on the
 // Docker checklist, which reads every step again.
-async function setupResumeStep(): Promise<() => void> {
-  const asked = await TakeSetupResume().catch(() => false);
-  const resume = await SetupResume().catch(() => null);
-  return () => {
-    if (resume?.active) setupResume = resume;
-    else if (!asked) return;
-    if (state?.config.firstRunComplete) setActiveView("runtime");
-    else onboardingStep = "runtime";
-  };
+function landOnSetup() {
+  if (state?.config.firstRunComplete) setActiveView("runtime");
+  else onboardingStep = "runtime";
+}
+
+// Rust says only once that it was asked for, so the answer stays here until a page used it.
+let setupAsked = false;
+async function takeSetupRequest() {
+  if (await TakeSetupResume().catch(() => false)) setupAsked = true;
+}
+
+const readSetupResume = () => SetupResume().catch(() => null);
+
+// Rust keeps the request before it sends the event. Without one there is nothing to open,
+// and a redraw would take away what the user types.
+async function openAskedSetup() {
+  // A late answer of an older start has taken it already: Rust has nothing more to say then.
+  if (!setupAsked) await takeSetupRequest();
+  if (!setupAsked) return;
+  setupAsked = false;
+  // The page opens before the next read, so a read that hangs does not hold it up.
+  if (!dockerGuide) {
+    landOnSetup();
+    render();
+    if (state?.config.firstRunComplete) return; // the Runtime page reads the rest itself
+  }
+  const resume = await readSetupResume();
+  if (!resume?.active) return;
+  setupResume = resume;
+  dockerGuide?.showResume(resume);
 }
 
 // Publish every explicit host check to the shared runtime, even when it fails.
@@ -243,7 +286,11 @@ async function loadAppState(scope: "all" | "runtime" = "all", quiet = false) {
   // A full read that started before the newest applied one carries nothing newer:
   // its in-use read, reminders and release notice are older than what is shown.
   if (scope === "all" && request < lastFullRead) return;
+  publishRead(scope, request, next, quiet);
+}
 
+// Makes what GetAppState answered the state of the window, and updates what shows it.
+function publishRead(scope: "all" | "runtime", request: number, next: AppState, quiet = false) {
   const previous = state;
   if (scope === "all") {
     if (request > lastSummaryRead) lastSummaryRead = request;
@@ -299,6 +346,7 @@ function liveRefresh() {
 }
 
 async function queueRead(live: boolean) {
+  if (!state && !live) eventDuringStart = true;
   if (!state || !state.config.firstRunComplete) return;
   if (live && !liveRefreshWanted()) return;
   if (eventRefreshInFlight) {

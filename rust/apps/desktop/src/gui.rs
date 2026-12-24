@@ -5,9 +5,9 @@ use std::sync::{Arc, Mutex};
 
 use cashpilot_desktop_app::{
     AppEvent, AppState, DesktopApp, EmptyCatalogProvider, Engines, EventSink, LanguageState,
-    NoopSchedulerProvider, NoopUpstreamProvider, Notification, OsKeychainEngine, SettingsState,
-    StartupOptions, UnavailableContainerRuntime, UnavailableFirewall, UnavailableLanFence,
-    UnavailablePairingEnroller, UnavailableServiceRegistrar,
+    NoopSchedulerProvider, NoopUpstreamProvider, Notification, OsKeychainEngine, SecretCopier,
+    SettingsState, StartupOptions, UnavailableContainerRuntime, UnavailableFirewall,
+    UnavailableLanFence, UnavailablePairingEnroller, UnavailableServiceRegistrar,
 };
 use cashpilot_desktop_winsetup::{
     CheckRuntimeResult, EngineStatusFn, FirmwareRestart, HostCheckResult, InstallGuide,
@@ -26,7 +26,7 @@ use tauri::{
 use crate::{accounts::Accounts, cli, dashboard, tray};
 
 const TITLE: &str = "CashPilotClub Desktop";
-const WINDOW: &str = "main";
+pub(crate) const WINDOW: &str = "main";
 const INSTANCE_ID: &str = "com.cashpilot.desktop.window";
 
 #[tauri::command]
@@ -175,6 +175,15 @@ struct StartupStateStore(Mutex<StartupUiStatus>);
 struct StartupThreadHandle(Mutex<Option<std::thread::JoinHandle<()>>>);
 
 pub(crate) struct DesktopAppState(pub(crate) Arc<DesktopApp>);
+
+/// The addresses of the setup guides, as `get_runtime_guides` sends them to the screens.
+pub(crate) fn guide_links(app: &AppHandle) -> Vec<String> {
+    let guides = app
+        .try_state::<WinSetupState>()
+        .map(|setup| setup.0.get_runtime_guides());
+    let urls = guides.into_iter().flatten().map(|guide| guide.url);
+    urls.filter(|url| !url.is_empty()).collect()
+}
 
 /// R22-R34 and CARRIED F: the Windows host setup bindings. The service keeps its setup
 /// journal in `<app_dir>/config.json` (`setupJournal`).
@@ -570,7 +579,10 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             open_windows_update,
             restart_to_firmware,
             setup_resume,
-            cancel_setup
+            cancel_setup,
+            crate::system::copy_secret,
+            crate::system::open_my_server,
+            crate::system::open_link
         ])
         .setup(move |app| {
             install_tray(app.handle())?;
@@ -591,6 +603,7 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                 Arc::new(TauriEventSink(app.handle().clone())),
             ));
             app.manage(DesktopAppState(Arc::clone(&desktop_app)));
+            app.manage(crate::system::copier(app.handle(), Arc::clone(&desktop_app)));
             // M6: the setup journal lives in this folder's config.json, never in memory.
             if let Ok((app_dir, chosen_dir)) =
                 cashpilot_desktop_runtime::paths::resolve_app_dir_and_override(
@@ -758,6 +771,12 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
         .build(tauri::generate_context!())?;
 
     app.run(|app_handle, event| {
+        // First, because the shutdown below can take a while: a key in the clipboard goes.
+        if let RunEvent::Exit = event
+            && let Some(copier) = app_handle.try_state::<Arc<SecretCopier>>()
+        {
+            copier.empty_now();
+        }
         if let RunEvent::Exit = event
             && let Some(state) = app_handle.try_state::<DesktopAppState>()
         {
@@ -907,6 +926,9 @@ fn add_note(detail: &mut String, note: &str) {
     }
     detail.push_str(note);
 }
+
+#[cfg(test)]
+mod secrets_test;
 
 #[cfg(test)]
 mod tests {
