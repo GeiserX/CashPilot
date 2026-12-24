@@ -21,8 +21,20 @@ pub async fn collect(
         .get("coin")
         .map(|s| s.trim().to_ascii_uppercase())
         .unwrap_or_default();
-    if address.is_empty() || coin.is_empty() {
-        return Output::error(ErrorKind::Auth);
+    if coin.is_empty() {
+        return Output::with_error(
+            ErrorKind::Auth,
+            "Enter the ticker of the coin unMineable pays you, such as XMR, SHIB or DOGE.",
+        );
+    }
+    if address.is_empty() {
+        return Output::with_error(
+            ErrorKind::Auth,
+            format!(
+                "Enter the {coin} payout address your miner uses on unMineable, \
+                 without the coin, worker name or referral code."
+            ),
+        );
     }
     let base = overrides.resolve("unmineable", DEFAULT_BASE);
     let url = format!("{base}/v4/address/{address}?coin={coin}");

@@ -18,7 +18,10 @@ pub async fn collect(
 ) -> Output {
     let address = kwargs.get("address").map(|s| s.trim()).unwrap_or_default();
     if address.is_empty() {
-        return Output::error(ErrorKind::Auth);
+        return Output::with_error(
+            ErrorKind::Auth,
+            "Enter the ETC payout address your miner uses on 2Miners.",
+        );
     }
     let base = overrides.resolve("2miners-etc", DEFAULT_BASE);
     let url = format!("{base}/api/accounts/{address}");
