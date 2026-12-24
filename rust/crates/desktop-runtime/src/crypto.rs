@@ -350,7 +350,7 @@ pub fn load_native_registry(app_dir: &Path) -> Result<Option<NativeRegistry>, St
 
 #[cfg(unix)]
 #[allow(unsafe_code)]
-pub(crate) fn read_native_state_no_follow(app_dir: &Path) -> std::io::Result<Option<String>> {
+fn read_native_state_no_follow(app_dir: &Path) -> std::io::Result<Option<String>> {
     use std::ffi::CString;
     use std::io::Read;
     use std::os::unix::ffi::OsStrExt;
@@ -403,7 +403,7 @@ pub(crate) fn read_native_state_no_follow(app_dir: &Path) -> std::io::Result<Opt
 }
 
 #[cfg(not(unix))]
-pub(crate) fn read_native_state_no_follow(app_dir: &Path) -> std::io::Result<Option<String>> {
+fn read_native_state_no_follow(app_dir: &Path) -> std::io::Result<Option<String>> {
     let native_dir = app_dir.join("native");
     match fs::symlink_metadata(&native_dir) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),

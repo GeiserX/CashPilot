@@ -21,7 +21,7 @@ use cashpilot_config::{
 };
 use cashpilot_fleet_tls::listener::FleetListener;
 use cashpilot_server_auth::{BearerKeys, SecureCookiePolicy};
-use cashpilot_server_jobs::ServerJobs;
+use cashpilot_server_jobs::{ServerJobs, WorkerCaller, WorkerJsonFuture, WorkerRestartFuture};
 use cashpilot_store_server::ServerStore;
 use hyper::{server::conn::http1, service::service_fn};
 use hyper_util::rt::{TokioIo, TokioTimer};
@@ -29,7 +29,7 @@ use ring::rand::{SecureRandom, SystemRandom};
 use tokio::net::TcpListener;
 use tower::ServiceExt;
 
-use crate::router::{ServerRouterConfig, build_routers_with_setup_token};
+use crate::router::{ServerRouterConfig, build_routers_with_live_state};
 
 pub const DEFAULT_UI_PORT: u16 = 8080;
 /// Timeout for receiving complete HTTP/1.1 request headers on the UI listener.
@@ -351,6 +351,27 @@ impl PreparedServer {
     }
 }
 
+/// Bind `jobs.worker_caller` before the scheduler starts so the initial startup
+/// `WindowedSignals` background run has a live worker caller (`app/main.py:4155`).
+pub fn bind_worker_caller(
+    env: &Env,
+    settings: &ServerSettings,
+    store: Arc<ServerStore>,
+    jobs: &ServerJobs,
+) -> Result<(), String> {
+    let bearer = resolve_bearer_keys(env, &settings.common.fleet_dir)?;
+    if let Some(secret) = bearer.fleet.as_ref()
+        && !secret.expose().is_empty()
+    {
+        let _ = jobs.fleet_key.set(secret.expose().to_owned());
+    }
+    let _ = jobs.worker_caller.set(Arc::new(ServerWorkerCaller {
+        store,
+        fleet_key: bearer.fleet,
+    }));
+    Ok(())
+}
+
 /// Build routers on an already-opened shared `ServerStore`, start the 8443 Fleet TLS 1.3
 /// listener, and bind the UI TCP socket without starting the accept loop yet.
 pub async fn prepare_with_store(
@@ -382,7 +403,9 @@ pub async fn prepare_with_store(
         },
     };
 
-    let routers = build_routers_with_setup_token(
+    let fleet_key_for_jobs = bearer.fleet.clone();
+    let store_for_jobs = store.clone();
+    let routers = build_routers_with_live_state(
         ServerRouterConfig {
             store,
             secret_key,
@@ -403,16 +426,36 @@ pub async fn prepare_with_store(
             fixed_now: None,
         },
         false,
+        Some(jobs.fleet.clone()),
+        Some(jobs.network_stats.clone()),
     )?;
 
     jobs.image_tick
         .set(routers.image_tick)
         .map_err(|_| "image runner already bound".to_owned())?;
+    if let Some(secret) = fleet_key_for_jobs.as_ref()
+        && !secret.expose().is_empty()
+    {
+        let _ = jobs.fleet_key.set(secret.expose().to_owned());
+    }
+    let _ = jobs.worker_caller.set(Arc::new(ServerWorkerCaller {
+        store: store_for_jobs,
+        fleet_key: fleet_key_for_jobs,
+    }));
+    jobs.restore_sweep
+        .set(routers.restore_sweep)
+        .map_err(|_| "restore sweep already bound".to_owned())?;
 
     // Start the 8443 Fleet TLS 1.3 listener beside the UI listener.
     // Never takes down the dashboard if the fleet port fails (app/fleet_tls.py contract).
-    let mut fleet_listener =
-        FleetListener::start(&data_dir, bind_ip, fleet_port, Some(ui_port), routers.fleet).await;
+    let mut fleet_listener = FleetListener::start(
+        &data_dir,
+        bind_ip,
+        fleet_port,
+        Some(ui_port),
+        routers.fleet.layer(axum::Extension(jobs.fleet.clone())),
+    )
+    .await;
 
     let addr = SocketAddr::new(bind_ip, ui_port);
     let tcp = match TcpListener::bind(addr).await {
@@ -426,13 +469,215 @@ pub async fn prepare_with_store(
 
     Ok(PreparedServer {
         tcp,
-        // Publish the actual bind/identity result (including failures) to the Fleet page.
-        ui: routers.ui.layer(axum::Extension(fleet_listener.status())),
+        // Publish the actual bind/identity result (including failures) to the Fleet page,
+        // and share live fleet health state (`windowed_hints`) with `/api/services/deployed`.
+        ui: routers
+            .ui
+            .layer(axum::Extension(fleet_listener.status()))
+            .layer(axum::Extension(jobs.fleet.clone()))
+            .layer(axum::Extension(jobs.updates.clone())),
         fleet_listener,
         local_addr,
         header_read_timeout: HEADER_READ_TIMEOUT,
         drain_timeout: DRAIN_TIMEOUT,
     })
+}
+
+struct ServerWorkerCaller {
+    store: Arc<ServerStore>,
+    fleet_key: Option<Secret>,
+}
+
+impl WorkerCaller for ServerWorkerCaller {
+    fn get_json(
+        &self,
+        worker_id: i64,
+        path: String,
+        query: Vec<(String, String)>,
+        timeout: Duration,
+    ) -> WorkerJsonFuture {
+        let store = self.store.clone();
+        let fleet_key = self.fleet_key.clone();
+        Box::pin(async move {
+            let params = if query.is_empty() {
+                None
+            } else {
+                Some(query.as_slice())
+            };
+            crate::worker_proxy::proxy_to_worker(
+                &store,
+                fleet_key.as_ref(),
+                worker_id,
+                reqwest::Method::GET,
+                &path,
+                params,
+                None,
+                None,
+                "en",
+                timeout,
+            )
+            .await
+            .map_err(|e| format!("worker HTTP {}", e.status.as_u16()))
+        })
+    }
+
+    fn restart_copy(
+        &self,
+        worker_id: i64,
+        slug: String,
+        instance: i64,
+        proxy_id: Option<i64>,
+    ) -> WorkerRestartFuture {
+        let store = self.store.clone();
+        let fleet_key = self.fleet_key.clone();
+        Box::pin(async move {
+            // For a routed copy (instance < PROXIED_COPY_KEY with proxy_id), also take the
+            // routed copy lock so auto-restart serializes with Stop/Start/move/remove.
+            // Proxied copies (instance == PROXIED_COPY_KEY + pid) already hold this exact lock
+            // via `jobs.fleet.copy_lock` in `auto_restart`.
+            let _routed_guard = match proxy_id {
+                Some(pid)
+                    if instance
+                        < cashpilot_server_jobs::jobs::windowed_signals::PROXIED_COPY_KEY =>
+                {
+                    Some(crate::action_routes::routed::copy_lock(pid, worker_id, &slug).await)
+                }
+                _ => None,
+            };
+            let (path, query, timeout) = if let Some(pid) = proxy_id {
+                (
+                    format!("/api/proxied/{slug}/{pid}/restart"),
+                    Vec::new(),
+                    Duration::from_secs(90),
+                )
+            } else {
+                let mut q = Vec::new();
+                if instance > 1 {
+                    q.push(("instance".to_owned(), instance.to_string()));
+                }
+                let timeout =
+                    crate::worker_proxy::command_timeout(&store, &slug, worker_id, "restart");
+                (format!("/api/containers/{slug}/restart"), q, timeout)
+            };
+            let params = if query.is_empty() {
+                None
+            } else {
+                Some(query.as_slice())
+            };
+            crate::worker_proxy::proxy_to_worker(
+                &store,
+                fleet_key.as_ref(),
+                worker_id,
+                reqwest::Method::POST,
+                &path,
+                params,
+                None,
+                None,
+                "en",
+                timeout,
+            )
+            .await
+            .map(|_| ())
+            .map_err(|e| e.status.as_u16())
+        })
+    }
+
+    fn start_proxied_copy(
+        &self,
+        worker_id: i64,
+        slug: String,
+        proxy_id: i64,
+        proxy_definition: serde_json::Value,
+    ) -> cashpilot_server_jobs::WorkerProxiedStartFuture {
+        let store = self.store.clone();
+        let fleet_key = self.fleet_key.clone();
+        Box::pin(async move {
+            use cashpilot_server_jobs::ProxiedStartError;
+            if proxy_definition["kind"].as_str() == Some("wireguard") {
+                let supports_wg = store
+                    .with_connection(|c| -> rusqlite::Result<bool> {
+                        let raw: String = c.query_row(
+                            "SELECT COALESCE(system_info, '{}') FROM workers WHERE id = ?1",
+                            [worker_id],
+                            |r| r.get(0),
+                        )?;
+                        let info = serde_json::from_str::<serde_json::Value>(&raw)
+                            .unwrap_or(serde_json::Value::Null);
+                        Ok(info["features"].as_array().is_some_and(|a| {
+                            a.iter().any(|f| f.as_str() == Some("proxy_wireguard"))
+                        }))
+                    })
+                    .unwrap_or(false);
+                if !supports_wg {
+                    return Err(ProxiedStartError::Other(409));
+                }
+            }
+            let worker_spec = serde_json::json!({
+                "kind": proxy_definition["kind"],
+                "host": proxy_definition["host"].as_str().unwrap_or(""),
+                "port": proxy_definition["port"].as_i64().unwrap_or(0),
+                "username": proxy_definition["username"].as_str().filter(|s| !s.is_empty()),
+                "password": proxy_definition["password"].as_str().filter(|s| !s.is_empty()),
+                "auth_key": proxy_definition["auth_key"].as_str().filter(|s| !s.is_empty()),
+                "exit_node": proxy_definition["exit_node"].as_str().unwrap_or(""),
+                "login_server": proxy_definition["login_server"].as_str().unwrap_or(""),
+                "wg_config": proxy_definition["wg_config"].as_str().filter(|s| !s.is_empty()),
+            });
+            let checked_body = serde_json::json!({
+                "proxy": worker_spec,
+                "expected_container": serde_json::Value::Null,
+                "unless_tripped": true,
+            });
+            let path = format!("/api/proxied/{slug}/{proxy_id}/start");
+            let res = crate::worker_proxy::proxy_to_worker(
+                &store,
+                fleet_key.as_ref(),
+                worker_id,
+                reqwest::Method::POST,
+                &format!("{path}-checked"),
+                None,
+                Some(&checked_body),
+                None,
+                "en",
+                Duration::from_secs(90),
+            )
+            .await;
+            let res = match res {
+                Err(e)
+                    if e.status == axum::http::StatusCode::METHOD_NOT_ALLOWED
+                        || (e.status == axum::http::StatusCode::NOT_FOUND
+                            && e.detail == crate::worker_proxy::worker_failure_text(404)) =>
+                {
+                    let plain_body = serde_json::json!({"proxy": checked_body["proxy"]});
+                    crate::worker_proxy::proxy_to_worker(
+                        &store,
+                        fleet_key.as_ref(),
+                        worker_id,
+                        reqwest::Method::POST,
+                        &path,
+                        None,
+                        Some(&plain_body),
+                        None,
+                        "en",
+                        Duration::from_secs(90),
+                    )
+                    .await
+                }
+                other => other,
+            };
+            match res {
+                Ok(_) => Ok(()),
+                Err(e) if e.status == axum::http::StatusCode::CONFLICT => match e.error_code() {
+                    Some("tunnel_tripped") => Err(ProxiedStartError::TunnelTripped),
+                    Some("deploy_target_changed" | "confirm_proxy_start_targets") => {
+                        Err(ProxiedStartError::NeedsApproval)
+                    }
+                    _ => Err(ProxiedStartError::Other(409)),
+                },
+                Err(e) => Err(ProxiedStartError::Other(e.status.as_u16())),
+            }
+        })
+    }
 }
 
 pub fn default_bind_ip() -> IpAddr {

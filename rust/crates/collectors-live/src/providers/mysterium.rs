@@ -118,17 +118,88 @@ pub fn is_challenge(resp: &HttpResponse) -> bool {
     CHALLENGE_MARKERS.iter().any(|m| lower.contains(m))
 }
 
-/// Port of `app/claim_adapters.py:_retry_after` (delta-seconds, capped at 31 days).
+/// Parse an HTTP-date (`IMF-fixdate`, e.g. `Wed, 21 Oct 2015 07:28:00 GMT`) into Unix seconds.
+fn parse_http_date_unix(raw: &str) -> Option<i64> {
+    // Strip optional weekday prefix ("Wed, ").
+    let rest = raw
+        .split_once(',')
+        .map(|(_, r)| r.trim())
+        .unwrap_or_else(|| raw.trim());
+    let parts: Vec<&str> = rest.split_whitespace().collect();
+    if parts.len() < 4 {
+        return None;
+    }
+    let day: i64 = parts[0].parse().ok()?;
+    let month: i64 = match parts[1].to_ascii_lowercase().as_str() {
+        "jan" => 1,
+        "feb" => 2,
+        "mar" => 3,
+        "apr" => 4,
+        "may" => 5,
+        "jun" => 6,
+        "jul" => 7,
+        "aug" => 8,
+        "sep" => 9,
+        "oct" => 10,
+        "nov" => 11,
+        "dec" => 12,
+        _ => return None,
+    };
+    let year: i64 = parts[2].parse().ok()?;
+    let hms: Vec<&str> = parts[3].split(':').collect();
+    if hms.len() != 3 {
+        return None;
+    }
+    let hour: i64 = hms[0].parse().ok()?;
+    let min: i64 = hms[1].parse().ok()?;
+    let sec: i64 = hms[2].parse().ok()?;
+    if !(1..=31).contains(&day)
+        || !(0..=23).contains(&hour)
+        || !(0..=59).contains(&min)
+        || !(0..=60).contains(&sec)
+    {
+        return None;
+    }
+    // Howard Hinnant's civil-from-days inverse (UTC days since 1970-01-01).
+    let y = year - i64::from(month <= 2);
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let doy = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    Some(days * 86_400 + hour * 3_600 + min * 60 + sec)
+}
+
+/// Port of `app/claim_adapters.py:_retry_after` (delta-seconds or HTTP-date, capped at 31 days).
 pub fn parse_retry_after(resp: &HttpResponse) -> Option<f64> {
+    parse_retry_after_at(
+        resp,
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .map(|d| d.as_secs_f64())
+            .unwrap_or(0.0),
+    )
+}
+
+/// Deterministic `Retry-After` parser taking current Unix timestamp in seconds.
+pub fn parse_retry_after_at(resp: &HttpResponse, now_unix: f64) -> Option<f64> {
     let raw = resp.header("retry-after")?.trim();
     if raw.is_empty() {
         return None;
     }
-    let value = raw.parse::<f64>().ok()?;
-    if !value.is_finite() || value <= 0.0 {
+    if let Ok(value) = raw.parse::<f64>() {
+        if !value.is_finite() || value <= 0.0 {
+            return None;
+        }
+        return Some(value.min(RETRY_AFTER_MAX_SECS));
+    }
+    let target_unix = parse_http_date_unix(raw)? as f64;
+    let delta = target_unix - now_unix;
+    if !delta.is_finite() || delta <= 0.0 {
         return None;
     }
-    Some(value.min(RETRY_AFTER_MAX_SECS))
+    Some(delta.min(RETRY_AFTER_MAX_SECS))
 }
 
 /// Port of `app/claim_adapters.py:classify`.
@@ -435,11 +506,17 @@ async fn authenticate(
         )
         .await
         .map_err(|e| Box::new(e.into_output("Mysterium login failed")))?;
-    if matches!(resp.status, 400 | 401 | 403) {
+    if matches!(resp.status, 401 | 403) {
         return Err(Box::new(Output::error(ErrorKind::Auth)));
     }
-    if matches!(resp.status, 429 | 500..=599) {
+    if (500..=599).contains(&resp.status) {
         return Err(Box::new(Output::error(ErrorKind::Transient)));
+    }
+    if !(200..=299).contains(&resp.status) {
+        return Err(Box::new(Output::unclassified(format!(
+            "HTTP {}",
+            resp.status
+        ))));
     }
     let data = resp.json();
     let access = data
@@ -496,7 +573,7 @@ pub async fn collect(
         .map(String::as_str)
         .unwrap_or_default();
     if email.is_empty() || password.is_empty() {
-        return Output::error(ErrorKind::Auth);
+        return Output::unclassified("MystNodes email/password not configured");
     }
 
     let base = overrides.resolve("mysterium", DEFAULT_BASE);
@@ -671,4 +748,30 @@ fn node_view(node: &Value) -> Option<Value> {
  "earnings_myst":round(total)?,"lifetime_myst":round(number(life,"totalEther")?)?,
  "lifetime_settled_myst":round(number(life,"settledEther")?)?,"lifetime_unsettled_myst":round(number(life,"unsettledEther")?)?}),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_retry_after_reads_http_date_and_caps_at_31_days() {
+        let resp = HttpResponse {
+            method: "GET".to_owned(),
+            path_suffix: "/api/v1/nodes".to_owned(),
+            final_path: "/api/v1/nodes".to_owned(),
+            status: 429,
+            headers: BTreeMap::from([(
+                "retry-after".to_owned(),
+                vec!["Wed, 21 Oct 2015 07:30:00 GMT".to_owned()],
+            )]),
+            body: bytes::Bytes::new(),
+        };
+        assert_eq!(parse_retry_after_at(&resp, 1_445_412_480.0), Some(120.0));
+        assert_eq!(parse_retry_after_at(&resp, 1_445_412_600.0), None);
+        assert_eq!(
+            parse_retry_after_at(&resp, 1_400_000_000.0),
+            Some(RETRY_AFTER_MAX_SECS)
+        );
+    }
 }

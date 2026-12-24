@@ -14,7 +14,6 @@ pub mod fleet_times;
 pub mod helper;
 pub mod hub_metrics;
 pub mod keychain;
-pub mod native_registry;
 pub mod paths;
 pub mod process_probe;
 pub mod service_lock;

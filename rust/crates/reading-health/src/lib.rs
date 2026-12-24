@@ -5,6 +5,7 @@ mod domain;
 mod store;
 
 pub use domain::{HealthCounts, QuietVerdict, Reading, quiet_verdict};
+pub use store::query_flatline_readings;
 
 use std::{
     collections::BTreeMap,

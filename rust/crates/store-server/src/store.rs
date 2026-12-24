@@ -675,6 +675,28 @@ impl ServerStore {
         f(&mut guard)
     }
 
+    /// Check database readability for `/api/health` on a dedicated read-only SQLite connection
+    /// with a short busy timeout so holding the shared connection mutex never stalls health probes.
+    /// Still returns `false` when the database file is missing, unreadable, or corrupt.
+    pub fn health_check_readable(&self, busy_timeout: std::time::Duration) -> bool {
+        if let Some(path) = self.db_path.as_deref() {
+            let Ok(conn) = Connection::open_with_flags(
+                path,
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            ) else {
+                return false;
+            };
+            let _ = conn.busy_timeout(busy_timeout);
+            return conn
+                .query_row("SELECT COUNT(*) FROM config", [], |r| r.get::<_, i64>(0))
+                .is_ok();
+        }
+        self.with_connection(|conn| {
+            conn.query_row("SELECT COUNT(*) FROM config", [], |r| r.get::<_, i64>(0))
+                .is_ok()
+        })
+    }
+
     pub fn fernet(&self) -> &FernetKey {
         &self.fernet
     }
@@ -878,12 +900,36 @@ impl ServerStore {
     }
 
     pub fn config_snapshot(&self) -> Result<ConfigSnapshot, StoreError> {
+        self.with_connection(|db| self.config_snapshot_in(db))
+            .map_err(Into::into)
+    }
+
+    /// Read a consistent `ConfigSnapshot` using an existing connection or transaction.
+    pub fn config_snapshot_in(&self, db: &Connection) -> rusqlite::Result<ConfigSnapshot> {
+        let mut stmt = db.prepare("SELECT key, value FROM config ORDER BY key")?;
+        let rows: Vec<(String, String)> = stmt
+            .query_map([], |row| {
+                Ok((
+                    value_ref_to_string(row.get_ref(0)?),
+                    value_ref_to_string(row.get_ref(1)?),
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut values = BTreeMap::new();
         let mut unreadable_keys = BTreeSet::new();
-        let rows = self.read_config_prefix("", |key| {
-            unreadable_keys.insert(key.to_owned());
-        })?;
+        for (key, val) in rows {
+            let decoded = if is_secret_config_key(&key) {
+                self.decrypt_checked(&val).unwrap_or_else(|| {
+                    unreadable_keys.insert(key.clone());
+                    String::new()
+                })
+            } else {
+                val
+            };
+            values.insert(key, decoded);
+        }
         Ok(ConfigSnapshot {
-            values: rows.into_iter().collect(),
+            values,
             unreadable_keys,
         })
     }

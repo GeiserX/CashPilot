@@ -16,14 +16,11 @@
 //! - Validates `safe_data_dir_for_delete` BEFORE deleting keychain secrets or the folder (Minor 1 & 2).
 //! - Never removes the Secure VM data folder.
 
-use crate::crypto::{
-    NativeRegistry, NativeRegistryEntry, load_native_registry, write_private_atomic,
-};
+use crate::crypto::{NativeRegistryEntry, load_native_registry, write_private_atomic};
 use crate::helper::{HelperManager, RegistrationBinding};
 use crate::keychain::{KeychainBackend, delete_all_keychain_secrets};
-use crate::native_registry::{self, LIST_WAIT};
 use crate::paths::{ERASE_MARKER_FILE, TargetOs, safe_data_dir, safe_data_dir_for_delete};
-use crate::process_probe::{LiveProcessProbe, PidLiveness};
+use crate::process_probe::PidLiveness;
 use crate::service_lock::{LockError, ServiceLock, ServiceLocks, USER_WAIT};
 use crate::takeover::{TAKEOVER_LOCK_FILE, lock_file_still_linked};
 use crate::vm_roles::{MACVM_ROOT_DIR, WINVM_PRODUCT_DATA_DIR};
@@ -122,26 +119,6 @@ pub enum ProcessProbe {
         create_time_ms: Option<i64>,
         reason: String,
     },
-}
-
-impl From<LiveProcessProbe> for ProcessProbe {
-    fn from(probe: LiveProcessProbe) -> Self {
-        match probe {
-            LiveProcessProbe::Alive(id) => Self::Alive(ProcessIdentity {
-                exe_path: id.exe_path,
-                create_time_ms: id.create_time_ms,
-            }),
-            LiveProcessProbe::NotFound => Self::NotFound,
-            LiveProcessProbe::Unreadable {
-                create_time_ms,
-                reason,
-                ..
-            } => Self::Unreadable {
-                create_time_ms,
-                reason,
-            },
-        }
-    }
 }
 
 /// Ownership verdict for a native earner entry in `native/state.json`.
@@ -394,23 +371,11 @@ pub fn check_entry_ownership(
     entry: &NativeRegistryEntry,
     hooks: &dyn UninstallHooks,
 ) -> EntryOwnership {
-    entry_ownership(entry, &|pid| hooks.process_identity(pid), &|pid| {
-        hooks.process_liveness(pid)
-    })
-}
-
-/// The rule of [`check_entry_ownership`]. The app uses it too, before it ends a process
-/// that is not its own child.
-pub fn entry_ownership(
-    entry: &NativeRegistryEntry,
-    identity: &dyn Fn(i32) -> ProcessProbe,
-    liveness: &dyn Fn(i32) -> PidLiveness,
-) -> EntryOwnership {
     if entry.pid <= 0 {
         return EntryOwnership::NotOurs;
     }
     if entry.exe_path.is_empty() && entry.create_time == 0 {
-        return match liveness(entry.pid) {
+        return match hooks.process_liveness(entry.pid) {
             PidLiveness::NotFound => EntryOwnership::NotOurs,
             PidLiveness::Alive => EntryOwnership::Unknown(format!(
                 "legacy entry for pid {} omits exePath and createTime; refusing to signal unverified live process",
@@ -419,7 +384,7 @@ pub fn entry_ownership(
             PidLiveness::Unknown(reason) => EntryOwnership::Unknown(reason),
         };
     }
-    match identity(entry.pid) {
+    match hooks.process_identity(entry.pid) {
         ProcessProbe::Alive(live) => {
             // Only a recorded field that differs proves the PID is someone else's. A
             // matching field with the other one missing cannot prove ownership either.
@@ -562,7 +527,23 @@ impl UninstallHooks for LiveUninstallHooks {
     }
 
     fn process_identity(&self, pid: i32) -> ProcessProbe {
-        crate::process_probe::probe_pid(pid).into()
+        match crate::process_probe::probe_pid(pid) {
+            crate::process_probe::LiveProcessProbe::Alive(id) => {
+                ProcessProbe::Alive(ProcessIdentity {
+                    exe_path: id.exe_path,
+                    create_time_ms: id.create_time_ms,
+                })
+            }
+            crate::process_probe::LiveProcessProbe::NotFound => ProcessProbe::NotFound,
+            crate::process_probe::LiveProcessProbe::Unreadable {
+                create_time_ms,
+                reason,
+                ..
+            } => ProcessProbe::Unreadable {
+                create_time_ms,
+                reason,
+            },
+        }
     }
 
     fn process_alive(&self, pid: i32) -> bool {
@@ -718,8 +699,9 @@ pub struct NativeRemovalSummary {
 /// Stop every native earner listed in `<appDir>/native/state.json` whose PID passes
 /// `entry_is_ours`, remove its firewall rule if any (recording any missing rule in
 /// `notes`), and THEN remove its folder and `state.json`. Each removal holds the
-/// earner's service lock, and `state.json` goes under the locks of all removed earners and
-/// the lock of the list, so no entry is lost that nobody has looked at.
+/// earner's service lock, and `state.json` goes while the locks of all removed earners
+/// are held. That keeps out only a change that takes the same lock, which the app's own
+/// native changes do not do yet.
 pub fn remove_native_earners_with_hooks(
     app_dir: &Path,
     hooks: &dyn UninstallHooks,
@@ -757,15 +739,14 @@ pub fn remove_native_earners_with_hooks(
     let mut handled: BTreeMap<String, NativeRegistryEntry> = BTreeMap::new();
     let mut failed: BTreeMap<String, String> = BTreeMap::new();
     let mut last_round = false;
-    let mut last_look = false;
     let mut all_held: Option<Vec<ServiceLock>> = None;
     // The app may add or start an earner while cleanup waits for another one, and
     // `state.json` goes at the end and would take that entry along. So cleanup repeats
     // until the registry holds only entries it has handled as they are now. The first
     // round after the deadline is the last one, or an earner that keeps changing would
     // keep cleanup going. The check that ends it, and the removal of `state.json`, happen
-    // under the locks of all removed earners, so no change of one of them falls in
-    // between, and under the lock of the list, so no new earner is added in between.
+    // under the locks of all removed earners, so no change that takes the lock of one of
+    // them falls in between.
     loop {
         let reg = match load_native_registry(app_dir) {
             Ok(reg) => reg.unwrap_or_default(),
@@ -780,34 +761,8 @@ pub fn remove_native_earners_with_hooks(
             .filter(|(slug, entry)| handled.get(slug) != Some(entry))
             .collect();
         if changed.is_empty() {
-            if !failed.is_empty() {
+            if all_held.is_some() || !failed.is_empty() {
                 break;
-            }
-            if all_held.is_some() {
-                let nothing_new = |reg: &NativeRegistry| {
-                    let mut entries = reg.entries.iter();
-                    entries.all(|(slug, entry)| handled.get(slug) == Some(entry))
-                };
-                match native_registry::remove_list(&locks, LIST_WAIT, nothing_new) {
-                    Ok(true) => break,
-                    // Someone who holds a service may wait for the list, so let go of
-                    // everything before waiting for that service.
-                    Ok(false) if last_look => {
-                        errors.push(
-                            "native earners were still changing; keeping state.json".to_owned(),
-                        );
-                        break;
-                    }
-                    Ok(false) => {
-                        last_look = Instant::now() >= deadline;
-                        all_held = None;
-                        continue;
-                    }
-                    Err(e) => {
-                        errors.push(format!("{e}; keeping state.json"));
-                        break;
-                    }
-                }
             }
             let slugs: BTreeSet<&String> = removed.iter().collect();
             match slugs
@@ -859,6 +814,14 @@ pub fn remove_native_earners_with_hooks(
     errors.extend(failed.into_values());
 
     if errors.is_empty() {
+        let state_path = native_dir.join("state.json");
+        match fs::remove_file(&state_path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(format!("failed to remove native/state.json: {e}"));
+            }
+        }
         Ok(NativeRemovalSummary { removed, notes })
     } else {
         Err(errors.join("; "))

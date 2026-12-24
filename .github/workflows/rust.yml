@@ -100,11 +100,14 @@ jobs:
         if: runner.os == 'Linux'
         run: mkdir "$RUNNER_TEMP/http-results"
 
+      # cargo fmt puts every file name on one command line, and Windows cuts that at
+      # 32,767 characters. The other two systems check the same files.
       - name: Check formatting
+        if: runner.os != 'Windows'
         run: cargo fmt --all --check
 
       - name: Run workspace tests including contract fixtures
-        run: cargo test --workspace --all-targets --locked
+        run: cargo test --workspace --all-targets --locked --no-fail-fast
 
       - name: Check the Desktop foreground helper without a window
         run: |
@@ -672,9 +675,13 @@ jobs:
             fi
             if [ "$role" = worker ]; then
               install -m 0755 packaging/docker/compat-python.sh "$stage/$role/"
+              gcc -static -Os -s -Wall -Werror -o "$stage/$role/cashpilot-env" ../app/shim/cashpilot-env.c
             fi
             install -m 0755 "target/release/cashpilot-$role" "$stage/$role/"
-            docker build --pull=false --network=none --load -t "cashpilot-rust-$role:disposable" "$stage/$role"
+            # The worker image installs its firewall tools, so only that build gets a network.
+            network=none
+            if [ "$role" = worker ]; then network=default; fi
+            docker build --pull=false --network="$network" --load -t "cashpilot-rust-$role:disposable" "$stage/$role"
           done
           mkdir "$stage/socket-proxy"
           install -m 0644 packaging/docker/Dockerfile.socket-proxy "$stage/socket-proxy/Dockerfile"

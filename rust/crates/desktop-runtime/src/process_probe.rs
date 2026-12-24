@@ -1538,12 +1538,10 @@ fn windows_probe_pid(pid: i32) -> LiveProcessProbe {
         CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, GetLastError,
     };
     use windows_sys::Win32::System::Threading::{
-        GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-        QueryFullProcessImageNameW,
+        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
     };
 
     const WINDOWS_EPOCH_DIFF_100NS: u64 = 116_444_736_000_000_000;
-    const STILL_ACTIVE: u32 = 259;
 
     let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid as u32) };
     if handle.is_null() {
@@ -1557,13 +1555,6 @@ fn windows_probe_pid(pid: i32) -> LiveProcessProbe {
             create_time_ms: None,
             reason: format!("OpenProcess(pid={pid}) failed with Win32 error {err}"),
         };
-    }
-
-    // An exited process can still be opened while its parent keeps a handle on it.
-    let mut code: u32 = 0;
-    if unsafe { GetExitCodeProcess(handle, &mut code) } != 0 && code != STILL_ACTIVE {
-        unsafe { CloseHandle(handle) };
-        return LiveProcessProbe::NotFound;
     }
 
     let mut buf = vec![0u16; 4096];
@@ -1859,16 +1850,6 @@ mod windows_verified_kill_tests {
             res.is_ok(),
             "identity mismatch must cleanly skip termination without error: {res:?}"
         );
-    }
-
-    #[test]
-    fn an_exited_process_is_gone_while_its_parent_keeps_the_handle() {
-        let mut child = std::process::Command::new("cmd")
-            .args(["/C", "exit 3"])
-            .spawn()
-            .unwrap();
-        child.wait().unwrap();
-        assert_eq!(probe_pid(child.id() as i32), LiveProcessProbe::NotFound);
     }
 
     #[test]

@@ -3,7 +3,17 @@
 //! plus shared spec-driven pre-upgrade backup, `.migrate.lock`, and `restore_backup`
 //! used by server, worker, and Desktop.
 
+pub mod archive;
 pub mod pre_upgrade;
+pub mod private_fs;
+
+pub use private_fs::{ArchivePermissionsError, create_private_dir, create_private_file};
+
+pub use archive::{
+    Entry as ArchiveEntry, Header as ArchiveHeader, MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES,
+    MAX_STATE_BYTES, ManifestEntry, ROOT as MANIFEST_ROOT, manifest_differences, read_entries,
+    relative_archive, split_archives, tree_manifest,
+};
 
 pub use pre_upgrade::{
     BACKUP_MANIFEST_VERSION, BackupManifest, BackupOutcome, BackupRole, BackupScope, BackupSpec,

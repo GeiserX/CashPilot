@@ -29,8 +29,8 @@ pub struct Member {
     pub kind: Kind,
     pub size: u64,
     pub mode: u32,
-    pub uid: u64,
-    pub gid: u64,
+    pub uid: i64,
+    pub gid: i64,
     pub mtime: f64,
     /// The member's own PAX records (`TarInfo.pax_headers`).
     pub pax: BTreeMap<String, String>,
@@ -53,23 +53,43 @@ pub struct TarError(pub String);
 /// blocks, as `tarfile.open(..., ignore_zeros=True)` does.
 pub fn members(archive: &[u8], ignore_zeros: bool) -> Result<Vec<Member>, TarError> {
     let mut out = Vec::new();
+    each_member(
+        archive,
+        ignore_zeros,
+        |member| {
+            out.push(member);
+            Ok(())
+        },
+        |err| err,
+    )?;
+    Ok(out)
+}
+
+/// Stream each member of `archive` as its header is parsed, so callers can enforce
+/// size or safety caps before the end of the archive is reached.
+pub fn each_member<E>(
+    archive: &[u8],
+    ignore_zeros: bool,
+    mut on_member: impl FnMut(Member) -> Result<(), E>,
+    on_tar_err: impl FnOnce(TarError) -> E,
+) -> Result<(), E> {
     let mut offset = 0usize;
     let mut global = false;
     let mut pending: Option<Pending> = None;
     loop {
         let Some(block) = archive.get(offset..offset + BLOCK) else {
             if offset == 0 && archive.is_empty() {
-                return Err(TarError("empty file".into()));
+                return Err(on_tar_err(TarError("empty file".into())));
             }
             if offset < archive.len() && offset == 0 {
-                return Err(TarError("truncated header".into()));
+                return Err(on_tar_err(TarError("truncated header".into())));
             }
             if pending.is_some() {
-                return Err(TarError("unexpected end of data".into()));
+                return Err(on_tar_err(TarError("unexpected end of data".into())));
             }
             // `TarFile.next`: the last member's padded data must end inside the archive.
             if offset > archive.len() {
-                return Err(TarError("unexpected end of data".into()));
+                return Err(on_tar_err(TarError("unexpected end of data".into())));
             }
             break;
         };
@@ -79,7 +99,7 @@ pub fn members(archive: &[u8], ignore_zeros: bool) -> Result<Vec<Member>, TarErr
                 continue;
             }
             if offset == 0 {
-                return Err(TarError("empty file".into()));
+                return Err(on_tar_err(TarError("empty file".into())));
             }
             break;
         }
@@ -87,14 +107,14 @@ pub fn members(archive: &[u8], ignore_zeros: bool) -> Result<Vec<Member>, TarErr
             Ok(h) => h,
             Err(why) => {
                 if pending.is_some() {
-                    return Err(TarError(why));
+                    return Err(on_tar_err(TarError(why)));
                 }
                 if ignore_zeros {
                     offset += BLOCK;
                     continue;
                 }
                 if offset == 0 {
-                    return Err(TarError(why));
+                    return Err(on_tar_err(TarError(why)));
                 }
                 break;
             }
@@ -104,15 +124,21 @@ pub fn members(archive: &[u8], ignore_zeros: bool) -> Result<Vec<Member>, TarErr
         let data_end = data_start.saturating_add(header.size as usize);
         match header.typeflag {
             b'x' | b'g' | b'L' | b'K' => {
-                let data = archive
-                    .get(data_start..data_end)
-                    .ok_or_else(|| TarError("unexpected end of data".into()))?;
+                let data = match archive.get(data_start..data_end) {
+                    Some(d) => d,
+                    None => return Err(on_tar_err(TarError("unexpected end of data".into()))),
+                };
                 let (pax, long_name, long_link) =
                     pending.get_or_insert_with(|| (BTreeMap::new(), None, None));
                 match header.typeflag {
-                    b'x' => pax.extend(parse_pax(data)?),
+                    b'x' => match parse_pax(data) {
+                        Ok(p) => pax.extend(p),
+                        Err(e) => return Err(on_tar_err(e)),
+                    },
                     b'g' => {
-                        parse_pax(data)?;
+                        if let Err(e) = parse_pax(data) {
+                            return Err(on_tar_err(e));
+                        }
                         global = true;
                     }
                     b'L' => *long_name = Some(nul_terminated(data)),
@@ -134,7 +160,9 @@ pub fn members(archive: &[u8], ignore_zeros: bool) -> Result<Vec<Member>, TarErr
         if let Some(link) = long_link {
             member.linkname = link;
         }
-        apply_pax(&mut member, &pax)?;
+        if let Err(e) = apply_pax(&mut member, &pax) {
+            return Err(on_tar_err(e));
+        }
         member.pax = pax;
         if member.kind == Kind::Dir {
             let trimmed = member.name.trim_end_matches('/');
@@ -150,10 +178,10 @@ pub fn members(archive: &[u8], ignore_zeros: bool) -> Result<Vec<Member>, TarErr
         };
         let body_padded = body.div_ceil(BLOCK) * BLOCK;
         member.offset = data_start;
-        out.push(member);
+        on_member(member)?;
         offset = data_start.saturating_add(body_padded);
     }
-    Ok(out)
+    Ok(())
 }
 
 /// The data of a regular file member (`TarFile.extractfile(member).read()`).
@@ -169,8 +197,8 @@ struct Header {
     typeflag: u8,
     size: u64,
     mode: u32,
-    uid: u64,
-    gid: u64,
+    uid: i64,
+    gid: i64,
     mtime: f64,
 }
 
@@ -284,8 +312,10 @@ fn parse_header(block: &[u8]) -> Result<Header, String> {
         typeflag,
         size: number(&block[124..136])?,
         mode: number(&block[100..108])? as u32,
-        uid: number(&block[108..116])?,
-        gid: number(&block[116..124])?,
+        uid: i64::try_from(signed_number(&block[108..116])?)
+            .map_err(|_| "invalid header".to_owned())?,
+        gid: i64::try_from(signed_number(&block[116..124])?)
+            .map_err(|_| "invalid header".to_owned())?,
         mtime: signed_number(&block[136..148])? as f64,
     })
 }
@@ -337,6 +367,54 @@ fn apply_pax(member: &mut Member, pax: &BTreeMap<String, String>) -> Result<(), 
         member.kind = Kind::Sparse;
     }
     Ok(())
+}
+
+/// One regular file entry to pack into a ustar archive for Docker `put_archive`.
+pub struct FileEntry<'a> {
+    pub name: &'a str,
+    pub data: &'a [u8],
+    pub mode: u32,
+    pub uid: u64,
+    pub gid: u64,
+    pub mtime: u64,
+}
+
+/// Build a POSIX ustar archive containing `entries`, matching Python's `tarfile.open(..., "w")`.
+pub fn write_files(entries: &[FileEntry<'_>]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for entry in entries {
+        let mut block = [0u8; BLOCK];
+        let name_bytes = entry.name.as_bytes();
+        let copy_len = name_bytes.len().min(100);
+        block[..copy_len].copy_from_slice(&name_bytes[..copy_len]);
+        let octal = |field: &mut [u8], value: u64| {
+            let width = field.len() - 1;
+            let text = format!("{value:0width$o}");
+            let bytes = text.as_bytes();
+            let start = bytes.len().saturating_sub(width);
+            field[..width].copy_from_slice(&bytes[start..]);
+            field[width] = 0;
+        };
+        octal(&mut block[100..108], u64::from(entry.mode));
+        octal(&mut block[108..116], entry.uid);
+        octal(&mut block[116..124], entry.gid);
+        octal(&mut block[124..136], entry.data.len() as u64);
+        octal(&mut block[136..148], entry.mtime);
+        block[148..156].copy_from_slice(b"        ");
+        block[156] = b'0';
+        block[257..263].copy_from_slice(b"ustar\0");
+        block[263..265].copy_from_slice(b"00");
+        let sum: u32 = block.iter().map(|b| u32::from(*b)).sum();
+        let text = format!("{sum:06o}\0 ");
+        block[148..156].copy_from_slice(text.as_bytes());
+        out.extend_from_slice(&block);
+        if !entry.data.is_empty() {
+            out.extend_from_slice(entry.data);
+            out.resize(out.len().div_ceil(BLOCK) * BLOCK, 0);
+        }
+    }
+    out.extend_from_slice(&[0u8; BLOCK * 2]);
+    out
 }
 
 /// A plain ustar archive for tests.

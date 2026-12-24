@@ -1,0 +1,2567 @@
+[
+  {
+    "no_proxy": "internal",
+    "url": "http://internal/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "internal",
+    "url": "http://x.internal/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "internal",
+    "url": "http://localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "internal",
+    "url": "http://localhost:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "internal",
+    "url": "http://a.localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "internal",
+    "url": "http://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "internal",
+    "url": "https://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "internal",
+    "url": "https://example.com:443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "internal",
+    "url": "https://example.com:8443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "internal",
+    "url": "http://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "internal",
+    "url": "https://sub.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "internal",
+    "url": "https://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "internal",
+    "url": "https://a.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "internal",
+    "url": "http://192.168.1.5/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "internal",
+    "url": "http://192.168.1.5:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "internal",
+    "url": "http://10.1.2.3/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "internal",
+    "url": "http://[::1]/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "internal",
+    "url": "http://[::1]:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "internal",
+    "url": "http://[fe80::1]:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "localhost",
+    "url": "http://internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "localhost",
+    "url": "http://x.internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "localhost",
+    "url": "http://localhost/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "localhost",
+    "url": "http://localhost:80/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "localhost",
+    "url": "http://a.localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "localhost",
+    "url": "http://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "localhost",
+    "url": "https://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "localhost",
+    "url": "https://example.com:443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "localhost",
+    "url": "https://example.com:8443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "localhost",
+    "url": "http://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "localhost",
+    "url": "https://sub.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "localhost",
+    "url": "https://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "localhost",
+    "url": "https://a.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "localhost",
+    "url": "http://192.168.1.5/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "localhost",
+    "url": "http://192.168.1.5:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "localhost",
+    "url": "http://10.1.2.3/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "localhost",
+    "url": "http://[::1]/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "localhost",
+    "url": "http://[::1]:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "localhost",
+    "url": "http://[fe80::1]:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "LOCALHOST",
+    "url": "http://internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "LOCALHOST",
+    "url": "http://x.internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "LOCALHOST",
+    "url": "http://localhost/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "LOCALHOST",
+    "url": "http://localhost:80/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "LOCALHOST",
+    "url": "http://a.localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "LOCALHOST",
+    "url": "http://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "LOCALHOST",
+    "url": "https://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "LOCALHOST",
+    "url": "https://example.com:443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "LOCALHOST",
+    "url": "https://example.com:8443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "LOCALHOST",
+    "url": "http://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "LOCALHOST",
+    "url": "https://sub.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "LOCALHOST",
+    "url": "https://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "LOCALHOST",
+    "url": "https://a.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "LOCALHOST",
+    "url": "http://192.168.1.5/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "LOCALHOST",
+    "url": "http://192.168.1.5:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "LOCALHOST",
+    "url": "http://10.1.2.3/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "LOCALHOST",
+    "url": "http://[::1]/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "LOCALHOST",
+    "url": "http://[::1]:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "LOCALHOST",
+    "url": "http://[fe80::1]:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com",
+    "url": "http://internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com",
+    "url": "http://x.internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com",
+    "url": "http://localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com",
+    "url": "http://localhost:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com",
+    "url": "http://a.localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com",
+    "url": "http://example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "example.com",
+    "url": "https://example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "example.com",
+    "url": "https://example.com:443/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "example.com",
+    "url": "https://example.com:8443/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "example.com",
+    "url": "http://a.example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "example.com",
+    "url": "https://sub.example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "example.com",
+    "url": "https://a.example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "example.com",
+    "url": "https://a.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com",
+    "url": "http://192.168.1.5/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com",
+    "url": "http://192.168.1.5:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com",
+    "url": "http://10.1.2.3/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com",
+    "url": "http://[::1]/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com",
+    "url": "http://[::1]:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com",
+    "url": "http://[fe80::1]:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "EXAMPLE.COM",
+    "url": "http://internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "EXAMPLE.COM",
+    "url": "http://x.internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "EXAMPLE.COM",
+    "url": "http://localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "EXAMPLE.COM",
+    "url": "http://localhost:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "EXAMPLE.COM",
+    "url": "http://a.localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "EXAMPLE.COM",
+    "url": "http://example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "EXAMPLE.COM",
+    "url": "https://example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "EXAMPLE.COM",
+    "url": "https://example.com:443/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "EXAMPLE.COM",
+    "url": "https://example.com:8443/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "EXAMPLE.COM",
+    "url": "http://a.example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "EXAMPLE.COM",
+    "url": "https://sub.example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "EXAMPLE.COM",
+    "url": "https://a.example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "EXAMPLE.COM",
+    "url": "https://a.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "EXAMPLE.COM",
+    "url": "http://192.168.1.5/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "EXAMPLE.COM",
+    "url": "http://192.168.1.5:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "EXAMPLE.COM",
+    "url": "http://10.1.2.3/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "EXAMPLE.COM",
+    "url": "http://[::1]/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "EXAMPLE.COM",
+    "url": "http://[::1]:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "EXAMPLE.COM",
+    "url": "http://[fe80::1]:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": ".example.com",
+    "url": "http://internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": ".example.com",
+    "url": "http://x.internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": ".example.com",
+    "url": "http://localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": ".example.com",
+    "url": "http://localhost:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": ".example.com",
+    "url": "http://a.localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": ".example.com",
+    "url": "http://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": ".example.com",
+    "url": "https://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": ".example.com",
+    "url": "https://example.com:443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": ".example.com",
+    "url": "https://example.com:8443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": ".example.com",
+    "url": "http://a.example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": ".example.com",
+    "url": "https://sub.example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": ".example.com",
+    "url": "https://a.example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": ".example.com",
+    "url": "https://a.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": ".example.com",
+    "url": "http://192.168.1.5/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": ".example.com",
+    "url": "http://192.168.1.5:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": ".example.com",
+    "url": "http://10.1.2.3/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": ".example.com",
+    "url": "http://[::1]/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": ".example.com",
+    "url": "http://[::1]:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": ".example.com",
+    "url": "http://[fe80::1]:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "*.example.com",
+    "url": "http://internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "*.example.com",
+    "url": "http://x.internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "*.example.com",
+    "url": "http://localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "*.example.com",
+    "url": "http://localhost:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "*.example.com",
+    "url": "http://a.localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "*.example.com",
+    "url": "http://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "*.example.com",
+    "url": "https://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "*.example.com",
+    "url": "https://example.com:443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "*.example.com",
+    "url": "https://example.com:8443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "*.example.com",
+    "url": "http://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "*.example.com",
+    "url": "https://sub.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "*.example.com",
+    "url": "https://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "*.example.com",
+    "url": "https://a.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "*.example.com",
+    "url": "http://192.168.1.5/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "*.example.com",
+    "url": "http://192.168.1.5:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "*.example.com",
+    "url": "http://10.1.2.3/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "*.example.com",
+    "url": "http://[::1]/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "*.example.com",
+    "url": "http://[::1]:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "*.example.com",
+    "url": "http://[fe80::1]:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com",
+    "url": "http://internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com",
+    "url": "http://x.internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com",
+    "url": "http://localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com",
+    "url": "http://localhost:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com",
+    "url": "http://a.localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com",
+    "url": "http://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com",
+    "url": "https://example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "https://example.com",
+    "url": "https://example.com:443/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "https://example.com",
+    "url": "https://example.com:8443/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "https://example.com",
+    "url": "http://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com",
+    "url": "https://sub.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com",
+    "url": "https://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com",
+    "url": "https://a.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com",
+    "url": "http://192.168.1.5/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com",
+    "url": "http://192.168.1.5:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com",
+    "url": "http://10.1.2.3/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com",
+    "url": "http://[::1]/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com",
+    "url": "http://[::1]:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com",
+    "url": "http://[fe80::1]:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://*.example.com",
+    "url": "http://internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://*.example.com",
+    "url": "http://x.internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://*.example.com",
+    "url": "http://localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://*.example.com",
+    "url": "http://localhost:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://*.example.com",
+    "url": "http://a.localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://*.example.com",
+    "url": "http://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://*.example.com",
+    "url": "https://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://*.example.com",
+    "url": "https://example.com:443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://*.example.com",
+    "url": "https://example.com:8443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://*.example.com",
+    "url": "http://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://*.example.com",
+    "url": "https://sub.example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "https://*.example.com",
+    "url": "https://a.example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "https://*.example.com",
+    "url": "https://a.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://*.example.com",
+    "url": "http://192.168.1.5/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://*.example.com",
+    "url": "http://192.168.1.5:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://*.example.com",
+    "url": "http://10.1.2.3/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://*.example.com",
+    "url": "http://[::1]/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://*.example.com",
+    "url": "http://[::1]:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://*.example.com",
+    "url": "http://[fe80::1]:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "all://example.com",
+    "url": "http://internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "all://example.com",
+    "url": "http://x.internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "all://example.com",
+    "url": "http://localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "all://example.com",
+    "url": "http://localhost:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "all://example.com",
+    "url": "http://a.localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "all://example.com",
+    "url": "http://example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "all://example.com",
+    "url": "https://example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "all://example.com",
+    "url": "https://example.com:443/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "all://example.com",
+    "url": "https://example.com:8443/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "all://example.com",
+    "url": "http://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "all://example.com",
+    "url": "https://sub.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "all://example.com",
+    "url": "https://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "all://example.com",
+    "url": "https://a.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "all://example.com",
+    "url": "http://192.168.1.5/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "all://example.com",
+    "url": "http://192.168.1.5:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "all://example.com",
+    "url": "http://10.1.2.3/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "all://example.com",
+    "url": "http://[::1]/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "all://example.com",
+    "url": "http://[::1]:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "all://example.com",
+    "url": "http://[fe80::1]:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://",
+    "url": "http://internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://",
+    "url": "http://x.internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://",
+    "url": "http://localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://",
+    "url": "http://localhost:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://",
+    "url": "http://a.localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://",
+    "url": "http://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://",
+    "url": "https://example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "https://",
+    "url": "https://example.com:443/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "https://",
+    "url": "https://example.com:8443/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "https://",
+    "url": "http://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://",
+    "url": "https://sub.example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "https://",
+    "url": "https://a.example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "https://",
+    "url": "https://a.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "https://",
+    "url": "http://192.168.1.5/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://",
+    "url": "http://192.168.1.5:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://",
+    "url": "http://10.1.2.3/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://",
+    "url": "http://[::1]/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://",
+    "url": "http://[::1]:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://",
+    "url": "http://[fe80::1]:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "http://",
+    "url": "http://internal/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "http://",
+    "url": "http://x.internal/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "http://",
+    "url": "http://localhost/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "http://",
+    "url": "http://localhost:80/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "http://",
+    "url": "http://a.localhost/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "http://",
+    "url": "http://example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "http://",
+    "url": "https://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "http://",
+    "url": "https://example.com:443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "http://",
+    "url": "https://example.com:8443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "http://",
+    "url": "http://a.example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "http://",
+    "url": "https://sub.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "http://",
+    "url": "https://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "http://",
+    "url": "https://a.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "http://",
+    "url": "http://192.168.1.5/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "http://",
+    "url": "http://192.168.1.5:8080/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "http://",
+    "url": "http://10.1.2.3/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "http://",
+    "url": "http://[::1]/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "http://",
+    "url": "http://[::1]:80/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "http://",
+    "url": "http://[fe80::1]:8080/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "all://",
+    "url": "http://internal/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "all://",
+    "url": "http://x.internal/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "all://",
+    "url": "http://localhost/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "all://",
+    "url": "http://localhost:80/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "all://",
+    "url": "http://a.localhost/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "all://",
+    "url": "http://example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "all://",
+    "url": "https://example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "all://",
+    "url": "https://example.com:443/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "all://",
+    "url": "https://example.com:8443/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "all://",
+    "url": "http://a.example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "all://",
+    "url": "https://sub.example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "all://",
+    "url": "https://a.example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "all://",
+    "url": "https://a.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "all://",
+    "url": "http://192.168.1.5/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "all://",
+    "url": "http://192.168.1.5:8080/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "all://",
+    "url": "http://10.1.2.3/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "all://",
+    "url": "http://[::1]/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "all://",
+    "url": "http://[::1]:80/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "all://",
+    "url": "http://[fe80::1]:8080/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "example.com:443",
+    "url": "http://internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:443",
+    "url": "http://x.internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:443",
+    "url": "http://localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:443",
+    "url": "http://localhost:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:443",
+    "url": "http://a.localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:443",
+    "url": "http://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:443",
+    "url": "https://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:443",
+    "url": "https://example.com:443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:443",
+    "url": "https://example.com:8443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:443",
+    "url": "http://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:443",
+    "url": "https://sub.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:443",
+    "url": "https://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:443",
+    "url": "https://a.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:443",
+    "url": "http://192.168.1.5/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:443",
+    "url": "http://192.168.1.5:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:443",
+    "url": "http://10.1.2.3/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:443",
+    "url": "http://[::1]/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:443",
+    "url": "http://[::1]:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:443",
+    "url": "http://[fe80::1]:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:8443",
+    "url": "http://internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:8443",
+    "url": "http://x.internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:8443",
+    "url": "http://localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:8443",
+    "url": "http://localhost:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:8443",
+    "url": "http://a.localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:8443",
+    "url": "http://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:8443",
+    "url": "https://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:8443",
+    "url": "https://example.com:443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:8443",
+    "url": "https://example.com:8443/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "example.com:8443",
+    "url": "http://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:8443",
+    "url": "https://sub.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:8443",
+    "url": "https://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:8443",
+    "url": "https://a.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:8443",
+    "url": "http://192.168.1.5/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:8443",
+    "url": "http://192.168.1.5:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:8443",
+    "url": "http://10.1.2.3/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:8443",
+    "url": "http://[::1]/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:8443",
+    "url": "http://[::1]:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com:8443",
+    "url": "http://[fe80::1]:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com:8443",
+    "url": "http://internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com:8443",
+    "url": "http://x.internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com:8443",
+    "url": "http://localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com:8443",
+    "url": "http://localhost:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com:8443",
+    "url": "http://a.localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com:8443",
+    "url": "http://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com:8443",
+    "url": "https://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com:8443",
+    "url": "https://example.com:443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com:8443",
+    "url": "https://example.com:8443/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "https://example.com:8443",
+    "url": "http://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com:8443",
+    "url": "https://sub.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com:8443",
+    "url": "https://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com:8443",
+    "url": "https://a.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com:8443",
+    "url": "http://192.168.1.5/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com:8443",
+    "url": "http://192.168.1.5:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com:8443",
+    "url": "http://10.1.2.3/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com:8443",
+    "url": "http://[::1]/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com:8443",
+    "url": "http://[::1]:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "https://example.com:8443",
+    "url": "http://[fe80::1]:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5",
+    "url": "http://internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5",
+    "url": "http://x.internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5",
+    "url": "http://localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5",
+    "url": "http://localhost:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5",
+    "url": "http://a.localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5",
+    "url": "http://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5",
+    "url": "https://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5",
+    "url": "https://example.com:443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5",
+    "url": "https://example.com:8443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5",
+    "url": "http://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5",
+    "url": "https://sub.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5",
+    "url": "https://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5",
+    "url": "https://a.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5",
+    "url": "http://192.168.1.5/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "192.168.1.5",
+    "url": "http://192.168.1.5:8080/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "192.168.1.5",
+    "url": "http://10.1.2.3/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5",
+    "url": "http://[::1]/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5",
+    "url": "http://[::1]:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5",
+    "url": "http://[fe80::1]:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5:8080",
+    "url": "http://internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5:8080",
+    "url": "http://x.internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5:8080",
+    "url": "http://localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5:8080",
+    "url": "http://localhost:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5:8080",
+    "url": "http://a.localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5:8080",
+    "url": "http://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5:8080",
+    "url": "https://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5:8080",
+    "url": "https://example.com:443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5:8080",
+    "url": "https://example.com:8443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5:8080",
+    "url": "http://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5:8080",
+    "url": "https://sub.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5:8080",
+    "url": "https://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5:8080",
+    "url": "https://a.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5:8080",
+    "url": "http://192.168.1.5/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5:8080",
+    "url": "http://192.168.1.5:8080/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "192.168.1.5:8080",
+    "url": "http://10.1.2.3/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5:8080",
+    "url": "http://[::1]/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5:8080",
+    "url": "http://[::1]:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "192.168.1.5:8080",
+    "url": "http://[fe80::1]:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "10.0.0.0/8",
+    "url": "http://internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "10.0.0.0/8",
+    "url": "http://x.internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "10.0.0.0/8",
+    "url": "http://localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "10.0.0.0/8",
+    "url": "http://localhost:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "10.0.0.0/8",
+    "url": "http://a.localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "10.0.0.0/8",
+    "url": "http://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "10.0.0.0/8",
+    "url": "https://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "10.0.0.0/8",
+    "url": "https://example.com:443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "10.0.0.0/8",
+    "url": "https://example.com:8443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "10.0.0.0/8",
+    "url": "http://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "10.0.0.0/8",
+    "url": "https://sub.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "10.0.0.0/8",
+    "url": "https://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "10.0.0.0/8",
+    "url": "https://a.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "10.0.0.0/8",
+    "url": "http://192.168.1.5/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "10.0.0.0/8",
+    "url": "http://192.168.1.5:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "10.0.0.0/8",
+    "url": "http://10.1.2.3/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "10.0.0.0/8",
+    "url": "http://[::1]/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "10.0.0.0/8",
+    "url": "http://[::1]:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "10.0.0.0/8",
+    "url": "http://[fe80::1]:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com/x",
+    "url": "http://internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com/x",
+    "url": "http://x.internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com/x",
+    "url": "http://localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com/x",
+    "url": "http://localhost:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com/x",
+    "url": "http://a.localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com/x",
+    "url": "http://example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "example.com/x",
+    "url": "https://example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "example.com/x",
+    "url": "https://example.com:443/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "example.com/x",
+    "url": "https://example.com:8443/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "example.com/x",
+    "url": "http://a.example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "example.com/x",
+    "url": "https://sub.example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "example.com/x",
+    "url": "https://a.example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "example.com/x",
+    "url": "https://a.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com/x",
+    "url": "http://192.168.1.5/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com/x",
+    "url": "http://192.168.1.5:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com/x",
+    "url": "http://10.1.2.3/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com/x",
+    "url": "http://[::1]/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com/x",
+    "url": "http://[::1]:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "example.com/x",
+    "url": "http://[fe80::1]:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "::1",
+    "url": "http://internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "::1",
+    "url": "http://x.internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "::1",
+    "url": "http://localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "::1",
+    "url": "http://localhost:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "::1",
+    "url": "http://a.localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "::1",
+    "url": "http://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "::1",
+    "url": "https://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "::1",
+    "url": "https://example.com:443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "::1",
+    "url": "https://example.com:8443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "::1",
+    "url": "http://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "::1",
+    "url": "https://sub.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "::1",
+    "url": "https://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "::1",
+    "url": "https://a.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "::1",
+    "url": "http://192.168.1.5/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "::1",
+    "url": "http://192.168.1.5:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "::1",
+    "url": "http://10.1.2.3/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "::1",
+    "url": "http://[::1]/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "::1",
+    "url": "http://[::1]:80/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "::1",
+    "url": "http://[fe80::1]:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "fe80::1",
+    "url": "http://internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "fe80::1",
+    "url": "http://x.internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "fe80::1",
+    "url": "http://localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "fe80::1",
+    "url": "http://localhost:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "fe80::1",
+    "url": "http://a.localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "fe80::1",
+    "url": "http://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "fe80::1",
+    "url": "https://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "fe80::1",
+    "url": "https://example.com:443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "fe80::1",
+    "url": "https://example.com:8443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "fe80::1",
+    "url": "http://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "fe80::1",
+    "url": "https://sub.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "fe80::1",
+    "url": "https://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "fe80::1",
+    "url": "https://a.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "fe80::1",
+    "url": "http://192.168.1.5/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "fe80::1",
+    "url": "http://192.168.1.5:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "fe80::1",
+    "url": "http://10.1.2.3/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "fe80::1",
+    "url": "http://[::1]/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "fe80::1",
+    "url": "http://[::1]:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "fe80::1",
+    "url": "http://[fe80::1]:8080/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "[::1]",
+    "url": "http://internal/",
+    "httpx": "error:InvalidURL"
+  },
+  {
+    "no_proxy": "[::1]",
+    "url": "http://x.internal/",
+    "httpx": "error:InvalidURL"
+  },
+  {
+    "no_proxy": "[::1]",
+    "url": "http://localhost/",
+    "httpx": "error:InvalidURL"
+  },
+  {
+    "no_proxy": "[::1]",
+    "url": "http://localhost:80/",
+    "httpx": "error:InvalidURL"
+  },
+  {
+    "no_proxy": "[::1]",
+    "url": "http://a.localhost/",
+    "httpx": "error:InvalidURL"
+  },
+  {
+    "no_proxy": "[::1]",
+    "url": "http://example.com/",
+    "httpx": "error:InvalidURL"
+  },
+  {
+    "no_proxy": "[::1]",
+    "url": "https://example.com/",
+    "httpx": "error:InvalidURL"
+  },
+  {
+    "no_proxy": "[::1]",
+    "url": "https://example.com:443/",
+    "httpx": "error:InvalidURL"
+  },
+  {
+    "no_proxy": "[::1]",
+    "url": "https://example.com:8443/",
+    "httpx": "error:InvalidURL"
+  },
+  {
+    "no_proxy": "[::1]",
+    "url": "http://a.example.com/",
+    "httpx": "error:InvalidURL"
+  },
+  {
+    "no_proxy": "[::1]",
+    "url": "https://sub.example.com/",
+    "httpx": "error:InvalidURL"
+  },
+  {
+    "no_proxy": "[::1]",
+    "url": "https://a.example.com/",
+    "httpx": "error:InvalidURL"
+  },
+  {
+    "no_proxy": "[::1]",
+    "url": "https://a.com/",
+    "httpx": "error:InvalidURL"
+  },
+  {
+    "no_proxy": "[::1]",
+    "url": "http://192.168.1.5/",
+    "httpx": "error:InvalidURL"
+  },
+  {
+    "no_proxy": "[::1]",
+    "url": "http://192.168.1.5:8080/",
+    "httpx": "error:InvalidURL"
+  },
+  {
+    "no_proxy": "[::1]",
+    "url": "http://10.1.2.3/",
+    "httpx": "error:InvalidURL"
+  },
+  {
+    "no_proxy": "[::1]",
+    "url": "http://[::1]/",
+    "httpx": "error:InvalidURL"
+  },
+  {
+    "no_proxy": "[::1]",
+    "url": "http://[::1]:80/",
+    "httpx": "error:InvalidURL"
+  },
+  {
+    "no_proxy": "[::1]",
+    "url": "http://[fe80::1]:8080/",
+    "httpx": "error:InvalidURL"
+  },
+  {
+    "no_proxy": " a.com , internal , 192.168.1.5 ",
+    "url": "http://internal/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": " a.com , internal , 192.168.1.5 ",
+    "url": "http://x.internal/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": " a.com , internal , 192.168.1.5 ",
+    "url": "http://localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": " a.com , internal , 192.168.1.5 ",
+    "url": "http://localhost:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": " a.com , internal , 192.168.1.5 ",
+    "url": "http://a.localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": " a.com , internal , 192.168.1.5 ",
+    "url": "http://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": " a.com , internal , 192.168.1.5 ",
+    "url": "https://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": " a.com , internal , 192.168.1.5 ",
+    "url": "https://example.com:443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": " a.com , internal , 192.168.1.5 ",
+    "url": "https://example.com:8443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": " a.com , internal , 192.168.1.5 ",
+    "url": "http://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": " a.com , internal , 192.168.1.5 ",
+    "url": "https://sub.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": " a.com , internal , 192.168.1.5 ",
+    "url": "https://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": " a.com , internal , 192.168.1.5 ",
+    "url": "https://a.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": " a.com , internal , 192.168.1.5 ",
+    "url": "http://192.168.1.5/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": " a.com , internal , 192.168.1.5 ",
+    "url": "http://192.168.1.5:8080/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": " a.com , internal , 192.168.1.5 ",
+    "url": "http://10.1.2.3/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": " a.com , internal , 192.168.1.5 ",
+    "url": "http://[::1]/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": " a.com , internal , 192.168.1.5 ",
+    "url": "http://[::1]:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": " a.com , internal , 192.168.1.5 ",
+    "url": "http://[fe80::1]:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "a.com,*",
+    "url": "http://internal/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "a.com,*",
+    "url": "http://x.internal/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "a.com,*",
+    "url": "http://localhost/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "a.com,*",
+    "url": "http://localhost:80/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "a.com,*",
+    "url": "http://a.localhost/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "a.com,*",
+    "url": "http://example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "a.com,*",
+    "url": "https://example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "a.com,*",
+    "url": "https://example.com:443/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "a.com,*",
+    "url": "https://example.com:8443/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "a.com,*",
+    "url": "http://a.example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "a.com,*",
+    "url": "https://sub.example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "a.com,*",
+    "url": "https://a.example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "a.com,*",
+    "url": "https://a.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "a.com,*",
+    "url": "http://192.168.1.5/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "a.com,*",
+    "url": "http://192.168.1.5:8080/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "a.com,*",
+    "url": "http://10.1.2.3/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "a.com,*",
+    "url": "http://[::1]/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "a.com,*",
+    "url": "http://[::1]:80/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "a.com,*",
+    "url": "http://[fe80::1]:8080/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "*",
+    "url": "http://internal/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "*",
+    "url": "http://x.internal/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "*",
+    "url": "http://localhost/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "*",
+    "url": "http://localhost:80/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "*",
+    "url": "http://a.localhost/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "*",
+    "url": "http://example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "*",
+    "url": "https://example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "*",
+    "url": "https://example.com:443/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "*",
+    "url": "https://example.com:8443/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "*",
+    "url": "http://a.example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "*",
+    "url": "https://sub.example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "*",
+    "url": "https://a.example.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "*",
+    "url": "https://a.com/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "*",
+    "url": "http://192.168.1.5/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "*",
+    "url": "http://192.168.1.5:8080/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "*",
+    "url": "http://10.1.2.3/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "*",
+    "url": "http://[::1]/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "*",
+    "url": "http://[::1]:80/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "*",
+    "url": "http://[fe80::1]:8080/",
+    "httpx": "direct"
+  },
+  {
+    "no_proxy": "",
+    "url": "http://internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "",
+    "url": "http://x.internal/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "",
+    "url": "http://localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "",
+    "url": "http://localhost:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "",
+    "url": "http://a.localhost/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "",
+    "url": "http://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "",
+    "url": "https://example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "",
+    "url": "https://example.com:443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "",
+    "url": "https://example.com:8443/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "",
+    "url": "http://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "",
+    "url": "https://sub.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "",
+    "url": "https://a.example.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "",
+    "url": "https://a.com/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "",
+    "url": "http://192.168.1.5/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "",
+    "url": "http://192.168.1.5:8080/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "",
+    "url": "http://10.1.2.3/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "",
+    "url": "http://[::1]/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "",
+    "url": "http://[::1]:80/",
+    "httpx": "proxy"
+  },
+  {
+    "no_proxy": "",
+    "url": "http://[fe80::1]:8080/",
+    "httpx": "proxy"
+  }
+]

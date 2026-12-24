@@ -12911,6 +12911,14 @@
     "text": "một lần khôi phục nó chưa hoàn tất, nên dữ liệu của nó có thể chỉ được ghi một nửa. Hãy gỡ dịch vụ cùng dữ liệu của nó từ bảng điều khiển CashPilotClub, rồi khôi phục lại bản sao lưu",
     "source": "d83142d49060"
   },
+  "reason.held.start_failed": {
+    "text": "bộ bảo vệ hàng rào không thể khởi động ({error})",
+    "source": "5855d4338dd4"
+  },
+  "reason.held.stop_failed": {
+    "text": "không thể dừng và vẫn đang chạy ({error}); lý do: {reason}",
+    "source": "24072712e24b"
+  },
   "reason.held.unread_after_start": {
     "text": "không đọc lại được nó sau khi khởi động ({error})",
     "source": "7d31f8905cd3"

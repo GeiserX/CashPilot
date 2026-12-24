@@ -273,15 +273,21 @@ fn clear_mark(store: &ServerStore, pid: i64, wid: i64, slug: &str) -> Result<(),
 async fn command(
     State(api): State<Shared>,
     Path((pid, wid, slug, cmd)): Path<(String, String, String, String)>,
+    fleet: Option<axum::Extension<cashpilot_server_jobs::FleetHealthState>>,
     headers: HeaderMap,
     bytes: Bytes,
 ) -> Reply {
-    crate::detached::spawn(command_inner(api, pid, wid, slug, cmd, headers, bytes))
-        .await
-        .map_err(internal)?
+    let fleet = fleet.map(|axum::Extension(f)| f);
+    crate::detached::spawn(command_inner(
+        api, fleet, pid, wid, slug, cmd, headers, bytes,
+    ))
+    .await
+    .map_err(internal)?
 }
+#[allow(clippy::too_many_arguments)]
 async fn command_inner(
     api: Shared,
+    fleet: Option<cashpilot_server_jobs::FleetHealthState>,
     pid: String,
     wid: String,
     slug: String,
@@ -342,18 +348,53 @@ async fn command_inner(
     let p = proxy(api.store(), pid, lang)?;
     let mut result = if cmd == "start" {
         p.check_cap(lang)?;
-        start(&api, &p, wid, &slug, &body, false, lang).await?
+        match start(&api, &p, wid, &slug, &body, false, lang).await {
+            Ok(v) => {
+                if let Some(f) = &fleet {
+                    f.clear_proxy_start_needs_approval(pid, wid, &slug);
+                }
+                v
+            }
+            Err(e) => {
+                if body["expected_container"].is_null()
+                    && body["expected_containers"].is_null()
+                    && e.status == StatusCode::CONFLICT
+                    && matches!(
+                        e.error_code(),
+                        Some("deploy_target_changed" | "confirm_proxy_start_targets")
+                    )
+                    && let Some(f) = &fleet
+                {
+                    f.record_proxy_start_needs_approval(pid, wid, &slug);
+                }
+                return Err(e);
+            }
+        }
     } else {
-        api.call(
-            wid,
-            Method::POST,
-            &format!("/api/proxied/{slug}/{pid}/stop"),
-            None,
-            lang,
-            90,
-        )
-        .await
-        .map_err(|e| p.mask(e))?
+        if let Some(f) = &fleet {
+            let now_unix = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
+            f.record_owner_stop(
+                &slug,
+                wid,
+                cashpilot_server_jobs::jobs::windowed_signals::PROXIED_COPY_KEY + pid,
+                now_unix,
+            );
+        }
+        let out = api
+            .call(
+                wid,
+                Method::POST,
+                &format!("/api/proxied/{slug}/{pid}/stop"),
+                None,
+                lang,
+                90,
+            )
+            .await
+            .map_err(|e| p.mask(e))?;
+        if let Some(f) = &fleet {
+            f.clear_proxy_start_needs_approval(pid, wid, &slug);
+        }
+        out
     };
     clear_mark(api.store(), pid, wid, &slug)?;
     if let Some(reason) = crate::worker_proxy::reason(lang, &result["warning_wire"]) {
@@ -402,12 +443,23 @@ async fn remove_inner(
     Ok((code, Json(result)).into_response())
 }
 
-async fn reset(State(api): State<Shared>, Path(raw): Path<String>, headers: HeaderMap) -> Reply {
-    crate::detached::spawn(reset_inner(api, raw, headers))
+async fn reset(
+    State(api): State<Shared>,
+    fleet: Option<axum::Extension<cashpilot_server_jobs::FleetHealthState>>,
+    Path(raw): Path<String>,
+    headers: HeaderMap,
+) -> Reply {
+    let fleet = fleet.map(|axum::Extension(f)| f);
+    crate::detached::spawn(reset_inner(api, fleet, raw, headers))
         .await
         .map_err(internal)?
 }
-async fn reset_inner(api: Shared, raw: String, headers: HeaderMap) -> Reply {
+async fn reset_inner(
+    api: Shared,
+    fleet: Option<cashpilot_server_jobs::FleetHealthState>,
+    raw: String,
+    headers: HeaderMap,
+) -> Reply {
     let id = parse(&raw)?;
     let lang = resolve_locale(&headers);
     let _lock = api.proxies.lock(id).await;
@@ -421,10 +473,15 @@ async fn reset_inner(api: Shared, raw: String, headers: HeaderMap) -> Reply {
             obj.remove("cap_reason");
         }
     })?;
-    let started = release(&api, id, lang).await?;
+    let started = release(&api, id, lang, fleet.as_ref()).await?;
     Ok(Json(json!({"status":"reset","started":started})))
 }
-pub(super) async fn release(api: &WorkerApi, id: i64, lang: &str) -> Result<Vec<String>, ApiError> {
+pub(super) async fn release(
+    api: &WorkerApi,
+    id: i64,
+    lang: &str,
+    fleet: Option<&cashpilot_server_jobs::FleetHealthState>,
+) -> Result<Vec<String>, ApiError> {
     let store = api.store();
     store
         .with_connection(|c| {
@@ -459,6 +516,9 @@ pub(super) async fn release(api: &WorkerApi, id: i64, lang: &str) -> Result<Vec<
         }
         match start(api, &p, wid, &slug, &Value::Null, true, lang).await {
             Ok(_) => {
+                if let Some(f) = fleet {
+                    f.clear_proxy_start_needs_approval(id, wid, &slug);
+                }
                 if proxy(store, id, lang)?.check_cap(lang).is_ok() {
                     clear_mark(store, id, wid, &slug)?;
                 }
@@ -469,7 +529,17 @@ pub(super) async fn release(api: &WorkerApi, id: i64, lang: &str) -> Result<Vec<
             {
                 clear_mark(store, id, wid, &slug)?
             }
-            Err(_) => {}
+            Err(e) => {
+                if e.status == StatusCode::CONFLICT
+                    && matches!(
+                        e.error_code(),
+                        Some("deploy_target_changed" | "confirm_proxy_start_targets")
+                    )
+                    && let Some(f) = fleet
+                {
+                    f.record_proxy_start_needs_approval(id, wid, &slug);
+                }
+            }
         }
     }
     Ok(started)
