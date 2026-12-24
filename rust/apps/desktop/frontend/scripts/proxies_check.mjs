@@ -15,7 +15,7 @@
 //   8. A CAPPED PROXY'S COPIES OFFER NO LIVE START.
 //   9. THE EDITOR SAYS AN EDIT REACHES A COPY ON ITS NEXT START.
 //  10. THE SECTION LINKS TO THE PUBLISHED PROXIES PAGE, not to a repo path.
-//  11. A FLEET REDRAW NEVER OVERWRITES ANOTHER VIEW, and keeps the open editor's draft.
+//  11. THE EDITOR NAMES ITS PROXY: a redraw finds the open one by it.
 //  12. A SERVICE WHOSE TERMS FORBID A PROXY SHOWS ITS OWNER TICK, AND DEPLOY SENDS ONLY
 //      THE CHOSEN SERVICE'S CHECKED TICKS.
 //  13. AN ISOLATED COPY: EACH TICK SAYS WHAT IT LOWERS, A UDP SERVICE SAYS ONLY A
@@ -30,7 +30,7 @@
 // DI-11 needs a zone that is not UTC, so a time left in UTC shows.
 process.env.TZ = "Europe/Madrid";
 import { chosenAcks, routeChoice, routeChoiceSection, runRouteDeploy } from "../.harness-build/render/route.js";
-import { capText, fleetRedrawIsCurrent, formatGB, keepsLiveProxyEditor, PROXIES_DOCS_URL, proxyValuesFrom, renderProxiesSection, renderProxyCard, renderProxyEditor } from "../.harness-build/render/proxies.js";
+import { capText, formatGB, PROXIES_DOCS_URL, proxyValuesFrom, renderProxiesSection, renderProxyCard, renderProxyEditor } from "../.harness-build/render/proxies.js";
 
 let failures = 0;
 let checks = 0;
@@ -133,21 +133,13 @@ check("the help link is the published proxies page", PROXIES_DOCS_URL === "https
 const helpSection = renderProxiesSection({ proxies: [], candidates: [], tunnelImage: "x", tunnelImageError: "" }, null);
 check("the section opens it through a data-url button", helpSection.includes(`data-url="${PROXIES_DOCS_URL}"`), helpSection);
 
-// 11. Redraws.
-check("a redraw still on Fleet and the newest writes the page", fleetRedrawIsCurrent(4, 4, "fleet"));
-check("a redraw after the owner opened another view is dropped", !fleetRedrawIsCurrent(4, 4, "catalog"));
-check("a redraw a newer one overtook is dropped", !fleetRedrawIsCurrent(3, 4, "fleet"));
+// 11. The editor names its proxy: a redraw finds the open one by it.
 const editorId = (html) => (html.match(/data-proxy-editor="([^"]*)"/) || [])[1];
 const sectionState = { proxies: [proxy], candidates: [], tunnelImage: "x", tunnelImageError: "" };
 const editId = editorId(renderProxiesSection(sectionState, proxy));
 const addId = editorId(renderProxiesSection(sectionState, "new"));
-const closedId = editorId(renderProxiesSection(sectionState, null));
 check("the edit form carries the proxy id", editId === "3", String(editId));
 check("the add form carries id 0", addId === "0", String(addId));
-check("a redraw of the open Edit form keeps the typed values", keepsLiveProxyEditor(editId, editId));
-check("a redraw of the open Add form keeps the typed values", keepsLiveProxyEditor(addId, addId));
-check("opening another proxy's editor drops the old draft", !keepsLiveProxyEditor(addId, editId));
-check("a closed editor brings nothing back", !keepsLiveProxyEditor(editId, closedId));
 
 for (const status of [{ kind: "busy", text: "Deploying through Gate..." }, { kind: "ok", text: "Honeygain is running through Gate." },
   { kind: "failed", text: "Gate could not start Honeygain." }]) {

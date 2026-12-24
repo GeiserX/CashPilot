@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // Browser-free checks on Fleet > Add Worker or Mobile.
 //
-// THE RULE: the fleet API key never reaches the rendered HTML in clear text, not
-// in the snippet and not in a Copy button's attributes. main.ts copies the real
-// snippet from memory on click.
+// THE RULE: the fleet API key never reaches this module. Rust sends the snippets with
+// the key masked, and a snippet with a key in it is refused, not drawn.
 //
 //   node scripts/fleet_snippets_check.mjs      # against ./.harness-build
 
-import { KEY_MASK, maskFleetKey, renderFleetSnippets } from "../.harness-build/render/fleet_snippets.js";
+import { renderFleetSnippets } from "../.harness-build/render/fleet_snippets.js";
+import { KEY_MASK } from "../.harness-build/render/no_secrets.js";
 import { fleetClosedReasons, renderFleetConnect } from "../.harness-build/render/fleet_reach.js";
 
 let failures = 0;
@@ -20,36 +20,41 @@ function check(name, condition, detail = "") {
   console.error(`FAIL  ${name}${detail ? `\n      ${detail}` : ""}`);
 }
 
-// The snippets as GetFleetState builds them (app.go).
-function fleet(apiKey) {
+// The snippets as get_fleet_state sends them: the key is masked.
+function fleet(key = KEY_MASK) {
   const ui = "http://192.168.1.10:8085";
   return {
-    apiKey,
-    workerSnippet: `CASHPILOT_UI_URL=${ui}\nCASHPILOT_API_KEY=${apiKey}\nCASHPILOT_WORKER_NAME=cashpilot-worker\nCASHPILOT_WORKER_URL=http://<worker-lan-ip>:8081`,
-    mobileSnippet: `CASHPILOT_UI_URL=${ui}\nCASHPILOT_API_KEY=${apiKey}\nDevice type: mobile`,
+    apiKeySaved: true,
+    workerSnippet: `CASHPILOT_UI_URL=${ui}\nCASHPILOT_API_KEY=${key}\nCASHPILOT_WORKER_NAME=cashpilot-worker\nCASHPILOT_WORKER_URL=http://<worker-lan-ip>:8081`,
+    mobileSnippet: `CASHPILOT_UI_URL=${ui}\nCASHPILOT_API_KEY=${key}\nDevice type: mobile`,
   };
 }
 
-for (const key of ["example-fleet-key", 'a"b<c>&d']) {
-  const html = renderFleetSnippets(fleet(key));
-  const escaped = key.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  check(`${key}: the key is not in the HTML`, !html.includes(key) && !html.includes(escaped), html);
-  check(`${key}: both snippets show the key masked`, html.split(`CASHPILOT_API_KEY=${KEY_MASK}`).length === 3, html);
-  check(`${key}: no button carries the snippet`, !/data-copy=/.test(html), html);
+for (const key of ["example-fleet-key", 'a"b<c>&d', `${KEY_MASK}example`]) {
+  let error = "";
+  try {
+    renderFleetSnippets(fleet(key));
+  } catch (e) {
+    error = String(e);
+  }
+  check(`${key}: a snippet with a key in it is refused`, error !== "");
+  check(`${key}: the error does not repeat the key`, !error.includes(key), error);
 }
 
-const html = renderFleetSnippets(fleet("example-fleet-key"));
+const html = renderFleetSnippets(fleet());
+check("both snippets show the key masked", html.split(`CASHPILOT_API_KEY=${KEY_MASK}`).length === 3, html);
+check("no button carries the snippet", !/data-copy=/.test(html), html);
 check("each snippet has its own Copy button", /data-fleet-copy="worker"/.test(html) && /data-fleet-copy="mobile"/.test(html), html);
 check("the page says Copy gives the real key", /Copy puts the real key in your clipboard/.test(html), html);
 check("the rest of the snippet is still shown", html.includes("CASHPILOT_UI_URL=http://192.168.1.10:8085") && html.includes("Device type: mobile"), html);
-check("an empty key masks nothing", maskFleetKey("CASHPILOT_API_KEY=\nX=1", "") === "CASHPILOT_API_KEY=\nX=1");
+check("a fleet without a key yet draws its snippets", renderFleetSnippets(fleet("")).includes("CASHPILOT_API_KEY="));
 
 // THE RULE for the whole card: a worker snippet shows only when another machine can
 // report here. A fresh install (hub off, API on 127.0.0.1) says so instead, with the
 // change that would let them in and its risk, and offers nothing to copy.
 const reach = (over) => ({ open: false, hubOff: false, thisPcOnly: false, notListening: false, listen: "127.0.0.1:8085", restartPending: false, ...over });
 const card = (r, uiUrl = "http://127.0.0.1:8085") => {
-  const f = { ...fleet("example-fleet-key"), reach: r, uiUrl, localApiUrl: "http://127.0.0.1:8085", apiListening: !r.notListening };
+  const f = { ...fleet(), reach: r, uiUrl, localApiUrl: "http://127.0.0.1:8085", apiListening: !r.notListening };
   return renderFleetConnect(f, renderFleetSnippets(f));
 };
 
@@ -77,7 +82,8 @@ const open = card(reach({ open: true, listen: "0.0.0.0:8085" }), "http://192.168
 check("open: the snippets show", open.includes('data-fleet-copy="worker"') && open.includes('data-fleet-copy="mobile"'), open);
 check("open: the UI URL names the address it listens on", open.includes("http://192.168.1.10:8085"), open);
 check("open: no closed notice", !open.includes("Other machines cannot connect") && !open.includes("data-fleet-closed"), open);
-check("open: the key stays masked", !open.includes("example-fleet-key"), open);
+check("open: the key stays masked", open.includes(KEY_MASK), open);
+check("open: the page says that a key is saved", open.includes("Generated") && !card(reach({ open: true })).includes("Missing"), open);
 
 const pending = card(reach({ hubOff: true, thisPcOnly: true, restartPending: true }));
 check("a saved bind waits for a restart, and the page says so", pending.includes("takes effect after you restart CashPilotClub"), pending);
