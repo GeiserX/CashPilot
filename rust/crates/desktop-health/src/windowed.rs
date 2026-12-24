@@ -7,7 +7,7 @@ use crate::producer::{
     CONTAINER_RESTARTING, CONTAINER_RUNNING, HealthSignal, Hit, Input, NATIVE_RUNTIME, Report,
     assess, declares_refusal, match_refusal, means_or_default, signal_state,
 };
-use cashpilot_desktop_app::{BoxFuture, ContainerInfo, ContainerRuntime, HeldSlug, i18n};
+use cashpilot_desktop_app::{BoxFuture, ContainerInfo, ContainerRuntime, i18n};
 use regex::Regex;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
@@ -408,20 +408,6 @@ pub struct RuntimeLogAdapter {
 impl RuntimeLogAdapter {
     pub fn new(runtime: Arc<dyn ContainerRuntime>) -> Self {
         Self { runtime }
-    }
-
-    pub async fn restart_with_hold(
-        &self,
-        held: &HeldSlug,
-        slug: &str,
-        instance: u32,
-        timeout_secs: u32,
-        cancel: CancellationToken,
-    ) -> Result<(), String> {
-        self.runtime
-            .restart(held, slug, instance, timeout_secs, cancel)
-            .await
-            .map_err(|e| e.to_string())
     }
 }
 

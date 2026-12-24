@@ -14,6 +14,7 @@
 
 use crate::firewall::{self, AdminStep, FirewallError, NativeFirewall};
 use crate::i18n::ts;
+use cashpilot_desktop_app::{DirectStart, RouteError};
 use cashpilot_desktop_runtime::crypto::{NativeRegistry, NativeRegistryEntry};
 use cashpilot_desktop_runtime::native_registry::{self, LIST_WAIT, RegistryError};
 use cashpilot_desktop_runtime::process_probe::{PidLiveness, probe_pid, signal_verified_pid};
@@ -344,6 +345,8 @@ pub fn parse_memory_bytes(s: &str) -> Result<i64, String> {
 pub enum NativeError {
     Text(String),
     Firewall(FirewallError),
+    /// The service may not run from this computer's own IP now.
+    NotDirect(RouteError),
     /// Go `*DeployTargetChanged`.
     DeployTargetChanged {
         actual: String,
@@ -359,6 +362,7 @@ impl fmt::Display for NativeError {
         match self {
             Self::Text(t) => f.write_str(t),
             Self::Firewall(e) => e.fmt(f),
+            Self::NotDirect(e) => e.fmt(f),
             Self::DeployTargetChanged { .. } => f.write_str(
                 "The container on this worker no longer matches the deploy request. Review the current container and use Redeploy to confirm a replacement.",
             ),
@@ -415,6 +419,8 @@ pub struct NativeDeploySpec {
     pub env: BTreeMap<String, String>,
     pub expected_container: Option<String>,
     pub admin_approval: Option<AdminStep>,
+    /// The proxy whose route the user agreed to leave with this deploy.
+    pub leaving: Option<i64>,
 }
 
 /// Downloads one artifact (the HTTP part of Go `download`). Answers the status and up
@@ -559,6 +565,8 @@ pub struct NativeProvider {
     pub backoff_max: Duration,
     pub max_restarts: u32,
     pub stop_timeout: Duration,
+    /// How long a new child may still show this program as its own.
+    identity_wait: Duration,
     pub log_cap: u64,
     pub max_download: u64,
     pub max_extract: u64,
@@ -570,6 +578,8 @@ pub struct NativeProvider {
     /// For every other process: it checks path and start time right before the signal.
     verified_signal_fn: VerifiedSignalFn,
     on_event: Mutex<Option<EventFn>>,
+    /// Asked right before each process starts, and before a running one is stopped for it.
+    direct: Arc<dyn DirectStart>,
     firewall: Arc<dyn NativeFirewall>,
     downloader: Arc<dyn Downloader>,
     locks: ServiceLocks,
@@ -633,6 +643,7 @@ impl NativeProvider {
     /// Go `NewNativeProcessProvider` (native.go:164-192).
     pub fn new(
         app_dir: &Path,
+        direct: Arc<dyn DirectStart>,
         firewall: Arc<dyn NativeFirewall>,
         downloader: Arc<dyn Downloader>,
     ) -> Self {
@@ -648,6 +659,7 @@ impl NativeProvider {
             backoff_max: Duration::from_secs(60),
             max_restarts: 0,
             stop_timeout: DEFAULT_NATIVE_STOP_TIMEOUT,
+            identity_wait: Duration::from_secs(1),
             log_cap: NATIVE_LOG_CAP,
             max_download: MAX_DOWNLOAD_BYTES,
             max_extract: MAX_EXTRACTED_BYTES,
@@ -657,12 +669,19 @@ impl NativeProvider {
             probe_fn: Arc::new(|pid| probe_pid(pid).into()),
             verified_signal_fn: Arc::new(signal_verified_pid),
             on_event: Mutex::new(None),
+            direct,
             firewall,
             downloader,
             locks: ServiceLocks::new(app_dir),
             list_wait: LIST_WAIT,
             procs: Mutex::new(HashMap::new()),
         }
+    }
+
+    fn check_direct(&self, slug: &str, leaving: Option<i64>) -> Result<(), NativeError> {
+        self.direct
+            .direct_start_allowed(slug, leaving)
+            .map_err(NativeError::NotDirect)
     }
 
     pub fn set_platform(&mut self, goos: &str, goarch: &str) {
@@ -879,6 +898,8 @@ impl NativeProvider {
             || prev.is_some_and(|e| {
                 e.desired != "stopped" && self.ownership(e) != EntryOwnership::NotOurs
             });
+        // The download can take minutes: a deploy that may not start any more stops nothing.
+        self.check_direct(&spec.slug, spec.leaving)?;
         let grace = self.grace_for(stop_timeout_seconds(svc));
         self.stop_internal(held, &svc.name, false, grace).await?;
         if let Some(update) = update
@@ -925,6 +946,7 @@ impl NativeProvider {
                 svc.resources.clone(),
                 may_elevate && !step.rule_name.is_empty(),
                 desc,
+                spec.leaving,
             )
             .await
             .map_err(|e| match e {
@@ -996,6 +1018,7 @@ impl NativeProvider {
             ResourceLimits::load(e),
             false,
             desc,
+            None,
         )
         .await
         .map(|_| ())
@@ -1109,6 +1132,7 @@ impl NativeProvider {
                 return Err(not_confirmed(slug, &why));
             }
         }
+        self.check_direct(slug, None)?;
         self.stop(held, slug, stop_timeout_seconds).await?;
         self.start(held, slug).await
     }
@@ -1189,6 +1213,7 @@ impl NativeProvider {
         res: ResourceLimits,
         may_elevate: bool,
         desc: RegistryDesc,
+        leaving: Option<i64>,
     ) -> Result<Arc<Managed>, NativeError> {
         let slug = held.slug();
         // Fail closed: a binary that declares firewall_block never runs without its rule.
@@ -1217,7 +1242,7 @@ impl NativeProvider {
             done: CancellationToken::new(),
             lock_failure_sent: AtomicBool::new(false),
         });
-        if let Err(e) = self.start_once(held, &mp) {
+        if let Err(e) = self.start_once(held, &mp, leaving) {
             mp.log.close();
             return Err(e);
         }
@@ -1254,8 +1279,16 @@ impl NativeProvider {
         done
     }
 
-    /// Go `startOnce` (native.go:652-673): execs the process, refusing after a Stop.
-    fn start_once(&self, _held: &ServiceLock, mp: &Managed) -> Result<(), NativeError> {
+    /// Go `startOnce` (native.go:652-673): execs the process, refusing after a Stop. The only
+    /// place that starts one, so also where the service must be allowed to run from this
+    /// computer's own IP.
+    fn start_once(
+        &self,
+        held: &ServiceLock,
+        mp: &Managed,
+        leaving: Option<i64>,
+    ) -> Result<(), NativeError> {
+        self.check_direct(held.slug(), leaving)?;
         let mut g = mp.inner.lock().unwrap();
         if g.stopping {
             return Err(NativeError::StopRequested);
@@ -1436,7 +1469,18 @@ impl NativeProvider {
         }
         // An update that failed after its new files were in place left the old entry.
         self.check_installed(&mp.slug, e)?;
-        self.start_once(held, mp)?;
+        match self.start_once(held, mp, None) {
+            // Not a crash that another try can mend: it stays stopped until the user starts it.
+            Err(NativeError::NotDirect(why)) => {
+                self.emit(&mp.slug, "restart_error", &format!("kept stopped: {why}"));
+                if let Err(e) = self.update_entry(held, mark_stopped).await {
+                    let detail = format!("it is stopped, but that could not be recorded: {e}");
+                    self.emit(&mp.slug, "restart_error", &detail);
+                }
+                return Ok(false);
+            }
+            started => started?,
+        }
         Self::recorded(mp, self.update_pid(held, mp)).await?;
         Ok(true)
     }
@@ -1547,6 +1591,29 @@ impl NativeProvider {
             return (String::new(), 0);
         }
         (self.identity_fn)(pid).unwrap_or_default()
+    }
+
+    /// The identity of the child that was just started. On Linux a start can return a moment
+    /// before the child shows its own program, and until then it shows this one. That path is
+    /// never recorded: the entry would not be ours at the next app start. When it stays, that is
+    /// an error, and the caller ends its child, so no process is left without a record.
+    async fn child_identity(&self, pid: i32, bin_path: &str) -> Result<(String, i64), NativeError> {
+        let own = self.process_identity(std::process::id() as i32).0;
+        let file = |path: &str| std::fs::canonicalize(path).ok();
+        let runs_this = !own.is_empty() && file(&own).is_some_and(|f| file(bin_path) == Some(f));
+        let deadline = Instant::now() + self.identity_wait;
+        loop {
+            let found = self.process_identity(pid);
+            if found.0.is_empty() || found.0 != own || runs_this {
+                return Ok(found);
+            }
+            if Instant::now() >= deadline {
+                return Err(NativeError::Text(format!(
+                    "the new process of {bin_path} did not show its own program, so it was stopped; try again"
+                )));
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
     }
 
     /// A child that has ended before it could be identified leaves no pid in the list. It
@@ -1736,7 +1803,7 @@ impl NativeProvider {
         desc: &RegistryDesc,
     ) -> Result<(), NativeError> {
         let pid = mp.pid().map_or(0, |p| p as i32);
-        let (exe_path, create_time) = self.process_identity(pid);
+        let (exe_path, create_time) = self.child_identity(pid, &mp.bin_path).await?;
         let pid = self.pid_to_record(pid, create_time);
         self.update_entry(held, |current| {
             let mut entry = NativeRegistryEntry {
@@ -1769,7 +1836,7 @@ impl NativeProvider {
     /// Go `updatePID` (native.go:1586-1605).
     async fn update_pid(&self, held: &ServiceLock, mp: &Managed) -> Result<(), NativeError> {
         let pid = mp.pid().map_or(0, |p| p as i32);
-        let (exe_path, create_time) = self.process_identity(pid);
+        let (exe_path, create_time) = self.child_identity(pid, &mp.bin_path).await?;
         let pid = self.pid_to_record(pid, create_time);
         self.update_entry(held, |entry| {
             if let Some(e) = entry {
@@ -2665,6 +2732,7 @@ mod tests {
     #[cfg(unix)]
     use crate::firewall::fake::FakeFirewallHost;
     use crate::firewall::{HostFirewall, NoWindowsFirewall};
+    use cashpilot_desktop_app::FakeDirectStart;
 
     struct MapDownloader(Mutex<BTreeMap<String, Vec<u8>>>, Mutex<Vec<String>>);
 
@@ -2696,6 +2764,14 @@ mod tests {
         dir: &Path,
         files: &[(&str, Vec<u8>)],
     ) -> (Arc<NativeProvider>, Arc<MapDownloader>) {
+        provider_asking(dir, files, Arc::new(FakeDirectStart::default()))
+    }
+
+    fn provider_asking(
+        dir: &Path,
+        files: &[(&str, Vec<u8>)],
+        direct: Arc<FakeDirectStart>,
+    ) -> (Arc<NativeProvider>, Arc<MapDownloader>) {
         let dl = Arc::new(MapDownloader(
             Mutex::new(
                 files
@@ -2705,7 +2781,12 @@ mod tests {
             ),
             Mutex::new(Vec::new()),
         ));
-        let mut p = NativeProvider::new(dir, Arc::new(HostFirewall(NoWindowsFirewall)), dl.clone());
+        let mut p = NativeProvider::new(
+            dir,
+            direct,
+            Arc::new(HostFirewall(NoWindowsFirewall)),
+            dl.clone(),
+        );
         let (os, arch) = go_os_arch();
         p.set_platform(os, arch);
         p.set_hostname("box");
@@ -3019,7 +3100,12 @@ mod tests {
             Mutex::new(Vec::new()),
         ));
         let fw = Arc::new(HostFirewall(FakeFirewallHost::default()));
-        let mut p = NativeProvider::new(dir.path(), fw.clone(), dl);
+        let mut p = NativeProvider::new(
+            dir.path(),
+            Arc::new(FakeDirectStart::default()),
+            fw.clone(),
+            dl,
+        );
         let (os, arch) = go_os_arch();
         p.set_platform(os, arch);
         let p = Arc::new(p);
@@ -3234,7 +3320,7 @@ mod tests {
             Mutex::new(Vec::new()),
         ));
         let fw = Arc::new(HostFirewall(FakeFirewallHost::default()));
-        let mut p = NativeProvider::new(dir.path(), fw, dl);
+        let mut p = NativeProvider::new(dir.path(), Arc::new(FakeDirectStart::default()), fw, dl);
         p.stop_timeout = Duration::from_secs(2);
         let p = Arc::new(p);
         let held = hold(&p, "demo").await;
@@ -3404,7 +3490,12 @@ mod tests {
             Mutex::new(Vec::new()),
         ));
         let fw = Arc::new(HostFirewall(FakeFirewallHost::default()));
-        let p = Arc::new(NativeProvider::new(dir.path(), fw, dl));
+        let p = Arc::new(NativeProvider::new(
+            dir.path(),
+            Arc::new(FakeDirectStart::default()),
+            fw,
+            dl,
+        ));
         let held = hold(&p, "demo").await;
         let demo = p.base_dir().join("demo");
 
@@ -3477,6 +3568,326 @@ mod tests {
         assert!(err.contains("move that folder away"), "{err}");
         assert_eq!(kept(&demo).len(), 4 * MAX_KEPT - 1);
         assert_eq!(std::fs::read(demo.join("earner")).unwrap(), b"v2");
+    }
+
+    // A deploy and a restart that may not start from this computer's own IP leave the running
+    // process and its files alone. A start is refused too. Only the deploy has the consent
+    // to leave a route.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_refused_deploy_or_restart_leaves_the_process_running() {
+        let dir = tempfile::tempdir().unwrap();
+        let (v1, v2) = (earner("v1", ""), earner("v2", ""));
+        let direct = Arc::new(FakeDirectStart::default());
+        let (p, _) = provider_asking(
+            dir.path(),
+            &[("https://x/1", v1.clone()), ("https://x/2", v2.clone())],
+            direct.clone(),
+        );
+        let held = hold(&p, "demo").await;
+        let mut spec = deploy_spec("https://x/1", &v1, "none");
+        spec.leaving = Some(7);
+        deploy_ready(&p, &held, &spec).await;
+        let asked = direct.asked();
+        let pid = recorded_pid(&p);
+        direct.refuse("proxied_only");
+        let deployed = p
+            .deploy(&held, &deploy_spec("https://x/2", &v2, "none"), None)
+            .await
+            .map(|_| ());
+        let restarted = p.restart(&held, "demo", 5).await;
+        let same = recorded_pid(&p) == pid && os_stats(pid).2;
+        let installed = std::fs::read(p.base_dir().join("demo/earner")).unwrap();
+        p.stop(&held, "demo", 5).await.unwrap();
+        let started = p.start(&held, "demo").await;
+        let now = recorded_pid(&p);
+        if now != 0 {
+            p.stop(&held, "demo", 5).await.unwrap();
+        }
+        let demo = || "demo".to_owned();
+        assert_eq!(asked, [(demo(), Some(7)), (demo(), Some(7))]);
+        for refused in [deployed, restarted, started] {
+            assert!(
+                matches!(refused, Err(NativeError::NotDirect(_))),
+                "{refused:?}"
+            );
+        }
+        assert!(same, "the old process was stopped for nothing");
+        assert!(installed == v1);
+        assert_eq!(now, 0);
+        assert!(direct.asked()[2..].iter().all(|(_, l)| l.is_none()));
+    }
+
+    // A crashed process that may not start again stays stopped, once and for good.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_refused_respawn_ends_the_supervisor() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = script(
+            "d=\"${0%/*}\"; i=0; while [ ! -e \"$d/go\" ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done; exit 3",
+        );
+        let direct = Arc::new(FakeDirectStart::default());
+        let (p, _) = provider_asking(dir.path(), &[("https://x/1", body.clone())], direct.clone());
+        let events = Arc::new(Mutex::new(Vec::<(String, String)>::new()));
+        let ev = events.clone();
+        p.set_event_recorder(move |_, e, d| ev.lock().unwrap().push((e.to_owned(), d.to_owned())));
+        let held = hold(&p, "demo").await;
+        p.deploy(&held, &deploy_spec("https://x/1", &body, "none"), None)
+            .await
+            .unwrap();
+        let mp = p.procs.lock().unwrap()["demo"].clone();
+        direct.refuse("route_locked");
+        drop(held);
+        std::fs::write(p.base_dir().join("demo/go"), "").unwrap();
+        tokio::time::timeout(Duration::from_secs(20), mp.done.cancelled())
+            .await
+            .expect("the supervisor ends");
+        let events = events.lock().unwrap().clone();
+        let refusals = events.iter().filter(|(e, _)| e == "restart_error");
+        assert_eq!(refusals.count(), 1, "{events:?}");
+        assert!(!events.iter().any(|(e, _)| e == "restarted"), "{events:?}");
+        assert!(
+            events
+                .iter()
+                .any(|(_, d)| d.contains("kept stopped: not from this IP")),
+            "{events:?}"
+        );
+        assert_eq!(
+            p.read_registry().unwrap().entries["demo"].desired,
+            "stopped"
+        );
+        assert!(p.procs.lock().unwrap().is_empty());
+    }
+
+    // The same when that cannot be recorded: the list still says that it runs, so it is said.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_refused_respawn_says_that_its_stop_is_not_recorded() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = waits_for_go();
+        let direct = Arc::new(FakeDirectStart::default());
+        let (p, _) = provider_asking(dir.path(), &[("https://x/1", body.clone())], direct.clone());
+        let events = Arc::new(Mutex::new(Vec::<String>::new()));
+        let ev = events.clone();
+        p.set_event_recorder(move |_, _, d| ev.lock().unwrap().push(d.to_owned()));
+        let held = hold(&p, "demo").await;
+        p.deploy(&held, &deploy_spec("https://x/1", &body, "none"), None)
+            .await
+            .unwrap();
+        let mp = p.procs.lock().unwrap()["demo"].clone();
+        direct.refuse("route_locked");
+        drop(held);
+        // Another writer keeps the list.
+        let list = p
+            .locks
+            .path("_native-list")
+            .with_file_name("_native-list.lock");
+        let list = std::fs::File::options()
+            .read(true)
+            .write(true)
+            .open(list)
+            .unwrap();
+        list.lock().unwrap();
+        std::fs::write(p.base_dir().join("demo/go"), "").unwrap();
+        tokio::time::timeout(Duration::from_secs(20), mp.done.cancelled())
+            .await
+            .expect("the supervisor ends");
+        let events = events.lock().unwrap().clone();
+        let said = |what: &str| events.iter().filter(|d| d.contains(what)).count();
+        assert_eq!(said("kept stopped"), 1, "{events:?}");
+        assert_eq!(said("could not be recorded"), 1, "{events:?}");
+    }
+
+    // A new child can show this program for a moment. That is not recorded, neither at the first
+    // start nor at a restart after a crash. When it stays so, the child ends and the start fails.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_new_child_is_recorded_with_its_own_program() {
+        for shows_it in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let body = script(
+                "d=\"${0%/*}\"; while [ ! -e \"$d/go\" ]; do sleep 0.05; done; rm \"$d/go\"",
+            );
+            let (mut p, _) = provider(dir.path(), &[("https://x/1", body.clone())]);
+            let own = os_identity(std::process::id() as i32).unwrap().0;
+            let looks = Arc::new(Mutex::new(BTreeMap::<i32, usize>::new()));
+            let seen = looks.clone();
+            let provider = Arc::get_mut(&mut p).unwrap();
+            if !shows_it {
+                provider.identity_wait = Duration::ZERO;
+            }
+            let this = own.clone();
+            provider.set_identity_fn(move |pid| {
+                let (exe, created) = os_identity(pid)?;
+                let mut seen = seen.lock().unwrap();
+                let n = seen.entry(pid).or_default();
+                *n += 1;
+                let early = *n <= 3 || !shows_it;
+                Some((if early { this.clone() } else { exe }, created))
+            });
+            let held = hold(&p, "demo").await;
+            let done = p
+                .deploy(&held, &deploy_spec("https://x/1", &body, "none"), None)
+                .await;
+            if !shows_it {
+                let err = done.unwrap_err().to_string();
+                assert!(err.contains("did not show its own program"), "{err}");
+                assert!(p.read_registry().unwrap().entries.is_empty());
+                assert!(p.procs.lock().unwrap().is_empty());
+                let looked: Vec<i32> = looks.lock().unwrap().keys().copied().collect();
+                let left = looked
+                    .into_iter()
+                    .filter(|pid| *pid != std::process::id() as i32 && os_stats(*pid).2);
+                assert_eq!(left.count(), 0, "the child runs on");
+                continue;
+            }
+            done.unwrap();
+            let first = p.read_registry().unwrap().entries["demo"].clone();
+            drop(held);
+            std::fs::write(p.base_dir().join("demo/go"), "").unwrap();
+            let again = tokio::time::timeout(Duration::from_secs(20), async {
+                loop {
+                    let now = p.read_registry().unwrap().entries["demo"].clone();
+                    if now.pid != first.pid {
+                        return now;
+                    }
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .expect("it starts again");
+            let ours = p.ownership(&again) == EntryOwnership::Ours;
+            let held = hold(&p, "demo").await;
+            p.stop(&held, "demo", 5).await.unwrap();
+            assert_ne!(first.exe_path, own);
+            assert_ne!(again.exe_path, own);
+            assert!(ours);
+        }
+    }
+
+    /// Ends when the file `go` is beside it.
+    #[cfg(unix)]
+    fn waits_for_go() -> Vec<u8> {
+        script("d=\"${0%/*}\"; while [ ! -e \"$d/go\" ]; do sleep 0.05; done; rm \"$d/go\"")
+    }
+
+    // The wait for a new child's own program lets the other tasks run, also on one thread.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_wait_for_a_new_child_lets_others_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = waits_for_go();
+        let (mut p, _) = provider(dir.path(), &[("https://x/1", body.clone())]);
+        let own = os_identity(std::process::id() as i32).unwrap().0;
+        let (looked, ran) = (
+            Arc::new(tokio::sync::Notify::new()),
+            CancellationToken::new(),
+        );
+        let (look, seen) = (looked.clone(), ran.clone());
+        let provider = Arc::get_mut(&mut p).unwrap();
+        provider.identity_wait = Duration::from_secs(10);
+        provider.set_identity_fn(move |pid| {
+            let (exe, created) = os_identity(pid)?;
+            look.notify_one();
+            Some((
+                if seen.is_cancelled() {
+                    exe
+                } else {
+                    own.clone()
+                },
+                created,
+            ))
+        });
+        tokio::spawn(async move {
+            looked.notified().await;
+            ran.cancel();
+        });
+        let held = hold(&p, "demo").await;
+        p.deploy(&held, &deploy_spec("https://x/1", &body, "none"), None)
+            .await
+            .unwrap();
+        p.stop(&held, "demo", 5).await.unwrap();
+    }
+
+    // A start that is dropped while it waits for the child leaves no process behind, and nothing
+    // that a later stop or deploy could wait for.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_dropped_start_ends_its_child() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = waits_for_go();
+        let (mut p, _) = provider(dir.path(), &[("https://x/1", body.clone())]);
+        let me = std::process::id() as i32;
+        let own = os_identity(me).unwrap().0;
+        let (child, mut looks) = tokio::sync::watch::channel(0);
+        let provider = Arc::get_mut(&mut p).unwrap();
+        provider.identity_wait = Duration::from_secs(60);
+        provider.set_identity_fn(move |pid| {
+            let (_, created) = os_identity(pid)?;
+            if pid != me {
+                child.send_replace(pid);
+            }
+            Some((own.clone(), created))
+        });
+        let held = hold(&p, "demo").await;
+        let spec = deploy_spec("https://x/1", &body, "none");
+        let pid = {
+            let deploy = p.deploy(&held, &spec, None);
+            tokio::select! {
+                done = deploy => panic!("it ended by itself: {:?}", done.map(|_| ())),
+                pid = looks.wait_for(|pid| *pid != 0) => *pid.unwrap(),
+            }
+        };
+        let gone = tokio::time::timeout(Duration::from_secs(20), async {
+            while os_stats(pid).2 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        });
+        let gone = gone.await.is_ok();
+        let _ = os_signal(pid as u32, true);
+        assert!(gone, "the child runs on");
+        assert!(p.procs.lock().unwrap().is_empty());
+        assert!(p.read_registry().unwrap().entries.is_empty());
+    }
+
+    // A restart after a crash that cannot be recorded has ended its child when it returns, and
+    // its pid is not kept.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_restart_that_is_not_recorded_keeps_no_pid() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = waits_for_go();
+        let (mut p, _) = provider(dir.path(), &[("https://x/1", body.clone())]);
+        let me = std::process::id() as i32;
+        let own = os_identity(me).unwrap().0;
+        let pids = Arc::new(Mutex::new(Vec::new()));
+        let seen = pids.clone();
+        let provider = Arc::get_mut(&mut p).unwrap();
+        provider.identity_wait = Duration::ZERO;
+        provider.max_restarts = 1;
+        provider.set_identity_fn(move |pid| {
+            let (exe, created) = os_identity(pid)?;
+            let mut seen = seen.lock().unwrap();
+            if pid != me && !seen.contains(&pid) {
+                seen.push(pid);
+            }
+            let hides = pid == me || seen.first() != Some(&pid);
+            Some((if hides { own.clone() } else { exe }, created))
+        });
+        let held = hold(&p, "demo").await;
+        p.deploy(&held, &deploy_spec("https://x/1", &body, "none"), None)
+            .await
+            .unwrap();
+        let mp = p.procs.lock().unwrap()["demo"].clone();
+        drop(held);
+        std::fs::write(p.base_dir().join("demo/go"), "").unwrap();
+        tokio::time::timeout(Duration::from_secs(20), mp.done.cancelled())
+            .await
+            .expect("the supervisor gives up");
+        let pids = pids.lock().unwrap().clone();
+        assert_eq!(pids.len(), 2, "{pids:?}");
+        assert_eq!(mp.pid(), None);
+        assert!(!os_stats(pids[1]).2, "the child runs on");
     }
 
     // A broken link where a folder must go is refused while the old process runs.
@@ -3610,7 +4021,12 @@ mod tests {
             Mutex::new(Vec::new()),
         ));
         let fw = Arc::new(HostFirewall(FakeFirewallHost::default()));
-        let mut p = NativeProvider::new(dir.path(), fw.clone(), dl.clone());
+        let mut p = NativeProvider::new(
+            dir.path(),
+            Arc::new(FakeDirectStart::default()),
+            fw.clone(),
+            dl.clone(),
+        );
         p.stop_timeout = Duration::from_secs(2);
         let p = Arc::new(p);
         let held = hold(&p, "demo").await;

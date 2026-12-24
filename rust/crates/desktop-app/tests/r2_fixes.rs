@@ -1,6 +1,7 @@
 //! Regression tests for the B19a r2 review fixes. Each test fails on the code
 //! before its fix. Key material is derived at runtime, never written as a literal.
 
+use cashpilot_desktop_app::open_gate;
 use cashpilot_desktop_app::{
     CredentialError, decrypt_field, encode_credentials_blob, get_credentials, save_credentials,
     save_credentials_keeping,
@@ -176,7 +177,7 @@ async fn r2_removal_rejects_a_stale_plan_whose_options_name_the_replacement() {
     spec.instance = 1;
 
     let a = rt
-        .deploy(&held, &spec, &|_| {}, cancel.clone())
+        .deploy(&held, &spec, open_gate(), &|_| {}, cancel.clone())
         .await
         .unwrap();
     let plan_a = rt
@@ -189,7 +190,7 @@ async fn r2_removal_rejects_a_stale_plan_whose_options_name_the_replacement() {
         .await
         .unwrap();
     let b = rt
-        .deploy(&held, &spec, &|_| {}, cancel.clone())
+        .deploy(&held, &spec, open_gate(), &|_| {}, cancel.clone())
         .await
         .unwrap();
     assert_ne!(a.container_id, b.container_id);
@@ -731,7 +732,7 @@ async fn r3_fake_network_attachment_is_visible_to_inspect() {
     spec.image = "storjlabs/storagenode:1.0.0".to_owned();
     spec.instance = 1;
     let info = rt
-        .deploy(&held, &spec, &|_| {}, cancel.clone())
+        .deploy(&held, &spec, open_gate(), &|_| {}, cancel.clone())
         .await
         .unwrap();
     rt.connect_network("cp-net", &info.container_id, cancel.clone())
@@ -764,7 +765,7 @@ async fn r3_removal_plan_without_a_container_never_removes_a_later_primary() {
     spec.slug = "storj".to_owned();
     spec.image = "storjlabs/storagenode:1.0.0".to_owned();
     spec.instance = 1;
-    rt.deploy(&held, &spec, &|_| {}, cancel.clone())
+    rt.deploy(&held, &spec, open_gate(), &|_| {}, cancel.clone())
         .await
         .unwrap();
     let err = rt
@@ -787,7 +788,7 @@ async fn r3_remove_copy_refuses_the_primary_index() {
     spec.slug = "storj".to_owned();
     spec.image = "storjlabs/storagenode:1.0.0".to_owned();
     spec.instance = 1;
-    rt.deploy(&held, &spec, &|_| {}, cancel.clone())
+    rt.deploy(&held, &spec, open_gate(), &|_| {}, cancel.clone())
         .await
         .unwrap();
     let session = rt.open_session(cancel.clone()).await.unwrap();

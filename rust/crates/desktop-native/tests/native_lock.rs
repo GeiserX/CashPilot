@@ -240,8 +240,12 @@ impl App {
 
     fn with(dir: &Path, set: impl FnOnce(&mut NativeProvider)) -> Self {
         let downloads = Arc::new(Downloads(dir.to_owned()));
-        let mut native =
-            NativeProvider::new(dir, Arc::new(HostFirewall(NoWindowsFirewall)), downloads);
+        let mut native = NativeProvider::new(
+            dir,
+            Arc::new(cashpilot_desktop_app::FakeDirectStart::default()),
+            Arc::new(HostFirewall(NoWindowsFirewall)),
+            downloads,
+        );
         native.backoff_min = Duration::from_millis(20);
         native.backoff_max = Duration::from_millis(40);
         set(&mut native);

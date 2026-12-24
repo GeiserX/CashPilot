@@ -53,6 +53,9 @@ pub struct FenceStatus {
     pub inside: Option<Vec<String>>,
     pub outside_stopped: Option<Vec<String>>,
     pub waiting: Option<Vec<String>>,
+    /// The ID of the network the filter holds now. Empty unless `state` is `"applied"`.
+    #[serde(skip)]
+    pub network_id: String,
 }
 
 /// Go `FenceSetting` (lanfence.go:239-247).
