@@ -460,14 +460,20 @@ impl BoundWorker {
         S: std::future::Future<Output = ()> + Send + 'static,
     {
         let state = self.state.clone();
-        let initial_docker_available = state.docker.ping().await.is_ok();
+        // Do not claim Docker is reachable until the background observer completes the first ping.
+        {
+            let mut tracker = state.health.lock().unwrap_or_else(|e| e.into_inner());
+            tracker
+                .docker_unreachable_since
+                .get_or_insert_with(std::time::Instant::now);
+        }
         let loop_handles = loops::spawn_background_loops(
             state.clone(),
             loops::LoopConfig {
                 heartbeat_interval: heartbeat::HEARTBEAT_INTERVAL,
                 guard_interval: DOCKER_OBSERVE_INTERVAL,
                 fence_interval: loops::FENCE_RECHECK_INTERVAL,
-                initial_docker_available,
+                initial_docker_available: false,
             },
         );
         let result = axum::serve(self.tcp, self.router)
@@ -752,5 +758,96 @@ mod tests {
             );
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
+    }
+
+    #[tokio::test]
+    async fn serve_starts_http_before_docker_ping_and_does_not_claim_docker_ok() {
+        use axum::{Json, http::StatusCode, routing::get};
+        use cashpilot_health::Docker as HealthDocker;
+        use serde_json::json;
+
+        let (ping_tx, ping_rx) = tokio::sync::watch::channel(false);
+        let fake_app = Router::new()
+            .route(
+                "/_ping",
+                get(move || {
+                    let mut rx = ping_rx.clone();
+                    async move {
+                        let _ = rx.wait_for(|open| *open).await;
+                        (StatusCode::OK, "OK")
+                    }
+                }),
+            )
+            .route("/containers/json", get(|| async { Json(json!([])) }));
+        let docker_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let docker_addr = docker_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(docker_listener, fake_app).await;
+        });
+
+        let docker = DockerClient::new(DockerEndpoint::Tcp {
+            host: "127.0.0.1".to_owned(),
+            port: docker_addr.port(),
+        });
+        let auth = WorkerAuthConfig {
+            worker_key: None,
+            fleet_key: None,
+            key_pending: false,
+            worker_name: "box-1".to_owned(),
+            worker_url: String::new(),
+        };
+        let mut ws = WorkerState::new(auth, docker);
+        ws.isolation_env = "off".to_owned();
+        ws.egress_detect_off = true;
+        let state = Arc::new(ws);
+        let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = tcp.local_addr().unwrap().port();
+        let bound = BoundWorker {
+            tcp,
+            router: build_worker_router_with_state(state.clone()),
+            state: state.clone(),
+        };
+        let (stop_tx, mut stop_rx) = tokio::sync::watch::channel(false);
+        let serve_task = tokio::spawn(async move {
+            let _ = bound
+                .serve(async move {
+                    let _ = stop_rx.wait_for(|v| *v).await;
+                })
+                .await;
+        });
+
+        let client = heartbeat::build_http_client().unwrap();
+        let resp = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            client
+                .get(format!("http://127.0.0.1:{port}/api/health"))
+                .send(),
+        )
+        .await
+        .expect("HTTP server blocked on Docker /_ping before serving /api/health")
+        .expect("GET /api/health failed");
+        assert_eq!(resp.status(), StatusCode::OK);
+
+        assert!(
+            matches!(
+                state.health_snapshot().docker,
+                HealthDocker::Unreachable { .. }
+            ),
+            "health_snapshot must not claim Docker is Reachable before first ping succeeds: {:?}",
+            state.health_snapshot().docker
+        );
+
+        let _ = ping_tx.send(true);
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
+        while !matches!(state.health_snapshot().docker, HealthDocker::Reachable) {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "Docker did not become Reachable after /_ping answered"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+
+        let _ = stop_tx.send(true);
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(5), serve_task).await;
     }
 }

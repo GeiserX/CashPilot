@@ -1034,17 +1034,86 @@ async fn fleet_exits_arriving_during_start_reconcile_are_applied() {
 }
 
 #[tokio::test]
-async fn inspect_error_in_guard_clears_stale_holds() {
+async fn inspect_error_in_guard_skips_only_failed_node_keeps_hold_and_stops_others() {
     let mut m = base_mock();
     m.containers
         .push(myst_container("myst-1", "cashpilot-mysterium", false));
+    m.containers
+        .push(myst_container("myst-2", "cashpilot-mysterium-2", true));
     let h = Harness::new(m, |s| s.isolation_env = "on".into()).await;
     lan_fence::mark_failed(&h.state, "cashpilot-mysterium", true);
-    assert!(!lan_fence::guard(&h.state).await.is_empty());
+    let first = lan_fence::guard(&h.state).await;
+    let first_reason = first
+        .get("cashpilot-mysterium")
+        .expect("myst-1 must be held by failed deploy")
+        .clone();
+    assert!(!first.contains_key("cashpilot-mysterium-2"));
 
-    h.mock.lock().unwrap().inspect_500 = "myst-1".into();
-    let _ = lan_fence::guard(&h.state).await;
-    assert_eq!(lan_fence::status_json(&h.state)["guard"], json!({}));
+    // Now break the fence AND fail inspect on myst-1 only.
+    {
+        let mut g = h.mock.lock().unwrap();
+        g.fence_ok = false;
+        g.inspect_500 = "myst-1".into();
+    }
+    let second = lan_fence::guard(&h.state).await;
+    assert_eq!(
+        second.get("cashpilot-mysterium"),
+        Some(&first_reason),
+        "skipped node must keep its last held reason"
+    );
+    assert_eq!(
+        lan_fence::status_json(&h.state)["guard"]["cashpilot-mysterium"],
+        json!(first_reason),
+        "status_json must retain the skipped node's last held reason"
+    );
+    assert!(
+        second.contains_key("cashpilot-mysterium-2"),
+        "other inspectable nodes must still be checked and held: {second:?}"
+    );
+    assert!(
+        h.log().iter().any(|l| l == "stop cashpilot-mysterium-2"),
+        "other inspectable running node must still be stopped when fence breaks: {:?}",
+        h.log()
+    );
+    assert!(
+        !h.log().iter().any(|l| l == "stop cashpilot-mysterium"),
+        "node whose inspect failed must not be stopped: {:?}",
+        h.log()
+    );
+    assert!(
+        h.state.isolation.lock().unwrap().unfenced.is_empty(),
+        "unread node must never be judged as unfenced"
+    );
+    {
+        let health = h.state.health.lock().unwrap();
+        assert_eq!(
+            health.docker_listing_failed,
+            Some(cashpilot_worker::state::ListingOutageScope::Managed),
+            "failed inspect must stay visible as a Managed outage in /api/health"
+        );
+        assert!(health.docker_unreachable_since.is_some());
+    }
+}
+
+#[tokio::test]
+async fn guard_stops_restarting_gated_node_when_held() {
+    let mut m = base_mock();
+    let mut c = myst_container("myst-1", "cashpilot-mysterium", false);
+    c["State"] = json!({"Status": "restarting", "Running": false, "Restarting": true});
+    c["HostConfig"]["RestartPolicy"] = json!({"Name": "always"});
+    m.containers.push(c);
+    let h = Harness::new(m, |s| s.isolation_env = "on".into()).await;
+
+    let held = lan_fence::guard(&h.state).await;
+    assert!(
+        held.contains_key("cashpilot-mysterium"),
+        "restarting node with incompatible restart policy must be held: {held:?}"
+    );
+    assert!(
+        h.log().iter().any(|l| l == "stop cashpilot-mysterium"),
+        "guard must stop a restarting gated node so Docker does not keep restarting it: {:?}",
+        h.log()
+    );
 }
 
 // ---------------------------------------------------------------------------

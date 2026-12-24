@@ -379,6 +379,7 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ws = WorkerState::new(default_auth(), docker);
     ws.data_dir = tmp.path().to_path_buf();
+    ws.isolation_env = "off".to_owned();
     let state = Arc::new(ws);
     let app = build_worker_router_with_state(state.clone());
     let tok = Some("worker-own-key-test");
@@ -467,7 +468,13 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
     assert_eq!(body["detail"][0]["loc"], json!(["body", "settle_seconds"]));
 
     // deploy: pulls image; when the minimal fake returns no image inspect, refuses 409 without replacing.
-    let (st, _body) = send(
+    {
+        let mut fake = docker_state.lock().unwrap();
+        fake.images.remove("honeygain/honeygain:latest");
+        fake.pulled_images.clear();
+    }
+    let stopped_before = docker_state.lock().unwrap().stopped.len();
+    let (st, body) = send(
         &app,
         Method::POST,
         "/api/containers/honeygain/deploy-checked",
@@ -476,8 +483,19 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
     )
     .await;
     assert_eq!(st, StatusCode::CONFLICT);
+    let detail_str = body["detail"].to_string();
+    assert!(
+        detail_str.contains("not available on this worker") || detail_str.contains("No such image"),
+        "expected image-unavailable error, got: {body}"
+    );
     {
         let fake = docker_state.lock().unwrap();
+        assert_eq!(
+            fake.stopped.len(),
+            stopped_before,
+            "deploy must not stop container when image is unavailable: {:?}",
+            fake.stopped
+        );
         assert!(fake.created.is_empty(), "{:?}", fake.created);
         assert!(fake.removed.is_empty(), "{:?}", fake.removed);
         assert!(

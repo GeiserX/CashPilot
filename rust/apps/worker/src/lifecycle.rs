@@ -93,7 +93,10 @@ pub async fn start(
     params: HashMap<String, String>,
 ) -> Response {
     // Run detached so a disconnected caller cannot abort fence helper cleanup mid-check.
-    let task = tokio::spawn(async move { start_inner(state, slug, params).await });
+    let locale = crate::i18n::current_locale();
+    let task = tokio::spawn(crate::i18n::with_locale(locale, async move {
+        start_inner(state, slug, params).await
+    }));
     match task.await {
         Ok(resp) => resp,
         Err(_) => crate::guards::internal_server_error(),
@@ -109,27 +112,60 @@ async fn start_inner(
         Ok(v) => v,
         Err(resp) => return resp,
     };
-    let _claim = match claim_slug(&state, &slug, Work::Operating, "start") {
+    let route = route_lock(&state, &slug);
+    let Ok(route_guard) = tokio::time::timeout(stop_wait(&state, &slug), route.lock()).await else {
+        return detail(
+            StatusCode::CONFLICT,
+            t(
+                "err.orchestrator.stop_waits_for_deploy",
+                json!({"slug": slug}),
+            ),
+        );
+    };
+    start_under_route_lock(&state, &slug, instance, None, &route_guard).await
+}
+
+/// Inner start body executed while the caller already holds `route_lock(state, slug)`.
+/// Lock order: `route_lock` -> `claim_slug` -> `gated_lock` -> `fence.helper_lock`.
+pub(crate) async fn start_under_route_lock(
+    state: &Arc<WorkerState>,
+    slug: &str,
+    instance: i64,
+    expected_id: Option<&str>,
+    _route: &tokio::sync::MutexGuard<'_, ()>,
+) -> Response {
+    let _claim = match claim_slug(state, slug, Work::Operating, "start") {
         Ok(c) => c,
         Err(resp) => return resp,
     };
-    if let Err(resp) = refuse_mid_restore(&state, &slug, "start").await {
+    if let Err(resp) = refuse_mid_restore(state, slug, "start").await {
         return resp;
     }
-    let _gated = if guards::fence_gated(&state, &slug) {
+    let _gated = if guards::fence_gated(state, slug) {
         Some(state.gated_lock.lock().await)
     } else {
         None
     };
-    let container = match find_container(&state, &slug, instance).await {
+    let container = match find_container(state, slug, instance).await {
         Ok(c) => c,
-        Err(err) => return lookup_failure(&state, err),
+        Err(err) => return lookup_failure(state, err),
     };
-    if let Err(resp) = route_check(&state, &slug, network_mode(&container), false).await {
+    if let Some(exp) = expected_id
+        && container_id(&container) != exp
+    {
+        return detail(
+            StatusCode::CONFLICT,
+            json!({
+                "error": "container_changed",
+                "message": "Container was replaced before start",
+            }),
+        );
+    }
+    if let Err(resp) = route_check(state, slug, network_mode(&container), false).await {
         return resp;
     }
-    if gated_container(&state, &slug, &container) {
-        if let Err(msg) = crate::lan_fence::require_startable(&state, &container, &slug).await {
+    if gated_container(state, slug, &container) {
+        if let Err(msg) = crate::lan_fence::require_startable(state, &container, slug).await {
             return detail(StatusCode::SERVICE_UNAVAILABLE, msg);
         }
         if let Err(err) = crate::guards::mark_stopped(&state.data_dir, &name_of(&container), false)
@@ -144,7 +180,7 @@ async fn start_inner(
     state.record_docker_result(&res);
     match res {
         Ok(()) => axum::Json(json!({"status": "started"})).into_response(),
-        Err(err) => docker_failure(&state, err),
+        Err(err) => docker_failure(state, err),
     }
 }
 
@@ -202,7 +238,10 @@ pub async fn restart(
     params: HashMap<String, String>,
 ) -> Response {
     // Run detached so a disconnected caller cannot abort fence helper cleanup mid-check.
-    let task = tokio::spawn(async move { restart_inner(state, slug, params).await });
+    let locale = crate::i18n::current_locale();
+    let task = tokio::spawn(crate::i18n::with_locale(locale, async move {
+        restart_inner(state, slug, params).await
+    }));
     match task.await {
         Ok(resp) => resp,
         Err(_) => crate::guards::internal_server_error(),
@@ -1656,11 +1695,21 @@ pub(crate) async fn validate_deploy_spec(
     } else {
         String::new()
     };
+    let compose_dir_real = if compose_dir_raw.starts_with('/') {
+        host_path_key(&realpath(compose_dir_raw))
+    } else {
+        String::new()
+    };
     let allowed_volume_roots = parse_allowed_volume_roots(&format!(
         "{}:{}",
         state.allowed_volume_roots_env,
         state.proxy_bind_mounts_env.replace(',', ":")
     ));
+    let paths_overlap = |a: &str, b: &str| -> bool {
+        a == b
+            || a.starts_with(&format!("{}/", b.trim_end_matches('/')))
+            || b.starts_with(&format!("{}/", a.trim_end_matches('/')))
+    };
     for source in volumes.into_iter().flat_map(|m| m.keys()) {
         if PROXY_VOLUMES.contains(&source.as_str()) {
             return Err(refuse(
@@ -1673,10 +1722,13 @@ pub(crate) async fn validate_deploy_spec(
             continue;
         }
         let src_key = host_path_key(source);
+        // Resolve links visible inside the worker container before allowed-root matching
+        // so a symlink under an allowed root cannot alias CASHPILOT_COMPOSE_DIR.
+        let real = realpath(source);
+        let real_key = host_path_key(&real);
         if !compose_dir.is_empty()
-            && (src_key == compose_dir
-                || src_key.starts_with(&format!("{compose_dir}/"))
-                || compose_dir.starts_with(&format!("{}/", src_key.trim_end_matches('/'))))
+            && (paths_overlap(&src_key, &compose_dir)
+                || (!compose_dir_real.is_empty() && paths_overlap(&real_key, &compose_dir_real)))
         {
             return Err(refuse(
                 StatusCode::FORBIDDEN,
@@ -1693,7 +1745,6 @@ pub(crate) async fn validate_deploy_spec(
                 json!({"source": source, "why": why}),
             ));
         }
-        let real = realpath(source);
         if allowed_volume_roots.iter().any(|root| under(&real, root)) {
             continue;
         }

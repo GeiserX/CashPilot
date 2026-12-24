@@ -253,6 +253,9 @@ pub struct WorkerState {
     shutdown_tx: tokio::sync::watch::Sender<bool>,
     next_cleanup_id: AtomicU64,
     cleanup_tasks: Mutex<HashMap<u64, CleanupTaskEntry>>,
+    /// Detached background loop rounds (fence reconcile, guard, direct-earner hold, failed starts)
+    /// tracked so shutdown drains or aborts them within its bound instead of leaking tasks.
+    in_flight_rounds: Mutex<Vec<tokio::task::JoinHandle<()>>>,
     /// Upper bound for waiting on tracked cleanup tasks during shutdown.
     pub cleanup_drain_timeout: Duration,
     /// Optional fixed Unix epoch nanoseconds for deterministic time-boundary tests.
@@ -440,6 +443,7 @@ impl WorkerState {
             shutdown_tx: tokio::sync::watch::channel(false).0,
             next_cleanup_id: AtomicU64::new(1),
             cleanup_tasks: Mutex::new(HashMap::new()),
+            in_flight_rounds: Mutex::new(Vec::new()),
             cleanup_drain_timeout: Duration::from_secs(120),
             clock_override_ns: None,
             image_pulls: Mutex::new(HashMap::new()),
@@ -531,6 +535,46 @@ impl WorkerState {
 
     pub fn request_shutdown(&self) {
         let _ = self.shutdown_tx.send_replace(true);
+    }
+
+    /// Track a detached background loop round so `LoopHandles::shutdown` can drain or abort it.
+    pub fn track_background_round(&self, handle: tokio::task::JoinHandle<()>) {
+        let mut rounds = self
+            .in_flight_rounds
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        rounds.retain(|h| !h.is_finished());
+        rounds.push(handle);
+    }
+
+    /// Abort any tracked detached loop rounds without waiting (used on `LoopHandles::drop`).
+    pub fn abort_background_rounds(&self) {
+        let rounds = std::mem::take(
+            &mut *self
+                .in_flight_rounds
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()),
+        );
+        for handle in rounds {
+            handle.abort();
+        }
+    }
+
+    /// Wait for tracked detached loop rounds until `deadline`, aborting any that do not finish.
+    pub async fn drain_background_rounds(&self, deadline: tokio::time::Instant) {
+        let mut rounds = std::mem::take(
+            &mut *self
+                .in_flight_rounds
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()),
+        );
+        for handle in &mut rounds {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() || tokio::time::timeout(remaining, &mut *handle).await.is_err() {
+                handle.abort();
+                let _ = handle.await;
+            }
+        }
     }
 
     /// Log immediately on SIGTERM/shutdown every container that is currently paused or has a

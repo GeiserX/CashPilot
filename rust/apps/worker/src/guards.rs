@@ -748,28 +748,42 @@ pub async fn route_check(
     }
 }
 
+static ROUTED_FILE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static ROUTED_TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn write_routed_file(data_dir: &Path, lock: &BTreeMap<String, i64>) -> Result<(), String> {
+    let bytes = serde_json::to_vec(lock).map_err(|e| e.to_string())?;
+    let path = data_dir.join(".routed");
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let seq = ROUTED_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = data_dir.join(format!(".routed.{}.{seq}.tmp", std::process::id()));
+    let mut file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+    use std::io::Write;
+    let res = (|| -> Result<(), String> {
+        file.write_all(&bytes).map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+        Ok(())
+    })();
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res
+}
+
 /// `route_gate.release`: forget the route of `slug` after a confirmed direct deploy.
 /// Best effort: a mark that stays only means the next switch to direct asks for the password again.
 pub fn route_release(data_dir: &Path, slug: &str) {
+    let _guard = ROUTED_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let Ok(mut lock) = routed(data_dir) else {
         return;
     };
     if lock.remove(slug).is_none() {
         return;
     }
-    let Ok(bytes) = serde_json::to_vec(&lock) else {
-        return;
-    };
-    let path = data_dir.join(".routed");
-    let tmp = data_dir.join(".routed.tmp");
-    if let Ok(mut file) = std::fs::File::create(&tmp) {
-        use std::io::Write;
-        if file.write_all(&bytes).is_ok() && file.sync_all().is_ok() {
-            let _ = std::fs::rename(&tmp, &path);
-        } else {
-            let _ = std::fs::remove_file(&tmp);
-        }
-    }
+    let _ = write_routed_file(data_dir, &lock);
 }
 
 // ---------------------------------------------------------------------------
