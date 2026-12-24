@@ -15,6 +15,7 @@ pub mod credentials;
 pub mod exchange;
 pub mod fields;
 pub mod history;
+pub mod in_use;
 pub mod legacy_messages;
 pub mod live_catalog;
 pub mod live_collectors;

@@ -691,8 +691,10 @@ pub const EXIT_CANCELLED: i32 = 1223;
 /// Maximum Windows `CreateProcess` command-line length in UTF-16 code units (matches Go `MaxCommandLine`).
 pub const MAX_COMMAND_LINE: usize = 32_767;
 
-/// Timeout for reading a Windows Firewall rule (matches Go `ReadNamedFirewallRule` 8 s).
-pub const READ_RULE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
+/// How long the read of a Windows Firewall rule may take. It needs the firewall commands, and
+/// for the first one PowerShell may look through every installed module: that took more than 20
+/// seconds on a Windows computer with an ARM processor. A read that is done ends at once.
+pub const READ_RULE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Build the PowerShell launcher script that requests UAC elevation (`Verb = 'runas'`) and runs
 /// `encoded_script` inside System32's `powershell.exe` hidden, returning the child's exit code
@@ -701,8 +703,8 @@ pub fn elevated_launcher(encoded_script: &str) -> String {
     [
         "$ErrorActionPreference = 'Stop'",
         "$ProgressPreference = 'SilentlyContinue'",
-        "$si = New-Object System.Diagnostics.ProcessStartInfo",
-        "$si.FileName = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\\v1.0\\powershell.exe'",
+        "$si = [System.Diagnostics.ProcessStartInfo]::new()",
+        "$si.FileName = [Environment]::SystemDirectory + '\\WindowsPowerShell\\v1.0\\powershell.exe'",
         &format!("$si.Arguments = '-NoProfile -NonInteractive -EncodedCommand {encoded_script}'"),
         "$si.Verb = 'runas'",
         "$si.UseShellExecute = $true",

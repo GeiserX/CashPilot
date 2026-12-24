@@ -76,11 +76,11 @@ assert.ok(opened.length > 60, "the sign-up links were read");
 for (const url of opened) await links.OpenLink(url);
 assert.deepEqual(sent, opened.map((url) => ["open_link", { url }]), "an address goes as it is written");
 sent = [];
-// Rust reads the same table (secrets_and_links.rs). Rust opens fewer: it answers "later"
-// for an address that is right but not one it knows.
+// Rust reads the same table (secrets_and_links.rs). Rust opens fewer: it refuses
+// an address that is right but not one it knows.
 const table = JSON.parse(readFileSync(new URL("../../../../../tests/desktop_links.json", import.meta.url), "utf8"));
-for (const url of [...table.opens, ...table.later]) await links.OpenLink(url);
-assert.deepEqual(sent, [...table.opens, ...table.later].map((url) => ["open_link", { url }]));
+for (const url of [...table.opens, ...table.unknown]) await links.OpenLink(url);
+assert.deepEqual(sent, [...table.opens, ...table.unknown].map((url) => ["open_link", { url }]));
 sent = [];
 for (const url of [...table.refused, null, undefined, { toString: () => "https://example.com" }]) {
   assert.equal((await rejection(links.OpenLink(url))).message, LINK_REFUSED, String(url));

@@ -3594,6 +3594,8 @@ impl HelperRegistrar for OsHelperRegistrar {
             let _ = force_reload;
             let user_id = std::env::var("USERNAME").unwrap_or_default();
             let mut xml = render_windows_task_xml(exec_path, args, &user_id, HELPER_DESCRIPTION);
+            // Right before the write, never what an open step has read.
+            crate::task_read::forget();
             if let Some(current_xml) = query_windows_task_xml()? {
                 if windows_task_xml_matches(&current_xml, exec_path, args) {
                     return Ok(RewriteResult::Unchanged);
@@ -3603,6 +3605,7 @@ impl HelperRegistrar for OsHelperRegistrar {
             let tmp =
                 std::env::temp_dir().join(format!("cashpilot-task-{}.xml", std::process::id()));
             fs::write(&tmp, utf16le_with_bom(&xml)).map_err(|e| e.to_string())?;
+            crate::task_read::forget();
             // Redefine task WITHOUT `/end` so any running instance survives.
             let mut cmd = std::process::Command::new("schtasks");
             cmd.args(["/create", "/tn", WINDOWS_TASK_NAME, "/xml"])
@@ -3711,8 +3714,14 @@ fn fence_then_publish(
     publish()
 }
 
+/// The helper's scheduled task, read once per [`crate::task_read::Step`].
 #[cfg(target_os = "windows")]
 fn query_windows_task_xml() -> Result<Option<String>, String> {
+    crate::task_read::read(read_windows_task_xml)
+}
+
+#[cfg(target_os = "windows")]
+fn read_windows_task_xml() -> Result<Option<String>, String> {
     use base64::Engine;
     use base64::engine::general_purpose::STANDARD;
 

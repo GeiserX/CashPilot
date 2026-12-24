@@ -9,6 +9,7 @@ use cashpilot_desktop_app::{
     ClipboardFailed, Copied, DesktopApp, LastCopy, NotCopied, SecretClipboard, SecretCopier,
     SecretName, check_link, i18n,
 };
+use cashpilot_desktop_services::catalog_view::shipped;
 use cashpilot_desktop_winsetup::{DOCKER_DOWNLOAD_URL, VIRTUALIZATION_HELP_URL};
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 
@@ -133,11 +134,16 @@ pub async fn open_my_server(
 pub async fn open_link(url: String, window: WebviewWindow) -> Result<(), String> {
     main_window(&window)?;
     let handle = window.app_handle();
-    // The links of the Docker setup pages. Rust sent them to the screens.
-    let mut also = guide_links(handle);
-    also.extend([DOCKER_DOWNLOAD_URL, VIRTUALIZATION_HELP_URL].map(str::to_owned));
-    check_link(&locale(handle), &url, &also)?;
+    check_link(&locale(handle), &url, &links_sent(guide_links(handle)))?;
     open(handle, url).await
+}
+
+/// The links that Rust sent to the screens: of the Docker setup pages and of the services.
+fn links_sent(guides: Vec<String>) -> Vec<String> {
+    let mut links = guides;
+    links.extend([DOCKER_DOWNLOAD_URL, VIRTUALIZATION_HELP_URL].map(str::to_owned));
+    links.extend_from_slice(shipped().links());
+    links
 }
 
 fn locale(app: &AppHandle) -> String {
@@ -534,6 +540,111 @@ mod os {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A provider's link as the screens ask for it: `open_link` without the browser.
+    fn ask(locale: &str, url: &str) -> Result<(), String> {
+        check_link(locale, url, &links_sent(Vec::new()))
+    }
+
+    /// Every sign-up link of the older app, codes included, goes through `open_link`.
+    #[test]
+    fn every_sign_up_link_opens_and_a_changed_one_is_refused() {
+        type Frozen =
+            std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>;
+        let frozen: Frozen =
+            serde_json::from_str(include_str!("../../../../tests/desktop_referrals.json")).unwrap();
+        let catalog = shipped().catalog();
+        let refused = ask("en", "").unwrap_err();
+        assert!(refused.contains("was not opened"), "{refused}");
+        let mut opened = 0;
+        for (slug, link) in &frozen {
+            let Some(url) = link.get("signup_url") else {
+                continue;
+            };
+            // A service that is no longer on offer is not in the record.
+            if !catalog.get(slug).is_some_and(|service| service.visible()) {
+                continue;
+            }
+            assert_eq!(ask("en", url), Ok(()), "{slug}: {url}");
+            opened += 1;
+            let mut other = vec![
+                format!("{url}x"),
+                format!("{url}&to=example"),
+                format!("{url}@example.com"),
+            ];
+            if let Some(code) = link.get("code").filter(|code| url.contains(*code)) {
+                other.push(url.replace(code.as_str(), "EXAMPLE"));
+                other.push(url.replace(code.as_str(), ""));
+            }
+            for changed in other {
+                assert_eq!(
+                    ask("en", &changed).as_ref(),
+                    Err(&refused),
+                    "{slug}: {changed}"
+                );
+            }
+        }
+        assert!(opened > 55, "only {opened} links");
+    }
+
+    /// The addresses inside the texts of the services, in every language: each one is an
+    /// address of the English text too, and opens from the record or is refused in words.
+    #[test]
+    fn an_address_in_a_service_text_opens_or_is_refused_in_words() {
+        fn addresses(value: &serde_json::Value, found: &mut Vec<String>) {
+            match value {
+                serde_json::Value::Object(map) => map.values().for_each(|v| addresses(v, found)),
+                serde_json::Value::Array(items) => items.iter().for_each(|v| addresses(v, found)),
+                serde_json::Value::String(text) => {
+                    for (at, _) in text.match_indices("http") {
+                        let rest = &text[at..];
+                        if rest.starts_with("http://") || rest.starts_with("https://") {
+                            let end =
+                                rest.find(|c: char| c.is_whitespace() || "\"'<>)".contains(c));
+                            found.push(rest[..end.unwrap_or(rest.len())].to_owned());
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        let read = |locale: &str| {
+            let mut found = Vec::new();
+            for service in shipped().services(locale).iter() {
+                addresses(service, &mut found);
+            }
+            found
+                .into_iter()
+                .collect::<std::collections::BTreeSet<String>>()
+        };
+        let english = read("en");
+        let links = links_sent(Vec::new());
+        let (mut opened, mut refused) = (0, 0);
+        for locale in cashpilot_desktop_services::catalog_view::LOCALES {
+            let own = read(locale);
+            let new: Vec<_> = own.difference(&english).collect();
+            assert!(new.is_empty(), "{locale}: not in the English text: {new:?}");
+            let words = check_link(locale, "", &links).unwrap_err();
+            assert!(
+                words.contains(' ') || !words.is_ascii(),
+                "{locale}: {words}"
+            );
+            for url in &own {
+                let answer = check_link(locale, url, &links);
+                if links.contains(url) || answer.is_ok() {
+                    assert_eq!(answer, Ok(()), "{locale}: {url}");
+                    opened += 1;
+                } else {
+                    assert_eq!(answer.as_ref(), Err(&words), "{locale}: {url}");
+                    refused += 1;
+                }
+            }
+        }
+        assert!(
+            opened > 1000 && refused > 0,
+            "{opened} open, {refused} are refused"
+        );
+    }
 
     /// The key is made at run time and stands for no real one.
     fn text() -> String {

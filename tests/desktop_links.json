@@ -16,7 +16,7 @@
     "https://github.com/GeiserX/CashPilot/issues",
     "https://github.com/GeiserX/CashPilot/blob/main/docs/backup.md#restore-a-backup-from-the-command-line"
   ],
-  "later": [
+  "unknown": [
     "https://example.com",
     "https://example.com:8443/a?b=c#d",
     "https://geiserx.github.io/CashPilot",

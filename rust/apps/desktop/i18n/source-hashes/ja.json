@@ -666,7 +666,6 @@
   "go.app.lead.thisComputer": "058bf37c9767",
   "go.app.lead.unknownCommand": "b909e742f421",
   "go.app.link.failed": "a9e2e833f387",
-  "go.app.link.later": "03320d0e98d0",
   "go.app.link.noServer": "c18d767bf384",
   "go.app.link.refused": "47f16e3df6d5",
   "go.app.link.server": "995d137dfb80",
@@ -2908,5 +2907,9 @@
   "workercopies.start": "e4bb9f1ece9a",
   "workercopies.statusUnknown": "b23a6a8439c0",
   "workercopies.stop": "cae7d57bc067",
-  "workercopies.unmanaged": "3f9af9a8c81f"
+  "workercopies.unmanaged": "3f9af9a8c81f",
+  "catalog.here.noBuild": "0b76f60da76a",
+  "catalog.here.gpu": "126f99be2c2b",
+  "catalog.here.unknown": "96be686bcaad",
+  "catalog.here.unknownWhy": "cbd7ce3a8380"
 }

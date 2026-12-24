@@ -3,7 +3,7 @@
 //! Covers:
 //! - Every service referral link and code matches `services/**/*.yml`
 //! - Every service referral link and code matches the recorded referral fixture
-//! - Mysterium `referral.account_fields` keeps signup link visible while sign-in is unsaved
+//! - Mysterium carries its `referral.account_fields`
 //! - Live ratings from `services/_ratings.yml` are populated (not `"Not rated yet"`)
 //! - Desktop overlay safety rules: fixed field list (`native`, `guest`), no `referral`,
 //!   no unknown services, no field collision with shared file, server ignores overlay
@@ -161,9 +161,9 @@ fn referral_fixture_matches_catalog() {
     }
 }
 
-/// Mysterium carries `referral.account_fields = ["email", "password"]`, so a running
-/// node without those sign-in fields saved keeps its signup link visible; known providers
-/// carry their live rating from `services/_ratings.yml` instead of `"Not rated yet"`.
+/// Mysterium carries `referral.account_fields = ["email", "password"]` (what they decide:
+/// `tests/in_use.rs`); known providers carry their live rating from `services/_ratings.yml`
+/// instead of `"Not rated yet"`.
 #[test]
 fn mysterium_referral_account_fields_and_live_ratings() {
     let cat = load_live_catalog();
@@ -176,28 +176,6 @@ fn mysterium_referral_account_fields_and_live_ratings() {
         myst.signup_url.contains("referral_code="),
         "mysterium signup_url must keep referral code"
     );
-
-    // Running node with no saved account fields -> signup link stays visible.
-    let empty = BTreeMap::new();
-    assert!(cat.signup_link_visible("mysterium", true, &empty));
-
-    // Only email saved -> still visible.
-    let partial = BTreeMap::from([("MYSTNODES_EMAIL".to_owned(), "member-alpha".to_owned())]);
-    assert!(cat.signup_link_visible("mysterium", true, &partial));
-
-    // Credentials from a different provider do not satisfy this service.
-    let unrelated = BTreeMap::from([
-        ("OTHER_EMAIL".into(), "mock".into()),
-        ("OTHER_PASSWORD".into(), "mock".into()),
-    ]);
-    assert!(cat.signup_link_visible("mysterium", true, &unrelated));
-
-    // Both email and password saved -> hidden.
-    let full = BTreeMap::from([
-        ("MYSTNODES_EMAIL".to_owned(), "member-alpha".to_owned()),
-        ("MYSTNODES_PASSWORD".to_owned(), "marker-val-01".to_owned()),
-    ]);
-    assert!(!cat.signup_link_visible("mysterium", true, &full));
 
     // Live ratings from `_ratings.yml`: honeygain is rated (not "Not rated yet").
     let hg = cat.get("honeygain").expect("honeygain meta");
@@ -451,22 +429,11 @@ fn invalid_guest_refuses_every_service() {
 }
 
 #[test]
-fn custom_names_and_referrals() {
+fn a_custom_service_does_not_replace_a_shipped_one() {
     let live = load_live_catalog();
     let count = live.list().len();
     live.upsert_custom(live.get("honeygain").unwrap());
     assert_eq!(live.list().len(), count);
-    for slug in ["proxybase-xyz", "kryptex-quai", "unmineable"] {
-        assert!(!live.signup_link_visible(slug, None, &BTreeMap::new()));
-        assert!(live.signup_link_visible(slug, false, &BTreeMap::new()));
-        assert!(!live.signup_link_visible(slug, true, &BTreeMap::new()));
-    }
-    let plain = live
-        .list()
-        .into_iter()
-        .find(|s| s.referral_code.is_empty() && !s.signup_url.is_empty())
-        .unwrap();
-    assert!(live.signup_link_visible(&plain.slug, true, &BTreeMap::new()));
 }
 
 #[test]

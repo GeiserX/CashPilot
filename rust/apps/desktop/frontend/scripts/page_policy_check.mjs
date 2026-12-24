@@ -128,7 +128,7 @@ const dropped = (name, text) => {
   return quiet.map((call) => `${name} ${call}`);
 };
 for (const quiet of [
-  "await GetLogs(slug, 1).catch(() => null)", 'GetLogs(slug, 1).catch((_) => "")', "GetLogs(id(slug), f(1)).catch((err) => { })", "GetLogs(slug, 1).catch(_ => 0)",
+  "await GetLogs(slug, 1).catch(() => null)", "GetLogs(slug, Number(limit)).catch(() => null)", 'GetLogs(slug, 1).catch((_) => "")', "GetLogs(id(slug), f(1)).catch((err) => { })", "GetLogs(slug, 1).catch(_ => 0)",
   "GetLogs(slug, 1).catch((error: unknown): number => 0)", "try { a = await GetLogs(slug, 1); } catch { }", "try { if (b) { a = await GetLogs(slug, 1); } } catch (err) { a = null; }",
   "Promise.all([GetLogs(slug, 1)]).catch(() => null)", "function f() { try { GetLogs(slug, 1); } catch (e) { return; } }",
   'await GetLogs(slug, 1)\n  .catch(err => "");', 'await GetLogs(slug, 1).catch(error => { /* ignore error */ return ""; });',
@@ -156,7 +156,10 @@ for (const told of [
 assert.throws(() => dropped("x", "GetLogs(slug, 1).catch(() => "), /can be read/);
 assert.throws(() => dropped("x", "GetLogs(slug, 1).catch(a ? b : c)"), /write this handler as a function/);
 const quiet = files.flatMap((name) => dropped(name, readFileSync(new URL(name, root), "utf8")));
-assert.deepEqual(quiet.sort(), Object.keys(DROPPED).sort());
+const allowed = (places) => assert.deepEqual([...places].sort(), Object.keys(DROPPED).sort());
+allowed(quiet);
+// The reason is for one call. A second one in the same file needs its own.
+assert.throws(() => allowed([...quiet, ...dropped("src/screens/fleet.ts", 'ContainerCLI(slug).catch(() => "")')]), /ContainerCLI/);
 
 // A name in var() that nobody gives a value falls back in silence, here to a light grey.
 const css = readFileSync(new URL("src/style.css", root), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");

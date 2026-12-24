@@ -236,6 +236,11 @@ pub struct AppState {
     pub stalls_server: String,
     pub worker_targets: Vec<serde_json::Value>,
     pub release_notice: Option<serde_json::Value>,
+    /// The services in use, those that a failed read left open, and whether one did so
+    /// for all of them. The window fills the three (`desktop-services::in_use`).
+    pub in_use: Vec<String>,
+    pub in_use_unknown: Vec<String>,
+    pub in_use_all_unknown: bool,
     /// The parts this build does not fill, by name (`crate::not_ready`). The screens
     /// show "not available yet" there, never the empty value.
     #[serde(default)]

@@ -370,6 +370,11 @@ fn m4_windows_elevated_args_wraps_with_runas_when_not_elevated() {
     assert!(uac[1].contains("$si.Verb = 'runas'"));
     assert!(uac[1].contains("$e.NativeErrorCode"));
     assert!(uac[1].contains(&windows::ps_encode("exit 0")));
+    // A command (`Verb-Noun`) makes PowerShell look through its modules before the prompt.
+    let command = uac[1]
+        .split(|c: char| !c.is_alphanumeric() && c != '-')
+        .find(|word| word.trim_matches('-').contains('-'));
+    assert_eq!(command, None);
 
     // Oversized script exceeding CreateProcess 32767 UTF-16 limit is refused.
     let huge = "a".repeat(20_000);
