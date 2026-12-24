@@ -105,12 +105,12 @@ jobs:
         run: cargo fmt --all --check
 
       - name: Run workspace tests including contract fixtures
-        run: cargo test --workspace --all-targets --locked
+        run: cargo test --workspace --all-targets --locked --no-fail-fast
 
       - name: Check the Desktop foreground helper without a window
         run: |
           cargo clippy --locked -p cashpilot-desktop --features headless --all-targets -- -D warnings
-          cargo test --locked -p cashpilot-desktop --features headless
+          cargo test --no-fail-fast --locked -p cashpilot-desktop --features headless
 
       # Cargo's --all-targets excludes doctests.
       - name: Run documentation tests
@@ -506,7 +506,7 @@ jobs:
       - name: Compile and check the native shell with its screens
         run: |
           cargo build --locked -p cashpilot-desktop --features gui
-          cargo test --locked -p cashpilot-desktop --features gui
+          cargo test --no-fail-fast --locked -p cashpilot-desktop --features gui
       - name: Verify the unsigned native bundle and localized archive
         run: python3 -IB packaging/desktop/macos/check.py target/debug/cashpilot-desktop
 
