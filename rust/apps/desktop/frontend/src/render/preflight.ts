@@ -24,16 +24,16 @@ import { ht, t } from "./i18n.js";
 import { scoreText } from "./rating.js";
 import { runtimeState, setupDockerButton } from "./runtime_state.js";
 
-/** The four verdicts, in the same vocabulary the Go side and the web app use. */
-const TONES: Record<string, { color: string; tint: string }> = {
-  will_earn_nothing: { color: "var(--error)", tint: "rgba(248, 113, 113, 0.14)" },
-  reduced_earnings: { color: "var(--warning)", tint: "rgba(245, 158, 11, 0.14)" },
-  check_these: { color: "var(--warning)", tint: "rgba(245, 158, 11, 0.14)" },
-  looks_fine: { color: "var(--success)", tint: "rgba(34, 197, 94, 0.12)" },
+/** The four verdicts, in the same vocabulary the Rust side and the web app use. */
+const TONES: Record<string, string> = {
+  will_earn_nothing: "tone-bad",
+  reduced_earnings: "tone-warn",
+  check_these: "tone-warn",
+  looks_fine: "tone-good",
 };
 
 /** An unrecognised verdict still renders, in neutral colours and with no claim. */
-const NEUTRAL = { label: "", color: "var(--warning)", tint: "rgba(245, 158, 11, 0.10)" };
+const NEUTRAL = { label: "", tone: "tone-unknown" };
 
 /** A known verdict's badge words. */
 function verdictLabel(verdict: string): string {
@@ -53,7 +53,7 @@ function verdictLabel(verdict: string): string {
 
 function tone(verdict: string) {
   const known = TONES[verdict];
-  return known ? { ...known, label: verdictLabel(verdict) } : NEUTRAL;
+  return known ? { tone: known, label: verdictLabel(verdict) } : NEUTRAL;
 }
 
 /** Why a local Docker deploy cannot proceed, or "" if Docker is ready or unneeded. */
@@ -99,7 +99,7 @@ export function minerFee(service: Service | undefined): string {
     ? `<div>${citationLink(mining.devFeeSource, ht("preflight.fee.source"), "fee")}</div>`
     : "";
   return `
-    <section class="preflight" data-miner-fee style="border-inline-start: 3px solid var(--border-strong); background: var(--accent-soft);">
+    <section class="preflight tone-fee" data-miner-fee>
       <strong>${headline}</strong>
       ${pool}
       <p class="muted preflight-unchecked">${payout}</p>
@@ -131,7 +131,7 @@ export function renderPreflight(report: PreflightReport | null | undefined, work
       if (!rating?.rated || rating.grade === "D" || rating.grade === "F" || rating.thinEvidence || missing) {
         level = "check_these";
         // The letter and the score in the form every screen prints (scoreText), never
-        // Go's English summary ("C, 13 of 20"), which no language setting changes.
+        // Rust's English summary ("C, 13 of 20"), which no language setting changes.
         const grade = rating?.rated ? [rating.grade, scoreText(rating)].filter(Boolean).join(" · ") : t("rating.notRated");
         summary = `${t("rating.title")} · ${grade}. ${t("preflight.review")}`;
         if (missing) summary += " " + t("preflight.missingDisclosure");
@@ -143,7 +143,7 @@ export function renderPreflight(report: PreflightReport | null | undefined, work
   const notChecked = report?.notChecked || [];
 
   const badge = verdict.label
-    ? `<span class="badge" style="text-transform: none; color: ${verdict.color}; background: ${verdict.tint}; border-color: ${verdict.color};">${escapeHtml(verdict.label)}</span>`
+    ? `<span class="badge preflight-verdict">${escapeHtml(verdict.label)}</span>`
     : "";
 
   const list = findings.length
@@ -151,7 +151,7 @@ export function renderPreflight(report: PreflightReport | null | undefined, work
         ${findings
           .map((finding) => {
             const row = tone(finding.verdict);
-            return `<li style="border-inline-start: 3px solid ${row.color};">${escapeHtml(finding.message)}</li>`;
+            return `<li class="${row.tone}">${escapeHtml(finding.message)}</li>`;
           })
           .join("")}
       </ul>`
@@ -164,7 +164,7 @@ export function renderPreflight(report: PreflightReport | null | undefined, work
     : "";
 
   return `
-    <section class="preflight" style="border-inline-start: 3px solid ${verdict.color}; background: ${verdict.tint};">
+    <section class="preflight ${verdict.tone}">
       <div class="preflight-head">
         <strong>${ht("preflight.title")}</strong>
         ${badge}

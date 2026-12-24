@@ -1,5 +1,6 @@
 // The Activity page: what each container's network traffic looked like.
 import { DeleteActivityData, GetActivity, GetActivityDetail, RefreshActivityNetworks, SetActivityEnabled } from "../bridge/app";
+import { ask } from "../app/ask";
 import { drawPage, pageFoot, pageHead, renderPageError, send, topbar } from "../app/shell";
 import { activeView, drewDocker, Reads, ReadsByName, state, visit } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
@@ -102,8 +103,8 @@ function wireActivity(page: ParentNode) {
     closeRows();
     void renderActivity();
   });
-  page.querySelector("#activity-delete")?.addEventListener("click", () => {
-    if (window.confirm(t("main.activity.deleteConfirm"))) deleteActivity(DeleteActivityData);
+  page.querySelector("#activity-delete")?.addEventListener("click", async () => {
+    if ((await ask(t("main.activity.deleteConfirm"))) === "yes") deleteActivity(DeleteActivityData);
   });
   page.querySelector("#activity-networks")?.addEventListener("click", () => {
     showInfoToast({scope: "activity", message: t("main.activity.downloadingNetworks")});

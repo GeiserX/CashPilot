@@ -18,7 +18,7 @@ export interface LogEntry {
 const LOG_TIME = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d+)?(Z|[+-]\d{2}:\d{2}) ?/;
 
 /** The entries of a log text, and the width in characters of their time column. */
-export function logEntries(text: string, now: Date): {entries: LogEntry[]; width: number} {
+export function logEntries(text: string, now: Date): {entries: LogEntry[]; width: 0 | 8 | 19} {
   const parsed = String(text ?? "").replace(/\r?\n$/, "").split(/\r?\n/).map((raw) => {
     const m = LOG_TIME.exec(raw);
     // Date reads at most milliseconds.
@@ -48,6 +48,6 @@ export function renderLogLines(text: string, now: Date, wrap: boolean): string {
     .join("");
   return (
     `<div class="log-bar"><button type="button" class="btn btn-ghost btn-sm" data-log-wrap aria-pressed="${wrap}">${ht("logs.wrap")}</button></div>` +
-    `<div class="log-lines" style="--log-ts:${width}ch">${rows}</div>`
+    `<div class="log-lines log-ts-${width}">${rows}</div>`
   );
 }
