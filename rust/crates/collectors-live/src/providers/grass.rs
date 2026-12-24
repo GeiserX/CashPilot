@@ -40,7 +40,7 @@ async fn get_with_429_retry(
             None
         };
         attempts.push(resp);
-        if status != 429 {
+        if client.manages_retries() || status != 429 {
             break;
         }
         if attempt < MAX_429_RETRIES
@@ -100,6 +100,13 @@ pub async fn collect(
 
     // Missing totalPoints is treated as 0 (matching `float(user.get("totalPoints", 0))`),
     // so /activeDevices is still queried when totalPoints is absent or <= 0.
+    if client.checking()
+        && !user_json
+            .pointer("/result/data/totalPoints")
+            .is_some_and(|v| v.is_number())
+    {
+        return Output::error(ErrorKind::Shape);
+    }
     let needs_devices = match grass_settled_points(&user_json) {
         Ok(Some(_)) => false,
         Ok(None) => true,
@@ -110,7 +117,21 @@ pub async fn collect(
         match get_with_429_retry(client, &dev_url, &headers).await {
             Ok(dev_attempts) => {
                 for resp in dev_attempts {
-                    responses.push(resp.into_collector_response());
+                    let mut reply = resp.into_collector_response();
+                    if client.desktop
+                        && let Some(devices) = reply
+                            .json
+                            .pointer_mut("/result/data")
+                            .and_then(|v| v.as_array_mut())
+                    {
+                        for device in devices {
+                            if device["multiplier"].as_f64() == Some(0.0) {
+                                device["multiplier"] = json!(1);
+                            }
+                        }
+                        reply.text = None;
+                    }
+                    responses.push(reply);
                 }
             }
             Err(e) => return e.into_output("Grass activeDevices failed"),

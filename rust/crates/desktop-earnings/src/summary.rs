@@ -119,12 +119,42 @@ fn window_start(today: Day) -> Option<Day> {
 }
 
 impl EarningsApp {
+    /// Return each platform's latest reading and update obsolete missing-key messages.
+    /// For services without a reader, show the last successful balance if one exists.
+    pub fn latest_earnings(&self) -> Result<Vec<store::StoredEarnings>, String> {
+        let locale = self.locale();
+        self.app.with_store(|s| {
+            let conn = s.connection();
+            let all = store::list_latest_earnings(conn);
+            let mut out = Vec::with_capacity(all.len());
+            for mut record in all {
+                if !record.error.is_empty() && !crate::legacy_messages::has_reader(&record.platform)
+                {
+                    if let Some(earlier) =
+                        store::latest_successful_earning(conn, &record.platform, None)
+                            .map_err(|e| e.to_string())?
+                    {
+                        out.push(earlier);
+                    }
+                    continue;
+                }
+                if !record.error.is_empty() {
+                    record.error = crate::legacy_messages::current_message(
+                        &record.platform,
+                        &record.error,
+                        &locale,
+                    );
+                }
+                out.push(record);
+            }
+            Ok(out)
+        })?
+    }
+
     /// E02: Go `GetEarningsSummary`.
     pub fn get_earnings_summary(&self) -> Result<EarningsSummary, String> {
         self.app.ready()?;
-        let latest = self
-            .app
-            .with_store(|s| store::list_latest_earnings(s.connection()))?;
+        let latest = self.latest_earnings()?;
         Ok(self.compute_earnings_summary_at(&latest, self.clock.now_ms()))
     }
 
