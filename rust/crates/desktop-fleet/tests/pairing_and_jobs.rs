@@ -1199,7 +1199,7 @@ async fn f06_settings_enrolment_with_a_mismatched_revision_is_refused() {
 /// same-revision shared keychain entry that another data folder tagged as its own.
 /// They read through the owner-checked reader, like `PairingStore` does.
 #[tokio::test]
-async fn the_settings_page_never_shows_another_folders_pairing_key() {
+async fn the_app_never_uses_another_folders_pairing_key() {
     use cashpilot_desktop_app::Keychain;
     use cashpilot_desktop_runtime::keychain::{
         ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT, KEYRING_SERVICE, Secret,
@@ -1208,16 +1208,24 @@ async fn the_settings_page_never_shows_another_folders_pairing_key() {
     let kc = Arc::new(FakeKeychain::default());
     let app = app_on_keychain(dir.path(), Arc::clone(&kc), |e| Arc::new(e));
     app.save_settings(&join_values()).await.unwrap();
-    let shown_key = || {
+    let used_key = || {
+        cashpilot_desktop_app::read_pairing_owned(dir.path(), kc.as_ref())
+            .unwrap()
+            .and_then(|(_, cred)| cred)
+            .map(|cred| cred.enrolment)
+    };
+    // The Settings page says whether a key is saved, never which.
+    let row = || {
         app.get_settings_state()
             .unwrap()
             .environment
             .into_iter()
             .find(|e| e.key == "upstreamKey")
+            .map(|e| (e.value, e.saved))
             .unwrap()
-            .value
     };
-    assert_eq!(shown_key(), "enrol-secret-1");
+    assert_eq!(used_key().as_deref(), Some("enrol-secret-1"));
+    assert_eq!(row(), (String::new(), Some(true)));
 
     let pairing: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(dir.path().join("pairing.json")).unwrap())
@@ -1236,10 +1244,11 @@ async fn the_settings_page_never_shows_another_folders_pairing_key() {
     kc.set(KEYRING_SERVICE, account, &Secret::new(foreign.to_string()))
         .unwrap();
     assert_eq!(
-        shown_key(),
-        "enrol-secret-1",
-        "the Settings page showed another data folder's pairing key"
+        used_key().as_deref(),
+        Some("enrol-secret-1"),
+        "the app read another data folder's pairing key"
     );
+    assert_eq!(row(), (String::new(), Some(true)));
 }
 
 /// Go's untagged shared entry stays exactly as Go wrote it through every writer: the

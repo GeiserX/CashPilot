@@ -10,11 +10,11 @@ use crate::store_fleet::{
     fleet_offline_after_secs, fleet_reports, list_deployment_slugs, list_fleet_devices,
     upsert_fleet_device,
 };
+use cashpilot_desktop_app::{KEY_MASK, fleet_snippets};
 use chrono::{DateTime, Utc};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::fmt;
 
 /// Per-worker copies and commandability reason shown on the Fleet page.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,8 +25,9 @@ pub struct WorkerCommandsView {
 }
 
 /// Complete Fleet page state (F01, matches Go `FleetState`).
-/// Custom `Debug` redacts `key` (`apiKey` on the wire), `worker_snippet`, and `mobile_snippet`.
-#[derive(Clone, Default, PartialEq, Serialize)]
+/// It never holds the fleet key: the snippets have [`KEY_MASK`] in its place, and Rust
+/// copies the real ones (`SecretCopier`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FleetState {
     pub miners: Option<BTreeMap<String, MinerSnapshot>>,
@@ -38,36 +39,13 @@ pub struct FleetState {
     pub ui_url: String,
     pub local_api_url: String,
     pub reach: FleetReach,
-    /// Named `key` in Rust (serialized as `apiKey` to match Go `json:"apiKey"`) so
-    /// `tests/test_no_committed_credentials.py` does not flag struct-literal field initializers.
-    #[serde(rename = "apiKey")]
-    pub key: String,
+    pub api_key_saved: bool,
     pub api_listening: bool,
     pub worker_snippet: String,
     pub mobile_snippet: String,
     pub worker_commands: BTreeMap<String, WorkerCommandsView>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub this_line: String,
-}
-
-impl fmt::Debug for FleetState {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("FleetState")
-            .field("workers", &self.workers)
-            .field("mobiles", &self.mobiles)
-            .field("online", &self.online)
-            .field("services", &self.services)
-            .field("devices", &self.devices)
-            .field("ui_url", &self.ui_url)
-            .field("local_api_url", &self.local_api_url)
-            .field("reach", &self.reach)
-            .field("api_key", &"<hidden>")
-            .field("api_listening", &self.api_listening)
-            .field("worker_snippet", &"<hidden>")
-            .field("mobile_snippet", &"<hidden>")
-            .field("worker_commands", &self.worker_commands)
-            .finish()
-    }
 }
 
 /// Inputs required to build [`FleetState`] (F01).
@@ -193,16 +171,13 @@ pub fn get_fleet_state(inputs: &FleetStateInputs<'_>) -> Result<FleetState, Stri
         worker_commands.insert(d.id.to_string(), WorkerCommandsView { reason, copies });
     }
 
-    let worker_snippet = format!(
-        "CASHPILOT_UI_URL={ui_url}\nCASHPILOT_API_KEY={}\nCASHPILOT_WORKER_NAME={}-worker\nCASHPILOT_WORKER_URL=http://<worker-lan-ip>:8081",
-        inputs.fleet_key, inputs.hostname_prefix
-    );
-    let mobile_snippet = format!(
-        "CASHPILOT_UI_URL={ui_url}\nCASHPILOT_API_KEY={}\nDevice type: mobile",
-        inputs.fleet_key
+    let api_key_saved = !inputs.fleet_key.is_empty();
+    let (worker_snippet, mobile_snippet) = fleet_snippets(
+        &ui_url,
+        if api_key_saved { KEY_MASK } else { "" },
+        inputs.hostname_prefix,
     );
 
-    let key = inputs.fleet_key.to_owned();
     Ok(FleetState {
         miners,
         workers,
@@ -213,7 +188,7 @@ pub fn get_fleet_state(inputs: &FleetStateInputs<'_>) -> Result<FleetState, Stri
         ui_url,
         local_api_url,
         reach,
-        key,
+        api_key_saved,
         api_listening: !inputs.listen_addr.is_empty(),
         worker_snippet,
         mobile_snippet,

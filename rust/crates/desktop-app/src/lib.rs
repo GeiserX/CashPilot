@@ -12,8 +12,10 @@ pub mod credentials;
 pub mod events;
 pub mod i18n;
 pub mod language;
+pub mod links;
 pub mod logs;
 pub mod notifications;
+pub mod secret_copy;
 pub mod securevm;
 pub mod securevm_sweep;
 pub mod settings;
@@ -37,6 +39,7 @@ pub use events::{
     AppEvent, ERR_STILL_STARTING, EVENT_APP_ERROR, EVENT_APP_NOTICE, EventSink, NoopEventSink,
 };
 pub use language::{LanguageOption, LanguageState, shipped_languages, tray_labels_for};
+pub use links::{check_link, server_link, shown_address};
 pub use logs::{
     DEFAULT_LOG_CAP_BYTES, LOGS_SUBDIR, RotatingLogWriter, ensure_logs_dir, logs_dir,
     read_log_tail, rotated_path,
@@ -44,6 +47,10 @@ pub use logs::{
 pub use notifications::{
     Notification, NotificationInputs, build_notifications, deadline_notifications,
     runtime_notification,
+};
+pub use secret_copy::{
+    CLEAR_AFTER, ClipboardFailed, Copied, KEY_MASK, LastCopy, SecretClipboard, SecretCopier,
+    SecretName, fleet_snippets,
 };
 pub use settings::{
     CollectorSetting, DesktopConfigView, EnvSetting, IP_QUALITY_LISTS, IpChecksView, IpGeoStatus,

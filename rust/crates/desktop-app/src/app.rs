@@ -12,8 +12,10 @@ use crate::language::{
     LanguageState, build_language_state, resolve_active_locale, tray_labels_for,
     validate_language_code,
 };
+use crate::links::{server_link, shown_address};
 use crate::logs::{DEFAULT_LOG_CAP_BYTES, RotatingLogWriter, ensure_logs_dir, logs_dir};
 use crate::notifications::{Notification, NotificationInputs, build_notifications};
+use crate::secret_copy::{SecretName, fleet_snippets};
 use crate::settings::{
     CollectorSetting, DesktopConfigView, IpChecksView, SettingsState, apply_settings,
     build_env_settings, effective_ip_checks_mode, first_lan_address, fleet_url_for,
@@ -968,6 +970,44 @@ impl DesktopApp {
         Ok(self.config_commits.fetch_add(1, Ordering::SeqCst) + 1)
     }
 
+    /// The address other computers use to report here.
+    fn fleet_ui_url(&self, cfg: &DesktopConfig) -> String {
+        let listen = self
+            .engines
+            .upstream
+            .fleet_listen_addr()
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| join_host_port(&cfg.fleet_bind_address, cfg.fleet_port));
+        fleet_url_for(&listen, first_lan_address)
+    }
+
+    /// What a copy of `name` puts in the clipboard; `None` when no key could be read or
+    /// made. Only [`crate::secret_copy::SecretCopier`] calls it, and no answer to the
+    /// window holds it.
+    pub(crate) fn secret_to_copy(&self, name: SecretName) -> Result<Option<String>, String> {
+        let (cfg, key) = {
+            let guard = self.lock_state()?;
+            let core = require_ready(&guard)?;
+            (core.config.clone(), core.fleet_key.clone())
+        };
+        if key.is_empty() {
+            return Ok(None);
+        }
+        let snippets = || fleet_snippets(&self.fleet_ui_url(&cfg), &key, &cfg.hostname_prefix);
+        Ok(Some(match name {
+            SecretName::FleetKey => key,
+            SecretName::FleetWorkerSnippet => snippets().0,
+            SecretName::FleetMobileSnippet => snippets().1,
+        }))
+    }
+
+    /// The saved server address, read at the click, as `open_my_server` opens it.
+    pub fn my_server_link(&self) -> Result<String, String> {
+        let guard = self.lock_state()?;
+        let core = require_ready(&guard)?;
+        server_link(&core.active_locale, &core.config.upstream_url)
+    }
+
     /// L10: Return the current Settings state (localized Go labels, dead settings dropped,
     /// `upstreamKey` + 6 §3.7 rows + `ipChecks.lists`, and K06 collector checks).
     pub fn get_settings_state(&self) -> Result<SettingsState, String> {
@@ -978,54 +1018,41 @@ impl DesktopApp {
         let kc_adapter = KeychainBackendAdapter(self.engines.keychain.as_ref());
         // Copy the live config and read the pairing credential under the config lock.
         // Every publisher holds that lock from the pairing write through the config
-        // install, so both come from the same pairing revision. The key is shown only
-        // when pairing.json carries the revision the copied config names.
-        let (cfg, fleet_key, locale, catalog_meta, master_key, upstream_key) =
+        // install, so both come from the same pairing revision.
+        let (cfg, fleet_key_saved, locale, catalog_meta, master_key, upstream_key_saved) =
             with_config_lock(&app_dir, || {
-                let (cfg, fleet_key, locale, catalog_meta, master_key) = {
+                let (cfg, fleet_key_saved, locale, catalog_meta, master_key) = {
                     let guard = self.lock_state()?;
                     let core = require_ready(&guard)?;
                     (
                         core.config.clone(),
-                        core.fleet_key.clone(),
+                        // Startup makes a key when there is none, so an empty one means that
+                        // the keychain could not be used.
+                        (!core.fleet_key.is_empty()).then_some(true),
                         core.active_locale.clone(),
                         core.catalog_meta.clone(),
                         Arc::clone(&core.master_key),
                     )
                 };
-                let upstream_key = read_pairing_owned_with_backend(&app_dir, &kc_adapter)
-                    .ok()
-                    .flatten()
-                    .filter(|(p, _)| {
-                        !cfg.pairing_revision.is_empty() && p.revision == cfg.pairing_revision
-                    })
-                    .and_then(|(_, cred)| cred)
-                    .map(|c| c.enrolment)
-                    .unwrap_or_default();
+                let upstream_key_saved = pairing_key_saved(&app_dir, &kc_adapter, &cfg);
                 Ok((
                     cfg,
-                    fleet_key,
+                    fleet_key_saved,
                     locale,
                     catalog_meta,
                     master_key,
-                    upstream_key,
+                    upstream_key_saved,
                 ))
             })?;
 
-        let listen = self
-            .engines
-            .upstream
-            .fleet_listen_addr()
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| join_host_port(&cfg.fleet_bind_address, cfg.fleet_port));
-        let fleet_ui_url = fleet_url_for(&listen, first_lan_address);
+        let fleet_ui_url = self.fleet_ui_url(&cfg);
         let environment = build_env_settings(
             &locale,
             &cfg,
             &app_dir,
-            &fleet_key,
+            fleet_key_saved,
             &fleet_ui_url,
-            &upstream_key,
+            upstream_key_saved,
         );
 
         let mut collectors = Vec::new();
@@ -1818,7 +1845,9 @@ impl DesktopApp {
         let reminders_view = RemindersView {
             joined,
             server_url: if joined {
-                cfg.upstream_url.trim_end_matches('/').to_owned()
+                shown_address(&cfg.upstream_url)
+                    .trim_end_matches('/')
+                    .to_owned()
             } else {
                 String::new()
             },
@@ -2374,7 +2403,12 @@ fn plan_settings_pairing(
         _ => cfg.upstream_url.clone(),
     };
 
-    let effective_addr = if has_address {
+    // The window knows an old address only without its user name and password. That text
+    // back means that the user did not change the row, so the stored address stays. Any
+    // other text is a new server: it is checked, it replaces the stored address with all
+    // its parts, and the old pairing ends as for every other change of the server.
+    let effective_addr = if has_address && (address.is_empty() || address != shown_address(&before))
+    {
         address.to_owned()
     } else {
         before.clone()
@@ -2922,6 +2956,28 @@ fn read_pairing_owned_detailed(
     Ok(Some((pairing, read)))
 }
 
+/// Whether a pairing key is stored for the server `cfg` names; `None` when that could not
+/// be read, which must not look like "no key".
+fn pairing_key_saved(
+    app_dir: &Path,
+    backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+    cfg: &DesktopConfig,
+) -> Option<bool> {
+    let (pairing, read) = match read_pairing_owned_detailed(app_dir, backend) {
+        Ok(Some(found)) => found,
+        Ok(None) => return Some(false),
+        Err(_) => return None,
+    };
+    if cfg.pairing_revision.is_empty() || pairing.revision != cfg.pairing_revision {
+        return Some(false);
+    }
+    if read.cred.is_some_and(|cred| !cred.enrolment.is_empty()) {
+        return Some(true);
+    }
+    // The keychain did not answer, or the file of this folder could not be read.
+    (!read.shared_unknown && read.override_err.is_none()).then_some(false)
+}
+
 /// The credential this data folder uses for one pairing slot and revision.
 struct SlotCredentialRead {
     cred: Option<PairingCredential>,
@@ -3305,7 +3361,7 @@ fn read_pairing_file(app_dir: &Path) -> Result<Option<Pairing>, String> {
     ) {
         Ok(raw) => serde_json::from_str(&raw)
             .map(Some)
-            .map_err(|e| format!("invalid pairing.json: {e}")),
+            .map_err(|e| format!("invalid pairing.json, line {}", e.line())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(format!("failed to read pairing.json: {e}")),
     }
