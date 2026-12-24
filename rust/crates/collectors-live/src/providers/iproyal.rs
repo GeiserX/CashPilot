@@ -24,12 +24,9 @@ async fn login(
             None,
         )
         .await
-        .map_err(|e| Box::new(Output::unclassified(format!("IPRoyal login failed: {e}"))))?;
+        .map_err(|e| Box::new(e.into_output("IPRoyal login failed")))?;
 
-    if resp.status == 429 || (500..=599).contains(&resp.status) {
-        return Err(Box::new(Output::error(ErrorKind::Transient)));
-    }
-    if resp.status == 403 {
+    if resp.status == 422 {
         let code = resp
             .json()
             .pointer("/error/code")
@@ -40,10 +37,28 @@ async fn login(
                 "Account disabled by Pawns — contact Pawns support (the password is fine)",
             )));
         }
+        return Err(Box::new(Output::with_error(
+            ErrorKind::Auth,
+            "Login failed — check email/password",
+        )));
+    }
+    if resp.status == 429 {
+        return Err(Box::new(Output::with_error(
+            ErrorKind::Transient,
+            "Pawns rate-limited the login — it will retry on the next run",
+        )));
+    }
+    if matches!(resp.status, 401 | 403) {
         return Err(Box::new(Output::error(ErrorKind::Auth)));
     }
+    if (500..=599).contains(&resp.status) {
+        return Err(Box::new(Output::error(ErrorKind::Transient)));
+    }
     if !(200..=299).contains(&resp.status) {
-        return Err(Box::new(Output::error(ErrorKind::Auth)));
+        return Err(Box::new(Output::unclassified(format!(
+            "HTTP {}",
+            resp.status
+        ))));
     }
     let token = resp
         .json()
@@ -53,7 +68,7 @@ async fn login(
         .unwrap_or_default();
     if token.is_empty() {
         return Err(Box::new(Output::unclassified(
-            "No access_token in IPRoyal login response",
+            "Login failed — check email/password",
         )));
     }
     Ok(token)
@@ -72,7 +87,7 @@ pub async fn collect(
         .map(String::as_str)
         .unwrap_or_default();
     if email.is_empty() || password.is_empty() {
-        return Output::error(ErrorKind::Auth);
+        return Output::with_error(ErrorKind::Auth, "Login failed — check email/password");
     }
 
     let base = overrides.resolve("iproyal", DEFAULT_BASE);
@@ -88,19 +103,23 @@ pub async fn collect(
         .await
     {
         Ok(r) => r,
-        Err(e) => return Output::unclassified(format!("IPRoyal balance request failed: {e}")),
+        Err(e) => return e.into_output("IPRoyal balance request failed"),
     };
     let mut responses = vec![first.into_collector_response()];
-    if responses[0].status == 401
-        && let Ok(fresh) = login(base, email, password, client).await
-    {
+    if responses[0].status == 401 {
+        let fresh = match login(base, email, password, client).await {
+            Ok(token) => token,
+            Err(out) => return *out,
+        };
         let auth2 = format!("Bearer {fresh}");
-        if let Ok(second) = client
+        let second = match client
             .get(&url, &[("Authorization", &auth2)], None, false)
             .await
         {
-            responses.push(second.into_collector_response());
-        }
+            Ok(r) => r,
+            Err(e) => return e.into_output("IPRoyal balance request failed after a new login"),
+        };
+        responses.push(second.into_collector_response());
     }
 
     let input = Input::new(json!({}), now_unix, context, responses);

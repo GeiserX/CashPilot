@@ -3,7 +3,9 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use cashpilot_collectors::{Context, ErrorKind, Input, Output, grass_settled_points, parse};
+use cashpilot_collectors::{
+    Context, ErrorKind, Input, Output, grass_settled_points, number, parse, status_error,
+};
 use serde_json::json;
 use tokio::time::sleep;
 
@@ -53,6 +55,13 @@ async fn get_with_429_retry(
     Ok(attempts)
 }
 
+fn rate_limited() -> Output {
+    Output::with_error(
+        ErrorKind::Transient,
+        "Cloudflare rate limit — will retry next collection cycle",
+    )
+}
+
 pub async fn collect(
     kwargs: &BTreeMap<String, String>,
     context: Context,
@@ -65,7 +74,10 @@ pub async fn collect(
         .map(|s| s.trim())
         .unwrap_or_default();
     if token.is_empty() {
-        return Output::error(ErrorKind::Auth);
+        return Output::with_error(
+            ErrorKind::Auth,
+            "Token expired — get a new accessToken from app.grass.io Local Storage",
+        );
     }
     let base = overrides.resolve("grass", DEFAULT_BASE);
     let headers = [
@@ -94,7 +106,16 @@ pub async fn collect(
 
     // Match GrassCollector._get_settled_points: classify HTTP status before
     // touching the response body, since denials may be plain text or empty.
-    if let Some(error) = cashpilot_collectors::status_error(user_status) {
+    if matches!(user_status, 401 | 403) {
+        return Output::with_error(
+            ErrorKind::Auth,
+            "Token expired — get a new accessToken from app.grass.io Local Storage",
+        );
+    }
+    if user_status == 429 {
+        return rate_limited();
+    }
+    if let Some(error) = status_error(user_status) {
         return error;
     }
 
@@ -103,7 +124,7 @@ pub async fn collect(
     if client.checking()
         && !user_json
             .pointer("/result/data/totalPoints")
-            .is_some_and(|v| v.is_number())
+            .is_some_and(|v| number(v).is_some())
     {
         return Output::error(ErrorKind::Shape);
     }
@@ -116,6 +137,14 @@ pub async fn collect(
         let dev_url = format!("{base}/activeDevices");
         match get_with_429_retry(client, &dev_url, &headers).await {
             Ok(dev_attempts) => {
+                // The parser retries a 429 itself. These are all the answers there are.
+                let status = dev_attempts.last().expect("at least one attempt").status;
+                if status == 429 {
+                    return rate_limited();
+                }
+                if let Some(error) = status_error(status) {
+                    return error;
+                }
                 for resp in dev_attempts {
                     let mut reply = resp.into_collector_response();
                     if client.desktop

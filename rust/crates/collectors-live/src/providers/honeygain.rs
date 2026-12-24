@@ -24,12 +24,18 @@ async fn authenticate(
             None,
         )
         .await
-        .map_err(|e| Box::new(Output::unclassified(format!("Honeygain login failed: {e}"))))?;
-    if matches!(resp.status, 400 | 401 | 403) {
+        .map_err(|e| Box::new(e.into_output("Honeygain login failed")))?;
+    if matches!(resp.status, 401 | 403) {
         return Err(Box::new(Output::error(ErrorKind::Auth)));
     }
-    if matches!(resp.status, 429 | 500..=599) {
+    if (500..=599).contains(&resp.status) {
         return Err(Box::new(Output::error(ErrorKind::Transient)));
+    }
+    if !(200..=299).contains(&resp.status) {
+        return Err(Box::new(Output::unclassified(format!(
+            "HTTP {}",
+            resp.status
+        ))));
     }
     let token = resp
         .json()
@@ -75,21 +81,27 @@ pub async fn collect(
     ];
     let first = match client.get(&url, &headers, None, false).await {
         Ok(r) => r,
-        Err(e) => return Output::unclassified(format!("Honeygain balance request failed: {e}")),
+        Err(e) => return e.into_output("Honeygain balance request failed"),
     };
     let mut responses = vec![first.into_collector_response()];
-    if !client.checking()
-        && responses[0].status == 401
-        && let Ok(fresh) = authenticate(base, email, password, client).await
-    {
+    if responses[0].status == 401 {
+        if client.checking() {
+            return Output::error(ErrorKind::Auth);
+        }
+        let fresh = match authenticate(base, email, password, client).await {
+            Ok(token) => token,
+            Err(out) => return *out,
+        };
         let auth2 = format!("Bearer {fresh}");
         let headers2 = [
             ("Authorization", auth2.as_str()),
             ("Referer", "https://dashboard.honeygain.com/"),
         ];
-        if let Ok(second) = client.get(&url, &headers2, None, false).await {
-            responses.push(second.into_collector_response());
-        }
+        let second = match client.get(&url, &headers2, None, false).await {
+            Ok(r) => r,
+            Err(e) => return e.into_output("Honeygain balance request failed after a new login"),
+        };
+        responses.push(second.into_collector_response());
     }
 
     let input = Input::new(json!({}), now_unix, context, responses);

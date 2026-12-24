@@ -473,8 +473,212 @@ fn settings_that_change_after_the_comparison_are_never_replaced() {
     assert_finished(&app, &["first"], "");
 }
 
-/// A database may be created, or get its journal set up, before the comparison. When that
-/// refuses, every page is as it was, and a file we created is gone.
+/// The comparison passed, and a step after it fails. A program that ignores our locks wrote
+/// in between, so the copy lacks something: it is not offered as the data.
+#[test]
+fn a_change_after_the_comparison_leaves_no_copy_of_the_data_as_it_is() {
+    type Change = (&'static str, &'static str, fn(&Path));
+    let settings: fn(&Path) =
+        |app| fs::write(app.join("config.json"), r#"{"timezone":"Asia/Tokyo"}"#).unwrap();
+    let identity: fn(&Path) = |app| {
+        let other = tempfile::tempdir().unwrap();
+        ClientIdentity::load_or_init(other.path(), Some("other")).unwrap();
+        fs::copy(
+            ClientIdentity::file_path(other.path()),
+            ClientIdentity::file_path(app),
+        )
+        .unwrap();
+    };
+    let row: fn(&Path) = |app| add_earning(&app.join(DATABASE), "late");
+    let nothing: fn(&Path) = |_| {};
+    let changes: [Change; 12] = [
+        ("commit ", "commit ", nothing),
+        ("commit ", "commit ", settings),
+        ("commit ", "commit ", identity),
+        ("commit ", "compare again ", row),
+        ("committed", "committed", nothing),
+        ("committed", "committed", settings),
+        ("committed", "committed", identity),
+        ("rename config.json", "rename config.json", nothing),
+        ("renamed config.json", "renamed config.json", nothing),
+        ("renamed config.json", "renamed config.json", settings),
+        ("write .client_id", "write .client_id", nothing),
+        ("write .client_id", "write .client_id", settings),
+    ];
+    for (fails, when, change) in changes {
+        let changed = change as usize != nothing as usize;
+        let name = format!("{when}, changed: {changed}");
+        let tmp = old_folder();
+        let app = tmp.path().to_path_buf();
+        set_hook(Some(Box::new(move |point| {
+            if point.starts_with(when) {
+                change(&app);
+            }
+            match point.starts_with(fails) {
+                true => Err(Error::other("no")),
+                false => Ok(()),
+            }
+        })));
+        let failed = update(tmp.path()).map(drop);
+        set_hook(None);
+        let failed = failed.expect_err(&name);
+        assert!(failed.published, "{name}");
+        assert_eq!(failed.copy.is_none(), changed, "{name}: {failed:?}");
+    }
+}
+
+/// Another program writes the very settings that the update was about to save. They are not
+/// what the copy holds, and nothing of the update was saved.
+#[test]
+fn settings_that_somebody_else_saved_are_not_taken_for_ours() {
+    let twin = old_folder();
+    update(twin.path()).unwrap();
+    let text = fs::read(twin.path().join("config.json")).unwrap();
+    let tmp = old_folder();
+    let settings = tmp.path().join("config.json");
+    assert_ne!(fs::read(&settings).unwrap(), text);
+    let theirs = text.clone();
+    let path = settings.clone();
+    at_point("committed", move || fs::write(&path, &theirs).unwrap());
+    let failed = update(tmp.path()).map(drop);
+    set_hook(None);
+    let failed = failed.unwrap_err();
+    assert_eq!(failed.stop.reason, "data_changing", "{failed:?}");
+    assert!(failed.data_changed && failed.copy.is_none(), "{failed:?}");
+    assert_eq!(fs::read(&settings).unwrap(), text);
+}
+
+/// The copy holds no database. When nobody can say whether there is one now, the copy is not
+/// the data as it is.
+#[cfg(unix)]
+#[test]
+fn a_database_that_cannot_be_looked_at_is_not_an_empty_one() {
+    for hidden in [false, true] {
+        let tmp = old_folder();
+        let app = tmp.path();
+        let database = app.join(DATABASE);
+        fs::remove_file(&database).unwrap();
+        set_hook(Some(Box::new(move |point| {
+            if hidden && point.starts_with("compare again ") {
+                // A link to itself: the answer is an error other than "not found".
+                std::os::unix::fs::symlink(&database, &database).unwrap();
+            }
+            match point.starts_with("commit ") {
+                true => Err(Error::other("no")),
+                false => Ok(()),
+            }
+        })));
+        let failed = update(app).map(drop);
+        set_hook(None);
+        let failed = failed.unwrap_err();
+        assert!(failed.published && !failed.data_changed, "{failed:?}");
+        assert_eq!(failed.copy.is_none(), hidden, "{failed:?}");
+    }
+}
+
+/// After the update, only what the update itself left counts.
+#[test]
+fn a_finished_update_sees_that_its_files_were_changed_later() {
+    for name in ["config.json", "data/.client_id"] {
+        let tmp = old_folder();
+        let app = tmp.path();
+        let done = update(app).unwrap();
+        assert!(done.copy_is_current(app));
+        let kept = fs::read(app.join(name)).unwrap();
+        fs::remove_file(app.join(name)).unwrap();
+        assert!(!done.copy_is_current(app), "{name}");
+        fs::write(app.join(name), kept).unwrap();
+        assert!(done.copy_is_current(app), "{name}");
+    }
+    // Nothing to write into the settings: they stay as they were compared.
+    let tmp = old_folder();
+    let app = tmp.path();
+    update(app).unwrap();
+    add_earning(&app.join(DATABASE), "second");
+    let again = update(app).unwrap();
+    assert!(again.copy_is_current(app));
+}
+
+/// `config.json.lock` is held during these waits, so the end time of the start counts.
+#[test]
+fn an_update_waits_for_a_busy_database_only_until_the_deadline() {
+    let tmp = old_folder();
+    let app = tmp.path();
+    let peer = Connection::open(app.join(DATABASE)).unwrap();
+    peer.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let start = Instant::now();
+    let clock = SystemClock;
+    let deadline = LockDeadline::new(&clock, Duration::from_millis(300), Duration::from_millis(5));
+    let lock = MigrateLock::try_acquire(app).unwrap();
+    let failed = copy_and_update(&Update {
+        app_dir: app,
+        env: &Env::new(),
+        lock: &lock,
+        keychain: &TestKeychain::default(),
+        deadline: &deadline,
+        free: &plenty,
+        legacy_hostname: "old-host".to_owned(),
+        recorded_id: None,
+        source_version: None,
+        time: "2026-12-23T10:11:12Z".to_owned(),
+        before_change: &|| panic!("the database is busy"),
+    })
+    .unwrap_err();
+    let waited = start.elapsed();
+    assert!(waited < Duration::from_secs(20), "{waited:?}");
+    assert!(!failed.data_changed && failed.copy.is_none(), "{failed:?}");
+}
+
+/// Another program changes the tables between the two questions to the database. Both answers
+/// are about the state before that.
+#[test]
+fn the_two_questions_to_the_database_see_one_state() {
+    let tmp = old_folder();
+    let app = tmp.path();
+    update(app).unwrap();
+    // An open connection with a WAL: the database is read in place.
+    let peer = Connection::open(app.join(DATABASE)).unwrap();
+    peer.execute_batch("CREATE TABLE IF NOT EXISTS removed_services(slug TEXT)")
+        .unwrap();
+    peer.execute("DELETE FROM earnings", []).unwrap();
+    let database = app.join(DATABASE);
+    at_point("validated ", move || {
+        let other = Connection::open(&database).unwrap();
+        other.execute_batch("DROP TABLE removed_services").unwrap();
+    });
+    let first = state(app);
+    set_hook(None);
+    assert_eq!(first, Ok(DataState::Current));
+    assert!(matches!(state(app), Ok(DataState::NeedsUpdate(_))));
+}
+
+/// A database without a WAL is read without a lock. A program that starts to write right then
+/// makes that answer an old one, although the read itself succeeds.
+#[test]
+fn a_writer_that_comes_during_the_read_is_seen() {
+    // One stays, and its WAL is there. One comes and goes between the two questions.
+    for (point, stays_open) in [("in place ", true), ("validated ", false)] {
+        let tmp = old_folder();
+        let app = tmp.path();
+        update(app).unwrap();
+        assert_eq!(state(app), Ok(DataState::Current));
+        let database = app.join(DATABASE);
+        let peer = Rc::new(RefCell::new(None));
+        let keep = peer.clone();
+        at_point(point, move || {
+            let other = Connection::open(&database).unwrap();
+            other.execute_batch("DROP TABLE earnings").unwrap();
+            // A connection that closes moves its WAL into the main file.
+            *keep.borrow_mut() = stays_open.then_some(other);
+        });
+        let seen = state(app);
+        set_hook(None);
+        assert_ne!(seen, Ok(DataState::Current), "{point}");
+    }
+}
+
+/// A database may be created before the comparison. When that refuses, every page is as it
+/// was, and a file we created is gone.
 #[test]
 fn an_update_refused_at_the_comparison_leaves_every_row_as_it_was() {
     for with_database in [true, false] {
@@ -672,7 +876,7 @@ fn a_step_that_fails_says_whether_the_data_changed() {
         );
         if !changed {
             let mut now = data(app);
-            // SQLite may have switched the empty transaction to WAL; no row or table moved.
+            // Opening a database that uses a WAL makes these; no row or table moved.
             for name in [
                 DATABASE,
                 "data/cashpilot-desktop.db-wal",

@@ -11,7 +11,7 @@ use crate::credentials::{
 use crate::fields;
 use crate::legacy_messages::has_reader;
 use crate::mysterium::{DetailSaverFn, NodeReaderFn, collect_mysterium};
-use cashpilot_collectors::{Context, ErrorKind, Output, State};
+use cashpilot_collectors::{Context, ErrorKind, Output, State, number, proxyrack_amount};
 use cashpilot_collectors_live::{CookieJar, EndpointOverrides, HttpClient};
 use cashpilot_desktop_app::BoxFuture;
 use regex::Regex;
@@ -859,17 +859,16 @@ impl CollectorRegistry for LiveCollectorRegistry {
     }
 }
 
+/// The login check accepts an amount by the rule of the reader, so it never refuses a login
+/// that the reader can use. A missing amount is no proof of a login.
 fn check_shape(slug: &str, v: &serde_json::Value) -> bool {
     let has = |obj: &serde_json::Value, keys: &[&str]| keys.iter().any(|k| obj[*k].is_number());
     match slug {
-        "bitping" => v["usdEarnings"].is_number(),
-        "grass" => v["result"]["data"]["totalPoints"].is_number(),
-        "honeygain" => v["data"]["payout"]["usd_cents"].is_number(),
-        "traffmonetizer" => v["data"]["balance"].is_number(),
-        "proxyrack" => v["data"]["balance"]
-            .as_str()
-            .and_then(|s| s.strip_prefix('$').unwrap_or(s).trim().parse::<f64>().ok())
-            .is_some_and(f64::is_finite),
+        "bitping" => number(&v["usdEarnings"]).is_some(),
+        "grass" => number(&v["result"]["data"]["totalPoints"]).is_some(),
+        "honeygain" => number(&v["data"]["payout"]["usd_cents"]).is_some(),
+        "traffmonetizer" => number(&v["data"]["balance"]).is_some(),
+        "proxyrack" => proxyrack_amount(&v["data"]["balance"]).is_some(),
         "vast-ai" => {
             let mut found = false;
             for key in ["per_machine", "machine_earnings"] {

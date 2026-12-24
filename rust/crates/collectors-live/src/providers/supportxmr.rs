@@ -18,7 +18,11 @@ pub async fn collect(
 ) -> Output {
     let address = kwargs.get("address").map(|s| s.trim()).unwrap_or_default();
     if address.is_empty() {
-        return Output::error(ErrorKind::Auth);
+        return Output::with_error(
+            ErrorKind::Auth,
+            "This is not a Monero address, so it was not sent to SupportXMR. \
+             Paste the address your miner uses as its username, without any .workername or +difficulty part.",
+        );
     }
     let base = overrides.resolve("supportxmr", DEFAULT_BASE);
     let url = format!("{base}/api/miner/{address}/stats");

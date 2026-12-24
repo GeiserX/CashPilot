@@ -683,7 +683,10 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                 }
                 let _ = handle.emit_to(WINDOW, "takeover:progress", &progress);
 
-                let mut final_status = run_window_takeover(cli_data_dir.as_deref());
+                let (mut final_status, note) = run_window_takeover(cli_data_dir.as_deref());
+                if let Some(note) = &note {
+                    eprintln!("CashPilotClub Desktop: {note}");
+                }
                 let startup_ui = if final_status.state != "done" {
                     eprintln!(
                         "CashPilotClub Desktop takeover {}: {} ({})",
@@ -700,6 +703,7 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                         Ok(app_dir) => {
                             let mut opts = StartupOptions::new(app_dir);
                             opts.env = startup_env(|key| std::env::var_os(key));
+                            opts.note = note;
                             opts.os_locales = sys_locale::get_locales().collect();
                             match desktop_app.startup(opts) {
                                 Ok(()) => {
@@ -797,7 +801,8 @@ fn startup_failure_takeover_status(detail: String) -> TakeoverUiStatus {
     }
 }
 
-fn run_window_takeover(data_dir: Option<&std::path::Path>) -> TakeoverUiStatus {
+/// The result, and what the user should know about background earning.
+fn run_window_takeover(data_dir: Option<&std::path::Path>) -> (TakeoverUiStatus, Option<String>) {
     use cashpilot_desktop_runtime::{
         keychain::OsKeychain,
         paths::{TargetOs, resolve_app_dir_and_override},
@@ -809,21 +814,30 @@ fn run_window_takeover(data_dir: Option<&std::path::Path>) -> TakeoverUiStatus {
     let (app_dir, custom_data_dir) = match resolve_app_dir_and_override(data_dir) {
         Ok(v) => v,
         Err(err) => {
-            return TakeoverUiStatus {
-                state: "refused".to_owned(),
-                reason: "invalid_data_dir".to_owned(),
-                detail: err,
-            };
+            return (
+                TakeoverUiStatus {
+                    state: "refused".to_owned(),
+                    reason: "invalid_data_dir".to_owned(),
+                    detail: err,
+                },
+                None,
+            );
         }
     };
+    // From here on the user reads the texts of this window, not a log.
+    let system: Vec<String> = sys_locale::get_locales().collect();
+    cashpilot_desktop_runtime::handover::texts::use_language_of(&app_dir, &system);
     let env = match cashpilot_desktop_runtime::config::current_env_map_for_cli(data_dir) {
         Ok(env) => env,
         Err(err) => {
-            return TakeoverUiStatus {
-                state: "refused".to_owned(),
-                reason: "invalid_environment".to_owned(),
-                detail: err,
-            };
+            return (
+                TakeoverUiStatus {
+                    state: "refused".to_owned(),
+                    reason: "invalid_environment".to_owned(),
+                    detail: err,
+                },
+                None,
+            );
         }
     };
     let exe = std::env::current_exe()
@@ -833,11 +847,14 @@ fn run_window_takeover(data_dir: Option<&std::path::Path>) -> TakeoverUiStatus {
     let own_start_time_ms = match procs.current_start_time_ms() {
         Ok(ms) => ms,
         Err(err) => {
-            return TakeoverUiStatus {
-                state: "refused".to_owned(),
-                reason: "old_helper_alive".to_owned(),
-                detail: err,
-            };
+            return (
+                TakeoverUiStatus {
+                    state: "refused".to_owned(),
+                    reason: "old_helper_alive".to_owned(),
+                    detail: err,
+                },
+                None,
+            );
         }
     };
     let registrar = OsHelperRegistrar::new(&app_dir);
@@ -857,7 +874,7 @@ fn run_window_takeover(data_dir: Option<&std::path::Path>) -> TakeoverUiStatus {
         &OsKeychain,
         &clock,
     );
-    match takeover::run(&ctx) {
+    let mut status = match takeover::run(&ctx) {
         Ok(out) if out.state == TakeoverState::Done => TakeoverUiStatus {
             state: "done".to_owned(),
             reason: out.reason,
@@ -873,7 +890,22 @@ fn run_window_takeover(data_dir: Option<&std::path::Path>) -> TakeoverUiStatus {
             reason: "takeover_error".to_owned(),
             detail: err,
         },
+    };
+    let note = (status.state == "done")
+        .then(|| cashpilot_desktop_runtime::handover::flow::earning_note(&ctx))
+        .flatten();
+    if let Some(note) = &note {
+        add_note(&mut status.detail, note);
     }
+    (status, note)
+}
+
+/// The page shows the detail of a finished takeover above the normal screens.
+fn add_note(detail: &mut String, note: &str) {
+    if !detail.is_empty() {
+        detail.push_str(if detail.ends_with('.') { " " } else { ". " });
+    }
+    detail.push_str(note);
 }
 
 #[cfg(test)]
@@ -975,6 +1007,19 @@ mod tests {
             tauri::async_runtime::block_on(demo_dashboard()),
             Ok(snapshot)
         );
+    }
+
+    #[test]
+    fn a_note_on_background_earning_is_shown_beside_the_detail() {
+        for (detail, shown) in [
+            ("", "Note."),
+            ("One value was kept", "One value was kept. Note."),
+            ("One value was kept.", "One value was kept. Note."),
+        ] {
+            let mut text = detail.to_owned();
+            add_note(&mut text, "Note.");
+            assert_eq!(text, shown);
+        }
     }
 
     #[test]

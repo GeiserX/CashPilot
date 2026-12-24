@@ -100,6 +100,31 @@ fn data_state_and_settings(
     Ok((state, settings))
 }
 
+/// The question before this version opens the folder for writing, after the takeover. `Err`
+/// says why it must not, for the user. The settings are the ones the answer is about: only
+/// they may be replaced.
+pub fn ready_to_open(
+    app_dir: &Path,
+    env: &BTreeMap<String, String>,
+) -> Result<(DataState, ConfigSnapshot), String> {
+    let recorded = crate::takeover::read_takeover_record(app_dir)
+        .map_err(|why| texts::one_line(&why))?
+        .and_then(|rec| rec.client_id);
+    let (state, settings) =
+        data_state_and_settings(app_dir, env, recorded.as_deref()).map_err(|stop| {
+            let cause = texts::one_line(&stop.cause);
+            let next = texts::one_line(&stop.next);
+            texts::cause_and_steps(cause.trim_end_matches('.'), &next)
+        })?;
+    match state {
+        DataState::NeedsUpdate(why) => Err(texts::not_copied_yet(&why.join("; "))),
+        ready => {
+            let _ = crate::fault::reached("decided", app_dir);
+            Ok((ready, settings))
+        }
+    }
+}
+
 fn desktop_1x(why: String) -> Stop {
     Stop::new("desktop_1x", why, texts::folder_of_desktop_1x())
 }
@@ -135,8 +160,11 @@ fn database_work(app_dir: &Path) -> Result<SchemaWork, Stop> {
         return Ok(SchemaWork::New);
     }
     crate::upgrade::with_database_in_place(&path, &|conn| {
-        Store::validate_accounts_readonly(conn)?;
-        Store::accounts_schema_work(conn)
+        // One read transaction: both answers are about the same state of the database.
+        let read = conn.unchecked_transaction()?;
+        Store::validate_accounts_readonly(&read)?;
+        crate::fault::reached("validated", &path).map_err(cashpilot_store_desktop::Error::Io)?;
+        Store::accounts_schema_work(&read)
     })
     .map_err(|e| match e {
         crate::upgrade::ReadError::Unsupported(why) => Stop::new(

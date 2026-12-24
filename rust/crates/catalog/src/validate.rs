@@ -150,7 +150,14 @@ pub(crate) fn service(data: &mut Value, warn: &mut impl FnMut(&'static str)) -> 
         }
         for rule in list(&rules) {
             if obligation(rule, data) && seen.insert(rule["id"].as_str().unwrap()) {
-                kept.push(rule.clone());
+                // A newer service file must not take a reminder away.
+                let mut rule = rule.clone();
+                if !only(&rule, OBLIGATION) || !only(&rule["when"], WHEN) {
+                    warn("unknown name in an obligation ignored");
+                    known(&mut rule, OBLIGATION);
+                    known(&mut rule["when"], WHEN);
+                }
+                kept.push(rule);
             } else {
                 warn("invalid obligation dropped");
             }
@@ -268,17 +275,44 @@ fn own_link(v: &Value, service: &Value) -> bool {
     .any(|d| d == target)
 }
 
+const OBLIGATION: &[&str] = &[
+    "id",
+    "action",
+    "title",
+    "loss",
+    "how",
+    "url",
+    "when",
+    "warn_days",
+    "source",
+    "checked",
+];
+const WHEN: &[&str] = &["date", "every", "on", "due_days", "since", "days"];
+
+/// Leave out the names that are not in `keys`.
+fn known(object: &mut Value, keys: &[&str]) {
+    if let Some(object) = object.as_object_mut() {
+        object.retain(|name, _| keys.contains(&name.as_str()));
+    }
+}
+
+/// Whether `when` holds none of the other forms. A name that is unknown here does not count.
+fn form(when: &Value, keys: &[&str]) -> bool {
+    WHEN.iter()
+        .all(|k| keys.contains(k) || when.get(k).is_none())
+}
+
 fn obligation(rule: &Value, service: &Value) -> bool {
     let when = &rule["when"];
     let valid_when = if when.get("date").is_some() {
-        only(when, &["date"]) && date(&when["date"])
+        form(when, &["date"]) && date(&when["date"])
     } else if when.get("every").is_some() {
-        only(when, &["every", "on", "due_days"])
+        form(when, &["every", "on", "due_days"])
             && when["every"] == "month"
             && matches!(when["on"].as_u64(), Some(1..=28))
             && positive(&when["due_days"])
     } else {
-        only(when, &["since", "days"])
+        form(when, &["since", "days"])
             && matches!(
                 when["since"].as_str(),
                 Some("over_minimum" | "last_activity" | "last_increase" | "last_payout")
@@ -286,21 +320,6 @@ fn obligation(rule: &Value, service: &Value) -> bool {
             && positive(&when["days"])
     };
     valid_when
-        && only(
-            rule,
-            &[
-                "id",
-                "action",
-                "title",
-                "loss",
-                "how",
-                "url",
-                "when",
-                "warn_days",
-                "source",
-                "checked",
-            ],
-        )
         && rule["id"].as_str().is_some_and(|s| {
             s.split('-').all(|p| {
                 !p.is_empty()

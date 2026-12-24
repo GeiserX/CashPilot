@@ -21,7 +21,10 @@ pub async fn collect(
         .map(|s| s.trim())
         .unwrap_or_default();
     if auth_token.is_empty() {
-        return Output::error(ErrorKind::Auth);
+        return Output::with_error(
+            ErrorKind::Auth,
+            "Authentication failed — check auth JWT cookie",
+        );
     }
     let base = overrides.resolve("packetstream", DEFAULT_BASE);
     let jar = CookieJar::new();
@@ -36,7 +39,10 @@ pub async fn collect(
             .header("location")
             .is_some_and(|loc| loc.contains("/login"))
     {
-        return Output::error(ErrorKind::Auth);
+        return Output::with_error(
+            ErrorKind::Auth,
+            "Authentication failed — check auth JWT cookie",
+        );
     }
     let input = Input::new(
         json!({}),

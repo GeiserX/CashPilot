@@ -163,7 +163,7 @@ where
 /// whole, so no other error that merely contains "1312" is taken for it.
 pub const NO_LOGON_SESSION_MESSAGE: &str = "the helper needs a signed-in Windows session (Windows Credential Manager returned ERROR_NO_SUCH_LOGON_SESSION / 1312)";
 
-/// Outcome code upgrade preflight and takeover report for 1312 (CARRIED E): the
+/// Outcome code a takeover reports for 1312 (CARRIED E): the
 /// "needs a signed-in session" state, never `master_key_unreadable` or
 /// `key_unreadable`.
 pub const NEEDS_SIGNED_IN_SESSION: &str = "needs_signed_in_session";
@@ -761,9 +761,8 @@ pub fn resolve_master_key_verified_with_stats(
     ))
 }
 
-/// Shared read-only full-scan preflight check for both `takeover::run` (step 4d) and
-/// `upgrade::run_preflight` (R4-1). Uses the exact same acceptance rule as
-/// [`resolve_master_key_verified_with_stats`] so preflight and migration cannot disagree.
+/// The key check of a takeover. It creates no key, and it accepts exactly what
+/// [`resolve_master_key_verified_with_stats`] accepts.
 pub fn preflight_master_key_full_scan(
     backend: &dyn KeychainBackend,
     app_dir: &Path,
@@ -963,7 +962,7 @@ fn finish_missing_master_key(
     })
 }
 
-/// Shared read-only preflight check for both `takeover::run` and `upgrade::run_preflight`.
+/// Check the stored key without creating one.
 /// Refuses locked, malformed, unreadable, or non-authenticating stored keys regardless of
 /// whether the database exists yet, while permitting a genuinely absent key when no
 /// ciphertext exists and the backend permits key creation.
