@@ -12911,6 +12911,14 @@
     "text": "un suo ripristino non è terminato, quindi i suoi dati potrebbero essere scritti a metà. Rimuovi il servizio insieme ai suoi dati dalla dashboard di CashPilotClub, poi ripristina di nuovo il backup",
     "source": "d83142d49060"
   },
+  "reason.held.start_failed": {
+    "text": "non è stato possibile avviarlo dal controllo della barriera ({error})",
+    "source": "5855d4338dd4"
+  },
+  "reason.held.stop_failed": {
+    "text": "non è stato possibile arrestarlo ed è ancora in esecuzione ({error}); motivo: {reason}",
+    "source": "24072712e24b"
+  },
   "reason.held.unread_after_start": {
     "text": "non è stato possibile rileggerlo dopo l'avvio ({error})",
     "source": "7d31f8905cd3"

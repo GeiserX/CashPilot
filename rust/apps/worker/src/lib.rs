@@ -4,19 +4,31 @@
 
 pub mod catalog;
 pub mod container_routes;
+pub mod deploy;
 pub mod docs;
+pub mod fence_helper;
+pub mod gpu;
 pub mod guards;
 mod gvisor;
 pub mod health;
+pub mod heartbeat;
 pub mod i18n;
+pub mod identity;
+pub mod isolation_check;
+pub mod isolation_probe;
 pub mod isolation_routes;
+pub mod lan_fence;
+pub mod layers;
 pub mod lenient;
 pub mod lifecycle;
+pub mod loops;
 pub mod node_reads;
 pub mod proxied_routes;
 pub mod read_routes;
+pub mod secret_env;
 pub mod state;
 pub mod state_backup;
+pub mod status;
 pub mod step_up;
 pub mod tar;
 pub mod wallet_seed;
@@ -60,20 +72,42 @@ pub struct WorkerAuthConfig {
     pub worker_url: String,
 }
 
+impl std::fmt::Debug for WorkerAuthConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WorkerAuthConfig")
+            .field(
+                "worker_key",
+                &self.worker_key.as_ref().map(|_| "[REDACTED]"),
+            )
+            .field("fleet_key", &self.fleet_key.as_ref().map(|_| "[REDACTED]"))
+            .field("key_pending", &self.key_pending)
+            .field("worker_name", &self.worker_name)
+            .field(
+                "worker_url",
+                &if self.worker_url.is_empty() {
+                    ""
+                } else {
+                    "[REDACTED]"
+                },
+            )
+            .finish()
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum WorkerAuthKind {
+pub(crate) enum WorkerAuthKind {
     OwnKey,
     FleetKey,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum WorkerAuthError {
+pub(crate) enum WorkerAuthError {
     NotConfigured,
     Unauthorized,
 }
 
 impl WorkerAuthConfig {
-    fn authenticate(
+    pub(crate) fn authenticate(
         &self,
         headers: &axum::http::HeaderMap,
     ) -> Result<WorkerAuthKind, WorkerAuthError> {
@@ -243,6 +277,12 @@ pub fn build_worker_router_with_state(state: Arc<WorkerState>) -> Router {
             auth_state,
             authenticate_worker,
         ))
+        .layer(middleware::from_fn(apply_request_locale))
+}
+
+async fn apply_request_locale(request: Request, next: Next) -> Response {
+    let locale = i18n::resolve_from_headers(request.headers());
+    i18n::with_locale(locale, next.run(request)).await
 }
 
 /// Build the real authenticated 8081 worker router with the default Docker endpoint.
@@ -279,7 +319,7 @@ async fn authenticate_worker(
 
     let public = is_public_worker_route(request.method(), path);
     if !public {
-        match state.auth.authenticate(request.headers()) {
+        match state.authenticate_headers(request.headers()) {
             Ok(_kind) => {
                 request
                     .extensions_mut()
@@ -386,10 +426,7 @@ pub fn resolve_worker_auth(
         fleet_key,
         key_pending: false,
         worker_name: settings.name.clone(),
-        worker_url: settings
-            .worker_url
-            .clone()
-            .unwrap_or_else(|| format!("http://127.0.0.1:{DEFAULT_WORKER_PORT}")),
+        worker_url: settings.worker_url.clone().unwrap_or_default(),
     })
 }
 
@@ -408,43 +445,46 @@ pub struct BoundWorker {
 
 /// Seconds between two looks at Docker while serving (`lan_fence.GUARD_SECONDS`, the cadence of
 /// 3.x's wait-for-Docker and guard loops).
-pub const DOCKER_OBSERVE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);
+pub const DOCKER_OBSERVE_INTERVAL: std::time::Duration = loops::GUARD_INTERVAL;
 
 impl BoundWorker {
-    /// The state the routes serve, shared with the Docker observer.
+    /// The state the routes serve, shared with the background loops.
     pub fn state(&self) -> Arc<WorkerState> {
         self.state.clone()
     }
 
-    /// Serve until `shutdown` resolves, then drain the open connections. Docker is looked at
-    /// once at the start and every [`DOCKER_OBSERVE_INTERVAL`] after, so `/api/health` reports
-    /// an outage without calling Docker itself, as 3.x's does.
+    /// Serve until `shutdown` resolves, then drain the open connections and stop all background
+    /// loops cleanly.
     pub async fn serve<S>(self, shutdown: S) -> Result<(), String>
     where
         S: std::future::Future<Output = ()> + Send + 'static,
     {
         let state = self.state.clone();
-        // Aborted when this future ends or is dropped, so a cancelled serve never leaves the
-        // observer running on its own.
-        let _observer = AbortOnDrop(tokio::spawn(async move {
-            loop {
-                state.observe_docker().await;
-                tokio::time::sleep(DOCKER_OBSERVE_INTERVAL).await;
-            }
-        }));
-        axum::serve(self.tcp, self.router)
+        // Do not claim Docker is reachable until the background observer completes the first ping.
+        {
+            let mut tracker = state.health.lock().unwrap_or_else(|e| e.into_inner());
+            tracker
+                .docker_unreachable_since
+                .get_or_insert_with(std::time::Instant::now);
+        }
+        let loop_handles = loops::spawn_background_loops(
+            state.clone(),
+            loops::LoopConfig {
+                heartbeat_interval: heartbeat::HEARTBEAT_INTERVAL,
+                guard_interval: DOCKER_OBSERVE_INTERVAL,
+                fence_interval: loops::FENCE_RECHECK_INTERVAL,
+                initial_docker_available: false,
+            },
+        );
+        let result = axum::serve(self.tcp, self.router)
             .with_graceful_shutdown(shutdown)
             .await
-            .map_err(|e| format!("worker server error: {e}"))
-    }
-}
-
-/// A spawned task that is aborted when this handle is dropped.
-struct AbortOnDrop(tokio::task::JoinHandle<()>);
-
-impl Drop for AbortOnDrop {
-    fn drop(&mut self) {
-        self.0.abort();
+            .map_err(|e| format!("worker server error: {e}"));
+        state.request_shutdown();
+        loop_handles
+            .shutdown(std::time::Duration::from_secs(5))
+            .await;
+        result
     }
 }
 
@@ -459,6 +499,14 @@ pub async fn bind(
     let data_dir = settings.common.data_dir.clone();
     let fleet_dir = settings.common.fleet_dir.clone();
     let auth_cfg = resolve_worker_auth(env, &settings, &data_dir, &fleet_dir)?;
+    let enroll_token = explicit_file(env, "CASHPILOT_ENROLL_TOKEN_FILE")?
+        .or_else(|| {
+            env.raw("CASHPILOT_ENROLL_TOKEN")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        })
+        .map(Secret::new);
     let docker_host = env
         .raw("DOCKER_HOST")
         .map(str::trim)
@@ -470,7 +518,14 @@ pub async fn bind(
             port: 2375,
         })
     });
+    let http_client = heartbeat::build_http_client()?;
+    let has_worker_key = auth_cfg.worker_key.is_some();
+    let worker_name = auth_cfg.worker_name.clone();
     let mut state = WorkerState::new(auth_cfg, docker);
+    state.http_client = http_client;
+    state.enroll_token = enroll_token;
+    state.docker_host = docker_host.to_owned();
+    state.worker_port = u16::try_from(settings.advertised_port()).unwrap_or(port);
     state.data_dir = data_dir.clone();
     state.helper_image = settings.helper_image(None, false);
     state.container_dns = settings
@@ -484,14 +539,56 @@ pub async fn bind(
         .filter(|s| !s.is_empty())
         .map(std::path::PathBuf::from);
     state.catalog = catalog::load(services_dir.as_deref());
-    if let Ok(cid) = std::fs::read_to_string(data_dir.join(".worker_id")) {
-        let trimmed = cid.trim();
-        if !trimmed.is_empty() {
-            state.client_id = trimmed.to_owned();
-        }
-    }
+    state.client_id = heartbeat::load_or_create_client_id(
+        &data_dir,
+        &worker_name,
+        has_worker_key,
+        Path::new("/.dockerenv").exists(),
+    );
     if let Some(ui_url) = env.raw("CASHPILOT_UI_URL").map(str::trim) {
         state.ui_url = ui_url.to_owned();
+        if !state.ui_url.is_empty() {
+            *state
+                .fence
+                .fleet_exits
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = None;
+        }
+    }
+    if let Some(exits) = env.raw("CASHPILOT_FENCE_EXITS").map(str::trim) {
+        state.fence.fence_exits_env = exits.to_owned();
+    }
+    if let Some(backend) = env
+        .raw("CASHPILOT_FENCE_BACKEND")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        state.fence.fence_backend = backend.to_ascii_lowercase();
+    }
+    if let Some(raw) = env.raw("CASHPILOT_EGRESS_DETECT") {
+        let lower = raw.trim().to_ascii_lowercase();
+        state.egress_detect_off = matches!(lower.as_str(), "0" | "off" | "false" | "no");
+    }
+    if let Some(raw) = env
+        .raw("CASHPILOT_EGRESS_IP")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        state.egress_ip_override = Some(raw.to_owned());
+    }
+    if let Some(raw) = env
+        .raw("CASHPILOT_EGRESS_IP_URL")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        state.egress_ip_url = Some(raw.to_owned());
+    }
+    if let Some(raw) = env
+        .raw("CASHPILOT_WORKER_NETWORK")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        state.worker_network_env = Some(raw.to_owned());
     }
     // `orchestrator.upgrade_locked` reads it as it is: set to anything but `managed`, it locks.
     state.upgrade_mode = env.raw("CASHPILOT_UPGRADE_MODE").map(ToOwned::to_owned);
@@ -502,12 +599,49 @@ pub async fn bind(
         let lower = raw.trim().to_ascii_lowercase();
         state.proxied_only = matches!(lower.as_str(), "1" | "true" | "yes" | "on");
     }
+    if let Some(raw) = env.raw("CASHPILOT_DRIFT_WARNINGS") {
+        let lower = raw.trim().to_ascii_lowercase();
+        state.drift_warnings_enabled = !matches!(lower.as_str(), "0" | "off" | "false" | "no");
+    }
     if let Some(rt) = env
         .raw("CASHPILOT_CONTAINER_RUNTIME")
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
         state.container_runtime = Some(rt.to_owned());
+    }
+    if let Some(raw) = env
+        .raw("CASHPILOT_CONTAINER_RUNTIME_OVERRIDES")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        state.container_runtime_overrides_raw = raw.to_owned();
+        let mut parsed = std::collections::BTreeMap::new();
+        let mut bad_entry: Option<String> = None;
+        for item in raw.split(',') {
+            let trimmed = item.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            match trimmed.split_once('=') {
+                Some((slug, runtime)) if !slug.trim().is_empty() && !runtime.trim().is_empty() => {
+                    parsed.insert(slug.trim().to_owned(), runtime.trim().to_owned());
+                }
+                _ => {
+                    bad_entry = Some(trimmed.to_owned());
+                    break;
+                }
+            }
+        }
+        if let Some(bad) = bad_entry {
+            let quoted = format!("'{}'", bad.replace('\\', "\\\\").replace('\'', "\\'"));
+            state.container_runtime_overrides_error = Some(crate::i18n::t(
+                "err.orchestrator.cashpilot_container_runtime_overrides_has",
+                serde_json::json!({ "entry": quoted }),
+            ));
+        } else {
+            state.container_runtime_overrides = parsed;
+        }
     }
     if let Some(net) = env
         .raw("CASHPILOT_CONTAINER_NETWORK")
@@ -529,6 +663,29 @@ pub async fn bind(
         .filter(|s| !s.is_empty())
     {
         state.secure_vm_of = Some(vm.chars().take(64).collect());
+    }
+    state.earner_secrets_mode = secret_env::mode_from(env.raw(secret_env::MODE_ENV)).to_owned();
+    if let Some(shim) = env
+        .raw("CASHPILOT_SHIM_BINARY")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        state.shim_binary = std::path::PathBuf::from(shim);
+    }
+    if let Some(raw_pids) = env.raw("CASHPILOT_PIDS_LIMIT").map(str::trim)
+        && let Ok(v) = raw_pids.parse::<i64>()
+        && v > 0
+    {
+        state.pids_limit = v;
+    }
+    if let Some(raw) = env.raw("CASHPILOT_ALLOWED_VOLUME_ROOTS") {
+        state.allowed_volume_roots_env = raw.to_owned();
+    }
+    if let Some(raw) = env.raw("CASHPILOT_PROXY_BIND_MOUNTS") {
+        state.proxy_bind_mounts_env = raw.to_owned();
+    }
+    if let Some(raw) = env.raw("CASHPILOT_COMPOSE_DIR") {
+        state.compose_dir_env = raw.to_owned();
     }
     let state = Arc::new(state);
     let router = build_worker_router_with_state(state.clone());
@@ -601,5 +758,96 @@ mod tests {
             );
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
+    }
+
+    #[tokio::test]
+    async fn serve_starts_http_before_docker_ping_and_does_not_claim_docker_ok() {
+        use axum::{Json, http::StatusCode, routing::get};
+        use cashpilot_health::Docker as HealthDocker;
+        use serde_json::json;
+
+        let (ping_tx, ping_rx) = tokio::sync::watch::channel(false);
+        let fake_app = Router::new()
+            .route(
+                "/_ping",
+                get(move || {
+                    let mut rx = ping_rx.clone();
+                    async move {
+                        let _ = rx.wait_for(|open| *open).await;
+                        (StatusCode::OK, "OK")
+                    }
+                }),
+            )
+            .route("/containers/json", get(|| async { Json(json!([])) }));
+        let docker_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let docker_addr = docker_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(docker_listener, fake_app).await;
+        });
+
+        let docker = DockerClient::new(DockerEndpoint::Tcp {
+            host: "127.0.0.1".to_owned(),
+            port: docker_addr.port(),
+        });
+        let auth = WorkerAuthConfig {
+            worker_key: None,
+            fleet_key: None,
+            key_pending: false,
+            worker_name: "box-1".to_owned(),
+            worker_url: String::new(),
+        };
+        let mut ws = WorkerState::new(auth, docker);
+        ws.isolation_env = "off".to_owned();
+        ws.egress_detect_off = true;
+        let state = Arc::new(ws);
+        let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = tcp.local_addr().unwrap().port();
+        let bound = BoundWorker {
+            tcp,
+            router: build_worker_router_with_state(state.clone()),
+            state: state.clone(),
+        };
+        let (stop_tx, mut stop_rx) = tokio::sync::watch::channel(false);
+        let serve_task = tokio::spawn(async move {
+            let _ = bound
+                .serve(async move {
+                    let _ = stop_rx.wait_for(|v| *v).await;
+                })
+                .await;
+        });
+
+        let client = heartbeat::build_http_client().unwrap();
+        let resp = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            client
+                .get(format!("http://127.0.0.1:{port}/api/health"))
+                .send(),
+        )
+        .await
+        .expect("HTTP server blocked on Docker /_ping before serving /api/health")
+        .expect("GET /api/health failed");
+        assert_eq!(resp.status(), StatusCode::OK);
+
+        assert!(
+            matches!(
+                state.health_snapshot().docker,
+                HealthDocker::Unreachable { .. }
+            ),
+            "health_snapshot must not claim Docker is Reachable before first ping succeeds: {:?}",
+            state.health_snapshot().docker
+        );
+
+        let _ = ping_tx.send(true);
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
+        while !matches!(state.health_snapshot().docker, HealthDocker::Reachable) {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "Docker did not become Reachable after /_ping answered"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+
+        let _ = stop_tx.send(true);
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(5), serve_task).await;
     }
 }

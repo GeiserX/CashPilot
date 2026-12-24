@@ -92,33 +92,95 @@ pub async fn start(
     slug: String,
     params: HashMap<String, String>,
 ) -> Response {
+    // Run detached so a disconnected caller cannot abort fence helper cleanup mid-check.
+    let locale = crate::i18n::current_locale();
+    let task = tokio::spawn(crate::i18n::with_locale(locale, async move {
+        start_inner(state, slug, params).await
+    }));
+    match task.await {
+        Ok(resp) => resp,
+        Err(_) => crate::guards::internal_server_error(),
+    }
+}
+
+async fn start_inner(
+    state: Arc<WorkerState>,
+    slug: String,
+    params: HashMap<String, String>,
+) -> Response {
     let instance = match instance_param(&params) {
         Ok(v) => v,
         Err(resp) => return resp,
     };
-    let _claim = match claim_slug(&state, &slug, Work::Operating, "start") {
+    let route = route_lock(&state, &slug);
+    let Ok(route_guard) = tokio::time::timeout(state.start_wait, route.lock()).await else {
+        return detail(
+            StatusCode::CONFLICT,
+            t(
+                "err.orchestrator.restart_waits_for_deploy",
+                json!({"slug": slug}),
+            ),
+        );
+    };
+    start_under_route_lock(&state, &slug, instance, None, &route_guard).await
+}
+
+/// Inner start body executed while the caller already holds `route_lock(state, slug)`.
+/// Lock order: `route_lock` -> `claim_slug` -> `gated_lock` -> `fence.helper_lock`.
+pub(crate) async fn start_under_route_lock(
+    state: &Arc<WorkerState>,
+    slug: &str,
+    instance: i64,
+    expected_id: Option<&str>,
+    _route: &tokio::sync::MutexGuard<'_, ()>,
+) -> Response {
+    let _claim = match claim_slug(state, slug, Work::Operating, "start") {
         Ok(c) => c,
         Err(resp) => return resp,
     };
-    if let Err(resp) = refuse_mid_restore(&state, &slug, "start").await {
+    if let Err(resp) = refuse_mid_restore(state, slug, "start").await {
         return resp;
     }
-    let container = match find_container(&state, &slug, instance).await {
-        Ok(c) => c,
-        Err(err) => return lookup_failure(&state, err),
+    let _gated = if guards::fence_gated(state, slug) {
+        Some(state.gated_lock.lock().await)
+    } else {
+        None
     };
-    if let Err(resp) = route_check(&state, &slug, network_mode(&container), false).await {
+    let container = match find_container(state, slug, instance).await {
+        Ok(c) => c,
+        Err(err) => return lookup_failure(state, err),
+    };
+    if let Some(exp) = expected_id
+        && container_id(&container) != exp
+    {
+        return detail(
+            StatusCode::CONFLICT,
+            json!({
+                "error": "container_changed",
+                "message": "Container was replaced before start",
+            }),
+        );
+    }
+    if let Err(resp) = route_check(state, slug, network_mode(&container), false).await {
         return resp;
     }
-    if gated_container(&state, &slug, &container) {
-        // `_require_startable` needs the LAN fence read complete; it cannot be read here.
-        return guards::fence_unconfirmed(&slug);
+    if gated_container(state, slug, &container) {
+        if let Err(msg) = crate::lan_fence::require_startable(state, &container, slug).await {
+            return detail(StatusCode::SERVICE_UNAVAILABLE, msg);
+        }
+        if let Err(err) = crate::guards::mark_stopped(&state.data_dir, &name_of(&container), false)
+        {
+            eprintln!(
+                "WARNING: Could not clear stopped mark for {}: {err}",
+                name_of(&container)
+            );
+        }
     }
     let res = state.docker.start_container(container_id(&container)).await;
     state.record_docker_result(&res);
     match res {
         Ok(()) => axum::Json(json!({"status": "started"})).into_response(),
-        Err(err) => docker_failure(&state, err),
+        Err(err) => docker_failure(state, err),
     }
 }
 
@@ -175,6 +237,22 @@ pub async fn restart(
     slug: String,
     params: HashMap<String, String>,
 ) -> Response {
+    // Run detached so a disconnected caller cannot abort fence helper cleanup mid-check.
+    let locale = crate::i18n::current_locale();
+    let task = tokio::spawn(crate::i18n::with_locale(locale, async move {
+        restart_inner(state, slug, params).await
+    }));
+    match task.await {
+        Ok(resp) => resp,
+        Err(_) => crate::guards::internal_server_error(),
+    }
+}
+
+async fn restart_inner(
+    state: Arc<WorkerState>,
+    slug: String,
+    params: HashMap<String, String>,
+) -> Response {
     let instance = match instance_param(&params) {
         Ok(v) => v,
         Err(resp) => return resp,
@@ -196,6 +274,11 @@ pub async fn restart(
     if let Err(resp) = refuse_mid_restore(&state, &slug, "start").await {
         return resp;
     }
+    let _gated = if guards::fence_gated(&state, &slug) {
+        Some(state.gated_lock.lock().await)
+    } else {
+        None
+    };
     let container = match find_container(&state, &slug, instance).await {
         Ok(c) => c,
         Err(err) => return lookup_failure(&state, err),
@@ -204,7 +287,16 @@ pub async fn restart(
         return resp;
     }
     if gated_container(&state, &slug, &container) {
-        return guards::fence_unconfirmed(&slug);
+        if let Err(msg) = crate::lan_fence::require_startable(&state, &container, &slug).await {
+            return detail(StatusCode::SERVICE_UNAVAILABLE, msg);
+        }
+        if let Err(err) = crate::guards::mark_stopped(&state.data_dir, &name_of(&container), false)
+        {
+            eprintln!(
+                "WARNING: Could not clear stopped mark for {}: {err}",
+                name_of(&container)
+            );
+        }
     }
     let res = state
         .docker
@@ -802,7 +894,8 @@ pub async fn remove_service(
         let token = headers
             .get(step_up::APPROVAL_HEADER)
             .and_then(|v| v.to_str().ok());
-        let wk = state.auth.worker_key.as_ref().map(|s| s.expose());
+        let wk = state.own_worker_key();
+        let wk = wk.as_ref().map(|s| s.expose());
         let target = step_up::delete_target(&slug, &state.client_id, flags.critical_set.as_deref());
         if let Err(err) = step_up::check(
             &state.step_up_nonces,
@@ -869,6 +962,7 @@ pub async fn remove_service(
              was removed."
         ));
     }
+    let identity_digests = crate::identity::copy_identity_digests(&state, &slug).await;
     let (mut result, missing_primary) = match find_container(&state, &slug, 1).await {
         Ok(container) => match remove_primary(
             &state,
@@ -909,6 +1003,9 @@ pub async fn remove_service(
     {
         return detail(StatusCode::NOT_FOUND, text);
     }
+    if !identity_digests.is_empty() {
+        result.insert("identity_digests".to_owned(), json!(identity_digests));
+    }
     state.refresh_outside_earners().await;
     let mut body = Map::new();
     body.insert("status".to_owned(), json!("removed"));
@@ -939,6 +1036,7 @@ pub async fn remove_instance(state: Arc<WorkerState>, slug: String, instance: i6
     };
     let id = container_id(&container).to_owned();
     let name = name_of(&container);
+    let identity_digest = crate::identity::container_identity_digest(&state, &id, &slug).await;
     // A stop that fails is logged in 3.x; the removal goes on.
     let _ = state
         .docker
@@ -967,6 +1065,9 @@ pub async fn remove_instance(state: Arc<WorkerState>, slug: String, instance: i6
     let mut body = Map::new();
     body.insert("status".to_owned(), json!("removed"));
     body.insert("container".to_owned(), json!(name));
+    if let Some(digest) = identity_digest {
+        body.insert("identity_digest".to_owned(), json!(digest));
+    }
     if !deleted.is_empty() {
         body.insert("deleted_volumes".to_owned(), json!(deleted));
     }
@@ -1102,6 +1203,117 @@ fn under(path: &str, root: &str) -> bool {
     path == root || path.starts_with(&format!("{}/", root.trim_end_matches('/')))
 }
 
+/// One spelling per host folder for deny comparisons (`orchestrator.host_path_key`).
+pub(crate) fn host_path_key(path: &str) -> String {
+    let trimmed = format!("/{}", path.trim_start_matches('/'));
+    normpath(&trimmed).to_lowercase()
+}
+
+/// `worker_api._parse_allowed_volume_roots`: opt-in host directories that clear both gates.
+pub(crate) fn parse_allowed_volume_roots(raw: &str) -> BTreeSet<String> {
+    let mut allowed = BTreeSet::new();
+    for entry in raw.split(':') {
+        let entry = entry.trim();
+        if entry.is_empty() || !entry.starts_with('/') {
+            continue;
+        }
+        if allowlist_refusal(entry) {
+            continue;
+        }
+        allowed.insert(realpath(entry));
+    }
+    allowed
+}
+
+/// `orchestrator.proxy_bind_mounts`: exact host paths listed in `CASHPILOT_PROXY_BIND_MOUNTS`.
+pub(crate) fn proxy_bind_mounts(raw: &str) -> Vec<String> {
+    let mut entries = Vec::new();
+    for item in raw.split(',') {
+        if item.starts_with('/') && item == item.trim() {
+            let plain = item.trim_end_matches('/');
+            entries.push(if plain.is_empty() {
+                "/".to_owned()
+            } else {
+                plain.to_owned()
+            });
+        }
+    }
+    entries
+}
+
+/// `orchestrator.bind_source_plain`: strip trailing slashes only.
+pub(crate) fn bind_source_plain(source: &str) -> String {
+    let trimmed = source.trim_end_matches('/');
+    if trimmed.is_empty() {
+        "/".to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+fn bind_source_untidy(source: &str) -> bool {
+    let plain = bind_source_plain(source);
+    plain != "/"
+        && plain
+            .split('/')
+            .skip(1)
+            .any(|p| matches!(p, "" | "." | ".."))
+}
+
+fn path_inside(path: &str, folder: &str) -> bool {
+    path != folder && (folder == "/" || path.starts_with(&format!("{folder}/")))
+}
+
+/// `orchestrator.proxy_bind_refusal`: why a host path may not be bound through the socket proxy.
+pub(crate) fn proxy_bind_refusal(source: &str, entries: &[String]) -> Option<String> {
+    const BIND_MOUNTS_ENV: &str = "CASHPILOT_PROXY_BIND_MOUNTS";
+    if bind_source_untidy(source) {
+        let plain = normpath(&format!("/{}", source.trim_start_matches('/')));
+        return Some(t(
+            "err.orchestrator.bind_untidy_write_as",
+            json!({"bind_mounts_env": BIND_MOUNTS_ENV, "plain": plain}),
+        ));
+    }
+    let path = bind_source_plain(source);
+    if entries.iter().any(|e| e == &path) {
+        if let Some(nested) = entries
+            .iter()
+            .find(|e| path_inside(e, &path) || path_inside(&path, e))
+        {
+            let (outer, inner) = if path_inside(nested, &path) {
+                (path.as_str(), nested.as_str())
+            } else {
+                (nested.as_str(), path.as_str())
+            };
+            return Some(t(
+                "err.orchestrator.bind_both_listed_keep_one",
+                json!({"outer": outer, "inner": inner, "bind_mounts_env": BIND_MOUNTS_ENV}),
+            ));
+        }
+        return None;
+    }
+    let outer: Vec<&str> = entries
+        .iter()
+        .filter(|e| path_inside(&path, e))
+        .map(String::as_str)
+        .collect();
+    if !outer.is_empty() {
+        return Some(t(
+            "err.orchestrator.bind_exact_paths_only_take_out",
+            json!({
+                "bind_mounts_env": BIND_MOUNTS_ENV,
+                "path": path,
+                "outer": outer.join(", "),
+                "n": outer.len(),
+            }),
+        ));
+    }
+    Some(t(
+        "err.orchestrator.bind_exact_paths_only",
+        json!({"bind_mounts_env": BIND_MOUNTS_ENV, "path": path}),
+    ))
+}
+
 /// `worker_api._allowlist_refusal`: whether a blocked path could ever be opted in.
 fn allowlist_refusal(entry: &str) -> bool {
     let real = realpath(entry);
@@ -1123,9 +1335,55 @@ fn allowlist_refusal(entry: &str) -> bool {
     false
 }
 
-/// `worker_api.validate_device_spec` for the fixed allowlisted devices (serial passthrough is
-/// refused: `serial_devices` services are not deployable here yet).
-fn device_refusal(entry: &str, allowed: &BTreeSet<String>) -> Option<String> {
+fn is_valid_serial_device(path: &str) -> bool {
+    if path.contains('\0') {
+        return false;
+    }
+    let rest = path
+        .strip_prefix("/dev/ttyUSB")
+        .or_else(|| path.strip_prefix("/dev/ttyACM"));
+    rest.is_some_and(|r| r.len() == 1 && r.as_bytes()[0].is_ascii_digit())
+}
+
+fn serial_receiver_mismatch(
+    env: Option<&Map<String, Value>>,
+    devices: &[String],
+) -> Option<String> {
+    let raw = env
+        .and_then(|m| m.get("SERIAL_DEVICE"))
+        .and_then(|v| match v {
+            Value::Null => None,
+            Value::String(s) => Some(s.clone()),
+            other => Some(guards::py_str(other)),
+        })
+        .unwrap_or_default();
+    let chosen = raw.trim();
+    let mapped: Vec<&str> = devices
+        .iter()
+        .filter_map(|d| {
+            let host = d.split(':').next().unwrap_or("");
+            is_valid_serial_device(host).then_some(host)
+        })
+        .collect();
+    let expected: Vec<&str> = if chosen.is_empty() {
+        Vec::new()
+    } else {
+        vec![chosen]
+    };
+    if raw == chosen && mapped == expected {
+        return None;
+    }
+    let mapped_str = if mapped.is_empty() {
+        "-".to_owned()
+    } else {
+        mapped.join(", ")
+    };
+    let raw_str = if raw.is_empty() { "-" } else { raw.as_str() };
+    Some(format!("{mapped_str} (SERIAL_DEVICE={raw_str})"))
+}
+
+/// `worker_api.validate_device_spec` for fixed allowlisted devices and opt-in serial receivers.
+fn device_refusal(entry: &str, allowed: &BTreeSet<String>, allow_serial: bool) -> Option<String> {
     if entry.is_empty() || entry.contains('\0') || entry.chars().any(char::is_whitespace) {
         return Some(if entry.is_empty() {
             "<empty>".to_owned()
@@ -1139,10 +1397,22 @@ fn device_refusal(entry: &str, allowed: &BTreeSet<String>) -> Option<String> {
     }
     let host = parts[0];
     let container = parts.get(1).copied();
+    let perms = parts.get(2).copied();
     if host.split('/').any(|p| p == "..")
         || container.is_some_and(|c| c.split('/').any(|p| p == ".."))
     {
         return Some(host.to_owned());
+    }
+    if allow_serial && is_valid_serial_device(host) {
+        if container != Some(host) {
+            return Some(entry.to_owned());
+        }
+        let valid_perms =
+            perms.is_some_and(|p| !p.is_empty() && p.chars().all(|c| c == 'r' || c == 'w'));
+        if !valid_perms {
+            return Some(entry.to_owned());
+        }
+        return None;
     }
     let normalized = host.trim_end_matches('/');
     if allowed.contains(normalized) {
@@ -1301,6 +1571,10 @@ pub(crate) async fn validate_deploy_spec(
             ));
         }
     }
+    let allow_serial = guards::docker_conf(state, slug)
+        .and_then(|d| d.get("serial_devices"))
+        .and_then(Value::as_bool)
+        == Some(true);
     let devices = str_list(spec.get("devices"));
     if !devices.is_empty() {
         let allowed: BTreeSet<String> = catalog_list(state, slug, "devices")
@@ -1316,7 +1590,7 @@ pub(crate) async fn validate_deploy_spec(
             .collect();
         let blocked: BTreeSet<String> = devices
             .iter()
-            .filter_map(|d| device_refusal(d, &allowed))
+            .filter_map(|d| device_refusal(d, &allowed, allow_serial))
             .collect();
         if !blocked.is_empty() {
             return Err(refuse(
@@ -1325,6 +1599,33 @@ pub(crate) async fn validate_deploy_spec(
                 json!({"blocked_devices": blocked.into_iter().collect::<Vec<_>>().join(", ")}),
             ));
         }
+        let mut serial: Vec<&str> = devices
+            .iter()
+            .map(String::as_str)
+            .filter(|d| is_valid_serial_device(d.split(':').next().unwrap_or("")))
+            .collect();
+        serial.sort();
+        if serial.len() > 1 {
+            return Err(refuse(
+                StatusCode::FORBIDDEN,
+                "worker.blocked_devices",
+                json!({"blocked_devices": serial[1..].join(", ")}),
+            ));
+        }
+        if instance > 1 && !serial.is_empty() {
+            return Err(refuse(
+                StatusCode::BAD_REQUEST,
+                "api.reads_machine_s_receiver_which",
+                json!({"name": guards::service_name(state, slug)}),
+            ));
+        }
+    }
+    if allow_serial && let Some(mismatch) = serial_receiver_mismatch(env, &devices) {
+        return Err(refuse(
+            StatusCode::FORBIDDEN,
+            "worker.blocked_devices",
+            json!({"blocked_devices": mismatch}),
+        ));
     }
     let network_mode = spec.get("network_mode").and_then(Value::as_str);
     if let Some(mode) = network_mode
@@ -1385,6 +1686,30 @@ pub(crate) async fn validate_deploy_spec(
             ));
         }
     }
+    let proxy_binds = state
+        .docker_proxied
+        .then(|| proxy_bind_mounts(&state.proxy_bind_mounts_env));
+    let compose_dir_raw = state.compose_dir_env.trim();
+    let compose_dir = if compose_dir_raw.starts_with('/') {
+        host_path_key(compose_dir_raw)
+    } else {
+        String::new()
+    };
+    let compose_dir_real = if compose_dir_raw.starts_with('/') {
+        host_path_key(&realpath(compose_dir_raw))
+    } else {
+        String::new()
+    };
+    let allowed_volume_roots = parse_allowed_volume_roots(&format!(
+        "{}:{}",
+        state.allowed_volume_roots_env,
+        state.proxy_bind_mounts_env.replace(',', ":")
+    ));
+    let paths_overlap = |a: &str, b: &str| -> bool {
+        a == b
+            || a.starts_with(&format!("{}/", b.trim_end_matches('/')))
+            || b.starts_with(&format!("{}/", a.trim_end_matches('/')))
+    };
     for source in volumes.into_iter().flat_map(|m| m.keys()) {
         if PROXY_VOLUMES.contains(&source.as_str()) {
             return Err(refuse(
@@ -1396,7 +1721,33 @@ pub(crate) async fn validate_deploy_spec(
         if !source.starts_with('/') {
             continue;
         }
+        let src_key = host_path_key(source);
+        // Resolve links visible inside the worker container before allowed-root matching
+        // so a symlink under an allowed root cannot alias CASHPILOT_COMPOSE_DIR.
         let real = realpath(source);
+        let real_key = host_path_key(&real);
+        if !compose_dir.is_empty()
+            && (paths_overlap(&src_key, &compose_dir)
+                || (!compose_dir_real.is_empty() && paths_overlap(&real_key, &compose_dir_real)))
+        {
+            return Err(refuse(
+                StatusCode::FORBIDDEN,
+                "worker.volume_reaches_compose_folder_no",
+                json!({"source": source, "compose_dir_env": "CASHPILOT_COMPOSE_DIR"}),
+            ));
+        }
+        if let Some(ref entries) = proxy_binds
+            && let Some(why) = proxy_bind_refusal(source, entries)
+        {
+            return Err(refuse(
+                StatusCode::FORBIDDEN,
+                "worker.does_not_let_containers_bind",
+                json!({"source": source, "why": why}),
+            ));
+        }
+        if allowed_volume_roots.iter().any(|root| under(&real, root)) {
+            continue;
+        }
         if BLOCKED_VOLUME_ROOTS.iter().any(|root| under(&real, root)) {
             let key = if allowlist_refusal(source) {
                 "worker.volume_mount_blocked"
@@ -1484,41 +1835,9 @@ fn own_copy_spec(
     got == want
 }
 
-/// `POST /api/containers/{slug}/deploy[-checked]`: the request is checked as 3.x checks it, then
-/// refused, because `deploy_raw` (pull, keep mounts, replace, roll back) is not ported. Nothing
-/// on the box changes.
+/// `POST /api/containers/{slug}/deploy[-checked]`: delegates to `crate::deploy::handle_deploy`.
 pub async fn deploy(state: Arc<WorkerState>, slug: String, body: Bytes) -> Response {
-    if body.is_empty() || body.trim_ascii() == b"null" {
-        return lenient::validation_error(json!(["body"]), "missing", "Field required")
-            .into_response();
-    }
-    let parsed = match lenient::parse_body(&body) {
-        Ok(v) => v,
-        Err(err) => return err.into_response(),
-    };
-    let val = match lenient::pyjson_to_value_for_shape(&parsed, &lenient::CHECKED_DEPLOY_SHAPE) {
-        Ok(v) => v,
-        Err(err) => return err.into_response(),
-    };
-    let Some(spec) = val.as_object() else {
-        return lenient::validation_error(
-            json!(["body"]),
-            "model_attributes_type",
-            "Input should be a valid dictionary or object to extract fields from",
-        )
-        .into_response();
-    };
-    if !spec.get("image").is_some_and(Value::is_string) {
-        return lenient::validation_error(json!(["body", "image"]), "missing", "Field required")
-            .into_response();
-    }
-    if let Err(resp) = validate_deploy_spec(&state, &slug, spec).await {
-        return resp;
-    }
-    not_ported(format!(
-        "This worker cannot deploy {slug} yet: its deploy (pull, keep the data mounts, replace the \
-         container and roll back on failure) is not ported. Nothing was changed."
-    ))
+    crate::deploy::handle_deploy(state, slug, body, false).await
 }
 
 #[cfg(test)]

@@ -12911,6 +12911,14 @@
     "text": "bir geri yüklemesi tamamlanmadı, bu yüzden verileri yarım yazılmış olabilir. Hizmeti verileriyle birlikte CashPilotClub panosundan kaldırın, ardından yedeği yeniden geri yükleyin",
     "source": "d83142d49060"
   },
+  "reason.held.start_failed": {
+    "text": "çit koruması tarafından başlatılamadı ({error})",
+    "source": "5855d4338dd4"
+  },
+  "reason.held.stop_failed": {
+    "text": "durdurulamadı ve hâlâ çalışıyor ({error}); neden: {reason}",
+    "source": "24072712e24b"
+  },
   "reason.held.unread_after_start": {
     "text": "başlatıldıktan sonra geri okunamadı ({error})",
     "source": "7d31f8905cd3"

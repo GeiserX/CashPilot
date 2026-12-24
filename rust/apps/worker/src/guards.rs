@@ -748,6 +748,44 @@ pub async fn route_check(
     }
 }
 
+static ROUTED_FILE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static ROUTED_TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn write_routed_file(data_dir: &Path, lock: &BTreeMap<String, i64>) -> Result<(), String> {
+    let bytes = serde_json::to_vec(lock).map_err(|e| e.to_string())?;
+    let path = data_dir.join(".routed");
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let seq = ROUTED_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = data_dir.join(format!(".routed.{}.{seq}.tmp", std::process::id()));
+    let mut file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+    use std::io::Write;
+    let res = (|| -> Result<(), String> {
+        file.write_all(&bytes).map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+        Ok(())
+    })();
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res
+}
+
+/// `route_gate.release`: forget the route of `slug` after a confirmed direct deploy.
+/// Best effort: a mark that stays only means the next switch to direct asks for the password again.
+pub fn route_release(data_dir: &Path, slug: &str) {
+    let _guard = ROUTED_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut lock) = routed(data_dir) else {
+        return;
+    };
+    if lock.remove(slug).is_none() {
+        return;
+    }
+    let _ = write_routed_file(data_dir, &lock);
+}
+
 // ---------------------------------------------------------------------------
 // Fence-gated services
 // ---------------------------------------------------------------------------
@@ -774,23 +812,4 @@ pub fn mark_stopped(data_dir: &Path, name: &str, stopped: bool) -> io::Result<()
     }
     let body: String = names.iter().map(|n| format!("{n}\n")).collect();
     std::fs::write(&path, body)
-}
-
-/// `_require_startable` for a fence-gated container. 3.x starts one only once its LAN fence
-/// reads complete (`lan_fence.fence_problem`); this worker cannot read the fence table yet
-/// (rust/PLAN.md, CARRIED `lan_fence`), so it never confirms it and refuses, as 3.x refuses
-/// a fence it cannot read. `ContainerNetworkError` is a plain RuntimeError, so the start and
-/// restart routes answer it with 503.
-pub fn fence_unconfirmed(slug: &str) -> Response {
-    let problem = t(
-        "reason.fence.unread",
-        json!({"error": "this worker cannot read its LAN fence table yet"}),
-    );
-    detail(
-        StatusCode::SERVICE_UNAVAILABLE,
-        t(
-            "err.orchestrator.not_started",
-            json!({"slug": slug, "problem": problem}),
-        ),
-    )
 }
