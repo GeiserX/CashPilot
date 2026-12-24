@@ -2559,6 +2559,16 @@ fn f02_live_os_process_probe_is_locale_and_tz_independent_and_not_argv0() {
         .unwrap();
 
     let pid = child.id() as i32;
+    // On Linux a start can return a moment before the child shows its own program.
+    let LiveProcessProbe::Alive(this) = probe_pid(std::process::id() as i32) else {
+        panic!("this program must be readable");
+    };
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    while matches!(probe_pid(pid), LiveProcessProbe::Alive(id) if id.exe_path == this.exe_path)
+        && std::time::Instant::now() < until
+    {
+        std::thread::sleep(Duration::from_millis(5));
+    }
     let p1 = probe_pid(pid);
     let p2 = probe_pid(pid);
     let _ = child.kill();
@@ -2567,6 +2577,7 @@ fn f02_live_os_process_probe_is_locale_and_tz_independent_and_not_argv0() {
     let (LiveProcessProbe::Alive(id1), LiveProcessProbe::Alive(id2)) = (p1, p2) else {
         panic!("live probe must identify spawned child");
     };
+    assert_ne!(id1.exe_path, this.exe_path, "still this program");
     assert_eq!(id1.exe_path, id2.exe_path);
     assert_eq!(id1.create_time_ms, id2.create_time_ms);
     // Real Unix millisecond epoch timestamp (post-2020), never an arbitrary hash or 0.
@@ -3511,7 +3522,18 @@ fn n4_macos_probe_returns_real_exe_not_argv0() {
             .spawn()
             .unwrap();
         let pid = child.id() as i32;
-        let probed = probe_pid(pid);
+        // Linux wakes the parent a moment before it shows the new program of the child.
+        // Until then the child has the path of this test.
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        let probed = loop {
+            let probed = probe_pid(pid);
+            let is_there =
+                matches!(&probed, LiveProcessProbe::Alive(id) if id.exe_path.ends_with("/sleep"));
+            if is_there || std::time::Instant::now() >= until {
+                break probed;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
         let _ = child.kill();
         let _ = child.wait();
 
