@@ -72,8 +72,8 @@ jobs:
         run: |
           cargo check --locked -p cashpilot-desktop --features gui,headless
           cargo build --locked -p cashpilot-desktop --features gui
-          cargo test --locked -p cashpilot-desktop --features gui
-          cargo test --locked -p cashpilot-desktop-runtime --features fault-injection
+          cargo test --no-fail-fast --locked -p cashpilot-desktop --features gui
+          cargo test --no-fail-fast --locked -p cashpilot-desktop-runtime --features fault-injection
       - name: Verify the Linux archive and launch guard, and open the packed application
         if: startsWith(matrix.os, 'ubuntu-22.04')
         run: |
