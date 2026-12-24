@@ -559,11 +559,13 @@ fn accepts_schema_22_and_v4_schema_23() {
 }
 
 #[test]
-fn obligation_and_reminder_messages_are_not_truncated() {
+fn flatline_obligation_and_reminder_messages_are_redacted_but_not_truncated() {
     let (_dir, mut db, masks) = database();
     let mut store = Store::new(&mut db, &masks).unwrap();
-    let long_msg = "x".repeat(420);
-    for kind in ["obligation", "reminder"] {
+    let tail = "x".repeat(420);
+    let long_msg = format!("https://example.com/?token=made-up-value {tail}");
+    let stored = format!("https://example.com/?token=<redacted> {tail}");
+    for kind in ["flatline", "obligation", "reminder"] {
         store
             .record_alert(&Alert::new(kind, "subj", &long_msg), start())
             .unwrap()
@@ -575,15 +577,14 @@ fn obligation_and_reminder_messages_are_not_truncated() {
         .unwrap();
 
     let rows = store.list_alerts(10).unwrap();
-    for kind in ["obligation", "reminder"] {
+    for kind in ["flatline", "obligation", "reminder"] {
         let row = rows
             .iter()
             .find(|r| r.kind == kind)
             .expect("alert row missing");
         assert_eq!(
-            row.message.len(),
-            420,
-            "{kind} message must not be truncated at 300 chars"
+            row.message, stored,
+            "{kind} message must be redacted and keep its length"
         );
     }
     let collector = rows.iter().find(|r| r.kind == "collector").unwrap();

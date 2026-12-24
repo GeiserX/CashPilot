@@ -603,17 +603,25 @@ impl WorkerState {
 
     /// Wait for tracked detached loop rounds until `deadline`, aborting any that do not finish.
     pub async fn drain_background_rounds(&self, deadline: tokio::time::Instant) {
-        let mut rounds = std::mem::take(
-            &mut *self
-                .in_flight_rounds
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()),
-        );
-        for handle in &mut rounds {
-            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-            if remaining.is_zero() || tokio::time::timeout(remaining, &mut *handle).await.is_err() {
-                handle.abort();
-                let _ = handle.await;
+        // A round can hand its last step to a new task while it is waited for.
+        loop {
+            let rounds = std::mem::take(
+                &mut *self
+                    .in_flight_rounds
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()),
+            );
+            if rounds.is_empty() {
+                return;
+            }
+            for mut handle in rounds {
+                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+                if remaining.is_zero()
+                    || tokio::time::timeout(remaining, &mut handle).await.is_err()
+                {
+                    handle.abort();
+                    let _ = handle.await;
+                }
             }
         }
     }

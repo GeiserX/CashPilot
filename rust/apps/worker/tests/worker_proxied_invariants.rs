@@ -78,6 +78,7 @@ struct FakeDocker {
     start_delay_ids: HashMap<String, Duration>,
     start_error_once: HashMap<String, StartErrorHook>,
     unanswered_put_archive_ids: HashSet<String>,
+    unanswered_put_archives_left: HashMap<String, u32>,
     fail_put_archive_ids: HashSet<String>,
     trip_on_put_archive_ids: HashSet<String>,
     trip_tunnel_on_start: Option<(String, String)>,
@@ -585,9 +586,16 @@ async fn spawn_fake_docker(
             put(
                 |State(f): State<SharedFake>, Path(id): Path<String>, body: axum::body::Bytes| async move {
                     let drop_conn = {
-                        let g = f.lock().unwrap();
-                        g.resolve_id(&id)
-                            .is_some_and(|cid| g.unanswered_put_archive_ids.contains(&cid))
+                        let mut g = f.lock().unwrap();
+                        g.resolve_id(&id).is_some_and(|cid| {
+                            let left = g.unanswered_put_archives_left.get_mut(&cid);
+                            let counted = left.is_some_and(|n| {
+                                let drop = *n > 0;
+                                *n = n.saturating_sub(1);
+                                drop
+                            });
+                            counted || g.unanswered_put_archive_ids.contains(&cid)
+                        })
                     };
                     if drop_conn {
                         return Response::builder()
@@ -1340,6 +1348,77 @@ async fn put_secret_files_connection_error_returns_error_without_recreating_tunn
         Some(tid.as_str()),
         "original shared tunnel must still hold the canonical tunnel name"
     );
+    srv.abort();
+}
+
+#[tokio::test]
+async fn unanswered_settings_writes_put_the_old_settings_and_the_tunnel_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+    let app = build_worker_router_with_state(state.clone());
+    let (st, b) = send(
+        &app,
+        Method::POST,
+        "/api/proxied/honeygain/7/deploy",
+        Some(json!({
+            "earner": {"image": "honeygain/honeygain:latest"},
+            "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},
+            "acknowledged": ["account_risk"]
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    let tid = b["tunnel_id"].as_str().unwrap().to_owned();
+    // Both tries of the new settings get no answer; Docker then works again.
+    fake.lock()
+        .unwrap()
+        .unanswered_put_archives_left
+        .insert(tid.clone(), 2);
+
+    let res = tunnel_mgr::ensure_tunnel(
+        &state,
+        7,
+        None,
+        Some("1.1.1.1"),
+        tunnel_mgr::EnsureTunnelOpts {
+            files: Some(socks_files("5.5.5.5")),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert!(res.is_err(), "the change itself still fails");
+    let g = fake.lock().unwrap();
+    assert_eq!(g.unanswered_put_archives_left[&tid], 0);
+    let tunnel = &g.containers[&tid];
+    assert_eq!(tunnel.secret_files["proxy_host"], "1.2.3.4");
+    assert_eq!(tunnel.status, "running", "the copies keep their tunnel");
+    let copy = g.resolve_id(&earner_name("honeygain", 7)).unwrap();
+    assert_eq!(g.containers[&copy].status, "running");
+    srv.abort();
+}
+
+#[tokio::test]
+async fn proxy_test_reports_a_test_tunnel_that_docker_does_not_remove() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+    let proxy = json!({"kind": "socks5", "host": "1.2.3.4", "port": 1080});
+    let proxy = proxy.as_object().unwrap();
+    cashpilot_worker::proxy_tunnel::ops::test_proxy(&state, proxy, Some("1.1.1.1"))
+        .await
+        .expect("a removed test tunnel is a passed test");
+    {
+        let mut g = fake.lock().unwrap();
+        for n in g.seq + 1..g.seq + 9 {
+            g.fail_delete_ids.insert(format!("{n:064x}"));
+        }
+    }
+    cashpilot_worker::proxy_tunnel::ops::test_proxy(&state, proxy, Some("1.1.1.1"))
+        .await
+        .expect_err("a test tunnel left running is not a passed test");
     srv.abort();
 }
 
@@ -6466,6 +6545,15 @@ async fn cap_start_resuming_move_checks_trip_before_clearing_hold_and_keeps_gate
 
 #[tokio::test]
 async fn heartbeat_does_not_block_on_unanswered_start_and_keeps_proxy_lock_until_settled() {
+    unanswered_start_settles(false).await;
+}
+
+#[tokio::test]
+async fn shutdown_waits_for_the_settlement_of_an_unanswered_start() {
+    unanswered_start_settles(true).await;
+}
+
+async fn unanswered_start_settles(shutdown: bool) {
     let dir = tempfile::tempdir().unwrap();
     let fake = Arc::new(Mutex::new(FakeDocker::default()));
     let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
@@ -6540,6 +6628,17 @@ async fn heartbeat_does_not_block_on_unanswered_start_and_keeps_proxy_lock_until
         state.proxied.proxy_lock(7).try_lock().is_err(),
         "proxy lock must remain held by the background settlement task until the start settles"
     );
+
+    if shutdown {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        state.drain_background_rounds(deadline).await;
+        assert!(
+            state.proxied.proxy_lock(7).try_lock().is_ok(),
+            "the settlement must be over when the drain returns"
+        );
+        srv.abort();
+        return;
+    }
 
     // A concurrent Stop waits for settlement to finish and then stops the earner cleanly.
     let stop_t0 = std::time::Instant::now();

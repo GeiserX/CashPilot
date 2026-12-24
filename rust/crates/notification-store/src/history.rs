@@ -83,9 +83,7 @@ impl Store<'_> {
                 matches!(*value, "auth" | "transient" | "shape")
             }
         });
-        let message = if kind == "flatline" {
-            alert.message.to_owned()
-        } else if matches!(kind, "obligation" | "reminder") {
+        let message = if matches!(kind, "flatline" | "obligation" | "reminder") {
             self.masks.redact_untruncated(alert.message)
         } else {
             self.masks.redact(alert.message)

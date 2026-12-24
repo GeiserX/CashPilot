@@ -48,7 +48,9 @@ pub fn create_private_file(path: &Path) -> io::Result<File> {
 }
 
 /// Ensure `dir` exists as a private directory (never following a symlink/reparse point at `dir`):
-/// mode `0o700` on Unix, or a protected owner-only DACL on Windows.
+/// mode `0o700` on Unix. On Windows a new directory gets a protected owner-only DACL; one that
+/// already exists keeps its own rules, and each file in it is private by itself
+/// ([`create_private_file`]).
 pub fn create_private_dir(dir: &Path) -> io::Result<()> {
     match fs::symlink_metadata(dir) {
         Ok(meta) => {

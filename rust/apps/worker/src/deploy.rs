@@ -1192,7 +1192,9 @@ async fn resolve_container_network(
     Ok(Some(op_net.to_owned()))
 }
 
-fn resolve_container_dns(
+/// Resolvers for a container on `network` (`orchestrator.container_dns`), shared by
+/// direct earners, tunnels and gates.
+pub(crate) fn resolve_container_dns(
     state: &WorkerState,
     network: Option<&str>,
 ) -> Result<Option<Vec<String>>, DeployError> {

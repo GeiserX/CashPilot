@@ -834,10 +834,10 @@ async fn recover_earner_with_bg(
             {
                 if let Some(arc) = bg_state {
                     let st = Arc::clone(arc);
-                    tokio::spawn(async move {
+                    arc.track_background_round(tokio::spawn(async move {
                         let _keep_proxy_lock = guard;
                         let _ = settlement.settle(&st).await;
-                    });
+                    }));
                 } else {
                     let _ = settlement.settle(state).await;
                 }
