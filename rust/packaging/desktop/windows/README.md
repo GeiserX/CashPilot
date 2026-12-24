@@ -150,6 +150,8 @@ runtime must already exist.
 Windows runner (it refuses to run without `CI=true`) and uninstalls it twice:
 the default uninstall keeps the data, and `/REMOVEEARNERS /DELETEDATA` removes
 it. Before that, a setup built for the other processor must refuse the runner.
+After the first install the installed application must open and show its page
+([open.ps1](open.ps1)), as the portable one does.
 Each round checks the files and their processor, both shortcut names, the user entry, the
 helper task and its process, and the RunOnce value. The desktop workflow runs
 it on every Windows build. Unlike the reference check, it seeds no Docker

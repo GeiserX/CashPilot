@@ -2074,6 +2074,7 @@
   "main.dashboard.title": "Bảng điều khiển",
   "main.dashboard.refresh": "Làm mới",
   "main.dashboard.refreshed": "Đã làm mới bảng điều khiển.",
+  "main.dashboard.refreshedStored": "Trang được hiển thị lại với các giá trị đã lưu. Không đọc số dư mới nào.",
   "main.dashboard.earningsLabel": "Thu nhập",
   "main.dashboard.balance": "Số dư",
   "main.dashboard.today": "Hôm nay",

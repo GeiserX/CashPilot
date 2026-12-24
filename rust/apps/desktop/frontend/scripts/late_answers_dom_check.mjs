@@ -605,6 +605,33 @@ function scenario(name) {
       await settle();
       return [q(row).getAttribute("aria-expanded"), ...see("1111")];
     },
+    async "Activity: other days that cannot be read"() {
+      await open("activity", row);
+      await reads("GetActivityDetail", () => click(row));
+      set("#activity-days", "7");
+      const read = await reads("GetActivity", () => q("#activity-days").dispatchEvent(new Event("change", { bubbles: true })));
+      read.fails("not now");
+      await settle();
+      const shown = [said("not now"), q("#activity-days").value, q(row).getAttribute("aria-expanded")];
+      // The next read asks for the days that the page shows.
+      const asked = [];
+      answers.GetActivity = (days) => { asked.push(days); return activity; };
+      held.GetActivity = null;
+      await redraw("activity");
+      return [...shown, ...asked];
+    },
+    async "Activity: Docker changes before the page is read again"() {
+      await open("activity", row);
+      await open("catalog", "#catalog-search");
+      const read = await reads("GetActivity", () => click('[data-view="activity"]'));
+      state.runtime = { ...state.runtime, available: false, reason: "stopped" };
+      events["earnings:changed"](null);
+      await settle();
+      const earlier = Boolean(q(row));
+      read.fails("not now");
+      await settle();
+      return [earlier, Boolean(q("[data-page-error]"))];
+    },
     async "Activity: a row that was open when the page was left"() {
       await open("activity", row);
       const read = await reads("GetActivityDetail", () => click(row));
@@ -719,6 +746,29 @@ function scenario(name) {
       older.works([paid(1, 5, "older")]);
       await settle();
       return [closed, ...see("newer", "older")];
+    },
+    async "Dashboard: a summary that comes after the page"() {
+      await payouts();
+      answers.RecordPayout = () => paid(1, 5);
+      const late = await reads("GetEarningsSummary", () => click("[data-record-payout]"));
+      hold("GetAppState");
+      await open("dashboard", "#refresh");
+      late.works(total(222));
+      await settle();
+      return [today()];
+    },
+    async "cash-outs: the keyboard closes the form"() {
+      answers.ListPayouts = () => [paid(1, 5), paid(2, 6)];
+      await payouts();
+      set('[data-payout-field="amount"]', "");
+      answers.ListPayouts = () => [paid(2, 6)];
+      click('[data-remove-payout="1"]');
+      await settle();
+      const form = q(".payout-record");
+      const kept = form.open;
+      q(".payout-record summary").click(); // Enter: no pointer event, and the focus stays
+      await settle();
+      return [kept, q(".payout-record").open, q(".payout-record") === form];
     },
     async "Dashboard: an older summary"() {
       await payouts();
@@ -1594,6 +1644,22 @@ function scenario(name) {
       await settle();
       return [locked, join, Boolean(q("#providers-continue"))];
     },
+    async "joined: the page after Continue cannot be read"() {
+      rich();
+      await fresh();
+      await settingsPage(...join)();
+      set("#join-form [name=url]", "https://server.example.net");
+      set("#join-form [name=key]", "k");
+      answers.JoinCashPilot = () => ({ ok: true, code: "ok", message: "", serverUrl: "https://server.example.net", serverHost: "server.example.net", name: "pc", hubWasOn: false, hubDevices: [], serverCommandsOn: false });
+      submit("#join-form");
+      await until(() => q("#join-continue"), "the outcome");
+      await settle();
+      answers.GetAppState = () => { throw "the next page"; };
+      const quiet = said("the next page");
+      raw("#join-continue");
+      await settle();
+      return [quiet, said("the next page")];
+    },
     async "Import: the rows after they were saved"() {
       rich();
       await fresh();
@@ -2261,6 +2327,11 @@ const wanted = {
   "Check: the page was left and opened again": [...nothing, "203.0.113.1:1080:u:p"],
   "Activity: closed and opened in the moment of the answer": [false],
   "Activity: the days change while a row is read": ["false", false],
+  "Activity: other days that cannot be read": [true, "1", "false", 1],
+  "Activity: Docker changes before the page is read again": [false, true],
+  "Dashboard: a summary that comes after the page": ["222"],
+  "joined: the page after Continue cannot be read": [false, true],
+  "cash-outs: the keyboard closes the form": [true, false, false],
   "Activity: a row that was open when the page was left": ["false", false],
   "typed: Catalog, a new service while an older list comes": ["the next one", false],
   "typed: the Catalog search while a list comes": ["honey", true, 2, true],

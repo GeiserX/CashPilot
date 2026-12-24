@@ -4,11 +4,7 @@
     windows_subsystem = "windows"
 )]
 
-#[cfg(feature = "gui")]
-mod accounts;
 mod cli;
-#[cfg(feature = "gui")]
-mod dashboard;
 #[cfg(feature = "gui")]
 mod gui;
 #[cfg(feature = "headless")]
@@ -432,7 +428,7 @@ fn main() -> ExitCode {
     #[cfg(not(feature = "gui"))]
     {
         let _ = launch;
-        eprintln!("CashPilotClub Desktop requires the gui feature and the built web client");
+        eprintln!("CashPilotClub Desktop requires the gui feature and the built screens");
         ExitCode::FAILURE
     }
 }

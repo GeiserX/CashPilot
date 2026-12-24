@@ -108,7 +108,7 @@ export function topbar(active: View, current: AppState) {
         </details>
       </div>
     </header>
-    ${startNote ? `<div class="start-note" role="status" lang="en" dir="ltr">${escapeHtml(startNote)}</div>` : ""}
+    ${startNote ? `<div class="start-note" role="status" dir="auto">${escapeHtml(startNote)}</div>` : ""}
     ${renderReleaseNotice(current.releaseNotice)}
   `;
 }
@@ -416,7 +416,8 @@ function release() {
   held.clear();
   render();
 }
-for (const type of ["focusout", "input", "change"]) document.addEventListener(type, () => setTimeout(release, 0));
+// A click without a pointer is Enter or Space: it can close a form and keep the focus.
+for (const type of ["focusout", "input", "change", "click"]) document.addEventListener(type, () => setTimeout(release, 0));
 document.addEventListener("pointerdown", () => { pressed = true; }, true);
 for (const type of ["pointerup", "pointercancel"]) {
   document.addEventListener(type, () => {

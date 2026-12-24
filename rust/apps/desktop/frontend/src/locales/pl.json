@@ -2074,6 +2074,7 @@
   "main.dashboard.title": "Panel",
   "main.dashboard.refresh": "Odśwież",
   "main.dashboard.refreshed": "Odświeżono panel.",
+  "main.dashboard.refreshedStored": "Strona pokazuje ponownie zapisane wartości. Nie odczytano żadnego nowego salda.",
   "main.dashboard.earningsLabel": "Zarobki",
   "main.dashboard.balance": "Saldo",
   "main.dashboard.today": "Dzisiaj",

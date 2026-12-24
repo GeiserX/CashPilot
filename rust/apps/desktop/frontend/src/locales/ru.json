@@ -2074,6 +2074,7 @@
   "main.dashboard.title": "Панель",
   "main.dashboard.refresh": "Обновить",
   "main.dashboard.refreshed": "Панель обновлена.",
+  "main.dashboard.refreshedStored": "Страница снова показана с сохранёнными значениями. Новые балансы не считывались.",
   "main.dashboard.earningsLabel": "Заработок",
   "main.dashboard.balance": "Баланс",
   "main.dashboard.today": "Сегодня",

@@ -54,7 +54,7 @@ export function renderIncomeExport(opts: IncomeExportOptions): string {
       </div>
       <p class="income-export-note">
         ${ht("incomeExport.basisNote")}
-        <button type="button" class="link-btn" data-url="${ACCOUNTING_BASIS_URL}">${ht("incomeExport.basisLink")}</button>.
+        <button type="button" class="text-link" data-url="${ACCOUNTING_BASIS_URL}">${ht("incomeExport.basisLink")}</button>.
       </p>
       <p class="income-export-note">${ht("incomeExport.historyNote")}</p>
       <form class="income-export-form" id="income-export-form">

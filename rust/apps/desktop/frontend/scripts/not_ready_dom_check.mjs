@@ -93,6 +93,7 @@ function scenario({ clicks = [], place = "[data-not-ready]", waitMs = 0, starts 
     return {
       heading: document.activeElement?.tagName === "H1" ? document.activeElement.textContent : document.activeElement?.tagName,
       role: q(place).closest('[role="status"], [role="alert"]')?.role ?? q(place).querySelector('[role="status"], [role="alert"]')?.role ?? null,
+      direction: getComputedStyle(q(place)).direction,
       text: q(place).textContent.replace(/\s+/g, " ").trim(),
       page: q("main").textContent.replace(/\s+/g, " ").trim(),
       numbers: document.querySelectorAll("main .stat-value, main table").length,
@@ -132,6 +133,16 @@ const parts = {
 await checkPages("not ready DOM, a part", parts, async (_, [names, options]) => {
   const { text, toasts, error, role } = await run(options, names);
   assert.deepEqual({ text, toasts, error, role }, { text: TEXT, toasts: 0, error: undefined, role: "status" });
+});
+
+// Refresh says whether it asked for new values or only read the stored ones again.
+const refreshes = {
+  "only stored values": [["RefreshDeployments"], "The page was drawn again from the stored values. No new balance was read."],
+  "new values": [[], "Dashboard refreshed."],
+};
+await checkPages("not ready DOM, Refresh", refreshes, async (_, [names, said]) => {
+  const { text, error } = await run({ clicks: ["#refresh"], place: "#toast-stack small", fixed: { RefreshDeployments: [] } }, names);
+  assert.deepEqual({ text, error }, { text: said, error: undefined });
 });
 
 // Without the plan nobody can say what a removal keeps, so there is no question to answer.
@@ -191,6 +202,7 @@ const page = { GetFleetState: "fleet", GetActivity: "activity", GetSettingsState
 const part = { ExportIncomeCSV: "dashboard", ListCustomServices: "catalog", PreviewImport: "import", GetUsage: "dashboard", SecureVMStatus: "security", ListPayouts: "wizard", PreflightService: "wizard", GetModeState: "settings", GetImageUpdates: "settings", UnfinishedRestores: "settings" };
 const step = { PreflightService: "import", ContainerCLI: "fleet" };
 assert.deepEqual(places.sort(), [
+  ...Object.values(refreshes).flatMap(([names]) => names).map((name) => `dashboard.ts lacks ${name}`),
   "dashboard.ts lacks StartAsLead", // the first run: stand_in_dom_check.mjs
   // A button that is off: offered_dom_check.mjs finds these itself.
   "dashboard.ts lacks GetLogs", "settings.ts lacks RevokeSessionRisk",
@@ -229,4 +241,14 @@ const headed = {
 await checkPages("start DOM, the focus", headed, async (_, [options, wanted]) => {
   const { heading, role, error } = await run(options);
   assert.deepEqual({ heading, role, error }, { ...wanted, error: undefined });
+});
+
+// The note can be in the user's language or in English, whatever language the page has.
+const notes = {
+  "in Arabic": ["الربح في الخلفية مُعد لتشغيل نسخة أخرى من CashPilot", "rtl"],
+  "in English": ["Background earning is set up to start another copy of CashPilot", "ltr"],
+};
+await checkPages("start DOM, the note", notes, async (_, [detail, wanted]) => {
+  const { text, direction, error } = await run({ starts: [{ state: "done", reason: "ok", detail }], clicks: [dashboard], place: ".start-note" });
+  assert.deepEqual({ text, direction, error }, { text: detail, direction: wanted, error: undefined });
 });
