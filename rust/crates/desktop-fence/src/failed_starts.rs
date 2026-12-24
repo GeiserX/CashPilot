@@ -8,8 +8,8 @@ use crate::docker::{
     DirectStart, Docker, DockerError, Inspect, LABEL_SERVICE, first_name, instance_of,
     is_desktop_container, is_proxied,
 };
-use crate::setaside::{SET_ASIDE_SUFFIX, lock_within, set_aside_base};
-use cashpilot_desktop_app::{BoxFuture, HeldSlug, SlugLocker};
+use crate::setaside::{SET_ASIDE_SUFFIX, lock_within};
+use cashpilot_desktop_app::{BoxFuture, HeldSlug, Settled, SlugLocker};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -55,7 +55,8 @@ pub fn failed_start(c: &Inspect) -> Option<FailedStart> {
     })
 }
 
-/// Go `(*DockerProvider).FailedStarts` (runtime/failed_starts.go:43-82).
+/// Go `(*DockerProvider).FailedStarts` (runtime/failed_starts.go:43-82). Whether one may be
+/// started again is asked right before that (see [`Settled`]).
 pub async fn failed_starts<D: Docker + ?Sized>(
     docker: &D,
 ) -> Result<Vec<FailedStart>, DockerError> {
@@ -70,9 +71,7 @@ pub async fn failed_starts<D: Docker + ?Sized>(
         {
             continue;
         }
-        let fname = first_name(&c.names);
-        let name = fname.strip_prefix('/').unwrap_or(&fname);
-        if set_aside_base(name, &c.labels).1 || name.ends_with(SET_ASIDE_SUFFIX) {
+        if first_name(&c.names).ends_with(SET_ASIDE_SUFFIX) {
             continue;
         }
         match docker.inspect(&c.id).await {
@@ -95,12 +94,19 @@ pub trait RetryHost: DirectStart {
     fn failed_starts(&self) -> BoxFuture<'_, Option<Result<Vec<FailedStart>, String>>>;
     /// Go `m.providerForSlug(slug) == provider`: still deployed on Docker.
     fn on_docker(&self, slug: &str) -> bool;
-    /// Go `m.start` / `m.startCopy` (instance > 1), with their own refusals.
-    fn start<'a>(
+    /// The proof that the container `id` may be started, made from a new list
+    /// ([`crate::docker::settled`]). An error: why it may not.
+    fn settled<'a>(
         &'a self,
         held: &'a HeldSlug,
-        slug: &'a str,
-        instance: i64,
+        id: &'a str,
+    ) -> BoxFuture<'a, Result<Settled<'a>, String>>;
+    /// Go `m.start` / `m.startCopy` (instance > 1), with their own refusals. It starts the
+    /// container of `settled`, never another one that has its name by now.
+    fn start<'a>(
+        &'a self,
+        settled: Settled<'a>,
+        failed: &'a FailedStart,
     ) -> BoxFuture<'a, Result<(), String>>;
     fn record_event(&self, slug: &str, event: &str, detail: &str);
 }
@@ -191,12 +197,14 @@ impl FailedStartRetrier {
         if !now.iter().any(|g| g.id == f.id) {
             return Err(ERR_NO_LONGER_FAILED.into());
         }
-        host.direct_start_allowed(&f.slug)?;
+        let settled = host.settled(held, &f.id).await?;
+        host.direct_start_allowed(&f.slug, None)
+            .map_err(|e| e.to_string())?;
         self.tried_at
             .lock()
             .unwrap()
             .insert(f.id.clone(), Instant::now());
-        host.start(held, &f.slug, f.instance).await
+        host.start(settled, f).await
     }
 }
 
@@ -207,7 +215,9 @@ pub const ERR_NO_LONGER_FAILED: &str = "no longer a failed start";
 mod tests {
     use super::*;
     use crate::docker::fake::{Container, FakeDocker};
+    use crate::docker::settled;
     use crate::docker::{DESKTOP_RUNTIME, LABEL_INSTANCE, LABEL_MANAGED, LABEL_RUNTIME};
+    use cashpilot_desktop_app::{OpenDeploys, RouteError};
 
     fn earner(slug: &str, name: &str, state: &str, error: &str, policy: &str) -> Container {
         Container {
@@ -308,17 +318,22 @@ mod tests {
 
     struct Host {
         docker: FakeDocker,
+        notes: OpenDeploys,
         routed: bool,
         events: Mutex<Vec<(String, String, String)>>,
-        starts: Mutex<Vec<(String, i64)>>,
+        /// The IDs that it was asked to start.
+        starts: Mutex<Vec<String>>,
     }
 
     impl DirectStart for Host {
-        fn direct_start_allowed(&self, slug: &str) -> Result<(), String> {
+        fn direct_start_allowed(&self, slug: &str, l: Option<i64>) -> Result<(), RouteError> {
             if self.routed {
-                return Err("it runs through a proxy".into());
+                return Err(RouteError {
+                    code: "route_locked",
+                    message: "it runs through a proxy".into(),
+                });
             }
-            self.docker.direct_start_allowed(slug)
+            self.docker.direct_start_allowed(slug, l)
         }
     }
 
@@ -331,18 +346,21 @@ mod tests {
         fn on_docker(&self, _slug: &str) -> bool {
             true
         }
-        fn start<'a>(
+        fn settled<'a>(
             &'a self,
             held: &'a HeldSlug,
-            slug: &'a str,
-            instance: i64,
+            id: &'a str,
+        ) -> BoxFuture<'a, Result<Settled<'a>, String>> {
+            Box::pin(settled(&self.docker, &self.notes, held, id))
+        }
+        fn start<'a>(
+            &'a self,
+            settled: Settled<'a>,
+            _failed: &'a FailedStart,
         ) -> BoxFuture<'a, Result<(), String>> {
             Box::pin(async move {
-                held.verify(slug).map_err(|e| e.to_string())?;
-                self.starts
-                    .lock()
-                    .unwrap()
-                    .push((slug.to_owned(), instance));
+                let id = settled.spend().map_err(|e| e.to_string())?;
+                self.starts.lock().unwrap().push(id);
                 Ok(())
             })
         }
@@ -366,6 +384,7 @@ mod tests {
         ));
         let host = Host {
             docker: d.clone(),
+            notes: OpenDeploys::default(),
             routed: false,
             events: Mutex::default(),
             starts: Mutex::default(),
@@ -394,6 +413,73 @@ mod tests {
         let r = FailedStartRetrier::new(SlugLocker::default());
         assert!(r.start_failed_starts(&routed).await.is_empty());
         assert_eq!(routed.starts.lock().unwrap().len(), 2);
+    }
+
+    /// One whose last deploy is not over is left to whoever settles that, and it is tried as soon
+    /// as it is over.
+    #[tokio::test]
+    async fn no_retry_while_the_last_deploy_is_not_over() {
+        let name = "cashpilot-pawns";
+        for by_note in [true, false] {
+            let d = FakeDocker::default();
+            d.add(earner("pawns", name, "exited", "port taken", "always"));
+            let host = Host {
+                docker: d.clone(),
+                notes: OpenDeploys::default(),
+                routed: false,
+                events: Mutex::default(),
+                starts: Mutex::default(),
+            };
+            if by_note {
+                let note = cashpilot_desktop_app::OpenDeploy {
+                    service: "pawns".into(),
+                    old: "id-old".into(),
+                    ..Default::default()
+                };
+                host.notes.write(name, &note).unwrap();
+            } else {
+                let aside = format!("{name}-replaced");
+                d.add(earner("pawns", &aside, "exited", "", "no"));
+            }
+            let r = FailedStartRetrier::new(SlugLocker::default());
+            assert!(r.start_failed_starts(&host).await.is_empty());
+            assert!(host.starts.lock().unwrap().is_empty(), "note {by_note}");
+            host.notes.over(name, false).unwrap();
+            d.containers.lock().unwrap().truncate(1);
+            assert_eq!(r.start_failed_starts(&host).await, [name]);
+        }
+    }
+
+    /// The name goes to another container after the pass read it, and that one failed to start
+    /// too. What was checked is the ID, so only that one is started.
+    #[tokio::test]
+    async fn a_retry_starts_the_container_that_was_checked() {
+        let d = FakeDocker::default();
+        let name = "cashpilot-pawns";
+        d.add(earner("pawns", name, "exited", "port taken", "always"));
+        let all = d.containers.clone();
+        let calls = d.calls.clone();
+        d.before_call("GET /containers/id-cashpilot-pawns/json", move || {
+            let mut all = all.lock().unwrap();
+            if calls.lock().unwrap().len() > 2 && all.len() == 1 {
+                all[0].name = "moved".into();
+                let mut holder = earner("pawns", name, "exited", "port taken", "always");
+                holder.id = "id-holder".into();
+                all.insert(0, holder);
+            }
+            Box::pin(async {})
+        });
+        let host = Host {
+            docker: d.clone(),
+            notes: OpenDeploys::default(),
+            routed: false,
+            events: Mutex::default(),
+            starts: Mutex::default(),
+        };
+        let r = FailedStartRetrier::new(SlugLocker::default());
+        r.start_failed_starts(&host).await;
+        assert_eq!(d.names(), [name, "moved"]);
+        assert_eq!(*host.starts.lock().unwrap(), ["id-cashpilot-pawns"]);
     }
 
     /// The decision counts at the start itself, not when the pass began.
@@ -428,6 +514,7 @@ mod tests {
             }
             let host = Host {
                 docker: d.clone(),
+                notes: OpenDeploys::default(),
                 routed: false,
                 events: Mutex::default(),
                 starts: Mutex::default(),

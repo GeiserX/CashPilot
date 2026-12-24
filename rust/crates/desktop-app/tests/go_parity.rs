@@ -4,17 +4,17 @@
 
 use cashpilot_desktop_app::{
     AppEvent, CatalogEntryMeta, CatalogProvider, ContainerError, ContainerRuntime,
-    DEFAULT_LOG_CAP_BYTES, DeploySpec, DesktopApp, DeviceLinkMeta, ERR_STILL_STARTING, Engines,
-    FakeCatalogProvider, FakeContainerRuntime, FakeFirewall, FakeKeychain, FakeLanFence,
+    DEFAULT_LOG_CAP_BYTES, DeploySpec, DesktopApp, DeviceLinkMeta, DirectStart, ERR_STILL_STARTING,
+    Engines, FakeCatalogProvider, FakeContainerRuntime, FakeFirewall, FakeKeychain, FakeLanFence,
     FakePairingEnroller, FakeSchedulerProvider, FakeServiceRegistrar, FakeUpstreamProvider,
     FenceStatus, Firewall, FirewallError, FirewallRuleSpec, HeldSlug, IP_QUALITY_LISTS,
     JoinRequest, JoinResult, Keychain, KeychainError, LanFence, MountSpec, PairingEnroller,
     RecordingEventSink, ReminderItem, RemoveOptions, RotatingLogWriter, RuntimeStatus,
     SchedulerProvider, ServiceDefinition, ServiceRegistrar, ServiceScope, ServiceTrigger,
-    SlugLocker, StartupOptions, UnavailableContainerRuntime, UnavailableLanFence, UpstreamProvider,
-    decode_credentials_blob, decrypt_field, encode_credentials_blob, fit_window, get_credentials,
-    image_outdated, logical_pixels, read_log_tail, save_credentials, save_credentials_keeping,
-    shipped_languages,
+    SlugLocker, StartupOptions, StopNote, UnavailableContainerRuntime, UnavailableLanFence,
+    UpstreamProvider, decode_credentials_blob, decrypt_field, encode_credentials_blob, fit_window,
+    get_credentials, image_outdated, logical_pixels, open_gate, read_log_tail, save_credentials,
+    save_credentials_keeping, shipped_languages,
 };
 use cashpilot_desktop_runtime::crypto::{EncryptedColumn, MasterKey};
 use cashpilot_desktop_runtime::keychain::{ACCOUNT_MASTER_KEY, KEYRING_SERVICE, Secret};
@@ -1166,6 +1166,7 @@ async fn engine_traits_async_fakes_and_cancellation() {
         .deploy(
             &held_pawns,
             &deploy_spec("pawns", "iproyal/pawns-cli:latest", 1),
+            open_gate(),
             &progress_cb,
             cancel.clone(),
         )
@@ -1212,7 +1213,18 @@ async fn engine_traits_async_fakes_and_cancellation() {
         .await
         .unwrap();
     runtime
-        .stop(&held_pawns, "pawns", 1, 10, cancel.clone())
+        .stop(
+            &held_pawns,
+            "pawns",
+            1,
+            10,
+            StopNote {
+                gated: false,
+                mark_stopped: &|_, _| Ok(false),
+                container: None,
+            },
+            cancel.clone(),
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -1224,7 +1236,7 @@ async fn engine_traits_async_fakes_and_cancellation() {
         "exited"
     );
     runtime
-        .start(&held_pawns, "pawns", 1, cancel.clone())
+        .start(&held_pawns, "pawns", 1, open_gate(), cancel.clone())
         .await
         .unwrap();
     assert_eq!(
@@ -1236,7 +1248,7 @@ async fn engine_traits_async_fakes_and_cancellation() {
         "running"
     );
     runtime
-        .restart(&held_pawns, "pawns", 1, 10, cancel.clone())
+        .restart(&held_pawns, "pawns", 1, open_gate(), 10, cancel.clone())
         .await
         .unwrap();
     runtime.push_log("pawns", 1, "ready");
@@ -1558,6 +1570,7 @@ async fn p1_07_reentrant_store_and_progress_callbacks_do_not_deadlock() {
             let res = exec.block_on(runtime.deploy(
                 &held_reentrant,
                 &deploy_spec("reentrant", "example/img:1", 1),
+                open_gate(),
                 &cb,
                 CancellationToken::new(),
             ));
@@ -1639,7 +1652,13 @@ async fn p1_08_removal_plan_mirrors_go_rejects_stale_id_and_enforces_critical_co
         },
     ];
     let deployed = rt
-        .deploy(&held_storj, &storj_spec, &|_| {}, cancel.clone())
+        .deploy(
+            &held_storj,
+            &storj_spec,
+            open_gate(),
+            &|_| {},
+            cancel.clone(),
+        )
         .await
         .unwrap();
 
@@ -2146,7 +2165,7 @@ async fn p1_11_full_fr_locale_map_and_saved_language_overrides_os_on_restart() {
     let fr = cashpilot_desktop_app::i18n::messages_for("fr").expect("fr map");
     let es = cashpilot_desktop_app::i18n::messages_for("es").expect("es map");
     let de = cashpilot_desktop_app::i18n::messages_for("de").expect("de map");
-    // 2,835 Go filtered keys + 13 4.0-only Settings keys = 2,848.
+    // 2,835 Go filtered keys + 15 4.0-only Settings keys = 2,850.
     assert!(
         fr.len() >= 2835,
         "expected full Go fr map (>= 2835 keys), got {}",
@@ -2355,6 +2374,7 @@ fn p2_17_path_escape_encodes_comma_slash_semicolon_and_question() {
             pending_device_links: &[],
             reminders: &[],
             stalls: &[],
+            unsettled: &[],
         });
     let msg = &notices[0].message;
     assert!(
@@ -2470,6 +2490,7 @@ async fn freeze_held_slug_and_bound_session_contract() {
         .deploy(
             &wrong_slug,
             &deploy_spec("pawns", "iproyal/pawns-cli:latest", 1),
+            open_gate(),
             &|_| {},
             cancel.clone(),
         )
@@ -2481,6 +2502,7 @@ async fn freeze_held_slug_and_bound_session_contract() {
     rt.deploy(
         &held_pawns,
         &deploy_spec("pawns", "iproyal/pawns-cli:latest", 1),
+        open_gate(),
         &|_| {},
         cancel.clone(),
     )
@@ -2489,6 +2511,7 @@ async fn freeze_held_slug_and_bound_session_contract() {
     rt.deploy(
         &held_pawns,
         &deploy_spec("pawns", "iproyal/pawns-cli:latest", 2),
+        open_gate(),
         &|_| {},
         cancel.clone(),
     )
@@ -2542,6 +2565,7 @@ async fn freeze_held_slug_and_bound_session_contract() {
         .deploy(
             &held_pawns,
             &deploy_spec("pawns", "iproyal/pawns-cli:latest", 1),
+            open_gate(),
             &|_| {},
             cancel,
         )
@@ -2633,4 +2657,213 @@ async fn p3_fixes_first_slot_registrar_and_per_app_store_guard() {
     let (app2, _) = started_app(&dir2);
     let cross_app = app1.with_store(|_| app2.with_store(|_| 42usize)).unwrap();
     assert_eq!(cross_app, Ok(42));
+}
+
+fn started_with_env(dir: &TempDir, raw: &str) -> DesktopApp {
+    let app = DesktopApp::new(make_engines().engines, Arc::new(RecordingEventSink::new()));
+    let mut opts = StartupOptions::new(dir.path());
+    opts.os_locales = vec!["en-US".to_owned()];
+    opts.env
+        .insert("CASHPILOT_PROXIED_ONLY".to_owned(), raw.to_owned());
+    app.startup(opts).expect("startup succeeds");
+    app
+}
+
+fn set_route(app: &DesktopApp, slug: &str, proxy: i64) {
+    app.with_store(|store| {
+        store
+            .connection()
+            .execute(
+                "INSERT OR REPLACE INTO routes (slug, proxy_id, created_at) VALUES (?1, ?2, '')",
+                rusqlite::params![slug, proxy],
+            )
+            .unwrap();
+    })
+    .unwrap();
+}
+
+fn refusal(app: &DesktopApp, slug: &str, leaving: Option<i64>) -> Option<&'static str> {
+    app.direct_start_allowed(slug, leaving)
+        .err()
+        .map(|e| e.code)
+}
+
+/// Proxy-only is on when the environment or the saved setting says so, and the start check,
+/// the settings row and the app state all give that one answer.
+#[tokio::test]
+async fn proxied_only_is_on_when_the_environment_or_the_setting_says_so() {
+    for (env, saved, want) in [
+        ("", "false", false),
+        ("", "true", true),
+        ("on", "false", true),
+        ("on", "true", true),
+        ("off", "true", true),
+        ("off", "false", false),
+    ] {
+        let dir = TempDir::new().unwrap();
+        // Saved first, without the variable: while it is on, "off" is not taken.
+        let (app, _) = started_app(&dir);
+        app.save_settings(&BTreeMap::from([("proxiedOnly".into(), saved.into())]))
+            .await
+            .unwrap();
+        app.shutdown().unwrap();
+        let app = started_with_env(&dir, env);
+
+        let case = format!("env {env:?}, saved {saved}");
+        assert_eq!(app.proxied_only(), Ok(want), "{case}");
+        let refused = want.then_some("proxied_only");
+        assert_eq!(refusal(&app, "pawns", None), refused, "{case}");
+        let state = app.get_app_state().await.unwrap();
+        assert_eq!(state.route.proxied_only, want, "{case}");
+        let settings = app.get_settings_state().unwrap();
+        let row = settings
+            .environment
+            .iter()
+            .find(|r| r.key == "proxiedOnly")
+            .unwrap();
+        assert_eq!(row.value, want.to_string(), "{case}");
+        assert_eq!(row.read_only, env == "on", "{case}");
+        // The held value is named as what it is, not as one that this page saved.
+        let shown = |key: &str| {
+            let rows = &settings.environment;
+            rows.iter().find(|r| r.key == key).unwrap().source.clone()
+        };
+        let like = if env == "on" {
+            "runtimeProvider"
+        } else {
+            "pidsLimit"
+        };
+        assert_eq!(row.source, shown(like), "{case}");
+        assert_eq!(
+            row.help.contains("CASHPILOT_PROXIED_ONLY"),
+            env == "on",
+            "{case}"
+        );
+    }
+}
+
+/// While the environment holds proxy-only on, the Settings screen cannot turn it off, and a
+/// save of another setting does not store the held value.
+#[tokio::test]
+async fn a_held_proxied_only_is_neither_turned_off_nor_stored() {
+    let dir = TempDir::new().unwrap();
+    let (app, _) = started_app(&dir);
+    app.save_settings(&BTreeMap::from([("proxiedOnly".into(), "false".into())]))
+        .await
+        .unwrap();
+    app.shutdown().unwrap();
+    let app = started_with_env(&dir, "1");
+
+    let err = app
+        .save_settings(&BTreeMap::from([("proxiedOnly".into(), "false".into())]))
+        .await
+        .unwrap_err();
+    assert!(err.contains("CASHPILOT_PROXIED_ONLY"), "{err}");
+
+    app.save_settings(&BTreeMap::from([
+        ("proxiedOnly".into(), "true".into()),
+        ("collectIntervalMinutes".into(), "45".into()),
+    ]))
+    .await
+    .unwrap();
+    let saved = app.live_config().unwrap();
+    assert_eq!(saved.collect_interval_minutes, 45);
+    assert_eq!(saved.proxied_only, Some(false));
+    app.shutdown().unwrap();
+}
+
+/// A setting or a route that cannot be read allows no direct start, and both are read anew
+/// at each call.
+#[test]
+fn a_direct_start_needs_a_setting_and_a_route_that_can_be_read() {
+    let dir = TempDir::new().unwrap();
+    let (app, _) = started_app(&dir);
+    let config = dir.path().join("config.json");
+    let good = std::fs::read(&config).unwrap();
+    assert_eq!(refusal(&app, "pawns", None), None);
+
+    std::fs::write(&config, "{ not json").unwrap();
+    assert_eq!(refusal(&app, "pawns", None), Some("setting_unknown"));
+    std::fs::remove_file(&config).unwrap();
+    assert_eq!(refusal(&app, "pawns", None), Some("setting_unknown"));
+    std::fs::write(&config, good).unwrap();
+    assert_eq!(refusal(&app, "pawns", None), None);
+    // Without a service there is no route to read, also for a user who agreed to leave one.
+    for leaving in [None, Some(1)] {
+        assert_eq!(refusal(&app, "", leaving), Some("route_unknown"));
+    }
+
+    app.with_store(|s| s.connection().execute("DROP TABLE routes", []).unwrap())
+        .unwrap();
+    assert_eq!(refusal(&app, "pawns", None), Some("route_unknown"));
+    app.shutdown().unwrap();
+    assert_eq!(refusal(&app, "pawns", None), Some("setting_unknown"));
+}
+
+/// What another program that has the store open does when the route is read: it saves
+/// proxy-only, then lets go of the store.
+static OTHER: std::sync::Mutex<Option<(std::path::PathBuf, Vec<u8>, rusqlite::Connection)>> =
+    std::sync::Mutex::new(None);
+
+/// The setting is read after the route, whose read can wait for the store.
+#[tokio::test]
+async fn a_setting_saved_while_the_route_is_read_counts() {
+    let dir = TempDir::new().unwrap();
+    let (app, _) = started_app(&dir);
+    let config = dir.path().join("config.json");
+    for on in ["true", "false"] {
+        app.save_settings(&BTreeMap::from([("proxiedOnly".into(), on.into())]))
+            .await
+            .unwrap();
+        if on == "true" {
+            let held = std::fs::read(&config).unwrap();
+            let path = app
+                .with_store(|s| {
+                    // Without its WAL a read waits for another writer.
+                    let db = s.connection();
+                    db.pragma_update(None, "journal_mode", "DELETE").unwrap();
+                    db.path().unwrap().to_owned()
+                })
+                .unwrap();
+            let other = rusqlite::Connection::open(path).unwrap();
+            *OTHER.lock().unwrap() = Some((config.clone(), held, other));
+        }
+    }
+    assert_eq!(refusal(&app, "pawns", None), None);
+    app.with_store(|s| {
+        let once_busy = |_| {
+            let Some((config, held, other)) = OTHER.lock().unwrap().take() else {
+                return false;
+            };
+            std::fs::write(config, held).unwrap();
+            other.execute_batch("COMMIT").is_ok()
+        };
+        s.connection().busy_handler(Some(once_busy)).unwrap();
+    })
+    .unwrap();
+    let locked = OTHER.lock().unwrap().as_ref().map(|(_, _, other)| {
+        other.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    });
+    assert!(locked.is_some());
+    assert_eq!(refusal(&app, "pawns", None), Some("proxied_only"));
+    assert!(OTHER.lock().unwrap().is_none(), "the read waited");
+}
+
+/// Leaving a route covers the proxy the user agreed to leave, not one recorded since, and it
+/// never allows what the setting refuses.
+#[tokio::test]
+async fn leaving_a_route_covers_that_route_only() {
+    let dir = TempDir::new().unwrap();
+    let (app, _) = started_app(&dir);
+    set_route(&app, "pawns", 3);
+    assert_eq!(refusal(&app, "pawns", None), Some("route_locked"));
+    assert_eq!(refusal(&app, "pawns", Some(3)), None);
+    assert_eq!(refusal(&app, "honeygain", None), None);
+    set_route(&app, "pawns", 4);
+    assert_eq!(refusal(&app, "pawns", Some(3)), Some("route_locked"));
+
+    app.save_settings(&BTreeMap::from([("proxiedOnly".into(), "true".into())]))
+        .await
+        .unwrap();
+    assert_eq!(refusal(&app, "pawns", Some(4)), Some("proxied_only"));
 }

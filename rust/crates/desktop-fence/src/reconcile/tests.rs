@@ -4,7 +4,9 @@ use crate::docker::{
     *,
 };
 use crate::failed_starts::{FailedStart, FailedStartRetrier, RetryHost, failed_starts};
-use cashpilot_desktop_app::{HeldSlug, SlugLocker, traits::FakeLanFence};
+use cashpilot_desktop_app::{
+    HeldSlug, OpenDeploys, RouteError, Settled, SlugLocker, traits::FakeLanFence,
+};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
 #[derive(Default)]
@@ -28,10 +30,21 @@ struct Io {
     remembered: AtomicBool,
     foreign: AtomicBool,
     trace: Mutex<Vec<String>>,
+    /// The networks that containers were taken off, in order.
+    left: Mutex<Vec<String>>,
+    /// The status that a round changes, and what it named as filtered while Docker worked.
+    status: Mutex<Option<Arc<Mutex<FenceStatus>>>>,
+    named: Mutex<Vec<(&'static str, String)>>,
 }
 impl Io {
     fn note(&self, msg: &str) {
         self.trace.lock().unwrap().push(msg.into());
+    }
+    fn look(&self, during: &'static str) {
+        if let Some(status) = &*self.status.lock().unwrap() {
+            let id = status.lock().unwrap().network_id.clone();
+            self.named.lock().unwrap().push((during, id));
+        }
     }
 }
 fn ready<'a, T: Send + 'a>(v: T) -> BoxFuture<'a, T> {
@@ -102,8 +115,22 @@ impl FenceIo for Io {
             vec![]
         }))
     }
-    fn disconnect_force<'a>(&'a self, _: &'a str, _: &'a str) -> BoxFuture<'a, Result<(), String>> {
-        self.note("detach");
+    fn disconnect_force<'a>(
+        &'a self,
+        network: &'a str,
+        _: &'a str,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        // Two calls in a row take a container off one name.
+        if self
+            .trace
+            .lock()
+            .unwrap()
+            .last()
+            .is_none_or(|t| t != "detach")
+        {
+            self.note("detach");
+        }
+        self.left.lock().unwrap().push(network.into());
         ready(Ok(()))
     }
     fn connect<'a>(&'a self, network: &'a str, id: &'a str) -> BoxFuture<'a, Result<(), String>> {
@@ -126,6 +153,7 @@ impl FenceIo for Io {
         ready(Ok(()))
     }
     fn helper(&self, s: HelperSpec) -> BoxFuture<'_, Result<String, String>> {
+        self.look("helper");
         self.note(if s.env.contains(&"FENCE_FILTER=1".to_string()) {
             "apply"
         } else {
@@ -147,6 +175,7 @@ impl FenceIo for Io {
         vec!["node".into()]
     }
     fn tunnel_entries(&self) -> BoxFuture<'_, Vec<String>> {
+        self.look("before");
         ready(vec![])
     }
 }
@@ -392,6 +421,160 @@ async fn go_stale_endpoint_only_restarts_a_missing_network_failure() {
     }
 }
 
+/// One whose last deploy is not over is attached again, and not started.
+#[tokio::test]
+async fn nothing_starts_after_the_attach_while_its_last_deploy_is_not_over() {
+    for left in ["note", "container"] {
+        let (f, io) = fixture("exited");
+        {
+            let mut nodes = f.gated.docker.containers.lock().unwrap();
+            nodes[0].labels.insert(LABEL_SERVICE.into(), "other".into());
+            nodes[0].name = "cashpilot-other".into();
+            nodes[0].state_error = "network old not found".into();
+            if left == "container" {
+                let mut old = nodes[0].clone();
+                old.id = "old".into();
+                old.name = "cashpilot-other-replaced".into();
+                old.state_error = String::new();
+                nodes.push(old);
+            }
+        }
+        if left == "note" {
+            let note = cashpilot_desktop_app::OpenDeploy {
+                service: "other".into(),
+                old: "old".into(),
+                attempt: "a".into(),
+                ..Default::default()
+            };
+            f.gated.settling.write("cashpilot-other", &note).unwrap();
+        }
+        io.replaced.store(true, SeqCst);
+        f.reconcile_once().await;
+        assert!(io.trace.lock().unwrap().iter().any(|t| t == "attach"));
+        let now = f.gated.docker.container("cashpilot-other").unwrap();
+        assert_eq!(now.state, "exited", "{left}");
+    }
+}
+
+/// A stopped gated earner whose endpoint has no network ID could start on another network of
+/// the same name, or not at all. It is attached again by ID, and any other earner is not.
+#[tokio::test]
+async fn a_stopped_gated_earner_without_a_network_id_is_attached_again() {
+    for (slug, state, repaired) in [
+        ("node", "exited", true),
+        ("node", "restarting", false),
+        ("other", "exited", false),
+    ] {
+        let (f, io) = fixture(state);
+        {
+            let mut nodes = f.gated.docker.containers.lock().unwrap();
+            nodes[0].labels.insert(LABEL_SERVICE.into(), slug.into());
+            nodes[0]
+                .network_ids
+                .insert(FENCE_NETWORK.into(), String::new());
+        }
+        // The user stopped it, so the pass repairs it and does not start it.
+        f.gated.stopped.mark("cashpilot-node", true).unwrap();
+        f.reconcile_once().await;
+        let trace = io.trace.lock().unwrap().clone();
+        let attached = trace.iter().any(|t| t == "attach");
+        assert_eq!(attached, repaired, "{slug} {state}: {trace:?}");
+        let node = f.gated.docker.container("cashpilot-node").unwrap();
+        if repaired {
+            assert_eq!(node.network_ids[FENCE_NETWORK], "cashpilot-isolated-id");
+            assert_eq!(node.state, state);
+            f.reconcile_once().await;
+            let trace = io.trace.lock().unwrap();
+            assert_eq!(trace.iter().filter(|t| *t == "attach").count(), 1, "once");
+        }
+    }
+}
+
+/// The status names the filtered network only while the filter holds it, and never in the
+/// JSON that a page reads.
+#[tokio::test]
+async fn the_status_names_the_network_only_while_it_is_filtered() {
+    let (f, io) = fixture("exited");
+    f.reconcile_once().await;
+    let app = AppStatus::from(f.snapshot());
+    assert_eq!(app.network_id, "cashpilot-isolated-id");
+    for json in [
+        serde_json::to_string(&app).unwrap(),
+        serde_json::to_string(&f.snapshot()).unwrap(),
+    ] {
+        assert!(!json.contains("cashpilot-isolated-id"), "{json}");
+    }
+    io.fail.store(true, SeqCst);
+    f.reconcile_once().await;
+    assert_eq!(f.snapshot().network_id, "");
+    io.fail.store(false, SeqCst);
+    f.reconcile_once().await;
+    assert_eq!(f.snapshot().network_id, "cashpilot-isolated-id");
+    io.off.store(true, SeqCst);
+    f.reconcile_once().await;
+    assert_eq!(f.snapshot().state, "reduced");
+    assert_eq!(f.snapshot().network_id, "");
+    // A round that ends before it comes to the filter.
+    io.off.store(false, SeqCst);
+    f.reconcile_once().await;
+    assert_eq!(f.snapshot().network_id, "cashpilot-isolated-id");
+    io.conflict.store(true, SeqCst);
+    f.reconcile_once().await;
+    assert_eq!(f.snapshot().state, "failed");
+    assert_eq!(f.snapshot().network_id, "");
+}
+
+/// The answer to a start is from memory. It names the network only from the end of a good round
+/// to the moment when the next one begins to change the filter, or finds another network.
+#[tokio::test]
+async fn the_filtered_network_is_named_only_while_nothing_changes_it() {
+    const ID: &str = "cashpilot-isolated-id";
+    let (f, io) = fixture("exited");
+    *io.status.lock().unwrap() = Some(Arc::clone(&f.gated.status));
+    assert_eq!(f.filtered_network(), None, "before the first round");
+    f.reconcile_once().await;
+    assert_eq!(f.filtered_network().as_deref(), Some(ID));
+    f.reconcile_once().await;
+    assert_eq!(f.filtered_network().as_deref(), Some(ID));
+    io.replaced.store(true, SeqCst);
+    f.reconcile_once().await;
+    assert_eq!(f.filtered_network().as_deref(), Some("replacement"));
+    let none = String::new;
+    assert_eq!(
+        *io.named.lock().unwrap(),
+        [
+            ("before", none()),
+            ("helper", none()),
+            ("before", ID.to_owned()),
+            ("helper", none()),
+            ("before", none()),
+            ("helper", none()),
+        ]
+    );
+    io.fail.store(true, SeqCst);
+    f.reconcile_once().await;
+    assert_eq!(f.filtered_network(), None, "the round failed");
+}
+
+/// A stopped container leaves the network that Docker shows for it, by its own ID, and then the
+/// name, which the new network has: that takes away an entry of a network that is gone.
+#[tokio::test]
+async fn a_repair_leaves_the_network_that_the_container_really_has() {
+    for (shown, left) in [
+        ("another", vec!["another", "cashpilot-isolated-id"]),
+        ("", vec!["cashpilot-isolated-id"]),
+    ] {
+        let (f, io) = fixture("exited");
+        f.gated.docker.containers.lock().unwrap()[0]
+            .network_ids
+            .insert(FENCE_NETWORK.into(), shown.into());
+        f.reconcile_once().await;
+        assert_eq!(*io.left.lock().unwrap(), left, "{shown:?}");
+        let node = f.gated.docker.container("cashpilot-node").unwrap();
+        assert_eq!(node.network_ids[FENCE_NETWORK], "cashpilot-isolated-id");
+    }
+}
+
 /// Docker goes on with a paused container where it was, past the app's own start check. So it
 /// is stopped before the filter goes, and whenever the filter could not be applied.
 #[tokio::test]
@@ -547,6 +730,7 @@ async fn a_failed_apply_outside_a_reconcile_stops_gated_earners() {
 /// this IP, and only when that is not allowed; the retry starts what Docker could not start.
 struct Jobs {
     docker: FakeDocker,
+    settling: Arc<OpenDeploys>,
     retrier: FailedStartRetrier,
     holds: Mutex<Vec<usize>>,
 }
@@ -554,14 +738,15 @@ impl Jobs {
     fn new(f: &Reconciler<FakeDocker>) -> Arc<Self> {
         Arc::new(Self {
             docker: f.gated.docker.clone(),
+            settling: f.gated.settling.clone(),
             retrier: FailedStartRetrier::new(f.gated.slugs.clone()),
             holds: Mutex::default(),
         })
     }
 }
 impl DirectStart for Jobs {
-    fn direct_start_allowed(&self, slug: &str) -> Result<(), String> {
-        self.docker.direct_start_allowed(slug)
+    fn direct_start_allowed(&self, slug: &str, l: Option<i64>) -> Result<(), RouteError> {
+        self.docker.direct_start_allowed(slug, l)
     }
 }
 impl RetryHost for Jobs {
@@ -571,13 +756,19 @@ impl RetryHost for Jobs {
     fn on_docker(&self, _: &str) -> bool {
         true
     }
+    fn settled<'a>(
+        &'a self,
+        held: &'a HeldSlug,
+        id: &'a str,
+    ) -> BoxFuture<'a, Result<Settled<'a>, String>> {
+        Box::pin(settled(&self.docker, &self.settling, held, id))
+    }
     fn start<'a>(
         &'a self,
-        _: &'a HeldSlug,
-        _: &'a str,
-        _: i64,
+        settled: Settled<'a>,
+        _: &'a FailedStart,
     ) -> BoxFuture<'a, Result<(), String>> {
-        Box::pin(async { self.docker.start("node").await.map_err(|e| e.to_string()) })
+        Box::pin(async { self.docker.start(settled).await.map_err(|e| e.to_string()) })
     }
     fn record_event(&self, _: &str, _: &str, _: &str) {}
 }
@@ -665,6 +856,52 @@ async fn nothing_starts_from_this_ip_after_a_reboot_when_that_is_not_allowed() {
     }
 }
 
+/// The hold stopped a gated earner and could not tell the guard, and the app starts anew: the
+/// stop record is empty, and the first pass of the hold does nothing. The note alone keeps it
+/// down, in every round and also when another deploy applies the filter. Only the container with
+/// that ID is meant, and when the notes cannot be read, none starts and the status says why.
+#[tokio::test(start_paused = true)]
+async fn a_noted_stop_keeps_a_gated_earner_down_without_a_pass_of_the_hold() {
+    for (note, unread, starts) in [
+        ("node", false, 0),
+        ("", true, 0),
+        ("another", false, 1),
+        ("", false, 1),
+    ] {
+        let case = format!("{note:?}, unread {unread}");
+        let (f, io) = fixture("exited");
+        let f = Arc::new(f);
+        if !note.is_empty() {
+            io.docker.open_stops.lock().unwrap().insert(note.into());
+        }
+        if unread {
+            io.docker.fail_call("open stops", "access denied");
+        }
+        let jobs = Jobs::new(&f);
+        let cancel = CancellationToken::new();
+        let task = tokio::spawn({
+            let (f, jobs, cancel) = (f.clone(), jobs.clone(), cancel.clone());
+            async move { run_fence(&*f, jobs, cancel).await }
+        });
+        tokio::time::sleep(Duration::from_secs(11 * 60)).await;
+        f.reconcile(CancellationToken::new()).await.unwrap();
+        assert_eq!(io.docker.starts(), starts, "{case}");
+        let status = f.snapshot();
+        assert_eq!(status.state, "applied", "{case}");
+        assert_eq!(status.error.contains("access denied"), unread, "{case}");
+        assert!(f.gated.stopped.read().unwrap().is_empty(), "{case}");
+
+        // The note is settled, and nothing else says that it was stopped.
+        io.docker.open_stops.lock().unwrap().clear();
+        io.docker.fail.lock().unwrap().clear();
+        tokio::time::sleep(FENCE_RECHECK).await;
+        assert_eq!(io.docker.starts(), 1, "{case}");
+        assert_eq!(f.snapshot().error, "", "{case}");
+        cancel.cancel();
+        task.await.unwrap();
+    }
+}
+
 /// The decision is asked at the start itself: one that changes after the pass began counts.
 #[tokio::test]
 async fn the_direct_route_is_checked_right_before_each_start() {
@@ -692,6 +929,20 @@ async fn the_direct_route_is_checked_right_before_each_start() {
                 assert!(error.contains(why), "the user sees why: {error}");
             }
         }
+    }
+}
+
+/// Without the label nobody knows whose route counts, so the repair starts nothing.
+#[tokio::test]
+async fn the_repair_does_not_start_a_container_that_names_no_service() {
+    for named in [true, false] {
+        let (f, io) = left_down("repair", "exited");
+        if !named {
+            let mut all = io.docker.containers.lock().unwrap();
+            all[0].labels.remove(LABEL_SERVICE);
+        }
+        f.reconcile_once().await;
+        assert_eq!(io.docker.starts(), usize::from(named), "named: {named}");
     }
 }
 
@@ -819,4 +1070,30 @@ async fn the_filter_stays_while_docker_may_restart_a_gated_earner() {
         f.reconcile_once().await;
         assert_eq!(f.snapshot().state, "reduced", "{case}");
     }
+}
+
+/// The guard does not start a node that was stopped on purpose, and starts it again by itself
+/// once the user wanted it to run, also one whose start was refused before.
+#[tokio::test]
+async fn a_node_stopped_on_purpose_waits_for_the_user() {
+    let (f, _io) = fixture("exited");
+    let running = || f.gated.docker.container("cashpilot-node").unwrap().state == "running";
+    assert_eq!(f.mark_stopped("cashpilot-node", true), Ok(true));
+    assert_eq!(f.mark_stopped("cashpilot-node", true), Ok(false));
+    f.reconcile_once().await;
+    assert!(!running());
+    assert!(!f.gated.guard().await);
+
+    let refused = || f.gated.refused.lock().unwrap().contains("cashpilot-node");
+    f.gated
+        .refused
+        .lock()
+        .unwrap()
+        .insert("cashpilot-node".to_owned());
+    assert_eq!(f.mark_stopped("cashpilot-node", true), Ok(false));
+    assert!(refused(), "a stop does not lift it");
+    assert_eq!(f.mark_stopped("cashpilot-node", false), Ok(true));
+    assert!(!refused());
+    f.reconcile_once().await;
+    assert!(running());
 }

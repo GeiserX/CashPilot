@@ -4,9 +4,10 @@
 //! the lane that builds the Docker engine crate. Labels, names and ownership checks
 //! are Go's (runtime.go, copies.go, desktop_containers.go, proxied.go).
 
-use cashpilot_desktop_app::BoxFuture;
+pub use cashpilot_desktop_app::DirectStart;
+use cashpilot_desktop_app::{BoxFuture, HeldSlug, Listed, OpenDeploys, Settled};
 use cashpilot_desktop_native::i18n::ts;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 /// Go runtime.go:38-41.
@@ -21,8 +22,6 @@ pub const LABEL_PROXY: &str = "cashpilot.proxy";
 pub const LABEL_ROLE: &str = "cashpilot.role";
 /// Go runtime.go:1595.
 pub const LABEL_FENCE_GATED: &str = "cashpilot.fence-gated";
-/// Go container_drift.go:41.
-pub const LABEL_DEPLOYED_BY: &str = "cashpilot.deployed-by";
 /// Go desktop_containers.go:21.
 pub const DESKTOP_RUNTIME: &str = "existing-docker";
 /// Go lanfence.go:78.
@@ -81,35 +80,60 @@ pub struct Summary {
     pub networks: BTreeMap<String, String>,
 }
 
-/// Whether a service may run from this computer's own IP. Every start the app makes on its
-/// own asks this under the service's lock, right before the start.
-pub trait DirectStart: Send + Sync {
-    /// The decision that a start by the user takes, without leaving a route: an error, with
-    /// its reason, when only proxies are allowed, when `slug` has a route, or when its
-    /// route cannot be read.
-    fn direct_start_allowed(&self, slug: &str) -> Result<(), String>;
-}
-
 /// The Docker calls of the fence rows.
 pub trait Docker: DirectStart {
     /// `ContainerList(All, label=cashpilot.managed=true, label=cashpilot.runtime=existing-docker)`,
     /// with `status=exited` too when `exited_only`.
     fn list_desktop(&self, exited_only: bool) -> BoxFuture<'_, Result<Vec<Summary>, DockerError>>;
     fn inspect<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<Inspect, DockerError>>;
-    fn rename<'a>(
-        &'a self,
-        id: &'a str,
-        new_name: &'a str,
-    ) -> BoxFuture<'a, Result<(), DockerError>>;
-    fn start<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<(), DockerError>>;
+    /// Start the container that `settled` is about.
+    ///
+    /// ```
+    /// use cashpilot_desktop_app::Settled;
+    /// use cashpilot_desktop_fence::docker::Docker;
+    ///
+    /// async fn start(docker: &dyn Docker, settled: Settled<'_>) -> bool {
+    ///     docker.start(settled).await.is_ok()
+    /// }
+    /// ```
+    ///
+    /// Nobody starts one by its ID alone:
+    ///
+    /// ```compile_fail,E0308
+    /// use cashpilot_desktop_fence::docker::Docker;
+    ///
+    /// async fn start(docker: &dyn Docker) -> bool {
+    ///     docker.start("id-1").await.is_ok()
+    /// }
+    /// ```
+    fn start<'a>(&'a self, settled: Settled<'a>) -> BoxFuture<'a, Result<(), DockerError>>;
     /// `ContainerUpdate(id, RestartPolicy{Name: "no"})`.
     fn disable_restart<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<(), DockerError>>;
-    fn remove<'a>(
-        &'a self,
-        id: &'a str,
-        force: bool,
-        volumes: bool,
-    ) -> BoxFuture<'a, Result<(), DockerError>>;
+    /// The IDs of the containers that were stopped on purpose while the guard could not be told,
+    /// also in an earlier run of the app. Read anew at each call, because the answer is for the
+    /// start that follows. An error: any container may be one, so none is started.
+    fn open_stops(&self) -> Result<BTreeSet<String>, String>;
+}
+
+/// The containers of a list, for [`Settled::of`].
+pub(crate) fn listed(all: &[Summary]) -> impl Iterator<Item = Listed<'_>> + Clone {
+    all.iter().map(|c| {
+        let name = c.names.first().map_or("", String::as_str);
+        (c.id.as_str(), name, &c.labels)
+    })
+}
+
+/// The proof that the container `id` of the service that `held` has the lock of may be started,
+/// from a new list. An error: why it may not.
+pub async fn settled<'h, D: Docker + ?Sized>(
+    docker: &D,
+    settling: &OpenDeploys,
+    held: &'h HeldSlug,
+    id: &str,
+) -> Result<Settled<'h>, String> {
+    let all = docker.list_desktop(false).await;
+    let all = all.map_err(|e| e.to_string())?;
+    Settled::of(held, id, listed(&all), settling)
 }
 
 /// Go `containerName`.
@@ -151,96 +175,6 @@ pub fn is_proxied(labels: &Labels) -> bool {
     !label(labels, LABEL_PROXY).is_empty() || !label(labels, LABEL_ROLE).is_empty()
 }
 
-/// Go `workerContainer` (desktop_containers.go:33-35).
-pub fn worker_container(c: &Inspect) -> bool {
-    c.labels
-        .as_ref()
-        .is_some_and(|l| label(l, LABEL_MANAGED) == "true" && !is_desktop_container(l))
-}
-
-/// Go `otherMaker` (desktop_containers.go:40-52).
-pub fn other_maker(name: &str, c: &Inspect) -> (String, String, String) {
-    let by = c
-        .labels
-        .as_ref()
-        .map_or("", |l| label(l, LABEL_DEPLOYED_BY));
-    match by {
-        "compose" => (
-            ts("go.runtime.other.compose.who", &[("name", name)]),
-            ts(
-                "go.runtime.other.compose.manage",
-                &[("command", "docker compose")],
-            ),
-            ts(
-                "go.runtime.other.compose.clear",
-                &[("command", "docker compose down")],
-            ),
-        ),
-        "worker" => (
-            ts("go.runtime.other.worker.who", &[("name", name)]),
-            ts("go.runtime.other.worker.manage", &[]),
-            ts("go.runtime.other.worker.clear", &[]),
-        ),
-        _ => (
-            ts("go.runtime.other.program.who", &[("name", name)]),
-            ts("go.runtime.other.program.manage", &[]),
-            ts("go.runtime.other.program.clear", &[]),
-        ),
-    }
-}
-
-/// Go `refuseOtherCashPilot` (desktop_containers.go:62-69): an `OtherCashPilotError`.
-pub fn refuse_other_cashpilot(name: &str, c: &Inspect) -> Result<(), String> {
-    if !worker_container(c) {
-        return Ok(());
-    }
-    let (who, _, clear) = other_maker(name, c);
-    Err(ts(
-        "go.runtime.other.leftRunning",
-        &[("who", &who), ("clear", &clear)],
-    ))
-}
-
-/// Go `desktopOwned` (desktop_containers.go:73-82).
-pub fn desktop_owned(name: &str, c: &Inspect) -> Result<(), String> {
-    if c.labels.as_ref().is_some_and(is_desktop_container) {
-        return Ok(());
-    }
-    if worker_container(c) {
-        let (who, manage, _) = other_maker(name, c);
-        return Err(ts(
-            "go.runtime.other.leftAsIs",
-            &[("who", &who), ("manage", &manage)],
-        ));
-    }
-    Err(ts("go.runtime.other.notDesktops", &[("name", name)]))
-}
-
-/// Go `onlyOnFence` (runtime.go:921-941).
-pub fn only_on_fence(c: &Inspect) -> String {
-    if c.network_mode.as_deref() != Some(FENCE_NETWORK) {
-        let mode = c.network_mode.clone().unwrap_or_default();
-        return ts(
-            "go.runtime.fence.networkMode",
-            &[("mode", &go_quote(&mode))],
-        );
-    }
-    let Some(nets) = &c.networks else {
-        return ts("go.runtime.fence.networksUnknown", &[]);
-    };
-    // Go ranges a map: with two or more strangers, any one of them is named.
-    if let Some(other) = nets.iter().find(|n| n.as_str() != FENCE_NETWORK) {
-        return ts("go.runtime.fence.alsoAttached", &[("network", other)]);
-    }
-    if !nets.iter().any(|n| n == FENCE_NETWORK) {
-        return ts(
-            "go.runtime.fence.notAttached",
-            &[("network", FENCE_NETWORK)],
-        );
-    }
-    String::new()
-}
-
 /// Go `firstName` (lanfence.go:1242-1247).
 pub fn first_name(names: &[String]) -> String {
     names
@@ -260,6 +194,7 @@ pub mod fake {
     //! harness names it (`GET /containers/{name}/json`, ...).
 
     use super::*;
+    use cashpilot_desktop_app::RouteError;
     use std::sync::{Arc, Mutex};
 
     #[derive(Debug, Clone, Default)]
@@ -278,6 +213,7 @@ pub mod fake {
     }
 
     type Hook = Arc<dyn Fn() -> BoxFuture<'static, ()> + Send + Sync>;
+    pub type EachCall = Arc<dyn Fn(&str, usize) -> BoxFuture<'static, ()> + Send + Sync>;
 
     #[derive(Default, Clone)]
     pub struct FakeDocker {
@@ -286,7 +222,13 @@ pub mod fake {
         pub fail: Arc<Mutex<BTreeMap<String, String>>>,
         /// Why no service may run from this computer's own IP.
         pub no_direct: Arc<Mutex<Option<String>>>,
+        /// A service that has a route through a proxy.
+        pub routed: Arc<Mutex<Option<&'static str>>>,
+        /// The answer of `open_stops`, unless the call `open stops` fails.
+        pub open_stops: Arc<Mutex<BTreeSet<String>>>,
         hooks: Arc<Mutex<BTreeMap<String, Hook>>>,
+        /// Runs before each call, with the call and how many there were before it.
+        pub each_call: Arc<Mutex<Option<EachCall>>>,
     }
 
     impl FakeDocker {
@@ -340,7 +282,15 @@ pub mod fake {
                 .insert(call.to_owned(), message.to_owned());
         }
         async fn enter(&self, call: String) -> Result<(), DockerError> {
-            self.calls.lock().unwrap().push(call.clone());
+            let before = {
+                let mut calls = self.calls.lock().unwrap();
+                calls.push(call.clone());
+                calls.len() - 1
+            };
+            let each = self.each_call.lock().unwrap().clone();
+            if let Some(h) = each {
+                h(&call, before).await;
+            }
             let hook = self.hooks.lock().unwrap().get(&call).cloned();
             if let Some(h) = hook {
                 h().await;
@@ -358,6 +308,27 @@ pub mod fake {
                 .find(|c| c.id == key || c.name == key)
                 .cloned()
         }
+        fn summaries(&self, want: impl Fn(&Container) -> bool) -> Vec<Summary> {
+            let all = self.containers.lock().unwrap();
+            all.iter()
+                .filter(|c| want(c))
+                .map(|c| Summary {
+                    id: c.id.clone(),
+                    names: vec![format!("/{}", c.name)],
+                    labels: c.labels.clone(),
+                    state: c.state.clone(),
+                    network_mode: c.network_mode.clone(),
+                    networks: c
+                        .networks
+                        .iter()
+                        .map(|n| {
+                            let id = c.network_ids.get(n).cloned();
+                            (n.clone(), id.unwrap_or_else(|| format!("{n}-id")))
+                        })
+                        .collect(),
+                })
+                .collect()
+        }
         fn not_found(key: &str) -> DockerError {
             DockerError::NotFound(format!(
                 "Error response from daemon: No such container: {key}"
@@ -366,42 +337,36 @@ pub mod fake {
     }
 
     impl DirectStart for FakeDocker {
-        fn direct_start_allowed(&self, _slug: &str) -> Result<(), String> {
-            self.no_direct.lock().unwrap().clone().map_or(Ok(()), Err)
+        fn direct_start_allowed(&self, slug: &str, _: Option<i64>) -> Result<(), RouteError> {
+            let (code, message) = if let Some(why) = self.no_direct.lock().unwrap().clone() {
+                ("proxied_only", why)
+            } else if slug.is_empty() {
+                ("route_unknown", "no service was named".to_owned())
+            } else if *self.routed.lock().unwrap() == Some(slug) {
+                ("route_locked", format!("{slug} runs through a proxy"))
+            } else {
+                return Ok(());
+            };
+            Err(RouteError { code, message })
         }
     }
 
     impl Docker for FakeDocker {
+        fn open_stops(&self) -> Result<BTreeSet<String>, String> {
+            match self.fail.lock().unwrap().get("open stops") {
+                Some(why) => Err(why.clone()),
+                None => Ok(self.open_stops.lock().unwrap().clone()),
+            }
+        }
         fn list_desktop(
             &self,
             exited_only: bool,
         ) -> BoxFuture<'_, Result<Vec<Summary>, DockerError>> {
             Box::pin(async move {
                 self.enter("GET /containers/json".into()).await?;
-                Ok(self
-                    .containers
-                    .lock()
-                    .unwrap()
-                    .iter()
-                    .filter(|c| {
-                        is_desktop_container(&c.labels) && (!exited_only || c.state == "exited")
-                    })
-                    .map(|c| Summary {
-                        id: c.id.clone(),
-                        names: vec![format!("/{}", c.name)],
-                        labels: c.labels.clone(),
-                        state: c.state.clone(),
-                        network_mode: c.network_mode.clone(),
-                        networks: c
-                            .networks
-                            .iter()
-                            .map(|n| {
-                                let id = c.network_ids.get(n).cloned();
-                                (n.clone(), id.unwrap_or_else(|| format!("{n}-id")))
-                            })
-                            .collect(),
-                    })
-                    .collect())
+                Ok(self.summaries(|c| {
+                    is_desktop_container(&c.labels) && (!exited_only || c.state == "exited")
+                }))
             })
         }
         fn inspect<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<Inspect, DockerError>> {
@@ -421,38 +386,17 @@ pub mod fake {
                 })
             })
         }
-        fn rename<'a>(
-            &'a self,
-            id: &'a str,
-            new_name: &'a str,
-        ) -> BoxFuture<'a, Result<(), DockerError>> {
+        fn start<'a>(&'a self, settled: Settled<'a>) -> BoxFuture<'a, Result<(), DockerError>> {
             Box::pin(async move {
-                let old = self
-                    .find(id)
-                    .map(|c| c.name)
-                    .unwrap_or_else(|| id.to_owned());
-                self.enter(format!("POST /containers/{old}/rename")).await?;
-                let mut all = self.containers.lock().unwrap();
-                let c = all
-                    .iter_mut()
-                    .find(|c| c.id == id || c.name == id)
-                    .ok_or_else(|| Self::not_found(id))?;
-                c.name = new_name.to_owned();
-                Ok(())
-            })
-        }
-        fn start<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<(), DockerError>> {
-            Box::pin(async move {
-                let name = self
-                    .find(id)
-                    .map(|c| c.name)
-                    .unwrap_or_else(|| id.to_owned());
+                let id = settled.spend();
+                let id = id.map_err(|e| DockerError::Other(e.to_string()))?;
+                let name = self.find(&id).map(|c| c.name).unwrap_or_else(|| id.clone());
                 self.enter(format!("POST /containers/{name}/start")).await?;
                 let mut all = self.containers.lock().unwrap();
                 let c = all
                     .iter_mut()
-                    .find(|c| c.id == id || c.name == id)
-                    .ok_or_else(|| Self::not_found(id))?;
+                    .find(|c| c.id == id)
+                    .ok_or_else(|| Self::not_found(&id))?;
                 c.state = "running".into();
                 // Each run has its own start time.
                 c.started_at = format!("run-{}", self.calls.lock().unwrap().len());
@@ -473,35 +417,6 @@ pub mod fake {
                     .find(|c| c.id == id || c.name == id)
                     .ok_or_else(|| Self::not_found(id))?;
                 c.restart_policy = "no".into();
-                Ok(())
-            })
-        }
-        fn remove<'a>(
-            &'a self,
-            id: &'a str,
-            force: bool,
-            volumes: bool,
-        ) -> BoxFuture<'a, Result<(), DockerError>> {
-            Box::pin(async move {
-                let name = self
-                    .find(id)
-                    .map(|c| c.name)
-                    .unwrap_or_else(|| id.to_owned());
-                self.enter(format!(
-                    "DELETE /containers/{name}?force={force}&v={volumes}"
-                ))
-                .await?;
-                let mut all = self.containers.lock().unwrap();
-                let i = all
-                    .iter()
-                    .position(|c| c.id == id || c.name == id)
-                    .ok_or_else(|| Self::not_found(id))?;
-                if all[i].state == "running" && !force {
-                    return Err(DockerError::Other(format!(
-                        "Error response from daemon: cannot remove container \"/{name}\": container is running: stop the container before removing or force remove"
-                    )));
-                }
-                all.remove(i);
                 Ok(())
             })
         }
@@ -526,31 +441,7 @@ mod tests {
         assert_eq!(instance_of(&labels(&[(LABEL_INSTANCE, "0")])), 1);
         assert_eq!(instance_of(&labels(&[(LABEL_INSTANCE, "2")])), 2);
         let desk = labels(&[(LABEL_MANAGED, "true"), (LABEL_RUNTIME, DESKTOP_RUNTIME)]);
-        let worker = labels(&[(LABEL_MANAGED, "true"), (LABEL_DEPLOYED_BY, "worker")]);
         assert!(is_desktop_container(&desk));
-        let w = Inspect {
-            labels: Some(worker),
-            ..Default::default()
-        };
-        assert_eq!(
-            refuse_other_cashpilot("cashpilot-x", &w).unwrap_err(),
-            "cashpilot-x was made by a CashPilotClub worker on this Docker, not by CashPilotClub Desktop. It was left running. Deploy it from that worker, or remove it there first"
-        );
-        assert_eq!(
-            desktop_owned("cashpilot-x", &Inspect::default()).unwrap_err(),
-            "cashpilot-x was not created by CashPilotClub Desktop, so it was left as it is"
-        );
-        let c = Inspect {
-            network_mode: Some("host".into()),
-            ..Default::default()
-        };
-        assert_eq!(only_on_fence(&c), "its network mode is \"host\"");
-        let c = Inspect {
-            network_mode: Some(FENCE_NETWORK.into()),
-            networks: Some(vec![FENCE_NETWORK.into()]),
-            ..Default::default()
-        };
-        assert_eq!(only_on_fence(&c), "");
         assert_eq!(first_name(&[]), "a fence-gated earner");
     }
 }

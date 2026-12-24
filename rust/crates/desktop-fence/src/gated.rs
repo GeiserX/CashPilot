@@ -7,17 +7,18 @@
 //! [`GatedStarts::start_gated`] and [`GatedStarts::pin_gated_restart`]; the guard's
 //! "run a reconcile" is the caller's, from [`GatedStarts::guard`].
 
-use crate::docker::{Docker, DockerError, LABEL_SERVICE, Summary, first_name};
+use crate::docker::{Docker, DockerError, LABEL_SERVICE, Summary, first_name, listed};
 use crate::lanfence::{
     FENCE_MODE_ON, FenceEarner, FenceStatus, behind_filter, earner_from_summary, fenced_alone,
     is_gated, not_behind_filter,
 };
-use crate::setaside::set_aside_base;
-use cashpilot_desktop_app::{ContainerError, HeldSlug, SlugLocker};
+use cashpilot_desktop_app::{
+    ContainerError, HeldSlug, OpenDeploys, Settled, SlugLocker, unsettled,
+};
 use cashpilot_desktop_native::i18n::ts;
 use std::collections::BTreeSet;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -30,7 +31,8 @@ pub const MAX_STOP_GRACE: Duration = Duration::from_secs(10 * 60);
 pub const HELD_CHANGE_BOUND: Duration = Duration::from_secs(2 * 60 + MAX_STOP_GRACE.as_secs());
 
 /// Go `fence.stoppedPath` / `stoppedMem` under `stoppedMu`: the fence-gated
-/// containers the user stopped. With no file the record lives only in memory.
+/// containers the user stopped. With no file the record lives only in memory. With one, the
+/// memory has the stops that could not be written, so that the guard knows them too.
 #[derive(Default)]
 pub struct StopRecord {
     inner: Mutex<(Option<PathBuf>, BTreeSet<String>)>,
@@ -47,25 +49,34 @@ impl StopRecord {
     /// Go `userStopped`: an error means nothing may be started.
     pub fn read(&self) -> Result<BTreeSet<String>, String> {
         let g = self.inner.lock().unwrap();
-        read_locked(&g)
+        let mut names = read_file(g.0.as_deref())?;
+        names.extend(g.1.iter().cloned());
+        Ok(names)
     }
 
-    /// Go `markStopped`: records (`stopped`) or clears the user's stop of `name`.
-    pub fn mark(&self, name: &str, stopped: bool) -> Result<(), String> {
+    /// Go `markStopped`: records (`stopped`) or clears the user's stop of `name`. Answers
+    /// whether that changed the record.
+    pub fn mark(&self, name: &str, stopped: bool) -> Result<bool, String> {
         let mut g = self.inner.lock().unwrap();
-        let mut names = read_locked(&g)?;
-        if names.contains(name) == stopped {
-            return Ok(());
-        }
-        if stopped {
-            names.insert(name.to_owned());
+        // In memory first: that part cannot fail.
+        let in_memory = if stopped {
+            !g.1.insert(name.to_owned())
         } else {
+            g.1.remove(name)
+        };
+        let written = read_file(g.0.as_deref())?;
+        let changed = (in_memory || written.contains(name)) != stopped;
+        let mut names: BTreeSet<String> = written.union(&g.1).cloned().collect();
+        if !stopped {
             names.remove(name);
         }
         let Some(path) = g.0.clone() else {
-            g.1 = names;
-            return Ok(());
+            return Ok(changed);
         };
+        if names == written {
+            g.1.clear();
+            return Ok(changed);
+        }
         // BTreeSet is sorted, as Go's sort.Strings.
         let body = names.iter().fold(String::new(), |mut b, n| {
             b.push_str(n);
@@ -97,13 +108,15 @@ impl StopRecord {
             let _ = std::fs::remove_file(&tmp);
             return Err(e.to_string());
         }
-        Ok(())
+        cashpilot_desktop_app::sync_dir(&dir).map_err(|e| e.to_string())?;
+        g.1.clear();
+        Ok(changed)
     }
 }
 
-fn read_locked(g: &(Option<PathBuf>, BTreeSet<String>)) -> Result<BTreeSet<String>, String> {
-    let Some(path) = &g.0 else {
-        return Ok(g.1.clone());
+fn read_file(path: Option<&Path>) -> Result<BTreeSet<String>, String> {
+    let Some(path) = path else {
+        return Ok(BTreeSet::new());
     };
     match std::fs::read(path) {
         Ok(raw) => Ok(String::from_utf8_lossy(&raw)
@@ -115,6 +128,14 @@ fn read_locked(g: &(Option<PathBuf>, BTreeSet<String>)) -> Result<BTreeSet<Strin
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeSet::new()),
         Err(e) => Err(e.to_string()),
     }
+}
+
+/// The containers that were stopped on purpose.
+pub struct Stops {
+    /// By name, from the [`StopRecord`].
+    names: BTreeSet<String>,
+    /// By ID, from [`Docker::open_stops`].
+    ids: BTreeSet<String>,
 }
 
 /// Go `containerLabel`: the first name without Docker's leading slash.
@@ -166,8 +187,10 @@ pub struct GatedStarts<D: Docker> {
     pub docker: D,
     pub slugs: SlugLocker,
     pub stopped: StopRecord,
+    /// The deploys that are not finished: nothing with the name of one is started here.
+    pub settling: Arc<OpenDeploys>,
     /// Go `startRefused`, under `stateMu`.
-    refused: Mutex<BTreeSet<String>>,
+    pub(crate) refused: Mutex<BTreeSet<String>>,
     /// Go `f.gated(slug)`: the catalog marks the service fence-gated.
     pub(crate) gated_slug: Box<dyn Fn(&str) -> bool + Send + Sync>,
     /// Go `fence.status`, the status the dashboard reads; the reconcile shares it.
@@ -190,6 +213,7 @@ impl<D: Docker> GatedStarts<D> {
             docker,
             slugs,
             stopped: StopRecord::default(),
+            settling: Arc::default(),
             refused: Mutex::new(BTreeSet::new()),
             gated_slug: Box::new(gated_slug),
             status: Arc::new(Mutex::new(FenceStatus::default())),
@@ -215,8 +239,16 @@ impl<D: Docker> GatedStarts<D> {
         self.refused.lock().unwrap().remove(name);
     }
 
+    /// What may not be started now. An error means nothing may be. The notes first: who settles
+    /// one writes the record before the note goes.
+    fn stops(&self) -> Result<Stops, String> {
+        let ids = self.docker.open_stops()?;
+        let names = self.stopped.read()?;
+        Ok(Stops { names, ids })
+    }
+
     /// Go `waitsForFence` (fence_gated_start.go:202-221).
-    pub fn waits_for_fence(&self, c: &Summary, stopped: &BTreeSet<String>) -> bool {
+    fn waits_for_fence(&self, c: &Summary, all: &[Summary], stopped: &Stops) -> bool {
         if !is_gated(&c.labels, |s| (self.gated_slug)(s)) {
             return false;
         }
@@ -224,13 +256,10 @@ impl<D: Docker> GatedStarts<D> {
             return false;
         }
         let label = container_label(c);
-        if stopped.contains(&label) {
+        if stopped.names.contains(&label) || stopped.ids.contains(&c.id) {
             return false;
         }
-        if set_aside_base(&label, &c.labels).1 {
-            return false;
-        }
-        fenced_alone(&earner(c))
+        fenced_alone(&earner(c)) && unsettled(&c.id, listed(all), &self.settling).is_none()
     }
 
     /// Go `waitingNodes` (fence_gated_start.go:233-250).
@@ -240,11 +269,9 @@ impl<D: Docker> GatedStarts<D> {
             .list_desktop(false)
             .await
             .map_err(|e| e.to_string())?;
-        let stopped = self.stopped.read()?;
-        Ok(items
-            .into_iter()
-            .filter(|c| self.waits_for_fence(c, &stopped))
-            .collect())
+        let stopped = self.stops()?;
+        let waits = |c: &&Summary| self.waits_for_fence(c, &items, &stopped);
+        Ok(items.iter().filter(waits).cloned().collect())
     }
 
     /// Go `waiting` (fence_gated_start.go:253-260): the waiting earners by service.
@@ -295,13 +322,12 @@ impl<D: Docker> GatedStarts<D> {
             .await
             .map_err(|e| format!("{}: {e}", ts("go.runtime.fence.listGatedFailed", &[])))?;
         let stopped = self
-            .stopped
-            .read()
+            .stops()
             .map_err(|e| format!("{}: {e}", ts("go.runtime.fence.readStoppedFailed", &[])))?;
         let mut failed = Vec::new();
         let mut refused = BTreeSet::new();
         for c in &items {
-            if !self.waits_for_fence(c, &stopped) {
+            if !self.waits_for_fence(c, &items, &stopped) {
                 continue;
             }
             let slug = c.labels.get(LABEL_SERVICE).cloned().unwrap_or_default();
@@ -336,8 +362,8 @@ impl<D: Docker> GatedStarts<D> {
         }
     }
 
-    /// Go `startWaiting` (fence_gated_start.go:380-404): the stop record and the
-    /// node read again under the service's lock, which `held` proves, whether it is
+    /// Go `startWaiting` (fence_gated_start.go:380-404): the node and then what was
+    /// stopped read again under the service's lock, which `held` proves, whether it is
     /// on the filtered network `net`, and whether the service may run from this computer's own IP.
     pub async fn start_waiting(
         &self,
@@ -348,23 +374,25 @@ impl<D: Docker> GatedStarts<D> {
     ) -> Result<(), StartWaiting> {
         held.verify(slug)
             .map_err(|e| StartWaiting::Failed(e.to_string()))?;
-        let stopped = self.stopped.read().map_err(StartWaiting::Failed)?;
         let items = bounded(self.docker.list_desktop(false))
             .await
             .map_err(|e| StartWaiting::Failed(e.to_string()))?;
         let Some(c) = items.iter().find(|c| c.id == id) else {
             return Err(StartWaiting::NotWaiting);
         };
-        if !self.waits_for_fence(c, &stopped) {
+        let stopped = self.stops().map_err(StartWaiting::Failed)?;
+        if !self.waits_for_fence(c, &items, &stopped) {
             return Err(StartWaiting::NotWaiting);
         }
         if !behind_filter(&earner(c), net) {
             return Err(StartWaiting::Failed(not_behind_filter()));
         }
+        let settled = Settled::of(held, id, listed(&items), &self.settling);
+        let settled = settled.map_err(StartWaiting::Failed)?;
         self.docker
-            .direct_start_allowed(slug)
-            .map_err(StartWaiting::Failed)?;
-        bounded(self.docker.start(id))
+            .direct_start_allowed(slug, None)
+            .map_err(|e| StartWaiting::Failed(e.to_string()))?;
+        bounded(self.docker.start(settled))
             .await
             .map_err(|e| StartWaiting::Failed(e.to_string()))
     }
@@ -386,13 +414,9 @@ impl<D: Docker> GatedStarts<D> {
             return Ok(());
         }
         // Go State.Running is true for a paused or restarting container too.
-        let down = match got.state.as_deref() {
-            None => true,
-            Some(s) => {
-                !matches!(s, "running" | "paused" | "restarting") && got.state_error.is_empty()
-            }
-        };
-        if down {
+        let state = got.state.as_deref();
+        let up = state.map(|s| matches!(s, "running" | "paused" | "restarting"));
+        if cashpilot_desktop_app::stopped_by_user(up, &got.state_error) {
             self.stopped.mark(name, true)?;
         }
         bounded(self.docker.disable_restart(id))
@@ -481,6 +505,63 @@ mod tests {
         let mut st = g.status.lock().unwrap();
         st.mode = FENCE_MODE_ON.into();
         st.state = "applied".into();
+    }
+
+    /// A container whose last deploy is not finished is left to its recovery, also when the note
+    /// comes after the list. Then the guard starts it as before.
+    #[tokio::test]
+    async fn the_guard_starts_nothing_whose_last_deploy_is_not_finished() {
+        let d = FakeDocker::default();
+        d.add(node("exited"));
+        let g = gated(&d, None);
+        applied(&g);
+        for done in [false, true] {
+            let note = cashpilot_desktop_app::OpenDeploy {
+                service: "mysterium".into(),
+                old: "old".into(),
+                attempt: "a".into(),
+                done,
+                ..Default::default()
+            };
+            g.settling.write(NODE, &note).unwrap();
+            assert!(!g.guard().await);
+            g.start_gated(NET).await.unwrap();
+            let (held, _release) = g.slugs.try_lock("mysterium").unwrap();
+            let late = g.start_waiting(&held, "mysterium", "myst", NET).await;
+            assert_eq!(late, Err(StartWaiting::NotWaiting));
+            assert_eq!(state(&d), "exited");
+        }
+        g.settling.over(NODE, false).unwrap();
+        g.start_gated(NET).await.unwrap();
+        assert_eq!(state(&d), "running");
+    }
+
+    /// The same while the container that the last deploy replaced is still beside it, with a note
+    /// that nobody can read, or with none.
+    #[tokio::test]
+    async fn the_guard_starts_nothing_beside_the_container_it_replaced() {
+        for noted in [false, true] {
+            let (d, dir) = (FakeDocker::default(), tempfile::tempdir().unwrap());
+            d.add(node("exited"));
+            let mut old = node("exited");
+            old.id = "old".into();
+            old.name = format!("{NODE}{}", crate::setaside::SET_ASIDE_SUFFIX);
+            d.add(old);
+            let g = gated(&d, None);
+            applied(&g);
+            if noted {
+                let folder = dir.path().join("notes");
+                std::fs::create_dir(&folder).unwrap();
+                std::fs::write(folder.join(NODE), "{").unwrap();
+                g.settling.set_dir(folder, "here");
+            }
+            assert!(!g.guard().await);
+            g.start_gated(NET).await.unwrap();
+            let (held, _release) = g.slugs.try_lock("mysterium").unwrap();
+            let late = g.start_waiting(&held, "mysterium", "myst", NET).await;
+            assert_eq!(late, Err(StartWaiting::NotWaiting));
+            assert_eq!(state(&d), "exited", "noted: {noted}");
+        }
     }
 
     // Go GuardFenceGated sets the status's waiting list (fence_gated_start.go:79-80)
@@ -624,6 +705,80 @@ mod tests {
             g.start_gated(NET).await.unwrap_err(),
             "could not list the fence-gated earners to start them: daemon down"
         );
+    }
+
+    // A stop that cannot be written counts all the same while the app runs, until the user
+    // starts the container, and it is written with the next one that can be.
+    #[tokio::test]
+    async fn a_stop_that_cannot_be_written_still_holds_the_guard() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("later");
+        let record = folder.join("stopped");
+        let d = FakeDocker::default();
+        d.add(node("exited"));
+        let g = gated(&d, Some(record.clone()));
+        applied(&g);
+        g.stopped.mark(NODE, true).unwrap_err();
+        assert!(g.stopped.read().unwrap().contains(NODE));
+        assert!(!g.guard().await);
+        g.start_gated(NET).await.unwrap();
+        assert_eq!(state(&d), "exited");
+
+        assert_eq!(g.stopped.mark(NODE, false), Ok(true));
+        assert!(g.stopped.read().unwrap().is_empty());
+        g.stopped.mark(NODE, true).unwrap_err();
+        std::fs::create_dir(&folder).unwrap();
+        g.stopped.mark("cashpilot-a", true).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&record).unwrap(),
+            "cashpilot-a\ncashpilot-mysterium\n"
+        );
+        g.stopped.mark(NODE, false).unwrap();
+        assert!(!g.stopped.read().unwrap().contains(NODE));
+        g.start_gated(NET).await.unwrap();
+        assert_eq!(state(&d), "running");
+    }
+
+    // The hold stopped the node, and neither that nor a second stop by the user could be
+    // recorded. The user's stop takes back only its own word: the note of the hold still counts.
+    #[tokio::test]
+    async fn a_noted_stop_counts_after_a_failed_stop_by_the_user() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = FakeDocker::default();
+        d.add(node("exited"));
+        let g = gated(&d, Some(dir.path().join("later").join("stopped")));
+        applied(&g);
+        g.stopped.mark(NODE, true).unwrap_err();
+        d.open_stops.lock().unwrap().insert("myst".into());
+        g.stopped.mark(NODE, true).unwrap_err();
+        g.stopped.mark(NODE, false).unwrap();
+        assert!(g.stopped.read().unwrap().is_empty());
+        assert!(!g.guard().await);
+        g.start_gated(NET).await.unwrap();
+        assert_eq!(d.starts(), 0);
+    }
+
+    // What was stopped is read after the node, right before the start: a stop, or a note that
+    // cannot be read, that comes while Docker is asked counts too.
+    #[tokio::test]
+    async fn a_stop_noted_while_docker_is_asked_counts() {
+        let d = FakeDocker::default();
+        d.add(node("exited"));
+        let g = gated(&d, None);
+        let (h, _release) = g.slugs.try_lock("mysterium").unwrap();
+        let noted = d.clone();
+        d.before_call("GET /containers/json", move || {
+            noted.open_stops.lock().unwrap().insert("myst".into());
+            Box::pin(async {})
+        });
+        let start = || g.start_waiting(&h, "mysterium", "myst", NET);
+        assert_eq!(start().await, Err(StartWaiting::NotWaiting));
+        d.fail_call("open stops", "access denied");
+        assert_eq!(
+            start().await,
+            Err(StartWaiting::Failed("access denied".into()))
+        );
+        assert_eq!(d.starts(), 0);
     }
 
     // Go TestAStartTheDaemonRefusesIsNamed, TestTheGuardDoesNotRetryARefusedStart and
