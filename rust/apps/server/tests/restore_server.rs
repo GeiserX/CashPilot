@@ -313,6 +313,17 @@ async fn setup_env(worker_a_url: &str, worker_b_url: &str) -> TestEnv {
     }
 }
 
+/// Waits until no upload is left on disk; false when one is still there after 30 seconds.
+async fn uploads_gone(data_dir: &Path) -> bool {
+    for _ in 0..600 {
+        if uploads_on_disk(data_dir).is_empty() {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    false
+}
+
 fn uploads_on_disk(data_dir: &Path) -> Vec<String> {
     let dir = data_dir.join("restore-uploads");
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -1005,7 +1016,7 @@ async fn sweep_deletes_orphans_without_following_symlinks_and_timer_expires_uplo
     let data_dir = dir.path().to_path_buf();
     let uploads = Arc::new(
         RestoreUploads::new(Some(data_dir.clone()), None).with_limits(
-            Duration::from_millis(150),
+            Duration::from_secs(5),
             Duration::from_millis(50),
             65 * 1024 * 1024,
             Duration::from_millis(150),
@@ -1064,9 +1075,8 @@ async fn sweep_deletes_orphans_without_following_symlinks_and_timer_expires_uplo
     assert_eq!(resp.status(), StatusCode::OK);
     assert_eq!(uploads_on_disk(&data_dir).len(), 1);
 
-    tokio::time::sleep(Duration::from_millis(400)).await;
     assert!(
-        uploads_on_disk(&data_dir).is_empty(),
+        uploads_gone(&data_dir).await,
         "TTL timer must delete unused upload"
     );
 
@@ -1469,7 +1479,9 @@ async fn expiry_timer_and_sweep_spare_inflight_restore() {
     let data_dir = dir.path().to_path_buf();
     let uploads = Arc::new(
         RestoreUploads::new(Some(data_dir.clone()), None).with_limits(
-            Duration::from_millis(150),
+            // Long enough for a slow runner to take the hold below. Under one second the
+            // sweep, which counts whole seconds, could also end it at once.
+            Duration::from_secs(10),
             Duration::from_millis(50),
             65 * 1024 * 1024,
             Duration::from_secs(60),
@@ -1522,8 +1534,8 @@ async fn expiry_timer_and_sweep_spare_inflight_restore() {
     // Hold upload in flight before TTL fires.
     let (_entry, inflight_guard) = uploads.acquire_inflight(&uid, 0).unwrap();
 
-    // Wait > 1.1s so both the 150ms TTL timer AND integer-second sweep TTL (0s) have elapsed.
-    tokio::time::sleep(Duration::from_millis(1150)).await;
+    // Longer than the life for the timer, and a whole second more for the sweep.
+    tokio::time::sleep(Duration::from_millis(11_200)).await;
     assert_eq!(
         uploads_on_disk(&data_dir).len(),
         1,
@@ -1540,9 +1552,8 @@ async fn expiry_timer_and_sweep_spare_inflight_restore() {
 
     // Release in-flight guard; deferred expiry timer deletes the file.
     drop(inflight_guard);
-    tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(
-        uploads_on_disk(&data_dir).is_empty(),
+        uploads_gone(&data_dir).await,
         "deferred timer must delete file after restore finishes"
     );
 }
