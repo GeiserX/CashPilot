@@ -31,6 +31,10 @@ pub struct FenceStatus {
 
 /// Async, cancellable LAN-fence engine trait.
 pub trait LanFence: Send + Sync {
+    /// Whether this is a stand-in that does nothing. See `crate::not_ready`.
+    fn stand_in(&self) -> bool {
+        false
+    }
     fn status(&self, cancel: CancellationToken) -> BoxFuture<'_, FenceStatus>;
     fn reconcile(
         &self,
@@ -53,6 +57,10 @@ pub trait LanFence: Send + Sync {
 pub struct UnavailableLanFence;
 
 impl LanFence for UnavailableLanFence {
+    fn stand_in(&self) -> bool {
+        true
+    }
+
     fn status(&self, _cancel: CancellationToken) -> BoxFuture<'_, FenceStatus> {
         Box::pin(async {
             FenceStatus {

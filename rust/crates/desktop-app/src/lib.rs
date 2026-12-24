@@ -14,6 +14,7 @@ pub mod i18n;
 pub mod language;
 pub mod links;
 pub mod logs;
+pub mod not_ready;
 pub mod notifications;
 pub mod secret_copy;
 pub mod securevm;
@@ -44,6 +45,7 @@ pub use logs::{
     DEFAULT_LOG_CAP_BYTES, LOGS_SUBDIR, RotatingLogWriter, ensure_logs_dir, logs_dir,
     read_log_tail, rotated_path,
 };
+pub use not_ready::{Engine, NOT_READY, NotReady, not_ready};
 pub use notifications::{
     Notification, NotificationInputs, build_notifications, deadline_notifications,
     runtime_notification,
@@ -69,7 +71,7 @@ pub use traits::{
     FirewallRuleSpec, FirewallRuleState, HeldSlug, JoinRequest, JoinResult, Keychain,
     KeychainBackendAdapter, KeychainError, LanFence, MountSpec, NoopSchedulerProvider,
     NoopUpstreamProvider, OsKeychainEngine, PairingEnroller, PairingError, PortMapping,
-    RegistrarError, RemovalPlan, RemoveOptions, RuntimeStatus, SchedulerProvider,
+    RegistrarError, RemovalPlan, RemoveOptions, RuntimeStatus, STAND_IN_REASON, SchedulerProvider,
     ServiceDefinition, ServiceRegistrar, ServiceScope, ServiceStatus, ServiceTrigger, SlugLocker,
     SlugReleaseGuard, UnavailableContainerRuntime, UnavailableFirewall, UnavailableLanFence,
     UnavailablePairingEnroller, UnavailableServiceRegistrar, UpstreamProvider,

@@ -4,10 +4,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use cashpilot_desktop_app::{
-    AppEvent, AppState, DesktopApp, EmptyCatalogProvider, Engines, EventSink, LanguageState,
-    NoopSchedulerProvider, NoopUpstreamProvider, Notification, OsKeychainEngine, SecretCopier,
-    SettingsState, StartupOptions, UnavailableContainerRuntime, UnavailableFirewall,
-    UnavailableLanFence, UnavailablePairingEnroller, UnavailableServiceRegistrar,
+    AppEvent, AppState, DesktopApp, Engines, EventSink, LanguageState, Notification, SecretCopier,
+    SettingsState, StartupOptions,
 };
 use cashpilot_desktop_winsetup::{
     CheckRuntimeResult, EngineStatusFn, FirmwareRestart, HostCheckResult, InstallGuide,
@@ -366,8 +364,14 @@ fn startup_status(store: State<'_, StartupStateStore>) -> StartupUiStatus {
 async fn get_app_state(
     app_state: State<'_, DesktopAppState>,
     shell: State<'_, crate::shell::ShellState>,
+    setup: State<'_, WinSetupState>,
 ) -> Result<AppState, String> {
     let mut state = app_state.0.get_app_state().await?;
+    let guides = win_setup(&setup, &app_state, |s| s.get_runtime_guides()).await?;
+    let guides = guides.iter().map(serde_json::to_value);
+    state.guides = guides
+        .collect::<Result<_, _>>()
+        .map_err(|e| e.to_string())?;
     state.release_notice = shell.release_notice();
     Ok(state)
 }
@@ -563,7 +567,6 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             save_settings,
             complete_onboarding,
             get_notifications,
-            crate::shell::install_background_helper,
             crate::shell::remove_background_helper,
             crate::shell::background_helper_status,
             crate::shell::dismiss_release_notice,
@@ -586,17 +589,7 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
         ])
         .setup(move |app| {
             install_tray(app.handle())?;
-            let engines = Engines {
-                runtime: Arc::new(UnavailableContainerRuntime),
-                lan_fence: Arc::new(UnavailableLanFence),
-                keychain: Arc::new(OsKeychainEngine),
-                registrar: Arc::new(UnavailableServiceRegistrar),
-                firewall: Arc::new(UnavailableFirewall),
-                pairing: Arc::new(UnavailablePairingEnroller),
-                catalog: Arc::new(EmptyCatalogProvider),
-                scheduler: Arc::new(NoopSchedulerProvider),
-                upstream: Arc::new(NoopUpstreamProvider),
-            };
+            let engines = Engines::product();
             let setup_runtime = Arc::clone(&engines.runtime);
             let desktop_app = Arc::new(DesktopApp::new(
                 engines,

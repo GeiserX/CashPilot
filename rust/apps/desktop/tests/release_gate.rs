@@ -5,12 +5,18 @@
 //! 2. Desktop takeover refuses every stock 2.4 install with `backup_missing`
 //!    (`takeover.rs`) until the Desktop caller wires PR #1451's
 //!    `create_pre_upgrade_backup` into takeover.
+//! 3. The table `cashpilot_desktop_app::NOT_READY` names parts that this build does not
+//!    fill (`NOT-READY.md`). It has its own test at the end of this file.
 //!
 //! No release workflow may build or publish `cashpilot-desktop` until BOTH the
 //! background workload and the Desktop pre-upgrade backup caller have landed.
-//! Delete this test only once both prerequisites are wired in.
+//! Delete this test only once both prerequisites are wired in. The test for the table
+//! stays.
 
 use std::path::Path;
+
+use cashpilot_desktop_app::NotReady;
+use cashpilot_desktop_app::not_ready::{ACCEPTED, NOT_READY, blocks_release};
 
 /// Join shell line continuations (`\` at end of line) into logical lines.
 fn logical_lines(text: &str) -> Vec<String> {
@@ -730,8 +736,8 @@ fn workflows_publishing_desktop(files: &[(String, String)]) -> Vec<String> {
     bad
 }
 
-#[test]
-fn no_release_workflow_ships_the_desktop_daemon_before_its_workload() {
+/// Every workflow file of the repository, by name.
+fn workflow_files() -> Vec<(String, String)> {
     let workflows = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.github/workflows");
     let mut files = Vec::new();
     for entry in std::fs::read_dir(&workflows).expect("workflows folder") {
@@ -743,6 +749,12 @@ fn no_release_workflow_ships_the_desktop_daemon_before_its_workload() {
         files.push((name, std::fs::read_to_string(&path).unwrap()));
     }
     assert!(!files.is_empty(), "no workflow was read");
+    files
+}
+
+#[test]
+fn no_release_workflow_ships_the_desktop_daemon_before_its_workload() {
+    let files = workflow_files();
     let bad = workflows_publishing_desktop(&files);
     let reasons: Vec<String> = files
         .iter()
@@ -1014,4 +1026,43 @@ fn r16_flow_style_reusable_workflow_calls_fail_the_gate() {
         workflows_publishing_desktop(&[f("rel.yml", &block), f("desk.yml", desk)]),
         vec!["rel.yml".to_owned()]
     );
+}
+
+/// The workflows that publish the Desktop app while the table names a part that nobody
+/// accepted, with those parts.
+fn published_too_early<'a>(
+    files: &[(String, String)],
+    table: &'a [NotReady],
+    accepted: &[(&str, &str)],
+) -> Option<(Vec<String>, Vec<&'a str>)> {
+    let workflows = workflows_publishing_desktop(files);
+    let parts = blocks_release(table, accepted);
+    (!workflows.is_empty() && !parts.is_empty()).then_some((workflows, parts))
+}
+
+#[test]
+fn no_release_workflow_ships_a_part_that_is_not_ready() {
+    let found = published_too_early(&workflow_files(), NOT_READY, ACCEPTED);
+    assert_eq!(found, None, "published while these parts are not ready");
+}
+
+#[test]
+fn a_part_that_is_not_ready_keeps_a_publishing_workflow_back() {
+    let publishing = [(
+        "release.yml".to_owned(),
+        "on:\n  push:\n    tags: ['v*']\njobs:\n  b:\n    steps:\n      - run: cargo build --release -p cashpilot-desktop\n".to_owned(),
+    )];
+    let one = |name: &str| [*NOT_READY.iter().find(|e| e.name == name).unwrap()];
+    let summary = one("summary");
+    let early = |table: &[NotReady], accepted: &[(&str, &str)]| {
+        published_too_early(&publishing, table, accepted).is_some()
+    };
+    assert!(early(NOT_READY, ACCEPTED));
+    assert!(early(&summary, &[]));
+    assert!(!early(&summary, &[("summary", "a reason")]));
+    assert!(!early(&[], &[]));
+    // These two hold the release on their own, whatever the list says.
+    for name in ["backgroundHelper", "helperUpdate"] {
+        assert!(early(&one(name), &[(name, "a reason")]), "{name}");
+    }
 }
