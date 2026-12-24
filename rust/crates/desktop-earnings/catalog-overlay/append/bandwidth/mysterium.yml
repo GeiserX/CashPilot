@@ -1,0 +1,76 @@
+# --- Desktop-only (catalog-overlay/append/bandwidth/mysterium.yml) -----------
+# Native (no-Docker) execution: run the official Mysterium headless node binary as a
+# supervised child process. Pinned to release 1.38.5; sha256 is the SHA-256 of each
+# published release artifact. There is no linux/arm64 tarball upstream (only .deb), so
+# arm64 Linux hosts fall back to the docker: image above, which deploys only behind
+# the LAN fence (docker.fence_gated).
+#
+# The launch args deliberately do NOT mirror docker.command. The container binds its
+# UI to 0.0.0.0 inside its own network namespace, which reaches the host only where
+# docker.ui_port publishes it; a native process binds it to 127.0.0.1 because it runs
+# directly on the user's own machine, where 0.0.0.0 would publish an unauthenticated
+# node admin API to the local network. Port 4449 and the accepted
+# terms are unchanged, so the earnings collector at
+# http://localhost:4449/tequilapi still works.
+#
+# --firewall.protected.networks DOES mirror docker.command: the node's default list
+# (10/8, 172.16/12, 192.168/16, 127/8) leaves out 100.64.0.0/10 (CGNAT and
+# Tailscale) and 169.254.0.0/16 (cloud metadata), so a VPN customer could reach the
+# user's tailnet. The flag is registered on every OS in node 1.38.5, but what it
+# does depends on the OS (node source at the 1.38.5 tag):
+#   On Linux, the MYST NAT chain redirects each range to 240.0.0.1.
+#   On macOS, pf installs a `no nat ... to { ranges }` rule. It
+#            only skips NAT: customer traffic to these ranges leaves with the
+#            tunnel's own source address and nothing blocks it. Whether a reply
+#            comes back depends on the destination's return route. Weaker than a
+#            blackhole, but without the flag 100.64/10 and 169.254/16 are NATed
+#            through to the destination as the Mac itself.
+#   On Windows, Internet Connection Sharing ignores the list. Without --userspace the
+#            node needs a TAP driver and admin rights that Desktop does not have:
+#            run as a standard user it logs "Failed to enable NAT forwarding".
+#            The windows binary therefore runs with --userspace, the netstack
+#            mode the node's own mobile and IoT builds use. It needs no admin and
+#            no driver, and its netstack drops any customer TCP or UDP flow to a
+#            protected range. It reads the list from the flag's compiled-in
+#            default. This covers only 10/8, 172.16/12, 192.168/16 and 127/8,
+#            even when additional ranges are passed on the command line.
+#            In this mode every customer connection is a socket myst.exe opens
+#            itself, so firewall_block closes the other two: Desktop keeps an
+#            outbound Windows Firewall rule that blocks myst.exe from
+#            100.64.0.0/10 and 169.254.0.0/16. Creating it needs one Windows
+#            admin prompt. The rule lasts while the service is deployed and is
+#            deleted when it is removed, and the node does not start without it.
+#            Costs: the netstack forwards TCP and UDP only, so a customer cannot
+#            ping through the node, and the relaying runs in the node process.
+#            On a machine whose only DNS server is Tailscale's 100.100.100.100,
+#            the node's own DNS proxy is blocked too.
+native:
+  binaries:
+    - os: darwin
+      arch: amd64
+      url: "https://github.com/mysteriumnetwork/node/releases/download/1.38.5/myst_darwin_amd64.tar.gz"
+      sha256: "979d37b9d29d2a078fab1afeeb2adb22b8a7d1cba0df6b655a23da7938bb632d"
+      archive: tar.gz
+      bin: "myst"
+    - os: darwin
+      arch: arm64
+      url: "https://github.com/mysteriumnetwork/node/releases/download/1.38.5/myst_darwin_arm64.tar.gz"
+      sha256: "f8f96ec89f91d19c4e70cd8d7a4009f7a8422f818a50c2ba26b851fa39d0a3cd"
+      archive: tar.gz
+      bin: "myst"
+    - os: linux
+      arch: amd64
+      url: "https://github.com/mysteriumnetwork/node/releases/download/1.38.5/myst_linux_amd64.tar.gz"
+      sha256: "79b0aa1ca846cfa02ff8a814828a18d9fba739698295054e13cafb6a74907554"
+      archive: tar.gz
+      bin: "myst"
+    - os: windows
+      arch: amd64
+      url: "https://github.com/mysteriumnetwork/node/releases/download/1.38.5/myst_windows_amd64.zip"
+      sha256: "3ebecba44637462351ebf8fe62794db83088345fb5f8dd75a455bea0f762fc44"
+      archive: zip
+      bin: "myst.exe"
+      args: "--userspace"
+      firewall_block: ["100.64.0.0/10", "169.254.0.0/16"]
+  command: "--ui.address=127.0.0.1 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 service --agreed-terms-and-conditions"
+  env: []

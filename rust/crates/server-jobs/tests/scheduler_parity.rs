@@ -1835,8 +1835,12 @@ async fn exchange_rates_fetches_coingecko_and_frankfurter_and_preserves_cache_se
     assert!(!after.rates_stale(t1 + 60.0));
     assert!(after.rates_stale(t1 + STALE_THRESHOLD_SECS + 1.0));
     assert_eq!(after.crypto_usd.len(), CRYPTO_IDS.len());
+    assert!(CRYPTO_IDS.contains(&("NANO", "nano")));
     assert_eq!(after.crypto_usd.get("MYST"), Some(&0.5));
-    assert_eq!(after.crypto_usd.get("TRX"), Some(&10.0));
+    assert_eq!(
+        after.crypto_usd.get("TRX"),
+        Some(&(CRYPTO_IDS.len() as f64 * 0.5))
+    );
     assert_eq!(after.fiat.get("USD"), Some(&1.0));
     assert_eq!(after.fiat.get("EUR"), Some(&0.92));
     assert_eq!(after.fiat.get("GBP"), Some(&0.79));
@@ -2301,7 +2305,7 @@ async fn exchange_rates_non_object_entry_skips_falsy_and_stops_at_truthy() {
     assert_eq!(snap.crypto_last_fetch, QUOTE_T0);
 }
 
-/// One falsy entry among 20 must not cost the other 19 their update or the clock.
+/// One falsy entry must not cost the remaining coins their update or the clock.
 #[tokio::test]
 async fn exchange_rates_mixed_batch_updates_the_good_coins_and_advances_the_clock() {
     let rates = seeded_rates().await;
@@ -2310,7 +2314,7 @@ async fn exchange_rates_mixed_batch_updates_the_good_coins_and_advances_the_cloc
     refresh_quotes(&rates, body, json!({ "rates": {} }), QUOTE_T1).await;
     let snap = rates.cache_snapshot();
     let updated = snap.crypto_usd.values().filter(|p| **p == 2.0).count();
-    assert_eq!(updated, 19);
+    assert_eq!(updated, cashpilot_server_jobs::CRYPTO_IDS.len() - 1);
     assert_eq!(snap.crypto_usd.get("PRL"), Some(&1.0));
     assert_eq!(snap.crypto_last_fetch, QUOTE_T1);
     assert!(!snap.crypto_rates_stale(QUOTE_T1 + 60.0));

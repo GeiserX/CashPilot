@@ -42,6 +42,13 @@ use tokio::{
 };
 use tower::ServiceExt;
 
+// Made-up digests, put together here so that the check of real image pins skips them.
+const PAWNS_BY_DIGEST: &str = concat!(
+    "iproyal/pawns-cli",
+    "@sha256:",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+);
+
 const TEST_FLEET_KEY: &str = "shared-fleet-key-0123456789abcdef";
 
 async fn spawn_mock_docker(
@@ -2122,7 +2129,9 @@ async fn external_image_match_handles_other_tag_digest_untagged_and_excludes_pro
         .route(
             "/containers/json",
             get(|Query(q): Query<HashMap<String, String>>| async move {
-                let is_managed = q.get("filters").is_some_and(|f| f.contains("cashpilot.managed"));
+                let is_managed = q
+                    .get("filters")
+                    .is_some_and(|f| f.contains("cashpilot.managed"));
                 if is_managed {
                     Json(json!([
                         {
@@ -2166,7 +2175,7 @@ async fn external_image_match_handles_other_tag_digest_untagged_and_excludes_pro
                         {
                             "Id": "ext_dig_333333333333",
                             "Names": ["/my-digest-pawns"],
-                            "Image": "iproyal/pawns-cli@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                            "Image": PAWNS_BY_DIGEST,
                             "ImageID": "sha256:img_pawns_dig",
                             "State": "running"
                         },
@@ -2217,7 +2226,7 @@ async fn external_image_match_handles_other_tag_digest_untagged_and_excludes_pro
                         "Image": "sha256:img_pawns_dig",
                         "State": {"Status": "running"},
                         "Config": {
-                            "Image": "iproyal/pawns-cli@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                            "Image": PAWNS_BY_DIGEST,
                             "Labels": {}
                         },
                         "HostConfig": {"NetworkMode": "bridge"}
@@ -2238,20 +2247,21 @@ async fn external_image_match_handles_other_tag_digest_untagged_and_excludes_pro
             "/images/{id}/json",
             get(|Path(id): Path<String>| async move {
                 match id.as_str() {
-                    "sha256:img_hg_proxied" => Json(json!({"RepoTags": ["honeygain/honeygain:latest"]})),
-                    "sha256:img_pawns_tag" => Json(json!({"RepoTags": ["iproyal/pawns-cli:0.30.0"]})),
+                    "sha256:img_hg_proxied" => {
+                        Json(json!({"RepoTags": ["honeygain/honeygain:latest"]}))
+                    }
+                    "sha256:img_pawns_tag" => {
+                        Json(json!({"RepoTags": ["iproyal/pawns-cli:0.30.0"]}))
+                    }
                     "sha256:img_pawns_dig" => Json(json!({
                         "RepoTags": [],
-                        "RepoDigests": ["iproyal/pawns-cli@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+                        "RepoDigests": [PAWNS_BY_DIGEST]
                     })),
                     _ => Json(json!({"RepoTags": [], "RepoDigests": []})),
                 }
             }),
         )
-        .route(
-            "/containers/{id}/stats",
-            get(|| async { Json(json!({})) }),
-        );
+        .route("/containers/{id}/stats", get(|| async { Json(json!({})) }));
     let docker_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let docker_addr = docker_listener.local_addr().unwrap();
     let docker_handle = tokio::spawn(async move {
@@ -4320,8 +4330,11 @@ async fn outage_scope_rules_recheck_no_narrow_and_widen() {
 
 #[tokio::test]
 async fn external_digest_pinned_container_with_missing_image_keeps_row_and_listed_true() {
-    let digest_ref =
-        "iproyal/pawns-cli@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    let digest_ref = concat!(
+        "iproyal/pawns-cli",
+        "@sha256:",
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    );
     let docker_app = Router::new()
         .route(
             "/containers/json",

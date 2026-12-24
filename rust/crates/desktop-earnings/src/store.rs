@@ -197,6 +197,49 @@ pub fn record_event(
     Ok(())
 }
 
+/// Save the service detail JSON, replacing any previous breakdown for this service.
+pub fn save_service_detail(
+    tx: &Transaction<'_>,
+    slug: &str,
+    detail_json: &str,
+) -> rusqlite::Result<()> {
+    tx.execute(
+        "INSERT INTO service_details(slug, detail, updated_at) VALUES(?1, ?2, datetime('now')) \
+         ON CONFLICT(slug) DO UPDATE SET detail = excluded.detail, updated_at = excluded.updated_at",
+        params![slug, detail_json],
+    )?;
+    Ok(())
+}
+
+/// Return the latest successful earnings row for this platform, if any.
+pub fn latest_successful_earning(
+    conn: &Connection,
+    platform: &str,
+    account: Option<&str>,
+) -> rusqlite::Result<Option<StoredEarnings>> {
+    conn.query_row(
+        "SELECT platform, balance, currency, error, error_kind, created_at, pool_address_hash, fx_rate_usd, account_id \
+         FROM earnings \
+         WHERE platform = ?1 AND error = '' AND (?2 IS NULL OR account_id=?2) \
+         ORDER BY id DESC LIMIT 1",
+        params![platform,account],
+        |row| {
+            Ok(StoredEarnings {
+                platform: row.get(0)?,
+                balance: row.get(1)?,
+                currency: row.get(2)?,
+                error: row.get(3)?,
+                error_kind: row.get(4)?,
+                created_at: row.get(5)?,
+                pool_address_hash: row.get(6)?,
+                fx_rate_usd: valid_rate(row.get(7)?),
+                account_id: row.get(8)?,
+            })
+        },
+    )
+    .optional()
+}
+
 /// Go `Store.accountKey`: HMAC-SHA256 of the master key over
 /// `desktop/account-lookup/v1` (`store.go:278-280`).
 pub fn account_key(master: &MasterKey) -> [u8; 32] {
@@ -240,6 +283,11 @@ pub fn account_id(
 
 /// Go `saveEarnings` (`store.go:734-755`).
 pub fn insert_earnings(tx: &Transaction<'_>, record: &mut StoredEarnings) -> rusqlite::Result<()> {
+    if !record.balance.is_finite() {
+        return Err(rusqlite::Error::InvalidParameterName(
+            "non-finite balance".into(),
+        ));
+    }
     record.fx_rate_usd = valid_rate(record.fx_rate_usd);
     tx.execute(
         "INSERT INTO earnings(platform, balance, currency, error, error_kind, created_at, pool_address_hash, fx_rate_usd, account_id) \

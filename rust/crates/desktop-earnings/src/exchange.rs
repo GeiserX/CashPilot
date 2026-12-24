@@ -30,6 +30,8 @@ pub const DEFAULT_CRYPTO_IDS: &[(&str, &str)] = &[
     ("BNB", "binancecoin"),
     ("DOGE", "dogecoin"),
     ("LTC", "litecoin"),
+    // unMineable's ticker for Nano (XNO); its API refuses "XNO" as a coin.
+    ("NANO", "nano"),
     ("SHIB", "shiba-inu"),
     ("TRX", "tron"),
     ("MYST", "mysterium"),
@@ -243,6 +245,36 @@ impl Exchange {
     /// True while a background refresh started by [`Self::ensure_fresh`] runs.
     pub fn refreshing(&self) -> bool {
         self.refreshing.load(Ordering::Acquire)
+    }
+
+    /// Refresh exchange rates immediately
+    /// and then repeat every 15 minutes (`CACHE_TTL_SECS`) with
+    /// `MissedTickBehavior::Skip` until `cancel` is triggered.
+    pub fn start_refresh_loop(
+        self: &Arc<Self>,
+        cancel: tokio_util::sync::CancellationToken,
+    ) -> tokio::task::JoinHandle<()> {
+        let this = Arc::clone(self);
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = cancel.cancelled() => return,
+                _ = this.refresh() => {}
+            }
+            let period = std::time::Duration::from_secs(CACHE_TTL_SECS as u64);
+            let mut ticker = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                tokio::select! {
+                    _ = cancel.cancelled() => return,
+                    _ = ticker.tick() => {
+                        tokio::select! {
+                            _ = cancel.cancelled() => return,
+                            _ = this.refresh() => {}
+                        }
+                    }
+                }
+            }
+        })
     }
 
     /// Go `Snapshot`.
