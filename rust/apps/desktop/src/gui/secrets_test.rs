@@ -364,18 +364,13 @@ fn call(command: &str, desk: &Desk, seen: &mut Seen) {
         }
         "complete_onboarding" => seen.add(at, app.complete_onboarding()),
         "get_notifications" => seen.add(at, block_on(app.notifications())),
-        "install_background_helper" => {
-            seen.add(
-                at,
-                helper::install_background_helper(&FailingHelper, "exe", Some(&desk.dir)),
-            );
-        }
         "remove_background_helper" => {
             seen.add(at, helper::remove_background_helper(&FailingHelper))
         }
-        "background_helper_status" => {
-            seen.add(at, helper::background_helper_status(&FailingHelper))
-        }
+        "background_helper_status" => seen.add(
+            at,
+            helper::background_helper_status(&FailingHelper, &desk.dir, "4.0.0", &|_| None),
+        ),
         "dismiss_release_notice" => seen.add(at, release::dismiss_release_notice(&desk.dir, "v9")),
         "check_runtime" => seen.add(at, setup.check_runtime_binding()),
         "host_check" => seen.add(at, setup.host_check()),

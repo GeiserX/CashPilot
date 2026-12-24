@@ -20,8 +20,7 @@ fn row(e: &NotReady) -> String {
         [] => String::new(),
         parts => parts.join(", "),
     };
-    let later = e.later.unwrap_or("**no part yet**");
-    format!("| `{}` | {} | {later} | {filled} |", e.name, e.why)
+    format!("| `{}` | {} | {} | {filled} |", e.name, e.why, e.later)
 }
 
 #[test]

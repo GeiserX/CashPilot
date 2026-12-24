@@ -567,7 +567,6 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             save_settings,
             complete_onboarding,
             get_notifications,
-            crate::shell::install_background_helper,
             crate::shell::remove_background_helper,
             crate::shell::background_helper_status,
             crate::shell::dismiss_release_notice,

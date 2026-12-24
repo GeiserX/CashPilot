@@ -77,8 +77,8 @@ pub struct NotReady {
     pub engines: &'static [Engine],
     /// What is wrong today, for a reader of the table.
     pub why: &'static str,
-    /// The part of the work that fills it, or `None` when no part has it yet.
-    pub later: Option<&'static str>,
+    /// The part of the work that fills it.
+    pub later: &'static str,
     /// The parts of a field that are filled all the same. The screens may use these.
     /// `*` stands for a list whose items are real, and which can lack some.
     pub filled: &'static [&'static str],
@@ -90,7 +90,7 @@ const fn entry(
     code: Code,
     engines: &'static [Engine],
     why: &'static str,
-    later: Option<&'static str>,
+    later: &'static str,
 ) -> NotReady {
     NotReady {
         name,
@@ -107,13 +107,13 @@ const fn partly(entry: NotReady, filled: &'static [&'static str]) -> NotReady {
     NotReady { filled, ..entry }
 }
 
-const START: Option<&str> = Some("shared start");
-const DATA: Option<&str> = Some("dashboard data");
-const CATALOG: Option<&str> = Some("catalog record");
-const COLLECTORS: Option<&str> = Some("live collectors");
-const LOOPS: Option<&str> = Some("usage and proxy loops");
-const FLEET: Option<&str> = Some("fleet API");
-const IN_USE: Option<&str> = Some("in-use list");
+const START: &str = "shared start";
+const DATA: &str = "dashboard data";
+const CATALOG: &str = "catalog record";
+const COLLECTORS: &str = "live collectors";
+const LOOPS: &str = "usage and proxy loops";
+const FLEET: &str = "fleet API";
+const IN_USE: &str = "in-use list";
 
 use Code::{Missing, Written};
 use Engine::{Catalog, Firewall, LanFence, Pairing, Registrar, Runtime, Scheduler, Upstream};
@@ -137,12 +137,12 @@ pub const NOT_READY: &[NotReady] = &[
     entry("health", Field, Missing, &[Runtime], "always empty", DATA),
     entry("producerStates", Field, Missing, &[Runtime], "always empty; `looping` is not sent", DATA),
     entry("addedDevices", Field, Missing, &[], "always empty", COLLECTORS),
-    entry("stateBackups", Field, Missing, &[Runtime], "always empty", Some("service data backup")),
+    entry("stateBackups", Field, Missing, &[Runtime], "always empty", "service data backup"),
     entry("stalls", Field, Missing, &[Runtime], "always empty", LOOPS),
     entry("stallsServer", Field, Missing, &[], "always empty", LOOPS),
     entry("fleet", Field, Missing, &[Upstream], "always null", FLEET),
     entry("pairing", Field, Missing, &[Pairing, Upstream], "always null", FLEET),
-    entry("serverCommands", Field, Missing, &[Firewall], "always null", Some("worker API")),
+    entry("serverCommands", Field, Missing, &[Firewall], "always null", "worker API"),
     entry("workerTargets", Field, Missing, &[], "always empty", FLEET),
     // Fields that are filled in part.
     partly(entry("summary", Field, Missing, &[], "every number is zero and none was computed; `accounts` and `fiatCurrencies` are not sent", DATA),
@@ -161,8 +161,8 @@ pub const NOT_READY: &[NotReady] = &[
     entry("inUseAllUnknown", NotSent, Missing, &[Runtime], "not sent", IN_USE),
     // Work that this build does not do.
     entry("collection", Work, Missing, &[Scheduler], "no balance is collected, and the saved interval has no effect", COLLECTORS),
-    entry("backgroundHelper", Work, Missing, &[Registrar], "the helper starts and does no work", Some("helper shell")),
-    entry("helperUpdate", Work, Missing, &[], "nothing updates a helper that is installed already", None),
+    entry("backgroundHelper", Work, Missing, &[Registrar], "the helper starts and does no work", "helper shell"),
+    entry("helperUpdate", Work, Missing, &[], "nothing updates a helper that is installed already", "helper shell"),
 ];
 
 /// The names that may stay in the table when the app is released. An entry needs a

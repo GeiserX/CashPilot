@@ -2225,3 +2225,65 @@ fn r33_m6_production_service_keeps_the_journal_in_config_json() {
         assert_eq!(after_restart.setup_journal().unwrap().step, "a3");
     }
 }
+
+/// While a stand-in answers for Docker, no step changes the PC: no script, restart,
+/// sign-out, RunOnce entry or journal. Opening Windows Update and forgetting a setup
+/// stay possible, and the host check makes no alert.
+#[test]
+fn no_setup_step_changes_the_pc_while_docker_is_a_stand_in() {
+    let stand_in = RuntimeStatus {
+        reason: cashpilot_desktop_app::STAND_IN_REASON.to_owned(),
+        message: "a stand-in".to_owned(),
+        ..RuntimeStatus::default()
+    };
+    // Docker Desktop is missing, so each step would have something to do.
+    let mut facts = ready_windows_facts();
+    facts.docker_desktop_installed = Tri::No;
+    facts.docker_desktop_running = Tri::No;
+    facts.wsl_feature = Tri::No;
+    facts.derive();
+    let (svc, runner, run_once, journal) = make_service("windows", facts, stand_in);
+    let waiting = SetupJournal {
+        finish: FINISH_SIGNOUT.to_owned(),
+        ..SetupJournal::default()
+    };
+    journal.set(Some(waiting.clone())).unwrap();
+    // How often each thing ran that changes this PC.
+    let ran = || {
+        let armed = run_once.state();
+        runner.inspect(|r| {
+            [
+                r.elevated_scripts.len(),
+                r.install_docker_calls,
+                r.switch_to_linux_calls,
+                r.restart_calls,
+                r.sign_out_calls,
+                r.launch_docker_calls,
+                r.firmware_restart_calls,
+                armed.arms,
+                armed.disarms,
+            ]
+        })
+    };
+
+    let text = "This version cannot set up Docker yet. Nothing was changed on this computer.";
+    let refused = [
+        svc.run_setup_step("docker-install", false).map(|_| ()),
+        svc.run_setup_step("no-such-step", true).map(|_| ()),
+        svc.restart_now(),
+        svc.sign_out_now(),
+        svc.start_docker_desktop(),
+        svc.restart_to_firmware("firmware").map(|_| ()),
+    ];
+    for answer in refused {
+        assert_eq!(answer.unwrap_err(), text);
+    }
+    assert_eq!(ran(), [0; 9]);
+    assert_eq!(journal.get(), Some(waiting));
+
+    let checked = svc.host_check();
+    assert!(checked.runtime_notice.is_none() && !checked.setup_finished);
+    svc.open_windows_update().unwrap();
+    svc.cancel_setup().unwrap();
+    assert_eq!(journal.get(), None);
+}

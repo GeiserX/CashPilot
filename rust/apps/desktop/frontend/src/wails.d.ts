@@ -982,11 +982,14 @@ export interface SettingsState {
 // BackgroundStatus mirrors Rust's Status returned by
 // BackgroundHelperStatus: whether the OS login agent is registered
 // (installed) and whether the service manager reports the helper alive
-// (running). label is the agent's service identifier.
+// (running). label is the agent's service identifier. version is the installed
+// helper's, "" when it is not known; sameVersion is never true for an unknown one.
 export interface BackgroundStatus {
   installed: boolean;
   running: boolean;
   label: string;
+  version: string;
+  sameVersion: boolean;
 }
 
 export interface FleetDevice {

@@ -24,7 +24,7 @@ use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use cashpilot_desktop_runtime::helper::{
-    HelperManager, RegistrationBinding, RegistrationLock, helper_args,
+    HelperManager, RegistrationBinding, RegistrationLock, helper_args, read_helper_record,
 };
 use cashpilot_desktop_runtime::paths::TargetOs;
 use serde::{Deserialize, Serialize};
@@ -48,12 +48,18 @@ pub type ReplaceFn<'a> = &'a dyn Fn(&str, &[String]) -> Result<(), String>;
 const LOCK_BUSY: &str =
     "another CashPilot process is changing the background helper; try again in a moment";
 
-/// The `BackgroundHelperStatus` answer, Go `bgservice.Status` with its JSON names.
+/// The `BackgroundHelperStatus` answer, Go `bgservice.Status` with its JSON names, and
+/// which version the installed helper is.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BackgroundHelperStatus {
     pub installed: bool,
     pub running: bool,
     pub label: String,
+    /// The version of the installed helper, or `""` when it is not known.
+    pub version: String,
+    /// Whether that is the version of this window. Never true for an unknown version.
+    pub same_version: bool,
 }
 
 fn take_lock(manager: &dyn HelperManager) -> Result<RegistrationLock, String> {
@@ -83,16 +89,51 @@ pub fn remove_background_helper(manager: &dyn HelperManager) -> Result<(), Strin
     manager.uninstall()
 }
 
-/// L22: whether the login helper is installed and running.
+/// L22: whether the login helper is installed and running, and which version it is next
+/// to `window_version`. It only reads.
 pub fn background_helper_status(
     manager: &dyn HelperManager,
+    app_dir: &Path,
+    window_version: &str,
+    process_start: &dyn Fn(i64) -> Option<i64>,
 ) -> Result<BackgroundHelperStatus, String> {
     let st = manager.status()?;
+    let version = if st.installed {
+        helper_version(app_dir, st.running, process_start).unwrap_or_default()
+    } else {
+        String::new()
+    };
     Ok(BackgroundHelperStatus {
         installed: st.installed,
         running: st.running,
         label: st.label,
+        same_version: !version.is_empty() && version == window_version,
+        version,
     })
+}
+
+/// The version that a helper of this folder wrote down when it started: a 4.0 one in
+/// [`HELPER_RUN_RECORD`], a 2.x one in `helper-version`. A running helper is described
+/// only by the record of its own live process, because an old record can be left behind.
+fn helper_version(
+    app_dir: &Path,
+    running: bool,
+    process_start: &dyn Fn(i64) -> Option<i64>,
+) -> Option<String> {
+    let new = std::fs::read(app_dir.join(HELPER_RUN_RECORD)).ok();
+    let new = new.and_then(|data| serde_json::from_slice::<HelperRunRecord>(&data).ok());
+    let old = read_helper_record(app_dir).map(|r| HelperRunRecord {
+        version: r.version,
+        exe: r.exe,
+        pid: i64::from(r.pid),
+        started: r.started,
+    });
+    let live = |r: &HelperRunRecord| {
+        r.pid > 0 && r.started != 0 && process_start(r.pid) == Some(r.started)
+    };
+    let mut records = [new, old].into_iter().flatten();
+    let record = records.find(|r| !running || live(r))?;
+    Some(record.version)
 }
 
 /// Which process the running helper is and what it runs (Go `helperRecord`). The PID

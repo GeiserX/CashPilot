@@ -41,7 +41,7 @@ under "Accepted for a release" (`tests/release_gate.rs`).
 | `inUseAllUnknown` | not sent | in-use list |  |
 | `collection` | no balance is collected, and the saved interval has no effect | live collectors |  |
 | `backgroundHelper` | the helper starts and does no work | helper shell |  |
-| `helperUpdate` | nothing updates a helper that is installed already | **no part yet** |  |
+| `helperUpdate` | nothing updates a helper that is installed already | helper shell |  |
 
 `*`: each item that is there is real, and some can be missing.
 
