@@ -23,6 +23,7 @@ use cashpilot_backup::{
 use cashpilot_store_desktop::DATABASE_NAME;
 use sha2::{Digest, Sha256};
 
+use crate::config::{CONFIG_LOCK_FILE, PAIRING_LOCK_FILE};
 use crate::paths::ERASE_MARKER_FILE;
 use crate::takeover::{TAKEOVER_LOCK_FILE, TAKEOVER_RUN_DIR};
 use crate::upgrade::{BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE};
@@ -67,6 +68,78 @@ pub fn final_snapshot_spec(app_dir: &Path, source_app_version: Option<&str>) -> 
             },
         ],
         // A Desktop snapshot is never skipped for a schema version: 2.x and 3.0 share one.
+        skip_if_user_version_at_least: None,
+        allow_target_version_backup: false,
+        source_app_version: source_app_version.map(str::to_owned),
+        role: Some(BackupRole::Desktop),
+    }
+}
+
+/// Every lock file of the data folder. A lock file holds no data, and Windows lets nobody
+/// read a file while it is locked, not even the process that holds the lock: whatever reads
+/// the whole folder leaves these out.
+pub const LOCK_FILES: [&str; 5] = [
+    MIGRATE_LOCK_FILENAME,
+    TAKEOVER_LOCK_FILE,
+    CONFIG_LOCK_FILE,
+    PAIRING_LOCK_FILE,
+    "data/.client_id.lock",
+];
+
+/// What a copy of the app folder leaves out, as paths from that folder. Everything else in
+/// it, at any depth, is copied.
+/// - `backups`: the copies themselves.
+/// - [`LOCK_FILES`].
+/// - `.restore-in-progress`: the shared module's own marker.
+/// - `.takeover.run`: this takeover's run state.
+/// - the erase marker: `--uninstall-cleanup --delete-data` owns it.
+/// - `logs`: the running 3.0 process writes its own log there while the copy runs;
+///   nothing in it is state a rollback needs.
+pub fn excluded_names() -> Vec<String> {
+    [
+        "backups",
+        RESTORE_IN_PROGRESS_FILENAME,
+        TAKEOVER_RUN_DIR,
+        ERASE_MARKER_FILE,
+        "logs",
+    ]
+    .into_iter()
+    .chain(LOCK_FILES)
+    .map(str::to_owned)
+    .collect()
+}
+
+/// Files of a copy that belong to the computer as it was then, and must not go into a folder
+/// that is restored by hand: they name running programs, or are the copy's own.
+pub const NOT_TO_RESTORE: [&str; 5] = [
+    "manifest.json",
+    "helper-version",
+    "helper-run.json",
+    "data/takeover.json",
+    "data/takeover.log",
+];
+
+/// The copy with the name `label`: the Accounts database through the SQLite backup API, so
+/// its WAL comes along, and every other file of the app folder. `source_app_version` is
+/// the version the old helper recorded.
+pub fn final_snapshot_spec_for(
+    app_dir: &Path,
+    label: &str,
+    source_app_version: Option<&str>,
+) -> BackupSpec {
+    BackupSpec {
+        root: app_dir.to_path_buf(),
+        label: label.to_owned(),
+        entries: vec![
+            EntryKind::SqliteFile(format!("data/{DATABASE_NAME}")),
+            EntryKind::Folder {
+                rel_path: String::new(),
+                recursive: true,
+                exclude_names: excluded_names(),
+                exclude_prefixes: Vec::new(),
+            },
+        ],
+        // A Desktop copy is never skipped for a schema version: 2.x and 3.0 share one.
         skip_if_user_version_at_least: None,
         allow_target_version_backup: false,
         source_app_version: source_app_version.map(str::to_owned),
@@ -182,6 +255,24 @@ fn restore_into_scratch(
     }
     for rel in &manifest.sqlite_files {
         quick_check(&scratch.join(rel))?;
+    }
+    Ok(())
+}
+
+/// Every file of `manifest` is in `root` with the content it names, and every database in it
+/// passes SQLite's own check.
+pub(crate) fn check_restored_files(root: &Path, manifest: &BackupManifest) -> Result<(), String> {
+    for (rel, expected) in &manifest.files {
+        let path = root.join(rel);
+        let actual = sha256_path(&path)?;
+        if &actual != expected {
+            return Err(format!(
+                "{rel} was restored with other content than the manifest of the copy records"
+            ));
+        }
+    }
+    for rel in &manifest.sqlite_files {
+        quick_check(&root.join(rel))?;
     }
     Ok(())
 }
