@@ -837,3 +837,32 @@ fn cost_of_1095_days_for_20_platforms_with_3_accounts() {
          10 platforms expire, 32850 deleted and 32850 checked {purge:?}"
     );
 }
+
+#[test]
+fn a_row_with_an_unknown_write_time_keeps_its_platform() {
+    let (_dir, mut db) = database();
+    close(&db, "old", "server", SHARED, 1, 1.0);
+    close(&db, "unknown", "server", SHARED, 1, 1.0);
+    close(&db, "unknown", "server", SHARED, 2, 2.0);
+    // An early database can hold a nullable `created_at`.
+    db.pragma_update(None, "writable_schema", true).unwrap();
+    let changed = db
+        .execute(
+            "UPDATE sqlite_master SET sql = replace(sql, 'created_at TEXT    NOT NULL', 'created_at TEXT')
+             WHERE type = 'table' AND name = 'earnings'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(changed, 1);
+    db.pragma_update(None, "writable_schema", "RESET").unwrap();
+    db.execute(
+        "UPDATE earnings SET created_at = NULL WHERE platform = 'unknown' AND balance = 2.0",
+        [],
+    )
+    .unwrap();
+    let before = rows(&db);
+
+    let report = retain(&mut db, CUTOFF).unwrap();
+    assert_eq!(report.removed, ["old"]);
+    assert_eq!(rows(&db).earnings["unknown"], before.earnings["unknown"]);
+}

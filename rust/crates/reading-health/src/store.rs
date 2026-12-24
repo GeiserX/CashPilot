@@ -125,7 +125,7 @@ pub(crate) fn flatlines(
          FROM ranked
          WHERE rn = 1
            AND platform IN (SELECT platform FROM earnings WHERE date >= ?1)
-         ORDER BY platform, date, ranked.source, series"
+         ORDER BY platform, date, series"
     } else {
         "SELECT platform, source, date, balance, currency
          FROM earnings
