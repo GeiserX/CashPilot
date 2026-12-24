@@ -110,6 +110,13 @@ impl Output {
         }
     }
 
+    pub fn error_with_message(kind: ErrorKind, message: impl Into<String>) -> Self {
+        Self {
+            error_kind: Some(kind),
+            ..Self::unclassified(message)
+        }
+    }
+
     pub fn unclassified(message: impl Into<String>) -> Self {
         Self::new(State::Error, None, message.into())
     }

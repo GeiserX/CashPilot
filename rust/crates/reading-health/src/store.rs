@@ -18,6 +18,7 @@ pub(crate) fn synthetic_db() -> Result<Connection, Box<dyn std::error::Error + S
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("empty.db");
     migrate(&path, CredentialMigration::SkipForCompatibility)?;
+    cashpilot_store_server::upgrade::upgrade_to_v4(&path)?;
     let source = Connection::open(path)?;
     let mut db = Connection::open_in_memory()?;
     if !matches!(Backup::new(&source, &mut db)?.step(-1)?, StepResult::Done) {
@@ -87,12 +88,51 @@ pub(crate) fn flatlines(
 ) -> Result<Vec<Flatline>> {
     // The date predicate selects platforms, not rows. A slow service may
     // have last earned well before the window used to estimate its rhythm.
-    let mut stmt = db.prepare(
+    let has_accounts: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='source_accounts')",
+        [],
+        |r| r.get(0),
+    )?;
+    let sql = if has_accounts {
+        "WITH rules AS (SELECT stream, effective, canonical FROM account_rules),
+         intervals AS (
+           SELECT *, LAG(canonical) OVER changes AS prior,
+                     LEAD(effective) OVER changes AS until
+           FROM rules WINDOW changes AS (PARTITION BY stream ORDER BY effective)
+         ),
+         registered AS (
+           SELECT e.*, a.id AS stream,
+                  COALESCE(r.canonical, a.id) AS series
+           FROM earnings e
+           JOIN source_accounts a USING(platform, source, account_id)
+           LEFT JOIN intervals r
+             ON r.stream = a.id
+            AND r.effective <= e.date
+            AND (r.until IS NULL OR r.until > e.date)
+         ),
+         ranked AS (
+           SELECT *, ROW_NUMBER() OVER (
+             PARTITION BY platform, series, date
+             ORDER BY date DESC,
+                      CASE WHEN series = 'legacy' THEN id END DESC,
+                      (source = 'server') DESC,
+                      (earned IS NOT NULL) DESC,
+                      source, account_id, id DESC
+           ) AS rn
+           FROM registered
+         )
+         SELECT platform, series AS source, date, balance, currency
+         FROM ranked
+         WHERE rn = 1
+           AND platform IN (SELECT platform FROM earnings WHERE date >= ?1)
+         ORDER BY platform, date, series"
+    } else {
         "SELECT platform, source, date, balance, currency
          FROM earnings
          WHERE platform IN (SELECT platform FROM earnings WHERE date >= ?1)
-         ORDER BY platform, date, source",
-    )?;
+         ORDER BY platform, date, source"
+    };
+    let mut stmt = db.prepare(sql)?;
     let mut rows = stmt.query([today.to_string()])?;
     let mut platforms = BTreeMap::<String, Vec<Reading>>::new();
     while let Some(row) = rows.next()? {

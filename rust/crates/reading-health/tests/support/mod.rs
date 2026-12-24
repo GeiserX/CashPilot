@@ -24,7 +24,11 @@ pub fn fixture() -> Router {
     demo_router(
         context(),
         || NOW.parse::<DateTime<Utc>>().unwrap(),
-        |db| db.execute_batch(SEED),
+        |db| {
+            db.execute_batch(SEED)?;
+            // Accounts get a random id, and accounts without a rule are ordered by it.
+            db.execute_batch("UPDATE source_accounts SET id = platform || '/' || source")
+        },
     )
     .unwrap()
 }

@@ -81,6 +81,7 @@ pub struct Scene {
     pub observations: BTreeMap<String, rewards::Observation>,
     pub facts: BTreeMap<String, calendar::Facts>,
     pub unknown: std::collections::BTreeSet<String>,
+    pub no_account_link: std::collections::BTreeSet<String>,
     pub busy: bool,
     pub unavailable: bool,
     pub seed: Memory,

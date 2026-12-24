@@ -21,7 +21,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::post,
 };
-use cashpilot_server_auth::{ct_eq_secret, parse_bearer};
+use cashpilot_server_auth::bearer::matches_header_value;
 use serde_json::{Value, json};
 
 use crate::{guards::detail, i18n::t, lenient, state::WorkerState};
@@ -176,9 +176,7 @@ async fn api_secure_vm_selftest(
         .is_some_and(|wk| {
             headers
                 .get(header::AUTHORIZATION)
-                .and_then(|v| v.to_str().ok())
-                .and_then(parse_bearer)
-                .is_some_and(|tok| ct_eq_secret(tok, wk.expose()))
+                .is_some_and(|v| matches_header_value(v, wk.expose()))
         });
     if !own_confirmed {
         return (

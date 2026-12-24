@@ -111,21 +111,104 @@ pub fn announce_setup_token(token: &str) {
     );
 }
 
-/// Resolve the real client IP matching `app/deps.py:client_ip`.
+/// Return true if the direct socket peer is a trusted local proxy matching
+/// uvicorn's default `forwarded_allow_ips` (`127.0.0.1` and `::1`, unwrapping
+/// IPv4-mapped IPv6 `::ffff:127.0.0.1` to `127.0.0.1`).
+pub fn is_trusted_local_proxy(peer: IpAddr) -> bool {
+    matches!(
+        peer.to_canonical(),
+        IpAddr::V4(std::net::Ipv4Addr::LOCALHOST) | IpAddr::V6(std::net::Ipv6Addr::LOCALHOST)
+    )
+}
+
+/// Decode raw HTTP header bytes as ISO-8859-1 (latin-1), matching Starlette and uvicorn.
+/// Using `HeaderValue::to_str` would drop a header containing any non-ASCII byte and
+/// fall back to the proxy's own local/private peer address.
+fn decode_header_latin1(value: &axum::http::HeaderValue) -> String {
+    value.as_bytes().iter().map(|&b| char::from(b)).collect()
+}
+
+/// Port of uvicorn `ProxyHeadersMiddleware._parse_host_port`: strips an optional
+/// port from bare IPv4 `host:port` or bracketed IPv6 `[host]:port`.
+///
+/// For bracketed IPv6, any `:...` suffix still yields `host` (matching uvicorn).
+/// For IPv4 `host:port`, `i64::parse` is slightly stricter than Python's `int()`
+/// (e.g. `1_0` or arbitrary-precision integers); only the host is used here.
+fn parse_forwarded_host(value: &str) -> &str {
+    if let Some(after_open) = value.strip_prefix('[') {
+        let Some(bracket_end) = after_open.find(']') else {
+            return value;
+        };
+        let host = &after_open[..bracket_end];
+        let remainder = &after_open[bracket_end + 1..];
+        if remainder.is_empty() || remainder.starts_with(':') {
+            return host;
+        }
+        return value;
+    }
+    if value.bytes().filter(|&b| b == b':').count() == 1
+        && let Some((host, port)) = value.rsplit_once(':')
+        && port.parse::<i64>().is_ok()
+    {
+        return host;
+    }
+    value
+}
+
+/// Port of uvicorn `ProxyHeadersMiddleware` `X-Forwarded-For` extraction for
+/// local proxy peers (`127.0.0.1` and `::1`).
+fn uvicorn_forwarded_client(headers: &HeaderMap) -> Option<String> {
+    let mut joined = String::new();
+    let mut any = false;
+    for val in headers.get_all("x-forwarded-for") {
+        if any {
+            joined.push_str(", ");
+        }
+        joined.push_str(&decode_header_latin1(val));
+        any = true;
+    }
+    if !any {
+        return None;
+    }
+    let hosts: Vec<&str> = joined.split(',').map(str::trim).collect();
+    for item in hosts.iter().rev() {
+        let host = parse_forwarded_host(item);
+        let trusted = host.parse::<IpAddr>().is_ok_and(is_trusted_local_proxy);
+        if !trusted {
+            return (!host.is_empty()).then(|| host.to_owned());
+        }
+    }
+    let first = hosts.first().copied().unwrap_or("");
+    let host = parse_forwarded_host(first);
+    (!host.is_empty()).then(|| host.to_owned())
+}
+
+/// Resolve the real client IP matching `app/deps.py:client_ip` plus uvicorn's
+/// default local-proxy `X-Forwarded-For` handling.
 ///
 /// Behind a trusted reverse proxy (`CASHPILOT_TRUSTED_PROXY=1`), uses the right-most
-/// `X-Forwarded-For` entry appended by the proxy. Otherwise ignores `X-Forwarded-For`
-/// and uses the direct TCP peer (`ConnectInfo<SocketAddr>`).
+/// non-empty entry of the first `X-Forwarded-For` header line (decoded as latin-1).
+/// When `CASHPILOT_TRUSTED_PROXY` is off, trusts `X-Forwarded-For` only from a direct
+/// local proxy peer (`127.0.0.1` or `::1`, matching uvicorn's default) and ignores
+/// `X-Forwarded-For` from any other peer.
 pub fn client_ip(
     headers: &HeaderMap,
     peer: Option<SocketAddr>,
     trusted_proxy: bool,
 ) -> Option<String> {
-    if trusted_proxy
-        && let Some(raw) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok())
-        && let Some(last) = raw.split(',').map(str::trim).rfind(|s| !s.is_empty())
+    if trusted_proxy {
+        if let Some(val) = headers.get("x-forwarded-for") {
+            let raw = decode_header_latin1(val);
+            if let Some(last) = raw.split(',').map(str::trim).rfind(|s| !s.is_empty()) {
+                return Some(last.to_owned());
+            }
+        }
+        return peer.map(|addr| addr.ip().to_string());
+    }
+    if peer.is_some_and(|addr| is_trusted_local_proxy(addr.ip()))
+        && let Some(forwarded) = uvicorn_forwarded_client(headers)
     {
-        return Some(last.to_owned());
+        return Some(forwarded);
     }
     peer.map(|addr| addr.ip().to_string())
 }
@@ -650,5 +733,139 @@ fn api_guard(
     match refuse(&p) {
         Some(detail) => Err(forbidden_api(&detail)),
         None => Ok(p),
+    }
+}
+
+#[cfg(test)]
+mod local_proxy_tests {
+    use super::*;
+    use axum::http::HeaderValue;
+
+    fn headers_with_xff(values: &[&str]) -> HeaderMap {
+        let mut map = HeaderMap::new();
+        for v in values {
+            map.append("x-forwarded-for", HeaderValue::from_str(v).unwrap());
+        }
+        map
+    }
+
+    #[test]
+    fn client_ip_trusts_local_proxy_peers_and_matches_uvicorn_xff() {
+        let v4: SocketAddr = "127.0.0.1:50000".parse().unwrap();
+        let v6: SocketAddr = "[::1]:50000".parse().unwrap();
+        let mapped: SocketAddr = "[::ffff:127.0.0.1]:50000".parse().unwrap();
+        let remote: SocketAddr = "192.168.1.5:50000".parse().unwrap();
+
+        // Local proxy peers (127.0.0.1, ::1, ::ffff:127.0.0.1) extract visitor from X-Forwarded-For.
+        for peer in [v4, v6, mapped] {
+            assert_eq!(
+                client_ip(&headers_with_xff(&["203.0.113.5"]), Some(peer), false).as_deref(),
+                Some("203.0.113.5"),
+                "peer {peer}"
+            );
+            assert_eq!(
+                client_ip(
+                    &headers_with_xff(&["198.51.100.1, 203.0.113.5, 127.0.0.1"]),
+                    Some(peer),
+                    false
+                )
+                .as_deref(),
+                Some("203.0.113.5"),
+                "chain via {peer}"
+            );
+            assert_eq!(
+                client_ip(
+                    &headers_with_xff(&["198.51.100.1", "203.0.113.5"]),
+                    Some(peer),
+                    false
+                )
+                .as_deref(),
+                Some("203.0.113.5"),
+                "two headers via {peer}"
+            );
+        }
+
+        // All-trusted chain falls back to first entry; host:port and [v6]:port strip port.
+        assert_eq!(
+            client_ip(&headers_with_xff(&["::1, 127.0.0.1"]), Some(v4), false).as_deref(),
+            Some("::1")
+        );
+        assert_eq!(
+            client_ip(&headers_with_xff(&["203.0.113.5:4321"]), Some(v4), false).as_deref(),
+            Some("203.0.113.5")
+        );
+        assert_eq!(
+            client_ip(&headers_with_xff(&["[2001:db8::1]:4321"]), Some(v6), false).as_deref(),
+            Some("2001:db8::1")
+        );
+
+        // Empty, whitespace, or trailing-comma headers fall back to direct peer as in uvicorn.
+        for bad in ["", "   ", "203.0.113.5, "] {
+            assert_eq!(
+                client_ip(&headers_with_xff(&[bad]), Some(v4), false).as_deref(),
+                Some("127.0.0.1"),
+                "bad xff `{bad}` must fall back to direct peer"
+            );
+        }
+
+        // Remote peer keeps its own IP regardless of X-Forwarded-For when trusted_proxy is off.
+        for spoof in ["127.0.0.1", "::1", "203.0.113.5"] {
+            assert_eq!(
+                client_ip(&headers_with_xff(&[spoof]), Some(remote), false).as_deref(),
+                Some("192.168.1.5"),
+                "remote peer spoofing `{spoof}` must keep its own IP"
+            );
+        }
+    }
+
+    #[test]
+    fn client_ip_decodes_latin1_xff_and_strips_invalid_bracketed_v6_port() {
+        let v4: SocketAddr = "127.0.0.1:50000".parse().unwrap();
+        let v6: SocketAddr = "[::1]:50000".parse().unwrap();
+        let proxy: SocketAddr = "172.18.0.2:50000".parse().unwrap();
+
+        let mut bad_single = HeaderMap::new();
+        bad_single.insert(
+            "x-forwarded-for",
+            HeaderValue::from_bytes(b"\xff, 8.8.8.8").unwrap(),
+        );
+        assert_eq!(
+            client_ip(&bad_single, Some(v4), false).as_deref(),
+            Some("8.8.8.8"),
+            "latin-1 XFF from 127.0.0.1"
+        );
+        assert_eq!(
+            client_ip(&bad_single, Some(v6), false).as_deref(),
+            Some("8.8.8.8"),
+            "latin-1 XFF from ::1"
+        );
+        assert_eq!(
+            client_ip(&bad_single, Some(proxy), true).as_deref(),
+            Some("8.8.8.8"),
+            "latin-1 XFF with trusted_proxy=true"
+        );
+
+        // Two header lines where the first carries a non-ASCII byte and the second is a local proxy.
+        let mut two_lines = HeaderMap::new();
+        two_lines.append(
+            "x-forwarded-for",
+            HeaderValue::from_bytes(b"\xff, 8.8.8.8").unwrap(),
+        );
+        two_lines.append("x-forwarded-for", HeaderValue::from_static("127.0.0.1"));
+        assert_eq!(
+            client_ip(&two_lines, Some(v4), false).as_deref(),
+            Some("8.8.8.8"),
+            "two XFF lines with bad byte in first line"
+        );
+
+        // Bracketed IPv6 with non-numeric port still yields the host; IPv4 stays whole.
+        assert_eq!(
+            client_ip(&headers_with_xff(&["[2001:db8::1]:abc"]), Some(v4), false).as_deref(),
+            Some("2001:db8::1")
+        );
+        assert_eq!(
+            client_ip(&headers_with_xff(&["1.2.3.4:notaport"]), Some(v4), false).as_deref(),
+            Some("1.2.3.4:notaport")
+        );
     }
 }

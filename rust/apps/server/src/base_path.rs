@@ -6,24 +6,39 @@ use std::{net::SocketAddr, sync::Arc};
 use axum::{
     Router,
     extract::{ConnectInfo, Request, State},
-    http::{HeaderValue, Uri, header},
+    http::{HeaderName, HeaderValue, Uri, header},
     middleware::{self, Next},
     response::Response,
 };
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use ipnet::IpNet;
+use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::Value;
+
+const PERMISSIONS_POLICY: HeaderName = HeaderName::from_static("permissions-policy");
 
 struct Policy {
     proxies: Vec<IpNet>,
     paths: Vec<String>,
+    trust_proxy: bool,
 }
 
 /// The proxies come from the one settings parser (cashpilot-config), which
 /// also accepts netmask spellings such as 10.0.0.0/255.0.0.0.
 pub fn apply(routes: Router, proxies: Vec<IpNet>, metrics: bool) -> Router {
+    apply_with_trust(routes, proxies, metrics, false)
+}
+
+pub fn apply_with_trust(
+    routes: Router,
+    proxies: Vec<IpNet>,
+    metrics: bool,
+    trust_proxy: bool,
+) -> Router {
     let policy = Policy {
         proxies,
         paths: server_paths(metrics),
+        trust_proxy,
     };
     Router::new()
         .fallback_service(routes)
@@ -127,6 +142,36 @@ pub(super) fn prefix_location(response: &mut Response, prefix: &str) {
     }
 }
 
+/// Match 3.x: with `CASHPILOT_TRUSTED_PROXY` enabled, trust `X-Forwarded-Proto`
+/// from any peer; otherwise trust it only from uvicorn's default local proxy
+/// peers (`127.0.0.1` and `::1`, checked strictly on the direct socket peer,
+/// never headers).
+fn is_https(request: &Request, trust_proxy: bool) -> bool {
+    let forwarded_proto = || {
+        request
+            .headers()
+            .get_all("x-forwarded-proto")
+            .into_iter()
+            .next_back()
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+    };
+    if trust_proxy {
+        return forwarded_proto() == Some("https");
+    }
+    let peer_is_local_proxy = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .is_some_and(|info| cashpilot_server_auth::is_trusted_local_proxy(info.0.ip()));
+    if peer_is_local_proxy
+        && let Some(proto) = forwarded_proto()
+        && matches!(proto, "http" | "https")
+    {
+        return proto == "https";
+    }
+    request.uri().scheme_str() == Some("https")
+}
+
 async fn handle(State(policy): State<Arc<Policy>>, mut request: Request, next: Next) -> Response {
     let prefix = policy.prefix(&request).map(str::to_owned);
     if let Some(prefix) = &prefix {
@@ -149,6 +194,7 @@ async fn handle(State(policy): State<Arc<Policy>>, mut request: Request, next: N
             *request.uri_mut() = Uri::from_parts(parts).expect("unchanged scheme and authority");
         }
     }
+    let is_https = is_https(&request, policy.trust_proxy);
     let mut response = next.run(request).await;
     let (frame, ancestors) = if let Some(prefix) = prefix {
         prefix_location(&mut response, &prefix);
@@ -156,49 +202,71 @@ async fn handle(State(policy): State<Arc<Policy>>, mut request: Request, next: N
     } else {
         ("DENY", "'none'")
     };
-    let frame_policy = format!("frame-ancestors {ancestors}; base-uri 'none'");
-    let policy = if let Some(cashpilot_pages_api::layout::ScriptNonce(nonce)) =
-        response.extensions_mut().remove()
+    let nonce = match response
+        .extensions_mut()
+        .remove::<cashpilot_pages_api::layout::ScriptNonce>()
     {
-        // 3.x app/captcha.py grants extra origins only to the response
-        // rendering that provider's widget, never to the rest of the UI.
-        let provider = response
-            .extensions_mut()
-            .remove::<crate::captcha::Provider>();
-        let (scripts, styles, connects, frames) = match provider.map(|p| p.name) {
-            Some("turnstile") => {
-                let origin = " https://challenges.cloudflare.com";
-                (origin, "", "", origin)
-            }
-            Some("hcaptcha") => {
-                let origins = " https://hcaptcha.com https://*.hcaptcha.com";
-                (origins, origins, origins, origins)
-            }
-            Some("recaptcha") => (
-                " https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/",
-                "",
-                " https://www.google.com/recaptcha/",
-                " https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/",
-            ),
-            _ => ("", "", "", ""),
-        };
-        let frame_src = if frames.is_empty() {
-            String::new()
-        } else {
-            format!("frame-src 'self'{frames}; ")
-        };
-        format!(
-            "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js 'nonce-{nonce}'{scripts}; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'{styles}; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'{connects}; {frame_src}{frame_policy}; object-src 'none'; form-action 'self'"
-        )
-    } else {
-        frame_policy
+        Some(cashpilot_pages_api::layout::ScriptNonce(nonce)) => nonce,
+        None => {
+            let mut raw = [0u8; 16];
+            let _ = SystemRandom::new().fill(&mut raw);
+            URL_SAFE_NO_PAD.encode(raw)
+        }
     };
+    // 3.x app/captcha.py grants extra origins only to the response
+    // rendering that provider's widget, never to the rest of the UI.
+    let provider = response
+        .extensions_mut()
+        .remove::<crate::captcha::Provider>();
+    let (scripts, styles, connects, frames) = match provider.map(|p| p.name) {
+        Some("turnstile") => {
+            let origin = " https://challenges.cloudflare.com";
+            (origin, "", "", origin)
+        }
+        Some("hcaptcha") => {
+            let origins = " https://hcaptcha.com https://*.hcaptcha.com";
+            (origins, origins, origins, origins)
+        }
+        Some("recaptcha") => (
+            " https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/",
+            "",
+            " https://www.google.com/recaptcha/",
+            " https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/",
+        ),
+        _ => ("", "", "", ""),
+    };
+    let frame_src = if frames.is_empty() {
+        String::new()
+    } else {
+        format!("frame-src 'self'{frames}; ")
+    };
+    let policy = format!(
+        "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js 'nonce-{nonce}'{scripts}; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'{styles}; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'{connects}; {frame_src}frame-ancestors {ancestors}; base-uri 'none'; object-src 'none'; form-action 'self'"
+    );
     let headers = response.headers_mut();
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
     headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static(frame));
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("strict-origin-when-cross-origin"),
+    );
+    headers.insert(
+        PERMISSIONS_POLICY,
+        HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
+    );
     headers.insert(
         header::CONTENT_SECURITY_POLICY,
         policy.parse().expect("static policy and base64 nonce"),
     );
+    if is_https {
+        headers.insert(
+            header::STRICT_TRANSPORT_SECURITY,
+            HeaderValue::from_static("max-age=63072000; includeSubDomains"),
+        );
+    }
     response
 }
 
@@ -369,5 +437,127 @@ mod tests {
         );
         prefix_location(&mut response, "/cashpilot");
         assert_eq!(response.headers()[header::LOCATION], "/cashpilot/login");
+    }
+
+    #[tokio::test]
+    async fn hsts_trusts_local_proxy_peers_by_default_and_never_headers_or_missing_peer() {
+        let untrusted = app("");
+
+        // Default uvicorn proxy peers (127.0.0.1, ::1, and IPv4-mapped ::ffff:127.0.0.1)
+        // with X-Forwarded-Proto: https set HSTS.
+        for peer in ["127.0.0.1:50000", "[::1]:50000", "[::ffff:127.0.0.1]:50000"] {
+            let mut local_req = axum::http::Request::builder()
+                .uri("/api/health")
+                .header("x-forwarded-proto", "https")
+                .body(Body::empty())
+                .unwrap();
+            local_req
+                .extensions_mut()
+                .insert(ConnectInfo(peer.parse::<SocketAddr>().unwrap()));
+            let local_resp = untrusted.clone().oneshot(local_req).await.unwrap();
+            assert_eq!(
+                local_resp
+                    .headers()
+                    .get(header::STRICT_TRANSPORT_SECURITY)
+                    .and_then(|v| v.to_str().ok()),
+                Some("max-age=63072000; includeSubDomains"),
+                "local proxy peer {peer} with X-Forwarded-Proto: https must set HSTS"
+            );
+        }
+
+        // Last of two X-Forwarded-Proto headers wins (matches uvicorn).
+        let mut https_then_http = axum::http::Request::builder()
+            .uri("/api/health")
+            .header("x-forwarded-proto", "https")
+            .header("x-forwarded-proto", "http")
+            .body(Body::empty())
+            .unwrap();
+        https_then_http.extensions_mut().insert(ConnectInfo(
+            "127.0.0.1:50000".parse::<SocketAddr>().unwrap(),
+        ));
+        let resp_no_hsts = untrusted.clone().oneshot(https_then_http).await.unwrap();
+        assert!(
+            !resp_no_hsts
+                .headers()
+                .contains_key(header::STRICT_TRANSPORT_SECURITY),
+            "last X-Forwarded-Proto header (http) must suppress HSTS"
+        );
+
+        let mut http_then_https = axum::http::Request::builder()
+            .uri("/api/health")
+            .header("x-forwarded-proto", "http")
+            .header("x-forwarded-proto", "https")
+            .body(Body::empty())
+            .unwrap();
+        http_then_https.extensions_mut().insert(ConnectInfo(
+            "127.0.0.1:50000".parse::<SocketAddr>().unwrap(),
+        ));
+        let resp_hsts = untrusted.clone().oneshot(http_then_https).await.unwrap();
+        assert_eq!(
+            resp_hsts
+                .headers()
+                .get(header::STRICT_TRANSPORT_SECURITY)
+                .and_then(|v| v.to_str().ok()),
+            Some("max-age=63072000; includeSubDomains"),
+            "last X-Forwarded-Proto header (https) must set HSTS"
+        );
+
+        // Non-local peers (including 127.0.0.2 and remote peers spoofing X-Forwarded-For) get no HSTS.
+        for peer in ["192.168.1.50:50000", "172.30.32.2:50000", "127.0.0.2:50000"] {
+            let mut req = axum::http::Request::builder()
+                .uri("/api/health")
+                .header("x-forwarded-proto", "https")
+                .header("x-forwarded-for", "127.0.0.1")
+                .body(Body::empty())
+                .unwrap();
+            req.extensions_mut()
+                .insert(ConnectInfo(peer.parse::<SocketAddr>().unwrap()));
+            let resp = untrusted.clone().oneshot(req).await.unwrap();
+            assert!(
+                !resp
+                    .headers()
+                    .contains_key(header::STRICT_TRANSPORT_SECURITY),
+                "untrusted peer {peer} must not trigger HSTS when trusted_proxy is off"
+            );
+        }
+
+        // Missing peer address (no ConnectInfo) must never trigger HSTS.
+        let no_peer_req = axum::http::Request::builder()
+            .uri("/api/health")
+            .header("x-forwarded-proto", "https")
+            .header("x-forwarded-for", "127.0.0.1")
+            .body(Body::empty())
+            .unwrap();
+        let no_peer_resp = untrusted.clone().oneshot(no_peer_req).await.unwrap();
+        assert!(
+            !no_peer_resp
+                .headers()
+                .contains_key(header::STRICT_TRANSPORT_SECURITY),
+            "missing peer address must not trigger HSTS"
+        );
+
+        // With trusted_proxy enabled, remote X-Forwarded-Proto: https sets HSTS.
+        let trusted = apply_with_trust(
+            routes(|| async { None::<(Server, _)> }),
+            Vec::new(),
+            false,
+            true,
+        );
+        let mut remote_req = axum::http::Request::builder()
+            .uri("/api/health")
+            .header("x-forwarded-proto", "https")
+            .body(Body::empty())
+            .unwrap();
+        remote_req.extensions_mut().insert(ConnectInfo(
+            "192.168.1.50:50000".parse::<SocketAddr>().unwrap(),
+        ));
+        let remote_resp = trusted.oneshot(remote_req).await.unwrap();
+        assert_eq!(
+            remote_resp
+                .headers()
+                .get(header::STRICT_TRANSPORT_SECURITY)
+                .and_then(|v| v.to_str().ok()),
+            Some("max-age=63072000; includeSubDomains")
+        );
     }
 }

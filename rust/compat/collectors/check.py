@@ -20,6 +20,13 @@ from urllib.parse import urlsplit
 HERE = Path(__file__).resolve().parent
 DEFAULT_ROOT = Path(__file__).resolve().parents[3]
 
+# The fixtures state what current 3.x answers. The pinned reference c3c833f4 is
+# older than #1440, which stopped blaming the password when IdlePay refuses the
+# balance request after a good sign-in. A source without that change gets the
+# old answer for this one case.
+IDLEPAY_REFUSED = "IdlePay refused the balance request"
+BEFORE_1440 = {("idlepay", "denied"): {"error_kind": "auth"}}
+
 
 def require(ok, message):
     if not ok:
@@ -135,7 +142,7 @@ def load_web(files):
     return registry
 
 
-async def replay(registry, fixture, case):
+async def replay(registry, fixture, case, older=None):
     slug = fixture["slug"]
     context = case.get("context", {})
     # Use the real slug/argument mapping with inert required-field placeholders.
@@ -189,6 +196,7 @@ async def replay(registry, fixture, case):
         "payout_threshold": None,
     }
     expected.update(case["expected"])
+    expected.update(older or {})
     fragment = expected.pop("error_contains", "")
     require(fragment in (result.error or ""), f"missing error fragment {fragment!r}")
     require(actual == expected, f"expected {expected}, got {actual}")
@@ -314,11 +322,12 @@ async def main():
     registry = load_web(files)
     web = {slug for slug, doc in fixtures.items() if doc["source"] == "web"}
     require(web == registry.COLLECTOR_MAP.keys(), f"web dispatch mismatch: {web ^ registry.COLLECTOR_MAP.keys()}")
+    older = {} if IDLEPAY_REFUSED in files["app/collectors/idlepay.py"] else BEFORE_1440
     count = 0
     for slug in sorted(web):
         for case in fixtures[slug]["cases"]:
             try:
-                await replay(registry, fixtures[slug], case)
+                await replay(registry, fixtures[slug], case, older.get((slug, case["id"])))
             except Exception as exc:
                 raise ValueError(f"{slug}/{case['id']}: {exc}") from exc
             count += 1
