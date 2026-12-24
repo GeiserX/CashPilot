@@ -24,7 +24,8 @@ export const ALL_READY = { __READY_COMMANDS__: JSON.stringify([...byRust.keys()]
  */
 export function fakeTauri(answers, events = new Map()) {
   const callbacks = [];
-  const all = { GetDesktopInfo: async () => ({ name: "CashPilotClub Desktop", version: "0.0.0", setupAvailable: false }), ...answers };
+  const all = { GetDesktopInfo: async () => ({ name: "CashPilotClub Desktop", version: "0.0.0", setupAvailable: false }),
+    TakeoverStatus: async () => ({ state: "done", reason: "ok", detail: "" }), TakeSetupResume: async () => false, ...answers };
   return {
     transformCallback: (callback) => callbacks.push(callback) - 1,
     async invoke(command, args = {}) {

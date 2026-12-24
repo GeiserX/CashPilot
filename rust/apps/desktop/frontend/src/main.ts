@@ -14,6 +14,8 @@ import {
   OpenWindowsUpdate,
   RestartToFirmware,
   SetupResume,
+  TakeoverStatus,
+  TakeSetupResume,
   CancelSetup,
   RunSetupStep,
   RestartNow,
@@ -21,12 +23,12 @@ import {
 } from "./bridge/app";
 import { ht, t } from "./render/i18n";
 import { setAppHooks } from "./app/hooks";
-import { drawPage, officialLogoMark, pageFoot, pageHead, requestScrollReset, root, send, setVersion, topbar, updateRuntimeChrome, wireShellNav } from "./app/shell";
+import { drawPage, officialLogoMark, pageFoot, pageHead, requestScrollReset, root, send, setStartNote, setVersion, topbar, updateRuntimeChrome, wireShellNav } from "./app/shell";
 import { activeView, dockerChanged, setActiveView, setState, state, type View } from "./app/store";
 import { showErrorToast, showInfoToast } from "./app/toast";
 import { wireCopyText } from "./render/copy";
 import { clickedWith, wireOpenLinks } from "./render/open_links";
-import { createBoot } from "./render/boot";
+import { createBoot, startNote } from "./render/boot";
 import { firstRunSteps, renderGateSteps, type Mode } from "./render/mode";
 import { gatePage } from "./render/chrome";
 import { firstRunScreen } from "./render/firstrun";
@@ -72,10 +74,12 @@ const boot = createBoot({
     wireBackendEvents();
     await listening();
     setVersion((await GetDesktopInfo()).version);
+    const note = startNote(await TakeoverStatus());
     await loadLanguage();
     await loadAppState();
     const landOnSetup = await setupResumeStep();
     return () => {
+      setStartNote(note);
       landOnSetup();
       render();
       if (hostReadingPending) {
@@ -145,10 +149,11 @@ function wireBackendEvents() {
 // A setup a restart interrupted, or a start with --resume-setup, lands on the
 // Docker checklist, which reads every step again.
 async function setupResumeStep(): Promise<() => void> {
+  const asked = await TakeSetupResume().catch(() => false);
   const resume = await SetupResume().catch(() => null);
   return () => {
-    if (!resume?.active) return;
-    setupResume = resume;
+    if (resume?.active) setupResume = resume;
+    else if (!asked) return;
     if (state?.config.firstRunComplete) setActiveView("runtime");
     else onboardingStep = "runtime";
   };

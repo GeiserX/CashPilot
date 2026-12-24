@@ -10,6 +10,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { checkPages, openPage } from "./app_page.mjs";
+import { TABLE } from "./fake_tauri.mjs";
 
 function scenario(name) {
   const noCap = { enabled: false, capBytes: 0, thresholdPct: 90, resetDay: 0, usedBytes: 0, periodStart: "", cappedAt: "", capReason: "" };
@@ -2301,7 +2302,7 @@ const READS = `BackgroundHelperStatus CheckProxyList ChooseRestoreFile Container
   GetActivity GetActivityDetail GetAppState GetCopyLogs GetCredentials GetDesktopInfo GetEarningsSummary GetFleetState
   GetImageUpdates GetLanguageState GetLogs GetModeState GetProxiesState GetSettingsState GetUsage HostCheck
   ListCustomServices ListPayouts PlanServiceRemoval PreflightService PreviewImport RefreshDeployments SecureVMStatus
-  SecureVMUndoPlan SetupResume TestServiceCredentials UnfinishedRestores`;
+  SecureVMUndoPlan SetupResume TakeoverStatus TakeSetupResume TestServiceCredentials UnfinishedRestores`;
 // These lock nothing. A copy, a file and a link change nothing that is stored.
 const NO_LOCK = `CopySecret DismissReleaseNotice ExportCompose OpenLink OpenMyServer SetLanguage
   CancelSetup OpenWindowsUpdate RestartNow RestartToFirmware RunSetupStep SignOutNow StartDockerDesktop
@@ -2316,7 +2317,7 @@ const FORMS = [...shell.match(/export const FORMS[^=]*= \[(.*?)\n\];/s)[1].match
 const called = {};
 for (const file of files) {
   const text = readFileSync(new URL(file, source), "utf8");
-  const names = text.match(/import \{([^}]*)\} from "[^"]*bridge\/app"/)?.[1].split(",").map((name) => name.trim()).filter(Boolean) ?? [];
+  const names = text.match(/import \{([^}]*)\} from "[^"]*bridge\/app"/)?.[1].split(",").map((name) => name.trim()).filter((name) => TABLE.has(name)) ?? [];
   const code = text.replace(/^import [^;]*;/gm, "").replace(/\/\*.*?\*\/|(?<![:"])\/\/[^\n]*/gs, "");
   for (const name of names) called[name] = (called[name] ?? 0) + code.match(new RegExp(`\\b${name}\\b`, "g")).length;
 }

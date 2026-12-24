@@ -269,3 +269,12 @@ def test_the_screens_call_the_rust_commands_by_their_names_and_arguments():
         re.findall(r'"(\w+)"', (DESKTOP / "permissions" / "local.toml").read_text().split("commands.allow")[1])
     )
     assert not (calls.keys() & allowed) - commands.keys(), "the window may call a command that does not exist"
+
+
+def test_the_window_knows_the_text_that_rust_sends_while_it_starts():
+    """With another text the window shows an error page during a normal start."""
+    rust = (ROOT / "rust/crates/desktop-app/src/events.rs").read_text(encoding="utf-8")
+    screens = (DESKTOP / "frontend" / "src" / "render" / "boot.ts").read_text(encoding="utf-8")
+    sent = re.findall(r'pub const ERR_STILL_STARTING: &str = ("[^"]+");', rust)
+    known = re.findall(r'export const STILL_STARTING = ("[^"]+");', screens)
+    assert len(sent) == 1 and sent == known
