@@ -65,7 +65,7 @@ impl StopRecord {
         wanted.then(|| self.note(&mut to_clear, name, false))
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     fn still_to_clear(&self, name: &str) -> bool {
         self.to_clear.lock().unwrap().contains(name)
     }
