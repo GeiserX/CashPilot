@@ -1140,3 +1140,30 @@ async fn a_node_stopped_on_purpose_waits_for_the_user() {
     f.reconcile_once().await;
     assert!(running());
 }
+
+/// The user's start could not be noted, and a stop was noted since: the later try leaves that one
+/// alone. Without one it takes the old stop back.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_later_try_takes_back_only_a_stop_that_is_older() {
+    use std::os::unix::fs::PermissionsExt;
+    for stopped_since in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let may = |mode| {
+            let to = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(dir.path(), to).unwrap();
+        };
+        let (f, _io) = fixture("exited");
+        f.gated.stopped.set_file(dir.path().join("stopped"));
+        f.mark_stopped("cashpilot-node", true).unwrap();
+        may(0o500);
+        f.mark_stopped("cashpilot-node", false).unwrap_err();
+        may(0o700);
+        if stopped_since {
+            f.gated.stopped.mark("cashpilot-node", true).unwrap();
+        }
+        assert_eq!(f.clear_again("cashpilot-node"), Ok(!stopped_since));
+        let stopped = f.gated.stopped.read().unwrap();
+        assert_eq!(stopped.contains("cashpilot-node"), stopped_since);
+    }
+}
