@@ -23,6 +23,8 @@ let rowsOf = visit;
 // The Activity view last drawn: a late detail answer redraws this one, never
 // the older view its click came from.
 let activityShown: ActivityView | null = null;
+// The visit it was drawn in. A page that was left is not drawn from an older one.
+let shownIn = visit;
 
 let activityOpen: Record<string, ActivityDetail | null> = {};
 
@@ -42,12 +44,18 @@ export async function renderActivity() {
   await pageReads.read(() => GetActivity(activityDays), (data) => {
     activityUnknown = false;
     drawActivity(data);
-  }, (error) => renderPageError("activity", t("main.activity.title"), error));
+  }, (error) => {
+    // The page goes on showing the days it has, and the next read asks for those.
+    if (activityShown && shownIn === visit) activityDays = activityShown.days;
+    renderPageError("activity", t("main.activity.title"), error);
+    redrawActivity();
+  });
 }
 
 function drawActivity(data: ActivityView) {
   if (!state || activeView !== "activity") return;
   activityShown = data;
+  shownIn = visit;
   drewDocker(state.runtime);
   drawPage(`
     <div class="app-layout">
@@ -136,5 +144,5 @@ function wireActivity(page: ParentNode) {
 
 // Draw the Activity view again as it was last shown, after Docker changed.
 export function redrawActivity() {
-  if (activityShown) drawActivity(activityShown);
+  if (activityShown && shownIn === visit) drawActivity(activityShown);
 }

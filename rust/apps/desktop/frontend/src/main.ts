@@ -326,6 +326,7 @@ async function loadSummary() {
   if (!summary || !state || request < lastSummaryRead) return;
   lastSummaryRead = request;
   setState({ ...state, summary });
+  if (activeView === "dashboard") render();
 }
 
 // See AppHooks.publishState. The published state takes a request number of its
