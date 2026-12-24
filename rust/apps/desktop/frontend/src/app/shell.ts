@@ -1,6 +1,6 @@
 // The page chrome every screen draws: the top bar, the page head and foot, and the
 // wiring they all share (navigation, the currency picker, the release note).
-import { DismissReleaseNotice, SaveSettings } from "../bridge/app";
+import { DismissReleaseNotice, NotReady, SaveSettings } from "../bridge/app";
 import { escapeHtml } from "../render/format";
 import { ht, t } from "../render/i18n";
 import { notificationMessage } from "../render/reminders";
@@ -19,6 +19,14 @@ let version = "";
 
 export function setVersion(next: string) {
   version = next;
+}
+
+// What the start says about the data of an earlier version, in English. It stays on
+// every page until the window closes. "" when there is nothing to say.
+let startNote = "";
+
+export function setStartNote(next: string) {
+  startNote = next;
 }
 
 // One bar, no sidebar: brand, the views, then the money and the alerts. The page
@@ -98,8 +106,30 @@ export function topbar(active: View, current: AppState) {
         </details>
       </div>
     </header>
+    ${startNote ? `<div class="start-note" role="status" lang="en" dir="ltr">${escapeHtml(startNote)}</div>` : ""}
     ${renderReleaseNotice(current.releaseNotice)}
   `;
+}
+
+/**
+ * The page of a view whose first read is not ready: its title and the reason, and no
+ * table, no zero and no empty list. False for any other error.
+ */
+function renderNotReady(view: View, title: string, error: unknown): boolean {
+  if (!(error instanceof NotReady) || !state) return false;
+  drawPage(`
+    <div class="app-layout">
+      <div class="main-content">
+        ${topbar(view, state)}
+        <main class="page-content">
+          ${pageHead(title)}
+          <p class="tip" role="status" data-not-ready>${escapeHtml(error.message)}</p>
+        </main>
+        ${pageFoot()}
+      </div>
+    </div>
+  `);
+  return true;
 }
 
 /**
@@ -108,6 +138,7 @@ export function topbar(active: View, current: AppState) {
  * old page was left, so its timers and forms are gone.
  */
 export function renderPageError(view: View, title: string, error: unknown) {
+  if (renderNotReady(view, title, error)) return;
   const page = document.querySelector("main");
   if (page && !page.hasAttribute("inert") && !page.querySelector("[data-page-error]")) {
     showErrorToast({scope: view, error: String(error)});

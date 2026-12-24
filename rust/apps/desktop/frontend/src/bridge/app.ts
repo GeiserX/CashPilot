@@ -9,13 +9,21 @@
 // before anything is sent, so no screen can take it for an empty answer.
 // tests/test_desktop_screens.py compares the names and arguments with the Rust commands.
 import { fleetWithoutKey, settingsWithoutSecrets } from "../render/no_secrets";
+import { t } from "../render/i18n";
 import type * as T from "../wails";
 
-/** The text of a refused call. Every screen shows a failed call's text as it is. */
-export const NOT_READY = "Not available in this version yet. Nothing was changed.";
+/** A call that this version cannot carry out yet. Every screen shows its text as it is. */
+export class NotReady extends Error {}
 
-/** The text of a link that is not opened. */
-export const LINK_REFUSED = "This link was not opened: only https addresses open in the browser.";
+/**
+ * The end of a read that a screen can do without: `await Read().catch(orWithout(null))`.
+ * An error gives the fallback. A call that is not ready stays an error, because its text
+ * must reach the user: an empty place would look like an answer.
+ */
+export const orWithout = <V>(fallback: V) => (error: unknown): V => {
+  if (error instanceof NotReady) throw error;
+  return fallback;
+};
 
 // The dashboards three services have on this computer, letter by letter.
 const LOCAL_DASHBOARDS = new Set(["http://localhost:9980", "http://localhost:14002", "http://localhost:1633"]);
@@ -49,8 +57,8 @@ type Names<P extends unknown[]> = { [K in keyof P]: string };
 function command<F extends Call>(rust: string, ...names: Names<Parameters<F>>): F {
   const call = async (...args: unknown[]) => {
     if (args.length !== names.length) throw new Error(`${rust} takes ${names.length} values, not ${args.length}`);
-    if (!ready.has(rust)) throw new Error(NOT_READY);
-    if (rust === "open_link" && !mayOpen(args[0])) throw new Error(LINK_REFUSED);
+    if (!ready.has(rust)) throw new NotReady(t("bridge.notReady"));
+    if (rust === "open_link" && !mayOpen(args[0])) throw new Error(t("bridge.linkRefused"));
     // A missing value is sent as null: Tauri would drop the name, and Rust would refuse the call.
     const named = Object.fromEntries((names as string[]).map((name, i) => [name, args[i] ?? null]));
     let answer: unknown;
@@ -67,6 +75,8 @@ function command<F extends Call>(rust: string, ...names: Names<Parameters<F>>): 
   return call as unknown as F;
 }
 
+// The start: whether the data of an earlier version is in place (render/boot.ts).
+export const TakeoverStatus = command<() => Promise<T.TakeoverStatus>>("takeover_status");
 export const GetAppState = command<() => Promise<T.AppState>>("get_app_state");
 export const GetSettingsState = command<() => Promise<T.SettingsState>>("get_settings_state");
 export const SaveSettings = command<(values: Record<string, string>) => Promise<T.SettingsState>>("save_settings", "values");
@@ -106,6 +116,8 @@ export const OpenWindowsUpdate = command<() => Promise<void>>("open_windows_upda
 // Only from the confirm screen: restarts the PC now, into its BIOS.
 export const RestartToFirmware = command<(step: string) => Promise<T.FirmwareRestart>>("restart_to_firmware", "step");
 export const SetupResume = command<() => Promise<T.SetupResumeView>>("setup_resume");
+// Whether the program was started to go on with the setup. Asking clears it.
+export const TakeSetupResume = command<() => Promise<boolean>>("take_setup_resume");
 export const CancelSetup = command<() => Promise<void>>("cancel_setup");
 // Only from a change's confirm screen: makes the change.
 export const RunSetupStep = command<(op: string, webDownload: boolean) => Promise<T.SetupStepResult>>("run_setup_step", "op", "webDownload");
