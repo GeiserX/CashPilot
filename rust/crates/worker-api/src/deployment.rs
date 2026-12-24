@@ -969,9 +969,9 @@ fn target_changed(legacy: bool, spec: &Value, current: &str, obs: &Value) -> Ref
                 (1..=9).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit())
             })
         }) {
-            format!("CashPilot v{version}")
+            format!("CashPilotClub v{version}")
         } else {
-            "a newer CashPilot".to_owned()
+            "a newer CashPilotClub".to_owned()
         };
         return conflict(format!(
             "This worker runs {shown} and replaces an existing container only when the UI confirms which container it replaces, and this UI is too old to do that. Update the UI, then redeploy. Nothing was changed."

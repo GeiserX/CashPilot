@@ -29,6 +29,15 @@ pub fn parse(slug: &str, input: &Input) -> Output {
     if response.status == 429 && slug != "grass" {
         return Output::unclassified("HTTP 429");
     }
+    if slug == "idlepay" && matches!(response.status, 401 | 403) {
+        return Output::error_with_message(
+            ErrorKind::Shape,
+            format!(
+                "IdlePay refused the balance request (HTTP {})",
+                response.status
+            ),
+        );
+    }
     if let Some(error) = status_error(response.status) {
         return error;
     }

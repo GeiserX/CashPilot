@@ -67,7 +67,7 @@ async fn pinned_html_includes_exact_default_assets_and_whitespace() {
     for (path, digest) in [
         (
             "/docs",
-            "84107742caef7b265a86ea8fe755200d09ed023cd378ac697dea69d6572ae764",
+            "9a9f3378fe85aac952ebb5e8df469a6e6b1ee01eb697bc0f106cdbcceac8b0d4",
         ),
         (
             "/docs/oauth2-redirect",
@@ -75,7 +75,7 @@ async fn pinned_html_includes_exact_default_assets_and_whitespace() {
         ),
         (
             "/redoc",
-            "86dbb35b46e7281cdeac6ad0010e72236f53ce8df9900c5aadc74bdfac3bb743",
+            "44161dd8533cff62a7417f3ed378bc9fe50a96c275cab5c4d8c0906daebe4bd5",
         ),
     ] {
         let (_, _, body) = send("GET", &format!("{path}?ignored=true"), json!({})).await;
@@ -143,7 +143,7 @@ async fn mounted_urls_and_version_are_request_local() {
         assert!(default.get("servers").is_none());
         assert_eq!(
             default["info"],
-            json!({"title":"CashPilot Worker","version":"dev"})
+            json!({"title":"CashPilotClub Worker","version":"dev"})
         );
         assert_eq!(default["openapi"], "3.1.0");
     }

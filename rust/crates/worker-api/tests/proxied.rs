@@ -164,7 +164,7 @@ async fn legacy_and_checked_target_errors() {
         legacy["detail"]
             .as_str()
             .unwrap()
-            .contains("CashPilot v3.0.0")
+            .contains("CashPilotClub v3.0.0")
     );
     let mut body = deploy();
     body["expected_container"] = json!("none");

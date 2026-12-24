@@ -242,12 +242,22 @@ fn storj_payout(response: &Response) -> Output {
     let Some(data) = body(response) else {
         return Output::unclassified("invalid storagenode JSON");
     };
+    match storj_payout_cents(&data) {
+        Ok(Some(amount)) => Output::reading(rounded(amount / 100.0, 4)),
+        Ok(None) => Output::error(ErrorKind::Shape),
+        Err(message) => Output::unclassified(message),
+    }
+}
+
+/// Return the unrounded cents for one node. Missing payout fields yield
+/// `Ok(None)`, malformed values yield an error, and an explicit zero is valid.
+pub fn storj_payout_cents(data: &Value) -> Result<Option<f64>, &'static str> {
     let cents = if let Some(month) = data.get("currentMonth") {
         if month.as_array().is_some_and(Vec::is_empty) {
-            return Output::error(ErrorKind::Shape);
+            return Ok(None);
         }
         let Some(month) = month.as_object() else {
-            return Output::unclassified("invalid storagenode currentMonth");
+            return Err("invalid storagenode currentMonth");
         };
         let keys = [
             "egressBandwidthPayout",
@@ -256,7 +266,7 @@ fn storj_payout(response: &Response) -> Output {
         ];
         let mut fields = keys.iter().filter_map(|key| month.get(*key)).peekable();
         if fields.peek().is_none() {
-            return Output::error(ErrorKind::Shape);
+            return Ok(None);
         }
         fields.map(Value::as_f64).sum::<Option<f64>>()
     } else if let Some(value) = data
@@ -265,12 +275,9 @@ fn storj_payout(response: &Response) -> Output {
     {
         value.as_f64()
     } else {
-        return Output::error(ErrorKind::Shape);
+        return Ok(None);
     };
-    match cents {
-        Some(amount) => Output::reading(rounded(amount / 100.0, 4)),
-        None => Output::unclassified("invalid storagenode payout in cents"),
-    }
+    cents.map(Some).ok_or("invalid storagenode payout in cents")
 }
 
 fn storj_warning(data: &Value, now_unix: Option<i64>) -> bool {

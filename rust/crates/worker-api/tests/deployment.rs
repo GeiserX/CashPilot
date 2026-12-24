@@ -158,14 +158,14 @@ async fn legacy_wording_depends_on_field_presence_and_release_version() {
     let err = post(LEGACY, json!({"image":"a"}), obs.clone(), 409).await;
     assert_eq!(
         err["detail"],
-        "This worker runs CashPilot v3.0.0 and replaces an existing container only when the UI confirms which container it replaces, and this UI is too old to do that. Update the UI, then redeploy. Nothing was changed."
+        "This worker runs CashPilotClub v3.0.0 and replaces an existing container only when the UI confirms which container it replaces, and this UI is too old to do that. Update the UI, then redeploy. Nothing was changed."
     );
     obs["version"] = json!("latest");
     assert!(
         post(LEGACY, json!({"image":"a"}), obs.clone(), 409).await["detail"]
             .as_str()
             .unwrap()
-            .starts_with("This worker runs a newer CashPilot")
+            .starts_with("This worker runs a newer CashPilotClub")
     );
     assert_eq!(
         post(CHECKED, json!({"image":"a"}), obs.clone(), 409).await["detail"]["error"],

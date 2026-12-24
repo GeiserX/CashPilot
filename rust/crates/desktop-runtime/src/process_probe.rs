@@ -1950,9 +1950,21 @@ mod r4_probe_unit_tests {
             .spawn()
             .unwrap();
         let pid = child.id() as i32;
-        let id = match probe_pid(pid) {
-            LiveProcessProbe::Alive(id) => id,
-            other => panic!("child must be alive: {other:?}"),
+        // A start can return a moment before the child shows its own program.
+        let LiveProcessProbe::Alive(this) = probe_pid(std::process::id() as i32) else {
+            panic!("this program must be readable");
+        };
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let id = loop {
+            match probe_pid(pid) {
+                LiveProcessProbe::Alive(id)
+                    if id.exe_path == this.exe_path && std::time::Instant::now() < until =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                LiveProcessProbe::Alive(id) => break id,
+                other => panic!("child must be alive: {other:?}"),
+            }
         };
         let start = std::time::Instant::now();
         stop_verified_pid(

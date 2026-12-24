@@ -11,6 +11,7 @@ mod nodes;
 mod pools;
 
 pub use devices::grass_settled_points;
+pub use nodes::storj_payout_cents;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -103,6 +104,13 @@ impl Output {
             ErrorKind::Shape => "invalid provider response",
             ErrorKind::Unread => "no usable readings",
         };
+        Self {
+            error_kind: Some(kind),
+            ..Self::unclassified(message)
+        }
+    }
+
+    pub fn error_with_message(kind: ErrorKind, message: impl Into<String>) -> Self {
         Self {
             error_kind: Some(kind),
             ..Self::unclassified(message)

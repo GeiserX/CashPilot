@@ -2,6 +2,7 @@ mod assessment;
 mod heat;
 
 use super::{Snapshot, Worker, array, flag, number, round, t, text, timestamp};
+use crate::miners::sanitize_snapshot;
 use assessment::{Machine, totals};
 use chrono::{DateTime, NaiveDate, Utc};
 use heat::Heat;
@@ -12,33 +13,59 @@ fn money(v: f64) -> f64 {
     round(v, 4)
 }
 
-struct Tariff<'a> {
-    currency: &'a str,
+const FRANKFURTER_CURRENCIES: &[&str] = &[
+    "AUD", "BRL", "CAD", "CHF", "CNY", "CZK", "DKK", "EUR", "GBP", "HKD", "HUF", "IDR", "ILS",
+    "INR", "ISK", "JPY", "KRW", "MXN", "MYR", "NOK", "NZD", "PHP", "PLN", "RON", "SEK", "SGD",
+    "THB", "TRY", "USD", "ZAR",
+];
+
+struct Tariff {
+    currency: String,
     local: Option<f64>,
     rate: Option<f64>,
+    fiat_rate: Option<f64>,
     today: NaiveDate,
 }
 
-impl Tariff<'_> {
+fn tariff_currency(raw: &str) -> String {
+    match raw.trim() {
+        "" => "EUR".to_owned(),
+        "€" => "EUR".to_owned(),
+        "£" => "GBP".to_owned(),
+        other => other.to_ascii_uppercase(),
+    }
+}
+
+impl Tariff {
     fn price(&self) -> Option<f64> {
         self.local
             .zip(self.rate)
             .map(|(n, r)| n * r)
             .filter(|p| p.is_finite() && *p > 0.0)
     }
+    fn price_unpriced(&self) -> bool {
+        self.local.is_some() && self.rate.is_none()
+    }
     fn local_price(&self, usd: &Value) -> Value {
         let Some(price) = usd.as_f64() else {
             return Value::Null;
         };
-        if let Some(rate) = self.rate {
+        if let Some(rate) = self.fiat_rate {
             json!({"currency":self.currency,"price_per_kwh":money(price/rate)})
         } else {
             json!({"currency":"USD","price_per_kwh":price})
         }
     }
-    fn assess(&self, machine: Machine, cfg: &Value, prefix: &str) -> Value {
+    fn assess(
+        &self,
+        machine: Machine,
+        cfg: &Value,
+        prefix: &str,
+        locale: &str,
+        tr: &dyn Fn(&str, &Value) -> String,
+    ) -> Value {
         let heat = Heat::read(cfg, prefix, self.rate, self.today);
-        let mut row = machine.assess(self.price(), &heat);
+        let mut row = machine.assess(self.price(), self.price_unpriced(), &heat, locale, tr);
         row["heat_settings"] = heat.settings;
         row["heat_prefix"] = json!(prefix);
         row["break_even_tariff"] = self.local_price(&row["break_even_price_per_kwh"]);
@@ -70,12 +97,20 @@ impl Snapshot {
         }
     }
 
-    fn tariff(&self) -> Tariff<'_> {
+    fn is_fiat(&self, cur: &str) -> bool {
+        if cur == "USD" {
+            return true;
+        }
+        if let Some(list) = self.raw["fiat_currencies"].as_array() {
+            list.iter().any(|c| c.as_str() == Some(cur))
+        } else {
+            FRANKFURTER_CURRENCIES.contains(&cur)
+        }
+    }
+
+    fn tariff(&self) -> Tariff {
         let cfg = &self.raw["config"];
-        let currency = cfg["power_currency"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .unwrap_or("EUR");
+        let currency = tariff_currency(text(&cfg["power_currency"]));
         let canonical = &cfg["power_price_per_kwh"];
         let local = number(
             if configured(canonical) && canonical.as_f64() != Some(0.0) {
@@ -90,10 +125,13 @@ impl Snapshot {
                 .unwrap()
                 .date_naive()
         });
+        let rate = self.usd_rate(&currency);
+        let fiat_rate = self.is_fiat(&currency).then_some(rate).flatten();
         Tariff {
             currency,
             local,
-            rate: self.usd_rate(currency),
+            rate,
+            fiat_rate,
             today,
         }
     }
@@ -169,37 +207,37 @@ impl Snapshot {
     fn miners(&self, price: Option<f64>) -> Vec<Value> {
         let mut estimates = Vec::new();
         for worker in self.workers.iter().filter(|w| w.online()) {
-            let mut seen = HashSet::new();
-            for d in array(&worker.info()["miners"]["devices"]).iter().take(64) {
-                let target = text(&d["target"]);
-                if !target.starts_with("miner-")
-                    || !target
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-                {
+            let Some(snapshot) = sanitize_snapshot(&worker.info()["miners"]) else {
+                continue;
+            };
+            for d in array(&snapshot["devices"]) {
+                let Some(watts) = d["watts"].as_f64() else {
                     continue;
-                }
+                };
                 let Some(read_at) = timestamp(&d["read_at"]) else {
                     continue;
                 };
-                if !seen.insert(target)
-                    || d["ok"] != true
-                    || !(0..=180).contains(&self.now.saturating_sub(read_at))
-                {
+                if !(0..=180).contains(&self.now.saturating_sub(read_at)) {
                     continue;
                 }
-                let Some(watts) = d["watts"].as_f64().filter(|n| (0.0..=20000.0).contains(n))
-                else {
-                    continue;
-                };
-                estimates.push(json!({"worker":worker.name(),"target":target,"watts":watts,
-                    "monthly_cost":price.map(|p|watts/1000.0*730.0*p),"quality":"device-reported"}));
+                estimates.push(
+                    json!({"worker":worker.name(),"target":d["target"],"watts":watts,
+                    "monthly_cost":price.map(|p|watts/1000.0*730.0*p),"quality":"device-reported"}),
+                );
             }
         }
         estimates
     }
 
-    fn worker_row(&self, w: &Worker, tariff: &Tariff<'_>, gross: f64, measured: bool) -> Value {
+    fn worker_row(
+        &self,
+        w: &Worker,
+        tariff: &Tariff,
+        gross: f64,
+        measured: bool,
+        locale: &str,
+        tr: &dyn Fn(&str, &Value) -> String,
+    ) -> Value {
         let cfg = &self.raw["config"];
         let client = w.row["client_id"]
             .as_str()
@@ -225,7 +263,7 @@ impl Snapshot {
         let currency = text(setting("rent_currency")).trim().to_uppercase();
         let rent = local
             .zip(self.usd_rate(if currency.is_empty() {
-                tariff.currency
+                tariff.currency.as_str()
             } else {
                 &currency
             }))
@@ -240,13 +278,17 @@ impl Snapshot {
             rent,
             rent_unpriced: local.is_some() && rent.is_none(),
         };
-        let mut row = tariff.assess(machine, cfg, &prefix);
+        let mut row = tariff.assess(machine, cfg, &prefix, locale, tr);
         row["kind"] = json!("machine");
         row["client_id"] = json!(client);
         row
     }
 
     pub fn economics(&self) -> Value {
+        self.economics_in("en", &t)
+    }
+
+    pub fn economics_in(&self, locale: &str, tr: &dyn Fn(&str, &Value) -> String) -> Value {
         let tariff = self.tariff();
         let cfg = &self.raw["config"];
         // Count copies, including routed ones, in heartbeat order. A stopped
@@ -280,7 +322,7 @@ impl Snapshot {
                     .get(&w.id)
                     .copied()
                     .unwrap_or_else(|| (0.0, complete(w)));
-                self.worker_row(w, &tariff, gross, measured)
+                self.worker_row(w, &tariff, gross, measured, locale, tr)
             })
             .collect();
         let mut seen = HashSet::new();
@@ -309,7 +351,7 @@ impl Snapshot {
                 rent: None,
                 rent_unpriced: false,
             };
-            let mut row = tariff.assess(machine, cfg, &prefix);
+            let mut row = tariff.assess(machine, cfg, &prefix, locale, tr);
             let accrued = service["collector"]["accrual"] == "pool";
             if accrued && measured {
                 row["summary"] = json!(format!(
@@ -324,7 +366,7 @@ impl Snapshot {
             row["expected"] = self.expected(slug, service, measured);
             rows.push(row);
         }
-        let mut result = totals(rows);
+        let mut result = totals(rows, locale, tr);
         let miners = self.miners(tariff.price());
         let mut costs = miners.iter().filter_map(|m| m["monthly_cost"].as_f64());
         result["lan_miners_monthly_cost"] = json!(

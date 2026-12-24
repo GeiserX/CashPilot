@@ -1,0 +1,4 @@
+# --- Desktop-only (catalog-overlay/append/depin/noderr.yml) ----------
+# The unsigned macOS app cannot pass the Secure VM trust check.
+guest:
+  refused: unsigned
