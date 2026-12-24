@@ -17,7 +17,7 @@ refused(() => fleetWithoutKey({ ...fleet, apiKey: KEY }));
 refused(() => fleetWithoutKey({ ...fleet, workerSnippet: snippet(KEY) }));
 refused(() => fleetWithoutKey({ ...fleet, mobileSnippet: snippet(KEY) }));
 
-const row = { key: "CASHPILOT_API_KEY", secret: true, saved: true, value: "" };
+const row = { key: "fleetApiKey", secret: true, saved: true, value: "" };
 const settings = { environment: [row, { key: "TZ", secret: false, value: "Europe/Madrid" }] };
 assert.equal(settingsWithoutSecrets(settings), settings, "settings without a secret value pass unchanged");
 refused(() => settingsWithoutSecrets({ environment: [{ ...row, value: KEY }] }));

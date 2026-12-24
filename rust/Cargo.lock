@@ -1258,6 +1258,10 @@ dependencies = [
  "cashpilot-i18n",
  "cashpilot-securevm-macos",
  "cashpilot-securevm-windows",
+ "gtk",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
  "serde",
  "serde_json",
  "sys-locale",
@@ -1266,6 +1270,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tempfile",
  "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

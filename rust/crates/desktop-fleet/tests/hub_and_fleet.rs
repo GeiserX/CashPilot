@@ -283,9 +283,26 @@ fn f01_f02_f03_fleet_state_add_and_remove() {
     assert_eq!(st.devices[0].kind, "desktop");
     assert_eq!(st.ui_url, "http://192.168.1.10:8085");
     assert!(st.reach.open);
-    // Debug must redact api_key and snippets.
-    let dbg = format!("{st:?}");
-    assert!(!dbg.contains("super-secret-fleet-key"));
+    // The fleet key is nowhere in the answer. The masked snippets are the ones a copy
+    // makes, with another key.
+    let sent = serde_json::to_value(&st).unwrap();
+    assert!(!format!("{st:?}{sent}").contains(inputs.fleet_key));
+    assert!(sent.get("apiKey").is_none());
+    assert_eq!(sent["apiKeySaved"], true);
+    let (worker, mobile) =
+        cashpilot_desktop_app::fleet_snippets(&st.ui_url, inputs.fleet_key, "cashpilot");
+    assert!(worker.contains(inputs.fleet_key) && mobile.contains(inputs.fleet_key));
+    let masked = |text: String| text.replace(inputs.fleet_key, cashpilot_desktop_app::KEY_MASK);
+    assert_eq!(st.worker_snippet, masked(worker));
+    assert_eq!(st.mobile_snippet, masked(mobile));
+    let none = get_fleet_state(&FleetStateInputs {
+        fleet_key: "",
+        local_miners: None,
+        ..inputs
+    })
+    .unwrap();
+    assert!(!none.api_key_saved);
+    assert!(none.worker_snippet.contains("CASHPILOT_API_KEY=\n"));
 
     // F02: AddFleetDevice rejects empty name and accepts valid worker.
     let empty = BTreeMap::new();

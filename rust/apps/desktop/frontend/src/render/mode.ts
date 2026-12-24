@@ -214,6 +214,16 @@ function hubStillOn(state: ModeState): string {
 /** The screen the Settings card "How this computer runs" shows. */
 export type ModeCardView = "summary" | "confirm-join" | "join" | "confirm-lead" | "left";
 
+/** The card in a version that cannot read or change how this computer runs. */
+export function renderModeCardMissing(why: string): string {
+  return `
+    <section class="card mode-settings" id="mode-card">
+      <div class="card-header"><div><span class="card-title">${ht("mode.card.title")}</span></div></div>
+      <div class="mode-card-body"><p class="tip" role="status" data-not-ready>${escapeHtml(why)}</p></div>
+    </section>
+  `;
+}
+
 /**
  * The Settings card. Each switch goes through a confirm screen that says what
  * happens before anything changes.

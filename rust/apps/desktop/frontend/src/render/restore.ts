@@ -12,7 +12,8 @@ import { ht, raw, t } from "./i18n.js";
 const GUIDE = "https://github.com/GeiserX/CashPilot-Desktop/blob/main/docs/backup.md#restore-a-backup-from-the-command-line";
 
 /** The Settings card: what it does, the unfinished restores, and the file button. */
-export function renderRestoreCard(unfinished: UnfinishedRestore[] | null | undefined): string {
+/** `missing`: why this version cannot restore. It stands in place of the button and the list. */
+export function renderRestoreCard(unfinished: UnfinishedRestore[] | null | undefined, missing = ""): string {
   const rows = (unfinished || []).map((u) => `
         <li class="restore-unfinished" data-restore-unfinished="${escapeHtml(u.slug)}">
           ${ht("restore.unfinished", { service: u.service || u.slug, at: String(u.startedAt || "").replace("T", " ").slice(0, 16) })}
@@ -31,9 +32,9 @@ export function renderRestoreCard(unfinished: UnfinishedRestore[] | null | undef
           <span class="card-title">${ht("restore.title")}</span>
           <p class="muted compact-copy">${ht("restore.help", { ext: ".cpbackup", guide: GUIDE })}</p>
         </div>
-        <button class="compact-btn" id="restore-choose">${ht("restore.choose")}</button>
+        ${missing ? "" : `<button class="compact-btn" id="restore-choose">${ht("restore.choose")}</button>`}
       </div>
-      ${stuck}
+      ${missing ? `<p class="tip" role="status" data-not-ready>${escapeHtml(missing)}</p>` : stuck}
       <div id="restore-preview"></div>
     </section>`;
 }

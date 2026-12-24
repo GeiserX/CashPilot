@@ -2456,6 +2456,15 @@ pub fn parse_windows_task_program(
         .map(str::to_owned))
 }
 
+/// Connect `$s` to Task Scheduler, with UTF-8 output. It uses no PowerShell command such as
+/// `New-Object`: for the first one PowerShell may look through every installed module, and that
+/// took 22 to 31 seconds on a Windows computer with an ARM processor.
+#[cfg(any(target_os = "windows", test))]
+pub(crate) const WINDOWS_TASK_CONNECT: &str = "\
+    [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)\n\
+    $s = [Activator]::CreateInstance([type]::GetTypeFromProgID('Schedule.Service'))\n\
+    $s.Connect()";
+
 /// Write `value`, a PowerShell expression about `$task`, or `absent`.
 #[cfg(target_os = "windows")]
 fn ask_windows_task(
@@ -2477,9 +2486,7 @@ fn ask_windows_task(
     let script = format!(
         "$ErrorActionPreference = 'Stop'\n\
          $ProgressPreference = 'SilentlyContinue'\n\
-         [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false\n\
-         $s = New-Object -ComObject Schedule.Service\n\
-         $s.Connect()\n\
+         {connect}\n\
          try {{ $task = $s.GetFolder({folder}).GetTask({name}) }} catch {{\n\
            for ($e = $_.Exception; $e; $e = $e.InnerException) {{\n\
              if ($e.HResult -eq -2147024894 -or $e.HResult -eq -2147024893) {{ [Console]::Out.Write('absent'); exit 0 }}\n\
@@ -2488,6 +2495,7 @@ fn ask_windows_task(
          }}\n\
          [Console]::Out.Write({value})\n\
          exit 0\n",
+        connect = WINDOWS_TASK_CONNECT,
         folder = ps_lit(&folder),
         name = ps_lit(name),
     );
@@ -2534,6 +2542,16 @@ mod tests {
     }
 
     use super::*;
+
+    /// A command (`Verb-Noun`) makes PowerShell look for its module, which can take longer than
+    /// the time limit of the query.
+    #[test]
+    fn the_task_query_connects_without_a_powershell_command() {
+        let command = WINDOWS_TASK_CONNECT
+            .split(|c: char| !c.is_alphanumeric() && c != '-')
+            .find(|word| word.trim_matches('-').contains('-'));
+        assert_eq!(command, None);
+    }
 
     /// CodeRabbit #1446 4949085539: a command that writes more than one pipe buffer
     /// must finish. Waiting for exit before reading blocks the writer on a full pipe,

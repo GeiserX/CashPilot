@@ -891,7 +891,7 @@ function scenario(name) {
       return [q(".import-extra").value, q(".import-pick").checked];
     },
     async "typed: Settings, a variable while the IP checks fail"() {
-      const key = { key: "CASHPILOT_UPSTREAM_KEY", label: "Key", value: "", source: "", secret: true, saved: false, readOnly: false, help: "" };
+      const key = { key: "upstreamKey", label: "Key", value: "", source: "", secret: true, saved: false, readOnly: false, help: "" };
       answers.GetSettingsState = () => ({ ...settings("local"), environment: [key] });
       await open("settings", "[data-ip-checks]");
       set("[data-setting]", "mine");
@@ -987,7 +987,7 @@ function scenario(name) {
       return [button !== down, kept, during, down.isConnected];
     },
     async "typed: a secret that is to be removed"() {
-      const key = { key: "CASHPILOT_UPSTREAM_KEY", label: "Key", value: "", source: "saved", secret: true, saved: true, readOnly: false, help: "" };
+      const key = { key: "upstreamKey", label: "Key", value: "", source: "saved", secret: true, saved: true, readOnly: false, help: "" };
       answers.GetSettingsState = () => ({ ...settings("local"), environment: [key] });
       await open("settings", "[data-secret-clear]");
       click("[data-secret-clear]");
@@ -1584,7 +1584,7 @@ function scenario(name) {
         view.candidates.push({ slug: "helper", name: "helper", refusal: "" });
         return view;
       },
-      GetSettingsState: () => ({ ...settings("local"), environment: [setting("CASHPILOT_UPSTREAM_URL", false), setting("CASHPILOT_UPSTREAM_KEY", true)] }),
+      GetSettingsState: () => ({ ...settings("local"), environment: [setting("upstreamUrl", false), setting("upstreamKey", true)] }),
       GetImageUpdates: () => ({ settings: { mode: "off", hour: 4, services: {}, offer: false, lastRun: String(round) }, settleSeconds: 9, apps: [{ slug: "honeygain", name: "Honeygain" }], history: [], running: false }),
       UnfinishedRestores: () => [{ slug: "node", service: "node", volumes: [], startedAt: `2026-01-0${round + 1}` }],
       GetModeState: () => ({ ...mode("https://home.example.test"), mode: "lead" }),
