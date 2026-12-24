@@ -1,10 +1,10 @@
-//! Private archive files on Windows (Go `cmd/cpbackup/archive_windows.go`).
+//! Private archive files and directories on Windows (ported from Go `cmd/cpbackup/archive_windows.go`).
 //!
-//! On Windows a new file takes the access rules its folder passes down, so a plaintext
-//! archive in a shared folder could be readable by other accounts. Here the file gets a
-//! protected DACL with one full-access rule for the current user, set by `CreateFileW`
+//! On Windows a new file or folder takes the access rules its parent passes down, so a
+//! private file in a shared folder could be readable by other accounts. Here the file gets
+//! a protected DACL with one full-access rule for the current user, set by `CreateFileW`
 //! itself, so there is no moment when the inherited rules apply. The rules are then read
-//! back from the new file, because some destinations ignore them, before any plaintext is
+//! back from the new file, because some destinations ignore them, before any data is
 //! written. `CREATE_NEW` refuses a path that already exists.
 #![allow(unsafe_code)]
 
@@ -17,7 +17,7 @@ use std::path::Path;
 use std::ptr::null_mut;
 
 use windows_sys::Win32::Foundation::{
-    CloseHandle, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE, LocalFree,
+    CloseHandle, ERROR_ALREADY_EXISTS, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE, LocalFree,
 };
 use windows_sys::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo,
@@ -29,12 +29,13 @@ use windows_sys::Win32::Security::{
     SE_DACL_PROTECTED, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    CREATE_NEW, CreateFileW, DELETE, FILE_ALL_ACCESS, FILE_ATTRIBUTE_NORMAL, FILE_DISPOSITION_INFO,
-    FILE_READ_ATTRIBUTES, FileDispositionInfo, READ_CONTROL, SetFileInformationByHandle,
+    CREATE_NEW, CreateDirectoryW, CreateFileW, DELETE, FILE_ALL_ACCESS, FILE_ATTRIBUTE_NORMAL,
+    FILE_DISPOSITION_INFO, FILE_READ_ATTRIBUTES, FileDispositionInfo, READ_CONTROL,
+    SetFileInformationByHandle,
 };
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
-use crate::cpbackup::ArchivePermissionsError;
+use super::ArchivePermissionsError;
 
 /// `ACCESS_ALLOWED_ACE_TYPE` (winnt.h), kept here so the crate needs no SystemServices.
 const ACCESS_ALLOWED_ACE_TYPE: u8 = 0;
@@ -135,6 +136,33 @@ pub fn create_archive(path: &Path) -> io::Result<File> {
     open_private_archive(path, me.sid(), &sd)
 }
 
+/// Create `dir` with a protected owner-only DACL (`D:P(A;OICI;FA;;;<SID>)`).
+pub fn create_private_dir(dir: &Path) -> io::Result<()> {
+    let me = CurrentUser::get()?;
+    let sd = Descriptor::from_sddl(&format!("D:P(A;OICI;FA;;;{})", me.sid_string()?))?;
+    let sa = SECURITY_ATTRIBUTES {
+        nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: sd.0,
+        bInheritHandle: 0,
+    };
+    let wide: Vec<u16> = windows_path(dir)?.encode_wide().chain(Some(0)).collect();
+    // SAFETY: `wide` is NUL-terminated and `sa` with its descriptor outlive the call.
+    if unsafe { CreateDirectoryW(wide.as_ptr(), &sa) } == 0 {
+        let err = io::Error::last_os_error();
+        if err.raw_os_error() != Some(ERROR_ALREADY_EXISTS as i32) {
+            return Err(err);
+        }
+    }
+    let meta = std::fs::symlink_metadata(dir)?;
+    if super::is_link_or_reparse(&meta) || !meta.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "private directory path is not a plain directory",
+        ));
+    }
+    Ok(())
+}
+
 /// Go `openPrivateArchive`.
 pub(crate) fn open_private_archive(path: &Path, me: PSID, sd: &Descriptor) -> io::Result<File> {
     let sa = SECURITY_ATTRIBUTES {
@@ -212,7 +240,7 @@ pub(crate) fn discard_unverified_archive(path: &Path, file: File, cause: &io::Er
     io::Error::other(ArchivePermissionsError(msg))
 }
 
-/// Read the access rules back on the new file before it receives decrypted data (Go
+/// Read the access rules back on the new file before it receives data (Go
 /// `checkArchivePermissions`).
 pub(crate) fn check_archive_permissions(file: HANDLE, me: PSID) -> io::Result<()> {
     let mut dacl: *mut ACL = null_mut();
@@ -286,14 +314,11 @@ mod tests {
         f.sync_all().unwrap();
         drop(f);
         assert_eq!(std::fs::read(&path).unwrap(), b"plain");
-        // CREATE_NEW: a second create never replaces the first restore, and that is the
-        // ordinary "already exists" error, not a permissions one.
         let again = create_archive(&path).unwrap_err();
         assert!(!is_permissions_error(&again), "{again}");
         assert_eq!(std::fs::read(&path).unwrap(), b"plain");
     }
 
-    /// Go `TestOpenPrivateArchiveRejectsAnUnexpectedAccessRule`.
     #[test]
     fn an_extra_access_rule_refuses_and_removes_the_empty_archive() {
         let dir = tempfile::tempdir().unwrap();
@@ -313,8 +338,6 @@ mod tests {
         assert!(!path.exists(), "the rejected archive is removed");
     }
 
-    /// Go `TestCheckArchivePermissionsRejectsTheWrongUser`: one full-access rule for
-    /// another account is not private either.
     #[test]
     fn a_rule_for_another_account_refuses() {
         let dir = tempfile::tempdir().unwrap();

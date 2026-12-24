@@ -12911,6 +12911,14 @@
     "text": "لم تكتمل استعادة له، لذا قد تكون بياناته مكتوبة جزئيًا. أزل الخدمة مع بياناتها من لوحة تحكم CashPilotClub، ثم استعد النسخة الاحتياطية مرة أخرى",
     "source": "d83142d49060"
   },
+  "reason.held.start_failed": {
+    "text": "تعذر تشغيله بواسطة حارس السياج ({error})",
+    "source": "5855d4338dd4"
+  },
+  "reason.held.stop_failed": {
+    "text": "تعذر إيقافه ولا يزال قيد التشغيل ({error})؛ السبب: {reason}",
+    "source": "24072712e24b"
+  },
   "reason.held.unread_after_start": {
     "text": "تعذّرت قراءته مجددًا بعد بدء تشغيله ({error})",
     "source": "7d31f8905cd3"

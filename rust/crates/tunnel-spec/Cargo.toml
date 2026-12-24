@@ -1,0 +1,13 @@
+[package]
+name = "cashpilot-tunnel-spec"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64 = "0.22"
+hex = "0.4"
+regex = "1"
+serde_json = "1"
+sha2 = "0.10"

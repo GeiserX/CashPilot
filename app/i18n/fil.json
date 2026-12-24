@@ -12911,6 +12911,14 @@
     "text": "hindi natapos ang isang restore nito, kaya maaaring kalahati lang ang naisulat sa data nito. Alisin ang serbisyo kasama ang data nito mula sa dashboard ng CashPilotClub, saka i-restore muli ang backup",
     "source": "d83142d49060"
   },
+  "reason.held.start_failed": {
+    "text": "hindi masimulan ng bantay ng bakod ({error})",
+    "source": "5855d4338dd4"
+  },
+  "reason.held.stop_failed": {
+    "text": "hindi maitigil at tumatakbo pa rin ({error}); dahilan: {reason}",
+    "source": "24072712e24b"
+  },
   "reason.held.unread_after_start": {
     "text": "hindi ito mabasang muli pagkatapos nitong magsimula ({error})",
     "source": "7d31f8905cd3"

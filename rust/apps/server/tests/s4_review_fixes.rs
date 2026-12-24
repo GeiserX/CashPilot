@@ -3288,13 +3288,13 @@ async fn s7a_scoped_forget_recomputes_missing_alert_with_healthy_copy() {
     exec(
         &e.store,
         &format!(
-            r#"INSERT INTO deployments (slug, container_id, deployed_at, status) VALUES ('honeygain', '', '2026-01-01 00:00:00', 'managed'); INSERT INTO deployment_specs (slug, worker_id, spec_encrypted, deployed_at) VALUES ('honeygain', 1, '{blob}', '2026-01-01 00:00:00'); INSERT INTO workers (id, name, client_id, status, last_heartbeat, containers, system_info) VALUES (1, 'box-a', 'cid-a', 'online', '2026-12-15 11:59:00', '[]', '{{"docker_available":true,"containers_listed":true,"proxied":[],"proxied_listed":true,"routes_read":true}}'); INSERT INTO workers (id, name, client_id, status, last_heartbeat, containers, system_info) VALUES (2, 'box-b', 'cid-b', 'online', '2026-12-15 11:00:00', '[{{"slug":"honeygain","status":"running"}}]', '{{"docker_available":true,"containers_listed":true,"proxied":[],"proxied_listed":true,"routes_read":true}}'); INSERT INTO alerts (kind, subject, message) VALUES ('missing', 'honeygain', 'missing');"#
+            r#"INSERT INTO deployments (slug, container_id, deployed_at, status) VALUES ('scoped-forget-healthy', '', '2026-01-01 00:00:00', 'managed'); INSERT INTO deployment_specs (slug, worker_id, spec_encrypted, deployed_at) VALUES ('scoped-forget-healthy', 1, '{blob}', '2026-01-01 00:00:00'); INSERT INTO workers (id, name, client_id, status, last_heartbeat, containers, system_info) VALUES (1, 'box-a', 'cid-a', 'online', '2026-12-15 11:59:00', '[]', '{{"docker_available":true,"containers_listed":true,"proxied":[],"proxied_listed":true,"routes_read":true}}'); INSERT INTO workers (id, name, client_id, status, last_heartbeat, containers, system_info) VALUES (2, 'box-b', 'cid-b', 'online', '2026-12-15 11:00:00', '[{{"slug":"scoped-forget-healthy","status":"running"}}]', '{{"docker_available":true,"containers_listed":true,"proxied":[],"proxied_listed":true,"routes_read":true}}'); INSERT INTO alerts (kind, subject, message) VALUES ('missing', 'scoped-forget-healthy', 'missing');"#
         ),
     );
     let r = send(
         &e.app,
         "DELETE",
-        "/api/deployments/honeygain?worker_id=1",
+        "/api/deployments/scoped-forget-healthy?worker_id=1",
         Who::Cookie(&e.owner),
         None,
     )
@@ -3303,7 +3303,7 @@ async fn s7a_scoped_forget_recomputes_missing_alert_with_healthy_copy() {
     assert_eq!(
         count(
             &e.store,
-            "SELECT COUNT(*) FROM alerts WHERE kind = 'missing' AND subject = 'honeygain'"
+            "SELECT COUNT(*) FROM alerts WHERE kind = 'missing' AND subject = 'scoped-forget-healthy'"
         ),
         0
     );

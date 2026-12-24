@@ -41,7 +41,7 @@ pub(crate) fn normalize(phrase: &str) -> String {
 fn wordlist() -> &'static BTreeMap<&'static str, u16> {
     static WORDS: OnceLock<BTreeMap<&'static str, u16>> = OnceLock::new();
     WORDS.get_or_init(|| {
-        include_str!("../../../../crates/docker-engine/src/english.txt")
+        include_str!("../../../../crates/wallet-seed/src/english.txt")
             .split_whitespace()
             .enumerate()
             .map(|(i, w)| (w, i as u16))
@@ -1145,7 +1145,7 @@ mod tests {
     use std::path::Path;
 
     fn make_valid_phrase(idx11: u16) -> String {
-        let words: Vec<&str> = include_str!("../../../../crates/docker-engine/src/english.txt")
+        let words: Vec<&str> = include_str!("../../../../crates/wallet-seed/src/english.txt")
             .split_whitespace()
             .collect();
         let prefix = [words[idx11 as usize]; 11].join(" ");

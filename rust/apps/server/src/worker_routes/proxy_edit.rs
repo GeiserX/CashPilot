@@ -276,15 +276,23 @@ fn private(d: &Value, lang: &str) -> Option<String> {
 }
 pub(super) async fn edit(
     State(api): State<Shared>,
+    fleet: Option<axum::Extension<cashpilot_server_jobs::FleetHealthState>>,
     Path(raw): Path<String>,
     headers: HeaderMap,
     bytes: Bytes,
 ) -> Reply {
-    crate::detached::spawn(edit_inner(api, raw, headers, bytes))
+    let fleet = fleet.map(|axum::Extension(f)| f);
+    crate::detached::spawn(edit_inner(api, fleet, raw, headers, bytes))
         .await
         .map_err(internal)?
 }
-async fn edit_inner(api: Shared, raw: String, headers: HeaderMap, bytes: Bytes) -> Reply {
+async fn edit_inner(
+    api: Shared,
+    fleet: Option<cashpilot_server_jobs::FleetHealthState>,
+    raw: String,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Reply {
     let id = integer(&raw, "path", "proxy_id")?;
     let lang = resolve_locale(&headers);
     let store = api.store();
@@ -325,7 +333,7 @@ async fn edit_inner(api: Shared, raw: String, headers: HeaderMap, bytes: Bytes) 
         Ok(release)
     })?;
     if release {
-        super::proxy::release(&api, id, lang).await?;
+        super::proxy::release(&api, id, lang, fleet.as_ref()).await?;
     }
     view(store, proxy(store, id, lang)?)
 }

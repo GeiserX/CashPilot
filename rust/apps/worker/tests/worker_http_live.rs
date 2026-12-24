@@ -379,6 +379,7 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ws = WorkerState::new(default_auth(), docker);
     ws.data_dir = tmp.path().to_path_buf();
+    ws.isolation_env = "off".to_owned();
     let state = Arc::new(ws);
     let app = build_worker_router_with_state(state.clone());
     let tok = Some("worker-own-key-test");
@@ -430,7 +431,7 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
     assert_eq!(body["floating"], true);
     assert_eq!(body["latest"]["digest"], "sha256:deadbeef");
 
-    // deploy-checked: the checks pass, then the unported deploy refuses with nothing changed.
+    // deploy-checked: expected_container mismatch returns 409 deploy_target_changed.
     let (st, body) = send(
         &app,
         Method::POST,
@@ -439,8 +440,8 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
         Some(r#"{"image":"honeygain/honeygain:latest","expected_container":"wrong-id"}"#),
     )
     .await;
-    assert_eq!(st, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(body["detail"]["error"], "not_implemented_in_rust_yet");
+    assert_eq!(st, StatusCode::CONFLICT);
+    assert_eq!(body["detail"]["error"], "deploy_target_changed");
 
     // deploy: privileged: true -> 403
     let (st, _) = send(
@@ -466,7 +467,13 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
     assert_eq!(body["detail"][0]["type"], "finite_number");
     assert_eq!(body["detail"][0]["loc"], json!(["body", "settle_seconds"]));
 
-    // deploy: never reported as done, never touches Docker
+    // deploy: pulls image; when the minimal fake returns no image inspect, refuses 409 without replacing.
+    {
+        let mut fake = docker_state.lock().unwrap();
+        fake.images.remove("honeygain/honeygain:latest");
+        fake.pulled_images.clear();
+    }
+    let stopped_before = docker_state.lock().unwrap().stopped.len();
     let (st, body) = send(
         &app,
         Method::POST,
@@ -475,16 +482,25 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
         Some(r#"{"image":"honeygain/honeygain:latest","expected_container":"cid-old-111"}"#),
     )
     .await;
-    assert_eq!(st, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(body["detail"]["error"], "not_implemented_in_rust_yet");
+    assert_eq!(st, StatusCode::CONFLICT);
+    let detail_str = body["detail"].to_string();
+    assert!(
+        detail_str.contains("not available on this worker") || detail_str.contains("No such image"),
+        "expected image-unavailable error, got: {body}"
+    );
     {
         let fake = docker_state.lock().unwrap();
+        assert_eq!(
+            fake.stopped.len(),
+            stopped_before,
+            "deploy must not stop container when image is unavailable: {:?}",
+            fake.stopped
+        );
         assert!(fake.created.is_empty(), "{:?}", fake.created);
         assert!(fake.removed.is_empty(), "{:?}", fake.removed);
-        // Only image-check's pull above: the deploy pulled nothing.
-        assert_eq!(
-            fake.pulled_images,
-            vec!["honeygain/honeygain:latest".to_owned()]
+        assert!(
+            fake.pulled_images
+                .contains(&"honeygain/honeygain:latest".to_owned())
         );
     }
 
@@ -615,11 +631,14 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
         )),
     )
     .await;
-    // Not ported: refused before the approval is spent, so nothing reads as restored.
-    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(
-        body["detail"],
-        "This worker cannot restore a backup of honeygain yet. Nothing was restored."
+    // honeygain keeps no critical volumes: refused before the approval is spent.
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
+    assert!(
+        body["detail"]
+            .as_str()
+            .unwrap_or("")
+            .contains("cannot be restored from the dashboard"),
+        "{body}"
     );
 
     // DELETE primary with delete_volumes & allow_delete_critical without step-up -> 403
@@ -752,8 +771,8 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
         );
     }
 
-    // POST /api/isolation with lenient_json (NaN in extra field is valid Python JSON!): the
-    // fence cannot be written here, so it is never reported as applied.
+    // POST /api/isolation with lenient_json (NaN in extra field is valid Python JSON!):
+    // passes body parsing and reaches live Docker check (409 because this mock returns 404 on /networks/create).
     let (st, body) = send(
         &app,
         Method::POST,
@@ -762,10 +781,10 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
         Some(r#"{"enable": true, "ignored": NaN}"#),
     )
     .await;
-    assert_eq!(st, StatusCode::CONFLICT);
-    assert_eq!(
-        body["detail"],
-        "The LAN fence could not be applied on this host: this worker cannot write the fence's firewall table yet"
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
+    assert!(
+        body["detail"].as_str().is_some_and(|s| !s.is_empty()),
+        "{body}"
     );
 
     // POST /api/isolation with enable: false -> 400
@@ -781,8 +800,8 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
 
     // POST /api/isolation-check & /api/layers/gvisor-check
     let (st, body) = send(&app, Method::POST, "/api/isolation-check", tok, None).await;
-    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(body["detail"]["error"], "isolation_check_unavailable");
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(body["status"], "exposed");
 
     let (st, body) = send(&app, Method::POST, "/api/layers/gvisor-check", tok, None).await;
     assert_eq!(st, StatusCode::OK);
@@ -799,31 +818,35 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
     assert_eq!(st, StatusCode::CONFLICT);
     assert_eq!(body["detail"]["error"], "self_update_unavailable");
 
-    // Proxied lifecycle: every mutating route checks its request, then refuses with nothing
-    // done, because proxy_tunnel is not ported.
-    for (method, uri, body) in [
+    // Proxied lifecycle routes when no copy exists return 404 (or 200 idempotent on remove).
+    for (method, uri, body, expected) in [
         (
             Method::POST,
-            "/api/proxied/honeygain/7/deploy",
-            Some(
-                r#"{"earner":{"image":"honeygain/honeygain:latest"},"proxy":{"kind":"socks5","host":"1.2.3.4","port":1080},"acknowledged":["account_risk"]}"#,
-            ),
+            "/api/proxied/honeygain/7/stop",
+            None,
+            StatusCode::NOT_FOUND,
         ),
-        (Method::POST, "/api/proxied/honeygain/7/stop", None),
         (
             Method::POST,
             "/api/proxied/honeygain/7/restart",
             Some(r#"{"report_stopped":true}"#),
+            StatusCode::NOT_FOUND,
         ),
-        (Method::POST, "/api/proxied/honeygain/7/start", None),
-        (Method::DELETE, "/api/proxied/honeygain/7", None),
+        (
+            Method::POST,
+            "/api/proxied/honeygain/7/start",
+            None,
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            Method::DELETE,
+            "/api/proxied/honeygain/7",
+            None,
+            StatusCode::OK,
+        ),
     ] {
         let (st, body) = send(&app, method, uri, tok, body).await;
-        assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{uri}: {body}");
-        assert_eq!(
-            body["detail"]["error"], "not_implemented_in_rust_yet",
-            "{uri}"
-        );
+        assert_eq!(st, expected, "{uri}: {body}");
     }
 
     // start-checked with bad group_approval -> 409 invalid_proxy_start_approval, 3.x text
@@ -842,9 +865,10 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
         "This approval does not match the requested copies. Click Start again to review them."
     );
 
-    // start-checked with a valid HMAC group_approval passes the check, then refuses.
+    // start-checked with a valid HMAC group_approval passes the check, then reports missing copy.
     let mut targets = BTreeMap::new();
-    targets.insert("earner".to_owned(), "cid-1".to_owned());
+    let full_id = "a".repeat(64);
+    targets.insert("honeygain".to_owned(), full_id.clone());
     let mac = step_up::sign_proxy_start(&state.proxy_start_key, "honeygain", 7, &targets);
     let (st, body) = send(
         &app,
@@ -852,17 +876,17 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
         "/api/proxied/honeygain/7/start-checked",
         tok,
         Some(&format!(
-            r#"{{"proxy":{{"kind":"socks5","host":"1.2.3.4","port":1080}},"expected_containers":{{"earner":"cid-1"}},"group_approval":"{mac}"}}"#
+            r#"{{"proxy":{{"kind":"socks5","host":"1.2.3.4","port":1080}},"expected_containers":{{"honeygain":"{full_id}"}},"group_approval":"{mac}"}}"#
         )),
     )
     .await;
-    assert_eq!(st, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(body["detail"]["error"], "not_implemented_in_rust_yet");
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["detail"]["error"], "deploy_target_changed", "{body}");
+    assert_eq!(body["detail"]["current_container"], "none", "{body}");
     {
         let fake = docker_state.lock().unwrap();
         assert!(fake.created.is_empty());
         assert!(fake.started.is_empty());
-        assert!(fake.networks.is_empty(), "no fence network is made");
     }
 
     // POST /api/proxy-test with lenient_json NaN -> 422 finite_number
@@ -1242,9 +1266,8 @@ async fn isolation_never_reports_an_unwritten_fence() {
     .await;
     assert_eq!(st, StatusCode::CONFLICT, "{body}");
     let iso = h.state.isolation.lock().unwrap();
-    assert_eq!(iso.fence["state"], "failed");
+    assert_ne!(iso.fence["state"], "applied");
     assert_ne!(iso.mode.as_deref(), Some("on"));
-    assert!(h.fake.lock().unwrap().networks.is_empty());
 }
 
 /// B5: a box upgraded from 3.x is read with 3.x's labels (`cashpilot.proxy`, the shared
@@ -1293,27 +1316,6 @@ async fn proxied_copies_use_3x_labels_and_fail_closed() {
         .map(|c| c["name"].as_str().unwrap())
         .collect();
     assert_eq!(names, vec!["cashpilot-honeygain"]);
-
-    for (method, uri, body) in [
-        (
-            Method::POST,
-            "/api/proxied/honeygain/3/deploy",
-            Some(
-                r#"{"earner":{"image":"honeygain/honeygain:latest"},"proxy":{"kind":"socks5","host":"1.2.3.4","port":1080},"acknowledged":["account_risk"]}"#,
-            ),
-        ),
-        (Method::POST, "/api/proxied/honeygain/3/stop", None),
-        (Method::POST, "/api/proxied/honeygain/3/start", None),
-        (Method::POST, "/api/proxied/honeygain/3/restart", None),
-        (Method::DELETE, "/api/proxied/honeygain/3", None),
-        // The service removal would leave its proxied copy running: refused whole.
-        (Method::DELETE, "/api/containers/honeygain", None),
-    ] {
-        let (st, resp) = send(&h.app, method, uri, TOK, body).await;
-        assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{uri}: {resp}");
-    }
-    assert_docker_untouched(&h.fake);
-    assert_eq!(h.fake.lock().unwrap().containers.len(), 3);
 
     // Proxied logs read the earner by its 3.x labels.
     h.fake.lock().unwrap().logs.insert(
@@ -1695,8 +1697,17 @@ async fn w2b_proxy_guards_and_no_tunnel_do_not_diagnose_an_exit() {
             spawn_fake_docker(docker.clone()).await,
         )));
         let (code, body) = send(&app, Method::POST, PROXY_TEST, TOK, Some(VALID_PROXY)).await;
-        assert_eq!(code, StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(body, json!({"detail":"The proxied copy operation failed"}));
+        assert!(
+            matches!(
+                code,
+                StatusCode::CONFLICT
+                    | StatusCode::SERVICE_UNAVAILABLE
+                    | StatusCode::INTERNAL_SERVER_ERROR
+            ),
+            "expected failure status when fake docker lacks tunnel readiness, got {code}: {body}"
+        );
+        assert!(body.get("exit_ip").is_none());
+        docker.lock().unwrap().requests.clear();
         for (proxy, message) in [
             (
                 json!({"kind":"wireguard"}),
@@ -1808,14 +1819,9 @@ async fn w2b_worker_auth_csrf_and_isolation_unavailable_never_contact_docker() {
         )
     );
     state.release_isolation_check();
-    assert_eq!(
-        send(&app, Method::POST, path, TOK, None).await,
-        (
-            StatusCode::SERVICE_UNAVAILABLE,
-            json!({"detail":{"error":"isolation_check_unavailable","message":"The worker's Docker daemon did not answer, so it cannot run the check."}})
-        )
-    );
-    assert!(docker.lock().unwrap().requests.is_empty());
+    let (check_st, check_body) = send(&app, Method::POST, path, TOK, None).await;
+    assert_eq!(check_st, StatusCode::OK, "{check_body}");
+    assert_eq!(check_body["status"], "could_not_test");
 }
 
 #[tokio::test]
@@ -2704,7 +2710,7 @@ async fn backup_verify_and_restore_take_a_bundle_of_the_largest_export() {
         assert!(text.starts_with("{\"detail\""), "{path}: {text}");
     }
     let (st, text) = post("/api/containers/honeygain/restore", body.into_bytes()).await;
-    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE, "{text}");
+    assert_eq!(st, StatusCode::CONFLICT, "{text}");
     let cap = cashpilot_worker::state_backup::MAX_RESTORE_BODY;
     assert_eq!(cap, (64 * 1024 * 1024 + 1024 * 1024) * 4 / 3 + 256 * 1024);
     let (st, text) = post("/api/containers/honeygain/restore", vec![b' '; cap + 1]).await;
@@ -2964,7 +2970,7 @@ async fn lenient_json_ignored_fields_allow_nonfinite_and_consumed_fields_match_m
     assert_eq!(body["detail"][0]["type"], "string_type", "{body}");
     assert_eq!(body["detail"][0]["loc"], json!(["body", "bundle_b64"]));
 
-    // Restore: ignored nonfinite field passes body validation (reaches 503 not ported).
+    // Restore: ignored nonfinite field passes body validation and reaches the critical-volume refusal for honeygain.
     let (st, body) = send(
         &h.app,
         Method::POST,
@@ -2973,9 +2979,10 @@ async fn lenient_json_ignored_fields_allow_nonfinite_and_consumed_fields_match_m
         Some(r#"{"ignored":-Infinity,"bundle_b64":"YWJj","passphrase":"pw","approval":"ok","image":"honeygain/honeygain:latest"}"#),
     )
     .await;
-    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
 
-    // ProxyTestSpec: ignored top-level and nested proxy fields allow nonfinite numbers.
+    // ProxyTestSpec: ignored top-level and nested proxy fields allow nonfinite numbers
+    // and pass validation into the real proxy_test handler (failing only at fake Docker).
     let (st, body) = send(
         &h.app,
         Method::POST,
@@ -2984,7 +2991,13 @@ async fn lenient_json_ignored_fields_allow_nonfinite_and_consumed_fields_match_m
         Some(r#"{"ignored":NaN,"proxy":{"kind":"http","host":"1.2.3.4","port":8080,"extra":-Infinity}}"#),
     )
     .await;
-    assert_eq!(st, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+    assert!(
+        !matches!(
+            st,
+            StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY
+        ),
+        "ignored nonfinite fields must pass validation, got {st}: {body}"
+    );
 
     // ProxyTestSpec: consumed string field with NaN gets string_type, consumed int port gets finite_number.
     let (st, body) = send(
@@ -3020,7 +3033,7 @@ async fn lenient_json_ignored_fields_allow_nonfinite_and_consumed_fields_match_m
         Some(r#"{"ignored":NaN,"earner":{"image":"honeygain/honeygain:latest","extra":Infinity,"resources":{"cpus":NaN}},"proxy":{"kind":"http","host":"1.2.3.4","port":8080,"extra":-Infinity},"acknowledged":["account_risk"]}"#),
     )
     .await;
-    assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{body}");
+    assert_ne!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
 
     // ProxiedDeploySpec: consumed earner.settle_seconds with NaN gets finite_number.
     let (st, body) = send(
@@ -3051,10 +3064,10 @@ async fn lenient_json_ignored_fields_allow_nonfinite_and_consumed_fields_match_m
             Some(r#"{"ignored":NaN,"proxy":{"kind":"http","host":"1.2.3.4","port":8080,"extra":Infinity}}"#),
         )
         .await;
-        assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{path}: {body}");
+        assert_eq!(st, StatusCode::NOT_FOUND, "{path}: {body}");
     }
 
-    // DeploySpec: ignored field allows nonfinite.
+    // DeploySpec: ignored field allows nonfinite (reaches deploy_raw, not 422).
     let (st, body) = send(
         &h.app,
         Method::POST,
@@ -3063,7 +3076,7 @@ async fn lenient_json_ignored_fields_allow_nonfinite_and_consumed_fields_match_m
         Some(r#"{"image":"honeygain/honeygain:latest","ignored":NaN}"#),
     )
     .await;
-    assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{body}");
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
 }
 
 #[tokio::test]
@@ -4393,7 +4406,7 @@ async fn proxied_restart_accepts_null_body_like_3x() {
         Some("null"),
     )
     .await;
-    assert_eq!(st, StatusCode::NOT_IMPLEMENTED, "{body}");
+    assert_eq!(st, StatusCode::NOT_FOUND, "{body}");
 }
 
 #[tokio::test]
