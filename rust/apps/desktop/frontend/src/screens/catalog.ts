@@ -1,6 +1,6 @@
 // The Catalog page: every service there is to add, the filter and search, and the
 // custom services the user defined.
-import { DeleteCustomService, ListCustomServices, SaveCustomService } from "../bridge/app";
+import { DeleteCustomService, ListCustomServices, SaveCustomService, lacks } from "../bridge/app";
 import { ask } from "../app/ask";
 import { loadAppState, openWizard, render } from "../app/hooks";
 import { capitalize, closeForm, drawPage, pageFoot, pageHead, send, topbar } from "../app/shell";
@@ -11,6 +11,7 @@ import { wireCatalogRows } from "../render/catalog_open";
 import { customDefinitionFrom, customEnvRow, renderCustomServicesSection } from "../render/custom";
 import { escapeHtml } from "../render/format";
 import { ht, t } from "../render/i18n";
+import { notReady, notReadyLine } from "../render/not_ready";
 import type { AppState, CustomEnv, CustomServiceView } from "../wails";
 
 let catalogFilter = "all";
@@ -47,8 +48,8 @@ export function renderCatalog(current: AppState) {
         ${topbar("catalog", current)}
         <main class="page-content">
           ${pageHead(t("main.catalog.title"))}
-          ${renderCustomServicesSection(customViews, current.deployments || [], customEditing, customLoadError)}
-          <div class="filter-bar">
+          ${renderCustomServicesSection(customViews, current.deployments || [], customEditing, customLoadError, lacks(ListCustomServices))}
+          ${notReady(current, "services") ? notReadyLine() : `<div class="filter-bar">
             <div class="filter-tabs">
               ${categories.map((category) => `<button class="filter-tab ${catalogFilter === category ? "active" : ""}" data-filter="${category}">${escapeHtml(category === "all" ? t("main.catalog.all") : kindLabel(category) || capitalize(category))}</button>`).join("")}
             </div>
@@ -59,13 +60,13 @@ export function renderCatalog(current: AppState) {
               ${renderCatalogTable(services, current.deployments || [], current.outdatedServices, current)}
             </div>
             <p class="referral-note">${ht("main.catalog.referralNote")}</p>
-          </section>
+          </section>`}
         </main>
         ${pageFoot()}
       </div>
     </div>
   `, wireCatalog);
-  if (opened || customViews === null) loadCustomViews();
+  if (!lacks(ListCustomServices) && (opened || customViews === null)) loadCustomViews();
 }
 
 function wireCatalog(page: ParentNode) {

@@ -1,7 +1,8 @@
 // The page chrome every screen draws: the top bar, the page head and foot, and the
 // wiring they all share (navigation, the currency picker, the release note).
-import { DismissReleaseNotice, NotReady, SaveSettings } from "../bridge/app";
+import { DismissReleaseNotice, NO_ANSWER_MS, NotReady, SaveSettings } from "../bridge/app";
 import { focusHeading } from "../render/focus";
+import { notReady } from "../render/not_ready";
 import { escapeHtml } from "../render/format";
 import { ht, t } from "../render/i18n";
 import { notificationMessage } from "../render/reminders";
@@ -97,13 +98,13 @@ export function topbar(active: View, current: AppState) {
       ${renderTopnav(active)}
       <div class="topbar-right">
         ${renderAddServiceButton(active)}
-        <button class="topbar-runtime ${runtimeUsable(current.runtime) ? "" : "text-warn"} ${active === "runtime" ? "active" : ""}" data-view="runtime" title="${escapeHtml(current.runtime.message || "")}">${topbarRuntimeLabel(current.runtime)}</button>
+        <button class="topbar-runtime ${runtimeUsable(current.runtime) ? "" : "text-warn"} ${active === "runtime" ? "active" : ""}" data-view="runtime" title="${escapeHtml(dockerTitle(current.runtime))}">${topbarRuntimeLabel(current.runtime)}</button>
         <span class="topbar-earnings" title="${ht("main.topbar.totalTitle")}">${escapeHtml(totalText(current.summary, disp))}</span>
         <select class="currency-select" id="currency-select" title="${ht("main.topbar.currencyTitle")}">
           ${(current.currencies || ["USD", "EUR"]).map((currency) => `<option value="${currency}" ${currency === current.config.displayCurrency ? "selected" : ""}>${currency}</option>`).join("")}
         </select>
         <details class="notification-menu">
-          ${renderAlerts(current.notifications)}
+          ${renderAlerts(current.notifications, notReady(current, "notifications"))}
         </details>
       </div>
     </header>
@@ -167,14 +168,20 @@ export function runtimeUsable(runtime: RuntimeStatus) {
   return runtime.available || (runtime.nativeAvailable && runtimeState(runtime).kind !== "unknown");
 }
 
+/** What Rust says about Docker, or that this version cannot look at it. */
+function dockerTitle(runtime: RuntimeStatus) {
+  return runtimeState(runtime).kind === "not-available" ? t("notReady.docker") : runtime.message || "";
+}
+
 export function topbarRuntimeLabel(runtime: RuntimeStatus) {
   const label = runtime.available ? ht("main.topbar.runtimeReady")
-    : runtimeState(runtime).kind === "unknown" ? ht("main.topbar.runtimeUnknown")
+    : ["unknown", "not-available"].includes(runtimeState(runtime).kind) ? ht("main.topbar.runtimeUnknown")
     : runtime.nativeAvailable ? ht("main.topbar.nativeMode") : ht("main.topbar.runtimeOffline");
   return `<span class="runtime-dot ${runtimeUsable(runtime) ? "ok" : "warn"}"></span>${label}`;
 }
 
-export function renderAlerts(notifications: NotificationItem[] | null) {
+/** partly: some kinds of alerts have no source yet, so an empty list is no "none". */
+export function renderAlerts(notifications: NotificationItem[] | null, partly = false) {
   return `
     <summary aria-label="${ht("main.alerts.title")}">${ht("main.alerts.title")}${notifications?.length ? ` <span class="notify-badge">${notifications.length}</span>` : ""}</summary>
     <div class="notification-popover">
@@ -184,7 +191,7 @@ export function renderAlerts(notifications: NotificationItem[] | null) {
           <span>${escapeHtml(item.title)}</span>
           <small>${escapeHtml(notificationMessage(item))}</small>
         </div>
-      `).join("") : `<p class="muted">${ht("main.alerts.none")}</p>`}
+      `).join("") : `<p class="muted"${partly ? " data-not-ready" : ""}>${partly ? ht("notReady.short") : ht("main.alerts.none")}</p>`}
     </div>
   `;
 }
@@ -193,11 +200,11 @@ export function updateRuntimeChrome(current: AppState) {
   const button = document.querySelector<HTMLButtonElement>(".topbar-runtime");
   if (button) {
     button.classList.toggle("text-warn", !runtimeUsable(current.runtime));
-    button.title = current.runtime.message;
+    button.title = dockerTitle(current.runtime);
     button.innerHTML = topbarRuntimeLabel(current.runtime);
   }
   const alerts = document.querySelector(".notification-menu");
-  if (alerts) alerts.innerHTML = renderAlerts(current.notifications);
+  if (alerts) alerts.innerHTML = renderAlerts(current.notifications, notReady(current, "notifications"));
   updateReleaseNotice(current);
 }
 
@@ -486,7 +493,11 @@ export function drawPage(html: string, wire: (scope: ParentNode) => void = () =>
  * always on its page is emptied instead, or drawn again in the same step.
  */
 export function closeForm(at: string) {
-  document.querySelectorAll(at).forEach((form) => form.remove());
+  document.querySelectorAll(at).forEach((form) => {
+    form.remove();
+    // Nor is it kept in memory, with what was typed in it.
+    held.delete(form);
+  });
 }
 
 /** What a form holds is stored now, so that is what it was drawn with. Its secrets go. */
@@ -499,29 +510,6 @@ export function formSaved(at: string) {
     else if (field.type !== "file") field.defaultValue = field.value;
     delete field.dataset.clear;
   }
-}
-
-// A write that has no answer after this long says so. Rust waits up to 30 s for a busy
-// database and then answers with an error: that answer comes first.
-const NO_ANSWER_MS = 45_000;
-
-/** No answer in time to a read that a locked area waits for. */
-export class NoAnswer extends Error {
-  toString() {
-    return this.message;
-  }
-}
-
-/**
- * The answer of `read`, or NoAnswer after the same time. A question that needs a read first
- * keeps its area locked meanwhile, so the read has to end. An answer after that is dropped.
- */
-export async function inTime<T>(name: string, read: Promise<T>): Promise<T> {
-  let timer = 0;
-  const end = new Promise<never>((_, reject) => {
-    timer = window.setTimeout(() => reject(new NoAnswer(`${name}: ${t("runtime_state.attention.tag.unknown")}. ${t("runtimepage.checkAgain")}.`)), NO_ANSWER_MS);
-  });
-  return Promise.race([read, end]).finally(() => clearTimeout(timer));
 }
 
 interface Lock {
@@ -566,8 +554,14 @@ export interface Sending<R = unknown> {
   readAgain?: () => Promise<R>;
   /** After Check again, while the form still holds what was sent: ends it when that is stored. */
   stored?: (read: R) => unknown;
-  /** What the note says meanwhile. */
+  /** What the note says meanwhile. sayMeanwhile changes it. */
   say?: string;
+}
+
+/** Another text for the note of an area that is being sent with `say`; none takes it away. */
+export function sayMeanwhile(area: string, text = "") {
+  const note = locks.get(area)?.note;
+  if (note) note.textContent = text;
 }
 
 /**

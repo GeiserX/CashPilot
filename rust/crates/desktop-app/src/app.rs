@@ -6,7 +6,7 @@
 //! (`get_credentials` / `save_credentials` / `save_credentials_keeping` / `decrypt_column`).
 
 use crate::credentials::{self, CredentialError};
-use crate::events::{AppEvent, ERR_STILL_STARTING, EventSink};
+use crate::events::{AppEvent, ERR_SETTINGS_LOCKED, ERR_STILL_STARTING, EventSink};
 use crate::i18n;
 use crate::language::{
     LanguageState, build_language_state, resolve_active_locale, tray_labels_for,
@@ -27,9 +27,11 @@ use crate::state::{
     RemindersView, RouteState,
 };
 use crate::traits::{
-    CatalogProvider, ContainerRuntime, DirectStart, Firewall, FirewallRuleGuard, JoinRequest,
-    Keychain, KeychainBackendAdapter, LanFence, PairingEnroller, RouteError, SchedulerProvider,
-    ServiceRegistrar, UpstreamProvider,
+    CatalogProvider, ContainerRuntime, DirectStart, EmptyCatalogProvider, Firewall,
+    FirewallRuleGuard, JoinRequest, Keychain, KeychainBackendAdapter, LanFence,
+    NoopSchedulerProvider, NoopUpstreamProvider, OsKeychainEngine, PairingEnroller, RouteError,
+    SchedulerProvider, ServiceRegistrar, UnavailableContainerRuntime, UnavailableFirewall,
+    UnavailableLanFence, UnavailablePairingEnroller, UnavailableServiceRegistrar, UpstreamProvider,
 };
 use crate::window_fit::{DomReadyPlan, fit_window};
 use base64::Engine;
@@ -109,6 +111,24 @@ pub struct Engines {
     pub catalog: Arc<dyn CatalogProvider>,
     pub scheduler: Arc<dyn SchedulerProvider>,
     pub upstream: Arc<dyn UpstreamProvider>,
+}
+
+impl Engines {
+    /// The engines of the shipped window. A stand-in here needs its entry in
+    /// [`crate::not_ready::NOT_READY`]; a test compares the two.
+    pub fn product() -> Self {
+        Self {
+            runtime: Arc::new(UnavailableContainerRuntime),
+            lan_fence: Arc::new(UnavailableLanFence),
+            keychain: Arc::new(OsKeychainEngine),
+            registrar: Arc::new(UnavailableServiceRegistrar),
+            firewall: Arc::new(UnavailableFirewall),
+            pairing: Arc::new(UnavailablePairingEnroller),
+            catalog: Arc::new(EmptyCatalogProvider),
+            scheduler: Arc::new(NoopSchedulerProvider),
+            upstream: Arc::new(NoopUpstreamProvider),
+        }
+    }
 }
 
 /// Catalog device-link metadata needed by E14 unlinked and gave-up notifications.
@@ -1742,7 +1762,8 @@ impl DesktopApp {
     }
 
     /// [`Self::reload_config`] for async callers: the config-lock wait runs on a
-    /// blocking task and ends when the app stops.
+    /// blocking task and ends when the app stops, or after [`SETTINGS_WAIT`] with
+    /// [`ERR_SETTINGS_LOCKED`]. Then nothing was read, and no caller may go on as if it was.
     pub async fn reload_config_off_worker(&self) -> Result<(), String> {
         let app_dir = {
             let guard = self.lock_state()?;
@@ -1753,7 +1774,19 @@ impl DesktopApp {
         let lock_file = tokio::task::spawn_blocking(move || {
             let file = cashpilot_desktop_runtime::crypto::open_regular_lock_file(&lock_path, true)
                 .map_err(|e| format!("failed to open config.json.lock: {e}"))?;
-            lock_file_cancellable(&file, CONFIG_LOCK_FILE, Some(&cancel))?;
+            let until = std::time::Instant::now() + SETTINGS_WAIT;
+            while let Err(error) = file.try_lock() {
+                match error {
+                    std::fs::TryLockError::Error(e) => {
+                        return Err(format!("failed to lock {CONFIG_LOCK_FILE}: {e}"));
+                    }
+                    _ if cancel.is_cancelled() => return Err("app has stopped".to_owned()),
+                    _ if std::time::Instant::now() >= until => {
+                        return Err(ERR_SETTINGS_LOCKED.to_owned());
+                    }
+                    _ => std::thread::sleep(std::time::Duration::from_millis(20)),
+                }
+            }
             Ok::<_, String>(file)
         })
         .await
@@ -1840,8 +1873,12 @@ impl DesktopApp {
     /// E01: Assemble the full `AppState` snapshot asynchronously matching Go `GetAppState`.
     pub async fn get_app_state(&self) -> Result<AppState, String> {
         self.ready()?;
-        // Go `GetAppState` reads the saved config again (`remindersServer`).
-        let _ = self.reload_config_off_worker().await;
+        // Go `GetAppState` reads the saved config again (`remindersServer`). Other errors
+        // keep the config it holds.
+        match self.reload_config_off_worker().await {
+            Err(error) if error == ERR_SETTINGS_LOCKED => return Err(error),
+            _ => {}
+        }
         let runtime_status = self.engines.runtime.status(self.cancellation_token()).await;
         let isolation = Some(
             self.engines
@@ -1987,6 +2024,7 @@ impl DesktopApp {
             stalls_server: String::new(),
             worker_targets: Vec::new(),
             release_notice: None,
+            not_ready: crate::not_ready::not_ready(&self.engines),
         })
     }
 
@@ -2236,6 +2274,11 @@ fn require_ready_mut(lifecycle: &mut Lifecycle) -> Result<&mut RunningCore, Stri
         Lifecycle::Stopped => Err("app has stopped".to_owned()),
     }
 }
+
+/// How long a read of the state waits for another process that has locked the settings. The
+/// window gives a read up after 45 s (`NO_ANSWER_MS` in `bridge/app.ts`), and
+/// `EarningsApp::get_app_state` can wait twice.
+const SETTINGS_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 
 fn lock_file_cancellable(
     file: &std::fs::File,

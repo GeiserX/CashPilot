@@ -17,6 +17,7 @@ import type { CustomDefinition, CustomEnv, CustomEnvView, CustomServiceView, Dep
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { renderDeployPanel, type DeployFeedback } from "./deploy_consent.js";
 import { ht, t } from "./i18n.js";
+import { lacksLine } from "./not_ready.js";
 import { instancesSection } from "./instances.js";
 
 // CustomAsService gives a custom data path exactly one named volume. A successful
@@ -133,6 +134,7 @@ export function renderCustomServicesSection(
   deployments: Deployment[],
   editing: CustomServiceView | "new" | null,
   loadError = "",
+  why = "",
 ): string {
   const deployed = new Set(deployments.map((dep) => dep.slug));
   const list = views || [];
@@ -159,9 +161,10 @@ export function renderCustomServicesSection(
     <section class="catalog-block custom-services">
       <div class="split">
         <h3>${ht("custom.yourServices")}</h3>
-        ${editing ? "" : `<button class="btn btn-ghost btn-sm" data-custom-new>${ht("custom.addButton")}</button>`}
+        ${editing || why ? "" : `<button class="btn btn-ghost btn-sm" data-custom-new>${ht("custom.addButton")}</button>`}
       </div>
       <p class="muted compact-copy">${ht("custom.runIntro")} ${ht("custom.untrusted")}</p>
+      ${why ? lacksLine(why) : ""}
       ${loadError ? `<p class="tip">${escapeHtml(loadError)}</p>` : ""}
       ${editor}
       ${rows ? `<div class="table-scroll"><table class="catalog-table"><tbody>${rows}</tbody></table></div>` : ""}

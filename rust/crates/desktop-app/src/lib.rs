@@ -14,6 +14,7 @@ pub mod i18n;
 pub mod language;
 pub mod links;
 pub mod logs;
+pub mod not_ready;
 pub mod notifications;
 pub mod secret_copy;
 pub mod securevm;
@@ -40,7 +41,8 @@ pub use credentials::{
 #[cfg(any(test, feature = "fakes"))]
 pub use events::RecordingEventSink;
 pub use events::{
-    AppEvent, ERR_STILL_STARTING, EVENT_APP_ERROR, EVENT_APP_NOTICE, EventSink, NoopEventSink,
+    AppEvent, ERR_SETTINGS_LOCKED, ERR_STILL_STARTING, EVENT_APP_ERROR, EVENT_APP_NOTICE,
+    EventSink, NoopEventSink,
 };
 pub use language::{LanguageOption, LanguageState, shipped_languages, tray_labels_for};
 pub use links::{check_link, server_link, shown_address};
@@ -48,6 +50,7 @@ pub use logs::{
     DEFAULT_LOG_CAP_BYTES, LOGS_SUBDIR, RotatingLogWriter, ensure_logs_dir, logs_dir,
     read_log_tail, rotated_path,
 };
+pub use not_ready::{Engine, NOT_READY, NotReady, not_ready};
 pub use notifications::{
     Notification, NotificationInputs, build_notifications, deadline_notifications,
     runtime_notification,
@@ -76,10 +79,10 @@ pub use traits::{
     KeychainBackendAdapter, KeychainError, LanFence, MarkStopped, MountSpec, NOT_ON_NETWORK,
     NoopSchedulerProvider, NoopUpstreamProvider, OsKeychainEngine, PairingEnroller, PairingError,
     PortMapping, RegistrarError, RemovalPlan, RemoveOptions, RouteError, RuntimeStatus,
-    SchedulerProvider, ServiceDefinition, ServiceRegistrar, ServiceScope, ServiceStatus,
-    ServiceTrigger, SlugLocker, SlugReleaseGuard, StartGate, StopNote, UnavailableContainerRuntime,
-    UnavailableFirewall, UnavailableLanFence, UnavailablePairingEnroller,
-    UnavailableServiceRegistrar, UpstreamProvider, stopped_by_user,
+    STAND_IN_REASON, SchedulerProvider, ServiceDefinition, ServiceRegistrar, ServiceScope,
+    ServiceStatus, ServiceTrigger, SlugLocker, SlugReleaseGuard, StartGate, StopNote,
+    UnavailableContainerRuntime, UnavailableFirewall, UnavailableLanFence,
+    UnavailablePairingEnroller, UnavailableServiceRegistrar, UpstreamProvider, stopped_by_user,
 };
 #[cfg(any(test, feature = "fakes"))]
 pub use traits::{

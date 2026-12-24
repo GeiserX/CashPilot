@@ -365,18 +365,19 @@ fn call(command: &str, desk: &Desk, seen: &mut Seen) {
         }
         "complete_onboarding" => seen.add(at, app.complete_onboarding()),
         "get_notifications" => seen.add(at, block_on(app.notifications())),
-        "install_background_helper" => {
-            seen.add(
-                at,
-                helper::install_background_helper(&FailingHelper, "exe", Some(&desk.dir)),
-            );
-        }
         "remove_background_helper" => {
             seen.add(at, helper::remove_background_helper(&FailingHelper))
         }
-        "background_helper_status" => {
-            seen.add(at, helper::background_helper_status(&FailingHelper))
-        }
+        "background_helper_status" => seen.add(
+            at,
+            helper::background_helper_status(
+                &FailingHelper,
+                &desk.dir,
+                "4.0.0",
+                &|_| None,
+                Some(&|| None),
+            ),
+        ),
         "dismiss_release_notice" => seen.add(at, release::dismiss_release_notice(&desk.dir, "v9")),
         "check_runtime" => seen.add(at, setup.check_runtime_binding()),
         "host_check" => seen.add(at, setup.host_check()),
@@ -497,18 +498,24 @@ fn every_command_without_a_secret(master: &str) {
             .collect::<Vec<_>>(),
         [("honeygain", true)]
     );
-    // Each secret row of Settings is known here.
-    let secret = settings.environment.iter().filter(|row| row.secret);
+    // Each secret row of Settings is known here. The window gets no value for it, also no
+    // mask, in the answer of the read and of a save.
+    let saved = block_on(app.save_settings(&values(&[("hostnamePrefix", "attic")]))).unwrap();
+    let secret = |settings: &SettingsState| -> Vec<(String, String, Option<bool>)> {
+        let rows = settings.environment.iter().filter(|row| row.secret);
+        rows.map(|row| (row.key.clone(), row.value.clone(), row.saved))
+            .collect()
+    };
+    let hidden = [
+        "fleetApiKey",
+        "upstreamKey",
+        "earnfmSupabaseAnonKey",
+        "repocketFirebaseKey",
+    ]
+    .map(|key| (key.to_owned(), String::new(), Some(true)));
     assert_eq!(
-        secret
-            .map(|row| (row.key.as_str(), row.saved))
-            .collect::<Vec<_>>(),
-        [
-            ("fleetApiKey", Some(true)),
-            ("upstreamKey", Some(true)),
-            ("earnfmSupabaseAnonKey", Some(true)),
-            ("repocketFirebaseKey", Some(true)),
-        ]
+        [secret(&settings), secret(&saved)],
+        [hidden.to_vec(), hidden.to_vec()]
     );
 
     let clip = Arc::new(Clip::default());

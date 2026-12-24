@@ -125,7 +125,6 @@ fn local_permission_exposes_only_the_desktop_commands() {
             "get_runtime_guides",
             "get_settings_state",
             "host_check",
-            "install_background_helper",
             "managed_runtime_plan",
             "open_link",
             "open_my_server",
@@ -149,7 +148,7 @@ fn local_permission_exposes_only_the_desktop_commands() {
 }
 
 #[test]
-fn generate_handler_commands_are_subset_of_local_permission() {
+fn registered_and_permitted_commands_are_the_same_list() {
     let permission = include_str!("../permissions/local.toml");
     let allow = permission
         .lines()
@@ -179,11 +178,23 @@ fn generate_handler_commands_are_subset_of_local_permission() {
         !registered.is_empty(),
         "expected at least one registered Tauri command"
     );
-    for cmd in &registered {
-        assert!(
-            allowed.contains(cmd),
-            "command `{cmd}` is registered in generate_handler! but missing from permissions/local.toml commands.allow"
-        );
+    let registered: std::collections::BTreeSet<String> = registered.into_iter().collect();
+    assert_eq!(registered, allowed, "gui.rs and permissions/local.toml");
+}
+
+/// As long as this version's helper does no work, only the takeover of an earlier version
+/// sets one up. No command of the window does.
+#[test]
+fn only_the_takeover_sets_up_a_helper() {
+    assert!(include_str!("../src/gui.rs").contains("match takeover::run(&ctx) {"));
+    for source in [
+        include_str!("../src/gui.rs"),
+        include_str!("../src/shell.rs"),
+    ] {
+        let code = source.lines().filter(|l| !l.trim_start().starts_with("//"));
+        for line in code {
+            assert!(!line.contains("install_background_helper"), "{line}");
+        }
     }
 }
 

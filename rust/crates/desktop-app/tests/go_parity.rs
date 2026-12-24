@@ -760,6 +760,29 @@ async fn l12_complete_onboarding_persists_first_run_complete_and_survives_restar
     assert_eq!(state2.config.mode, "lead");
 }
 
+/// The window shows its line about the first run only in a folder that never finished it. A
+/// folder of an earlier version gets here only after the takeover, with an identity.
+#[tokio::test]
+async fn a_folder_that_finished_its_setup_keeps_it() {
+    for (config, finished) in [
+        (None, false),
+        (Some(r#"{"firstRunComplete":true,"mode":"lead"}"#), true),
+        (
+            Some(r#"{"firstRunComplete":true,"mode":"standalone"}"#),
+            true,
+        ),
+    ] {
+        let dir = TempDir::new().unwrap();
+        if let Some(config) = config {
+            std::fs::write(dir.path().join("config.json"), config).unwrap();
+        }
+        let app = DesktopApp::new(make_engines().engines, Arc::new(RecordingEventSink::new()));
+        app.startup(start_current(dir.path())).unwrap();
+        let state = app.get_app_state().await.unwrap();
+        assert_eq!(state.config.first_run_complete, finished, "{config:?}");
+    }
+}
+
 #[tokio::test]
 async fn e01_get_app_state_go_image_outdated_json_shapes_and_unavailable_engines() {
     // Verify Go catalog.ImageOutdated rules directly:
