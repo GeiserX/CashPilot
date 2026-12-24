@@ -64,8 +64,9 @@ const YET = "Not available yet";
 const DOCKER = "This version cannot check yet whether Docker is ready on this computer.";
 const money = { total: 42, totalKnown: true, today: 1.25, month: 9.5, paidOut: 0, earnedAllTime: 42 };
 
-await checkPages("stand-in DOM, the shipped window", { "every part of the table": NAMES }, async (_, notReady) => {
-  const page = await openPage(scenario, { notReady, docker: false });
+const stored = (status) => ({ deployments: [{ slug: "honeygain", containerId: "c", name: "cashpilot-honeygain", image: "example/honeygain:1", status, runtime: "docker", cpuPercent: 3.5, memoryMb: 77, instances: 1 }] });
+await checkPages("stand-in DOM, the shipped window", { "stored as running": "running", "stored as stopped": "exited" }, async (_, status) => {
+  const page = await openPage(scenario, { notReady: NAMES, docker: false, change: stored(status) });
   assert.equal(page.error, undefined);
   assert.deepEqual(page.cards, ["—", "—", "—", "—"]);
   assert.deepEqual(page.notes, [YET, YET, YET, YET]);
