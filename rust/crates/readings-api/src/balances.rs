@@ -59,7 +59,8 @@ pub fn movement_with_history(
         for row in hist {
             let date = row["date"].as_str()?;
             let currency = row["currency"].as_str().unwrap_or("USD");
-            let ok = currency.eq_ignore_ascii_case("USD")
+            let ok = currency.is_empty()
+                || currency.eq_ignore_ascii_case("USD")
                 || row["fx_rate_usd"].as_f64().is_some_and(|r| r != 0.0);
             first.entry((date, currency)).or_insert(ok);
         }
@@ -273,4 +274,23 @@ pub fn per_node(service: &Value, observation: &Value) -> Value {
             .collect::<Option<Vec<_>>>()
             .unwrap_or_default(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn an_empty_currency_in_the_history_counts_as_usd() {
+        let today = NaiveDate::from_ymd_opt(2026, 10, 10).unwrap();
+        let readings = [
+            json!({"platform": "honeygain", "source": "server", "date": "2026-10-09", "balance": 10.0, "currency": ""}),
+            json!({"platform": "honeygain", "source": "server", "date": "2026-10-10", "balance": 15.0, "currency": ""}),
+        ];
+        assert_eq!(
+            movement_with_history(&readings, Some(&readings), "honeygain", today),
+            Some(true)
+        );
+    }
 }

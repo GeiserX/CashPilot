@@ -86,9 +86,10 @@ impl From<rusqlite::Error> for RetainError {
 // Each platform with rows in `earnings`, whether any row was written on or
 // after the UTC cutoff (`created_at >= ?1`), and whether any row was written
 // before it (`created_at < ?1`). A platform stays whole while any of its rows
-// was written inside the retention window, regardless of reading `date`.
+// was written inside the retention window, regardless of reading `date`. A row
+// with no write time cannot be shown to be old, so it keeps its platform too.
 const PLATFORMS: &str = "SELECT platform,
-       max(CASE WHEN created_at >= ?1 THEN 1 ELSE 0 END),
+       max(CASE WHEN created_at >= ?1 OR created_at IS NULL THEN 1 ELSE 0 END),
        max(CASE WHEN created_at < ?1 THEN 1 ELSE 0 END)
     FROM main.earnings
     GROUP BY platform ORDER BY platform";
