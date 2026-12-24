@@ -947,7 +947,7 @@ pub fn check_not_containing_protected_vm_dir(
     Ok(())
 }
 
-fn path_is_same_or_ancestor(ancestor: &Path, descendant: &Path) -> bool {
+pub(crate) fn path_is_same_or_ancestor(ancestor: &Path, descendant: &Path) -> bool {
     let norm = |p: &Path| -> String {
         let raw = p.to_string_lossy();
         let is_win = raw.contains('\\')

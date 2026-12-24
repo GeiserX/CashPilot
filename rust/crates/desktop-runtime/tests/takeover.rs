@@ -1922,13 +1922,28 @@ fn c1a_f2_live_process_probe_matches_child_and_stops_via_go_state_json() {
     let hooks = LiveUninstallHooks;
     assert!(hooks.process_alive(pid), "spawned child must be alive");
 
-    let probed = hooks.process_identity(pid);
+    // On Linux a start can return a moment before the child shows its own program.
+    let ProcessProbe::Alive(this) = hooks.process_identity(std::process::id() as i32) else {
+        panic!("this program must be readable");
+    };
+    let shown_by = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let probed = loop {
+        match hooks.process_identity(pid) {
+            ProcessProbe::Alive(id)
+                if id.exe_path == this.exe_path && std::time::Instant::now() < shown_by =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            probed => break probed,
+        }
+    };
     let ProcessProbe::Alive(id) = probed else {
         let _ = child.kill();
         let _ = child.wait();
         panic!("live OS probe must return ProcessProbe::Alive for spawned child, got {probed:?}");
     };
     assert!(!id.exe_path.is_empty());
+    assert_ne!(id.exe_path, this.exe_path, "still this program");
     let after_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
