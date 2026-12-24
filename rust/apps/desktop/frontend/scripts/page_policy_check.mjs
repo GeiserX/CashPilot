@@ -6,6 +6,7 @@
 //   node scripts/page_policy_check.mjs
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
+import { parseSync } from "vite";
 
 const RULES = {
   "a style in the markup": /[\s"'`]style\s*=\s*["'`$]/,
@@ -41,17 +42,95 @@ const DROPPED = {
 };
 const adapter = readFileSync(new URL("src/bridge/app.ts", root), "utf8");
 const calls = [...adapter.matchAll(/^export const (\w+) = command</gm)].map(([, name]) => name);
+/** Calls visit for every part of the parsed code under `node`. */
+function walk(node, visit) {
+  if (Array.isArray(node)) return node.forEach((part) => walk(part, visit));
+  if (!node || typeof node.type !== "string" || visit(node) === false) return;
+  for (const [key, part] of Object.entries(node)) if (part && typeof part === "object" && key !== "parent") walk(part, visit);
+}
+const FUNCTIONS = ["ArrowFunctionExpression", "FunctionExpression", "FunctionDeclaration"];
+/** The names a parameter gives: `error`, `{ message }`, `[first]`, `error = x`. */
+function given(param) {
+  const names = [];
+  walk(param, (node) => {
+    if (node.type === "TSTypeAnnotation") return false;
+    if (node.type === "Property") { walk(node.value, (part) => { if (part.type === "Identifier") names.push(part.name); }); return false; }
+    if (node.type === "Identifier") names.push(node.name);
+  });
+  return names;
+}
+/** Whether the code that gets the error in `param` leaves it unused. */
+function unused(param, code) {
+  const names = param ? given(param) : [];
+  let used = false;
+  const look = (node) => {
+    // The name of a property is not the error, and neither is the same name of an inner function.
+    if (node.type === "MemberExpression" && !node.computed) { walk(node.object, look); return false; }
+    if (node.type === "Property" && !node.computed) { walk(node.value, look); return false; }
+    if (node.type.startsWith("TS") && node.type.endsWith("Annotation")) return false;
+    if (FUNCTIONS.includes(node.type) && node.params.some((inner) => given(inner).some((name) => names.includes(name)))) return false;
+    if (node.type === "Identifier" && names.includes(node.name)) used = true;
+  };
+  walk(code, look);
+  return !used;
+}
+/** The commands of the adapter that are called somewhere in `code`. */
+function called(code) {
+  const found = [];
+  // A command given to another function, as in reads.ask(GetLogs), is called there.
+  walk(code, (node) => {
+    if (node.type !== "CallExpression") return;
+    for (const part of [node.callee, ...node.arguments]) if (part.type === "Identifier" && calls.includes(part.name)) found.push(part.name);
+  });
+  return found;
+}
+// Only the shape of the handler counts: `() => x`, `(_) => x` and `catch (err) { }` all
+// drop the error when nothing in them uses it. A comment or a text that names it is no use.
 const dropped = (name, text) => {
-  const quiet = [...text.matchAll(/\b(\w+)\([^()\n]*\)\.catch\(\(\) =>/g)].map(([, call]) => call);
-  for (const [end] of text.matchAll(/\} catch \{/g).map((m) => [m.index])) {
-    const body = text.slice(text.lastIndexOf("try {", end), end);
-    quiet.push(...[...body.matchAll(/\b(\w+)\(/g)].map(([, call]) => call));
-  }
-  return quiet.filter((call) => calls.includes(call)).map((call) => `${name} ${call}`);
+  const { program, errors } = parseSync(`${name}.ts`, text);
+  assert.deepEqual(errors.map((error) => error.message), [], `${name} can be read`);
+  const quiet = [];
+  walk(program, (node) => {
+    if (node.type === "TryStatement" && node.handler && unused(node.handler.param, node.handler.body)) quiet.push(...called(node.block));
+    if (node.type !== "CallExpression" || node.callee.type !== "MemberExpression") return;
+    const { object, property, computed } = node.callee;
+    const method = computed ? property.value : property.name;
+    // Reads.read(ask, use, fail) of app/store.ts takes the call and its handler together.
+    const handler = { catch: node.arguments[0], then: node.arguments[1], read: node.arguments[2] }[method];
+    if (!handler) return;
+    const commands = called(method === "read" ? { type: "CallExpression", callee: object, arguments: [node.arguments[0]] } : object);
+    if (commands.length === 0) return;
+    if (FUNCTIONS.includes(handler.type)) {
+      if (unused(handler.params[0], handler.body)) quiet.push(...commands);
+      return;
+    }
+    // A function by its name, or what a call such as orWithout() returns, gets the error.
+    assert.ok(["Identifier", "MemberExpression", "CallExpression"].includes(handler.type), `${name}: write this handler as a function: ${text.slice(handler.start, handler.end).slice(0, 60)}`);
+  });
+  return quiet.map((call) => `${name} ${call}`);
 };
-assert.deepEqual(dropped("x", "await GetLogs(slug, 1).catch(() => null); try { a = await GetUsage(1); } catch { }"), ["x GetLogs", "x GetUsage"]);
-const quiet = new Set(files.flatMap((name) => dropped(name, readFileSync(new URL(name, root), "utf8"))));
-assert.deepEqual([...quiet].sort(), Object.keys(DROPPED).sort());
+for (const quiet of [
+  "await GetLogs(slug, 1).catch(() => null)", 'GetLogs(slug, 1).catch((_) => "")', "GetLogs(id(slug), f(1)).catch((err) => { })", "GetLogs(slug, 1).catch(_ => 0)",
+  "GetLogs(slug, 1).catch((error: unknown): number => 0)", "try { a = await GetLogs(slug, 1); } catch { }", "try { if (b) { a = await GetLogs(slug, 1); } } catch (err) { a = null; }",
+  "Promise.all([GetLogs(slug, 1)]).catch(() => null)", "function f() { try { GetLogs(slug, 1); } catch (e) { return; } }",
+  'await GetLogs(slug, 1)\n  .catch(err => "");', 'await GetLogs(slug, 1).catch(error => { /* ignore error */ return ""; });',
+  "async function f() { try { await GetLogs(slug, 1); } catch (err) { /* ignore err */ return; } }",
+  "await GetLogs(slug, 1).catch((err) => { /* don't stop */ })", "await GetLogs(slug, 1) /* a ) here */ .catch(() => null)", "GetLogs(slug, 1)?.catch(() => null)",
+  'GetLogs(slug, 1).catch((err) => "err")', "GetLogs(slug, 1).catch((err) => show(other.err, { err: 1 }))", "GetLogs(slug, 1).catch(function (err) { return null; })",
+  "GetLogs(slug, 1).then(show, () => null)", 'GetLogs(slug, 1)["catch"](() => null)', "GetLogs(slug, 1).catch((err) => list.map((err) => err.id))", "GetLogs(slug, 1).then(show).catch(() => null)",
+  "try { a = await reads.ask(GetLogs); } catch { }", "reads.ask(() => GetLogs(slug, 1)).catch(() => null)",
+  "reads.read(GetLogs, show, () => {})", "reads.of(slug).read(() => GetLogs(slug, 1), show, (error) => draw(null))",
+]) assert.deepEqual(dropped("x", quiet), ["x GetLogs"], quiet);
+for (const told of [
+  "GetLogs(slug, 1).catch((error) => show(error))", 'GetLogs(slug, 1).catch(orWithout(""))', "GetLogs(slug, 1).catch(show)",
+  "try { GetLogs(slug, 1); } catch (error) { show(String(error)); }", "try { GetLogs(slug, 1); } catch (e) { throw e; }",
+  "GetLogs(slug, 1)\n  // it doesn't matter\n  .catch((error) => show({ error }))", "GetLogs(slug, 1).catch(({ message }) => show(message))", 'text(".catch(() => null)", GetLogs(slug, 1))', "other().catch(() => null)",
+  "reads.read(GetLogs, () => {}, (error) => show(error))",
+]) assert.deepEqual(dropped("x", told), [], told);
+assert.throws(() => dropped("x", "GetLogs(slug, 1).catch(() => "), /can be read/);
+assert.throws(() => dropped("x", "GetLogs(slug, 1).catch(a ? b : c)"), /write this handler as a function/);
+const quiet = files.flatMap((name) => dropped(name, readFileSync(new URL(name, root), "utf8")));
+assert.deepEqual(quiet.sort(), Object.keys(DROPPED).sort());
 
 // A name in var() that nobody gives a value falls back in silence, here to a light grey.
 const css = readFileSync(new URL("src/style.css", root), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");

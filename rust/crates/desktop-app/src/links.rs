@@ -16,14 +16,13 @@ const EXACT: &[&str] = &[
     "https://github.com/sponsors/GeiserX",
     "https://www.buymeacoffee.com/geiser",
     "https://www.microsoft.com/software-download/windows11",
-    "https://github.com/GeiserX/CashPilot-Desktop",
+    "https://github.com/GeiserX/CashPilot",
 ];
 
 /// Our own pages: every address under one of these.
 const OURS: &[&str] = &[
     "https://geiserx.github.io/CashPilot/",
     "https://github.com/GeiserX/CashPilot/",
-    "https://github.com/GeiserX/CashPilot-Desktop/",
 ];
 
 /// Whether `url` is a fixed link or under one of our own pages. The parser must give the

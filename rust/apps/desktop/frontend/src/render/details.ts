@@ -387,7 +387,7 @@ export function payoutLedger(service: Service, payouts: Payout[] | null | undefi
     return `<strong class="detail-title">${ht("details.cashedOut")}</strong><p class="muted">${ht("details.loadingPayouts")}</p>`;
   }
   if (payouts === null) {
-    list = `<p class="tip">${escapeHtml(why)}</p>`;
+    list = `<p class="tip" role="status">${escapeHtml(why)}</p>`;
   } else if (payouts.length === 0) {
     list = `<p class="muted">${ht("details.noneRecorded")}</p>`;
   } else {

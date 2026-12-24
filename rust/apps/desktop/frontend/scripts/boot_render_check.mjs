@@ -17,6 +17,8 @@
 //      page the boot keeps asking, and draws the first screen when the start
 //      finishes, with no click. Try again on that page stops the older boot, so
 //      two never ask at once, and a read of the older one that ends late draws nothing.
+//   6. A READ THAT NEVER ANSWERS reaches the failed page after the wait, and Try again
+//      works there. When it answers after all, it draws.
 //
 // The boot here is createBoot, the same function main.ts runs: only the bindings,
 // the clock and #app are faked.
@@ -59,6 +61,8 @@ function fakeRoot(log) {
       const kind = /data-boot="(\w+)"/.exec(value)?.[1];
       if (kind) log.push(kind);
     },
+    // The focus is for the browser checks (not_ready_dom_check.mjs).
+    querySelector: () => null,
     querySelectorAll(selector) {
       if (selector !== "[data-boot-retry]") return [];
       const count = html.split("data-boot-retry").length - 1;
@@ -85,6 +89,14 @@ function makeBoot(next, opts = {}) {
   const root = fakeRoot(log);
   let clock = 0;
   let calls = 0;
+  const alarms = [];
+  const pass = (ms) => {
+    clock += ms;
+    for (const alarm of alarms.filter(({ at }) => at <= clock)) {
+      alarms.splice(alarms.indexOf(alarm), 1);
+      alarm.fn();
+    }
+  };
   const boot = createBoot({
     root,
     load: async () => {
@@ -97,10 +109,10 @@ function makeBoot(next, opts = {}) {
         log.push("first");
       };
     },
-    sleep: opts.sleep ?? (async (ms) => { clock += ms; }),
-    now: () => clock,
+    sleep: opts.sleep ?? (async (ms) => pass(ms)),
+    after: (ms, fn) => alarms.push({ at: clock + ms, fn }),
   });
-  return { boot, log, root, calls: () => calls, clock: () => clock, wired: () => wired, tick: (ms) => { clock += ms; } };
+  return { boot, log, root, calls: () => calls, clock: () => clock, tick: pass };
 }
 const script = (outcomes) => (call) => outcomes[Math.min(call, outcomes.length - 1)];
 
@@ -151,7 +163,7 @@ const script = (outcomes) => (call) => outcomes[Math.min(call, outcomes.length -
   check("RULE 3: it shows the starting page first, once", run.log[0] === "starting" && run.log.filter((k) => k === "starting").length === 1, JSON.stringify(run.log));
   check("RULE 3: it asks with a backoff, not in a tight loop", run.calls() < 80, String(run.calls()));
   check("RULE 3: it says the start did not finish, in plain words", failedPage.includes("did not finish starting within 60 seconds") && !failedPage.includes(STILL_STARTING), failedPage);
-  check("RULE 3: it says it keeps checking", failedPage.includes("It keeps checking"), failedPage);
+  check("RULE 3: it says it keeps waiting", failedPage.includes("It keeps waiting"), failedPage);
   check("RULE 3: it keeps the Try again button", failedPage.includes("data-boot-retry"), failedPage);
 
   // RULE 5: and then moves on by itself.
@@ -217,6 +229,51 @@ const script = (outcomes) => (call) => outcomes[Math.min(call, outcomes.length -
     end();
     check(`RULE 5: the older boot ends without a draw (${late})`, (await older) === false && run.root.pages.length === pages && run.root.innerHTML === "FIRST SCREEN", run.root.innerHTML);
   }
+}
+
+// ---------------------------------------------------------------------------
+// RULE 6: a read that never answers does not leave the window as it is.
+// ---------------------------------------------------------------------------
+for (const first of ["the first read", "a later read"]) {
+  const turn = () => new Promise((resolve) => setImmediate(resolve));
+  let end;
+  const hanging = new Promise((resolve) => { end = resolve; });
+  const run = makeBoot(script(first === "the first read" ? [hanging, "ok"] : [stillStarting(), hanging, "ok"]));
+  const older = run.boot();
+  await turn();
+  run.tick(BOOT_WAIT_MS - run.clock() - 1);
+  check(`RULE 6: no failed page before the wait is over (${first})`, !run.log.includes("failed"), JSON.stringify(run.log));
+  run.tick(1);
+  check(`RULE 6: the failed page shows (${first})`, run.log.at(-1) === "failed" && run.root.innerHTML.includes("did not finish starting within 60 seconds"), run.root.innerHTML);
+  run.root.buttons[0]?.click();
+  await turn();
+  check(`RULE 6: Try again works there (${first})`, run.log.at(-1) === "first", JSON.stringify(run.log));
+  end("old");
+  check(`RULE 6: the old read draws nothing (${first})`, (await older) === false && run.root.innerHTML === "FIRST SCREEN", run.root.innerHTML);
+  run.tick(BOOT_WAIT_MS * 2);
+  check(`RULE 6: no failed page over the first screen (${first})`, run.log.at(-1) === "first", JSON.stringify(run.log));
+}
+{
+  let end;
+  const run = makeBoot(script([new Promise((resolve) => { end = resolve; })]));
+  const started = run.boot();
+  run.tick(BOOT_WAIT_MS);
+  end("ok");
+  check("RULE 6: a late answer opens the first screen, with no click", (await started) === true && run.log.join() === "failed,first", run.log.join());
+}
+
+// ---------------------------------------------------------------------------
+// RULE 2: Try again can fail again, as often as it must.
+// ---------------------------------------------------------------------------
+{
+  const run = makeBoot(script([new Error("one"), new Error("two"), "ok"]));
+  await run.boot();
+  for (const [text, button] of [["two", 0], [null, 0]]) {
+    run.root.buttons[button]?.click();
+    await new Promise((resolve) => setImmediate(resolve));
+    check(`RULE 2: Try again twice in a row (${text ?? "the first screen"})`, text ? run.root.innerHTML.includes(`<pre>${text}</pre>`) && run.root.buttons.length === 1 && !run.root.buttons[0].disabled : run.root.innerHTML === "FIRST SCREEN", run.root.innerHTML);
+  }
+  check("RULE 2: it asked three times", run.calls() === 3, String(run.calls()));
 }
 
 // ---------------------------------------------------------------------------

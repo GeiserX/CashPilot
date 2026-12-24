@@ -4,7 +4,7 @@ import { NotReady, AllowServerCommandsThroughFirewall, CollectService, ConfirmSt
 import { ask } from "../app/ask";
 import { loadAppState, openWizard, render } from "../app/hooks";
 import { refreshState } from "../app/refresh";
-import { closeForm, draw, drawPage, pageFoot, pageHead, send, showLocks, topbar } from "../app/shell";
+import { closeForm, draw, drawPage, inTime, pageFoot, pageHead, send, showLocks, topbar } from "../app/shell";
 import { Reads, state, visit } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
 import { wireWalletCopy } from "../app/wallet_copy";
@@ -59,7 +59,7 @@ async function loadUsage() {
   }, (error) => {
     // The app is still starting or the store is busy: keep what is drawn.
     const empty = document.querySelector<HTMLDivElement>("#usage-panel");
-    if (error instanceof NotReady && empty) empty.innerHTML = `<div class="chart-empty" data-not-ready><span>${escapeHtml(error.message)}</span></div>`;
+    if (error instanceof NotReady && empty) empty.innerHTML = `<div class="chart-empty" role="status" data-not-ready><span>${escapeHtml(error.message)}</span></div>`;
   });
 }
 
@@ -573,13 +573,17 @@ function drawReveal(slot: HTMLElement) {
 // runtime did not say, for the commands the texts give.
 type RemovalAnswers = RemovalChoice & {plan: RemovalPlan | null; cli: string};
 
-async function askAboutRemoval(slug: string, serviceName: string): Promise<RemovalAnswers | null> {
+async function readRemoval(slug: string): Promise<{cli: string; plan: RemovalPlan | null}> {
   const cli = await ContainerCLI(slug).catch(orWithout(""));
-  let plan: RemovalPlan;
-  try {
-    plan = await PlanServiceRemoval(slug);
-  } catch (error) {
-    if (error instanceof NotReady) throw error;
+  return {cli, plan: await PlanServiceRemoval(slug).catch(orWithout(null))};
+}
+
+async function askAboutRemoval(slug: string, serviceName: string): Promise<RemovalAnswers | null> {
+  // A plan that comes after the user left the page opens no question.
+  const askedIn = visit;
+  const {cli, plan} = await inTime(serviceName, readRemoval(slug));
+  if (visit !== askedIn) return null;
+  if (!plan) {
     // The removal keeps any saved login (services.Manager.remove).
     return (await ask(`${t("main.service.removeConfirm", {name: serviceName})}\n\n${t("removal.loginStays")}`)) === "yes" ? {deleteData: false, allowCritical: false, plan: null, cli} : null;
   }
