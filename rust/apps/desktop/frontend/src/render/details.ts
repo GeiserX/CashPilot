@@ -355,14 +355,15 @@ export function renderPayoutFacts(service: Service, balance?: Balance | null): s
   return factList(t("details.gettingPaid"), payoutFacts(service, balance));
 }
 
-/** Payout and disclosure together, as they appear under a service's setup card. */
-export function serviceFacts(service: Service, balance?: Balance | null, inUse: InUse = null): string {
+/** Payout and disclosure together, as they appear under a service's setup card. A card
+ *  that is closed (renderWizardServiceSetup) records no cash-out either. */
+export function serviceFacts(service: Service, balance?: Balance | null, inUse: InUse = null, closed = ""): string {
   return `
     <div class="service-details">
       <div class="detail-block" data-payout-facts>${renderPayoutFacts(service, balance)}</div>
       ${dailyRewardBlock(service, inUse)}
       <div class="detail-block">${factList(t("details.withYourMachine"), disclosureFacts(service))}</div>
-      <div class="detail-block payout-ledger" data-payouts-slug="${escapeHtml(service.slug)}">${payoutLedger(service, undefined)}</div>
+      ${closed ? "" : `<div class="detail-block payout-ledger" data-payouts-slug="${escapeHtml(service.slug)}">${payoutLedger(service, undefined)}</div>`}
     </div>
   `;
 }

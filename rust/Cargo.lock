@@ -1249,11 +1249,13 @@ dependencies = [
  "cashpilot-desktop-app",
  "cashpilot-desktop-core",
  "cashpilot-desktop-runtime",
+ "cashpilot-desktop-services",
  "cashpilot-desktop-shell",
  "cashpilot-desktop-winsetup",
  "cashpilot-i18n",
  "cashpilot-securevm-macos",
  "cashpilot-securevm-windows",
+ "chrono",
  "gtk",
  "objc2",
  "objc2-app-kit",
@@ -1656,8 +1658,11 @@ dependencies = [
 name = "cashpilot-desktop-services"
 version = "0.1.0"
 dependencies = [
+ "cashpilot-bundled-assets",
  "cashpilot-catalog",
  "cashpilot-desktop-app",
+ "cashpilot-desktop-earnings",
+ "cashpilot-desktop-obligations",
  "cashpilot-desktop-runtime",
  "cashpilot-docker-engine",
  "cashpilot-store-desktop",

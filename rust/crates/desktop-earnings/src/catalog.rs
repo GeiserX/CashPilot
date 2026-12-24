@@ -76,9 +76,10 @@ pub struct ServiceMeta {
     /// `referral.account` (defaults to `true` when omitted in YAML).
     pub referral_account: bool,
     /// `referral.account_fields` (e.g. Mysterium: `["email", "password"]`).
-    /// When non-empty, the referral signup stays visible until those sign-in
-    /// fields are saved.
+    /// When non-empty, the service is in use only once they are saved (`in_use`).
     pub referral_account_fields: Vec<String>,
+    /// `referral.account_group`: services that run on one provider account.
+    pub referral_account_group: String,
     /// Computed provider rating from `services/_ratings.yml` (grade, label, etc.).
     pub rating: serde_json::Value,
     /// `obligations:` in the window's language (Go `Catalog.Localized`).
@@ -101,6 +102,7 @@ impl Default for ServiceMeta {
             referral_code: String::new(),
             referral_account: true,
             referral_account_fields: Vec::new(),
+            referral_account_group: String::new(),
             rating: serde_json::Value::Null,
             obligations: Vec::new(),
         }

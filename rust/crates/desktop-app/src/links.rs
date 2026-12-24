@@ -2,7 +2,7 @@
 //!
 //! The page names an address, and Rust opens only one it knows: an address the page
 //! made up could carry data out. No provider link stands here. Those come from the
-//! catalog that the screens show, when Rust loads it.
+//! service record that Rust sends to the screens.
 
 use crate::i18n;
 use url::Url;
@@ -53,13 +53,10 @@ pub fn check_link(locale: &str, url: &str, also: &[String]) -> Result<(), String
     if known(url) {
         return Ok(());
     }
-    if !may_ask(url) {
-        return Err(i18n::t(locale, "go.app.link.refused", &[]));
-    }
-    if also.iter().any(|link| link == url) {
+    if may_ask(url) && also.iter().any(|link| link == url) {
         return Ok(());
     }
-    Err(i18n::t(locale, "go.app.link.later", &[]))
+    Err(i18n::t(locale, "go.app.link.refused", &[]))
 }
 
 /// The saved server address as `open_my_server` opens it: http or https, with a host and

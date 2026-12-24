@@ -15,9 +15,8 @@ under "Accepted for a release" (`tests/release_gate.rs`).
 | `isolation` | the LAN fence is a stand-in | shared start |  |
 | `outdatedServices` | compared with an empty catalog | shared start |  |
 | `retryingDevices` | looked up in an empty catalog | shared start |  |
-| `services` | always empty | catalog record |  |
-| `collectorFields` | always empty | catalog record |  |
-| `credentialChecks` | always empty | catalog record |  |
+| `collectorFields` | always empty | credential commands |  |
+| `credentialChecks` | always empty | credential commands |  |
 | `scaling` | always empty | dashboard data |  |
 | `copies` | always empty | dashboard data |  |
 | `drift` | always empty | dashboard data |  |
@@ -36,9 +35,6 @@ under "Accepted for a release" (`tests/release_gate.rs`).
 | `reminders` | nothing computes the reminders in the window | dashboard data | joined, serverUrl |
 | `notifications` | only the alerts whose source is real are in the list | dashboard data | * |
 | `balanceReaders` | not sent | live collectors |  |
-| `inUse` | not sent | in-use list |  |
-| `inUseUnknown` | not sent | in-use list |  |
-| `inUseAllUnknown` | not sent | in-use list |  |
 | `collection` | no balance is collected, and the saved interval has no effect | live collectors |  |
 | `backgroundHelper` | the helper starts and does no work | helper shell |  |
 | `helperUpdate` | nothing updates a helper that is installed already | helper shell |  |

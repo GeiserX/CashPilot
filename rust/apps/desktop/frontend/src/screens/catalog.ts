@@ -1,6 +1,6 @@
 // The Catalog page: every service there is to add, the filter and search, and the
 // custom services the user defined.
-import { DeleteCustomService, ListCustomServices, SaveCustomService, lacks } from "../bridge/app";
+import { DeleteCustomService, DeployService, ListCustomServices, SaveCustomService, lacks } from "../bridge/app";
 import { ask } from "../app/ask";
 import { loadAppState, openWizard, render } from "../app/hooks";
 import { capitalize, closeForm, drawPage, pageFoot, pageHead, send, topbar } from "../app/shell";
@@ -57,7 +57,7 @@ export function renderCatalog(current: AppState) {
           </div>
           <section class="catalog-block">
             <div class="table-scroll">
-              ${renderCatalogTable(services, current.deployments || [], current.outdatedServices, current)}
+              ${renderCatalogTable(services, current.deployments || [], current.outdatedServices, current, !lacks(DeployService))}
             </div>
             <p class="referral-note">${ht("main.catalog.referralNote")}</p>
           </section>`}

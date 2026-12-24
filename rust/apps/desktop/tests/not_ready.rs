@@ -99,14 +99,18 @@ fn each_field_the_screens_know_is_sent_or_named() {
     assert_eq!(missing, [""; 0], "neither sent nor named, or both");
 }
 
-/// The window uses the engines that the table is compared with, and fills the two
+/// The window uses the engines that the table is compared with, and fills the six
 /// fields that the state answer leaves to it.
 #[test]
-fn the_window_uses_the_shipped_engines_and_fills_its_two_fields() {
+fn the_window_uses_the_shipped_engines_and_fills_its_six_fields() {
     assert!(WINDOW.contains("let engines = Engines::product();"));
     assert!(!WINDOW.contains("Engines {"));
     let answer = WINDOW.split_once("async fn get_app_state(").unwrap().1;
     let answer = answer.split_once("\n}").unwrap().0;
     assert!(answer.contains("state.guides ="));
     assert!(answer.contains("state.release_notice ="));
+    assert!(answer.contains("state.services ="));
+    assert!(answer.contains("state.in_use ="));
+    assert!(answer.contains("state.in_use_unknown ="));
+    assert!(answer.contains("state.in_use_all_unknown ="));
 }

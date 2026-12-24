@@ -543,18 +543,14 @@ async fn a_collector_key_is_saved_and_removed() {
 fn open_link_opens_only_what_it_knows() {
     let table: BTreeMap<String, Vec<String>> =
         serde_json::from_str(include_str!("../../../../tests/desktop_links.json")).unwrap();
-    assert!(table["opens"].len() > 8 && table["later"].len() > 8 && table["refused"].len() > 20);
+    assert!(table["opens"].len() > 8 && table["unknown"].len() > 8 && table["refused"].len() > 20);
     for url in &table["opens"] {
         assert_eq!(check_link("en", url, &[]), Ok(()), "{url}");
     }
     let refused = check_link("en", "", &[]).unwrap_err();
-    let later = check_link("en", "https://example.com", &[]).unwrap_err();
-    assert!(
-        refused.contains("not available, so it was not opened")
-            && later.contains("not available in this version yet")
-    );
-    for url in &table["later"] {
-        assert_eq!(check_link("en", url, &[]).as_ref(), Err(&later), "{url}");
+    assert!(refused.contains("not available, so it was not opened"));
+    for url in &table["unknown"] {
+        assert_eq!(check_link("en", url, &[]).as_ref(), Err(&refused), "{url}");
         // A link that another part of Rust sent to the screens opens, letter by letter.
         assert_eq!(
             check_link("en", url, std::slice::from_ref(url)),

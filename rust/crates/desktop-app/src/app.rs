@@ -1919,6 +1919,10 @@ impl DesktopApp {
             stalls_server: String::new(),
             worker_targets: Vec::new(),
             release_notice: None,
+            in_use: Vec::new(),
+            in_use_unknown: Vec::new(),
+            // Until they were read, no service counts as "not in use".
+            in_use_all_unknown: true,
             not_ready: crate::not_ready::not_ready(&self.engines),
         })
     }

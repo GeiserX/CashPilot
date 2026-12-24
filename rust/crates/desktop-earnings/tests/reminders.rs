@@ -2,9 +2,10 @@
 //! Stage 2 claim closes on 22 Jan 2027 and warns 60 days ahead.
 
 use cashpilot_desktop_earnings::testing::{Harness, started};
-use cashpilot_desktop_earnings::{Cashout, ServiceMeta};
+use cashpilot_desktop_earnings::{Cashout, RemindersView, ServiceMeta};
 use cashpilot_desktop_obligations::{Rule, When};
 use chrono::TimeZone;
+use std::collections::BTreeMap;
 use tempfile::TempDir;
 
 /// 10:00 local time on the given day. Reminders count calendar days in local
@@ -34,6 +35,8 @@ fn grass() -> ServiceMeta {
         name: "Grass".into(),
         status: "active".into(),
         website: "https://www.grass.io".into(),
+        signup_url: "https://app.grass.io/register".into(),
+        referral_code: "a-code".into(),
         cashout: Cashout {
             dashboard_url: "https://app.grass.io/dashboard".into(),
             ..Default::default()
@@ -148,4 +151,249 @@ fn reminder_mute_lists_the_service_as_muted() {
         .reminder_action("grass", "claim-stage2-usdc", "unmute", "", 0)
         .unwrap();
     assert_eq!(view.items.len(), 1);
+}
+
+/// A service with a monthly claim that is open on the pinned day.
+fn monthly(slug: &str, group: &str, account_fields: &[&str]) -> ServiceMeta {
+    ServiceMeta {
+        slug: slug.into(),
+        name: slug.into(),
+        referral_account_group: group.into(),
+        referral_account_fields: account_fields.iter().map(|s| (*s).to_owned()).collect(),
+        obligations: vec![Rule {
+            id: "claim-monthly".into(),
+            action: "claim".into(),
+            title: "Claim".into(),
+            url: "https://app.grass.io/monthly".into(),
+            when: When {
+                every: "month".into(),
+                on: 1,
+                due_days: 30,
+                ..Default::default()
+            },
+            warn_days: vec![30, 7],
+            ..grass().obligations.remove(0)
+        }],
+        ..grass()
+    }
+}
+
+/// The app of the cases below: Grass, Honeygain, a node that runs before it has an
+/// account, and two services on one account.
+struct Case {
+    h: Harness,
+    _dir: TempDir,
+}
+
+impl Case {
+    fn new() -> Self {
+        let services = vec![
+            grass(),
+            monthly("honeygain", "", &[]),
+            monthly("mysterium", "", &["email", "password"]),
+            monthly("coin-a", "pool", &[]),
+            monthly("coin-b", "pool", &[]),
+        ];
+        let dir = TempDir::new().unwrap();
+        let h = started(dir.path(), services, warn_day_ms(), &[], &[]);
+        Self { h, _dir: dir }
+    }
+
+    fn sql(&self, sql: &str) -> &Self {
+        let done = self.h.desktop.with_store_mut(|s| {
+            s.write(|tx| {
+                tx.execute_batch(sql)?;
+                Ok(())
+            })
+        });
+        done.unwrap().unwrap();
+        self
+    }
+
+    fn deploy(&self, slug: &str) -> &Self {
+        self.sql(&format!(
+            "INSERT INTO deployments(slug, container_id, name, image, status, runtime, created_at, updated_at) \
+             VALUES('{slug}', 'c1', '{slug}', 'img', 'running', 'existing-docker', '', '')"
+        ))
+    }
+
+    fn balance(&self, slug: &str, balance: f64) -> &Self {
+        self.sql(&format!(
+            "INSERT INTO earnings(platform, balance, currency, created_at) \
+             VALUES ('{slug}', {balance}, 'USD', '2026-12-01 08:00:00')"
+        ))
+    }
+
+    fn remove(&self, slug: &str) -> &Self {
+        self.sql(&format!(
+            "DELETE FROM deployments WHERE slug = '{slug}'; \
+             INSERT INTO removed_services(slug) VALUES ('{slug}')"
+        ))
+    }
+
+    fn save(&self, slug: &str, values: &[(&str, &str)]) -> &Self {
+        let pair = |(k, v): &(&str, &str)| ((*k).to_owned(), (*v).to_owned());
+        let values: BTreeMap<_, _> = values.iter().map(pair).collect();
+        self.h.desktop.save_credentials(slug, &values).unwrap();
+        self
+    }
+
+    fn break_credentials(&self, slug: &str) -> &Self {
+        self.sql(&format!(
+            "UPDATE credentials SET value = 'not readable' WHERE slug = '{slug}'"
+        ))
+    }
+
+    /// The services with a reminder, each with whether it has its link. A monthly claim
+    /// can come for two months on one day.
+    #[track_caller]
+    fn shows(&self, want: &[(&str, bool)]) -> &Self {
+        let view = self.h.earnings.get_reminders().unwrap();
+        assert!(!view.unknown);
+        let items = view.items.iter();
+        let mut got: Vec<_> = items.map(|i| (&*i.slug, !i.url.is_empty())).collect();
+        got.sort_unstable();
+        got.dedup();
+        assert_eq!(got, want);
+        self
+    }
+
+    #[track_caller]
+    fn could_not_check(&self) {
+        assert!(self.h.earnings.get_reminders().is_err());
+        let unknown = RemindersView {
+            unknown: true,
+            ..Default::default()
+        };
+        assert_eq!(self.h.earnings.reminders(), unknown);
+    }
+}
+
+const NODE: [(&str, &str); 2] = [
+    ("MYSTNODES_EMAIL", "a@example.test"),
+    ("MYSTNODES_PASSWORD", "x"),
+];
+const HONEYGAIN: [(&str, &str); 2] = [
+    ("HONEYGAIN_EMAIL", "a@example.test"),
+    ("HONEYGAIN_PASSWORD", "x"),
+];
+
+#[test]
+fn a_reminder_of_a_removed_provider_has_no_link() {
+    let app = Case::new();
+    app.deploy("grass").shows(&[("grass", true)]);
+    app.balance("grass", 4.0).shows(&[("grass", true)]);
+    app.remove("grass").shows(&[("grass", false)]);
+    // Removed and nothing left: no reminder.
+    app.sql("DELETE FROM earnings").shows(&[]);
+}
+
+#[test]
+fn a_provider_without_a_referral_link_keeps_its_link() {
+    let app = Case::new();
+    app.h.catalog.insert(ServiceMeta {
+        referral_code: String::new(),
+        ..grass()
+    });
+    app.balance("grass", 4.0).remove("grass");
+    app.shows(&[("grass", true)]);
+}
+
+#[test]
+fn reminders_need_a_complete_credential_set_of_a_service_that_was_not_removed() {
+    let app = Case::new();
+    app.save("grass", &[("GRASS_ACCESS_TOKEN", "   ")])
+        .shows(&[]);
+    app.save("grass", &[("GRASS_ACCESS_TOKEN", "x")]);
+    app.shows(&[("grass", true)]);
+    app.balance("grass", 0.0).remove("grass").shows(&[]);
+}
+
+#[test]
+fn an_online_worker_counts_and_its_node_only_with_an_account() {
+    let app = Case::new();
+    let worker = |status: &str| {
+        let seen = chrono::DateTime::from_timestamp_millis(warn_day_ms()).unwrap();
+        app.sql(&format!(
+            "DELETE FROM fleet_devices; \
+             INSERT INTO fleet_devices(name, kind, status, services, last_seen, created_at, updated_at) \
+             VALUES ('garage', 'worker', '{status}', '[\"grass\",\"mysterium\"]', '{}', '', '')",
+            seen.to_rfc3339()
+        ));
+    };
+    worker("offline");
+    app.shows(&[]);
+    worker("online");
+    app.shows(&[("grass", true)]);
+    app.save("mysterium", &NODE);
+    app.shows(&[("grass", true), ("mysterium", true)]);
+}
+
+#[test]
+fn a_balance_keeps_the_reminder_of_a_node_without_its_account() {
+    let app = Case::new();
+    app.deploy("mysterium").shows(&[]);
+    app.balance("mysterium", 5.0).save("mysterium", &NODE[1..]);
+    app.shows(&[("mysterium", false)]);
+}
+
+#[test]
+fn services_on_one_account_do_not_remind_for_each_other() {
+    let app = Case::new();
+    app.deploy("coin-a").shows(&[("coin-a", true)]);
+    app.balance("coin-b", 2.0);
+    app.shows(&[("coin-a", true), ("coin-b", true)]);
+    app.remove("coin-b");
+    app.shows(&[("coin-a", true), ("coin-b", false)]);
+}
+
+#[test]
+fn credentials_of_a_removed_service_that_cannot_be_read_stop_no_reminder() {
+    let app = Case::new();
+    app.deploy("grass").save("honeygain", &HONEYGAIN);
+    app.save("mysterium", &NODE).balance("mysterium", 3.0);
+    for slug in ["honeygain", "mysterium"] {
+        app.break_credentials(slug).remove(slug);
+    }
+    app.shows(&[("grass", true), ("mysterium", false)]);
+    let done = app
+        .h
+        .earnings
+        .reminder_action("grass", "claim-stage2-usdc", "done", "", 0);
+    assert!(done.unwrap().items.iter().all(|i| i.slug == "mysterium"));
+    // One that is not removed is a failure that shows.
+    let app = Case::new();
+    app.deploy("grass").save("honeygain", &HONEYGAIN);
+    app.break_credentials("honeygain").could_not_check();
+}
+
+#[test]
+fn a_read_that_fails_is_never_an_all_clear() {
+    for table in [
+        "deployments",
+        "fleet_devices",
+        "earnings",
+        "credentials",
+        "removed_services",
+    ] {
+        let app = Case::new();
+        app.deploy("grass").shows(&[("grass", true)]);
+        app.sql(&format!("DROP TABLE {table}")).could_not_check();
+    }
+}
+
+/// The links of the screens and the reminders come from one read.
+#[tokio::test]
+async fn the_state_of_the_window_has_the_same_answer() {
+    let app = Case::new();
+    app.deploy("coin-a").balance("grass", 4.0).remove("grass");
+    let state = app.h.earnings.get_app_state().await.unwrap();
+    assert_eq!(state.in_use, ["coin-a", "coin-b"]);
+    assert!(state.in_use_unknown.is_empty() && !state.in_use_all_unknown);
+    app.sql("DROP TABLE removed_services");
+    let state = app.h.earnings.get_app_state().await.unwrap();
+    assert_eq!(state.in_use, ["coin-a"]);
+    assert_eq!(state.in_use_unknown, ["coin-b", "grass"]);
+    let reminders = serde_json::to_value(&state.reminders).unwrap();
+    assert_eq!(reminders["unknown"], true);
 }
