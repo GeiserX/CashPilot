@@ -504,6 +504,8 @@
   "catalog.here.gpu": "потрібна відеокарта",
   "catalog.here.unknown": "невідомо, чи працює тут",
   "catalog.here.unknownWhy": "CashPilotClub не зміг перевірити, чи працює {name} на цьому комп'ютері.",
+  "catalog.here.otherSystem": "не працює на цьому комп'ютері",
+  "catalog.here.otherSystemWhy": "{name} не працює на цьому комп'ютері. Працює на: {systems}.",
   "route.ownIp": "Маршрут: власна IP цього комп'ютера.",
   "route.direct": "Напряму: власна IP цього комп'ютера",
   "route.proxyN": "проксі {id}",

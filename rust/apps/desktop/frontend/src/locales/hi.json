@@ -504,6 +504,8 @@
   "catalog.here.gpu": "ग्राफ़िक्स कार्ड चाहिए",
   "catalog.here.unknown": "पता नहीं कि यह यहाँ चलेगा या नहीं",
   "catalog.here.unknownWhy": "CashPilotClub जाँच नहीं कर सका कि {name} इस कंप्यूटर पर चलता है या नहीं।",
+  "catalog.here.otherSystem": "इस कंप्यूटर पर नहीं चलता",
+  "catalog.here.otherSystemWhy": "{name} इस कंप्यूटर पर नहीं चलता। यह {systems} पर चलता है।",
   "route.ownIp": "रूट: इस कंप्यूटर का अपना IP।",
   "route.direct": "सीधा: इस कंप्यूटर का अपना IP",
   "route.proxyN": "प्रॉक्सी {id}",

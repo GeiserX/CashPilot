@@ -8,7 +8,7 @@ import type { Service } from "../wails";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { t } from "./i18n.js";
 
-type Entry = Pick<Service, "name" | "requirements" | "thisComputer">;
+type Entry = Pick<Service, "name" | "manualOnly" | "requirements" | "thisComputer">;
 
 /** A processor family as a person reads it. */
 function processor(family: string): string {
@@ -24,16 +24,21 @@ function processor(family: string): string {
   }
 }
 
-function reasons({ name, requirements, thisComputer: here }: Entry): { mark: string; why: string; tone: string }[] {
+const SYSTEMS: Record<string, string> = { windows: "Windows", macos: "macOS", linux: "Linux", android: "Android", ios: "iOS" };
+
+function reasons({ name, manualOnly, requirements, thisComputer: here }: Entry): { mark: string; why: string; tone: string }[] {
   const out = [];
-  if (here?.build === "no") {
+  if (here?.build === "no" && manualOnly) {
+    const systems = here.builds.map((system) => SYSTEMS[system] ?? system).join(", ");
+    out.push({ mark: t("catalog.here.otherSystem"), why: t("catalog.here.otherSystemWhy", { name, systems }), tone: "warn" });
+  } else if (here?.build === "no") {
     const builds = here.builds.map(processor).join(", ");
     out.push({ mark: t("catalog.here.noBuild"), why: t("go.preflight.arch.noBuild", { family: processor(here.arch), arch: here.arch, name, builds }), tone: "warn" });
-  } else if (here?.build !== "yes" && here?.build !== "noImage") {
+  } else if (here?.build !== "yes") {
     out.push({ mark: t("catalog.here.unknown"), why: t("catalog.here.unknownWhy", { name }), tone: "badge-external" });
   }
   // Without an image nothing runs in a container, so only the mark is true there.
-  if (requirements?.gpu) out.push({ mark: t("catalog.here.gpu"), why: here?.build === "noImage" ? "" : t("go.preflight.gpu"), tone: "badge-external" });
+  if (requirements?.gpu) out.push({ mark: t("catalog.here.gpu"), why: manualOnly ? "" : t("go.preflight.gpu"), tone: "badge-external" });
   return out;
 }
 

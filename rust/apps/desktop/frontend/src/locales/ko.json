@@ -504,6 +504,8 @@
   "catalog.here.gpu": "그래픽 카드 필요",
   "catalog.here.unknown": "여기서 실행되는지 알 수 없음",
   "catalog.here.unknownWhy": "CashPilotClub이 이 컴퓨터에서 {name}이(가) 실행되는지 확인하지 못했습니다.",
+  "catalog.here.otherSystem": "이 컴퓨터에서 실행되지 않음",
+  "catalog.here.otherSystemWhy": "{name}은(는) 이 컴퓨터에서 실행되지 않습니다. 실행 환경: {systems}.",
   "route.ownIp": "경로: 이 컴퓨터 자체 IP.",
   "route.direct": "직접: 이 컴퓨터 자체 IP",
   "route.proxyN": "프록시 {id}",

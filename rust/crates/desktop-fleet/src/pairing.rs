@@ -39,8 +39,8 @@
 
 use base64::Engine;
 use cashpilot_desktop_app::{BoxFuture, Keychain};
-use cashpilot_desktop_firewall::file_lock;
 use cashpilot_desktop_firewall::fs_atomic::write_private_atomic;
+use cashpilot_desktop_firewall::{PAIRING_LOCK_WAIT, file_lock};
 use cashpilot_desktop_runtime::config::{
     CONFIG_FILE, CONFIG_LOCK_FILE, DesktopConfig, InterruptedPublication, PAIRING_FILE, Pairing,
     PairingCredential, PendingCarryOver, StagedKeychainEntry, UNTAGGED_CREDENTIAL_ORIGIN,
@@ -328,13 +328,14 @@ impl<'a> PairingStore<'a> {
     }
 
     /// [`Self::lock_both`] on the async timer, for callers on a Tokio runtime: a wait
-    /// never blocks the thread another lock holder needs, and it stops on `cancel`.
+    /// never blocks the thread another lock holder needs, and it stops on `cancel`. It
+    /// waits longer for the pairing: a firewall probe holds that lock while it reads.
     async fn lock_both_async(
         &self,
         cancel: &CancellationToken,
     ) -> Result<Locks, PairingStoreError> {
         let (pairing, config) = self.lock_paths()?;
-        let pairing = file_lock::acquire(&pairing, file_lock::LOCK_WAIT, cancel)
+        let pairing = file_lock::acquire(&pairing, PAIRING_LOCK_WAIT, cancel)
             .await
             .map_err(|e| PairingStoreError::Io(format!("could not lock the pairing: {e}")))?;
         let config = file_lock::acquire(&config, file_lock::LOCK_WAIT, cancel)
@@ -1286,6 +1287,12 @@ fn tag_folder_left(tag: &str, owner: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cashpilot_desktop_app::{
+        Firewall, FirewallError, FirewallRuleGuard, FirewallRuleSpec, FirewallRuleState,
+    };
+    use cashpilot_desktop_firewall::windows::READ_RULE_TIMEOUT;
+    use cashpilot_desktop_firewall::{FirewallCleanupStatus, ServerCommandsFirewall};
+    use std::time::Duration;
 
     fn seed_carry_over(store: &PairingStore<'_>) -> (DesktopConfig, Vec<u8>) {
         let old = DesktopConfig {
@@ -1304,6 +1311,109 @@ mod tests {
         .unwrap();
         write_private_atomic(&file, &previous).unwrap();
         (old, previous)
+    }
+
+    /// A firewall whose read needs almost all the time that a read may take.
+    struct SlowFirewall;
+
+    impl Firewall for SlowFirewall {
+        fn rule_needed(&self) -> bool {
+            true
+        }
+        fn read_rule<'a>(
+            &'a self,
+            _id: &'a str,
+            _cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<FirewallRuleState, FirewallError>> {
+            Box::pin(async {
+                tokio::time::sleep(READ_RULE_TIMEOUT - Duration::from_secs(1)).await;
+                Ok(FirewallRuleState::default())
+            })
+        }
+        fn ensure_rule<'a>(
+            &'a self,
+            _spec: &'a FirewallRuleSpec,
+            _guard: Option<&'a FirewallRuleGuard>,
+            _cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<(), FirewallError>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn remove_rule<'a>(
+            &'a self,
+            _id: &'a str,
+            _guard: Option<&'a FirewallRuleGuard>,
+            _cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<(), FirewallError>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    /// A probe holds the pairing lock while it reads the firewall. Whoever needs the lock
+    /// then waits for the end of that read: a second probe, or a write of the pairing. A
+    /// cancel still ends the wait at once. The clock is paused, so no real time passes.
+    #[tokio::test(start_paused = true)]
+    async fn a_slow_firewall_read_does_not_fail_who_waits_for_the_pairing() {
+        let long = READ_RULE_TIMEOUT * 10;
+        for (writes, cancel_after) in [
+            (false, long),
+            (true, long),
+            (false, Duration::from_secs(20)),
+            (true, Duration::from_secs(20)),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let keychain = cashpilot_desktop_app::FakeKeychain::new(true);
+            let store = PairingStore::new(dir.path(), &keychain);
+            let removal = store
+                .publish_pairing(
+                    "",
+                    "",
+                    true,
+                    PairingCredential {
+                        enrolment: String::new(),
+                        ..replacement()
+                    },
+                )
+                .unwrap();
+            let firewall = ServerCommandsFirewall::new(dir.path(), &SlowFirewall, "C:\\cp.exe");
+            let cancel = CancellationToken::new();
+            let start = tokio::time::Instant::now();
+            let waiting = async {
+                // The first probe has the lock now.
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                let stopped = cancel.clone();
+                let work = async {
+                    if writes {
+                        let change = |p: &mut Pairing| {
+                            p.suspended = true;
+                            Ok(())
+                        };
+                        let revision = &removal.revision;
+                        let done = store.update_pairing_async(revision, &cancel, change).await;
+                        done.is_ok_and(|p| p.suspended)
+                    } else {
+                        let status = firewall.cleanup_status(cancel.clone()).await;
+                        status == FirewallCleanupStatus::None
+                    }
+                };
+                tokio::pin!(work);
+                tokio::select! {
+                    done = &mut work => (done, start.elapsed()),
+                    () = tokio::time::sleep(cancel_after) => {
+                        stopped.cancel();
+                        (work.await, start.elapsed())
+                    }
+                }
+            };
+            let first = firewall.cleanup_status(CancellationToken::new());
+            let (first, (done, took)) = tokio::join!(first, waiting);
+            assert_eq!(first, FirewallCleanupStatus::None);
+            let cancelled = cancel_after < long;
+            assert_eq!(done, !cancelled, "writes: {writes}, after {took:?}");
+            assert!(
+                !cancelled || took < cancel_after + Duration::from_secs(2),
+                "{took:?}"
+            );
+        }
     }
 
     fn replacement() -> PairingCredential {

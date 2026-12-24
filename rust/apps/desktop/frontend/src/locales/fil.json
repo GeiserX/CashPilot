@@ -504,6 +504,8 @@
   "catalog.here.gpu": "kailangan ng graphics card",
   "catalog.here.unknown": "hindi alam kung tatakbo rito",
   "catalog.here.unknownWhy": "Hindi masuri ng CashPilotClub kung tumatakbo ang {name} sa computer na ito.",
+  "catalog.here.otherSystem": "hindi tumatakbo sa computer na ito",
+  "catalog.here.otherSystemWhy": "Hindi tumatakbo ang {name} sa computer na ito. Tumatakbo ito sa {systems}.",
   "route.ownIp": "Ruta: sariling IP ng computer na ito.",
   "route.direct": "Direkta: sariling IP ng computer na ito",
   "route.proxyN": "proxy {id}",

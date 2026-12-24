@@ -412,6 +412,29 @@ fn credentials_of_a_removed_service_that_cannot_be_read_stop_no_reminder() {
     app.break_credentials("honeygain").could_not_check();
 }
 
+/// The answer to an action that was saved is never an error, even when the panel cannot be
+/// read again after it.
+#[test]
+fn a_saved_action_does_not_look_like_a_failed_one() {
+    let app = Case::new();
+    app.deploy("grass").save("honeygain", &HONEYGAIN);
+    // The save itself makes the next read fail.
+    app.sql(
+        "CREATE TRIGGER broken AFTER INSERT ON obligation_state BEGIN \
+         UPDATE credentials SET value = 'not readable' WHERE slug = 'honeygain'; END",
+    );
+    let act = |action| {
+        let earnings = &app.h.earnings;
+        earnings.reminder_action("grass", "claim-stage2-usdc", action, "", 0)
+    };
+    let view = act("done").unwrap();
+    assert!(view.unknown && view.items.is_empty());
+    app.could_not_check();
+    // An action that is not saved still fails.
+    assert!(act("done").is_err());
+    app.sql("DELETE FROM credentials").shows(&[]);
+}
+
 #[test]
 fn a_read_that_fails_is_never_an_all_clear() {
     for table in [

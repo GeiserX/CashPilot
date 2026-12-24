@@ -25,7 +25,7 @@ assert.ok(PERMITTED.length > 20 && NAMES.length > 25 && ROWS.length > 20, "the t
 
 // One service of each kind: with a login, with a code to type, a pool, a program of its own.
 const SERVICES = yamlFiles(servicesDir).map((file) => toService(file, () => "")).filter(({ slug }) => ["honeygain", "mysterium", "dawn", "grass", "kryptex-etc", "2miners-etc"].includes(slug))
-  .map((one) => ({ ...one, thisComputer: { build: one.manualOnly ? "noImage" : "no", arch: "arm64", builds: ["amd64"] } }));
+  .map((one) => ({ ...one, thisComputer: { build: "no", arch: "arm64", builds: [one.manualOnly ? "windows" : "amd64"] } }));
 assert.equal(SERVICES.length, 6);
 
 /** The app's script with these commands as the ready ones. It names each call it refuses. */
