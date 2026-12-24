@@ -120,7 +120,7 @@ function scenario({ steps = [], trigger, answers: replies, change = {}, broken =
     if (silent) {
       // Rust never answers in time. locked: before the 45 s are over, and after them.
       const state = () => [Boolean(q(trigger).closest("[inert]")), asked.length];
-      const said = () => `${q("#service-output")?.textContent ?? ""} ${q("#toast-stack")?.textContent ?? ""}`.includes(`${silent}: Unknown. Check again.`);
+      const said = () => `${q("#app").textContent} ${q("#toast-stack")?.textContent ?? ""}`.includes("Unknown. Check again.");
       (await find(trigger)).click();
       await wait(43_000);
       const before = [...state(), said()];
@@ -274,15 +274,17 @@ await checkPages("question DOM, a late answer", waits, async (_, [page, away, ba
 const tool = { hold: "ContainerCLI" };
 const copy = waits["a copy behind a proxy"][0];
 await checkPages("question DOM, no answer in time", {
-  "a service": [waits["a service"][0], "Honeygain"],
-  "a service, its container tool": [{ ...waits["a service"][0], ...tool }, "Honeygain"],
-  "a copy behind a proxy": [copy, "EarnApp"],
-}, async (_, [page, silent]) => {
-  assert.deepEqual(await openPage(scenario, { ...page, answers: ["no"], silent }),
+  "a service": waits["a service"][0],
+  "a service, its container tool": { ...waits["a service"][0], ...tool },
+  "a copy behind a proxy": copy,
+  "a deploy from Import, its login": { ...cases["deploy an imported service"], hold: "GetCredentials" },
+  "a deploy from Import, its check": { ...cases["deploy an imported service"], hold: "PreflightService" },
+}, async (_, page) => {
+  assert.deepEqual(await openPage(scenario, { ...page, answers: ["no"], silent: true }),
     { before: [true, 0, false], after: [false, 0, true], late: [0, true], sent: 0, again: 1 });
 });
 // After the removal only the words of the message wait for the container tool.
 await checkPages("question DOM, no answer in time", { "after a copy is removed": copy }, async (_, page) => {
-  assert.deepEqual(await openPage(scenario, { ...page, change: { ...page.change, cli: "" }, holdFrom: 2, answers: ["yes"], silent: "EarnApp" }),
+  assert.deepEqual(await openPage(scenario, { ...page, change: { ...page.change, cli: "" }, holdFrom: 2, answers: ["yes"], silent: true }),
     { before: [true, 1, false], after: [false, 1, false], late: [1, true], sent: 1 });
 });

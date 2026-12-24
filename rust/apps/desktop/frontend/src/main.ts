@@ -20,6 +20,7 @@ import {
   RunSetupStep,
   RestartNow,
   SignOutNow,
+  patiently,
 } from "./bridge/app";
 import { ht, t } from "./render/i18n";
 import { setAppHooks } from "./app/hooks";
@@ -80,14 +81,14 @@ const boot = createBoot({
     const language = await stillMine(readLanguage());
     beforePage(() => applyLanguage(language));
     const request = ++runtimeCheckStarted;
-    const next = await stillMine(GetAppState());
+    const next = await stillMine(patiently(GetAppState));
     // This try takes every request up to now. A later one sets the note again.
     setupDuringStart = false;
     await stillMine(takeSetupRequest().then(() => {
       // Only a newer try has drawn already. A request that this one took is shown now.
       if (state && setupAsked) void openAskedSetup();
     }));
-    const resume = await stillMine(readSetupResume());
+    const resume = await stillMine(patiently(readSetupResume));
     return () => {
       setVersion(version);
       setStartNote(note);

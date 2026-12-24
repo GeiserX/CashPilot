@@ -4,7 +4,7 @@ import { NotReady, AllowServerCommandsThroughFirewall, CollectService, ConfirmSt
 import { ask } from "../app/ask";
 import { loadAppState, openWizard, render } from "../app/hooks";
 import { refreshState } from "../app/refresh";
-import { closeForm, draw, drawPage, inTime, pageFoot, pageHead, send, showLocks, topbar } from "../app/shell";
+import { closeForm, draw, drawPage, pageFoot, pageHead, send, showLocks, topbar } from "../app/shell";
 import { Reads, state, visit } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
 import { wireWalletCopy } from "../app/wallet_copy";
@@ -581,7 +581,7 @@ async function readRemoval(slug: string): Promise<{cli: string; plan: RemovalPla
 async function askAboutRemoval(slug: string, serviceName: string): Promise<RemovalAnswers | null> {
   // A plan that comes after the user left the page opens no question.
   const askedIn = visit;
-  const {cli, plan} = await inTime(serviceName, readRemoval(slug));
+  const {cli, plan} = await readRemoval(slug);
   if (visit !== askedIn) return null;
   if (!plan) {
     // The removal keeps any saved login (services.Manager.remove).

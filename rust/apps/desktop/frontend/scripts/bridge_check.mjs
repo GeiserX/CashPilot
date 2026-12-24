@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { build } from "vite";
-import { TABLE } from "./fake_tauri.mjs";
+import { READS, TABLE } from "./fake_tauri.mjs";
 
 async function load(file, ready) {
   const { output: [entry] } = await build({
@@ -107,6 +107,30 @@ for (const [, name, shape] of checked) {
 sent = [];
 answer = async () => null;
 
+// Something can be locked while a read runs, so every read ends after 45 s. A write can
+// take minutes and never does. A new read without the limit fails here.
+const NO_LIMIT = ["ChooseRestoreFile", // waits for the user
+  "GetDesktopInfo", "GetLanguageState", "TakeSetupResume", "TakeoverStatus"]; // the start has its own limit
+const all = await load("src/bridge/app.ts", [...TABLE.values()].map(({ rust }) => rust));
+const later = globalThis.setTimeout;
+const ended = [];
+answer = () => new Promise(() => {});
+globalThis.setTimeout = (run, ms) => { assert.equal(ms, 45_000); return later(run, 0); };
+for (const [name, { args }] of TABLE) {
+  if (name === "OpenLink") continue;
+  void all[name](...args.map(() => "")).catch((late) => {
+    assert.ok(late instanceof all.NoAnswer && String(late) === "Unknown. Check again.", name);
+    assert.throws(() => all.orWithout("")(late), all.NoAnswer, "a screen that can do without the answer still hears that none came");
+    ended.push(name);
+  });
+}
+void all.patiently(all.GetAppState).then(() => assert.fail(), () => assert.fail("the start waits as long as it wants"));
+await new Promise((resolve) => later(resolve, 50));
+globalThis.setTimeout = later;
+assert.deepEqual(ended.sort(), READS.filter((name) => !NO_LIMIT.includes(name)).sort(), "every read has the limit, and nothing else");
+answer = async () => null;
+sent = [];
+
 assert.equal(app.orWithout("")(new Error("another error")), "");
 
 // Built as the app is built, the finished commands are the ones the window may call.
@@ -121,7 +145,7 @@ await real.OpenLink("https://github.com/sponsors/GeiserX");
 assert.equal(sent.length, 6, "these commands are in permissions/local.toml");
 assert.equal((await rejection(real.SecureVMPlace("honeygain", "vm"))).message, NOT_READY);
 assert.equal(sent.length, 6, "a refused command is not sent");
-assert.equal(TABLE.size, Object.keys(real).filter((name) => typeof real[name] === "function" && !["NotReady", "orWithout"].includes(name)).length, "the table was read whole");
+assert.equal(TABLE.size, Object.keys(real).filter((name) => typeof real[name] === "function" && !["NotReady", "NoAnswer", "orWithout", "patiently"].includes(name)).length, "the table was read whole");
 
 // Events: the payload alone, and listening() waits for every listener.
 let open;

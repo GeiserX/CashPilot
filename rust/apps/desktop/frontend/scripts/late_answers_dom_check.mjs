@@ -10,7 +10,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { checkPages, openPage } from "./app_page.mjs";
-import { TABLE } from "./fake_tauri.mjs";
+import { READS, TABLE } from "./fake_tauri.mjs";
 
 function scenario(name) {
   const noCap = { enabled: false, capBytes: 0, thresholdPct: 90, resetDay: 0, usedBytes: 0, periodStart: "", cappedAt: "", capReason: "" };
@@ -2298,11 +2298,6 @@ const NO_LIMIT = `AllowServerCommandsThroughFirewall CollectService CollectServi
   StartService StartServiceCopy StopProxiedCopy StopService StopServiceCopy SwitchToLead TestProxy`;
 // The page of these has no form with text.
 const NO_FORM = `CompleteOnboarding DeleteActivityData DeleteCustomService SetActivityEnabled:off SetActivityEnabled:on StartAsLead`;
-const READS = `BackgroundHelperStatus CheckProxyList ChooseRestoreFile ContainerCLI DeployAdminStep DockerDesktopEngineReady
-  GetActivity GetActivityDetail GetAppState GetCopyLogs GetCredentials GetDesktopInfo GetEarningsSummary GetFleetState
-  GetImageUpdates GetLanguageState GetLogs GetModeState GetProxiesState GetSettingsState GetUsage HostCheck
-  ListCustomServices ListPayouts PlanServiceRemoval PreflightService PreviewImport RefreshDeployments SecureVMStatus
-  SecureVMUndoPlan SetupResume TakeoverStatus TakeSetupResume TestServiceCredentials UnfinishedRestores`;
 // These lock nothing. A copy, a file and a link change nothing that is stored.
 const NO_LOCK = `CopySecret DismissReleaseNotice ExportCompose OpenLink OpenMyServer SetLanguage
   CancelSetup OpenWindowsUpdate RestartNow RestartToFirmware RunSetupStep SignOutNow StartDockerDesktop
@@ -2321,7 +2316,7 @@ for (const file of files) {
   const code = text.replace(/^import [^;]*;/gm, "").replace(/\/\*.*?\*\/|(?<![:"])\/\/[^\n]*/gs, "");
   for (const name of names) called[name] = (called[name] ?? 0) + code.match(new RegExp(`\\b${name}\\b`, "g")).length;
 }
-const writes = Object.keys(called).filter((name) => ![...words(READS), ...words(NO_LOCK)].includes(name)).flatMap((name) => Array(called[name]).fill(name));
+const writes = Object.keys(called).filter((name) => ![...READS, ...words(NO_LOCK)].includes(name)).flatMap((name) => Array(called[name]).fill(name));
 const listed = [...words(LIMIT), ...words(NO_LIMIT)];
 assert.deepEqual(listed.map((name) => name.split(" ")[0]).sort(), writes.sort(), "every call of a command that writes is a case");
 
