@@ -725,24 +725,15 @@ mod unix_serve_tests {
         std::fs::create_dir_all(&fleet_dir).unwrap();
 
         let fake = BackupSigtermDocker::start(Duration::from_millis(700), Duration::from_secs(5));
-        let port = free_local_port();
         let api_key = format!("worker-sigterm-{}", "pause-test");
 
-        let mut child = ChildGuard(
-            Command::new(BIN)
-                .args(["serve", "--host", "127.0.0.1", "--port", &port.to_string()])
-                .env_clear()
-                .env("CASHPILOT_DATA_DIR", &data_dir)
-                .env("CASHPILOT_FLEET_DIR", &fleet_dir)
-                .env("CASHPILOT_WORKER_NAME", "test-box")
-                .env("CASHPILOT_API_KEY", &api_key)
-                .env("DOCKER_HOST", format!("tcp://{}", fake.addr))
-                .stdout(Stdio::null())
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap(),
+        let (mut child, port, _stderr) = start_serve(
+            free_local_port,
+            &data_dir,
+            &fleet_dir,
+            &api_key,
+            &fake.addr.to_string(),
         );
-        let _stderr = wait_for_ready_stderr(&mut child);
 
         let client = send_backup_request(port, &api_key);
         fake.pause_started_rx
@@ -776,24 +767,15 @@ mod unix_serve_tests {
         std::fs::create_dir_all(&fleet_dir).unwrap();
 
         let fake = BackupSigtermDocker::start(Duration::ZERO, Duration::from_secs(20));
-        let port = free_local_port();
         let api_key = format!("worker-sigterm-{}", "connected-test");
 
-        let mut child = ChildGuard(
-            Command::new(BIN)
-                .args(["serve", "--host", "127.0.0.1", "--port", &port.to_string()])
-                .env_clear()
-                .env("CASHPILOT_DATA_DIR", &data_dir)
-                .env("CASHPILOT_FLEET_DIR", &fleet_dir)
-                .env("CASHPILOT_WORKER_NAME", "test-box")
-                .env("CASHPILOT_API_KEY", &api_key)
-                .env("DOCKER_HOST", format!("tcp://{}", fake.addr))
-                .stdout(Stdio::null())
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap(),
+        let (mut child, port, _stderr) = start_serve(
+            free_local_port,
+            &data_dir,
+            &fleet_dir,
+            &api_key,
+            &fake.addr.to_string(),
         );
-        let _stderr = wait_for_ready_stderr(&mut child);
 
         let _client = send_backup_request(port, &api_key);
         fake.archive_started_rx
@@ -814,7 +796,7 @@ mod unix_serve_tests {
         );
     }
 
-    fn spawn_stderr_collector(child: &mut Child) -> Arc<std::sync::Mutex<String>> {
+    fn collect_stderr(child: &mut Child) -> Arc<std::sync::Mutex<String>> {
         let stderr = child.stderr.take().expect("piped stderr");
         let buf = Arc::new(std::sync::Mutex::new(String::new()));
         let bg = Arc::clone(&buf);
@@ -828,17 +810,93 @@ mod unix_serve_tests {
                 }
             }
         });
+        buf
+    }
+
+    /// Start `serve` and wait until it is ready. Another process can take the port between the
+    /// probe and the bind of `serve`, so a port in use is given up for the next one.
+    fn start_serve(
+        mut next_port: impl FnMut() -> u16,
+        data_dir: &Path,
+        fleet_dir: &Path,
+        api_key: &str,
+        docker_addr: &str,
+    ) -> (ChildGuard, u16, Arc<std::sync::Mutex<String>>) {
         let deadline = Instant::now() + Duration::from_secs(60);
-        while Instant::now() < deadline {
-            if buf.lock().unwrap().contains("cashpilot-worker ready") {
-                return buf;
+        for _ in 0..5 {
+            let port = next_port();
+            let mut child = ChildGuard(
+                Command::new(BIN)
+                    .args(["serve", "--host", "127.0.0.1", "--port", &port.to_string()])
+                    .env_clear()
+                    .env("CASHPILOT_DATA_DIR", data_dir)
+                    .env("CASHPILOT_FLEET_DIR", fleet_dir)
+                    .env("CASHPILOT_WORKER_NAME", "test-box")
+                    .env("CASHPILOT_API_KEY", api_key)
+                    .env("DOCKER_HOST", format!("tcp://{docker_addr}"))
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::piped())
+                    .spawn()
+                    .unwrap(),
+            );
+            let buf = collect_stderr(&mut child);
+            loop {
+                let logged = buf.lock().unwrap().clone();
+                if logged.contains("cashpilot-worker ready") {
+                    return (child, port, buf);
+                }
+                let lower = logged.to_ascii_lowercase();
+                if lower.contains("address already in use") || lower.contains("addrinuse") {
+                    break;
+                }
+                if let Some(status) = child.try_wait().expect("poll serve status") {
+                    // The reader thread drops its copy of the buffer once it has read every line.
+                    let drained = Instant::now() + Duration::from_secs(5);
+                    while Arc::strong_count(&buf) > 1 && Instant::now() < drained {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    let final_log = buf.lock().unwrap().clone();
+                    let final_lower = final_log.to_ascii_lowercase();
+                    if final_lower.contains("address already in use")
+                        || final_lower.contains("addrinuse")
+                    {
+                        break;
+                    }
+                    panic!(
+                        "cashpilot-worker serve exited early ({status}) before ready; stderr:\n{final_log}"
+                    );
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "timed out waiting for serve ready; stderr={logged}"
+                );
+                std::thread::sleep(Duration::from_millis(20));
             }
-            std::thread::sleep(Duration::from_millis(20));
         }
-        panic!(
-            "timed out waiting for serve ready; stderr={}",
-            buf.lock().unwrap()
+        panic!("five ports in a row were in use");
+    }
+
+    #[test]
+    fn start_serve_gives_up_a_port_that_another_process_took() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        let fleet_dir = dir.path().join("fleet");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        std::fs::create_dir_all(&fleet_dir).unwrap();
+        let fake = BackupSigtermDocker::start(Duration::ZERO, Duration::ZERO);
+        let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let taken_port = taken.local_addr().unwrap().port();
+        let mut first = Some(taken_port);
+        let (mut child, port, _stderr) = start_serve(
+            || first.take().unwrap_or_else(free_local_port),
+            &data_dir,
+            &fleet_dir,
+            "worker-port-test",
+            &fake.addr.to_string(),
         );
+        assert_ne!(port, taken_port);
+        send_sigterm(child.id());
+        assert!(wait_with_deadline(&mut child, Duration::from_secs(10)).success());
     }
 
     #[test]
@@ -859,24 +917,15 @@ mod unix_serve_tests {
                 unpause_delay,
                 None,
             );
-            let port = free_local_port();
             let api_key = format!("worker-sigterm-{case}-key");
 
-            let mut child = ChildGuard(
-                Command::new(BIN)
-                    .args(["serve", "--host", "127.0.0.1", "--port", &port.to_string()])
-                    .env_clear()
-                    .env("CASHPILOT_DATA_DIR", &data_dir)
-                    .env("CASHPILOT_FLEET_DIR", &fleet_dir)
-                    .env("CASHPILOT_WORKER_NAME", "test-box")
-                    .env("CASHPILOT_API_KEY", &api_key)
-                    .env("DOCKER_HOST", format!("tcp://{}", fake.addr))
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::piped())
-                    .spawn()
-                    .unwrap(),
+            let (mut child, port, stderr_buf) = start_serve(
+                free_local_port,
+                &data_dir,
+                &fleet_dir,
+                &api_key,
+                &fake.addr.to_string(),
             );
-            let stderr_buf = spawn_stderr_collector(&mut child);
 
             let _client = send_backup_request(port, &api_key);
             if case == "hung_unpause" {
@@ -918,24 +967,15 @@ mod unix_serve_tests {
             Duration::ZERO,
             Some("drop"),
         );
-        let port = free_local_port();
         let api_key = format!("worker-pause-fail-{}", "test");
 
-        let mut child = ChildGuard(
-            Command::new(BIN)
-                .args(["serve", "--host", "127.0.0.1", "--port", &port.to_string()])
-                .env_clear()
-                .env("CASHPILOT_DATA_DIR", &data_dir)
-                .env("CASHPILOT_FLEET_DIR", &fleet_dir)
-                .env("CASHPILOT_WORKER_NAME", "test-box")
-                .env("CASHPILOT_API_KEY", &api_key)
-                .env("DOCKER_HOST", format!("tcp://{}", fake.addr))
-                .stdout(Stdio::null())
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap(),
+        let (mut child, port, stderr_buf) = start_serve(
+            free_local_port,
+            &data_dir,
+            &fleet_dir,
+            &api_key,
+            &fake.addr.to_string(),
         );
-        let stderr_buf = spawn_stderr_collector(&mut child);
 
         let mut client = send_backup_request(port, &api_key);
         let mut resp = String::new();
@@ -972,24 +1012,15 @@ mod unix_serve_tests {
                 Duration::ZERO,
                 Some(mode),
             );
-            let port = free_local_port();
             let api_key = format!("worker-pause-{mode}-key");
 
-            let mut child = ChildGuard(
-                Command::new(BIN)
-                    .args(["serve", "--host", "127.0.0.1", "--port", &port.to_string()])
-                    .env_clear()
-                    .env("CASHPILOT_DATA_DIR", &data_dir)
-                    .env("CASHPILOT_FLEET_DIR", &fleet_dir)
-                    .env("CASHPILOT_WORKER_NAME", "test-box")
-                    .env("CASHPILOT_API_KEY", &api_key)
-                    .env("DOCKER_HOST", format!("tcp://{}", fake.addr))
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::piped())
-                    .spawn()
-                    .unwrap(),
+            let (mut child, port, stderr_buf) = start_serve(
+                free_local_port,
+                &data_dir,
+                &fleet_dir,
+                &api_key,
+                &fake.addr.to_string(),
             );
-            let stderr_buf = spawn_stderr_collector(&mut child);
 
             let mut client = send_backup_request(port, &api_key);
             let mut resp = String::new();
@@ -1014,5 +1045,54 @@ mod unix_serve_tests {
                 "{mode}: unexpected CRITICAL log on 409 refused pause; stderr={logged}"
             );
         }
+    }
+
+    #[test]
+    fn serve_sigterm_logs_active_paused_container_warning_immediately() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        let fleet_dir = dir.path().join("fleet");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        std::fs::create_dir_all(&fleet_dir).unwrap();
+
+        let fake = BackupSigtermDocker::start_full(
+            Duration::ZERO,
+            Duration::from_secs(30),
+            Duration::from_secs(30),
+            None,
+        );
+        let api_key = ["worker", "sigterm", "paused", "log", "key"].join("-");
+
+        let (mut child, port, stderr_buf) = start_serve(
+            free_local_port,
+            &data_dir,
+            &fleet_dir,
+            &api_key,
+            &fake.addr.to_string(),
+        );
+
+        let _client = send_backup_request(port, &api_key);
+        fake.archive_started_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("worker never started archive read");
+
+        send_sigterm(child.id());
+        let expected = "WARNING: shutdown requested while cashpilot-mysterium is paused or pausing for backup; attempting unpause (if killed before completion, run: docker unpause cashpilot-mysterium)";
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut saw_warning = false;
+        while Instant::now() < deadline {
+            if stderr_buf.lock().unwrap().contains(expected) {
+                saw_warning = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        let logged = stderr_buf.lock().unwrap().clone();
+        assert!(
+            saw_warning,
+            "SIGTERM must log active paused containers immediately via log_active_paused_containers; expected {expected:?} in stderr={logged}"
+        );
     }
 }

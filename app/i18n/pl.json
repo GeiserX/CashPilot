@@ -2063,6 +2063,14 @@
     "text": "Dostawca {name} wyłączył to konto, więc nic nie zarabia, a jego saldo nie może się zaktualizować: {amount} to ostatni odczyt. Ponowne uruchomienie nie pomoże: skontaktuj się z dostawcą {name}, aby je odzyskać. CashPilotClub pozostawia kontenery tej usługi bez zmian.",
     "source": "e9005a828973"
   },
+  "app.attn.discontinued_why": {
+    "text": "{name} zakończył tę usługę, więc nic nie zarabia, a CashPilotClub przestał sprawdzać jej saldo. Twoja historia zarobków pozostaje w CashPilotClub. CashPilotClub zostawia kontenery bez zmian, dopóki ich nie usuniesz.",
+    "source": "70f25a548068"
+  },
+  "app.attn.discontinued_why_balance": {
+    "text": "{name} zakończył tę usługę, więc nic nie zarabia, a CashPilotClub przestał sprawdzać jej saldo. Twoje ostatnie zapisane saldo ({amount}) i historia zarobków pozostają w CashPilotClub. CashPilotClub zostawia kontenery bez zmian, dopóki ich nie usuniesz.",
+    "source": "e850853b6d8e"
+  },
   "app.attn.drift": {
     "text": "kontener nie zgadza się z katalogiem: {what}. {fix}",
     "source": "dc50bec40994"
@@ -2147,6 +2155,14 @@
     "text": "telefon nie może ustalić, czy ta aplikacja działa. Daj aplikacji CashPilotClub na telefonie dostęp do powiadomień i dostęp do danych o użyciu, aby mogła to sprawdzić.",
     "source": "bafca7329187"
   },
+  "app.attn.remove": {
+    "text": "Usuń",
+    "source": "c3812fc4acb8"
+  },
+  "app.attn.remove_everywhere": {
+    "text": "Usuń na wszystkich serwerach",
+    "source": "fa82dfbb930f"
+  },
   "app.attn.renew": {
     "text": "Odnów",
     "source": "90c1689b0b74"
@@ -2162,6 +2178,10 @@
   "app.attn.tag.degraded": {
     "text": "Pogorszona",
     "source": "a8494c12f224"
+  },
+  "app.attn.tag.discontinued": {
+    "text": "Zakończono",
+    "source": "c095a14ff4c5"
   },
   "app.attn.tag.docker_lost": {
     "text": "Docker nieosiągalny",
@@ -4739,6 +4759,14 @@
     "text": "{name} wyłączył to konto, więc pokazane saldo to ostatni odczyt i nie może się zaktualizować. Dane logowania są w porządku; tylko {name} może je ponownie włączyć.",
     "source": "199a26f2f58d"
   },
+  "app.row.discontinued": {
+    "text": "Zakończono",
+    "source": "c095a14ff4c5"
+  },
+  "app.row.discontinued_title": {
+    "text": "Ta usługa została zakończona i nie zarabia. Usuń ją, gdy będziesz gotowy; historia zarobków zostanie zachowana.",
+    "source": "9e54b53020d0"
+  },
   "app.row.down_title": {
     "text": "{down} z {total} instancji nie działa",
     "source": "5103127d8109"
@@ -5399,6 +5427,10 @@
     "text": "Wdrożenie {slug} zapomniane",
     "source": "0f6eabb85d8c"
   },
+  "app.svc.not_deployed": {
+    "text": "{slug} nie ma zarządzanych kontenerów do usunięcia",
+    "source": "d2a42eb3ff0e"
+  },
   "app.svc.not_running": {
     "text": "{slug} nigdzie nie działa",
     "source": "53aa90781cf4"
@@ -5411,6 +5443,10 @@
     "text": "Przywracanie {slug} na {name} się nie zakończyło, więc jej wolumin danych zawiera tam częściowe przywrócenie. Usuń teraz usuwa ten wolumin na {name} razem z kontenerem i pozostałymi woluminami usługi. Tego nie można cofnąć. Usunąć je?",
     "source": "26d8b71f26c7"
   },
+  "app.svc.remove_all_confirm": {
+    "text": "Usunąć {name} na {n, plural, one {# maszynie} few {# maszynach} many {# maszynach} other {# maszyny}}? Kontenery zostaną zatrzymane i usunięte; wolumeny danych i historia zarobków pozostaną.",
+    "source": "3ef9a33693c4"
+  },
   "app.svc.remove_confirm": {
     "text": "Usunąć {slug}? Kontener zostanie zatrzymany i usunięty.",
     "source": "8ea53180df79"
@@ -5419,13 +5455,25 @@
     "text": "Usunąć też dane {slug} na {box}? Tożsamość węzła lub portfel, które się w nich znajdują, przepadną na zawsze, chyba że masz ich plik kopii zapasowej. Anuluj zachowuje dane na późniejsze wdrożenie.",
     "source": "b39166f037bd"
   },
+  "app.svc.remove_failed": {
+    "text": "Nie udało się usunąć {slug} na {where}",
+    "source": "3895bc2ab256"
+  },
   "app.svc.remove_from_confirm": {
     "text": "Usunąć {slug} z {box}? Kontener zostanie zatrzymany i usunięty.",
     "source": "e56e5a635f1d"
   },
+  "app.svc.remove_pending": {
+    "text": "Usuwanie {slug} na {where} wciąż trwa",
+    "source": "7e2e835bfb4f"
+  },
   "app.svc.removed": {
     "text": "{slug} usunięta",
     "source": "5b0173e1b62a"
+  },
+  "app.svc.removed_boxes": {
+    "text": "Usunięto {name} na {n, plural, one {# maszynie} few {# maszynach} many {# maszynach} other {# maszyny}}",
+    "source": "7c73124faa7d"
   },
   "app.svc.removed_from": {
     "text": "{slug} usunięta z {box}",
@@ -12913,11 +12961,11 @@
   },
   "reason.held.start_failed": {
     "text": "strażnik zapory nie mógł go uruchomić ({error})",
-    "source": "5855d4338dd4"
+    "source": "23eef89a3415"
   },
   "reason.held.stop_failed": {
     "text": "nie udało się go zatrzymać i nadal działa ({error}); powód: {reason}",
-    "source": "24072712e24b"
+    "source": "ab2b3b07c83e"
   },
   "reason.held.unread_after_start": {
     "text": "nie udało się go ponownie odczytać po uruchomieniu ({error})",

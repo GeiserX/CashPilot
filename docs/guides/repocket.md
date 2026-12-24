@@ -1,14 +1,16 @@
 # Repocket
 
-> **Category:** Bandwidth Sharing | **Status:** Active
+> **Category:** Bandwidth Sharing | **Status:** Discontinued
 >
-> **Website:** [Repocket](https://link.repocket.com/b1zM)
+> Repocket ended individual bandwidth sharing in December 2026 (announced at the top of Repocket's website). CashPilotClub blocks new deployments and stops reading its balance. Existing containers can be removed from the dashboard without losing past earnings history.
+
+> **What to run instead.** Repocket no longer pays for individual bandwidth sharing. These bandwidth-sharing apps are live in the catalog and start in Docker: [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014) ([guide](honeygain.md)), [EarnFM](https://earn.fm/ref/GEISYB91) ([guide](earnfm.md)) and [Traffmonetizer](https://traffmonetizer.io/?aff=2111758) ([guide](traffmonetizer.md)). CashPilotClub (formerly CashPilot) is free and open source. It starts them from one dashboard and reads their balances into one history. On a new Docker install it fences the apps it starts off your home network. [Get CashPilotClub](https://cashpilot.club/) or see [every live service](index.md).
 >
-> <small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
+> <small>Referral links: the CashPilotClub maintainer may earn a commission from them.</small>
 
 ## Description
 
-Repocket lets you earn passive income by sharing your unused internet bandwidth. Residential IPs earn the most; VPS/datacenter IPs are accepted at lower rates. The Docker container needs only the API key from the Repocket dashboard (not your password).
+Repocket paid users for sharing their unused internet bandwidth. Residential IPs earned the most; VPS/datacenter IPs were accepted at lower rates. The Docker container needed only the API key from the Repocket dashboard (not the account password).
 
 ## Earning Estimates
 
@@ -18,7 +20,7 @@ Repocket lets you earn passive income by sharing your unused internet bandwidth.
 | Payout frequency | On request |
 | Payment methods | Gift card (Tremendous), Crypto (USDT on Polygon) |
 
-> Residential IPs earn more. VPS/datacenter IPs accepted but at lower rates.
+> These are the last known terms, from before the service ended.
 
 ## Cashing out
 
@@ -35,31 +37,7 @@ Repocket sets the minimum per account: $4 before the first payout and $2 after i
 | Minimum storage | None |
 | Supported platforms | Docker, Windows, Macos, Linux, Android |
 
-## Setup Instructions
-
-### 1. Create an account
-
-Sign up at [Repocket](https://link.repocket.com/b1zM).
-
-<small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
-
-### 2. Get your API key
-
-Sign in to Repocket and open **Bandwidth sharing**. Copy the **API key** shown under **Use this API key with Docker**. This API key, not your account password, is what the Docker container uses to authenticate.
-
-### 3. Deploy with CashPilotClub
-
-In the CashPilotClub web UI, open **Catalog** and click **Add** on the **Repocket** row, or click **+ Add service** in the top bar and pick it there. Enter the API key, then click **Deploy Repocket**. The key is a version 4 UUID: eight hex characters, then three groups of four, then twelve, separated by hyphens. CashPilotClub refuses anything else before it contacts the worker, so a password pasted in by mistake never reaches the container. The earnings collector under **Settings → Earnings collection** is a separate login with your account email and password; it does not configure the container.
-
-### Recover a container that keeps restarting
-
-A Repocket container started with a password, or any other wrong value, in `RP_API_KEY` logs a 403 `Access denined.` error (that spelling is Repocket's), exits, and Docker restarts it. Changing the CashPilotClub image or restarting the container does not touch its environment, so the only way out is a new container:
-
-1. Open Repocket on the dashboard and click **Remove**. Nothing is lost: Repocket keeps your balance and devices on its side.
-2. Deploy Repocket again and enter the API key from the **Bandwidth sharing** page in your Repocket dashboard. CashPilotClub now rejects the old recorded value, so a redeploy cannot bring it back.
-3. Check the container's logs and restart count after a minute to confirm it connects.
-
-## Docker Configuration
+## Former Docker configuration
 
 - **Image:** `repocket/repocket`
 - **Platforms:** linux/amd64, linux/arm64

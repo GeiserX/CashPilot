@@ -72,6 +72,9 @@ const BRIDGE_INTERFACE: &str = "cp-isolated";
 struct InsightsState {
     store: Arc<ServerStore>,
     rates: LiveRates,
+    /// Wired for the carried `GET /api/fleet/economics` earnings-attribution port.
+    #[allow(dead_code)]
+    network_stats: Option<cashpilot_server_jobs::NetworkStatsState>,
     fixed_now: Option<DateTime<Utc>>,
 }
 
@@ -181,9 +184,13 @@ async fn get_credentials_health(State(state): State<InsightsState>) -> Response 
         return crate::s6a_support::internal_error();
     };
     let rejected = crate::deployed::rejected_credentials(&state.store, now);
+    let cat = crate::live_routes::load_catalog();
 
     let mut rows = Vec::new();
     for &(slug, args) in COLLECTOR_ARGS {
+        if cat.is_discontinued(slug) {
+            continue;
+        }
         let durable = cashpilot_collectors_live::durable_alternative(slug);
         let missing_durable: Vec<&str> = durable
             .iter()
@@ -1210,7 +1217,17 @@ async fn get_isolation_guide(tr: crate::s6a_support::Tr) -> Response {
 }
 
 /// Port of `app/main.py:api_update_status` (`GET /api/update-status`, `app/update_check.py:351-387`).
-async fn get_update_status() -> Response {
+async fn get_update_status(
+    updates: Option<axum::extract::Extension<cashpilot_server_jobs::UpdateCheckState>>,
+) -> Response {
+    let current = std::env::var("CASHPILOT_VERSION")
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "dev".to_owned());
+    if let Some(axum::extract::Extension(state)) = updates {
+        return (StatusCode::OK, Json(state.status_json(&current))).into_response();
+    }
     let enabled = !matches!(
         std::env::var("CASHPILOT_UPDATE_CHECK")
             .unwrap_or_default()
@@ -1219,11 +1236,6 @@ async fn get_update_status() -> Response {
             .as_str(),
         "0" | "off" | "false" | "no"
     );
-    let current = std::env::var("CASHPILOT_VERSION")
-        .ok()
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "dev".to_owned());
     (
         StatusCode::OK,
         Json(json!({
@@ -1244,6 +1256,15 @@ pub fn routes(
     rates: LiveRates,
     fixed_now: Option<DateTime<Utc>>,
 ) -> Router {
+    routes_with_network_stats(store, rates, None, fixed_now)
+}
+
+pub fn routes_with_network_stats(
+    store: Arc<ServerStore>,
+    rates: LiveRates,
+    network_stats: Option<cashpilot_server_jobs::NetworkStatsState>,
+    fixed_now: Option<DateTime<Utc>>,
+) -> Router {
     Router::new()
         .route("/api/credentials/health", get(get_credentials_health))
         .route("/api/services/{slug}/preflight", get(get_service_preflight))
@@ -1254,6 +1275,7 @@ pub fn routes(
         .with_state(InsightsState {
             store,
             rates,
+            network_stats,
             fixed_now,
         })
 }

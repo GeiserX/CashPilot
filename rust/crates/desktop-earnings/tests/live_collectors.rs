@@ -451,7 +451,7 @@ async fn iproyal_user_disabled_stays_visible() {
         "/api/v1/users/tokens",
         post(|| async {
             (
-                StatusCode::FORBIDDEN,
+                StatusCode::UNPROCESSABLE_ENTITY,
                 Json(json!({"error": {"code": "user_disabled", "message": "Account disabled"}})),
             )
         }),

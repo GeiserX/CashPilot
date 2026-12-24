@@ -1657,4 +1657,40 @@ mod archive_timeout_tests {
         .expect("per-read timeout must allow slow stream whose total duration exceeds timeout");
         assert_eq!(bytes.as_ref(), b"abcdabcdabcdabcdabcdabcd");
     }
+
+    #[tokio::test]
+    async fn pull_image_stream_has_no_per_read_timeout() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let Ok((mut sock, _)) = listener.accept() else {
+                return;
+            };
+            let mut buf = [0u8; 4096];
+            let _ = sock.read(&mut buf);
+            let _ = sock.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n",
+            );
+            let _ = sock.flush();
+            // Far longer than the 25 ms request timeout, so a slow test client cannot hide one.
+            std::thread::sleep(Duration::from_secs(1));
+            let line = b"{\"status\":\"Pull complete\"}\n";
+            let chunk = format!("{:x}\r\n", line.len());
+            let _ = sock.write_all(chunk.as_bytes());
+            let _ = sock.write_all(line);
+            let _ = sock.write_all(b"\r\n0\r\n\r\n");
+            let _ = sock.flush();
+        });
+        let client = DockerClient::from_host(&format!("tcp://{addr}"))
+            .unwrap()
+            .with_timeout(Duration::from_millis(25));
+        tokio::time::timeout(
+            Duration::from_secs(10),
+            client.pull_image_stream("example/slow-pull:latest"),
+        )
+        .await
+        .expect("pull_image_stream outer test timeout")
+        .expect("pull_image_stream must not apply self.timeout as a per-read limit");
+        let _ = server.join();
+    }
 }

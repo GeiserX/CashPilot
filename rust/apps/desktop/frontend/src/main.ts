@@ -615,6 +615,18 @@ function renderRuntimeView(current: AppState) {
     // Rust refuses every step of the checklist then, so none is offered.
     if (holder) holder.innerHTML = `<p class="tip" role="status" data-not-ready>${ht("notReady.dockerSteps")}</p>`;
     renderGuides(guides);
+    // A setup that an earlier version left open starts the app at each sign-in. It cannot
+    // go on here, but the user can end it.
+    void readSetupResume().then((resume) => {
+      if (!resume?.active || !holder?.isConnected) return;
+      holder.insertAdjacentHTML("beforeend", `<button class="btn btn-ghost btn-sm" data-cancel-setup>${ht("dockerguide.resume.stop")}</button>`);
+      holder.querySelector("[data-cancel-setup]")?.addEventListener("click", () => {
+        void send("#docker-guide", CancelSetup, () => {
+          setupResume = null;
+          render();
+        }, (error) => showErrorToast({scope: "runtime", error: String(error)}), {readAgain: SetupResume});
+      });
+    });
     return;
   }
   const runtimeViewCurrent = () => activeView === "runtime" && !!holder?.isConnected;

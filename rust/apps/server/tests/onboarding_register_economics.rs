@@ -109,7 +109,6 @@ const EXPECTED_PROVIDERS: &[(&str, &str, &str)] = &[
         "https://traffmonetizer.io/?aff=2111758",
         "",
     ),
-    ("repocket", "https://link.repocket.com/b1zM", ""),
     ("packetstream", "https://packetstream.io/?psr=7xgZ", ""),
     (
         "mysterium",

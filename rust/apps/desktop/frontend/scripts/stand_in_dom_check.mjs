@@ -110,7 +110,7 @@ await checkPages("stand-in DOM, all good", { none: [], notifications: ["notifica
 
 // Settings and the Runtime page of the shipped window. Opening them says nothing went wrong,
 // and offers nothing that Rust refuses.
-function page({ view, notReady, helper, docker, turnOff }) {
+function page({ view, notReady, helper, docker, turnOff, setupOpen = false }) {
   const runtime = docker ? { available: true, kind: "docker", reason: "running", nativeAvailable: false, nativeServices: null, message: "" }
     : { available: false, kind: "", reason: "not_implemented", nativeAvailable: false, nativeServices: null, message: "Container runtime is not available in this build." };
   const steps = [{ id: "docker-desktop", state: "todo", title: "Install Docker Desktop", text: "", action: { kind: "elevated", op: "install-docker" } }];
@@ -121,6 +121,7 @@ function page({ view, notReady, helper, docker, turnOff }) {
     GetAppState: () => structuredClone(state), GetSettingsState: () => ({ environment: [], collectors: [] }),
     HostCheck: () => ({ facts: { supported: true }, runtime, runtimeNotice: null, steps, setupFinished: false }),
     BackgroundHelperStatus: () => helper, RemoveBackgroundHelper: () => { helper = { installed: false, running: false, label: "", version: "", sameVersion: false }; },
+    SetupResume: () => ({ active: setupOpen, step: "a3", restarted: "no", finish: "restart" }), CancelSetup: () => { setupOpen = false; },
   };
   window.answers = new Proxy({}, { get: (_, name) => async (...args) => { sent.push(name); return answers[name]?.(...args) ?? null; } });
   const q = (selector) => document.querySelector(selector);
@@ -137,6 +138,12 @@ function page({ view, notReady, helper, docker, turnOff }) {
     await find({ settings: "#background-card", runtime: "#runtime-card-slot" }[view] ?? `main:not([inert]) .page-content, main.page-content:not([inert])`);
     await wait(500);
     const toasts = [...document.querySelectorAll("#toast-stack small")].map(text);
+    if (view === "runtime" && setupOpen) {
+      const offered = [...document.querySelectorAll("#docker-guide button")].map(text);
+      q("[data-cancel-setup]")?.click();
+      await wait(500);
+      return { toasts, offered, guide: text(q("#docker-guide")), after: document.querySelectorAll("#docker-guide button").length, cancelled: sent.filter((name) => name === "CancelSetup").length };
+    }
     if (view === "runtime") return { toasts, card: text(q("#runtime-card-slot")), guide: text(q("#docker-guide")), buttons: document.querySelectorAll("#docker-guide button").length, guides: document.querySelectorAll("#install-guides .guide").length };
     if (view !== "settings") return { toasts, page: text(q("main")), forms: document.querySelectorAll("main input, main select, main textarea").length, next: Boolean(q("#wizard-next")) };
     const before = card();
@@ -148,7 +155,7 @@ function page({ view, notReady, helper, docker, turnOff }) {
   })().then((result) => { q("#result").textContent = JSON.stringify(result); }, (error) => { q("#result").textContent = JSON.stringify({ error: String(error) }); });
 }
 const LATER = "This version's background helper does no work yet, so background earning cannot be turned on. A helper that is installed can be turned off.";
-const helper = (installed, version, sameVersion) => ({ installed, running: installed, label: "helper", version, sameVersion });
+const helper = (installed, version, sameVersion, running = installed) => ({ installed, running, label: "helper", version, sameVersion });
 const none = { toasts: [], on: false, off: true, title: YET, detail: LATER, other: null, after: null };
 const on = { ...none, on: true, off: false, title: "The background helper is installed" };
 await checkPages("stand-in DOM, the background helper", {
@@ -156,6 +163,8 @@ await checkPages("stand-in DOM, the background helper", {
   "one of this version": [{ helper: helper(true, "4.0.0", true) }, on],
   "one of another version": [{ helper: helper(true, "2.9.1 <b>", false) }, { ...on, other: "The installed helper has another version than this window: 2.9.1 <b>." }],
   "one that does not tell its version": [{ helper: helper(true, "", false) }, { ...on, other: "The version of the installed helper is not known." }],
+  "a computer where its version is not read": [{ helper: helper(true, null, false) }, on],
+  "one that does not run now": [{ helper: helper(true, "", false, false) }, on],
   "it is turned off": [{ helper: helper(true, "4.0.0", true), turnOff: true },
     { ...on, after: { on: false, off: true, title: YET, detail: LATER, other: null, sent: ["RemoveBackgroundHelper"] } }],
   "a version whose helper works": [{ helper: helper(true, "4.0.0", true), notReady: [] },
@@ -205,6 +214,11 @@ await checkPages("stand-in DOM, the Runtime page", { "the shipped window": false
   assert.equal(guide === "This version cannot set up Docker yet.", !docker, guide);
   assert.equal(card === `${YET} ${DOCKER}`, !docker, card);
   assert.equal(buttons > 0, docker);
+});
+// An earlier version left a setup open, which starts the app at each sign-in. It can be ended.
+await checkPages("stand-in DOM, an open setup", { "the shipped window": NAMES }, async (_, notReady) => {
+  const seen = await openPage(page, { view: "runtime", notReady, docker: false, helper: null, setupOpen: true });
+  assert.deepEqual(seen, { toasts: [], offered: ["Stop guiding me after restarts"], guide: "This version cannot set up Docker yet.", after: 0, cancelled: 1 });
 });
 // Nobody read the catalog: "nothing matches" and an empty choice would be claims.
 await checkPages("stand-in DOM, the catalog", { "the catalog": "catalog", "adding a service": "wizard" }, async (_, view) => {

@@ -363,7 +363,13 @@ fn call(command: &str, desk: &Desk, seen: &mut Seen) {
         }
         "background_helper_status" => seen.add(
             at,
-            helper::background_helper_status(&FailingHelper, &desk.dir, "4.0.0", &|_| None),
+            helper::background_helper_status(
+                &FailingHelper,
+                &desk.dir,
+                "4.0.0",
+                &|_| None,
+                Some(&|| None),
+            ),
         ),
         "dismiss_release_notice" => seen.add(at, release::dismiss_release_notice(&desk.dir, "v9")),
         "host_check" => seen.add(at, setup.host_check()),

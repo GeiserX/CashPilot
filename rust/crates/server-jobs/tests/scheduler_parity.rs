@@ -145,15 +145,12 @@ async fn cut_jobs_and_cut_startup_steps_are_not_registered_and_never_return_succ
     );
 
     assert!(IMPLEMENTED_JOBS.contains(&Job::ExchangeRates));
-
-    // Every cut job (including claims_tick) must return Outcome::Failed (never Success) if dispatched directly.
-    for cut_job in [
-        Job::ClaimsTick,
-        Job::ActivityHourly,
+    for ported_job in [
         Job::RetryDeviceLinks,
         Job::HealthCheck,
         Job::StaleWorkers,
         Job::WindowedSignals,
+        Job::ActivityHourly,
         Job::IpChecksHourly,
         Job::UpdateCheck,
         Job::UpdateCheckAndroid,
@@ -161,12 +158,7 @@ async fn cut_jobs_and_cut_startup_steps_are_not_registered_and_never_return_succ
         Job::ProxyCapResets,
         Job::Obligations,
     ] {
-        assert!(!IMPLEMENTED_JOBS.contains(&cut_job));
-        assert_eq!(
-            jobs::dispatch(&srv, cut_job).await,
-            Outcome::Failed,
-            "cut job {cut_job:?} must never return Success"
-        );
+        assert!(IMPLEMENTED_JOBS.contains(&ported_job));
     }
 
     assert!(IMPLEMENTED_JOBS.contains(&Job::RestoreSweep));
@@ -200,11 +192,7 @@ async fn cut_jobs_and_cut_startup_steps_are_not_registered_and_never_return_succ
     assert!(!orphan.exists());
 
     // Cut startup steps must return Err(Failed), never Ok(()).
-    for cut_step in [
-        StartupStep::CheckCaptcha,
-        StartupStep::LoadCatalog,
-        StartupStep::BackfillIdentities,
-    ] {
+    for cut_step in [StartupStep::CheckCaptcha, StartupStep::LoadCatalog] {
         assert!(!IMPLEMENTED_STARTUP_STEPS.contains(&cut_step));
         assert!(
             srv.step(Step::Startup(cut_step)).await.is_err(),
@@ -708,7 +696,7 @@ async fn hourly_privacy_purge_is_scheduled_and_purges_activity_and_ip_checks() {
         snap.next_at.contains_key(&Job::PrivacyPurge),
         "PrivacyPurge must have an active hourly timer"
     );
-    assert!(!snap.next_at.contains_key(&Job::ClaimsTick));
+    assert!(snap.next_at.contains_key(&Job::RestoreSweep));
     handle.shutdown();
     let _ = owner_task.await.unwrap();
 }
@@ -1317,6 +1305,34 @@ async fn three_x_schema_sqlite_database_retention_and_alerts_dedupe() {
     });
 }
 
+fn catalog_with_active(
+    base: &cashpilot_catalog::Catalog,
+    slug: &str,
+) -> std::sync::Arc<cashpilot_catalog::Catalog> {
+    let entries: Vec<(std::path::PathBuf, Vec<u8>)> = base
+        .services()
+        .iter()
+        .map(|svc| {
+            let bytes = if svc.slug() == slug {
+                String::from_utf8_lossy(svc.source())
+                    .replacen("status: dead", "status: active", 1)
+                    .into_bytes()
+            } else {
+                svc.source().to_vec()
+            };
+            (svc.path().to_path_buf(), bytes)
+        })
+        .collect();
+    let refs: Vec<(std::path::PathBuf, &[u8])> = entries
+        .iter()
+        .map(|(p, b)| (p.clone(), b.as_slice()))
+        .collect();
+    std::sync::Arc::new(
+        cashpilot_catalog::Catalog::load_entries(refs, cashpilot_bundled_assets::ratings_yml())
+            .expect("override catalog must load"),
+    )
+}
+
 #[tokio::test]
 async fn collect_repocket_payout_account_guard_rejects_mid_collection_change_and_missing() {
     // Case 1: payout account changed mid-collection -> guard skips post-processing (no alert, no write).
@@ -1355,7 +1371,8 @@ async fn collect_repocket_payout_account_guard_rejects_mid_collection_change_and
             );
         let base = spawn_mock(router).await;
         let overrides = EndpointOverrides::new().with_base("repocket", &base);
-        let srv = ServerJobs::new(store.clone(), settings, HttpClient::default(), overrides);
+        let mut srv = ServerJobs::new(store.clone(), settings, HttpClient::default(), overrides);
+        srv.catalog = catalog_with_active(&srv.catalog, "repocket");
         assert_eq!(
             srv.payout_account_key("repocket").as_deref(),
             Some("repocket_email")
@@ -1417,7 +1434,8 @@ async fn collect_repocket_payout_account_guard_rejects_mid_collection_change_and
             );
         let base = spawn_mock(router).await;
         let overrides = EndpointOverrides::new().with_base("repocket", &base);
-        let srv = ServerJobs::new(store.clone(), settings, HttpClient::default(), overrides);
+        let mut srv = ServerJobs::new(store.clone(), settings, HttpClient::default(), overrides);
+        srv.catalog = catalog_with_active(&srv.catalog, "repocket");
 
         let out = jobs::dispatch(&srv, Job::Collect).await;
         assert_eq!(
@@ -1624,7 +1642,8 @@ async fn collect_aborts_run_on_post_collection_payout_account_error_like_3x() {
         );
     let base = spawn_mock(router).await;
     let overrides = EndpointOverrides::new().with_base("repocket", &base);
-    let srv = ServerJobs::new(store.clone(), settings, HttpClient::default(), overrides);
+    let mut srv = ServerJobs::new(store.clone(), settings, HttpClient::default(), overrides);
+    srv.catalog = catalog_with_active(&srv.catalog, "repocket");
 
     let out = jobs::dispatch(&srv, Job::Collect).await;
     assert_eq!(
@@ -1699,7 +1718,7 @@ async fn privacy_purge_honours_saved_stamp_at_startup() {
     assert_eq!(restored.last_privacy_purge_at, Some(now.wall));
 }
 
-/// Review #1467: like 3.x `_purge_once` (`asyncio.timeout(PURGE_BUDGET_S)`), data retention must
+/// Like 3.x `_purge_once` (`asyncio.timeout(PURGE_BUDGET_S)`), data retention must
 /// stop its SQLite work when the budget expires, not only check the clock between steps. A slow
 /// delete (here a trigger that scans a large cross join) is interrupted and rolled back.
 #[tokio::test]

@@ -694,6 +694,10 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
         .extensions()
         .get::<crate::activity::Rounds>()
         .cloned();
+    let fleet = request
+        .extensions()
+        .get::<cashpilot_server_jobs::FleetHealthState>()
+        .cloned();
     let Some(worker_principal) = request.extensions().get::<WorkerPrincipal>().cloned() else {
         return unauthorized("Invalid API key");
     };
@@ -827,7 +831,12 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
             .store
             .move_worker_client_id(row_id, identity, move_to, expected_dt)
         {
-            Ok(MoveWorkerOutcome::Moved) => move_to,
+            Ok(MoveWorkerOutcome::Moved) => {
+                if let Some(f) = &fleet {
+                    f.rename_worker_client_id(identity, move_to);
+                }
+                move_to
+            }
             _ => identity,
         }
     } else {

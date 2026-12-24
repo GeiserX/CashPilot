@@ -25,14 +25,16 @@ use std::pin::Pin;
 /// Object-safe boxed future used by async engine traits.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-#[cfg(any(test, feature = "fakes"))]
-pub use container::FakeContainerRuntime;
 pub use container::{
     BoundContainerSession, ContainerDetails, ContainerError, ContainerEvent, ContainerInfo,
-    ContainerRuntime, ContainerShape, ContainerStats, DataMount, DeploySpec, HeldSlug, MountSpec,
-    PortMapping, RemovalPlan, RemoveOptions, RuntimeStatus, STAND_IN_REASON, SlugLocker,
-    SlugReleaseGuard, UnavailableContainerRuntime,
+    ContainerRuntime, ContainerShape, ContainerStats, DataMount, DeploySpec, DirectHold,
+    DirectServices, DirectSettled, DirectStart, FenceNetwork, HeldSlug, HoldStep, MarkStopped,
+    MountSpec, NOT_ON_NETWORK, PortMapping, RemovalPlan, RemoveOptions, RouteError, RuntimeStatus,
+    STAND_IN_REASON, SlugLocker, SlugReleaseGuard, StartGate, StopNote,
+    UnavailableContainerRuntime, stopped_by_user,
 };
+#[cfg(any(test, feature = "fakes"))]
+pub use container::{FakeContainerRuntime, FakeDirectStart, open_gate};
 
 #[cfg(any(test, feature = "fakes"))]
 pub use firewall::FakeFirewall;

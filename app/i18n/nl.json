@@ -2063,6 +2063,14 @@
     "text": "{name} heeft dit account uitgeschakeld, dus het verdient niets en het saldo kan niet worden bijgewerkt: {amount} is de laatste meting. Herstarten helpt niet: neem contact op met {name} om het terug te krijgen. CashPilotClub laat de containers van de dienst zoals ze zijn.",
     "source": "e9005a828973"
   },
+  "app.attn.discontinued_why": {
+    "text": "{name} heeft deze dienst stopgezet, dus hij levert niets meer op en CashPilotClub controleert het saldo niet langer. Je eerdere inkomstengeschiedenis blijft in CashPilotClub. CashPilotClub laat je containers staan totdat je ze verwijdert.",
+    "source": "70f25a548068"
+  },
+  "app.attn.discontinued_why_balance": {
+    "text": "{name} heeft deze dienst stopgezet, dus hij levert niets meer op en CashPilotClub controleert het saldo niet langer. Je laatst geregistreerde saldo ({amount}) en inkomstengeschiedenis blijven in CashPilotClub. CashPilotClub laat je containers staan totdat je ze verwijdert.",
+    "source": "e850853b6d8e"
+  },
   "app.attn.drift": {
     "text": "container komt niet overeen met de catalogus: {what}. {fix}",
     "source": "dc50bec40994"
@@ -2147,6 +2155,14 @@
     "text": "de telefoon kan niet zien of deze app draait. Geef de CashPilotClub-app op de telefoon toegang tot meldingen en gebruiksgegevens, zodat hij kan kijken.",
     "source": "bafca7329187"
   },
+  "app.attn.remove": {
+    "text": "Verwijderen",
+    "source": "c3812fc4acb8"
+  },
+  "app.attn.remove_everywhere": {
+    "text": "Op alle servers verwijderen",
+    "source": "fa82dfbb930f"
+  },
   "app.attn.renew": {
     "text": "Vernieuwen",
     "source": "90c1689b0b74"
@@ -2162,6 +2178,10 @@
   "app.attn.tag.degraded": {
     "text": "Verminderd",
     "source": "a8494c12f224"
+  },
+  "app.attn.tag.discontinued": {
+    "text": "Stopgezet",
+    "source": "c095a14ff4c5"
   },
   "app.attn.tag.docker_lost": {
     "text": "Docker onbereikbaar",
@@ -4739,6 +4759,14 @@
     "text": "{name} heeft dit account uitgeschakeld, dus het getoonde saldo is het laatst gelezen saldo en kan niet worden bijgewerkt. De inloggegevens zijn in orde; alleen {name} kan het weer inschakelen.",
     "source": "199a26f2f58d"
   },
+  "app.row.discontinued": {
+    "text": "Stopgezet",
+    "source": "c095a14ff4c5"
+  },
+  "app.row.discontinued_title": {
+    "text": "Deze dienst is stopgezet en levert niets meer op. Verwijder hem wanneer je wilt; de inkomstengeschiedenis blijft bewaard.",
+    "source": "9e54b53020d0"
+  },
   "app.row.down_title": {
     "text": "{down} van {total} instanties draaien niet",
     "source": "5103127d8109"
@@ -5399,6 +5427,10 @@
     "text": "Uitrol van {slug} vergeten",
     "source": "0f6eabb85d8c"
   },
+  "app.svc.not_deployed": {
+    "text": "{slug} heeft geen beheerde containers om te verwijderen",
+    "source": "d2a42eb3ff0e"
+  },
   "app.svc.not_running": {
     "text": "{slug} draait nergens",
     "source": "53aa90781cf4"
@@ -5411,6 +5443,10 @@
     "text": "Een herstel van {slug} op {name} is niet voltooid, dus het datavolume daar bevat een gedeeltelijk herstel. Verwijderen wist nu dat volume op {name}, samen met de container en de andere volumes van de dienst. Dit kan niet ongedaan worden gemaakt. Ze verwijderen?",
     "source": "26d8b71f26c7"
   },
+  "app.svc.remove_all_confirm": {
+    "text": "{name} verwijderen op {n, plural, one {# systeem} other {# systemen}}? Containers worden gestopt en verwijderd; datavolumes en inkomstengeschiedenis blijven behouden.",
+    "source": "3ef9a33693c4"
+  },
   "app.svc.remove_confirm": {
     "text": "{slug} verwijderen? Hiermee wordt de container gestopt en verwijderd.",
     "source": "8ea53180df79"
@@ -5419,13 +5455,25 @@
     "text": "Ook de gegevens van {slug} op {box} verwijderen? Een node-identiteit of wallet daarin is dan voorgoed weg, tenzij je het back-upbestand ervan hebt. Met Annuleren blijven de gegevens bewaard voor een latere uitrol.",
     "source": "b39166f037bd"
   },
+  "app.svc.remove_failed": {
+    "text": "Kon {slug} niet verwijderen op {where}",
+    "source": "3895bc2ab256"
+  },
   "app.svc.remove_from_confirm": {
     "text": "{slug} van {box} verwijderen? Hiermee wordt de container gestopt en verwijderd.",
     "source": "e56e5a635f1d"
   },
+  "app.svc.remove_pending": {
+    "text": "Het verwijderen van {slug} op {where} is nog bezig",
+    "source": "7e2e835bfb4f"
+  },
   "app.svc.removed": {
     "text": "{slug} verwijderd",
     "source": "5b0173e1b62a"
+  },
+  "app.svc.removed_boxes": {
+    "text": "{name} verwijderd op {n, plural, one {# systeem} other {# systemen}}",
+    "source": "7c73124faa7d"
   },
   "app.svc.removed_from": {
     "text": "{slug} verwijderd van {box}",
@@ -12912,12 +12960,12 @@
     "source": "d83142d49060"
   },
   "reason.held.start_failed": {
-    "text": "kon niet worden gestart door de afschermingswachter ({error})",
-    "source": "5855d4338dd4"
+    "text": "hij kon niet worden gestart door de afschermingswachter ({error})",
+    "source": "23eef89a3415"
   },
   "reason.held.stop_failed": {
-    "text": "kon niet worden gestopt en draait nog steeds ({error}); reden: {reason}",
-    "source": "24072712e24b"
+    "text": "hij kon niet worden gestopt en draait nog steeds ({error}); reden: {reason}",
+    "source": "ab2b3b07c83e"
   },
   "reason.held.unread_after_start": {
     "text": "hij kon na het starten niet worden teruggelezen ({error})",

@@ -783,6 +783,30 @@ async fn spawn_fake_docker(
             }),
         )
         .route(
+            "/version",
+            get(|| async {
+                axum::Json(json!({
+                    "ApiVersion": "1.44",
+                    "Platform": { "Name": "Docker Engine - Community" },
+                    "Components": []
+                }))
+            }),
+        )
+        .route(
+            "/containers/{id}/wait",
+            post(|| async { axum::Json(json!({"StatusCode": 0})) }),
+        )
+        .route(
+            "/containers/{id}/logs",
+            get(|| async {
+                let body = r#"{"ok":true,"present":true,"matches":true,"changed":false,"backend":"nft"}"#;
+                let mut out = vec![1u8, 0, 0, 0];
+                out.extend((body.len() as u32).to_be_bytes());
+                out.extend(body.as_bytes());
+                out
+            }),
+        )
+        .route(
             "/volumes/create",
             post(|axum::Json(body): axum::Json<Value>| async move {
                 let name = body
@@ -7938,4 +7962,194 @@ async fn stale_move_left_alone_when_destination_tunnel_is_ready_on_second_read()
         f.dst_running() && f.has_clone(),
         "stale move must be left alone when the destination tunnel is ready on the second read"
     );
+}
+
+#[tokio::test]
+async fn gate_up_refuses_bad_dns_list_before_touching_old_gate() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let mut state = make_state(docker, dir.path().to_path_buf());
+    {
+        let s = Arc::get_mut(&mut state).unwrap();
+        s.isolation_env = "on".to_owned();
+        s.egress_detect_off = true;
+        s.helper_image = Some("cashpilot-worker:test".to_owned());
+        s.container_dns = Err(());
+    }
+
+    let tag = "p9-bad-dns";
+    let gname = gate_name(tag);
+    let (tid, gid) = {
+        let mut g = fake.lock().unwrap();
+        g.networks.insert(
+            "cashpilot-isolated".into(),
+            json!({
+                "Id": "cashpilot-isolated",
+                "Name": "cashpilot-isolated",
+                "Driver": "bridge",
+                "Options": {
+                    "com.docker.network.bridge.name": "cp-isolated",
+                    "com.docker.network.bridge.enable_ip_masquerade": "false",
+                    "com.docker.network.bridge.enable_icc": "false"
+                },
+                "Labels": { "cashpilot.isolation": "managed" },
+                "IPAM": { "Config": [{ "Subnet": "172.18.0.0/16" }] },
+                "Containers": {}
+            }),
+        );
+        let tid = g.next_id();
+        let gid = g.next_id();
+        let mut tl = BTreeMap::new();
+        tl.insert(LABEL_MANAGED.into(), "true".into());
+        tl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+        tl.insert(LABEL_SERVICE.into(), "proxy-tunnel".into());
+        tl.insert(LABEL_PROXY.into(), "9".into());
+        tl.insert(LABEL_GATE.into(), tag.into());
+        g.by_name
+            .insert("cashpilot-tunnel-p9-bad-dns.own".into(), tid.clone());
+        g.containers.insert(
+            tid.clone(),
+            FakeContainer {
+                id: tid.clone(),
+                name: "cashpilot-tunnel-p9-bad-dns.own".into(),
+                image: TUNNEL_IMG.into(),
+                status: "exited".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: tl,
+                secret_files: socks_files("1.2.3.4"),
+                ..Default::default()
+            },
+        );
+        let mut gl = BTreeMap::new();
+        gl.insert(LABEL_MANAGED.into(), "true".into());
+        gl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+        gl.insert(LABEL_GATE_OF.into(), tag.into());
+        g.by_name.insert(gname.clone(), gid.clone());
+        g.containers.insert(
+            gid.clone(),
+            FakeContainer {
+                id: gid.clone(),
+                name: gname,
+                image: TUNNEL_IMG.into(),
+                status: "running".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: gl,
+                ..Default::default()
+            },
+        );
+        (tid, gid)
+    };
+
+    let tunnel = sidecar::get_container(&state, &tid).await.unwrap().unwrap();
+    let res = gate::gate_up(&state, &tunnel, true, None, None).await;
+    match res {
+        Err(ProxyError::Tunnel { message, .. }) => {
+            assert!(
+                message.contains("CASHPILOT_CONTAINER_DNS"),
+                "expected bad DNS refusal mentioning CASHPILOT_CONTAINER_DNS, got: {message}"
+            );
+        }
+        other => panic!("bad DNS list must be refused with ProxyError::Tunnel, got {other:?}"),
+    }
+    let g = fake.lock().unwrap();
+    assert!(
+        g.containers.contains_key(&gid),
+        "old gate must not be removed when container_dns is invalid"
+    );
+    assert_eq!(
+        g.containers[&gid].status, "running",
+        "old gate must not be stopped when container_dns is invalid"
+    );
+    srv.abort();
+}
+
+#[tokio::test]
+async fn start_keeps_hold_when_reread_inspection_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+
+    let ename = earner_name("honeygain", 7);
+    let (_tid, eid) = {
+        let mut g = fake.lock().unwrap();
+        let tid = g.next_id();
+        let eid = g.next_id();
+        let mut tl = BTreeMap::new();
+        tl.insert(LABEL_MANAGED.into(), "true".into());
+        tl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
+        tl.insert(LABEL_SERVICE.into(), "proxy-tunnel".into());
+        tl.insert(LABEL_PROXY.into(), "7".into());
+        g.by_name.insert("cashpilot-tunnel-p7".into(), tid.clone());
+        g.containers.insert(
+            tid.clone(),
+            FakeContainer {
+                id: tid.clone(),
+                name: "cashpilot-tunnel-p7".into(),
+                image: TUNNEL_IMG.into(),
+                status: "running".into(),
+                ready_json: Some(json!({"ip": "1.2.3.4", "proxy_ip": "1.2.3.4"}).to_string()),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: tl,
+                secret_files: socks_files("1.2.3.4"),
+                ..Default::default()
+            },
+        );
+        let mut el = BTreeMap::new();
+        el.insert(LABEL_MANAGED.into(), "true".into());
+        el.insert(LABEL_SERVICE.into(), "honeygain".into());
+        el.insert(LABEL_PROXY.into(), "7".into());
+        g.by_name.insert(ename.clone(), eid.clone());
+        g.containers.insert(
+            eid.clone(),
+            FakeContainer {
+                id: eid.clone(),
+                name: ename.clone(),
+                status: "exited".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: el,
+                host_config: json!({"NetworkMode": format!("container:{tid}")}),
+                ..Default::default()
+            },
+        );
+        // Fail inspect by container ID (used in the pre-clear re-read), while
+        // the initial lookup by container name succeeds.
+        g.fail_inspect_names.insert(eid.clone());
+        (tid, eid)
+    };
+    markers::set_held(
+        &state.proxied,
+        &state.data_dir,
+        &ename,
+        true,
+        false,
+        false,
+        false,
+    )
+    .unwrap();
+
+    let res = cashpilot_worker::proxy_tunnel::ops::start(
+        &state,
+        "honeygain",
+        7,
+        None,
+        None,
+        None,
+        None,
+        false,
+    )
+    .await;
+    assert!(
+        matches!(res, Err(ProxyError::Docker(_))),
+        "failed pre-clear inspection must fail with ProxyError::Docker, got {res:?}"
+    );
+    assert!(
+        markers::held(&state.proxied, &state.data_dir)
+            .unwrap()
+            .contains(&ename),
+        "copy must stay held when pre-clear inspection fails"
+    );
+    assert_eq!(fake.lock().unwrap().containers[&eid].status, "exited");
+    srv.abort();
 }

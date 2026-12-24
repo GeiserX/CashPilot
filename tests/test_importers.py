@@ -56,12 +56,10 @@ class TestMoney4bandJson:
         }
         assert rows["bitping"]["env"]["BITPING_EMAIL"] == "bp@example.com"
         assert rows["earnapp"]["env"] == {"EARNAPP_UUID": "sdk-node-0123456789abcdef0123456789abcdef"}
-        assert rows["repocket"]["env"] == {"RP_API_KEY": "11111111-2222-4333-8444-555555555555"}
+        assert rows["repocket"]["state"] == "not_deployable"
         assert rows["proxyrack"]["env"]["UUID"].startswith("ABCDEF")
         assert rows["proxylite"]["env"] == {"USER_ID": "123456"}
-        assert {r["state"] for s, r in rows.items() if s in ("honeygain", "earnapp", "repocket", "bitping")} == {
-            "ready"
-        }
+        assert {r["state"] for s, r in rows.items() if s in ("honeygain", "earnapp", "bitping")} == {"ready"}
 
     def test_a_dollar_in_json_is_the_real_value(self):
         """JSON is what the user typed; only a shell or Compose would expand it."""
@@ -90,7 +88,9 @@ class TestMoney4bandJson:
         assert rows["peer2profit"]["state"] == "not_deployable"
         assert rows["iproyal"]["state"] == "not_deployable"
         assert rows["iproyal"]["fields"] == [] and rows["iproyal"]["env"] == {}
-        assert all(not rows[slug]["selected"] for slug in ("proxybase", "grass", "peer2profit", "iproyal"))
+        assert rows["repocket"]["state"] == "not_deployable"
+        assert rows["repocket"]["fields"] == [] and rows["repocket"]["env"] == {}
+        assert all(not rows[slug]["selected"] for slug in ("proxybase", "grass", "peer2profit", "iproyal", "repocket"))
 
     def test_what_is_left_out_is_listed_by_name(self):
         preview = _preview(_files("money4band/user-config.json"))
@@ -109,7 +109,7 @@ class TestMoney4bandEnv:
     def test_the_generated_env_maps_like_the_json(self):
         rows = _rows(_preview(_files("money4band/generated.env")))
         assert rows["honeygain"]["env"]["HONEYGAIN_PASSWORD"] == "fake-pass-honeygain"
-        assert rows["repocket"]["env"]["RP_API_KEY"] == "11111111-2222-4333-8444-555555555555"
+        assert rows["repocket"]["state"] == "not_deployable"
         assert rows["mysterium"]["state"] == "ready"
 
     def test_the_v3_aliases_work(self):
@@ -166,19 +166,18 @@ class TestMoney4bandEnv:
     def test_a_row_that_needs_a_value_starts_unticked(self):
         """F78: such a row started ticked, and Save then refused every ready row with it."""
         good = (FIX / "money4band/user-config.json").read_text(encoding="utf-8")
-        bad = [
-            {"name": "user-config.json", "content": good.replace("11111111-2222-4333-8444-555555555555", "not-a-key")}
-        ]
+        good_id = "sdk-node-0123456789abcdef0123456789abcdef"
+        bad = [{"name": "user-config.json", "content": good.replace(good_id, "not-a-key")}]
         rows = _rows(_preview(bad))
-        assert rows["repocket"]["state"] == "invalid"
-        assert rows["repocket"]["selected"] is False
+        assert rows["earnapp"]["state"] == "invalid"
+        assert rows["earnapp"]["selected"] is False
         content = "COMPOSE_PROJECT_NAME=money4band\nHONEYGAIN_EMAIL=hg@example.com\nHONEYGAIN_PASSWD=yourHONEYGAINPw\n"
         assert _rows(_preview([{"name": ".env", "content": content}]))["honeygain"]["selected"] is False
         # The ready rows the old tool ran stay ticked.
         assert rows["honeygain"]["state"] == "ready" and rows["honeygain"]["selected"] is True
         # Once the value is typed the row is ready, and ticked again.
-        typed = _rows(_preview(bad, extra={"repocket": {"RP_API_KEY": "11111111-2222-4333-8444-555555555555"}}))
-        assert typed["repocket"]["state"] == "ready" and typed["repocket"]["selected"] is True
+        typed = _rows(_preview(bad, extra={"earnapp": {"EARNAPP_UUID": good_id}}))
+        assert typed["earnapp"]["state"] == "ready" and typed["earnapp"]["selected"] is True
 
     def test_the_v3_template_dashboard_port_does_not_turn_mysterium_on(self):
         # money4band 3.x's .env.template always holds MYSTNODE_DASHBOARD_PORT=4449.
@@ -248,7 +247,7 @@ class TestCashFactory:
 
     def test_quotes_and_inline_comments_are_read_like_compose(self):
         rows = _rows(_preview(_files("cashfactory/.env.sample")))
-        assert rows["repocket"]["env"]["RP_API_KEY"] == "11111111-2222-4333-8444-555555555555"
+        assert rows["repocket"]["state"] == "not_deployable"
         assert rows["traffmonetizer"]["env"]["TRAFFMONETIZER_TOKEN"] == "fake-token-traffmonetizer"
         assert rows["honeygain"]["env"]["HONEYGAIN_PASSWORD"] == "fake-pass-honeygain"
 
@@ -307,10 +306,9 @@ class TestInternetIncome:
         assert row["state"] == "missing_fields"
 
     def test_repocket_comes_over_from_the_api_key_alone(self):
-        """The Repocket image reads RP_API_KEY only, so InternetIncome's key is all it needs."""
+        """When Repocket is discontinued it is not deployable, even with an API key."""
         row = _rows(_preview(_files(*self.FILES)))["repocket"]
-        assert row["state"] == "ready"
-        assert row["env"] == {"RP_API_KEY": "11111111-2222-4333-8444-555555555555"}
+        assert row["state"] == "not_deployable"
 
     def test_blank_values_and_false_switches_are_off(self):
         preview = _preview(_files("internetincome/template.conf"), "internetincome")

@@ -14,7 +14,9 @@ use crate::windowed::{
     WindowReader,
 };
 use cashpilot_catalog::Catalog;
-use cashpilot_desktop_app::{BoxFuture, DesktopApp, SlugLocker};
+use cashpilot_desktop_app::{
+    BoxFuture, DesktopApp, DirectStart, HeldSlug, RouteError, Settled, SlugLocker,
+};
 use cashpilot_docker_engine::{
     DockerEngine, EndpointTarget, EngineSession, LABEL_INSTANCE, LABEL_PROXY, LABEL_ROLE,
     LABEL_SERVICE, ROLE_TUNNEL, container_name, demux_docker_logs, is_desktop_container,
@@ -81,12 +83,13 @@ pub struct DirectCopy<'a> {
 
 /// Policy gate checked under the slug lock before an automatic health restart
 /// (`internal/services/auto_restart.go:254-301`, `manager.go:816-841`, `routes.go:105-111`).
-pub trait RestartPolicy: Send + Sync {
-    /// Whether a direct (primary or numbered copy) restart of `copy` is allowed
-    /// (not routed through a proxy, not held by `CASHPILOT_PROXIED_ONLY`, direct start allowed,
-    /// and a copy that needs the network filter is on the filtered network and no other).
-    /// Asked right before the restart is sent, so it reads the settings as they are now.
-    fn direct_start_allowed(&self, copy: &DirectCopy<'_>) -> Result<(), String>;
+///
+/// Whether a direct copy may run from this computer's own IP is the decision of
+/// [`DirectStart`], the one that every start takes.
+pub trait RestartPolicy: DirectStart {
+    /// Whether a direct copy that needs the network filter is on the filtered network and no
+    /// other. A copy that does not need it passes.
+    fn behind_its_filter(&self, copy: &DirectCopy<'_>) -> Result<(), String>;
 
     /// Whether a proxied copy `(slug, proxy_id)` is allowed to restart: verifies the proxy
     /// is not over its stored traffic cap and has a proven exit IP.
@@ -98,10 +101,21 @@ pub trait RestartPolicy: Send + Sync {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct FailClosedRestartPolicy;
 
+impl DirectStart for FailClosedRestartPolicy {
+    fn direct_start_allowed(&self, slug: &str, _: Option<i64>) -> Result<(), RouteError> {
+        Err(RouteError {
+            code: "setting_unknown",
+            message: format!(
+                "direct restart policy not configured for {slug}; refusing automatic restart"
+            ),
+        })
+    }
+}
+
 impl RestartPolicy for FailClosedRestartPolicy {
-    fn direct_start_allowed(&self, copy: &DirectCopy<'_>) -> Result<(), String> {
+    fn behind_its_filter(&self, copy: &DirectCopy<'_>) -> Result<(), String> {
         Err(format!(
-            "direct restart policy not configured for {}; refusing automatic restart",
+            "network filter not known for {}; refusing automatic restart",
             copy.slug
         ))
     }
@@ -598,23 +612,49 @@ impl DockerHealthAdapter {
         Ok(got)
     }
 
-    /// Restart the container `id`, never a name: the one whose labels were checked.
+    /// [`DockerEngine::settled`], until it is cancelled: the service is held meanwhile.
+    async fn settled<'h>(
+        &self,
+        session: &EngineSession,
+        held: &'h HeldSlug,
+        id: &str,
+        cancel: &CancellationToken,
+    ) -> Result<Option<Settled<'h>>, String> {
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => Err("cancelled".to_owned()),
+            r = self.engine.settled(session, held, id) => r.map_err(|e| e.to_string()),
+        }
+    }
+
+    /// Restart the container of `settled`, never a name: the one whose labels were checked. `allowed`
+    /// decides last, once the connection can take the request
+    /// (`PinnedConnection::request_if` says what it may do).
     async fn restart_id(
         session: &EngineSession,
-        id: &str,
+        settled: Settled<'_>,
         name: &str,
         grace: u32,
         cancel: &CancellationToken,
+        allowed: &(dyn Fn() -> Result<(), String> + Send + Sync),
     ) -> Result<(), String> {
-        let path = format!("/containers/{}/restart?t={grace}", percent_encode(id));
+        let id = settled.spend().map_err(|e| e.to_string())?;
+        let path = format!("/containers/{}/restart?t={grace}", percent_encode(&id));
         let limit = Duration::from_secs(u64::from(grace)) + RESTART_MARGIN;
-        let resp = tokio::select! {
+        let mut refusal = None;
+        let mut ask = || {
+            refusal = allowed().err();
+            refusal.is_none()
+        };
+        let sent = tokio::select! {
             biased;
             () = cancel.cancelled() => return Err("cancelled".to_owned()),
-            r = session.request(Method::POST, &path, None, None, limit) => {
-                r.map_err(|e| e.to_string())?
-            }
+            r = session.request_here(Method::POST, &path, limit, &mut ask) => r,
         };
+        if let Some(why) = refusal {
+            return Err(why);
+        }
+        let resp = sent.map_err(|e| e.to_string())?;
         if !resp.status.is_success() {
             return Err(format!("docker restart {name} returned {}", resp.status));
         }
@@ -627,7 +667,7 @@ impl DockerHealthAdapter {
     /// a later one is decided anew.
     async fn restart_direct(
         &self,
-        slug: &str,
+        held: &HeldSlug,
         instance: u32,
         listed_at: SystemTime,
         cancel: &CancellationToken,
@@ -638,7 +678,7 @@ impl DockerHealthAdapter {
         };
         let session = session.without_reconnect();
         let res = self
-            .restart_direct_on(&session, slug, instance, listed_at, cancel)
+            .restart_direct_on(&session, held, instance, listed_at, cancel)
             .await;
         session.close().await;
         res
@@ -647,11 +687,12 @@ impl DockerHealthAdapter {
     async fn restart_direct_on(
         &self,
         session: &EngineSession,
-        slug: &str,
+        held: &HeldSlug,
         instance: u32,
         listed_at: SystemTime,
         cancel: &CancellationToken,
     ) -> Result<bool, String> {
+        let slug = held.slug();
         let name = container_name(slug, instance);
         let copy = Wanted::Direct { slug, instance };
         let up = |c: &InspectContainerResp| copy.is(c) && c.runs_or_restarts();
@@ -667,18 +708,29 @@ impl DockerHealthAdapter {
         if now.id != found.id || !up(&now) {
             return Ok(false);
         }
+        // One whose last deploy is not over is left to whoever settles that.
+        let Some(settled) = self.settled(session, held, &now.id, cancel).await? else {
+            return Ok(false);
+        };
         let grace = self.stop_timeout(slug, &now);
         let networks = now.networks();
         let labels = now.config.as_ref().and_then(|c| c.labels.clone());
         if self.stopped_since(&copy_stop_key(slug, instance, 0), listed_at) {
             return Ok(false);
         }
-        self.policy.direct_start_allowed(&DirectCopy {
-            slug,
-            labels: &labels.unwrap_or_default(),
-            networks: &networks,
-        })?;
-        Self::restart_id(session, &now.id, &name, grace, cancel).await?;
+        let labels = labels.unwrap_or_default();
+        let allowed = || {
+            // The filter last: it is known without a wait, and this one can wait.
+            self.policy
+                .direct_start_allowed(slug, None)
+                .map_err(|e| e.to_string())?;
+            self.policy.behind_its_filter(&DirectCopy {
+                slug,
+                labels: &labels,
+                networks: &networks,
+            })
+        };
+        Self::restart_id(session, settled, &name, grace, cancel, &allowed).await?;
         Ok(true)
     }
 
@@ -808,7 +860,7 @@ impl DockerHealthAdapter {
     /// Like a direct copy, what was decided is for that container on that connection only.
     async fn restart_proxied_if_eligible(
         &self,
-        slug: &str,
+        held: &HeldSlug,
         proxy_id: i64,
         listed_at: SystemTime,
         cancel: &CancellationToken,
@@ -820,7 +872,7 @@ impl DockerHealthAdapter {
             .map_err(|e| e.to_string())?
             .without_reconnect();
         let res = self
-            .restart_proxied_on(&session, slug, proxy_id, listed_at, cancel)
+            .restart_proxied_on(&session, held, proxy_id, listed_at, cancel)
             .await;
         session.close().await;
         res
@@ -829,11 +881,12 @@ impl DockerHealthAdapter {
     async fn restart_proxied_on(
         &self,
         session: &EngineSession,
-        slug: &str,
+        held: &HeldSlug,
         proxy_id: i64,
         listed_at: SystemTime,
         cancel: &CancellationToken,
     ) -> Result<bool, String> {
+        let slug = held.slug();
         let earner_name = proxied_container_name(slug, proxy_id);
         let tunnel_name = tunnel_container_name(slug, proxy_id);
         let copy = Wanted::Tunnel { slug, proxy_id };
@@ -856,12 +909,15 @@ impl DockerHealthAdapter {
         if !earner.runs() || !paired_with_tunnel {
             return Ok(false);
         }
+        let Some(settled) = self.settled(session, held, &earner.id, cancel).await? else {
+            return Ok(false);
+        };
         let grace = self.stop_timeout(slug, &earner);
         if self.stopped_since(&copy_stop_key(slug, 0, proxy_id), listed_at) {
             return Ok(false);
         }
-        self.policy.proxied_restart_allowed(slug, proxy_id)?;
-        Self::restart_id(session, &earner.id, &earner_name, grace, cancel).await?;
+        let allowed = || self.policy.proxied_restart_allowed(slug, proxy_id);
+        Self::restart_id(session, settled, &earner_name, grace, cancel, &allowed).await?;
         Ok(true)
     }
 }
@@ -999,11 +1055,11 @@ impl Restarter for DockerHealthAdapter {
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
-            let (_held, _guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
+            let (held, _guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
             if self.stopped_since(slug, listed_at) {
                 return Ok(());
             }
-            match self.restart_direct(slug, 1, listed_at, &cancel).await {
+            match self.restart_direct(&held, 1, listed_at, &cancel).await {
                 Ok(true) => {
                     self.record_event(slug, EVENT_AUTO_RESTARTED, reason);
                     Ok(())
@@ -1062,20 +1118,20 @@ impl CopyRestarter for DockerHealthAdapter {
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
-            let (_held, _guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
+            let (held, _guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
             let key = copy_stop_key(slug, instance, proxy_id);
             if self.stopped_since(&key, listed_at) {
                 return Ok(());
             }
             let (done, which) = if proxy_id > 0 {
                 (
-                    self.restart_proxied_if_eligible(slug, proxy_id, listed_at, &cancel)
+                    self.restart_proxied_if_eligible(&held, proxy_id, listed_at, &cancel)
                         .await,
                     format!("copy through proxy {proxy_id}"),
                 )
             } else {
                 (
-                    self.restart_direct(slug, instance, listed_at, &cancel)
+                    self.restart_direct(&held, instance, listed_at, &cancel)
                         .await,
                     format!("copy {instance}"),
                 )

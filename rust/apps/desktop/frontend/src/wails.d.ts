@@ -991,7 +991,8 @@ export interface BackgroundStatus {
   installed: boolean;
   running: boolean;
   label: string;
-  version: string;
+  /** "" when it is not known, null where it is not read. */
+  version: string | null;
   sameVersion: boolean;
 }
 

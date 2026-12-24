@@ -1058,8 +1058,8 @@ fn a_part_that_is_not_ready_keeps_a_publishing_workflow_back() {
     assert!(early(&summary, &[]));
     assert!(!early(&summary, &[("summary", "a reason")]));
     assert!(!early(&[], &[]));
-    // These two hold the release on their own, whatever the list says.
-    for name in ["backgroundHelper", "helperUpdate"] {
+    // These hold the release on their own, whatever the list says.
+    for name in ["backgroundHelper", "helperUpdate", "holdDirect"] {
         assert!(early(&one(name), &[(name, "a reason")]), "{name}");
     }
 }

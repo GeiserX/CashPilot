@@ -80,36 +80,7 @@ fn sql_now(fixed_now: Option<DateTime<Utc>>) -> String {
 
 /// `catalog.identity_keys(svc)`: per-device or identifier keys, never a secret one.
 pub(crate) fn catalog_identity_keys(svc: &Value) -> Vec<(String, String)> {
-    let env: Vec<&Value> = svc
-        .get("docker")
-        .and_then(|d| d.get("env"))
-        .and_then(Value::as_array)
-        .map(|a| a.iter().filter(|v| v.is_object()).collect())
-        .unwrap_or_default();
-    let secrets: BTreeSet<String> = env
-        .iter()
-        .filter(|v| crate::s6a_support::truthy(v.get("secret")))
-        .map(|v| crate::s6a_support::py_str(v.get("key")))
-        .collect();
-    let mut out: Vec<(String, String)> = Vec::new();
-    for v in env {
-        let key = crate::s6a_support::py_str(v.get("key"));
-        if secrets.contains(&key) {
-            continue;
-        }
-        let is_id = v.get("per_device") == Some(&Value::Bool(true))
-            || v.get("identifier") == Some(&Value::Bool(true));
-        if is_id && !key.is_empty() {
-            let label = crate::s6a_support::py_str(v.get("label"));
-            let label = if label.is_empty() { key.clone() } else { label };
-            if let Some(slot) = out.iter_mut().find(|(k, _)| *k == key) {
-                slot.1 = label;
-            } else {
-                out.push((key, label));
-            }
-        }
-    }
-    out
+    cashpilot_catalog::identity_keys(svc)
 }
 
 fn is_manual_label(label: &str) -> bool {

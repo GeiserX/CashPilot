@@ -266,7 +266,7 @@ def generate():
             files=[
                 dict(
                     name=".env",
-                    content="HONEYGAIN_EMAIL=example@example.invalid\nHONEYGAIN_PASSWD=sample-value\nREPOCKET_APIKEY=sample-other",
+                    content="HONEYGAIN_EMAIL=example@example.invalid\nHONEYGAIN_PASSWD=sample-value\nREPOCKET_APIKEY=sample-other\nEARNAPP_DEVICE_UUID=invalid",
                 )
             ],
             slugs=["honeygain"],
@@ -518,7 +518,7 @@ def generate():
             files=[
                 dict(
                     name=".env",
-                    content="HONEYGAIN_EMAIL=example@example.invalid\nHONEYGAIN_PASSWD=sample-value\nREPOCKET_APIKEY=sample-other",
+                    content="HONEYGAIN_EMAIL=example@example.invalid\nHONEYGAIN_PASSWD=sample-value\nREPOCKET_APIKEY=sample-other\nEARNAPP_DEVICE_UUID=invalid",
                 )
             ],
         )

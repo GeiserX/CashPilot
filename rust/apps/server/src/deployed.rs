@@ -37,7 +37,6 @@ use crate::{
 
 const FENCE_NETWORK: &str = "cashpilot-isolated";
 const ACCOUNT_DISABLED: &str = "account_disabled";
-const REASON_PREFIX: &str = "reason.";
 
 fn message_tables() -> &'static HashMap<&'static str, Value> {
     static TABLES: OnceLock<HashMap<&'static str, Value>> = OnceLock::new();
@@ -59,46 +58,6 @@ pub(crate) fn messages_for(locale: &'static str) -> Messages<'static> {
     let en = tables.get("en").unwrap_or(&Value::Null);
     let active = tables.get(locale).unwrap_or(&Value::Null);
     Messages::web(locale, en, active)
-}
-
-/// Port of `app/i18n/__init__.py:623-645` (`reword`).
-fn i18n_reword(text: Option<&Value>, wired: Option<&Value>, locale: &'static str) -> Value {
-    let fallback = text.cloned().unwrap_or(Value::Null);
-    let Some(obj) = wired.and_then(Value::as_object) else {
-        return fallback;
-    };
-    let Some(key) = obj.get("code").and_then(Value::as_str) else {
-        return fallback;
-    };
-    if !key.starts_with(REASON_PREFIX) {
-        return fallback;
-    }
-    let en = message_tables().get("en").unwrap_or(&Value::Null);
-    let Some(template) = en.get(key).and_then(Value::as_str) else {
-        return fallback;
-    };
-    let Some(params_obj) = obj.get("params").and_then(Value::as_object) else {
-        return fallback;
-    };
-    let params_valid = params_obj.values().all(|v| v.is_string() || v.is_number());
-    if !params_valid {
-        return fallback;
-    }
-    // Verify all `{arg}` placeholders in the English source are provided.
-    let mut rest = template;
-    while let Some(open) = rest.find('{') {
-        rest = &rest[open + 1..];
-        let Some(close) = rest.find(['}', ',']) else {
-            break;
-        };
-        let name = rest[..close].trim();
-        if !name.is_empty() && name != "#" && !params_obj.contains_key(name) {
-            return fallback;
-        }
-        rest = &rest[close + 1..];
-    }
-    let m = messages_for(locale);
-    Value::String(m.t(key, &Value::Object(params_obj.clone())))
 }
 
 /// Port of `app/layers_ui.py:90-101` (`kind`).
@@ -229,10 +188,17 @@ fn custom_image_outdated(deployed: &str, wanted: &str) -> bool {
 
 /// Port of `app/main.py:4515-4531` (`_collector_needs_setup`).
 /// Only an empty or absent value is unset.
-fn collector_needs_setup(slug: &str, config: &BTreeMap<String, String>) -> bool {
+fn collector_needs_setup(
+    slug: &str,
+    config: &BTreeMap<String, String>,
+    cat: &cashpilot_catalog::Catalog,
+) -> bool {
     let Some((_, args)) = COLLECTOR_ARGS.iter().find(|(s, _)| *s == slug) else {
         return false;
     };
+    if cat.is_discontinued(slug) {
+        return false;
+    }
     for &arg in *args {
         if arg.starts_with('?') {
             continue;
@@ -441,7 +407,11 @@ fn parse_worker_containers(workers: &[WorkerRecord], locale: &'static str) -> Ve
                     instance,
                     fatal: c.get("fatal").and_then(Value::as_str).map(str::to_owned),
                     fatal_at: c.get("fatal_at").and_then(Value::as_str).map(str::to_owned),
-                    held: i18n_reword(c.get("held"), c.get("held_reason"), locale),
+                    held: cashpilot_server_jobs::notify::reword_reason_value(
+                        c.get("held"),
+                        c.get("held_reason"),
+                        locale,
+                    ),
                     shape: c.get("shape").cloned(),
                     route: None,
                     arch: arch.clone(),
@@ -729,6 +699,7 @@ fn load_custom_services(store: &ServerStore) -> BTreeMap<String, Map<String, Val
 pub(crate) async fn get_services_deployed(
     State(state): State<LiveState>,
     Extension(principal): Extension<Principal>,
+    fleet: Option<Extension<cashpilot_server_jobs::FleetHealthState>>,
     headers: HeaderMap,
 ) -> Response {
     let show_route = principal.role != Role::Reader;
@@ -992,7 +963,11 @@ pub(crate) async fn get_services_deployed(
                     None => Value::Null,
                 },
             );
-            detail.insert("hints".to_owned(), json!([]));
+            let hints = fleet
+                .as_ref()
+                .map(|Extension(f)| f.windowed_hints_for(slug, inst.worker_id, inst.instance))
+                .unwrap_or_default();
+            detail.insert("hints".to_owned(), json!(hints));
             detail.insert("fatal".to_owned(), json!(inst.fatal));
             detail.insert("held".to_owned(), inst.held.clone());
             detail.insert(
@@ -1009,6 +984,7 @@ pub(crate) async fn get_services_deployed(
             }
 
             if drift_on
+                && !cat.is_discontinued(slug)
                 && let Some(svc_data) = svc.map(Service::data)
                 && let Some(shape) = inst.shape.as_ref().filter(|v| v.is_object())
                 && is_cashpilot_deployed(Some(&inst.deployed_by))
@@ -1142,27 +1118,37 @@ pub(crate) async fn get_services_deployed(
             "instance_details".to_owned(),
             Value::Array(instance_details.into_iter().map(Value::Object).collect()),
         );
+        let is_dead = cat.is_discontinued(slug);
+        entry.insert("discontinued".to_owned(), json!(is_dead));
         entry.insert(
             "collector_disconnected".to_owned(),
-            json!(alert_slugs.contains(slug) && !account_disabled.contains(slug)),
+            json!(!is_dead && alert_slugs.contains(slug) && !account_disabled.contains(slug)),
         );
         entry.insert(
             "collector_needs_setup".to_owned(),
-            json!(!alert_slugs.contains(slug) && collector_needs_setup(slug, &config)),
+            json!(
+                !is_dead
+                    && !alert_slugs.contains(slug)
+                    && collector_needs_setup(slug, &config, cat)
+            ),
         );
         entry.insert(
             "account_disabled".to_owned(),
-            json!(account_disabled.contains(slug)),
+            json!(!is_dead && account_disabled.contains(slug)),
         );
         entry.insert(
             "collector_notice".to_owned(),
-            json!(notice_map.get(slug).map(String::as_str).unwrap_or("")),
+            json!(if is_dead {
+                ""
+            } else {
+                notice_map.get(slug).map(String::as_str).unwrap_or("")
+            }),
         );
         entry.insert("image_outdated".to_owned(), json!(false));
 
         apply_service_meta(&mut entry, svc, &in_use, cat);
 
-        if let Some(s) = svc {
+        if let Some(s) = svc.filter(|_| !is_dead) {
             let catalog_image = s
                 .data()
                 .get("docker")
@@ -1298,21 +1284,31 @@ pub(crate) async fn get_services_deployed(
         );
         entry.insert("instances".to_owned(), json!(0));
         entry.insert("instance_details".to_owned(), json!([]));
+        let is_dead = cat.is_discontinued(slug);
+        entry.insert("discontinued".to_owned(), json!(is_dead));
         entry.insert(
             "collector_disconnected".to_owned(),
-            json!(alert_slugs.contains(slug) && !account_disabled.contains(slug)),
+            json!(!is_dead && alert_slugs.contains(slug) && !account_disabled.contains(slug)),
         );
         entry.insert(
             "collector_needs_setup".to_owned(),
-            json!(!alert_slugs.contains(slug) && collector_needs_setup(slug, &config)),
+            json!(
+                !is_dead
+                    && !alert_slugs.contains(slug)
+                    && collector_needs_setup(slug, &config, cat)
+            ),
         );
         entry.insert(
             "account_disabled".to_owned(),
-            json!(account_disabled.contains(slug)),
+            json!(!is_dead && account_disabled.contains(slug)),
         );
         entry.insert(
             "collector_notice".to_owned(),
-            json!(notice_map.get(slug).map(String::as_str).unwrap_or("")),
+            json!(if is_dead {
+                ""
+            } else {
+                notice_map.get(slug).map(String::as_str).unwrap_or("")
+            }),
         );
 
         apply_service_meta(&mut entry, svc, &in_use, cat);
@@ -1521,10 +1517,14 @@ pub(crate) fn rejected_credentials(store: &ServerStore, now: DateTime<Utc>) -> B
             ns.bell(false, now, 0, 60)
         })
         .ok();
+    let cat = load_catalog();
     let mut rejected = BTreeSet::new();
     if let Some(b) = bell {
         for a in b.alerts {
-            if a.kind == "collector" && a.category.as_deref() == Some("auth") {
+            if a.kind == "collector"
+                && a.category.as_deref() == Some("auth")
+                && !cat.is_discontinued(&a.platform)
+            {
                 rejected.insert(a.platform);
             }
         }
