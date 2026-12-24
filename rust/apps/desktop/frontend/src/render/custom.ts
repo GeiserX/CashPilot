@@ -74,7 +74,7 @@ export function renderCustomEditor(view: CustomServiceView | null): string {
       ${help ? `<small class="muted">${help}</small>` : ""}
     </label>`;
   return `
-    <form class="custom-editor panel" data-custom-editor="${escapeHtml(v.slug)}" onsubmit="return false">
+    <form class="custom-editor panel" data-custom-editor="${escapeHtml(v.slug)}">
       <h3>${view ? ht("custom.editTitle", { name: view.name }) : ht("custom.addTitle")}</h3>
       <p class="tip">${ht("custom.untrusted")} ${ht("custom.onlyTrusted")}</p>
       <div class="credential-grid">

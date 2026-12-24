@@ -758,6 +758,8 @@ function openLink(url: string) {
 // Every [data-url] and [data-copy-text] button on any page, whoever drew it and
 // however late (a partial redraw included), works through these two listeners.
 wireOpenLinks(document, openLink);
+// A form never leaves the page. The screens read a form themselves.
+document.addEventListener("submit", (event) => event.preventDefault());
 document.addEventListener("click", (event) => {
   if (clickedWith(event, "[data-open-server]")) OpenMyServer().catch((error) => showErrorToast(String(error)));
 });

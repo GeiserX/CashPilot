@@ -83,7 +83,7 @@ function calls(answers, confirms) {
   const log = { deploys: [], asked: [] };
   return {
     log,
-    confirm: (message) => { log.asked.push(message); return confirms.shift() ?? false; },
+    ask: async (message) => { log.asked.push(message); return confirms.shift() ? "yes" : "no"; },
     deploy: async (yes) => { log.deploys.push(yes); return answers.shift(); },
   };
 }

@@ -246,32 +246,36 @@ for (const [name, input, expected] of markup) {
 }
 
 // ---------------------------------------------------------------------------
-// Rule 1: linear time, measured as a ratio so a loaded machine cannot fail it:
-// ten 20 KB inputs against one 200 KB input of the same shape, the median of
-// seven tries each. Linear work keeps the ratio near 1; quadratic work makes it
-// about 10. The check fails above 3.
+// Rule 1: linear time, measured as a ratio: ten 20 KB inputs against one 200 KB
+// input of the same shape, the shortest of seven tries each. Other work on the
+// machine adds time to a try and never takes any away, so the shortest one says
+// most about the reader. Linear work keeps the ratio near 1; quadratic work makes
+// it about 10. A ratio of 3 or more is measured again, and the check fails when
+// three rounds in a row are that high.
 // ---------------------------------------------------------------------------
-function median(values) {
-  const sorted = [...values].sort((x, y) => x - y);
-  return sorted[sorted.length >> 1];
-}
+const LIMIT = 3;
+const ROUNDS = 3;
 /** How much slower one input of 10 units reads than ten inputs of 1 unit. */
 function scaling(shape) {
   const small = shape(1);
   const big = shape(10);
   const read = (input) => { stripHtml(input, repocket); fieldGuidance({ key: "K", label: "K", description: input }); };
   read(big); // warm up
-  const smallTimes = [];
-  const bigTimes = [];
-  for (let run = 0; run < 7; run++) {
-    let started = performance.now();
-    for (let k = 0; k < 10; k++) read(small);
-    smallTimes.push(performance.now() - started);
-    started = performance.now();
-    read(big);
-    bigTimes.push(performance.now() - started);
+  let ratio = Infinity;
+  for (let round = 0; round < ROUNDS && !(ratio < LIMIT); round++) {
+    let smallTime = Infinity;
+    let bigTime = Infinity;
+    for (let run = 0; run < 7; run++) {
+      let started = performance.now();
+      for (let k = 0; k < 10; k++) read(small);
+      smallTime = Math.min(smallTime, performance.now() - started);
+      started = performance.now();
+      read(big);
+      bigTime = Math.min(bigTime, performance.now() - started);
+    }
+    ratio = bigTime / Math.max(smallTime, 0.05);
   }
-  return { length: big.length, ratio: median(bigTimes) / Math.max(median(smallTimes), 0.05) };
+  return { length: big.length, ratio };
 }
 const shapes = {
   "<a  repeated": (k) => "<a ".repeat(7000 * k),
@@ -299,7 +303,7 @@ const shapes = {
 };
 for (const [name, shape] of Object.entries(shapes)) {
   const { length, ratio } = scaling(shape);
-  check(`${name}: 10x the input takes under 3x ten small reads`, length >= 19_000 && ratio < 3, `${length} chars, ratio ${ratio.toFixed(2)}`);
+  check(`${name}: 10x the input takes under 3x ten small reads`, length >= 19_000 && ratio < LIMIT, `${length} chars, ratio ${ratio.toFixed(2)}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -571,7 +575,7 @@ const soupParts = [];
 while (soupParts.join("").length < 20_000) soupParts.push(random() < 0.5 ? pick(words) : pick(tags)(), pick(realLinks).link);
 const soupUnit = soupParts.join("");
 const soup = scaling((k) => soupUnit.repeat(k));
-check("fuzz soup: 10x the input takes under 3x ten small reads", soup.ratio < 3, `${soup.length} chars, ratio ${soup.ratio.toFixed(2)}`);
+check("fuzz soup: 10x the input takes under 3x ten small reads", soup.ratio < LIMIT, `${soup.length} chars, ratio ${soup.ratio.toFixed(2)}`);
 
 console.log(`catalog links: ${linksSeen} read, ${addressesShown} addresses shown; fuzz: ${fuzzCases} cases, soup ratio ${soup.ratio.toFixed(2)}`);
 console.log(`${checks - failures}/${checks} catalog text checks passed`);

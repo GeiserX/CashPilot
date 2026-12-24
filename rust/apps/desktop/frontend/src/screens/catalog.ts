@@ -1,6 +1,7 @@
 // The Catalog page: every service there is to add, the filter and search, and the
 // custom services the user defined.
 import { DeleteCustomService, ListCustomServices, SaveCustomService } from "../bridge/app";
+import { ask } from "../app/ask";
 import { loadAppState, openWizard, render } from "../app/hooks";
 import { capitalize, closeForm, drawPage, pageFoot, pageHead, send, topbar } from "../app/shell";
 import { activeView, Reads, state, visit } from "../app/store";
@@ -203,13 +204,13 @@ function saveCustomService(editor: HTMLFormElement) {
   }, { readAgain: readCustomAgain });
 }
 
-function deleteCustomService(slug: string) {
+async function deleteCustomService(slug: string) {
   const view = customViews?.find((item) => item.slug === slug);
   if (!view) return;
   const question = view.volume
     ? t("main.custom.deleteConfirmVolume", {name: view.name, volume: view.volume})
     : t("main.custom.deleteConfirm", {name: view.name});
-  if (!confirm(question)) return;
+  if ((await ask(question)) !== "yes") return;
   void send(`[data-custom-delete="${slug}"], [data-custom-edit="${slug}"], .custom-services [data-service="${slug}"], ${editorOf(slug)}`, () => DeleteCustomService(slug), () => {
     customViews = customViews?.filter((item) => item.slug !== slug) ?? null;
     if (document.querySelector(editorOf(slug))) {
