@@ -108,6 +108,8 @@
 /* ----- Base ----- */
 *, *::before, *::after { box-sizing: border-box; }
 
+/* What is scrolled into view stays below the top bar, which can have two rows. */
+html { scroll-padding-top: 81px; }
 html { font-size: var(--fs-3); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 
 body {
@@ -181,11 +183,12 @@ code { color: var(--text-primary); }
   position: sticky;
   top: 0;
   z-index: 90;
-  height: var(--topbar-height);
+  min-height: var(--topbar-height);
   padding: 0 20px;
   display: flex;
+  flex-wrap: wrap;
   align-items: stretch;
-  gap: 28px;
+  gap: 0 28px;
   background: var(--bg-secondary);
   border-bottom: 1px solid var(--border-color);
 }
@@ -196,24 +199,27 @@ code { color: var(--text-primary); }
 .brand-logo { width: 20px; height: 20px; flex-shrink: 0; }
 /* The tabs keep their width in every language. When the bar is full, the state of the
    runtime gets shorter first and then "Add service"; the title and the aria-label have
-   the whole text. */
-.topnav { display: flex; align-items: stretch; gap: 2px; flex: 1 0 auto; min-width: 0; }
+   the whole text. When that is not enough, the right side gets a row of its own, and then
+   the tabs do. Most scripts come from a font of the computer, so no width here is certain. */
+.topnav { display: flex; flex-wrap: wrap; align-items: stretch; gap: 1px 2px; flex: 0 1 auto; min-width: 0; }
 .sidebar-link {
-  display: flex; align-items: center; padding: 0 10px;
+  display: flex; align-items: center; padding: 0 10px; min-height: 40px;
   color: var(--text-secondary); background: none; border: 0;
   border-bottom: 2px solid transparent; margin-bottom: -1px;
   font-size: var(--fs-3); white-space: nowrap;
 }
 .sidebar-link:hover { color: var(--text-primary); background: var(--bg-hover); }
 .sidebar-link.active { color: var(--text-primary); border-bottom-color: var(--text-primary); font-weight: 600; }
-.topbar-right { display: flex; align-items: center; gap: 10px; min-width: 0; margin-inline-start: auto; }
+/* Its smallest width decides whether it fits beside the tabs. The two parts that can get
+   shorter count there with their min-width, and grow to their text where there is room. */
+.topbar-right { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex: 1 1 0; min-width: min-content; min-height: 40px; }
 .topbar-right > * { flex-shrink: 0; }
-.topbar-right > .topbar-add { flex-shrink: 1; min-width: 28px; justify-content: flex-start; gap: 2px; }
+.topbar-right > .topbar-add { flex-grow: 1000; width: 0; min-width: 28px; max-width: max-content; justify-content: flex-start; gap: 2px; }
 .topbar-add-label { overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 /* On the wizard itself: a ring, since the button is already filled. */
 .topbar-add.active { box-shadow: 0 0 0 2px var(--bg-secondary), 0 0 0 3px var(--text-primary); }
 .topbar-add:focus-visible { outline-offset: 4px; }
-.topbar-right > .topbar-runtime { flex-shrink: 1000; min-width: 8px; }
+.topbar-right > .topbar-runtime { flex-grow: 1; width: 0; min-width: 8px; max-width: max-content; }
 .topbar-runtime { overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-2); color: var(--text-muted); white-space: nowrap; }
 .topbar-runtime .runtime-dot { margin-inline-end: 6px; }
 .runtime-dot { display: inline-block; width: 8px; height: 8px; border-radius: 1px; background: var(--text-muted); flex-shrink: 0; }
@@ -234,7 +240,7 @@ code { color: var(--text-primary); }
   height: 24px; padding: 0 8px;
   color: var(--text-secondary);
   border: 1px solid var(--border-light); border-radius: var(--radius);
-  font-size: var(--fs-2);
+  font-size: var(--fs-2); white-space: nowrap;
   cursor: pointer;
 }
 .notification-menu summary:hover { color: var(--text-primary); background: var(--bg-hover); }
@@ -253,7 +259,7 @@ code { color: var(--text-primary); }
   display: grid; gap: 0;
   padding: 8px 0;
   /* The top bar stays put, so a long list must scroll inside the popover. */
-  max-height: calc(100vh - var(--topbar-height) - 24px);
+  max-height: calc(100vh - 81px - 24px); /* The bar can have two rows. */
   overflow-y: auto;
   background: var(--bg-secondary);
   border: 1px solid var(--border-light);
@@ -1017,30 +1023,29 @@ button.topbar-runtime:hover, button.topbar-runtime.active { color: var(--text-pr
 
 /* ----- Narrow windows ----- */
 @media (max-width: 1100px) {
-  .topbar { padding: 0 14px; gap: 12px; }
+  .topbar { padding: 0 14px; gap: 0 12px; }
   .sidebar-link { padding: 0 8px; }
   .topbar-runtime { display: none; }
 }
 @media (max-width: 980px) {
-  .topbar { padding: 0 10px; gap: 8px; }
+  .topbar { padding: 0 10px; gap: 0 8px; }
   .topbar-brand { font-size: var(--fs-3); gap: 6px; }
   .topbar-right { gap: 6px; }
   .sidebar-link { padding: 0 6px; font-size: var(--fs-2); }
 }
 @media (max-width: 899px) {
-  .topbar { height: auto; padding: 0 12px; flex-wrap: wrap; gap: 0 10px; }
-  .topbar-brand, .topbar-right { min-height: 40px; }
-  .topnav { order: 1; flex-basis: 100%; overflow-x: auto; scrollbar-width: none; }
+  .topbar { padding: 0 12px; gap: 0 10px; }
+  .topbar-brand { min-height: 40px; }
+  .topnav { order: 1; flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .topnav::-webkit-scrollbar { display: none; }
-  .sidebar-link { min-height: 40px; margin-bottom: 0; }
+  .sidebar-link { margin-bottom: 0; }
   .topnav .sidebar-link:focus-visible { outline-offset: -2px; }
   /* The tabs are a row of their own under Alerts here, so the popover hangs from
      the whole bar, not from the Alerts button: it opens below the tabs and never
-     covers one. Its height leaves room for the bar's two 40px rows. */
+     covers one. */
   .notification-menu { position: static; }
   .notification-popover {
     inset-inline-end: 12px; max-width: calc(100% - 24px); overflow-wrap: anywhere;
-    max-height: calc(100vh - 81px - 24px);
   }
   .gate-steps, .wizard-progress { flex-wrap: wrap; gap: 8px 16px; }
   .wizard-step-connector { display: none; }
@@ -1063,7 +1068,7 @@ button.topbar-runtime:hover, button.topbar-runtime.active { color: var(--text-pr
 
 @media (max-width: 540px) {
   .topbar-brand { display: none; }
-  .topbar-right { width: 100%; justify-content: space-between; }
+  .topbar-right { flex-basis: 100%; justify-content: space-between; }
   .topbar-earnings { overflow: hidden; text-overflow: ellipsis; }
   .gate-steps, .wizard-progress { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .gate-step, .wizard-step-label { overflow-wrap: anywhere; }

@@ -1,3 +1,4 @@
+#requires -Version 7.0
 <#
 .SYNOPSIS
 Installs CashPilotClub Desktop from its setup, uninstalls it twice, and checks that
@@ -7,7 +8,8 @@ asked to keep it (ledger L27).
 .DESCRIPTION
 Ported from CashPilot-Desktop scripts/windows-installer-check.ps1 at 9aeb83bc.
 
-Round 1 is the default uninstall. Before it, the script seeds what the app itself
+Round 1 is the default uninstall. Before it, the installed app must open its window and
+show its page (open.ps1). Then the script seeds what the app itself
 creates: the background helper's Scheduled Task with its process running from the
 install folder, the RunOnce value of a guided Docker setup, and the data folder.
 After it, the app, the shortcuts, the Apps & Features entry, the task, its process
@@ -145,6 +147,8 @@ try {
     Seed-OldShortcuts
     Install-App
     Check-Installed
+    # The installed app shows its page (it throws when it does not).
+    & (Join-Path $PSScriptRoot 'open.ps1') -Application $exe
 
     New-Item -ItemType Directory -Force -Path (Join-Path $dataDir 'data') | Out-Null
     Set-Content -Path (Join-Path $dataDir 'config.json') -Value '{"firstRunComplete":true}'

@@ -1,8 +1,8 @@
 #requires -Version 7.0
 <#
 .SYNOPSIS
-Opens the portable application and requires it to live for 20 seconds with its own window
-a WebView2 process and its page (page.ps1). Without WebView2 the application shows only an
+Opens the application, portable or installed, and requires it to live for 20 seconds with its
+own window, a WebView2 process and its page (page.ps1). Without WebView2 the application shows only an
 error box.
 
 It writes into this user's profile and, while it runs, a WebView2 policy for this one file

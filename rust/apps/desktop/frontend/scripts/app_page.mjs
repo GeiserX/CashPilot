@@ -12,13 +12,12 @@
 // scripts/run_dom_checks.mjs builds the screens and runs the checks.
 import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeSync } from "node:fs";
+import { closeSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
-import { promisify } from "node:util";
 import { TABLE } from "./fake_tauri.mjs";
 
 // Every comparison of a check that passed is counted, for the check and for its case. The
@@ -141,12 +140,41 @@ export const bundle = readFileSync(join(dist, "assets", readdirSync(join(dist, "
 let count = 0;
 
 /**
+ * Runs the browser and returns what it wrote, into files: it can end, also with exit code 0,
+ * before a pipe has taken all of its output. On a busy computer it can also write the whole
+ * page, hang while it closes and end with an error of its own. So the end of the page
+ * decides, when the browser ended by itself.
+ */
+async function write(browser, args, folder, limit) {
+  const files = ["page.out", "page.err"].map((name) => join(folder, name));
+  const [out, err] = files.map((file) => openSync(file, "w"));
+  let late = false;
+  let timer;
+  try {
+    const [code, signal] = await new Promise((done, failed) => {
+      const running = spawn(browser, args, { stdio: ["ignore", out, err] });
+      timer = setTimeout(() => { late = true; running.kill("SIGKILL"); }, limit);
+      running.once("error", failed).once("exit", (...end) => done(end));
+    });
+    const [stdout, stderr] = files.map((file) => readFileSync(file, "utf8"));
+    const last = (output) => output.trim().slice(-300) || "(empty)";
+    own.ok(code !== null && stdout.trimEnd().endsWith("</html>"), `the browser gave back no whole page: ${late ? `stopped after ${limit} ms` : `ended with ${code ?? signal}`}, ${stdout.length} characters\nstdout: ${last(stdout)}\nstderr: ${last(stderr)}`);
+    return { stdout, stderr };
+  } finally {
+    clearTimeout(timer);
+    closeSync(out);
+    closeSync(err);
+  }
+}
+
+/**
  * Opens the app with a scenario and returns its result. Options: size "1280,900";
  * frame: the width of a frame the app runs in (a browser window has a smallest width);
  * script: another text for the app's script; html: markup in place of the app;
- * page: another text for index.html.
+ * page: another text for index.html; browser: another program than CHROME_BIN;
+ * limit: the longest time for the browser, in milliseconds.
  */
-export async function openPage(scenario, argument, { size, frame, script, html, page = indexHtml } = {}) {
+export async function openPage(scenario, argument, { size, frame, script, html, page = indexHtml, browser = process.env.CHROME_BIN, limit = 120_000 } = {}) {
   const id = `/page-${++count}`;
   const nonce = randomBytes(16).toString("base64");
   const headers = { "content-type": "text/html; charset=utf-8", "content-security-policy": policy(nonce) };
@@ -176,10 +204,10 @@ export async function openPage(scenario, argument, { size, frame, script, html, 
   }
   const profile = mkdtempSync(join(tmpdir(), "cashpilot-page-"));
   try {
-    const { stdout, stderr } = await promisify(execFile)(process.env.CHROME_BIN, [
+    const { stdout, stderr } = await write(browser, [
       "--headless", "--disable-background-networking", "--no-first-run", "--hide-scrollbars", `--user-data-dir=${profile}`,
       ...(size ? [`--window-size=${size}`] : []), "--virtual-time-budget=120000", "--dump-dom", base + address,
-    ], { encoding: "utf8", timeout: 120_000, maxBuffer: 16_000_000 });
+    ], profile, limit);
     const read = (name) => (stdout.match(new RegExp(`<pre id="${name}">(.*?)</pre>`, "s"))?.[1] ?? "")
       .replace(/&(amp|lt|gt|nbsp);/g, (_, entity) => ({ amp: "&", lt: "<", gt: ">", nbsp: "\u00a0" })[entity]);
     // Seen on a busy computer: the browser ends well and gives back another document.
