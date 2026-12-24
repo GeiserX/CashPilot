@@ -1116,6 +1116,7 @@ async fn delete_config_slug(
 
 /// Best-effort port of `app/routers/claims.py:recheck_consent` (`app/main.py:15415-15425`).
 /// Ends auto-claim consent at once when a service's saved login was removed or changed.
+/// A login that cannot be decrypted is neither, so it keeps consent (3.x `_login_gone`).
 fn recheck_claim_consent(store: &ServerStore) {
     recheck_claim_consent_with_hook(store, || {});
 }
@@ -1141,16 +1142,25 @@ fn recheck_claim_consent_with_hook<F: FnOnce()>(store: &ServerStore, between_rea
         return;
     }
     between_reads();
-    let config = match store.get_all_config() {
-        Ok(cfg) => cfg,
+    let settings = match store.config_snapshot() {
+        Ok(settings) => settings,
         Err(_) => {
             eprintln!("Daily rewards: could not recheck auto-claim consent: config read failed");
             return;
         }
     };
+    let config = settings.values;
     let now = Utc::now().to_rfc3339();
     for (slug, enabled_at, stored_fp) in rows {
         let reason = if !cashpilot_collectors_live::has_credentials(&slug, &config) {
+            let prefix = format!("{slug}_");
+            if settings
+                .unreadable_keys
+                .iter()
+                .any(|key| key.starts_with(&prefix))
+            {
+                continue;
+            }
             "no_credentials"
         } else {
             let stored = stored_fp.as_deref().filter(|s| !s.is_empty());
@@ -2042,5 +2052,55 @@ mod tests {
             on_after_2, 0,
             "login changed between the two reads without re-consent must lapse consent"
         );
+    }
+
+    #[test]
+    fn recheck_claim_consent_keeps_consent_while_the_login_is_unreadable() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) =
+            ServerStore::open(dir.path(), cashpilot_store_server::OpenOptions::default()).unwrap();
+        store
+            .set_config("honeygain_email", "a@example.com")
+            .unwrap();
+        store.set_config("honeygain_password", "pw1").unwrap();
+        let fp = cashpilot_collectors_live::login_fingerprint(
+            "honeygain",
+            &store.get_all_config().unwrap(),
+        )
+        .unwrap();
+        store.with_connection(|conn| {
+            conn.execute(
+                "INSERT INTO claim_state (slug, auto_enabled, enabled_at, login_fp, next_attempt_at)
+                 VALUES ('honeygain', 1, 't1', ?1, 't9')",
+                [&fp],
+            )
+            .unwrap();
+            conn.execute(
+                "UPDATE config SET value = 'enc:not-a-token' WHERE key = 'honeygain_password'",
+                [],
+            )
+            .unwrap();
+        });
+        let state = || -> (i64, Option<String>) {
+            store.with_connection(|conn| {
+                conn.query_row(
+                    "SELECT auto_enabled, next_attempt_at FROM claim_state WHERE slug = 'honeygain'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap()
+            })
+        };
+
+        recheck_claim_consent(&store);
+        assert_eq!(
+            state(),
+            (1, Some("t9".to_owned())),
+            "an unreadable password is not a removed login"
+        );
+
+        store.delete_config("honeygain_password").unwrap();
+        recheck_claim_consent(&store);
+        assert_eq!(state(), (0, None), "a removed password ends consent");
     }
 }

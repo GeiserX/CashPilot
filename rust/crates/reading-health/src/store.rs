@@ -120,7 +120,7 @@ pub fn query_flatline_readings(
          FROM ranked
          WHERE rn = 1
            AND platform IN (SELECT platform FROM earnings WHERE date >= ?1)
-         ORDER BY platform, date, source, account_id, flat_series"
+         ORDER BY platform, date, flat_series"
     } else {
         "SELECT platform, source, date, balance, currency
          FROM earnings
