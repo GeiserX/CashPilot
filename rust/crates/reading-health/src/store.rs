@@ -1,12 +1,11 @@
 use std::collections::BTreeMap;
 
-use cashpilot_store_server::{CredentialMigration, migrate};
+use cashpilot_store_server::upgrade_to_v4;
 use chrono::{DateTime, NaiveDate, Utc};
 use rusqlite::{
-    Connection, Error, Result,
+    Connection, Result,
     backup::{Backup, StepResult},
     params,
-    types::Type,
 };
 use serde::Serialize;
 
@@ -17,8 +16,7 @@ use crate::{Context, HealthCounts, QuietVerdict, Reading, quiet_verdict};
 pub(crate) fn synthetic_db() -> Result<Connection, Box<dyn std::error::Error + Send + Sync>> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("empty.db");
-    migrate(&path, CredentialMigration::SkipForCompatibility)?;
-    cashpilot_store_server::upgrade::upgrade_to_v4(&path)?;
+    upgrade_to_v4(&path)?;
     let source = Connection::open(path)?;
     let mut db = Connection::open_in_memory()?;
     if !matches!(Backup::new(&source, &mut db)?.step(-1)?, StepResult::Done) {
@@ -81,13 +79,16 @@ pub(crate) struct Flatline {
     last_recorded: NaiveDate,
 }
 
-pub(crate) fn flatlines(
+/// Query one accrual series per account and day (`app/database.py:5646-5666`, `_ACCRUAL`),
+/// restricted to platforms that recorded a reading on or after `today`.
+pub fn query_flatline_readings(
     db: &Connection,
-    context: &Context,
     today: NaiveDate,
-) -> Result<Vec<Flatline>> {
+) -> Result<BTreeMap<String, Vec<Reading>>> {
     // The date predicate selects platforms, not rows. A slow service may
     // have last earned well before the window used to estimate its rhythm.
+    // One series per account (`_ACCRUAL` in `app/earning_accounts.py:87-140`),
+    // so two accounts or moving to an account with a higher balance never mask a flatline.
     let has_accounts: bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='source_accounts')",
         [],
@@ -96,36 +97,30 @@ pub(crate) fn flatlines(
     let sql = if has_accounts {
         "WITH rules AS (SELECT stream, effective, canonical FROM account_rules),
          intervals AS (
-           SELECT *, LAG(canonical) OVER changes AS prior,
-                     LEAD(effective) OVER changes AS until
-           FROM rules WINDOW changes AS (PARTITION BY stream ORDER BY effective)
+             SELECT *, LAG(canonical) OVER changes AS prior,
+                       LEAD(effective) OVER changes AS until
+             FROM rules WINDOW changes AS (PARTITION BY stream ORDER BY effective)
          ),
          registered AS (
-           SELECT e.*, a.id AS stream,
-                  COALESCE(r.canonical, a.id) AS series
-           FROM earnings e
-           JOIN source_accounts a USING(platform, source, account_id)
-           LEFT JOIN intervals r
-             ON r.stream = a.id
-            AND r.effective <= e.date
-            AND (r.until IS NULL OR r.until > e.date)
+             SELECT e.*, a.id AS stream,
+                    COALESCE(r.canonical, a.id) AS series
+             FROM earnings e JOIN source_accounts a USING(platform, source, account_id)
+             LEFT JOIN intervals r ON r.stream = a.id AND r.effective <= e.date
+                  AND (r.until IS NULL OR r.until > e.date)
          ),
          ranked AS (
-           SELECT *, ROW_NUMBER() OVER (
-             PARTITION BY platform, series, date
-             ORDER BY date DESC,
-                      CASE WHEN series = 'legacy' THEN id END DESC,
-                      (source = 'server') DESC,
-                      (earned IS NOT NULL) DESC,
-                      source, account_id, id DESC
-           ) AS rn
-           FROM registered
+             SELECT platform, source, account_id, series, date, balance, currency,
+                    ROW_NUMBER() OVER (PARTITION BY platform, series, date
+                        ORDER BY date DESC, CASE WHEN series = 'legacy' THEN id END DESC,
+                                 (source = 'server') DESC, (earned IS NOT NULL) DESC,
+                                 source, account_id, id DESC) AS rn
+             FROM registered
          )
-         SELECT platform, series AS source, date, balance, currency
+         SELECT platform, CAST(series AS TEXT) AS flat_series, date, balance, currency
          FROM ranked
          WHERE rn = 1
            AND platform IN (SELECT platform FROM earnings WHERE date >= ?1)
-         ORDER BY platform, date, series"
+         ORDER BY platform, date, flat_series"
     } else {
         "SELECT platform, source, date, balance, currency
          FROM earnings
@@ -133,21 +128,15 @@ pub(crate) fn flatlines(
          ORDER BY platform, date, source"
     };
     let mut stmt = db.prepare(sql)?;
-    let mut rows = stmt.query([today.to_string()])?;
+    let today_str = today.to_string();
+    let mut rows = stmt.query([&today_str])?;
     let mut platforms = BTreeMap::<String, Vec<Reading>>::new();
     while let Some(row) = rows.next()? {
-        let day = row
-            .get::<_, String>(2)?
-            .parse::<NaiveDate>()
-            .map_err(|e| Error::FromSqlConversionFailure(2, Type::Text, Box::new(e)))?;
+        let raw_day = row.get::<_, String>(2)?;
+        let Some(day) = raw_day.get(..10).and_then(|s| s.parse::<NaiveDate>().ok()) else {
+            continue;
+        };
         let balance = row.get::<_, Option<f64>>(3)?.unwrap_or_default();
-        if !balance.is_finite() {
-            return Err(Error::FromSqlConversionFailure(
-                3,
-                Type::Real,
-                "non-finite balance".into(),
-            ));
-        }
         let text_or = |index: usize, default: &str| -> Result<String> {
             Ok(row
                 .get::<_, Option<String>>(index)?
@@ -161,6 +150,15 @@ pub(crate) fn flatlines(
             currency: text_or(4, "USD")?.to_uppercase(),
         });
     }
+    Ok(platforms)
+}
+
+pub(crate) fn flatlines(
+    db: &Connection,
+    context: &Context,
+    today: NaiveDate,
+) -> Result<Vec<Flatline>> {
+    let platforms = query_flatline_readings(db, today)?;
     Ok(platforms
         .into_iter()
         .filter_map(|(platform, readings)| {

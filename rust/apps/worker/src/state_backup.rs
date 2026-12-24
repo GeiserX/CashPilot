@@ -85,7 +85,7 @@ fn py_repr(value: Option<&Value>) -> String {
 }
 
 /// `state_backup.read_header`: the authenticated header, checked only for its magic and version.
-fn read_header(bundle: &[u8]) -> Result<Map<String, Value>, String> {
+pub(crate) fn read_header(bundle: &[u8]) -> Result<Map<String, Value>, String> {
     let len = bundle
         .get(..4)
         .map(|b| u32::from_be_bytes(b.try_into().expect("four bytes")) as usize)
@@ -113,7 +113,7 @@ fn is_hex_of(text: &str, bytes: usize) -> bool {
 }
 
 /// `state_backup.open_bundle` with its 3.x error texts.
-fn open_bundle(
+pub(crate) fn open_bundle(
     bundle: &[u8],
     passphrase: Option<&str>,
     recipient_private_key: Option<&str>,
@@ -183,22 +183,7 @@ fn clean(name: &str) -> String {
 
 /// Python's `repr` of a member name or link target.
 fn quote(text: &str) -> String {
-    let mut out = String::from("'");
-    for c in text.chars() {
-        match c {
-            '\'' => out.push_str("\\'"),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 || c as u32 == 0x7f => {
-                out.push_str(&format!("\\x{:02x}", c as u32));
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('\'');
-    out
+    crate::guards::py_repr(text)
 }
 
 /// `state_backup._unsafe_member`: which rule refuses `member`, or `None`.
@@ -219,6 +204,9 @@ fn unsafe_member(
             "{q} has the control character {} in its name or link target",
             quote(&bad.to_string())
         ));
+    }
+    if member.uid < 0 || member.gid < 0 {
+        return Some(format!("{q} has a negative owner id"));
     }
     if !member.mtime.is_finite() || member.mtime.abs() >= 1e10 {
         return Some(format!("{q} has an invalid modification time"));
@@ -287,51 +275,68 @@ fn unsafe_member(
 }
 
 /// `state_backup.split_archives`'s checks: every entry the restore would refuse, refused now.
-pub fn check_archives(payload: &[u8]) -> Result<(), String> {
-    let members = tar::members(payload, true)
-        .map_err(|e| format!("The backup's archive is damaged: {}", e.0))?;
+/// Returns each accepted entry's `(clean_name, kind_char, size)` so the restore route can
+/// verify that both tar parsers agree on every entry before touching Docker.
+pub fn check_archives(payload: &[u8]) -> Result<Vec<(String, char, u64)>, String> {
     let (mut links, mut files, mut seen) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+    let mut entries = Vec::new();
     let mut total: u64 = 0;
-    for (count, member) in members.iter().enumerate() {
-        if count + 1 > MAX_ARCHIVE_ENTRIES {
-            return Err(format!(
-                "The backup holds more than {MAX_ARCHIVE_ENTRIES} entries and was not restored (entry cap). That is a data folder, not an identity: back it up at the disk level."
-            ));
-        }
-        if member.after_global {
-            return Err("The backup holds an unsafe entry and was not restored: the archive carries a PAX global header (refused: it would apply its records to every entry after it).".into());
-        }
-        let mut member = member.clone();
-        if let Some(rest) = member.name.strip_prefix("./") {
-            member.name = rest.to_owned();
-        }
-        if let Some(why) = unsafe_member(&member, &links, &files, &seen) {
-            return Err(format!(
-                "The backup holds an unsafe entry and was not restored: {why}."
-            ));
-        }
-        let name = clean(&member.name);
-        seen.insert(name.clone());
-        match member.kind {
-            Kind::File => {
-                total += member.size;
-                if total > MAX_ARCHIVE_BYTES {
-                    return Err(format!(
-                        "The backup unpacks to more than {} MB and was not restored (size cap). No export is that large.",
-                        MAX_ARCHIVE_BYTES / (1024 * 1024)
-                    ));
+    let mut count: usize = 0;
+    tar::each_member(
+        payload,
+        true,
+        |mut member| {
+            count += 1;
+            if count > MAX_ARCHIVE_ENTRIES {
+                return Err(format!(
+                    "The backup holds more than {MAX_ARCHIVE_ENTRIES} entries and was not restored (entry cap). That is a data folder, not an identity: back it up at the disk level."
+                ));
+            }
+            if member.after_global {
+                return Err("The backup holds an unsafe entry and was not restored: the archive carries a PAX global header (refused: it would apply its records to every entry after it).".into());
+            }
+            if let Some(rest) = member.name.strip_prefix("./") {
+                member.name = rest.to_owned();
+            }
+            if let Some(why) = unsafe_member(&member, &links, &files, &seen) {
+                return Err(format!(
+                    "The backup holds an unsafe entry and was not restored: {why}."
+                ));
+            }
+            let name = clean(&member.name);
+            seen.insert(name.clone());
+            match member.kind {
+                Kind::File => {
+                    total += member.size;
+                    if total > MAX_ARCHIVE_BYTES {
+                        return Err(format!(
+                            "The backup unpacks to more than {} MB and was not restored (size cap). No export is that large.",
+                            MAX_ARCHIVE_BYTES / (1024 * 1024)
+                        ));
+                    }
+                    tar::data(payload, &member)
+                        .map_err(|e| format!("The backup's archive is damaged: {}", e.0))?;
+                    files.insert(name.clone());
+                    entries.push((name, '0', member.size));
                 }
-                tar::data(payload, &member)
-                    .map_err(|e| format!("The backup's archive is damaged: {}", e.0))?;
-                files.insert(name);
+                Kind::Dir => {
+                    entries.push((name, '5', 0));
+                }
+                Kind::Symlink => {
+                    links.insert(name.clone());
+                    entries.push((name, '2', 0));
+                }
+                Kind::Hardlink => {
+                    links.insert(name.clone());
+                    entries.push((name, '1', 0));
+                }
+                _ => {}
             }
-            Kind::Symlink | Kind::Hardlink => {
-                links.insert(name);
-            }
-            _ => {}
-        }
-    }
-    Ok(())
+            Ok(())
+        },
+        |e| format!("The backup's archive is damaged: {}", e.0),
+    )?;
+    Ok(entries)
 }
 
 /// Why `read_critical_state` refused, with the status 3.x answers.
@@ -346,8 +351,14 @@ fn refusal(status: StatusCode, text: impl Into<Value>) -> Refusal {
 /// (`worker.could_not_read_service_s`), not as the start and deploy routes do.
 async fn refuse_mid_restore(state: &WorkerState, slug: &str) -> Result<(), Refusal> {
     let params = json!({"slug": slug, "action": "backup"});
-    let marked = match guards::restore_marks(&state.data_dir) {
-        Ok(marks) => marks.contains_key(slug),
+    if guards::is_restoring(state, slug) {
+        return Err(refusal(
+            StatusCode::CONFLICT,
+            t("err.orchestrator.restore_running_box_not_try", params),
+        ));
+    }
+    let marked = match guards::restore_marks_set(state) {
+        Ok(marks) => marks.contains(slug),
         Err(err) => {
             eprintln!("Could not read the record of restores that did not finish: {err}");
             return Err(refusal(
@@ -373,7 +384,11 @@ async fn refuse_mid_restore(state: &WorkerState, slug: &str) -> Result<(), Refus
 }
 
 /// `orchestrator.state_id`: where the state lives, never what it holds.
-async fn state_id(state: &WorkerState, container: &Value, targets: &[String]) -> Option<String> {
+pub(crate) async fn state_id(
+    state: &WorkerState,
+    container: &Value,
+    targets: &[String],
+) -> Option<String> {
     let mounts: std::collections::HashMap<String, &Value> = container["Mounts"]
         .as_array()
         .map(Vec::as_slice)
@@ -794,7 +809,7 @@ mod tests {
             ("anon/keys", Kind::File, b"k", "", 0o600),
             ("anon/alias", Kind::Symlink, b"", "keys", 0o777),
         ]);
-        assert_eq!(check_archives(&ok), Ok(()));
+        assert!(check_archives(&ok).is_ok());
         type Entry<'a> = (&'a str, Kind, &'a [u8], &'a str, u32);
         let cases: [(&[Entry], &str); 5] = [
             (

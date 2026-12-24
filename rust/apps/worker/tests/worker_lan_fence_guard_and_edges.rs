@@ -1330,23 +1330,19 @@ async fn overlap_flag_skips_second_concurrent_reconcile() {
     let st1 = h.state.clone();
     let t1 = tokio::spawn(loops::run_fence_reconcile_isolated(st1));
     tokio::time::sleep(Duration::from_millis(40)).await;
-    // Three overlapping requests during one pass must return immediately and coalesce into ONE extra pass.
-    for _ in 0..3 {
-        let start = tokio::time::Instant::now();
-        loops::run_fence_reconcile_isolated(h.state.clone()).await;
-        assert!(
-            start.elapsed() < Duration::from_millis(100),
-            "overlapping reconcile call must return immediately without stacking"
-        );
-    }
+    // Three overlapping requests during one pass must wait for the coalesced follow-up pass
+    // they joined and run only ONE extra pass (never four).
+    let joined: Vec<_> = (0..3)
+        .map(|_| tokio::spawn(loops::run_fence_reconcile_isolated(h.state.clone())))
+        .collect();
     t1.await.unwrap();
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
-    while tokio::time::Instant::now() < deadline {
-        if h.state.fence.reconcile_state.load(Ordering::Acquire) == lan_fence::RECONCILE_IDLE {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
+    for j in joined {
+        j.await.unwrap();
     }
+    assert_eq!(
+        h.state.fence.reconcile_state.load(Ordering::Acquire),
+        lan_fence::RECONCILE_IDLE
+    );
     assert_eq!(
         h.log()
             .iter()

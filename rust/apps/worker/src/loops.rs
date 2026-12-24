@@ -492,12 +492,17 @@ async fn refresh_egress_ip(state: &WorkerState) {
     }
 }
 
-struct ReconcileStateGuard<'a>(&'a std::sync::atomic::AtomicU8);
+/// Ends a reconcile round that stopped early (shutdown, abort) and wakes the callers that joined it.
+struct ReconcileStateGuard<'a>(&'a crate::lan_fence::FenceRuntime);
 
 impl Drop for ReconcileStateGuard<'_> {
     fn drop(&mut self) {
         self.0
+            .reconcile_state
             .store(crate::lan_fence::RECONCILE_IDLE, Ordering::Release);
+        self.0
+            .reconcile_done
+            .send_modify(|g| *g = g.wrapping_add(1));
     }
 }
 
@@ -505,6 +510,8 @@ pub async fn run_fence_reconcile_isolated(state: Arc<WorkerState>) -> bool {
     if state.is_shutting_down() {
         return false;
     }
+    let mut watch_rx = state.fence.reconcile_done.subscribe();
+    let gen_before = *watch_rx.borrow_and_update();
     let transition = state.fence.reconcile_state.try_update(
         Ordering::AcqRel,
         Ordering::Acquire,
@@ -516,17 +523,35 @@ pub async fn run_fence_reconcile_isolated(state: Arc<WorkerState>) -> bool {
     );
     match transition {
         Ok(crate::lan_fence::RECONCILE_IDLE) => {}
-        Ok(crate::lan_fence::RECONCILE_RUNNING) | Err(_) => {
-            return true;
+        Ok(crate::lan_fence::RECONCILE_RUNNING) | Err(_) | Ok(_) => {
+            // A pass is already running and a follow-up pass is queued; wait within the
+            // same 30s limit until the pass that covers this caller has finished.
+            let target_gen = gen_before.wrapping_add(2);
+            let wait = watch_rx.wait_for(|&g| {
+                g.wrapping_sub(target_gen) < (u64::MAX / 2)
+                    || (g != gen_before
+                        && state.fence.reconcile_state.load(Ordering::Acquire)
+                            == crate::lan_fence::RECONCILE_IDLE)
+            });
+            return match tokio::time::timeout(Duration::from_secs(30), wait).await {
+                // A round that ended early for shutdown did not cover this caller.
+                Ok(Ok(_)) => !state.is_shutting_down(),
+                _ => {
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "WARNING: LAN fence check did not finish: timed out after 30s"
+                    );
+                    false
+                }
+            };
         }
-        Ok(_) => return true,
     }
     let state_for_round = state.clone();
     let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
     // Detached task: a 30s wait timeout stops waiting without aborting helper cleanup,
     // while LoopHandles::shutdown tracks and drains it within the shutdown bound.
     let round_handle = tokio::spawn(async move {
-        let state_guard = ReconcileStateGuard(&state_for_round.fence.reconcile_state);
+        let state_guard = ReconcileStateGuard(&state_for_round.fence);
         let mut done_tx = Some(done_tx);
         loop {
             let state_inner = state_for_round.clone();
@@ -558,6 +583,10 @@ pub async fn run_fence_reconcile_isolated(state: Arc<WorkerState>) -> bool {
                     _ => Some(crate::lan_fence::RECONCILE_IDLE),
                 },
             );
+            state_for_round
+                .fence
+                .reconcile_done
+                .send_modify(|g| *g = g.wrapping_add(1));
             if !matches!(next, Ok(crate::lan_fence::RECONCILE_RUNNING_AGAIN)) {
                 // Atomically moved to IDLE; disarm drop guard so a concurrent new caller is not clobbered.
                 std::mem::forget(state_guard);
@@ -784,6 +813,7 @@ pub async fn run_docker_guard_loop(
         run_guard_pass_isolated(state.clone()).await;
         run_hold_direct_earners_isolated(state.clone()).await;
         run_failed_starts_isolated(state.clone()).await;
+        crate::proxy_tunnel::status::spawn_resume_proxied_work(state.clone());
     } else if state.proxied_only {
         run_hold_direct_earners_isolated(state.clone()).await;
     }
@@ -820,6 +850,7 @@ pub async fn run_docker_guard_loop(
                 run_guard_pass_isolated(state.clone()).await;
                 run_hold_direct_earners_isolated(state.clone()).await;
                 run_failed_starts_isolated(state.clone()).await;
+                crate::proxy_tunnel::status::spawn_resume_proxied_work(state.clone());
             }
         } else {
             run_guard_pass_isolated(state.clone()).await;
