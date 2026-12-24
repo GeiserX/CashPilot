@@ -2646,66 +2646,23 @@ async fn c5_sigterm_drains_detached_task_after_browser_disconnect() {
     let data_dir = dir.path().join("data");
     let fleet_dir = dir.path().join("fleet");
     std::fs::create_dir_all(&data_dir).unwrap();
-    let port_probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let ui_port = port_probe.local_addr().unwrap().port();
-    drop(port_probe);
-    let fleet_probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let fleet_port = fleet_probe.local_addr().unwrap().port();
-    drop(fleet_probe);
     let admin_key = "c5-test-admin-key-0123456789abcdef";
     let log_path = dir.path().join("server.log");
-    let log_file = std::fs::File::create(&log_path).unwrap();
-    let log_err = log_file.try_clone().unwrap();
-
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_cashpilot-server"))
-        .args([
-            "serve",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            &ui_port.to_string(),
-        ])
-        .env("CASHPILOT_DATA_DIR", &data_dir)
-        .env("CASHPILOT_FLEET_DIR", &fleet_dir)
-        .env("CASHPILOT_ADMIN_API_KEY", admin_key)
-        .env(
-            "CASHPILOT_ACTIVITY_ASN_URL",
-            format!("http://{mock_addr}/table.tsv.gz"),
-        )
-        .env("CASHPILOT_PORT", ui_port.to_string())
-        .env("CASHPILOT_FLEET_PORT", fleet_port.to_string())
-        .stdout(std::process::Stdio::from(log_file))
-        .stderr(std::process::Stdio::from(log_err))
-        .spawn()
-        .expect("spawn cashpilot-server binary");
-
-    let mut ready_port = None;
-    for _ in 0..150 {
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        if let Ok(text) = std::fs::read_to_string(&log_path)
-            && let Some(idx) = text.find("ready on ")
-        {
-            let rest = &text[idx + "ready on ".len()..];
-            if let Some(addr_str) = rest.split_whitespace().next()
-                && let Some((_, p)) = addr_str.rsplit_once(':')
-                && let Ok(parsed) = p.parse::<u16>()
-            {
-                ready_port = Some(parsed);
-                break;
-            }
-        }
-        if child.try_wait().unwrap().is_some() {
-            break;
-        }
-    }
-    let Some(port) = ready_port else {
-        let _ = child.kill();
-        let _ = child.wait();
-        panic!(
-            "cashpilot-server did not become ready: {}",
-            std::fs::read_to_string(&log_path).unwrap_or_default()
-        );
-    };
+    let asn_url = format!("http://{mock_addr}/table.tsv.gz");
+    let SpawnedServer {
+        child,
+        ui_port: port,
+        ..
+    } = spawn_cashpilot_server_for_test(
+        &data_dir,
+        &fleet_dir,
+        &log_path,
+        admin_key,
+        &asn_url,
+        pick_two_free_ports,
+    )
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
 
     let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
         .await
@@ -3239,53 +3196,23 @@ async fn d3_m2_shutdown_shared_8s_deadline_with_connected_browser() {
     let data_dir = dir.path().join("data");
     let fleet_dir = dir.path().join("fleet");
     std::fs::create_dir_all(&data_dir).unwrap();
-    let port_probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let ui_port = port_probe.local_addr().unwrap().port();
-    drop(port_probe);
-    let fleet_probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let fleet_port = fleet_probe.local_addr().unwrap().port();
-    drop(fleet_probe);
     let admin_key = "d3-m2-test-admin-key-0123456789abcdef";
     let log_path = dir.path().join("server.log");
-    let log_file = std::fs::File::create(&log_path).unwrap();
-    let log_err = log_file.try_clone().unwrap();
-
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_cashpilot-server"))
-        .args(["serve", "--host", "127.0.0.1", "--port", &ui_port.to_string()])
-        .env("CASHPILOT_DATA_DIR", &data_dir)
-        .env("CASHPILOT_FLEET_DIR", &fleet_dir)
-        .env("CASHPILOT_ADMIN_API_KEY", admin_key)
-        .env(
-            "CASHPILOT_ACTIVITY_ASN_URL",
-            format!("http://{mock_addr}/table.tsv.gz"),
-        )
-        .env("CASHPILOT_PORT", ui_port.to_string())
-        .env("CASHPILOT_FLEET_PORT", fleet_port.to_string())
-        .stdout(std::process::Stdio::from(log_file))
-        .stderr(std::process::Stdio::from(log_err))
-        .spawn()
-        .expect("spawn cashpilot-server binary");
-
-    let mut ready_port = None;
-    for _ in 0..150 {
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        if let Ok(text) = std::fs::read_to_string(&log_path)
-            && let Some(idx) = text.find("ready on ")
-        {
-            let rest = &text[idx + "ready on ".len()..];
-            if let Some(addr_str) = rest.split_whitespace().next()
-                && let Some((_, p)) = addr_str.rsplit_once(':')
-                && let Ok(parsed) = p.parse::<u16>()
-            {
-                ready_port = Some(parsed);
-                break;
-            }
-        }
-        if child.try_wait().unwrap().is_some() {
-            break;
-        }
-    }
-    let port = ready_port.expect("cashpilot-server did not become ready");
+    let asn_url = format!("http://{mock_addr}/table.tsv.gz");
+    let SpawnedServer {
+        child,
+        ui_port: port,
+        ..
+    } = spawn_cashpilot_server_for_test(
+        &data_dir,
+        &fleet_dir,
+        &log_path,
+        admin_key,
+        &asn_url,
+        pick_two_free_ports,
+    )
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
 
     let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
         .await
@@ -3424,53 +3351,23 @@ async fn d4_m1_shutdown_fleet_idle_tls_shares_8s_budget_and_completes_6s_request
             let data_dir = dir.path().join("data");
             let fleet_dir = dir.path().join("fleet");
             std::fs::create_dir_all(&data_dir).unwrap();
-            let port_probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            let ui_port = port_probe.local_addr().unwrap().port();
-            drop(port_probe);
-            let fleet_probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            let fleet_port = fleet_probe.local_addr().unwrap().port();
-            drop(fleet_probe);
             let admin_key = "d4-m1-test-admin-key-0123456789abcdef";
             let log_path = dir.path().join("server.log");
-            let log_file = std::fs::File::create(&log_path).unwrap();
-            let log_err = log_file.try_clone().unwrap();
-
-            let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_cashpilot-server"))
-                .args(["serve", "--host", "127.0.0.1", "--port", &ui_port.to_string()])
-                .env("CASHPILOT_DATA_DIR", &data_dir)
-                .env("CASHPILOT_FLEET_DIR", &fleet_dir)
-                .env("CASHPILOT_ADMIN_API_KEY", admin_key)
-                .env(
-                    "CASHPILOT_ACTIVITY_ASN_URL",
-                    format!("http://{mock_addr}/table.tsv.gz"),
-                )
-                .env("CASHPILOT_PORT", ui_port.to_string())
-                .env("CASHPILOT_FLEET_PORT", fleet_port.to_string())
-                .stdout(std::process::Stdio::from(log_file))
-                .stderr(std::process::Stdio::from(log_err))
-                .spawn()
-                .expect("spawn cashpilot-server binary");
-
-            let mut ready_port = None;
-            for _ in 0..150 {
-                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-                if let Ok(text) = std::fs::read_to_string(&log_path)
-                    && let Some(idx) = text.find("ready on ")
-                {
-                    let rest = &text[idx + "ready on ".len()..];
-                    if let Some(addr_str) = rest.split_whitespace().next()
-                        && let Some((_, p)) = addr_str.rsplit_once(':')
-                        && let Ok(parsed) = p.parse::<u16>()
-                    {
-                        ready_port = Some(parsed);
-                        break;
-                    }
-                }
-                if child.try_wait().unwrap().is_some() {
-                    break;
-                }
-            }
-            let port = ready_port.expect("cashpilot-server did not become ready");
+            let asn_url = format!("http://{mock_addr}/table.tsv.gz");
+            let SpawnedServer {
+                child,
+                ui_port: port,
+                fleet_port,
+            } = spawn_cashpilot_server_for_test(
+                &data_dir,
+                &fleet_dir,
+                &log_path,
+                admin_key,
+                &asn_url,
+                pick_two_free_ports,
+            )
+            .await
+            .unwrap_or_else(|e| panic!("{e}"));
 
             // Hold an idle TLS connection open on the fleet port.
             let _fleet_idle = connect_idle_fleet_tls(fleet_port).await;
@@ -4284,7 +4181,7 @@ async fn d3_m5_auto_off_rechecks_state_after_lock() {
 
 #[cfg(unix)]
 fn wait_child_bounded(
-    mut child: std::process::Child,
+    mut child: ChildGuard,
     limit: std::time::Duration,
 ) -> std::io::Result<std::process::ExitStatus> {
     let deadline = std::time::Instant::now() + limit;
@@ -4393,5 +4290,270 @@ async fn remove_data_copy_retries_leftover_staging_copy_and_audits() {
         ),
         1,
         "completed staging-copy cleanup must record the removal audit row"
+    );
+}
+
+/// Ends the process when a test fails or returns early.
+#[cfg(unix)]
+struct ChildGuard(std::process::Child);
+
+#[cfg(unix)]
+impl std::ops::Deref for ChildGuard {
+    type Target = std::process::Child;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+#[cfg(unix)]
+impl std::ops::DerefMut for ChildGuard {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+#[cfg(unix)]
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        if self.0.try_wait().ok().flatten().is_none() {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+}
+
+#[cfg(unix)]
+struct SpawnedServer {
+    child: ChildGuard,
+    ui_port: u16,
+    fleet_port: u16,
+}
+
+#[cfg(unix)]
+fn pick_two_free_ports() -> (u16, u16) {
+    // Keep both probes open until both ports are known so they cannot collide with each other.
+    let ui_probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let fleet_probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let ui_port = ui_probe.local_addr().unwrap().port();
+    let fleet_port = fleet_probe.local_addr().unwrap().port();
+    drop(fleet_probe);
+    drop(ui_probe);
+    (ui_port, fleet_port)
+}
+
+#[cfg(unix)]
+fn server_log_tail(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let start = lines.len().saturating_sub(40);
+    lines[start..].join("\n")
+}
+
+#[cfg(unix)]
+fn is_server_addr_in_use(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    lower.contains("address already in use")
+        || lower.contains("addrinuse")
+        || lower.contains("os error 48")
+        || lower.contains("os error 98")
+        || lower.contains("os error 10048")
+}
+
+#[cfg(unix)]
+async fn spawn_cashpilot_server_for_test(
+    data_dir: &std::path::Path,
+    fleet_dir: &std::path::Path,
+    log_path: &std::path::Path,
+    admin_key: &str,
+    asn_url: &str,
+    mut next_ports: impl FnMut() -> (u16, u16),
+) -> Result<SpawnedServer, String> {
+    const MAX_ATTEMPTS: usize = 5;
+    for attempt in 1..=MAX_ATTEMPTS {
+        let (ui_port, fleet_port) = next_ports();
+        let log_file = std::fs::File::create(log_path)
+            .map_err(|e| format!("create {}: {e}", log_path.display()))?;
+        let log_err = log_file
+            .try_clone()
+            .map_err(|e| format!("clone {}: {e}", log_path.display()))?;
+
+        let child = std::process::Command::new(env!("CARGO_BIN_EXE_cashpilot-server"))
+            .args([
+                "serve",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                &ui_port.to_string(),
+            ])
+            .env("CASHPILOT_DATA_DIR", data_dir)
+            .env("CASHPILOT_FLEET_DIR", fleet_dir)
+            .env("CASHPILOT_ADMIN_API_KEY", admin_key)
+            .env("CASHPILOT_ACTIVITY_ASN_URL", asn_url)
+            .env("CASHPILOT_PORT", ui_port.to_string())
+            .env("CASHPILOT_FLEET_PORT", fleet_port.to_string())
+            .stdout(std::process::Stdio::from(log_file))
+            .stderr(std::process::Stdio::from(log_err))
+            .spawn()
+            .map_err(|e| format!("spawn cashpilot-server binary: {e}"))?;
+        let mut child = ChildGuard(child);
+
+        let mut ready_port = None;
+        let mut exited_status = None;
+        for _ in 0..150 {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            if let Ok(text) = std::fs::read_to_string(log_path)
+                && let Some(idx) = text.find("ready on ")
+            {
+                let rest = &text[idx + "ready on ".len()..];
+                if let Some(addr_str) = rest.split_whitespace().next()
+                    && let Some((_, p)) = addr_str.rsplit_once(':')
+                    && let Ok(parsed) = p.parse::<u16>()
+                {
+                    ready_port = Some(parsed);
+                    break;
+                }
+            }
+            if let Some(status) = child
+                .try_wait()
+                .map_err(|e| format!("poll cashpilot-server: {e}"))?
+            {
+                exited_status = Some(status);
+                break;
+            }
+        }
+
+        let log_text = std::fs::read_to_string(log_path).unwrap_or_default();
+        if let Some(port) = ready_port {
+            // The server also starts without its fleet port when another process holds it.
+            if !log_text.contains("Fleet port open:") {
+                if attempt < MAX_ATTEMPTS {
+                    continue;
+                }
+                return Err(format!(
+                    "cashpilot-server started without its fleet port on attempt {attempt} (fleet_port={fleet_port}); server.log tail:\n{}",
+                    server_log_tail(&log_text)
+                ));
+            }
+            return Ok(SpawnedServer {
+                child,
+                ui_port: port,
+                fleet_port,
+            });
+        }
+
+        if let Some(status) = exited_status {
+            if is_server_addr_in_use(&log_text) && attempt < MAX_ATTEMPTS {
+                continue;
+            }
+            return Err(format!(
+                "cashpilot-server did not become ready (exited {status} on attempt {attempt}, ui_port={ui_port}, fleet_port={fleet_port}); server.log tail:\n{}",
+                server_log_tail(&log_text)
+            ));
+        }
+
+        return Err(format!(
+            "cashpilot-server did not become ready within 15s (attempt {attempt}, ui_port={ui_port}, fleet_port={fleet_port}); server.log tail:\n{}",
+            server_log_tail(&log_text)
+        ));
+    }
+    Err(format!(
+        "cashpilot-server could not bind free ports after {MAX_ATTEMPTS} attempts"
+    ))
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn spawn_helper_retries_when_port_is_in_use_and_fails_fast_on_other_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().join("data");
+    let fleet_dir = dir.path().join("fleet");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    let log_path = dir.path().join("server.log");
+    let admin_key = ["port", "helper", "test", "key", "0123456789"].join("-");
+
+    // 1. Occupied UI port: helper retries with fresh ports and becomes ready.
+    let occupied = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let busy_port = occupied.local_addr().unwrap().port();
+    let mut first = Some(busy_port);
+    let mut attempts = 0usize;
+    let spawned = spawn_cashpilot_server_for_test(
+        &data_dir,
+        &fleet_dir,
+        &log_path,
+        &admin_key,
+        "http://127.0.0.1:1/unused.tsv.gz",
+        || {
+            attempts += 1;
+            if let Some(busy) = first.take() {
+                let (_, fleet_port) = pick_two_free_ports();
+                (busy, fleet_port)
+            } else {
+                pick_two_free_ports()
+            }
+        },
+    )
+    .await
+    .expect("helper must retry onto free ports when initial port is occupied");
+    drop(occupied);
+    assert_eq!(attempts, 2, "must retry once after address-in-use");
+    assert_ne!(spawned.ui_port, busy_port);
+    let pid = spawned.child.id().to_string();
+    let _ = std::process::Command::new("kill")
+        .args(["-TERM", &pid])
+        .status();
+    let _ = wait_child_bounded(spawned.child, std::time::Duration::from_secs(10));
+
+    // 2. Occupied fleet port: the server starts without it, so the helper tries new ports.
+    let occupied = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let busy_port = occupied.local_addr().unwrap().port();
+    let mut first = Some(busy_port);
+    let mut attempts = 0usize;
+    let spawned = spawn_cashpilot_server_for_test(
+        &data_dir,
+        &fleet_dir,
+        &log_path,
+        &admin_key,
+        "http://127.0.0.1:1/unused.tsv.gz",
+        || {
+            attempts += 1;
+            let (ui_port, fleet_port) = pick_two_free_ports();
+            (ui_port, first.take().unwrap_or(fleet_port))
+        },
+    )
+    .await
+    .expect("helper must retry onto free ports when the fleet port is occupied");
+    assert_eq!(attempts, 2, "must retry once after a taken fleet port");
+    assert_ne!(spawned.fleet_port, busy_port);
+    drop(spawned);
+    drop(occupied);
+
+    // 3. Non-port start failure (file in place of data_dir): fails on attempt 1 with server.log tail.
+    let bad_dir = tempfile::tempdir().unwrap();
+    let bad_data = bad_dir.path().join("not-a-dir");
+    std::fs::write(&bad_data, b"file").unwrap();
+    let bad_fleet = bad_dir.path().join("fleet");
+    let bad_log = bad_dir.path().join("server.log");
+    let mut bad_attempts = 0usize;
+    let err = spawn_cashpilot_server_for_test(
+        &bad_data,
+        &bad_fleet,
+        &bad_log,
+        &admin_key,
+        "http://127.0.0.1:1/unused.tsv.gz",
+        || {
+            bad_attempts += 1;
+            pick_two_free_ports()
+        },
+    )
+    .await
+    .err()
+    .expect("non-port startup error must fail immediately");
+    assert_eq!(
+        bad_attempts, 1,
+        "non-port startup error must not retry with new ports: {err}"
+    );
+    assert!(
+        err.contains("server.log tail:"),
+        "error must include server.log tail: {err}"
     );
 }

@@ -134,4 +134,26 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn held_start_and_stop_failed_include_subject_in_non_pro_drop_locales() {
+        for (code, prefix) in [("en", "it "), ("de", "er "), ("fr", "il "), ("nl", "hij ")] {
+            let cat = CATALOGS
+                .get(code)
+                .unwrap_or_else(|| panic!("missing bundled catalog for locale {code}"));
+            let start_msg = cat.t("reason.held.start_failed", &json!({ "error": "boom" }));
+            let stop_msg = cat.t(
+                "reason.held.stop_failed",
+                &json!({ "error": "boom", "reason": "broken" }),
+            );
+            assert!(
+                start_msg.starts_with(prefix),
+                "locale {code} reason.held.start_failed must start with {prefix:?}: {start_msg}"
+            );
+            assert!(
+                stop_msg.starts_with(prefix),
+                "locale {code} reason.held.stop_failed must start with {prefix:?}: {stop_msg}"
+            );
+        }
+    }
 }

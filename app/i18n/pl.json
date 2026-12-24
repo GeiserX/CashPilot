@@ -12913,11 +12913,11 @@
   },
   "reason.held.start_failed": {
     "text": "strażnik zapory nie mógł go uruchomić ({error})",
-    "source": "5855d4338dd4"
+    "source": "23eef89a3415"
   },
   "reason.held.stop_failed": {
     "text": "nie udało się go zatrzymać i nadal działa ({error}); powód: {reason}",
-    "source": "24072712e24b"
+    "source": "ab2b3b07c83e"
   },
   "reason.held.unread_after_start": {
     "text": "nie udało się go ponownie odczytać po uruchomieniu ({error})",

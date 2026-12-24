@@ -12913,11 +12913,11 @@
   },
   "reason.held.start_failed": {
     "text": "não pôde ser iniciado pela guarda da cerca ({error})",
-    "source": "5855d4338dd4"
+    "source": "23eef89a3415"
   },
   "reason.held.stop_failed": {
     "text": "não pôde ser parado e continua em execução ({error}); motivo: {reason}",
-    "source": "24072712e24b"
+    "source": "ab2b3b07c83e"
   },
   "reason.held.unread_after_start": {
     "text": "não foi possível lê-lo de volta depois de iniciar ({error})",

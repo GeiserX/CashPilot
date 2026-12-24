@@ -12913,11 +12913,11 @@
   },
   "reason.held.start_failed": {
     "text": "ตัวป้องกันไม่สามารถเริ่มคอนเทนเนอร์ได้ ({error})",
-    "source": "5855d4338dd4"
+    "source": "23eef89a3415"
   },
   "reason.held.stop_failed": {
     "text": "ไม่สามารถหยุดได้และยังคงทำงานอยู่ ({error}); เหตุผล: {reason}",
-    "source": "24072712e24b"
+    "source": "ab2b3b07c83e"
   },
   "reason.held.unread_after_start": {
     "text": "อ่านข้อมูลบริการกลับมาไม่ได้หลังเริ่มทำงาน ({error})",
