@@ -6,8 +6,8 @@
 use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 
 use cashpilot_desktop_app::{
-    ClipboardFailed, Copied, DesktopApp, LastCopy, SecretClipboard, SecretCopier, SecretName,
-    check_link, i18n,
+    ClipboardFailed, Copied, DesktopApp, LastCopy, NotCopied, SecretClipboard, SecretCopier,
+    SecretName, check_link, i18n,
 };
 use cashpilot_desktop_winsetup::{DOCKER_DOWNLOAD_URL, VIRTUALIZATION_HELP_URL};
 use tauri::{AppHandle, Manager, State, WebviewWindow};
@@ -66,13 +66,17 @@ impl SecretClipboard for SystemClipboard {
         .unwrap_or(false)
     }
 
-    fn put(&self, text: &str) -> Result<(Copied, u64), ClipboardFailed> {
+    fn put(&self, text: &str) -> Result<(Copied, u64), NotCopied> {
         let (text, last) = (text.to_owned(), Arc::clone(&self.last));
         self.on_ui(move |app| {
             let window = app.get_webview_window(WINDOW).ok_or(())?;
-            lock(&last).put(|| os::put(&os::clipboard(), &os::owner(&window)?, &text))
+            let copied = lock(&last).put(|| {
+                let owner = &os::owner(&window).map_err(|()| NotCopied::Failed)?;
+                os::put(&os::clipboard(), owner, &text, || os::in_front(&window))
+            });
+            Ok(copied)
         })
-        .map_err(|()| ClipboardFailed)
+        .unwrap_or(Err(NotCopied::Failed))
     }
 
     fn empty(&self, copy: Option<u64>) -> Result<(), ClipboardFailed> {
@@ -172,7 +176,7 @@ async fn open(app: &AppHandle, url: String) -> Result<(), String> {
 
 #[cfg(target_os = "macos")]
 mod os {
-    use super::{Copied, WebviewWindow};
+    use super::{Copied, NotCopied, WebviewWindow};
     use objc2::rc::Retained;
     use objc2_app_kit::{NSPasteboard, NSPasteboardContentsOptions, NSPasteboardTypeString};
     use objc2_foundation::NSString;
@@ -195,7 +199,15 @@ mod os {
         window.is_focused().unwrap_or(false)
     }
 
-    pub fn put(board: &NSPasteboard, _: &(), text: &str) -> Result<(Copied, Held), ()> {
+    pub fn put(
+        board: &NSPasteboard,
+        _: &(),
+        text: &str,
+        in_front: impl FnOnce() -> bool,
+    ) -> Result<(Copied, Held), NotCopied> {
+        if !in_front() {
+            return Err(NotCopied::NotInFront);
+        }
         // This Mac only: the key does not go to the user's iPhone or iPad.
         let held =
             board.prepareForNewContentsWithOptions(NSPasteboardContentsOptions::CurrentHostOnly);
@@ -203,7 +215,7 @@ mod os {
         // SAFETY: a constant of AppKit.
         let plain = unsafe { NSPasteboardTypeString };
         if !board.setString_forType(&NSString::from_str(text), plain) {
-            return Err(());
+            return Err(NotCopied::Failed);
         }
         let copied = if marked {
             Copied::Copied
@@ -213,6 +225,8 @@ mod os {
         Ok((copied, held))
     }
 
+    /// macOS cannot look at the count and empty the pasteboard in one step. A copy that
+    /// another program makes between these two calls is removed too.
     pub fn empty(board: &NSPasteboard, held: &Held) -> Result<(), ()> {
         if board.changeCount() == *held && board.clearContents() == *held {
             return Err(());
@@ -231,7 +245,7 @@ mod os {
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
 mod os {
-    use super::{Copied, WebviewWindow};
+    use super::{Copied, NotCopied, WebviewWindow};
     use std::ptr;
     use windows_sys::Win32::Foundation::{GlobalFree, HWND};
     use windows_sys::Win32::System::Com::{
@@ -336,9 +350,18 @@ mod os {
         owner(window).is_ok_and(|hwnd| hwnd == unsafe { GetForegroundWindow() })
     }
 
-    pub fn put(_: &(), owner: &HWND, text: &str) -> Result<(Copied, Held), ()> {
-        let open = Open::new(*owner)?;
-        open.clear()?;
+    pub fn put(
+        _: &(),
+        owner: &HWND,
+        text: &str,
+        in_front: impl FnOnce() -> bool,
+    ) -> Result<(Copied, Held), NotCopied> {
+        let open = Open::new(*owner).map_err(|()| NotCopied::Failed)?;
+        // After the wait for the clipboard, and before anything in it changes.
+        if !in_front() {
+            return Err(NotCopied::NotInFront);
+        }
+        open.clear().map_err(|()| NotCopied::Failed)?;
         // For the last two marks a zero says no. The first one only has to be there.
         let marked = MARKS.map(|mark| open.set(format(mark), &0u32.to_ne_bytes()));
         let text: Vec<u8> = wide(text)
@@ -348,7 +371,7 @@ mod os {
         // Without our own format the key could never be removed again.
         if !open.set(format(OURS), &[1]) || !open.set(CF_UNICODETEXT.into(), &text) {
             let _ = open.clear();
-            return Err(());
+            return Err(NotCopied::Failed);
         }
         let copied = if marked == [true; 3] {
             Copied::Copied
@@ -402,8 +425,9 @@ mod os {
 
 #[cfg(target_os = "linux")]
 mod os {
-    use super::{Copied, WebviewWindow};
+    use super::{Copied, NotCopied, WebviewWindow};
     use gtk::gdk;
+    use gtk::prelude::*;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -437,7 +461,15 @@ mod os {
         }
     }
 
-    pub fn put(board: &gtk::Clipboard, _: &(), text: &str) -> Result<(Copied, Held), ()> {
+    pub fn put(
+        board: &gtk::Clipboard,
+        _: &(),
+        text: &str,
+        in_front: impl FnOnce() -> bool,
+    ) -> Result<(Copied, Held), NotCopied> {
+        if !in_front() {
+            return Err(NotCopied::NotInFront);
+        }
         let plain = |name: &str| gtk::TargetEntry::new(name, gtk::TargetFlags::empty(), 0);
         let types = [
             plain("UTF8_STRING"),
@@ -459,7 +491,7 @@ mod os {
             }
         });
         if !taken {
-            return Err(());
+            return Err(NotCopied::Failed);
         }
         let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|names| {
             names
@@ -475,9 +507,21 @@ mod os {
     }
 
     pub fn empty(board: &gtk::Clipboard, held: &Held) -> Result<(), ()> {
-        if held.load(Ordering::SeqCst) {
-            board.clear();
+        if !held.load(Ordering::SeqCst) {
+            return Ok(());
         }
+        // GTK learns of another program's copy only when it handles its events. The X server
+        // knows it at once, and there `clear` would remove that copy. Only a copy made
+        // between this question and `clear` is still removed.
+        let replaced = board.display().is_some_and(|display| {
+            display.backend().is_x11()
+                && gdk::selection_owner_get_for_display(&display, &gdk::SELECTION_CLIPBOARD)
+                    .is_none()
+        });
+        if replaced {
+            return Ok(());
+        }
+        board.clear();
         (!held.load(Ordering::SeqCst)).then_some(()).ok_or(())
     }
 
@@ -507,7 +551,7 @@ mod tests {
         let plain = unsafe { NSPasteboardTypeString };
         let content = || board.stringForType(plain).map(|s| s.to_string());
 
-        let (copied, held) = os::put(&board, &(), &text()).unwrap();
+        let (copied, held) = os::put(&board, &(), &text(), || true).unwrap();
         assert_eq!((copied, content()), (Copied::Copied, Some(text())));
         let types: Vec<String> = board
             .types()
@@ -522,10 +566,15 @@ mod tests {
         assert_eq!(os::empty(&board, &held), Ok(()));
         assert_eq!(content(), None);
 
-        let (_, held) = os::put(&board, &(), &text()).unwrap();
+        let (_, held) = os::put(&board, &(), &text(), || true).unwrap();
         board.clearContents();
         board.setString_forType(&NSString::from_str("shopping list"), plain);
         assert_eq!(os::empty(&board, &held), Ok(()));
+        assert_eq!(content().as_deref(), Some("shopping list"));
+
+        // Our window is not in front any more: the key is not written, and what is there stays.
+        let late = os::put(&board, &(), &text(), || false);
+        assert!(matches!(late, Err(NotCopied::NotInFront)));
         assert_eq!(content().as_deref(), Some("shopping list"));
     }
 
@@ -567,7 +616,10 @@ mod tests {
         // SAFETY: only a number goes in.
         let has = |format: u32| unsafe { IsClipboardFormatAvailable(format) } != 0;
 
-        assert_eq!(os::put(&(), &window, &text()), Ok((Copied::Copied, ())));
+        assert_eq!(
+            os::put(&(), &window, &text(), || true),
+            Ok((Copied::Copied, ()))
+        );
         for mark in os::MARKS.into_iter().chain([os::OURS]) {
             assert!(has(os::format(mark)), "{mark}");
         }
@@ -594,7 +646,7 @@ mod tests {
         assert!(!has(CF_UNICODETEXT.into()) && !has(os::format(os::OURS)));
 
         // Another copy takes the place of ours: it stays.
-        os::put(&(), &window, &text()).unwrap();
+        os::put(&(), &window, &text(), || true).unwrap();
         let other = os::format("CashPilotClub.TestOther");
         {
             let open = os::Open::new(window).unwrap();
@@ -604,6 +656,11 @@ mod tests {
         }
         assert_eq!(os::empty(&(), &()), Ok(()));
         assert!(has(other), "the copy of another program was removed");
+
+        // Our window is not in front any more: the key is not written, and what is there stays.
+        let late = os::put(&(), &window, &text(), || false);
+        assert_eq!(late, Err(NotCopied::NotInFront));
+        assert!(has(other) && !has(CF_UNICODETEXT.into()));
     }
 
     /// Needs a display: `xvfb-run -a cargo test ... -- --ignored`, as CI runs it.
@@ -615,7 +672,7 @@ mod tests {
         let board = os::clipboard();
         let content = || board.wait_for_text().map(|s| s.to_string());
 
-        let (_, held) = os::put(&board, &(), &text()).unwrap();
+        let (_, held) = os::put(&board, &(), &text(), || true).unwrap();
         assert_eq!(content(), Some(text()));
         // Some programs ask only for the plain type.
         let plain = board
@@ -629,9 +686,44 @@ mod tests {
         assert_eq!(os::empty(&board, &held), Ok(()));
         assert_eq!(content(), None);
 
-        let (_, held) = os::put(&board, &(), &text()).unwrap();
+        let (_, held) = os::put(&board, &(), &text(), || true).unwrap();
         board.set_text("shopping list");
         assert_eq!(os::empty(&board, &held), Ok(()));
+        assert_eq!(content().as_deref(), Some("shopping list"));
+
+        // Another program copies, here over a connection of its own, and GTK has not handled
+        // that event yet: its copy stays. It goes past `gtk::Clipboard`, because GTK tells
+        // its own copies of each other at once, whatever their connection.
+        let (_, held) = os::put(&board, &(), &text(), || true).unwrap();
+        let name = std::env::var("DISPLAY").expect("the test runs on an X server");
+        let other = gtk::gdk::Display::open(&name).unwrap();
+        let root = other.default_screen().root_window();
+        let theirs = gtk::gdk::Window::new(root.as_ref(), &gtk::gdk::WindowAttr::default());
+        let selection = gtk::gdk::SELECTION_CLIPBOARD;
+        let now = gtk::gdk::ffi::GDK_CURRENT_TIME as u32;
+        assert!(gtk::gdk::selection_owner_set_for_display(
+            &other,
+            Some(&theirs),
+            &selection,
+            now,
+            false
+        ));
+        other.sync();
+        assert!(
+            held.load(std::sync::atomic::Ordering::SeqCst),
+            "GTK knows it already"
+        );
+        assert_eq!(os::empty(&board, &held), Ok(()));
+        board.display().unwrap().sync();
+        assert!(
+            gtk::gdk::selection_owner_get_for_display(&other, &selection).is_some(),
+            "the copy of another program was removed"
+        );
+        board.set_text("shopping list");
+
+        // Our window is not in front any more: the key is not written, and what is there stays.
+        let late = os::put(&board, &(), &text(), || false);
+        assert!(matches!(late, Err(NotCopied::NotInFront)));
         assert_eq!(content().as_deref(), Some("shopping list"));
     }
 }

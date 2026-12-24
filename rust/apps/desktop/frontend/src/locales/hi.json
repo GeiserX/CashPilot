@@ -717,7 +717,7 @@
   "fleet_snippets.copy": "कॉपी करें",
   "fleet_snippets.worker": "Docker वर्कर",
   "fleet_snippets.mobile": "मोबाइल / साथी ऐप",
-  "fleet_snippets.hidden": "कुंजी यहाँ छिपी है। 'कॉपी करें' असली कुंजी 2 मिनट के लिए आपके क्लिपबोर्ड में डालता है।",
+  "fleet_snippets.hidden": "कुंजी यहाँ छिपी है। 'कॉपी करें' असली कुंजी आपके क्लिपबोर्ड में डालता है। CashPilotClub 2 मिनट बाद क्लिपबोर्ड खाली करने की कोशिश करता है।",
   "topbar.dashboard": "डैशबोर्ड",
   "topbar.fleet": "फ़्लीट",
   "topbar.activity": "गतिविधि",

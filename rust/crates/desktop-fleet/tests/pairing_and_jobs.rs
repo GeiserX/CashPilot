@@ -1,18 +1,19 @@
 use cashpilot_desktop_app::{
     BoxFuture, ContainerInfo, FakeFirewall, FakeKeychain, JoinRequest, PairingEnroller,
-    SaveSettingsOutcome, UpstreamProvider,
+    SaveSettingsOutcome, UpstreamProvider, validate_server_url,
 };
 use cashpilot_desktop_fleet::{
     COMMAND_FEATURE, DEVICE_LINK_CALL_TIMEOUT, DEVICE_LINK_FIRST_RETRY, DEVICE_LINK_GIVE_UP,
     DEVICE_LINK_MAX_RETRY, DEVICE_LINK_TICK, DesktopPairingEnroller, DesktopUpstreamManager,
     DeviceLinkPassFn, DeviceLinkRegistrar, DeviceLinkRetry, DeviceLinkSpec, FakeUpstreamTransport,
-    FleetStateInputs, HeartbeatPayload, HeartbeatResponse, LiveReading, MAX_HEARTBEAT_FOLLOW_UPS,
-    MODE_FOLLOWER, MODE_LEAD, MinerDevice, MinerProbe, MinerReader, MinerSnapshot, MinerTarget,
-    MinerTargetErrorKind, PairingStore, PairingStoreError, ProxiedCopyInfo, RegisterOutcome,
-    TransportError, UpstreamHealthSnapshot, acquire_heartbeat_turn, apply_live_units,
-    gave_up_notifications, get_fleet_state, get_mode_state, go_arch, go_os, join_cashpilot,
-    list_pending_device_links, new_pending_device_link, next_retry_wait, parse_join,
-    parse_target_list, retry_device_links_once, short_container_id, start_as_lead, switch_to_lead,
+    FleetStateInputs, HeartbeatPayload, HeartbeatResponse, HttpUpstreamTransport, LiveReading,
+    MAX_HEARTBEAT_FOLLOW_UPS, MODE_FOLLOWER, MODE_LEAD, MinerDevice, MinerProbe, MinerReader,
+    MinerSnapshot, MinerTarget, MinerTargetErrorKind, PairingStore, PairingStoreError,
+    ProxiedCopyInfo, RegisterOutcome, TransportError, UpstreamHealthSnapshot,
+    acquire_heartbeat_turn, apply_live_units, gave_up_notifications, get_fleet_state,
+    get_mode_state, go_arch, go_os, join_cashpilot, list_pending_device_links,
+    new_pending_device_link, next_retry_wait, parse_join, parse_target_list,
+    retry_device_links_once, server_host, short_container_id, start_as_lead, switch_to_lead,
     upsert_pending_device_link,
 };
 use cashpilot_desktop_runtime::config::{CONFIG_FILE, DesktopConfig, PairingCredential};
@@ -363,6 +364,104 @@ async fn f24_f25_upstream_loop_suspension_and_config_sync() {
     .unwrap();
     assert!(mgr.snapshot().fleet_earnings.is_none());
     assert!(mgr.snapshot().link_url.is_empty());
+}
+
+/// An older version stored an address with a user name and password. Its heartbeats go on,
+/// with the pairing key as the only credential, and no answer, error or status shows that
+/// part of the address.
+#[tokio::test]
+async fn an_old_address_with_a_password_still_sends_its_heartbeat() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let old = format!("http://attic:example@127.0.0.1:{port}/base");
+    let server = tokio::spawn(async move {
+        let (mut sock, _) = listener.accept().await.unwrap();
+        let (mut seen, mut buf) = (Vec::new(), [0u8; 4096]);
+        while !seen.windows(4).any(|w| w == b"\r\n\r\n") {
+            let n = sock.read(&mut buf).await.unwrap();
+            assert!(n > 0, "closed before the headers");
+            seen.extend_from_slice(&buf[..n]);
+        }
+        let body = r#"{"status":"ok","worker_id":7}"#;
+        let reply = format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        sock.write_all(reply.as_bytes()).await.unwrap();
+        String::from_utf8_lossy(&seen).into_owned()
+        // The listener closes here, so the next heartbeat cannot connect.
+    });
+
+    let (dir, conn) = open_test_db();
+    let kc = Arc::new(FakeKeychain::new(true));
+    PairingStore::new(dir.path(), kc.as_ref())
+        .publish_pairing(
+            "",
+            &old,
+            false,
+            PairingCredential {
+                revision: String::new(),
+                worker: "wk-live".to_owned(),
+                enrolment: "enr-live".to_owned(),
+            },
+        )
+        .unwrap();
+    let transport = Arc::new(HttpUpstreamTransport::new());
+    let mgr = DesktopUpstreamManager::new(dir.path(), "my-pc", kc.clone(), transport);
+    let mode = async || {
+        let health = mgr.snapshot().health;
+        get_mode_state(
+            dir.path(),
+            &conn,
+            kc.as_ref(),
+            &FakeFirewall::default(),
+            "/opt/app",
+            "my-pc",
+            &health,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+        .pairing
+        .unwrap()
+    };
+
+    let sent = mgr.send_turn(&old, CancellationToken::new()).await;
+    assert!(sent.is_ok(), "{sent:?}");
+    let request = tokio::time::timeout(Duration::from_secs(5), server)
+        .await
+        .expect("no request reached the server")
+        .unwrap();
+    assert!(
+        request.starts_with("POST /base/api/workers/heartbeat "),
+        "{request}"
+    );
+    let keys: Vec<&str> = request
+        .lines()
+        .filter(|l| l.to_ascii_lowercase().starts_with("authorization:"))
+        .collect();
+    assert_eq!(keys.len(), 1, "{keys:?}");
+    assert!(keys[0].ends_with("Bearer wk-live"), "{keys:?}");
+    let good = mode().await;
+    assert!(!good.last_heartbeat.is_empty(), "{good:?}");
+
+    let failed = mgr.send_turn(&old, CancellationToken::new()).await;
+    let after = mode().await;
+    assert_eq!(after.error_code, "unreachable");
+    assert_eq!(after.server_url, format!("http://127.0.0.1:{port}/base"));
+    for text in [
+        request,
+        format!("{failed:?}"),
+        format!("{good:?}{after:?}"),
+        format!("{:?}", validate_server_url("http://attic:example@8.8.8.8")),
+        server_host("attic:example@hub.example.test"),
+    ] {
+        assert!(
+            !text.contains("attic") && !text.contains("example@"),
+            "{text}"
+        );
+    }
 }
 
 struct SlowMinerProbe;
@@ -1171,6 +1270,93 @@ async fn f06_settings_enrolment_through_the_desktop_enroller_is_accepted() {
     assert!(!revision.is_empty());
     assert_eq!(cfg.pairing_revision, revision);
     assert_eq!(cfg.upstream_url, "http://192.168.1.10:8080");
+}
+
+/// The window hides the user name and password of an old address, so the user cannot take
+/// them out. A new key for that address goes on; an address with them that the user enters
+/// is refused.
+#[tokio::test]
+async fn a_new_key_for_an_old_address_with_a_password_is_accepted() {
+    const OLD: &str = "https://attic:example@hub.example.test/base";
+    const SHOWN: &str = "https://hub.example.test/base";
+    let dir = TempDir::new().unwrap();
+    let kc = Arc::new(FakeKeychain::new(true));
+    let store = PairingStore::new(dir.path(), kc.as_ref());
+    store
+        .publish_pairing(
+            "",
+            OLD,
+            false,
+            PairingCredential {
+                revision: String::new(),
+                worker: "wk-old".to_owned(),
+                enrolment: "enr-old".to_owned(),
+            },
+        )
+        .unwrap();
+    let app = app_on_keychain(dir.path(), Arc::clone(&kc), |e| Arc::new(e));
+    // The window shows the address without the password and sends it back like that.
+    let mut values = join_values();
+    values.insert("upstreamUrl".to_owned(), SHOWN.to_owned());
+    app.save_settings(&values).await.unwrap();
+    let (pairing, cred) = store.read_pairing_credential(false).unwrap();
+    assert_eq!(
+        (pairing.server_url.as_str(), pairing.suspended),
+        (OLD, false)
+    );
+    assert_eq!(cred.enrolment, "enrol-secret-1");
+
+    // An address with a password that the user enters is refused, and no answer repeats it.
+    const NEW: &str = "https://me:typed-word@new.example.test";
+    values.insert("upstreamUrl".to_owned(), NEW.to_owned());
+    let refused = app.save_settings(&values).await.unwrap_err();
+    assert!(refused.contains("user name or password"), "{refused}");
+    let transport = Arc::new(FakeUpstreamTransport::default());
+    let join = async |block: &str, url: &str| {
+        let enroller = DesktopPairingEnroller::new(
+            dir.path(),
+            Arc::clone(&kc) as Arc<dyn cashpilot_desktop_app::Keychain>,
+            Arc::clone(&transport) as _,
+            "my-pc",
+            "cid-1",
+        );
+        let mut req = JoinRequest::new(url, "enrol-secret-2");
+        req.block = block.to_owned();
+        enroller
+            .enrol(&req, Some(&pairing), None, CancellationToken::new())
+            .await
+            .unwrap()
+    };
+    let block = |url: &str| format!("CASHPILOT_UI_URL={url}\nCASHPILOT_API_KEY=enrol-secret-2");
+    for result in [
+        join("", NEW).await,
+        join(&block(NEW), "").await,
+        join(&block(OLD), OLD).await,
+    ] {
+        assert_eq!((result.ok, result.code.as_str()), (false, "input"));
+        let text = format!("{refused}{result:?}");
+        assert!(
+            !text.contains("typed-word") && !text.contains("example@"),
+            "{text}"
+        );
+    }
+    assert!(transport.sent_payloads().is_empty());
+    assert_eq!(store.read_pairing().unwrap().unwrap().server_url, OLD);
+
+    // The answer to the join and the one to a Leave show the address without them too.
+    let joined = join("", OLD).await;
+    assert_eq!((joined.ok, joined.server_url.as_str()), (true, SHOWN));
+    let left = switch_to_lead(
+        dir.path(),
+        kc.as_ref(),
+        &FakeFirewall::default(),
+        "/opt/app",
+        "my-pc",
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(left.server_url, SHOWN);
 }
 
 /// The enroller's receipt must name the revision it committed. A receipt for any

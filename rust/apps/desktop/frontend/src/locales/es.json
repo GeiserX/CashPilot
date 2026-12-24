@@ -717,7 +717,7 @@
   "fleet_snippets.copy": "Copiar",
   "fleet_snippets.worker": "Worker de Docker",
   "fleet_snippets.mobile": "Móvil / app complementaria",
-  "fleet_snippets.hidden": "La clave está oculta aquí. Copiar pone la clave real en tu portapapeles durante 2 minutos.",
+  "fleet_snippets.hidden": "La clave está oculta aquí. Copiar pone la clave real en tu portapapeles. CashPilotClub intenta vaciar el portapapeles a los 2 minutos.",
   "topbar.dashboard": "Panel",
   "topbar.fleet": "Flota",
   "topbar.activity": "Actividad",

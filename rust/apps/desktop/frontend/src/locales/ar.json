@@ -717,7 +717,7 @@
   "fleet_snippets.copy": "نسخ",
   "fleet_snippets.worker": "عامل Docker",
   "fleet_snippets.mobile": "الهاتف / التطبيق المرافق",
-  "fleet_snippets.hidden": "المفتاح مخفي هنا. يضع زر «نسخ» المفتاح الحقيقي في الحافظة لمدة دقيقتين (2).",
+  "fleet_snippets.hidden": "المفتاح مخفي هنا. يضع زر «نسخ» المفتاح الحقيقي في الحافظة. يحاول CashPilotClub إفراغ الحافظة بعد دقيقتين (2).",
   "topbar.dashboard": "لوحة التحكم",
   "topbar.fleet": "الأسطول",
   "topbar.activity": "النشاط",

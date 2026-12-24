@@ -120,10 +120,29 @@ export function renderSupportLine() {
   })}</p>`;
 }
 
+/** `value` as Rust stores it and shows it again (`apply_settings` in settings.rs). */
+function asStored(name: string, value: string): string {
+  const text = value.trim();
+  const lower = text.toLowerCase();
+  switch (name) {
+    case "displayCurrency": return text.toUpperCase();
+    case "isolation": return lower || "auto";
+    case "earnerSecrets": return lower || "file";
+    case "fleetServerEnabled": return String(lower === "true");
+    case "driftWarnings":
+    case "updateCheck":
+    case "proxiedOnly": return String(!["off", "false", "0", "no"].includes(lower));
+    case "collectIntervalMinutes":
+    case "fleetPort":
+    case "pidsLimit": return /^\+?\d+$/.test(text) ? String(Number(text)) : text;
+    default: return text;
+  }
+}
+
 /** Whether `environment`, read after a Save without an answer, holds what the Save sent under `name`. */
 export function holdsSetting(environment: EnvSetting[], name: string, value: string): boolean {
   return environment.some((item) => {
-    if (!item.secret) return item.key === name && item.value === value;
+    if (!item.secret) return item.key === name && item.value === asStored(name, value);
     // Only a removed key can be told. No answer about a key is not "no key".
     const removed = CLEAR_NAMES[item.key] ? name === CLEAR_NAMES[item.key] : item.key === name && !value;
     return removed && item.saved === false;

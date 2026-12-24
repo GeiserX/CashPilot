@@ -717,7 +717,7 @@
   "fleet_snippets.copy": "Copia",
   "fleet_snippets.worker": "Worker Docker",
   "fleet_snippets.mobile": "Dispositivo mobile / app companion",
-  "fleet_snippets.hidden": "Qui la chiave è nascosta. Copia mette la chiave reale negli appunti per 2 minuti.",
+  "fleet_snippets.hidden": "Qui la chiave è nascosta. Copia mette la chiave reale negli appunti. CashPilotClub prova a svuotare gli appunti dopo 2 minuti.",
   "topbar.dashboard": "Dashboard",
   "topbar.fleet": "Flotta",
   "topbar.activity": "Attività",

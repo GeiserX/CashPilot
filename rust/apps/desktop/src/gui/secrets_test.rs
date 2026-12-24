@@ -14,7 +14,7 @@ use cashpilot_desktop_app::{
     AppEvent, CatalogEntryMeta, ClipboardFailed, Copied, DeviceLinkMeta, FakeCatalogProvider,
     FakeContainerRuntime, FakeFirewall, FakeKeychain, FakeLanFence, FakePairingEnroller,
     FakeSchedulerProvider, FakeServiceRegistrar, FakeUpstreamProvider, Keychain, KeychainError,
-    RecordingEventSink, SecretClipboard, SecretName, check_link,
+    NotCopied, RecordingEventSink, SecretClipboard, SecretName, check_link,
 };
 use cashpilot_desktop_runtime::config::{
     CONFIG_FILE, CollectorKeys, DesktopConfig, ENV_EARNFM_KEY, ENV_REPOCKET_KEY, PAIRING_FILE,
@@ -272,7 +272,7 @@ impl SecretClipboard for Clip {
     fn window_in_front(&self) -> bool {
         !self.behind.load(Ordering::SeqCst)
     }
-    fn put(&self, text: &str) -> Result<(Copied, u64), ClipboardFailed> {
+    fn put(&self, text: &str) -> Result<(Copied, u64), NotCopied> {
         *self.content.lock().unwrap() = text.to_owned();
         Ok((Copied::Copied, 1))
     }

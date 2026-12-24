@@ -127,6 +127,14 @@ check("Save: an untouched secret box is not sent", Object.keys(settingsSaveValue
 const after = (key, more) => [setting({ key, ...more })];
 const holds = (name, value, key, more) => holdsSetting(after(key, more), name, value);
 check("Check again: a plain setting is saved when the read holds its value", holds("timezone", "UTC", "timezone", { value: "UTC" }) && !holds("timezone", "UTC", "timezone", { value: "CET" }));
+for (const [name, typed, stored, other] of [
+  ["displayCurrency", " eur ", "EUR", "USD"], ["hostnamePrefix", " attic ", "attic", "Attic"], ["isolation", "Off", "off", "auto"], ["isolation", "", "auto", "on"],
+  ["fleetServerEnabled", "TRUE", "true", "false"], ["driftWarnings", "No", "false", "true"], ["updateCheck", "on", "true", "false"], ["proxiedOnly", "0", "false", "true"],
+  ["earnerSecrets", "ENV", "env", "file"], ["fleetPort", "08090", "8090", "8091"], ["fleetPort", "80a", "80", "80"], ["collectIntervalMinutes", "+60", "60", "6"], ["miners", "10.0.0.5 ", "10.0.0.5", ""],
+]) {
+  const read = (value) => holds(name, typed, name, { value });
+  check(`Check again: ${name} "${typed}" is compared as Rust stores it`, read(stored) === (typed !== "80a") && !read(other), [read(stored), read(other)]);
+}
 check("Check again: a typed key is never told as saved", !holds("upstreamKey", "new", "upstreamKey", { value: "", secret: true, saved: true }));
 for (const [name, value, key] of [["upstreamKey", "", "upstreamKey"], ["clearEarnfmSupabaseAnonKey", "true", "earnfmSupabaseAnonKey"], ["clearRepocketFirebaseKey", "true", "repocketFirebaseKey"]]) {
   const read = (saved) => holds(name, value, key, { value: "", secret: true, saved });

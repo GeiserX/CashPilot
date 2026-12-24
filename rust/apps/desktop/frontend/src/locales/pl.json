@@ -717,7 +717,7 @@
   "fleet_snippets.copy": "Kopiuj",
   "fleet_snippets.worker": "Worker Docker",
   "fleet_snippets.mobile": "Telefon / aplikacja towarzysząca",
-  "fleet_snippets.hidden": "Klucz jest tu ukryty. Kopiuj umieszcza prawdziwy klucz w schowku na 2 minuty.",
+  "fleet_snippets.hidden": "Klucz jest tu ukryty. Kopiuj umieszcza prawdziwy klucz w schowku. CashPilotClub próbuje opróżnić schowek po 2 minutach.",
   "topbar.dashboard": "Panel",
   "topbar.fleet": "Flota",
   "topbar.activity": "Aktywność",

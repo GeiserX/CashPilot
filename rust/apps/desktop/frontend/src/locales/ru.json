@@ -717,7 +717,7 @@
   "fleet_snippets.copy": "Копировать",
   "fleet_snippets.worker": "Воркер Docker",
   "fleet_snippets.mobile": "Мобильное / компаньон",
-  "fleet_snippets.hidden": "Ключ здесь скрыт. «Копировать» помещает настоящий ключ в буфер обмена на 2 минуты.",
+  "fleet_snippets.hidden": "Ключ здесь скрыт. «Копировать» помещает настоящий ключ в буфер обмена. CashPilotClub пытается очистить буфер обмена через 2 минуты.",
   "topbar.dashboard": "Панель",
   "topbar.fleet": "Парк",
   "topbar.activity": "Активность",

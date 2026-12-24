@@ -717,7 +717,7 @@
   "fleet_snippets.copy": "Kopieren",
   "fleet_snippets.worker": "Docker-Worker",
   "fleet_snippets.mobile": "Mobil / Begleit-App",
-  "fleet_snippets.hidden": "Der Schlüssel ist hier verborgen. Kopieren legt den echten Schlüssel für 2 Minuten in deine Zwischenablage.",
+  "fleet_snippets.hidden": "Der Schlüssel ist hier verborgen. Kopieren legt den echten Schlüssel in deine Zwischenablage. CashPilotClub versucht, die Zwischenablage nach 2 Minuten zu leeren.",
   "topbar.dashboard": "Dashboard",
   "topbar.fleet": "Flotte",
   "topbar.activity": "Aktivität",

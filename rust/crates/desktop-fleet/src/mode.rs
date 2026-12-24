@@ -11,13 +11,13 @@
 
 use crate::pairing::{MODE_FOLLOWER, MODE_LEAD, PairingStore, PairingStoreError};
 use crate::protocol::{
-    FailureExplanation, HeartbeatPayload, HeartbeatSystemInfo, TransportError, UpstreamTransport,
-    explain_address, explain_error, go_arch, go_os, parse_join, server_host,
+    FailureExplanation, HeartbeatPayload, HeartbeatSystemInfo, JoinTarget, TransportError,
+    UpstreamTransport, explain_address, explain_error, go_arch, go_os, parse_join, server_host,
 };
 use crate::store_fleet::list_fleet_devices;
 use cashpilot_desktop_app::{
     BoxFuture, Firewall, JoinRequest, JoinResult, Keychain, PairingEnroller, PairingError,
-    validate_server_url,
+    shown_address, validate_server_url,
 };
 use cashpilot_desktop_firewall::ServerCommandsFirewall;
 use cashpilot_desktop_firewall::file_lock;
@@ -167,7 +167,7 @@ pub async fn get_mode_state(
     let pairing = if joined {
         let server_url = cfg.upstream_url.trim().trim_end_matches('/').to_owned();
         let mut status = PairingStatus {
-            server_url: server_url.clone(),
+            server_url: shown_address(&server_url),
             ..PairingStatus::default()
         };
         let mut suspended = false;
@@ -336,7 +336,20 @@ pub async fn enrol_pairing(
     } else {
         worker_override
     };
-    let target = match parse_join(&req.block, &req.url, input_key) {
+    // An older version accepted an address with a user name and password. The window shows
+    // the stored one without them, so the user cannot take them out: a new key for it goes
+    // on. `parse_join` refuses every other address that has them.
+    let shown = shown_address(&req.url);
+    let old_address = req.block.trim().is_empty()
+        && !current.server_url.is_empty()
+        && req.url == current.server_url
+        && req.url != shown;
+    let field_url = if old_address { &shown } else { &req.url };
+    let target = match parse_join(&req.block, field_url, input_key) {
+        Ok(t) if old_address => JoinTarget {
+            url: req.url.clone(),
+            ..t
+        },
         Ok(t) => t,
         Err(msg) => {
             out.code = "input".to_owned();
@@ -349,7 +362,7 @@ pub async fn enrol_pairing(
     } else {
         req.key.clone()
     };
-    out.server_url = target.url.clone();
+    out.server_url = shown_address(&target.url);
     out.server_host = server_host(&target.url);
 
     if let Err(reason) = validate_server_url(&target.url) {
@@ -498,7 +511,7 @@ pub async fn switch_to_lead(
         cfg.upstream_url.clone()
     };
     let mut out = LeaveResult {
-        server_url: server_url.clone(),
+        server_url: shown_address(&server_url),
         name: worker_name.to_owned(),
         firewall_error: String::new(),
     };

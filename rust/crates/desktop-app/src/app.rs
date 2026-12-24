@@ -19,7 +19,7 @@ use crate::secret_copy::{SecretName, fleet_snippets};
 use crate::settings::{
     CollectorSetting, DesktopConfigView, IpChecksView, SettingsState, apply_settings,
     build_env_settings, effective_ip_checks_mode, first_lan_address, fleet_url_for,
-    inspect_ip_quality_lists, join_host_port, supported_currencies, validate_server_url,
+    inspect_ip_quality_lists, join_host_port, supported_currencies, validate_new_server_url,
 };
 use crate::state::{
     AppState, DeploymentRecord, EarningsRecord, EarningsSummary, PendingDeviceLink, ReminderItem,
@@ -2415,7 +2415,7 @@ fn plan_settings_pairing(
     };
 
     if effective_addr != before && !effective_addr.is_empty() {
-        validate_server_url(&effective_addr).map_err(|err| {
+        validate_new_server_url(&effective_addr).map_err(|err| {
             format!(
                 "{}: {err}",
                 i18n::t(locale, "go.app.mode.pairingAddress", &[])

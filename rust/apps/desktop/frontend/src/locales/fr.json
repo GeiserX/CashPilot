@@ -717,7 +717,7 @@
   "fleet_snippets.copy": "Copier",
   "fleet_snippets.worker": "Worker Docker",
   "fleet_snippets.mobile": "Mobile / compagnon",
-  "fleet_snippets.hidden": "La clé est masquée ici. Copier place la vraie clé dans votre presse-papiers pendant 2 minutes.",
+  "fleet_snippets.hidden": "La clé est masquée ici. Copier place la vraie clé dans votre presse-papiers. CashPilotClub essaie de vider le presse-papiers après 2 minutes.",
   "topbar.dashboard": "Tableau de bord",
   "topbar.fleet": "Parc",
   "topbar.activity": "Activité",

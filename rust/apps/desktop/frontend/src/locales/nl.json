@@ -717,7 +717,7 @@
   "fleet_snippets.copy": "Kopiëren",
   "fleet_snippets.worker": "Docker-worker",
   "fleet_snippets.mobile": "Mobiel / companion-app",
-  "fleet_snippets.hidden": "De sleutel is hier verborgen. Kopiëren zet de echte sleutel 2 minuten op je klembord.",
+  "fleet_snippets.hidden": "De sleutel is hier verborgen. Kopiëren zet de echte sleutel op je klembord. CashPilotClub probeert het klembord na 2 minuten leeg te maken.",
   "topbar.dashboard": "Dashboard",
   "topbar.fleet": "Vloot",
   "topbar.activity": "Activiteit",

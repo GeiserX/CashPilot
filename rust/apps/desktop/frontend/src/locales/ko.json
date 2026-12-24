@@ -717,7 +717,7 @@
   "fleet_snippets.copy": "복사",
   "fleet_snippets.worker": "Docker 워커",
   "fleet_snippets.mobile": "모바일 / 컴패니언",
-  "fleet_snippets.hidden": "여기서는 키가 숨겨져 있습니다. 복사를 누르면 실제 키가 2분 동안 클립보드에 들어갑니다.",
+  "fleet_snippets.hidden": "여기서는 키가 숨겨져 있습니다. 복사를 누르면 실제 키가 클립보드에 들어갑니다. CashPilotClub은 2분 후에 클립보드를 비우려고 시도합니다.",
   "topbar.dashboard": "대시보드",
   "topbar.fleet": "플릿",
   "topbar.activity": "활동",
