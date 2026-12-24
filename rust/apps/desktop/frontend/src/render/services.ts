@@ -48,6 +48,8 @@ export interface ServicesTableInput {
    * Collect, which the backend would refuse. No list keeps every Collect.
    */
   balanceReaders?: string[] | null;
+  /** Why this version cannot show a log, or "". */
+  noLogs?: string;
 }
 
 /** Status as a square and a word, the web console's form. */
@@ -162,7 +164,7 @@ export function renderServicesTable(input: ServicesTableInput): string {
         <td class="c-act">
           <div class="action-btns">
             ${custom || !hasBalanceReader(slug, input.balanceReaders) ? "" : rowButton("collect", slug, t("services.action.collect"))}
-            ${rowButton("logs", slug, t("services.action.logs"))}
+            ${rowButton("logs", slug, t("services.action.logs"), 1, input.noLogs)}
             ${unseen ? rowButton("start", slug, t("services.action.start"), 1, off) + rowButton("stop", slug, t("services.action.stop"), 1, off)
               : running ? rowButton("stop", slug, t("services.action.stop")) : disabledAccount ? "" : rowButton("start", slug, t("services.action.start"), 1, deployment.runtime === "native" ? "" : blocked)}
             ${rowButton("remove", slug, t("services.action.remove"), 1, off)}

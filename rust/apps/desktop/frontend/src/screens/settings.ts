@@ -1,6 +1,6 @@
 // The Settings page: language, how this computer runs, the runtime, variables,
 // collectors, image updates, restore and the background helper.
-import { BackgroundHelperStatus, ChooseRestoreFile, DiscardPartialRestore, GetImageUpdates, GetModeState, GetSettingsState, InstallBackgroundHelper, NotReady, RemoveBackgroundHelper, RestoreStateBackup, RetryServerCommandsFirewallRemoval, RunImageUpdates, SaveImageUpdates, SaveSettings, SwitchToLead, UnfinishedRestores } from "../bridge/app";
+import { BackgroundHelperStatus, ChooseRestoreFile, DiscardPartialRestore, GetImageUpdates, GetModeState, GetSettingsState, InstallBackgroundHelper, lacks, NotReady, RemoveBackgroundHelper, RestoreStateBackup, RetryServerCommandsFirewallRemoval, RevokeSessionRisk, RunImageUpdates, SaveImageUpdates, SaveSettings, SwitchToLead, UnfinishedRestores } from "../bridge/app";
 import { ask } from "../app/ask";
 import { wireSessionConsent } from "../app/consent";
 import { loadAppState, openWizard, refreshRuntimeSnapshot, render } from "../app/hooks";
@@ -17,7 +17,7 @@ import { ht, t } from "../render/i18n";
 import { renderImageUpdatesCard } from "../render/imageupdates";
 import { renderIPChecksCard } from "../render/ipquality";
 import { renderLanguageCard } from "../render/language";
-import { notReady } from "../render/not_ready";
+import { lacksLine, notReady, notReadyLine } from "../render/not_ready";
 import { type ModeCardView, renderModeCard, renderModeCardMissing } from "../render/mode";
 import { renderRestoreCard, renderRestorePreview, restoreResultText } from "../render/restore";
 import { renderRuntimeSettings, runtimeProviderNote } from "../render/runtime_state";
@@ -131,9 +131,9 @@ export async function renderSettings(current: AppState) {
                 <p class="muted compact-copy">${ht("main.settings.collection.help")}</p>
               </div>
             </div>
-            <div class="collector-grid">
+            ${notReady(current, "services", "collection") ? notReadyLine() : `<div class="collector-grid">
               ${settings.collectors.map(renderCollectorSetting).join("")}
-            </div>
+            </div>`}
           </section>
 
           <div id="image-updates-slot"></div>
@@ -161,8 +161,22 @@ export async function renderSettings(current: AppState) {
         ${pageFoot()}
       </div>
     </div>
-  `, wireSettings);
+  `, (page) => {
+    wireSettings(page);
+    // Rust refuses the whole save when one of these two changes.
+    if (notReady(current, "pairing")) {
+      for (const key of ["upstreamUrl", "upstreamKey"]) close(page.querySelector(`[data-setting="${key}"]`)?.closest(".setting-row"), `<small data-not-ready>${ht("notReady.short")}</small>`);
+    }
+    const noWithdraw = lacks(RevokeSessionRisk);
+    if (noWithdraw && page.querySelector("[data-session-revoke]")) close(page.querySelector("[data-session-consent-card]"), lacksLine(noWithdraw));
+  });
   void loadImageUpdates();
+}
+
+/** Turns off every control in one part of the page and says why under it. */
+function close(place: Element | null | undefined, why: string) {
+  place?.querySelectorAll<HTMLInputElement | HTMLButtonElement>("input, button").forEach((control) => { control.disabled = true; });
+  place?.insertAdjacentHTML("beforeend", why);
 }
 
 function wireSettings(page: ParentNode) {

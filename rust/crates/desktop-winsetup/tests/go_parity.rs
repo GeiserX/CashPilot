@@ -2287,3 +2287,35 @@ fn no_setup_step_changes_the_pc_while_docker_is_a_stand_in() {
     svc.cancel_setup().unwrap();
     assert_eq!(journal.get(), None);
 }
+
+/// Nor does the host check end a setup that waits: with Docker Desktop running on this
+/// PC a real engine ends it, and a stand-in leaves the journal and the RunOnce entry.
+#[test]
+fn a_stand_in_for_docker_ends_no_setup() {
+    for (reason, ended) in [
+        (cashpilot_desktop_app::STAND_IN_REASON, false),
+        (REASON_RUNNING, true),
+    ] {
+        let probes = Arc::new(FakeHostProbes {
+            supported: true,
+            facts: ready_windows_facts(),
+            pipe_pinger: Some(Arc::new(|_| {
+                ping_canned(b"HTTP/1.1 200 OK\r\nOstype: linux\r\n\r\nOK")
+            })),
+            ..FakeHostProbes::default()
+        });
+        let status = RuntimeStatus {
+            reason: reason.to_owned(),
+            ..RuntimeStatus::default()
+        };
+        let (svc, _, run_once, journal) = make_service_from_probes("windows", probes, status);
+        svc.begin_restart("a3").unwrap();
+        let waiting = journal.get();
+        assert!(waiting.is_some());
+
+        assert_eq!(svc.host_check().setup_finished, ended, "{reason}");
+        let left = if ended { None } else { waiting };
+        assert_eq!(journal.get(), left, "{reason}");
+        assert_eq!(run_once.state().disarms > 0, ended, "{reason}");
+    }
+}

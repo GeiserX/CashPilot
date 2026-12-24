@@ -126,6 +126,7 @@ const parts = {
   "the updates of app images": [["GetImageUpdates"], { clicks: ['[data-view="settings"]'], place: "#image-updates-slot [data-not-ready]", fixed: { GetSettingsState: { environment: [], collectors: [] } } }],
   "custom services": [["ListCustomServices"], { clicks: ['[data-view="catalog"]'], place: "main:not(:has([data-custom-new])) .custom-services [data-not-ready]" }],
   "the import": [["PreviewImport"], { clicks: ['[data-view="settings"]', '[data-view="import"]'], place: "main:not(:has(#import-input)) [data-not-ready]", fixed: { GetSettingsState: { environment: [], collectors: [] } } }],
+  "the income for taxes": [["ExportIncomeCSV"], { place: ".income-export:not(:has(form, input, select)) [data-not-ready]" }],
   "restores that did not finish": [["UnfinishedRestores"], { clicks: ['[data-view="settings"]'], place: "#restore-card [data-not-ready]", fixed: { GetSettingsState: { environment: [], collectors: [] } } }],
 };
 await checkPages("not ready DOM, a part", parts, async (_, [names, options]) => {
@@ -187,12 +188,14 @@ const places = readdirSync(new URL("screens/", source)).filter((file) => file.en
   });
 });
 const page = { GetFleetState: "fleet", GetActivity: "activity", GetSettingsState: "settings" };
-const part = { ListCustomServices: "catalog", PreviewImport: "import", GetUsage: "dashboard", SecureVMStatus: "security", ListPayouts: "wizard", PreflightService: "wizard", GetModeState: "settings", GetImageUpdates: "settings", UnfinishedRestores: "settings" };
+const part = { ExportIncomeCSV: "dashboard", ListCustomServices: "catalog", PreviewImport: "import", GetUsage: "dashboard", SecureVMStatus: "security", ListPayouts: "wizard", PreflightService: "wizard", GetModeState: "settings", GetImageUpdates: "settings", UnfinishedRestores: "settings" };
 const step = { PreflightService: "import", ContainerCLI: "fleet" };
 assert.deepEqual(places.sort(), [
   "dashboard.ts lacks StartAsLead", // the first run: stand_in_dom_check.mjs
+  // A button that is off: offered_dom_check.mjs finds these itself.
+  "dashboard.ts lacks GetLogs", "settings.ts lacks RevokeSessionRisk",
   ...Object.values(pages).map((name) => `${page[name]}.ts renderPageError ${name}`),
-  ...Object.values(parts).map(([[name]]) => `${part[name]}.ts ${["ListCustomServices", "PreviewImport"].includes(name) ? "lacks" : "NotReady"} ${name}`),
+  ...Object.values(parts).map(([[name]]) => `${part[name]}.ts ${["ExportIncomeCSV", "ListCustomServices", "PreviewImport"].includes(name) ? "lacks" : "NotReady"} ${name}`),
   ...Object.values(removals).map((name) => `dashboard.ts orWithout ${name}`),
   ...Object.values(orWithout).map(([name]) => `${step[name]}.ts orWithout ${name}`),
 ].sort(), "every place that knows of a call that is not ready is a case");

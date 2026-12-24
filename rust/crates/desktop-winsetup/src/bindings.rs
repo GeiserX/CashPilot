@@ -417,7 +417,9 @@ impl WinSetupService {
         let steps_vec = docker_steps(&facts, &status.reason, local, &locale);
         status.setup_task = docker_setup_task(&steps_vec);
         let wsl_preflight = self.append_wsl_preflight_if_needed(&mut status, &facts, &locale);
-        let mut finished = local_linux_engine(&facts, &status.reason, local);
+        // A stand-in for Docker cannot tell that the setup is over.
+        let mut finished =
+            status.reason != STAND_IN_REASON && local_linux_engine(&facts, &status.reason, local);
         if finished && self.end_setup().is_err() {
             finished = false;
         }

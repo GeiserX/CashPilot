@@ -163,6 +163,42 @@ await checkPages("stand-in DOM, the background helper", {
 }, async (_, [options, wanted]) => {
   assert.deepEqual(await openPage(page, { view: "settings", notReady: NAMES, ...options }), wanted);
 });
+// The two rows of the pairing are closed: Rust refuses a whole save that changes one. The
+// others are saved without them. And no collector is known, which is not "none".
+function variables({ notReady }) {
+  const runtime = { available: true, kind: "docker", reason: "running", nativeAvailable: false, nativeServices: null, message: "" };
+  const state = { config: { firstRunComplete: true, displayCurrency: "USD", mode: "lead" }, runtime, services: [], deployments: [], earnings: [], notifications: [], guides: [], currencies: ["USD"], outdatedServices: [], workerTargets: [], notReady };
+  const row = (key, secret) => ({ key, secret, label: key, value: secret ? "" : "old", saved: secret ? true : undefined, source: "", readOnly: false, help: "" });
+  const settings = { environment: [row("hostnamePrefix", false), row("upstreamUrl", false), row("upstreamKey", true), row("repocketFirebaseKey", true)], collectors: [] };
+  let saved = null;
+  const answers = { GetAppState: () => state, GetSettingsState: () => settings, SaveSettings: (values) => { saved = values; return settings; } };
+  window.answers = new Proxy({}, { get: (_, name) => async (...args) => structuredClone(answers[name]?.(...args) ?? null) });
+  const q = (selector) => document.querySelector(selector);
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  (async () => {
+    for (let i = 0; i < 500 && !q('[data-view="settings"]'); i++) await wait(10);
+    q('[data-view="settings"]').click();
+    for (let i = 0; i < 500 && !q("#save-settings"); i++) await wait(10);
+    await wait(300);
+    const rows = Object.fromEntries([...document.querySelectorAll("#settings-variables .setting-row")].map((one) => {
+      const controls = [...one.querySelectorAll("input, button")];
+      return [one.querySelector("[data-setting]").dataset.setting, [controls.filter((control) => control.disabled).length, controls.length, one.querySelector("[data-not-ready]")?.textContent ?? null]];
+    }));
+    const collectors = q(".collector-grid") ? "a list" : [...document.querySelectorAll("main .card")].find((one) => one.querySelector(".card-title")?.textContent === "Earnings Collection").querySelector("[data-not-ready]").textContent;
+    for (const input of document.querySelectorAll("#settings-variables [data-setting]:enabled")) input.value = "new";
+    q("#save-settings").click();
+    await wait(300);
+    return { rows, collectors, saved };
+  })().then((result) => { q("#result").textContent = JSON.stringify(result); }, (error) => { q("#result").textContent = JSON.stringify({ error: String(error) }); });
+}
+await checkPages("stand-in DOM, the variables", {
+  "the shipped window": [NAMES, { rows: { hostnamePrefix: [0, 1, null], upstreamUrl: [1, 1, YET], upstreamKey: [3, 3, YET], repocketFirebaseKey: [0, 3, null] }, collectors: YET,
+    saved: { hostnamePrefix: "new", repocketFirebaseKey: "new" } }],
+  "every part ready": [[], { rows: { hostnamePrefix: [0, 1, null], upstreamUrl: [0, 1, null], upstreamKey: [0, 3, null], repocketFirebaseKey: [0, 3, null] }, collectors: "a list",
+    saved: { hostnamePrefix: "new", upstreamUrl: "new", upstreamKey: "new", repocketFirebaseKey: "new" } }],
+}, async (_, [notReady, wanted]) => {
+  assert.deepEqual(await openPage(variables, { notReady }), wanted);
+});
 await checkPages("stand-in DOM, the Runtime page", { "the shipped window": false, "with Docker": true }, async (_, docker) => {
   const { card, guide, buttons, ...rest } = await openPage(page, { view: "runtime", notReady: docker ? [] : NAMES, docker, helper: null });
   assert.deepEqual(rest, { toasts: [], guides: 1 });
