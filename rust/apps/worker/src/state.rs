@@ -1,18 +1,19 @@
 //! Shared live runtime state for the authenticated 8081 worker HTTP listener.
 
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     path::PathBuf,
     sync::{
-        Arc, LazyLock, Mutex,
+        Arc, LazyLock, Mutex, RwLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
 
 use cashpilot_catalog::Catalog;
-
+use cashpilot_config::secrets::Secret;
 use cashpilot_health::{Docker as HealthDocker, Heartbeat, HeartbeatError, Worker as WorkerHealth};
+use cashpilot_server_auth::ct_eq_secret;
 use cashpilot_worker_api::observations::Resume;
 use cashpilot_worker_runtime::{
     DEFAULT_DOCKER_HOST, DockerClient, DockerEndpoint, DockerError, MANAGED_LABEL,
@@ -21,8 +22,10 @@ use cashpilot_worker_runtime::{
 use serde_json::{Value, json};
 
 use crate::{
-    WorkerAuthConfig,
+    DEFAULT_WORKER_PORT, WorkerAuthConfig, WorkerAuthError, WorkerAuthKind,
     guards::{SlugWork, labels, name_of},
+    heartbeat::{self, HeartbeatRuntimeState},
+    layers::LayersCache,
     step_up::NonceReplayStore,
 };
 
@@ -32,14 +35,23 @@ pub const LABEL_CATEGORY: &str = "cashpilot.category";
 pub const ISOLATION_NETWORK: &str = "cashpilot-isolated";
 pub const MAX_INSTANCES: i64 = 10;
 
+/// Scope of a Docker container-listing outage (`orchestrator._docker_listing_failed`).
+/// A working `Managed` listing ends only an outage that a `Managed` listing opened, never
+/// a wider `Status` outage opened by a full status read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListingOutageScope {
+    Status,
+    Managed,
+}
+
 /// Live health observation state (never calls Docker on `GET /api/health`, matching
 /// `app/worker_api.py:4183-4186`).
 #[derive(Debug, Clone)]
 pub struct HealthTracker {
     pub docker_unreachable_since: Option<Instant>,
-    /// A container listing failed (`orchestrator._docker_listing_failed`): only a listing that
-    /// works ends the outage, never a ping or another call Docker answers.
-    pub docker_listing_failed: bool,
+    /// A container listing failed (`orchestrator._docker_listing_failed`): only a listing of
+    /// the same or wider scope that works ends the outage, never a ping or narrower listing.
+    pub docker_listing_failed: Option<ListingOutageScope>,
     pub ui_connected: bool,
     pub last_heartbeat: String,
     pub last_heartbeat_ok: Instant,
@@ -52,7 +64,7 @@ impl Default for HealthTracker {
     fn default() -> Self {
         Self {
             docker_unreachable_since: None,
-            docker_listing_failed: false,
+            docker_listing_failed: None,
             ui_connected: false,
             last_heartbeat: "never".to_owned(),
             last_heartbeat_ok: Instant::now(),
@@ -60,6 +72,52 @@ impl Default for HealthTracker {
             last_error: None,
             last_error_text: String::new(),
         }
+    }
+}
+
+/// A guard hold reason carrying both English text and its structured i18n wire form
+/// (`{"code": "reason....", "params": {...}}`), matching `app/i18n/__init__.py:Reason`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldReason {
+    pub text: String,
+    pub wire: Option<Value>,
+}
+
+impl HeldReason {
+    pub fn coded(code: &str, params: Value) -> Self {
+        let text = crate::i18n::t(code, params.clone());
+        let wire = code
+            .starts_with("reason.")
+            .then(|| json!({"code": code, "params": params}));
+        Self { text, wire }
+    }
+
+    pub fn plain(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            wire: None,
+        }
+    }
+
+    /// Render this reason in the current request/task locale, falling back to `self.text`.
+    pub fn localized(&self) -> String {
+        if let Some(obj) = self.wire.as_ref().and_then(Value::as_object)
+            && let Some(code) = obj.get("code").and_then(Value::as_str)
+            && let Some(params) = obj.get("params")
+        {
+            return crate::i18n::t(code, params.clone());
+        }
+        self.text.clone()
+    }
+
+    /// Build a `reason.held.stop_failed` reason whose inner reason is translated in the
+    /// active locale alongside the outer message (3.x `reword` has no nested reason wire form).
+    pub fn stop_failed(inner: &HeldReason, error: &str) -> Self {
+        let translated_inner = inner.localized();
+        HeldReason::coded(
+            "reason.held.stop_failed",
+            json!({"reason": translated_inner, "error": error}),
+        )
     }
 }
 
@@ -73,6 +131,8 @@ pub struct IsolationState {
     pub earners_outside_stopped: Vec<String>,
     pub fence: Value,
     pub guard: Value,
+    /// Structured wire reasons (`{"code", "params"}`) paired with `guard` by container name.
+    pub guard_reasons: std::collections::BTreeMap<String, Value>,
     pub unfenced: Vec<Value>,
 }
 
@@ -86,6 +146,7 @@ impl Default for IsolationState {
             earners_outside_stopped: Vec::new(),
             fence: json!({"state": "n/a", "backend": null, "error": "", "applied_at": null}),
             guard: json!({}),
+            guard_reasons: std::collections::BTreeMap::new(),
             unfenced: Vec::new(),
         }
     }
@@ -104,17 +165,42 @@ impl IsolationState {
             "unfenced": self.unfenced,
         })
     }
+
+    /// Read both English text and structured wire reason for `name` atomically under one lock.
+    pub fn held_entry(&self, name: &str) -> Option<(String, Option<Value>)> {
+        let text = self.guard.get(name)?.as_str()?.to_owned();
+        if text.is_empty() {
+            return None;
+        }
+        let wire = self.guard_reasons.get(name).cloned();
+        Some((text, wire))
+    }
+
+    pub fn clear_guard(&mut self) {
+        self.guard = json!({});
+        self.guard_reasons.clear();
+    }
 }
 
 /// Shared state injected into the live 8081 worker Axum router.
 pub struct WorkerState {
-    pub auth: WorkerAuthConfig,
+    pub auth: RwLock<WorkerAuthConfig>,
+    pub enroll_token: Option<Secret>,
     pub docker: DockerClient,
+    pub docker_host: String,
+    pub worker_port: u16,
     pub client_id: String,
     pub data_dir: PathBuf,
     pub ui_url: String,
+    pub egress_detect_off: bool,
+    pub egress_ip_override: Option<String>,
+    pub egress_ip_url: Option<String>,
+    pub worker_network_env: Option<String>,
     pub proxied_only: bool,
+    pub drift_warnings_enabled: bool,
     pub container_runtime: Option<String>,
+    pub container_runtime_overrides: BTreeMap<String, String>,
+    pub container_runtime_overrides_error: Option<String>,
     pub container_network: Option<String>,
     pub helper_image: Option<String>,
     /// Invalid resolver settings matter only on a custom bridge.
@@ -126,6 +212,14 @@ pub struct WorkerState {
     pub docker_proxied: bool,
     pub health: Mutex<HealthTracker>,
     pub isolation: Mutex<IsolationState>,
+    pub fence: crate::lan_fence::FenceRuntime,
+    pub layers: LayersCache,
+    /// Cached full status rows (`orchestrator._status_cache`, 600 s max age).
+    pub status_cache: Mutex<Option<(Instant, Vec<Value>)>>,
+    pub identity_values: Mutex<HashMap<String, HashMap<String, String>>>,
+    pub start_retried_at: Mutex<HashMap<String, Instant>>,
+    pub heartbeat_state: Mutex<HeartbeatRuntimeState>,
+    pub http_client: reqwest::Client,
     pub copy_deploys: Mutex<HashMap<(String, i64), usize>>,
     pub copy_starts: Mutex<HashMap<(String, i64), usize>>,
     pub copy_removals: Mutex<HashMap<(String, i64), usize>>,
@@ -147,8 +241,36 @@ pub struct WorkerState {
     pub proxy_digest_path: PathBuf,
     pub slug_work: Mutex<SlugWork>,
     pub route_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// Proxied-copy runtime state (`app/proxy_tunnel.py`).
+    pub proxied: crate::proxy_tunnel::ProxyTunnelState,
     /// `orchestrator.GATED_DEPLOY_LOCK`.
+    ///
+    /// Canonical lock acquisition order across all worker operations (never invert, never take twice):
+    /// - Non-blocking entry guards (never wait on another lock, so they cannot deadlock):
+    ///   `restore_lock` (`try_lock`) and `slug_work` claims (`claim_slug`, synchronous mutex, immediately released).
+    /// - Blocking async locks:
+    ///   `route_locks(slug)` -> `proxied.proxy_lock(proxy_id)` -> `gated_lock` -> `proxied.swap_lock` -> `fence.helper_lock`.
+    ///   - Direct deploy / restart: `route_locks(slug)` -> `slug_work` claim -> `gated_lock` -> `fence.helper_lock`.
+    ///   - Proxied deploy / start: `route_locks(slug)` -> `proxied.proxy_lock(proxy_id)` -> `slug_work` claim -> `proxied.swap_lock` -> `fence.helper_lock`.
+    ///   - Proxied stop / restart / remove: `proxied.proxy_lock(proxy_id)` -> `slug_work` claim (remove) -> `proxied.swap_lock`.
+    ///   - Restore: `restore_lock` (`try_lock`) -> `slug_work` claim -> `route_locks(slug)` -> `gated_lock` -> `fence.helper_lock`.
+    ///   - Backup: `slug_work` claim -> `route_locks(slug)` (`try_lock`).
+    ///   - Direct remove: `slug_work` claim -> `gated_lock` (when gated) -> `fence.helper_lock`.
+    ///   - Guard / reconcile: `gated_lock` (`try_lock` in guard) -> `fence.helper_lock`.
+    ///   - Heartbeat / proxied status: `proxied.swap_lock` -> `proxied.proxy_lock(proxy_id)` (`try_lock` only).
+    /// - Leaf synchronous mutexes (never held across `.await`, never acquire another lock):
+    ///   `ROUTED_FILE_LOCK`, `proxied.held_lock`, `proxied.deploy_locks`, `restore_mark_lock`,
+    ///   `restore_mark_unwritten`, `fence.*`, `isolation`, `step_up_nonces`.
     pub gated_lock: tokio::sync::Mutex<()>,
+    /// `orchestrator._RESTORE_LOCK`: one state restore at a time on a box.
+    pub restore_lock: tokio::sync::Mutex<()>,
+    /// `orchestrator._RESTORE_MARK_LOCK`: serializes `.restore_unfinished` reads and writes.
+    pub restore_mark_lock: Mutex<()>,
+    /// `orchestrator._RESTORE_MARK_UNWRITTEN`: in-process holds when the disk mark could not be written.
+    pub restore_mark_unwritten: Mutex<HashMap<String, bool>>,
+    /// Test-only fault trigger for verifying panic handling before/after restore writes.
+    #[cfg(feature = "fault-injection")]
+    pub restore_fault: Mutex<Option<crate::restore::RestoreFault>>,
     /// Where the next health-probe batch starts (`health_probe._resume*`).
     pub probe_resume: tokio::sync::Mutex<Resume>,
     /// The health probe's reads in flight (`health_probe._slots`).
@@ -164,6 +286,30 @@ pub struct WorkerState {
     pub clock_override_ns: Option<i128>,
     /// Shared background image pulls keyed by image ref (`orchestrator._PULLS`).
     image_pulls: Mutex<HashMap<String, SharedImagePull>>,
+    /// `CASHPILOT_EARNER_SECRETS` (`"file"` or `"env"`).
+    pub earner_secrets_mode: String,
+    /// Path to the `cashpilot-env` static shim binary (`CASHPILOT_SHIM_BINARY`).
+    pub shim_binary: PathBuf,
+    /// `CASHPILOT_PIDS_LIMIT` (default 512).
+    pub pids_limit: i64,
+    /// Raw `CASHPILOT_CONTAINER_RUNTIME_OVERRIDES` value, validated at deploy time.
+    pub container_runtime_overrides_raw: String,
+    /// `constants.DEPLOY_DEADLINE_SECONDS` (900 s).
+    pub deploy_deadline: Duration,
+    /// `constants.START_SETTLE_SECONDS` (120 s).
+    pub start_settle_timeout: Duration,
+    /// Poll interval during `_settle` (5 s).
+    pub settle_poll_interval: Duration,
+    /// Grace period at the end of `_settle` (30 s).
+    pub settle_grace: Duration,
+    /// Delay between `_stays_running` looks after an image-update rollback (2.5 s).
+    pub restart_look_step: Duration,
+    /// `CASHPILOT_ALLOWED_VOLUME_ROOTS` (`:`-separated host directories opted into bind mounts).
+    pub allowed_volume_roots_env: String,
+    /// `CASHPILOT_PROXY_BIND_MOUNTS` (`,`-separated exact host paths allowed through the proxy).
+    pub proxy_bind_mounts_env: String,
+    /// `CASHPILOT_COMPOSE_DIR` (compose directory that containers may never bind).
+    pub compose_dir_env: String,
 }
 
 struct SharedImagePull {
@@ -214,6 +360,21 @@ impl Drop for CleanupTaskGuard {
     }
 }
 
+/// Format the shutdown-drain timeout message for a tracked cleanup task.
+pub fn format_shutdown_timeout(name: &str, bound: Duration) -> String {
+    if name.starts_with("deploy:") {
+        format!(
+            "ERROR: shutdown timed out after {:.1}s waiting for {name} to finish",
+            bound.as_secs_f64()
+        )
+    } else {
+        format!(
+            "ERROR: shutdown timed out after {:.1}s waiting for backup cleanup of {name}; container may still be PAUSED",
+            bound.as_secs_f64()
+        )
+    }
+}
+
 /// The catalog the worker image ships, as 3.x's worker reads `services/`.
 pub fn bundled_catalog() -> Arc<Catalog> {
     static CATALOG: LazyLock<Arc<Catalog>> = LazyLock::new(|| {
@@ -248,24 +409,43 @@ impl WorkerState {
         let mut proxy_start_key = [0u8; 32];
         let _ =
             ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut proxy_start_key);
+        let http_client = heartbeat::build_http_client()
+            .expect("production worker TLS HTTP client must build cleanly");
         Self {
-            auth,
+            auth: RwLock::new(auth),
+            enroll_token: None,
             docker,
+            docker_host: DEFAULT_DOCKER_HOST.to_owned(),
+            worker_port: DEFAULT_WORKER_PORT,
             client_id,
             data_dir: PathBuf::from("/data"),
             ui_url: String::new(),
+            egress_detect_off: false,
+            egress_ip_override: None,
+            egress_ip_url: None,
+            worker_network_env: None,
             proxied_only: false,
+            drift_warnings_enabled: true,
             container_runtime: None,
+            container_runtime_overrides: BTreeMap::new(),
+            container_runtime_overrides_error: None,
             container_network: None,
             helper_image: None,
             container_dns: Ok(None),
             isolation_env: "auto".to_owned(),
             secure_vm_of: None,
             secure_vm_ask_dir: PathBuf::from("/run/cashpilot-vm-ask"),
-            version: env!("CARGO_PKG_VERSION").to_owned(),
+            version: crate::read_routes::release_current(),
             docker_proxied,
             health: Mutex::new(HealthTracker::default()),
             isolation: Mutex::new(IsolationState::default()),
+            fence: crate::lan_fence::FenceRuntime::default(),
+            layers: LayersCache::default(),
+            status_cache: Mutex::new(None),
+            identity_values: Mutex::new(HashMap::new()),
+            start_retried_at: Mutex::new(HashMap::new()),
+            heartbeat_state: Mutex::new(HeartbeatRuntimeState::default()),
+            http_client,
             copy_deploys: Mutex::new(HashMap::new()),
             copy_starts: Mutex::new(HashMap::new()),
             copy_removals: Mutex::new(HashMap::new()),
@@ -281,7 +461,13 @@ impl WorkerState {
             proxy_digest_path: PathBuf::from(PROXY_POLICY_DIGEST_PATH),
             slug_work: Mutex::new(SlugWork::default()),
             route_locks: Mutex::new(HashMap::new()),
+            proxied: crate::proxy_tunnel::ProxyTunnelState::default(),
             gated_lock: tokio::sync::Mutex::new(()),
+            restore_lock: tokio::sync::Mutex::new(()),
+            restore_mark_lock: Mutex::new(()),
+            restore_mark_unwritten: Mutex::new(HashMap::new()),
+            #[cfg(feature = "fault-injection")]
+            restore_fault: Mutex::new(None),
             probe_resume: tokio::sync::Mutex::new(Resume::default()),
             probe_slots: Arc::new(tokio::sync::Semaphore::new(4)),
             shutdown_tx: tokio::sync::watch::channel(false).0,
@@ -290,6 +476,18 @@ impl WorkerState {
             cleanup_drain_timeout: Duration::from_secs(120),
             clock_override_ns: None,
             image_pulls: Mutex::new(HashMap::new()),
+            earner_secrets_mode: crate::secret_env::MODE_ENV_VALUE.to_owned(),
+            shim_binary: crate::secret_env::default_shim_path(),
+            pids_limit: 512,
+            container_runtime_overrides_raw: String::new(),
+            deploy_deadline: Duration::from_secs(900),
+            start_settle_timeout: Duration::from_secs(120),
+            settle_poll_interval: Duration::from_secs(5),
+            settle_grace: Duration::from_secs(30),
+            restart_look_step: Duration::from_millis(2500),
+            allowed_volume_roots_env: String::new(),
+            proxy_bind_mounts_env: String::new(),
+            compose_dir_env: String::new(),
         }
     }
 
@@ -388,7 +586,9 @@ impl WorkerState {
         };
         names.sort();
         for name in names {
-            eprintln!(
+            use std::io::Write;
+            let _ = writeln!(
+                std::io::stderr(),
                 "WARNING: shutdown requested while {name} is paused or pausing for backup; attempting unpause (if killed before completion, run: docker unpause {name})"
             );
         }
@@ -466,10 +666,9 @@ impl WorkerState {
                     };
                     stuck.sort();
                     for name in &stuck {
-                        eprintln!(
-                            "ERROR: shutdown timed out after {:.1}s waiting for backup cleanup of {name}; container may still be PAUSED",
-                            bound.as_secs_f64()
-                        );
+                        use std::io::Write;
+                        let msg = format_shutdown_timeout(name, bound);
+                        let _ = writeln!(std::io::stderr(), "{msg}");
                     }
                     return stuck;
                 }
@@ -500,7 +699,7 @@ impl WorkerState {
                 | DockerError::ResponseTooLarge { .. },
             ) => {
                 // `_mark_docker_available`: an answer does not end a listing outage.
-                if !tracker.docker_listing_failed {
+                if tracker.docker_listing_failed.is_none() {
                     tracker.docker_unreachable_since = None;
                 }
             }
@@ -518,25 +717,41 @@ impl WorkerState {
     }
 
     /// The outcome of a container listing (`_mark_listing_failed` / `_mark_docker_listed`).
-    /// Any failure, an error status included, is an outage that only a listing that works ends:
-    /// a daemon that answers the ping but cannot list its containers manages nothing.
-    pub fn record_listing_result<T>(&self, res: &Result<T, DockerError>) {
+    /// A `Managed` success never clears an open `Status` outage; only a `Status` success does.
+    pub fn record_listing_result_scoped<T>(
+        &self,
+        res: &Result<T, DockerError>,
+        scope: ListingOutageScope,
+    ) {
         let mut tracker = self.health.lock().unwrap_or_else(|e| e.into_inner());
         if res.is_ok() {
-            tracker.docker_listing_failed = false;
+            if scope == ListingOutageScope::Managed
+                && tracker.docker_listing_failed == Some(ListingOutageScope::Status)
+            {
+                return;
+            }
+            tracker.docker_listing_failed = None;
             tracker.docker_unreachable_since = None;
         } else {
-            tracker.docker_listing_failed = true;
+            if tracker.docker_listing_failed != Some(ListingOutageScope::Status) {
+                tracker.docker_listing_failed = Some(scope);
+            }
             tracker
                 .docker_unreachable_since
                 .get_or_insert_with(Instant::now);
         }
     }
 
+    /// Convenience wrapper for full `Status`-scoped container listings.
+    pub fn record_listing_result<T>(&self, res: &Result<T, DockerError>) {
+        self.record_listing_result_scoped(res, ListingOutageScope::Status);
+    }
+
     /// One look at Docker, as 3.x's start, wait-for-Docker, guard and fence loops take it, so
     /// `/api/health` sees an outage even when nothing else calls Docker: a ping, then, while a
-    /// listing outage is open, the listing again (`_recheck_status_listing`).
-    pub async fn observe_docker(&self) {
+    /// listing outage is open, the light full status read again (`_recheck_status_listing`,
+    /// which never populates the status cache).
+    pub async fn observe_docker(self: &Arc<Self>) {
         let ping = self.docker.ping().await;
         self.record_docker_result(&ping);
         let listing_failed = self
@@ -544,8 +759,8 @@ impl WorkerState {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .docker_listing_failed;
-        if listing_failed {
-            let _ = crate::read_routes::list_managed_containers(self).await;
+        if listing_failed.is_some() {
+            let _ = crate::status::collect_status_light(self).await;
         }
     }
 
@@ -576,10 +791,145 @@ impl WorkerState {
             None => HealthDocker::Reachable,
         };
         WorkerHealth {
-            worker: self.auth.worker_name.clone(),
+            worker: self.worker_name(),
             heartbeat,
             docker,
         }
+    }
+
+    pub fn worker_name(&self) -> String {
+        self.auth
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .worker_name
+            .clone()
+    }
+
+    pub fn worker_url(&self) -> String {
+        self.auth
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .worker_url
+            .clone()
+    }
+
+    /// Key used for inbound verification and identity digests: own key once enrolled,
+    /// else shared fleet key. Never `enroll_token`.
+    pub fn active_key(&self) -> Option<Secret> {
+        let auth = self.auth.read().unwrap_or_else(|e| e.into_inner());
+        auth.worker_key.clone().or_else(|| auth.fleet_key.clone())
+    }
+
+    /// Key presented on outbound heartbeats: own key, else enrollment token, else shared key.
+    pub fn heartbeat_key(&self) -> Option<Secret> {
+        let auth = self.auth.read().unwrap_or_else(|e| e.into_inner());
+        auth.worker_key
+            .clone()
+            .or_else(|| self.enroll_token.clone())
+            .or_else(|| auth.fleet_key.clone())
+    }
+
+    pub fn own_worker_key(&self) -> Option<Secret> {
+        self.auth
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .worker_key
+            .clone()
+    }
+
+    /// Own per-worker key only once confirmed (`!key_pending`).
+    pub fn own_confirmed_worker_key(&self) -> Option<Secret> {
+        let auth = self.auth.read().unwrap_or_else(|e| e.into_inner());
+        if auth.key_pending {
+            None
+        } else {
+            auth.worker_key.clone()
+        }
+    }
+
+    pub fn is_key_pending(&self) -> bool {
+        self.auth
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .key_pending
+    }
+
+    pub(crate) fn authenticate_headers(
+        &self,
+        headers: &axum::http::HeaderMap,
+    ) -> Result<WorkerAuthKind, WorkerAuthError> {
+        self.auth
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .authenticate(headers)
+    }
+
+    /// Persist a newly issued per-worker key atomically (`0600`) to `<data_dir>/.worker_key`
+    /// and adopt it in memory with `key_pending = true`.
+    ///
+    /// Never adopts a key if this worker already holds one (returns `Ok(false)`), and never
+    /// adopts a key in memory if persisting to disk fails (returns `Err`).
+    pub fn adopt_worker_key(&self, key: &str) -> std::io::Result<bool> {
+        let trimmed = key.trim();
+        if trimmed.is_empty() {
+            return Ok(false);
+        }
+        let mut auth = self.auth.write().unwrap_or_else(|e| e.into_inner());
+        if auth.worker_key.is_some() {
+            return Ok(false);
+        }
+        let key_path = self.data_dir.join(".worker_key");
+        heartbeat::write_secret_file_atomic(&key_path, trimmed)?;
+        auth.worker_key = Some(Secret::new(trimmed));
+        auth.key_pending = true;
+        Ok(true)
+    }
+
+    /// Complete the enrolment handover once the UI accepts a heartbeat signed with our own key.
+    pub fn confirm_worker_key(&self, sent_key: &str) {
+        let mut auth = self.auth.write().unwrap_or_else(|e| e.into_inner());
+        if let Some(ref wk) = auth.worker_key
+            && ct_eq_secret(wk.expose(), sent_key)
+        {
+            auth.key_pending = false;
+        }
+    }
+
+    /// Forget this worker's per-worker key after sustained 401 rejection so the next heartbeat
+    /// re-enrols. Keeps the in-memory key untouched if the file on disk cannot be removed.
+    pub fn discard_worker_key(&self, reason: &str) -> bool {
+        let key_path = self.data_dir.join(".worker_key");
+        match std::fs::remove_file(&key_path) {
+            Ok(()) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => {
+                use std::io::Write;
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "ERROR: Could not remove the stale per-worker key at {}: {err}. Delete it by \
+                     hand and restart this container to re-enrol.",
+                    key_path.display()
+                );
+                return false;
+            }
+        }
+        let mut auth = self.auth.write().unwrap_or_else(|e| e.into_inner());
+        auth.worker_key = None;
+        auth.key_pending = false;
+        let fallback = if self.enroll_token.is_some() {
+            "enrollment token"
+        } else {
+            "shared key"
+        };
+        {
+            use std::io::Write;
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: Discarded this worker's per-worker key ({reason}). Re-enrolling with the \
+                 {fallback} on the next heartbeat."
+            );
+        }
+        true
     }
 
     /// `lan_fence.refresh_outside`: recount the earners outside the fence after a deploy or a

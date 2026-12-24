@@ -64,6 +64,48 @@ pub fn reveal_target(slug: &str, worker_client_id: &str) -> String {
     format!("{slug}|{worker_client_id}")
 }
 
+/// `step_up.deploy_target`: `slug|image|sha256` of sorted compact JSON `{command, env, volumes}`.
+pub fn deploy_target(
+    slug: &str,
+    image: &str,
+    command: Option<&str>,
+    env: &BTreeMap<String, String>,
+    volumes: &BTreeMap<String, BTreeMap<String, String>>,
+) -> String {
+    let cmd_val = match command.filter(|c| !c.is_empty()) {
+        Some(c) => Value::String(c.to_owned()),
+        None => Value::Null,
+    };
+    let mut env_map = serde_json::Map::new();
+    for (k, v) in env {
+        env_map.insert(k.clone(), Value::String(v.clone()));
+    }
+    let mut vol_map = serde_json::Map::new();
+    for (src, mount) in volumes {
+        let mut inner = serde_json::Map::new();
+        for (k, v) in mount {
+            inner.insert(k.clone(), Value::String(v.clone()));
+        }
+        vol_map.insert(src.clone(), Value::Object(inner));
+    }
+    let mut body = serde_json::Map::new();
+    body.insert("command".into(), cmd_val);
+    body.insert("env".into(), Value::Object(env_map));
+    body.insert("volumes".into(), Value::Object(vol_map));
+    // Python json.dumps(..., ensure_ascii=True) escapes non-ASCII UTF-16 units.
+    use std::fmt::Write as _;
+    let mut encoded = String::new();
+    for unit in Value::Object(body).to_string().encode_utf16() {
+        if unit <= 126 {
+            encoded.push(unit as u8 as char);
+        } else {
+            let _ = write!(&mut encoded, "\\u{unit:04x}");
+        }
+    }
+    let digest = hex::encode(Sha256::digest(encoded.as_bytes()));
+    format!("{slug}|{image}|{digest}")
+}
+
 pub fn restore_target(slug: &str, worker_client_id: &str, bundle_sha256: &str) -> String {
     format!("{slug}|{worker_client_id}|{bundle_sha256}")
 }

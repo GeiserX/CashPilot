@@ -59,58 +59,31 @@ async fn api_isolation(State(state): State<Arc<WorkerState>>, body: Bytes) -> Re
             .into_response();
     }
 
-    if let Some(ref net) = state.container_network
-        && !net.is_empty()
-    {
-        return (
+    // Run in a detached task so a disconnected caller cannot abort fence apply or cleanup.
+    let task = spawn_with_request_locale(async move { crate::lan_fence::enable(&state).await });
+    match task.await {
+        Ok(Ok(status)) => Json(status).into_response(),
+        Ok(Err(crate::lan_fence::FenceError::Conflict(msg)))
+        | Ok(Err(crate::lan_fence::FenceError::Runtime(msg))) => {
+            (StatusCode::CONFLICT, Json(json!({ "detail": msg }))).into_response()
+        }
+        Ok(Err(crate::lan_fence::FenceError::Docker(
+            err @ (cashpilot_worker_runtime::DockerError::Api { .. }
+            | cashpilot_worker_runtime::DockerError::NotFound(_)),
+        ))) => (
             StatusCode::CONFLICT,
-            Json(json!({
-                "detail": format!(
-                    "This worker uses CASHPILOT_CONTAINER_NETWORK={net}, so its firewall rules are yours to manage. Remove that setting to let CashPilotClub fence the earners."
-                )
-            })),
+            Json(json!({ "detail": err.to_string() })),
         )
-            .into_response();
-    }
-    if state.isolation_env.eq_ignore_ascii_case("off") {
-        return (
-            StatusCode::CONFLICT,
-            Json(json!({
-                "detail": "This worker has CASHPILOT_ISOLATION=off. Remove that setting and recreate the worker's container: run docker compose up -d, or apply its template. A restart alone keeps the old value. On a worker-only host, name its compose file: docker compose -f docker-compose.worker.yml up -d. Then turn isolation on again."
-            })),
+            .into_response(),
+        Ok(Err(crate::lan_fence::FenceError::Docker(_))) | Err(_) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "detail": t("worker.worker_s_docker_daemon_did_2", json!({})) })),
         )
-            .into_response();
+            .into_response(),
     }
-
-    // 3.x `lan_fence.enable` then refuses Podman and runs `apply_fence`: it creates the
-    // network and writes the nftables table through a privileged helper container, and only
-    // a table that reads back complete counts as applied. This worker cannot run that helper
-    // yet (rust/PLAN.md, CARRIED `lan_fence`). Answered as 3.x answers a fence it could not
-    // apply: `_set_fence("failed")`, then 409 "The LAN fence could not be applied on this
-    // host: ...". No network is created and the mode is not switched, so nothing reports
-    // the fence as present.
-    let reason = "this worker cannot write the fence's firewall table yet";
-    let mut iso = state.isolation.lock().unwrap_or_else(|e| e.into_inner());
-    let applied_at = iso.fence.get("applied_at").cloned().unwrap_or(Value::Null);
-    iso.fence = json!({
-        "state": "failed",
-        "backend": null,
-        "error": reason,
-        "applied_at": applied_at,
-    });
-    drop(iso);
-    (
-        StatusCode::CONFLICT,
-        Json(json!({
-            "detail": format!("The LAN fence could not be applied on this host: {reason}")
-        })),
-    )
-        .into_response()
 }
 
 async fn api_isolation_check(State(state): State<Arc<WorkerState>>) -> Response {
-    // The two network probes and the firewall observations must all belong to
-    // one check. Until they can run together do not emit a synthetic report.
     if !state.try_acquire_isolation_check() {
         return detail(
             StatusCode::CONFLICT,
@@ -120,14 +93,36 @@ async fn api_isolation_check(State(state): State<Arc<WorkerState>>) -> Response 
             }),
         );
     }
-    state.release_isolation_check();
-    detail(
-        StatusCode::SERVICE_UNAVAILABLE,
-        json!({
-            "error":"isolation_check_unavailable",
-            "message":t("worker.worker_s_docker_daemon_did",json!({}))
-        }),
-    )
+    // A disconnected caller must not cancel probe cleanup or leak the busy flag.
+    let task = spawn_with_request_locale(async move {
+        struct Check(Arc<WorkerState>);
+        impl Drop for Check {
+            fn drop(&mut self) {
+                self.0.release_isolation_check();
+            }
+        }
+        let guard = Check(state);
+        crate::isolation_check::run(&guard.0).await
+    });
+    match task.await {
+        Ok(Ok(report)) => Json(report).into_response(),
+        _ => detail(
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({
+                "error":"isolation_check_unavailable",
+                "message":t("worker.worker_s_docker_daemon_did",json!({}))
+            }),
+        ),
+    }
+}
+
+fn spawn_with_request_locale<F>(fut: F) -> tokio::task::JoinHandle<F::Output>
+where
+    F: std::future::Future + Send + 'static,
+    F::Output: Send + 'static,
+{
+    let locale = crate::i18n::current_locale();
+    tokio::spawn(crate::i18n::with_locale(locale, fut))
 }
 
 async fn api_gvisor_check(State(state): State<Arc<WorkerState>>) -> Response {
@@ -141,7 +136,7 @@ async fn api_gvisor_check(State(state): State<Arc<WorkerState>>) -> Response {
         );
     }
     // A disconnected caller must not cancel cleanup or admit a second probe.
-    let task = tokio::spawn(async move {
+    let task = spawn_with_request_locale(async move {
         struct Check(Arc<WorkerState>);
         impl Drop for Check {
             fn drop(&mut self) {
@@ -149,7 +144,11 @@ async fn api_gvisor_check(State(state): State<Arc<WorkerState>>) -> Response {
             }
         }
         let guard = Check(state);
-        crate::gvisor::run(&guard.0).await
+        let res = crate::gvisor::run(&guard.0).await;
+        if let Ok(ref result) = res {
+            guard.0.layers.set_last_check(result.clone());
+        }
+        res
     });
     match task.await {
         Ok(Ok(result)) => Json(result).into_response(),
@@ -168,16 +167,11 @@ async fn api_secure_vm_selftest(
     headers: HeaderMap,
 ) -> Response {
     // Only this worker's own, confirmed key may request a self-test (`app/worker_api.py:3088-3090`).
-    let own_confirmed = state
-        .auth
-        .worker_key
-        .as_ref()
-        .filter(|_| !state.auth.key_pending)
-        .is_some_and(|wk| {
-            headers
-                .get(header::AUTHORIZATION)
-                .is_some_and(|v| matches_header_value(v, wk.expose()))
-        });
+    let own_confirmed = state.own_confirmed_worker_key().is_some_and(|wk| {
+        headers
+            .get(header::AUTHORIZATION)
+            .is_some_and(|v| matches_header_value(v, wk.expose()))
+    });
     if !own_confirmed {
         return (
             StatusCode::UNAUTHORIZED,
@@ -232,4 +226,20 @@ async fn api_update_self(State(state): State<Arc<WorkerState>>) -> Response {
         StatusCode::CONFLICT,
         json!({"error":"self_update_unavailable","message":message}),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn gvisor_check_spawn_preserves_request_locale() {
+        let seen = crate::i18n::with_locale("es", async {
+            spawn_with_request_locale(async { crate::i18n::current_locale() })
+                .await
+                .unwrap()
+        })
+        .await;
+        assert_eq!(seen, "es");
+    }
 }

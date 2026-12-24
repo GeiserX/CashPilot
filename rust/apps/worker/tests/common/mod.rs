@@ -126,6 +126,15 @@ pub(super) async fn spawn_fake_docker(state: Arc<Mutex<FakeDockerState>>) -> Doc
             ),
         )
         .route(
+            "/networks",
+            get(|State(st): State<Arc<Mutex<FakeDockerState>>>| async move {
+                if st.lock().unwrap().down {
+                    return (StatusCode::INTERNAL_SERVER_ERROR, "down").into_response();
+                }
+                Json(json!([])).into_response()
+            }),
+        )
+        .route(
             "/containers/create",
             post(
                 |State(st): State<Arc<Mutex<FakeDockerState>>>,
@@ -394,7 +403,10 @@ pub(super) async fn spawn_fake_docker(state: Arc<Mutex<FakeDockerState>>) -> Doc
                     let val: Value = serde_json::from_slice(&body).unwrap_or_default();
                     let name = val["Name"].as_str().unwrap_or("net").to_owned();
                     let id = format!("net-{name}-id");
-                    guard.networks.insert(name, json!({"Id": id}));
+                    guard.networks.insert(
+                        name.clone(),
+                        json!({"Id": id, "Name": name, "Labels": val.get("Labels").cloned().unwrap_or_else(|| json!({}))}),
+                    );
                     (StatusCode::CREATED, Json(json!({"Id": id}))).into_response()
                 },
             ),

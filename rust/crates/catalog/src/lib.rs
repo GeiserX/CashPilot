@@ -214,6 +214,85 @@ impl Catalog {
     pub fn diagnostics(&self) -> &[Diagnostic] {
         &self.diagnostics
     }
+
+    /// Map each service slug to its non-secret `per_device`/`identifier` env keys
+    /// (preserving catalog order, omitting services with no identity keys).
+    pub fn all_identity_keys(&self) -> std::collections::BTreeMap<String, Vec<String>> {
+        let mut out = std::collections::BTreeMap::new();
+        for svc in &self.services {
+            let keys: Vec<String> = identity_keys(svc.data())
+                .into_iter()
+                .map(|(k, _)| k)
+                .collect();
+            if !keys.is_empty() {
+                out.insert(svc.slug().to_owned(), keys);
+            }
+        }
+        out
+    }
+}
+
+fn value_truthy(v: Option<&Value>) -> bool {
+    match v {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Number(n)) => n
+            .as_i64()
+            .map(|x| x != 0)
+            .or_else(|| n.as_u64().map(|x| x != 0))
+            .or_else(|| n.as_f64().map(|x| x != 0.0))
+            .unwrap_or(false),
+        Some(Value::String(s)) => !s.is_empty(),
+        Some(Value::Array(a)) => !a.is_empty(),
+        Some(Value::Object(m)) => !m.is_empty(),
+    }
+}
+
+fn value_py_str(v: Option<&Value>) -> String {
+    match v {
+        None | Some(Value::Null) => String::new(),
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Bool(b)) => if *b { "True" } else { "False" }.to_owned(),
+        Some(Value::Number(n)) => n.to_string(),
+        Some(other) => other.to_string(),
+    }
+}
+
+/// Port of `app/catalog.py:identity_keys(svc)`: non-secret `per_device` or `identifier`
+/// env keys with their display labels, in catalog order.
+///
+/// A key declared `secret` anywhere in `docker.env` is excluded even if declared twice.
+pub fn identity_keys(svc: &Value) -> Vec<(String, String)> {
+    let env: Vec<&Value> = svc
+        .get("docker")
+        .and_then(|d| d.get("env"))
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter(|v| v.is_object()).collect())
+        .unwrap_or_default();
+    let secrets: std::collections::BTreeSet<String> = env
+        .iter()
+        .filter(|v| value_truthy(v.get("secret")))
+        .map(|v| value_py_str(v.get("key")))
+        .collect();
+    let mut out: Vec<(String, String)> = Vec::new();
+    for v in env {
+        let key = value_py_str(v.get("key"));
+        if secrets.contains(&key) {
+            continue;
+        }
+        let is_id = v.get("per_device") == Some(&Value::Bool(true))
+            || v.get("identifier") == Some(&Value::Bool(true));
+        if is_id && !key.is_empty() {
+            let label = value_py_str(v.get("label"));
+            let label = if label.is_empty() { key.clone() } else { label };
+            if let Some(slot) = out.iter_mut().find(|(k, _)| *k == key) {
+                slot.1 = label;
+            } else {
+                out.push((key, label));
+            }
+        }
+    }
+    out
 }
 
 fn discover(root: &Path, relative: &Path, paths: &mut Vec<PathBuf>) -> io::Result<()> {

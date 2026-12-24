@@ -557,3 +557,38 @@ fn accepts_schema_22_and_v4_schema_23() {
     let alert = Alert::new("notice", "v4-boot", "upgraded");
     assert!(store.record_alert(&alert, start()).unwrap().is_some());
 }
+
+#[test]
+fn obligation_and_reminder_messages_are_not_truncated() {
+    let (_dir, mut db, masks) = database();
+    let mut store = Store::new(&mut db, &masks).unwrap();
+    let long_msg = "x".repeat(420);
+    for kind in ["obligation", "reminder"] {
+        store
+            .record_alert(&Alert::new(kind, "subj", &long_msg), start())
+            .unwrap()
+            .unwrap();
+    }
+    store
+        .record_alert(&Alert::new("collector", "app", &long_msg), start())
+        .unwrap()
+        .unwrap();
+
+    let rows = store.list_alerts(10).unwrap();
+    for kind in ["obligation", "reminder"] {
+        let row = rows
+            .iter()
+            .find(|r| r.kind == kind)
+            .expect("alert row missing");
+        assert_eq!(
+            row.message.len(),
+            420,
+            "{kind} message must not be truncated at 300 chars"
+        );
+    }
+    let collector = rows.iter().find(|r| r.kind == "collector").unwrap();
+    assert!(
+        collector.message.len() < 420,
+        "ordinary collector alert should still be truncated"
+    );
+}
