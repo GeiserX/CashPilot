@@ -2199,9 +2199,13 @@ async fn start_unlocked(
                 });
             }
         }
-        let holder_was_held = markers::held(&state.proxied, &state.data_dir)
-            .map(|s| s.contains(&name))
-            .unwrap_or(false);
+        let holder_was_held = match markers::held(&state.proxied, &state.data_dir) {
+            Ok(s) => s.contains(&name),
+            Err(err) => {
+                stop_if_unwanted(state, &cur_tunnel).await;
+                return Err(err.into());
+            }
+        };
         let mut watchdog = holder_was_held
             && markers::tripped_copies(&state.proxied, &state.data_dir)
                 .map(|s| s.contains(&name))
@@ -2319,7 +2323,7 @@ async fn start_unlocked(
             Ok(nd) => nd,
             Err(err) => {
                 stop_if_unwanted(state, &cur_tunnel).await;
-                return Err(err);
+                return Err(err.into());
             }
         };
 

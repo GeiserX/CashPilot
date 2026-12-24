@@ -315,6 +315,10 @@ async fn api_proxied_deploy(
     let slug_task = slug.clone();
 
     let handle = tokio::spawn(with_locale(locale, async move {
+        let _cleanup = state_task.register_cleanup_task(format!(
+            "proxied deploy of {}",
+            cashpilot_tunnel_spec::earner_name(&slug_task, proxy_id)
+        ));
         let _guard = deploying_guard;
         let own_ip = ops::own_egress_ip_async(&state_task).await;
         let res = if routed {
@@ -386,6 +390,10 @@ async fn api_proxied_stop(
     let state_task = state.clone();
     let slug_task = slug.clone();
     let handle = tokio::spawn(with_locale(locale, async move {
+        let _cleanup = state_task.register_cleanup_task(format!(
+            "proxied stop of {}",
+            cashpilot_tunnel_spec::earner_name(&slug_task, proxy_id)
+        ));
         match ops::stop(&state_task, &slug_task, proxy_id).await {
             Ok(mut out) => {
                 if let Some(m) = out.as_object_mut() {
@@ -496,6 +504,10 @@ async fn api_proxied_start(
     let slug_task = slug.clone();
 
     let handle = tokio::spawn(with_locale(locale, async move {
+        let _cleanup = state_task.register_cleanup_task(format!(
+            "proxied start of {}",
+            cashpilot_tunnel_spec::earner_name(&slug_task, proxy_id)
+        ));
         let own_ip = if proxy_owned.is_some() {
             ops::own_egress_ip_async(&state_task).await
         } else {
@@ -571,6 +583,10 @@ async fn api_proxied_restart(
     let state_task = state.clone();
     let slug_task = slug.clone();
     let handle = tokio::spawn(with_locale(locale, async move {
+        let _cleanup = state_task.register_cleanup_task(format!(
+            "proxied restart of {}",
+            cashpilot_tunnel_spec::earner_name(&slug_task, proxy_id)
+        ));
         match ops::restart(&state_task, &slug_task, proxy_id).await {
             Ok(mut out) => {
                 if let Some(m) = out.as_object_mut() {
@@ -626,6 +642,10 @@ async fn api_proxied_remove(
     let state_task = state.clone();
     let slug_task = slug.clone();
     let handle = tokio::spawn(with_locale(locale, async move {
+        let _cleanup = state_task.register_cleanup_task(format!(
+            "proxied remove of {}",
+            cashpilot_tunnel_spec::earner_name(&slug_task, proxy_id)
+        ));
         let _guard = removal_guard;
         match ops::remove(&state_task, &slug_task, proxy_id).await {
             Ok(removed) => {
@@ -696,6 +716,7 @@ async fn api_proxy_test(State(state): State<Arc<WorkerState>>, body: Bytes) -> R
     let secrets = redact::proxy_secret_values(&proxy_owned);
     let state_task = state.clone();
     let handle = tokio::spawn(with_locale(locale, async move {
+        let _cleanup = state_task.register_cleanup_task("proxied test".to_owned());
         let own_ip = ops::own_egress_ip_async(&state_task).await;
         match ops::test_proxy(&state_task, &proxy_owned, own_ip.as_deref()).await {
             Ok(result) => {
