@@ -1,8 +1,9 @@
 name: Repocket
 slug: repocket
 category: bandwidth
-status: active
-priority: 8
+status: dead
+# Repocket ended individual bandwidth sharing in December 2026: https://repocket.com/
+resurrection_checked: "2026-12-24"
 website: https://repocket.com
 description: >
   Repocket lets you earn passive income by sharing your unused internet bandwidth.

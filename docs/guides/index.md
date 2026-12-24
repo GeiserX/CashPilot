@@ -55,7 +55,7 @@ Setup and configuration for every service CashPilot supports.
 | [ProxyBase Markets](proxybase-xyz.md) | — | Docker | $1 | active |
 | [ProxyLite](proxylite.md) | — | Docker | $5 | active |
 | [ProxyRack](proxyrack.md) | — | Docker | $20 | active |
-| [Repocket](repocket.md) | Residential IP | Docker | $4 ($2 after the first payout) | active |
+| [Repocket](repocket.md) | Residential IP | Docker | $4 ($2 after the first payout) | dead |
 | [SpeedShare](speedshare.md) | Residential IP | Docker | $5 | dead |
 | [Spide](spide.md) | Residential IP | App only | $5 | active |
 | [Traffmonetizer](traffmonetizer.md) | Residential IP | Docker | $10 | active |

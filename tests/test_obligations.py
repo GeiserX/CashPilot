@@ -510,11 +510,12 @@ class TestWhatCountsAsInUse:
             deployments=[{"slug": "honeygain", "status": "running"}, {"slug": "grass", "status": "external"}],
             containers=[{"slug": "salad"}],
             summary=[
+                {"platform": "traffmonetizer", "balance": 3.0, "currency": "USD"},
                 {"platform": "repocket", "balance": 3.0, "currency": "USD"},
                 {"platform": "bitping", "balance": 0.0, "currency": "USD"},
             ],
         )
-        assert set(facts) == {"honeygain", "grass", "salad", "repocket"}
+        assert set(facts) == {"honeygain", "grass", "salad", "traffmonetizer"}
 
     def test_a_removed_service_with_no_balance_is_not_in_use(self):
         facts = self._facts_for([], [], [{"platform": "earnapp", "balance": 0, "currency": "USD"}])

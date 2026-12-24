@@ -1315,9 +1315,11 @@ class TestApiDeploy:
         from app import catalog
 
         catalog.load_services()
+        active_repocket = {**catalog.get_service("repocket"), "status": "active"}
 
         with (
             _auth_owner(),
+            patch("app.main.catalog.get_service", return_value=active_repocket),
             patch("app.main._resolve_worker_id", new_callable=AsyncMock, return_value=1),
             patch("app.main._proxy_worker_deploy", side_effect=capture),
             patch("app.main.database.save_deployment", new_callable=AsyncMock),
@@ -1345,10 +1347,12 @@ class TestApiDeploy:
         from app import catalog
 
         catalog.load_services()
+        active_repocket = {**catalog.get_service("repocket"), "status": "active"}
         previous = {"env": {"RP_EMAIL": "me@example.com", "RP_API_KEY": key}} if recorded else None
         posted = {} if recorded else {"RP_EMAIL": "me@example.com", "RP_API_KEY": key}
         with (
             _auth_owner(),
+            patch("app.main.catalog.get_service", return_value=active_repocket),
             patch("app.main._resolve_worker_id", new_callable=AsyncMock, return_value=1),
             patch("app.main.database.get_deployment_spec", new_callable=AsyncMock, return_value=previous),
             patch("app.main._proxy_worker_deploy", new_callable=AsyncMock) as deploy,
@@ -1367,11 +1371,13 @@ class TestApiDeploy:
         from app import catalog
 
         catalog.load_services()
+        active_repocket = {**catalog.get_service("repocket"), "status": "active"}
         valid = "12345678-1234-4ABC-BDEF-123456789ABC"
         previous = {"env": {"RP_EMAIL": "me@example.com", "RP_API_KEY": "old-password" if replace else valid}}
         captured, capture = deploy_capture
         with (
             _auth_owner(),
+            patch("app.main.catalog.get_service", return_value=active_repocket),
             patch("app.main._resolve_worker_id", new_callable=AsyncMock, return_value=1),
             patch("app.main.database.get_deployment_spec", new_callable=AsyncMock, return_value=previous),
             patch("app.main._proxy_worker_deploy", side_effect=capture),

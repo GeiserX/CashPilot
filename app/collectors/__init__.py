@@ -224,6 +224,14 @@ def build_collector(slug: str, config: dict[str, str]) -> BaseCollector | None:
     return None if missing else COLLECTOR_MAP[slug](**kwargs)
 
 
+def _is_dead_service(slug: str) -> bool:
+    """True when the catalog marks ``slug`` as discontinued (status == 'dead')."""
+    from app import catalog
+
+    svc = catalog.get_service(slug)
+    return bool(svc and svc.get("status") == "dead")
+
+
 def make_collectors(
     deployments: list[dict[str, Any]],
     config: dict[str, str],
@@ -231,7 +239,8 @@ def make_collectors(
     """Create or retrieve cached collector instances for deployed services.
 
     Reuses a cached instance when the resolved kwargs for a slug match
-    the previous invocation. Evicts stale instances when config changes.
+    the previous invocation. Evicts stale instances when config changes
+    or a service is marked discontinued in the catalog.
     """
     collectors: list[BaseCollector] = []
     active_slugs: set[str] = set()
@@ -239,6 +248,8 @@ def make_collectors(
     for dep in deployments:
         slug = dep.get("slug", "")
         if slug not in COLLECTOR_MAP:
+            continue
+        if _is_dead_service(slug):
             continue
 
         cls = COLLECTOR_MAP[slug]

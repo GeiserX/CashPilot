@@ -56,15 +56,10 @@ class TestMoney4bandJson:
         }
         assert rows["bitping"]["env"]["BITPING_EMAIL"] == "bp@example.com"
         assert rows["earnapp"]["env"] == {"EARNAPP_UUID": "sdk-node-0123456789abcdef0123456789abcdef"}
-        assert rows["repocket"]["env"] == {
-            "RP_EMAIL": "rp@example.com",
-            "RP_API_KEY": "11111111-2222-4333-8444-555555555555",
-        }
+        assert rows["repocket"]["state"] == "not_deployable"
         assert rows["proxyrack"]["env"]["UUID"].startswith("ABCDEF")
         assert rows["proxylite"]["env"] == {"USER_ID": "123456"}
-        assert {r["state"] for s, r in rows.items() if s in ("honeygain", "earnapp", "repocket", "bitping")} == {
-            "ready"
-        }
+        assert {r["state"] for s, r in rows.items() if s in ("honeygain", "earnapp", "bitping")} == {"ready"}
 
     def test_a_dollar_in_json_is_the_real_value(self):
         """JSON is what the user typed; only a shell or Compose would expand it."""
@@ -93,7 +88,9 @@ class TestMoney4bandJson:
         assert rows["peer2profit"]["state"] == "not_deployable"
         assert rows["iproyal"]["state"] == "not_deployable"
         assert rows["iproyal"]["fields"] == [] and rows["iproyal"]["env"] == {}
-        assert all(not rows[slug]["selected"] for slug in ("proxybase", "grass", "peer2profit", "iproyal"))
+        assert rows["repocket"]["state"] == "not_deployable"
+        assert rows["repocket"]["fields"] == [] and rows["repocket"]["env"] == {}
+        assert all(not rows[slug]["selected"] for slug in ("proxybase", "grass", "peer2profit", "iproyal", "repocket"))
 
     def test_what_is_left_out_is_listed_by_name(self):
         preview = _preview(_files("money4band/user-config.json"))
@@ -112,7 +109,7 @@ class TestMoney4bandEnv:
     def test_the_generated_env_maps_like_the_json(self):
         rows = _rows(_preview(_files("money4band/generated.env")))
         assert rows["honeygain"]["env"]["HONEYGAIN_PASSWORD"] == "fake-pass-honeygain"
-        assert rows["repocket"]["env"]["RP_API_KEY"] == "11111111-2222-4333-8444-555555555555"
+        assert rows["repocket"]["state"] == "not_deployable"
         assert rows["mysterium"]["state"] == "ready"
 
     def test_the_v3_aliases_work(self):
@@ -234,7 +231,7 @@ class TestCashFactory:
 
     def test_quotes_and_inline_comments_are_read_like_compose(self):
         rows = _rows(_preview(_files("cashfactory/.env.sample")))
-        assert rows["repocket"]["env"]["RP_EMAIL"] == "rp@example.com"
+        assert rows["repocket"]["state"] == "not_deployable"
         assert rows["traffmonetizer"]["env"]["TRAFFMONETIZER_TOKEN"] == "fake-token-traffmonetizer"
         assert rows["honeygain"]["env"]["HONEYGAIN_PASSWORD"] == "fake-pass-honeygain"
 
@@ -288,8 +285,8 @@ class TestInternetIncome:
         assert "fedcba" not in json.dumps(preview["rows"])
 
     def test_a_required_field_the_tool_never_had_is_asked_for(self):
-        row = _rows(_preview(_files(*self.FILES)))["repocket"]
-        assert _field(row, "RP_EMAIL")["state"] == "missing"
+        row = _rows(_preview(_files("internetincome/properties.conf")))["earnapp"]
+        assert _field(row, "EARNAPP_UUID")["state"] == "missing"
         assert row["state"] == "missing_fields"
 
     def test_blank_values_and_false_switches_are_off(self):
@@ -375,8 +372,9 @@ class TestValues:
 
     def test_a_typed_value_fills_a_missing_field_and_is_checked(self):
         files = _files("internetincome/properties.conf")
-        good = _rows(_preview(files, extra={"repocket": {"RP_EMAIL": "rp@example.com"}}))["repocket"]
-        assert good["state"] == "ready" and good["env"]["RP_EMAIL"] == "rp@example.com"
+        good_id = "sdk-node-0123456789abcdef0123456789abcdef"
+        good = _rows(_preview(files, extra={"earnapp": {"EARNAPP_UUID": good_id}}))["earnapp"]
+        assert good["state"] == "ready" and good["env"]["EARNAPP_UUID"] == good_id
         bad = _rows(_preview(files, extra={"earnapp": {"EARNAPP_UUID": "nope"}}))["earnapp"]
         assert bad["state"] == "invalid"
 

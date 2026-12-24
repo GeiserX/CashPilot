@@ -2031,6 +2031,14 @@
     "text": "{name} ha disattivato questo account, quindi non guadagna nulla e il suo saldo non può aggiornarsi: {amount} è l'ultima lettura. Riavviare non serve: contatta {name} per riattivarlo. CashPilot lascia così come sono i container del servizio.",
     "source": "6dd4583688c7"
   },
+  "app.attn.discontinued_why": {
+    "text": "{name} ha dismesso questo servizio, quindi non genera più guadagni e CashPilot ha smesso di controllarne il saldo. La cronologia dei guadagni resta in CashPilot. CashPilot lascia intatti i container finché non li rimuovi.",
+    "source": "b93d5126ce5b"
+  },
+  "app.attn.discontinued_why_balance": {
+    "text": "{name} ha dismesso questo servizio, quindi non genera più guadagni e CashPilot ha smesso di controllarne il saldo. L'ultimo saldo registrato ({amount}) e la cronologia dei guadagni restano in CashPilot. CashPilot lascia intatti i container finché non li rimuovi.",
+    "source": "67c726672040"
+  },
   "app.attn.drift": {
     "text": "il container non corrisponde al catalogo: {what}. {fix}",
     "source": "dc50bec40994"
@@ -2115,6 +2123,14 @@
     "text": "il telefono non riesce a sapere se questa app è in esecuzione. Concedi all'app CashPilot l'accesso alle notifiche e l'accesso ai dati di utilizzo sul telefono, così può controllare.",
     "source": "b59092592b3a"
   },
+  "app.attn.remove": {
+    "text": "Rimuovi",
+    "source": "c3812fc4acb8"
+  },
+  "app.attn.remove_everywhere": {
+    "text": "Rimuovi su tutti i server",
+    "source": "fa82dfbb930f"
+  },
   "app.attn.renew": {
     "text": "Rinnova",
     "source": "90c1689b0b74"
@@ -2130,6 +2146,10 @@
   "app.attn.tag.degraded": {
     "text": "Degradato",
     "source": "a8494c12f224"
+  },
+  "app.attn.tag.discontinued": {
+    "text": "Dismesso",
+    "source": "c095a14ff4c5"
   },
   "app.attn.tag.docker_lost": {
     "text": "Docker irraggiungibile",
@@ -4711,6 +4731,14 @@
     "text": "{name} ha disattivato questo account, quindi il saldo mostrato è l'ultimo letto e non può aggiornarsi. Le credenziali sono corrette; solo {name} può riattivarlo.",
     "source": "199a26f2f58d"
   },
+  "app.row.discontinued": {
+    "text": "Dismesso",
+    "source": "c095a14ff4c5"
+  },
+  "app.row.discontinued_title": {
+    "text": "Questo servizio è stato dismesso e non genera più guadagni. Rimuovilo quando vuoi; la cronologia dei guadagni viene conservata.",
+    "source": "9e54b53020d0"
+  },
   "app.row.down_title": {
     "text": "{down} istanze su {total} non sono in esecuzione",
     "source": "5103127d8109"
@@ -5371,6 +5399,10 @@
     "text": "Distribuzione di {slug} dimenticata",
     "source": "0f6eabb85d8c"
   },
+  "app.svc.not_deployed": {
+    "text": "{slug} non ha container gestiti da rimuovere",
+    "source": "d2a42eb3ff0e"
+  },
   "app.svc.not_running": {
     "text": "{slug} non è in esecuzione da nessuna parte",
     "source": "53aa90781cf4"
@@ -5383,6 +5415,10 @@
     "text": "Un ripristino di {slug} su {name} non è terminato, quindi il suo volume di dati lì contiene un ripristino parziale. Ora Rimuovi elimina quel volume su {name}, insieme al container e agli altri volumi del servizio. L'operazione non si può annullare. Eliminarli?",
     "source": "26d8b71f26c7"
   },
+  "app.svc.remove_all_confirm": {
+    "text": "Rimuovere {name} su {n, plural, one {# nodo} other {# nodi}}? I container verranno fermati e rimossi; i volumi di dati e la cronologia dei guadagni restano.",
+    "source": "3ef9a33693c4"
+  },
   "app.svc.remove_confirm": {
     "text": "Rimuovere {slug}? Il container verrà arrestato ed eliminato.",
     "source": "8ea53180df79"
@@ -5391,13 +5427,25 @@
     "text": "Eliminare anche i dati di {slug} su {box}? Un'identità di nodo o un wallet al loro interno andrà perso per sempre, a meno che tu non abbia il suo file di backup. Annulla conserva i dati per una distribuzione successiva.",
     "source": "b39166f037bd"
   },
+  "app.svc.remove_failed": {
+    "text": "Impossibile rimuovere {slug} su {where}",
+    "source": "3895bc2ab256"
+  },
   "app.svc.remove_from_confirm": {
     "text": "Rimuovere {slug} da {box}? Il container verrà arrestato ed eliminato.",
     "source": "e56e5a635f1d"
   },
+  "app.svc.remove_pending": {
+    "text": "La rimozione di {slug} su {where} è ancora in corso",
+    "source": "7e2e835bfb4f"
+  },
   "app.svc.removed": {
     "text": "{slug} rimosso",
     "source": "5b0173e1b62a"
+  },
+  "app.svc.removed_boxes": {
+    "text": "{name} rimosso su {n, plural, one {# nodo} other {# nodi}}",
+    "source": "7c73124faa7d"
   },
   "app.svc.removed_from": {
     "text": "{slug} rimosso da {box}",

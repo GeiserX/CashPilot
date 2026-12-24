@@ -1988,6 +1988,7 @@ a.svc-name:hover { text-decoration: underline; }
 #services-table-container .breakdown-table .c-act { white-space: normal; }
 #services-table-container .action-btns { flex-wrap: wrap; }
 .cell-sub-warn { color: var(--warning); }
+.cell-sub-fail { color: var(--error); }
 .btn-link {
   text-decoration: underline;
   text-underline-offset: 2px;

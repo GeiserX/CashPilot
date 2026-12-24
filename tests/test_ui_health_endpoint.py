@@ -167,7 +167,10 @@ class TestBellStalenessContract:
         assert all("client_id" not in entry for entry in after)
 
     def test_disabled_alert_keeps_the_catalog_contact_without_a_deployment(self):
-        with patch.dict(main._account_disabled, {"iproyal": "disabled"}, clear=True):
+        with (
+            patch.object(main, "_is_dead_service", return_value=False),
+            patch.dict(main._account_disabled, {"iproyal": "disabled"}, clear=True),
+        ):
             payload = self._payload(main._with_account_disabled([]))
         assert payload["alerts"] == [
             {

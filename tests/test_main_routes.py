@@ -1159,8 +1159,10 @@ class TestApiServices:
         # Optional-only collector (storj: ?api_url) → not "needs setup" when blank.
         assert _collector_needs_setup("storj", {}) is False
         # Required creds absent → needs setup; present → not.
-        assert _collector_needs_setup("repocket", {}) is True
-        assert _collector_needs_setup("repocket", {"repocket_email": "a", "repocket_password": "b"}) is False
+        assert _collector_needs_setup("honeygain", {}) is True
+        assert _collector_needs_setup("honeygain", {"honeygain_email": "a", "honeygain_password": "b"}) is False
+        # Discontinued service → never needs setup.
+        assert _collector_needs_setup("repocket", {}) is False
 
 
 # ---------------------------------------------------------------------------
