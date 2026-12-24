@@ -107,13 +107,14 @@ pub fn sync_folder(state: &ProxyTunnelState, path: &Path) -> Result<(), MarkerEr
         let res = fs::File::open(folder_path).and_then(|dir| dir.sync_all());
         if let Err(err) = res {
             let code = err.raw_os_error().unwrap_or(0);
-            let unsupported = matches!(
-                code,
-                libc_errno::EINVAL
-                    | libc_errno::ENOTSUP
-                    | libc_errno::EOPNOTSUPP
-                    | libc_errno::EBADF
-            );
+            // A list, not a pattern: ENOTSUP and EOPNOTSUPP are one number on Linux.
+            let unsupported = [
+                libc_errno::EINVAL,
+                libc_errno::ENOTSUP,
+                libc_errno::EOPNOTSUPP,
+                libc_errno::EBADF,
+            ]
+            .contains(&code);
             if !unsupported {
                 return Err(MarkerError::NotFlushed(format!(
                     "the data folder could not be flushed: {err}"
