@@ -2,6 +2,8 @@
 //! started again as [`peer`]. It answers one line for each command, so no test guesses
 //! with a sleep what the other process has done.
 
+use cashpilot_desktop_runtime::crypto::NativeRegistryEntry;
+use cashpilot_desktop_runtime::native_registry::{self, RegistryError};
 use cashpilot_desktop_runtime::process_probe::PidLiveness;
 use cashpilot_desktop_runtime::service_lock::{LockError, ServiceLock, ServiceLocks};
 use cashpilot_desktop_runtime::uninstall::{
@@ -152,6 +154,18 @@ fn peer() {
                 drop(other.take().unwrap());
                 "ok"
             }
+            // Write one entry of the native list for each of `count` services of one name.
+            ["add", name, count] => {
+                for n in 0..count.parse().unwrap() {
+                    add_entry(&locks.try_lock(&format!("{name}{n}")).unwrap());
+                }
+                "ok"
+            }
+            // The entry of a service this process holds.
+            ["add-held", slug] => {
+                add_entry(&held[slug]);
+                "ok"
+            }
             // The real cleanup of native earners, with the output it has in the app.
             ["uninstall"] => {
                 match remove_native_earners_with_hooks(Path::new(&app_dir), &LiveUninstallHooks) {
@@ -166,6 +180,23 @@ fn peer() {
     }
     // Nobody reads the summary of the test harness any more.
     std::process::exit(0);
+}
+
+fn add_entry(held: &ServiceLock) {
+    until(|| {
+        let result = native_registry::update_entry(held, |entry| {
+            *entry = Some(NativeRegistryEntry {
+                slug: held.slug().to_owned(),
+                pid: 9999,
+                ..Default::default()
+            });
+        });
+        match result {
+            Ok(()) => true,
+            Err(RegistryError::Lock(LockError::Busy { .. })) => false,
+            Err(e) => panic!("{e}"),
+        }
+    });
 }
 
 fn until(mut done: impl FnMut() -> bool) {
@@ -529,6 +560,8 @@ fn lock_files_have_the_names_every_version_uses() {
         ("Demo", "x-44656d6f.lock"),
         ("-demo", "x-2d64656d6f.lock"),
         ("_demo", "x-5f64656d6f.lock"),
+        // The file of the native list, which no service may share.
+        ("_native-list", "x-5f6e61746976652d6c697374.lock"),
         ("a.b", "x-612e62.lock"),
         ("../up", "x-2e2e2f7570.lock"),
         ("a\n", "x-610a.lock"),
@@ -625,6 +658,138 @@ fn a_plain_system_lock_on_the_file_counts() {
     let waiting = lock_in_background(&locks, "demo");
     assert_eq!(other.ask("system-unlock"), "ok");
     drop(waiting.recv_timeout(LONG).unwrap().unwrap());
+}
+
+#[test]
+fn two_processes_lose_no_entry_of_the_native_list() {
+    let (dir, locks) = setup();
+    let mut one = Peer::start(dir.path());
+    let mut two = Peer::start(dir.path());
+    one.send("add a 100");
+    two.send("add b 100");
+    // Threads of one process write too.
+    let ours = in_background(move || {
+        for n in 0..20 {
+            add_entry(&locks.try_lock(&format!("c{n}")).unwrap());
+        }
+    });
+    let deadline = Duration::from_secs(60);
+    assert_eq!(one.answer(), "ok");
+    assert_eq!(two.answer(), "ok");
+    ours.recv_timeout(deadline).unwrap();
+    let list = native_registry::read(dir.path()).unwrap();
+    assert_eq!(list.entries.len(), 220, "a writer lost an entry of another");
+}
+
+/// The list has a lock of its own, and only for the moment of a write.
+#[test]
+fn a_busy_native_list_refuses_a_write_and_no_service() {
+    let (dir, locks) = setup();
+    let mut other = Peer::start(dir.path());
+    let held = locks.try_lock("demo").unwrap();
+    add_entry(&held);
+    let before = fs::read(dir.path().join("native/state.json")).unwrap();
+    assert_eq!(other.ask("system-try _native-list.lock"), "ok");
+    let refused = native_registry::update_entry(&held, |entry| *entry = None);
+    assert!(
+        matches!(
+            refused,
+            Err(RegistryError::Lock(LockError::Busy { ref slug })) if slug == "native/state.json"
+        ),
+        "{refused:?}"
+    );
+    let kept = native_registry::remove_list(&locks, Duration::from_millis(50), |_| true);
+    assert!(
+        matches!(kept, Err(RegistryError::Lock(LockError::TimeOver { .. }))),
+        "{kept:?}"
+    );
+    assert_eq!(
+        fs::read(dir.path().join("native/state.json")).unwrap(),
+        before
+    );
+    drop(locks.try_lock("_native-list").unwrap());
+    drop(locks.try_lock("other").unwrap());
+
+    assert_eq!(other.ask("system-unlock"), "ok");
+    native_registry::update_entry(&held, |entry| *entry = None).unwrap();
+    // The write is over, so the list is free although the service is still held.
+    assert_eq!(other.ask("system-try _native-list.lock"), "ok");
+}
+
+#[test]
+fn a_native_list_that_cannot_be_read_is_never_written_over() {
+    let (dir, locks) = setup();
+    let list = dir.path().join("native/state.json");
+    fs::create_dir(dir.path().join("native")).unwrap();
+    let held = locks.try_lock("demo").unwrap();
+    for bad in ["null", "", "{", r#"{"other": 1}"#] {
+        fs::write(&list, bad).unwrap();
+        let refused = native_registry::update_entry(&held, |entry| *entry = None);
+        assert!(
+            matches!(refused, Err(RegistryError::Unreadable(_))),
+            "{bad:?} was answered with {refused:?}"
+        );
+        assert_eq!(fs::read_to_string(&list).unwrap(), bad);
+    }
+}
+
+/// A link could name the list of another folder, and reading a pipe never ends.
+#[cfg(unix)]
+#[test]
+fn a_native_list_that_is_a_link_or_a_pipe_is_refused() {
+    let (dir, locks) = setup();
+    let native = dir.path().join("native");
+    let list = native.join("state.json");
+    let elsewhere = tempfile::tempdir().unwrap();
+    let theirs = elsewhere.path().join("state.json");
+    fs::write(&theirs, r#"{"entries": {}}"#).unwrap();
+    let refused = |what: &str| {
+        let (locks, (tell, told)) = (locks.clone(), std::sync::mpsc::channel());
+        std::thread::spawn(move || {
+            let held = locks.try_lock("demo").unwrap();
+            let done = native_registry::update_entry(&held, |entry| *entry = None);
+            drop(held);
+            tell.send(done).unwrap();
+        });
+        let done = told.recv_timeout(Duration::from_secs(20)).expect(what);
+        assert!(
+            matches!(done, Err(RegistryError::Unreadable(_))),
+            "{what}: {done:?}"
+        );
+    };
+    fs::create_dir(&native).unwrap();
+    std::os::unix::fs::symlink(&theirs, &list).unwrap();
+    refused("a link to a list");
+    fs::remove_file(&list).unwrap();
+    assert!(
+        Command::new("mkfifo")
+            .arg(&list)
+            .status()
+            .unwrap()
+            .success()
+    );
+    refused("a pipe");
+    fs::remove_file(&list).unwrap();
+    fs::remove_dir(&native).unwrap();
+    std::os::unix::fs::symlink(elsewhere.path(), &native).unwrap();
+    refused("a link to a folder");
+    assert_eq!(fs::read_to_string(&theirs).unwrap(), r#"{"entries": {}}"#);
+}
+
+#[test]
+fn a_lock_counts_only_for_its_service_and_its_folder() {
+    let (dir, locks) = setup();
+    let (_elsewhere, others) = setup();
+    let held = locks.try_lock("demo").unwrap();
+    assert_eq!(locks.check(&held, "demo"), Ok(()));
+    assert_eq!(ServiceLocks::new(dir.path()).check(&held, "demo"), Ok(()));
+    let other_service = locks.check(&held, "other").unwrap_err();
+    assert!(other_service.contains("does not cover"), "{other_service}");
+    let other_folder = others.check(&held, "demo").unwrap_err();
+    assert!(
+        other_folder.contains("another data folder"),
+        "{other_folder}"
+    );
 }
 
 #[derive(Default)]
@@ -860,6 +1025,45 @@ fn uninstall_keeps_the_registry_while_a_removed_earner_changes() {
     let error = removal.recv_timeout(LONG).unwrap().err().unwrap();
     assert!(error.contains("alpha is still running"), "{error}");
     assert!(registry.exists());
+}
+
+/// A service that was never in the list appears in it just before the list goes. Whoever
+/// adds it holds that service, so cleanup must let go of the list before it waits for it.
+#[test]
+fn uninstall_sees_an_earner_that_is_new_to_the_list() {
+    let (dir, _locks) = setup();
+    let registry = dir.path().join("native/state.json");
+    let mut one = Peer::start(dir.path());
+    let mut two = Peer::start(dir.path());
+    write_registry(dir.path(), &[("alpha", 0)]);
+    assert_eq!(one.ask("try new"), "ok");
+    assert_eq!(two.ask("system-try _native-list.lock"), "ok");
+    let removal = uninstall_in_background(dir.path(), LONG);
+    until(|| !dir.path().join("native/alpha").exists());
+    let early = removal.recv_timeout(Duration::from_millis(500));
+    assert!(
+        matches!(early, Err(RecvTimeoutError::Timeout)),
+        "the list went while another process was writing it"
+    );
+    write_registry(dir.path(), &[("alpha", 0), ("new", 0)]);
+    fs::remove_dir(dir.path().join("native/alpha")).unwrap();
+    assert_eq!(two.ask("system-unlock"), "ok");
+
+    assert_eq!(one.ask("waited-for new"), "ok");
+    assert_eq!(two.ask("try alpha"), "ok", "cleanup kept another service");
+    assert_eq!(two.ask("unlock alpha"), "ok");
+    assert_eq!(one.ask("add-held new"), "ok", "cleanup kept the list");
+    assert!(registry.exists());
+    assert_eq!(one.ask("unlock new"), "ok");
+    let summary = removal.recv_timeout(LONG).unwrap().unwrap();
+    assert_eq!(summary.removed, ["alpha", "new"]);
+    assert!(
+        summary.notes.iter().any(|note| note.contains("9999")),
+        "the new process was never looked at: {:?}",
+        summary.notes
+    );
+    assert!(!dir.path().join("native/new").exists());
+    assert!(!registry.exists());
 }
 
 #[test]
