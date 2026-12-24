@@ -163,6 +163,7 @@ await checkPages("stand-in DOM, the background helper", {
   "one of this version": [{ helper: helper(true, "4.0.0", true) }, on],
   "one of another version": [{ helper: helper(true, "2.9.1 <b>", false) }, { ...on, other: "The installed helper has another version than this window: 2.9.1 <b>." }],
   "one that does not tell its version": [{ helper: helper(true, "", false) }, { ...on, other: "The version of the installed helper is not known." }],
+  "a computer where its version is not read": [{ helper: helper(true, null, false) }, on],
   "one that does not run now": [{ helper: helper(true, "", false, false) }, on],
   "it is turned off": [{ helper: helper(true, "4.0.0", true), turnOff: true },
     { ...on, after: { on: false, off: true, title: YET, detail: LATER, other: null, sent: ["RemoveBackgroundHelper"] } }],

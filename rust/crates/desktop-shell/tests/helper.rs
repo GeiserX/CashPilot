@@ -6,8 +6,9 @@ use std::sync::Mutex;
 
 use cashpilot_desktop_runtime::helper::{HelperManager, HelperStatus, RegistrationLock};
 use cashpilot_desktop_shell::helper::{
-    BackgroundHelperStatus, HELPER_RUN_RECORD, HelperRunRecord, background_helper_status,
-    install_background_helper, remove_background_helper, write_helper_run_record,
+    BackgroundHelperStatus, HELPER_RUN_RECORD, HelperRunRecord, READS_REGISTERED_PROGRAM,
+    background_helper_status, install_background_helper, remove_background_helper,
+    write_helper_run_record,
 };
 
 #[derive(Default)]
@@ -129,8 +130,9 @@ fn install_and_remove_wait_for_nobody_else_holding_the_registration() {
 #[test]
 fn remove_unregisters_and_status_has_go_json() {
     let dir = tempfile::tempdir().unwrap();
-    let status =
-        |m: &FakeManager| background_helper_status(m, dir.path(), "4.0.0", &|_| None, &|| None);
+    let status = |m: &FakeManager| {
+        background_helper_status(m, dir.path(), "4.0.0", &|_| None, Some(&|| None))
+    };
     let m = FakeManager::installed(true);
     let st = status(&m).unwrap();
     // Go bgservice.Status JSON: {"installed","running","label"}, and the version.
@@ -150,6 +152,7 @@ fn remove_unregisters_and_status_has_go_json() {
         status(&m).unwrap(),
         BackgroundHelperStatus {
             label: "cloud.cashpilot.desktop.helper".into(),
+            version: Some(String::new()),
             ..Default::default()
         }
     );
@@ -169,8 +172,8 @@ fn the_status_tells_which_version_the_installed_helper_is() {
     };
     let read = |m: &FakeManager| {
         let program = || Some(EXE.to_owned());
-        let st = background_helper_status(m, dir.path(), "4.0.0", &live, &program).unwrap();
-        (st.version, st.same_version)
+        let st = background_helper_status(m, dir.path(), "4.0.0", &live, Some(&program)).unwrap();
+        (st.version.unwrap(), st.same_version)
     };
     let running = FakeManager::installed(true);
     let stopped = FakeManager::installed(false);
@@ -219,9 +222,10 @@ fn only_the_record_of_the_registered_program_counts() {
     let read = |registered: Option<&str>| {
         let m = FakeManager::installed(true);
         let registered = || registered.map(str::to_owned);
-        background_helper_status(&m, dir.path(), "4.0.0", &|_| Some(7), &registered)
+        background_helper_status(&m, dir.path(), "4.0.0", &|_| Some(7), Some(&registered))
             .unwrap()
             .version
+            .unwrap()
     };
     record(dir.path(), "4.0.0", &program, 42, 7);
     assert_eq!(read(Some(&program)), "4.0.0");
@@ -244,6 +248,22 @@ fn only_the_record_of_the_registered_program_counts() {
     }
 }
 
+/// Where the registered program is not read, that is the answer, and not an unknown version.
+#[test]
+fn a_version_that_is_not_read_is_not_an_unknown_one() {
+    let dir = tempfile::tempdir().unwrap();
+    record(dir.path(), "4.0.0", EXE, 42, 7);
+    let m = FakeManager::installed(true);
+    let read = |registered: Option<&dyn Fn() -> Option<String>>| {
+        let st = background_helper_status(&m, dir.path(), "4.0.0", &|_| Some(7), registered);
+        let st = serde_json::to_value(st.unwrap()).unwrap();
+        (st["version"].clone(), st["sameVersion"].clone())
+    };
+    assert_eq!(read(None), (serde_json::Value::Null, false.into()));
+    assert_eq!(read(Some(&|| None)), ("".into(), false.into()));
+    assert_eq!(cfg!(windows), !READS_REGISTERED_PROGRAM);
+}
+
 /// Settings waits for this answer.
 #[cfg(unix)]
 #[test]
@@ -257,8 +277,8 @@ fn a_record_that_is_no_regular_file_is_no_record() {
     std::thread::spawn(move || {
         let m = FakeManager::installed(true);
         let program = || Some(EXE.to_owned());
-        let st = background_helper_status(&m, &folder, "4.0.0", &|_| Some(7), &program);
-        let _ = tell.send(st.unwrap().version);
+        let st = background_helper_status(&m, &folder, "4.0.0", &|_| Some(7), Some(&program));
+        let _ = tell.send(st.unwrap().version.unwrap());
     });
     let version = told.recv_timeout(std::time::Duration::from_secs(10));
     assert_eq!(version.as_deref(), Ok(""), "it waits for a writer");

@@ -375,7 +375,7 @@ fn call(command: &str, desk: &Desk, seen: &mut Seen) {
                 &desk.dir,
                 "4.0.0",
                 &|_| None,
-                &|| None,
+                Some(&|| None),
             ),
         ),
         "dismiss_release_notice" => seen.add(at, release::dismiss_release_notice(&desk.dir, "v9")),

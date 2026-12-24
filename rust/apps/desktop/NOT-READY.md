@@ -61,8 +61,8 @@ again. Settings can turn a helper off. It cannot turn one on yet.
 
 An account has one helper. Turning it off removes it, also when it serves another data
 folder. The version in Settings comes from the record in this data folder, so it is not
-known for the helper of another folder. On Windows it is never known, because the
-registered program is not read there.
+known for the helper of another folder. On Windows, Settings does not tell the version of
+the installed helper yet.
 
 ## Accepted for a release
 

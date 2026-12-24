@@ -39,8 +39,9 @@ pub struct BackgroundHelperStatus {
     pub installed: bool,
     pub running: bool,
     pub label: String,
-    /// The version of the running helper, or `""` when it is not known.
-    pub version: String,
+    /// The version of the running helper, `""` when it is not known, and `None` when this
+    /// system does not read it.
+    pub version: Option<String>,
     /// Whether that is the version of this window. Never true for an unknown version.
     pub same_version: bool,
 }
@@ -78,25 +79,28 @@ pub fn remove_background_helper(manager: &dyn HelperManager) -> Result<(), Strin
 }
 
 /// L22: whether the login helper is installed and running, and which version it is next
-/// to `window_version`. `registered` is [`registered_program`]. It only reads.
+/// to `window_version`. `registered` is [`registered_program`], or `None` where
+/// that is not read. It only reads.
 pub fn background_helper_status(
     manager: &dyn HelperManager,
     app_dir: &Path,
     window_version: &str,
     process_start: &dyn Fn(i64) -> Option<i64>,
-    registered: &dyn Fn() -> Option<String>,
+    registered: Option<&dyn Fn() -> Option<String>>,
 ) -> Result<BackgroundHelperStatus, String> {
     let st = manager.status()?;
-    let version = if st.installed && st.running {
-        running_version(app_dir, process_start, registered).unwrap_or_default()
-    } else {
-        String::new()
-    };
+    let version = registered.map(|registered| {
+        let running = st.installed && st.running;
+        let version = running.then(|| running_version(app_dir, process_start, registered));
+        version.flatten().unwrap_or_default()
+    });
     Ok(BackgroundHelperStatus {
         installed: st.installed,
         running: st.running,
         label: st.label,
-        same_version: !version.is_empty() && version == window_version,
+        same_version: version
+            .as_deref()
+            .is_some_and(|v| !v.is_empty() && v == window_version),
         version,
     })
 }
@@ -138,12 +142,12 @@ fn same_program(a: &str, b: &str) -> bool {
     same_path(a, b, TargetOs::current()) || real(a).is_some_and(|a| Some(a) == real(b))
 }
 
-/// The program that the login helper is registered with. Not known on Windows: each look at
-/// the scheduled task starts a PowerShell there.
+/// Whether [`registered_program`] is read. Not on Windows: each look at the scheduled task
+/// starts a PowerShell there.
+pub const READS_REGISTERED_PROGRAM: bool = !cfg!(windows);
+
+/// The program that the login helper is registered with.
 pub fn registered_program(app_dir: &Path) -> Option<String> {
-    if cfg!(windows) {
-        return None;
-    }
     let registrar = OsHelperRegistrar::new(app_dir);
     registrar.registered_exe().ok().flatten()
 }

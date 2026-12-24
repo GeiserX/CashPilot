@@ -66,12 +66,13 @@ pub async fn background_helper_status(
     app.0.ready()?;
     let (dir, _) = shell.dirs()?.clone();
     blocking(move || {
+        let program = || helper::registered_program(&dir);
         helper::background_helper_status(
             &OsHelperManager::new(&dir),
             &dir,
             crate::app_version(),
             &helper::live_process_start,
-            &|| helper::registered_program(&dir),
+            helper::READS_REGISTERED_PROGRAM.then_some(&program),
         )
     })
     .await
