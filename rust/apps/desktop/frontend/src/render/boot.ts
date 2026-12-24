@@ -10,7 +10,7 @@
 // it keeps asking, so the window moves on by itself when the start does finish.
 //
 // createBoot holds the whole boot main.ts runs: the starting and failed pages in
-// #app, the title bar's wiring, and Try again. main.ts passes only its bindings and
+// #app, and Try again. main.ts passes only its bindings and
 // its draw functions, so the checks run the boot the window runs.
 
 import { escapeHtml } from "./format.js";
@@ -37,17 +37,17 @@ export function isStillStarting(error: unknown): boolean {
   return errorText(error) === STILL_STARTING;
 }
 
-/** The calm page shown while Rust starts. titlebar is the window's own bar. */
-export function renderStarting(titlebar: string): string {
-  return `${titlebar}<main class="center" data-boot="starting"><section class="panel"><h1>${ht("boot.starting.title")}</h1><p>${ht("boot.starting.body")}</p></section></main>`;
+/** The calm page shown while Rust starts. */
+export function renderStarting(): string {
+  return `<main class="center" data-boot="starting"><section class="panel"><h1>${ht("boot.starting.title")}</h1><p>${ht("boot.starting.body")}</p></section></main>`;
 }
 
 /** The failed page, with the error and a Try again button. */
-export function renderFailed(titlebar: string, error: unknown): string {
+export function renderFailed(error: unknown): string {
   const text = isStillStarting(error)
     ? t("boot.failed.slow", { seconds: BOOT_WAIT_MS / 1000 })
     : errorText(error);
-  return `${titlebar}<main class="center" data-boot="failed"><section class="panel"><h1>${ht("boot.failed.title")}</h1><pre>${escapeHtml(text)}</pre><div class="gate-actions"><button class="btn btn-primary" type="button" data-boot-retry>${ht("boot.failed.retry")}</button></div></section></main>`;
+  return `<main class="center" data-boot="failed"><section class="panel"><h1>${ht("boot.failed.title")}</h1><pre>${escapeHtml(text)}</pre><div class="gate-actions"><button class="btn btn-primary" type="button" data-boot-retry>${ht("boot.failed.retry")}</button></div></section></main>`;
 }
 
 export interface BootSteps {
@@ -115,10 +115,6 @@ export async function bootWhenReady(steps: BootSteps): Promise<boolean> {
 export interface BootPage {
   /** #app: the boot's pages go here. */
   root: ParentNode & { innerHTML: string };
-  /** The window's title bar around a page (main.ts's withChrome). */
-  chrome(body: string): string;
-  /** Wire the title bar's buttons after a page is drawn. */
-  wireChrome(): void;
   /** Read the state, and answer the step that draws the first screen (BootSteps.load). */
   load(): Promise<() => void>;
   sleep(ms: number): Promise<void>;
@@ -139,12 +135,10 @@ export function createBoot(page: BootPage): () => Promise<boolean> {
     return bootWhenReady({
       load: page.load,
       showStarting: () => {
-        page.root.innerHTML = page.chrome(renderStarting(""));
-        page.wireChrome();
+        page.root.innerHTML = renderStarting();
       },
       showFailed: (error) => {
-        page.root.innerHTML = page.chrome(renderFailed("", error));
-        page.wireChrome();
+        page.root.innerHTML = renderFailed(error);
         wireBootRetry(page.root, () => void boot());
       },
       sleep: page.sleep,

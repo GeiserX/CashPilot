@@ -94,7 +94,6 @@
   --fs-figure: 27px;  /* today and this month */
   --fs-money: 39px;   /* the balance */
 
-  --titlebar-height: 32px;
   --topbar-height: 48px;
   --page-max: 1600px;
   --radius: 2px;
@@ -172,80 +171,13 @@ code { color: var(--text-primary); }
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
 
-/* ----- Window title bar (frameless window) ----- */
-.titlebar {
-  --wails-draggable: drag;
-  /* The window controls sit where the OS puts them, whatever the language. */
-  direction: ltr;
-  position: fixed;
-  top: 0; left: 0; right: 0;
-  z-index: 100;
-  height: var(--titlebar-height);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-muted);
-  background: var(--bg-input);
-  border-bottom: 1px solid var(--border-color);
-  user-select: none;
-  -webkit-user-select: none;
-  cursor: default;
-}
-.titlebar span { font-size: var(--fs-1); font-weight: 500; pointer-events: none; }
-.traffic-lights {
-  --wails-draggable: no-drag;
-  position: absolute;
-  left: 12px; top: 0;
-  height: var(--titlebar-height);
-  display: flex; align-items: center; gap: 8px;
-}
-.traffic {
-  --wails-draggable: no-drag;
-  width: 12px; height: 12px;
-  padding: 0; border: 0; border-radius: 50%;
-  display: inline-grid; place-items: center;
-  color: rgba(0, 0, 0, 0.7); font-size: 11px; font-weight: 700; line-height: 1;
-}
-/* The ring sits clear of the coloured dot, and the dot shows what it does, so
-   a keyboard user sees "Close" before pressing Enter on it. */
-.traffic:focus-visible { outline-offset: 3px; }
-.traffic-lights:hover .traffic.close::before, .traffic.close:focus-visible::before { content: "\00D7"; }
-.traffic-lights:hover .traffic.minimise::before, .traffic.minimise:focus-visible::before { content: "\2212"; }
-.traffic-lights:hover .traffic.maximise::before, .traffic.maximise:focus-visible::before { content: "+"; }
-.traffic.close { background: #ff5f57; }
-.traffic.minimise { background: #febc2e; }
-.traffic.maximise { background: #28c840; }
-
-/* Windows and Linux: the title at the left, Minimise, Maximise and Close at the
-   top right, each 46x32 as Windows draws them. The bar touches the window's top
-   and right edges, so the focus ring sits inside the button, where it shows. */
-.titlebar.titlebar-win { justify-content: flex-start; padding-left: 12px; }
-.window-controls {
-  --wails-draggable: no-drag;
-  position: absolute;
-  top: 0; right: 0;
-  height: var(--titlebar-height);
-  display: flex;
-}
-.win-ctl {
-  --wails-draggable: no-drag;
-  width: 46px; height: var(--titlebar-height);
-  padding: 0; border: 0; border-radius: 0;
-  display: inline-grid; place-items: center;
-  background: transparent; color: var(--text-secondary);
-}
-.win-ctl svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; pointer-events: none; }
-.win-ctl:hover { background: var(--bg-hover); color: var(--text-primary); }
-.win-ctl.close:hover { background: #c42b1c; color: #ffffff; }
-.win-ctl:focus-visible { outline-offset: -2px; color: var(--text-primary); }
-
 /* ----- App shell: one bar, no sidebar ----- */
-.app-layout { min-height: 100vh; padding-top: var(--titlebar-height); display: flex; flex-direction: column; }
+.app-layout { min-height: 100vh; display: flex; flex-direction: column; }
 .main-content { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 
 .topbar {
   position: sticky;
-  top: var(--titlebar-height);
+  top: 0;
   z-index: 90;
   height: var(--topbar-height);
   padding: 0 20px;
@@ -312,7 +244,7 @@ code { color: var(--text-primary); }
   display: grid; gap: 0;
   padding: 8px 0;
   /* The top bar stays put, so a long list must scroll inside the popover. */
-  max-height: calc(100vh - var(--titlebar-height) - var(--topbar-height) - 24px);
+  max-height: calc(100vh - var(--topbar-height) - 24px);
   overflow-y: auto;
   background: var(--bg-secondary);
   border: 1px solid var(--border-light);
@@ -793,7 +725,7 @@ input[type="checkbox"] { accent-color: var(--text-primary); }
 .catalog-search { max-width: 280px; }
 
 /* ----- First run ----- */
-.gate { min-height: 100vh; padding-top: var(--titlebar-height); display: flex; flex-direction: column; }
+.gate { min-height: 100vh; display: flex; flex-direction: column; }
 .gate-bar {
   height: var(--topbar-height); padding: 0 20px; display: flex; align-items: center;
   background: var(--bg-secondary); border-bottom: 1px solid var(--border-color);
@@ -1077,7 +1009,7 @@ button.topbar-runtime:hover, button.topbar-runtime.active { color: var(--text-pr
   .notification-menu { position: static; }
   .notification-popover {
     inset-inline-end: 12px; max-width: calc(100% - 24px); overflow-wrap: anywhere;
-    max-height: calc(100vh - var(--titlebar-height) - 81px - 24px);
+    max-height: calc(100vh - 81px - 24px);
   }
   .gate-steps, .wizard-progress { flex-wrap: wrap; gap: 8px 16px; }
   .wizard-step-connector { display: none; }
@@ -1184,3 +1116,6 @@ button.topbar-runtime:hover, button.topbar-runtime.active { color: var(--text-pr
 .income-export-form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; }
 .income-export-field { display: grid; gap: 4px; }
 .income-export-status { margin-top: 8px; font-size: var(--fs-2, 0.875rem); min-height: 1.2em; }
+
+/* What is being sent is locked until the answer comes (app/shell.ts). */
+main [inert] { opacity: 0.55; }
