@@ -1246,7 +1246,7 @@ pub async fn proxy_to_worker_with_options(
         }
     };
     let parsed: Value = match serde_json::from_slice::<Value>(&body_bytes) {
-        Ok(value) if is_success && marked && !value.is_object() => {
+        Ok(value) if status_u16 < 400 && marked && !value.is_object() => {
             return Err(ApiError::no_answer(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Internal Server Error",
@@ -1254,7 +1254,7 @@ pub async fn proxy_to_worker_with_options(
             .with_kind(ApiErrorKind::MalformedWorkerJson));
         }
         Ok(value) => value,
-        Err(_) if is_success => {
+        Err(_) if is_success || (marked && status_u16 < 400) => {
             return Err(ApiError::no_answer(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Internal Server Error",
