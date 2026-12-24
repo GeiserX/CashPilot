@@ -5083,8 +5083,12 @@ requirements:
     async fn a_second_try_settles_no_deploy_that_came_meanwhile() {
         for restart in [false, true] {
             let h = hold_harness().await;
-            let runtime = Arc::clone(&h.runtime);
+            let (locker, runtime) = (h.mgr.locker.clone(), Arc::clone(&h.runtime));
             h.fence.set_before_reconcile(move || {
+                // Between the two tries, not during the first one.
+                if locker.try_lock("mysterium").is_err() {
+                    return;
+                }
                 runtime.change_details("mysterium", 1, |c| c.container_id = "newer".to_owned());
                 runtime.set_before_start(|| Ok(Some(Back::Started)));
             });
