@@ -186,7 +186,8 @@ const readSetupResume = () => SetupResume().catch(() => null);
 // Rust keeps the request before it sends the event. Without one there is nothing to open,
 // and a redraw would take away what the user types.
 async function openAskedSetup() {
-  await takeSetupRequest();
+  // A late answer of an older start has taken it already: Rust has nothing more to say then.
+  if (!setupAsked) await takeSetupRequest();
   if (!setupAsked) return;
   setupAsked = false;
   // The page opens before the next read, so a read that hangs does not hold it up.

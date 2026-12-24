@@ -63,24 +63,46 @@ function given(param) {
 function unused(param, code) {
   const names = param ? given(param) : [];
   let used = false;
-  const look = (node) => {
+  const look = (names) => function see(node) {
     // The name of a property is not the error, and neither is the same name of an inner function.
-    if (node.type === "MemberExpression" && !node.computed) { walk(node.object, look); return false; }
-    if (node.type === "Property" && !node.computed) { walk(node.value, look); return false; }
+    if (node.type === "MemberExpression" && !node.computed) { walk(node.object, see); return false; }
+    if (node.type === "Property" && !node.computed) { walk(node.value, see); return false; }
     if (node.type.startsWith("TS") && node.type.endsWith("Annotation")) return false;
-    if (FUNCTIONS.includes(node.type) && node.params.some((inner) => given(inner).some((name) => names.includes(name)))) return false;
+    if (FUNCTIONS.includes(node.type)) {
+      const own = node.params.flatMap(given);
+      walk([...node.params, node.body], look(names.filter((name) => !own.includes(name))));
+      return false;
+    }
     if (node.type === "Identifier" && names.includes(node.name)) used = true;
   };
-  walk(code, look);
+  walk(code, look(names));
   return !used;
 }
-/** The commands of the adapter that are called somewhere in `code`. */
+/** The handler that `node` gives to the call before it, as in `call.catch(handler)`. */
+function handled(node) {
+  if (node.type !== "CallExpression" || node.callee.type !== "MemberExpression") return {};
+  const { object, property, computed } = node.callee;
+  const method = computed ? property.value : property.name;
+  // Reads.read(ask, use, fail) of app/store.ts takes the call and its handler together.
+  return { object, method, handler: { catch: node.arguments[0], then: node.arguments[1], read: node.arguments[2] }[method] };
+}
+/** Whether an error ends in `handler`: it is written here, uses the error and does not pass it on. */
+function ends(handler) {
+  if (!handler || !FUNCTIONS.includes(handler.type) || unused(handler.params[0], handler.body)) return false;
+  let passes = false;
+  walk(handler.body, (node) => { if (node.type === "ThrowStatement" || (node.type === "Identifier" && node.name === "reject")) passes = true; });
+  return !passes;
+}
+/** The commands of the adapter that are called somewhere in `code` and can still fail there. */
 function called(code) {
   const found = [];
   // A command given to another function, as in reads.ask(GetLogs), is called there.
-  walk(code, (node) => {
+  walk(code, function see(node) {
     if (node.type !== "CallExpression") return;
     for (const part of [node.callee, ...node.arguments]) if (part.type === "Identifier" && calls.includes(part.name)) found.push(part.name);
+    const { method, handler } = handled(node);
+    // An error before this handler ends in it. What the handlers call can still fail.
+    if (method !== "read" && ends(handler)) { walk(node.arguments, see); return false; }
   });
   return found;
 }
@@ -92,11 +114,7 @@ const dropped = (name, text) => {
   const quiet = [];
   walk(program, (node) => {
     if (node.type === "TryStatement" && node.handler && unused(node.handler.param, node.handler.body)) quiet.push(...called(node.block));
-    if (node.type !== "CallExpression" || node.callee.type !== "MemberExpression") return;
-    const { object, property, computed } = node.callee;
-    const method = computed ? property.value : property.name;
-    // Reads.read(ask, use, fail) of app/store.ts takes the call and its handler together.
-    const handler = { catch: node.arguments[0], then: node.arguments[1], read: node.arguments[2] }[method];
+    const { object, method, handler } = handled(node);
     if (!handler) return;
     const commands = called(method === "read" ? { type: "CallExpression", callee: object, arguments: [node.arguments[0]] } : object);
     if (commands.length === 0) return;
@@ -119,6 +137,11 @@ for (const quiet of [
   'GetLogs(slug, 1).catch((err) => "err")', "GetLogs(slug, 1).catch((err) => show(other.err, { err: 1 }))", "GetLogs(slug, 1).catch(function (err) { return null; })",
   "GetLogs(slug, 1).then(show, () => null)", 'GetLogs(slug, 1)["catch"](() => null)', "GetLogs(slug, 1).catch((err) => list.map((err) => err.id))", "GetLogs(slug, 1).then(show).catch(() => null)",
   "try { a = await reads.ask(GetLogs); } catch { }", "reads.ask(() => GetLogs(slug, 1)).catch(() => null)",
+  "GetLogs(slug, 1).catch(({ message, code }) => rows.map((message, code) => show(message, code)))",
+  "GetLogs(slug, 1).catch(({ message, code }) => rows.map((code) => show(code)))",
+  "GetLogs(slug, 1).catch((error) => { throw error; }).catch(() => null)", "GetLogs(slug, 1).catch((error) => Promise.reject(error)).catch(() => null)",
+  'GetLogs(slug, 1).catch(orWithout("")).catch(() => null)', "other().catch((error) => { show(error); return GetLogs(slug, 1); }).catch(() => null)",
+  "other().then(GetLogs, (error) => show(error)).catch(() => null)", "other().then(() => GetLogs(slug, 1), (error) => show(error)).catch(() => null)",
   "reads.read(GetLogs, show, () => {})", "reads.of(slug).read(() => GetLogs(slug, 1), show, (error) => draw(null))",
 ]) assert.deepEqual(dropped("x", quiet), ["x GetLogs"], quiet);
 for (const told of [
@@ -126,6 +149,9 @@ for (const told of [
   "try { GetLogs(slug, 1); } catch (error) { show(String(error)); }", "try { GetLogs(slug, 1); } catch (e) { throw e; }",
   "GetLogs(slug, 1)\n  // it doesn't matter\n  .catch((error) => show({ error }))", "GetLogs(slug, 1).catch(({ message }) => show(message))", 'text(".catch(() => null)", GetLogs(slug, 1))', "other().catch(() => null)",
   "reads.read(GetLogs, () => {}, (error) => show(error))",
+  "GetLogs(slug, 1).catch(({ message, code }) => rows.map((code) => show(message)))",
+  "GetLogs(slug, 1).catch((error) => show(error)).catch(() => null)", "GetLogs(slug, 1).then(draw, (error) => show(error)).catch(() => null)",
+  "try { await GetLogs(slug, 1).catch((error) => show(error)); } catch { }",
 ]) assert.deepEqual(dropped("x", told), [], told);
 assert.throws(() => dropped("x", "GetLogs(slug, 1).catch(() => "), /can be read/);
 assert.throws(() => dropped("x", "GetLogs(slug, 1).catch(a ? b : c)"), /write this handler as a function/);

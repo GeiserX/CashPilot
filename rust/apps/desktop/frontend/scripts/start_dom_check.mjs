@@ -162,6 +162,34 @@ function scenario(name) {
       await wait(500);
       return [page(), count.SetupResume - before]; // the old try asks for nothing more
     },
+    async "a request that comes late while a second question for it hangs"() {
+      hold.TakeSetupResume = true;
+      await until(failed, "the failed page");
+      hold.TakeSetupResume = false;
+      q("[data-boot-retry]").click();
+      await until(() => !q("[data-boot]"), "the first screen");
+      hold.TakeSetupResume = true; // from here on, no question for a request is answered
+      const before = [page(), count.TakeSetupResume];
+      held.TakeSetupResume[0].resolve(true);
+      await wait(1000);
+      return [before[0], page(), count.TakeSetupResume - before[1]];
+    },
+    async "two requests after the first screen"() {
+      await until(() => q('[data-view="catalog"]'), "the dashboard");
+      const before = count.TakeSetupResume;
+      const seen = [];
+      // Two requests, then an event without one.
+      for (const asked of [true, true, false]) {
+        q('[data-view="catalog"]').click();
+        await until(() => q("#catalog-search"), "Catalog");
+        await wait(300);
+        answers.TakeSetupResume = () => { answers.TakeSetupResume = () => false; return asked; };
+        events["setup:resume"](null);
+        await wait(700);
+        seen.push(page(), count.TakeSetupResume - before);
+      }
+      return seen;
+    },
     async "a request during the start runs once"() {
       hold.GetAppState = true;
       await until(() => held.GetAppState, "the read of the state");
@@ -284,6 +312,8 @@ await checkPages("start DOM", {
   "the language of the page that failed": ["es", "failed in es", "es", "the store is locked"],
   "a request for the setup that comes late": [true, "Runtime"],
   "a request that comes late while the next read hangs": ["Runtime", 0],
+  "a request that comes late while a second question for it hangs": ["Dashboard", "Runtime", 0],
+  "two requests after the first screen": ["Runtime", 1, "Runtime", 2, "Catalog", 3],
   "a request during the start runs once": [1, 1],
   "an event without a request leaves the page alone": ["Catalog", "honey"],
   "a reading of this computer during the start": [2],
