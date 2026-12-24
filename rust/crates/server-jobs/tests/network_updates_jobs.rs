@@ -180,6 +180,10 @@ fn fixed_now() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 12, 23, 12, 0, 0).unwrap()
 }
 
+/// The refresh lock of `ipgeo.sqlite` is one per process and a busy lock skips the refresh, so
+/// tests that can refresh it take turns.
+static IPGEO_TESTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[tokio::test]
 async fn update_checks_tls_pagination_security_and_failure_preserves_cache() {
     let dir = tempfile::tempdir().unwrap();
@@ -320,6 +324,7 @@ async fn update_checks_tls_pagination_security_and_failure_preserves_cache() {
 
 #[tokio::test]
 async fn ip_checks_read_config_https_lists_ipgeo_and_30d_purge() {
+    let _ipgeo = IPGEO_TESTS.lock().await;
     let dir = tempfile::tempdir().unwrap();
 
     // Prepare compact gzipped ipgeo TSV (3 rows; we pass min_rows_override=Some(2) in test).
@@ -506,6 +511,7 @@ async fn ip_checks_read_config_https_lists_ipgeo_and_30d_purge() {
 
 #[tokio::test]
 async fn activity_hourly_purges_raw_records_localized_spikes_and_refreshes_bell() {
+    let _ipgeo = IPGEO_TESTS.lock().await;
     let dir = tempfile::tempdir().unwrap();
     let (store, jobs) = open_jobs(
         dir.path(),
@@ -645,6 +651,7 @@ async fn activity_hourly_purges_raw_records_localized_spikes_and_refreshes_bell(
 
 #[tokio::test]
 async fn network_schedule_order_hanging_update_and_shutdown_between_writes() {
+    let _ipgeo = IPGEO_TESTS.lock().await;
     // 1. Verify IMPLEMENTED_STARTUP_STEPS is a strict subsequence of BEFORE_START.
     let mut prev_idx = 0usize;
     for step in IMPLEMENTED_STARTUP_STEPS {
@@ -790,6 +797,7 @@ async fn read_ip_config_env_override_wins_over_db_config() {
 
 #[tokio::test]
 async fn ip_checks_mode_off_skips_downloads_but_purges_cache_and_respects_max_age() {
+    let _ipgeo = IPGEO_TESTS.lock().await;
     let dir = tempfile::tempdir().unwrap();
     let mock = spawn_tls_mock(
         |_method, path| {
@@ -1068,6 +1076,7 @@ async fn ip_checks_list_validation_min_rows_wide_cidr_https_live_http_raw_count_
 
 #[tokio::test]
 async fn ipgeo_unpacked_size_limit_bounded_line_read_multi_member_gzip_and_shared_lock() {
+    let _ipgeo = IPGEO_TESTS.lock().await;
     use cashpilot_server_jobs::jobs::ip_checks::{
         build_ipgeo_from_gzip, refresh_ipgeo_if_due, shared_ipgeo_lock,
     };
@@ -1349,6 +1358,7 @@ async fn update_checks_refuse_redirects_send_neutral_ua_handle_android_failure_f
 
 #[tokio::test]
 async fn activity_hourly_thresholds_phone_exclusion_opt_in_spanish_text_and_bell_rules() {
+    let _ipgeo = IPGEO_TESTS.lock().await;
     let dir = tempfile::tempdir().unwrap();
     let client = HttpClient::new(Duration::from_secs(5));
     let (store, jobs) = open_jobs(
@@ -1709,6 +1719,7 @@ async fn https_target_through_proxy_sends_target_connect_and_verifies_target_cer
 
 #[tokio::test]
 async fn activity_hourly_continues_after_purge_error_and_ip_checks_fails_on_purge_error() {
+    let _ipgeo = IPGEO_TESTS.lock().await;
     use cashpilot_server_jobs::jobs::{
         activity_hourly::run_activity_hourly_at, ip_checks::run_ip_checks_hourly_at,
     };
