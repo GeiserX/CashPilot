@@ -380,14 +380,14 @@ export function serviceFacts(service: Service, balance?: Balance | null, inUse: 
  * cash-out that is already there. The form comes with the list, loaded or not
  * (never in the first render, so the setup card's only inputs stay its own).
  */
-export function payoutLedger(service: Service, payouts: Payout[] | null | undefined): string {
+export function payoutLedger(service: Service, payouts: Payout[] | null | undefined, why = t("details.payoutsFailed")): string {
   const slug = escapeHtml(service.slug);
   let list: string;
   if (payouts === undefined) {
     return `<strong class="detail-title">${ht("details.cashedOut")}</strong><p class="muted">${ht("details.loadingPayouts")}</p>`;
   }
   if (payouts === null) {
-    list = `<p class="tip">${ht("details.payoutsFailed")}</p>`;
+    list = `<p class="tip">${escapeHtml(why)}</p>`;
   } else if (payouts.length === 0) {
     list = `<p class="muted">${ht("details.noneRecorded")}</p>`;
   } else {
