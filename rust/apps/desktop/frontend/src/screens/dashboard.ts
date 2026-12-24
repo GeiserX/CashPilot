@@ -112,6 +112,7 @@ export function renderDashboard(current: AppState) {
     isolation: current.isolation,
   }).concat(stallItems(current.stalls)), current.reminders);
 
+  const noExport = lacks(ExportIncomeCSV);
   const output = document.querySelector("#service-output");
   drawPage(`
     <div class="app-layout">
@@ -170,7 +171,10 @@ export function renderDashboard(current: AppState) {
           ${money ? renderEarningsBars(summary?.daily || [], disp, chartDays) : notReadyLine("div")}
         </section>
 
-        ${renderIncomeExport({
+        ${noExport ? `<section class="income-export" aria-labelledby="income-export-title">
+          <div class="block-head"><h2 class="block-title" id="income-export-title">${ht("incomeExport.title")}</h2></div>
+          ${lacksLine(noExport)}
+        </section>` : renderIncomeExport({
           today: new Date().toISOString().slice(0, 10),
           fiatCurrencies: summary?.fiatCurrencies,
           displayCurrency: disp,
@@ -209,6 +213,7 @@ export function renderDashboard(current: AppState) {
               displayCurrency: disp,
               runtime: current.runtime,
               balanceReaders,
+              noLogs: lacks(GetLogs),
             })}
           </div>
         </section>
