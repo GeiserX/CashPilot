@@ -165,18 +165,23 @@ export async function renderSettings(current: AppState) {
     wireSettings(page);
     // Rust refuses the whole save when one of these two changes.
     if (notReady(current, "pairing")) {
-      for (const key of ["upstreamUrl", "upstreamKey"]) close(page.querySelector(`[data-setting="${key}"]`)?.closest(".setting-row"), `<small data-not-ready>${ht("notReady.short")}</small>`);
+      for (const key of ["upstreamUrl", "upstreamKey"]) close(page.querySelector(`[data-setting="${key}"]`)?.closest(".setting-row"), `${key}-closed`, `<small data-not-ready>${ht("notReady.short")}</small>`);
     }
     const noWithdraw = lacks(RevokeSessionRisk);
-    if (noWithdraw && page.querySelector("[data-session-revoke]")) close(page.querySelector("[data-session-consent-card]"), lacksLine(noWithdraw));
+    if (noWithdraw && page.querySelector("[data-session-revoke]")) close(page.querySelector("[data-session-consent-card]"), "withdraw-closed", lacksLine(noWithdraw));
   });
   void loadImageUpdates();
 }
 
 /** Turns off every control in one part of the page and says why under it. */
-function close(place: Element | null | undefined, why: string) {
-  place?.querySelectorAll<HTMLInputElement | HTMLButtonElement>("input, button").forEach((control) => { control.disabled = true; });
-  place?.insertAdjacentHTML("beforeend", why);
+function close(place: Element | null | undefined, id: string, why: string) {
+  if (!place) return;
+  place.insertAdjacentHTML("beforeend", why);
+  place.lastElementChild!.id = id;
+  place.querySelectorAll<HTMLInputElement | HTMLButtonElement>("input, button").forEach((control) => {
+    control.disabled = true;
+    control.setAttribute("aria-describedby", id);
+  });
 }
 
 function wireSettings(page: ParentNode) {

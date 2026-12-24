@@ -24,8 +24,8 @@ code=0
 "$binary" --resume-setup=bad || code=$?
 [ "$code" = 2 ] || { echo "::error::the launch guard ended with exit code $code, expected 2" >&2; exit 1; }
 
-# A display and a way to see the window, which a user's desktop has already.
-apt-get install -y -qq --no-install-recommends xvfb xauth dbus-x11 xdotool > /dev/null
+# A display, which a user's desktop has already, and the tools that look at the window.
+apt-get install -y -qq --no-install-recommends xvfb xauth dbus-x11 xdotool ffmpeg tesseract-ocr > /dev/null
 . /etc/os-release
 versions=$(dpkg-query -W -f '${Package} ${Version}  ' libc6 libwebkit2gtk-4.1-0 libayatana-appindicator3-1)
 echo "$PRETTY_NAME $(dpkg --print-architecture), page size $(getconf PAGESIZE): $versions"

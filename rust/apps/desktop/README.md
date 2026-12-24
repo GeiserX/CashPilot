@@ -1,37 +1,36 @@
 # CashPilotClub Desktop
 
-This shell embeds the shared Leptos CSR demo. The native demo replays
-synthetic readings through a temporary SQLite database. It leaves existing
-data untouched. The shell opens no listener and has no service, keychain,
-container, VM, installation, startup or update operations.
+This shell shows the screens in [frontend/](frontend/). They are written in
+TypeScript and ask Rust for everything through `frontend/src/bridge/app.ts`.
+What this version cannot do yet, the screens say in words: they show no zero
+and no empty list for it. [NOT-READY.md](NOT-READY.md) lists it.
 
 ## Build boundaries
 
 Run from the Rust workspace on a provisioned build host with the workspace
 lockfile and dependencies cached. Default tests need neither a webview nor
-the generated web directory.
+the built screens.
 
 ```sh
 cargo test --locked --offline -p cashpilot-desktop
 ```
 
-For a GUI build, first follow the [web build instructions](../web/README.md)
-for the Wasm target and matching wasm-bindgen CLI. The host also needs the
+For a GUI build, first build the screens. That needs Node 26 and, the first
+time, the npm registry. The host also needs the
 [Tauri 2 platform prerequisites](https://v2.tauri.app/start/prerequisites/)
 and tray support. On Linux use a desktop session with D-Bus and AppIndicator.
 Windows needs an installed WebView2 runtime.
 
 ```sh
-sh apps/web/build.sh desktop
+(cd apps/desktop/frontend && npm ci --ignore-scripts && npm run build)
 cargo build --locked --offline -p cashpilot-desktop --features gui
 cargo test --locked --offline -p cashpilot-desktop --features gui
 ```
 
-The `desktop` build writes to `../web/dist-desktop`, separate from `dist-csr`
-and `dist-hydrate`, so builds never overwrite one another. The GUI serves the
-assets with Tauri's custom protocol. It has no
-development server URL. The native frame supplies move, minimize and close
-controls while the shared page lacks title bar controls. Closing the last
+The screens are written to `frontend/dist`, and the build embeds that folder.
+It stops when `index.html` or a file it names is missing.
+The GUI serves it with Tauri's custom protocol. It has no development server
+URL. The native frame supplies move, minimize and close controls. Closing the last
 window ends the shell. Show restores and focuses the window. Quit exits.
 The tray uses the system language preferences with English fallback.
 
@@ -45,8 +44,10 @@ cargo test --locked --offline -p cashpilot-desktop --features headless
 cargo run --locked --offline -p cashpilot-desktop --features headless -- --daemon --disposable
 ```
 
-Supply exactly `--daemon --disposable` in either order. Extra arguments,
-aliases, values, either flag alone and the pair without `headless` exit 2.
+Supply exactly `--daemon --disposable` in either order. The pair with an extra
+argument, an alias or a value exits 2, and so do `--disposable` alone and the
+pair without `headless`. `--daemon` alone is not this mode: it starts the
+[background helper](#start-and-background-helper) on the real data folder.
 The process stays in the foreground and never installs or registers a service.
 Both features can be enabled together. On Windows, builds with `headless`
 retain a console for Ctrl-C even when `gui` is also enabled.
@@ -60,56 +61,46 @@ on stderr. The process never prints dashboard data.
 
 ## Launch and IPC
 
-Both dash forms of the legacy flags are recognized. Unsupported helper,
-VM, password and uninstall modes exit 2 before GUI startup. Ordinary
+Both dash forms of the legacy flags are recognized. `--daemon`, `--check` and
+`--uninstall-cleanup` do their work without a window. The Secure VM modes of
+Windows that this version does not have exit 2 before GUI startup. Ordinary
 launches ignore unrecognized OS arguments and exit 1 without the GUI feature.
 The single-instance plugin runs before window creation. Its callback can
 bring the window forward and signal a resume request. It never sends raw
 arguments or a working directory to the page.
 
 Only the local main window has command permissions. Its webview accepts
-navigation only within the bundled origin and denies new windows. The
-desktop client invokes commands through `window.__TAURI__.core.invoke`,
-exposed by `withGlobalTauri`.
+navigation only within the bundled origin and denies new windows. The page
+policy in `tauri.conf.json` allows only files of the application: no code made
+from text, no style in the markup and no address outside. The browser checks
+open the screens with the same policy.
+
+The commands in `permissions/local.toml`, the registered ones and the ones the
+screens call are the same list. Two of them speak for the shell itself:
 
 | Command | Contract |
 | --- | --- |
-| `demo_accounts` | Pass `{ action: null }` to read the list or a serialized `cashpilot_account_ui::Response` as `action` to preview, cancel or confirm. Each success returns a `cashpilot_account_ui::ReviewResult` with `screen` and `report`. |
-| `demo_dashboard` | Returns the last successful synthetic `cashpilot_dashboard::Dashboard`. Runs the demo on a cold read. |
-| `refresh_dashboard` | Replays the bundled fixtures in a fresh temporary database and returns the same dashboard type. |
-| `desktop_locale` | Returns the first supported system preference as a canonical picker code, falling back to `en`. The tray uses the same rule at startup. |
 | `desktop_info` | Returns `name`, `version` and `setupAvailable`. An unstamped build returns an empty version. The optional compile-time tag is `CASHPILOT_BUILD_TAG`. |
 | `take_setup_resume` | Returns and clears the pending `--resume-setup` boolean. Listen for `setup:resume` before the first read and read again on each event. |
-| `set_tray_locale` | Accepts a supported picker code in `locale` and changes Show and Quit for this session. |
 
-The first account request creates a disposable SQLite demo for this app.
-Tauri's blocking pool holds one lock through initialization, dispatch and
-the read of committed Repocket USD totals and income CSV. A preview leaves
-the committed report unchanged.
-The account session survives page reloads and dashboard refreshes until
-the app exits. A failed initialization (`demo-accounts-init-failed`) can
-be retried on the next call. A failed dispatch (`demo-accounts-dispatch-failed`)
-leaves the demo in place. A report read can fail (`demo-accounts-report-failed`)
-after a confirmation commits. Reload with a null action to check the result
-without replaying the confirmation. A worker or lock failure returns
-`demo-accounts-worker-failed`. The shell never logs account requests,
-screens or underlying errors.
+A resume request opens the Runtime page. The setup of Docker is not available
+yet, so `setupAvailable` remains false.
+The setup journal is part of `config.json` in the data folder.
 
-Cold reads and refreshes share one in-flight replay through
-`cashpilot_desktop_core::Core` on Tauri's blocking pool. During a
-refresh, `demo_dashboard` still serves the previous snapshot. Success
-atomically replaces the process cache, even if the requesting page reloads.
-The fixtures are fixed, so a fresh replay can return identical values.
-No live credentials or account data are used.
+## Start and background helper
 
-A failed replay rejects its callers with the demo's static error message
-or `demo-dashboard-worker-failed` if the worker fails. The previous snapshot
-remains available. Retry with `refresh_dashboard` or, if the cache is empty,
-either dashboard command.
+Each start of the window or of `--daemon` first looks at the data folder. Data
+of an earlier version is copied to `backups/`, then updated. A background helper
+of that version for this folder is stopped, and background earning is set up for
+this version. When that is not possible, the window does not open its screens and
+says why. An installed helper of this version is never stopped.
+[NOT-READY.md](NOT-READY.md#what-a-start-does-with-an-installed-background-helper)
+has the rule for each kind of helper, and `--check` says what a start would do
+without a change to the data.
 
-A resume request opens the local service picker. The separate operating
-system setup checklist is unavailable, so `setupAvailable` remains false.
-There is no persistent setup journal or RunOnce integration.
+When background earning starts another copy of this version, that stays as it is.
+The screens open with a note that names both copies. The helper of this version
+starts and holds its place, but it does no work yet.
 
 ## Package compatibility
 
@@ -118,12 +109,14 @@ is `CashPilot Desktop` with the platform extension. A plain Cargo build
 retains the package name `cashpilot-desktop`. The macOS bundle directory
 is `cashpilot-desktop.app` with identifier `com.wails.cashpilot-desktop`
 and a macOS 12 minimum. The separate legacy macOS data directory identifier
-is `com.cashpilot.desktop`. The keyring service remains reserved as
-`CashPilot Desktop`. This shell does not open either store.
+is `com.cashpilot.desktop`. The shell keeps its data there and its keys in
+the keyring service `CashPilot Desktop`, as the older app did.
 
 The Linux D-Bus ID uses `com.cashpilot.desktop.window`. The plugin derives
-its Windows and macOS locks from the bundle identity. Cross-locking with
-an installed Wails process has not been established.
+its Windows and macOS locks from the bundle identity. An open window of an
+earlier version does not take part in that lock. The start looks for it by its
+process: while it uses the same data folder, this version does not open its
+screens and asks the user to close the other window.
 
 The release filenames to retain when packaging is validated are
 `CashPilot-Desktop-darwin-amd64.zip`, `CashPilot-Desktop-darwin-arm64.zip`,

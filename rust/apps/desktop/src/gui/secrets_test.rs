@@ -316,17 +316,11 @@ fn call(command: &str, desk: &Desk, seen: &mut Seen) {
     let (app, setup) = (&desk.app, &desk.setup);
     let at = command;
     match command {
-        "demo_accounts" => seen.add(at, block_on(Accounts::default().dispatch(None))),
-        "demo_dashboard" => seen.add(at, block_on(demo_dashboard())),
-        "refresh_dashboard" => seen.add(at, block_on(refresh_dashboard())),
-        "desktop_locale" => seen.add(at, desktop_locale()),
         "desktop_info" => seen.add(at, desktop_info()),
         // Yes or no.
         "take_setup_resume" => {}
-        "set_tray_locale" => seen.add(at, tray::labels(&marked("typed")).is_some()),
-        // `a_broken_or_old_file` fills these two with the errors of a failed start.
+        // `a_broken_or_old_file` fills this one with the error of a failed start.
         "takeover_status" => seen.add(at, TakeoverUiStatus::default()),
-        "startup_status" => seen.add(at, StartupUiStatus::default()),
         "get_app_state" => {
             seen.add(at, block_on(app.get_app_state()));
             seen.add(at, release::release_notice_at(&desk.dir, "0.0.1"));
@@ -364,7 +358,6 @@ fn call(command: &str, desk: &Desk, seen: &mut Seen) {
             }
         }
         "complete_onboarding" => seen.add(at, app.complete_onboarding()),
-        "get_notifications" => seen.add(at, block_on(app.notifications())),
         "remove_background_helper" => {
             seen.add(at, helper::remove_background_helper(&FailingHelper))
         }
@@ -373,10 +366,7 @@ fn call(command: &str, desk: &Desk, seen: &mut Seen) {
             helper::background_helper_status(&FailingHelper, &desk.dir, "4.0.0", &|_| None),
         ),
         "dismiss_release_notice" => seen.add(at, release::dismiss_release_notice(&desk.dir, "v9")),
-        "check_runtime" => seen.add(at, setup.check_runtime_binding()),
         "host_check" => seen.add(at, setup.host_check()),
-        "get_runtime_guides" => seen.add(at, setup.get_runtime_guides()),
-        "managed_runtime_plan" => seen.add(at, setup.managed_runtime_plan()),
         "run_setup_step" => {
             seen.add(at, setup.run_setup_step("no-such-step", false));
             seen.add(at, setup.run_setup_step("install-wsl", false));
@@ -526,7 +516,7 @@ fn every_command_without_a_secret(master: &str) {
         .lines()
         .find_map(|line| line.strip_prefix("commands.allow = "));
     let commands: Vec<String> = serde_json::from_str(allow.unwrap()).unwrap();
-    assert!(commands.len() > 30);
+    assert!(commands.len() > 20);
     let mut seen = Seen::default();
     for command in &commands {
         call(command, &desk, &mut seen);
@@ -534,12 +524,7 @@ fn every_command_without_a_secret(master: &str) {
     // The same reads while the keychain does not answer.
     let locked = KeychainError::LockedOrDenied("locked".to_owned());
     keychain.set_get_error(Some(locked));
-    for command in [
-        "get_app_state",
-        "get_settings_state",
-        "save_settings",
-        "get_notifications",
-    ] {
+    for command in ["get_app_state", "get_settings_state", "save_settings"] {
         call(command, &desk, &mut seen);
     }
     keychain.set_get_error(None);
@@ -584,13 +569,6 @@ fn a_broken_or_old_file(master: &str) {
         let app = DesktopApp::new(engines(keychain), events.clone());
         if let Err(error) = app.startup(StartupOptions::new(dir.path())) {
             failed += 1;
-            seen.add(
-                "startup_status",
-                StartupUiStatus {
-                    state: "failed".to_owned(),
-                    error: error.clone(),
-                },
-            );
             seen.add("takeover_status", startup_failure_takeover_status(error));
         }
         seen.add("get_settings_state", app.get_settings_state());

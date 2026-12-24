@@ -1,7 +1,7 @@
 # Desktop package checks
 
-These checks run against uninstalled GUI builds of the offline desktop
-client. Each platform stages the existing distribution names in temporary
+These checks run against uninstalled GUI builds of the desktop
+application. Each platform stages the existing distribution names in temporary
 storage. No native executable, archive or installer is published.
 
 | Platform | Coverage |
@@ -11,14 +11,18 @@ storage. No native executable, archive or installer is published.
 | [macOS](macos/README.md) | Check one native architecture, the macOS 12 minimum, bundle identity, localized names and ZIP contents. |
 
 The [desktop workflow](../../../.github/workflows/rust-desktop.yml) builds
-one shared WASM client and the application for Linux, Windows and macOS, on
-x64 and Arm64 for Linux and Windows. Only the front-end files are retained
+the screens once and the application for Linux, Windows and macOS, on
+x64 and Arm64 for Linux and Windows. Only the built screens are retained
 as an intermediate job artifact, for one day. The Linux files are checked
 and opened on Ubuntu 22.04, where the release files are built. The window
 check runs on `ubuntu-latest`. It launches the original GUI from the same
-build in a temporary display. It checks the dashboard, passes a resume
-request to the running instance, then opens a fresh instance directly on the
-service picker. The outer timeout bounds the whole session.
+build in a temporary display. It checks the Dashboard and its style, copies
+the Fleet API key and changes the language. It passes a resume request to the
+running instance, then opens fresh instances with and without that request,
+which must have the new language. At the end it opens a window on the settings of
+an earlier version, with background earning set up for another copy of this
+version. The start must keep a copy of those settings, and the page must open
+with the note about the other copy. The outer timeout bounds the whole session.
 
 The [workspace workflow](../../../.github/workflows/rust.yml) checks the
 native macOS bundle on the standard hosted runner. An architecture missing
@@ -39,7 +43,7 @@ as artifacts of the run. Their version is `0.0.<run number>`.
 | --- | --- |
 | `cashpilot-env` | [start_program.sh](linux/start_program.sh): static for amd64 and arm64, and it starts in an empty root folder. |
 | Each system and processor | Release build and Desktop tests, then the package checks above with `--out`, which keeps the checked archive. |
-| Open | [open.sh](open.sh) and [open.ps1](windows/open.ps1): the packed application lives for 20 seconds with its own window. |
+| Open | [open.sh](open.sh) and [open.ps1](windows/open.ps1): the packed application lives for 20 seconds with its own window. Then the page in it is read: a heading, a text that needs an answer of Rust, and the colour of the style sheet ([macOS](macos/page.sh), [Linux](linux/page.sh), [Windows](windows/page.ps1)). |
 | Windows setup | [nsis.ps1](windows/nsis.ps1) installs one fixed NSIS version, then the setup is built and checked. Each setup accepts only its own processor. |
 | Debian 12 and 13 | [debian.sh](linux/debian.sh): each Linux file opens with only the packages a user is told to install. |
 | All files | Exactly the eight Desktop files, one `SHA256SUMS`, and a dry run of the package manifests. |

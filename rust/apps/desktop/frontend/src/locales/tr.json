@@ -2074,6 +2074,7 @@
   "main.dashboard.title": "Pano",
   "main.dashboard.refresh": "Yenile",
   "main.dashboard.refreshed": "Gösterge paneli yenilendi.",
+  "main.dashboard.refreshedStored": "Sayfa kayıtlı değerlerle yeniden gösterildi. Yeni bakiye okunmadı.",
   "main.dashboard.earningsLabel": "Kazanç",
   "main.dashboard.balance": "Bakiye",
   "main.dashboard.today": "Bugün",

@@ -9,90 +9,124 @@ export XDG_CACHE_HOME="$scratch/cache" LANG=C.UTF-8
 export GDK_BACKEND=x11 GTK_THEME=Adwaita:dark LIBGL_ALWAYS_SOFTWARE=1
 export WEBKIT_DISABLE_DMABUF_RENDERER=1
 app=
+step='started'
 stop_window() {
     if [[ -n "$app" ]]; then
-        kill "$app" 2>/dev/null || true
-        wait "$app" || true
+        # The whole process group: the application starts helpers of its own.
+        kill -TERM -- "-$app" 2>/dev/null || true
+        local second
+        for ((second=0; second<10; second++)); do
+            kill -0 -- "-$app" 2>/dev/null || break
+            sleep 1
+        done
+        kill -KILL -- "-$app" 2>/dev/null || true
+        wait "$app" 2>/dev/null || true
         app=
     fi
 }
 cleanup() {
+    local status=$?
+    # Also for a time limit from outside and for a command that fails without a word.
+    ((status == 0)) || echo "The window check ended with $status while it $step" >&2
     stop_window
     rm -rf -- "$scratch"
 }
 trap cleanup EXIT
 trap 'exit 1' HUP TERM INT
 
-# Fail if the GUI exits or never renders the expected localized heading.
+# Fail if the GUI exits or never renders the expected text.
 expect_text() {
-    local attempt image
+    local attempt
+    step="looked for the text: $1"
     for ((attempt=1; attempt<=10; attempt++)); do
         kill -0 "$app"
         ffmpeg -nostdin -loglevel error -y -f x11grab -video_size 1200x800 -i "$DISPLAY" -frames:v 1 "$scratch/view.png"
-        image="$scratch/view.png"
-        if [[ "${2:-3}" == 6 ]]; then
-            # At native size the small zero in the chart can read as an at sign.
-            # Enlarge the pixels before OCR, retaining the exact numeric assertion.
-            ffmpeg -nostdin -loglevel error -y -i "$image" -vf scale=iw*2:ih*2:flags=lanczos -frames:v 1 "$scratch/detail.png"
-            image="$scratch/detail.png"
-        fi
-        if tesseract "$image" stdout --psm "${2:-3}" 2>/dev/null | grep -iE "$1"; then
+        if tesseract "$scratch/view.png" stdout 2>/dev/null | grep -iE "$1"; then
             return
         fi
         sleep 1
     done
     echo "The Desktop window did not render $1" >&2
-    tesseract "$image" stdout --psm "${2:-3}" 2>/dev/null | grep -iE 'settings|account|committed|USD|setup|review|earned|Jan' >&2 || true
+    tesseract "$scratch/view.png" stdout 2>/dev/null | head -40 >&2 || true
     return 1
 }
 launch_window() {
+    step="waited for the window: ${*:-no arguments}"
+    set -m # Gives the application a process group of its own.
     "$binary" "$@" &
     app=$!
+    set +m
     local window
     window="$(timeout 20s xdotool search --sync --onlyvisible --all --pid "$app" --name CashPilot | head -1)"
     xdotool windowfocus "$window"
     xdotool mousemove 1199 799
 }
 
+# Focus moves with the keyboard: $1 times Tab, then the other keys.
+tab_to() {
+    xdotool key --repeat "$1" --delay 90 Tab
+    xdotool key --delay 200 "${@:2}"
+}
+
+# The page, an answer of Rust and the style.
 launch_window
-expect_text 'packetstream|grass'
-# Settings is the sixth tab. Page navigation moves focus into cp-screen,
-# where the first control opens the local owner review.
-# A rendered report requires a successful round trip to the native store.
-xdotool key --repeat 6 --delay 90 Tab
-xdotool key Return
-expect_text 'synthetic account review'
-xdotool key Tab
-xdotool key Return
-expect_text 'committed history'
-# shellcheck source=rust/packaging/desktop/review.sh
-source "$(dirname "${BASH_SOURCE[0]}")/review.sh"
+expect_text 'cannot check yet whether Docker is ready'
+expect_text 'needs attention'
+bash "$(dirname "${BASH_SOURCE[0]}")/linux/page.sh" "$scratch/view.png"
+
+# Settings is the sixth stop. The 17th copies the Fleet API key: Rust puts it in the
+# clipboard, and the page never has it. The key is made for this scratch folder, and only
+# the clipboard of the private display is read. Nothing here prints it.
+tab_to 6 Return
+expect_text 'use copy to get it'
+tab_to 17 Return
+expect_text 'key is in the clipboard'
+key="$XDG_DATA_HOME/cashpilot-desktop/.fleet_api_key"
+if [[ ! -s "$key" ]] || ! cmp -s <(timeout 5s xclip -selection clipboard -out) <(tr -d '\n' < "$key"); then
+    echo "The clipboard does not have the Fleet API key" >&2
+    exit 1
+fi
+
+# Six stops back is the language: D is Deutsch. The page changes at once.
+xdotool key --repeat 6 --delay 90 shift+Tab
+xdotool key d
+expect_text 'einstellungen'
+
+# A second start only asks the open window for the setup.
 timeout 12s "$binary" --resume-setup
-expect_text 'pick services|add services'
+expect_text 'kann docker noch nicht einrichten'
 stop_window
+
+# Rust stored the language, so the next start has it, here with a setup to go on with.
 launch_window --resume-setup
-expect_text 'pick services|add services'
+expect_text 'kann docker noch nicht einrichten'
+stop_window
+# Without that request it opens on the Dashboard.
+launch_window
+expect_text 'wie dieser computer laufen soll'
 stop_window
 
-# Open the native dashboard with a fresh focus order. The seven navigation
-# buttons and Refresh precede the single tab stop for the selected day.
+# The settings of an earlier version: the start copies and updates them before the page
+# opens. Background earning starts another copy of this version, and the page has the
+# note about it. No service manager gets the unit: it is only a file in this scratch home.
+export HOME="$scratch/earlier"
+unset XDG_CONFIG_HOME XDG_DATA_HOME
+data="$HOME/.local/share/cashpilot-desktop"
+unit="$HOME/.config/systemd/user/cashpilot-helper.service"
+other="$scratch/other/cashpilot-desktop"
+mkdir -p "$data" "${unit%/*}" "${other%/*}"
+cp "$binary" "$other"
+printf '{"firstRunComplete":true,"mode":"lead","timezone":"Europe/Madrid"}\n' > "$data/config.json"
+printf '[Service]\nExecStart="%s" --daemon --data-dir "%s"\n' "$other" "$data" > "$unit"
+cp "$unit" "$scratch/unit"
+# Each program of this version notes its place in the folder, also for a look.
+timeout 30s "$other" --check > "$scratch/check" || true
+grep -qF 'copy the data folder into backups/' "$scratch/check" || { cat "$scratch/check" >&2; exit 1; }
 launch_window
-expect_text 'packetstream|grass'
-xdotool key --repeat 9 --delay 90 Tab
-xdotool key ctrl+End
-expect_text 'earned per day'
-# Only January 1 has a zero immediately before the selected January 2 gain.
-# It is not one of the printed axis ticks.
-xdotool key Left
-expect_text 'Jan[[:space:]]*[0O][1Il][[:space:]]+.*USD' 6
-xdotool key Right
-expect_text 'Jan[[:space:]]*[0O]2[[:space:]]+6[.,]25[[:space:]]*USD' 6
-
-# The monospace zero has a center dot that OCR repeatedly reads as @.
-# Check the exact text WebKit exposes to a user copying the visible chart.
-# Only use the private Xvfb clipboard created by this hosted test.
-[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
-xdotool key Left
-expect_text 'Jan[[:space:]]*[0O][1Il][[:space:]]+.*USD' 6
-xdotool key --delay 120 ctrl+a ctrl+c
-timeout 5s xclip -selection clipboard -out | tr -s '[:space:]' ' ' | grep -Fo 'Jan 01 0.00 USD'
+expect_text 'start another copy of CashPilot'
+expect_text 'cannot check yet whether Docker is ready'
+if ! compgen -G "$data/backups/handover-*/config.json" > /dev/null || [[ ! -s "$data/data/.client_id" ]]; then
+    echo "The start did not copy and update the earlier settings" >&2
+    exit 1
+fi
+cmp "$unit" "$scratch/unit"

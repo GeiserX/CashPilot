@@ -8,12 +8,8 @@ publish.workspace = true
 [features]
 default = []
 gui = [
-    "dep:cashpilot-account-demo",
-    "dep:cashpilot-account-ui",
     "dep:cashpilot-contracts",
-    "dep:cashpilot-dashboard",
     "dep:cashpilot-desktop-app",
-    "dep:cashpilot-desktop-core",
     "dep:cashpilot-desktop-winsetup",
     "dep:cashpilot-i18n",
     "dep:gtk",
@@ -32,10 +28,7 @@ headless = ["dep:cashpilot-desktop-core", "dep:tokio"]
 custom-protocol = ["tauri?/custom-protocol"]
 
 [dependencies]
-cashpilot-account-demo = { path = "../../crates/account-demo", default-features = false, optional = true }
-cashpilot-account-ui = { path = "../../crates/account-ui", default-features = false, optional = true }
 cashpilot-contracts = { path = "../../crates/contracts", optional = true }
-cashpilot-dashboard = { path = "../../crates/dashboard", optional = true }
 cashpilot-desktop-app = { path = "../../crates/desktop-app", optional = true }
 cashpilot-desktop-core = { path = "../../crates/desktop-core", optional = true }
 cashpilot-desktop-runtime = { path = "../../crates/desktop-runtime" }
