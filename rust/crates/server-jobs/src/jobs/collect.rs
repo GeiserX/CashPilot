@@ -979,7 +979,11 @@ async fn run_collect_inner(
     let slugs: Vec<String> = deployments
         .iter()
         .map(|dep| dep.slug.clone())
-        .filter(|slug| COLLECTOR_SLUGS.contains(&slug.as_str()) && has_credentials(slug, &config))
+        .filter(|slug| {
+            COLLECTOR_SLUGS.contains(&slug.as_str())
+                && !jobs.catalog.is_discontinued(slug)
+                && has_credentials(slug, &config)
+        })
         .collect();
     let configured = slugs.len();
     jobs.fleet.set_last_collection_configured(configured);

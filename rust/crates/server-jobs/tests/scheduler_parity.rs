@@ -1305,6 +1305,34 @@ async fn three_x_schema_sqlite_database_retention_and_alerts_dedupe() {
     });
 }
 
+fn catalog_with_active(
+    base: &cashpilot_catalog::Catalog,
+    slug: &str,
+) -> std::sync::Arc<cashpilot_catalog::Catalog> {
+    let entries: Vec<(std::path::PathBuf, Vec<u8>)> = base
+        .services()
+        .iter()
+        .map(|svc| {
+            let bytes = if svc.slug() == slug {
+                String::from_utf8_lossy(svc.source())
+                    .replacen("status: dead", "status: active", 1)
+                    .into_bytes()
+            } else {
+                svc.source().to_vec()
+            };
+            (svc.path().to_path_buf(), bytes)
+        })
+        .collect();
+    let refs: Vec<(std::path::PathBuf, &[u8])> = entries
+        .iter()
+        .map(|(p, b)| (p.clone(), b.as_slice()))
+        .collect();
+    std::sync::Arc::new(
+        cashpilot_catalog::Catalog::load_entries(refs, cashpilot_bundled_assets::ratings_yml())
+            .expect("override catalog must load"),
+    )
+}
+
 #[tokio::test]
 async fn collect_repocket_payout_account_guard_rejects_mid_collection_change_and_missing() {
     // Case 1: payout account changed mid-collection -> guard skips post-processing (no alert, no write).
@@ -1343,7 +1371,8 @@ async fn collect_repocket_payout_account_guard_rejects_mid_collection_change_and
             );
         let base = spawn_mock(router).await;
         let overrides = EndpointOverrides::new().with_base("repocket", &base);
-        let srv = ServerJobs::new(store.clone(), settings, HttpClient::default(), overrides);
+        let mut srv = ServerJobs::new(store.clone(), settings, HttpClient::default(), overrides);
+        srv.catalog = catalog_with_active(&srv.catalog, "repocket");
         assert_eq!(
             srv.payout_account_key("repocket").as_deref(),
             Some("repocket_email")
@@ -1405,7 +1434,8 @@ async fn collect_repocket_payout_account_guard_rejects_mid_collection_change_and
             );
         let base = spawn_mock(router).await;
         let overrides = EndpointOverrides::new().with_base("repocket", &base);
-        let srv = ServerJobs::new(store.clone(), settings, HttpClient::default(), overrides);
+        let mut srv = ServerJobs::new(store.clone(), settings, HttpClient::default(), overrides);
+        srv.catalog = catalog_with_active(&srv.catalog, "repocket");
 
         let out = jobs::dispatch(&srv, Job::Collect).await;
         assert_eq!(
@@ -1612,7 +1642,8 @@ async fn collect_aborts_run_on_post_collection_payout_account_error_like_3x() {
         );
     let base = spawn_mock(router).await;
     let overrides = EndpointOverrides::new().with_base("repocket", &base);
-    let srv = ServerJobs::new(store.clone(), settings, HttpClient::default(), overrides);
+    let mut srv = ServerJobs::new(store.clone(), settings, HttpClient::default(), overrides);
+    srv.catalog = catalog_with_active(&srv.catalog, "repocket");
 
     let out = jobs::dispatch(&srv, Job::Collect).await;
     assert_eq!(

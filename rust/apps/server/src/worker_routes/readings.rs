@@ -427,7 +427,8 @@ async fn collect_credentials(
     let svc = service(&slug, lang)?;
     let name = text(&svc["name"]).unwrap_or(&slug);
     let answer = |outcome: &str, message: String| json!({"outcome":outcome,"message":message,"ok":outcome=="ok"});
-    let Some(args) = collectors::collector_args(&slug) else {
+    let is_dead = crate::live_routes::load_catalog().is_discontinued(&slug);
+    let Some(args) = collectors::collector_args(&slug).filter(|_| !is_dead) else {
         return Ok(Json(answer(
             "unsupported",
             format!(
@@ -775,6 +776,87 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(reply["outcome"], "rate_limited");
+    }
+
+    #[tokio::test]
+    async fn discontinued_service_test_credentials_returns_unsupported_without_hitting_provider_or_cooldown()
+     {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+        let store = Arc::new(store);
+        let fixture = format!("{}-{}", "test", "r".repeat(34));
+        store
+            .set_config("repocket_email", "owner@example.org")
+            .unwrap();
+        store.set_config("repocket_password", &fixture).unwrap();
+        let auth = Arc::new(
+            AuthState::new(
+                store.clone(),
+                Secret::new(format!("{fixture}1")),
+                BearerKeys::default(),
+                0.,
+                SecureCookiePolicy::Never,
+                false,
+            )
+            .unwrap(),
+        );
+        let api = Arc::new(WorkerApi {
+            auth,
+            reveals: Mutex::default(),
+            attempts: Mutex::default(),
+            baselines: Mutex::default(),
+            proxies: Default::default(),
+            chains: Default::default(),
+            uploads: Arc::new(crate::restore_uploads::RestoreUploads::new(None, None)),
+        });
+
+        let hits = Arc::new(AtomicUsize::new(0));
+        let h1 = hits.clone();
+        let h2 = hits.clone();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let provider = Router::new()
+            .route(
+                "/v1/accounts:signInWithPassword",
+                post(move || {
+                    let h = h1.clone();
+                    async move {
+                        h.fetch_add(1, Ordering::SeqCst);
+                        Json(json!({"idToken": "tok-1", "refreshToken": "ref-1"}))
+                    }
+                }),
+            )
+            .route(
+                "/api/reports/current",
+                get(move || {
+                    let h = h2.clone();
+                    async move {
+                        h.fetch_add(1, Ordering::SeqCst);
+                        Json(json!({"centsCredited": 500}))
+                    }
+                }),
+            );
+        tokio::spawn(async move { axum::serve(listener, provider).await.unwrap() });
+        let endpoints = collectors::EndpointOverrides::new()
+            .with_base("repocket_firebase", &base)
+            .with_base("repocket", &base);
+
+        let Json(first) = collect_credentials(api.clone(), "repocket".into(), "en", &endpoints)
+            .await
+            .unwrap();
+        assert_eq!(first["outcome"], "unsupported", "{first}");
+        assert_eq!(first["ok"], false);
+        assert_eq!(hits.load(Ordering::SeqCst), 0);
+
+        // Cooldown must NOT have been claimed: a second call still returns "unsupported", not "rate_limited".
+        let Json(second) = collect_credentials(api, "repocket".into(), "en", &endpoints)
+            .await
+            .unwrap();
+        assert_eq!(second["outcome"], "unsupported", "{second}");
+        assert_eq!(second["ok"], false);
+        assert_eq!(hits.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test]

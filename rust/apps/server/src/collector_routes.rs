@@ -519,6 +519,9 @@ async fn get_collector_alerts(
             if !matches!(kind, "collector" | "notice" | "flatline") {
                 continue;
             }
+            if cat.is_discontinued(&entry.platform) {
+                continue;
+            }
             if kind == "collector" && disabled_slugs.contains(entry.platform.as_str()) {
                 continue;
             }
@@ -598,6 +601,13 @@ async fn get_collector_alerts(
         }
         if entry.kind == "payout" {
             // Pending payout prompts are always rebuilt from the `payouts` table.
+            continue;
+        }
+        if matches!(
+            entry.kind.as_str(),
+            "" | "collector" | "account_disabled" | "notice" | "flatline"
+        ) && cat.is_discontinued(&entry.platform)
+        {
             continue;
         }
         let mut row = json!({

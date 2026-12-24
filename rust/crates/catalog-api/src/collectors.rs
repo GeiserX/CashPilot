@@ -39,7 +39,10 @@ pub(crate) fn args(slug: &str) -> Option<&'static [&'static str]> {
         .map(|(_, args)| *args)
 }
 
-pub(crate) fn needs_setup(slug: &str, fixture: &Value) -> bool {
+pub(crate) fn needs_setup(slug: &str, catalog: &Catalog, fixture: &Value) -> bool {
+    if catalog.is_discontinued(slug) {
+        return false;
+    }
     args(slug).is_some_and(|args| {
         args.iter().any(|arg| {
             if arg.starts_with('?') {

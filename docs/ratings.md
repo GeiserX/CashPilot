@@ -122,7 +122,6 @@ What evidence a con or pro can use:
 | <a href="#idlepay">IdlePay</a> | D | 7 of 20 | 3 | <span class="ratings-con" title="IdlePay pays only in USDT. The typical TRC-20 fee takes 30% of the $10 minimum withdrawal.">IdlePay pays only in USDT. The typical TRC-20 fee takes 30% of the $10 minimum withdrawal.</span> | 2026-12-03 |
 | <a href="#nodle">Nodle</a> | D | 7 of 20 | 3 | <span class="ratings-con" title="One reviewer reports very little earned over three to four years; others report daily earnings falling sharply.">One reviewer reports very little earned over three to four years; others report daily earnings falling sharply.</span> | 2026-12-03 |
 | <a href="#proxylite">ProxyLite</a> | D | 7 of 20 | 4 | <span class="ratings-con" title="ProxyLite’s app agreement lets it keep dashboard funds if it ends the agreement over a violation of the agreement or Russian law.">ProxyLite’s app agreement lets it keep dashboard funds if it ends the agreement over a violation of the agreement or Russian law.</span> | 2026-12-03 |
-| <a href="#repocket">Repocket</a> | D | 7 of 20 | 1 | <span class="ratings-con" title="Several Trustpilot reviewers report cancelled payouts and balances reset to zero; one says support cited irregular bandwidth earnings. The page rates Repocket 2.7 and notes it has not replied to negative reviews.">Several Trustpilot reviewers report cancelled payouts and balances reset to zero; one says support cited irregular bandwidth earnings. The page rates Repocket 2.7 and notes it has not replied to negative reviews.</span> | 2026-12-03 |
 | <a href="#titan">Titan Network</a> | D | 7 of 20 | 3 | <span class="ratings-con" title="Titan&#x27;s Galileo testnet paid node rewards in TNT4. An online node earned nothing without an assigned task.">Titan's Galileo testnet paid node rewards in TNT4. An online node earned nothing without an assigned task.</span> | 2026-12-03 |
 | <a href="#antgain">AntGain</a> | F | 6 of 20 | 4 | <span class="ratings-con" title="AntGain names no company, address or jurisdiction in its terms, privacy policy, About or Contact pages. The only contacts are a support form and an email address.">AntGain names no company, address or jurisdiction in its terms, privacy policy, About or Contact pages. The only contacts are a support form and an email address.</span> | 2026-12-09 |
 | <a href="#unmineable">unMineable (CPU mining, paid in your coin)</a> | F | 6 of 20 | 4 | <span class="ratings-con" title="Unclaimed rewards can be forfeited after six months without a mining or referral reward.">Unclaimed rewards can be forfeited after six months without a mining or referral reward.</span> | 2026-12-03 |
@@ -1847,43 +1846,6 @@ What evidence a con or pro can use:
 - ProxyLite publishes a Docker image, proxylite/proxyservice, and accepts datacentre connections at a lower rate. [Source](https://hub.docker.com/r/proxylite/proxyservice), checked 2026-11-04.
 - ProxyLite names registered sole proprietor Ilya Petrov as its operator. The terms date to 2022. [Source](https://app.proxylite.ru/legal/proxylite_android_user_agreement.pdf), checked 2026-12-03.
 - ProxyLite’s website dates the service to 2021. Checked 2026-12-03.
-
-<a id="repocket"></a>
-
-### Repocket
-
-**Grade D**, 7 of 20 points, 1 of 10 criteria unchecked, reviewed 2026-12-03. Setup guide: [Repocket](guides/repocket.md).
-
-| Criterion | Verdict | Note |
-|---|---|---|
-| Payout record | Poor | Our Polygon payout arrived in about 12 days. Other users report withdrawals rejected without repayment. |
-| Payout terms | Poor | Earnings can be forfeited on suspicion, PayPal removed |
-| Account safety | Poor | Reviewers report cancelled payouts and balances reset to zero |
-| Fit with how CashPilotClub runs it | Good | Own Docker image, terms allow containers you own |
-| Traffic transparency | Fair | Partners use your capacity, who they are is not said |
-| Privacy | Fair | The privacy policy lists device, session, routing and diagnostic data. |
-| Identity checks | Fair | Verification can be required at any time, payouts depend on it |
-| Support | Fair | Some users report long waits or no answer. Repocket has replied publicly to at least one payout complaint. |
-| Earnings realism | Unknown | We checked the terms and user reports. Demand varies by location, and we could not verify typical earnings on a home connection. |
-| Longevity | Fair | Current terms name Repocket Pte. Ltd., older ones no company |
-
-**Cons**
-
-- Several Trustpilot reviewers report cancelled payouts and balances reset to zero; one says support cited irregular bandwidth earnings. The page rates Repocket 2.7 and notes it has not replied to negative reviews. [Source](https://www.trustpilot.com/review/repocket.com), checked 2026-11-04.
-- Reviewers report rejected withdrawals and having to chase payment. [Source](https://www.trustpilot.com/review/repocket.com), checked 2026-11-04.
-- Repocket's payment policy lets it reverse, cancel or permanently forfeit earnings whenever it suspects they are invalid, and forfeit the unpaid earnings of a dormant account. [Source](https://repocket.com/payment-and-rewards-policy), checked 2026-11-04.
-- The same policy lets Repocket add, remove or replace payout methods at any time without notice; PayPal was removed. [Source](https://repocket.com/payment-and-rewards-policy), checked 2026-11-04.
-- The terms say Repocket may require identity or account verification at any time, and payout eligibility depends on it. [Source](https://repocket.com/terms-and-conditions), checked 2026-11-04.
-- The terms say Repocket and its partners use the network capacity, but do not say who the partners are or how they are vetted. [Source](https://repocket.com/terms-and-conditions), checked 2026-11-04.
-- The current terms name Repocket Pte. Ltd. in Singapore; older terms named no company. [Source](https://repocket.com/terms-and-conditions), checked 2026-11-04.
-- The privacy policy lists device details, routing data and app usage, including a hashed hardware identifier on supported devices. [Source](https://repocket.com/privacy-policy), checked 2026-12-03.
-- Users report waiting weeks for a reply about a withdrawal or getting no reply to their messages. [Source](https://www.trustpilot.com/review/repocket.com), checked 2026-12-03.
-
-**Pros**
-
-- Repocket publishes its own Docker image, repocket/repocket, and its terms allow containers you own. [Source](https://repocket.com/terms-and-conditions), checked 2026-11-04.
-- The minimum is low: $4 before the first payout and $2 after it. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/repocket.yml), checked 2026-11-04.
-- Our USDT payout arrived on Polygon about 12 days after we requested it. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
 
 <a id="titan"></a>
 

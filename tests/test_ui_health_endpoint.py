@@ -176,6 +176,7 @@ class TestBellStalenessContract:
         referral provider shows only its referral signup, here as in every card.
         """
         with (
+            patch.object(main, "_is_dead_service", return_value=False),
             patch.dict(main._account_disabled, {"iproyal": "disabled"}, clear=True),
             patch.object(main, "_eligibility", AsyncMock(return_value=main.Eligibility(in_use=frozenset(in_use)))),
         ):

@@ -2063,6 +2063,14 @@
     "text": "{name} a désactivé ce compte : il ne rapporte donc rien et son solde ne peut pas se mettre à jour : {amount} est le dernier relevé. Redémarrer n'y changera rien : contactez {name} pour le faire réactiver. CashPilotClub laisse les conteneurs du service tels quels.",
     "source": "e9005a828973"
   },
+  "app.attn.discontinued_why": {
+    "text": "{name} a arrêté ce service : il ne rapporte plus rien et CashPilotClub a cessé de vérifier son solde. Votre historique de gains reste dans CashPilotClub. CashPilotClub laisse vos conteneurs en place jusqu'à ce que vous les supprimiez.",
+    "source": "70f25a548068"
+  },
+  "app.attn.discontinued_why_balance": {
+    "text": "{name} a arrêté ce service : il ne rapporte plus rien et CashPilotClub a cessé de vérifier son solde. Votre dernier solde enregistré ({amount}) et votre historique de gains restent dans CashPilotClub. CashPilotClub laisse vos conteneurs en place jusqu'à ce que vous les supprimiez.",
+    "source": "e850853b6d8e"
+  },
   "app.attn.drift": {
     "text": "le conteneur ne correspond pas au catalogue : {what}. {fix}",
     "source": "dc50bec40994"
@@ -2147,6 +2155,14 @@
     "text": "le téléphone ne peut pas savoir si cette app tourne. Donnez à l'app CashPilotClub l'accès aux notifications et l'accès aux données d'utilisation sur le téléphone pour qu'elle puisse vérifier.",
     "source": "bafca7329187"
   },
+  "app.attn.remove": {
+    "text": "Supprimer",
+    "source": "c3812fc4acb8"
+  },
+  "app.attn.remove_everywhere": {
+    "text": "Supprimer sur tous les serveurs",
+    "source": "fa82dfbb930f"
+  },
   "app.attn.renew": {
     "text": "Renouveler",
     "source": "90c1689b0b74"
@@ -2162,6 +2178,10 @@
   "app.attn.tag.degraded": {
     "text": "Dégradé",
     "source": "a8494c12f224"
+  },
+  "app.attn.tag.discontinued": {
+    "text": "Arrêté",
+    "source": "c095a14ff4c5"
   },
   "app.attn.tag.docker_lost": {
     "text": "Docker injoignable",
@@ -4739,6 +4759,14 @@
     "text": "{name} a désactivé ce compte : le solde affiché est donc le dernier lu et ne peut pas se mettre à jour. Les identifiants de connexion sont corrects ; seul {name} peut le réactiver.",
     "source": "199a26f2f58d"
   },
+  "app.row.discontinued": {
+    "text": "Arrêté",
+    "source": "c095a14ff4c5"
+  },
+  "app.row.discontinued_title": {
+    "text": "Ce service a été arrêté et ne rapporte plus rien. Supprimez-le quand vous le souhaitez ; l'historique des gains est conservé.",
+    "source": "9e54b53020d0"
+  },
   "app.row.down_title": {
     "text": "{down} instances sur {total} ne tournent pas",
     "source": "5103127d8109"
@@ -5399,6 +5427,10 @@
     "text": "Déploiement de {slug} oublié",
     "source": "0f6eabb85d8c"
   },
+  "app.svc.not_deployed": {
+    "text": "{slug} n'a aucun conteneur géré à supprimer",
+    "source": "d2a42eb3ff0e"
+  },
   "app.svc.not_running": {
     "text": "{slug} ne tourne nulle part",
     "source": "53aa90781cf4"
@@ -5411,6 +5443,10 @@
     "text": "Une restauration de {slug} sur {name} n'a pas abouti : son volume de données sur cette machine contient donc une restauration partielle. Supprimer efface maintenant ce volume sur {name}, avec le conteneur et les autres volumes du service. Cette action est irréversible. Les supprimer ?",
     "source": "26d8b71f26c7"
   },
+  "app.svc.remove_all_confirm": {
+    "text": "Supprimer {name} sur {n, plural, one {# machine} other {# machines}} ? Les conteneurs seront arrêtés et supprimés ; les volumes de données et l'historique des gains sont conservés.",
+    "source": "3ef9a33693c4"
+  },
   "app.svc.remove_confirm": {
     "text": "Supprimer {slug} ? Le conteneur sera arrêté et supprimé.",
     "source": "8ea53180df79"
@@ -5419,13 +5455,25 @@
     "text": "Supprimer aussi les données de {slug} sur {box} ? Une identité de nœud ou un portefeuille qu'elles contiennent sera perdu définitivement, sauf si vous avez son fichier de sauvegarde. Annuler conserve les données pour un déploiement ultérieur.",
     "source": "b39166f037bd"
   },
+  "app.svc.remove_failed": {
+    "text": "Impossible de supprimer {slug} sur {where}",
+    "source": "3895bc2ab256"
+  },
   "app.svc.remove_from_confirm": {
     "text": "Supprimer {slug} de {box} ? Le conteneur sera arrêté et supprimé.",
     "source": "e56e5a635f1d"
   },
+  "app.svc.remove_pending": {
+    "text": "La suppression de {slug} sur {where} est toujours en cours",
+    "source": "7e2e835bfb4f"
+  },
   "app.svc.removed": {
     "text": "{slug} supprimé",
     "source": "5b0173e1b62a"
+  },
+  "app.svc.removed_boxes": {
+    "text": "{name} supprimé sur {n, plural, one {# machine} other {# machines}}",
+    "source": "7c73124faa7d"
   },
   "app.svc.removed_from": {
     "text": "{slug} supprimé de {box}",

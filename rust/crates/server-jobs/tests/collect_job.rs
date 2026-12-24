@@ -139,6 +139,37 @@ fn make_jobs(
     jobs
 }
 
+/// Build a catalog clone with `slug` forced to `status: active` so tests that
+/// exercise non-discontinued behaviour using a retired service as a fixture keep
+/// exercising their exact code path.
+fn catalog_with_active(
+    base: &cashpilot_catalog::Catalog,
+    slug: &str,
+) -> Arc<cashpilot_catalog::Catalog> {
+    let entries: Vec<(std::path::PathBuf, Vec<u8>)> = base
+        .services()
+        .iter()
+        .map(|svc| {
+            let bytes = if svc.slug() == slug {
+                String::from_utf8_lossy(svc.source())
+                    .replacen("status: dead", "status: active", 1)
+                    .into_bytes()
+            } else {
+                svc.source().to_vec()
+            };
+            (svc.path().to_path_buf(), bytes)
+        })
+        .collect();
+    let refs: Vec<(std::path::PathBuf, &[u8])> = entries
+        .iter()
+        .map(|(p, b)| (p.clone(), b.as_slice()))
+        .collect();
+    Arc::new(
+        cashpilot_catalog::Catalog::load_entries(refs, cashpilot_bundled_assets::ratings_yml())
+            .expect("override catalog must load"),
+    )
+}
+
 #[test]
 fn collection_constants_match_reference() {
     assert_eq!(COLLECTION_CONCURRENCY, 8);
@@ -3580,12 +3611,13 @@ async fn balance_read_timestamp_saved_for_account_disabled_service() {
             ),
     )
     .await;
-    let jobs = make_jobs(
+    let mut jobs = make_jobs(
         store.clone(),
         HttpClient::default().with_retry_backoff(Duration::ZERO),
         EndpointOverrides::new().with_base("iproyal", &base),
         None,
     );
+    jobs.catalog = catalog_with_active(&jobs.catalog, "iproyal");
     run_collect(&jobs, None).await;
     assert!(
         store
@@ -3623,7 +3655,7 @@ async fn missing_payout_account_keeps_prior_live_collector_alert() {
             ),
     )
     .await;
-    let jobs = make_jobs(
+    let mut jobs = make_jobs(
         store.clone(),
         HttpClient::default().with_retry_backoff(Duration::ZERO),
         EndpointOverrides::new()
@@ -3631,6 +3663,7 @@ async fn missing_payout_account_keeps_prior_live_collector_alert() {
             .with_base("repocket", &base),
         None,
     );
+    jobs.catalog = catalog_with_active(&jobs.catalog, "repocket");
     jobs.fleet.set_collector_alerts_with_disabled(
         vec![cashpilot_server_jobs::LiveBellEntry::simple(
             "collector",
@@ -4574,7 +4607,7 @@ async fn unreadable_payout_account_isolates_to_its_own_service() {
             ),
     )
     .await;
-    let jobs = make_jobs(
+    let mut jobs = make_jobs(
         store.clone(),
         HttpClient::default().with_retry_backoff(Duration::ZERO),
         EndpointOverrides::new()
@@ -4583,6 +4616,7 @@ async fn unreadable_payout_account_isolates_to_its_own_service() {
             .with_base("traffmonetizer", &base),
         None,
     );
+    jobs.catalog = catalog_with_active(&jobs.catalog, "repocket");
 
     let outcome = run_collect(&jobs, None).await;
     assert_eq!(

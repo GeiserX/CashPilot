@@ -2063,6 +2063,14 @@
     "text": "{name} 停用了此账户，因此它没有任何收益，余额也无法更新：{amount} 是最后一次读数。重启没有用：请联系 {name} 恢复账户。CashPilotClub 会让该服务的容器保持原样。",
     "source": "e9005a828973"
   },
+  "app.attn.discontinued_why": {
+    "text": "{name} 已停止此服务，不再产生收益，CashPilotClub 也已停止检查其余额。你过去的收益记录仍保留在 CashPilotClub 中。在你手动移除前，CashPilotClub 不会改动你的容器。",
+    "source": "70f25a548068"
+  },
+  "app.attn.discontinued_why_balance": {
+    "text": "{name} 已停止此服务，不再产生收益，CashPilotClub 也已停止检查其余额。你最后记录的余额（{amount}）和收益记录仍保留在 CashPilotClub 中。在你手动移除前，CashPilotClub 不会改动你的容器。",
+    "source": "e850853b6d8e"
+  },
   "app.attn.drift": {
     "text": "容器与目录不一致：{what}。{fix}",
     "source": "dc50bec40994"
@@ -2147,6 +2155,14 @@
     "text": "手机无法判断此应用是否在运行。请在手机上为 CashPilotClub 应用授予通知访问权限和使用情况访问权限，以便它进行查看。",
     "source": "bafca7329187"
   },
+  "app.attn.remove": {
+    "text": "移除",
+    "source": "c3812fc4acb8"
+  },
+  "app.attn.remove_everywhere": {
+    "text": "在所有服务器上移除",
+    "source": "fa82dfbb930f"
+  },
   "app.attn.renew": {
     "text": "更新",
     "source": "90c1689b0b74"
@@ -2162,6 +2178,10 @@
   "app.attn.tag.degraded": {
     "text": "性能下降",
     "source": "a8494c12f224"
+  },
+  "app.attn.tag.discontinued": {
+    "text": "已停运",
+    "source": "c095a14ff4c5"
   },
   "app.attn.tag.docker_lost": {
     "text": "无法连接 Docker",
@@ -4739,6 +4759,14 @@
     "text": "{name} 停用了此账户，因此显示的余额是最后一次读取到的，无法更新。凭据没有问题；只有 {name} 能重新启用它。",
     "source": "199a26f2f58d"
   },
+  "app.row.discontinued": {
+    "text": "已停运",
+    "source": "c095a14ff4c5"
+  },
+  "app.row.discontinued_title": {
+    "text": "此服务已停止运营，不再产生收益。准备好后可将其移除；过往收益记录会保留。",
+    "source": "9e54b53020d0"
+  },
   "app.row.down_title": {
     "text": "{total} 个实例中有 {down} 个未运行",
     "source": "5103127d8109"
@@ -5399,6 +5427,10 @@
     "text": "已忘记 {slug} 部署",
     "source": "0f6eabb85d8c"
   },
+  "app.svc.not_deployed": {
+    "text": "{slug} 没有可移除的受管容器",
+    "source": "d2a42eb3ff0e"
+  },
   "app.svc.not_running": {
     "text": "{slug} 未在任何地方运行",
     "source": "53aa90781cf4"
@@ -5411,6 +5443,10 @@
     "text": "{name} 上 {slug} 的一次恢复没有完成，因此它在那里的数据卷包含部分恢复的内容。现在“移除”会删除 {name} 上的这个卷，以及容器和该服务的其他卷。此操作无法撤销。要删除它们吗？",
     "source": "26d8b71f26c7"
   },
+  "app.svc.remove_all_confirm": {
+    "text": "要在 {n, plural, other {# 台机器}}上移除 {name} 吗？容器将被停止并移除；数据卷和过往收益记录会保留。",
+    "source": "3ef9a33693c4"
+  },
   "app.svc.remove_confirm": {
     "text": "移除 {slug}？这会停止并删除容器。",
     "source": "8ea53180df79"
@@ -5419,13 +5455,25 @@
     "text": "同时删除 {box} 上 {slug} 的数据？除非你有其备份文件，否则其中的节点身份或钱包会永久丢失。选择“取消”会保留数据，供以后部署使用。",
     "source": "b39166f037bd"
   },
+  "app.svc.remove_failed": {
+    "text": "无法在 {where} 上移除 {slug}",
+    "source": "3895bc2ab256"
+  },
   "app.svc.remove_from_confirm": {
     "text": "从 {box} 移除 {slug}？这会停止并删除容器。",
     "source": "e56e5a635f1d"
   },
+  "app.svc.remove_pending": {
+    "text": "正在 {where} 上移除 {slug}，尚未完成",
+    "source": "7e2e835bfb4f"
+  },
   "app.svc.removed": {
     "text": "已移除 {slug}",
     "source": "5b0173e1b62a"
+  },
+  "app.svc.removed_boxes": {
+    "text": "已在 {n, plural, other {# 台机器}}上移除 {name}",
+    "source": "7c73124faa7d"
   },
   "app.svc.removed_from": {
     "text": "已从 {box} 移除 {slug}",

@@ -40,6 +40,12 @@ SIGNALS = [
 ]
 
 
+@pytest.fixture(autouse=True)
+def _treat_account_disabled_fixture_as_active(monkeypatch):
+    """These tests exercise account_disabled alerts using iproyal as a catalog fixture."""
+    monkeypatch.setattr(main, "_is_dead_service", lambda _slug: False)
+
+
 # --------------------------------------------------------------------------
 # Catalog
 # --------------------------------------------------------------------------

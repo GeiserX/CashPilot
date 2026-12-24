@@ -10,7 +10,7 @@
   <a href="https://hub.docker.com/r/drumsergio/cashpilot"><img alt="Docker Pulls" src="https://img.shields.io/docker/pulls/drumsergio/cashpilot?style=flat-square&logo=docker"></a>
   <a href="https://github.com/GeiserX/CashPilot/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/GeiserX/CashPilot?style=flat-square&logo=github"></a>
 <!-- BEGIN GENERATED: earners-badge -->
-<a href="#supported-services"><img alt="66 earners" src="https://img.shields.io/badge/earners-66-2ea44f?style=flat-square"></a>
+<a href="#supported-services"><img alt="65 earners" src="https://img.shields.io/badge/earners-65-2ea44f?style=flat-square"></a>
 <!-- END GENERATED: earners-badge -->
   <a href="https://owndata.club/projects/cashpilot/"><img alt="Member of OwnDataClub" src="https://owndata.club/assets/badge/member.svg"></a>
 </p>
@@ -19,7 +19,7 @@
 
 <p align="center"><em>CashPilot is now CashPilotClub. Same project, same images and settings, new name.</em></p><!-- rename-notice -->
 
-**Run passive-income apps on your own hardware without opening your home network.** CashPilotClub tracks <!-- n:live -->66<!-- /n --> bandwidth-sharing, DePIN, GPU, mining, storage and sensor earners, and starts <!-- n:docker -->32<!-- /n --> of them in Docker on your servers, NAS and desktops. New Docker installs fence every earner CashPilotClub starts off your LAN. CashPilotClub reads your balances from <!-- n:collectors_live -->20<!-- /n --> providers, and the Android companion watches the earning apps on your phone, so one dashboard shows what each box really earns.
+**Run passive-income apps on your own hardware without opening your home network.** CashPilotClub tracks <!-- n:live -->65<!-- /n --> bandwidth-sharing, DePIN, GPU, mining, storage and sensor earners, and starts <!-- n:docker -->31<!-- /n --> of them in Docker on your servers, NAS and desktops. New Docker installs fence every earner CashPilotClub starts off your LAN. CashPilotClub reads your balances from <!-- n:collectors_live -->19<!-- /n --> providers, and the Android companion watches the earning apps on your phone, so one dashboard shows what each box really earns.
 
 <p align="center">
   <a href="https://cashpilot.club/download/"><b>Desktop app</b></a> (Windows, macOS, Linux) ·
@@ -28,7 +28,7 @@
   <a href="https://github.com/GeiserX/CashPilot-android/releases/latest">Android</a>
 </p>
 
-| <!-- n:live -->66<!-- /n --> earners in <!-- n:groups -->6<!-- /n --> groups | <!-- n:docker -->32<!-- /n --> start with one click | <!-- n:collectors_live -->20<!-- /n --> balances read for you | 0 telemetry, 0 fees |
+| <!-- n:live -->65<!-- /n --> earners in <!-- n:groups -->6<!-- /n --> groups | <!-- n:docker -->31<!-- /n --> start with one click | <!-- n:collectors_live -->19<!-- /n --> balances read for you | 0 telemetry, 0 fees |
 |---|---|---|---|
 
 ![The CashPilotClub dashboard with sample data: the balance first, money waiting to be claimed or cashed out, what needs attention (an outdated app image, a payout to confirm), which earner runs on which of three fenced boxes across bandwidth, storage, mining, sensor and compute apps, earnings per day, resource use, and the services table](https://raw.githubusercontent.com/GeiserX/CashPilot/main/docs/images/screenshots/dashboard.png)
@@ -38,7 +38,7 @@
 Earners are closed-source apps from third parties, so CashPilotClub treats each one as hostile:
 
 - **Your Docker host stays yours.** In the shipped compose files a socket proxy holds the Docker socket and filters every call: it refuses privileged containers, host folders you did not list and every call the worker does not need ([details](https://geiserx.github.io/CashPilot/security-defaults/#docker-socket-proxy)). The TrueNAS app and the Cosmos listing do not ship the proxy yet, and an Unraid worker installed before the proxy template still holds the raw socket until you [move it behind the proxy](https://geiserx.github.io/CashPilot/app-stores/#unraid-community-applications).
-- **Every earner gets the minimum.** No Linux capabilities except the ones its catalog entry declares, `no-new-privileges` and a process limit. Every deployable catalog earner image (<!-- n:digest_pinned -->32<!-- /n --> of <!-- n:docker -->32<!-- /n -->) is pinned by digest.
+- **Every earner gets the minimum.** No Linux capabilities except the ones its catalog entry declares, `no-new-privileges` and a process limit. Every deployable catalog earner image (<!-- n:digest_pinned -->31<!-- /n --> of <!-- n:docker -->31<!-- /n -->) is pinned by digest.
 - **Your LAN stays private.** New Docker installs fence earners off your LAN, the host, your tailnet and cloud metadata with a dedicated nftables table ([network isolation](https://geiserx.github.io/CashPilot/isolation/)). An upgraded install turns the fence on from the Fleet page. You can [test the fence](https://geiserx.github.io/CashPilot/isolation-check/) from the dashboard.
 - **Your logins stay on your disk**, encrypted. In Docker Compose the dashboard listens on `127.0.0.1` by default, and the first account needs a one-time token from the logs. No telemetry, no fee, no key server and no key recovery.
 - **Want more?** Add gVisor, or on an x86_64 Linux host with KVM a Secure VM. Each is off until you run its `sudo` command on the host ([security layers](https://geiserx.github.io/CashPilot/security-layers/)).
@@ -137,12 +137,12 @@ After creating your owner account, open `/import` on your local CashPilotClub da
 
 ## Supported Services
 
-CashPilotClub supports <!-- n:active -->58<!-- /n --> active services and <!-- n:beta -->8<!-- /n --> in beta, <!-- n:catalogued -->78<!-- /n --> catalogued. Each has a [guide](https://geiserx.github.io/CashPilot/guides/) with what it needs, whether it runs in Docker, the payout method and the minimum payout. Each guide also says whether the service needs a residential IP, runs on a VPS or needs your own hardware, such as onocoy's GNSS receiver. Where the provider documents neither, the guide says so.
+CashPilotClub supports <!-- n:active -->57<!-- /n --> active services and <!-- n:beta -->8<!-- /n --> in beta, <!-- n:catalogued -->78<!-- /n --> catalogued. Each has a [guide](https://geiserx.github.io/CashPilot/guides/) with what it needs, whether it runs in Docker, the payout method and the minimum payout. Each guide also says whether the service needs a residential IP, runs on a VPS or needs your own hardware, such as onocoy's GNSS receiver. Where the provider documents neither, the guide says so.
 
 <sub>Most signup links below, and the Sign Up buttons in CashPilotClub, are referral links: the maintainer may earn a commission, at no extra cost to you.</sub>
 
 <!-- BEGIN GENERATED: docker-services -->
-**Bandwidth, DePIN, storage and sensor earners in Docker (20):** [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014), [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ), [Earn.fm](https://earn.fm/ref/GEISYB91), [Traffmonetizer](https://traffmonetizer.io/?aff=2111758), [EarnApp](https://earnapp.com/i/TSMD9wSm) \*, [Repocket](https://link.repocket.com/b1zM), [PacketStream](https://packetstream.io/?psr=7xgZ), [MystNodes](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE), [ProxyBase](https://peer.proxybase.org/dashboard/signup?referral=nXzS3c6iTO) †, [ProxyRack](https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn), [URnetwork](https://ur.io/c?bonus=1Q3G19), [AntGain](https://link.antgain.app/L3R06636) †, [Anyone Protocol](https://anyone.io), [Bitping](https://app.bitping.com), [IdlePay](https://idlepay.io/?ref=5896D60E) †, [onocoy](https://console.onocoy.com), [ProxyBase Markets](https://proxybase.xyz/console?ref=cashpilot), [Sia (hostd)](https://docs.sia.tech/provide-storage/setting-up-hostd/docker), [Storj](https://storj.dev/node/get-started/setup), [Swarm (Bee)](https://docs.ethswarm.org/docs/bee/installation/docker)
+**Bandwidth, DePIN, storage and sensor earners in Docker (19):** [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014), [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ), [Earn.fm](https://earn.fm/ref/GEISYB91), [Traffmonetizer](https://traffmonetizer.io/?aff=2111758), [EarnApp](https://earnapp.com/i/TSMD9wSm) \*, [PacketStream](https://packetstream.io/?psr=7xgZ), [MystNodes](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE), [ProxyBase](https://peer.proxybase.org/dashboard/signup?referral=nXzS3c6iTO) †, [ProxyRack](https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn), [URnetwork](https://ur.io/c?bonus=1Q3G19), [AntGain](https://link.antgain.app/L3R06636) †, [Anyone Protocol](https://anyone.io), [Bitping](https://app.bitping.com), [IdlePay](https://idlepay.io/?ref=5896D60E) †, [onocoy](https://console.onocoy.com), [ProxyBase Markets](https://proxybase.xyz/console?ref=cashpilot), [Sia (hostd)](https://docs.sia.tech/provide-storage/setting-up-hostd/docker), [Storj](https://storj.dev/node/get-started/setup), [Swarm (Bee)](https://docs.ethswarm.org/docs/bee/installation/docker)
 <!-- END GENERATED: docker-services -->
 
 <!-- BEGIN GENERATED: extension-services -->

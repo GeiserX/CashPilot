@@ -62,6 +62,11 @@ impl Service {
         matches!(self.status(), "active" | "beta")
     }
 
+    /// True when the catalog marks this service as discontinued (`status: dead`).
+    pub fn is_discontinued(&self) -> bool {
+        self.status() == "dead"
+    }
+
     /// For a collector with a known account key, can it identify a stream?
     /// Pass only key presence, including when the stored setting is empty.
     pub fn account_stream_eligible(&self, key_present: bool) -> bool {
@@ -209,6 +214,11 @@ impl Catalog {
     /// As in Python, the last service in catalog order wins a duplicate slug.
     pub fn get(&self, slug: &str) -> Option<&Service> {
         self.by_slug.get(slug).map(|&index| &self.services[index])
+    }
+
+    /// True when the catalog marks `slug` as discontinued (`status: dead`).
+    pub fn is_discontinued(&self, slug: &str) -> bool {
+        self.get(slug).is_some_and(Service::is_discontinued)
     }
 
     pub fn diagnostics(&self) -> &[Diagnostic] {

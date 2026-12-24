@@ -874,6 +874,7 @@ async fn post_config(
         })
         .collect();
     let known = known_catalog_slugs();
+    let cat = crate::live_routes::load_catalog();
 
     let outcome = store.with_connection_mut(|conn| -> ConfigTxOutcome {
         if conn.execute_batch("BEGIN IMMEDIATE").is_err() {
@@ -968,6 +969,9 @@ async fn post_config(
                     continue;
                 }
                 if !known.is_empty() && !known.contains(*slug) {
+                    continue;
+                }
+                if cat.is_discontinued(slug) {
                     continue;
                 }
                 let required: Vec<&str> = args
