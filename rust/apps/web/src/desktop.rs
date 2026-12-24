@@ -506,7 +506,8 @@ pub(super) fn app() -> impl IntoView {
                 <div id="cp-screen" role="alert" lang="en" tabindex="-1">
                     <h1>"CashPilot Desktop startup refused"</h1>
                     <p>{format!("Reason: {reason}")}</p>
-                    <p>{detail}</p>
+                    // The language of the user, which this page does not know. The rest is English.
+                    <p lang="" dir="auto">{detail}</p>
                 </div>
             }.into_any(),
             TakeoverView::Pending(detail) => view! {
@@ -517,7 +518,7 @@ pub(super) fn app() -> impl IntoView {
             }.into_any(),
             TakeoverView::Done { notice } => view! {
                 {(!notice.is_empty()).then(|| view! {
-                    <p class="cp-warning" role="status" lang="en">{notice}</p>
+                    <p class="cp-warning" role="status" lang="" dir="auto">{notice}</p>
                 })}
                 {move || release.get().map(|note| {
                     let version = note.version.clone();

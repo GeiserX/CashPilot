@@ -45,6 +45,9 @@ commands, and [Backing up node identities](https://geiserx.github.io/CashPilot/b
   steps below.
 - Each binary reports its own built-in version. `CASHPILOT_VERSION` is no
   longer read.
+- In CashPilot Desktop on macOS and Linux, and in a portable copy on Windows,
+  a later 4.x update does not restart the background helper: the running one
+  stays until you sign in to the computer again.
 - The rest of this section lists each change that needs you to act.
 
 <!-- B19: the Desktop steps go here (Desktop 2.x, Go with Wails v2, to 4.0). -->
