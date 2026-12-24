@@ -1122,7 +1122,7 @@ async fn group6_activity_layers_and_secure_vm() {
 }
 
 #[tokio::test]
-async fn fleet_economics_online_worker_reports_unknown_gross_without_losing_verdict() {
+async fn fleet_economics_online_worker_computes_live_cost_and_verdict() {
     let env = setup();
     env.store.with_connection(|conn| {
         conn.execute(
@@ -1159,12 +1159,15 @@ async fn fleet_economics_online_worker_reports_unknown_gross_without_losing_verd
     .await;
     assert_eq!(st, StatusCode::OK, "fleet/economics: {eco}");
     let m = &eco["machines"][0];
-    assert_eq!(m["monthly_gross"], Value::Null);
-    assert_eq!(m["monthly_net"], Value::Null);
-    assert_eq!(m["verdict"], "unknown");
-    assert!(m["monthly_cost"].as_f64().is_some_and(|v| v > 0.0));
-    assert_eq!(eco["total_monthly_gross"], Value::Null);
-    assert_eq!(eco["total_monthly_net"], Value::Null);
+    assert_eq!(m["monthly_gross"], 0.0);
+    assert_eq!(m["monthly_cost"], 14.6);
+    assert_eq!(m["monthly_net"], -14.6);
+    assert_eq!(m["verdict"], "losing_money");
+    assert_eq!(m["break_even_price_per_kwh"], Value::Null);
+    assert_eq!(eco["monthly_gross"], 0.0);
+    assert_eq!(eco["monthly_cost"], 14.6);
+    assert_eq!(eco["monthly_net"], -14.6);
+    assert_eq!(eco["cost_known_for"], 1);
 }
 
 #[tokio::test]

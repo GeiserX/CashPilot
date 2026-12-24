@@ -32,6 +32,7 @@ pub const DEVICE_LINK_TICK: Duration = Duration::from_secs(3 * 60);
 pub enum RegisterOutcome {
     Added,
     RetryLater,
+    Failed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,6 +54,119 @@ pub trait DeviceLinkRegistrar: Send + Sync {
     ) -> BoxFuture<'a, RegisterOutcome>;
 
     fn unlinked_devices(&self, slug: &str) -> Vec<String>;
+}
+
+/// Callback invoked to query unlinked devices for a slug from shared collector state.
+pub type UnlinkedDevicesFn = Arc<dyn Fn(&str) -> Vec<String> + Send + Sync>;
+
+/// Update the current device and its last confirmed linkage state.
+pub type DeviceStateUpdateFn = Arc<dyn Fn(&str, &str, Option<bool>) + Send + Sync>;
+
+/// Register a ProxyRack device and track its linkage for the desktop.
+pub struct LiveDeviceLinkRegistrar {
+    client: cashpilot_collectors_live::HttpClient,
+    overrides: cashpilot_collectors_live::EndpointOverrides,
+    unlinked: Option<UnlinkedDevicesFn>,
+    on_state: Option<DeviceStateUpdateFn>,
+}
+
+impl Default for LiveDeviceLinkRegistrar {
+    fn default() -> Self {
+        Self::new(
+            cashpilot_collectors_live::HttpClient::default(),
+            cashpilot_collectors_live::EndpointOverrides::new(),
+        )
+    }
+}
+
+impl LiveDeviceLinkRegistrar {
+    pub fn new(
+        client: cashpilot_collectors_live::HttpClient,
+        overrides: cashpilot_collectors_live::EndpointOverrides,
+    ) -> Self {
+        Self {
+            client: client.desktop_reads(),
+            overrides,
+            unlinked: None,
+            on_state: None,
+        }
+    }
+
+    pub fn with_unlinked_fn(mut self, f: UnlinkedDevicesFn) -> Self {
+        self.unlinked = Some(f);
+        self
+    }
+
+    pub fn with_state_update_fn(mut self, f: DeviceStateUpdateFn) -> Self {
+        self.on_state = Some(f);
+        self
+    }
+}
+
+fn first_cred(creds: &BTreeMap<String, String>, keys: &[&str]) -> String {
+    for key in keys {
+        if let Some(v) = creds.get(*key) {
+            let trimmed = v.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_owned();
+            }
+        }
+    }
+    String::new()
+}
+
+impl DeviceLinkRegistrar for LiveDeviceLinkRegistrar {
+    fn register_device<'a>(
+        &'a self,
+        slug: &'a str,
+        creds: &'a BTreeMap<String, String>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, RegisterOutcome> {
+        Box::pin(async move {
+            if slug != "proxyrack" {
+                return RegisterOutcome::Failed;
+            }
+            let api_key = first_cred(creds, &["API_KEY", "PROXYRACK_API_KEY", "api_key"]);
+            let uuid = creds.get("UUID").map(|s| s.trim()).unwrap_or("");
+            if api_key.is_empty() || uuid.is_empty() {
+                return RegisterOutcome::Failed;
+            }
+            let raw_name = creds.get("DEVICE_NAME").map(|s| s.trim()).unwrap_or("");
+            let name = if raw_name.is_empty() || raw_name.contains("${") {
+                let prefix: String = uuid.chars().take(8).collect();
+                format!("cashpilot-{prefix}")
+            } else {
+                raw_name.to_owned()
+            };
+            if let Some(cb) = &self.on_state {
+                cb("proxyrack", uuid, None);
+            }
+            let request = cashpilot_collectors_live::providers::proxyrack::register_device(
+                &api_key,
+                uuid,
+                &name,
+                &self.client,
+                &self.overrides,
+            );
+            let Some(outcome) = cancel.run_until_cancelled(request).await else {
+                return RegisterOutcome::RetryLater;
+            };
+            match outcome {
+                cashpilot_collectors_live::providers::proxyrack::DeviceRegisterOutcome::Registered => {
+                    if let Some(cb) = &self.on_state {
+                        cb("proxyrack", uuid, Some(true));
+                    }
+                    RegisterOutcome::Added
+                }
+                cashpilot_collectors_live::DeviceRegisterOutcome::RetryLater=>RegisterOutcome::RetryLater,
+                cashpilot_collectors_live::DeviceRegisterOutcome::Failed=>RegisterOutcome::Failed,
+            }
+        })
+    }
+
+    fn unlinked_devices(&self, slug: &str) -> Vec<String> {
+        self.unlinked.as_ref().map(|f| f(slug)).unwrap_or_default()
+    }
 }
 
 /// Compute the next backoff delay for `attempts` (1-based after increment, matching Go
@@ -132,6 +246,7 @@ pub async fn retry_device_links_once(
         let c = lock_conn(conn);
         // The provider result belongs to the attempt that started the call: a redeploy
         // that reset this row meanwhile keeps its own row and schedule.
+        // Failed also covers temporary outages. Only a confirmed addition ends retries early.
         if outcome == RegisterOutcome::Added {
             if !delete_pending_device_link_attempt(&c, &row)? {
                 continue;

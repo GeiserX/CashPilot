@@ -1538,10 +1538,12 @@ fn windows_probe_pid(pid: i32) -> LiveProcessProbe {
         CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, GetLastError,
     };
     use windows_sys::Win32::System::Threading::{
-        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+        GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
     };
 
     const WINDOWS_EPOCH_DIFF_100NS: u64 = 116_444_736_000_000_000;
+    const STILL_ACTIVE: u32 = 259;
 
     let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid as u32) };
     if handle.is_null() {
@@ -1555,6 +1557,13 @@ fn windows_probe_pid(pid: i32) -> LiveProcessProbe {
             create_time_ms: None,
             reason: format!("OpenProcess(pid={pid}) failed with Win32 error {err}"),
         };
+    }
+
+    // An exited process can still be opened while its parent keeps a handle on it.
+    let mut code: u32 = 0;
+    if unsafe { GetExitCodeProcess(handle, &mut code) } != 0 && code != STILL_ACTIVE {
+        unsafe { CloseHandle(handle) };
+        return LiveProcessProbe::NotFound;
     }
 
     let mut buf = vec![0u16; 4096];
@@ -1853,6 +1862,16 @@ mod windows_verified_kill_tests {
     }
 
     #[test]
+    fn an_exited_process_is_gone_while_its_parent_keeps_the_handle() {
+        let mut child = std::process::Command::new("cmd")
+            .args(["/C", "exit 3"])
+            .spawn()
+            .unwrap();
+        child.wait().unwrap();
+        assert_eq!(probe_pid(child.id() as i32), LiveProcessProbe::NotFound);
+    }
+
+    #[test]
     fn h1_windows_probe_reads_own_command_line() {
         let own_pid = std::process::id() as i32;
         let probe = probe_pid(own_pid);
@@ -1931,9 +1950,21 @@ mod r4_probe_unit_tests {
             .spawn()
             .unwrap();
         let pid = child.id() as i32;
-        let id = match probe_pid(pid) {
-            LiveProcessProbe::Alive(id) => id,
-            other => panic!("child must be alive: {other:?}"),
+        // A start can return a moment before the child shows its own program.
+        let LiveProcessProbe::Alive(this) = probe_pid(std::process::id() as i32) else {
+            panic!("this program must be readable");
+        };
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let id = loop {
+            match probe_pid(pid) {
+                LiveProcessProbe::Alive(id)
+                    if id.exe_path == this.exe_path && std::time::Instant::now() < until =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                LiveProcessProbe::Alive(id) => break id,
+                other => panic!("child must be alive: {other:?}"),
+            }
         };
         let start = std::time::Instant::now();
         stop_verified_pid(

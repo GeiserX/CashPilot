@@ -536,3 +536,33 @@ async fn deploy_routes_collect_nested_errors_in_schema_order_after_owner_check()
         );
     }
 }
+
+#[tokio::test]
+async fn preflight_gpu_refusals_use_cashpilotclub_brand() {
+    let app = routes();
+    let missing_vendor = json!({
+        "workers": [{
+            "id": 1,
+            "name": "box",
+            "status": "online",
+            "system_info": {
+                "docker_available": true,
+                "gpu": {"available": false, "vendors": {}}
+            }
+        }]
+    });
+    let res = call(
+        &app,
+        "/api/services/kryptex-etc/preflight?worker_id=1",
+        "owner",
+        &missing_vendor,
+        None,
+        200,
+    )
+    .await;
+    let text = res.to_string();
+    assert!(
+        text.contains("GPU CashPilotClub can pass in"),
+        "expected CashPilotClub brand in missing GPU preflight response: {text}"
+    );
+}

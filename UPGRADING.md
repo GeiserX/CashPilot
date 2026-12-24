@@ -212,8 +212,9 @@ that left those readings out.
   without them.
 - Under a base path, the session cookie path is now the exact prefix, such as
   `/ingress`. This is the same as 3.x.
+- `FORWARDED_ALLOW_IPS` is not read in 4.0 (proxies on `127.0.0.1` and `::1` remain trusted by default); if you previously set `FORWARDED_ALLOW_IPS` for a reverse proxy on another host or container, set `CASHPILOT_TRUSTED_PROXY=1` instead, but only when that proxy is the only way to reach the dashboard. `FORWARDED_ALLOW_IPS` trusted the addresses you listed. `CASHPILOT_TRUSTED_PROXY=1` trusts the forwarded headers of every client that can connect.
 
-**What to do.** Nothing.
+**What to do.** Nothing unless you set `FORWARDED_ALLOW_IPS`. If you did, first make sure that people can reach the dashboard only through exactly one reverse proxy you control: close its published port, or limit that port to the proxy. Then set `CASHPILOT_TRUSTED_PROXY=1`. If people also open the dashboard directly, leave it off.
 
 ### Unraid saved `cashpilot-socket-proxy` template
 

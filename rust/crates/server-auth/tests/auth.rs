@@ -522,6 +522,85 @@ fn worker_auth_distinguishes_own_key_fleet_key_and_enrollment_token() {
         authenticate_worker_headers(&bad_hdr, &store, Some(&fleet_key)),
         None
     );
+
+    // Non-ASCII latin-1 header bytes decode as latin-1 and match both own and fleet keys.
+    let latin1_key = "caf\u{00e9}-key";
+    let latin1_enc = store.fernet().encrypt_value(latin1_key).unwrap();
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (name, url, client_id, api_key_enc, status) VALUES ('w2', 'http://10.0.0.2:8081', 'cid-b', ?1, 'online')",
+            [&latin1_enc],
+        )
+        .unwrap();
+    });
+    let mut latin1_hdr = axum::http::HeaderMap::new();
+    latin1_hdr.insert(
+        header::AUTHORIZATION,
+        axum::http::HeaderValue::from_bytes(b"Bearer caf\xe9-key").unwrap(),
+    );
+    assert_eq!(
+        authenticate_worker_headers(&latin1_hdr, &store, None),
+        Some(WorkerPrincipal::OwnKey {
+            worker_row_id: 2,
+            client_id: "cid-b".to_owned(),
+        }),
+        "latin-1 non-ASCII header must match per-worker key"
+    );
+    assert_eq!(
+        authenticate_worker_headers(
+            &latin1_hdr,
+            &store,
+            Some(&Secret::new(latin1_key.to_owned()))
+        ),
+        Some(WorkerPrincipal::OwnKey {
+            worker_row_id: 2,
+            client_id: "cid-b".to_owned(),
+        })
+    );
+    // Also verify latin-1 fleet key when no worker row holds it.
+    let mut latin1_fleet_hdr = axum::http::HeaderMap::new();
+    latin1_fleet_hdr.insert(
+        header::AUTHORIZATION,
+        axum::http::HeaderValue::from_bytes(b"Bearer caf\xe9-fleet").unwrap(),
+    );
+    assert_eq!(
+        authenticate_worker_headers(
+            &latin1_fleet_hdr,
+            &store,
+            Some(&Secret::new("caf\u{00e9}-fleet".to_owned()))
+        ),
+        Some(WorkerPrincipal::SharedFleetKey),
+        "latin-1 non-ASCII header must match shared fleet key"
+    );
+
+    // Heartbeat/worker auth strips the Bearer token before comparing, so keys with
+    // leading or trailing whitespace (ASCII or U+00A0) are never accepted.
+    for (padded_key, raw_hdr) in [
+        (" lead", b"Bearer  lead".as_slice()),
+        ("trail ", b"Bearer trail ".as_slice()),
+        ("\u{00a0}pad\u{00a0}", b"Bearer \xa0pad\xa0".as_slice()),
+    ] {
+        let padded_enc = store.fernet().encrypt_value(padded_key).unwrap();
+        store.with_connection(|conn| {
+            conn.execute("DELETE FROM workers WHERE name = 'w-pad'", [])
+                .unwrap();
+            conn.execute(
+                "INSERT INTO workers (name, url, client_id, api_key_enc, status) VALUES ('w-pad', 'http://10.0.0.3:8081', 'cid-pad', ?1, 'online')",
+                [&padded_enc],
+            )
+            .unwrap();
+        });
+        let mut h = axum::http::HeaderMap::new();
+        h.insert(
+            header::AUTHORIZATION,
+            axum::http::HeaderValue::from_bytes(raw_hdr).unwrap(),
+        );
+        assert_eq!(
+            authenticate_worker_headers(&h, &store, Some(&Secret::new(padded_key.to_owned()))),
+            None,
+            "padded worker/fleet key {padded_key:?} must be rejected on worker_auth"
+        );
+    }
 }
 
 #[test]
@@ -638,12 +717,12 @@ fn client_ip_ignores_xff_unless_trusted_proxy_and_uses_rightmost_entry() {
         "x-forwarded-for",
         "1.1.1.1, 198.51.100.7, 10.0.0.50".parse().unwrap(),
     );
-    let peer: std::net::SocketAddr = "127.0.0.1:54321".parse().unwrap();
+    let peer: std::net::SocketAddr = "192.0.2.99:54321".parse().unwrap();
 
-    // Untrusted: ignores X-Forwarded-For, uses direct TCP peer.
+    // Untrusted non-local peer: ignores X-Forwarded-For, uses direct TCP peer.
     assert_eq!(
         cashpilot_server_auth::client_ip(&headers, Some(peer), false).as_deref(),
-        Some("127.0.0.1")
+        Some("192.0.2.99")
     );
     // Trusted proxy: uses RIGHT-MOST X-Forwarded-For entry (not left-most 1.1.1.1!).
     assert_eq!(

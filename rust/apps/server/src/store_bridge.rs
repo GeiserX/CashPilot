@@ -80,13 +80,22 @@ pub(crate) fn now_unix_secs() -> i64 {
 /// fails the whole read. `None` becomes a 503, so the summary never shows a total that silently
 /// dropped history. Persisted `account_rules` and `source_accounts.retired` are applied by the
 /// loader.
-pub(crate) fn load_earnings_snapshot_at(
+pub(crate) fn load_earnings_snapshot_at_locale(
     store: &ServerStore,
     live_rates: &LiveRates,
     now: i64,
+    locale: &str,
 ) -> Option<Arc<EarningsSnapshot>> {
     let through: Day = now.div_euclid(86_400);
-    let (ledger, platforms, active_services, payout_rows, bonuses) = store.with_connection(|conn| {
+    let (
+        ledger,
+        platforms,
+        active_services,
+        payout_rows,
+        bonuses,
+        confirmed_by_platform,
+        email_since,
+    ) = store.with_connection(|conn| {
         // One read snapshot for the history and its platform list. `load` reuses this
         // transaction because the connection is no longer in autocommit mode.
         let snapshot =
@@ -169,8 +178,46 @@ pub(crate) fn load_earnings_snapshot_at(
                 .ok()?
         };
 
+        // Confirmed payouts and email timestamps for after-first payout tier
+        // (`crates/payout-api/src/progress.rs:179-202`).
+        let mut confirmed_by_platform: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        if let Ok(mut stmt) = snapshot.prepare(
+            "SELECT platform, detected_at FROM payouts \
+             WHERE confirmed = 1 AND detected_at IS NOT NULL",
+        ) && let Ok(rows) = stmt.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        }) {
+            for (platform, detected_at) in rows.flatten() {
+                confirmed_by_platform
+                    .entry(platform)
+                    .or_default()
+                    .push(detected_at);
+            }
+        }
+        let mut email_since: BTreeMap<String, String> = BTreeMap::new();
+        if let Ok(mut stmt) = snapshot.prepare(
+            "SELECT key, updated_at FROM config \
+             WHERE key LIKE '%\\_email' ESCAPE '\\' AND updated_at IS NOT NULL",
+        ) && let Ok(rows) = stmt.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        }) {
+            for (k, updated_at) in rows.flatten() {
+                if let Some(slug) = k.strip_suffix("_email") {
+                    email_since.insert(slug.to_owned(), updated_at);
+                }
+            }
+        }
+
         snapshot.commit().ok()?;
-        Some((ledger, platforms, active, payout_rows, bonuses))
+        Some((
+            ledger,
+            platforms,
+            active,
+            payout_rows,
+            bonuses,
+            confirmed_by_platform,
+            email_since,
+        ))
     })?;
 
     let rates = live_rates.snapshot();
@@ -187,14 +234,96 @@ pub(crate) fn load_earnings_snapshot_at(
         )
         .collect();
 
-    let services = bonuses
+    let (catalog, catalog_source) = crate::live_routes::loaded_catalog();
+    let overlay = crate::live_routes::catalog_overlay(catalog_source.as_deref(), locale);
+    let eligibility = crate::eligibility::compute_eligibility_from_store(store, catalog);
+
+    let mut slugs: BTreeSet<String> = platforms.iter().cloned().collect();
+    slugs.extend(bonuses.keys().cloned());
+
+    let localized_svcs: BTreeMap<String, Value> = slugs
         .iter()
-        .map(|(slug, bonus)| {
+        .filter_map(|slug| {
+            let svc = catalog.get(slug)?;
+            Some((slug.clone(), overlay.localized(svc)))
+        })
+        .collect();
+
+    let alias_lists: BTreeMap<String, Vec<&str>> = localized_svcs
+        .iter()
+        .map(|(slug, data)| {
+            let aliases = data
+                .get("cashout")
+                .and_then(|c| c.get("currency_aliases"))
+                .and_then(Value::as_array)
+                .map(|arr| arr.iter().filter_map(Value::as_str).collect::<Vec<&str>>())
+                .unwrap_or_default();
+            (slug.clone(), aliases)
+        })
+        .collect();
+
+    let services = slugs
+        .iter()
+        .map(|slug| {
+            let data = localized_svcs.get(slug);
+            let cashout_val = data.and_then(|d| d.get("cashout"));
+            let aliases = alias_lists.get(slug).map(Vec::as_slice).unwrap_or(&[]);
+            let min_after_first = cashout_val
+                .and_then(|co| co.get("min_after_first"))
+                .and_then(Value::as_f64);
+            let after_first = min_after_first.is_some()
+                && email_since
+                    .get(slug)
+                    .filter(|s| !s.is_empty())
+                    .is_some_and(|stamp| {
+                        confirmed_by_platform
+                            .get(slug)
+                            .is_some_and(|dates| dates.iter().any(|d| d > stamp))
+                    });
+            let tier = if after_first {
+                cashpilot_payouts::Tier::AfterFirst
+            } else {
+                cashpilot_payouts::Tier::FirstOrUnknown
+            };
+            let cashout = cashout_val.map(|co| cashpilot_payouts::Cashout {
+                min_amount: co.get("min_amount").and_then(Value::as_f64),
+                min_after_first,
+                min_exclusive: co
+                    .get("min_exclusive")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                currency: co.get("currency").and_then(Value::as_str).unwrap_or(""),
+                currency_aliases: aliases,
+                prefer_payout_currency: co
+                    .get("prefer_payout_currency")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            });
+            let dashboard_url = if eligibility.link_shown(slug, catalog) {
+                cashout_val
+                    .and_then(|co| co.get("dashboard_url"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+            } else {
+                ""
+            };
+            let notes = cashout_val
+                .and_then(|co| co.get("notes"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let method = cashout_val
+                .and_then(|co| co.get("method"))
+                .and_then(Value::as_str);
             (
                 slug.clone(),
                 cashpilot_earnings_api::Service {
-                    signup_bonus: Some(bonus.as_str()),
-                    ..Default::default()
+                    name: data.and_then(|d| d.get("name").and_then(Value::as_str)),
+                    signup_bonus: bonuses.get(slug).map(String::as_str),
+                    cashout,
+                    tier,
+                    method,
+                    dashboard_url,
+                    notes,
                 },
             )
         })
@@ -294,17 +423,32 @@ pub(crate) async fn inject_verified_callers(mut request: Request, next: Next) ->
     next.run(request).await
 }
 
+#[derive(Clone)]
+struct ConfigState {
+    store: Arc<ServerStore>,
+    rates: Option<cashpilot_server_jobs::LiveRates>,
+}
+
 /// Real `ServerStore`-backed `/api/config` and `/api/config/{slug}` routes (matching `app/main.py`).
+#[cfg(test)]
 pub(crate) fn config_routes(store: Arc<ServerStore>) -> Router {
+    config_routes_with_rates(store, None)
+}
+
+pub(crate) fn config_routes_with_rates(
+    store: Arc<ServerStore>,
+    rates: Option<cashpilot_server_jobs::LiveRates>,
+) -> Router {
     Router::new()
         .route("/api/config", get(get_config).post(post_config))
         .route("/api/config/{slug}", delete(delete_config_slug))
-        .with_state(store)
+        .with_state(ConfigState { store, rates })
 }
 
 /// Port of `app/database.py:get_config_masked` (`app/main.py:15144`).
 /// Returns non-secret values plus `_secrets: {secret_key: bool}` with NO secret values.
-async fn get_config(State(store): State<Arc<ServerStore>>) -> Response {
+async fn get_config(State(state): State<ConfigState>) -> Response {
+    let store = state.store;
     let res = store.with_connection(|conn| -> rusqlite::Result<Value> {
         let mut stmt = conn.prepare("SELECT key, value FROM config ORDER BY key")?;
         // Read the storage class first: a mapped secret can stay a BLOB and must still report
@@ -502,19 +646,32 @@ fn check_upgrade_modes(data: &mut BTreeMap<String, String>) -> Result<(), Respon
     Ok(())
 }
 
-fn check_power_currency(data: &mut BTreeMap<String, String>) -> Result<(), Response> {
+fn is_supported_fiat(code: &str, rates: Option<&cashpilot_server_jobs::LiveRates>) -> bool {
+    if let Some(live) = rates {
+        let cache = live.cache_snapshot();
+        if cache.fiat_last_fetch > 0.0 || cache.fiat.len() > 1 {
+            return code == "USD" || cache.fiat.contains_key(code);
+        }
+    }
+    FRANKFURTER_CURRENCIES.contains(&code)
+}
+
+fn check_power_currency(
+    data: &mut BTreeMap<String, String>,
+    headers: &axum::http::HeaderMap,
+    rates: Option<&cashpilot_server_jobs::LiveRates>,
+) -> Result<(), Response> {
     let Some(raw) = data.get("power_currency").cloned() else {
         return Ok(());
     };
     let code = tariff_currency_code(&raw);
-    if !code.is_empty()
-        && (!is_three_upper_ascii(&code) || !FRANKFURTER_CURRENCIES.contains(&code.as_str()))
-    {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "detail": format!("Unsupported power currency: {}", raw.trim()) })),
-        )
-            .into_response());
+    if !code.is_empty() && (!is_three_upper_ascii(&code) || !is_supported_fiat(&code, rates)) {
+        let detail = crate::metadata_routes::tr(
+            headers,
+            "api.power_currency_invalid",
+            &json!({ "value": raw.trim() }),
+        );
+        return Err((StatusCode::BAD_REQUEST, Json(json!({ "detail": detail }))).into_response());
     }
     data.insert("power_currency".to_owned(), code);
     Ok(())
@@ -649,7 +806,12 @@ enum ConfigTxOutcome {
 }
 
 /// Port of `app/main.py:api_set_config` (`app/main.py:15286-15383`).
-async fn post_config(State(store): State<Arc<ServerStore>>, body: Bytes) -> Response {
+async fn post_config(
+    State(state): State<ConfigState>,
+    headers: axum::http::HeaderMap,
+    body: Bytes,
+) -> Response {
+    let store = state.store;
     let Ok(parsed) = serde_json::from_slice::<ConfigUpdate>(&body) else {
         return StatusCode::UNPROCESSABLE_ENTITY.into_response();
     };
@@ -678,7 +840,7 @@ async fn post_config(State(store): State<Arc<ServerStore>>, body: Bytes) -> Resp
     if let Err(resp) = pair_rent_currencies(&mut sanitized) {
         return resp;
     }
-    if let Err(resp) = check_power_currency(&mut sanitized) {
+    if let Err(resp) = check_power_currency(&mut sanitized, &headers, state.rates.as_ref()) {
         return resp;
     }
     if let Err(resp) = check_upgrade_modes(&mut sanitized) {
@@ -855,9 +1017,11 @@ async fn post_config(State(store): State<Arc<ServerStore>>, body: Bytes) -> Resp
     });
 
     match outcome {
-        ConfigTxOutcome::Committed(val) | ConfigTxOutcome::Conflict(val) => {
+        ConfigTxOutcome::Committed(val) => {
+            recheck_claim_consent(&store);
             (StatusCode::OK, Json(val)).into_response()
         }
+        ConfigTxOutcome::Conflict(val) => (StatusCode::OK, Json(val)).into_response(),
         ConfigTxOutcome::Rejected(resp) => resp,
         ConfigTxOutcome::InternalError => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
@@ -867,9 +1031,10 @@ async fn post_config(State(store): State<Arc<ServerStore>>, body: Bytes) -> Resp
 /// Deletes only the service's known collector keys (+ signup_bonus + import_waiting),
 /// never `LIKE '{slug}_%'`, and returns 404 for unknown slugs.
 async fn delete_config_slug(
-    State(store): State<Arc<ServerStore>>,
+    State(state): State<ConfigState>,
     Path(slug): Path<String>,
 ) -> Response {
+    let store = state.store;
     let Some(arg_keys) = collector_args_for(&slug) else {
         return (
             StatusCode::NOT_FOUND,
@@ -899,8 +1064,12 @@ async fn delete_config_slug(
                 )
                 .ok();
             if status.as_deref() == Some("external") {
-                conn.execute("DELETE FROM deployments WHERE slug = ?1", [&slug])?;
+                crate::deployment_forget::forget_records(&store, conn, &slug, None)?;
             }
+            conn.execute(
+                "DELETE FROM alerts WHERE kind IN ('collector', 'notice') AND subject = ?1",
+                [&slug],
+            )?;
             Ok(())
         })();
         // A COMMIT that fails can leave the transaction open on the shared connection.
@@ -916,8 +1085,114 @@ async fn delete_config_slug(
     });
 
     match res {
-        Ok(()) => (StatusCode::OK, Json(json!({ "status": "cleared" }))).into_response(),
+        Ok(()) => {
+            recheck_claim_consent(&store);
+            (StatusCode::OK, Json(json!({ "status": "cleared" }))).into_response()
+        }
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// Best-effort port of `app/routers/claims.py:recheck_consent` (`app/main.py:15415-15425`).
+/// Ends auto-claim consent at once when a service's saved login was removed or changed.
+/// A login that cannot be decrypted is neither, so it keeps consent (3.x `_login_gone`).
+fn recheck_claim_consent(store: &ServerStore) {
+    recheck_claim_consent_with_hook(store, || {});
+}
+
+fn recheck_claim_consent_with_hook<F: FnOnce()>(store: &ServerStore, between_reads: F) {
+    type ClaimConsentRow = (String, Option<String>, Option<String>);
+    let rows_res: rusqlite::Result<Vec<ClaimConsentRow>> = store.with_connection(|conn| {
+        let mut stmt = conn
+            .prepare("SELECT slug, enabled_at, login_fp FROM claim_state WHERE auto_enabled = 1")?;
+        let mapped = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        mapped.collect()
+    });
+    let rows = match rows_res {
+        Ok(r) => r,
+        Err(_) => {
+            eprintln!(
+                "Daily rewards: could not recheck auto-claim consent: claim_state read failed"
+            );
+            return;
+        }
+    };
+    if rows.is_empty() {
+        return;
+    }
+    between_reads();
+    let settings = match store.config_snapshot() {
+        Ok(settings) => settings,
+        Err(_) => {
+            eprintln!("Daily rewards: could not recheck auto-claim consent: config read failed");
+            return;
+        }
+    };
+    let config = settings.values;
+    let now = Utc::now().to_rfc3339();
+    for (slug, enabled_at, stored_fp) in rows {
+        let reason = if !cashpilot_collectors_live::has_credentials(&slug, &config) {
+            let prefix = format!("{slug}_");
+            if settings
+                .unreadable_keys
+                .iter()
+                .any(|key| key.starts_with(&prefix))
+            {
+                continue;
+            }
+            "no_credentials"
+        } else {
+            let stored = stored_fp.as_deref().filter(|s| !s.is_empty());
+            let current = cashpilot_collectors_live::login_fingerprint(&slug, &config);
+            if stored.is_none() || current.as_deref() != stored {
+                "login_changed"
+            } else {
+                continue;
+            }
+        };
+        let update_res = store.with_connection_mut(|conn| -> rusqlite::Result<()> {
+            let changed = conn.execute(
+                "UPDATE claim_state
+                 SET auto_enabled = 0, next_attempt_at = NULL, updated_at = datetime('now')
+                 WHERE slug = ?1 AND auto_enabled = 1 AND enabled_at IS ?2",
+                rusqlite::params![&slug, &enabled_at],
+            )?;
+            if changed > 0 {
+                if let Err(err) = conn.execute(
+                    "INSERT INTO claim_log (slug, at, trigger, result, detail)
+                     VALUES (?1, ?2, 'system', 'turned_off', ?3)",
+                    rusqlite::params![&slug, &now, reason],
+                ) {
+                    eprintln!(
+                        "Daily rewards: could not record consent lapse log for {slug}: {}",
+                        err.sqlite_error_code()
+                            .map(|c| format!("{c:?}"))
+                            .unwrap_or_else(|| "sqlite_error".to_owned())
+                    );
+                }
+                if let Err(err) = conn.execute(
+                    "INSERT INTO audit_events (action, target, outcome, detail)
+                     VALUES ('reward_auto_off', ?1, 'not_offered', ?2)",
+                    rusqlite::params![&slug, reason],
+                ) {
+                    eprintln!(
+                        "Daily rewards: could not record consent lapse audit for {slug}: {}",
+                        err.sqlite_error_code()
+                            .map(|c| format!("{c:?}"))
+                            .unwrap_or_else(|| "sqlite_error".to_owned())
+                    );
+                }
+            }
+            Ok(())
+        });
+        if let Err(err) = update_res {
+            eprintln!(
+                "Daily rewards: could not recheck auto-claim consent for {slug}: {}",
+                err.sqlite_error_code()
+                    .map(|c| format!("{c:?}"))
+                    .unwrap_or_else(|| "sqlite_error".to_owned())
+            );
+        }
     }
 }
 
@@ -939,25 +1214,6 @@ pub(crate) fn worker_directory_routes(
             get(get_worker).delete(delete_worker),
         )
         .with_state(WorkerDirectoryState { store, fixed_now })
-}
-
-fn strip_miner_pool_user(system_info: &mut Value, show_pool_user: bool) {
-    if show_pool_user {
-        return;
-    }
-    if let Some(devices) = system_info
-        .as_object_mut()
-        .and_then(|si| si.get_mut("miners"))
-        .and_then(Value::as_object_mut)
-        .and_then(|m| m.get_mut("devices"))
-        .and_then(Value::as_array_mut)
-    {
-        for dev in devices {
-            if let Some(obj) = dev.as_object_mut() {
-                obj.insert("pool_user".to_owned(), Value::Null);
-            }
-        }
-    }
 }
 
 fn is_android_info(si: &Value) -> bool {
@@ -1169,6 +1425,33 @@ struct WorkerRow {
     registered_at: Option<String>,
 }
 
+fn default_rent_currency(config: &BTreeMap<String, String>) -> Option<String> {
+    if let Some(raw) = config.get("power_currency").map(|v| v.trim())
+        && !raw.is_empty()
+    {
+        let code = match raw {
+            "€" => "EUR".to_owned(),
+            "£" => "GBP".to_owned(),
+            other => other.to_ascii_uppercase(),
+        };
+        return Some(code);
+    }
+    let price_raw = config
+        .get("power_price_per_kwh")
+        .map(|v| v.trim())
+        .filter(|v| !v.is_empty())
+        .or_else(|| {
+            config
+                .get("electricity_price_per_kwh")
+                .map(|v| v.trim())
+                .filter(|v| !v.is_empty())
+        });
+    let has_price = price_raw
+        .and_then(|v| v.parse::<f64>().ok())
+        .is_some_and(|n| n.is_finite() && n > 0.0);
+    has_price.then(|| "EUR".to_owned())
+}
+
 fn build_worker_json(
     row: WorkerRow,
     config: &BTreeMap<String, String>,
@@ -1179,7 +1462,7 @@ fn build_worker_json(
     let containers: Value = serde_json::from_str(&row.containers_raw).unwrap_or(json!([]));
     let apps: Value = serde_json::from_str(&row.apps_raw).unwrap_or(json!([]));
     let mut system_info: Value = serde_json::from_str(&row.system_info_raw).unwrap_or(json!({}));
-    strip_miner_pool_user(&mut system_info, show_pool_user);
+    cashpilot_fleet_summary_api::miners::public_worker_miners(&mut system_info, show_pool_user);
 
     let android = is_android_info(&system_info);
     let (container_count, running_count) = if android {
@@ -1271,7 +1554,8 @@ fn build_worker_json(
             .get(&format!("worker_{}_rent_currency", row.client_id))
             .or_else(|| config.get(&format!("worker_{}_rent_currency", row.id)))
             .map(|v| v.trim().to_ascii_uppercase())
-            .filter(|v| !v.is_empty());
+            .filter(|v| !v.is_empty())
+            .or_else(|| default_rent_currency(config));
         let url_refused = if row.url.is_empty() {
             None
         } else {
@@ -1625,5 +1909,142 @@ mod tests {
             "non-secret update must roll back when secret write fails"
         );
         assert_eq!(store.get_config("honeygain_password").unwrap(), None);
+    }
+
+    #[test]
+    fn recheck_claim_consent_interleaving_keeps_new_consent_and_lapses_changed_login() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) =
+            ServerStore::open(dir.path(), cashpilot_store_server::OpenOptions::default()).unwrap();
+        let cfg_a = BTreeMap::from([
+            ("honeygain_email".to_owned(), "a@example.com".to_owned()),
+            ("honeygain_password".to_owned(), "pw1".to_owned()),
+        ]);
+        let cfg_b = BTreeMap::from([
+            ("honeygain_email".to_owned(), "b@example.com".to_owned()),
+            ("honeygain_password".to_owned(), "pw1".to_owned()),
+        ]);
+        let fp_a = cashpilot_collectors_live::login_fingerprint("honeygain", &cfg_a).unwrap();
+        let fp_b = cashpilot_collectors_live::login_fingerprint("honeygain", &cfg_b).unwrap();
+
+        // Interleaving 1: between the two reads of an unrelated save, the owner switches to
+        // login B and grants fresh consent (enabled_at = 't2'). Consent for B must stay on.
+        store
+            .set_config("honeygain_email", "a@example.com")
+            .unwrap();
+        store.set_config("honeygain_password", "pw1").unwrap();
+        store.with_connection(|conn| {
+            conn.execute(
+                "INSERT INTO claim_state (slug, auto_enabled, enabled_at, login_fp)
+                 VALUES ('honeygain', 1, 't1', ?1)",
+                [&fp_a],
+            )
+            .unwrap();
+        });
+        recheck_claim_consent_with_hook(&store, || {
+            store
+                .set_config("honeygain_email", "b@example.com")
+                .unwrap();
+            store.with_connection(|conn| {
+                conn.execute(
+                    "UPDATE claim_state SET auto_enabled = 1, enabled_at = 't2', login_fp = ?1 WHERE slug = 'honeygain'",
+                    [&fp_b],
+                )
+                .unwrap();
+            });
+        });
+        let (on_after_1, enabled_at_1): (i64, String) = store.with_connection(|conn| {
+            conn.query_row(
+                "SELECT auto_enabled, enabled_at FROM claim_state WHERE slug = 'honeygain'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+        });
+        assert_eq!(
+            (on_after_1, enabled_at_1.as_str()),
+            (1, "t2"),
+            "unrelated save must not switch off a newer consent granted between its two reads"
+        );
+
+        // Interleaving 2 (reverse): login changes to B between the two reads without a new
+        // consent. The stale consent for A must be switched off.
+        store
+            .set_config("honeygain_email", "a@example.com")
+            .unwrap();
+        store.with_connection(|conn| {
+            conn.execute(
+                "UPDATE claim_state SET auto_enabled = 1, enabled_at = 't3', login_fp = ?1 WHERE slug = 'honeygain'",
+                [&fp_a],
+            )
+            .unwrap();
+        });
+        recheck_claim_consent_with_hook(&store, || {
+            store
+                .set_config("honeygain_email", "b@example.com")
+                .unwrap();
+        });
+        let on_after_2: i64 = store.with_connection(|conn| {
+            conn.query_row(
+                "SELECT auto_enabled FROM claim_state WHERE slug = 'honeygain'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+        });
+        assert_eq!(
+            on_after_2, 0,
+            "login changed between the two reads without re-consent must lapse consent"
+        );
+    }
+
+    #[test]
+    fn recheck_claim_consent_keeps_consent_while_the_login_is_unreadable() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) =
+            ServerStore::open(dir.path(), cashpilot_store_server::OpenOptions::default()).unwrap();
+        store
+            .set_config("honeygain_email", "a@example.com")
+            .unwrap();
+        store.set_config("honeygain_password", "pw1").unwrap();
+        let fp = cashpilot_collectors_live::login_fingerprint(
+            "honeygain",
+            &store.get_all_config().unwrap(),
+        )
+        .unwrap();
+        store.with_connection(|conn| {
+            conn.execute(
+                "INSERT INTO claim_state (slug, auto_enabled, enabled_at, login_fp, next_attempt_at)
+                 VALUES ('honeygain', 1, 't1', ?1, 't9')",
+                [&fp],
+            )
+            .unwrap();
+            conn.execute(
+                "UPDATE config SET value = 'enc:not-a-token' WHERE key = 'honeygain_password'",
+                [],
+            )
+            .unwrap();
+        });
+        let state = || -> (i64, Option<String>) {
+            store.with_connection(|conn| {
+                conn.query_row(
+                    "SELECT auto_enabled, next_attempt_at FROM claim_state WHERE slug = 'honeygain'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap()
+            })
+        };
+
+        recheck_claim_consent(&store);
+        assert_eq!(
+            state(),
+            (1, Some("t9".to_owned())),
+            "an unreadable password is not a removed login"
+        );
+
+        store.delete_config("honeygain_password").unwrap();
+        recheck_claim_consent(&store);
+        assert_eq!(state(), (0, None), "a removed password ends consent");
     }
 }

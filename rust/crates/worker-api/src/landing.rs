@@ -70,7 +70,7 @@ fn policy_fix_text(input: &Value) -> String {
              Update `cashpilot-socket-proxy` in your compose file to match this release (removing any \
              3.x `configs:` mount over `/etc/sockguard/sockguard.yaml`), then run \
              `docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker` \
-             (with your -f if you use one). Reference: {base}/docker-compose.worker.yml"
+             (with your -f if you use one). Reference: {base}/docker-compose.yml"
         )
     }
 }
@@ -202,7 +202,7 @@ async fn status_page(Extension(Fixture(fixture)): Extension<Fixture>) -> Html<St
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>CashPilot Worker — {name}</title>
+    <title>CashPilotClub Worker — {name}</title>
     <meta http-equiv="refresh" content="30">
     <style>
         * {{ margin:0; padding:0; box-sizing:border-box; }}
@@ -221,7 +221,7 @@ async fn status_page(Extension(Fixture(fixture)): Extension<Fixture>) -> Html<St
     </style>
 </head>
 <body>
-    <h1>CashPilot Worker</h1>
+    <h1>CashPilotClub Worker</h1>
     <div class="card">
         <h2>Worker Info</h2>
         <div class="info">

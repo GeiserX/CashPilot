@@ -2,35 +2,25 @@
 //! catalog enrichment, and Compose export, using an in-process private-network fake
 //! worker HTTP server.
 
+mod common;
+
 use std::{
     collections::HashMap,
-    net::SocketAddr,
     sync::{Arc, Mutex},
 };
 
 use axum::{
     Json, Router,
     body::{Body, to_bytes},
-    extract::{ConnectInfo, Path, Query, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, Method, Request, StatusCode, header},
     response::IntoResponse,
     routing::{delete, get, post},
 };
-use cashpilot_config::secrets::Secret;
-use cashpilot_server::router::{ServerRouterConfig, build_routers};
-use cashpilot_server_auth::{BearerKeys, Role, SecureCookiePolicy, hash_password};
-use cashpilot_store_server::{OpenOptions, ServerStore};
+use common::{TestEnv, insert_worker, req, runtime_pw, runtime_secret, setup_server};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tower::ServiceExt;
-
-fn runtime_secret(prefix: &str, seed: u32) -> String {
-    format!("{prefix}-{seed:08x}-{}", "x".repeat(16))
-}
-
-fn runtime_pw() -> String {
-    format!("{}{}{}", "StepUp", "Pass", 987)
-}
 
 #[derive(Default)]
 struct FakeWorkerState {
@@ -243,137 +233,6 @@ async fn spawn_fake_worker(state: Arc<Mutex<FakeWorkerState>>) -> String {
         axum::serve(listener, app).await.unwrap();
     });
     format!("http://{addr}")
-}
-
-struct TestEnv {
-    image_updates: Arc<cashpilot_server::action_routes::ImageUpdateJob>,
-    _dir: tempfile::TempDir,
-    store: Arc<ServerStore>,
-    app: Router,
-    owner_cookie: String,
-    writer_cookie: String,
-    viewer_cookie: String,
-    fleet_key: String,
-}
-
-fn setup_server() -> TestEnv {
-    let dir = tempfile::tempdir().unwrap();
-    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
-    let store = Arc::new(store);
-    let hash = hash_password(&runtime_pw()).unwrap();
-    store.with_connection(|conn| {
-        conn.execute(
-            "INSERT INTO users (username, password, role) VALUES ('owner', ?1, 'owner')",
-            rusqlite::params![hash],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO users (username, password, role) VALUES ('writer', ?1, 'writer')",
-            rusqlite::params![hash],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO users (username, password, role) VALUES ('viewer', ?1, 'viewer')",
-            rusqlite::params![hash],
-        )
-        .unwrap();
-    });
-
-    let fleet_key = runtime_secret("flt", 33);
-    let routers = build_routers(ServerRouterConfig {
-        store: store.clone(),
-        secret_key: Secret::new(runtime_secret("sec", 11)),
-        bearer: BearerKeys {
-            readonly: Some(Secret::new(runtime_secret("ro", 1))),
-            admin: Some(Secret::new(runtime_secret("adm", 2))),
-            fleet: Some(Secret::new(fleet_key.clone())),
-            metrics: Some(Secret::new(runtime_secret("met", 4))),
-        },
-        session_epoch: 0.0,
-        secure_cookie: SecureCookiePolicy::Never,
-        base_path_proxies: Vec::new(),
-        metrics_enabled: false,
-        fleet_tls_enabled: false,
-        collect_interval_minutes: 60,
-        trusted_proxy: false,
-        scheduler: None,
-        fixed_now: None,
-        rates: None,
-    })
-    .unwrap();
-
-    let owner_tok = routers.auth.sessions.create_token(1, "owner", Role::Owner);
-    let writer_tok = routers
-        .auth
-        .sessions
-        .create_token(2, "writer", Role::Writer);
-    let viewer_tok = routers
-        .auth
-        .sessions
-        .create_token(3, "viewer", Role::Viewer);
-
-    TestEnv {
-        _dir: dir,
-        store,
-        app: routers.ui,
-        image_updates: routers.image_updates,
-        owner_cookie: format!("cashpilot_session={owner_tok}"),
-        writer_cookie: format!("cashpilot_session={writer_tok}"),
-        viewer_cookie: format!("cashpilot_session={viewer_tok}"),
-        fleet_key,
-    }
-}
-
-fn insert_worker(
-    store: &ServerStore,
-    client_id: &str,
-    name: &str,
-    url: &str,
-    status: &str,
-    worker_key: Option<&str>,
-    containers_json: &str,
-) -> i64 {
-    let enc_key = worker_key.map(|k| store.fernet().encrypt_value(k).unwrap());
-    let confirmed: i64 = if worker_key.is_some() { 1 } else { 0 };
-    store.with_connection(|conn| {
-        conn.execute(
-            "INSERT INTO workers (client_id, name, url, status, containers, system_info, api_key_enc, key_confirmed) \
-             VALUES (?1, ?2, ?3, ?4, ?5, '{}', ?6, ?7)",
-            rusqlite::params![
-                client_id,
-                name,
-                url,
-                status,
-                containers_json,
-                enc_key,
-                confirmed
-            ],
-        )
-        .unwrap();
-        conn.last_insert_rowid()
-    })
-}
-
-fn req(method: Method, uri: &str, cookie: &str, body: Option<Value>) -> Request<Body> {
-    let mut b = Request::builder()
-        .method(method.clone())
-        .uri(uri)
-        .header(header::COOKIE, cookie)
-        .header(header::HOST, "localhost:8080");
-    if !matches!(method, Method::GET | Method::HEAD) {
-        b = b.header(header::ORIGIN, "http://localhost:8080");
-    }
-    let body = match body {
-        Some(v) => {
-            b = b.header(header::CONTENT_TYPE, "application/json");
-            Body::from(serde_json::to_vec(&v).unwrap())
-        }
-        None => Body::empty(),
-    };
-    let mut r = b.body(body).unwrap();
-    r.extensions_mut()
-        .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 42000))));
-    r
 }
 
 #[tokio::test]

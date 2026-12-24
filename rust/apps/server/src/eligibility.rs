@@ -781,6 +781,8 @@ fn compute_eligibility_inner(
                 running.insert(d.slug.clone());
                 strict_running.insert(d.slug.clone());
             }
+        } else {
+            all_unknown = true;
         }
     }
 
@@ -889,5 +891,55 @@ fn compute_eligibility_inner(
         all_unknown,
         money,
         claims_in_use,
+    }
+}
+
+#[cfg(test)]
+mod eligibility_unit_tests {
+    use super::*;
+    use cashpilot_store_server::OpenOptions;
+    use serde_json::json;
+
+    #[test]
+    fn stamp_in_use_blanks_device_link_url_when_link_hidden() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+        let cat = crate::live_routes::load_catalog();
+        // Honeygain is a referral service and not in use -> link_shown is false.
+        let mut resp = json!({
+            "status": "deployed",
+            "device_link": {
+                "id": "dev-1",
+                "url": "https://dashboard.honeygain.com/device/dev-1"
+            }
+        });
+        stamp_in_use(&store, cat, "honeygain", &mut resp);
+        assert_eq!(resp["in_use"], json!(false));
+        assert_eq!(
+            resp["device_link"]["url"],
+            json!(""),
+            "add-copy device_link.url must be blanked when link_shown is false"
+        );
+    }
+
+    #[test]
+    fn blank_deployment_slug_marks_in_use_unknown() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+        let cat = crate::live_routes::load_catalog();
+        store.with_connection(|conn| {
+            conn.execute(
+                "INSERT INTO deployments (slug, container_id, status) VALUES ('', 'c-blank', 'running')",
+                [],
+            )
+            .unwrap();
+        });
+        let mut resp = json!({});
+        stamp_in_use(&store, cat, "honeygain", &mut resp);
+        assert_eq!(
+            resp["in_use"],
+            serde_json::Value::Null,
+            "a deployment row with a blank slug must mark in_use unknown (null), not false"
+        );
     }
 }

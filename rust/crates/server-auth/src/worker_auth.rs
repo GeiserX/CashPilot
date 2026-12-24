@@ -4,7 +4,7 @@ use cashpilot_store_server::ServerStore;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use ring::digest::{SHA256, digest};
 
-use crate::bearer::{ct_eq_secret, parse_bearer};
+use crate::bearer::{ct_eq_secret, latin1, parse_bearer};
 
 /// Parse a UTC timestamp stored by either 3.x SQLite (`YYYY-MM-DD HH:MM:SS`)
 /// or RFC 3339 / ISO-8601 (`YYYY-MM-DDTHH:MM:SSZ`). Never compares raw strings.
@@ -71,8 +71,8 @@ pub fn authenticate_worker_headers(
     if iter.next().is_some() {
         return None;
     }
-    let raw = first.to_str().ok()?;
-    let token = parse_bearer(raw)?;
+    let raw = latin1(first.as_bytes());
+    let token = parse_bearer(&raw)?;
 
     // 1. Check per-worker keys stored in `workers.api_key_enc`
     let fernet = store.fernet();
