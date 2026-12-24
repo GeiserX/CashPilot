@@ -156,6 +156,8 @@ pub struct NotificationInputs<'a> {
     /// Go `stallNotifications` (`app.go:2525`), rendered using the active locale
     /// when the stall checker supplies the bell items.
     pub stalls: &'a [Notification],
+    /// See `DesktopApp::set_unsettled`.
+    pub unsettled: &'a [String],
 }
 
 /// Build the notification bell list in the exact Go order and wording.
@@ -315,6 +317,21 @@ pub fn build_notifications(input: &NotificationInputs<'_>) -> Vec<Notification> 
             .cloned()
             .map(|n| n.localize(input.locale)),
     );
+
+    if !input.unsettled.is_empty() {
+        items.push(Notification {
+            level: "warning".to_owned(),
+            title: i18n::t(input.locale, "go.app.settings.proxiedOnly.label", &[]),
+            message: i18n::t(
+                input.locale,
+                "go.app.notify.holdDirect.message",
+                &[("names", &input.unsettled.join(", "))],
+            ),
+            runtime: false,
+            reminder: None,
+            dynamic: None,
+        });
+    }
 
     // 6. No deployed services advisory
     if input.deployments.is_empty() {
