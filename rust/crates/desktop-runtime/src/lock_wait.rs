@@ -64,6 +64,11 @@ impl<'a> LockDeadline<'a> {
         }
     }
 
+    /// How long a wait that starts now may take.
+    pub fn left(&self) -> Duration {
+        Duration::from_millis(self.end_ms.saturating_sub(self.clock.monotonic_ms()))
+    }
+
     /// Ask `attempt` until it gives a lock or the time is over. A free lock is always taken,
     /// also after the deadline: only waiting is limited. One that becomes free while this
     /// process slept past the deadline is given back.

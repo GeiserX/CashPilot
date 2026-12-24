@@ -706,182 +706,25 @@ fn go_240_mutated_obligation_anchors_and_late_sweep_are_refused() {
     }
 }
 
-/// The migrated-install check (`..._allowing_additive_columns`) accepts only plain
-/// columns appended by `ALTER TABLE ... ADD COLUMN`. A redefined table (columns,
-/// types, constraints, `CHECK`, `REFERENCES`, `STRICT`), a constrained appended column,
-/// a missing table and an empty schema are all refused.
-#[test]
-fn r10d_migrated_check_accepts_only_plain_appended_columns() {
-    // Returns (strict ok, lax ok) for a full Desktop database after `mutation`.
-    let check = |mutation: &str| -> (bool, bool) {
-        let dir = tempfile::tempdir().unwrap();
-        drop(Store::open_with_accounts(dir.path()).unwrap());
-        let db = Connection::open(dir.path().join(DATABASE_NAME)).unwrap();
-        db.execute_batch(mutation).unwrap();
-        (
-            Store::validate_accounts_readonly(&db).is_ok(),
-            Store::validate_accounts_readonly_allowing_additive_columns(&db).is_ok(),
-        )
-    };
-
-    assert_eq!(check(""), (true, true), "untouched database");
-    assert_eq!(
-        check("ALTER TABLE credentials ADD COLUMN future_note TEXT DEFAULT '';"),
-        (false, true),
-        "a plain appended column is the one change the migrated check accepts"
-    );
-    assert_eq!(
-        check(
-            "ALTER TABLE credentials ADD COLUMN a INTEGER; ALTER TABLE credentials ADD COLUMN b TEXT NOT NULL DEFAULT 'x';"
-        ),
-        (false, true),
-        "several plain appended columns"
-    );
-    for (label, mutation) in [
-        (
-            "appended REFERENCES",
-            "ALTER TABLE credentials ADD COLUMN e INTEGER REFERENCES earnings ON DELETE CASCADE;",
-        ),
-        (
-            "appended CHECK",
-            "ALTER TABLE credentials ADD COLUMN c INTEGER CHECK (c > 0);",
-        ),
-        (
-            "appended COLLATE",
-            "ALTER TABLE credentials ADD COLUMN n TEXT COLLATE NOCASE;",
-        ),
-        (
-            "appended generated column",
-            "ALTER TABLE credentials ADD COLUMN g INTEGER AS (1) VIRTUAL;",
-        ),
-        (
-            "redefined with one column",
-            "DROP TABLE credentials; CREATE TABLE credentials (x TEXT);",
-        ),
-        (
-            "redefined with REFERENCES",
-            "DROP TABLE credentials; CREATE TABLE credentials (x TEXT REFERENCES earnings ON DELETE CASCADE);",
-        ),
-        (
-            "redefined with CHECK and STRICT",
-            "DROP TABLE credentials; CREATE TABLE credentials (x TEXT CHECK (0)) STRICT;",
-        ),
-        ("missing table", "DROP TABLE credentials;"),
-    ] {
-        let (strict, lax) = check(mutation);
-        assert!(!lax, "{label}: the migrated check must refuse it");
-        if label == "missing table" {
-            assert!(
-                strict,
-                "{label}: the fresh-install check accepts a missing table"
-            );
-        }
-    }
-
-    // An empty schema passes the fresh-install check but not the migrated one.
-    let dir = tempfile::tempdir().unwrap();
-    let db = Connection::open(dir.path().join(DATABASE_NAME)).unwrap();
-    db.execute_batch("PRAGMA user_version = 0;").unwrap();
-    assert!(Store::validate_accounts_readonly(&db).is_ok());
-    assert!(Store::validate_accounts_readonly_allowing_additive_columns(&db).is_err());
-}
-
-/// The migrated-install check needs every column the migration added (a missing
-/// `securevm_sweeps.late` is not that install's file), reads the appended SQL
-/// structurally (a quoted `'CHECK'` default or a quoted `"unique"` name is not a
-/// constraint), and accepts a column SQLite placed before the table constraints while
-/// refusing a changed primary key.
-#[test]
-fn r11_migrated_check_needs_every_column_and_reads_sql_structurally() {
-    let check = |mutation: &str| -> (bool, bool) {
-        let dir = tempfile::tempdir().unwrap();
-        drop(Store::open_with_accounts(dir.path()).unwrap());
-        let db = Connection::open(dir.path().join(DATABASE_NAME)).unwrap();
-        db.execute_batch(mutation).unwrap();
-        (
-            Store::validate_accounts_readonly(&db).is_ok(),
-            Store::validate_accounts_readonly_allowing_additive_columns(&db).is_ok(),
-        )
-    };
-
-    assert_eq!(
-        check("ALTER TABLE securevm_sweeps DROP COLUMN late;"),
-        (true, false),
-        "a migrated install lacking a column the migration adds is refused"
-    );
-    for (label, mutation) in [
-        (
-            "quoted CHECK default",
-            "ALTER TABLE credentials ADD COLUMN future_note TEXT DEFAULT 'CHECK';",
-        ),
-        (
-            "quoted AS default",
-            "ALTER TABLE credentials ADD COLUMN future_kind TEXT NOT NULL DEFAULT 'AS';",
-        ),
-        (
-            "quoted identifier",
-            r#"ALTER TABLE credentials ADD COLUMN "unique" TEXT;"#,
-        ),
-        (
-            "column before the table PRIMARY KEY",
-            "ALTER TABLE obligation_anchors ADD COLUMN future_note TEXT;",
-        ),
-        (
-            "two columns before the table PRIMARY KEY",
-            "ALTER TABLE obligation_anchors ADD COLUMN a TEXT; ALTER TABLE obligation_anchors ADD COLUMN b INTEGER NOT NULL DEFAULT 0;",
-        ),
-    ] {
-        assert_eq!(check(mutation), (false, true), "{label} must be accepted");
-    }
-    for (label, mutation) in [
-        (
-            "real CHECK after a quoted default",
-            "ALTER TABLE credentials ADD COLUMN c INTEGER DEFAULT 'x' CHECK (c > 0);",
-        ),
-        (
-            "changed primary key with an extra column",
-            "DROP TABLE obligation_anchors;
-             CREATE TABLE obligation_anchors (
-                 slug TEXT NOT NULL, rule TEXT NOT NULL, account_id TEXT NOT NULL,
-                 anchor_at TEXT, anchor_censored INTEGER NOT NULL DEFAULT 0,
-                 updated_at TEXT NOT NULL DEFAULT (datetime('now')), future_note TEXT,
-                 PRIMARY KEY (slug, rule)
-             );",
-        ),
-    ] {
-        assert!(!check(mutation).1, "{label} must be refused");
-    }
-}
-
 /// A migrated install from before `securevm_placements.instance_id` existed lacks that
-/// column until its next writable open. Both checks accept exactly that text, and only
-/// that text; the other checks on the file stay as strict.
+/// column until its next writable open. Exactly that text is accepted, beside what is
+/// accepted without it.
 #[test]
 fn a_migrated_install_may_still_await_the_placement_instance_column() {
     const AWAITS: &str = "ALTER TABLE securevm_placements DROP COLUMN instance_id;";
     // A column an old install got from ALTER TABLE is not where a new file has it.
     const REORDERED: &str = "ALTER TABLE deployments DROP COLUMN custom_image;
          ALTER TABLE deployments ADD COLUMN custom_image TEXT NOT NULL DEFAULT '';";
-    let check = |mutation: &str| -> (bool, bool) {
+    let accepted = |mutation: &str| -> bool {
         let dir = tempfile::tempdir().unwrap();
         drop(Store::open_with_accounts(dir.path()).unwrap());
         let db = Connection::open(dir.path().join(DATABASE_NAME)).unwrap();
         db.execute_batch(mutation).unwrap();
-        (
-            Store::validate_accounts_readonly(&db).is_ok(),
-            Store::validate_accounts_readonly_allowing_additive_columns(&db).is_ok(),
-        )
+        Store::validate_accounts_readonly(&db).is_ok()
     };
-    assert_eq!(check(REORDERED), (true, true), "control: reordered column");
-    assert_eq!(check(AWAITS), (true, true));
-    assert_eq!(check(&format!("{AWAITS}{REORDERED}")), (true, true));
-    assert_eq!(
-        check(&format!(
-            "{AWAITS}ALTER TABLE credentials ADD COLUMN future_note TEXT;"
-        )),
-        (false, true),
-        "beside a plain appended column"
-    );
+    assert!(accepted(REORDERED), "control: reordered column");
+    assert!(accepted(AWAITS));
+    assert!(accepted(&format!("{AWAITS}{REORDERED}")));
     for (label, mutation) in [
         (
             "another column on the same table",
@@ -905,17 +748,14 @@ fn a_migrated_install_may_still_await_the_placement_instance_column() {
              );",
         ),
         (
-            "a missing column on another table",
-            "ALTER TABLE securevm_sweeps DROP COLUMN late;",
-        ),
-        (
             "a constrained column on another table",
             "ALTER TABLE credentials ADD COLUMN c INTEGER CHECK (c > 0);",
         ),
-        ("a missing table", "DROP TABLE credentials;"),
     ] {
-        let (_, migrated) = check(&format!("{AWAITS}{mutation}"));
-        assert!(!migrated, "{label} must be refused");
+        assert!(
+            !accepted(&format!("{AWAITS}{mutation}")),
+            "{label} must be refused"
+        );
     }
 
     // The next writable open adds the column.
@@ -937,33 +777,6 @@ fn a_migrated_install_may_still_await_the_placement_instance_column() {
         )
         .unwrap();
     assert!(added);
-}
-
-/// CodeRabbit #1434 schema.rs:436: SQLite keeps the line break after a `--` comment
-/// in an appended column's text. The validator must still see a `CHECK` on the next
-/// line (created here through SQLite itself), while a comment before a plain `DEFAULT`
-/// stays accepted.
-#[test]
-fn r16_a_check_after_a_line_comment_is_still_a_constraint() {
-    let lax = |mutation: &str| -> bool {
-        let dir = tempfile::tempdir().unwrap();
-        drop(Store::open_with_accounts(dir.path()).unwrap());
-        let db = Connection::open(dir.path().join(DATABASE_NAME)).unwrap();
-        db.execute_batch(mutation).unwrap();
-        Store::validate_accounts_readonly_allowing_additive_columns(&db).is_ok()
-    };
-    assert!(
-        !lax("ALTER TABLE credentials ADD COLUMN c INTEGER -- a note\n CHECK (c > 0);"),
-        "a CHECK after a line comment must be refused"
-    );
-    assert!(
-        !lax("ALTER TABLE credentials ADD COLUMN u TEXT -- it's\n COLLATE NOCASE;"),
-        "a quote in the comment must not hide the COLLATE after it"
-    );
-    assert!(
-        lax("ALTER TABLE credentials ADD COLUMN d INTEGER -- a note\n DEFAULT 0;"),
-        "a plain column with a comment is still accepted"
-    );
 }
 
 /// The pinned Go 2.3 baseline (compat/storage/desktop.txt), as Go creates it.
@@ -1215,8 +1028,12 @@ fn a_migration_checks_its_input_before_the_first_change() {
     let before = schema(&db);
 
     // An error from the check leaves everything as it was, and nobody can write meanwhile.
+    let wait = || std::time::Duration::from_secs(30);
+    let bytes = || std::fs::read(data.join(DATABASE_NAME)).unwrap();
+    let on_disk = bytes();
     let refused = Store::migrate_accounts(
         data,
+        &wait,
         |conn| {
             assert_eq!(scalar::<String>(conn, "PRAGMA journal_mode"), "delete");
             Ok(())
@@ -1234,10 +1051,14 @@ fn a_migration_checks_its_input_before_the_first_change() {
     );
     assert!(matches!(refused, Err(Error::Unsupported(why)) if why == "other input"));
     assert_eq!(schema(&db), before);
+    // Not even the journal mode in the header moved.
+    assert!(bytes() == on_disk, "a refusal changed the file");
+    assert_eq!(scalar::<String>(&db, "PRAGMA journal_mode"), "delete");
 
     let mut checked = false;
     Store::migrate_accounts(
         data,
+        &wait,
         |_| Ok(()),
         |_| {
             checked = true;
@@ -1254,6 +1075,122 @@ fn a_migration_checks_its_input_before_the_first_change() {
         Store::accounts_schema_work(&db).unwrap(),
         SchemaWork::Current
     );
+}
+
+/// A crash left a WAL. Our connection is the only one, so it is also the last that closes.
+#[test]
+fn a_refused_migration_leaves_the_wal_as_it_is() {
+    let (from, to) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    Store::open(from.path()).unwrap().close().unwrap();
+    let db = Connection::open(from.path().join(DATABASE_NAME)).unwrap();
+    db.execute("INSERT INTO routes VALUES('a',1,'then')", [])
+        .unwrap();
+    let names = [DATABASE_NAME.to_owned(), format!("{DATABASE_NAME}-wal")];
+    for name in &names {
+        std::fs::copy(from.path().join(name), to.path().join(name)).unwrap();
+    }
+    let files = || {
+        names
+            .each_ref()
+            .map(|name| std::fs::read(to.path().join(name)).ok())
+    };
+    let before = files();
+    assert!(before[1].as_ref().is_some_and(|wal| !wal.is_empty()));
+    let migrate = |allow: bool| {
+        Store::migrate_accounts(
+            to.path(),
+            &|| std::time::Duration::from_secs(30),
+            |_| Ok(()),
+            |_| match allow {
+                true => Ok(()),
+                false => Err(Error::Unsupported("no".into())),
+            },
+            |_| Ok(()),
+        )
+    };
+    migrate(false).unwrap_err();
+    assert!(files() == before, "a refusal changed the live files");
+    migrate(true).unwrap();
+    let store = Store::open_current_accounts(to.path()).unwrap();
+    let kept = scalar::<i64>(store.connection(), "SELECT count(*) FROM routes");
+    assert_eq!(kept, 1);
+}
+
+/// SQLite waits by itself too, and that wait ends with the time of the caller.
+#[test]
+fn a_migration_without_time_left_does_not_wait_for_another_writer() {
+    let dir = tempfile::tempdir().unwrap();
+    Store::open(dir.path()).unwrap().close().unwrap();
+    let migrate = |left, wait_was: &std::cell::Cell<i64>| {
+        Store::migrate_accounts(
+            dir.path(),
+            &|| left,
+            |_| Ok(()),
+            |tx| {
+                wait_was.set(tx.query_row("PRAGMA busy_timeout", [], |r| r.get(0))?);
+                Ok(())
+            },
+            |_| Ok(()),
+        )
+    };
+    let wait_was = std::cell::Cell::new(-1);
+    migrate(std::time::Duration::from_millis(90), &wait_was).unwrap();
+    assert!((0..=90).contains(&wait_was.get()), "{}", wait_was.get());
+
+    let peer = Connection::open(dir.path().join(DATABASE_NAME)).unwrap();
+    for hold in [
+        "BEGIN IMMEDIATE",
+        "PRAGMA journal_mode=DELETE; BEGIN EXCLUSIVE",
+    ] {
+        peer.execute_batch(hold).unwrap();
+        // The fastest of some tries, so that a busy computer does not count.
+        let fastest = (0..8)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                assert!(migrate(std::time::Duration::ZERO, &wait_was).is_err());
+                start.elapsed()
+            })
+            .min()
+            .unwrap();
+        assert!(
+            fastest < std::time::Duration::from_millis(200),
+            "{hold}: {fastest:?}"
+        );
+        peer.execute_batch("ROLLBACK").unwrap();
+    }
+}
+
+/// The caller holds other locks meanwhile, so its end time counts here too.
+#[test]
+fn a_migration_waits_for_another_writer_only_as_long_as_it_may() {
+    let dir = tempfile::tempdir().unwrap();
+    Store::open(dir.path()).unwrap().close().unwrap();
+    let peer = Connection::open(dir.path().join(DATABASE_NAME)).unwrap();
+    // WAL: the first look passes and the writer lock waits. DELETE: already the look waits.
+    for hold in [
+        "BEGIN IMMEDIATE",
+        "PRAGMA journal_mode=DELETE; BEGIN EXCLUSIVE",
+    ] {
+        peer.execute_batch(hold).unwrap();
+        let start = std::time::Instant::now();
+        let refused = Store::migrate_accounts(
+            dir.path(),
+            &|| std::time::Duration::from_millis(300),
+            |_| Ok(()),
+            |_| Ok(()),
+            |_| Ok(()),
+        );
+        assert!(
+            matches!(&refused, Err(Error::Sqlite(e)) if e.sqlite_error_code() == Some(ErrorCode::DatabaseBusy)),
+            "{hold}: {refused:?}"
+        );
+        let waited = start.elapsed();
+        assert!(
+            waited < std::time::Duration::from_secs(10),
+            "{hold}: {waited:?}"
+        );
+        peer.execute_batch("ROLLBACK").unwrap();
+    }
 }
 
 /// The first look finds nothing to do, and the need appears while the open waits.

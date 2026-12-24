@@ -1,4 +1,5 @@
 use cashpilot_catalog::{Catalog, Overlay, match_locale};
+use serde_json::json;
 use std::{fs, path::Path};
 use tempfile::tempdir;
 
@@ -159,6 +160,55 @@ obligations:
     assert!(s.data().get("daily_reward").is_none());
     assert_eq!(s.data()["obligations"].as_array().unwrap().len(), 1);
     assert_eq!(s.data()["obligations"][0]["when"]["on"], 1);
+}
+
+/// A name from a newer service file is reported, and the reminder stays. Two forms of
+/// `when` in one rule are still an error.
+#[test]
+fn an_unknown_name_in_an_obligation_keeps_the_reminder() {
+    let dir = tempdir().unwrap();
+    let rule = |id: &str, when: &str, more: &str| {
+        format!(
+            "  - id: {id}\n    action: claim\n    title: Claim\n    loss: Lost\n    \
+             source: https://example.org/docs\n    checked: \"2026-02-28\"\n    \
+             when: {when}\n{more}"
+        )
+    };
+    let rules = [
+        rule(
+            "in-rule",
+            "{since: last_payout, days: 7}",
+            "    grace_days: 3\n",
+        ),
+        rule(
+            "in-when",
+            "{every: month, on: 1, due_days: 7, until: x}",
+            "",
+        ),
+        rule("two-forms", "{date: \"2026-02-28\", days: 7}", ""),
+    ];
+    let source = service("ok", "active", &format!("obligations:\n{}", rules.concat()));
+    write(dir.path(), "ok.yml", &source);
+    let catalog = Catalog::load(dir.path()).unwrap();
+    let kept = &catalog.get("ok").unwrap().data()["obligations"];
+    let ids: Vec<_> = kept.as_array().unwrap().iter().map(|r| &r["id"]).collect();
+    assert_eq!(ids, ["in-rule", "in-when"]);
+    // The catalog answers of the server hold these rules, so the name itself is left out.
+    assert!(kept[0].get("grace_days").is_none(), "{}", kept[0]);
+    assert_eq!(kept[0]["when"], json!({"since": "last_payout", "days": 7}));
+    assert_eq!(
+        kept[1]["when"],
+        json!({"every": "month", "on": 1, "due_days": 7})
+    );
+    let reasons: Vec<_> = catalog.diagnostics().iter().map(|d| d.reason).collect();
+    assert_eq!(
+        reasons,
+        [
+            "unknown name in an obligation ignored",
+            "unknown name in an obligation ignored",
+            "invalid obligation dropped"
+        ]
+    );
 }
 
 #[test]

@@ -1,20 +1,12 @@
-//! L20–L23 against Go `app.go:2788-2829`, `helper_follow.go`, `helper_follow_test.go`
-//! and the per-OS `Replace` of `internal/bgservice` at `9aeb83bc`.
+//! L20–L22 against Go `app.go:2788-2829` at `9aeb83bc`, and the record of the helper.
 
-use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
 
-use cashpilot_desktop_runtime::helper::{
-    HelperManager, HelperStatus, RegistrationBinding, RegistrationLock,
-};
-use cashpilot_desktop_runtime::paths::TargetOs;
+use cashpilot_desktop_runtime::helper::{HelperManager, HelperStatus, RegistrationLock};
 use cashpilot_desktop_shell::helper::{
-    BackgroundHelperStatus, HELPER_RUN_RECORD, HelperRunRecord, LAUNCH_AGENT_MODE, ReplaceOps,
-    background_helper_status, helper_is_current, install_background_helper,
-    remove_background_helper, replace_older_helper, replace_with, same_path,
-    write_helper_run_record,
+    BackgroundHelperStatus, HELPER_RUN_RECORD, HelperRunRecord, background_helper_status,
+    install_background_helper, remove_background_helper, write_helper_run_record,
 };
 
 #[derive(Default)]
@@ -22,7 +14,6 @@ struct FakeManager {
     status: Mutex<HelperStatus>,
     calls: Mutex<Vec<String>>,
     lock_busy: bool,
-    binding: Option<RegistrationBinding>,
 }
 
 impl FakeManager {
@@ -75,9 +66,6 @@ impl HelperManager for FakeManager {
         st.running = true;
         Ok(())
     }
-    fn registration_binding(&self, _: &Path) -> Result<Option<RegistrationBinding>, String> {
-        Ok(self.binding.clone())
-    }
     fn try_lock_registration(&self) -> Result<Option<RegistrationLock>, String> {
         self.calls.lock().unwrap().push("lock".into());
         if self.lock_busy {
@@ -107,6 +95,20 @@ fn install_registers_this_exe_with_daemon_and_the_custom_folder() {
     install_background_helper(&m, "/opt/cp", Some(Path::new("/data/cp"))).unwrap();
     // 4.0 §7 #25: the helper serves the same custom folder as the window.
     assert_eq!(m.calls(), ["install /opt/cp --daemon --data-dir /data/cp"]);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn install_refuses_a_place_that_does_not_last() {
+    for exe in [
+        "/private/var/folders/x/T/AppTranslocation/1F/d/CashPilot.app/Contents/MacOS/cp",
+        "/usr/bin/true",
+    ] {
+        let m = FakeManager::default();
+        let why = install_background_helper(&m, exe, None).unwrap_err();
+        assert!(why.contains("Applications folder"), "{why}");
+        assert!(m.calls().is_empty(), "{exe}");
+    }
 }
 
 #[test]
@@ -174,342 +176,6 @@ fn the_record_has_go_field_names() {
         !dir.path().join("helper-version").exists(),
         "the 2.x signal is never written"
     );
-}
-
-#[test]
-fn helper_is_current_only_for_a_live_process_running_this_exe_at_this_version() {
-    let dir = tempfile::tempdir().unwrap();
-    let alive = |pid: i64| (pid == 42).then_some(1000);
-    let mac = TargetOs::MacOs;
-    // No record: a 1.x or 2.x helper, or a helper that never recorded itself.
-    assert!(!helper_is_current(dir.path(), EXE, "4.0.0", mac, &alive).unwrap());
-    record(dir.path(), "4.0.0", EXE, 42, 1000);
-    assert!(helper_is_current(dir.path(), EXE, "4.0.0", mac, &alive).unwrap());
-    // An update replaced the file under the running helper.
-    assert!(!helper_is_current(dir.path(), EXE, "4.0.1", mac, &alive).unwrap());
-    // The user opened another copy.
-    assert!(
-        !helper_is_current(
-            dir.path(),
-            "/Users/x/Downloads/CashPilot Desktop",
-            "4.0.0",
-            mac,
-            &alive
-        )
-        .unwrap()
-    );
-    // The recorded helper exited and its PID was reused.
-    record(dir.path(), "4.0.0", EXE, 42, 999);
-    assert!(!helper_is_current(dir.path(), EXE, "4.0.0", mac, &alive).unwrap());
-    // Gone.
-    record(dir.path(), "4.0.0", EXE, 43, 1000);
-    assert!(!helper_is_current(dir.path(), EXE, "4.0.0", mac, &alive).unwrap());
-    // A record without a start time or PID never matches.
-    record(dir.path(), "4.0.0", EXE, 42, 0);
-    assert!(!helper_is_current(dir.path(), EXE, "4.0.0", mac, &alive).unwrap());
-    record(dir.path(), "4.0.0", EXE, 0, 1000);
-    assert!(!helper_is_current(dir.path(), EXE, "4.0.0", mac, &|_| Some(1000)).unwrap());
-    // A torn record is no match, not an error.
-    std::fs::write(dir.path().join(HELPER_RUN_RECORD), b"{not json").unwrap();
-    assert!(!helper_is_current(dir.path(), EXE, "4.0.0", mac, &alive).unwrap());
-}
-
-#[test]
-fn same_path_cleans_and_folds_case_only_on_windows() {
-    assert!(same_path("/a/./b/../c", "/a/c", TargetOs::Linux));
-    assert!(!same_path("/A/c", "/a/c", TargetOs::MacOs));
-    assert!(same_path(
-        r"C:\Users\X\AppData\Local\Programs\CashPilot Desktop\CashPilot Desktop.exe",
-        r"c:\users\x\appdata\local\programs\cashpilot desktop\CASHPILOT DESKTOP.EXE",
-        TargetOs::Windows
-    ));
-}
-
-#[test]
-fn replace_older_helper_follows_go() {
-    let dir = tempfile::tempdir().unwrap();
-    let alive = |pid: i64| (pid == 42).then_some(1000);
-    let replaced = RefCell::new(Vec::new());
-    let replace = |exe: &str, args: &[String]| {
-        replaced
-            .borrow_mut()
-            .push(format!("{exe} {}", args.join(" ")));
-        Ok(())
-    };
-    let run = |m: &FakeManager, version: &str| {
-        replace_older_helper(
-            m,
-            &replace,
-            EXE,
-            dir.path(),
-            None,
-            version,
-            TargetOs::MacOs,
-            &alive,
-        )
-    };
-    // Never registers a helper that is not there.
-    assert!(!run(&FakeManager::default(), "4.0.0").unwrap());
-    assert!(replaced.borrow().is_empty());
-    // Installed with no record: replace.
-    assert!(run(&FakeManager::installed(true), "4.0.0").unwrap());
-    assert_eq!(replaced.borrow().as_slice(), [format!("{EXE} --daemon")]);
-    // Current: leave it.
-    record(dir.path(), "4.0.0", EXE, 42, 1000);
-    assert!(!run(&FakeManager::installed(true), "4.0.0").unwrap());
-    assert_eq!(replaced.borrow().len(), 1);
-    // An older version under the same path: replace.
-    assert!(run(&FakeManager::installed(true), "4.0.1").unwrap());
-    assert_eq!(replaced.borrow().len(), 2);
-    // Another process is changing the registration: skip this open.
-    let busy = FakeManager {
-        lock_busy: true,
-        ..FakeManager::installed(true)
-    };
-    assert!(!run(&busy, "4.0.2").unwrap());
-    assert_eq!(replaced.borrow().len(), 2);
-    // An empty exe never replaces (Go `exe == ""`).
-    assert!(
-        !replace_older_helper(
-            &FakeManager::installed(true),
-            &replace,
-            "",
-            dir.path(),
-            None,
-            "4.0.3",
-            TargetOs::MacOs,
-            &alive
-        )
-        .unwrap()
-    );
-}
-
-#[derive(Default)]
-struct Ops {
-    log: RefCell<Vec<&'static str>>,
-    fail: RefCell<Vec<&'static str>>,
-    running_answers: RefCell<Vec<Result<bool, String>>>,
-    no_previous: Cell<bool>,
-}
-
-impl Ops {
-    fn step(&self, name: &'static str) -> Result<(), String> {
-        self.log.borrow_mut().push(name);
-        if self.fail.borrow().contains(&name) {
-            Err(format!("{name} failed"))
-        } else {
-            Ok(())
-        }
-    }
-}
-
-impl ReplaceOps for Ops {
-    fn write_registration(&self, _: &str, _: &[String]) -> Result<(), String> {
-        self.step("write")
-    }
-    fn unload(&self) -> Result<(), String> {
-        self.step("unload")
-    }
-    fn load(&self) -> Result<(), String> {
-        self.step("load")
-    }
-    fn restore_registration(&self) -> Result<bool, String> {
-        self.step("restore").map(|()| !self.no_previous.get())
-    }
-    fn install(&self, _: &str, _: &[String]) -> Result<(), String> {
-        self.step("install")
-    }
-    fn restart(&self) -> Result<(), String> {
-        self.step("restart")
-    }
-    fn stop(&self) -> Result<(), String> {
-        self.step("stop")
-    }
-    fn running(&self) -> Result<bool, String> {
-        self.log.borrow_mut().push("running?");
-        let mut answers = self.running_answers.borrow_mut();
-        if answers.is_empty() {
-            Ok(false)
-        } else {
-            answers.remove(0)
-        }
-    }
-    fn run(&self) -> Result<(), String> {
-        self.step("run")
-    }
-}
-
-fn replace(os: TargetOs, ops: &Ops) -> Result<(), String> {
-    let clock = Cell::new(Instant::now());
-    let sleep = |d: Duration| clock.set(clock.get() + d);
-    let now = || clock.get();
-    replace_with(os, ops, EXE, &["--daemon".to_owned()], &sleep, &now)
-}
-
-#[test]
-fn macos_replace_writes_first_then_unloads_and_loads() {
-    let ops = Ops::default();
-    replace(TargetOs::MacOs, &ops).unwrap();
-    assert_eq!(*ops.log.borrow(), ["write", "unload", "load"]);
-    // bootout fails when the job is not loaded, which is fine.
-    let ops = Ops::default();
-    ops.fail.borrow_mut().push("unload");
-    replace(TargetOs::MacOs, &ops).unwrap();
-    // A failed load puts the old plist back and loads the previous helper again.
-    let ops = Ops::default();
-    ops.fail.borrow_mut().push("load");
-    let err = replace(TargetOs::MacOs, &ops).unwrap_err();
-    assert_eq!(
-        *ops.log.borrow(),
-        ["write", "unload", "load", "restore", "load"]
-    );
-    assert!(err.starts_with("load failed"), "{err}");
-    let ops = Ops::default();
-    ops.fail.borrow_mut().push("restore");
-    ops.fail.borrow_mut().push("load");
-    let err = replace(TargetOs::MacOs, &ops).unwrap_err();
-    assert!(
-        err.contains("could not load the previous helper again: restore failed"),
-        "{err}"
-    );
-    // A failed write leaves the running helper loaded.
-    let ops = Ops::default();
-    ops.fail.borrow_mut().push("write");
-    assert!(replace(TargetOs::MacOs, &ops).is_err());
-    assert_eq!(*ops.log.borrow(), ["write"]);
-}
-
-#[test]
-fn macos_replace_skips_reload_when_no_previous_plist_was_restored() {
-    let ops = Ops::default();
-    ops.no_previous.set(true);
-    ops.fail.borrow_mut().push("load");
-    let err = replace(TargetOs::MacOs, &ops).unwrap_err();
-    assert_eq!(*ops.log.borrow(), ["write", "unload", "load", "restore"]);
-    assert_eq!(err, "load failed");
-}
-
-#[test]
-fn linux_replace_installs_then_restarts() {
-    let ops = Ops::default();
-    replace(TargetOs::Linux, &ops).unwrap();
-    assert_eq!(*ops.log.borrow(), ["install", "restart"]);
-    let ops = Ops::default();
-    ops.fail.borrow_mut().push("install");
-    assert!(replace(TargetOs::Linux, &ops).is_err());
-    assert_eq!(*ops.log.borrow(), ["install"]);
-}
-
-#[test]
-fn windows_replace_stops_waits_installs_and_always_runs() {
-    let ops = Ops::default();
-    *ops.running_answers.borrow_mut() = vec![Ok(true), Ok(true), Ok(false)];
-    replace(TargetOs::Windows, &ops).unwrap();
-    assert_eq!(
-        *ops.log.borrow(),
-        ["stop", "running?", "running?", "running?", "install", "run"]
-    );
-    // A failed install still starts the task again, and both errors are returned.
-    let ops = Ops::default();
-    ops.fail.borrow_mut().push("install");
-    let err = replace(TargetOs::Windows, &ops).unwrap_err();
-    assert!(err.contains("install failed"), "{err}");
-    assert_eq!(*ops.log.borrow(), ["stop", "running?", "install", "run"]);
-    // An unreadable state goes on, and says so.
-    let ops = Ops::default();
-    *ops.running_answers.borrow_mut() = vec![Err("COM".into())];
-    let err = replace(TargetOs::Windows, &ops).unwrap_err();
-    assert!(
-        err.contains("could not read the helper task state"),
-        "{err}"
-    );
-    assert_eq!(*ops.log.borrow(), ["stop", "running?", "install", "run"]);
-    // A task that never stops is an error after 15 s, and nothing is installed.
-    let ops = Ops::default();
-    *ops.running_answers.borrow_mut() = (0..100).map(|_| Ok(true)).collect();
-    let err = replace(TargetOs::Windows, &ops).unwrap_err();
-    assert!(err.contains("did not stop"), "{err}");
-    assert!(!ops.log.borrow().contains(&"install"));
-}
-
-#[test]
-fn the_follow_takes_the_lock_before_it_reads_whether_a_helper_is_installed() {
-    let dir = tempfile::tempdir().unwrap();
-    let m = FakeManager::installed(true);
-    let replace = |_: &str, _: &[String]| Ok(());
-    let alive = |_: i64| None;
-    assert!(
-        replace_older_helper(
-            &m,
-            &replace,
-            EXE,
-            dir.path(),
-            None,
-            "4.0.0",
-            TargetOs::MacOs,
-            &alive
-        )
-        .unwrap()
-    );
-    // A removal that finished before the lock is seen: the lock comes first.
-    assert_eq!(m.trace()[..2], ["lock".to_owned(), "status".to_owned()]);
-    let busy = FakeManager {
-        lock_busy: true,
-        ..FakeManager::installed(true)
-    };
-    assert!(
-        !replace_older_helper(
-            &busy,
-            &replace,
-            EXE,
-            dir.path(),
-            None,
-            "4.0.0",
-            TargetOs::MacOs,
-            &alive
-        )
-        .unwrap()
-    );
-    assert_eq!(busy.trace(), ["lock"]);
-}
-
-#[test]
-fn the_follow_never_moves_a_helper_that_serves_another_data_folder() {
-    let dir = tempfile::tempdir().unwrap();
-    let replaced = Cell::new(0);
-    let replace = |_: &str, _: &[String]| {
-        replaced.set(replaced.get() + 1);
-        Ok(())
-    };
-    let alive = |_: i64| None;
-    let with = |binding| FakeManager {
-        binding: Some(binding),
-        ..FakeManager::installed(true)
-    };
-    let run = |m: &FakeManager| {
-        replace_older_helper(
-            m,
-            &replace,
-            EXE,
-            dir.path(),
-            None,
-            "4.0.0",
-            TargetOs::MacOs,
-            &alive,
-        )
-    };
-    assert!(!run(&with(RegistrationBinding::AnotherFolder("/a".into()))).unwrap());
-    assert!(!run(&with(RegistrationBinding::NotRegistered)).unwrap());
-    let err = run(&with(RegistrationBinding::Unknown("unreadable".into()))).unwrap_err();
-    assert!(err.contains("unreadable"), "{err}");
-    assert_eq!(replaced.get(), 0);
-    assert!(run(&with(RegistrationBinding::ThisFolder)).unwrap());
-    assert_eq!(replaced.get(), 1);
-}
-
-#[test]
-fn the_launch_agent_plist_is_written_private() {
-    assert_eq!(LAUNCH_AGENT_MODE, 0o600);
 }
 
 #[cfg(unix)]

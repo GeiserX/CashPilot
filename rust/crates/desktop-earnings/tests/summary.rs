@@ -3,8 +3,12 @@
 
 use cashpilot_desktop_earnings::store::{self, StoredEarnings};
 use cashpilot_desktop_earnings::testing::{Harness, started};
-use cashpilot_desktop_earnings::{EarningsSummary, ServiceMeta};
+use cashpilot_desktop_earnings::{
+    Cashout, Collected, EarningsCatalog, EarningsSummary, LiveEarningsCatalog, ServiceMeta,
+    account_selector, reader_slugs,
+};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use tempfile::TempDir;
 
 /// 2026-11-02T12:00:00Z.
@@ -195,4 +199,331 @@ async fn the_summary_json_has_gos_shape() {
         assert!(v.get(key).is_some(), "Go JSON key {key}");
     }
     assert_eq!(v["breakdown"][0]["name"], "Honeygain");
+}
+
+/// Save readings `(platform, account, balance, currency, error, created_at)` in order. The
+/// account is what the login names it by, such as an email. Empty means no account.
+fn seed(h: &Harness, rows: &[(&str, &str, f64, &str, &str, &str)]) {
+    h.desktop
+        .with_store_and_key_mut(|s, key| {
+            s.write(|tx| {
+                for (platform, account, balance, currency, error, created_at) in rows {
+                    let account_id = match *account {
+                        "" => String::new(),
+                        name => store::account_id(tx, key, platform, name)?,
+                    };
+                    let mut rec = StoredEarnings {
+                        platform: (*platform).into(),
+                        account_id,
+                        balance: *balance,
+                        currency: (*currency).into(),
+                        error: (*error).into(),
+                        created_at: (*created_at).into(),
+                        ..Default::default()
+                    };
+                    store::insert_earnings(tx, &mut rec)?;
+                }
+                Ok(())
+            })
+            .unwrap()
+        })
+        .unwrap();
+}
+
+fn login(h: &Harness, slug: &str, values: &[(&str, &str)]) {
+    let values = values
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect();
+    h.desktop.save_credentials(slug, &values).unwrap();
+}
+
+fn with_minimum(dir: &TempDir, slug: &str) -> Harness {
+    let service = ServiceMeta {
+        cashout: Cashout {
+            min_amount: 4.0,
+            currency: "USD".into(),
+            ..Default::default()
+        },
+        ..svc(slug, slug)
+    };
+    started(dir.path(), vec![service], NOW_MS, &[("MYST", 0.25)], &[])
+}
+
+/// The balance and the date in the breakdown, which must not say that a payout is ready.
+fn old_balance(h: &Harness) -> Option<(f64, String)> {
+    let sum = h.earnings.get_earnings_summary().unwrap();
+    let shown = sum.breakdown.first()?;
+    assert!(!shown.cashout.comparable, "{shown:?}");
+    assert!(!shown.cashout.eligible, "{shown:?}");
+    Some((shown.balance, shown.as_of.clone()))
+}
+
+/// PacketShare has no reader here, and its login names the account. A balance of another
+/// account is not shown, with or without an error row after it.
+#[tokio::test]
+async fn an_old_balance_is_only_shown_for_its_own_account() {
+    for error_row in [false, true] {
+        let dir = TempDir::new().unwrap();
+        let h = with_minimum(&dir, "packetshare");
+        let sign_in = |email: &str, password: &str| {
+            let values = [
+                ("PACKETSHARE_EMAIL", email),
+                ("PACKETSHARE_PASSWORD", password),
+            ];
+            login(&h, "packetshare", &values);
+        };
+        let of_a = Some((4.5, YESTERDAY.to_owned()));
+
+        sign_in("a@example.com", "mock-one");
+        seed(
+            &h,
+            &[("packetshare", "a@example.com", 4.5, "USD", "", YESTERDAY)],
+        );
+        if error_row {
+            seed(&h, &[("packetshare", "", 0.0, "USD", "no reader", TODAY)]);
+        }
+        assert_eq!(old_balance(&h), of_a, "same login, {error_row}");
+        sign_in("a@example.com", "mock-two");
+        assert_eq!(old_balance(&h), of_a, "new password, {error_row}");
+        sign_in("b@example.com", "mock-two");
+        assert_eq!(old_balance(&h), None, "other account, {error_row}");
+        sign_in("a@example.com", "mock-two");
+        assert_eq!(old_balance(&h), of_a, "back again, {error_row}");
+    }
+}
+
+/// The login of AntGain is only a key, so a new key does not show whose balance it is.
+#[tokio::test]
+async fn an_old_balance_of_an_unknown_account_has_its_date() {
+    for error_row in [false, true] {
+        let dir = TempDir::new().unwrap();
+        let h = with_minimum(&dir, "antgain");
+        seed(&h, &[("antgain", "mock-one", 4.5, "USD", "", YESTERDAY)]);
+        if error_row {
+            seed(&h, &[("antgain", "", 0.0, "USD", "no key", TODAY)]);
+        }
+        let shown = Some((4.5, YESTERDAY.to_owned()));
+        assert_eq!(old_balance(&h), shown, "no login, {error_row}");
+        login(&h, "antgain", &[("ANTGAIN_API_KEY", "mock-two")]);
+        assert_eq!(old_balance(&h), shown, "new key, {error_row}");
+    }
+}
+
+/// The same rule until a reader has read the new login once.
+#[tokio::test]
+async fn a_balance_with_a_reader_follows_the_login() {
+    let dir = TempDir::new().unwrap();
+    let h = with_minimum(&dir, "honeygain");
+    login(&h, "honeygain", &[("HONEYGAIN_EMAIL", "a@example.com")]);
+    seed(&h, &[("honeygain", "a@example.com", 4.5, "USD", "", TODAY)]);
+    let sum = h.earnings.get_earnings_summary().unwrap();
+    assert!(sum.breakdown[0].cashout.eligible);
+    assert_eq!(sum.breakdown[0].as_of, "");
+    login(&h, "honeygain", &[("HONEYGAIN_EMAIL", "b@example.com")]);
+    assert_eq!(old_balance(&h), None);
+
+    let dir = TempDir::new().unwrap();
+    let h = with_minimum(&dir, "earnapp");
+    login(&h, "earnapp", &[("EARNAPP_OAUTH_TOKEN", "mock-one")]);
+    seed(&h, &[("earnapp", "mock-one", 4.5, "USD", "", TODAY)]);
+    assert!(
+        h.earnings.get_earnings_summary().unwrap().breakdown[0]
+            .cashout
+            .eligible
+    );
+    login(&h, "earnapp", &[("EARNAPP_OAUTH_TOKEN", "mock-two")]);
+    assert_eq!(old_balance(&h), Some((4.5, TODAY.to_owned())));
+}
+
+const A: &str = "a@example.com";
+const B: &str = "b@example.com";
+
+/// Mysterium readings `(account, balance, created_at)` with `email` signed in, if any.
+fn mysterium(dir: &TempDir, email: Option<&str>, rows: &[(&str, f64, &str)]) -> EarningsSummary {
+    let services = vec![svc("mysterium", "Mysterium")];
+    let h = started(dir.path(), services, NOW_MS, &[("MYST", 0.25)], &[]);
+    let rows: Vec<_> = rows
+        .iter()
+        .map(|(account, balance, at)| ("mysterium", *account, *balance, "MYST", "", *at))
+        .collect();
+    seed(&h, &rows);
+    if let Some(email) = email {
+        login(&h, "mysterium", &[("MYSTNODES_EMAIL", email)]);
+    }
+    h.earnings.get_earnings_summary().unwrap()
+}
+
+/// Every cloud account reads the balance of the same nodes, so only the account that is
+/// signed in counts: in the total, the periods and the list.
+#[tokio::test]
+async fn mysterium_counts_the_account_that_is_signed_in() {
+    const BEFORE: &str = "2026-10-30 09:00:00";
+    let rows = [
+        (A, 100.0, BEFORE),
+        (B, 100.0, BEFORE),
+        (B, 110.0, YESTERDAY),
+        (A, 110.0, YESTERDAY),
+        (A, 112.0, TODAY),
+    ];
+    // Back at A: 12 MYST this month and 2 today, at 0.25 USD.
+    let sum = mysterium(&TempDir::new().unwrap(), Some(A), &rows);
+    assert_eq!((sum.total, sum.month, sum.today), (28.0, 3.0, 0.5));
+    assert_eq!(sum.accounts.len(), 1);
+    assert_eq!(sum.accounts[0].balance, 112.0);
+
+    // A was not read while B was signed in. Its gain since then counts once, on the day A is
+    // read again.
+    let gap = [rows[0], rows[1], rows[2], rows[4]];
+    let sum = mysterium(&TempDir::new().unwrap(), Some(A), &gap);
+    assert_eq!((sum.total, sum.month, sum.today), (28.0, 3.0, 3.0));
+
+    // B is signed in again and not read yet since: its own readings count, not the newest row.
+    let sum = mysterium(&TempDir::new().unwrap(), Some(B), &rows);
+    assert_eq!((sum.total, sum.month, sum.today), (27.5, 2.5, 0.0));
+    assert_eq!(sum.accounts[0].balance, 110.0);
+
+    // An account that was never read has no balance yet.
+    let sum = mysterium(&TempDir::new().unwrap(), Some("c@example.com"), &rows);
+    assert_eq!((sum.total, sum.month, sum.today), (0.0, 0.0, 0.0));
+    assert!(sum.accounts.is_empty() && sum.breakdown.is_empty());
+
+    // Without a login the last day decides.
+    let sum = mysterium(&TempDir::new().unwrap(), None, &rows);
+    assert_eq!((sum.total, sum.month, sum.today), (28.0, 3.0, 0.5));
+}
+
+/// A reading saved while the clock was wrong does not take the balance away.
+#[tokio::test]
+async fn mysterium_keeps_its_balance_after_a_clock_jump() {
+    const JUMPED: &str = "2026-01-01 09:00:00";
+    let rows = [(A, 100.0, TODAY), (B, 104.0, JUMPED)];
+    for email in [None, Some(A)] {
+        let sum = mysterium(&TempDir::new().unwrap(), email, &rows);
+        assert_eq!(sum.total, 25.0, "{email:?}");
+        assert_eq!(sum.accounts.len(), 1, "{email:?}");
+    }
+    let same = [(A, 100.0, TODAY), (A, 104.0, JUMPED)];
+    let sum = mysterium(&TempDir::new().unwrap(), Some(A), &same);
+    assert_eq!(sum.total, 25.0);
+}
+
+/// Accounts of the other services hold their own money, so each one counts.
+#[tokio::test]
+async fn two_accounts_of_another_service_both_count() {
+    let dir = TempDir::new().unwrap();
+    let h = with_minimum(&dir, "honeygain");
+    login(&h, "honeygain", &[("HONEYGAIN_EMAIL", B)]);
+    seed(
+        &h,
+        &[
+            ("honeygain", A, 1.0, "USD", "", YESTERDAY),
+            ("honeygain", B, 2.0, "USD", "", TODAY),
+        ],
+    );
+    assert_eq!(h.earnings.get_earnings_summary().unwrap().total, 3.0);
+}
+
+/// The values that a deploy of `service` saves: every field of its form, filled in.
+fn deploy_values(service: &ServiceMeta) -> BTreeMap<String, String> {
+    let mut values = BTreeMap::new();
+    for field in service.docker_env.iter().chain(&service.native_env) {
+        let value = if field.key.to_lowercase().contains("email") {
+            "contact@example.com".to_owned()
+        } else if field.default.is_empty() {
+            format!("mock-{}", field.key.to_lowercase())
+        } else {
+            field.default.clone()
+        };
+        values.insert(field.key.clone(), value);
+    }
+    values
+}
+
+/// Every service with a reader shows the balance that was just read, under the values its
+/// deploy saves, alone and together with the login that the reader needs.
+#[tokio::test]
+async fn a_balance_just_read_is_shown_for_every_reader() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../services");
+    let shared = Arc::new(cashpilot_catalog::Catalog::load(root).unwrap());
+    let overlay = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("catalog-overlay/append");
+    let catalog = LiveEarningsCatalog::new(shared, Some(&overlay));
+    let logins: BTreeMap<String, Vec<serde_json::Value>> =
+        serde_json::from_str(include_str!("fixtures/readers.json")).unwrap();
+
+    let mut deploy_is_enough = Vec::new();
+    let mut hidden = Vec::new();
+    for slug in reader_slugs() {
+        let service = catalog.get(&slug).unwrap();
+        let deploy = deploy_values(&service);
+        let mut both = deploy.clone();
+        let login: BTreeMap<String, String> =
+            serde_json::from_value(logins[&slug][0].clone()).unwrap();
+        both.extend(login);
+        for (name, values) in [("deploy", deploy), ("deploy and login", both)] {
+            if account_selector(&slug, &values).is_empty() {
+                assert_eq!(name, "deploy", "{slug}: the login names no account");
+                continue;
+            }
+            if name == "deploy" {
+                deploy_is_enough.push(slug.clone());
+            }
+            let dir = TempDir::new().unwrap();
+            let h = started(dir.path(), vec![service.clone()], NOW_MS, &[], &[]);
+            h.desktop.save_credentials(&slug, &values).unwrap();
+            h.collectors.answer(
+                &slug,
+                Ok(Collected {
+                    platform: slug.clone(),
+                    balance: 4.5,
+                    currency: "USD".into(),
+                    ..Default::default()
+                }),
+            );
+            h.earnings.collect_service(&slug).await.unwrap();
+            let sum = h.earnings.get_earnings_summary().unwrap();
+            let shown: Vec<_> = sum
+                .breakdown
+                .iter()
+                .map(|b| (b.platform.as_str(), b.balance, b.as_of.as_str()))
+                .collect();
+            if shown != [(slug.as_str(), 4.5, "")] {
+                hidden.push(format!("{slug} ({name}): {shown:?}"));
+            }
+        }
+    }
+    assert!(hidden.is_empty(), "not shown as just read: {hidden:#?}");
+    assert!(
+        deploy_is_enough.contains(&"storj".to_owned()),
+        "{deploy_is_enough:?}"
+    );
+}
+
+/// A row from before accounts were kept says nothing about its account. It stays visible
+/// with its date, but it does not come back behind a newer balance of another account.
+#[tokio::test]
+async fn an_old_row_without_an_account_stays_behind_another_account() {
+    const LONG_AGO: &str = "2025-06-01T10:00:00Z";
+    for error_row in [false, true] {
+        let dir = TempDir::new().unwrap();
+        let h = with_minimum(&dir, "packetshare");
+        let sign_in = |email: &str| login(&h, "packetshare", &[("PACKETSHARE_EMAIL", email)]);
+        let no_reader = || {
+            if error_row {
+                seed(&h, &[("packetshare", "", 0.0, "USD", "no reader", TODAY)]);
+            }
+        };
+        sign_in(B);
+        seed(&h, &[("packetshare", "", 8.0, "USD", "", LONG_AGO)]);
+        no_reader();
+        let unknown = Some((8.0, LONG_AGO.to_owned()));
+        assert_eq!(old_balance(&h), unknown, "nothing newer, {error_row}");
+
+        seed(&h, &[("packetshare", A, 12.0, "USD", "", YESTERDAY)]);
+        no_reader();
+        assert_eq!(old_balance(&h), None, "newer row of A, {error_row}");
+        sign_in(A);
+        let of_a = Some((12.0, YESTERDAY.to_owned()));
+        assert_eq!(old_balance(&h), of_a, "back at A, {error_row}");
+    }
 }

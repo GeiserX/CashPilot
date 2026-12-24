@@ -3,22 +3,28 @@
 //! Everything half done lives in `.takeover.run/copy-<number>/`. The file `owner` in it holds
 //! the same number, so a later start knows the folder is ours and may remove it. `owner` is
 //! written first and removed last: a kill at any time leaves either an empty folder, or one
-//! that still proves whose it is.
+//! that still proves whose it is. The user's files go into the folder `root` in it, so none of
+//! them can take the place of `owner`, whatever its name is.
 //!
 //! A copy with its final name, `backups/handover-<number>-<time>`, is never changed, replaced,
 //! renamed or removed here.
 
 use super::Stop;
 use super::texts;
+use crate::client_id::CLIENT_ID_FILE;
+use crate::config::CONFIG_FILE;
 use crate::crypto::{create_private_dir, publish_folder, sync_folder};
 use crate::final_backup::final_snapshot_spec_for;
-use crate::takeover::{TAKEOVER_RUN_DIR, required_takeover_disk_bytes};
+use crate::helper::HELPER_RECORD_FILE;
+use crate::takeover::{TAKEOVER_RUN_DIR, TAKEOVER_STATE_REL, required_takeover_disk_bytes};
 use cashpilot_backup::{BackupManifest, MigrateLock, PreUpgradeError};
 use std::fs;
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 const OWNER_FILE: &str = "owner";
+/// The folder in the work folder that holds the copy, in `backups/`, and what it restores.
+const RESTORE_ROOT: &str = "root";
 const WORK_PREFIX: &str = "copy-";
 /// The name the work folder has while it is tried out in `backups/`.
 const PROBE_PREFIX: &str = ".probe-";
@@ -394,19 +400,16 @@ fn fill(
     #[cfg(feature = "fault-injection")] after_listing: &mut dyn FnMut(),
 ) -> Result<BackupManifest, Stop> {
     let spec = final_snapshot_spec_for(app_dir, name, source_version);
+    let root = work.path.join(RESTORE_ROOT);
+    create_private_dir(&root).map_err(|e| write_stop(app_dir, &in_path(&root, &e)))?;
     #[cfg(feature = "fault-injection")]
-    let copied = cashpilot_backup::copy_data_root_into_with_hooks(
-        &spec,
-        lock,
-        &work.path,
-        after_listing,
-        None,
-    );
+    let copied =
+        cashpilot_backup::copy_data_root_into_with_hooks(&spec, lock, &root, after_listing, None);
     #[cfg(not(feature = "fault-injection"))]
-    let copied = cashpilot_backup::copy_data_root_into(&spec, lock, &work.path);
+    let copied = cashpilot_backup::copy_data_root_into(&spec, lock, &root);
     let manifest = copied.map_err(|e| copy_stop(app_dir, &e))?;
     // It leaves the private work folder, so its access is its own and not that of a parent.
-    crate::crypto::make_folder_private(&work.path.join("backups").join(name))
+    crate::crypto::make_folder_private(&root.join("backups").join(name))
         .map_err(|e| write_stop(app_dir, &e))?;
 
     let damaged = |why: String| {
@@ -417,9 +420,9 @@ fn fill(
         )
     };
     crate::fault::reached("restore", &work.path).map_err(|e| write_stop(app_dir, &e))?;
-    // The copy sits in `backups/` of the work folder, so it restores into the work folder:
-    // that needs room for one more copy, not two.
-    let restored = cashpilot_backup::restore_backup(&work.path, name).map_err(|e| match e {
+    // The copy sits in `backups/` of this folder, so it restores into the same folder: that
+    // needs room for one more copy, not two.
+    let restored = cashpilot_backup::restore_backup(&root, name).map_err(|e| match e {
         PreUpgradeError::Io(_) | PreUpgradeError::InsufficientSpace { .. } => {
             copy_stop(app_dir, &e)
         }
@@ -429,18 +432,45 @@ fn fill(
         return Err(damaged("its list of files changed".to_owned()));
     }
     crate::fault::reached("restored", &work.path).map_err(|e| write_stop(app_dir, &e))?;
-    crate::final_backup::check_restored_files(&work.path, &manifest).map_err(damaged)?;
+    crate::final_backup::check_restored_files(&root, &manifest).map_err(damaged)?;
     Ok(manifest)
 }
 
 /// Files that change without the user's data changing. They are copied, but do not make two
 /// copies different.
 fn is_volatile(rel: &str) -> bool {
-    let name = rel.rsplit('/').next().unwrap_or(rel);
     matches!(
         rel,
         "data/takeover.json" | "data/takeover.log" | "helper-run.json"
-    ) || (name.starts_with('.') && name.ends_with(".tmp"))
+    ) || [PROBE_FILE.to_owned(), format!("data/{PROBE_FILE}")].contains(&rel.to_owned())
+        || is_staged(rel)
+}
+
+/// Whether this is the staged text of a file that a start writes, left behind by a kill:
+/// `.<name>.<process>.<number>.tmp` beside it, as `write_private_atomic` names it. Any other
+/// `.tmp` file may be the user's, so a change of it counts.
+fn is_staged(rel: &str) -> bool {
+    [
+        CONFIG_FILE.to_owned(),
+        HELPER_RECORD_FILE.to_owned(),
+        TAKEOVER_STATE_REL.to_owned(),
+        format!("data/{CLIENT_ID_FILE}"),
+    ]
+    .iter()
+    .any(|file| {
+        let (folder, name) = file
+            .rsplit_once('/')
+            .map_or(("", &file[..]), |(folder, name)| {
+                (&file[..=folder.len()], name)
+            });
+        rel.strip_prefix(&format!("{folder}.{name}."))
+            .and_then(|rest| rest.strip_suffix(".tmp")?.split_once('.'))
+            .is_some_and(|(process, number)| {
+                [process, number]
+                    .iter()
+                    .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+            })
+    })
 }
 
 impl StagedCopy {
@@ -450,7 +480,7 @@ impl StagedCopy {
     pub fn publish(self, app_dir: &Path, published: &mut bool) -> Result<CheckedCopy, Stop> {
         let backups = app_dir.join("backups");
         let failed = |e: io::Error| write_stop(app_dir, &e);
-        let staged = self.work.path.join("backups");
+        let staged = self.work.path.join(RESTORE_ROOT).join("backups");
         let newest = published_numbers(app_dir).map_err(failed)?.pop();
         if let Some((_, name)) = newest
             && let Ok(manifest) = cashpilot_backup::verify_backup_readonly(app_dir, &name, true)
