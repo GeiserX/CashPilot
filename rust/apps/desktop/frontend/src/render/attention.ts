@@ -15,7 +15,8 @@ import type { AppState, FenceStatus, HealthScore, ProducerReport, Service, Servi
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { accountLink, type UseSnapshot, useStateOf } from "./domain.js";
 import { ht, t } from "./i18n.js";
-import { dockerBlocked, dockerBlockedNote, runtimeAttention, type RuntimeInput } from "./runtime_state.js";
+import { notReady, notReadyLine } from "./not_ready.js";
+import { dockerBlocked, dockerBlockedNote, runtimeAttention, runtimeState, type RuntimeInput } from "./runtime_state.js";
 
 export interface AttentionInput {
   runtime: RuntimeInput;
@@ -172,8 +173,10 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
     });
   }
 
+  // The stored status is no news about a container that nobody can look at.
+  const unseen = runtimeState(input.runtime).kind === "not-available";
   for (const dep of input.deployments) {
-    if (!looping.has(dep.slug)) down(dep.slug, dep.name, dep.status, 1, dep.runtime === "native");
+    if (!unseen && !looping.has(dep.slug)) down(dep.slug, dep.name, dep.status, 1, dep.runtime === "native");
   }
   for (const list of Object.values(input.copies || {})) {
     for (const copy of list) down(copy.slug, copy.name, copy.status, copy.instance);
@@ -305,7 +308,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
  * line, so a quiet list still says what it checked.
  */
 export function renderAttention(items: AttentionItem[], up: number, total: number, completedDeploys: DeployStatus[] = [],
-  dashboard?: Pick<AppState, "notifications" | "stateBackups">,
+  dashboard?: Pick<AppState, "notifications" | "stateBackups" | "notReady">,
 ): string {
   const alerts = dashboard?.notifications?.length || 0;
   const backups = pendingBackups(dashboard?.stateBackups);
@@ -331,6 +334,7 @@ export function renderAttention(items: AttentionItem[], up: number, total: numbe
       ${items.length
         ? `<div class="attn-list">${rows}</div>`
         : summary ? `<p class="text-warn">${summary}</p>`
+        : notReady(dashboard, "notifications", "runtime", "health", "drift", "producerStates") ? notReadyLine()
         : `<p class="attn-clear">${ht("attention.allClear", { up, total })}</p>`}
       ${completedDeploys.length ? `<div class="drift-deploy-results">${completedDeploys.map((result) => deployNotice(result.kind, result.text)).join("")}</div>` : ""}
     </section>

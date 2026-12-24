@@ -24,7 +24,7 @@ import { containerState } from "./attention.js";
 import { customBadge } from "./custom.js";
 import { outdatedBadge } from "./catalog.js";
 import { walletDetail } from "./wallet.js";
-import { dockerBlocked, type RuntimeInput } from "./runtime_state.js";
+import { dockerBlocked, dockerBlockedNote, runtimeState, type RuntimeInput } from "./runtime_state.js";
 
 export const SERVICE_COLUMNS = 8;
 
@@ -120,6 +120,9 @@ export function renderServicesTable(input: ServicesTableInput): string {
   }
   const outdatedSet = new Set(input.outdated || []);
   const blocked = input.runtime ? dockerBlocked(input.runtime) : "";
+  // Nobody can look at the containers: the stored status and figures are the last ones
+  // that somebody saw, and no action may run on them.
+  const unseen = input.runtime !== undefined && runtimeState(input.runtime).kind === "not-available";
   const nameOf = (slug: string) => services.find((svc) => svc.slug === slug)?.name || itemBy.get(slug)?.name || slug;
 
   const rows = deployments.map((deployment) => {
@@ -128,6 +131,8 @@ export function renderServicesTable(input: ServicesTableInput): string {
     const service = services.find((svc) => svc.slug === slug);
     const custom = Boolean(service?.custom);
     const copies = input.copies?.[slug];
+    const dash = `<span class="muted">&mdash;</span>`;
+    const off = unseen ? blocked : "";
     const running = deployment.status === "running";
     // The provider refuses the client: starting it again cannot help.
     const disabledAccount = input.producerStates?.[slug]?.state === "account_disabled";
@@ -135,7 +140,7 @@ export function renderServicesTable(input: ServicesTableInput): string {
     const loop = input.producerStates?.[slug];
     const nodeDetail = slug === "mysterium" ? renderMystNodes(input.serviceDetails?.["mysterium"]) : walletDetail(service, deployment);
     const tags = [
-      renderProducerBadge(input.producerStates?.[slug], deployment.status),
+      unseen ? "" : renderProducerBadge(input.producerStates?.[slug], deployment.status),
       customBadge(service),
       customImageBadge(deployment.customImage),
       outdatedSet.has(slug) ? outdatedBadge(service) : "",
@@ -148,18 +153,19 @@ export function renderServicesTable(input: ServicesTableInput): string {
           <span class="svc-name">${escapeHtml(name)}${firstCopyLabel(copies)}</span>
           <div class="cell-sub cell-mono c-name-image" title="${escapeHtml(deployment.image)}">${escapeHtml(deployment.image)}</div>
         </td>
-        <td>${statusCell(deployment.status, instances)}${tags ? `<div class="cell-tags">${tags}</div>` : ""}</td>
+        <td>${statusCell(unseen ? t("runtime_state.attention.tag.unknown") : deployment.status, instances)}${tags ? `<div class="cell-tags">${tags}</div>` : ""}</td>
         <td class="c-num">${loop?.looping ? renderLoopBadge(loop) : renderHealthBadge(input.health?.[slug]) || `<span class="muted">&mdash;</span>`}</td>
         <td class="c-num c-bal">${custom ? `<span class="muted" title="${ht("services.custom.title")}">&mdash;</span><div class="cell-sub">${ht("services.custom.noCollector")}</div>` : balanceCell(itemBy.get(slug), recordBy.get(slug), displayCurrency, service?.collector?.accrual === "pool")}</td>
-        <td class="c-num">${deployment.cpuPercent.toFixed(1)}%</td>
-        <td class="c-num">${deployment.memoryMb.toFixed(0)} MB</td>
+        <td class="c-num">${unseen ? dash : `${deployment.cpuPercent.toFixed(1)}%`}</td>
+        <td class="c-num">${unseen ? dash : `${deployment.memoryMb.toFixed(0)} MB`}</td>
         <td class="c-pay">${payoutCell(itemBy.get(slug))}</td>
         <td class="c-act">
           <div class="action-btns">
             ${custom || !hasBalanceReader(slug, input.balanceReaders) ? "" : rowButton("collect", slug, t("services.action.collect"))}
             ${rowButton("logs", slug, t("services.action.logs"))}
-            ${running ? rowButton("stop", slug, t("services.action.stop")) : disabledAccount ? "" : rowButton("start", slug, t("services.action.start"), 1, deployment.runtime === "native" ? "" : blocked)}
-            ${rowButton("remove", slug, t("services.action.remove"))}
+            ${unseen ? rowButton("start", slug, t("services.action.start"), 1, off) + rowButton("stop", slug, t("services.action.stop"), 1, off)
+              : running ? rowButton("stop", slug, t("services.action.stop")) : disabledAccount ? "" : rowButton("start", slug, t("services.action.start"), 1, deployment.runtime === "native" ? "" : blocked)}
+            ${rowButton("remove", slug, t("services.action.remove"), 1, off)}
           </div>
         </td>
       </tr>
@@ -199,5 +205,6 @@ export function renderServicesTable(input: ServicesTableInput): string {
       </thead>
       <tbody>${rows.join("")}</tbody>
     </table>
+    ${unseen && deployments.length ? dockerBlockedNote(input.runtime!) : ""}
   `;
 }

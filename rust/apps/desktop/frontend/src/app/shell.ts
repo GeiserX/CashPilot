@@ -2,6 +2,7 @@
 // wiring they all share (navigation, the currency picker, the release note).
 import { DismissReleaseNotice, NO_ANSWER_MS, NotReady, SaveSettings } from "../bridge/app";
 import { focusHeading } from "../render/focus";
+import { notReady } from "../render/not_ready";
 import { escapeHtml } from "../render/format";
 import { ht, t } from "../render/i18n";
 import { notificationMessage } from "../render/reminders";
@@ -97,13 +98,13 @@ export function topbar(active: View, current: AppState) {
       ${renderTopnav(active)}
       <div class="topbar-right">
         ${renderAddServiceButton(active)}
-        <button class="topbar-runtime ${runtimeUsable(current.runtime) ? "" : "text-warn"} ${active === "runtime" ? "active" : ""}" data-view="runtime" title="${escapeHtml(current.runtime.message || "")}">${topbarRuntimeLabel(current.runtime)}</button>
+        <button class="topbar-runtime ${runtimeUsable(current.runtime) ? "" : "text-warn"} ${active === "runtime" ? "active" : ""}" data-view="runtime" title="${escapeHtml(dockerTitle(current.runtime))}">${topbarRuntimeLabel(current.runtime)}</button>
         <span class="topbar-earnings" title="${ht("main.topbar.totalTitle")}">${escapeHtml(totalText(current.summary, disp))}</span>
         <select class="currency-select" id="currency-select" title="${ht("main.topbar.currencyTitle")}">
           ${(current.currencies || ["USD", "EUR"]).map((currency) => `<option value="${currency}" ${currency === current.config.displayCurrency ? "selected" : ""}>${currency}</option>`).join("")}
         </select>
         <details class="notification-menu">
-          ${renderAlerts(current.notifications)}
+          ${renderAlerts(current.notifications, notReady(current, "notifications"))}
         </details>
       </div>
     </header>
@@ -167,14 +168,20 @@ export function runtimeUsable(runtime: RuntimeStatus) {
   return runtime.available || (runtime.nativeAvailable && runtimeState(runtime).kind !== "unknown");
 }
 
+/** What Rust says about Docker, or that this version cannot look at it. */
+function dockerTitle(runtime: RuntimeStatus) {
+  return runtimeState(runtime).kind === "not-available" ? t("notReady.docker") : runtime.message || "";
+}
+
 export function topbarRuntimeLabel(runtime: RuntimeStatus) {
   const label = runtime.available ? ht("main.topbar.runtimeReady")
-    : runtimeState(runtime).kind === "unknown" ? ht("main.topbar.runtimeUnknown")
+    : ["unknown", "not-available"].includes(runtimeState(runtime).kind) ? ht("main.topbar.runtimeUnknown")
     : runtime.nativeAvailable ? ht("main.topbar.nativeMode") : ht("main.topbar.runtimeOffline");
   return `<span class="runtime-dot ${runtimeUsable(runtime) ? "ok" : "warn"}"></span>${label}`;
 }
 
-export function renderAlerts(notifications: NotificationItem[] | null) {
+/** partly: some kinds of alerts have no source yet, so an empty list is no "none". */
+export function renderAlerts(notifications: NotificationItem[] | null, partly = false) {
   return `
     <summary aria-label="${ht("main.alerts.title")}">${ht("main.alerts.title")}${notifications?.length ? ` <span class="notify-badge">${notifications.length}</span>` : ""}</summary>
     <div class="notification-popover">
@@ -184,7 +191,7 @@ export function renderAlerts(notifications: NotificationItem[] | null) {
           <span>${escapeHtml(item.title)}</span>
           <small>${escapeHtml(notificationMessage(item))}</small>
         </div>
-      `).join("") : `<p class="muted">${ht("main.alerts.none")}</p>`}
+      `).join("") : `<p class="muted"${partly ? " data-not-ready" : ""}>${partly ? ht("notReady.short") : ht("main.alerts.none")}</p>`}
     </div>
   `;
 }
@@ -193,11 +200,11 @@ export function updateRuntimeChrome(current: AppState) {
   const button = document.querySelector<HTMLButtonElement>(".topbar-runtime");
   if (button) {
     button.classList.toggle("text-warn", !runtimeUsable(current.runtime));
-    button.title = current.runtime.message;
+    button.title = dockerTitle(current.runtime);
     button.innerHTML = topbarRuntimeLabel(current.runtime);
   }
   const alerts = document.querySelector(".notification-menu");
-  if (alerts) alerts.innerHTML = renderAlerts(current.notifications);
+  if (alerts) alerts.innerHTML = renderAlerts(current.notifications, notReady(current, "notifications"));
   updateReleaseNotice(current);
 }
 

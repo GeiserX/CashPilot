@@ -464,6 +464,9 @@ export interface AppState {
   // The services whose balance the backend can read, and so may offer Collect; empty
   // while joined (the server reads them), null from an older backend.
   balanceReaders?: string[] | null;
+  // The parts of this answer, and of the app, that this version does not fill
+  // (render/not_ready.ts). Their values here are empty and mean nothing.
+  notReady?: string[] | null;
 }
 
 // ReleaseNotice mirrors Rust's ReleaseNotice.
