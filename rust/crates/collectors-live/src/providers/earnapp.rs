@@ -60,11 +60,29 @@ pub async fn collect(
         Err(e) => return e.into_output("EarnApp money request failed"),
     };
     let money_ok = (200..=299).contains(&money.status);
+    if client.desktop
+        && let Some(mut failure) = cashpilot_collectors::status_error(money.status)
+    {
+        failure.error = format!("EarnApp returned an error (HTTP {})", money.status);
+        return failure;
+    }
     let mut responses = vec![
         rotate.into_collector_response(),
         money.into_collector_response(),
     ];
 
+    if client.desktop
+        && let Some(error) = responses[1].json.get("error")
+    {
+        // Provider text can echo parts of a credential or a newly issued cookie.
+        if error != "" {
+            return Output::unclassified("EarnApp returned an error");
+        }
+        if let Some(fields) = responses[1].json.as_object_mut() {
+            fields.remove("error");
+        }
+        responses[1].text = None;
+    }
     if money_ok
         && !context.device_ids.is_empty()
         && let Ok(devices) = client

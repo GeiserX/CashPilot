@@ -1,0 +1,57 @@
+{
+  "2miners-etc": [{"TWOMINERS_ETC_ADDRESS":"0xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"},1,"ETC",[
+    ["GET /api/accounts/0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", {}, {"stats":{"balance":1000000000,"lastShare":1}}]]],
+  "anyone-protocol": [{"ANYONE_FINGERPRINTS":"mock-relay"},1.5,"ANYONE",[
+    ["GET /pb-19qeB0qlobop3QHOCiR_rQLUR7phal0avuJQJLSs~process@1.0/as/rewards?fingerprint=mock-relay", {}, {"fingerprint":"mock-relay","reward":"1500000000000000000"}]]],
+  "bitping": [{"BITPING_EMAIL":"mock-user","BITPING_PASSWORD":"mock-pass"},4.25,"USD",[
+    ["POST /auth/login", {}, {"token":"mock-issued"}],
+    ["GET /api/v2/payouts/earnings", {"authorization":"Bearer mock-issued"}, {"usdEarnings":4.25}]]],
+  "bytelixir": [{"BYTELIXIR_SESSION":"mock-session"},6.5,"USD",[
+    ["GET /", {"cookie":"bytelixir_session=mock-session"}, "<span>$</span>6.50<span></span>"]]],
+  "earnapp": [{"EARNAPP_OAUTH_TOKEN":"mock-cookie","EARNAPP_UUID":"mock-node"},7.75,"USD",[
+    ["GET /dashboard/api/sec/rotate_xsrf", {"cookie":"oauth-refresh-token=mock-cookie"}, {}],
+    ["GET /dashboard/api/money", {"xsrf-token":"mock-rotated"}, {"balance":7.75}],
+    ["GET /dashboard/api/devices", {"xsrf-token":"mock-rotated"}, []]]],
+  "earnfm": [{"EARNFM_EMAIL":"mock-user","EARNFM_PASSWORD":"mock-pass"},3.5,"USD",[
+    ["POST /auth/v1/token?grant_type=password", {"apikey":"<public>"}, {"access_token":"mock-issued"}],
+    ["GET /v2/harvester/view_balance", {"x-api-key":"mock-issued"}, {"data":{"totalBalance":3.5}}]]],
+  "grass": [{"GRASS_ACCESS_TOKEN":"mock-grass"},12000,"GRASS",[
+    ["GET /retrieveUser", {"authorization":"mock-grass"}, {"result":{"data":{"totalPoints":12000}}}]]],
+  "herominers-kas": [{"HEROMINERS_KAS_ADDRESS":"kaspa:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"},2.5,"KAS",[
+    ["GET /api/stats_address?address=kaspa%3Aqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq&recentBlocksAmount=0&longpoll=false", {}, {"stats":{"balance":"250000000"}}]]],
+  "honeygain": [{"HONEYGAIN_EMAIL":"mock-user","HONEYGAIN_PASSWORD":"mock-pass"},8.5,"USD",[
+    ["POST /api/v1/users/tokens", {}, {"data":{"access_token":"mock-issued"}}],
+    ["GET /api/v1/users/balances", {"authorization":"Bearer mock-issued"}, {"data":{"payout":{"usd_cents":850}}}]]],
+  "idlepay": [{"IDLEPAY_EMAIL":"mock-user","IDLEPAY_PASSWORD":"mock-pass"},5.25,"USD",[
+    ["GET /auth/login", {}, {}],
+    ["POST /api/auth/login", {"x-csrf-token":"mock-csrf","cookie":"ipaycsrf=mock-csrf"}, {}],
+    ["GET /api/overview", {"x-csrf-token":"mock-csrf","cookie":"mock-session=issued"}, {"balance":{"available":5000000,"estimated":250000}}]]],
+  "iproyal": [{"IPROYALPAWNS_EMAIL":"mock-user","IPROYALPAWNS_PASSWORD":"mock-pass"},9.1,"USD",[
+    ["POST /api/v1/users/tokens", {}, {"access_token":"mock-issued"}],
+    ["GET /api/v1/users/me/balance-dashboard", {"authorization":"Bearer mock-issued"}, {"balance":9.1}]]],
+  "mysterium": [{"MYSTNODES_EMAIL":"mock-user","MYSTNODES_PASSWORD":"mock-pass"},50,"MYST",[
+    ["POST /api/v2/auth/login", {}, {"accessToken":"mock-issued"}],
+    ["GET /api/v2/node/total-earnings", {"authorization":"Bearer mock-issued"}, {"earningsTotal":50}]]],
+  "ocean": [{"OCEAN_ADDRESS":"BC1QQQQQQQQQQQQQQQQQ"},0.00125,"BTC",[
+    ["GET /v1/statsnap/bc1qqqqqqqqqqqqqqqqq", {}, {"result":{"unpaid":0.00125}}]]],
+  "packetstream": [{"PACKETSTREAM_AUTH_TOKEN":"mock-cookie"},2.4,"USD",[
+    ["GET /dashboard", {"cookie":"auth=mock-cookie"}, "<script>window.userData={\"balance\":2.4}</script>"]]],
+  "proxyrack": [{"API_KEY":"mock-api","UUID":"mock-device"},11.2,"USD",[
+    ["POST /api/balance", {"api-key":"mock-api"}, {"data":{"balance":11.2}}],
+    ["POST /api/device/status", {"api-key":"mock-api"}, {"status":"success"}]]],
+  "repocket": [{"REPOCKET_EMAIL":"mock-user","REPOCKET_PASSWORD":"mock-pass"},4.8,"USD",[
+    ["POST /v1/accounts:signInWithPassword", {}, {"idToken":"mock-issued"}],
+    ["GET /api/reports/current", {"auth-token":"mock-issued"}, {"centsCredited":480}]]],
+  "salad": [{"SALAD_AUTH_COOKIE":"mock-cookie"},12.34,"USD",[
+    ["GET /api/v1/profile/balance", {"cookie":"auth=mock-cookie","x-xsrf-token":"mock-cookie"}, {"currentBalance":12.34}]]],
+  "storj": [{"STORJ_API_URL":"<local>"},2.5,"USD",[
+    ["GET /api/sno/estimated-payout", {}, {"estimatedPayout":250}]]],
+  "supportxmr": [{"SUPPORTXMR_ADDRESS":"4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"},0.5,"XMR",[
+    ["GET /api/miner/4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/stats", {}, {"amtDue":500000000000,"amtPaid":0,"lastHash":1,"totalHashes":1}]]],
+  "traffmonetizer": [{"TRAFFMONETIZER_TOKEN":"mock-api"},6,"USD",[
+    ["GET /api/app_user/get_balance", {"authorization":"Bearer mock-api"}, {"data":{"balance":6}}]]],
+  "unmineable": [{"WALLET":"mockWalletForTestsOnly","PAYOUT_COIN":"xmr"},0.25,"XMR",[
+    ["GET /v4/address/mockWalletForTestsOnly?coin=XMR", {}, {"success":true,"data":{"fresh":false,"balance":"0.25","payment_threshold":"1"}}]]],
+  "vast-ai": [{"VAST_API_KEY":"mock-api"},10,"USD",[
+    ["GET /api/v0/users/me/machine-earnings", {"authorization":"Bearer mock-api","accept":"application/json"}, {"summary":{"total_gpu":8,"total_stor":1.25,"total_bwu":0.5,"total_bwd":0.25}}]]]
+}

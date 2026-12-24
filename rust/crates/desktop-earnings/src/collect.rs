@@ -42,6 +42,8 @@ pub struct Collected {
     pub balance: f64,
     pub currency: String,
     pub pool_address_hash: String,
+    /// The provider reported only the part currently available for withdrawal.
+    pub withdrawable_only: bool,
 }
 
 /// A provider failure: the message and Go's error kind (`""`, `unread`,
@@ -90,6 +92,7 @@ pub trait PostCycle: Send + Sync {
 pub enum CollectError {
     /// Go `ErrBalanceAccountChanged`: never surfaced as `app:error`.
     AccountChanged,
+    Cancelled,
     Other(String),
 }
 
@@ -97,6 +100,7 @@ impl std::fmt::Display for CollectError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::AccountChanged => f.write_str(ERR_BALANCE_ACCOUNT_CHANGED),
+            Self::Cancelled => f.write_str("Collection cancelled"),
             Self::Other(e) => f.write_str(e),
         }
     }
@@ -133,6 +137,57 @@ pub fn redact_url_secrets(msg: &str) -> String {
     url_secret_re()
         .replace_all(msg, "${1}REDACTED")
         .into_owned()
+}
+
+/// Redact saved values and common encodings. Shorter matches damage ordinary text
+/// such as status codes when a setting is a single digit.
+pub fn scrub_credentials(msg: &str, creds: &BTreeMap<String, String>) -> String {
+    use base64::{
+        Engine,
+        engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+    };
+    let mut out = redact_url_secrets(msg);
+    if out.is_empty() {
+        return out;
+    }
+    let mut needles = Vec::new();
+    for value in creds
+        .values()
+        .map(|v| v.trim())
+        .filter(|v| v.chars().count() >= 3)
+    {
+        needles.extend([
+            value.to_owned(),
+            pct_encode(value),
+            STANDARD.encode(value),
+            URL_SAFE_NO_PAD.encode(value),
+        ]);
+    }
+    needles.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+    needles.dedup();
+    for needle in needles {
+        let Ok(re) = regex::RegexBuilder::new(&regex::escape(&needle))
+            .case_insensitive(true)
+            .build()
+        else {
+            return "REDACTED".into();
+        };
+        out = re.replace_all(&out, "REDACTED").into_owned();
+    }
+    out
+}
+
+fn pct_encode(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for b in input.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            use std::fmt::Write;
+            let _ = write!(&mut out, "%{b:02X}");
+        }
+    }
+    out
 }
 
 fn split_csv(value: &str) -> Vec<String> {
@@ -240,12 +295,12 @@ impl EarningsApp {
         slug: &str,
         creds: &BTreeMap<String, String>,
         cancel: CancellationToken,
-    ) -> store::StoredEarnings {
+    ) -> (store::StoredEarnings, bool) {
         let answer = if self.collectors.supports(slug) {
             self.collectors.collect(slug, creds, cancel).await
         } else {
             Err(ProviderError {
-                message: self.t("go.collectors.notPorted", &[("slug", slug)]),
+                message: self.t("go.collectors.noReader", &[("slug", slug)]),
                 kind: String::new(),
             })
         };
@@ -257,6 +312,7 @@ impl EarningsApp {
                     balance: 0.0,
                     currency: "USD".to_owned(),
                     pool_address_hash: String::new(),
+                    withdrawable_only: false,
                 },
                 e.message,
                 e.kind,
@@ -274,17 +330,18 @@ impl EarningsApp {
                 fx = Some(rate);
             }
         }
-        store::StoredEarnings {
+        let record = store::StoredEarnings {
             account_id: String::new(),
             platform: result.platform,
             balance: result.balance,
             currency: result.currency,
-            error: redact_url_secrets(&error),
+            error: scrub_credentials(&error, creds),
             error_kind: kind,
             pool_address_hash: result.pool_address_hash,
             fx_rate_usd: fx,
             created_at: String::new(),
-        }
+        };
+        (record, result.withdrawable_only)
     }
 
     /// Go `Registry.CollectSaved` + `Store.SaveEarningsIfCredentialsMatch`
@@ -296,7 +353,11 @@ impl EarningsApp {
         cancel: CancellationToken,
     ) -> Result<store::StoredEarnings, CollectError> {
         let (hash, pool) = fields::pool_address_hash(slug, Some(creds));
-        let mut record = self.collect_record(slug, creds, cancel).await;
+        let (mut record, withdrawable_only) =
+            self.collect_record(slug, creds, cancel.clone()).await;
+        if cancel.is_cancelled() {
+            return Err(CollectError::Cancelled);
+        }
         record.created_at = payouts::rfc3339_nano(self.clock.now_ms());
         let selector = account_selector(slug, creds);
         let creds = creds.clone();
@@ -333,6 +394,18 @@ impl EarningsApp {
                             ));
                         }
                         rec.account_id = store::account_id(tx, key, &rec.platform, &selector)?;
+                        // Recheck in the write transaction, including concurrent first reads.
+                        if slug == "bytelixir"
+                            && withdrawable_only
+                            && rec.balance == 0.0
+                            && store::latest_successful_earning(tx, slug, Some(&rec.account_id))?
+                                .is_some()
+                        {
+                            rec.error = "Bytelixir returned only a withdrawable balance".into();
+                            rec.error_kind = KIND_UNREAD.into();
+                            rec.account_id.clear();
+                            rec.fx_rate_usd = None;
+                        }
                     }
                     store::insert_earnings(tx, &mut rec)?;
                     Ok(Some(rec))
@@ -342,11 +415,27 @@ impl EarningsApp {
         match outcome {
             Ok(Some(rec)) => Ok(rec),
             Ok(None) => Err(CollectError::AccountChanged),
-            Err(e) => Err(CollectError::Other(e.to_string())),
+            Err(e) => Err(CollectError::Other(scrub_credentials(
+                &e.to_string(),
+                &creds,
+            ))),
         }
     }
 
-    /// E03: Go `CollectService` (`app.go:2134-2154`).
+    /// Explain the missing reader based on whether the service needs an account.
+    pub fn no_reader_message(&self, slug: &str) -> String {
+        let (name, account) = match self.catalog.get(slug) {
+            Some(svc) => (svc.name, svc.referral_account),
+            None => (slug.to_owned(), true),
+        };
+        if !account {
+            self.t("go.collectors.noReaderNoAccount", &[("name", &name)])
+        } else {
+            self.t("go.collectors.noReaderAccount", &[("name", &name)])
+        }
+    }
+
+    /// Read and save one balance on demand and notify the window of the result.
     pub async fn collect_service(
         &self,
         slug: &str,
@@ -354,6 +443,9 @@ impl EarningsApp {
         self.app.ready()?;
         if self.joined() {
             return Err(ERR_JOINED_NO_COLLECT.to_owned());
+        }
+        if !self.collectors.supports(slug) {
+            return Err(self.no_reader_message(slug));
         }
         let creds = self.app.get_credentials(slug).map_err(|e| e.to_string())?;
         match self
@@ -369,7 +461,7 @@ impl EarningsApp {
                 Ok(record)
             }
             Err(err) => {
-                if err != CollectError::AccountChanged {
+                if let CollectError::Other(_) = err {
                     self.app.emit_error("collector", &err.to_string());
                 }
                 Err(err.to_string())
@@ -394,7 +486,7 @@ impl EarningsApp {
                 EVENT_EARNINGS_CHANGED,
                 serde_json::to_value(rec.to_record()).unwrap_or(Value::Null),
             ),
-            Err(CollectError::AccountChanged) => {}
+            Err(CollectError::AccountChanged | CollectError::Cancelled) => {}
             Err(err) => self.app.emit_error("collector", &err.to_string()),
         }
     }
@@ -527,7 +619,7 @@ impl EarningsApp {
                     Ok(_) => {
                         collected.fetch_add(1, Ordering::AcqRel);
                     }
-                    Err(CollectError::AccountChanged) => {}
+                    Err(CollectError::AccountChanged | CollectError::Cancelled) => {}
                     Err(err) => this.app.emit_error("collector", &err.to_string()),
                 }
             });
