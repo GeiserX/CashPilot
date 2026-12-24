@@ -478,6 +478,16 @@ pub(crate) fn account_disabled_check(
         )
     };
 
+    // Cached `renewing` flags only reflect the previous sweep; an offline or absent
+    // worker must not keep `renewing = true` indefinitely once a newer balance read
+    // supersedes its refusal. Online copies still reporting a recent refusal below
+    // set `renewing = true` fresh.
+    for copies in refusals.values_mut() {
+        for (_, renewing) in copies.values_mut() {
+            *renewing = false;
+        }
+    }
+
     let mut observed: BTreeSet<String> = BTreeSet::new();
     let mut refusing: BTreeSet<String> = BTreeSet::new();
     for s in statuses {

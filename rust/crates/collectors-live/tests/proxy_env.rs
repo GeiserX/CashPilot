@@ -682,3 +682,96 @@ fn no_proxy_mount_priority_and_edge_entries_match_httpx() {
         );
     }
 }
+
+#[test]
+fn no_proxy_scheme_qualified_idna_hostname_matches_httpx() {
+    let proxy = "http://proxy.internal:8080";
+    let cases: &[(&str, &str, bool)] = &[
+        // ASCII control.
+        ("https://example.com", "https://example.com/a", false),
+        ("https://example.com", "http://example.com/a", true),
+        // Scheme-qualified IDNA hostname matches both Unicode and punycode targets (httpx 0.28.1).
+        ("https://bücher.de", "https://bücher.de/a", false),
+        ("https://bücher.de", "https://xn--bcher-kva.de/a", false),
+        ("https://bücher.de", "http://bücher.de/a", true),
+        ("https://bücher.de", "https://sub.bücher.de/a", true),
+        ("https://BÜCHER.de", "https://bücher.de/a", false),
+        ("https://bücher.de:8443", "https://bücher.de:8443/a", false),
+        ("https://bücher.de:8443", "https://bücher.de/a", true),
+        // Bare or wildcard IDNA entries raise InvalidURL in httpx, so they do not match.
+        ("bücher.de", "https://bücher.de/a", true),
+        ("https://*.bücher.de", "https://sub.bücher.de/a", true),
+    ];
+
+    for &(no_proxy, url_str, expect_proxy) in cases {
+        let env = ProxyEnv {
+            http_proxy: Some(proxy.to_owned()),
+            https_proxy: Some(proxy.to_owned()),
+            all_proxy: Some(proxy.to_owned()),
+            no_proxy: Some(no_proxy.to_owned()),
+        };
+        let url = url::Url::parse(url_str).unwrap();
+        let got = env.resolve_for(&url).is_some();
+        assert_eq!(
+            got, expect_proxy,
+            "NO_PROXY={no_proxy:?} target={url_str}: expected proxy={expect_proxy}, got {got}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn pinned_request_with_explicit_proxy_is_refused_while_unpinned_uses_proxy() {
+    let (target_base, target_hits) = spawn_target().await;
+
+    let proxy_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy_addr = proxy_listener.local_addr().unwrap();
+    let proxy_hits = Arc::new(AtomicUsize::new(0));
+    let proxy_hits_bg = proxy_hits.clone();
+    let proxy_task = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = proxy_listener.accept().await {
+            proxy_hits_bg.fetch_add(1, Ordering::SeqCst);
+            let mut buf = vec![0u8; 4096];
+            let _ = stream.read(&mut buf).await;
+            let resp =
+                "HTTP/1.1 200 OK\r\nContent-Length: 15\r\nConnection: close\r\n\r\npong-from-proxy";
+            let _ = stream.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let client = HttpClient::new(Duration::from_secs(3)).with_proxy(format!("http://{proxy_addr}"));
+    let err = client
+        .get_pinned(
+            &format!("{target_base}/ping"),
+            &[],
+            std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+        )
+        .await
+        .expect_err("combining pinned IP address with explicit proxy must be refused");
+    let msg = err.to_string().to_ascii_lowercase();
+    assert!(
+        msg.contains("pinned") && msg.contains("proxy"),
+        "expected clear error mentioning pinned and proxy, got: {err}"
+    );
+    assert_eq!(
+        proxy_hits.load(Ordering::SeqCst),
+        0,
+        "explicit proxy must not be contacted when request is pinned"
+    );
+    assert_eq!(
+        target_hits.load(Ordering::SeqCst),
+        0,
+        "target must not be contacted when pinned+proxy is refused"
+    );
+
+    // Unpinned request on the same client still uses the explicit proxy.
+    let resp = client
+        .get(&format!("{target_base}/ping"), &[], None, false)
+        .await
+        .unwrap();
+    assert_eq!(resp.status, 200);
+    assert_eq!(resp.text(), "pong-from-proxy");
+    assert_eq!(proxy_hits.load(Ordering::SeqCst), 1);
+    assert_eq!(target_hits.load(Ordering::SeqCst), 0);
+
+    proxy_task.abort();
+}

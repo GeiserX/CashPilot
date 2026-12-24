@@ -588,16 +588,21 @@ pub fn build_ipgeo_from_gzip(
                 .map_err(|e| e.to_string())?;
         }
         drop(stmt);
-        if rows < min_rows {
-            return Err(format!("table too small ({rows} rows)"));
+        let stored_rows: usize = tx
+            .query_row("SELECT COUNT(*) FROM ranges", [], |r| r.get::<_, i64>(0))
+            .map_err(|e| e.to_string())?
+            .try_into()
+            .unwrap_or(0);
+        if stored_rows < min_rows {
+            return Err(format!("table too small ({stored_rows} rows)"));
         }
         tx.execute(
             "INSERT INTO meta VALUES ('rows', ?1), ('built_at', ?2)",
-            params![rows.to_string(), Utc::now().to_rfc3339()],
+            params![stored_rows.to_string(), Utc::now().to_rfc3339()],
         )
         .map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())?;
-        Ok(rows)
+        Ok(stored_rows)
     })();
 
     match write_res {
@@ -685,7 +690,7 @@ pub async fn refresh_ipgeo_if_due(
         return Ok(None);
     }
     let lock = shared_ipgeo_lock();
-    let Ok(_guard) = lock.try_lock_owned() else {
+    let Ok(guard) = lock.try_lock_owned() else {
         return Ok(None);
     };
     let url = ipgeo_url(jobs);
@@ -710,6 +715,7 @@ pub async fn refresh_ipgeo_if_due(
     };
     let target = db_dir(jobs).join("ipgeo.sqlite");
     let rows = tokio::task::spawn_blocking(move || {
+        let _guard = guard;
         build_ipgeo_from_gzip(&bytes, &target, min_rows_override)
     })
     .await

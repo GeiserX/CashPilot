@@ -398,6 +398,7 @@ async fn ip_checks_read_config_https_lists_ipgeo_and_30d_purge() {
             }
         }
     }
+    let local_overrides = overrides.clone();
 
     let client = HttpClient::with_extra_pem_ca(Duration::from_secs(5), &tls.ca_pem).unwrap();
     let (store, jobs) = open_jobs(dir.path(), &[], client.clone(), overrides);
@@ -487,7 +488,8 @@ async fn ip_checks_read_config_https_lists_ipgeo_and_30d_purge() {
     // Plain http:// list URL is refused (HTTPS-only rule) and keeps previous file untouched!
     drop(jobs);
     drop(store);
-    let bad_overrides = EndpointOverrides::new().with_base(
+    // The other lists stay on the local server, so that this test never leaves the box.
+    let bad_overrides = local_overrides.with_base(
         format!("{OVERRIDE_IPLIST_PREFIX}tor"),
         "http://127.0.0.1:9/tor",
     );
@@ -1727,21 +1729,34 @@ async fn activity_hourly_continues_after_purge_error_and_ip_checks_fails_on_purg
     let dir = tempfile::tempdir().unwrap();
     let (store, jobs) = open_jobs(
         dir.path(),
-        &[],
+        &[("CASHPILOT_ACTIVITY_ASN_URL", "")],
         HttpClient::default(),
         EndpointOverrides::new(),
     );
     let now = Utc.with_ymd_and_hms(2026, 6, 15, 12, 0, 0).unwrap();
+    let last_hour = now.timestamp().div_euclid(3600) * 3600 - 3600;
 
-    // 1. ActivityHourly: drop activity_raw so purge fails, but opted-in worker spike detection MUST still run
-    //    and the job returns Outcome::Failed.
-    store.set_config("activity_enabled", "1").unwrap();
+    // 1. ActivityHourly: drop activity_dest_raw so purge fails, but opted-in worker spike detection
+    //    MUST still run and record a spike alert while the job returns Outcome::Failed.
+    store.set_config("worker_cid-act_activity", "1").unwrap();
     store
         .with_connection(|c| -> rusqlite::Result<()> {
             c.execute(
                 "INSERT INTO workers (id, client_id, name, url, status, system_info)
                  VALUES (1, 'cid-act', 'act-box', '', 'online', '{}')",
                 [],
+            )?;
+            for i in 1..=75 {
+                c.execute(
+                    "INSERT INTO usage_hourly (worker_id, container, hour, slug, rx_bytes, tx_bytes, net_seconds)
+                     VALUES (1, 'cashpilot-hg', ?1, 'honeygain', 10000000, 10000000, 3600.0)",
+                    params![last_hour - 3600 * i],
+                )?;
+            }
+            c.execute(
+                "INSERT INTO usage_hourly (worker_id, container, hour, slug, rx_bytes, tx_bytes, net_seconds)
+                 VALUES (1, 'cashpilot-hg', ?1, 'honeygain', 10000000, 2147483648, 3600.0)",
+                params![last_hour],
             )?;
             c.execute("DROP TABLE activity_dest_raw", [])?;
             Ok(())
@@ -1753,6 +1768,13 @@ async fn activity_hourly_continues_after_purge_error_and_ip_checks_fails_on_purg
         Outcome::Failed,
         "ActivityHourly must report Failed when raw purge fails"
     );
+    let spikes = store.list_alerts_by_kind("activity_spike", 10).unwrap();
+    assert!(
+        spikes
+            .iter()
+            .any(|a| a.subject == "cid-act:cashpilot-hg:bytes"),
+        "ActivityHourly must still record the spike alert after a purge error; got: {spikes:?}"
+    );
 
     // 2. IpChecksHourly: corrupt ipq-cache.sqlite so purge fails -> must return Outcome::Failed.
     let dir2 = tempfile::tempdir().unwrap();
@@ -1762,7 +1784,7 @@ async fn activity_hourly_continues_after_purge_error_and_ip_checks_fails_on_purg
         HttpClient::default(),
         EndpointOverrides::new(),
     );
-    store2.set_config("ip_checks_mode", "off").unwrap();
+    store2.set_config("ip_checks", "off").unwrap();
     std::fs::write(dir2.path().join("ipq-cache.sqlite"), b"not-a-sqlite-db").unwrap();
     let ip_res = run_ip_checks_hourly_at(&jobs2, now.timestamp() as u64, None).await;
     assert_eq!(
@@ -1770,4 +1792,73 @@ async fn activity_hourly_continues_after_purge_error_and_ip_checks_fails_on_purg
         Outcome::Failed,
         "IpChecksHourly must report Failed when cache purge fails"
     );
+}
+
+#[test]
+fn build_ipgeo_counts_distinct_stored_ranges_before_replacing_old_table() {
+    use cashpilot_server_jobs::jobs::ip_checks::build_ipgeo_from_gzip;
+
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("ipgeo.sqlite");
+
+    // Seed an existing valid table.
+    let mut seed_enc = GzEncoder::new(Vec::new(), Compression::default());
+    writeln!(seed_enc, "1.1.1.0\t1.1.1.255\t13335\tUS\tCloudflare").unwrap();
+    let seed_gz = seed_enc.finish().unwrap();
+    assert_eq!(
+        build_ipgeo_from_gzip(&seed_gz, &target, Some(1)).unwrap(),
+        1
+    );
+
+    // 1,000 duplicate lines with the same start key only store 1 distinct range -> must fail
+    // the default 1,000-row minimum and preserve the existing table.
+    let mut dup_enc = GzEncoder::new(Vec::new(), Compression::default());
+    for _ in 0..1_000 {
+        writeln!(dup_enc, "2.2.2.0\t2.2.2.255\t64512\tUS\tDuplicate").unwrap();
+    }
+    let dup_gz = dup_enc.finish().unwrap();
+    let err = build_ipgeo_from_gzip(&dup_gz, &target, None)
+        .expect_err("1,000 duplicate ranges must fail the 1,000-row minimum");
+    assert!(
+        err.contains("table too small"),
+        "expected table-too-small error, got: {err}"
+    );
+    let conn = Connection::open(&target).unwrap();
+    let org: String = conn
+        .query_row(
+            "SELECT name FROM ranges WHERE start = ?1",
+            [ip_key("1.1.1.0").unwrap()],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        org, "Cloudflare",
+        "existing ipgeo.sqlite must stay untouched"
+    );
+    drop(conn);
+
+    // 1,000 distinct valid ranges pass the default 1,000-row minimum and record stored count.
+    let mut ok_enc = GzEncoder::new(Vec::new(), Compression::default());
+    for i in 0..1_000u32 {
+        let a = 10 + (i / 256);
+        let b = i % 256;
+        writeln!(
+            ok_enc,
+            "{a}.{b}.0.0\t{a}.{b}.0.255\t{}\tUS\tOrg{i}",
+            64512 + i
+        )
+        .unwrap();
+    }
+    let ok_gz = ok_enc.finish().unwrap();
+    let stored = build_ipgeo_from_gzip(&ok_gz, &target, None).unwrap();
+    assert_eq!(stored, 1_000);
+    let conn = Connection::open(&target).unwrap();
+    let count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM ranges", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(count, 1_000);
+    let meta_rows: String = conn
+        .query_row("SELECT v FROM meta WHERE k = 'rows'", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(meta_rows, "1000");
 }

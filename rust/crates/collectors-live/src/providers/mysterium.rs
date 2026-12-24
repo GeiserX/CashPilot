@@ -161,13 +161,17 @@ fn parse_http_date_unix(raw: &str) -> Option<i64> {
         return None;
     }
     // Howard Hinnant's civil-from-days inverse (UTC days since 1970-01-01).
-    let y = year - i64::from(month <= 2);
+    let y = year.checked_sub(i64::from(month <= 2))?;
     let era = y.div_euclid(400);
     let yoe = y.rem_euclid(400);
     let doy = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe - 719_468;
-    Some(days * 86_400 + hour * 3_600 + min * 60 + sec)
+    let days = era
+        .checked_mul(146_097)?
+        .checked_add(doe)?
+        .checked_sub(719_468)?;
+    days.checked_mul(86_400)?
+        .checked_add(hour * 3_600 + min * 60 + sec)
 }
 
 /// Port of `app/claim_adapters.py:_retry_after` (delta-seconds or HTTP-date, capped at 31 days).
@@ -773,5 +777,39 @@ mod tests {
             parse_retry_after_at(&resp, 1_400_000_000.0),
             Some(RETRY_AFTER_MAX_SECS)
         );
+    }
+
+    #[test]
+    fn parse_http_date_unix_rejects_overflowing_years_without_panicking() {
+        // Valid date control stays unchanged.
+        assert_eq!(
+            parse_http_date_unix("Wed, 21 Oct 2015 07:28:00 GMT"),
+            Some(1_445_412_480)
+        );
+        // Huge positive/negative years must return None instead of overflowing.
+        assert_eq!(
+            parse_http_date_unix("Wed, 21 Oct 99999999999999999 07:28:00 GMT"),
+            None
+        );
+        assert_eq!(
+            parse_http_date_unix(&format!("Wed, 21 Oct {} 07:28:00 GMT", i64::MAX)),
+            None
+        );
+        assert_eq!(
+            parse_http_date_unix(&format!("Wed, 21 Jan {} 07:28:00 GMT", i64::MIN)),
+            None
+        );
+        let resp = HttpResponse {
+            method: "GET".to_owned(),
+            path_suffix: "/api/v1/nodes".to_owned(),
+            final_path: "/api/v1/nodes".to_owned(),
+            status: 429,
+            headers: BTreeMap::from([(
+                "retry-after".to_owned(),
+                vec!["Wed, 21 Oct 99999999999999999 07:28:00 GMT".to_owned()],
+            )]),
+            body: bytes::Bytes::new(),
+        };
+        assert_eq!(parse_retry_after_at(&resp, 1_445_412_480.0), None);
     }
 }

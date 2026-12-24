@@ -270,6 +270,42 @@ fn clear_mark(store: &ServerStore, pid: i64, wid: i64, slug: &str) -> Result<(),
     store.with_connection(|c|c.execute("UPDATE proxied_copies SET stopped_by_cap=0 WHERE proxy_id=? AND worker_id=? AND slug=?",params![pid,wid,slug])).map_err(internal)?;
     Ok(())
 }
+
+/// True when `(pid, wid, slug)` is a routed service copy (keyed as `(slug, wid, 1)` by
+/// `WindowedSignals`) rather than a non-routed proxied copy (`PROXIED_COPY_KEY + pid`).
+fn is_routed_copy(store: &ServerStore, pid: i64, wid: i64, slug: &str) -> bool {
+    if store
+        .get_deployment_spec(slug, wid)
+        .ok()
+        .flatten()
+        .and_then(|spec| {
+            spec.get("route")
+                .and_then(|r| r.get("proxy_id"))
+                .and_then(Value::as_i64)
+        })
+        == Some(pid)
+    {
+        return true;
+    }
+    store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT COALESCE(system_info, '{}') FROM workers WHERE id = ?1",
+                [wid],
+                |r| r.get::<_, String>(0),
+            )
+        })
+        .ok()
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+        .and_then(|info| info.get("proxied").and_then(Value::as_array).cloned())
+        .is_some_and(|entries| {
+            entries.iter().any(|e| {
+                e.get("routed") == Some(&Value::Bool(true))
+                    && e.get("proxy_id").and_then(Value::as_i64) == Some(pid)
+                    && e.get("slug").and_then(Value::as_str) == Some(slug)
+            })
+        })
+}
 async fn command(
     State(api): State<Shared>,
     Path((pid, wid, slug, cmd)): Path<(String, String, String, String)>,
@@ -330,6 +366,16 @@ async fn command_inner(
         ));
     }
     let _lock = api.proxies.lock(pid).await;
+    let routed_copy = cmd == "stop" && is_routed_copy(api.store(), pid, wid, &slug);
+    let _direct_copy_lock = if routed_copy {
+        Some(
+            cashpilot_server_jobs::fleet_state::shared_copy_lock(&slug, wid, 1)
+                .lock_owned()
+                .await,
+        )
+    } else {
+        None
+    };
     let _copy_lock = crate::action_routes::routed::copy_lock(pid, wid, &slug).await;
     if cmd == "start"
         && api
@@ -371,14 +417,14 @@ async fn command_inner(
             }
         }
     } else {
+        let copy_key = if routed_copy {
+            1
+        } else {
+            cashpilot_server_jobs::jobs::windowed_signals::PROXIED_COPY_KEY + pid
+        };
         if let Some(f) = &fleet {
             let now_unix = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
-            f.record_owner_stop(
-                &slug,
-                wid,
-                cashpilot_server_jobs::jobs::windowed_signals::PROXIED_COPY_KEY + pid,
-                now_unix,
-            );
+            f.record_owner_stop(&slug, wid, copy_key, now_unix);
         }
         let out = api
             .call(
@@ -392,6 +438,9 @@ async fn command_inner(
             .await
             .map_err(|e| p.mask(e))?;
         if let Some(f) = &fleet {
+            // A heartbeat during a slow stop still says "running"; only a later one counts.
+            let now_unix = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
+            f.record_owner_stop(&slug, wid, copy_key, now_unix);
             f.clear_proxy_start_needs_approval(pid, wid, &slug);
         }
         out

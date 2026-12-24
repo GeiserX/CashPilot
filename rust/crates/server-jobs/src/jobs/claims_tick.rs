@@ -15,7 +15,7 @@ use std::sync::{Arc, OnceLock};
 use cashpilot_catalog::Overlay;
 use cashpilot_claims_api::{
     reminders::{self, State as ObligationState},
-    rewards::{self, Entry, Observation},
+    rewards::{self, Observation},
     schedule::{COOLDOWN, Window, hold_until as schedule_hold_until, iso, provider_wait},
 };
 use cashpilot_collectors_live::{
@@ -395,7 +395,7 @@ fn check_consented_config(
     Ok(Some(config.clone()))
 }
 
-type MayClaimReady = (BTreeMap<String, String>, Value, Vec<Entry>, Accounts);
+type MayClaimReady = (BTreeMap<String, String>, Value, String, Value);
 
 fn check_may_claim(
     jobs: &ServerJobs,
@@ -404,7 +404,7 @@ fn check_may_claim(
     now: DateTime<Utc>,
     locale: &str,
 ) -> Result<Option<MayClaimReady>, String> {
-    let (scene, accounts, settings) = load_claim_snapshot(jobs, now, locale)?;
+    let (scene, _accounts, settings) = load_claim_snapshot(jobs, now, locale)?;
     let Some(state) = scene.seed.claim_state.get(slug) else {
         return Ok(None);
     };
@@ -439,12 +439,8 @@ fn check_may_claim(
     if window.satisfied(now, marks.satisfied) {
         return Ok(None);
     }
-    Ok(Some((
-        config,
-        service.clone(),
-        scene.seed.claim_log,
-        accounts,
-    )))
+    let win_key = window.key(now, marks.satisfied);
+    Ok(Some((config, state.clone(), win_key, service.clone())))
 }
 
 fn store_status_in_tx(
@@ -717,7 +713,7 @@ fn load_state_row_conn(conn: &Connection, slug: &str) -> rusqlite::Result<Option
 async fn attempt_one(
     jobs: &ServerJobs,
     item: &EligibleItem,
-    now: DateTime<Utc>,
+    clock: &(dyn Fn() -> DateTime<Utc> + Send + Sync),
     locale: &str,
     jitter: f64,
     runner: &dyn ClaimAdapterRunner,
@@ -726,6 +722,7 @@ async fn attempt_one(
     let window = Window::from_reward(&item.reward);
 
     // 1. Re-read full snapshot inside `claim_lock` (fail closed on any DB error).
+    let now = clock();
     let (scene, _accounts, settings) = {
         let jobs_c = jobs.clone();
         let loc = locale.to_owned();
@@ -787,6 +784,8 @@ async fn attempt_one(
         0
     };
     let prior_failures = state["failures"].as_i64().unwrap_or(0);
+    let mut consent_enabled_at = row_enabled_at(state);
+    let mut consent_fp = state["login_fp"].as_str().map(str::to_owned);
     if prior_posts >= MAX_POSTS_PER_WINDOW {
         let store = jobs.store.clone();
         let slug_c = slug.clone();
@@ -811,6 +810,7 @@ async fn attempt_one(
     let status_out = runner
         .run(slug.clone(), ClaimAction::Status, config.clone())
         .await;
+    let status_now = clock();
     let status_fp = login_fingerprint(slug, &config);
     {
         let store = jobs.store.clone();
@@ -819,14 +819,14 @@ async fn attempt_one(
         let fp_c = status_fp.clone();
         let hold_str = if is_failed_result(&out_c.result) {
             let wait = COOLDOWN.max(provider_wait(out_c.retry_after_secs.unwrap_or(0.0)));
-            Some(iso(now + wait))
+            Some(iso(status_now + wait))
         } else {
             None
         };
         tokio::task::spawn_blocking(move || {
             store.with_connection_mut(|conn| -> rusqlite::Result<()> {
                 let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                store_status_in_tx(&tx, &slug_c, &out_c, now, fp_c.as_deref())?;
+                store_status_in_tx(&tx, &slug_c, &out_c, status_now, fp_c.as_deref())?;
                 if let Some(h) = hold_str {
                     tx.execute(
                         "UPDATE claim_state SET hold_until = ?2, updated_at = datetime('now') WHERE slug = ?1",
@@ -841,53 +841,81 @@ async fn attempt_one(
         .map_err(|e| e.to_string())?;
     }
 
-    let (result, outcome, final_posts, write_log, service_for_close, used_fp) = if status_out.result
-        == "due"
-    {
+    let (
+        result,
+        outcome,
+        final_posts,
+        effective_prior_failures,
+        effective_win_key,
+        write_log,
+        service_for_close,
+        used_fp,
+    ) = if status_out.result == "due" {
         // 3. Re-check consent, offer, in-use, hold, and window right before POST /claim.
+        let clear_gen = jobs.fleet.login_clear_generation();
+        let pre_claim_now = clock();
         let may = {
             let jobs_c = jobs.clone();
             let slug_c = slug.clone();
             let loc = locale.to_owned();
             tokio::task::spawn_blocking(move || {
-                check_may_claim(&jobs_c, &slug_c, window, now, &loc)
+                check_may_claim(&jobs_c, &slug_c, window, pre_claim_now, &loc)
             })
             .await
             .map_err(|e| e.to_string())??
         };
-        let Some((fresh_config, service_val, _log, _acc)) = may else {
+        let Some((fresh_config, fresh_state, fresh_win_key, service_val)) = may else {
             return Ok(None);
         };
+        let fresh_prior_posts =
+            if fresh_state["posts_window"].as_str() == Some(fresh_win_key.as_str()) {
+                fresh_state["posts"].as_i64().unwrap_or(0)
+            } else {
+                0
+            };
+        let fresh_prior_failures = fresh_state["failures"].as_i64().unwrap_or(0);
+        if fresh_prior_posts >= MAX_POSTS_PER_WINDOW {
+            return Ok(None);
+        }
+        consent_enabled_at = row_enabled_at(&fresh_state);
+        consent_fp = fresh_state["login_fp"].as_str().map(str::to_owned);
         let claim_fp = login_fingerprint(slug, &fresh_config);
 
+        if jobs.fleet.login_cleared_since(&clear_gen, slug) {
+            return Ok(None);
+        }
+
         // 4. Persist pre-send posts + 1 and crash-safe `hold_until` BEFORE sending POST /claim.
-        let pre_send_posts = prior_posts + 1;
-        let pre_hold_until = iso(now + ChronoDuration::hours(PRE_SEND_HOLD_HOURS));
-        {
+        let pre_send_posts = fresh_prior_posts + 1;
+        let pre_hold_until = iso(pre_claim_now + ChronoDuration::hours(PRE_SEND_HOLD_HOURS));
+        let reserved = {
             let store = jobs.store.clone();
             let slug_c = slug.clone();
-            let win_c = win_key.clone();
+            let win_c = fresh_win_key.clone();
             let hold_c = pre_hold_until.clone();
+            let exp_en = consent_enabled_at.clone();
+            let exp_fp = consent_fp.clone();
             tokio::task::spawn_blocking(move || {
-                    store.with_connection(|c| {
-                        let changed = c.execute(
-                            "UPDATE claim_state
-                             SET posts = ?2, posts_window = ?3, hold_until = ?4, updated_at = datetime('now')
-                             WHERE slug = ?1",
-                            params![slug_c, pre_send_posts, win_c, hold_c],
-                        )?;
-                        if changed != 1 {
-                            return Err(rusqlite::Error::StatementChangedRows(changed));
-                        }
-                        Ok(())
-                    })
+                store.with_connection(|c| {
+                    let changed = c.execute(
+                        "UPDATE claim_state
+                         SET posts = ?2, posts_window = ?3, hold_until = ?4, updated_at = datetime('now')
+                         WHERE slug = ?1 AND auto_enabled = 1
+                           AND enabled_at IS ?5 AND login_fp IS ?6",
+                        params![slug_c, pre_send_posts, win_c, hold_c, exp_en, exp_fp],
+                    )?;
+                    Ok::<_, rusqlite::Error>(changed == 1)
                 })
-                .await
-                .map_err(|e| e.to_string())?
-                .map_err(|e| {
-                    eprintln!("ClaimsTick: pre-send state write failed for {slug}: {e}");
-                    e.to_string()
-                })?;
+            })
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| {
+                eprintln!("ClaimsTick: pre-send state write failed for {slug}: {e}");
+                e.to_string()
+            })?
+        };
+        if !reserved || jobs.fleet.login_cleared_since(&clear_gen, slug) {
+            return Ok(None);
         }
 
         // 5. Send POST /claim.
@@ -907,7 +935,9 @@ async fn attempt_one(
         (
             res,
             claim_out,
-            prior_posts + posts_delta,
+            fresh_prior_posts + posts_delta,
+            fresh_prior_failures,
+            fresh_win_key,
             true,
             Some(service_val),
             claim_fp,
@@ -915,11 +945,22 @@ async fn attempt_one(
     } else {
         let res = status_out.result.clone();
         let log_it = is_failed_result(&res);
-        (res, status_out, prior_posts, log_it, None, status_fp)
+        (
+            res,
+            status_out,
+            prior_posts,
+            prior_failures,
+            win_key,
+            log_it,
+            None,
+            status_fp,
+        )
     };
 
+    let done_now = clock();
+
     // 6. Compute next state transition using `cashpilot_claims_api::schedule::Window`.
-    let mut new_failures = prior_failures;
+    let mut new_failures = effective_prior_failures;
     let mut paused: Option<&'static str> = None;
     let mut next_attempt_at: Option<String> = None;
     let mut event: Option<&'static str> = None;
@@ -927,7 +968,9 @@ async fn attempt_one(
 
     if matches!(result.as_str(), "claimed" | "not_due") {
         new_failures = 0;
-        next_attempt_at = window.next_attempt(now, &result, 0, 0.0, jitter).map(iso);
+        next_attempt_at = window
+            .next_attempt(done_now, &result, 0, 0.0, jitter)
+            .map(iso);
         if result == "claimed" {
             event = Some("claimed");
         }
@@ -935,20 +978,20 @@ async fn attempt_one(
         paused = Some("captcha");
         event = Some("captcha");
         let wait = COOLDOWN.max(provider_wait(outcome.retry_after_secs.unwrap_or(0.0)));
-        new_hold_until = Some(iso(now + wait));
+        new_hold_until = Some(iso(done_now + wait));
     } else if result == "auth" {
         paused = Some("auth");
         event = Some("auth");
         let wait = COOLDOWN.max(provider_wait(outcome.retry_after_secs.unwrap_or(0.0)));
-        new_hold_until = Some(iso(now + wait));
+        new_hold_until = Some(iso(done_now + wait));
     } else if final_posts >= MAX_POSTS_PER_WINDOW {
-        new_failures = prior_failures + 1;
+        new_failures = effective_prior_failures + 1;
         paused = Some("failures");
         event = Some("failures");
         let wait = COOLDOWN.max(provider_wait(outcome.retry_after_secs.unwrap_or(0.0)));
-        new_hold_until = Some(iso(now + wait));
+        new_hold_until = Some(iso(done_now + wait));
     } else {
-        new_failures = prior_failures + 1;
+        new_failures = effective_prior_failures + 1;
         let retry_after = outcome.retry_after_secs.unwrap_or(0.0);
         let sched_res = if result == "rate_limited" {
             "rate_limited"
@@ -956,18 +999,24 @@ async fn attempt_one(
             "error"
         };
         next_attempt_at = window
-            .next_attempt(now, sched_res, new_failures as u32, retry_after, jitter)
+            .next_attempt(
+                done_now,
+                sched_res,
+                new_failures as u32,
+                retry_after,
+                jitter,
+            )
             .map(iso);
         let wait = COOLDOWN.max(provider_wait(retry_after));
-        new_hold_until = Some(iso(now + wait));
+        new_hold_until = Some(iso(done_now + wait));
     }
 
     // 7. Save claim_log, claim_state (including status read), and closed reminder in ONE
     //    `BEGIN IMMEDIATE` transaction. If it fails after a POST, the pre-send hold remains!
-    {
+    let state_updated = {
         let store = jobs.store.clone();
         let slug_c = slug.clone();
-        let win_c = win_key.clone();
+        let win_c = effective_win_key;
         let res_c = result.clone();
         let out_c = outcome.clone();
         let fp_c = used_fp.clone();
@@ -976,8 +1025,10 @@ async fn attempt_one(
         let hold_c = new_hold_until.clone();
         let ev_c = event;
         let paused_c = paused;
+        let exp_en = consent_enabled_at;
+        let exp_fp = consent_fp;
         tokio::task::spawn_blocking(move || {
-            store.with_connection_mut(|conn| -> rusqlite::Result<()> {
+            store.with_connection_mut(|conn| -> rusqlite::Result<bool> {
                 let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
                 if write_log {
                     let claimed = res_c == "claimed";
@@ -987,17 +1038,17 @@ async fn attempt_one(
                     tx.execute(
                         "INSERT INTO claim_log (slug, at, trigger, result, amount, currency, detail, login_fp)
                          VALUES (?1, ?2, 'auto', ?3, ?4, ?5, ?6, ?7)",
-                        params![slug_c, iso(now), res_c, amount, currency, detail, fp_c],
+                        params![slug_c, iso(done_now), res_c, amount, currency, detail, fp_c],
                     )?;
                 }
-                store_status_in_tx(&tx, &slug_c, &out_c, now, fp_c.as_deref())?;
-                tx.execute(
+                let changed = tx.execute(
                     "UPDATE claim_state
                      SET posts = ?2, posts_window = ?3, failures = ?4,
                          paused = ?5, next_attempt_at = ?6,
                          notify_pending = COALESCE(?7, notify_pending),
                          hold_until = ?8, updated_at = datetime('now')
-                     WHERE slug = ?1",
+                     WHERE slug = ?1 AND auto_enabled = 1
+                       AND enabled_at IS ?9 AND login_fp IS ?10",
                     params![
                         slug_c,
                         final_posts,
@@ -1007,14 +1058,28 @@ async fn attempt_one(
                         next_c,
                         ev_c,
                         hold_c,
+                        exp_en,
+                        exp_fp,
                     ],
                 )?;
+                if changed == 1 {
+                    store_status_in_tx(&tx, &slug_c, &out_c, done_now, fp_c.as_deref())?;
+                } else if svc_c.is_some() {
+                    // A claim went out: the provider's wait replaces the hold from before the
+                    // send, whoever has consented since.
+                    tx.execute(
+                        "UPDATE claim_state SET hold_until = ?2, updated_at = datetime('now')
+                         WHERE slug = ?1",
+                        params![slug_c, hold_c],
+                    )?;
+                }
                 if res_c == "claimed"
                     && let Some(svc) = svc_c.as_ref()
                 {
-                    close_claim_reminders_in_tx(&tx, &slug_c, svc, now)?;
+                    close_claim_reminders_in_tx(&tx, &slug_c, svc, done_now)?;
                 }
-                tx.commit()
+                tx.commit()?;
+                Ok(changed == 1)
             })
         })
         .await
@@ -1022,16 +1087,20 @@ async fn attempt_one(
         .map_err(|e| {
             eprintln!("ClaimsTick: failed to commit claim result for {slug}: {e}");
             e.to_string()
-        })?;
-    }
+        })?
+    };
 
-    Ok(event.map(str::to_owned))
+    Ok(if state_updated {
+        event.map(str::to_owned)
+    } else {
+        None
+    })
 }
 
 /// Job: `ClaimsTick` (`app/routers/claims.py:claims_tick`).
 pub async fn run_claims_tick(jobs: &ServerJobs) -> Outcome {
     let runner = LiveClaimAdapterRunner { jobs: jobs.clone() };
-    run_claims_tick_inner(jobs, None, &runner, None).await
+    run_claims_tick_inner(jobs, &Utc::now, &runner, None).await
 }
 
 /// Deterministic entry point for tests with pluggable adapter runner.
@@ -1040,7 +1109,7 @@ pub async fn run_claims_tick_with(
     now: DateTime<Utc>,
     runner: &dyn ClaimAdapterRunner,
 ) -> Outcome {
-    run_claims_tick_inner(jobs, Some(now), runner, Some(0.0)).await
+    run_claims_tick_inner(jobs, &(move || now), runner, Some(0.0)).await
 }
 
 /// Deterministic entry point with explicit jitter fraction in `[0.0, 1.0]`.
@@ -1050,17 +1119,27 @@ pub async fn run_claims_tick_with_jitter(
     runner: &dyn ClaimAdapterRunner,
     fixed_jitter: Option<f64>,
 ) -> Outcome {
-    run_claims_tick_inner(jobs, Some(now), runner, fixed_jitter).await
+    run_claims_tick_inner(jobs, &(move || now), runner, fixed_jitter).await
+}
+
+/// Entry point with a pluggable clock for deterministic tests across provider waits.
+pub async fn run_claims_tick_with_clock(
+    jobs: &ServerJobs,
+    clock: &(dyn Fn() -> DateTime<Utc> + Send + Sync),
+    runner: &dyn ClaimAdapterRunner,
+    fixed_jitter: Option<f64>,
+) -> Outcome {
+    run_claims_tick_inner(jobs, clock, runner, fixed_jitter).await
 }
 
 async fn run_claims_tick_inner(
     jobs: &ServerJobs,
-    fixed_now: Option<DateTime<Utc>>,
+    clock: &(dyn Fn() -> DateTime<Utc> + Send + Sync),
     runner: &dyn ClaimAdapterRunner,
     fixed_jitter: Option<f64>,
 ) -> Outcome {
     let locale = background_locale(jobs);
-    let list_now = fixed_now.unwrap_or_else(Utc::now);
+    let list_now = clock();
     let items = {
         let jobs_c = jobs.clone();
         let loc = locale.clone();
@@ -1081,7 +1160,6 @@ async fn run_claims_tick_inner(
 
     let mut had_error = false;
     for item in items {
-        let now = fixed_now.unwrap_or_else(Utc::now);
         let window = Window::from_reward(&item.reward);
         let state_row = {
             let store = jobs.store.clone();
@@ -1117,23 +1195,25 @@ async fn run_claims_tick_inner(
             .as_str()
             .filter(|s| !s.is_empty())
         {
-            deliver_event(jobs, &item, pending, &locale, now).await;
+            deliver_event(jobs, &item, pending, &locale, clock()).await;
         }
-        if !ready(&state_row, now, window) {
+        if !ready(&state_row, clock(), window) {
             continue;
         }
 
         let jitter = fixed_jitter.unwrap_or_else(random_fraction);
         let event = {
             let _guard = claim_lock(&jobs.store).lock_owned().await;
-            match attempt_one(jobs, &item, now, &locale, jitter, runner).await {
+            match attempt_one(jobs, &item, clock, &locale, jitter, runner).await {
                 Ok(ev) => ev,
                 Err(err) => {
                     eprintln!("ClaimsTick: attempt failed for {}: {err}", item.slug);
+                    had_error = true;
                     let jobs_c = jobs.clone();
                     let slug_c = item.slug.clone();
+                    let crash_now = clock();
                     let _ = tokio::task::spawn_blocking(move || {
-                        let _ = after_crash(&jobs_c, &slug_c, window, now, jitter);
+                        let _ = after_crash(&jobs_c, &slug_c, window, crash_now, jitter);
                     })
                     .await;
                     None
@@ -1141,7 +1221,7 @@ async fn run_claims_tick_inner(
             }
         };
         if let Some(ev) = event {
-            deliver_event(jobs, &item, &ev, &locale, now).await;
+            deliver_event(jobs, &item, &ev, &locale, clock()).await;
         }
     }
     if had_error {

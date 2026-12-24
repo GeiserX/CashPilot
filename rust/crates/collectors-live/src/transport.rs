@@ -800,17 +800,23 @@ impl HttpClient {
             .port_or_known_default()
             .ok_or_else(|| HttpError::InvalidUrl("unsupported scheme".into()))?;
 
-        // Resolve outbound proxy: explicit per-client proxy wins, else env vars (unless pinned).
-        let proxy_url = if let Some(explicit) = self.proxy_override.as_deref() {
+        // Resolve outbound proxy: pinned connections must never silently bypass the pin through a
+        // proxy, so combining a pinned address with an explicit proxy is refused.
+        let proxy_url = if pinned.is_some() {
+            if self.proxy_override.is_some() {
+                return Err(HttpError::InvalidUrl(
+                    "cannot combine pinned IP address with explicit proxy".into(),
+                ));
+            }
+            None
+        } else if let Some(explicit) = self.proxy_override.as_deref() {
             Some(explicit.to_owned())
-        } else if pinned.is_none() {
+        } else {
             let env = self
                 .proxy_env
                 .clone()
                 .unwrap_or_else(crate::proxy::ProxyEnv::from_process_env);
             env.resolve_for(url)
-        } else {
-            None
         };
         let parsed_proxy = match proxy_url.as_deref() {
             Some(raw) => Some(crate::proxy::ParsedProxy::parse(raw)?),

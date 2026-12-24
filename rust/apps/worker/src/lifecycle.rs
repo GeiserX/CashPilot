@@ -284,6 +284,23 @@ async fn restart_inner(
         Ok(c) => c,
         Err(err) => return lookup_failure(&state, err),
     };
+    let only_if_running = params
+        .get("only_if_running")
+        .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"));
+    if only_if_running
+        && container
+            .pointer("/State/Status")
+            .and_then(Value::as_str)
+            .is_none_or(|st| !st.eq_ignore_ascii_case("running"))
+    {
+        return detail(
+            StatusCode::CONFLICT,
+            json!({
+                "error": "container_not_running",
+                "message": format!("Container {} is not running", name_of(&container)),
+            }),
+        );
+    }
     if let Err(resp) = route_check(&state, &slug, network_mode(&container), false).await {
         return resp;
     }
@@ -2245,5 +2262,101 @@ mod rfc3339_nit_tests {
             matches!(rfc3339_epoch_nanos("2026-13-01T00:00:00Z"), Some(Err(()))),
             "impossible month must return Err so caller keeps raw value"
         );
+    }
+
+    #[tokio::test]
+    async fn restart_only_if_running_refuses_stopped_container_and_allows_running_or_manual() {
+        use axum::{
+            Json, Router,
+            extract::State,
+            http::StatusCode,
+            routing::{get, post},
+        };
+        use std::collections::HashMap;
+        use std::sync::{
+            Arc, Mutex,
+            atomic::{AtomicUsize, Ordering},
+        };
+
+        let container_state = Arc::new(Mutex::new("exited".to_owned()));
+        let restart_calls = Arc::new(AtomicUsize::new(0));
+        let st_bg = container_state.clone();
+        let rc_bg = restart_calls.clone();
+
+        let fake_docker = Router::new()
+            .route(
+                "/containers/cashpilot-proxybase/json",
+                get(
+                    |State((st, _)): State<(Arc<Mutex<String>>, Arc<AtomicUsize>)>| async move {
+                        let status = st.lock().unwrap().clone();
+                        Json(serde_json::json!({
+                            "Id": "cid-pb-1",
+                            "Name": "/cashpilot-proxybase",
+                            "State": { "Status": status },
+                            "Config": {
+                                "Labels": {
+                                    "cashpilot.managed": "true",
+                                    "cashpilot.service": "proxybase",
+                                    "cashpilot.instance": "1"
+                                }
+                            },
+                            "HostConfig": { "NetworkMode": "bridge" }
+                        }))
+                    },
+                ),
+            )
+            .route(
+                "/containers/cid-pb-1/restart",
+                post(
+                    |State((_, rc)): State<(Arc<Mutex<String>>, Arc<AtomicUsize>)>| async move {
+                        rc.fetch_add(1, Ordering::SeqCst);
+                        StatusCode::NO_CONTENT
+                    },
+                ),
+            )
+            .with_state((st_bg, rc_bg));
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, fake_docker).await.unwrap();
+        });
+
+        let dir = tempfile::tempdir().unwrap();
+        let endpoint =
+            cashpilot_worker_runtime::DockerEndpoint::parse(&format!("http://{addr}")).unwrap();
+        let docker = cashpilot_worker_runtime::DockerClient::new(endpoint);
+        let mut st = crate::state::WorkerState::new(
+            crate::WorkerAuthConfig {
+                worker_key: None,
+                fleet_key: None,
+                key_pending: false,
+                worker_name: "box-test".to_owned(),
+                worker_url: "http://127.0.0.1:8081".to_owned(),
+            },
+            docker,
+        );
+        st.data_dir = dir.path().to_path_buf();
+        let state = Arc::new(st);
+
+        // 1. Stopped container + only_if_running=1 -> 409, no docker restart.
+        let mut auto_params = HashMap::new();
+        auto_params.insert("only_if_running".to_owned(), "1".to_owned());
+        let resp_stopped =
+            super::restart(state.clone(), "proxybase".to_owned(), auto_params.clone()).await;
+        assert_eq!(resp_stopped.status(), StatusCode::CONFLICT);
+        assert_eq!(restart_calls.load(Ordering::SeqCst), 0);
+
+        // 2. Running container + only_if_running=1 -> 200, docker restarted.
+        *container_state.lock().unwrap() = "running".to_owned();
+        let resp_running = super::restart(state.clone(), "proxybase".to_owned(), auto_params).await;
+        assert_eq!(resp_running.status(), StatusCode::OK);
+        assert_eq!(restart_calls.load(Ordering::SeqCst), 1);
+
+        // 3. Stopped container WITHOUT only_if_running (manual Restart) -> 200, docker restarted.
+        *container_state.lock().unwrap() = "exited".to_owned();
+        let resp_manual = super::restart(state, "proxybase".to_owned(), HashMap::new()).await;
+        assert_eq!(resp_manual.status(), StatusCode::OK);
+        assert_eq!(restart_calls.load(Ordering::SeqCst), 2);
     }
 }

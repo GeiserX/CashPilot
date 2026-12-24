@@ -204,25 +204,106 @@ pub fn probe_spec_valid(spec: &Value) -> bool {
     true
 }
 
-fn canonical_json(val: &Value) -> Value {
-    match val {
-        Value::Object(map) => {
-            let mut sorted: BTreeMap<&String, &Value> = map.iter().collect();
-            let mut out = serde_json::Map::new();
-            while let Some((k, v)) = sorted.pop_first() {
-                out.insert(k.clone(), canonical_json(v));
-            }
-            Value::Object(out)
+/// Python's float `repr` matching `worker-api/src/observations.rs:PythonFloats`:
+/// shortest round-trip digits, fixed notation for `-4 < point <= 16`, otherwise
+/// exponent with sign and at least two digits (`1e-05`, `1e+16`).
+fn write_python_f64(out: &mut String, value: f64) {
+    use std::fmt::Write;
+    let shortest = format!("{value:e}");
+    let (mantissa, exponent) = shortest.split_once('e').expect("LowerExp has an exponent");
+    let (sign, mantissa) = mantissa
+        .strip_prefix('-')
+        .map_or(("", mantissa), |rest| ("-", rest));
+    let digits = mantissa.replace('.', "");
+    let point = exponent.parse::<i32>().expect("LowerExp exponent") + 1;
+    if point <= -4 || point > 16 {
+        let (first, rest) = digits.split_at(1);
+        let exponent = point - 1;
+        let mark = if exponent < 0 { '-' } else { '+' };
+        if rest.is_empty() {
+            let _ = write!(out, "{sign}{first}e{mark}{:02}", exponent.abs());
+        } else {
+            let _ = write!(out, "{sign}{first}.{rest}e{mark}{:02}", exponent.abs());
         }
-        Value::Array(arr) => Value::Array(arr.iter().map(canonical_json).collect()),
-        other => other.clone(),
+    } else if point <= 0 {
+        let _ = write!(out, "{sign}0.");
+        for _ in 0..point.unsigned_abs() {
+            out.push('0');
+        }
+        out.push_str(&digits);
+    } else if (point as usize) < digits.len() {
+        let (whole, fraction) = digits.split_at(point as usize);
+        let _ = write!(out, "{sign}{whole}.{fraction}");
+    } else {
+        let _ = write!(out, "{sign}{digits}");
+        for _ in 0..(point as usize - digits.len()) {
+            out.push('0');
+        }
+        out.push_str(".0");
     }
 }
 
-/// Port of `app/health_probe.py:fingerprint` (SHA-256 of canonical compact JSON, first 16 hex).
+fn write_python_json_str(out: &mut String, s: &str) {
+    use std::fmt::Write;
+    let quoted = serde_json::to_string(s).unwrap_or_default();
+    for unit in quoted.encode_utf16() {
+        if unit < 127 {
+            out.push(unit as u8 as char);
+        } else {
+            let _ = write!(out, "\\u{unit:04x}");
+        }
+    }
+}
+
+fn write_python_canonical_json(out: &mut String, val: &Value) {
+    match val {
+        Value::Null => out.push_str("null"),
+        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                use std::fmt::Write;
+                let _ = write!(out, "{i}");
+            } else if let Some(u) = n.as_u64() {
+                use std::fmt::Write;
+                let _ = write!(out, "{u}");
+            } else if let Some(f) = n.as_f64() {
+                write_python_f64(out, f);
+            } else {
+                out.push_str(&n.to_string());
+            }
+        }
+        Value::String(s) => write_python_json_str(out, s),
+        Value::Array(arr) => {
+            out.push('[');
+            for (i, item) in arr.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                write_python_canonical_json(out, item);
+            }
+            out.push(']');
+        }
+        Value::Object(map) => {
+            let sorted: BTreeMap<&String, &Value> = map.iter().collect();
+            out.push('{');
+            for (i, (k, v)) in sorted.into_iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                write_python_json_str(out, k);
+                out.push(':');
+                write_python_canonical_json(out, v);
+            }
+            out.push('}');
+        }
+    }
+}
+
+/// Port of `app/health_probe.py:fingerprint` (SHA-256 of canonical compact ASCII JSON
+/// with Python float formatting, first 16 hex), matching `worker-api/src/observations.rs`.
 pub fn probe_fingerprint(spec: &Value) -> String {
-    let canonical = canonical_json(spec);
-    let encoded = serde_json::to_string(&canonical).unwrap_or_default();
+    let mut encoded = String::new();
+    write_python_canonical_json(&mut encoded, spec);
     let digest = Sha256::digest(encoded.as_bytes());
     let mut hex = String::with_capacity(64);
     for b in digest {
@@ -461,10 +542,17 @@ fn kept_probe(
     )
 }
 
+fn worker_inventory_at(worker: Option<&WorkerFullRow>, listed_at: f64) -> f64 {
+    worker
+        .and_then(|w| crate::startup::parse_timestamp(w.last_heartbeat.as_deref()))
+        .map(|dt| (dt.timestamp_millis() as f64 / 1000.0).min(listed_at))
+        .unwrap_or(listed_at)
+}
+
 async fn auto_restart(
     jobs: &ServerJobs,
     key: &CopyKey,
-    listed_at: f64,
+    inventory_at: f64,
     proxy_id: Option<i64>,
     now: f64,
 ) {
@@ -477,7 +565,7 @@ async fn auto_restart(
     {
         let mut g = jobs.fleet.inner.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(&stopped_at) = g.owner_stopped_at.get(key)
-            && stopped_at >= listed_at
+            && stopped_at >= inventory_at
         {
             return;
         }
@@ -520,6 +608,11 @@ async fn auto_restart(
             .await;
         }
         Err(status) => {
+            if status == 409 {
+                // The worker restarted nothing, so the next stall must not wait for the cooldown.
+                let mut g = jobs.fleet.inner.lock().unwrap_or_else(|e| e.into_inner());
+                g.auto_restarted_at.remove(key);
+            }
             eprintln!(
                 "Auto-restart failed (HTTP {status}) for {slug} on worker {wid} copy {instance}"
             );
@@ -739,7 +832,8 @@ async fn run_windowed_signals_inner(jobs: &ServerJobs, fixed_now: Option<f64>) -
             || matches!(c.deployed_by.as_str(), "worker" | "direct")
             || c.route_proxy_id.is_some();
         if restart_due && cashpilot_managed {
-            auto_restart(jobs, &key, listed_at, proxy_id, clock()).await;
+            let inventory_at = worker_inventory_at(worker_row, listed_at);
+            auto_restart(jobs, &key, inventory_at, proxy_id, clock()).await;
         }
 
         // 2. Container health probe
@@ -842,7 +936,11 @@ async fn run_windowed_signals_inner(jobs: &ServerJobs, fixed_now: Option<f64>) -
         let end_now = clock();
         g.auto_restarted_at
             .retain(|_, at| end_now - *at < AUTO_RESTART_COOLDOWN_SECS);
-        g.owner_stopped_at.retain(|_, at| *at >= listed_at);
+        g.owner_stopped_at.retain(|(_, wid, _), at| {
+            worker_map
+                .get(wid)
+                .is_some_and(|w| *at >= worker_inventory_at(Some(w), listed_at))
+        });
     }
 
     Outcome::Success

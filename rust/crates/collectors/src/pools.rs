@@ -267,9 +267,8 @@ fn ocean(input: &Input, address: &str) -> Output {
         |now| now as f64,
     );
     let mut notes = Vec::new();
-    if let Some(last_share) = number(&result["lastest_share_ts"])
-        && last_share > 0.0
-        && now - last_share > 3600.0
+    if let Some(last_share) =
+        number(&result["lastest_share_ts"]).filter(|&t| t > 0.0 && now - t > 3600.0)
     {
         let hours = ((now - last_share) / 3600.0).floor() as i64;
         notes.push(format!(

@@ -41,6 +41,7 @@ use cashpilot_scheduler_runtime::Gather;
 use cashpilot_store_server::{DeploymentRow, NewEarning, PayoutAccount, WorkerFullRow};
 use chrono::{DateTime, Duration as ChronoDuration, NaiveDate, Utc};
 use regex::Regex;
+use rusqlite::params;
 use serde_json::{Value, json};
 use std::sync::LazyLock;
 use tokio::sync::Semaphore;
@@ -1013,31 +1014,35 @@ async fn run_collect_inner(
                     streams.insert(slug.clone(), stream);
                 }
                 if let Some(key) = jobs_c.payout_account_key(slug) {
-                    let account = jobs_c.store.payout_account(&key).map_err(|e| {
-                        let msg = format!(
-                            "could not read payout account for {slug}: {}",
-                            masks.redact(&e.to_string())
-                        );
-                        (configured, msg)
-                    })?;
-                    if let Some(acc) = account
-                        && config_c.get(&key).map(String::as_str) == Some(acc.value.as_str())
-                    {
-                        payout_accounts.insert(slug.clone(), acc);
+                    match jobs_c.store.payout_account(&key) {
+                        Ok(Some(acc))
+                            if config_c.get(&key).map(String::as_str)
+                                == Some(acc.value.as_str()) =>
+                        {
+                            payout_accounts.insert(slug.clone(), acc);
+                        }
+                        Ok(_) => {}
+                        Err(err) => {
+                            eprintln!(
+                                "could not read payout account for {slug}: {}",
+                                masks.redact(&err.to_string())
+                            );
+                        }
                     }
                 }
 
                 let stream_id = streams.get(slug).and_then(|s| s.as_deref());
-                let previous_balance = jobs_c
-                    .store
-                    .get_latest_balance(slug, None, None, stream_id)
-                    .map_err(|e| {
-                        let msg = format!(
-                            "Could not read latest balance for {slug}: {}",
-                            masks.redact(&e.to_string())
-                        );
-                        (configured, msg)
-                    })?;
+                let previous_balance =
+                    match jobs_c.store.get_latest_balance(slug, None, None, stream_id) {
+                        Ok(v) => v,
+                        Err(err) => {
+                            eprintln!(
+                                "Could not read latest balance for {slug}: {}",
+                                masks.redact(&err.to_string())
+                            );
+                            None
+                        }
+                    };
 
                 let mut device_ids = BTreeSet::new();
                 if let Some(id_env) = device_link_id_env(&jobs_c.catalog, slug) {
@@ -1205,6 +1210,30 @@ async fn run_collect_inner(
             if streams.contains_key(&slug) && stream.is_none() {
                 keep_unverified_alerts(&slug, &mut alerts);
                 continue;
+            }
+            if let Some(stream_id) = stream {
+                let still_active = jobs_c.store.with_connection(|conn| {
+                    conn.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM collector_accounts WHERE platform = ?1 AND account_id = ?2)",
+                        params![&slug, stream_id],
+                        |r| r.get::<_, bool>(0),
+                    )
+                });
+                match still_active {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        keep_unverified_alerts(&slug, &mut alerts);
+                        continue;
+                    }
+                    Err(err) => {
+                        eprintln!(
+                            "could not re-check collector account for {slug}: {}",
+                            masks.redact(&err.to_string())
+                        );
+                        keep_unverified_alerts(&slug, &mut alerts);
+                        continue;
+                    }
+                }
             }
 
             let account = payout_accounts.get(&slug);
@@ -1647,6 +1676,7 @@ async fn run_collect_inner(
         let _disabled_guard = jobs.fleet.account_disabled_lock.lock().await;
         let jobs_c = jobs.clone();
         let deployments_c = deployments.clone();
+        let read_gen_disabled = read_gen_post.clone();
         tokio::task::spawn_blocking(move || {
             if !jobs_c.fleet.is_current_collection_run(run_id) {
                 return (Vec::new(), BTreeSet::new());
@@ -1672,7 +1702,14 @@ async fn run_collect_inner(
             let deployed: BTreeSet<String> = deployments_c.iter().map(|d| d.slug.clone()).collect();
             {
                 let mut g = jobs_c.fleet.inner.lock().unwrap_or_else(|e| e.into_inner());
+                let cleared_since = |clears: &BTreeMap<String, u64>, slug: &str| {
+                    clears.get(slug).copied().unwrap_or(0)
+                        != read_gen_disabled.get(slug).copied().unwrap_or(0)
+                };
                 for (slug, at) in disabled_now {
+                    if cleared_since(&g.login_clears, &slug) {
+                        continue;
+                    }
                     g.collector_says_disabled
                         .entry(slug)
                         .and_modify(|cur| {
@@ -1682,8 +1719,10 @@ async fn run_collect_inner(
                         })
                         .or_insert(Some(at));
                 }
+                let clears_snap = g.login_clears.clone();
                 g.collector_says_disabled.retain(|slug, at| {
                     deployed.contains(slug)
+                        && !cleared_since(&clears_snap, slug)
                         && match balance_reads.get(slug) {
                             None => true,
                             Some(read_at) => at.is_some_and(|t| t >= *read_at),

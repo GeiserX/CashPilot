@@ -264,15 +264,25 @@ async fn http_stop_direct_and_proxied_blocks_inflight_windowed_auto_restart() {
     let (store, jobs, ui, admin_key) = build_test_app(dir.path(), None);
 
     // Spawn mock worker HTTP server on the box's private LAN IP (so SSRF policy accepts it).
+    // Each stop takes a moment; the finish time is noted.
+    let finished = Arc::new(Mutex::new(Vec::<f64>::new()));
+    let slow_stop = |finished: Arc<Mutex<Vec<f64>>>| {
+        post(move || {
+            let finished = finished.clone();
+            async move {
+                tokio::time::sleep(Duration::from_millis(60)).await;
+                let at = Utc::now().timestamp_millis() as f64 / 1000.0;
+                finished.lock().unwrap().push(at);
+                (StatusCode::OK, axum::Json(json!({"status": "stopped"})))
+            }
+        })
+    };
     let mock_worker = Router::new()
         .route(
             "/api/containers/proxybase/stop",
-            post(|| async { (StatusCode::OK, axum::Json(json!({"status": "stopped"}))) }),
+            slow_stop(finished.clone()),
         )
-        .route(
-            "/api/proxied/proxybase/7/stop",
-            post(|| async { (StatusCode::OK, axum::Json(json!({"status": "stopped"}))) }),
-        );
+        .route("/api/proxied/proxybase/7/stop", slow_stop(finished.clone()));
     let listener = TcpListener::bind((non_loopback_local_ip(), 0))
         .await
         .unwrap();
@@ -396,6 +406,25 @@ async fn http_stop_direct_and_proxied_blocks_inflight_windowed_auto_restart() {
         "proxied stop failed: {}",
         String::from_utf8_lossy(&p_body)
     );
+
+    // The mark carries the end of the stop: a heartbeat in between still says "running".
+    {
+        let finished = finished.lock().unwrap().clone();
+        let g = jobs.fleet.inner.lock().unwrap();
+        for (copy, done) in [
+            (1, finished[0]),
+            (
+                cashpilot_server_jobs::jobs::windowed_signals::PROXIED_COPY_KEY + 7,
+                finished[1],
+            ),
+        ] {
+            let mark = g.owner_stopped_at[&("proxybase".to_owned(), wid, copy)];
+            assert!(
+                mark >= done,
+                "copy {copy}: mark {mark} is before the end {done}"
+            );
+        }
+    }
 
     // Release the log read: WindowedSignals must NOT auto-restart either copy!
     release_logs.notify_one();
@@ -828,5 +857,345 @@ async fn delete_worker_preserves_own_legacy_identity_and_ignores_other_box_legac
             "spide-box1".to_owned()
         )],
         "deleting worker 1 must save worker 1's own legacy identity and never take worker 2's legacy row"
+    );
+}
+
+#[tokio::test]
+async fn routed_stop_via_proxy_route_matches_windowed_signals_identity_and_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs, ui, admin_key) = build_test_app(dir.path(), None);
+
+    let stop_hits = Arc::new(AtomicUsize::new(0));
+    let stop_hits_routed = stop_hits.clone();
+    let mock_worker = Router::new()
+        .route(
+            "/api/proxied/proxybase/7/stop",
+            post(move || {
+                let hits = stop_hits_routed.clone();
+                async move {
+                    hits.fetch_add(1, Ordering::SeqCst);
+                    (StatusCode::OK, axum::Json(json!({"status": "stopped"})))
+                }
+            }),
+        )
+        .route(
+            "/api/proxied/proxybase/8/stop",
+            post(|| async { (StatusCode::OK, axum::Json(json!({"status": "stopped"}))) }),
+        );
+    let listener = TcpListener::bind((non_loopback_local_ip(), 0))
+        .await
+        .unwrap();
+    let worker_addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, mock_worker).await.unwrap();
+    });
+    let worker_url = format!("http://{worker_addr}");
+
+    let now = Utc::now();
+    let hb = now.format("%Y-%m-%d %H:%M:%S").to_string();
+    let sys_info = json!({
+        "docker_available": true,
+        "routes_read": true,
+        "features": ["proxy_tunnel"],
+        "proxied": [
+            {"slug": "proxybase", "proxy_id": 7, "status": "running", "held": false, "routed": true},
+            {"slug": "proxybase", "proxy_id": 8, "status": "running", "held": false, "routed": false}
+        ]
+    })
+    .to_string();
+    let enc_key = store.fernet().encrypt_value("worker-secret-key").unwrap();
+    let def7 = store
+        .fernet()
+        .encrypt_value(r#"{"name":"p7","kind":"socks5","host":"1.2.3.4","port":1080}"#)
+        .unwrap();
+    let def8 = store
+        .fernet()
+        .encrypt_value(r#"{"name":"p8","kind":"socks5","host":"1.2.3.5","port":1080}"#)
+        .unwrap();
+    let routed_spec = store
+        .fernet()
+        .encrypt_value(&json!({"route": {"proxy_id": 7}}).to_string())
+        .unwrap();
+    let wid: i64 = store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO workers (name, url, client_id, status, last_heartbeat, containers, apps, system_info, api_key_enc, key_confirmed)
+                 VALUES ('box-routed', ?1, 'cid-routed', 'online', ?2, '[]', '[]', ?3, ?4, 1)",
+                params![worker_url, hb, sys_info, enc_key],
+            )?;
+            let wid = c.last_insert_rowid();
+            c.execute(
+                "INSERT INTO proxies (id, definition_encrypted, state) VALUES (7, ?1, '{}')",
+                [&def7],
+            )?;
+            c.execute(
+                "INSERT INTO proxies (id, definition_encrypted, state) VALUES (8, ?1, '{}')",
+                [&def8],
+            )?;
+            c.execute(
+                "INSERT INTO proxied_copies (proxy_id, worker_id, slug, stopped_by_cap, runs_alone) VALUES (7, ?1, 'proxybase', 0, 1)",
+                [wid],
+            )?;
+            c.execute(
+                "INSERT INTO proxied_copies (proxy_id, worker_id, slug, stopped_by_cap, runs_alone) VALUES (8, ?1, 'proxybase', 0, 0)",
+                [wid],
+            )?;
+            c.execute(
+                "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted) VALUES ('proxybase', ?1, ?2)",
+                params![wid, routed_spec],
+            )?;
+            Ok::<i64, rusqlite::Error>(wid)
+        })
+        .unwrap();
+
+    // 1. Routed Stop via /api/proxies/7/copies/{wid}/proxybase/stop must block in-flight
+    //    WindowedSignals auto-restart on copy key (proxybase, wid, 1) and record no cooldown.
+    let pb = jobs.catalog.get("proxybase").expect("proxybase in catalog");
+    let sig = pb.data()["docker"]["health_signals"]
+        .as_array()
+        .and_then(|arr| arr.iter().find(|s| s["restart"] == json!(true)))
+        .expect("proxybase restart signal");
+    let pat = sig["pattern"].as_str().unwrap();
+    let min_m = sig["min_matches"].as_i64().unwrap_or(1).max(1) as usize;
+    let fake_logs = vec![pat.replace(".*", " ").replace("\\s+", " "); min_m + 1].join("\n");
+
+    let entered_logs = Arc::new(Notify::new());
+    let release_logs = Arc::new(Notify::new());
+    let restarts = Arc::new(Mutex::new(Vec::new()));
+    let caller = Arc::new(BarrierWorkerCaller {
+        entered_logs: entered_logs.clone(),
+        release_logs: release_logs.clone(),
+        logs_calls: Arc::new(AtomicUsize::new(0)),
+        logs_resp: json!({"filtered": true, "logs": fake_logs}),
+        restarts: restarts.clone(),
+    });
+    let _ = jobs.worker_caller.set(caller);
+
+    let jobs_bg = jobs.clone();
+    let listed_at = Utc::now().timestamp_millis() as f64 / 1000.0;
+    let sweep = tokio::spawn(async move { run_windowed_signals_at(&jobs_bg, listed_at).await });
+    entered_logs.notified().await;
+
+    // Stop both the routed copy (7) and the non-routed proxied copy (8).
+    let resp7 = ui
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/proxies/7/copies/{wid}/proxybase/stop"))
+                .header(header::AUTHORIZATION, format!("Bearer {admin_key}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp7.status(), StatusCode::OK);
+
+    let resp8 = ui
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/proxies/8/copies/{wid}/proxybase/stop"))
+                .header(header::AUTHORIZATION, format!("Bearer {admin_key}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp8.status(), StatusCode::OK);
+
+    // Check recorded identities before releasing the sweep:
+    // routed copy 7 -> instance 1; non-routed proxied copy 8 -> PROXIED_COPY_KEY + 8.
+    {
+        let g = jobs.fleet.inner.lock().unwrap();
+        assert!(
+            g.owner_stopped_at
+                .contains_key(&("proxybase".to_owned(), wid, 1)),
+            "routed Stop must record identity (slug, wid, 1), got keys: {:?}",
+            g.owner_stopped_at.keys().collect::<Vec<_>>()
+        );
+        assert!(
+            g.owner_stopped_at.contains_key(&(
+                "proxybase".to_owned(),
+                wid,
+                cashpilot_server_jobs::jobs::windowed_signals::PROXIED_COPY_KEY + 8
+            )),
+            "non-routed proxied Stop must preserve offset identity PROXIED_COPY_KEY + pid"
+        );
+    }
+
+    release_logs.notify_one();
+    assert_eq!(sweep.await.unwrap(), Outcome::Success);
+    assert!(
+        restarts.lock().unwrap().is_empty(),
+        "routed and proxied Stops must prevent auto-restart, got: {:?}",
+        restarts.lock().unwrap()
+    );
+    assert!(
+        !jobs
+            .fleet
+            .inner
+            .lock()
+            .unwrap()
+            .auto_restarted_at
+            .contains_key(&("proxybase".to_owned(), wid, 1)),
+        "blocked routed auto-restart must not record a cooldown"
+    );
+
+    // 2. Routed Stop via proxy route must acquire shared_copy_lock(slug, wid, 1).
+    let hits_before = stop_hits.load(Ordering::SeqCst);
+    let guard = cashpilot_server_jobs::fleet_state::shared_copy_lock("proxybase", wid, 1)
+        .lock_owned()
+        .await;
+    let ui_bg = ui.clone();
+    let key_bg = admin_key.clone();
+    let stop_task = tokio::spawn(async move {
+        ui_bg
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri(format!("/api/proxies/7/copies/{wid}/proxybase/stop"))
+                    .header(header::AUTHORIZATION, format!("Bearer {key_bg}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    });
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    assert_eq!(
+        stop_hits.load(Ordering::SeqCst),
+        hits_before,
+        "routed Stop must wait for shared_copy_lock(slug, wid, 1)"
+    );
+    drop(guard);
+    let resp_after = stop_task.await.unwrap();
+    assert_eq!(resp_after.status(), StatusCode::OK);
+    assert_eq!(stop_hits.load(Ordering::SeqCst), hits_before + 1);
+}
+
+#[tokio::test]
+async fn windowed_signals_direct_auto_restart_requires_only_if_running_on_worker() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = Env::from_pairs([
+        ("DATA_DIR", dir.path().to_str().unwrap()),
+        ("CASHPILOT_FLEET_DIR", dir.path().to_str().unwrap()),
+        ("CASHPILOT_FLEET_API_KEY", "test-fleet-key-direct-stop"),
+    ]);
+    let settings = ServerSettings::read(&env).into_result().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    let jobs = ServerJobs::new(
+        (*store).clone(),
+        settings,
+        HttpClient::default(),
+        EndpointOverrides::new(),
+    );
+
+    let pb = jobs.catalog.get("proxybase").expect("proxybase in catalog");
+    let sig = pb.data()["docker"]["health_signals"]
+        .as_array()
+        .and_then(|arr| arr.iter().find(|s| s["restart"] == json!(true)))
+        .expect("proxybase restart signal");
+    let pat = sig["pattern"].as_str().unwrap();
+    let min_m = sig["min_matches"].as_i64().unwrap_or(1).max(1) as usize;
+    let fake_logs = vec![pat.replace(".*", " ").replace("\\s+", " "); min_m + 1].join("\n");
+
+    let seen_queries: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let q_srv = seen_queries.clone();
+    let logs_body = fake_logs.clone();
+    let mock_worker = Router::new()
+        .route(
+            "/api/containers/proxybase/logs",
+            axum::routing::get(move || {
+                let body = logs_body.clone();
+                async move {
+                    (
+                        StatusCode::OK,
+                        axum::Json(json!({"filtered": true, "logs": body})),
+                    )
+                }
+            }),
+        )
+        .route(
+            "/api/containers/proxybase/restart",
+            post(move |uri: axum::http::Uri| {
+                let q = q_srv.clone();
+                async move {
+                    q.lock()
+                        .unwrap()
+                        .push(uri.query().unwrap_or_default().to_owned());
+                    // Simulate a container stopped directly on the worker: 409 when only_if_running=1.
+                    if uri
+                        .query()
+                        .is_some_and(|qs| qs.contains("only_if_running=1"))
+                    {
+                        (
+                            StatusCode::CONFLICT,
+                            axum::Json(json!({"detail": {"error": "container_not_running"}})),
+                        )
+                    } else {
+                        (StatusCode::OK, axum::Json(json!({"status": "restarted"})))
+                    }
+                }
+            }),
+        );
+    let listener = TcpListener::bind((non_loopback_local_ip(), 0))
+        .await
+        .unwrap();
+    let worker_addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, mock_worker).await.unwrap();
+    });
+    let worker_url = format!("http://{worker_addr}");
+
+    let now = Utc::now();
+    let hb = now.format("%Y-%m-%d %H:%M:%S").to_string();
+    let containers = json!([
+        {"slug": "proxybase", "name": "cashpilot-proxybase", "status": "running", "deployed_by": "worker", "instance": 1}
+    ])
+    .to_string();
+    let enc_key = store.fernet().encrypt_value("worker-secret-key").unwrap();
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO workers (name, url, client_id, status, last_heartbeat, containers, apps, system_info, api_key_enc, key_confirmed)
+                 VALUES ('box-direct-stop', ?1, 'cid-direct-stop', 'online', ?2, ?3, '[]', '{\"docker_available\":true}', ?4, 1)",
+                params![worker_url, hb, containers, enc_key],
+            )
+        })
+        .unwrap();
+
+    let shared_settings = jobs.settings.clone();
+    cashpilot_server::listener::bind_worker_caller(&env, &shared_settings, store.clone(), &jobs)
+        .unwrap();
+    assert_eq!(
+        run_windowed_signals_at(&jobs, now.timestamp() as f64).await,
+        Outcome::Success
+    );
+
+    let queries = seen_queries.lock().unwrap().clone();
+    assert_eq!(queries.len(), 1, "expected one restart request");
+    assert!(
+        queries[0].contains("only_if_running=1"),
+        "WindowedSignals direct auto-restart must pass only_if_running=1 so a container stopped on the worker is not restarted, got query: {:?}",
+        queries[0]
+    );
+    let restart_events: i64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM health_events WHERE slug = 'proxybase' AND event = 'restart'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        restart_events, 0,
+        "409 refusal on stopped container must not record a restart health event"
     );
 }

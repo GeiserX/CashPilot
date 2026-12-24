@@ -551,7 +551,7 @@ impl WorkerCaller for ServerWorkerCaller {
                     Duration::from_secs(90),
                 )
             } else {
-                let mut q = Vec::new();
+                let mut q = vec![("only_if_running".to_owned(), "1".to_owned())];
                 if instance > 1 {
                     q.push(("instance".to_owned(), instance.to_string()));
                 }

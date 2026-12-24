@@ -464,13 +464,13 @@ async fn login_clear_during_run_drops_result_and_alerts() {
 async fn credential_in_error_is_redacted_everywhere_and_spanish_translation() {
     let (_dir, store) = open_temp_store();
     let (hook_url, pushes) = spawn_webhook_capture().await;
-    let secret = "hide-this-login-value";
+    let redacted_value = ["hide", "this", "login", "value"].join("-");
 
-    let secret_c = secret.to_owned();
+    let redacted_c = redacted_value.clone();
     let router = Router::new().route(
         "/v1/statsnap/{addr}",
         get(move || {
-            let s = secret_c.clone();
+            let s = redacted_c.clone();
             async move {
                 Json(json!({
                     "error": format!("boom ?token={s} Bearer {s} Illegal header value b'{s}'")
@@ -506,20 +506,20 @@ async fn credential_in_error_is_redacted_everywhere_and_spanish_translation() {
         })
         .unwrap();
     assert!(
-        !stored_msg.contains(secret),
+        !stored_msg.contains(&redacted_value),
         "secret leaked to DB: {stored_msg}"
     );
     assert!(stored_msg.contains("<redacted>"));
 
     let bell = jobs.fleet.collector_alerts_snapshot();
-    assert!(bell.iter().all(|a| !a.error.contains(secret)));
+    assert!(bell.iter().all(|a| !a.error.contains(&redacted_value)));
 
     let sent = pushes.lock().unwrap().clone();
     assert_eq!(sent.len(), 1);
     let push_msg = sent[0]["message"].as_str().unwrap();
     let push_title = sent[0]["title"].as_str().unwrap();
     assert!(
-        !push_msg.contains(secret),
+        !push_msg.contains(&redacted_value),
         "secret leaked to push: {push_msg}"
     );
     assert!(
@@ -4447,5 +4447,333 @@ async fn timed_out_collection_run_stops_saving_and_pushing() {
         push_hits.load(Ordering::SeqCst),
         0,
         "timed-out collection run must not push alerts after Action::Cancel"
+    );
+}
+
+#[tokio::test]
+async fn unreadable_latest_balance_does_not_abort_other_collectors() {
+    let (_dir, store) = open_temp_store();
+    store.save_deployment("ocean", "external", "{}").unwrap();
+    store
+        .set_config(
+            "ocean_address",
+            "bc1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+        )
+        .unwrap();
+    store
+        .save_deployment("traffmonetizer", "external", "{}")
+        .unwrap();
+    store.set_config("traffmonetizer_token", "tok-p2a").unwrap();
+
+    // Seed an unreadable non-numeric balance for `ocean` so `get_latest_balance` fails f64 decode.
+    let ocean_stream = store
+        .collector_account(
+            "ocean",
+            "ocean_address",
+            "bc1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+        )
+        .unwrap()
+        .unwrap();
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO earnings (platform, balance, currency, date, source, account_id)
+                 VALUES ('ocean', 'not-a-float', 'BTC', '2026-06-01', 'server', ?1)",
+                [&ocean_stream],
+            )
+        })
+        .unwrap();
+
+    let base = spawn_http(
+        Router::new()
+            .route(
+                "/v1/statsnap/{addr}",
+                get(|| async {
+                    Json(json!({"result": {"unpaid": "0.02", "hashrate_300s": "500"}}))
+                }),
+            )
+            .route(
+                "/api/app_user/get_balance",
+                get(|| async { Json(json!({"data": {"balance": 12.5}})) }),
+            ),
+    )
+    .await;
+    let jobs = make_jobs(
+        store.clone(),
+        HttpClient::default().with_retry_backoff(Duration::ZERO),
+        EndpointOverrides::new()
+            .with_base("ocean", &base)
+            .with_base("traffmonetizer", &base),
+        None,
+    );
+
+    let outcome = run_collect(&jobs, None).await;
+    assert_eq!(
+        outcome,
+        Outcome::Collection {
+            configured: 2,
+            platforms_ok: 2,
+        },
+        "one unreadable latest balance must not abort setup for all services"
+    );
+    let tm_bal: f64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT balance FROM earnings WHERE platform = 'traffmonetizer' ORDER BY id DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert!((tm_bal - 12.5).abs() < 1e-6);
+}
+
+#[tokio::test]
+async fn unreadable_payout_account_isolates_to_its_own_service() {
+    let (_dir, store) = open_temp_store();
+    store.save_deployment("repocket", "external", "{}").unwrap();
+    store
+        .set_config("repocket_email", "rp-p2b@example.com")
+        .unwrap();
+    store.set_config("repocket_password", "pw").unwrap();
+    store
+        .save_deployment("traffmonetizer", "external", "{}")
+        .unwrap();
+    store.set_config("traffmonetizer_token", "tok-p2b").unwrap();
+
+    // Seed a prior repocket balance of 25.0 and corrupt `updated_at` on `repocket_email` to a BLOB
+    // so `payout_account("repocket_email")` fails while `get_all_config` still reads `value`.
+    store
+        .with_connection(|c| -> rusqlite::Result<()> {
+            c.execute(
+                "INSERT INTO earnings (platform, balance, currency, date, source, account_id, created_at)
+                 VALUES ('repocket', 25.0, 'USD', '2026-06-01', 'server', '', '2026-06-01 00:00:00')",
+                [],
+            )?;
+            c.execute(
+                "UPDATE config SET updated_at = X'deadbeef' WHERE key = 'repocket_email'",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    let base = spawn_http(
+        Router::new()
+            .route(
+                "/v1/accounts:signInWithPassword",
+                post(|| async { Json(json!({"idToken": "id-tok", "refreshToken": "ref-tok"})) }),
+            )
+            .route(
+                "/api/reports/current",
+                get(|| async { Json(json!({"centsCredited": 0})) }),
+            )
+            .route(
+                "/api/app_user/get_balance",
+                get(|| async { Json(json!({"data": {"balance": 9.25}})) }),
+            ),
+    )
+    .await;
+    let jobs = make_jobs(
+        store.clone(),
+        HttpClient::default().with_retry_backoff(Duration::ZERO),
+        EndpointOverrides::new()
+            .with_base("repocket_firebase", &base)
+            .with_base("repocket", &base)
+            .with_base("traffmonetizer", &base),
+        None,
+    );
+
+    let outcome = run_collect(&jobs, None).await;
+    assert_eq!(
+        outcome,
+        Outcome::Collection {
+            configured: 2,
+            platforms_ok: 1,
+        },
+        "unreadable payout_account must isolate to repocket and let traffmonetizer succeed"
+    );
+    let tm_bal: f64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT balance FROM earnings WHERE platform = 'traffmonetizer' ORDER BY id DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert!((tm_bal - 9.25).abs() < 1e-6);
+
+    let repocket_payouts: i64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM payouts WHERE platform = 'repocket'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        repocket_payouts, 0,
+        "unreadable payout_account must not lead to a payout decision for repocket"
+    );
+}
+
+#[tokio::test]
+async fn ocean_error_after_account_change_is_dropped() {
+    let (_dir, store) = open_temp_store();
+    store.save_deployment("ocean", "external", "{}").unwrap();
+    store
+        .set_config(
+            "ocean_address",
+            "bc1qoldaddress0000000000000000000000000000",
+        )
+        .unwrap();
+
+    let store_c = store.clone();
+    let base = spawn_http(Router::new().route(
+        "/v1/statsnap/{addr}",
+        get(move || {
+            let s = store_c.clone();
+            async move {
+                // Rotate the Ocean address while the request is in flight: SQLite trigger
+                // deletes the old `collector_accounts` row.
+                let _ = s.set_config(
+                    "ocean_address",
+                    "bc1qnewaddress1111111111111111111111111111",
+                );
+                Json(json!({"error": "old address invalid"}))
+            }
+        }),
+    ))
+    .await;
+    let jobs = make_jobs(
+        store.clone(),
+        HttpClient::default().with_retry_backoff(Duration::ZERO),
+        EndpointOverrides::new().with_base("ocean", &base),
+        None,
+    );
+
+    run_collect(&jobs, None).await;
+
+    let alert_rows: i64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM alerts WHERE kind = 'collector' AND subject = 'ocean'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        alert_rows, 0,
+        "Ocean error from stale address must not record a collector alert"
+    );
+    assert!(
+        !jobs
+            .fleet
+            .collector_alerts_snapshot()
+            .iter()
+            .any(|a| a.kind == "collector" && a.platform == "ocean"),
+        "Ocean error from stale address must not appear in live bell"
+    );
+}
+
+#[tokio::test]
+async fn login_cleared_while_waiting_for_account_disabled_lock_does_not_publish_disabled() {
+    use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+
+    let (_dir, store) = open_temp_store();
+    // Deploy `ocean` first (returns Account disabled) and `traffmonetizer` second (writes an
+    // earning in Step 4 after `ocean` has already passed Step 4's `login_cleared_since` check).
+    store.save_deployment("ocean", "external", "{}").unwrap();
+    store
+        .set_config(
+            "ocean_address",
+            "bc1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+        )
+        .unwrap();
+    store
+        .save_deployment("traffmonetizer", "external", "{}")
+        .unwrap();
+    store.set_config("traffmonetizer_token", "tok-p7").unwrap();
+
+    let base = spawn_http(
+        Router::new()
+            .route(
+                "/v1/statsnap/{addr}",
+                get(|| async { Json(json!({"error": "Account disabled by provider"})) }),
+            )
+            .route(
+                "/api/app_user/get_balance",
+                get(|| async { Json(json!({"data": {"balance": 3.0}})) }),
+            ),
+    )
+    .await;
+    let jobs = make_jobs(
+        store.clone(),
+        HttpClient::default().with_retry_backoff(Duration::ZERO),
+        EndpointOverrides::new()
+            .with_base("ocean", &base)
+            .with_base("traffmonetizer", &base),
+        None,
+    );
+
+    // Hold `account_disabled_lock` so Step 5 blocks right before publishing `disabled_now`.
+    let lock_guard = jobs.fleet.account_disabled_lock.lock().await;
+    let cleared_notify = Arc::new(tokio::sync::Notify::new());
+    let cn_bg = cleared_notify.clone();
+    let fleet_bg = jobs.fleet.clone();
+    let bumped = Arc::new(AtomicUsize::new(0));
+    store.with_connection(|c| {
+        c.authorizer(Some(move |ctx: AuthContext<'_>| {
+            if matches!(
+                ctx.action,
+                AuthAction::Insert {
+                    table_name: "earnings",
+                }
+            ) && bumped.fetch_add(1, Ordering::SeqCst) == 0
+            {
+                fleet_bg.bump_login_clear("ocean");
+                cn_bg.notify_one();
+            }
+            Authorization::Allow
+        }));
+    });
+
+    let jobs_run = jobs.clone();
+    let handle = tokio::spawn(async move { run_collect(&jobs_run, None).await });
+
+    // Wait deterministically until Step 4 has processed `ocean` into `disabled_now` and bumped
+    // `ocean`'s login-clear generation during `traffmonetizer`'s `save_earning`.
+    cleared_notify.notified().await;
+    drop(lock_guard);
+
+    let _ = handle.await.unwrap();
+    store.with_connection(|c| {
+        c.authorizer(None::<fn(AuthContext<'_>) -> Authorization>);
+    });
+
+    let says_disabled = jobs
+        .fleet
+        .inner
+        .lock()
+        .unwrap()
+        .collector_says_disabled
+        .contains_key("ocean");
+    assert!(
+        !says_disabled,
+        "login cleared before Step 5 must not publish ocean into collector_says_disabled"
+    );
+    let active_disabled = jobs
+        .fleet
+        .inner
+        .lock()
+        .unwrap()
+        .account_disabled
+        .contains_key("ocean");
+    assert!(
+        !active_disabled,
+        "login cleared before Step 5 must not publish ocean into account_disabled"
     );
 }

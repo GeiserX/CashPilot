@@ -846,7 +846,7 @@ async fn claims_tick_consent_null_fp_concurrent_reconsent_failed_write_and_unrea
         .unwrap();
     assert_eq!(
         run_claims_tick_with(&jobs, now, &runner).await,
-        Outcome::Success
+        Outcome::Failed
     );
     assert_eq!(
         runner.claim_calls.load(Ordering::SeqCst),
@@ -1151,7 +1151,7 @@ async fn claims_tick_monthly_window_unreadable_log_offer_checks_and_post_commit_
         .unwrap();
     assert_eq!(
         run_claims_tick_with_jitter(&jobs, oct_10, &runner, Some(0.0)).await,
-        Outcome::Success
+        Outcome::Failed
     );
     assert_eq!(runner.posts.load(Ordering::SeqCst), 3);
     let hold_after_fail: Option<String> = store
@@ -3580,4 +3580,635 @@ fn identity_digest_escapes_non_ascii_as_python_json() {
         identity_digest(&keys, &env, "test-worker-key").as_deref(),
         Some("9ac07b137c0ae46f")
     );
+}
+
+#[tokio::test]
+async fn claims_tick_refreshes_posts_and_failures_from_consented_account() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs) = open_jobs(dir.path());
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO deployments (slug, container_id, status) VALUES ('mysterium', 'cid-p1', 'running')",
+                [],
+            )
+        })
+        .unwrap();
+    store
+        .set_config("mysterium_email", "acct-a@example.com")
+        .unwrap();
+    store.set_config("mysterium_password", "pass-a").unwrap();
+    let fp_a = login_fingerprint("mysterium", &store.get_all_config().unwrap()).unwrap();
+    let now = Utc.with_ymd_and_hms(2026, 6, 15, 12, 0, 0).unwrap();
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO claim_state
+                 (slug, auto_enabled, enabled_at, paused, failures, posts, posts_window, login_fp)
+                 VALUES ('mysterium', 1, '2026-06-01T00:00:00Z', NULL, 5, 2, '2026-06-01T00:00:00+00:00', ?1)",
+                [&fp_a],
+            )
+        })
+        .unwrap();
+
+    struct SwitchAccountDuringStatusRunner {
+        store: ServerStore,
+    }
+    impl ClaimAdapterRunner for SwitchAccountDuringStatusRunner {
+        fn run(
+            &self,
+            _slug: String,
+            action: ClaimAction,
+            _config: BTreeMap<String, String>,
+        ) -> ClaimAdapterFuture {
+            if action == ClaimAction::Status {
+                let store = self.store.clone();
+                Box::pin(async move {
+                    store
+                        .set_config("mysterium_email", "acct-b@example.com")
+                        .unwrap();
+                    store.set_config("mysterium_password", "pass-b").unwrap();
+                    let fp_b =
+                        login_fingerprint("mysterium", &store.get_all_config().unwrap()).unwrap();
+                    store
+                        .with_connection(|c| {
+                            c.execute(
+                                "UPDATE claim_state
+                                 SET auto_enabled = 1, enabled_at = '2026-06-15T12:00:01Z',
+                                     paused = NULL, failures = 0, posts = 0, posts_window = NULL,
+                                     login_fp = ?1
+                                 WHERE slug = 'mysterium'",
+                                [&fp_b],
+                            )
+                        })
+                        .unwrap();
+                    ClaimStepOutcome {
+                        result: "due".into(),
+                        amount: Some(1.0),
+                        currency: Some("MYST".into()),
+                        detail: String::new(),
+                        posts: None,
+                        retry_after_secs: None,
+                    }
+                })
+            } else {
+                Box::pin(async {
+                    ClaimStepOutcome {
+                        result: "error".into(),
+                        amount: None,
+                        currency: None,
+                        detail: "temporary provider error".into(),
+                        posts: Some(1),
+                        retry_after_secs: None,
+                    }
+                })
+            }
+        }
+    }
+
+    let runner = SwitchAccountDuringStatusRunner {
+        store: store.clone(),
+    };
+    assert_eq!(
+        run_claims_tick_with(&jobs, now, &runner).await,
+        Outcome::Success
+    );
+
+    let (posts, failures, paused): (i64, i64, Option<String>) = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT posts, failures, paused FROM claim_state WHERE slug = 'mysterium'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        posts, 1,
+        "account B must start from its own 0 posts, not A's 2"
+    );
+    assert_eq!(
+        failures, 1,
+        "account B must start from its own 0 failures, not A's 5"
+    );
+    assert_eq!(
+        paused, None,
+        "account B must not be paused with 'failures' after its first failed POST"
+    );
+}
+
+#[tokio::test]
+async fn claims_tick_refreshes_clock_across_provider_calls() {
+    use cashpilot_server_jobs::jobs::claims_tick::run_claims_tick_with_clock;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs) = open_jobs(dir.path());
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO deployments (slug, container_id, status) VALUES ('mysterium', 'cid-p3', 'running')",
+                [],
+            )
+        })
+        .unwrap();
+    store
+        .set_config("mysterium_email", "clock@example.com")
+        .unwrap();
+    store.set_config("mysterium_password", "pass-c").unwrap();
+    let fp = login_fingerprint("mysterium", &store.get_all_config().unwrap()).unwrap();
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO claim_state
+                 (slug, auto_enabled, enabled_at, paused, failures, posts, login_fp)
+                 VALUES ('mysterium', 1, '2026-06-01T00:00:00Z', NULL, 0, 0, ?1)",
+                [&fp],
+            )
+        })
+        .unwrap();
+
+    let clock = Arc::new(Mutex::new(
+        Utc.with_ymd_and_hms(2026, 6, 30, 23, 59, 55).unwrap(),
+    ));
+    struct AdvancingClockRunner {
+        clock: Arc<Mutex<chrono::DateTime<Utc>>>,
+    }
+    impl ClaimAdapterRunner for AdvancingClockRunner {
+        fn run(
+            &self,
+            _slug: String,
+            action: ClaimAction,
+            _config: BTreeMap<String, String>,
+        ) -> ClaimAdapterFuture {
+            let clock = self.clock.clone();
+            Box::pin(async move {
+                if action == ClaimAction::Status {
+                    *clock.lock().unwrap() = Utc.with_ymd_and_hms(2026, 7, 1, 0, 0, 2).unwrap();
+                    ClaimStepOutcome {
+                        result: "due".into(),
+                        amount: Some(1.0),
+                        currency: Some("MYST".into()),
+                        detail: String::new(),
+                        posts: None,
+                        retry_after_secs: None,
+                    }
+                } else {
+                    *clock.lock().unwrap() = Utc.with_ymd_and_hms(2026, 7, 1, 0, 0, 5).unwrap();
+                    ClaimStepOutcome {
+                        result: "claimed".into(),
+                        amount: Some(1.0),
+                        currency: Some("MYST".into()),
+                        detail: String::new(),
+                        posts: Some(1),
+                        retry_after_secs: None,
+                    }
+                }
+            })
+        }
+    }
+
+    let clock_read = clock.clone();
+    let now_fn = move || *clock_read.lock().unwrap();
+    let runner = AdvancingClockRunner {
+        clock: clock.clone(),
+    };
+    assert_eq!(
+        run_claims_tick_with_clock(&jobs, &now_fn, &runner, Some(0.0)).await,
+        Outcome::Success
+    );
+
+    let logged_at: String = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT at FROM claim_log WHERE slug = 'mysterium' ORDER BY id DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert!(
+        logged_at.starts_with("2026-07-01T00:00:05"),
+        "claim_log.at must use post-claim July time, got: {logged_at}"
+    );
+    let next_at: String = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT next_attempt_at FROM claim_state WHERE slug = 'mysterium'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert!(
+        next_at.starts_with("2026-08-"),
+        "next_attempt_at after a July 1 claim must schedule August, got: {next_at}"
+    );
+}
+
+#[tokio::test]
+async fn claims_tick_attempt_error_returns_failed_and_persists_backoff() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs) = open_jobs(dir.path());
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO deployments (slug, container_id, status) VALUES ('mysterium', 'cid-p4', 'running')",
+                [],
+            )
+        })
+        .unwrap();
+    store
+        .set_config("mysterium_email", "err@example.com")
+        .unwrap();
+    store.set_config("mysterium_password", "pass-e").unwrap();
+    let fp = login_fingerprint("mysterium", &store.get_all_config().unwrap()).unwrap();
+    store
+        .with_connection(|c| -> rusqlite::Result<()> {
+            c.execute(
+                "INSERT INTO claim_state
+                 (slug, auto_enabled, enabled_at, paused, failures, posts, login_fp)
+                 VALUES ('mysterium', 1, '2026-06-01T00:00:00Z', NULL, 0, 0, ?1)",
+                [&fp],
+            )?;
+            // Fail only the pre-send hold write inside `attempt_one`, while allowing `after_crash`
+            // (which does not touch `hold_until`) to persist backoff.
+            c.execute_batch(
+                "CREATE TRIGGER fail_pre_send_hold BEFORE UPDATE ON claim_state
+                 WHEN NEW.hold_until IS NOT NULL
+                 BEGIN SELECT RAISE(ABORT, 'synthetic pre-send failure'); END;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    struct DueOnlyRunner;
+    impl ClaimAdapterRunner for DueOnlyRunner {
+        fn run(
+            &self,
+            _slug: String,
+            _action: ClaimAction,
+            _config: BTreeMap<String, String>,
+        ) -> ClaimAdapterFuture {
+            Box::pin(async {
+                ClaimStepOutcome {
+                    result: "due".into(),
+                    amount: Some(1.0),
+                    currency: Some("MYST".into()),
+                    detail: String::new(),
+                    posts: None,
+                    retry_after_secs: None,
+                }
+            })
+        }
+    }
+
+    let now = Utc.with_ymd_and_hms(2026, 6, 15, 12, 0, 0).unwrap();
+    let outcome = run_claims_tick_with(&jobs, now, &DueOnlyRunner).await;
+    assert_eq!(
+        outcome,
+        Outcome::Failed,
+        "an attempt_one error must surface as Outcome::Failed"
+    );
+    let failures: i64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT failures FROM claim_state WHERE slug = 'mysterium'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(failures, 1, "after_crash backoff must still be persisted");
+}
+
+#[tokio::test]
+async fn claims_tick_clear_login_before_send_skips_post_and_mid_claim_preserves_cleared_state() {
+    use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs) = open_jobs(dir.path());
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO deployments (slug, container_id, status) VALUES ('mysterium', 'cid-p8', 'running')",
+                [],
+            )
+        })
+        .unwrap();
+    store
+        .set_config("mysterium_email", "clear@example.com")
+        .unwrap();
+    store.set_config("mysterium_password", "pass-8").unwrap();
+    let fp = login_fingerprint("mysterium", &store.get_all_config().unwrap()).unwrap();
+    let now = Utc.with_ymd_and_hms(2026, 6, 15, 12, 0, 0).unwrap();
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO claim_state
+                 (slug, auto_enabled, enabled_at, paused, failures, posts, login_fp)
+                 VALUES ('mysterium', 1, '2026-06-01T00:00:00Z', NULL, 0, 0, ?1)",
+                [&fp],
+            )
+        })
+        .unwrap();
+
+    // Case A: Clear Login bumps login_clears right as the pre-send write runs (after
+    // `check_may_claim` already returned). The extra generation check right before send
+    // must abort the POST.
+    let fleet_bg = jobs.fleet.clone();
+    store.with_connection(|c| {
+        c.authorizer(Some(move |ctx: AuthContext<'_>| {
+            if matches!(
+                ctx.action,
+                AuthAction::Update {
+                    table_name: "claim_state",
+                    column_name: "hold_until",
+                }
+            ) {
+                fleet_bg.bump_login_clear("mysterium");
+            }
+            Authorization::Allow
+        }));
+    });
+
+    struct CountingClaimRunner {
+        claim_calls: AtomicUsize,
+    }
+    impl ClaimAdapterRunner for CountingClaimRunner {
+        fn run(
+            &self,
+            _slug: String,
+            action: ClaimAction,
+            _config: BTreeMap<String, String>,
+        ) -> ClaimAdapterFuture {
+            if action == ClaimAction::Status {
+                Box::pin(async {
+                    ClaimStepOutcome {
+                        result: "due".into(),
+                        amount: Some(1.0),
+                        currency: Some("MYST".into()),
+                        detail: String::new(),
+                        posts: None,
+                        retry_after_secs: None,
+                    }
+                })
+            } else {
+                self.claim_calls.fetch_add(1, Ordering::SeqCst);
+                Box::pin(async {
+                    ClaimStepOutcome {
+                        result: "claimed".into(),
+                        amount: Some(1.0),
+                        currency: Some("MYST".into()),
+                        detail: String::new(),
+                        posts: Some(1),
+                        retry_after_secs: None,
+                    }
+                })
+            }
+        }
+    }
+
+    let runner_a = CountingClaimRunner {
+        claim_calls: AtomicUsize::new(0),
+    };
+    assert_eq!(
+        run_claims_tick_with(&jobs, now, &runner_a).await,
+        Outcome::Success
+    );
+    store.with_connection(|c| {
+        c.authorizer(None::<fn(AuthContext<'_>) -> Authorization>);
+    });
+    assert_eq!(
+        runner_a.claim_calls.load(Ordering::SeqCst),
+        0,
+        "login cleared between check_may_claim and send must skip POST /claim"
+    );
+
+    // Case B: Clear Login completes while POST /claim is in flight and revokes consent.
+    // The final state write must not overwrite the cleared claim_state row with a pause.
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT OR REPLACE INTO claim_state
+                 (slug, auto_enabled, enabled_at, paused, failures, posts, hold_until, login_fp, notify_pending)
+                 VALUES ('mysterium', 1, '2026-06-02T00:00:00Z', NULL, 0, 0, NULL, ?1, NULL)",
+                [&fp],
+            )
+        })
+        .unwrap();
+
+    struct ClearDuringClaimRunner {
+        store: ServerStore,
+        fleet: cashpilot_server_jobs::FleetHealthState,
+    }
+    impl ClaimAdapterRunner for ClearDuringClaimRunner {
+        fn run(
+            &self,
+            _slug: String,
+            action: ClaimAction,
+            _config: BTreeMap<String, String>,
+        ) -> ClaimAdapterFuture {
+            if action == ClaimAction::Status {
+                Box::pin(async {
+                    ClaimStepOutcome {
+                        result: "due".into(),
+                        amount: Some(1.0),
+                        currency: Some("MYST".into()),
+                        detail: String::new(),
+                        posts: None,
+                        retry_after_secs: None,
+                    }
+                })
+            } else {
+                let store = self.store.clone();
+                let fleet = self.fleet.clone();
+                Box::pin(async move {
+                    fleet.bump_login_clear("mysterium");
+                    let _ = store.delete_config("mysterium_email");
+                    let _ = store.delete_config("mysterium_password");
+                    store
+                        .with_connection(|c| {
+                            c.execute(
+                                "UPDATE claim_state
+                                 SET auto_enabled = 0, paused = NULL, notify_pending = NULL,
+                                     next_attempt_at = NULL
+                                 WHERE slug = 'mysterium'",
+                                [],
+                            )
+                        })
+                        .unwrap();
+                    ClaimStepOutcome {
+                        result: "auth".into(),
+                        amount: None,
+                        currency: None,
+                        detail: "provider rejected cleared login".into(),
+                        posts: Some(1),
+                        retry_after_secs: None,
+                    }
+                })
+            }
+        }
+    }
+
+    let runner_b = ClearDuringClaimRunner {
+        store: store.clone(),
+        fleet: jobs.fleet.clone(),
+    };
+    assert_eq!(
+        run_claims_tick_with(&jobs, now, &runner_b).await,
+        Outcome::Success
+    );
+    let (auto_enabled, paused, notify_pending): (i64, Option<String>, Option<String>) = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT auto_enabled, paused, notify_pending FROM claim_state WHERE slug = 'mysterium'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+        })
+        .unwrap();
+    assert_eq!(auto_enabled, 0);
+    assert_eq!(
+        paused, None,
+        "result after Clear Login must not write paused='auth' onto cleared claim_state"
+    );
+    assert_eq!(
+        notify_pending, None,
+        "result after Clear Login must not write notify_pending onto cleared claim_state"
+    );
+}
+
+#[tokio::test]
+async fn claims_tick_consent_change_around_the_send_keeps_the_right_hold() {
+    use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+
+    /// Says "due", then answers the claim with `answer` after the owner has consented again.
+    struct ReconsentRunner {
+        store: ServerStore,
+        answer: ClaimStepOutcome,
+        claims: AtomicUsize,
+    }
+    impl ClaimAdapterRunner for ReconsentRunner {
+        fn run(
+            &self,
+            _slug: String,
+            action: ClaimAction,
+            _config: BTreeMap<String, String>,
+        ) -> ClaimAdapterFuture {
+            let mut answer = self.answer.clone();
+            if action == ClaimAction::Status {
+                answer.result = "due".into();
+                answer.posts = None;
+                answer.retry_after_secs = None;
+            } else {
+                self.claims.fetch_add(1, Ordering::SeqCst);
+                self.store
+                    .with_connection(|c| {
+                        c.execute(
+                            "UPDATE claim_state SET enabled_at = '2026-06-15T12:00:00Z'",
+                            [],
+                        )
+                    })
+                    .unwrap();
+            }
+            Box::pin(async move { answer })
+        }
+    }
+
+    let now = Utc.with_ymd_and_hms(2026, 6, 15, 12, 0, 0).unwrap();
+    // (answer, wait, consent changes before the send, expected claims, expected hold)
+    for (result, wait, before_send, claims, hold) in [
+        (
+            "rate_limited",
+            Some(72.0 * 3600.0),
+            false,
+            1,
+            Some("2026-06-18T12:00"),
+        ),
+        ("claimed", None, false, 1, None),
+        ("claimed", None, true, 0, None),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, jobs) = open_jobs(dir.path());
+        store
+            .set_config("mysterium_email", "hold@example.com")
+            .unwrap();
+        store.set_config("mysterium_password", "pass-9").unwrap();
+        let fp = login_fingerprint("mysterium", &store.get_all_config().unwrap()).unwrap();
+        let db_path: String = store
+            .with_connection(|c| {
+                c.execute(
+                    "INSERT INTO deployments (slug, container_id, status) VALUES ('mysterium', 'cid-p9', 'running')",
+                    [],
+                )?;
+                c.execute(
+                    "INSERT INTO claim_state (slug, auto_enabled, enabled_at, failures, posts, login_fp)
+                     VALUES ('mysterium', 1, '2026-06-01T00:00:00Z', 0, 0, ?1)",
+                    [&fp],
+                )?;
+                c.query_row("SELECT file FROM pragma_database_list WHERE name = 'main'", [], |r| r.get(0))
+            })
+            .unwrap();
+        if before_send {
+            // Runs while the write before the send is prepared, so after the last consent read.
+            let mut changed = false;
+            store.with_connection(|c| {
+                c.authorizer(Some(move |ctx: AuthContext<'_>| {
+                    if !changed
+                        && matches!(
+                            ctx.action,
+                            AuthAction::Update {
+                                table_name: "claim_state",
+                                column_name: "hold_until",
+                            }
+                        )
+                    {
+                        changed = true;
+                        rusqlite::Connection::open(&db_path)
+                            .unwrap()
+                            .execute(
+                                "UPDATE claim_state SET enabled_at = '2026-06-15T11:59:59Z'",
+                                [],
+                            )
+                            .unwrap();
+                    }
+                    Authorization::Allow
+                }));
+            });
+        }
+        let runner = ReconsentRunner {
+            store: store.clone(),
+            answer: ClaimStepOutcome {
+                result: result.into(),
+                amount: Some(1.0),
+                currency: Some("MYST".into()),
+                detail: String::new(),
+                posts: Some(1),
+                retry_after_secs: wait,
+            },
+            claims: AtomicUsize::new(0),
+        };
+        assert_eq!(
+            run_claims_tick_with(&jobs, now, &runner).await,
+            Outcome::Success
+        );
+        assert_eq!(
+            runner.claims.load(Ordering::SeqCst),
+            claims,
+            "{result} {before_send}"
+        );
+        store.with_connection(|c| {
+            c.authorizer(None::<fn(AuthContext<'_>) -> Authorization>);
+        });
+        let stored: Option<String> = store
+            .with_connection(|c| {
+                c.query_row("SELECT hold_until FROM claim_state", [], |r| r.get(0))
+            })
+            .unwrap();
+        assert_eq!(
+            stored.as_deref().map(|s| &s[..16]),
+            hold,
+            "{result} {before_send}: the hold follows the provider's answer"
+        );
+    }
 }

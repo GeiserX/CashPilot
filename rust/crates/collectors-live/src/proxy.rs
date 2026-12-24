@@ -447,7 +447,17 @@ impl UrlPattern {
             } else {
                 (host_port, None)
             };
-            (h.to_ascii_lowercase(), port)
+            let normalized_host = if h.is_ascii() {
+                h.to_ascii_lowercase()
+            } else if h.contains('*') {
+                return None;
+            } else {
+                match url::Host::parse(h) {
+                    Ok(url::Host::Domain(domain)) => domain,
+                    _ => return None,
+                }
+            };
+            (normalized_host, port)
         };
         // Drop the default port only after a lower-case scheme: httpx looks it up before it
         // lower-cases the scheme, so `HTTPS://host:443` keeps its port.
@@ -508,7 +518,15 @@ pub fn matches_no_proxy_with_scheme(
     explicit_port: Option<u16>,
     no_proxy: &str,
 ) -> bool {
-    let target_host = host.trim().trim_matches(['[', ']']).to_ascii_lowercase();
+    let trimmed = host.trim().trim_matches(['[', ']']);
+    let target_host = if trimmed.is_ascii() {
+        trimmed.to_ascii_lowercase()
+    } else {
+        match url::Host::parse(trimmed) {
+            Ok(url::Host::Domain(domain)) => domain,
+            _ => trimmed.to_ascii_lowercase(),
+        }
+    };
 
     for raw in no_proxy.split(',') {
         let entry = raw.trim();

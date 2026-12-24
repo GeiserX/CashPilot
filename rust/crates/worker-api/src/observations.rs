@@ -701,3 +701,25 @@ fn probes(f: &Value, resume: &mut Resume) -> Vec<Value> {
     }
     rows
 }
+
+#[cfg(test)]
+mod fingerprint_tests {
+    use super::*;
+
+    #[test]
+    fn fingerprint_matches_python_3x_non_ascii_and_floats() {
+        let spec = json!({
+            "command": ["timeout", "5", "curl", "http://127.0.0.1:8080"],
+            "checks": [{
+                "pattern": "caf\u{00e9}",
+                "means": "Caf\u{00e9} node \u{1f600} failed at 1.0",
+                "min_matches": 1
+            }],
+            "threshold": 1.0,
+            "tiny": 1e-5,
+            "huge": 1e16,
+            "frac": 0.25
+        });
+        assert_eq!(fingerprint(&spec), "84acedb7934f914d");
+    }
+}

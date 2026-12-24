@@ -269,7 +269,10 @@ impl Jobs for ServerJobs {
                 // Read the elapsed time first: raising the run number restarts the clock.
                 let duration = self.fleet.current_collection_elapsed_secs();
                 // Raise the run number immediately so any in-flight saving step stops before
-                // persisting or pushing further services.
+                // starting further services. A started `spawn_blocking` item that already passed
+                // the per-service run-ID check still finishes its own `save_earning` and side
+                // effects, because Tokio cannot interrupt a running blocking closure and
+                // cancellation does not take the database connection lock.
                 self.fleet.begin_collection_run();
                 if !self.fleet.is_shutting_down() {
                     let now_f = Utc::now().timestamp() as f64;

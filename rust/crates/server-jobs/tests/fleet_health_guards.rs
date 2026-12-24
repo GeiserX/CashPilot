@@ -1251,7 +1251,7 @@ async fn shutdown_drains_pushes_ntfy_encodes_title_link_error_preserves_row_and_
     assert_eq!(
         cashpilot_server_jobs::jobs::retry_device_links::run_retry_device_links_at(&jobs, now)
             .await,
-        Outcome::Success
+        Outcome::Failed
     );
     let left: i64 = store
         .with_connection(|c| {
@@ -1353,5 +1353,564 @@ async fn health_check_guards_account_save_failure_missing_narrowing_and_placemen
         run_health_check_at(&jobs, now + chrono::Duration::minutes(50)).await,
         Outcome::Failed,
         "placement read error must make health_check return Outcome::Failed"
+    );
+}
+
+#[tokio::test]
+async fn windowed_signals_probe_fingerprint_matches_python_3x_non_ascii_and_floats() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, mut jobs) = open_jobs(dir.path(), HttpClient::default(), NotifyConfig::default());
+
+    // Exact spec verified against 3.x Python `json.dumps(spec, sort_keys=True, separators=(",", ":"))`:
+    // sha256(...).hexdigest()[:16] == "84acedb7934f914d"
+    let probe_spec = json!({
+        "command": ["timeout", "5", "curl", "http://127.0.0.1:8080"],
+        "checks": [{
+            "pattern": "caf\u{00e9}",
+            "means": "Caf\u{00e9} node \u{1f600} failed at 1.0",
+            "min_matches": 1
+        }],
+        "threshold": 1.0,
+        "tiny": 1e-5,
+        "huge": 1e16,
+        "frac": 0.25
+    });
+    let python_fp = "84acedb7934f914d";
+    assert_eq!(
+        cashpilot_server_jobs::jobs::windowed_signals::probe_fingerprint(&probe_spec),
+        python_fp,
+        "server probe_fingerprint must match 3.x Python/worker UTF-16 escaping and float formatting"
+    );
+
+    // Also exercise the real WindowedSignals job path end-to-end with a worker returning python_fp.
+    let svc_yaml = r#"
+slug: cafe-node
+name: Cafe Node
+category: bandwidth
+status: active
+description: Test probe service
+docker:
+  image: example/cafe:latest
+  health_probe:
+    command: ["timeout", "5", "curl", "http://127.0.0.1:8080"]
+    checks:
+      - pattern: "café"
+        means: "Café node 😀 failed at 1.0"
+        min_matches: 1
+    threshold: 1.0
+    tiny: 0.00001
+    huge: 10000000000000000.0
+    frac: 0.25
+"#;
+    let custom_catalog = cashpilot_catalog::Catalog::load_entries(
+        [(
+            std::path::PathBuf::from("services/bandwidth/cafe-node.yml"),
+            svc_yaml.as_bytes(),
+        )],
+        None,
+    )
+    .unwrap();
+    assert!(
+        custom_catalog.get("cafe-node").is_some(),
+        "custom catalog must load cafe-node, diagnostics: {:?}",
+        custom_catalog.diagnostics()
+    );
+    jobs.catalog = Arc::new(custom_catalog);
+
+    let now = fixed_now();
+    let hb = now.format("%Y-%m-%d %H:%M:%S").to_string();
+    let containers = json!([{
+        "slug": "cafe-node",
+        "name": "cashpilot-cafe-node",
+        "status": "running",
+        "deployed_by": "worker",
+        "instance": 1
+    }])
+    .to_string();
+    let wid = insert_worker(
+        &store,
+        "cid-cafe",
+        "cafe-box",
+        "online",
+        &hb,
+        &containers,
+        r#"{"docker_available":true}"#,
+        Some("enc:k"),
+    );
+
+    let caller = Arc::new(MockCaller {
+        logs_resp: Mutex::new(json!({
+            "probes": [{
+                "slug": "cafe-node",
+                "instance": 1,
+                "definition": python_fp,
+                "hits": [0],
+                "unread": []
+            }]
+        })),
+        restarts: Mutex::new(Vec::new()),
+    });
+    let _ = jobs.worker_caller.set(caller);
+
+    let t0 = now.timestamp() as f64;
+    assert_eq!(run_windowed_signals_at(&jobs, t0).await, Outcome::Success);
+    let hints = jobs.fleet.windowed_hints_for("cafe-node", wid, 1);
+    assert_eq!(
+        hints,
+        vec!["Caf\u{00e9} node \u{1f600} failed at 1.0".to_owned()],
+        "WindowedSignals must accept the worker's 3.x-compatible fingerprint and surface the probe hint"
+    );
+}
+
+#[tokio::test]
+async fn health_check_stale_cached_renewing_from_offline_worker_clears_after_good_balance() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs) = open_jobs(dir.path(), HttpClient::default(), NotifyConfig::default());
+    let now = fixed_now();
+    let hb = now.format("%Y-%m-%d %H:%M:%S").to_string();
+    let fatal_at = (now - chrono::Duration::seconds(30)).to_rfc3339();
+
+    // Online running copy reporting a recent account_disabled refusal -> renewing = true.
+    let containers = json!([{
+        "slug": "honeygain",
+        "name": "cashpilot-honeygain",
+        "status": "running",
+        "deployed_by": "worker",
+        "instance": 1,
+        "fatal": "account_disabled",
+        "fatal_at": fatal_at
+    }])
+    .to_string();
+    let wid = insert_worker(
+        &store,
+        "cid-renew",
+        "renew-box",
+        "online",
+        &hb,
+        &containers,
+        r#"{"docker_available":true,"containers_listed":true}"#,
+        Some("enc:k"),
+    );
+
+    assert_eq!(run_health_check_at(&jobs, now).await, Outcome::Success);
+    assert!(
+        jobs.fleet
+            .inner
+            .lock()
+            .unwrap()
+            .account_disabled
+            .contains_key("honeygain"),
+        "initial recent refusal must set account_disabled"
+    );
+
+    // Control: while the worker stays online and still reports a recent refusal,
+    // even a good balance reading keeps account_disabled active (renewing refusal).
+    let good_read_1 = now + chrono::Duration::seconds(10);
+    jobs.fleet.record_collected_ok(["honeygain".to_owned()]);
+    jobs.fleet.record_balance_read("honeygain", good_read_1);
+    assert_eq!(
+        run_health_check_at(&jobs, good_read_1).await,
+        Outcome::Success
+    );
+    assert!(
+        jobs.fleet
+            .inner
+            .lock()
+            .unwrap()
+            .account_disabled
+            .contains_key("honeygain"),
+        "online copy still reporting a recent renewing refusal must keep account_disabled"
+    );
+
+    // Now the worker goes offline (excluded by collect_parsed_statuses).
+    store
+        .with_connection(|c| {
+            c.execute("UPDATE workers SET status = 'offline' WHERE id = ?1", [wid])
+        })
+        .unwrap();
+
+    // A later good balance reading must clear account_disabled instead of keeping the
+    // stale cached renewing=true indefinitely.
+    let good_read_2 = now + chrono::Duration::minutes(10);
+    jobs.fleet.record_collected_ok(["honeygain".to_owned()]);
+    jobs.fleet.record_balance_read("honeygain", good_read_2);
+    assert_eq!(
+        run_health_check_at(&jobs, good_read_2).await,
+        Outcome::Success
+    );
+    assert!(
+        !jobs
+            .fleet
+            .inner
+            .lock()
+            .unwrap()
+            .account_disabled
+            .contains_key("honeygain"),
+        "stale cached renewing from an offline worker must not retain account_disabled after a good balance reading"
+    );
+}
+
+#[tokio::test]
+async fn retry_device_links_unreadable_deployment_spec_keeps_pending_row_and_reports_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs) = open_jobs(dir.path(), HttpClient::default(), NotifyConfig::default());
+    let now = fixed_now();
+    let hb = now.format("%Y-%m-%d %H:%M:%S").to_string();
+    let wid = insert_worker(
+        &store,
+        "cid-spec",
+        "spec-box",
+        "online",
+        &hb,
+        "[]",
+        r#"{"docker_available":true}"#,
+        Some("enc:k"),
+    );
+
+    // Seed an undecodable deployment_specs blob and a due pending_device_links row.
+    store
+        .with_connection(|c| -> rusqlite::Result<()> {
+            c.execute(
+                "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted)
+                 VALUES ('proxyrack', ?1, 'corrupt-unreadable-blob')",
+                [wid],
+            )?;
+            c.execute(
+                "INSERT INTO pending_device_links (slug, device_id, name, first_at, next_at, attempts, gave_up)
+                 VALUES ('proxyrack', 'abcdef0123456789', 'box', '2026-06-15 11:00:00', '2026-06-15 11:30:00', 0, 0)",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    let outcome =
+        cashpilot_server_jobs::jobs::retry_device_links::run_retry_device_links_at(&jobs, now)
+            .await;
+    assert_eq!(
+        outcome,
+        Outcome::Failed,
+        "unreadable deployment_specs row must report an error"
+    );
+    let kept: i64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM pending_device_links WHERE slug = 'proxyrack' AND device_id = 'abcdef0123456789'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        kept, 1,
+        "unreadable deployment spec must not delete the pending device link row"
+    );
+
+    // Control: once the deployment spec is readable and confirms another device ID,
+    // the absent pending row IS deleted and the job succeeds.
+    let valid_spec = store
+        .fernet()
+        .encrypt_value(&json!({"env": {"UUID": "1111111111111111"}}).to_string())
+        .unwrap();
+    store
+        .with_connection(|c| {
+            c.execute(
+                "UPDATE deployment_specs SET spec_encrypted = ?1 WHERE slug = 'proxyrack' AND worker_id = ?2",
+                params![valid_spec, wid],
+            )
+        })
+        .unwrap();
+    let outcome2 =
+        cashpilot_server_jobs::jobs::retry_device_links::run_retry_device_links_at(&jobs, now)
+            .await;
+    assert_eq!(outcome2, Outcome::Success);
+    let after: i64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM pending_device_links WHERE slug = 'proxyrack' AND device_id = 'abcdef0123456789'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        after, 0,
+        "readable deployment spec confirming absence must delete the pending row"
+    );
+}
+
+#[tokio::test]
+async fn retry_device_links_gives_up_only_after_the_notice_is_stored() {
+    use std::sync::atomic::AtomicBool;
+
+    // Controllable local TLS server: /webhook (500 then 200) and /api/device/add (counts calls, returns 500).
+    let webhook_ok = Arc::new(AtomicBool::new(false));
+    let webhook_hits = Arc::new(AtomicUsize::new(0));
+    let register_hits = Arc::new(AtomicUsize::new(0));
+
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let cert = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+    let ca_pem = cert.cert.pem();
+    let cert_der = CertificateDer::from(cert.cert.der().to_vec());
+    let key_der = PrivateKeyDer::try_from(cert.key_pair.serialize_der()).unwrap();
+    #[allow(deprecated)]
+    let tls_cfg = ServerConfig::builder()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert_der], key_der)
+        .unwrap();
+    let acceptor = TlsAcceptor::from(Arc::new(tls_cfg));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let base_url = format!("https://localhost:{port}");
+
+    let wh_ok_bg = webhook_ok.clone();
+    let wh_hits_bg = webhook_hits.clone();
+    let reg_hits_bg = register_hits.clone();
+    tokio::spawn(async move {
+        while let Ok((tcp, _)) = listener.accept().await {
+            let acceptor = acceptor.clone();
+            let wh_ok = wh_ok_bg.clone();
+            let wh_hits = wh_hits_bg.clone();
+            let reg_hits = reg_hits_bg.clone();
+            tokio::spawn(async move {
+                let Ok(stream) = acceptor.accept(tcp).await else {
+                    return;
+                };
+                let svc = service_fn(move |req: Request<Incoming>| {
+                    let wh_ok = wh_ok.clone();
+                    let wh_hits = wh_hits.clone();
+                    let reg_hits = reg_hits.clone();
+                    async move {
+                        let status = if req.uri().path() == "/webhook" {
+                            wh_hits.fetch_add(1, Ordering::SeqCst);
+                            if wh_ok.load(Ordering::SeqCst) {
+                                StatusCode::OK
+                            } else {
+                                StatusCode::INTERNAL_SERVER_ERROR
+                            }
+                        } else {
+                            reg_hits.fetch_add(1, Ordering::SeqCst);
+                            StatusCode::INTERNAL_SERVER_ERROR
+                        };
+                        Ok::<_, hyper::Error>(
+                            Response::builder()
+                                .status(status)
+                                .body(http_body_util::Full::new(bytes::Bytes::from_static(b"{}")))
+                                .unwrap(),
+                        )
+                    }
+                });
+                let _ = hyper::server::conn::http1::Builder::new()
+                    .serve_connection(TokioIo::new(stream), svc)
+                    .await;
+            });
+        }
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let client = HttpClient::with_extra_pem_ca(Duration::from_secs(5), ca_pem.as_bytes()).unwrap();
+    let overrides = EndpointOverrides::new().with_base("proxyrack", &base_url);
+    let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
+    let settings = ServerSettings::read(&env).into_result().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let jobs = ServerJobs::new(store.clone(), settings, client, overrides)
+        .with_notify(NotifyConfig::default().with_webhook(format!("{base_url}/webhook")));
+
+    let now = fixed_now();
+    let hb = now.format("%Y-%m-%d %H:%M:%S").to_string();
+    let wid = insert_worker(
+        &store,
+        "cid-giveup",
+        "giveup-box",
+        "online",
+        &hb,
+        "[]",
+        r#"{"docker_available":true}"#,
+        Some("enc:k"),
+    );
+    let dev_id = "aabbccddeeff0011";
+    let valid_spec = store
+        .fernet()
+        .encrypt_value(&json!({"env": {"UUID": dev_id}}).to_string())
+        .unwrap();
+    let first_at = (now - chrono::Duration::hours(25))
+        .format("%Y-%m-%d %H:%M:%S")
+        .to_string();
+    let next_at = (now - chrono::Duration::minutes(5))
+        .format("%Y-%m-%d %H:%M:%S")
+        .to_string();
+    store
+        .with_connection(|c| -> rusqlite::Result<()> {
+            c.execute(
+                "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted) VALUES ('proxyrack', ?1, ?2)",
+                params![wid, valid_spec],
+            )?;
+            c.execute(
+                "INSERT INTO pending_device_links (slug, device_id, name, first_at, next_at, attempts, gave_up)
+                 VALUES ('proxyrack', ?1, 'box', ?2, ?3, 3, 0)",
+                params![dev_id, first_at, next_at],
+            )?;
+            c.execute(
+                "INSERT OR REPLACE INTO config (key, value) VALUES ('proxyrack_api_key', 'test-dummy-key')",
+                [],
+            )?;
+            // Part A: force alert insert failure.
+            c.execute_batch(
+                "CREATE TRIGGER block_alert_insert BEFORE INSERT ON alerts
+                 BEGIN SELECT RAISE(ABORT, 'simulated alert write failure'); END;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    // Run 1: alert insert fails -> must report error and NOT mark gave_up=1.
+    let out1 =
+        cashpilot_server_jobs::jobs::retry_device_links::run_retry_device_links_at(&jobs, now)
+            .await;
+    assert_eq!(
+        out1,
+        Outcome::Failed,
+        "alert write failure on give-up must report Outcome::Failed"
+    );
+    let gave_up_after_fail: i64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT gave_up FROM pending_device_links WHERE slug = 'proxyrack' AND device_id = ?1",
+                [dev_id],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        gave_up_after_fail, 0,
+        "gave_up must remain 0 when recording the give-up notice fails"
+    );
+    let reg_after_run1 = register_hits.load(Ordering::SeqCst);
+
+    // Drop the trigger so alert insert succeeds, while webhook still returns 500.
+    store
+        .with_connection(|c| c.execute_batch("DROP TRIGGER block_alert_insert;"))
+        .unwrap();
+    let out2 =
+        cashpilot_server_jobs::jobs::retry_device_links::run_retry_device_links_at(&jobs, now)
+            .await;
+    assert_eq!(out2, Outcome::Success);
+    jobs.fleet.drain_pushes(Duration::from_secs(5)).await;
+    let reg_after_run2 = register_hits.load(Ordering::SeqCst);
+    assert!(
+        reg_after_run2 > reg_after_run1,
+        "recovery sweep should attempt registration before giving up"
+    );
+    assert_eq!(
+        webhook_hits.load(Ordering::SeqCst),
+        1,
+        "first give-up push should have been attempted"
+    );
+    let gave_up_after_ok: i64 = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT gave_up FROM pending_device_links WHERE slug = 'proxyrack' AND device_id = ?1",
+                [dev_id],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(gave_up_after_ok, 1, "row should now be marked gave_up=1");
+}
+
+#[tokio::test]
+async fn windowed_signals_post_stop_sweep_with_stale_inventory_does_not_restart_until_fresh_heartbeat()
+ {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs) = open_jobs(dir.path(), HttpClient::default(), NotifyConfig::default());
+    let now = fixed_now();
+    let t0 = now.timestamp() as f64;
+    let hb_t0 = now.format("%Y-%m-%d %H:%M:%S").to_string();
+
+    let containers = json!([
+        {"slug": "proxybase", "name": "cashpilot-proxybase", "status": "running", "deployed_by": "worker", "instance": 1}
+    ])
+    .to_string();
+    let wid_direct = insert_worker(
+        &store,
+        "cid-stale-d",
+        "stale-direct",
+        "online",
+        &hb_t0,
+        &containers,
+        r#"{"docker_available":true}"#,
+        Some("enc:k"),
+    );
+
+    let routed_info = json!({
+        "docker_available": true,
+        "routes_read": true,
+        "proxied": [
+            {"slug": "proxybase", "proxy_id": 9, "status": "running", "held": false, "routed": true}
+        ]
+    })
+    .to_string();
+    let wid_routed = insert_worker(
+        &store,
+        "cid-stale-r",
+        "stale-routed",
+        "online",
+        &hb_t0,
+        "[]",
+        &routed_info,
+        Some("enc:k"),
+    );
+
+    let fake_logs = proxybase_restart_logs(&jobs);
+    let caller = Arc::new(MockCaller {
+        logs_resp: Mutex::new(json!({"filtered": true, "logs": fake_logs})),
+        restarts: Mutex::new(Vec::new()),
+    });
+    let _ = jobs.worker_caller.set(caller.clone());
+
+    // Owner stops both direct and routed copies at t0 + 5s while inventory is still at t0.
+    jobs.fleet
+        .record_owner_stop("proxybase", wid_direct, 1, t0 + 5.0);
+    jobs.fleet
+        .record_owner_stop("proxybase", wid_routed, 1, t0 + 5.0);
+
+    // Next sweep starts AFTER Stop (t0 + 10s), still reading the stale t0 heartbeat.
+    assert_eq!(
+        run_windowed_signals_at(&jobs, t0 + 10.0).await,
+        Outcome::Success
+    );
+    assert!(
+        caller.restarts.lock().unwrap().is_empty(),
+        "post-Stop sweep reading stale t0 inventory must not auto-restart direct or routed copies, got: {:?}",
+        caller.restarts.lock().unwrap()
+    );
+
+    // Second sweep at t0 + 20s (still stale t0 heartbeat): stop marker must still protect both.
+    assert_eq!(
+        run_windowed_signals_at(&jobs, t0 + 20.0).await,
+        Outcome::Success
+    );
+    assert!(
+        caller.restarts.lock().unwrap().is_empty(),
+        "second sweep still reading stale t0 inventory must not auto-restart after stop marker pruning"
+    );
+
+    // Once a fresh heartbeat arrives AFTER the stop (t0 + 30s) reporting running again,
+    // a legitimate auto-restart is NOT blocked.
+    let hb_fresh = (now + chrono::Duration::seconds(30))
+        .format("%Y-%m-%d %H:%M:%S")
+        .to_string();
+    store
+        .with_connection(|c| c.execute("UPDATE workers SET last_heartbeat = ?1", [&hb_fresh]))
+        .unwrap();
+    assert_eq!(
+        run_windowed_signals_at(&jobs, t0 + 35.0).await,
+        Outcome::Success
+    );
+    assert_eq!(
+        caller.restarts.lock().unwrap().len(),
+        2,
+        "fresh heartbeat newer than stop must allow legitimate auto-restarts on both direct and routed copies"
     );
 }

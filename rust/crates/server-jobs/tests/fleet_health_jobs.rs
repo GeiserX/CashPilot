@@ -19,6 +19,7 @@ use cashpilot_server_jobs::{
     IMPLEMENTED_JOBS, IMPLEMENTED_STARTUP_STEPS, NotifyConfig, ServerJobs, ServerStoreStamps,
     WorkerCaller, WorkerJsonFuture, WorkerRestartFuture,
     jobs::{
+        exchange_rates,
         health_check::run_health_check_at,
         retry_device_links::{copy_device_id, run_retry_device_links_at},
         stale_workers::run_stale_workers_at,
@@ -746,6 +747,7 @@ struct MockWorkerCaller {
     logs_resp: Mutex<Value>,
     probes_resp: Mutex<Value>,
     restarts: Mutex<Vec<RestartRecord>>,
+    refuse_restart: std::sync::atomic::AtomicBool,
 }
 
 impl WorkerCaller for MockWorkerCaller {
@@ -775,7 +777,8 @@ impl WorkerCaller for MockWorkerCaller {
             .lock()
             .unwrap()
             .push((worker_id, slug, instance, proxy_id));
-        Box::pin(async { Ok(()) })
+        let refuse = self.refuse_restart.load(Ordering::SeqCst);
+        Box::pin(async move { if refuse { Err(409) } else { Ok(()) } })
     }
 }
 
@@ -820,6 +823,7 @@ async fn windowed_signals_probes_hints_and_auto_restart_respect_owner_stop() {
             ]
         })),
         restarts: Mutex::new(Vec::new()),
+        refuse_restart: std::sync::atomic::AtomicBool::new(false),
     });
     let _ = jobs.worker_caller.set(mock.clone());
 
@@ -864,6 +868,13 @@ async fn windowed_signals_probes_hints_and_auto_restart_respect_owner_stop() {
     let sample_line = pat.replace(".*", " ").replace("\\s+", " ");
     let fake_logs = vec![sample_line; min_m + 1].join("\n");
     *mock.logs_resp.lock().unwrap() = json!({"filtered": true, "logs": fake_logs});
+
+    // A worker that refuses (409, nothing restarted) must not use up the cooldown.
+    mock.refuse_restart.store(true, Ordering::SeqCst);
+    assert_eq!(run_windowed_signals_at(&jobs, t0).await, Outcome::Success);
+    assert_eq!(mock.restarts.lock().unwrap().len(), 1);
+    mock.refuse_restart.store(false, Ordering::SeqCst);
+    mock.restarts.lock().unwrap().clear();
 
     // First sweep: triggers auto-restart and records `restart` health event.
     assert_eq!(run_windowed_signals_at(&jobs, t0).await, Outcome::Success);
@@ -930,7 +941,10 @@ async fn scheduler_schedule_order_isolation_and_bounded_shutdown() {
     let (store, jobs) = open_test_jobs(
         dir.path(),
         HttpClient::default(),
-        EndpointOverrides::new(),
+        // A closed local port: the rates job of the started driver must not reach the internet.
+        EndpointOverrides::new()
+            .with_base(exchange_rates::OVERRIDE_CRYPTO_KEY, "http://127.0.0.1:9")
+            .with_base(exchange_rates::OVERRIDE_FIAT_KEY, "http://127.0.0.1:9"),
         NotifyConfig::default(),
     );
     let stamps = ServerStoreStamps::new(store);

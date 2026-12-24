@@ -6,6 +6,7 @@
 //! Port of `app/main.py:_retry_device_links` (`:2330-2378`),
 //! `_device_still_deployed` (`:2309-2326`), and `_try_register` (`:2266-2283`).
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use cashpilot_collectors_live::{DeviceRegisterOutcome, providers::proxyrack};
@@ -72,7 +73,7 @@ pub(crate) fn device_still_deployed(
     jobs: &ServerJobs,
     slug: &str,
     device_id: &str,
-) -> Result<bool, cashpilot_store_server::StoreError> {
+) -> Result<bool, String> {
     let Some(svc) = jobs.catalog.get(slug) else {
         return Ok(false);
     };
@@ -85,11 +86,48 @@ pub(crate) fn device_still_deployed(
     else {
         return Ok(false);
     };
-    let deployed = jobs.store.get_deployed_env_values(slug, id_env)?;
+    let blobs: Vec<String> = jobs
+        .store
+        .with_connection(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT spec_encrypted FROM deployment_specs
+                 WHERE slug = ?1 AND worker_id IN (SELECT id FROM workers)",
+            )?;
+            let rows = stmt.query_map([slug], |row| row.get::<_, String>(0))?;
+            let mut out = Vec::new();
+            for row in rows {
+                out.push(row?);
+            }
+            Ok::<_, rusqlite::Error>(out)
+        })
+        .map_err(|e| e.to_string())?;
+    let mut deployed = BTreeSet::new();
+    let mut had_unreadable = false;
+    for blob in blobs {
+        let Some(parsed) = jobs.store.decode_spec(&blob) else {
+            had_unreadable = true;
+            continue;
+        };
+        if let Some(env) = parsed.get("env").and_then(Value::as_object)
+            && let Some(val) = env.get(id_env)
+        {
+            let text = match val {
+                Value::String(s) => s.trim().to_owned(),
+                Value::Null => String::new(),
+                other => other.to_string(),
+            };
+            if !text.is_empty() {
+                deployed.insert(text);
+            }
+        }
+    }
     if deployed.contains(device_id) {
         return Ok(true);
     }
-    let copies = jobs.store.list_proxied_copies()?;
+    let copies = jobs
+        .store
+        .list_proxied_copies()
+        .map_err(|e| e.to_string())?;
     for copy in copies {
         if copy.slug != slug || copy.removing_since.is_some() {
             continue;
@@ -99,6 +137,9 @@ pub(crate) fn device_still_deployed(
                 return Ok(true);
             }
         }
+    }
+    if had_unreadable {
+        return Err(format!("unreadable deployment spec for {slug}"));
     }
     Ok(false)
 }
@@ -139,6 +180,35 @@ async fn try_register(
     }
 }
 
+fn give_up_notice_texts(
+    jobs: &ServerJobs,
+    locale: &str,
+    slug: &str,
+    device_id: &str,
+) -> (String, String) {
+    let svc_name = jobs
+        .catalog
+        .get(slug)
+        .and_then(|s| s.data().get("name").and_then(Value::as_str))
+        .filter(|s| !s.is_empty())
+        .unwrap_or(slug)
+        .to_owned();
+    let masked = mask_device_id(device_id);
+    let base_msg = translate(
+        locale,
+        "alert.device.gave_up",
+        &[("name", json!(svc_name)), ("device", json!(masked))],
+    );
+    let in_bell = translate(locale, "alert.device.in_bell", &[]);
+    let message = if in_bell.is_empty() || in_bell == "alert.device.in_bell" {
+        base_msg
+    } else {
+        format!("{base_msg} {in_bell}")
+    };
+    let title = translate(locale, "alert.title.device", &[("name", json!(svc_name))]);
+    (title, message)
+}
+
 pub async fn run_retry_device_links(jobs: &ServerJobs) -> Outcome {
     run_retry_device_links_at(jobs, Utc::now()).await
 }
@@ -158,6 +228,7 @@ pub async fn run_retry_device_links_at(jobs: &ServerJobs, now: DateTime<Utc>) ->
         return Outcome::Failed;
     };
     let locale = background_locale(jobs);
+    let mut had_error = false;
 
     for row in rows {
         if row.gave_up || row.next_at > now_str {
@@ -169,8 +240,8 @@ pub async fn run_retry_device_links_at(jobs: &ServerJobs, now: DateTime<Utc>) ->
             let device_id = row.device_id.clone();
             tokio::task::spawn_blocking(move || device_still_deployed(&jobs_c, &slug, &device_id))
                 .await
-                .map_err(|_| ())
-                .and_then(|r| r.map_err(|_| ()))
+                .map_err(|e| e.to_string())
+                .and_then(|r| r)
         };
         match still_deployed {
             Ok(true) => {}
@@ -184,8 +255,14 @@ pub async fn run_retry_device_links_at(jobs: &ServerJobs, now: DateTime<Utc>) ->
                 .await;
                 continue;
             }
-            Err(_) => {
-                // Failed DB read must never count as "no longer deployed".
+            Err(err) => {
+                // Failed DB read or unreadable deployment spec must never count as
+                // "no longer deployed"; keep the pending row and report the error.
+                eprintln!(
+                    "RetryDeviceLinks could not verify deployment for {}: {err}",
+                    row.slug
+                );
+                had_error = true;
                 continue;
             }
         }
@@ -207,50 +284,58 @@ pub async fn run_retry_device_links_at(jobs: &ServerJobs, now: DateTime<Utc>) ->
         let attempts = row.attempts + 1;
         let first = parse_timestamp(Some(&row.first_at)).unwrap_or(now);
         if (now - first).num_seconds() >= DEVICE_LINK_GIVE_UP_SECS {
-            let svc_name = jobs
-                .catalog
-                .get(&row.slug)
-                .and_then(|s| s.data().get("name").and_then(Value::as_str))
-                .filter(|s| !s.is_empty())
-                .unwrap_or(&row.slug)
-                .to_owned();
-            let masked = mask_device_id(&row.device_id);
-            let base_msg = translate(
-                &locale,
-                "alert.device.gave_up",
-                &[("name", json!(svc_name)), ("device", json!(masked))],
-            );
-            let in_bell = translate(&locale, "alert.device.in_bell", &[]);
-            let message = if in_bell.is_empty() || in_bell == "alert.device.in_bell" {
-                base_msg
-            } else {
-                format!("{base_msg} {in_bell}")
-            };
-            let alert_id = {
+            let (title, message) = give_up_notice_texts(jobs, &locale, &row.slug, &row.device_id);
+            let recorded: Result<Option<i64>, String> = {
                 let store = jobs.store.clone();
                 let catalog = jobs.catalog.clone();
                 let slug = row.slug.clone();
-                let device_id = row.device_id.clone();
-                let next_at = row.next_at.clone();
                 let msg = message.clone();
                 tokio::task::spawn_blocking(move || {
                     let masks = device_masks(&catalog, None);
-                    let _ = store
-                        .update_pending_device_link(&slug, &device_id, attempts, &next_at, true);
                     store
                         .with_connection_mut(|conn| {
                             let mut ns = NotificationStore::new(conn, &masks)?;
                             ns.record_alert(&StoreAlert::new("notice", &slug, &msg), now)
                         })
-                        .ok()
-                        .flatten()
+                        .map_err(|e| e.to_string())
                 })
                 .await
-                .ok()
-                .flatten()
+                .map_err(|e| e.to_string())
+                .and_then(|r| r)
             };
+            let alert_id = match recorded {
+                Ok(id) => id,
+                Err(err) => {
+                    // Never mark gave_up=true when recording the notice fails, so recovery retries.
+                    eprintln!(
+                        "RetryDeviceLinks could not record give-up notice for {}: {err}",
+                        row.slug
+                    );
+                    had_error = true;
+                    continue;
+                }
+            };
+            let persisted = {
+                let store = jobs.store.clone();
+                let slug = row.slug.clone();
+                let device_id = row.device_id.clone();
+                let next_at = row.next_at.clone();
+                tokio::task::spawn_blocking(move || {
+                    store.update_pending_device_link(&slug, &device_id, attempts, &next_at, true)
+                })
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|r| r.map_err(|e| e.to_string()))
+            };
+            if let Err(err) = persisted {
+                // The notice is stored, so it still goes out once; the next run gives up again.
+                eprintln!(
+                    "RetryDeviceLinks could not persist give-up state for {}: {err}",
+                    row.slug
+                );
+                had_error = true;
+            }
             if let Some(alert_id) = alert_id {
-                let title = translate(&locale, "alert.title.device", &[("name", json!(svc_name))]);
                 spawn_push_alert(
                     jobs, "notice", &row.slug, &title, &message, alert_id, None, now,
                 );
@@ -273,5 +358,9 @@ pub async fn run_retry_device_links_at(jobs: &ServerJobs, now: DateTime<Utc>) ->
         .await;
     }
 
-    Outcome::Success
+    if had_error {
+        Outcome::Failed
+    } else {
+        Outcome::Success
+    }
 }

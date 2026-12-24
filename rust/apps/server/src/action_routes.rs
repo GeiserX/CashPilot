@@ -122,7 +122,8 @@ impl ActionState {
     /// 1. Service claim (`ActionState::claim(slug)`)
     /// 2. Proxy lock (`ActionState::proxies.lock(proxy_id)`)
     /// 3. Deploy/forget lock (`deployment_forget::acquire_deploy_lock_waiting(slug, worker_id)`)
-    /// 4. Per-copy lock (`action_routes::routed::copy_lock(proxy_id, worker_id, slug)`)
+    /// 4. Direct copy lock (`fleet_state::shared_copy_lock(slug, worker_id, instance)`)
+    /// 5. Per-copy lock (`action_routes::routed::copy_lock(proxy_id, worker_id, slug)`)
     ///
     /// Never acquire an earlier lock while holding a later one. Every other lock definition
     /// points here as the single source of truth.
@@ -1200,6 +1201,13 @@ async fn run_lifecycle_command_validated(
 
     match result {
         Ok(v) => {
+            if command == "stop"
+                && let Some(f) = fleet
+            {
+                // A heartbeat during a slow stop still says "running"; only a later one counts.
+                let now_unix = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
+                f.record_owner_stop(slug, worker_id, copy, now_unix);
+            }
             record_health_event_best_effort(&state.store, slug, command, "", worker_id, copy);
             (StatusCode::OK, Json(v)).into_response()
         }
