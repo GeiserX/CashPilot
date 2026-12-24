@@ -25,11 +25,17 @@ async fn authenticate(
         )
         .await
         .map_err(|e| Box::new(Output::unclassified(format!("Honeygain login failed: {e}"))))?;
-    if matches!(resp.status, 400 | 401 | 403) {
+    if matches!(resp.status, 401 | 403) {
         return Err(Box::new(Output::error(ErrorKind::Auth)));
     }
-    if matches!(resp.status, 429 | 500..=599) {
+    if (500..=599).contains(&resp.status) {
         return Err(Box::new(Output::error(ErrorKind::Transient)));
+    }
+    if !(200..=299).contains(&resp.status) {
+        return Err(Box::new(Output::unclassified(format!(
+            "HTTP {}",
+            resp.status
+        ))));
     }
     let token = resp
         .json()

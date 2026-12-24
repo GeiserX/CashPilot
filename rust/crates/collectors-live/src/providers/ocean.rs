@@ -35,7 +35,11 @@ pub async fn collect(
             .unwrap_or_default(),
     );
     if address.is_empty() {
-        return Output::error(ErrorKind::Auth);
+        return Output::with_error(
+            ErrorKind::Auth,
+            "This is not a Bitcoin address, so it was not sent to OCEAN. \
+             Paste the address your miner uses as its username, without the .workername part.",
+        );
     }
     let base = overrides.resolve("ocean", DEFAULT_BASE);
     let url = format!("{base}/v1/statsnap/{address}");

@@ -23,14 +23,19 @@ pub fn parse(slug: &str, input: &Input) -> Output {
         _ => return Output::unclassified("unknown bandwidth collector"),
     };
 
-    if let Some(error) = http_error(response) {
+    if let Some(error) = http_error_for(slug, response) {
         return error;
     }
     let Some(body) = json_body(response) else {
         return Output::unclassified("invalid JSON response");
     };
+    let missing_msg = match slug {
+        "earnfm" => "totalBalance field missing — API shape may have changed",
+        "repocket" => "centsCredited field missing — API shape may have changed",
+        _ => "balance field missing — API shape may have changed",
+    };
     let Some(raw) = body.pointer(field) else {
-        return Output::error(ErrorKind::Shape);
+        return Output::with_error(ErrorKind::Shape, missing_msg);
     };
     let amount = match (slug, raw) {
         ("proxyrack", Value::String(s)) => number(&Value::String(s.replace('$', ""))),
@@ -38,7 +43,7 @@ pub fn parse(slug: &str, input: &Input) -> Output {
         _ => number(raw),
     };
     let Some(amount) = amount else {
-        return Output::error(ErrorKind::Shape);
+        return Output::with_error(ErrorKind::Shape, missing_msg);
     };
     let mut output = Output::reading(round_usd(amount));
     if slug == "proxyrack" {
@@ -57,7 +62,24 @@ fn get_with_refresh<'a>(input: &'a Input, path: &str) -> &'a Response {
     }
 }
 
-fn http_error(response: &Response) -> Option<Output> {
+fn http_error_for(slug: &str, response: &Response) -> Option<Output> {
+    if matches!(response.status, 401 | 403) {
+        let msg = match slug {
+            "earnfm" => Some("Auth token rejected — check Earn.fm email/password in Settings"),
+            "proxyrack" => Some("Authentication failed — check API key"),
+            "traffmonetizer" => Some(
+                "Token rejected, so it has expired or was revoked — copy a fresh authToken from browser Local Storage",
+            ),
+            "bytelixir" if response.status == 401 => {
+                Some("Session expired — refresh bytelixir_session cookie in Settings")
+            }
+            "packetstream" => Some("Authentication failed — check auth JWT cookie"),
+            _ => None,
+        };
+        if let Some(message) = msg {
+            return Some(Output::with_error(ErrorKind::Auth, message));
+        }
+    }
     // The web collectors' generic HTTP exception handler leaves 429 unclassified.
     if response.status == 429 {
         Some(Output::unclassified("HTTP 429"))
@@ -113,7 +135,10 @@ fn bytelixir(input: &Input) -> Output {
         .as_deref()
         .is_some_and(|path| path.starts_with("/login"))
     {
-        return Output::error(ErrorKind::Auth);
+        return Output::with_error(
+            ErrorKind::Auth,
+            "Session expired — refresh bytelixir_session cookie in Settings",
+        );
     }
     if page.status == 200 {
         if let Some(total) = page.text.as_deref().and_then(split_span_balance) {
@@ -122,7 +147,7 @@ fn bytelixir(input: &Input) -> Output {
     }
 
     let response = input.get("/api/v1/user");
-    if let Some(error) = http_error(response) {
+    if let Some(error) = http_error_for("bytelixir", response) {
         return error;
     }
     let Some(body) = json_body(response) else {
@@ -141,16 +166,35 @@ fn bytelixir(input: &Input) -> Output {
 
     // The API gives only the withdrawable amount. A lower starting point would
     // count the difference as new earnings on the next successful scrape.
-    if balance <= 0.0
-        || input
-            .context
-            .previous_balance
-            .is_none_or(|previous| balance < previous)
-    {
-        return Output::error(ErrorKind::Unread);
+    let fallback_unusable = |why: String| Output {
+        error: format!(
+            "Could not read the total from the ByteLixir dashboard page. {why}. \
+             That is not your total, so CashPilotClub stored nothing and tries again on the next collection."
+        ),
+        ..Output::error(ErrorKind::Unread)
+    };
+    if balance <= 0.0 {
+        return fallback_unusable(format!(
+            "The API gave only the withdrawable balance, ${balance:.2}"
+        ));
+    }
+    let Some(previous) = input.context.previous_balance else {
+        return fallback_unusable(format!(
+            "The API gave only the withdrawable balance, ${balance:.2}, \
+             and there is no earlier balance to check it against"
+        ));
+    };
+    if balance < previous {
+        return fallback_unusable(format!(
+            "The API gave only the withdrawable balance, ${balance:.2}, \
+             below the last recorded balance of ${previous:.2}"
+        ));
     }
     Output {
         warning: true,
+        warning_message: Some(
+            "Withdrawable balance only (HTML scrape failed, using API fallback)".to_owned(),
+        ),
         ..Output::reading(balance)
     }
 }
@@ -195,9 +239,12 @@ fn packetstream(response: &Response) -> Output {
         .as_deref()
         .is_some_and(|path| path.contains("/login"))
     {
-        return Output::error(ErrorKind::Auth);
+        return Output::with_error(
+            ErrorKind::Auth,
+            "Authentication failed — check auth JWT cookie",
+        );
     }
-    if let Some(error) = http_error(response) {
+    if let Some(error) = http_error_for("packetstream", response) {
         return error;
     }
     let html = response.text.as_deref().unwrap_or_default();
@@ -209,7 +256,10 @@ fn packetstream(response: &Response) -> Output {
     }
     match legacy_balance(html) {
         Some(value) => Output::reading(round_usd(value)),
-        None => Output::error(ErrorKind::Shape),
+        None => Output::with_error(
+            ErrorKind::Shape,
+            "Could not parse balance from dashboard — page structure may have changed",
+        ),
     }
 }
 

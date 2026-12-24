@@ -112,7 +112,10 @@ fn bitping(input: &Input) -> Output {
     };
     match number(&data["usdEarnings"]) {
         Some(usd) => Output::reading(rounded(usd, 4)),
-        None => Output::error(ErrorKind::Shape),
+        None => Output::with_error(
+            ErrorKind::Shape,
+            "usdEarnings field missing — API shape may have changed",
+        ),
     }
 }
 
@@ -127,8 +130,40 @@ fn truthy(value: &Value) -> bool {
     }
 }
 
+fn mystnodes_missed(
+    node: &str,
+    unreached: &[String],
+    node_readers: &std::collections::BTreeMap<String, String>,
+) -> String {
+    let reader = node_readers.get(node).map(String::as_str);
+    if !unreached.is_empty()
+        && (reader.is_none() || reader.is_some_and(|r| unreached.iter().any(|u| u == r)))
+    {
+        let where_text = reader
+            .map(str::to_owned)
+            .unwrap_or_else(|| unreached.join(", "));
+        let worker = if reader.is_some() || unreached.len() == 1 {
+            "worker"
+        } else {
+            "workers"
+        };
+        return format!(
+            "CashPilotClub couldn't reach {worker} {where_text} to read node {node}; the balance uses its last reading."
+        );
+    }
+    let last = reader
+        .map(|r| format!(", last read on {r}"))
+        .unwrap_or_default();
+    format!("No worker reported node {node} this time{last}; the balance uses its last reading.")
+}
+
 fn mysterium(input: &Input) -> Output {
     let response = get_with_refresh(input, "/api/v2/node");
+    let account_nodes = if (200..300).contains(&response.status) {
+        body(response).and_then(|data| online_node_ids(&data))
+    } else {
+        None
+    };
 
     // Replace duplicate reports without moving the node in arrival order.
     // The cloud list only informs warnings, never the balance.
@@ -142,13 +177,77 @@ fn mysterium(input: &Input) -> Output {
             order.push(id);
         }
     }
+
+    let read_ids: HashSet<String> = order.iter().map(|id| id.to_lowercase()).collect();
+    let mut unread: Vec<String> = account_nodes
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|id| !read_ids.contains(id))
+        .collect();
+    unread.sort();
+
+    let mut unreached: Vec<String> = Vec::new();
+    for name in &input.context.unreached_workers {
+        if !unreached.contains(name) {
+            unreached.push(name.clone());
+        }
+    }
+
+    let missed: Vec<String> = unread
+        .iter()
+        .filter(|id| input.context.known_nodes.contains(id.as_str()))
+        .map(|id| mystnodes_missed(id, &unreached, &input.context.node_readers))
+        .collect();
+    let mut never: Vec<String> = unread
+        .iter()
+        .filter(|id| !input.context.known_nodes.contains(id.as_str()))
+        .cloned()
+        .collect();
+
+    if order.is_empty() && !missed.is_empty() && never.is_empty() {
+        return Output {
+            error: format!(
+                "{} CashPilotClub tries again on the next collection.",
+                missed.join(" ")
+            ),
+            ..Output::error(ErrorKind::Unread)
+        };
+    }
+
     if order.is_empty() {
-        return Output::error(ErrorKind::Unread);
+        let mut msg = String::new();
+        for m in &missed {
+            msg.push_str(m);
+            msg.push(' ');
+        }
+        if !unreached.is_empty() && missed.is_empty() {
+            let label = if unreached.len() == 1 {
+                "worker"
+            } else {
+                "workers"
+            };
+            msg.push_str(&format!(
+                "CashPilotClub couldn't reach {label} {}. ",
+                unreached.join(", ")
+            ));
+        }
+        msg.push_str("No CashPilotClub worker could read a Mysterium node's own balance");
+        if !unread.is_empty() {
+            msg.push_str(&format!(" ({})", unread.join(", ")));
+        }
+        msg.push_str(
+            ". CashPilotClub reads it inside the node, so the node has to run on a CashPilotClub worker \
+             that is online and up to date. MystNodes' cloud total covers the last 30 days only, \
+             so it is not used.",
+        );
+        return Output {
+            error: msg,
+            ..Output::error(ErrorKind::Unread)
+        };
     }
 
     let mut total = 0.0;
     let mut nodes = Vec::with_capacity(order.len());
-    let mut read = HashSet::new();
     for id in order {
         let report = latest[id];
         let (Some(balance), Some(lifetime)) =
@@ -157,6 +256,13 @@ fn mysterium(input: &Input) -> Output {
             return Output::error(ErrorKind::Shape);
         };
         let mut node = json!({"node": id, "balance": balance, "lifetime": lifetime});
+        if let Some(obj) = report.as_object() {
+            for field in ["worker_id", "account_id"] {
+                if let Some(val) = obj.get(field) {
+                    node[field] = val.clone();
+                }
+            }
+        }
         for field in ["settled_net", "settled_fees"] {
             if !report[field].is_null() {
                 let Some(amount) = number(&report[field]) else {
@@ -167,33 +273,54 @@ fn mysterium(input: &Input) -> Output {
         }
         total += balance;
         nodes.push(node);
-        read.insert(id.to_lowercase());
     }
     if !total.is_finite() {
         return Output::error(ErrorKind::Shape);
     }
+
+    if input.context.workers_settling {
+        never.clear();
+    }
+    let mut sentences = missed;
+    if !never.is_empty() {
+        let which = if never.len() == 1 {
+            "1 online node".to_owned()
+        } else {
+            format!("{} online nodes", never.len())
+        };
+        sentences.push(format!(
+            "{which} on your MystNodes account ran on no CashPilotClub worker this time, so the Mysterium \
+             balance leaves out what they hold, or uses what they last reported: {}. \
+             CashPilotClub can only read a node that runs on one of its workers.",
+            never.join(", ")
+        ));
+    }
+    let warning_message = (!sentences.is_empty()).then(|| sentences.join(" "));
     Output {
         nodes: Some(nodes),
-        warning: (200..300).contains(&response.status)
-            && body(response).is_some_and(|data| unread_online_nodes(&data, &read)),
+        warning: warning_message.is_some(),
+        warning_message,
         ..Output::reading(rounded(total, 6))
     }
 }
 
-fn unread_online_nodes(data: &Value, read: &HashSet<String>) -> bool {
-    let mut unread = false;
-    for node in data["nodes"].as_array().into_iter().flatten() {
+fn online_node_ids(data: &Value) -> Option<Vec<String>> {
+    let listed = data["nodes"].as_array()?;
+    let mut ids = Vec::new();
+    for node in listed {
         let Some(id) = node["identity"].as_str().filter(|id| !id.is_empty()) else {
             continue;
         };
         let status = &node["nodeStatus"];
         if truthy(status) && !status.is_object() {
             // An unusable listing cannot establish that a worker missed a node.
-            return false;
+            return None;
         }
-        unread |= truthy(&status["online"]) && !read.contains(&id.to_lowercase());
+        if truthy(&status["online"]) {
+            ids.push(id.to_lowercase());
+        }
     }
-    unread
+    Some(ids)
 }
 
 fn storj(input: &Input) -> Output {
