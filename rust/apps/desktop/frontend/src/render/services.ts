@@ -97,9 +97,7 @@ export function payoutCell(item: ServiceEarning | undefined): string {
   const pct = Math.max(0, Math.min(100, cashout.percent || 0));
   const min = (cashout.minExclusive ? "> " : "") + formatBalance(cashout.minAmount, cashout.currency);
   return `
-    <div class="payout-progress" title="${ht("services.payoutTitle", { pct: pct.toFixed(0), min })}">
-      <div class="payout-progress-bar${cashout.eligible ? " eligible" : ""}" style="width: ${pct.toFixed(1)}%"></div>
-    </div>
+    <progress class="payout-progress${cashout.eligible ? " eligible" : ""}" max="100" value="${pct.toFixed(1)}" title="${ht("services.payoutTitle", { pct: pct.toFixed(0), min })}"></progress>
     <span class="payout-label">${cashout.eligible ? ht("services.ready") : `${pct.toFixed(0)}%`}</span>
   `;
 }

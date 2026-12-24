@@ -8,7 +8,7 @@
 //     (ValidateDeploy). A login only the earnings collector reads is marked
 //     "(for earnings)" and never stops a deploy.
 //   - When the deploy would make Windows show its admin prompt (a native
-//     program's firewall rule, internal/runtime/firewall_consent.go), CashPilot
+//     program's firewall rule), CashPilot
 //     first shows its own screen: what changes, what Windows will ask, what
 //     follows, and how to undo it, with Continue and Cancel. Only Continue
 //     approves the prompt; the backend refuses to raise it otherwise.
@@ -19,9 +19,10 @@
 //   - A service that hands a secret to a third-party image deploys only once its
 //     tick is on (render/third_party.ts); off, the deploy stops before any call.
 //
-// Pure: takes the model, returns HTML or an outcome. main.ts passes the Wails
+// Pure: takes the model, returns HTML or an outcome. main.ts passes the
 // bindings and the DOM.
 
+import type { Answer } from "../app/ask";
 import type { AdminStep, WorkerTarget } from "../wails";
 import { deployNeeds, type ServiceField } from "./fields.js";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
@@ -151,7 +152,7 @@ export function cancelledText(): string {
   return t("deploy_consent.cancelled");
 }
 
-// app_credentials.go adds this code to the message that Wails rejects with.
+// Rust adds this code to the text it rejects with.
 const DEPLOY_CREDENTIALS_SAVED = "[deploy_credentials_saved] ";
 
 function deployErrorAnswer(error: unknown): DeployAnswer {
@@ -174,7 +175,7 @@ export type CheckedDeployOutcome =
   | { kind: "cancelled" }
   | { kind: "done"; answer: DeployAnswer };
 
-/** The calls a checked deploy makes; main.ts passes the Wails bindings and the DOM. */
+/** The calls a checked deploy makes; main.ts passes the commands and the DOM. */
 export interface CheckedDeployCalls {
   /**
    * DeployAdminStep. A failure to answer stops here with its reason: a deploy
@@ -187,7 +188,7 @@ export interface CheckedDeployCalls {
   say(kind: "busy" | DeployAnswer["kind"], text: string): void;
   /** The deploy itself, with every question it still asks; it says what happened. */
   deploy(approval: AdminStep | null, worker?: WorkerTarget): Promise<DeployAnswer>;
-  confirmReplace?(message: string): boolean | Promise<boolean>;
+  confirmReplace?(message: string): Promise<Answer>;
 }
 
 interface CheckedDeployTarget {
@@ -271,7 +272,7 @@ export async function runCheckedDeploy(
     calls.say(answer.kind, answer.text);
     return { kind: "done", answer };
   }
-  // DeployToWorker validates the merged typed, saved and default settings in Go.
+  // DeployToWorker validates the merged typed, saved and default settings in Rust.
   if (!worker) {
     if (target.invalidField) {
       const answer = { kind: "failed" as const, text: t("deploy_consent.invalidShape", { field: target.invalidField }) };
@@ -280,7 +281,7 @@ export async function runCheckedDeploy(
     }
     const missing = missingRequiredFields(fields, values, target.savedSecrets);
     if (missing.length) return { kind: "missing", missing };
-    if (target.localReplacement && !(await calls.confirmReplace?.(target.localReplacement))) {
+    if (target.localReplacement && (await calls.confirmReplace?.(target.localReplacement)) !== "yes") {
       const answer = { kind: "cancelled" as const, text: t("deploy_consent.nothingDeployed") };
       calls.say(answer.kind, answer.text);
       return { kind: "done", answer };

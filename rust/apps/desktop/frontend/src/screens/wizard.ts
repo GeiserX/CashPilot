@@ -1,6 +1,7 @@
 // The setup wizard: pick categories and services, fill each service's form, and
 // deploy it here or on a worker. Also the new wallet it can create, and payouts.
 import { CollectService, DeployAdminStep, DeployService, DeployServiceLeavingRoute, DeployServiceRouted, DeployServiceWallet, DeployServiceWithAdminApproval, DeployToWorker, ExportCompose, GetCredentials, ListPayouts, PreflightService, RecordPayout, RemovePayout, SaveCredentials, TestServiceCredentials } from "../bridge/app";
+import { ask } from "../app/ask";
 import { wireSessionConsent } from "../app/consent";
 import { askDeployConsent, isConsentPanelActive } from "../app/deploy_consent";
 import { readAcks } from "../app/dom";
@@ -360,8 +361,8 @@ function recordPayout(service: Service) {
   }, payoutFailed, { readAgain: () => readPayouts(service) });
 }
 
-function removePayout(service: Service, id: number) {
-  if (!confirm(t("main.payout.removeConfirm"))) return;
+async function removePayout(service: Service, id: number) {
+  if ((await ask(t("main.payout.removeConfirm"))) !== "yes") return;
   void send(`[data-remove-payout="${id}"]`, () => RemovePayout(id), () =>
     afterPayoutChange(service, (payoutsRead.get(service.slug) ?? []).filter((payout) => payout.id !== id)),
   payoutFailed, { readAgain: () => readPayouts(service) });
@@ -714,8 +715,15 @@ function sayFailed(slug: string, error: unknown) {
   else showErrorToast({scope: "credentials", error: String(error)});
 }
 
-// The Collect that runs for each service. A save ends it: its answer is that of the older login.
+// The Collect that runs for each service. A login that is sent ends it: its answer is that of the older one.
 const collecting = new Map<string, object>();
+
+/** Sends the login of a card, to save it or to deploy with it. */
+function sendLogin<T>(slug: string, values: Record<string, string>, secretKeys: string[], send: (request: Record<string, string>) => Promise<T>): Promise<T> {
+  collecting.delete(slug);
+  return sendCredentialRequest(values, secretKeys, send);
+}
+
 // The card that asked for it. Another address in the card ends it: its balance is not shown there.
 const collectReads = new ReadsByName("wizard");
 
@@ -753,8 +761,7 @@ function runWizardAction(slug: string, action: string) {
   const collect = reads();
   const { values, secretKeys, typedSecrets } = readWizardForm(slug, false);
   void send(cardArea(slug), () => {
-    collecting.delete(slug);
-    const saved = sendCredentialRequest(values, secretKeys, (request) => SaveCredentials(slug, request));
+    const saved = sendLogin(slug, values, secretKeys, (request) => SaveCredentials(slug, request));
     clearRequestSecrets(values, secretKeys);
     return saved;
   }, async () => {
@@ -872,7 +879,7 @@ async function wizardDeploy(slug: string, workerId: number | null, invalidField?
     : route?.recorded?.[slug] === proxyId;
   let followUp: DeployAnswer["followUp"];
   const outcome = await runCheckedDeploy(fields, values, proxyId === null, t("main.deploy.deploying", {name}), {
-    confirmReplace: (message) => confirm(message),
+    confirmReplace: ask,
     adminStep: () => DeployAdminStep(slug),
     askConsent: (step) => askDeployConsent(document.querySelector<HTMLDivElement>(`[data-deploy-panel="${CSS.escape(slug)}"]`), name, step),
     say,
@@ -925,8 +932,9 @@ async function deployFromCard(
   const { values, proxyId, image, instances, route, secretKeys, typedSecrets, wallet } = settings;
   if (worker) {
     const outcome = await runWorkerDeploy(slug, worker, proxyId, instances, {
-      confirm: (message) => settings.open && confirm(message),
-      deploy: (yes) => sendCredentialRequest(values, secretKeys, (request) =>
+      // A yes counts only while its setup card is still open.
+      ask: async (message) => (settings.open && (await ask(message)) === "yes" && settings.open ? "yes" : "no"),
+      deploy: (yes) => sendLogin(slug, values, secretKeys, (request) =>
         DeployToWorker(slug, { workerId: worker.id, values: request, image: image || "", ...yes }),
       ),
     });
@@ -938,11 +946,11 @@ async function deployFromCard(
   }
   if (wallet) return runWalletDeploy(slug, values, image, instances, wallet, secretKeys, typedSecrets);
   const outcome = await runRouteDeploy(slug, proxyId, image, instances, route, {
-    confirm: (message) => confirm(message),
-    routed: (proxyId) => sendCredentialRequest(values, secretKeys, (request) =>
+    ask,
+    routed: (proxyId) => sendLogin(slug, values, secretKeys, (request) =>
       DeployServiceRouted(slug, request, proxyId, readAcks("data-wizard-route-ack", slug)),
     ),
-    direct: (leaveRoute) => sendCredentialRequest(values, secretKeys, (request) => {
+    direct: (leaveRoute) => sendLogin(slug, values, secretKeys, (request) => {
       if (approval) return DeployServiceWithAdminApproval(slug, request, image, instances, leaveRoute, approval);
       return leaveRoute ? DeployServiceLeavingRoute(slug, request, image, instances) : DeployService(slug, request, image, instances);
     }),
@@ -1028,7 +1036,7 @@ async function runWalletDeploy(
   const refusal = walletChoiceRefusal(choice);
   if (refusal) return refusal;
   if (choice.mode === "generate") sayDeploy(slug, "busy", t("main.wallet.creating"));
-  const result = await sendCredentialRequest(values, secretKeys, (request) => {
+  const result = await sendLogin(slug, values, secretKeys, (request) => {
     const requestChoice = { ...choice };
     choice.phrase = "";
     try {
@@ -1075,8 +1083,8 @@ function fillNewWalletPanel(page: ParentNode = document) {
     newWallet.error = "";
     fillNewWalletPanel();
   });
-  panel.querySelector("[data-wallet-dismiss]")?.addEventListener("click", () => {
-    if (!confirm(t("main.wallet.dismissConfirm"))) return;
+  panel.querySelector("[data-wallet-dismiss]")?.addEventListener("click", async () => {
+    if ((await ask(t("main.wallet.dismissConfirm"))) !== "yes") return;
     dropNewWalletPhrase();
     fillNewWalletPanel();
   });

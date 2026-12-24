@@ -40,6 +40,9 @@ class Element {
   appended = [];
   appendChild(child) { this.appended.push(child); }
   setAttribute() {}
+  close() {}
+  // A question is answered with OK (question_dom_check.mjs asks each one in a browser).
+  showModal() { this.querySelector('[data-answer="yes"]').click(); }
   removeAttribute() {}
   closest() { return null; }
   matches() { return false; }
@@ -282,7 +285,6 @@ await checkCase("custom delete feedback", async () => {
     ListCustomServices: async () => deleted ? [] : [view],
     DeleteCustomService: async () => { deleted = true; },
   });
-  globalThis.confirm = () => true;
   root.querySelector('[data-view="catalog"]').click();
   await setImmediate();
   root.querySelector("[data-custom-delete]").click();

@@ -1,6 +1,7 @@
 // Session consent: the Accept and Withdraw buttons of every screen that shows
 // them, behind one queue, so answers reach Rust in order.
 import { AcceptSessionRisk, RevokeSessionRisk } from "../bridge/app";
+import { ask } from "./ask";
 import { tracksBalance } from "../render/actions";
 import { t } from "../render/i18n";
 import { renderSessionConsentCard, renderSessionSlot } from "../render/session";
@@ -18,9 +19,9 @@ import { showErrorToast } from "./toast";
 export function wireSessionConsent(scope: ParentNode) {
   wireSessionConsentGate(scope, {
     accept: (slug, textVersion) => changeConsent(slug, () => AcceptSessionRisk(slug, textVersion)),
-    revoke: (slug) => {
+    revoke: async (slug) => {
       const name = state?.services.find((svc) => svc.slug === slug)?.name || slug;
-      if (confirm(t("main.consent.withdrawConfirm", {name}))) changeConsent(slug, () => RevokeSessionRisk(slug));
+      if ((await ask(t("main.consent.withdrawConfirm", {name}))) === "yes") changeConsent(slug, () => RevokeSessionRisk(slug));
     },
   });
 }

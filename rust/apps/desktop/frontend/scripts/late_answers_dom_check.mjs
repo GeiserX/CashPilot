@@ -72,7 +72,6 @@ function scenario(name) {
     if (held[command]) return new Promise((works, fails) => { held[command].push({ works, fails, args }); });
     return answers[command]?.(...args) ?? null;
   } });
-  window.confirm = () => true;
   window.onQuestion = () => true;
 
   const q = (selector) => document.querySelector(selector);
@@ -450,6 +449,21 @@ function scenario(name) {
       pickIP("off");
       await settle();
       page.works(settings("local"));
+      return card();
+    },
+    async "IP checks: Check again reads the older state while the save ends"() {
+      await open("settings", "[data-ip-checks]");
+      const one = await saveIP("off");
+      await new Promise((resolve) => setTimeout(resolve, 46_000));
+      const older = await reads("GetSettingsState", () => click("[data-check-again]"));
+      answers.GetSettingsState = () => settings("off");
+      held.GetSettingsState = null;
+      // The page is read again, and between two of its reads the older answer comes.
+      const helper = await reads("BackgroundHelperStatus", () => one.works(settings("off")));
+      held.BackgroundHelperStatus = null;
+      older.works(settings("local"));
+      await settle();
+      helper.works({ installed: false, running: false });
       return card();
     },
     async "IP checks: a save that fails"() {
@@ -1189,7 +1203,7 @@ function scenario(name) {
       const testing = await reads("TestProxy", () => click('[data-proxy-test="1"]'));
       hold("DeleteProxy");
       let questions = 0;
-      window.confirm = () => Boolean(++questions);
+      window.onQuestion = () => Boolean(++questions);
       click('[data-proxy-delete="1"]');
       await settle();
       const during = [held.DeleteProxy.length, questions, said("Another change is still running")];
@@ -1268,6 +1282,32 @@ function scenario(name) {
       await until(() => q('[data-wizard-action="deploy"]')?.disabled === false, "Deploy");
       await reads("CollectService", () => click('[data-wizard-action="collect"]'));
       return [(await reads("DeployService", () => click('[data-wizard-action="deploy"]'))).all.length];
+    },
+    async "Wizard: a Collect that ends after a Deploy"() {
+      rich();
+      state.deployments = [{ slug: "honeygain", name: "Honeygain", containerId: "h1", image: "", status: "running", runtime: "docker", cpuPercent: 0, memoryMb: 0, instances: 1 }];
+      await fresh();
+      await setupCard("honeygain")();
+      await until(() => q('[data-wizard-action="deploy"]')?.disabled === false, "Deploy");
+      answers.DeployService = () => ({ slug: "honeygain", image: "", status: "running", instances: 1 });
+      const text = () => q('[data-output-slug="honeygain"]').textContent;
+      const seen = [];
+      // The answer to the question of the Deploy. After Cancel the login is still the older one.
+      for (const [yes, answer] of [[true, (one) => one.fails("the older login")], [true, (one) => one.works({ balance: 7, currency: "USD" })], [false, (one) => one.fails("the same login")]]) {
+        const collect = await reads("CollectService", () => click('[data-wizard-action="collect"]'));
+        const before = text();
+        let questions = 0;
+        window.onQuestion = () => { questions++; return yes; };
+        asked.clear();
+        click('[data-wizard-action="deploy"]');
+        await settle();
+        await settle();
+        const deployed = asked.has("DeployService");
+        answer(collect);
+        await settle();
+        seen.push([questions, deployed, text() === before]);
+      }
+      return [...seen, text()];
     },
     async "send: a page that fails while it is wired keeps the lock"() {
       rich();
@@ -1927,6 +1967,7 @@ const wanted = {
   "mode: the read after an action": [true, true, false],
   "IP checks: a save that runs": [["off", false, true, false, false], ["off", false, true, false, false], ["off", true, false, false, false], ["off"], 0],
   "IP checks: a page read that is older than the save": ["off", true, false, false, false],
+  "IP checks: Check again reads the older state while the save ends": ["off", true, false, false, false],
   "IP checks: a save that fails": [["", false, false, true, true], ["local", true, false, false, false], true],
   "IP checks: a save and the read after it fail": [["", false, false, true, true], ["off", true, false, false, false]],
   "IP checks: a newer page after the save that failed": ["off", true, false, false, false],
@@ -2005,6 +2046,7 @@ const wanted = {
   "Activity: off and on while the networks are downloaded": [true, [false], false, true, [true], true, false],
   "Wizard: a Save while a Collect runs": [[1, "Credentials saved.", true, true, true, false], [1, "Credentials saved.", true, true, true, false], "Error: the newer login"],
   "Wizard: a Deploy while a Collect runs": [1],
+  "Wizard: a Collect that ends after a Deploy": [[1, true, true], [1, true, true], [1, false, false], "Error: the same login"],
   "send: a page that fails while it is wired keeps the lock": [true, true],
 };
 

@@ -1,6 +1,7 @@
 // The Settings page: language, how this computer runs, the runtime, variables,
 // collectors, image updates, restore and the background helper.
 import { BackgroundHelperStatus, ChooseRestoreFile, CopySecret, DiscardPartialRestore, GetImageUpdates, GetModeState, GetSettingsState, InstallBackgroundHelper, RemoveBackgroundHelper, RestoreStateBackup, RetryServerCommandsFirewallRemoval, RunImageUpdates, SaveImageUpdates, SaveSettings, SwitchToLead, UnfinishedRestores } from "../bridge/app";
+import { ask } from "../app/ask";
 import { wireSessionConsent } from "../app/consent";
 import { loadAppState, openWizard, refreshRuntimeSnapshot, render } from "../app/hooks";
 import { wireJoinForm } from "../app/join";
@@ -287,9 +288,9 @@ function wireRestore(page: ParentNode) {
     button.disabled = false;
   });
   page.querySelectorAll<HTMLButtonElement>("[data-restore-discard]").forEach((button) => {
-    button.addEventListener("click", () => {
+    button.addEventListener("click", async () => {
       const slug = button.dataset.restoreDiscard || "";
-      if (!confirm(t("main.restore.discardConfirm", {slug}))) return;
+      if ((await ask(t("main.restore.discardConfirm", {slug}))) !== "yes") return;
       void send(`[data-restore-unfinished="${slug}"]`, () => DiscardPartialRestore(slug), () => {
         showInfoToast({scope: "restore", message: t("main.restore.discarded", {slug})});
         render();
@@ -308,7 +309,7 @@ function wireRestoreForm(form: HTMLFormElement | null, needsName: boolean) {
   const passphrase = form.querySelector<HTMLInputElement>("input[name=passphrase]")!;
   const typed = form.querySelector<HTMLInputElement>("input[name=confirm_name]");
   (typed || passphrase).focus();
-  form.addEventListener("submit", (event) => {
+  form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const service = form.dataset.service || "";
     if (needsName && !typed?.value.trim()) {
@@ -316,7 +317,7 @@ function wireRestoreForm(form: HTMLFormElement | null, needsName: boolean) {
       return;
     }
     // Desktop has one user: this confirm takes the place of the web's password step.
-    if (!confirm(t("main.restore.confirm", {service}))) return;
+    if ((await ask(t("main.restore.confirm", {service}))) !== "yes") return;
     // A file that is still being chosen is not the one that is restored.
     restoreReads.end();
     const secret = passphrase.value;
@@ -439,7 +440,7 @@ function saveIPChecks(mode: string) {
     stored(null);
     showErrorToast({scope: "settings", error: String(error)});
     render();
-  }, { readAgain: async () => { ipChecks = (await GetSettingsState()).ipChecks ?? null; }, stored: () => stored(ipChecks) });
+  }, { readAgain: GetSettingsState, stored: (read) => stored(read.ipChecks) });
 }
 
 // Save Variables: beside the button stands Saving… and then Saved, or Not saved with the
