@@ -16,6 +16,7 @@ pub(crate) mod images;
 mod merge;
 pub use images::Job as ImageUpdateJob;
 mod removal;
+pub(crate) mod restore;
 pub(crate) mod routed;
 mod runtime;
 mod scale;

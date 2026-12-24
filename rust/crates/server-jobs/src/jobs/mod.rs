@@ -6,6 +6,7 @@ pub mod collect;
 pub mod exchange_rates;
 pub mod maintenance;
 pub mod network;
+pub mod restore_sweep;
 
 use cashpilot_scheduler::{Job, Outcome};
 
@@ -24,6 +25,7 @@ pub async fn dispatch(jobs: &ServerJobs, job: Job) -> Outcome {
             Some(tick) => tick().await,
             None => Outcome::Failed,
         },
+        Job::RestoreSweep => restore_sweep::run_restore_sweep(jobs),
         _ => Outcome::Failed,
     }
 }
