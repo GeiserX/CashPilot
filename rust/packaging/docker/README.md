@@ -6,12 +6,16 @@ build or runtime measurements are included.
 
 ## Prepare the two local images
 
-Use a disconnected Linux machine with Bash, GNU coreutils, a local Docker
+Use a clean Linux machine with Bash, GNU coreutils, `gcc`, a local Docker
 Engine on the default Unix endpoint and a local builder with a cached,
 trusted `debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e` base and a cached, trusted
 `codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a` base for the socket proxy. Use a clean machine with no registry
-credentials or remote builders. Keep it disconnected throughout. Build
-network settings alone cannot prevent a builder from resolving a missing base.
+credentials or remote builders. The server and socket-proxy images build with
+`--network=none`, while the worker image uses `--network=default` so
+`Dockerfile.worker` can install `nftables`, `iptables` and `ca-certificates`
+from Debian apt; keep the machine online only for the worker image build, then
+disconnect it before running `packaging/docker/smoke.sh`. Build network settings
+alone cannot prevent a builder from resolving a missing base.
 The digests pin the tested bases. Record their local image IDs when comparing runs.
 
 Start in `rust/` with trusted, native Linux executables already available in
@@ -23,8 +27,9 @@ cached Cargo dependencies (`sh apps/web/build.sh csr` and
 `sh apps/web/build.sh hydrate`); see
 [rust/apps/web/README.md](../../apps/web/README.md#wasm-builds). Use the default
 features and an architecture, loader, glibc and shared libraries compatible with
-that base. No compiler, package download or application source is needed in the
-build context.
+that base. No Rust compiler or application source is needed in the build
+context; the host compiles `../app/shim/cashpilot-env.c` into the staged worker
+context before `docker build`.
 
 ```bash
 (

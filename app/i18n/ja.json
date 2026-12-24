@@ -12912,7 +12912,7 @@
     "source": "d83142d49060"
   },
   "reason.held.start_failed": {
-    "text": "フェンスガードが起動できませんでした ({error})",
+    "text": "フェンスガードがコンテナを起動できませんでした ({error})",
     "source": "5855d4338dd4"
   },
   "reason.held.stop_failed": {

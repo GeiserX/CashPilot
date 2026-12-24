@@ -566,43 +566,43 @@ async fn guard_inspect_error_opens_health_outage_without_resetting_clock_on_list
     let mut state = make_state(docker, dir.path().to_path_buf());
     Arc::get_mut(&mut state).unwrap().isolation_env = "on".into();
 
-    // 1. Inspect error on a gated container must open the Managed outage.
+    // 1. Inspect error on a gated container must open the guard's own outage.
     let _ = lan_fence::guard(&state).await;
-    let first_failed_at = {
-        let tracker = state.health.lock().unwrap();
-        assert_eq!(
-            tracker.docker_listing_failed,
-            Some(cashpilot_worker::state::ListingOutageScope::Managed),
-            "inspect error in guard must open Managed listing outage"
-        );
-        tracker
-            .docker_unreachable_since
-            .expect("inspect error in guard must record outage start timestamp")
-    };
+    let first_failed_at = state
+        .health
+        .lock()
+        .unwrap()
+        .guard_unread_since
+        .expect("inspect error in guard must record outage start timestamp");
 
     // 2. Backdate the outage clock past the 600s grace window, then run guard again:
     //    list_containers succeeds, inspect_container still fails -> outage clock MUST NOT reset!
     let old_start = first_failed_at
         .checked_sub(Duration::from_secs(605))
         .unwrap_or(first_failed_at);
-    state.health.lock().unwrap().docker_unreachable_since = Some(old_start);
+    state.health.lock().unwrap().guard_unread_since = Some(old_start);
     let _ = lan_fence::guard(&state).await;
+    state.observe_docker().await;
     let after_second = state
         .health
         .lock()
         .unwrap()
-        .docker_unreachable_since
+        .guard_unread_since
         .expect("outage must remain open after second inspect failure");
     assert_eq!(
         after_second, old_start,
         "successful list_containers before a failed inspect must not reset the outage clock"
     );
+    assert!(matches!(
+        state.health_snapshot().docker,
+        cashpilot_health::Docker::Unreachable { .. }
+    ));
 
-    // 3. Once inspect succeeds, the Managed outage clears.
+    // 3. Once inspect succeeds, the outage clears.
     fake.lock().unwrap().fail_inspect_ids.retain(|x| x != &cid);
     let _ = lan_fence::guard(&state).await;
     assert!(
-        state.health.lock().unwrap().docker_listing_failed.is_none(),
+        state.health.lock().unwrap().guard_unread_since.is_none(),
         "outage must clear once both list and inspect succeed"
     );
     srv.abort();

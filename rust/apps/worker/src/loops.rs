@@ -5,7 +5,6 @@
 //! panic isolation so a failure or panic in one round never kills a loop.
 
 use std::{
-    collections::HashMap,
     io::Write,
     sync::{Arc, atomic::Ordering},
     time::{Duration, Instant},
@@ -57,13 +56,14 @@ impl Default for LoopConfig {
 /// Dropping `LoopHandles` aborts any still-running tasks so cancelled servers
 /// never leak background tasks or hold `Arc<WorkerState>` alive.
 pub struct LoopHandles {
+    state: Arc<WorkerState>,
     tasks: Vec<tokio::task::JoinHandle<()>>,
 }
 
 impl LoopHandles {
-    /// Wait cleanly for all background loops to stop after `state.request_shutdown()`
-    /// has been called. Any loop still running when `timeout` expires is aborted and
-    /// awaited so no slow loop is ever detached.
+    /// Wait cleanly for all background loops and tracked in-flight rounds to stop after
+    /// `state.request_shutdown()` has been called. Any loop or round still running when
+    /// `timeout` expires is aborted and awaited so no slow task is ever detached.
     pub async fn shutdown(mut self, timeout: Duration) {
         let mut tasks = std::mem::take(&mut self.tasks);
         let deadline = tokio::time::Instant::now() + timeout;
@@ -74,6 +74,7 @@ impl LoopHandles {
                 let _ = handle.await;
             }
         }
+        self.state.drain_background_rounds(deadline).await;
     }
 }
 
@@ -82,6 +83,7 @@ impl Drop for LoopHandles {
         for handle in &self.tasks {
             handle.abort();
         }
+        self.state.abort_background_rounds();
     }
 }
 
@@ -117,7 +119,7 @@ pub fn spawn_background_loops(state: Arc<WorkerState>, config: LoopConfig) -> Lo
             );
         }
         tasks.push(tokio::spawn(run_heartbeat_loop(
-            state,
+            state.clone(),
             config.heartbeat_interval,
         )));
     } else {
@@ -127,7 +129,7 @@ pub fn spawn_background_loops(state: Arc<WorkerState>, config: LoopConfig) -> Lo
         );
     }
 
-    LoopHandles { tasks }
+    LoopHandles { state, tasks }
 }
 
 /// Sleep for `duration` or return `true` immediately when `shutdown_rx` fires.
@@ -342,7 +344,7 @@ pub async fn start_failed_starts_with_log(
         }
         let now = Instant::now();
         {
-            let mut retries = state
+            let retries = state
                 .start_retried_at
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
@@ -351,9 +353,37 @@ pub async fn start_failed_starts_with_log(
             {
                 continue;
             }
-            retries.insert(cid.clone(), now);
         }
-        let name = guards::name_of(&inspected);
+        // Never wait on the per-slug route lock in the retry loop: if a deploy, stop, or
+        // restart holds it, skip this round without consuming the retry cooldown.
+        let route = guards::route_lock(state, &slug);
+        let Ok(route_guard) = route.try_lock() else {
+            continue;
+        };
+        // Revalidate container ID and failed-start state under the route lock so a concurrent
+        // replacement or manual start cannot cause us to start a different container.
+        let Ok(rechecked) = state.docker.inspect_container(&cid).await else {
+            continue;
+        };
+        let recheck_error = rechecked
+            .pointer("/State/Error")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("");
+        let recheck_status = rechecked.pointer("/State/Status").and_then(Value::as_str);
+        let recheck_policy = rechecked
+            .pointer("/HostConfig/RestartPolicy/Name")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if guards::id_of(&rechecked) != cid
+            || recheck_error.is_empty()
+            || !matches!(recheck_status, None | Some("exited"))
+            || !matches!(recheck_policy, "unless-stopped" | "always")
+            || guards::is_proxied(&rechecked)
+        {
+            continue;
+        }
+        let name = guards::name_of(&rechecked);
         // Re-check hold and owner stop right before starting: a concurrent guard pass
         // or owner action may have held or stopped this container while earlier starts ran.
         let held_reason = state
@@ -374,13 +404,20 @@ pub async fn start_failed_starts_with_log(
             ));
             continue;
         }
-        let instance = guards::instance_of(&inspected);
-        let mut params = HashMap::new();
-        params.insert("instance".to_owned(), instance.to_string());
-        let resp = lifecycle::start(state.clone(), slug, params).await;
+        {
+            let mut retries = state
+                .start_retried_at
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            retries.insert(cid.clone(), Instant::now());
+        }
+        let instance = guards::instance_of(&rechecked);
+        let resp =
+            lifecycle::start_under_route_lock(state, &slug, instance, Some(&cid), &route_guard)
+                .await;
         if resp.status().is_success() {
             started.push(name.clone());
-            let truncated: String = error.chars().take(300).collect();
+            let truncated: String = recheck_error.chars().take(300).collect();
             log(&format!(
                 "WARNING: Started {name} again: Docker could not start it ({truncated})"
             ));
@@ -465,6 +502,9 @@ impl Drop for ReconcileStateGuard<'_> {
 }
 
 pub async fn run_fence_reconcile_isolated(state: Arc<WorkerState>) -> bool {
+    if state.is_shutting_down() {
+        return false;
+    }
     let mut watch_rx = state.fence.reconcile_done.subscribe();
     let gen_before = *watch_rx.borrow_and_update();
     let transition = state.fence.reconcile_state.try_update(
@@ -502,16 +542,17 @@ pub async fn run_fence_reconcile_isolated(state: Arc<WorkerState>) -> bool {
     }
     let state_for_round = state.clone();
     let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
-    // Detached task: a 30s wait timeout stops waiting without aborting helper cleanup.
-    tokio::spawn(async move {
+    // Detached task: a 30s wait timeout stops waiting without aborting helper cleanup,
+    // while LoopHandles::shutdown tracks and drains it within the shutdown bound.
+    let round_handle = tokio::spawn(async move {
         let state_guard = ReconcileStateGuard(&state_for_round.fence.reconcile_state);
         let mut done_tx = Some(done_tx);
         loop {
             let state_inner = state_for_round.clone();
-            let res = tokio::spawn(async move {
+            let mut inner = AbortOnDrop(tokio::spawn(async move {
                 crate::lan_fence::reconcile(&state_inner).await;
-            })
-            .await;
+            }));
+            let res = (&mut inner.0).await;
             if let Err(join_err) = res
                 && join_err.is_panic()
             {
@@ -522,6 +563,9 @@ pub async fn run_fence_reconcile_isolated(state: Arc<WorkerState>) -> bool {
             }
             if let Some(tx) = done_tx.take() {
                 let _ = tx.send(());
+            }
+            if state_for_round.is_shutting_down() {
+                break;
             }
             let next = state_for_round.fence.reconcile_state.try_update(
                 Ordering::AcqRel,
@@ -544,6 +588,7 @@ pub async fn run_fence_reconcile_isolated(state: Arc<WorkerState>) -> bool {
             }
         }
     });
+    state.track_background_round(round_handle);
     if tokio::time::timeout(Duration::from_secs(30), done_rx)
         .await
         .is_err()
@@ -590,6 +635,9 @@ pub async fn run_fence_loop(state: Arc<WorkerState>, interval: Duration) {
 }
 
 async fn run_guard_pass_isolated(state: Arc<WorkerState>) {
+    if state.is_shutting_down() {
+        return;
+    }
     if state
         .fence
         .guard_running
@@ -604,15 +652,16 @@ async fn run_guard_pass_isolated(state: Arc<WorkerState>) {
     }
     let state_for_round = state.clone();
     let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
-    // Detached task: a 30s wait timeout stops waiting without aborting helper/stop cleanup.
-    tokio::spawn(async move {
+    // Detached task: a 30s wait timeout stops waiting without aborting helper/stop cleanup,
+    // while LoopHandles::shutdown tracks and drains it within the shutdown bound.
+    let round_handle = tokio::spawn(async move {
         let _flag = ClearFlag(&state_for_round.fence.guard_running);
         let state_inner = state_for_round.clone();
-        let res = tokio::spawn(async move {
+        let mut inner = AbortOnDrop(tokio::spawn(async move {
             crate::lan_fence::guard(&state_inner).await;
             state_inner.observe_docker().await;
-        })
-        .await;
+        }));
+        let res = (&mut inner.0).await;
         if let Err(join_err) = res
             && join_err.is_panic()
         {
@@ -620,6 +669,7 @@ async fn run_guard_pass_isolated(state: Arc<WorkerState>) {
         }
         let _ = done_tx.send(());
     });
+    state.track_background_round(round_handle);
     if tokio::time::timeout(Duration::from_secs(30), done_rx)
         .await
         .is_err()
@@ -632,6 +682,9 @@ async fn run_guard_pass_isolated(state: Arc<WorkerState>) {
 }
 
 async fn run_hold_direct_earners_isolated(state: Arc<WorkerState>) {
+    if state.is_shutting_down() {
+        return;
+    }
     if state
         .fence
         .hold_running
@@ -642,13 +695,13 @@ async fn run_hold_direct_earners_isolated(state: Arc<WorkerState>) {
     }
     let state_for_round = state.clone();
     let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
-    tokio::spawn(async move {
+    let round_handle = tokio::spawn(async move {
         let _flag = ClearFlag(&state_for_round.fence.hold_running);
         let state_inner = state_for_round.clone();
-        let res = tokio::spawn(async move {
+        let mut inner = AbortOnDrop(tokio::spawn(async move {
             let _ = hold_direct_earners(&state_inner).await;
-        })
-        .await;
+        }));
+        let res = (&mut inner.0).await;
         if let Err(join_err) = res
             && join_err.is_panic()
         {
@@ -659,6 +712,7 @@ async fn run_hold_direct_earners_isolated(state: Arc<WorkerState>) {
         }
         let _ = done_tx.send(());
     });
+    state.track_background_round(round_handle);
     if tokio::time::timeout(Duration::from_secs(30), done_rx)
         .await
         .is_err()
@@ -671,6 +725,9 @@ async fn run_hold_direct_earners_isolated(state: Arc<WorkerState>) {
 }
 
 async fn run_failed_starts_isolated(state: Arc<WorkerState>) {
+    if state.is_shutting_down() {
+        return;
+    }
     if state
         .fence
         .failed_starts_running
@@ -685,14 +742,15 @@ async fn run_failed_starts_isolated(state: Arc<WorkerState>) {
     }
     let state_for_round = state.clone();
     let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
-    // Detached task with its own flag so slow container starts never block the fence guard.
-    tokio::spawn(async move {
+    // Detached task with its own flag so slow container starts never block the fence guard,
+    // while LoopHandles::shutdown tracks and drains it within the shutdown bound.
+    let round_handle = tokio::spawn(async move {
         let _flag = ClearFlag(&state_for_round.fence.failed_starts_running);
         let state_inner = state_for_round.clone();
-        let res = tokio::spawn(async move {
+        let mut inner = AbortOnDrop(tokio::spawn(async move {
             let _ = start_failed_starts(&state_inner).await;
-        })
-        .await;
+        }));
+        let res = (&mut inner.0).await;
         if let Err(join_err) = res
             && join_err.is_panic()
         {
@@ -703,6 +761,7 @@ async fn run_failed_starts_isolated(state: Arc<WorkerState>) {
         }
         let _ = done_tx.send(());
     });
+    state.track_background_round(round_handle);
     if tokio::time::timeout(Duration::from_secs(30), done_rx)
         .await
         .is_err()
@@ -728,6 +787,16 @@ pub async fn run_docker_guard_loop(
     let mut shutdown_rx = state.shutdown_rx();
     let mut docker_ready = initial_docker_available;
 
+    if !docker_ready {
+        let state_bg = state.clone();
+        let mut guard = AbortOnDrop(tokio::spawn(async move {
+            let ping = state_bg.docker.ping().await;
+            state_bg.record_docker_result(&ping);
+            ping.is_ok()
+        }));
+        docker_ready = (&mut guard.0).await.unwrap_or(false);
+    }
+
     if docker_ready {
         run_hold_direct_earners_isolated(state.clone()).await;
         refresh_egress_ip(&state).await;
@@ -739,16 +808,8 @@ pub async fn run_docker_guard_loop(
         run_hold_direct_earners_isolated(state.clone()).await;
         run_failed_starts_isolated(state.clone()).await;
         crate::proxy_tunnel::status::spawn_resume_proxied_work(state.clone());
-    } else {
-        if state.proxied_only {
-            run_hold_direct_earners_isolated(state.clone()).await;
-        }
-        // Immediate observation records an initial Docker outage for `/api/health`.
-        let state_bg = state.clone();
-        let mut guard = AbortOnDrop(tokio::spawn(async move {
-            state_bg.observe_docker().await;
-        }));
-        let _ = (&mut guard.0).await;
+    } else if state.proxied_only {
+        run_hold_direct_earners_isolated(state.clone()).await;
     }
 
     loop {

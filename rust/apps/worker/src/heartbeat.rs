@@ -806,11 +806,13 @@ pub fn advertised_features(docker_ok: bool, has_secure_vm: bool) -> Vec<&'static
 }
 
 async fn unfinished_restores(state: &WorkerState) -> Option<Vec<String>> {
+    // Unreadable marks mean "unknown", never "none left".
     let running = guards::restoring_slugs(state);
     let mut slugs: std::collections::BTreeSet<String> = guards::restore_marks_set(state)
-        .ok()
-        .map(|m| m.into_iter().filter(|s| !running.contains(s)).collect())
-        .unwrap_or_default();
+        .ok()?
+        .into_iter()
+        .filter(|s| !running.contains(s))
+        .collect();
     let filters = json!({ "label": ["cashpilot.restore=helper"] });
     let helpers = state
         .docker

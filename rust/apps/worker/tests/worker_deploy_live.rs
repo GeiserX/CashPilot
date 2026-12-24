@@ -4716,7 +4716,7 @@ async fn recovered_asides_mark_lifecycle_active_refusal_concurrency_and_nits() {
     // 3. Simulated kill between start and removal (mark already on disk) -> fresh deploy gets fresh_vol.
     {
         let tmp = tempfile::tempdir().unwrap();
-        deploy::mark_aside_recovered(tmp.path(), "aside-killed-mid-rm");
+        deploy::mark_aside_recovered(tmp.path(), "aside-killed-mid-rm").unwrap();
         let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
         docker_state.lock().unwrap().add_container(
             "aside-killed-mid-rm",
@@ -4752,7 +4752,7 @@ async fn recovered_asides_mark_lifecycle_active_refusal_concurrency_and_nits() {
     //    so two containers on old_identity can never run together.
     {
         let tmp = tempfile::tempdir().unwrap();
-        deploy::mark_aside_recovered(tmp.path(), "aside-marked-running");
+        deploy::mark_aside_recovered(tmp.path(), "aside-marked-running").unwrap();
         let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
         docker_state.lock().unwrap().add_container(
             "aside-marked-running",
@@ -4807,7 +4807,7 @@ async fn recovered_asides_mark_lifecycle_active_refusal_concurrency_and_nits() {
         for i in 0..8 {
             let dir = tmp.path().to_path_buf();
             handles.push(std::thread::spawn(move || {
-                deploy::mark_aside_recovered(&dir, &format!("cid-concurrent-{i}"));
+                deploy::mark_aside_recovered(&dir, &format!("cid-concurrent-{i}")).unwrap();
             }));
         }
         for h in handles {
@@ -4951,4 +4951,113 @@ async fn recovered_asides_mark_lifecycle_active_refusal_concurrency_and_nits() {
         );
         h.abort();
     }
+}
+
+#[tokio::test]
+async fn unreadable_recovered_asides_refuses_mount_recovery() {
+    let storj_img = "storjlabs/storagenode:latest@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb";
+    let tmp = tempfile::tempdir().unwrap();
+    // Directory at .recovered_asides causes read_to_string to fail with a non-NotFound error.
+    std::fs::create_dir(tmp.path().join(".recovered_asides")).unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    docker_state.lock().unwrap().add_container(
+        "aside-unreadable-journal",
+        "cashpilot-storj-replaced",
+        "storj",
+        "exited",
+        json!([
+            {"Type": "volume", "Name": "old_identity", "Destination": "/app/config", "RW": true}
+        ]),
+    );
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/storj/deploy-checked",
+        json!({
+            "image": storj_img,
+            "expected_container": "none",
+            "volumes": {"fresh_vol": {"bind": "/app/config", "mode": "rw"}}
+        }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "unreadable .recovered_asides must refuse mount recovery: {body}"
+    );
+    assert!(
+        body["detail"]
+            .as_str()
+            .unwrap_or("")
+            .contains(".recovered_asides"),
+        "refusal must explain .recovered_asides failure: {body}"
+    );
+    assert!(
+        docker_state.lock().unwrap().create_bodies.is_empty(),
+        "must not create a container when recovery journal cannot be read"
+    );
+    handle.abort();
+}
+
+#[tokio::test]
+async fn failed_recovered_asides_write_and_removal_blocks_mount_reuse() {
+    let storj_img = "storjlabs/storagenode:latest@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb";
+    let tmp = tempfile::tempdir().unwrap();
+    // Directory at .recovered_asides makes mark_aside_recovered fail while Docker removal also fails.
+    std::fs::create_dir(tmp.path().join(".recovered_asides")).unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    {
+        let mut g = docker_state.lock().unwrap();
+        g.add_container(
+            "old-storj-unpersisted",
+            "cashpilot-storj",
+            "storj",
+            "running",
+            json!([
+                {"Type": "volume", "Name": "old_identity", "Destination": "/app/config", "RW": true}
+            ]),
+        );
+        g.faults
+            .insert("remove_aside".into(), (500, "rm failed".into()));
+    }
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/storj/deploy-checked",
+        json!({
+            "image": storj_img,
+            "expected_container": "old-storj-unpersisted",
+            "volumes": {"old_identity": {"bind": "/app/config", "mode": "rw"}}
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "replacement itself started: {body}");
+
+    // Now the primary is removed and .recovered_asides becomes clean/absent again.
+    {
+        let mut g = docker_state.lock().unwrap();
+        let active = g.find_id("cashpilot-storj").unwrap();
+        g.containers.remove(&active);
+    }
+    std::fs::remove_dir(tmp.path().join(".recovered_asides")).unwrap();
+
+    // A fresh deploy must NOT recover old_identity from the already-consumed aside.
+    let (status2, body2) = post_deploy(
+        &router,
+        "/api/containers/storj/deploy-checked",
+        json!({
+            "image": storj_img,
+            "expected_container": "none",
+            "volumes": {"fresh_vol": {"bind": "/app/config", "mode": "rw"}}
+        }),
+    )
+    .await;
+    assert_eq!(status2, StatusCode::OK, "fresh deploy: {body2}");
+    assert!(
+        body2.get("kept_mounts").is_none(),
+        "must NOT reuse old_identity after unpersisted consumed-aside write + rm failure: {body2}"
+    );
+    handle.abort();
 }
