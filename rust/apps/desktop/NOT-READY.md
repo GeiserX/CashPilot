@@ -39,7 +39,6 @@ under "Accepted for a release" (`tests/release_gate.rs`).
 | `inUse` | not sent | in-use list |  |
 | `inUseUnknown` | not sent | in-use list |  |
 | `inUseAllUnknown` | not sent | in-use list |  |
-| `config.sessionConsent` | not sent: an accepted notice looks as if it was never accepted | **no part yet** |  |
 | `collection` | no balance is collected, and the saved interval has no effect | live collectors |  |
 | `backgroundHelper` | the helper starts and does no work | helper shell |  |
 | `helperUpdate` | nothing updates a helper that is installed already | **no part yet** |  |

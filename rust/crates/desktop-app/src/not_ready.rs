@@ -159,7 +159,6 @@ pub const NOT_READY: &[NotReady] = &[
     entry("inUse", NotSent, Missing, &[Runtime], "not sent", IN_USE),
     entry("inUseUnknown", NotSent, Missing, &[Runtime], "not sent", IN_USE),
     entry("inUseAllUnknown", NotSent, Missing, &[Runtime], "not sent", IN_USE),
-    entry("config.sessionConsent", NotSent, Missing, &[], "not sent: an accepted notice looks as if it was never accepted", None),
     // Work that this build does not do.
     entry("collection", Work, Missing, &[Scheduler], "no balance is collected, and the saved interval has no effect", COLLECTORS),
     entry("backgroundHelper", Work, Missing, &[Registrar], "the helper starts and does no work", Some("helper shell")),
