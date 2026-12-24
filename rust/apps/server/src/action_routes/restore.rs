@@ -243,7 +243,7 @@ pub(crate) async fn restore_deploy(
         .get("command")
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
-        .map(|cmd| merge::filled_catalog_command(cmd, &env));
+        .and_then(|cmd| merge::filled_catalog_command(cmd, &env).ok());
 
     let env_map: Map<String, Value> = env
         .iter()

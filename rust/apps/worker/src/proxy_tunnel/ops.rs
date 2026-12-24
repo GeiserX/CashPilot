@@ -2323,7 +2323,7 @@ async fn start_unlocked(
             Ok(nd) => nd,
             Err(err) => {
                 stop_if_unwanted(state, &cur_tunnel).await;
-                return Err(err.into());
+                return Err(err);
             }
         };
 
