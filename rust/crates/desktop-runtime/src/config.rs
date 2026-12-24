@@ -684,7 +684,7 @@ fn live_pairing_file(app_dir: &Path) -> Result<bool, String> {
     match crate::crypto::read_regular_file_nonblocking(&app_dir.join(PAIRING_FILE)) {
         Ok(raw) => serde_json::from_str::<Pairing>(&raw)
             .map(|p| !p.revision.is_empty())
-            .map_err(|e| format!("invalid pairing.json: {e}")),
+            .map_err(|e| format!("invalid pairing.json, line {}", e.line())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(format!("failed to read pairing.json: {e}")),
     }
@@ -1000,8 +1000,8 @@ pub fn read_pairing(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("failed to read pairing.json: {e}")),
     };
-    let pairing: Pairing =
-        serde_json::from_str(&raw).map_err(|e| format!("invalid pairing.json: {e}"))?;
+    let pairing: Pairing = serde_json::from_str(&raw)
+        .map_err(|e| format!("invalid pairing.json, line {}", e.line()))?;
     if pairing.revision.is_empty() {
         return Err("pairing.json has an empty revision".to_owned());
     }
@@ -2057,5 +2057,33 @@ mod pairing_shape {
             ),
             Ok(false)
         );
+    }
+}
+
+#[cfg(test)]
+mod broken_pairing_tests {
+    use super::*;
+
+    /// serde's own text repeats the value it does not like, and that can be a password.
+    #[test]
+    fn an_error_names_the_line_and_repeats_no_value() {
+        let dir = tempfile::tempdir().unwrap();
+        let word = format!("example-{}", std::process::id());
+        let broken = format!("{{\n  \"revision\": \"r\",\n  \"suspended\": \"{word}\"\n}}");
+        assert!(
+            serde_json::from_str::<Pairing>(&broken)
+                .unwrap_err()
+                .to_string()
+                .contains(&word)
+        );
+        std::fs::write(dir.path().join(PAIRING_FILE), broken).unwrap();
+        // The file fails first, so the keychain is never asked.
+        let backend = crate::keychain::OsKeychain;
+        for error in [
+            live_pairing_file(dir.path()).unwrap_err(),
+            read_pairing(dir.path(), &backend).unwrap_err(),
+        ] {
+            assert!(error.contains("line 3") && !error.contains(&word));
+        }
     }
 }

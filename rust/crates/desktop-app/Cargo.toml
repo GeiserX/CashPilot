@@ -21,7 +21,7 @@ if-addrs = "0.16"
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["macros", "rt", "sync"] }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 tokio-util = "0.7"
 url = "2"
 
@@ -35,3 +35,4 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Securit
 cashpilot-desktop-app = { path = ".", features = ["fakes"] }
 sha2 = "0.10"
 tempfile = "3"
+tokio = { version = "1", features = ["test-util"] }

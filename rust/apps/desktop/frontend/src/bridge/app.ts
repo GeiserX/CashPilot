@@ -257,4 +257,4 @@ export const OpenLink = command<(url: string) => Promise<void>>("open_link", "ur
 // the window cannot send it another one.
 export const OpenMyServer = command<() => Promise<void>>("open_my_server");
 // Rust copies the saved value. The window never gets it.
-export const CopySecret = command<(name: T.SecretName) => Promise<void>>("copy_secret", "name");
+export const CopySecret = command<(name: T.SecretName) => Promise<T.Copied>>("copy_secret", "name");

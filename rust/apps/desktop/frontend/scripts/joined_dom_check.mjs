@@ -95,7 +95,7 @@ function joinedScenario(scenario) {
     },
     GetSettingsState() {
       const env = (key) => ({ key, label: key, description: "", value: "", defaultValue: "" });
-      return { environment: [env("CASHPILOT_RUNTIME_PROVIDER"), env("CASHPILOT_ISOLATION")], collectors: [] };
+      return { environment: [env("runtimeProvider"), env("isolation")], collectors: [] };
     },
     GetModeState: () => ({ mode: joined ? "follower" : "lead", name: "desk", pairing: joined ? pairing : null, hubOn: false, hubDevices: [] }),
     GetCredentials: () => ({ values: {}, savedSecrets: {} }),
