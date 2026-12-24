@@ -1,37 +1,35 @@
 # CashPilotClub Desktop
 
-This shell embeds the shared Leptos CSR demo. The native demo replays
-synthetic readings through a temporary SQLite database. It leaves existing
-data untouched. The shell opens no listener and has no service, keychain,
-container, VM, installation, startup or update operations.
+This shell shows the screens in [frontend/](frontend/). They are written in
+TypeScript and ask Rust for everything through `frontend/src/bridge/app.ts`.
+What this version cannot do yet, the screens say in words: they show no zero
+and no empty list for it. [NOT-READY.md](NOT-READY.md) lists it.
 
 ## Build boundaries
 
 Run from the Rust workspace on a provisioned build host with the workspace
 lockfile and dependencies cached. Default tests need neither a webview nor
-the generated web directory.
+the built screens.
 
 ```sh
 cargo test --locked --offline -p cashpilot-desktop
 ```
 
-For a GUI build, first follow the [web build instructions](../web/README.md)
-for the Wasm target and matching wasm-bindgen CLI. The host also needs the
+For a GUI build, first build the screens. That needs Node 26 and, the first
+time, the npm registry. The host also needs the
 [Tauri 2 platform prerequisites](https://v2.tauri.app/start/prerequisites/)
 and tray support. On Linux use a desktop session with D-Bus and AppIndicator.
 Windows needs an installed WebView2 runtime.
 
 ```sh
-sh apps/web/build.sh desktop
+(cd apps/desktop/frontend && npm ci --ignore-scripts && npm run build)
 cargo build --locked --offline -p cashpilot-desktop --features gui
 cargo test --locked --offline -p cashpilot-desktop --features gui
 ```
 
-The `desktop` build writes to `../web/dist-desktop`, separate from `dist-csr`
-and `dist-hydrate`, so builds never overwrite one another. The GUI serves the
-assets with Tauri's custom protocol. It has no
-development server URL. The native frame supplies move, minimize and close
-controls while the shared page lacks title bar controls. Closing the last
+The screens are written to `frontend/dist`, and the build embeds that folder.
+The GUI serves it with Tauri's custom protocol. It has no development server
+URL. The native frame supplies move, minimize and close controls. Closing the last
 window ends the shell. Show restores and focuses the window. Quit exits.
 The tray uses the system language preferences with English fallback.
 
@@ -68,9 +66,13 @@ bring the window forward and signal a resume request. It never sends raw
 arguments or a working directory to the page.
 
 Only the local main window has command permissions. Its webview accepts
-navigation only within the bundled origin and denies new windows. The
-desktop client invokes commands through `window.__TAURI__.core.invoke`,
-exposed by `withGlobalTauri`.
+navigation only within the bundled origin and denies new windows. The page
+policy in `tauri.conf.json` allows only files of the application: no code made
+from text, no style in the markup and no address outside. The browser checks
+open the screens with the same policy.
+
+The screens ask only for commands in `permissions/local.toml`. They use none of
+the `demo_*` commands, `refresh_dashboard` and `desktop_locale` below.
 
 | Command | Contract |
 | --- | --- |
@@ -107,9 +109,9 @@ or `demo-dashboard-worker-failed` if the worker fails. The previous snapshot
 remains available. Retry with `refresh_dashboard` or, if the cache is empty,
 either dashboard command.
 
-A resume request opens the local service picker. The separate operating
-system setup checklist is unavailable, so `setupAvailable` remains false.
-There is no persistent setup journal or RunOnce integration.
+A resume request opens the Runtime page. The setup of Docker is not available
+yet, so `setupAvailable` remains false.
+The setup journal is part of `config.json` in the data folder.
 
 ## Package compatibility
 

@@ -48,15 +48,19 @@ script uses cached dependencies and selects one rendering mode per build.
 | --- | --- | --- |
 | `sh apps/web/build.sh csr` | `apps/web/dist-csr` | Fixed example, mounted in an empty body |
 | `sh apps/web/build.sh hydrate` | `apps/web/dist-hydrate` | Same example paired with the CLI's `--hydrate` output |
-| `sh apps/web/build.sh desktop` | `apps/web/dist-desktop` | Local Tauri dashboard, tray and bundled demo screens |
+| `sh apps/web/build.sh desktop` | `apps/web/dist-desktop` | Earlier demo screens of the Desktop window |
 
 The default mode is `csr`. Each mode writes to its own `dist-<mode>` folder so
-builds never clobber one another. Tauri's `frontendDist` points to
-`../web/dist-desktop`. For browser use, serve the whole selected
+builds never clobber one another. The Desktop window no longer embeds
+`dist-desktop`: it shows the screens in [`../desktop/frontend`](../desktop/README.md).
+For browser use, serve the whole selected
 directory with Wasm as `application/wasm`. Module loading can fail over
 `file://`.
 
 ## Desktop integration
+
+The window does not show these pages any more. They stay until the demo commands
+of the shell are removed with them.
 
 The opt-in `desktop` feature enables CSR. The window normally opens on
 Dashboard and keeps the Offline demo marker on every screen. Navigation uses the

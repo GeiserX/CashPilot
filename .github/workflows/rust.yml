@@ -493,14 +493,17 @@ jobs:
         with:
           workspaces: rust -> target
           shared-key: desktop-macos
-      - name: Build the offline client with a matching wasm-bindgen CLI
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          package-manager-cache: false
+      # No package needs its install script here, so none runs.
+      - name: Build the screens
+        working-directory: rust/apps/desktop/frontend
         run: |
-          rustup target add wasm32-unknown-unknown
-          version=$(python3 -c 'import tomllib; print(next(p["version"] for p in tomllib.load(open("Cargo.lock", "rb"))["package"] if p["name"] == "wasm-bindgen"))')
-          cargo install wasm-bindgen-cli --version "=$version" --locked
-          cargo fetch --locked --target wasm32-unknown-unknown --target "$(rustc -vV | sed -n 's/^host: //p')"
-          sh apps/web/build.sh desktop
-      - name: Compile and check the native shell against the embedded client
+          npm ci --ignore-scripts
+          npm run build
+      - name: Compile and check the native shell with its screens
         run: |
           cargo build --locked -p cashpilot-desktop --features gui
           cargo test --locked -p cashpilot-desktop --features gui

@@ -1,7 +1,7 @@
 # Desktop package checks
 
-These checks run against uninstalled GUI builds of the offline desktop
-client. Each platform stages the existing distribution names in temporary
+These checks run against uninstalled GUI builds of the desktop
+application. Each platform stages the existing distribution names in temporary
 storage. No native executable, archive or installer is published.
 
 | Platform | Coverage |
@@ -11,14 +11,15 @@ storage. No native executable, archive or installer is published.
 | [macOS](macos/README.md) | Check one native architecture, the macOS 12 minimum, bundle identity, localized names and ZIP contents. |
 
 The [desktop workflow](../../../.github/workflows/rust-desktop.yml) builds
-one shared WASM client and the application for Linux, Windows and macOS, on
-x64 and Arm64 for Linux and Windows. Only the front-end files are retained
+the screens once and the application for Linux, Windows and macOS, on
+x64 and Arm64 for Linux and Windows. Only the built screens are retained
 as an intermediate job artifact, for one day. The Linux files are checked
 and opened on Ubuntu 22.04, where the release files are built. The window
 check runs on `ubuntu-latest`. It launches the original GUI from the same
-build in a temporary display. It checks the dashboard, passes a resume
-request to the running instance, then opens a fresh instance directly on the
-service picker. The outer timeout bounds the whole session.
+build in a temporary display. It checks the Dashboard and its style, copies
+the Fleet API key and changes the language. It passes a resume request to the
+running instance, then opens fresh instances with and without that request,
+which must have the new language. The outer timeout bounds the whole session.
 
 The [workspace workflow](../../../.github/workflows/rust.yml) checks the
 native macOS bundle on the standard hosted runner. An architecture missing

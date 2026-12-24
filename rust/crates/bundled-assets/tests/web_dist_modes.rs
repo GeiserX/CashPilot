@@ -35,30 +35,40 @@ fn web_build_script_uses_distinct_dist_directory_per_mode() {
         !script.contains("csr|desktop)"),
         "csr and desktop modes must never share one dist directory"
     );
+}
 
-    let tauri_conf: Value = serde_json::from_str(
-        &fs::read_to_string(root.join("rust/apps/desktop/tauri.conf.json")).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(tauri_conf["build"]["frontendDist"], "../web/dist-desktop");
-
-    let desktop_build = fs::read_to_string(root.join("rust/apps/desktop/build.rs")).unwrap();
+/// The window, its build script and every workflow that packs it use one folder. A
+/// workflow that fills another one would pack an old or an empty window.
+#[test]
+fn every_desktop_build_embeds_the_folder_of_the_screens() {
+    let root = repo_root();
+    let read = |path: &str| fs::read_to_string(root.join(path)).unwrap();
+    let tauri_conf: Value =
+        serde_json::from_str(&read("rust/apps/desktop/tauri.conf.json")).unwrap();
+    assert_eq!(tauri_conf["build"]["frontendDist"], "frontend/dist");
     assert!(
-        desktop_build.contains("cargo:rerun-if-changed=../web/dist-desktop"),
-        "desktop build.rs must track ../web/dist-desktop"
+        read("rust/apps/desktop/build.rs").contains("cargo:rerun-if-changed=frontend/dist\""),
+        "build.rs must build again when the screens change"
     );
 
-    let desktop_workflow =
-        fs::read_to_string(root.join(".github/workflows/rust-desktop.yml")).unwrap();
+    for name in ["rust-desktop.yml", "desktop-build.yml"] {
+        let workflow = read(&format!(".github/workflows/{name}"));
+        let has = |wanted: &str| workflow.lines().any(|line| line.trim() == wanted);
+        for wanted in [
+            "npm run build",
+            "path: rust/apps/desktop/frontend/dist/",
+            "path: rust/apps/desktop/frontend/dist",
+        ] {
+            assert!(has(wanted), "{name}: {wanted}");
+        }
+    }
+    let workflow = read(".github/workflows/rust.yml");
+    let (_, job) = workflow.split_once("\n  desktop:\n").unwrap();
+    let screens = job.find("npm run build").expect("rust.yml: the screens");
+    let window = job.find("-p cashpilot-desktop --features gui").unwrap();
     assert!(
-        desktop_workflow
-            .lines()
-            .any(|line| line.trim() == "path: rust/apps/web/dist-desktop/")
-    );
-    assert!(
-        desktop_workflow
-            .lines()
-            .any(|line| line.trim() == "path: rust/apps/web/dist-desktop")
+        screens < window,
+        "rust.yml builds the screens before the window"
     );
 }
 
