@@ -12911,6 +12911,14 @@
     "text": "una restauración suya no terminó, así que sus datos pueden estar escritos a medias. Elimina el servicio junto con sus datos desde el panel de CashPilotClub y vuelve a restaurar la copia de seguridad",
     "source": "d83142d49060"
   },
+  "reason.held.start_failed": {
+    "text": "el guardia de la valla no pudo iniciarlo ({error})",
+    "source": "5855d4338dd4"
+  },
+  "reason.held.stop_failed": {
+    "text": "no se pudo detener y sigue en ejecución ({error}); motivo: {reason}",
+    "source": "24072712e24b"
+  },
   "reason.held.unread_after_start": {
     "text": "no se pudo volver a leer después de iniciarse ({error})",
     "source": "7d31f8905cd3"
