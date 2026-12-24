@@ -1,7 +1,12 @@
-//! `POST /api/containers/{slug}/wallet-seed` (`app/worker_api.py:3366`): the seed phrase in the
-//! node's own file, for the owner's Reveal (`app/wallet_seed.py:reveal`).
+//! `POST /api/containers/{slug}/wallet-seed` (`app/worker_api.py:3366`) and deploy-time
+//! wallet seed preparation (`app/wallet_seed.py:prepare`, `:reveal`).
 
-use std::sync::Arc;
+use std::{
+    collections::BTreeMap,
+    path::Path as FsPath,
+    sync::Arc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use axum::{
     Json,
@@ -9,14 +14,59 @@ use axum::{
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use cashpilot_worker_runtime::{DockerError, MAX_RESPONSE_BYTES};
+use bytes::Bytes;
+use cashpilot_wallet_seed::{PhraseProblem, check_phrase, normalize_phrase};
+use cashpilot_worker_runtime::{DockerClient, DockerError, MAX_RESPONSE_BYTES};
+use regex::Regex;
 use serde_json::{Value, json};
 
 use crate::{
     guards::{self, Lookup},
+    i18n::t,
     state::WorkerState,
     step_up, tar,
 };
+
+pub const FEATURE: &str = "wallet_seed_file";
+pub const WRITE_DIR: &str = "/run/cashpilot-secret";
+pub const MOUNT_NAME: &str = "wallet";
+pub const LABEL_HELPER: &str = "cashpilot.wallet-helper";
+pub const GENERATE_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Error raised by `wallet_seed::prepare` before the running container is touched.
+/// Never contains any word of a seed phrase.
+#[derive(Debug, Clone)]
+pub struct WalletSeedRefused {
+    pub status: StatusCode,
+    pub code: &'static str,
+    pub message: String,
+}
+
+/// Format a BIP-39 phrase validation problem using 3.x's i18n strings (never repeating a word).
+pub fn phrase_problem_i18n(phrase: &str, words: usize) -> Option<String> {
+    match check_phrase(phrase, words)? {
+        PhraseProblem::UnsupportedLength { expected } => Some(t(
+            "err.wallet_seed.phrase_word_count",
+            json!({"words": expected, "n": normalize_phrase(phrase).split_whitespace().count()}),
+        )),
+        PhraseProblem::WordCount { expected, actual } => Some(t(
+            "err.wallet_seed.phrase_word_count",
+            json!({"words": expected, "n": actual}),
+        )),
+        PhraseProblem::UnknownWords(unknown) => {
+            let list = unknown
+                .iter()
+                .map(usize::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            Some(t(
+                "err.wallet_seed.not_bip39_words",
+                json!({"n": unknown.len(), "list": list}),
+            ))
+        }
+        PhraseProblem::InvalidChecksum => Some(t("err.wallet_seed.phrase_checksum", json!({}))),
+    }
+}
 
 /// The env entry of `svc` whose value lives in a file (`wallet_seed.seed_var`).
 pub fn seed_var(svc: Option<&Value>) -> Option<&Value> {
@@ -33,10 +83,7 @@ fn normalize(value: Option<&Value>) -> String {
         Some(Value::Number(n)) if n.as_f64() != Some(0.0) => n.to_string(),
         _ => String::new(),
     };
-    text.to_lowercase()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    normalize_phrase(&text)
 }
 
 struct WalletError {
@@ -45,8 +92,10 @@ struct WalletError {
     message: &'static str,
 }
 
-/// The phrase in the file `spec` names (`wallet_seed._read_file` and `_parse`).
-fn phrase(archive: Option<&[u8]>, key: &str) -> Result<Result<String, WalletError>, ()> {
+fn parse_yaml_and_phrase(
+    archive: Option<&[u8]>,
+    key: &str,
+) -> Result<Result<(serde_norway::Mapping, String), WalletError>, ()> {
     let raw = match archive {
         None => None,
         Some(archive) => {
@@ -58,9 +107,9 @@ fn phrase(archive: Option<&[u8]>, key: &str) -> Result<Result<String, WalletErro
         }
     };
     let Some(raw) = raw.filter(|r| !r.trim_ascii().is_empty()) else {
-        return Ok(Ok(String::new()));
+        return Ok(Ok((serde_norway::Mapping::new(), String::new())));
     };
-    let parsed = match serde_norway::from_slice::<Value>(raw) {
+    let parsed = match serde_norway::from_slice::<serde_norway::Value>(raw) {
         Ok(v) => v,
         Err(_) => {
             return Ok(Err(WalletError {
@@ -70,14 +119,365 @@ fn phrase(archive: Option<&[u8]>, key: &str) -> Result<Result<String, WalletErro
             }));
         }
     };
-    let Some(map) = parsed.as_object() else {
+    let serde_norway::Value::Mapping(map) = parsed else {
         return Ok(Err(WalletError {
             status: StatusCode::CONFLICT,
             code: "wallet_file_invalid",
             message: "The node's config file is not a YAML mapping, so CashPilotClub did not change it. Nothing was deployed.",
         }));
     };
-    Ok(Ok(normalize(map.get(key))))
+    let val_json = map
+        .get(serde_norway::Value::String(key.to_owned()))
+        .and_then(|v| serde_json::to_value(v).ok());
+    Ok(Ok((map, normalize(val_json.as_ref()))))
+}
+
+/// The phrase in the file `spec` names (`wallet_seed._read_file` and `_parse`).
+fn phrase(archive: Option<&[u8]>, key: &str) -> Result<Result<String, WalletError>, ()> {
+    parse_yaml_and_phrase(archive, key).map(|res| res.map(|(_, p)| p))
+}
+
+fn mount_source_for_folder(volumes: &[(String, String, String)], folder: &str) -> Option<String> {
+    let want = folder.trim_end_matches('/');
+    volumes
+        .iter()
+        .find(|(_, target, _)| target.trim_end_matches('/') == want)
+        .map(|(source, _, _)| source.clone())
+}
+
+async fn remove_named_helper(docker: &DockerClient, name: &str) {
+    let _ = docker.remove_container(name, true).await;
+}
+
+async fn create_file_helper(
+    docker: &DockerClient,
+    image: &str,
+    name: &str,
+    source: &str,
+) -> Result<String, DockerError> {
+    remove_named_helper(docker, name).await;
+    let kind = if source.starts_with('/') {
+        "bind"
+    } else {
+        "volume"
+    };
+    let body = json!({
+        "Image": image,
+        "Cmd": ["true"],
+        "Labels": { LABEL_HELPER: "file" },
+        "HostConfig": {
+            "NetworkMode": "none",
+            "Mounts": [{
+                "Type": kind,
+                "Source": source,
+                "Target": format!("{WRITE_DIR}/{MOUNT_NAME}"),
+                "ReadOnly": false,
+            }],
+            "CapDrop": ["ALL"],
+            "SecurityOpt": ["no-new-privileges:true"],
+        }
+    });
+    docker.create_container(name, &body).await
+}
+
+async fn generate_seed(
+    docker: &DockerClient,
+    image: &str,
+    name: &str,
+    spec: &Value,
+) -> Result<(String, Option<String>), WalletSeedRefused> {
+    remove_named_helper(docker, name).await;
+    let cmd: Vec<String> = spec
+        .get("generate")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(ToOwned::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    let body = json!({
+        "Image": image,
+        "Cmd": cmd,
+        "Labels": { LABEL_HELPER: "generate" },
+        "HostConfig": {
+            "NetworkMode": "none",
+            "CapDrop": ["ALL"],
+            "SecurityOpt": ["no-new-privileges:true"],
+            "LogConfig": { "Type": "json-file" },
+        }
+    });
+    let id = docker
+        .create_container(name, &body)
+        .await
+        .map_err(|_| WalletSeedRefused {
+            status: StatusCode::CONFLICT,
+            code: "wallet_generate",
+            message: t("err.wallet_seed.node_s_image_could_not", json!({})),
+        })?;
+    let outcome = async {
+        docker.start_container(&id).await?;
+        let wait = docker
+            .wait_container_with_timeout(&id, GENERATE_TIMEOUT)
+            .await?;
+        let output = docker.container_logs_stdout(&id).await?;
+        Ok::<(Value, String), DockerError>((wait, output))
+    }
+    .await;
+    let _ = docker.remove_container(&id, true).await;
+    let (wait, output) = outcome.map_err(|_| WalletSeedRefused {
+        status: StatusCode::CONFLICT,
+        code: "wallet_generate",
+        message: t("err.wallet_seed.node_s_image_could_not", json!({})),
+    })?;
+    if wait.get("StatusCode").and_then(Value::as_i64) != Some(0) {
+        return Err(WalletSeedRefused {
+            status: StatusCode::CONFLICT,
+            code: "wallet_generate",
+            message: t("err.wallet_seed.node_s_image_could_not", json!({})),
+        });
+    }
+    let phrase_re = spec
+        .get("phrase_pattern")
+        .and_then(Value::as_str)
+        .and_then(|p| Regex::new(p).ok());
+    let addr_re = spec
+        .get("address_pattern")
+        .and_then(Value::as_str)
+        .and_then(|p| Regex::new(p).ok());
+    let extracted_phrase = phrase_re
+        .as_ref()
+        .and_then(|re| re.captures(&output))
+        .and_then(|c| c.get(1))
+        .map(|m| normalize_phrase(m.as_str()))
+        .unwrap_or_default();
+    let words = spec
+        .get("words")
+        .and_then(Value::as_u64)
+        .map(|w| w as usize)
+        .unwrap_or(12);
+    if extracted_phrase.is_empty() || check_phrase(&extracted_phrase, words).is_some() {
+        return Err(WalletSeedRefused {
+            status: StatusCode::CONFLICT,
+            code: "wallet_generate",
+            message: t("err.wallet_seed.node_s_image_did_not", json!({})),
+        });
+    }
+    let address = addr_re
+        .as_ref()
+        .and_then(|re| re.captures(&output))
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str().to_owned());
+    Ok((extracted_phrase, address))
+}
+
+/// Put the wallet in its file before the container is created; remove the seed variable from `env`
+/// (`wallet_seed.prepare`).
+#[allow(clippy::too_many_arguments)]
+pub async fn prepare(
+    docker: &DockerClient,
+    svc: Option<&Value>,
+    container_name: &str,
+    image: &str,
+    env: &mut BTreeMap<String, String>,
+    volumes: &[(String, String, String)],
+    wanted: Option<&Value>,
+) -> Result<Option<Value>, WalletSeedRefused> {
+    let Some(var) = seed_var(svc) else {
+        return Ok(None);
+    };
+    let spec = &var["seed_file"];
+    let key = var["key"].as_str().unwrap_or_default();
+    let words = spec
+        .get("words")
+        .and_then(Value::as_u64)
+        .map(|w| w as usize)
+        .unwrap_or(12);
+    // Always remove the seed variable from env so it never reaches container config.
+    let legacy = env
+        .remove(key)
+        .map(|v| normalize_phrase(&v))
+        .unwrap_or_default();
+    let wanted_obj = wanted.and_then(Value::as_object);
+    let mode = wanted_obj
+        .and_then(|w| w.get("mode"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(if !legacy.is_empty() {
+            "migrate"
+        } else {
+            "keep"
+        });
+    if !matches!(mode, "generate" | "import" | "migrate" | "keep") {
+        return Err(WalletSeedRefused {
+            status: StatusCode::BAD_REQUEST,
+            code: "wallet_mode",
+            message: t(
+                "err.wallet_seed.unknown_wallet_choice_nothing_deployed",
+                json!({}),
+            ),
+        });
+    }
+    let mut seed_phrase = if matches!(mode, "import" | "migrate") {
+        let pasted = normalize(wanted_obj.and_then(|w| w.get("phrase")));
+        if !pasted.is_empty() { pasted } else { legacy }
+    } else {
+        String::new()
+    };
+    if matches!(mode, "import" | "migrate") {
+        if seed_phrase.is_empty() {
+            return Err(WalletSeedRefused {
+                status: StatusCode::BAD_REQUEST,
+                code: "wallet_phrase",
+                message: t("err.wallet_seed.paste_seed_phrase_wallet_use", json!({})),
+            });
+        }
+        if let Some(problem) = phrase_problem_i18n(&seed_phrase, words) {
+            return Err(WalletSeedRefused {
+                status: StatusCode::BAD_REQUEST,
+                code: "wallet_phrase",
+                message: t(
+                    "err.wallet_seed.nothing_deployed",
+                    json!({"problem": problem}),
+                ),
+            });
+        }
+    }
+
+    let path_str = spec.get("path").and_then(Value::as_str).unwrap_or_default();
+    let file_path = FsPath::new(path_str);
+    let folder = file_path
+        .parent()
+        .and_then(FsPath::to_str)
+        .unwrap_or_default();
+    let file_name = file_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+    let Some(source) = mount_source_for_folder(volumes, folder) else {
+        return Err(WalletSeedRefused {
+            status: StatusCode::BAD_REQUEST,
+            code: "wallet_volume",
+            message: t(
+                "err.wallet_seed.deploy_mounts_nothing_where_node",
+                json!({"folder": folder}),
+            ),
+        });
+    };
+
+    let helper_name = format!("{container_name}.wallet");
+    let helper_id = create_file_helper(docker, image, &helper_name, &source)
+        .await
+        .map_err(|_| WalletSeedRefused {
+            status: StatusCode::CONFLICT,
+            code: "wallet_write",
+            message: t("err.wallet_seed.docker_did_not_write_wallet", json!({})),
+        })?;
+
+    let yaml_key = spec.get("key").and_then(Value::as_str).unwrap_or_default();
+    let result = async {
+        let inside = format!("{WRITE_DIR}/{MOUNT_NAME}/{file_name}");
+        let archive = match docker
+            .get_archive(&helper_id, &inside, MAX_RESPONSE_BYTES)
+            .await
+        {
+            Ok(bytes) => Some(bytes),
+            Err(DockerError::NotFound(_)) => None,
+            Err(_) => {
+                return Err(WalletSeedRefused {
+                    status: StatusCode::INTERNAL_SERVER_ERROR,
+                    code: "wallet_write",
+                    message: t("err.wallet_seed.docker_did_not_write_wallet", json!({})),
+                });
+            }
+        };
+        let (mut data, current) = match parse_yaml_and_phrase(archive.as_deref(), yaml_key) {
+            Ok(Ok(pair)) => pair,
+            Ok(Err(e)) => {
+                return Err(WalletSeedRefused {
+                    status: e.status,
+                    code: e.code,
+                    message: e.message.to_owned(),
+                });
+            }
+            Err(()) => {
+                return Err(WalletSeedRefused {
+                    status: StatusCode::INTERNAL_SERVER_ERROR,
+                    code: "wallet_write",
+                    message: t("err.wallet_seed.docker_did_not_write_wallet", json!({})),
+                });
+            }
+        };
+        if !current.is_empty() {
+            if mode == "import" && seed_phrase != current {
+                return Err(WalletSeedRefused {
+                    status: StatusCode::CONFLICT,
+                    code: "wallet_exists",
+                    message: t("err.wallet_seed.node_already_has_another_wallet", json!({})),
+                });
+            }
+            return Ok(Some(json!({
+                "created": false,
+                "address": null,
+                "phrase": null,
+            })));
+        }
+        let mut address: Option<String> = None;
+        if mode == "keep" {
+            return Err(WalletSeedRefused {
+                status: StatusCode::CONFLICT,
+                code: "wallet_missing",
+                message: t("err.wallet_seed.node_has_no_wallet_file_2", json!({})),
+            });
+        }
+        if mode == "generate" {
+            let (gen_phrase, gen_addr) =
+                generate_seed(docker, image, &format!("{container_name}.wallet-new"), spec).await?;
+            seed_phrase = gen_phrase;
+            address = gen_addr;
+        }
+        data.insert(
+            serde_norway::Value::String(yaml_key.to_owned()),
+            serde_norway::Value::String(seed_phrase.clone()),
+        );
+        let content = serde_norway::to_string(&data)
+            .map_err(|_| WalletSeedRefused {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                code: "wallet_write",
+                message: t("err.wallet_seed.docker_did_not_write_wallet", json!({})),
+            })?
+            .into_bytes();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let tar_bytes = tar::write_files(&[tar::FileEntry {
+            name: &format!("{MOUNT_NAME}/{file_name}"),
+            data: &content,
+            mode: 0o600,
+            uid: 0,
+            gid: 0,
+            mtime: now,
+        }]);
+        docker
+            .put_archive(&helper_id, WRITE_DIR, Bytes::from(tar_bytes))
+            .await
+            .map_err(|_| WalletSeedRefused {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                code: "wallet_write",
+                message: t("err.wallet_seed.docker_did_not_write_wallet", json!({})),
+            })?;
+        Ok(Some(json!({
+            "created": true,
+            "address": address,
+            "phrase": if mode == "generate" { Some(seed_phrase) } else { None },
+        })))
+    }
+    .await;
+
+    let _ = docker.remove_container(&helper_id, true).await;
+    result
 }
 
 pub async fn api_wallet_seed(
@@ -88,7 +488,8 @@ pub async fn api_wallet_seed(
     let token = headers
         .get(step_up::APPROVAL_HEADER)
         .and_then(|v| v.to_str().ok());
-    let wk = state.auth.worker_key.as_ref().map(|s| s.expose());
+    let wk = state.own_worker_key();
+    let wk = wk.as_ref().map(|s| s.expose());
     let target = step_up::reveal_target(&slug, &state.client_id);
     if let Err(err) = step_up::check(
         &state.step_up_nonces,
