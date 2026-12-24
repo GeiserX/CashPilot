@@ -240,8 +240,12 @@ impl App {
 
     fn with(dir: &Path, set: impl FnOnce(&mut NativeProvider)) -> Self {
         let downloads = Arc::new(Downloads(dir.to_owned()));
-        let mut native =
-            NativeProvider::new(dir, Arc::new(HostFirewall(NoWindowsFirewall)), downloads);
+        let mut native = NativeProvider::new(
+            dir,
+            Arc::new(cashpilot_desktop_app::FakeDirectStart::default()),
+            Arc::new(HostFirewall(NoWindowsFirewall)),
+            downloads,
+        );
         native.backoff_min = Duration::from_millis(20);
         native.backoff_max = Duration::from_millis(40);
         set(&mut native);
@@ -938,14 +942,24 @@ async fn a_start_that_cannot_be_recorded_leaves_no_process() {
     app.deploy_first().await;
     app.change(&app.lock().await, "stop").await.unwrap();
     let before = app.entry();
+    // A shell that is killed can leave a copy of itself for a moment. One that lives on is
+    // there for a minute.
+    let limit = Duration::from_secs(15);
+    let gone = || {
+        let running = Command::new("pgrep").arg("-f").arg(app.folder()).output();
+        running.unwrap().stdout.is_empty()
+    };
     let list = lock_list(dir.path());
-    let refused = app.change(&app.lock().await, "start").await.unwrap_err();
+    let held = app.lock().await;
+    let refused = tokio::time::timeout(limit, app.change(&held, "start")).await;
+    let refused = refused.expect("the process lives on").unwrap_err();
+    drop(held);
     assert!(
         refused.to_string().contains("native/state.json"),
         "{refused}"
     );
-    let running = Command::new("pgrep").arg("-f").arg(app.folder()).output();
-    assert!(running.unwrap().stdout.is_empty(), "the process lives on");
+    let ended = tokio::time::timeout(limit, until(gone)).await;
+    assert!(ended.is_ok(), "the process lives on");
     drop(list);
     assert!(app.entry() == before);
 
@@ -955,11 +969,8 @@ async fn a_start_that_cannot_be_recorded_leaves_no_process() {
     let given_up =
         tokio::time::timeout(Duration::from_millis(300), app.native.start(&held, "demo"));
     assert!(given_up.await.is_err());
-    let gone = || {
-        let running = Command::new("pgrep").arg("-f").arg(app.folder()).output();
-        running.unwrap().stdout.is_empty()
-    };
-    until(gone).await;
+    let ended = tokio::time::timeout(limit, until(gone)).await;
+    assert!(ended.is_ok(), "the process lives on");
     drop(list);
 }
 

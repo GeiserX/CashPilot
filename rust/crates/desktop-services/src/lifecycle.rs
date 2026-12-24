@@ -2,14 +2,11 @@
 //! (S04, S05, S11–S20, S24, S25). Deploy callers keep copy-volume cleanup
 //! diagnostics attached to later lifecycle errors.
 
-use cashpilot_desktop_app::{DesktopApp, FenceStatus};
+use cashpilot_desktop_app::{DesktopApp, DirectStart, FenceStatus, RouteError};
 use chrono::Utc;
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-
-/// Environment variable that restricts this machine to proxied services only.
-pub const PROXIED_ONLY_ENV: &str = "CASHPILOT_PROXIED_ONLY";
 
 /// Result returned by `EnableIsolation` (S25).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,7 +24,8 @@ pub struct IsolationResult {
 pub struct DeployOptions {
     pub image: Option<String>,
     pub instances: Option<u32>,
-    pub leave_route: bool,
+    /// The proxy whose route the user confirmed to leave.
+    pub leave_route: Option<i64>,
     /// Deploy the tag the pinned image names (an image update, Go `FollowTag`).
     pub follow_tag: bool,
     pub expected_container: Option<String>,
@@ -64,98 +62,38 @@ impl std::fmt::Debug for DeployOptions {
     }
 }
 
-/// Error returned when a direct deploy/start is refused by the route gate.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RouteError {
-    pub code: String,
-    pub message: String,
-}
-
-impl std::fmt::Display for RouteError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.message)
-    }
-}
-
-impl std::error::Error for RouteError {}
-
-/// Report whether `CASHPILOT_PROXIED_ONLY` is enabled in the environment or config.
-pub fn is_proxied_only(config_flag: Option<bool>) -> bool {
-    if let Ok(raw) = std::env::var(PROXIED_ONLY_ENV) {
-        let lower = raw.trim().to_ascii_lowercase();
-        if matches!(lower.as_str(), "1" | "true" | "yes" | "on") {
-            return true;
-        }
-        if matches!(lower.as_str(), "0" | "false" | "no" | "off") {
-            return false;
-        }
-    }
-    config_flag.unwrap_or(false)
-}
-
-/// Check whether `slug` may run directly from this machine's own IP.
-/// Returns `Ok(Some(proxy_id))` when `leave_route` is true and a route exists to leave.
+/// The early answer, before a deploy or start touches anything. The start itself asks again.
+/// `leave_route` is the proxy whose route the user confirmed to leave. Another route is
+/// refused, so that the user is asked again. Returns the proxy whose route is left, when one is
+/// recorded.
 pub fn check_direct_allowed(
     app: &DesktopApp,
     slug: &str,
-    service_name: &str,
-    leave_route: bool,
-    config_proxied_only: Option<bool>,
+    leave_route: Option<i64>,
 ) -> Result<Option<i64>, RouteError> {
-    if is_proxied_only(config_proxied_only) {
-        return Err(RouteError {
-            code: "proxied_only".to_owned(),
-            message: format!(
-                "This computer runs services only through a proxy ({PROXIED_ONLY_ENV} is set), so {service_name} was not started from its own IP."
-            ),
-        });
+    app.direct_start_allowed(slug, leave_route)?;
+    match leave_route {
+        Some(_) => app.route_of(slug),
+        None => Ok(None),
     }
-    let route_id: Option<i64> = app
-        .with_store(|store| {
-            store
-                .connection()
-                .query_row("SELECT proxy_id FROM routes WHERE slug = ?1", [slug], |row| {
-                    row.get(0)
-                })
-                .optional()
-                .map_err(|e| e.to_string())
-        })
-        .map_err(|e| RouteError {
-            code: "route_unknown".to_owned(),
-            message: format!(
-                "Could not read whether {service_name} runs through a proxy ({e}), so it was not started from this computer's own IP."
-            ),
-        })?
-        .map_err(|e| RouteError {
-            code: "route_unknown".to_owned(),
-            message: format!(
-                "Could not read whether {service_name} runs through a proxy ({e}), so it was not started from this computer's own IP."
-            ),
-        })?;
-
-    if let Some(proxy_id) = route_id {
-        if !leave_route {
-            return Err(RouteError {
-                code: "route_locked".to_owned(),
-                message: format!(
-                    "{service_name} runs through a proxy on this computer. Confirm leaving its route to run it from this computer's own IP."
-                ),
-            });
-        }
-        return Ok(Some(proxy_id));
-    }
-    Ok(None)
 }
 
-/// Remove the saved proxy route for `slug` after leaving it.
-pub fn clear_route(app: &DesktopApp, slug: &str) -> Result<(), String> {
-    app.with_store_mut(|store| {
+/// Remove the saved route of `slug` through `proxy` after leaving it, and no other. `false`
+/// when there was none any more; an error while the service has a route.
+pub fn clear_route(app: &DesktopApp, slug: &str, proxy: i64) -> Result<bool, String> {
+    let gone = app.with_store_mut(|store| {
         store
             .connection()
-            .execute("DELETE FROM routes WHERE slug = ?1", [slug])
-            .map_err(|e| format!("delete route for {slug}: {e}"))?;
-        Ok(())
-    })?
+            .execute(
+                "DELETE FROM routes WHERE slug = ?1 AND proxy_id = ?2",
+                params![slug, proxy],
+            )
+            .map_err(|e| format!("delete route for {slug}: {e}"))
+    })??;
+    match app.route_of(slug).map_err(|e| e.message)? {
+        Some(other) => Err(format!("it has a route through proxy {other} now")),
+        None => Ok(gone > 0),
+    }
 }
 
 /// Upsert a deployment row in SQLite `deployments`.

@@ -19,7 +19,7 @@
 //! - The wallet result (address, created, migrated) is not returned, so the caller never
 //!   scrubs a stored legacy seed (Go `forgetStoredSeed`); it keeps it, which loses nothing.
 
-use crate::api::{check_status, encode_seg, map_transport_err};
+use crate::api::{check_status, encode_seg, inspect_raw, map_transport_err};
 use crate::session::EngineSession;
 use crate::transport::DEFAULT_REQUEST_TIMEOUT;
 use bytes::Bytes;
@@ -509,7 +509,8 @@ async fn create_file_helper(
 
 /// Put the wallet in its file before the service's container is created (Go
 /// `prepareWallet`, `seedfile.go:220-360`). `live_seed` is the phrase the container being
-/// replaced carries in its env (`""` when none). Every refusal comes before any write.
+/// replaced carries in its env (`""` when none), and `old` its ID. Every refusal comes before any
+/// write.
 #[allow(clippy::too_many_arguments)]
 pub async fn prepare_wallet(
     session: &EngineSession,
@@ -518,6 +519,7 @@ pub async fn prepare_wallet(
     pasted: &str,
     stored: &str,
     live_seed: &str,
+    old: Option<&str>,
     image: &str,
     name: &str,
     service_name: &str,
@@ -547,6 +549,7 @@ pub async fn prepare_wallet(
         &pasted,
         &stored,
         live_seed,
+        old,
         service_name,
         progress,
     )
@@ -571,6 +574,7 @@ async fn prepare_with_helper(
     pasted: &str,
     stored: &str,
     live_seed: &str,
+    old: Option<&str>,
     service_name: &str,
     progress: &(dyn Fn(&str) + Send + Sync),
 ) -> Result<Option<Vec<u8>>, ContainerError> {
@@ -639,7 +643,19 @@ async fn prepare_with_helper(
     }
     .await;
     if let Err(cause) = written {
-        if restore_seed_file(session, helper, hint, &prior).await {
+        // The file never changes back under a container that runs.
+        let down = match old {
+            Some(old) => {
+                matches!(inspect_raw(session, old).await, Ok(c) if c.state.up() == Some(false))
+            }
+            None => true,
+        };
+        let kept = if down {
+            restore_seed_file(session, helper, hint, &prior).await
+        } else {
+            has_phrase(session, helper, hint).await != Some(false)
+        };
+        if kept {
             return Err(wallet_kept(&cause, &hint.path));
         }
         return Err(wallet_err(cause));
@@ -663,30 +679,43 @@ async fn restore_seed_file(
     {
         return false;
     }
-    matches!(
-        read_container_file(session, helper, &hint.path).await,
-        Ok(raw) if matches!(
-            parse_seed_file(raw.as_deref(), &hint.key),
-            Ok((_, ref phrase)) if phrase_problem(phrase, hint.words).is_empty()
-        )
-    )
+    has_phrase(session, helper, hint).await == Some(true)
 }
 
-fn wallet_kept(cause: &str, file: &str) -> ContainerError {
-    wallet_err(format!(
-        "{cause}. The new wallet stays in {file} in the node's data volume, and its seed phrase was not shown: deploy it again keeping this node's wallet, then reveal its seed phrase from the service's card"
+/// Whether the wallet file has a valid phrase now. `None`: it could not be read.
+async fn has_phrase(session: &EngineSession, helper: &str, hint: &SeedFileHint) -> Option<bool> {
+    let raw = read_container_file(session, helper, &hint.path)
+        .await
+        .ok()?;
+    Some(matches!(
+        parse_seed_file(raw.as_deref(), &hint.key),
+        Ok((_, ref phrase)) if phrase_problem(phrase, hint.words).is_empty()
     ))
 }
 
-/// Take a new or pasted wallet back out of the file after the deploy that wrote it failed
-/// with `cause` (Go `WalletResult.Undo` / `undoWallet`). Returns the error to report.
-pub async fn undo_wallet(
-    session: &EngineSession,
-    outcome: &WalletOutcome,
-    cause: ContainerError,
-) -> ContainerError {
+fn wallet_kept(cause: &str, file: &str) -> ContainerError {
+    wallet_err(format!("{cause}. {}", kept_in(file)))
+}
+
+fn kept_in(file: &str) -> String {
+    format!(
+        "The new wallet stays in {file} in the node's data volume, and its seed phrase was not shown: deploy it again keeping this node's wallet, then reveal its seed phrase from the service's card"
+    )
+}
+
+/// What the user has to know when a deploy failed and the wallet that it wrote is still in its
+/// file. `None` when it wrote none that is new.
+pub fn wallet_stays(outcome: &WalletOutcome) -> Option<String> {
+    outcome.undo_prior.as_ref()?;
+    Some(kept_in(&outcome.hint.path))
+}
+
+/// Take a new or pasted wallet back out of the file after the deploy that wrote it failed (Go
+/// `WalletResult.Undo` / `undoWallet`). No container that uses the file may run. Whether the
+/// file is as it was.
+pub async fn undo_wallet(session: &EngineSession, outcome: &WalletOutcome) -> bool {
     let Some(prior) = &outcome.undo_prior else {
-        return cause;
+        return true;
     };
     let helper_name = format!("{}-wallet", outcome.name);
     let Ok(helper) = create_file_helper(
@@ -698,15 +727,11 @@ pub async fn undo_wallet(
     )
     .await
     else {
-        return wallet_kept(&cause.to_string(), &outcome.hint.path);
+        return false;
     };
     let kept = restore_seed_file(session, &helper, &outcome.hint, prior).await;
     remove_helper(session, &helper).await;
-    if kept {
-        wallet_kept(&cause.to_string(), &outcome.hint.path)
-    } else {
-        cause
-    }
+    !kept
 }
 
 #[cfg(test)]

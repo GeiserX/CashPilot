@@ -72,6 +72,41 @@ pub enum EndpointTarget {
     },
 }
 
+impl EndpointTarget {
+    /// What tells one Docker from another: the same for each way to write its address.
+    pub fn key(&self) -> String {
+        match self {
+            Self::Unix { path } => {
+                let path: PathBuf = path.components().collect();
+                format!("unix://{}", path.display())
+            }
+            Self::Npipe { pipe_name } => {
+                format!(
+                    "npipe://{}",
+                    pipe_name.replace('\\', "/").to_ascii_lowercase()
+                )
+            }
+            Self::Tcp {
+                host,
+                port,
+                base_path,
+                tls,
+            } => {
+                let scheme = if tls.is_some() { "https" } else { "http" };
+                format!("{scheme}://{}|{port}{base_path}", host.to_ascii_lowercase())
+            }
+            Self::Ssh {
+                user, host, port, ..
+            } => {
+                let user = user.as_deref().unwrap_or("");
+                // Without one, the user's ssh settings choose the port, and it need not be 22.
+                let port = port.map_or(String::new(), |port| port.to_string());
+                format!("ssh://{user}@{}|{port}", host.to_ascii_lowercase())
+            }
+        }
+    }
+}
+
 impl fmt::Debug for EndpointTarget {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -834,6 +869,46 @@ fn is_unix_socket(_path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One Docker has one key however its address is written, and two never have the same.
+    #[test]
+    fn a_key_for_each_docker() {
+        let key = |raw: &str| parse_host_uri(raw, None).unwrap().key();
+        let same = [
+            ["tcp://Host:2375", "tcp://host:2375/"],
+            ["tcp://host", "http://host:2375"],
+            [
+                "unix:///var/run/docker.sock",
+                "unix:///var//run/docker.sock",
+            ],
+            ["ssh://me@host:22", "ssh://me@HOST:22/"],
+        ];
+        for [one, other] in same {
+            assert_eq!(key(one), key(other), "{one} {other}");
+        }
+        let others = [
+            "tcp://host:2375",
+            "tcp://host:2376",
+            "tcp://host2:2375",
+            "tcp://host:2375/base",
+            "unix:///var/run/docker.sock",
+            "unix:///run/docker.sock",
+            "ssh://me@host",
+            "ssh://me@host:22",
+            "ssh://host",
+            "ssh://me@host:2222",
+        ];
+        let mut keys: Vec<String> = others.map(key).to_vec();
+        let mut tls = parse_host_uri("tcp://host:2375", None).unwrap();
+        if let EndpointTarget::Tcp { tls, .. } = &mut tls {
+            *tls = Some(TlsPaths::default());
+        }
+        keys.push(tls.key());
+        let all = keys.len();
+        keys.sort();
+        keys.dedup();
+        assert_eq!(keys.len(), all, "{keys:?}");
+    }
 
     #[test]
     fn resolves_docker_host_tcp_with_env_tls() {

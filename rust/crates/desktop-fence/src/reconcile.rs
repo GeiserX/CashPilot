@@ -2,6 +2,7 @@
 use crate::{
     docker::{
         DEADLINE_EXCEEDED, Docker, FENCE_NETWORK, LABEL_SERVICE, Summary, is_desktop_container,
+        settled,
     },
     gated::{FENCE_GUARD, GatedStarts, HELD_CHANGE_BOUND, container_label, earner},
     lanfence::*,
@@ -82,6 +83,9 @@ pub trait FenceIo: Send + Sync {
         network: &'a str,
         id: &'a str,
     ) -> BoxFuture<'a, Result<(), String>>;
+    /// Attach the container `id` to the network with the ID `network`, and send that ID in the
+    /// endpoint too (`EndpointConfig.NetworkID`): Docker keeps it for a stopped container,
+    /// which then starts on that network or not at all.
     fn connect<'a>(&'a self, network: &'a str, id: &'a str) -> BoxFuture<'a, Result<(), String>>;
     fn stop<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<(), String>>;
     /// Pull the pinned image if needed, run the one-shot helper and remove
@@ -95,8 +99,10 @@ pub trait FenceIo: Send + Sync {
 }
 
 pub trait GuardJobs: Send + Sync {
-    /// Stop every direct copy that is up, a paused one too, when nothing may run from this
-    /// computer's own IP. The loop calls it before its first check, and then again and again.
+    /// Keep the direct containers in line with what may run from this computer's own IP: the
+    /// restart policy of each, also of one that is down, and a stop for what is up. The loop
+    /// calls it before its first check, and then again and again, so a pass that was cut off
+    /// or could not finish is finished by a later one.
     fn hold_direct(&self, cancel: CancellationToken) -> BoxFuture<'_, ()>;
     fn start_failed_starts(&self, cancel: CancellationToken) -> BoxFuture<'_, ()>;
 }
@@ -171,6 +177,15 @@ impl<D: Docker> Reconciler<D> {
         s.state = state.into();
         s.backend = backend;
         s.error = error;
+        s.network_id.clear();
+    }
+    /// The filter holds the network `id`.
+    fn record_applied(&self, id: &str, backend: String, error: String) {
+        let mut s = self.gated.status.lock().unwrap();
+        s.state = "applied".into();
+        s.backend = backend;
+        s.error = error;
+        s.network_id = id.into();
     }
     fn append(&self, err: Result<(), String>) {
         if let Err(e) = err {
@@ -228,6 +243,12 @@ impl<D: Docker> Reconciler<D> {
         cached.ip.clone()
     }
 
+    /// The filter may not hold the network any more from here on. A round that ends well says
+    /// so again with [`Self::record_applied`].
+    fn forget_filtered(&self) {
+        self.gated.status.lock().unwrap().network_id.clear();
+    }
+
     async fn table(&self, net: &Network, filtered: bool) -> Result<FenceResult, String> {
         let subnet = net.subnet()?;
         let mut exits = FenceExits {
@@ -241,6 +262,7 @@ impl<D: Docker> Reconciler<D> {
             exits.tunnels = self.io.tunnel_entries().await;
         }
         let spec = fence_helper_spec("apply", subnet, &exits, filtered);
+        self.forget_filtered();
         let raw = timeout(FENCE_HELPER_TIMEOUT, self.io.helper(spec))
             .await
             .map_err(|_| "context deadline exceeded")??;
@@ -251,25 +273,31 @@ impl<D: Docker> Reconciler<D> {
         is_gated(&c.labels, |s| (self.gated.gated_slug)(s))
     }
 
+    /// Whether a stopped earner has to be attached again before it can start on the network
+    /// `net`: it points to another one, or it is fence-gated and Docker shows no ID for it.
+    fn needs_reattach(&self, c: &Summary, net: &str) -> bool {
+        let e = earner(c);
+        let no_id = || e.networks.get(FENCE_NETWORK).is_some_and(String::is_empty);
+        !e.running && (stale_endpoint(&e, net) || self.gated(c) && !is_live(&c.state) && no_id())
+    }
+
     /// Move stopped earners off a fence network that is gone. One that Docker could not start
     /// for that reason is started again, but never a fence-gated one: only
     /// [`GatedStarts::start_gated`] starts those, after its own checks. A tunnel is not an
     /// earner on the direct route, any other one is.
     async fn reattach(&self, net: &str) {
-        for e in self.earners().await.unwrap_or_default() {
-            if e.running || !stale_endpoint(&e, net) {
+        for c in self.list().await.unwrap_or_default() {
+            if !self.needs_reattach(&c, net) {
                 continue;
             }
-            let Ok((_held, _guard)) = self.gated.slugs.try_lock(&e.slug) else {
+            let e = earner(&c);
+            let Ok((held, _guard)) = self.gated.slugs.try_lock(&e.slug) else {
                 continue;
             };
             let _ = timeout(HELD_CHANGE_BOUND, async {
                 let summary = self.list().await.ok()?.into_iter().find(|c| c.id == e.id)?;
                 let fresh = earner(&summary);
-                if fresh.slug != e.slug {
-                    return None;
-                }
-                if fresh.running || !stale_endpoint(&fresh, net) {
+                if fresh.slug != e.slug || !self.needs_reattach(&summary, net) {
                     return None;
                 }
                 let err = self
@@ -279,15 +307,25 @@ impl<D: Docker> Reconciler<D> {
                     .await
                     .map(|x| x.state_error)
                     .unwrap_or_default();
+                // Docker finds the entry of a stopped container by the name of the network, so
+                // the new one takes away that of one that is gone, or that has no ID. Another
+                // network of this name that still exists is left by its own ID.
+                if let Some(old) = fresh.networks.get(FENCE_NETWORK)
+                    && !old.is_empty()
+                    && old != net
+                {
+                    let _ = self.io.disconnect_force(old, &e.id).await;
+                }
                 let _ = self.io.disconnect_force(net, &e.id).await;
                 self.io.connect(net, &e.id).await.ok()?;
                 let docker = &self.gated.docker;
                 if !self.gated(&summary)
                     && err.contains("network")
                     && err.contains("not found")
-                    && (fresh.tunnel || docker.direct_start_allowed(&fresh.slug).is_ok())
+                    && let Ok(settled) = settled(docker, &self.gated.settling, &held, &e.id).await
+                    && (fresh.tunnel || docker.direct_start_allowed(&fresh.slug, None).is_ok())
                 {
-                    let _ = docker.start(&e.id).await;
+                    let _ = docker.start(settled).await;
                 }
                 Some(())
             })
@@ -299,6 +337,9 @@ impl<D: Docker> Reconciler<D> {
     async fn apply(&self) -> Result<String, String> {
         let result = async {
             let net = self.ensure().await?;
+            if self.gated.status().network_id != net.id {
+                self.forget_filtered();
+            }
             let result = self.table(&net, true).await?;
             if result.ok {
                 self.reattach(&net.id).await
@@ -308,7 +349,7 @@ impl<D: Docker> Reconciler<D> {
         .await;
         let (backend, error) = match result {
             Ok((id, r)) if r.ok => {
-                self.record("applied", r.backend, r.error);
+                self.record_applied(&id, r.backend, r.error);
                 return Ok(id);
             }
             Ok((_, r)) => {
@@ -524,6 +565,7 @@ impl<D: Docker> Reconciler<D> {
                     Err(e) => {
                         let mut s = self.gated.status.lock().unwrap();
                         s.state = "failed".into();
+                        s.network_id.clear();
                         s.error = kept(e);
                     }
                     Ok(()) => {
@@ -559,6 +601,7 @@ impl<D: Docker> Reconciler<D> {
         if let Err(e) = self.pass().await {
             let mut s = self.gated.status.lock().unwrap();
             s.state = "failed".into();
+            s.network_id.clear();
             s.error = e;
         }
     }
@@ -585,6 +628,7 @@ impl From<FenceStatus> for AppStatus {
             inside: s.inside.unwrap_or_default(),
             outside_stopped: s.outside_stopped.unwrap_or_default(),
             waiting: s.waiting.unwrap_or_default(),
+            network_id: s.network_id,
         }
     }
 }
@@ -599,6 +643,15 @@ fn cancellable<'a, T: Send + 'a>(
 }
 
 impl<D: Docker> LanFence for Reconciler<D> {
+    fn mark_stopped(&self, name: &str, stopped: bool) -> Result<bool, FirewallError> {
+        if !stopped {
+            self.gated.started_by_user(name);
+        }
+        self.gated
+            .stopped
+            .mark(name, stopped)
+            .map_err(FirewallError::Failed)
+    }
     fn status(&self, _: CancellationToken) -> BoxFuture<'_, AppStatus> {
         Box::pin(async { self.snapshot().into() })
     }
@@ -656,6 +709,10 @@ impl<D: Docker> LanFence for Reconciler<D> {
             .found
             .is_some_and(|t| t.elapsed() <= Duration::from_secs(7200))
             .then(|| cached.ip.clone())
+    }
+    fn filtered_network(&self) -> Option<String> {
+        let s = self.gated.status.lock().unwrap();
+        (s.state == "applied" && !s.network_id.is_empty()).then(|| s.network_id.clone())
     }
 }
 #[cfg(test)]
