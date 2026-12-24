@@ -1,4 +1,4 @@
-//! B19j window wiring: the background helper bindings (L20–L22) and the daily release
+//! B19j window wiring: the background helper bindings (L21–L22) and the daily release
 //! check with its note (L24–L25). The rules live in `cashpilot-desktop-shell`; this module only hands
 //! them the window's data folder, version and events.
 
@@ -42,23 +42,9 @@ async fn blocking<T: Send + 'static>(
         .map_err(|e| format!("background helper task failed: {e}"))?
 }
 
-/// L20 `InstallBackgroundHelper`.
-#[tauri::command]
-pub async fn install_background_helper(
-    app: State<'_, DesktopAppState>,
-    shell: State<'_, ShellState>,
-) -> Result<(), String> {
-    app.0.ready()?;
-    let (dir, custom) = shell.dirs()?.clone();
-    blocking(move || {
-        let exe = std::env::current_exe()
-            .map_err(|e| format!("resolve executable path: {e}"))?
-            .display()
-            .to_string();
-        helper::install_background_helper(&OsHelperManager::new(&dir), &exe, custom.as_deref())
-    })
-    .await
-}
+// L20 `InstallBackgroundHelper` is no command yet: this version's helper does no work
+// (`NOT-READY.md`, `backgroundHelper`). Only the takeover of an earlier version sets one up,
+// in the place of the helper that was there.
 
 /// L21 `RemoveBackgroundHelper`.
 #[tauri::command]
@@ -79,7 +65,15 @@ pub async fn background_helper_status(
 ) -> Result<helper::BackgroundHelperStatus, String> {
     app.0.ready()?;
     let (dir, _) = shell.dirs()?.clone();
-    blocking(move || helper::background_helper_status(&OsHelperManager::new(&dir))).await
+    blocking(move || {
+        helper::background_helper_status(
+            &OsHelperManager::new(&dir),
+            &dir,
+            crate::app_version(),
+            &helper::live_process_start,
+        )
+    })
+    .await
 }
 
 /// L25 `DismissReleaseNotice`.

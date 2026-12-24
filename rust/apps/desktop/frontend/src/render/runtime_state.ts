@@ -28,7 +28,8 @@ import { ht, t } from "./i18n.js";
 export type RuntimeInput = Pick<RuntimeStatus, "available" | "nativeAvailable" | "message"> &
   Partial<Pick<RuntimeStatus, "reason" | "nativeServices" | "setupTask">>;
 
-export type RuntimeKind = "ready" | "not-installed" | "not-running" | "not-ready" | "unknown";
+// "not-available": this version cannot look at Docker at all (Rust's STAND_IN_REASON).
+export type RuntimeKind = "ready" | "not-installed" | "not-running" | "not-ready" | "unknown" | "not-available";
 
 export interface RuntimeState {
   kind: RuntimeKind;
@@ -40,6 +41,8 @@ export interface RuntimeState {
 export function runtimeState(runtime: Pick<RuntimeInput, "available" | "reason">): RuntimeState {
   if (runtime.available) return { kind: "ready", label: t("runtime_state.label.ready") };
   switch (runtime.reason || "") {
+    case "not_implemented":
+      return { kind: "not-available", label: t("notReady.short") };
     case "not-installed":
       return { kind: "not-installed", label: t("runtime_state.label.notInstalled") };
     case "not-running":
@@ -63,6 +66,8 @@ export function runtimeState(runtime: Pick<RuntimeInput, "available" | "reason">
 export function dockerBlocked(runtime: Pick<RuntimeInput, "available" | "reason">): string {
   if (runtime.available) return "";
   switch (runtimeState(runtime).kind) {
+    case "not-available":
+      return t("notReady.docker");
     case "unknown":
       return t("runtime_state.blocked.unknown");
     case "not-installed":
@@ -81,6 +86,8 @@ export function dockerBlocked(runtime: Pick<RuntimeInput, "available" | "reason"
 export function dockerBlockedNote(runtime: Pick<RuntimeInput, "available" | "reason">): string {
   const why = dockerBlocked(runtime);
   if (!why) return "";
+  // Nothing to set up from here: the way there would lead to nothing.
+  if (runtimeState(runtime).kind === "not-available") return `<p class="docker-blocked compact-copy" data-docker-blocked data-not-ready role="note">${escapeHtml(why)}</p>`;
   const label = runtimeState(runtime).kind === "unknown" ? ht("runtime_state.checkDocker") : ht("runtime_state.setUpDocker");
   return `<p class="docker-blocked compact-copy" data-docker-blocked role="note">${escapeHtml(why)} <button class="btn btn-ghost btn-sm" data-view="runtime">${label}</button></p>`;
 }
@@ -131,6 +138,9 @@ export function runtimeAttention(runtime: RuntimeInput, containers: boolean): Ru
     } : null;
   }
   const state = runtimeState(runtime);
+  if (state.kind === "not-available") {
+    return { level: "warn", tag: state.label, what: t("runtime_state.attention.what.docker"), why: ht("notReady.docker"), actions: "" };
+  }
   if (runtime.reason !== undefined && state.kind === "unknown") {
     return {
       level: "warn",
@@ -180,6 +190,8 @@ export function renderRuntimeSettings(runtime: RuntimeInput): string {
   const setupNeeded = !ready || !!runtime.setupTask;
   const tone = setupNeeded ? "warn" : "ok";
   const native = ready ? "" : withoutDocker(runtime);
+  const unavailable = state.kind === "not-available";
+  const message = unavailable ? t("notReady.docker") : runtime.message;
   return `
     <section class="card" aria-labelledby="runtime-settings-title" data-runtime-settings="${state.kind}">
       <div class="card-header">
@@ -187,11 +199,11 @@ export function renderRuntimeSettings(runtime: RuntimeInput): string {
           <span class="card-title" id="runtime-settings-title">${ht("runtime_state.settings.title")}</span>
           <p class="muted compact-copy">${ht("runtime_state.settings.help")}</p>
         </div>
-        ${setupDockerButton(!setupNeeded)}
+        ${unavailable ? "" : setupDockerButton(!setupNeeded)}
       </div>
       <div class="runtime-card ${tone}">
         <strong>${ht("runtime_state.settings.state", { state: state.label })}</strong>
-        ${runtime.message ? `<span>${escapeHtml(runtime.message)}</span>` : ""}
+        ${message ? `<span>${escapeHtml(message)}</span>` : ""}
         ${ready && runtime.setupTask ? `<small>${escapeHtml(runtime.setupTask)}</small>` : ""}
         ${native ? `<small>${native}</small>` : ""}
       </div>

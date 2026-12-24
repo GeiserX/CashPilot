@@ -127,23 +127,73 @@ fn install_and_remove_wait_for_nobody_else_holding_the_registration() {
 
 #[test]
 fn remove_unregisters_and_status_has_go_json() {
+    let dir = tempfile::tempdir().unwrap();
+    let status = |m: &FakeManager| background_helper_status(m, dir.path(), "4.0.0", &|_| None);
     let m = FakeManager::installed(true);
-    let st = background_helper_status(&m).unwrap();
-    // Go bgservice.Status JSON: {"installed","running","label"}.
+    let st = status(&m).unwrap();
+    // Go bgservice.Status JSON: {"installed","running","label"}, and the version.
     assert_eq!(
         serde_json::to_value(&st).unwrap(),
-        serde_json::json!({"installed":true,"running":true,"label":"cloud.cashpilot.desktop.helper"})
+        serde_json::json!({
+            "installed": true,
+            "running": true,
+            "label": "cloud.cashpilot.desktop.helper",
+            "version": "",
+            "sameVersion": false,
+        })
     );
     remove_background_helper(&m).unwrap();
     assert_eq!(m.calls(), ["uninstall"]);
     assert_eq!(
-        background_helper_status(&m).unwrap(),
+        status(&m).unwrap(),
         BackgroundHelperStatus {
-            installed: false,
-            running: false,
-            label: "cloud.cashpilot.desktop.helper".into()
+            label: "cloud.cashpilot.desktop.helper".into(),
+            ..Default::default()
         }
     );
+}
+
+/// An installed helper of another version is told apart from a matching one, and a
+/// version that nobody can prove never counts as a match.
+#[test]
+fn the_status_tells_which_version_the_installed_helper_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let live = |pid: i64| (pid == 42).then_some(7);
+    let read = |m: &FakeManager| {
+        let st = background_helper_status(m, dir.path(), "4.0.0", &live).unwrap();
+        (st.version, st.same_version)
+    };
+    let running = FakeManager::installed(true);
+    let stopped = FakeManager::installed(false);
+    let of = |version: &str, same: bool| (version.to_owned(), same);
+
+    assert_eq!(read(&running), of("", false), "no record");
+    // A 2.x helper wrote `helper-version`.
+    let old = r#"{"version":"2.3.0","exe":"/opt/cp","pid":42,"started":7}"#;
+    std::fs::write(dir.path().join("helper-version"), old).unwrap();
+    assert_eq!(read(&running), of("2.3.0", false));
+    // The takeover sets up this version and leaves that record. Until the new helper has
+    // started, nothing says which version ran last.
+    assert_eq!(read(&stopped), of("", false));
+    // A 4.0 record left behind by a process that is gone hides no running helper.
+    record(dir.path(), "4.0.0", EXE, 41, 7);
+    assert_eq!(read(&running), of("2.3.0", false));
+    record(dir.path(), "4.0.0", EXE, 42, 7);
+    assert_eq!(read(&running), of("4.0.0", true));
+    assert_eq!(read(&stopped), of("", false));
+    record(dir.path(), "4.0.0", EXE, 42, 8);
+    std::fs::remove_file(dir.path().join("helper-version")).unwrap();
+    assert_eq!(
+        read(&running),
+        of("", false),
+        "another process has that number"
+    );
+    // Nothing is installed: an old record says nothing.
+    assert_eq!(read(&FakeManager::default()), of("", false));
+
+    assert!(running.trace().iter().all(|call| call == "status"));
+    remove_background_helper(&running).unwrap();
+    assert_eq!(running.calls(), ["uninstall"]);
 }
 
 const EXE: &str = "/Applications/cashpilot-desktop.app/Contents/MacOS/CashPilot Desktop";

@@ -31,7 +31,7 @@ use crate::setupsteps::{
 };
 use crate::wsl_engine::{PROBLEM_WSL_ENGINE, WslDockerEngine, wsl_no_engine_preflight};
 use cashpilot_desktop_app::i18n;
-use cashpilot_desktop_app::{Notification, RuntimeStatus, runtime_notification};
+use cashpilot_desktop_app::{Notification, RuntimeStatus, STAND_IN_REASON, runtime_notification};
 use cashpilot_desktop_runtime::config::{load_config, update_config};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -397,6 +397,15 @@ impl WinSetupService {
         managed_runtime_roadmap()
     }
 
+    /// Refuses a change of this PC while Docker's state comes from a stand-in: nothing
+    /// could tell whether the change worked, or whether it was needed.
+    fn refuse_stand_in(&self) -> Result<(), String> {
+        if (self.engine_status)().reason == STAND_IN_REASON {
+            return Err(i18n::t(&self.locale(), "notReady.dockerSteps", &[]));
+        }
+        Ok(())
+    }
+
     /// R25: `HostCheck` — reads the PC afresh (including bounded WSL2 discovery),
     /// derives steps, ends setup if local Docker Desktop is running Linux containers
     /// (Go `host_check.go:35-58`).
@@ -408,7 +417,9 @@ impl WinSetupService {
         let steps_vec = docker_steps(&facts, &status.reason, local, &locale);
         status.setup_task = docker_setup_task(&steps_vec);
         let wsl_preflight = self.append_wsl_preflight_if_needed(&mut status, &facts, &locale);
-        let mut finished = local_linux_engine(&facts, &status.reason, local);
+        // A stand-in for Docker cannot tell that the setup is over.
+        let mut finished =
+            status.reason != STAND_IN_REASON && local_linux_engine(&facts, &status.reason, local);
         if finished && self.end_setup().is_err() {
             finished = false;
         }
@@ -435,6 +446,7 @@ impl WinSetupService {
     /// runs it once at a time, classifies outcome, and writes journal + RunOnce when
     /// a restart or sign-out is needed (Go `docker_setup.go:71-126`).
     pub fn run_setup_step(&self, op: &str, web_download: bool) -> Result<SetupStepResult, String> {
+        self.refuse_stand_in()?;
         let locale = self.locale();
         let Some(step_id) = setup_step_for(op) else {
             return Err(format!("{op:?} is not a change the checklist makes"));
@@ -539,6 +551,7 @@ impl WinSetupService {
     /// R27: `RestartNow` — refuses when no setup step waits, re-arms RunOnce,
     /// restarts without `/f` (Go `docker_setup.go:173-181`).
     pub fn restart_now(&self) -> Result<(), String> {
+        self.refuse_stand_in()?;
         self.arm_for_finish("")?;
         self.runner.restart()
     }
@@ -546,6 +559,7 @@ impl WinSetupService {
     /// R28: `SignOutNow` — refuses unless a sign-out step waits, re-arms RunOnce,
     /// signs out without `/f` (Go `docker_setup.go:185-193`).
     pub fn sign_out_now(&self) -> Result<(), String> {
+        self.refuse_stand_in()?;
         self.arm_for_finish(FINISH_SIGNOUT)?;
         self.runner.sign_out()
     }
@@ -572,6 +586,7 @@ impl WinSetupService {
     /// R29: `StartDockerDesktop` (Go `docker_guide.go:31-36`), using the user's
     /// current locale for error messages (m3).
     pub fn start_docker_desktop(&self) -> Result<(), String> {
+        self.refuse_stand_in()?;
         let locale = self.locale();
         self.runner.launch_docker_desktop(&locale)
     }
@@ -588,6 +603,7 @@ impl WinSetupService {
 
     /// R32: `RestartToFirmware` (Go `docker_guide.go:70-86`).
     pub fn restart_to_firmware(&self, step: &str) -> Result<FirmwareRestart, String> {
+        self.refuse_stand_in()?;
         if !self.runner.firmware_restart_supported() {
             return Err(ERR_WINDOWS_ONLY.to_owned());
         }

@@ -66,8 +66,8 @@ function when(at: string): string {
   return Number.isNaN(d.getTime()) ? escapeHtml(at) : escapeHtml(d.toLocaleString(intlLocale()));
 }
 
-/** The card. view null with an error says it could not be read, never an empty history. */
-export function renderImageUpdatesCard(view: ImageUpdatesView | null, error = ""): string {
+/** The card. view null with an error says it could not be read, never an empty history. missing: this version cannot read it. */
+export function renderImageUpdatesCard(view: ImageUpdatesView | null, error = "", missing = false): string {
   const head = `
     <div class="card-header">
       <div>
@@ -75,6 +75,10 @@ export function renderImageUpdatesCard(view: ImageUpdatesView | null, error = ""
         <p class="muted compact-copy">${ht("imageUpdates.help")}</p>
       </div>
     </div>`;
+  if (!view && missing) {
+    return `<section class="card" aria-labelledby="image-updates-title">${head}
+      <p class="tip" role="status" data-not-ready>${escapeHtml(error)}</p></section>`;
+  }
   if (!view) {
     return `<section class="card" aria-labelledby="image-updates-title">${head}
       <p class="muted" data-image-updates-error>${ht("imageUpdates.loadFailed", { error })}</p></section>`;

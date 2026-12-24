@@ -26,9 +26,11 @@ use crate::state::{
     RemindersView, RouteState,
 };
 use crate::traits::{
-    CatalogProvider, ContainerRuntime, Firewall, FirewallRuleGuard, JoinRequest, Keychain,
-    KeychainBackendAdapter, LanFence, PairingEnroller, SchedulerProvider, ServiceRegistrar,
-    UpstreamProvider,
+    CatalogProvider, ContainerRuntime, EmptyCatalogProvider, Firewall, FirewallRuleGuard,
+    JoinRequest, Keychain, KeychainBackendAdapter, LanFence, NoopSchedulerProvider,
+    NoopUpstreamProvider, OsKeychainEngine, PairingEnroller, SchedulerProvider, ServiceRegistrar,
+    UnavailableContainerRuntime, UnavailableFirewall, UnavailableLanFence,
+    UnavailablePairingEnroller, UnavailableServiceRegistrar, UpstreamProvider,
 };
 use crate::window_fit::{DomReadyPlan, fit_window};
 use base64::Engine;
@@ -107,6 +109,24 @@ pub struct Engines {
     pub catalog: Arc<dyn CatalogProvider>,
     pub scheduler: Arc<dyn SchedulerProvider>,
     pub upstream: Arc<dyn UpstreamProvider>,
+}
+
+impl Engines {
+    /// The engines of the shipped window. A stand-in here needs its entry in
+    /// [`crate::not_ready::NOT_READY`]; a test compares the two.
+    pub fn product() -> Self {
+        Self {
+            runtime: Arc::new(UnavailableContainerRuntime),
+            lan_fence: Arc::new(UnavailableLanFence),
+            keychain: Arc::new(OsKeychainEngine),
+            registrar: Arc::new(UnavailableServiceRegistrar),
+            firewall: Arc::new(UnavailableFirewall),
+            pairing: Arc::new(UnavailablePairingEnroller),
+            catalog: Arc::new(EmptyCatalogProvider),
+            scheduler: Arc::new(NoopSchedulerProvider),
+            upstream: Arc::new(NoopUpstreamProvider),
+        }
+    }
 }
 
 /// Catalog device-link metadata needed by E14 unlinked and gave-up notifications.
@@ -1953,6 +1973,7 @@ impl DesktopApp {
             stalls_server: String::new(),
             worker_targets: Vec::new(),
             release_notice: None,
+            not_ready: crate::not_ready::not_ready(&self.engines),
         })
     }
 

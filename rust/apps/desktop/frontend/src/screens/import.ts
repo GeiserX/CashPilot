@@ -1,6 +1,6 @@
 // Settings > Import: read another tool's configuration, show what it would add,
 // save it, and deploy what it found.
-import { ApplyImport, DeployAdminStep, DeployService, DeployServiceWithAdminApproval, GetCredentials, PreflightService, PreviewImport, orWithout } from "../bridge/app";
+import { ApplyImport, DeployAdminStep, DeployService, DeployServiceWithAdminApproval, GetCredentials, PreflightService, PreviewImport, lacks, orWithout } from "../bridge/app";
 import { ask } from "../app/ask";
 import { askDeployConsent } from "../app/deploy_consent";
 import { loadAppState } from "../app/hooks";
@@ -13,6 +13,7 @@ import { useStateOf } from "../render/domain";
 import { serviceFormFields } from "../render/fields";
 import { ht, t } from "../render/i18n";
 import { IMPORT_MAX_BYTES, IMPORT_MAX_FILES, importChoices, importFilesProblem, renderImportInput, renderImportPreview, renderImportSaved } from "../render/importer";
+import { lacksLine } from "../render/not_ready";
 import { localDockerGap } from "../render/preflight";
 import { dockerBlockedNote } from "../render/runtime_state";
 import { thirdPartyAckGiven } from "../render/third_party";
@@ -66,7 +67,7 @@ export function renderImport(current: AppState) {
         ${topbar("settings", current)}
         <main class="page-content">
           ${pageHead(t("main.import.title"), `<button class="compact-btn" data-view="settings">${ht("main.import.backToSettings")}</button>`)}
-          ${renderImportInput(importSource)}
+          ${lacks(PreviewImport) ? lacksLine(lacks(PreviewImport)) : renderImportInput(importSource)}
           ${importPreview ? renderImportPreview(importPreview) : ""}
           ${importResult && importResult.saved.length ? renderImportSaved(importResult, importPreview, importDeployed, importLinkTexts(current), importDeploys, importWaitsForDocker(current), current.services || []) : ""}
         </main>

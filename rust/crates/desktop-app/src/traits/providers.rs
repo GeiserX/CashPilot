@@ -11,11 +11,19 @@ use tokio_util::sync::CancellationToken;
 /// Supplies the service catalog metadata used by `GetAppState`, `GetSettingsState`,
 /// and `notifications` (populated by B19b/B19d in Wave 1).
 pub trait CatalogProvider: Send + Sync {
+    /// Whether this is a stand-in that does nothing. See `crate::not_ready`.
+    fn stand_in(&self) -> bool {
+        false
+    }
     fn entries(&self) -> Vec<CatalogEntryMeta>;
 }
 
 /// Receives settings-change hooks affecting the earnings/collection scheduler (B19d).
 pub trait SchedulerProvider: Send + Sync {
+    /// Whether this is a stand-in that does nothing. See `crate::not_ready`.
+    fn stand_in(&self) -> bool {
+        false
+    }
     fn on_settings_saved<'a>(
         &'a self,
         outcome: &'a SaveSettingsOutcome,
@@ -26,6 +34,10 @@ pub trait SchedulerProvider: Send + Sync {
 
 /// Supplies live fleet server listener info and reacts to pairing/upstream changes (B19e).
 pub trait UpstreamProvider: Send + Sync {
+    /// Whether this is a stand-in that does nothing. See `crate::not_ready`.
+    fn stand_in(&self) -> bool {
+        false
+    }
     /// Return the actual `"host:port"` the fleet API is listening on, or `None` if stopped.
     fn fleet_listen_addr(&self) -> Option<String>;
 
@@ -42,6 +54,10 @@ pub trait UpstreamProvider: Send + Sync {
 pub struct EmptyCatalogProvider;
 
 impl CatalogProvider for EmptyCatalogProvider {
+    fn stand_in(&self) -> bool {
+        true
+    }
+
     fn entries(&self) -> Vec<CatalogEntryMeta> {
         Vec::new()
     }
@@ -52,6 +68,10 @@ impl CatalogProvider for EmptyCatalogProvider {
 pub struct NoopSchedulerProvider;
 
 impl SchedulerProvider for NoopSchedulerProvider {
+    fn stand_in(&self) -> bool {
+        true
+    }
+
     fn on_settings_saved<'a>(
         &'a self,
         _outcome: &'a SaveSettingsOutcome,
@@ -67,6 +87,10 @@ impl SchedulerProvider for NoopSchedulerProvider {
 pub struct NoopUpstreamProvider;
 
 impl UpstreamProvider for NoopUpstreamProvider {
+    fn stand_in(&self) -> bool {
+        true
+    }
+
     fn fleet_listen_addr(&self) -> Option<String> {
         None
     }
