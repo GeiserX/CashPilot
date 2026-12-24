@@ -93,6 +93,7 @@ pub fn write_note(dir: &Path, name: &str, content: &str) -> std::io::Result<()> 
         .take_while(|d| !d.as_os_str().is_empty() && !d.is_dir())
         .collect();
     if !missing.is_empty() {
+        #[cfg_attr(not(unix), allow(unused_mut))]
         let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
         {
