@@ -12912,12 +12912,12 @@
     "source": "d83142d49060"
   },
   "reason.held.start_failed": {
-    "text": "फ़ेंस गार्ड द्वारा शुरू नहीं किया जा सका ({error})",
-    "source": "5855d4338dd4"
+    "text": "फ़ेंस गार्ड द्वारा इसे शुरू नहीं किया जा सका ({error})",
+    "source": "23eef89a3415"
   },
   "reason.held.stop_failed": {
-    "text": "रोका नहीं जा सका और अभी भी चल रहा है ({error}); कारण: {reason}",
-    "source": "24072712e24b"
+    "text": "इसे रोका नहीं जा सका और यह अभी भी चल रहा है ({error}); कारण: {reason}",
+    "source": "ab2b3b07c83e"
   },
   "reason.held.unread_after_start": {
     "text": "शुरू होने के बाद इसे वापस नहीं पढ़ा जा सका ({error})",

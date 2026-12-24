@@ -60,6 +60,7 @@ struct FakeDocker {
     pause_archive_delay: Option<Duration>,
     paused_tx: Option<tokio::sync::oneshot::Sender<()>>,
     put_archive_files: HashMap<String, Vec<u8>>,
+    ping_500: bool,
 }
 
 impl FakeDocker {
@@ -124,7 +125,16 @@ async fn spawn_fake_docker(
     let _ = std::fs::remove_file(&sock);
     let listener = UnixListener::bind(&sock).unwrap();
     let app = Router::new()
-        .route("/_ping", get(|| async { (StatusCode::OK, "OK") }))
+        .route(
+            "/_ping",
+            get(|State(f): State<SharedFake>| async move {
+                if f.lock().unwrap().ping_500 {
+                    (StatusCode::INTERNAL_SERVER_ERROR, "ping failed")
+                } else {
+                    (StatusCode::OK, "OK")
+                }
+            }),
+        )
         .route(
             "/version",
             get(|| async { axum::Json(json!({"Version": "27.0.0"})) }),
@@ -769,9 +779,195 @@ async fn monitor_only_start_on_proxied_only_host_holds_direct_earners() {
     srv.abort();
 }
 
+#[tokio::test]
+async fn monitor_only_start_with_failed_ping_on_proxied_only_host_holds_direct_earners() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let cid = {
+        let mut g = fake.lock().unwrap();
+        g.ping_500 = true;
+        let cid = g.next_id();
+        let mut labels = BTreeMap::new();
+        labels.insert(MANAGED_LABEL.into(), "true".into());
+        labels.insert("cashpilot.service".into(), "earnapp".into());
+        g.by_name.insert("cashpilot-earnapp".into(), cid.clone());
+        g.containers.insert(
+            cid.clone(),
+            FakeContainer {
+                id: cid.clone(),
+                name: "cashpilot-earnapp".into(),
+                image: "fazalfarhan01/earnapp:lite".into(),
+                status: "running".into(),
+                labels,
+                host_config: json!({"NetworkMode": "bridge"}),
+                mounts: vec![],
+            },
+        );
+        cid
+    };
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let mut state = make_state(docker, dir.path().to_path_buf());
+    Arc::get_mut(&mut state).unwrap().proxied_only = true;
+
+    let s_bg = state.clone();
+    let loop_task = tokio::spawn(async move {
+        loops::run_docker_guard_loop(s_bg, Duration::from_secs(60), false).await;
+    });
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while tokio::time::Instant::now() < deadline {
+        if fake.lock().unwrap().stopped_ids.contains(&cid) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+    state.request_shutdown();
+    let _ = tokio::time::timeout(Duration::from_secs(2), loop_task).await;
+    assert!(
+        fake.lock().unwrap().stopped_ids.contains(&cid),
+        "monitor-only startup on a proxied-only host must hold direct earners even when /_ping fails"
+    );
+    srv.abort();
+}
+
 // ---------------------------------------------------------------------------
 // Point d3: `cashpilot-worker serve` waits for active cleanup tasks on SIGTERM
 // ---------------------------------------------------------------------------
+/// Ends the process when a test fails or returns early.
+struct ChildGuard(std::process::Child);
+
+impl std::ops::Deref for ChildGuard {
+    type Target = std::process::Child;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for ChildGuard {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        if self.0.try_wait().ok().flatten().is_none() {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+}
+
+fn pick_free_port() -> u16 {
+    let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    probe.local_addr().unwrap().port()
+}
+
+fn worker_log_tail(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let start = lines.len().saturating_sub(40);
+    lines[start..].join("\n")
+}
+
+fn is_addr_in_use_text(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    lower.contains("address already in use")
+        || lower.contains("addrinuse")
+        || lower.contains("os error 48")
+        || lower.contains("os error 98")
+        || lower.contains("os error 10048")
+}
+
+async fn spawn_worker_serve_for_test(
+    sock: &std::path::Path,
+    data_dir: &std::path::Path,
+    log_path: &std::path::Path,
+    mut next_port: impl FnMut() -> u16,
+) -> (ChildGuard, u16) {
+    const MAX_ATTEMPTS: usize = 5;
+    for attempt in 1..=MAX_ATTEMPTS {
+        let port = next_port();
+        let log_file = std::fs::File::create(log_path).unwrap();
+        let log_err = log_file.try_clone().unwrap();
+        let child = std::process::Command::new(env!("CARGO_BIN_EXE_cashpilot-worker"))
+            .args(["serve", "--host", "127.0.0.1", "--port", &port.to_string()])
+            .env("DOCKER_HOST", format!("unix://{}", sock.display()))
+            .env("CASHPILOT_DATA_DIR", data_dir)
+            .env("CASHPILOT_ISOLATION", "off")
+            .stdout(std::process::Stdio::from(log_file))
+            .stderr(std::process::Stdio::from(log_err))
+            .spawn()
+            .expect("spawn cashpilot-worker serve");
+        let mut child = ChildGuard(child);
+
+        // Only the log of our own child proves that it is ready: another process can hold the port.
+        let ready_deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let mut exited_status = None;
+        loop {
+            let log_text = std::fs::read_to_string(log_path).unwrap_or_default();
+            if log_text.contains("cashpilot-worker ready") {
+                return (child, port);
+            }
+            if let Some(status) = child.try_wait().unwrap() {
+                exited_status = Some(status);
+                break;
+            }
+            if tokio::time::Instant::now() >= ready_deadline {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+
+        let log_text = std::fs::read_to_string(log_path).unwrap_or_default();
+        if let Some(status) = exited_status {
+            if is_addr_in_use_text(&log_text) && attempt < MAX_ATTEMPTS {
+                continue;
+            }
+            panic!(
+                "cashpilot-worker serve exited early ({status}) on attempt {attempt} (port {port}); worker.log tail:\n{}",
+                worker_log_tail(&log_text)
+            );
+        }
+        panic!(
+            "cashpilot-worker serve did not become ready on port {port}; worker.log tail:\n{}",
+            worker_log_tail(&log_text)
+        );
+    }
+    panic!("cashpilot-worker serve could not bind a free port after {MAX_ATTEMPTS} attempts");
+}
+
+#[tokio::test]
+async fn worker_serve_helper_gives_up_a_port_that_another_process_took() {
+    let dir = tempfile::tempdir().unwrap();
+    let sock = dir.path().join("docker.sock");
+    let (_docker, srv) =
+        spawn_fake_docker(Arc::new(Mutex::new(FakeDocker::default())), sock.clone()).await;
+    std::fs::write(dir.path().join(".worker_key"), TOK).unwrap();
+
+    // The listener takes connections and never answers.
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let taken_port = taken.local_addr().unwrap().port();
+    let mut first = Some(taken_port);
+    let mut attempts = 0usize;
+    let (mut child, port) = tokio::time::timeout(
+        Duration::from_secs(30),
+        spawn_worker_serve_for_test(&sock, dir.path(), &dir.path().join("worker.log"), || {
+            attempts += 1;
+            first.take().unwrap_or_else(pick_free_port)
+        }),
+    )
+    .await
+    .expect("a silent listener on the port must not block the helper");
+    assert_ne!(port, taken_port);
+    assert_eq!(attempts, 2, "must retry once after address-in-use");
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "the returned worker must be running"
+    );
+    srv.abort();
+}
+
 #[tokio::test]
 async fn serve_shutdown_waits_for_active_cleanup_task_before_exiting() {
     let dir = tempfile::tempdir().unwrap();
@@ -809,46 +1005,12 @@ async fn serve_shutdown_waits_for_active_cleanup_task_before_exiting() {
     let sock = dir.path().join("docker.sock");
     let (_docker, srv) = spawn_fake_docker(fake.clone(), sock.clone()).await;
 
-    // Pick a free local port for `cashpilot-worker serve`.
-    let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = probe.local_addr().unwrap().port();
-    drop(probe);
-
     std::fs::write(dir.path().join(".worker_key"), TOK).unwrap();
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_cashpilot-worker"))
-        .args(["serve", "--host", "127.0.0.1", "--port", &port.to_string()])
-        .env("DOCKER_HOST", format!("unix://{}", sock.display()))
-        .env("CASHPILOT_DATA_DIR", dir.path())
-        .env("CASHPILOT_ISOLATION", "off")
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .expect("spawn cashpilot-worker serve");
+    let log_path = dir.path().join("worker.log");
+    let (mut child, port) =
+        spawn_worker_serve_for_test(&sock, dir.path(), &log_path, pick_free_port).await;
 
-    // Wait for /api/health to answer over plain TCP.
-    let ready_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        if let Ok(mut stream) = tokio::net::TcpStream::connect(("127.0.0.1", port)).await {
-            use tokio::io::{AsyncReadExt, AsyncWriteExt};
-            let _ = stream
-                .write_all(
-                    format!("GET /api/health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n")
-                        .as_bytes(),
-                )
-                .await;
-            let mut buf = [0u8; 64];
-            if stream.read(&mut buf).await.unwrap_or(0) > 0 {
-                break;
-            }
-        }
-        assert!(
-            tokio::time::Instant::now() < ready_deadline,
-            "worker serve did not come up in time"
-        );
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-
-    // Trigger a backup that pauses cashpilot-earnapp and holds the archive read for 300ms.
+    // Trigger a backup that pauses cashpilot-mysterium and holds the archive read for 6s.
     let backup_task = tokio::spawn(async move {
         if let Ok(mut stream) = tokio::net::TcpStream::connect(("127.0.0.1", port)).await {
             use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -879,10 +1041,16 @@ async fn serve_shutdown_waits_for_active_cleanup_task_before_exiting() {
         .args(["-TERM", &child.id().to_string()])
         .status();
 
-    let status = tokio::task::spawn_blocking(move || child.wait())
-        .await
-        .unwrap()
-        .unwrap();
+    let status = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("worker serve did not exit after SIGTERM");
     let shutdown_elapsed = term_sent.elapsed();
     assert!(
         status.success(),

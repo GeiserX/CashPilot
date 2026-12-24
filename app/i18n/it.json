@@ -12913,11 +12913,11 @@
   },
   "reason.held.start_failed": {
     "text": "non è stato possibile avviarlo dal controllo della barriera ({error})",
-    "source": "5855d4338dd4"
+    "source": "23eef89a3415"
   },
   "reason.held.stop_failed": {
     "text": "non è stato possibile arrestarlo ed è ancora in esecuzione ({error}); motivo: {reason}",
-    "source": "24072712e24b"
+    "source": "ab2b3b07c83e"
   },
   "reason.held.unread_after_start": {
     "text": "non è stato possibile rileggerlo dopo l'avvio ({error})",

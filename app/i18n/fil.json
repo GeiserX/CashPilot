@@ -12912,12 +12912,12 @@
     "source": "d83142d49060"
   },
   "reason.held.start_failed": {
-    "text": "hindi masimulan ng bantay ng bakod ({error})",
-    "source": "5855d4338dd4"
+    "text": "hindi ito masimulan ng bantay ng bakod ({error})",
+    "source": "23eef89a3415"
   },
   "reason.held.stop_failed": {
-    "text": "hindi maitigil at tumatakbo pa rin ({error}); dahilan: {reason}",
-    "source": "24072712e24b"
+    "text": "hindi ito maitigil at tumatakbo pa rin ({error}); dahilan: {reason}",
+    "source": "ab2b3b07c83e"
   },
   "reason.held.unread_after_start": {
     "text": "hindi ito mabasang muli pagkatapos nitong magsimula ({error})",

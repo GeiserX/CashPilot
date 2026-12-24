@@ -12913,11 +12913,11 @@
   },
   "reason.held.start_failed": {
     "text": "펜스 가드가 컨테이너를 시작하지 못했습니다 ({error})",
-    "source": "5855d4338dd4"
+    "source": "23eef89a3415"
   },
   "reason.held.stop_failed": {
     "text": "중지하지 못해 계속 실행 중입니다 ({error}); 이유: {reason}",
-    "source": "24072712e24b"
+    "source": "ab2b3b07c83e"
   },
   "reason.held.unread_after_start": {
     "text": "시작 후 다시 읽을 수 없습니다({error})",

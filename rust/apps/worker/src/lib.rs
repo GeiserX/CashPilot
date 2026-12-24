@@ -852,4 +852,61 @@ mod tests {
         let _ = stop_tx.send(true);
         let _ = tokio::time::timeout(std::time::Duration::from_secs(5), serve_task).await;
     }
+
+    #[tokio::test]
+    async fn bound_worker_serve_announces_shutdown_when_shutdown_signal_fires() {
+        use axum::{Json, Router, routing::get};
+        use serde_json::json;
+
+        let fake_app = Router::new()
+            .route("/_ping", get(|| async { "OK" }))
+            .route("/containers/json", get(|| async { Json(json!([])) }));
+        let docker_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let docker_addr = docker_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(docker_listener, fake_app).await;
+        });
+
+        let docker = DockerClient::new(DockerEndpoint::Tcp {
+            host: "127.0.0.1".to_owned(),
+            port: docker_addr.port(),
+        });
+        let auth = WorkerAuthConfig {
+            worker_key: None,
+            fleet_key: None,
+            key_pending: false,
+            worker_name: "box-shutdown".to_owned(),
+            worker_url: String::new(),
+        };
+        let mut ws = WorkerState::new(auth, docker);
+        ws.isolation_env = "off".to_owned();
+        ws.egress_detect_off = true;
+        let state = Arc::new(ws);
+        let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let bound = BoundWorker {
+            tcp,
+            router: build_worker_router_with_state(state.clone()),
+            state: state.clone(),
+        };
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+        let serve_task = tokio::spawn(async move {
+            bound
+                .serve(async move {
+                    let _ = stop_rx.await;
+                })
+                .await
+        });
+
+        assert!(!state.is_shutting_down());
+        let _ = stop_tx.send(());
+        let res = tokio::time::timeout(std::time::Duration::from_secs(5), serve_task)
+            .await
+            .expect("BoundWorker::serve did not finish after shutdown signal")
+            .unwrap();
+        assert!(res.is_ok(), "BoundWorker::serve returned error: {res:?}");
+        assert!(
+            state.is_shutting_down(),
+            "BoundWorker::serve must call state.request_shutdown() when its shutdown signal fires"
+        );
+    }
 }

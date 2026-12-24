@@ -40,6 +40,7 @@ under "Accepted for a release" (`tests/release_gate.rs`).
 | `inUseUnknown` | not sent | in-use list |  |
 | `inUseAllUnknown` | not sent | in-use list |  |
 | `collection` | no balance is collected, and the saved interval has no effect | live collectors |  |
+| `holdDirect` | a proxy-only setting, saved or from CASHPILOT_PROXIED_ONLY, does not reach Docker yet, so a service that runs already keeps this computer's own IP | shared start |  |
 | `backgroundHelper` | it starts and does no work, also where it replaced a working one of an earlier version; it holds no lock on its data folder | helper shell |  |
 | `helperUpdate` | after an update a running 4.x helper stays until the next sign-in; only the Windows setup program restarts it | helper shell |  |
 
@@ -67,5 +68,5 @@ the installed helper yet.
 ## Accepted for a release
 
 Nothing is accepted. An entry needs a written reason and a decision of the owner. It goes
-on this page and into the code together. `backgroundHelper` and `helperUpdate` can never
-be accepted.
+on this page and into the code together. `backgroundHelper`, `helperUpdate` and
+`holdDirect` can never be accepted.

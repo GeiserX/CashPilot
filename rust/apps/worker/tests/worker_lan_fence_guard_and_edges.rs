@@ -49,6 +49,7 @@ struct MockDocker {
     helper_missing_msg: Option<String>,
     pull_hang: bool,
     stop_gone: String,
+    start_no_ip: bool,
     docker_down: bool,
     net_create_timeout: bool,
 }
@@ -286,13 +287,14 @@ async fn serve_mock(m: SharedMock) -> std::net::SocketAddr {
                         g.log.push(format!("start-err {id}"));
                         return err_500("start refused");
                     }
+                    let start_no_ip = g.start_no_ip;
                     let Some(c) = find_mut(&mut g.containers, &id) else {
                         return err_404();
                     };
                     c["State"] = json!({"Status": "running", "Running": true, "Error": ""});
                     if let Some(o) = c["NetworkSettings"]["Networks"].as_object_mut() {
                         for v in o.values_mut() {
-                            v["IPAddress"] = json!("172.18.0.9");
+                            v["IPAddress"] = json!(if start_no_ip { "" } else { "172.18.0.9" });
                         }
                     }
                     let entry = format!("start {} {}", cname(c), c["Id"].as_str().unwrap());
@@ -1830,4 +1832,97 @@ async fn stop_failed_reason_translates_inner_reason_in_active_locale() {
         translated.text
     );
     assert!(translated.text.contains("HTTP 500"), "{}", translated.text);
+}
+
+#[tokio::test]
+async fn reconcile_drop_guard_is_disarmed_on_normal_exit() {
+    let h = Harness::new(base_mock(), |s| s.isolation_env = "on".into()).await;
+    let gen_before = *h.state.fence.reconcile_done.borrow();
+    assert!(loops::run_fence_reconcile_isolated(h.state.clone()).await);
+    h.state
+        .drain_background_rounds(tokio::time::Instant::now() + Duration::from_secs(5))
+        .await;
+    let gen_after = *h.state.fence.reconcile_done.borrow();
+    assert_eq!(
+        gen_after,
+        gen_before + 1,
+        "normal reconcile exit must disarm ReconcileStateGuard so reconcile_done increments once"
+    );
+    assert_eq!(
+        h.state.fence.reconcile_state.load(Ordering::Acquire),
+        lan_fence::RECONCILE_IDLE
+    );
+}
+
+#[tokio::test]
+async fn guard_stop_not_found_on_other_problem_leaves_no_hold() {
+    let mut m = base_mock();
+    // Fence is healthy; container is running with a failed-deploy mark so guard stops it
+    // via the non-fence `problem` branch.
+    m.containers
+        .push(myst_container("myst-1", "cashpilot-mysterium", true));
+    m.stop_gone = "myst-1".into();
+    let h = Harness::new(m, |s| s.isolation_env = "on".into()).await;
+    lan_fence::mark_failed(&h.state, "cashpilot-mysterium", true);
+    let held = lan_fence::guard(&h.state).await;
+    assert!(
+        held.is_empty(),
+        "404 on guard_stop for a non-fence problem must skip the gone container: {held:?}"
+    );
+    assert!(
+        h.state.isolation.lock().unwrap().guard_reasons.is_empty(),
+        "guard_reasons must stay empty when stopped container is already gone"
+    );
+}
+
+#[tokio::test]
+async fn guard_stop_not_found_after_unattached_start_leaves_no_hold() {
+    let mut m = base_mock();
+    m.containers
+        .push(myst_container("myst-1", "cashpilot-mysterium", false));
+    // Start succeeds, but leaves IPAddress empty on cashpilot-isolated so started_unattached_reason fires.
+    m.start_no_ip = true;
+    m.stop_gone = "myst-1".into();
+    let h = Harness::new(m, |s| s.isolation_env = "on".into()).await;
+    let held = lan_fence::guard(&h.state).await;
+    assert!(
+        held.is_empty(),
+        "404 on guard_stop after unattached start must skip the gone container: {held:?}"
+    );
+    assert!(
+        h.state.isolation.lock().unwrap().guard_reasons.is_empty(),
+        "guard_reasons must stay empty when unattached container is already gone"
+    );
+    assert!(
+        !lan_fence::deploy_failed(&h.state)
+            .unwrap()
+            .contains("cashpilot-mysterium"),
+        "gone container must not be marked failed after 404 stop"
+    );
+}
+
+#[tokio::test]
+async fn helper_create_non_image_404_does_not_pull_image() {
+    let mut m = base_mock();
+    m.containers.clear();
+    m.helper_missing_msg = Some("No such network: custom-missing-net".into());
+    let h = Harness::new(m, |s| {
+        s.isolation_env = "on".into();
+        s.egress_detect_off = true;
+    })
+    .await;
+    let _ = lan_fence::reconcile(&h.state).await;
+    let log = h.log();
+    assert_eq!(
+        log.iter().filter(|l| *l == "pull").count(),
+        0,
+        "non-image 404 on helper create must not trigger pull_image: {log:?}"
+    );
+    assert_eq!(
+        log.iter()
+            .filter(|l| *l == "create-404 cashpilot-fence")
+            .count(),
+        1,
+        "helper create must have seen the 404 once: {log:?}"
+    );
 }
