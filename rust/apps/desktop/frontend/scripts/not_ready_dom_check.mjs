@@ -123,6 +123,7 @@ const parts = {
   "cash-outs": [["ListPayouts"], { clicks: setUp, place: "[data-payouts-slug] .tip" }],
   "the check before a deploy": [["PreflightService"], { clicks: setUp, place: "[data-preflight-slug] [data-not-ready]" }],
   "the mode": [["GetModeState"], { clicks: ['[data-view="settings"]'], place: "#mode-card-slot [data-not-ready]", fixed: { GetSettingsState: { environment: [], collectors: [] } } }],
+  "the updates of app images": [["GetImageUpdates"], { clicks: ['[data-view="settings"]'], place: "#image-updates-slot [data-not-ready]", fixed: { GetSettingsState: { environment: [], collectors: [] } } }],
   "restores that did not finish": [["UnfinishedRestores"], { clicks: ['[data-view="settings"]'], place: "#restore-card [data-not-ready]", fixed: { GetSettingsState: { environment: [], collectors: [] } } }],
 };
 await checkPages("not ready DOM, a part", parts, async (_, [names, options]) => {
@@ -175,12 +176,12 @@ const source = new URL("../src/", import.meta.url);
 const places = readdirSync(new URL("screens/", source)).filter((file) => file.endsWith(".ts")).flatMap((file) => {
   const code = readFileSync(new URL(`screens/${file}`, source), "utf8").replace(/^import [^;]*;/gm, "").replace(/\/\*.*?\*\/|(?<![:"])\/\/[^\n]*/gs, "");
   return [...code.matchAll(/\b(renderPageError\(|instanceof NotReady\b|orWithout\()/g)].map(({ 1: how, index }) => {
-    const named = [...code.slice(0, index).matchAll(/\b([A-Z]\w+)\(/g)].map(([, name]) => name).filter((name) => TABLE.has(name));
+    const named = [...code.slice(0, index).matchAll(/\b([A-Z]\w+)\b/g)].map(([, name]) => name).filter((name) => TABLE.has(name));
     return `${file} ${how.match(/\w+$|\w+(?=\()/)[0]} ${named.at(-1)}`;
   });
 });
 const page = { GetFleetState: "fleet", GetActivity: "activity", GetSettingsState: "settings" };
-const part = { GetUsage: "dashboard", SecureVMStatus: "security", ListPayouts: "wizard", PreflightService: "wizard", GetModeState: "settings", UnfinishedRestores: "settings" };
+const part = { GetUsage: "dashboard", SecureVMStatus: "security", ListPayouts: "wizard", PreflightService: "wizard", GetModeState: "settings", GetImageUpdates: "settings", UnfinishedRestores: "settings" };
 const step = { PreflightService: "import", ContainerCLI: "fleet" };
 assert.deepEqual(places.sort(), [
   ...Object.values(pages).map((name) => `${page[name]}.ts renderPageError ${name}`),

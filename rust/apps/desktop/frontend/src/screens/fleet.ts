@@ -422,6 +422,7 @@ function wireProxies(section: ParentNode) {
     sayMeanwhile(card(b.dataset.proxyCopyRemove));
     // An answer that comes after the user left the page opens no question.
     if (visit !== askedIn || (await ask(plan ? removeConfirmText(name, plan, cli) : t("main.proxy.removeCopyConfirm"))) !== "yes") return;
+    sayMeanwhile(card(b.dataset.proxyCopyRemove), t("removal.removing"));
     await RemoveProxiedCopy(slug, id);
     // Asked again: the runtime may not have answered before the removal.
     if (plan) showInfoToast({scope: "proxy", message: removedText(slug, plan, false, null, cli || await ContainerCLI(slug).catch(() => ""))});

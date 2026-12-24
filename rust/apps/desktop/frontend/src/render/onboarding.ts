@@ -43,6 +43,9 @@ export function runtimeCard(runtime: CardInput, opts: { checking?: boolean } = {
     tone = "ok";
     title = ht("onboarding.ready.title");
     body = escapeHtml(runtime.message);
+  } else if (runtimeState(runtime).kind === "not-available") {
+    title = ht("notReady.short");
+    body = ht("notReady.docker");
   } else if (native.length > 0) {
     // The title says most apps need Docker; the body says it once more, at most,
     // in the reason's own words, never in three sentences.

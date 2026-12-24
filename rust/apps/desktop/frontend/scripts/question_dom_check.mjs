@@ -71,6 +71,9 @@ function scenario({ steps = [], trigger, answers: replies, change = {}, broken =
   const asked = [];
   const held = [];
   const read = [];
+  // What stands beside a locked part.
+  const note = () => [...document.querySelectorAll('main p.compact-copy[role="status"]')].map((one) => one.textContent).filter(Boolean);
+  const asking = [];
   let calls = 0;
   window.answers = new Proxy({}, { get: (_, name) => async (...args) => {
     // What only reads, or only chooses a file, changes nothing.
@@ -81,6 +84,7 @@ function scenario({ steps = [], trigger, answers: replies, change = {}, broken =
   } });
   window.onQuestion = (text) => {
     asked.push(text);
+    asking.push(...note());
     return { yes: true, no: false, close: null }[replies.shift()];
   };
   const q = (selector) => document.querySelector(selector);
@@ -120,8 +124,7 @@ function scenario({ steps = [], trigger, answers: replies, change = {}, broken =
     sent.length = 0;
     let unshown;
     if (says) {
-      // While it reads, and while it removes: what stands beside the locked part.
-      const note = () => [...document.querySelectorAll('main p.compact-copy[role="status"]')].map((one) => one.textContent).filter(Boolean);
+      // While it reads, while it asks and while it removes.
       const before = note();
       q(trigger).click();
       await until(() => held.length);
@@ -134,7 +137,7 @@ function scenario({ steps = [], trigger, answers: replies, change = {}, broken =
       const removing = note();
       for (const answer of held.splice(0)) answer();
       await wait(500);
-      return { before, during, commands, removing, read: read.length, sent: sent[0]?.[0] };
+      return { before, during, commands, asking, removing, read: read.length, sent: sent[0]?.[0] };
     }
     if (silent) {
       // Rust never answers in time. locked: before the 45 s are over, and after them.
@@ -312,7 +315,7 @@ await checkPages("question DOM, while it reads", {
   "a copy behind a proxy": [copy, 1, "RemoveProxiedCopy"],
 }, async (_, [page, reads, says]) => {
   assert.deepEqual(await openPage(scenario, { ...page, answers: ["yes", "no"], says }),
-    { before: [], during: ["Checking…"], commands: ["ContainerCLI", "PlanServiceRemoval"].slice(0, reads), removing: [], read: reads, sent: says });
+    { before: [], during: ["Checking…"], commands: ["ContainerCLI", "PlanServiceRemoval"].slice(0, reads), asking: [], removing: ["Removing…"], read: reads, sent: says });
 });
 // After the removal only the words of the message wait for the container tool.
 await checkPages("question DOM, no answer in time", { "after a copy is removed": copy }, async (_, page) => {

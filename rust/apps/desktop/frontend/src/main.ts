@@ -38,7 +38,7 @@ import { runtimeCard } from "./render/onboarding";
 import { checkAgainButton, setupFinished } from "./render/dockerguide";
 import { DockerGuide, type DockerGuideDeps } from "./render/dockerguide_wire";
 import { guidesBesideChecklist, loadRuntimePage, unknownRuntime, unknownRuntimeNotice, withRuntimeReading } from "./render/runtimepage";
-import { renderRuntimeSettings, runtimeProviderNote } from "./render/runtime_state";
+import { renderRuntimeSettings, runtimeProviderNote, runtimeState } from "./render/runtime_state";
 import { renderFenceStatusLine } from "./render/fence_status";
 import type { AppState, HostCheckResult, InstallGuide, NotificationItem, RuntimeStatus, SetupResumeView } from "./wails";
 import { redrawActivity, renderActivity } from "./screens/activity";
@@ -604,6 +604,12 @@ function renderRuntimeView(current: AppState) {
   `);
   const holder = document.querySelector<HTMLDivElement>("#docker-guide");
   const guides = current.guides || [];
+  if (runtimeState(current.runtime).kind === "not-available") {
+    // Rust refuses every step of the checklist then, so none is offered.
+    if (holder) holder.innerHTML = `<p class="tip" role="status" data-not-ready>${ht("notReady.dockerSteps")}</p>`;
+    renderGuides(guides);
+    return;
+  }
   const runtimeViewCurrent = () => activeView === "runtime" && !!holder?.isConnected;
   // The checklist reads the PC when it opens; outside Windows the reading says so
   // and the install guides stay the whole page (render/runtimepage.ts).

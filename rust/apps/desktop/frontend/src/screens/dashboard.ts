@@ -637,6 +637,7 @@ function runServiceAction(slug: string, action: string) {
     void send(serviceArea(slug), async () => {
       const answers = await askAboutRemoval(slug, name);
       if (!answers) return null;
+      sayMeanwhile(serviceArea(slug), t("removal.removing"));
       // The fingerprint of the plan the questions named: a service that changed
       // since is refused, so an answer never covers data it did not name. The
       // post-removal volume check and engine identity run on the same bound engine
