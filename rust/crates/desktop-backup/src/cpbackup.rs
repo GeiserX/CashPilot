@@ -64,39 +64,11 @@ pub fn read_secret(prompt: &str) -> io::Result<String> {
     Ok(line.trim_end_matches(['\r', '\n']).to_owned())
 }
 
-/// The new archive's access rules could not be confirmed private (Go
-/// `errArchivePermissions`). Its text is the whole error `run` prints.
-#[derive(Debug)]
-pub struct ArchivePermissionsError(pub String);
+pub use cashpilot_backup::ArchivePermissionsError;
 
-impl std::fmt::Display for ArchivePermissionsError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for ArchivePermissionsError {}
-
-/// Create a private file without overwriting an earlier restore (Go `createArchive`,
-/// `archive_other.go`): mode 0600 on Unix.
-#[cfg(not(windows))]
+/// Create a private file without overwriting an earlier restore (Go `createArchive`).
 pub fn create_archive(path: &Path) -> io::Result<File> {
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    opts.open(path)
-}
-
-/// Create a private file without overwriting an earlier restore (Go `createArchive`,
-/// `archive_windows.go`): a protected DACL for the current user only, set at creation and
-/// read back before any plaintext is written.
-#[cfg(windows)]
-pub fn create_archive(path: &Path) -> io::Result<File> {
-    crate::archive_windows::create_archive(path)
+    cashpilot_backup::create_private_file(path)
 }
 
 fn or_unknown(v: Option<&Value>) -> String {
@@ -621,5 +593,28 @@ mod tests {
                 .unwrap()
                 .contains("could not flush key output")
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn create_out_dir_keeps_existing_mode_and_accepts_symlink() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempfile::tempdir().unwrap();
+        let existing = root.path().join("shared");
+        std::fs::create_dir(&existing).unwrap();
+        std::fs::set_permissions(&existing, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        super::create_out_dir(existing.to_str().unwrap()).unwrap();
+        let mode = std::fs::symlink_metadata(&existing)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o755, "existing folder permissions must not change");
+
+        let link = root.path().join("link-out");
+        std::os::unix::fs::symlink(&existing, &link).unwrap();
+        super::create_out_dir(link.to_str().unwrap()).unwrap();
     }
 }

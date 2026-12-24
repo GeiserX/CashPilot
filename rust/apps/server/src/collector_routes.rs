@@ -39,9 +39,11 @@ const TAX_EXPORT_DOC: &str = "https://geiserx.github.io/CashPilot/income-export/
 pub(crate) struct CollectorState {
     pub(crate) store: Arc<ServerStore>,
     pub(crate) scheduler: Option<cashpilot_scheduler_runtime::Handle>,
+    pub(crate) fleet: Option<cashpilot_server_jobs::FleetHealthState>,
     pub(crate) collect_interval_minutes: u32,
     pub(crate) fixed_now: Option<DateTime<Utc>>,
     pub(crate) image_updates: Arc<crate::action_routes::ImageUpdateJob>,
+    pub(crate) rates: Option<cashpilot_server_jobs::LiveRates>,
 }
 
 pub(crate) fn routes(state: CollectorState) -> Router {
@@ -436,12 +438,16 @@ async fn get_collector_alerts(
     let masks = catalog_device_masks();
     let cat = load_catalog();
 
-    let (age_seconds, sched_collected) = match &state.scheduler {
+    let (age_seconds, sched_collected, sched_alert) = match &state.scheduler {
         Some(handle) => match handle.snapshot().await {
-            Ok(snap) => (snap.health.age(snap.now).as_secs(), snap.health.collected),
-            Err(_) => (0, false),
+            Ok(snap) => (
+                snap.health.age(snap.now).as_secs(),
+                snap.health.collected,
+                snap.health.alert,
+            ),
+            Err(_) => (0, false, None),
         },
-        None => (0, false),
+        None => (0, false, None),
     };
 
     let bell_res = state.store.with_connection_mut(|conn| {
@@ -461,55 +467,282 @@ async fn get_collector_alerts(
     };
     let in_use = compute_eligibility(&state.store, cat, None, None, None, &balances);
 
-    let mut alerts: Vec<Value> = bell
+    let live_entries = state
+        .fleet
+        .as_ref()
+        .map(|f| f.collector_alerts_snapshot())
+        .unwrap_or_default();
+    let missing_scope = state
+        .fleet
+        .as_ref()
+        .map(|f| f.missing_bell_snapshot())
+        .unwrap_or_default();
+    let fleet_collected = state.fleet.as_ref().is_some_and(|f| f.collection_has_run());
+    let use_live = state.fleet.is_some() && (fleet_collected || !live_entries.is_empty());
+
+    let signed_in_owner = owner && principal.method == AuthMethod::Session;
+    let clip_error = |raw: &str| -> String {
+        if raw.chars().count() > 200 {
+            let mut t: String = raw.chars().take(200).collect();
+            t.push_str("...");
+            t
+        } else {
+            raw.to_owned()
+        }
+    };
+
+    let disabled_slugs: std::collections::BTreeSet<&str> = bell
         .alerts
         .iter()
-        .map(|entry| {
+        .filter(|e| e.kind == "account_disabled")
+        .map(|e| e.platform.as_str())
+        .collect();
+
+    let mut alerts: Vec<Value> = Vec::new();
+    let mut live_collection_entry: Option<Value> = None;
+
+    if use_live {
+        for entry in &live_entries {
+            let kind = if entry.kind.is_empty() {
+                "collector"
+            } else {
+                entry.kind.as_str()
+            };
+            if entry.platform == "collection" {
+                live_collection_entry = Some(json!({
+                    "kind": kind,
+                    "platform": "collection",
+                    "error": clip_error(&entry.error),
+                }));
+                continue;
+            }
+            if !matches!(kind, "collector" | "notice" | "flatline") {
+                continue;
+            }
+            if kind == "collector" && disabled_slugs.contains(entry.platform.as_str()) {
+                continue;
+            }
             let mut row = json!({
-                "kind": entry.kind,
+                "kind": kind,
                 "platform": entry.platform,
-                "error": entry.error,
+                "error": clip_error(&entry.error),
             });
             if let Some(target) = &entry.focus_target {
-                row["focus_id"] = json!(focus_id(&entry.kind, target));
+                row["focus_id"] = json!(focus_id(kind, target));
             }
             if let Some(category) = &entry.category {
                 row["category"] = json!(category);
             }
-            if entry.kind == "account_disabled" {
-                let svc = cat.get(&entry.platform);
-                let name = svc
-                    .and_then(|s| s.data().get("name"))
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or(&entry.platform);
-                let support_url = if in_use.link_shown(&entry.platform, cat) {
-                    svc.and_then(|s| s.data().get("support_url"))
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                } else {
-                    ""
-                };
-                row["name"] = json!(name);
-                row["support_url"] = json!(support_url);
+            if signed_in_owner && !entry.devices.is_empty() {
+                let shown = in_use.link_shown(&entry.platform, cat);
+                let devs: Vec<Value> = entry
+                    .devices
+                    .iter()
+                    .map(|d| {
+                        json!({
+                            "id": d.id,
+                            "masked": d.masked,
+                            "url": if shown { d.url.as_str() } else { "" },
+                        })
+                    })
+                    .collect();
+                row["devices"] = json!(devs);
+                row["device_steps"] = json!(entry.device_steps.as_deref().unwrap_or(""));
             }
-            row
-        })
+            alerts.push(row);
+        }
+    }
+
+    let pending_payouts: Vec<(String, Option<f64>, String)> = match state.store.with_connection(
+        |conn| -> rusqlite::Result<Vec<(String, Option<f64>, String)>> {
+            let mut stmt = conn.prepare(
+                "SELECT platform, amount, COALESCE(currency, '') FROM payouts WHERE confirmed = 0 ORDER BY detected_at DESC",
+            )?;
+            let rows = stmt.query_map([], |r| {
+                let platform = r.get::<_, String>(0)?;
+                let amount = match r.get::<_, rusqlite::types::Value>(1)? {
+                    rusqlite::types::Value::Real(v) => Some(v),
+                    rusqlite::types::Value::Integer(v) => Some(v as f64),
+                    _ => None,
+                };
+                let currency = r.get::<_, String>(2)?;
+                Ok((platform, amount, currency))
+            })?;
+            let mut out = Vec::new();
+            for row in rows {
+                out.push(row?);
+            }
+            Ok(out)
+        },
+    ) {
+        Ok(rows) => rows,
+        Err(err) => {
+            eprintln!("Could not load pending payouts for the alert bell: {err}");
+            Vec::new()
+        }
+    };
+    let mut seen_payout_platforms: std::collections::BTreeSet<String> =
+        std::collections::BTreeSet::new();
+
+    for entry in &bell.alerts {
+        if use_live
+            && matches!(entry.kind.as_str(), "collector" | "notice" | "flatline")
+            && entry.platform != "collection"
+        {
+            continue;
+        }
+        if entry.platform == "collection"
+            && (state.scheduler.is_some() || use_live || live_collection_entry.is_some())
+        {
+            continue;
+        }
+        if entry.kind == "payout" {
+            // Pending payout prompts are always rebuilt from the `payouts` table.
+            continue;
+        }
+        let mut row = json!({
+            "kind": entry.kind,
+            "platform": entry.platform,
+            "error": entry.error,
+        });
+        if let Some(target) = &entry.focus_target {
+            row["focus_id"] = json!(focus_id(&entry.kind, target));
+        }
+        if let Some(category) = &entry.category {
+            row["category"] = json!(category);
+        }
+        if entry.kind == "missing"
+            && let Some(scope) = missing_scope.get(&entry.platform)
+            && let Some(everywhere) = scope.everywhere
+        {
+            let svc = cat.get(&entry.platform);
+            let name = svc
+                .and_then(|s| s.data().get("name"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&entry.platform);
+            let boxes: Vec<Value> = scope
+                .boxes
+                .iter()
+                .map(|(wid, bname)| json!({"worker_id": wid, "name": bname}))
+                .collect();
+            row["everywhere"] = json!(everywhere);
+            row["name"] = json!(name);
+            row["boxes"] = json!(boxes);
+        }
+        if entry.kind == "account_disabled" {
+            let svc = cat.get(&entry.platform);
+            let name = svc
+                .and_then(|s| s.data().get("name"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&entry.platform);
+            let support_url = if in_use.link_shown(&entry.platform, cat) {
+                svc.and_then(|s| s.data().get("support_url"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+            } else {
+                ""
+            };
+            row["name"] = json!(name);
+            row["support_url"] = json!(support_url);
+        }
+        alerts.push(row);
+    }
+
+    let m = messages_for(locale);
+    let fiat_snapshot: Vec<(String, f64)> = state
+        .rates
+        .as_ref()
+        .map(|r| r.snapshot().fiat.into_iter().collect())
+        .unwrap_or_default();
+    let fiat_refs: Vec<(&str, f64)> = fiat_snapshot
+        .iter()
+        .map(|(k, v)| (k.as_str(), *v))
         .collect();
+    let payout_rates = cashpilot_payouts::Rates {
+        fiat_per_usd: &fiat_refs,
+        usd_per_token: &[],
+    };
+    for (platform, amount, currency) in &pending_payouts {
+        if !seen_payout_platforms.insert(platform.clone()) {
+            continue;
+        }
+        let cur = currency.trim();
+        let error = match amount {
+            Some(val) => {
+                let amount_text = payout_rates.format_amount(*val, cur);
+                if !cur.is_empty() {
+                    m.t(
+                        "alert.payout.pending",
+                        &json!({"amount": amount_text, "currency": cur}),
+                    )
+                } else {
+                    m.t(
+                        "alert.payout.pending_no_unit",
+                        &json!({"amount": amount_text}),
+                    )
+                }
+            }
+            None => m.t("alert.payout.pending_unknown", &json!({})),
+        };
+        alerts.push(json!({
+            "kind": "payout",
+            "platform": platform,
+            "error": error,
+        }));
+    }
+
+    if let Some(alert) = sched_alert {
+        let timeout_sec = cashpilot_server_jobs::jobs::collect::collection_timeout_seconds(
+            state.collect_interval_minutes,
+            std::env::var("CASHPILOT_COLLECT_TIMEOUT")
+                .ok()
+                .and_then(|s| s.trim().parse::<f64>().ok()),
+        );
+        let msg = match alert {
+            cashpilot_scheduler::CollectionAlert::RepeatedSkips(n) => {
+                format!("Collection skipped {n} times in a row — previous run still holds the lock")
+            }
+            cashpilot_scheduler::CollectionAlert::TimedOut => {
+                format!(
+                    "Collection run timed out after {}s — see server logs",
+                    timeout_sec.round() as u64
+                )
+            }
+            cashpilot_scheduler::CollectionAlert::Failed => {
+                "Collection run failed — see server logs".to_owned()
+            }
+            cashpilot_scheduler::CollectionAlert::CouldNotStart => {
+                "Collection could not start — see server logs".to_owned()
+            }
+        };
+        alerts.retain(|row| row.get("platform").and_then(Value::as_str) != Some("collection"));
+        alerts.push(json!({
+            "kind": "collector",
+            "platform": "collection",
+            "error": clip_error(&msg),
+        }));
+    } else if state.scheduler.is_none()
+        && let Some(col_entry) = live_collection_entry
+    {
+        alerts.retain(|row| row.get("platform").and_then(Value::as_str) != Some("collection"));
+        alerts.push(col_entry);
+    }
 
     // Startup adds caps before disabled accounts, collection failures and activity.
+    // Always compute the splice index on `alerts` itself (never `bell.alerts`).
     let caps = proxy_caps(&state.store, locale).unwrap_or_else(|_| {
         eprintln!("Could not derive proxy cap alerts");
         Vec::new()
     });
     let capped = !caps.is_empty();
-    let at = bell
-        .alerts
+    let at = alerts
         .iter()
-        .position(|entry| {
-            entry.kind == "account_disabled"
-                || entry.kind.starts_with("activity_")
-                || entry.platform == "collection"
+        .position(|row| {
+            let kind = row.get("kind").and_then(Value::as_str).unwrap_or("");
+            let platform = row.get("platform").and_then(Value::as_str).unwrap_or("");
+            kind == "account_disabled" || kind.starts_with("activity_") || platform == "collection"
         })
         .unwrap_or(alerts.len());
     alerts.splice(at..at, caps);
@@ -557,14 +790,30 @@ async fn get_collector_alerts(
         Err(err) => eprintln!("Bell: could not check the reminders: {err}"),
     }
 
+    let last_run_age_seconds = if use_live {
+        state
+            .fleet
+            .as_ref()
+            .map(|f| f.last_collection_age_secs())
+            .unwrap_or(bell.last_run_age_seconds)
+    } else {
+        bell.last_run_age_seconds
+    };
+    let stale_limit = (2.5 * f64::from(state.collect_interval_minutes) * 60.0) as u64;
+    let collection_stale = if use_live {
+        last_run_age_seconds > stale_limit
+    } else {
+        bell.collection_stale
+    };
+
     (
         StatusCode::OK,
         Json(json!({
             "alerts": alerts,
             "badge_off": bell.badge_off,
-            "collected": bell.collected || sched_collected || capped,
-            "last_run_age_seconds": bell.last_run_age_seconds,
-            "collection_stale": bell.collection_stale,
+            "collected": bell.collected || sched_collected || fleet_collected || capped,
+            "last_run_age_seconds": last_run_age_seconds,
+            "collection_stale": collection_stale,
         })),
     )
         .into_response()
@@ -687,6 +936,7 @@ fn decode_settings_json(mut bytes: Vec<u8>) -> Result<Value, String> {
 async fn put_notifications(
     State(state): State<CollectorState>,
     Extension(principal): Extension<Principal>,
+    fleet: Option<Extension<cashpilot_server_jobs::FleetHealthState>>,
     headers: HeaderMap,
     request: Request,
 ) -> Response {
@@ -718,11 +968,16 @@ async fn put_notifications(
         ns.save_preferences(&raw, &actor, uid, now)
     });
     match saved {
-        Ok(p) => (
-            StatusCode::OK,
-            Json(render_notifications_view(&state.store, &p, now, locale)),
-        )
-            .into_response(),
+        Ok(p) => {
+            if let Some(Extension(f)) = fleet {
+                f.set_notification_prefs(p.clone());
+            }
+            (
+                StatusCode::OK,
+                Json(render_notifications_view(&state.store, &p, now, locale)),
+            )
+                .into_response()
+        }
         Err(StoreError::InvalidSettings(reason)) => {
             (StatusCode::BAD_REQUEST, Json(json!({ "detail": reason }))).into_response()
         }

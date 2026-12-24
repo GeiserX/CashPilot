@@ -56,6 +56,7 @@ pub struct ServerRouterConfig {
 pub struct ServerRouters {
     pub image_updates: Arc<crate::action_routes::ImageUpdateJob>,
     pub image_tick: cashpilot_server_jobs::ImageTick,
+    pub restore_sweep: cashpilot_server_jobs::RestoreSweepHook,
     /// Mounted on the 8080 UI listener (real routes + explicit 501 fallback).
     pub ui: Router,
     /// Mounted on the 8443 `FleetListener` TLS 1.3 listener (`routes_v4 -> receive_v4`
@@ -270,11 +271,23 @@ pub fn build_routers_with_setup_token(
     cfg: ServerRouterConfig,
     arm_setup_token: bool,
 ) -> Result<ServerRouters, String> {
-    build_routers_with_clients(
+    build_routers_with_live_state(cfg, arm_setup_token, None, None)
+}
+
+/// Build routers wired to the live `FleetHealthState` and `NetworkStatsState` from `ServerJobs`.
+pub fn build_routers_with_live_state(
+    cfg: ServerRouterConfig,
+    arm_setup_token: bool,
+    fleet: Option<cashpilot_server_jobs::FleetHealthState>,
+    network_stats: Option<cashpilot_server_jobs::NetworkStatsState>,
+) -> Result<ServerRouters, String> {
+    build_routers_inner(
         cfg,
         arm_setup_token,
         Arc::new(crate::outside::Live::default()),
         crate::ip_checks::Settings::from_env(),
+        fleet,
+        network_stats,
     )
 }
 
@@ -284,6 +297,17 @@ pub fn build_routers_with_clients(
     arm_setup_token: bool,
     client: Arc<dyn crate::outside::Client>,
     settings: crate::outside::Settings,
+) -> Result<ServerRouters, String> {
+    build_routers_inner(cfg, arm_setup_token, client, settings, None, None)
+}
+
+fn build_routers_inner(
+    cfg: ServerRouterConfig,
+    arm_setup_token: bool,
+    client: Arc<dyn crate::outside::Client>,
+    settings: crate::outside::Settings,
+    fleet: Option<cashpilot_server_jobs::FleetHealthState>,
+    network_stats: Option<cashpilot_server_jobs::NetworkStatsState>,
 ) -> Result<ServerRouters, String> {
     let auth = Arc::new(
         AuthState::new(
@@ -360,10 +384,12 @@ pub fn build_routers_with_clients(
                 },
                 None => (false, Duration::ZERO),
             };
-            let readable = store.with_connection(|conn| {
-                conn.query_row("SELECT COUNT(*) FROM config", [], |r| r.get::<_, i64>(0))
-                    .is_ok()
-            });
+            let store_for_health = store.clone();
+            let readable = tokio::task::spawn_blocking(move || {
+                store_for_health.health_check_readable(Duration::from_millis(500))
+            })
+            .await
+            .unwrap_or(false);
             Some((
                 HealthServer {
                     scheduler_running,
@@ -405,6 +431,19 @@ pub fn build_routers_with_clients(
     let proxies = actions.proxies.clone();
     let image_updates = actions.images.clone();
     let image_tick = crate::action_routes::images::scheduler(actions.clone());
+    let restore_data_dir = cfg
+        .store
+        .db_path()
+        .and_then(std::path::Path::parent)
+        .map(std::path::Path::to_path_buf);
+    let restore_uploads = Arc::new(crate::restore_uploads::RestoreUploads::new(
+        restore_data_dir,
+        fixed_now,
+    ));
+    let restore_sweep: cashpilot_server_jobs::RestoreSweepHook = {
+        let uploads = Arc::clone(&restore_uploads);
+        Arc::new(move || uploads.sweep())
+    };
     let mut primary = Router::new()
         .merge(auth_routes::routes(auth.clone()))
         .merge(ui_routes::routes(cfg.store.clone(), cfg.trusted_proxy))
@@ -412,9 +451,10 @@ pub fn build_routers_with_clients(
             fleet_bridge::ui_worker_ingest_routes(auth.clone())
                 .layer(axum::Extension(activity.clone())),
         )
-        .merge(store_bridge::config_routes_with_rates(
+        .merge(store_bridge::config_routes_with_state(
             cfg.store.clone(),
             Some(shared_rates.clone()),
+            fleet.clone(),
         ))
         .merge(store_bridge::worker_directory_routes(
             cfg.store.clone(),
@@ -424,15 +464,18 @@ pub fn build_routers_with_clients(
         .merge(collector_routes::routes(collector_routes::CollectorState {
             store: cfg.store.clone(),
             scheduler: cfg.scheduler.clone(),
+            fleet: fleet.clone(),
             collect_interval_minutes: interval,
             fixed_now,
             image_updates: image_updates.clone(),
+            rates: Some(shared_rates.clone()),
         }))
         .merge(action_routes::routes(actions.clone()))
         .merge(crate::worker_routes::routes(
             auth.clone(),
             proxies,
             fixed_now,
+            Arc::clone(&restore_uploads),
         ))
         .merge(compose::routes(cfg.store.clone()))
         .merge(cashpilot_earning_accounts_api::routes(
@@ -463,15 +506,17 @@ pub fn build_routers_with_clients(
         .merge(custom_services_routes::routes(cfg.store.clone()))
         .merge(status_routes::routes(cfg.store.clone()))
         .merge(proxy_routes::routes(cfg.store.clone(), fixed_now))
-        .merge(fleet_insights_routes::routes(
+        .merge(fleet_insights_routes::routes_with_network_stats(
             cfg.store.clone(),
             shared_rates.clone(),
+            network_stats,
             fixed_now,
         ))
-        .merge(identities_routes::routes(
+        .merge(identities_routes::routes_with_uploads(
             cfg.store.clone(),
             auth.clone(),
             fixed_now,
+            restore_uploads,
         ))
         .merge(activity_layers_routes::routes(cfg.store.clone(), fixed_now))
         .merge(crate::credential_routes::routes(auth.clone()))
@@ -566,5 +611,6 @@ pub fn build_routers_with_clients(
         auth,
         image_updates,
         image_tick,
+        restore_sweep,
     })
 }

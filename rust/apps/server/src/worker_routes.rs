@@ -38,6 +38,7 @@ struct WorkerApi {
     baselines: Mutex<cashpilot_readings_api::Baselines>,
     proxies: Arc<proxy::Locks>,
     chains: chains::Chains,
+    uploads: Arc<crate::restore_uploads::RestoreUploads>,
 }
 
 impl WorkerApi {
@@ -73,6 +74,7 @@ pub(crate) fn routes(
     auth: Arc<AuthState>,
     proxies: Arc<proxy::Locks>,
     now: Option<chrono::DateTime<chrono::Utc>>,
+    uploads: Arc<crate::restore_uploads::RestoreUploads>,
 ) -> Router {
     let state = Arc::new(WorkerApi {
         auth,
@@ -81,6 +83,7 @@ pub(crate) fn routes(
         baselines: Mutex::default(),
         proxies,
         chains: chains::Chains::new(now),
+        uploads,
     });
     Router::new()
         .route("/api/workers/{worker_id}/isolation-check", post(check))
@@ -670,6 +673,7 @@ async fn update(
 async fn update_info(
     State(api): State<Shared>,
     Extension(WorkerId(wid)): Extension<WorkerId>,
+    updates: Option<Extension<cashpilot_server_jobs::UpdateCheckState>>,
     headers: HeaderMap,
 ) -> Reply {
     let lang = resolve_locale(&headers);
@@ -710,10 +714,13 @@ async fn update_info(
     } else {
         current.to_owned()
     });
-    // update_check.state before the scheduler has supplied a release.
-    info["latest"] = Value::Null;
+    let latest = updates
+        .as_ref()
+        .and_then(|Extension(state)| state.latest_tag());
+    let card = cashpilot_updates_api::release::worker_card(&json!(current), &json!(latest));
+    info["latest"] = card["latest"].clone();
     for field in ["known", "behind", "patch_available"] {
-        info[field] = json!(false);
+        info[field] = card[field].clone();
     }
     Ok(Json(info))
 }

@@ -184,6 +184,77 @@ pub struct ProxyRow {
     pub state_json: String,
 }
 
+/// Full worker row for health/stale sweeps (`apps` + whether `api_key_enc` is set).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkerFullRow {
+    pub id: i64,
+    pub client_id: String,
+    pub name: String,
+    pub url: String,
+    pub status: String,
+    pub containers_json: String,
+    pub apps_json: String,
+    pub system_info_json: String,
+    pub last_heartbeat: Option<String>,
+    pub has_api_key: bool,
+}
+
+/// One row from `deployment_specs` (per-worker placement).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeploymentPlacement {
+    pub slug: String,
+    pub worker_id: i64,
+    pub deployed_at: String,
+}
+
+/// One row from `proxied_copies`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProxiedCopyRow {
+    pub proxy_id: i64,
+    pub worker_id: i64,
+    pub slug: String,
+    pub stopped_by_cap: bool,
+    pub removing_since: Option<String>,
+    pub created_at: String,
+}
+
+/// Minimal proxy info for alerts (display name + state JSON, never credentials).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProxyInfoRow {
+    pub id: i64,
+    pub name: Option<String>,
+    pub state_json: String,
+}
+
+/// One row from `usage_hourly` for traffic-stall evaluation.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UsageHourlyRow {
+    pub worker_id: i64,
+    pub container: String,
+    pub hour: i64,
+    pub slug: String,
+    pub tx_bytes: Option<i64>,
+    pub net_seconds: f64,
+}
+
+/// One row from `usage_hourly` for activity spike checks (`rx_bytes` and `tx_bytes`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UsageHourlyBytesRow {
+    pub container: String,
+    pub hour: i64,
+    pub rx_bytes: Option<i64>,
+    pub tx_bytes: Option<i64>,
+}
+
+/// One hourly connection-opens row from `activity_samples` (`get_activity_opens_hourly`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActivityOpensHourlyRow {
+    pub worker_id: i64,
+    pub container: String,
+    pub hour: i64,
+    pub opens: Option<i64>,
+}
+
 /// Result of attempting first-owner registration gated by `_setup_token`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RegisterOwnerOutcome {
@@ -1195,6 +1266,642 @@ impl ServerStore {
         Ok(stale)
     }
 
+    /// List all workers with `apps` and `api_key_enc` presence (never returning the encrypted key).
+    pub fn list_workers_full(&self) -> Result<Vec<WorkerFullRow>, StoreError> {
+        let db = self.connection_lock();
+        let mut stmt = db.prepare(
+            "SELECT id, client_id, name, url, status, containers, apps, system_info, last_heartbeat,
+                    (api_key_enc IS NOT NULL AND api_key_enc != '') AS has_api_key
+             FROM workers ORDER BY id",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            let has_key: i64 = row.get(9)?;
+            Ok(WorkerFullRow {
+                id: row.get(0)?,
+                client_id: row.get(1)?,
+                name: row.get(2)?,
+                url: row.get(3)?,
+                status: row.get(4)?,
+                containers_json: row.get(5)?,
+                apps_json: row.get(6)?,
+                system_info_json: row.get(7)?,
+                last_heartbeat: row.get(8)?,
+                has_api_key: has_key != 0,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// Look up a worker's current `client_id` by row id (used to follow phone identity moves).
+    pub fn get_worker_client_id(&self, worker_id: i64) -> Result<Option<String>, StoreError> {
+        let db = self.connection_lock();
+        let cid: Option<String> = db
+            .query_row(
+                "SELECT client_id FROM workers WHERE id = ?1",
+                [worker_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(cid)
+    }
+
+    /// Port of `app/database.py:mark_worker_offline_if_unchanged`:
+    /// Mark a single worker offline only if it is still `online` and its `last_heartbeat`
+    /// matches `expected_heartbeat`. Returns `true` if the row was updated.
+    pub fn mark_worker_offline_if_unchanged(
+        &self,
+        worker_id: i64,
+        expected_heartbeat: &str,
+    ) -> Result<bool, StoreError> {
+        let mut db = self.connection_lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let updated = tx.execute(
+            "UPDATE workers SET status = 'offline'
+             WHERE id = ?1 AND last_heartbeat = ?2 AND status = 'online'",
+            params![worker_id, expected_heartbeat],
+        )?;
+        tx.commit()?;
+        Ok(updated == 1)
+    }
+
+    /// Port of `app/database.py:delete_worker` (`_delete_worker_rows`) in one `BEGIN IMMEDIATE`
+    /// transaction: retire active identities, unbind enrollment tokens, clear upgrade mode,
+    /// remove the worker, its `proxied_copies`, and its Activity rows under `secure_delete = ON`.
+    pub fn delete_worker_tx(&self, worker_id: i64) -> Result<bool, StoreError> {
+        self.delete_worker_inner(worker_id, None, &BTreeMap::new())
+    }
+
+    /// Manual worker deletion that also preserves pre-ledger device identifiers from
+    /// `deployment_specs` and legacy `deployments` rows before removing the worker.
+    pub fn delete_worker_with_identities_tx(
+        &self,
+        worker_id: i64,
+        identity_keys: &BTreeMap<String, Vec<String>>,
+    ) -> Result<bool, StoreError> {
+        self.delete_worker_inner(worker_id, None, identity_keys)
+    }
+
+    /// Conditional stale-worker purge: deletes only when the worker is STILL `offline`,
+    /// still has no `api_key_enc`, and still has the exact `last_heartbeat` read by the sweep.
+    /// Prevents deleting a worker that enrolled or heartbeated while the sweep was running.
+    pub fn delete_stale_unenrolled_worker_tx(
+        &self,
+        worker_id: i64,
+        expected_heartbeat: &str,
+    ) -> Result<bool, StoreError> {
+        self.delete_worker_inner(worker_id, Some(expected_heartbeat), &BTreeMap::new())
+    }
+
+    /// Conditional stale-worker purge that also retires pre-ledger device identifiers from
+    /// `deployment_specs` (`app/database.py:_retire_identities`) before removing the worker.
+    pub fn delete_stale_unenrolled_worker_with_identities_tx(
+        &self,
+        worker_id: i64,
+        expected_heartbeat: &str,
+        identity_keys: &BTreeMap<String, Vec<String>>,
+    ) -> Result<bool, StoreError> {
+        self.delete_worker_inner(worker_id, Some(expected_heartbeat), identity_keys)
+    }
+
+    fn delete_worker_inner(
+        &self,
+        worker_id: i64,
+        stale_heartbeat: Option<&str>,
+        identity_keys: &BTreeMap<String, Vec<String>>,
+    ) -> Result<bool, StoreError> {
+        let mut db = self.connection_lock();
+        let prev_secure: i64 = db
+            .query_row("PRAGMA secure_delete", [], |row| row.get(0))
+            .unwrap_or(0);
+        db.execute_batch("PRAGMA secure_delete = ON;")?;
+        let outcome = (|| -> Result<bool, StoreError> {
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let worker_row: Option<(String, String)> = if let Some(expected_hb) = stale_heartbeat {
+                tx.query_row(
+                    "SELECT client_id, COALESCE(containers, '[]') FROM workers
+                     WHERE id = ?1
+                       AND status = 'offline'
+                       AND (api_key_enc IS NULL OR api_key_enc = '')
+                       AND last_heartbeat = ?2",
+                    params![worker_id, expected_hb],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?
+            } else {
+                tx.query_row(
+                    "SELECT client_id, COALESCE(containers, '[]') FROM workers WHERE id = ?1",
+                    [worker_id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?
+            };
+            let client_id = worker_row.as_ref().map(|(cid, _)| cid.clone());
+            let worker_containers = worker_row
+                .as_ref()
+                .map(|(_, c)| c.as_str())
+                .unwrap_or("[]")
+                .to_owned();
+            let deleted = if let Some(expected_hb) = stale_heartbeat {
+                tx.execute(
+                    "DELETE FROM workers
+                     WHERE id = ?1
+                       AND status = 'offline'
+                       AND (api_key_enc IS NULL OR api_key_enc = '')
+                       AND last_heartbeat = ?2",
+                    params![worker_id, expected_hb],
+                )?
+            } else {
+                tx.execute("DELETE FROM workers WHERE id = ?1", [worker_id])?
+            };
+            if deleted == 0 {
+                tx.commit()?;
+                return Ok(false);
+            }
+            if !identity_keys.is_empty() {
+                let mut spec_stmt = tx.prepare(
+                    "SELECT slug, spec_encrypted FROM deployment_specs WHERE worker_id = ?1",
+                )?;
+                let mut spec_rows: Vec<(String, String)> = spec_stmt
+                    .query_map([worker_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                drop(spec_stmt);
+                // Also include legacy fleet-wide `deployments` rows whose recorded container_id
+                // ran on this worker and is not already covered by `deployment_specs`.
+                let covered_slugs: std::collections::BTreeSet<String> =
+                    spec_rows.iter().map(|(s, _)| s.clone()).collect();
+                if let Ok(serde_json::Value::Array(c_entries)) =
+                    serde_json::from_str::<serde_json::Value>(&worker_containers)
+                {
+                    let mut dep_stmt =
+                        tx.prepare("SELECT slug, container_id, spec_encrypted FROM deployments")?;
+                    let legacy_rows: Vec<(String, String, String)> = dep_stmt
+                        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                        .collect::<rusqlite::Result<Vec<_>>>()?;
+                    drop(dep_stmt);
+                    for (slug, cid, enc) in legacy_rows {
+                        if covered_slugs.contains(&slug) || cid.is_empty() || enc.is_empty() {
+                            continue;
+                        }
+                        let on_worker = c_entries.iter().any(|e| {
+                            e["slug"].as_str() == Some(slug.as_str())
+                                && e["container_id"]
+                                    .as_str()
+                                    .or_else(|| e["id"].as_str())
+                                    .is_some_and(|wcid| wcid.len() >= 12 && cid.starts_with(wcid))
+                        });
+                        if on_worker {
+                            spec_rows.push((slug, enc));
+                        }
+                    }
+                }
+                for (slug, enc) in spec_rows {
+                    let Some(keys) = identity_keys.get(&slug) else {
+                        continue;
+                    };
+                    if keys.is_empty() {
+                        continue;
+                    }
+                    let plain = match self.fernet().decrypt_value(&enc) {
+                        Ok(p) => p,
+                        Err(err) => {
+                            eprintln!(
+                                "delete_worker: could not decrypt spec for {slug} worker={worker_id}: {err}"
+                            );
+                            continue;
+                        }
+                    };
+                    let spec = match serde_json::from_str::<serde_json::Value>(&plain) {
+                        Ok(s) => s,
+                        Err(err) => {
+                            eprintln!(
+                                "delete_worker: invalid spec JSON for {slug} worker={worker_id}: {err}"
+                            );
+                            continue;
+                        }
+                    };
+                    let Some(env) = spec.get("env").and_then(serde_json::Value::as_object) else {
+                        continue;
+                    };
+                    let instance = spec
+                        .get("instance")
+                        .and_then(|v| {
+                            v.as_i64()
+                                .or_else(|| v.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
+                        })
+                        .filter(|&n| n >= 1)
+                        .unwrap_or(1)
+                        .to_string();
+                    for key in keys {
+                        let raw_val = match env.get(key) {
+                            Some(serde_json::Value::String(s)) => s.trim().to_owned(),
+                            Some(serde_json::Value::Number(n)) => n.to_string(),
+                            Some(serde_json::Value::Bool(b)) => {
+                                if *b { "True" } else { "False" }.to_owned()
+                            }
+                            _ => continue,
+                        };
+                        if raw_val.is_empty() || raw_val.chars().count() > 256 {
+                            continue;
+                        }
+                        let val = raw_val.as_str();
+                        let mut existing_stmt = tx.prepare(
+                            "SELECT value_encrypted FROM device_identities
+                             WHERE slug = ?1 AND worker_id = ?2 AND instance = ?3
+                               AND kind = 'env' AND name = ?4 AND status IN ('active', 'retired')",
+                        )?;
+                        let already = existing_stmt
+                            .query_map(params![slug, worker_id, instance, key], |r| {
+                                r.get::<_, String>(0)
+                            })?
+                            .filter_map(Result::ok)
+                            .any(|ct| self.fernet().decrypt_value(&ct).is_ok_and(|p| p == val));
+                        drop(existing_stmt);
+                        if !already {
+                            let ct = self
+                                .fernet()
+                                .encrypt_value(val)
+                                .map_err(|_| rusqlite::Error::InvalidQuery)?;
+                            tx.execute(
+                                "INSERT INTO device_identities
+                                 (slug, worker_id, instance, kind, name, value_encrypted, source, status, retired_at)
+                                 VALUES (?1, ?2, ?3, 'env', ?4, ?5, 'deploy', 'retired', datetime('now'))",
+                                params![slug, worker_id, instance, key, ct],
+                            )?;
+                        }
+                    }
+                }
+            }
+            tx.execute(
+                "UPDATE device_identities SET status = 'retired', retired_at = datetime('now')
+                 WHERE worker_id = ?1 AND status = 'active'",
+                [worker_id],
+            )?;
+            if let Some(cid) = client_id.as_deref() {
+                tx.execute(
+                    "UPDATE enrollment_tokens SET client_id = NULL WHERE client_id = ?1",
+                    [cid],
+                )?;
+                tx.execute(
+                    "DELETE FROM config WHERE key = 'worker_' || ?1 || '_upgrade_mode'",
+                    [cid],
+                )?;
+            }
+            tx.execute(
+                "DELETE FROM proxied_copies WHERE worker_id = ?1",
+                [worker_id],
+            )?;
+            for table in ["activity_dest_raw", "activity_samples", "activity_hourly"] {
+                let exists: i64 = tx
+                    .query_row(
+                        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+                        [table],
+                        |r| r.get(0),
+                    )
+                    .unwrap_or(0);
+                if exists == 1 {
+                    tx.execute(
+                        &format!("DELETE FROM {table} WHERE worker_id = ?1"),
+                        [worker_id],
+                    )?;
+                }
+            }
+            tx.commit()?;
+            Ok(true)
+        })();
+        if outcome.as_ref().is_ok_and(|&deleted| deleted) {
+            let _ = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+        }
+        let _ = db.execute_batch(&format!("PRAGMA secure_delete = {prev_secure};"));
+        outcome
+    }
+
+    /// Port of `app/database.py:record_health_events`: insert all events for a health-check
+    /// cycle in a single `BEGIN IMMEDIATE` transaction.
+    pub fn record_health_events(
+        &self,
+        events: &[(String, String, String)],
+    ) -> Result<usize, StoreError> {
+        if events.is_empty() {
+            return Ok(0);
+        }
+        let mut db = self.connection_lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut stmt =
+            tx.prepare("INSERT INTO health_events (slug, event, detail) VALUES (?1, ?2, ?3)")?;
+        let mut count = 0usize;
+        for (slug, event, detail) in events {
+            count += stmt.execute(params![slug, event, detail])?;
+        }
+        drop(stmt);
+        tx.commit()?;
+        Ok(count)
+    }
+
+    /// Port of `app/database.py:record_health_event`.
+    pub fn record_health_event(
+        &self,
+        slug: &str,
+        event: &str,
+        detail: &str,
+        worker_id: Option<i64>,
+        instance: Option<i64>,
+    ) -> Result<(), StoreError> {
+        let mut db = self.connection_lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "INSERT INTO health_events (slug, event, detail, worker_id, instance)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![slug, event, detail, worker_id, instance],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Port of `app/database.py:get_last_lifecycle_event`.
+    pub fn get_last_lifecycle_event(
+        &self,
+        slug: &str,
+        worker_id: Option<i64>,
+        instance: i64,
+    ) -> Result<Option<(String, String)>, StoreError> {
+        let db = self.connection_lock();
+        let row: Option<(String, String)> = db
+            .query_row(
+                "SELECT event, created_at FROM health_events
+                 WHERE slug = ?1 AND event IN ('start', 'stop', 'restart', 'remove')
+                   AND (worker_id = ?2 OR worker_id IS NULL)
+                   AND (instance = ?3 OR instance IS NULL)
+                 ORDER BY id DESC LIMIT 1",
+                params![slug, worker_id, instance],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        Ok(row)
+    }
+
+    /// Port of `app/database.py:list_deployment_placements`.
+    pub fn list_deployment_placements(&self) -> Result<Vec<DeploymentPlacement>, StoreError> {
+        let db = self.connection_lock();
+        let mut stmt = db.prepare(
+            "SELECT slug, worker_id, deployed_at FROM deployment_specs ORDER BY slug, worker_id",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(DeploymentPlacement {
+                slug: row.get(0)?,
+                worker_id: row.get(1)?,
+                deployed_at: row.get(2)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// Port of `app/database.py:list_proxied_copies`.
+    pub fn list_proxied_copies(&self) -> Result<Vec<ProxiedCopyRow>, StoreError> {
+        let db = self.connection_lock();
+        let mut stmt = db.prepare(
+            "SELECT proxy_id, worker_id, slug, stopped_by_cap, removing_since, created_at
+             FROM proxied_copies ORDER BY proxy_id, worker_id, slug",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            let stopped: i64 = row.get(3)?;
+            Ok(ProxiedCopyRow {
+                proxy_id: row.get(0)?,
+                worker_id: row.get(1)?,
+                slug: row.get(2)?,
+                stopped_by_cap: stopped != 0,
+                removing_since: row.get(4)?,
+                created_at: row.get(5)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// List proxy display names and state JSON without exposing proxy URLs or credentials.
+    pub fn list_proxy_infos(&self) -> Result<Vec<ProxyInfoRow>, StoreError> {
+        let rows: Vec<(i64, String, String)> = {
+            let db = self.connection_lock();
+            let mut stmt =
+                db.prepare("SELECT id, definition_encrypted, state FROM proxies ORDER BY id")?;
+            let mapped = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+            let mut out = Vec::new();
+            for row in mapped {
+                out.push(row?);
+            }
+            out
+        };
+        let mut out = Vec::with_capacity(rows.len());
+        for (id, enc, state_json) in rows {
+            let name = self
+                .decode_spec(&enc)
+                .and_then(|v| {
+                    v.get("name")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_owned)
+                })
+                .filter(|s| !s.is_empty());
+            out.push(ProxyInfoRow {
+                id,
+                name,
+                state_json,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Port of `app/database.py:get_usage_hourly(since_hour)`.
+    pub fn get_usage_hourly_since(
+        &self,
+        since_hour: i64,
+    ) -> Result<Vec<UsageHourlyRow>, StoreError> {
+        let db = self.connection_lock();
+        let mut stmt = db.prepare(
+            "SELECT worker_id, container, hour, slug, tx_bytes, net_seconds
+             FROM usage_hourly WHERE hour >= ?1",
+        )?;
+        let rows = stmt.query_map([since_hour], |row| {
+            Ok(UsageHourlyRow {
+                worker_id: row.get(0)?,
+                container: row.get(1)?,
+                hour: row.get(2)?,
+                slug: row.get(3)?,
+                tx_bytes: row.get(4)?,
+                net_seconds: row.get(5)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// Port of `app/database.py:get_usage_hourly(since_hour, worker_id)` for activity spike detection.
+    pub fn get_usage_hourly_bytes_for_worker(
+        &self,
+        since_hour: i64,
+        worker_id: i64,
+    ) -> Result<Vec<UsageHourlyBytesRow>, StoreError> {
+        let db = self.connection_lock();
+        let mut stmt = db.prepare(
+            "SELECT container, hour, rx_bytes, tx_bytes
+             FROM usage_hourly WHERE hour >= ?1 AND worker_id = ?2",
+        )?;
+        let rows = stmt.query_map(params![since_hour, worker_id], |row| {
+            Ok(UsageHourlyBytesRow {
+                container: row.get(0)?,
+                hour: row.get(1)?,
+                rx_bytes: row.get(2)?,
+                tx_bytes: row.get(3)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// Port of `app/database.py:get_activity_opens_hourly(since_hour)`.
+    pub fn get_activity_opens_hourly(
+        &self,
+        since_hour: i64,
+    ) -> Result<Vec<ActivityOpensHourlyRow>, StoreError> {
+        let db = self.connection_lock();
+        let mut stmt = db.prepare(
+            "SELECT worker_id, container, (window_end - 1) / 3600 * 3600 AS hour,
+                    CASE WHEN COUNT(opens) * 2 >= COUNT(*) THEN SUM(opens) END AS opens
+             FROM activity_samples WHERE window_end > ?1
+             GROUP BY worker_id, container, hour ORDER BY worker_id, container, hour",
+        )?;
+        let rows = stmt.query_map([since_hour], |row| {
+            Ok(ActivityOpensHourlyRow {
+                worker_id: row.get(0)?,
+                container: row.get(1)?,
+                hour: row.get(2)?,
+                opens: row.get(3)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// Port of `app/database.py:delete_pending_device_link`.
+    pub fn delete_pending_device_link(
+        &self,
+        slug: &str,
+        device_id: &str,
+    ) -> Result<bool, StoreError> {
+        let mut db = self.connection_lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let deleted = tx.execute(
+            "DELETE FROM pending_device_links WHERE slug = ?1 AND device_id = ?2",
+            params![slug, device_id],
+        )?;
+        tx.commit()?;
+        Ok(deleted > 0)
+    }
+
+    /// Port of `app/database.py:update_pending_device_link`.
+    pub fn update_pending_device_link(
+        &self,
+        slug: &str,
+        device_id: &str,
+        attempts: i64,
+        next_at: &str,
+        gave_up: bool,
+    ) -> Result<bool, StoreError> {
+        let mut db = self.connection_lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let updated = tx.execute(
+            "UPDATE pending_device_links
+             SET attempts = ?1, next_at = ?2, gave_up = ?3
+             WHERE slug = ?4 AND device_id = ?5",
+            params![attempts, next_at, i64::from(gave_up), slug, device_id],
+        )?;
+        tx.commit()?;
+        Ok(updated > 0)
+    }
+
+    /// Port of `app/database.py:get_deployed_env_values(slug, key)`:
+    /// Read decrypted `env[key]` from every `deployment_specs` row of `slug` on existing workers.
+    pub fn get_deployed_env_values(
+        &self,
+        slug: &str,
+        env_key: &str,
+    ) -> Result<BTreeSet<String>, StoreError> {
+        let blobs: Vec<String> = {
+            let db = self.connection_lock();
+            let mut stmt = db.prepare(
+                "SELECT spec_encrypted FROM deployment_specs
+                 WHERE slug = ?1 AND worker_id IN (SELECT id FROM workers)",
+            )?;
+            let rows = stmt.query_map([slug], |row| row.get::<_, String>(0))?;
+            let mut out = Vec::new();
+            for row in rows {
+                out.push(row?);
+            }
+            out
+        };
+        let mut values = BTreeSet::new();
+        for blob in blobs {
+            let Some(parsed) = self.decode_spec(&blob) else {
+                continue;
+            };
+            if let Some(env) = parsed.get("env").and_then(serde_json::Value::as_object)
+                && let Some(val) = env.get(env_key)
+            {
+                let text = match val {
+                    serde_json::Value::String(s) => s.trim().to_owned(),
+                    serde_json::Value::Null => String::new(),
+                    other => other.to_string(),
+                };
+                if !text.is_empty() {
+                    values.insert(text);
+                }
+            }
+        }
+        Ok(values)
+    }
+
+    /// Whether any row exists in `earnings`.
+    pub fn has_any_earnings(&self) -> Result<bool, StoreError> {
+        let db = self.connection_lock();
+        let exists: bool =
+            db.query_row("SELECT EXISTS(SELECT 1 FROM earnings)", [], |r| r.get(0))?;
+        Ok(exists)
+    }
+
+    /// Owner's configured timezone from `user_preferences` (first owner with a non-empty timezone).
+    pub fn owner_timezone(&self) -> Result<Option<String>, StoreError> {
+        let db = self.connection_lock();
+        let tz: Option<String> = db
+            .query_row(
+                "SELECT p.timezone FROM user_preferences p
+                 JOIN users u ON u.id = p.user_id
+                 WHERE u.role = 'owner' AND p.timezone IS NOT NULL AND p.timezone != ''
+                 ORDER BY u.id ASC LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(tz)
+    }
+
     // ── Alerts, Pending Device Links, Obligations, Proxies, Claims ────────
 
     /// Port of `app/database.py:record_alert`:
@@ -1336,6 +2043,110 @@ impl ServerStore {
             out.push(row?);
         }
         Ok(out)
+    }
+
+    /// List all pending device links regardless of due time (`app/database.py:list_pending_device_links`).
+    pub fn list_pending_device_links(&self) -> Result<Vec<PendingDeviceLink>, StoreError> {
+        let db = self.connection_lock();
+        let mut stmt = db.prepare(
+            "SELECT slug, device_id, name, attempts, first_at, next_at, gave_up
+             FROM pending_device_links
+             ORDER BY next_at, slug, device_id",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            let gave_up: i64 = row.get(6)?;
+            Ok(PendingDeviceLink {
+                slug: row.get(0)?,
+                device_id: row.get(1)?,
+                name: row.get(2)?,
+                attempts: row.get(3)?,
+                first_at: row.get(4)?,
+                next_at: row.get(5)?,
+                gave_up: gave_up != 0,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// Port of `app/database.py:record_node_identity` (`:8587-8645`).
+    pub fn record_node_identity(
+        &self,
+        slug: &str,
+        worker_id: i64,
+        value: &str,
+        copy: i64,
+    ) -> Result<bool, StoreError> {
+        const MAX_COPY: i64 = 32;
+        const KEEP_RETIRED: i64 = 4;
+        let trimmed = value.trim();
+        let bytes = trimmed.as_bytes();
+        let valid_identity = !bytes.is_empty()
+            && bytes.len() <= 128
+            && bytes[0].is_ascii_alphanumeric()
+            && bytes[1..]
+                .iter()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b':' | b'-'));
+        if !valid_identity || !(1..=MAX_COPY).contains(&copy) {
+            return Ok(false);
+        }
+        let copy_str = copy.to_string();
+        let mut db = self.connection_lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let existing: Vec<(i64, String)> = {
+            let mut stmt = tx.prepare(
+                "SELECT id, value_encrypted FROM device_identities
+                 WHERE slug = ?1 AND worker_id = ?2 AND instance = ?3 AND kind = 'node'
+                 ORDER BY id DESC",
+            )?;
+            let mapped = stmt.query_map(params![slug, worker_id, &copy_str], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+            })?;
+            mapped.flatten().collect()
+        };
+        let matched_id = existing.iter().find_map(|(id, enc)| {
+            let plain = self.decrypt_lossy(enc);
+            plain.eq_ignore_ascii_case(trimmed).then_some(*id)
+        });
+        tx.execute(
+            "UPDATE device_identities
+             SET status = 'retired', retired_at = datetime('now')
+             WHERE slug = ?1 AND worker_id = ?2 AND instance = ?3 AND kind = 'node'
+               AND status = 'active' AND id != ?4",
+            params![slug, worker_id, &copy_str, matched_id.unwrap_or(-1)],
+        )?;
+        if let Some(id) = matched_id {
+            tx.execute(
+                "UPDATE device_identities
+                 SET status = 'active', retired_at = NULL, last_seen = datetime('now')
+                 WHERE id = ?1",
+                params![id],
+            )?;
+        } else {
+            let encrypted = self.fernet().encrypt_value(trimmed).map_err(|e| {
+                StoreError::from(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
+            })?;
+            tx.execute(
+                "INSERT INTO device_identities
+                 (slug, worker_id, instance, kind, name, source, value_encrypted, status, first_seen, last_seen)
+                 VALUES (?1, ?2, ?3, 'node', 'node identity', 'node', ?4, 'active', datetime('now'), datetime('now'))",
+                params![slug, worker_id, &copy_str, encrypted],
+            )?;
+        }
+        tx.execute(
+            "DELETE FROM device_identities
+             WHERE id IN (
+                 SELECT id FROM device_identities
+                 WHERE slug = ?1 AND worker_id = ?2 AND kind = 'node' AND status = 'retired'
+                 ORDER BY retired_at DESC, id DESC LIMIT -1 OFFSET ?3
+             )",
+            params![slug, worker_id, KEEP_RETIRED],
+        )?;
+        tx.commit()?;
+        Ok(true)
     }
 
     /// Port of `app/database.py:purge_activity_raw`:
