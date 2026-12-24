@@ -245,9 +245,36 @@ pub struct WorkerState {
     pub proxy_digest_path: PathBuf,
     pub slug_work: Mutex<SlugWork>,
     pub route_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// Proxied-copy runtime state (`app/proxy_tunnel.py`).
+    pub proxied: crate::proxy_tunnel::ProxyTunnelState,
     /// `orchestrator.GATED_DEPLOY_LOCK`.
-    /// Lock order across worker operations: `route_lock` -> `claim_slug` -> `gated_lock` -> `fence.helper_lock`.
+    ///
+    /// Canonical lock acquisition order across all worker operations (never invert, never take twice):
+    /// - Non-blocking entry guards (never wait on another lock, so they cannot deadlock):
+    ///   `restore_lock` (`try_lock`) and `slug_work` claims (`claim_slug`, synchronous mutex, immediately released).
+    /// - Blocking async locks:
+    ///   `route_locks(slug)` -> `proxied.proxy_lock(proxy_id)` -> `gated_lock` -> `proxied.swap_lock` -> `fence.helper_lock`.
+    ///   - Direct deploy / restart: `route_locks(slug)` -> `slug_work` claim -> `gated_lock` -> `fence.helper_lock`.
+    ///   - Proxied deploy / start: `route_locks(slug)` -> `proxied.proxy_lock(proxy_id)` -> `slug_work` claim -> `proxied.swap_lock` -> `fence.helper_lock`.
+    ///   - Proxied stop / restart / remove: `proxied.proxy_lock(proxy_id)` -> `slug_work` claim (remove) -> `proxied.swap_lock`.
+    ///   - Restore: `restore_lock` (`try_lock`) -> `slug_work` claim -> `route_locks(slug)` -> `gated_lock` -> `fence.helper_lock`.
+    ///   - Backup: `slug_work` claim -> `route_locks(slug)` (`try_lock`).
+    ///   - Direct remove: `slug_work` claim -> `gated_lock` (when gated) -> `fence.helper_lock`.
+    ///   - Guard / reconcile: `gated_lock` (`try_lock` in guard) -> `fence.helper_lock`.
+    ///   - Heartbeat / proxied status: `proxied.swap_lock` -> `proxied.proxy_lock(proxy_id)` (`try_lock` only).
+    /// - Leaf synchronous mutexes (never held across `.await`, never acquire another lock):
+    ///   `ROUTED_FILE_LOCK`, `proxied.held_lock`, `proxied.deploy_locks`, `restore_mark_lock`,
+    ///   `restore_mark_unwritten`, `fence.*`, `isolation`, `step_up_nonces`.
     pub gated_lock: tokio::sync::Mutex<()>,
+    /// `orchestrator._RESTORE_LOCK`: one state restore at a time on a box.
+    pub restore_lock: tokio::sync::Mutex<()>,
+    /// `orchestrator._RESTORE_MARK_LOCK`: serializes `.restore_unfinished` reads and writes.
+    pub restore_mark_lock: Mutex<()>,
+    /// `orchestrator._RESTORE_MARK_UNWRITTEN`: in-process holds when the disk mark could not be written.
+    pub restore_mark_unwritten: Mutex<HashMap<String, bool>>,
+    /// Test-only fault trigger for verifying panic handling before/after restore writes.
+    #[cfg(feature = "fault-injection")]
+    pub restore_fault: Mutex<Option<crate::restore::RestoreFault>>,
     /// Where the next health-probe batch starts (`health_probe._resume*`).
     pub probe_resume: tokio::sync::Mutex<Resume>,
     /// The health probe's reads in flight (`health_probe._slots`).
@@ -444,7 +471,13 @@ impl WorkerState {
             proxy_digest_path: PathBuf::from(PROXY_POLICY_DIGEST_PATH),
             slug_work: Mutex::new(SlugWork::default()),
             route_locks: Mutex::new(HashMap::new()),
+            proxied: crate::proxy_tunnel::ProxyTunnelState::default(),
             gated_lock: tokio::sync::Mutex::new(()),
+            restore_lock: tokio::sync::Mutex::new(()),
+            restore_mark_lock: Mutex::new(()),
+            restore_mark_unwritten: Mutex::new(HashMap::new()),
+            #[cfg(feature = "fault-injection")]
+            restore_fault: Mutex::new(None),
             probe_resume: tokio::sync::Mutex::new(Resume::default()),
             probe_slots: Arc::new(tokio::sync::Semaphore::new(4)),
             shutdown_tx: tokio::sync::watch::channel(false).0,
@@ -570,17 +603,25 @@ impl WorkerState {
 
     /// Wait for tracked detached loop rounds until `deadline`, aborting any that do not finish.
     pub async fn drain_background_rounds(&self, deadline: tokio::time::Instant) {
-        let mut rounds = std::mem::take(
-            &mut *self
-                .in_flight_rounds
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()),
-        );
-        for handle in &mut rounds {
-            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-            if remaining.is_zero() || tokio::time::timeout(remaining, &mut *handle).await.is_err() {
-                handle.abort();
-                let _ = handle.await;
+        // A round can hand its last step to a new task while it is waited for.
+        loop {
+            let rounds = std::mem::take(
+                &mut *self
+                    .in_flight_rounds
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()),
+            );
+            if rounds.is_empty() {
+                return;
+            }
+            for mut handle in rounds {
+                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+                if remaining.is_zero()
+                    || tokio::time::timeout(remaining, &mut handle).await.is_err()
+                {
+                    handle.abort();
+                    let _ = handle.await;
+                }
             }
         }
     }

@@ -725,7 +725,7 @@
   "fleet_snippets.copy": "Sao chép",
   "fleet_snippets.worker": "Worker Docker",
   "fleet_snippets.mobile": "Điện thoại / ứng dụng đồng hành",
-  "fleet_snippets.hidden": "Khóa được ẩn ở đây. Sao chép sẽ đưa khóa thật vào bộ nhớ tạm của bạn trong 2 phút.",
+  "fleet_snippets.hidden": "Khóa được ẩn ở đây. Sao chép sẽ đưa khóa thật vào bộ nhớ tạm của bạn. CashPilotClub thử xóa trống bộ nhớ tạm sau 2 phút.",
   "topbar.dashboard": "Bảng điều khiển",
   "topbar.fleet": "Đội máy",
   "topbar.activity": "Hoạt động",

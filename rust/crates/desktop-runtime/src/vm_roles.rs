@@ -23,6 +23,10 @@ pub const MACVM_DAEMON_LABEL: &str = "org.cashpilot.securevm";
 pub const MACVM_ROOT_DIR: &str = "/Library/Application Support/CashPilot/SecureVM";
 /// Frozen Windows Secure VM product data folder (Go `internal/winvm/names.go:27`).
 pub const WINVM_PRODUCT_DATA_DIR: &str = r"C:\ProgramData\CashPilot";
+/// A named Secure VM has its own folder beside the one of the default VM: this and its name.
+pub const MACVM_INSTANCE_DIR_PREFIX: &str = "/Library/Application Support/CashPilot/SecureVM-";
+/// The same on Windows.
+pub const WINVM_INSTANCE_DIR_PREFIX: &str = r"C:\ProgramData\CashPilot-SecureVM-";
 /// Highest Windows Secure VM lab instance number (Go `internal/winvm/names.go:29`).
 pub const WINVM_MAX_LAB_INSTANCE: usize = 9;
 pub const GUARD_LOG_FILE: &str = "guard.log";

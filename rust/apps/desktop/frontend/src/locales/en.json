@@ -728,7 +728,7 @@
   "fleet_snippets.copy": "Copy",
   "fleet_snippets.worker": "Docker worker",
   "fleet_snippets.mobile": "Mobile / companion",
-  "fleet_snippets.hidden": "The key is hidden here. Copy puts the real key in your clipboard for 2 minutes.",
+  "fleet_snippets.hidden": "The key is hidden here. Copy puts the real key in your clipboard. CashPilotClub tries to empty the clipboard after 2 minutes.",
   "topbar.dashboard": "Dashboard",
   "topbar.fleet": "Fleet",
   "topbar.activity": "Activity",

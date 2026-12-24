@@ -623,15 +623,25 @@ fn is_valid_dns_host(host: &str) -> bool {
     })
 }
 
-/// Validate an upstream pairing server URL matching Go `internal/upstream/serverurl.go`.
+/// Check a server address that the user enters: [`validate_server_url`], and no user name
+/// or password in it.
+pub fn validate_new_server_url(server_url: &str) -> Result<(), String> {
+    if url::Url::parse(server_url.trim())
+        .is_ok_and(|url| !url.username().is_empty() || url.password().is_some())
+    {
+        return Err("server URL must not contain a user name or password".to_owned());
+    }
+    validate_server_url(server_url)
+}
+
+/// Whether this Desktop may send its keys to `server_url`, a stored address too. The same
+/// rule as Go `internal/upstream/serverurl.go`, so an address with a user name and password
+/// that an older version stored still passes. An error never repeats the address: it could
+/// hold a password.
 pub fn validate_server_url(server_url: &str) -> Result<(), String> {
     let trimmed = server_url.trim();
     let parsed =
         url::Url::parse(trimmed).map_err(|e| format!("server URL is not parseable: {e}"))?;
-    // An error never repeats the address: it could hold a password.
-    if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err("server URL must not contain a user name or password".to_owned());
-    }
     let host_raw = parsed
         .host_str()
         .ok_or_else(|| "server URL has no host".to_owned())?;

@@ -725,7 +725,7 @@
   "fleet_snippets.copy": "コピー",
   "fleet_snippets.worker": "Docker ワーカー",
   "fleet_snippets.mobile": "モバイル / コンパニオン",
-  "fleet_snippets.hidden": "キーはここでは非表示です。「コピー」を押すと実際のキーが 2 分間クリップボードに入ります。",
+  "fleet_snippets.hidden": "キーはここでは非表示です。「コピー」を押すと実際のキーがクリップボードに入ります。CashPilotClub は 2 分後にクリップボードを空にしようとします。",
   "topbar.dashboard": "ダッシュボード",
   "topbar.fleet": "フリート",
   "topbar.activity": "アクティビティ",

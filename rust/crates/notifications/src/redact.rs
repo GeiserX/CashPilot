@@ -101,12 +101,17 @@ impl DeviceMasks {
         text
     }
 
-    /// Redact before truncating, so a cut cannot leave a partial ID or link.
-    pub fn redact(&self, text: &str) -> String {
+    /// Redact secrets and device IDs without truncating length.
+    pub fn redact_untruncated(&self, text: &str) -> String {
         let text = ILLEGAL_HEADER.replace_all(text, "$1<redacted>");
         let text = PARAM.replace_all(&text, "$1<redacted>");
         let text = AUTH.replace_all(&text, "$1<redacted>");
-        let mut text = self.mask_device_ids(&text, &[]);
+        self.mask_device_ids(&text, &[])
+    }
+
+    /// Redact before truncating, so a cut cannot leave a partial ID or link.
+    pub fn redact(&self, text: &str) -> String {
+        let mut text = self.redact_untruncated(text);
         if let Some((end, _)) = text.char_indices().nth(400) {
             text.truncate(end);
             text.push_str("...");

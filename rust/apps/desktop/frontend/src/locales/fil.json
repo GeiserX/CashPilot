@@ -725,7 +725,7 @@
   "fleet_snippets.copy": "Kopyahin",
   "fleet_snippets.worker": "Docker worker",
   "fleet_snippets.mobile": "Mobile / companion",
-  "fleet_snippets.hidden": "Nakatago ang key dito. Ilalagay ng Kopyahin ang totoong key sa clipboard mo nang 2 minuto.",
+  "fleet_snippets.hidden": "Nakatago ang key dito. Ilalagay ng Kopyahin ang totoong key sa clipboard mo. Sinusubukan ng CashPilotClub na alisan ng laman ang clipboard pagkalipas ng 2 minuto.",
   "topbar.dashboard": "Dashboard",
   "topbar.fleet": "Fleet",
   "topbar.activity": "Aktibidad",

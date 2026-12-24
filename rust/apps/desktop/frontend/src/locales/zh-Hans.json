@@ -725,7 +725,7 @@
   "fleet_snippets.copy": "复制",
   "fleet_snippets.worker": "Docker 工作节点",
   "fleet_snippets.mobile": "移动端 / 配套应用",
-  "fleet_snippets.hidden": "密钥在这里被隐藏。“复制”会将真实密钥放入你的剪贴板，保留 2 分钟。",
+  "fleet_snippets.hidden": "密钥在这里被隐藏。“复制”会将真实密钥放入你的剪贴板。CashPilotClub 会在 2 分钟后尝试清空剪贴板。",
   "topbar.dashboard": "仪表板",
   "topbar.fleet": "机群",
   "topbar.activity": "活动",

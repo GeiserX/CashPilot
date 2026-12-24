@@ -16,6 +16,7 @@ use cashpilot_desktop_earnings::{
     DesktopOverlay, EarningsCatalog, GuestPolicy, LiveEarningsCatalog, OVERLAY_ALLOWED_FIELDS,
     OverlayError,
 };
+use cashpilot_desktop_obligations::{Rule, When};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs;
@@ -482,4 +483,79 @@ fn required_spaces_are_blank() {
         "proxylite",
         &BTreeMap::from([("USER_ID".into(), "   ".into())])
     ));
+}
+
+/// Every obligation in the service files arrives whole: a rule that is dropped, or a
+/// field that is lost under another name, is a reminder the user never gets.
+#[test]
+fn every_obligation_arrives_with_all_its_fields() {
+    let cat = load_live_catalog();
+    let mut files = Vec::new();
+    walk_service_yaml_files(&services_dir(), &mut files);
+    let mut count = 0;
+    const RULE: [&str; 10] = [
+        "id",
+        "action",
+        "title",
+        "loss",
+        "how",
+        "url",
+        "when",
+        "warn_days",
+        "source",
+        "checked",
+    ];
+    const WHEN: [&str; 6] = ["date", "every", "on", "due_days", "since", "days"];
+    for path in files {
+        let raw: Value = serde_norway::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let slug = raw["slug"].as_str().unwrap();
+        let written = raw["obligations"].as_array().cloned().unwrap_or_default();
+        let read = cat.get(slug).unwrap().obligations;
+        assert_eq!(read.len(), written.len(), "{slug}");
+        for (rule, raw) in read.iter().zip(&written) {
+            count += 1;
+            // The app ignores a name that it does not know, so a misspelled one is found here.
+            let names =
+                |v: &Value| -> Vec<String> { v.as_object().unwrap().keys().cloned().collect() };
+            for name in names(raw) {
+                assert!(RULE.contains(&name.as_str()), "{slug}: {name}");
+            }
+            for name in names(&raw["when"]) {
+                assert!(WHEN.contains(&name.as_str()), "{slug}: when.{name}");
+            }
+            let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+            let days = |v: &Value| v.as_i64().unwrap_or_default();
+            let when = &raw["when"];
+            let expected = Rule {
+                id: text(&raw["id"]),
+                action: text(&raw["action"]),
+                title: text(&raw["title"]),
+                loss: text(&raw["loss"]),
+                how: text(&raw["how"]),
+                url: text(&raw["url"]),
+                when: When {
+                    date: text(&when["date"]),
+                    every: text(&when["every"]),
+                    on: days(&when["on"]),
+                    due_days: days(&when["due_days"]),
+                    since: text(&when["since"]),
+                    days: days(&when["days"]),
+                },
+                warn_days: raw["warn_days"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(days)
+                    .collect(),
+                source: text(&raw["source"]),
+                checked: text(&raw["checked"]),
+            };
+            assert_eq!(rule, &expected, "{slug}");
+        }
+    }
+    assert!(count >= 7, "only {count} obligations found");
+
+    let myst = &cat.get("mysterium").unwrap().obligations[0];
+    assert_eq!((myst.when.on, myst.when.due_days), (1, 30));
+    assert_eq!(myst.warn_days, [30, 7]);
 }

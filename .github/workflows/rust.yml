@@ -28,8 +28,10 @@ permissions:
   contents: read
 
 # CI builds are thrown away, so incremental compiler state is wasted work.
+# Full debug data filled the disk of the Linux runner; line tables keep backtraces readable.
 env:
   CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 defaults:
   run:
@@ -79,8 +81,9 @@ jobs:
     needs: dedup
     if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' }}
     runs-on: ${{ matrix.os }}
-    # A run without a cache took over 34 minutes on Windows and hit 35 on Ubuntu.
-    timeout-minutes: 50
+    # Full runs take 33 to 50 minutes on Ubuntu and Windows. A limit of 50 cut off runs whose
+    # tests had all passed, while they saved the build cache.
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -654,9 +657,9 @@ jobs:
           stage=$(mktemp -d)
           trap 'rm -rf -- "$stage"' EXIT
           export HOME="$stage" DOCKER_CONFIG="$stage/config"
-          docker pull debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+          docker pull debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
           docker pull codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a
-          docker image inspect --format '{{.Id}}' debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+          docker image inspect --format '{{.Id}}' debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
           for role in server worker; do
             recipe=Dockerfile
             if [ "$role" = worker ]; then recipe=Dockerfile.worker; fi

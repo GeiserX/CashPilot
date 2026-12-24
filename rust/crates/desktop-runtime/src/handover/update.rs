@@ -9,14 +9,14 @@ use super::texts;
 use super::work::{self, CheckedCopy, FreeBytes};
 use crate::client_id::ClientIdentity;
 use crate::config::{
-    CONFIG_FILE, CONFIG_LOCK_FILE, ConfigSnapshot, carry_over_env_into_config, read_raw_config,
+    CONFIG_FILE, CONFIG_LOCK_FILE, ConfigSnapshot, DesktopConfig, carry_over_env_into_config,
+    config_text, read_raw_config,
 };
 use crate::fault::reached;
 use crate::keychain::{KeychainBackend, VerifyKeyError, preflight_master_key_full_scan};
 use crate::lock_wait::{LockDeadline, LockWaitError};
 use cashpilot_backup::{MigrateLock, copy_database, same_database_copy};
 use cashpilot_store_desktop::{DATABASE_NAME, Error as StoreError, Store};
-use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -29,6 +29,8 @@ pub struct Update<'a> {
     pub env: &'a BTreeMap<String, String>,
     pub lock: &'a MigrateLock,
     pub keychain: &'a dyn KeychainBackend,
+    /// The end of the waits for locks and for the update of the database. Making the copy and
+    /// comparing it can add up to 5 seconds each.
     pub deadline: &'a LockDeadline<'a>,
     pub free: FreeBytes<'a>,
     /// The hostname the old version reported under.
@@ -51,14 +53,29 @@ pub struct Updated {
     pub identity: ClientIdentity,
     /// Encrypted values the key does not open. They are kept as they are.
     pub undecryptable: usize,
+    /// `config.json` as this update left it.
+    settings: Option<String>,
+}
+
+impl Updated {
+    /// Whether the settings and the identity are still what this update left, so that the copy
+    /// holds the data as it was before. A program that ignores the lock can write them at any
+    /// moment: ask when the answer is needed. The database is not asked about, because its
+    /// rows changed with the update; only an earlier version writes it, and the caller looks
+    /// for one.
+    pub fn copy_is_current(&self, app_dir: &Path) -> bool {
+        read_raw_config(app_dir).is_ok_and(|now| now == self.settings)
+            && ClientIdentity::validate_existing(app_dir)
+                .is_ok_and(|now| now.as_ref() == Some(&self.identity))
+    }
 }
 
 /// Why the update stopped, and what is known about the data then.
 #[derive(Debug)]
 pub struct NotUpdated {
     pub stop: Stop,
-    /// The copy that was compared with the data, and nothing changed the data since but this
-    /// update.
+    /// The copy that was compared with the data. It was compared again after the failure, and
+    /// nothing but this update has changed the data.
     pub copy: Option<CheckedCopy>,
     /// This attempt gave a new copy its name, also when a later step failed.
     pub published: bool,
@@ -125,12 +142,13 @@ pub fn copy_and_update(u: &Update<'_>) -> Result<Updated, Box<NotUpdated>> {
             }
         };
         let changed = match update(u, &copy) {
-            Ok((identity, undecryptable)) => {
+            Ok((identity, undecryptable, settings)) => {
                 return Ok(Updated {
                     copy,
                     published,
                     identity,
                     undecryptable,
+                    settings,
                 });
             }
             Err(Attempt::Stopped {
@@ -195,7 +213,10 @@ fn not_compared(stop: Stop) -> Attempt {
     }
 }
 
-fn update(u: &Update<'_>, copy: &CheckedCopy) -> Result<(ClientIdentity, usize), Attempt> {
+/// The identity, the values the key does not open, and the settings as they are now.
+type Done = (ClientIdentity, usize, Option<String>);
+
+fn update(u: &Update<'_>, copy: &CheckedCopy) -> Result<Done, Attempt> {
     let undecryptable = check_key(u, copy)?;
     let had = |rel: &str| copy.manifest.files.contains_key(rel);
     let database_rel = format!("data/{DATABASE_NAME}");
@@ -225,6 +246,9 @@ fn update(u: &Update<'_>, copy: &CheckedCopy) -> Result<(ClientIdentity, usize),
     let mut checks = 0;
     let result = Store::migrate_accounts(
         u.app_dir.join("data"),
+        // The waits of the update end with the limit of the start. Making the copy and comparing
+        // it wait for a busy database on their own, up to 5 seconds each.
+        &|| u.deadline.left(),
         |_| {
             *opened.borrow_mut() = Some(file_id(&database).map_err(StoreError::Io)?);
             if created.is_some() && *opened.borrow() != created {
@@ -236,8 +260,15 @@ fn update(u: &Update<'_>, copy: &CheckedCopy) -> Result<(ClientIdentity, usize),
             // From here on nobody else can commit to this database.
             checks += 1;
             let live = compare.path().join(format!("check-{checks}.db"));
-            let same = same_inputs(u, copy, tx, &live, &settings).map_err(StoreError::Io)?;
-            same.map_err(&refuse)?;
+            let has_tables = || {
+                tx.query_row("SELECT count(*) FROM sqlite_schema", [], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .map(|count| count > 0)
+                .map_err(std::io::Error::other)
+            };
+            let same = same_inputs(u, copy, &has_tables, &live).map_err(StoreError::Io)?;
+            *settings.borrow_mut() = Some(same.map_err(&refuse)?);
             reached("compared", &database).map_err(StoreError::Io)?;
             (u.before_change)().map_err(|stop| {
                 let err = StoreError::Unsupported(stop.cause.clone());
@@ -254,11 +285,26 @@ fn update(u: &Update<'_>, copy: &CheckedCopy) -> Result<(ClientIdentity, usize),
             reached("commit", &database).map_err(StoreError::Io)
         },
     );
+    if result.is_err() && created.is_some() {
+        remove_empty(&database);
+    }
+    // The transaction is over, so anybody may have changed the data since the comparison.
+    let copy_is_current = result.is_err()
+        && settings.borrow().is_some()
+        && not_alone.borrow().is_none()
+        && changed.borrow().is_none()
+        && {
+            let holds_something = || match fs::metadata(&database) {
+                Ok(meta) => Ok(meta.len() > 0),
+                Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+                Err(e) => Err(e),
+            };
+            let live = compare.path().join("check-again.db");
+            reached("compare again", &database).is_ok()
+                && matches!(same_inputs(u, copy, &holds_something, &live), Ok(Ok(_)))
+        };
     let _ = compare.remove();
     if let Err(err) = result {
-        if created.is_some() {
-            remove_empty(&database);
-        }
         if let Some(stop) = not_alone.take() {
             // The old version works again, so the copy is out of date at any moment.
             return Err(not_compared(stop));
@@ -273,28 +319,44 @@ fn update(u: &Update<'_>, copy: &CheckedCopy) -> Result<(ClientIdentity, usize),
                     texts::database_not_written(),
                 ),
                 data_changed: false,
-                copy_is_current: settings.borrow().is_some(),
+                copy_is_current,
             },
         });
     }
 
-    let after = |cause: String| Attempt::Stopped {
-        stop: Stop::new("migration_failed", cause, texts::database_not_written()),
-        data_changed: true,
-        copy_is_current: true,
-    };
-    reached("committed", &database).map_err(|e| after(e.to_string()))?;
-    let settings = settings
-        .take()
-        .ok_or_else(|| after("the settings were not compared".into()))?;
-    save_config(u, settings).map_err(|e| match e {
-        // What the other program wrote is in no copy.
-        NotSaved::Changed(cause) => Attempt::Stopped {
-            stop: Stop::new("data_changing", cause, texts::data_keeps_changing()),
+    // The copy holds the data as it was before this update when the files are still the
+    // compared ones, or what this update made of them. See [`Updated::copy_is_current`] for
+    // the database.
+    let after = |stop: Stop, saved: Option<&String>| {
+        let settings = settings.borrow();
+        let ours = |now: Option<String>| {
+            settings.as_ref() == Some(&now) || (saved.is_some() && saved == now.as_ref())
+        };
+        Attempt::Stopped {
+            stop,
             data_changed: true,
-            copy_is_current: false,
-        },
-        NotSaved::Failed(cause) => after(cause),
+            copy_is_current: read_raw_config(u.app_dir).is_ok_and(ours)
+                && identity_now(u.app_dir)
+                    .is_ok_and(|now| now.as_ref() == copy.manifest.files.get(&identity_rel())),
+        }
+    };
+    let failed =
+        |cause: String| Stop::new("migration_failed", cause, texts::database_not_written());
+    reached("committed", &database).map_err(|e| after(failed(e.to_string()), None))?;
+    let compared = settings
+        .borrow()
+        .clone()
+        .ok_or_else(|| after(failed("the settings were not compared".into()), None))?;
+    let compared = ConfigSnapshot::of(compared).map_err(|e| after(failed(e), None))?;
+    let new = new_config(u, &compared).map_err(|e| after(failed(e), None))?;
+    let text = new.as_ref().map(|(_, text)| text);
+    save_config(u, &compared, new.as_ref().map(|(config, _)| config)).map_err(|e| match e {
+        // Nothing was saved: what is there now is another program's, even with the same text.
+        NotSaved::Changed(cause) => after(
+            Stop::new("data_changing", cause, texts::data_keeps_changing()),
+            None,
+        ),
+        NotSaved::Failed(cause) => after(failed(cause), text),
     })?;
     let identity = ClientIdentity::load_or_init_by(
         u.app_dir,
@@ -302,12 +364,12 @@ fn update(u: &Update<'_>, copy: &CheckedCopy) -> Result<(ClientIdentity, usize),
         u.recorded_id.as_deref(),
         u.deadline,
     )
-    .map_err(|e| Attempt::Stopped {
-        stop: lock_stop(&e),
-        data_changed: true,
-        copy_is_current: true,
-    })?;
-    Ok((identity, undecryptable))
+    .map_err(|e| after(lock_stop(&e), text))?;
+    let saved = match new {
+        Some((_, text)) => Some(text),
+        None => settings.take().flatten(),
+    };
+    Ok((identity, undecryptable, saved))
 }
 
 /// The key must open what the copy holds. No key is created: a folder without encrypted
@@ -355,28 +417,35 @@ pub(crate) fn key_stop(err: &VerifyKeyError) -> Stop {
     }
 }
 
-/// `Err` inside says which input is no longer the copied one. When all are, `settings` gets
-/// the settings that were compared.
+fn identity_rel() -> String {
+    format!("data/{}", crate::client_id::CLIENT_ID_FILE)
+}
+
+/// The checksum of the identity file, as a manifest holds it.
+fn identity_now(app_dir: &Path) -> std::io::Result<Option<String>> {
+    match fs::read(app_dir.join(identity_rel())) {
+        Ok(bytes) => Ok(Some(sha256_hex(&bytes))),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// The compared settings when every input is still the copied one; `Err` inside says which is
+/// not. `has_tables` says whether the live database holds anything, for a copy that has none.
+/// The live database goes to `live` for the comparison.
 fn same_inputs(
     u: &Update<'_>,
     copy: &CheckedCopy,
-    tx: &Connection,
+    has_tables: &dyn Fn() -> std::io::Result<bool>,
     live: &Path,
-    settings: &RefCell<Option<Option<String>>>,
-) -> std::io::Result<Result<(), String>> {
+) -> std::io::Result<Result<Option<String>, String>> {
     let raw = read_raw_config(u.app_dir).map_err(std::io::Error::other)?;
-    let rel = format!("data/{}", crate::client_id::CLIENT_ID_FILE);
-    let identity = match fs::read(u.app_dir.join(&rel)) {
-        Ok(bytes) => Some(sha256_hex(&bytes)),
-        Err(e) if e.kind() == ErrorKind::NotFound => None,
-        Err(e) => return Err(e),
-    };
     for (rel, now) in [
         (
             CONFIG_FILE.to_owned(),
             raw.as_ref().map(|raw| sha256_hex(raw.as_bytes())),
         ),
-        (rel, identity),
+        (identity_rel(), identity_now(u.app_dir)?),
     ] {
         if now.as_ref() != copy.manifest.files.get(&rel) {
             return Ok(Err(rel));
@@ -385,22 +454,11 @@ fn same_inputs(
     let rel = format!("data/{DATABASE_NAME}");
     if !copy.manifest.files.contains_key(&rel) || fs::metadata(copy.path.join(&rel))?.len() == 0 {
         // The copy holds no database, so the live one must still be empty.
-        let tables: i64 = tx
-            .query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get(0))
-            .map_err(std::io::Error::other)?;
-        if tables > 0 {
-            return Ok(Err(rel));
-        }
-        *settings.borrow_mut() = Some(raw);
-        return Ok(Ok(()));
+        return Ok(if has_tables()? { Err(rel) } else { Ok(raw) });
     }
     copy_database(&u.app_dir.join(&rel), live).map_err(std::io::Error::other)?;
     let same = same_database_copy(&copy.path.join(&rel), live).map_err(std::io::Error::other)?;
-    if !same {
-        return Ok(Err(rel));
-    }
-    *settings.borrow_mut() = Some(raw);
-    Ok(Ok(()))
+    Ok(if same { Ok(raw) } else { Err(rel) })
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -467,23 +525,38 @@ enum NotSaved {
     Failed(String),
 }
 
-/// Apply the settings the environment carries and drop what this version no longer has.
-/// `raw` is what was compared with the copy, and only that is replaced. The config lock is
-/// held.
-fn save_config(u: &Update<'_>, raw: Option<String>) -> Result<(), NotSaved> {
-    let compared = ConfigSnapshot::of(raw).map_err(NotSaved::Failed)?;
+/// The compared settings with those the environment carries and without what this version no
+/// longer has, and the text that saves them. `None`: nothing is to be written.
+fn new_config(
+    u: &Update<'_>,
+    compared: &ConfigSnapshot,
+) -> Result<Option<(DesktopConfig, String)>, String> {
+    let mut config = compared.config.clone();
+    let carried = carry_over_env_into_config(&mut config, u.env);
+    let old_fields = !config.legacy_timezone.is_empty() || config.legacy_auto_update;
+    if carried.is_empty() && !old_fields && compared.existed() {
+        return Ok(None);
+    }
+    let text = config_text(&config)?;
+    Ok(Some((config, text)))
+}
+
+/// Save the new settings in the place of the ones that were compared with the copy, and of
+/// nothing else. The config lock is held.
+fn save_config(
+    u: &Update<'_>,
+    compared: &ConfigSnapshot,
+    new: Option<&DesktopConfig>,
+) -> Result<(), NotSaved> {
     compared
         .check_unchanged(u.app_dir)
         .map_err(NotSaved::Changed)?;
-    let (mut config, existed) = (compared.config.clone(), compared.existed());
-    let carried = carry_over_env_into_config(&mut config, u.env);
-    let old_fields = !config.legacy_timezone.is_empty() || config.legacy_auto_update;
-    if carried.is_empty() && !old_fields && existed {
+    let Some(config) = new else {
         // An earlier try may have been cut off between the rename and its sync.
         return crate::crypto::sync_folder(u.app_dir)
             .map_err(|e| NotSaved::Failed(format!("cannot sync {}: {e}", u.app_dir.display())));
-    }
+    };
     compared
-        .replace_with(u.app_dir, &config)
+        .replace_with(u.app_dir, config)
         .map_err(NotSaved::Failed)
 }

@@ -1452,6 +1452,7 @@ async fn restore_refuses_before_its_approval_is_spent_or_docker_is_touched() {
         "restore-once",
     )
     .unwrap();
+    // A non-catalog image is refused before the one-time approval is spent or Docker is touched.
     let body = json!({"bundle_b64": bundle, "passphrase": passphrase(), "approval": token, "image": "mysteriumnetwork/myst:latest"});
     for _ in 0..2 {
         let (st, got, _) = w
@@ -1462,10 +1463,13 @@ async fn restore_refuses_before_its_approval_is_spent_or_docker_is_touched() {
                 &[],
             )
             .await;
-        assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(
-            got,
-            json!({"detail": "This worker cannot restore a backup of mysterium yet. Nothing was restored."})
+        assert_eq!(st, StatusCode::FORBIDDEN, "{got}");
+        assert!(
+            got["detail"]
+                .as_str()
+                .unwrap_or("")
+                .contains("this worker's catalog pins"),
+            "{got}"
         );
     }
     let calls = w.engine().calls.clone();

@@ -1279,6 +1279,11 @@ pub(crate) fn read_raw_config(app_dir: &Path) -> Result<Option<String>, String> 
     }
 }
 
+/// What saving `cfg` writes into `config.json`.
+pub(crate) fn config_text(cfg: &DesktopConfig) -> Result<String, String> {
+    serde_json::to_string_pretty(cfg).map_err(|e| format!("failed to serialize config.json: {e}"))
+}
+
 /// Like [`write_config_unlocked`], but on error returns `(published, err)` where
 /// `published == true` means `config.json` was already renamed into place on disk
 /// before a post-rename durability step (such as parent directory fsync) failed.
@@ -1288,9 +1293,8 @@ pub fn write_config_unlocked_report_published(
     cfg: &DesktopConfig,
 ) -> Result<(), (bool, String)> {
     let path = app_dir.join(CONFIG_FILE);
-    let bytes = serde_json::to_vec_pretty(cfg)
-        .map_err(|e| (false, format!("failed to serialize config.json: {e}")))?;
-    write_private_atomic_report_published(&path, &bytes)
+    let text = config_text(cfg).map_err(|e| (false, e))?;
+    write_private_atomic_report_published(&path, text.as_bytes())
         .map_err(|(published, e)| (published, format!("failed to write config.json: {e}")))
 }
 

@@ -725,7 +725,7 @@
   "fleet_snippets.copy": "คัดลอก",
   "fleet_snippets.worker": "เวิร์กเกอร์ Docker",
   "fleet_snippets.mobile": "มือถือ / แอปคู่หู",
-  "fleet_snippets.hidden": "คีย์ถูกซ่อนไว้ที่นี่ คัดลอก จะใส่คีย์จริงลงในคลิปบอร์ดเป็นเวลา 2 นาที",
+  "fleet_snippets.hidden": "คีย์ถูกซ่อนไว้ที่นี่ คัดลอก จะใส่คีย์จริงลงในคลิปบอร์ด CashPilotClub จะพยายามล้างคลิปบอร์ดหลังผ่านไป 2 นาที",
   "topbar.dashboard": "แดชบอร์ด",
   "topbar.fleet": "กลุ่มเครื่อง",
   "topbar.activity": "กิจกรรม",

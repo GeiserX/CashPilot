@@ -30,6 +30,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const PEER: &str = "CASHPILOT_NATIVE_PEER";
+/// Set when the children of the second process end before it can identify them.
+const UNIDENTIFIED: &str = "CASHPILOT_NATIVE_PEER_UNIDENTIFIED";
 /// Longer than any wait that works, so only a wait that never ends reaches it.
 const LONG: Duration = Duration::from_secs(30);
 
@@ -41,9 +43,14 @@ struct Peer {
 
 impl Peer {
     fn start(app_dir: &Path) -> Self {
+        Self::start_with(app_dir, &[])
+    }
+
+    fn start_with(app_dir: &Path, env: &[(&str, &str)]) -> Self {
         let mut child = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "peer", "--nocapture"])
             .env(PEER, app_dir)
+            .envs(env.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -95,8 +102,12 @@ async fn peer() {
     let Some(app_dir) = std::env::var_os(PEER) else {
         return;
     };
-    let app = App::new(Path::new(&app_dir));
-    let mut held: Option<ServiceLock> = None;
+    let app = App::with(Path::new(&app_dir), |native| {
+        if std::env::var_os(UNIDENTIFIED).is_some() {
+            unidentified(native);
+        }
+    });
+    let mut held: Option<Arc<ServiceLock>> = None;
     let mut list = None;
     // Waiting for a command takes a thread of its own, so it never holds up a supervisor.
     let (commands, mut next) = tokio::sync::mpsc::unbounded_channel();
@@ -153,7 +164,13 @@ async fn peer() {
     std::process::exit(0);
 }
 
-fn lock_list(app_dir: &Path) -> File {
+/// Each child looks as if it ended before it could be identified.
+fn unidentified(native: &mut NativeProvider) {
+    native.set_identity_fn(|_| None);
+    native.set_probe_fn(|_| ProcessProbe::NotFound);
+}
+
+fn lock_list(app_dir: &Path) -> LockedList {
     let dir = app_dir.join("data").join("locks");
     fs::create_dir_all(&dir).unwrap();
     let file = File::options()
@@ -164,7 +181,17 @@ fn lock_list(app_dir: &Path) -> File {
         .open(dir.join("_native-list.lock"))
         .unwrap();
     file.lock().unwrap();
-    file
+    LockedList(file)
+}
+
+/// Closing the file is not enough: a process that another test starts at that moment has it
+/// open too, until it runs its own program.
+struct LockedList(File);
+
+impl Drop for LockedList {
+    fn drop(&mut self) {
+        self.0.unlock().unwrap();
+    }
 }
 
 #[track_caller]
@@ -183,6 +210,9 @@ fn until(mut done: impl FnMut() -> bool) -> impl Future<Output = ()> {
 /// An earner that notes each start and end in its folder. It crashes once `crash` is
 /// there. The version `stubborn` ignores SIGTERM. Two at once leave `overlap`. It ends by
 /// itself after a while, so a failed test leaves no process behind.
+///
+/// The shell makes every file itself. A helper like `mkdir` outlives a kill of the shell for a
+/// moment, and would write into the folder while a removal deletes it.
 fn earner(version: &str) -> Vec<u8> {
     let shell = if cfg!(target_os = "macos") {
         "/bin/bash"
@@ -191,17 +221,18 @@ fn earner(version: &str) -> Vec<u8> {
     };
     let on_term = match version {
         "stubborn" => "",
-        _ => r#"rmdir "$d/running"; exit 0"#,
+        _ => r#"rm "$d/running"; exit 0"#,
     };
     format!(
         r#"#!{shell}
 d="${{0%/*}}"
 trap '{on_term}' TERM
-mkdir "$d/running" 2>/dev/null || : > "$d/overlap"
+set -C
+echo 2>/dev/null > "$d/running" || echo >> "$d/overlap"
 echo {version} >> "$d/starts"
 i=0
 while [ $i -lt 1200 ]; do
-  if [ -e "$d/crash" ]; then rm "$d/crash"; rmdir "$d/running"; exit 3; fi
+  if [ -e "$d/crash" ]; then rm "$d/crash"; rm "$d/running"; exit 3; fi
   sleep 0.05; i=$((i+1))
 done
 "#
@@ -257,7 +288,7 @@ impl App {
         }
     }
 
-    async fn lock(&self) -> ServiceLock {
+    async fn lock(&self) -> Arc<ServiceLock> {
         self.native
             .lock_for_change("demo", "Demo", 5)
             .await
@@ -265,7 +296,7 @@ impl App {
     }
 
     /// `start`, `stop`, `restart`, `remove`, or a version to deploy.
-    async fn change(&self, held: &ServiceLock, change: &str) -> Result<(), NativeError> {
+    async fn change(&self, held: &Arc<ServiceLock>, change: &str) -> Result<(), NativeError> {
         match change {
             "start" => self.native.start(held, "demo").await,
             "stop" => self.native.stop(held, "demo", 5).await,
@@ -542,7 +573,7 @@ impl Named {
             LiveProcessProbe::Alive(id) => (id.exe_path, id.create_time_ms),
             other => panic!("the new process shows no identity: {other:?}"),
         };
-        update_entry(&app.lock().await, |entry| {
+        update_entry(&*app.lock().await, |entry| {
             let entry = entry.as_mut().unwrap();
             entry.pid = pid;
             entry.exe_path = exe;
@@ -748,13 +779,327 @@ async fn a_start_takes_back_a_stop_that_was_not_confirmed() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_child_that_ended_unidentified_leaves_no_number_in_the_list() {
     let dir = tempfile::tempdir().unwrap();
-    let app = App::with(dir.path(), |native| {
-        native.set_identity_fn(|_| None);
-        native.set_probe_fn(|_| ProcessProbe::NotFound);
-    });
+    let app = App::with(dir.path(), unidentified);
     app.deploy_first().await;
     assert_eq!(app.entry().unwrap().pid, 0);
     app.change(&app.lock().await, "stop").await.unwrap();
+}
+
+/// Both starts left neither a number nor a start time in the list. The older supervisor must
+/// still see that the entry is not its own, also when the arguments are the same.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_restart_after_a_crash_never_takes_a_newer_unidentified_start_for_its_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = App::with(dir.path(), unidentified);
+    app.deploy_first().await;
+    let mut other = Peer::start_with(dir.path(), &[(UNIDENTIFIED, "1")]);
+    assert_eq!(other.ask("lock"), "ok");
+    app.crash().await;
+    assert_eq!(other.ask("waited-for"), "ok");
+    assert_eq!(other.ask("held v2"), "ok");
+    until(|| app.starts() == ["v1", "v2"]).await;
+    let theirs = app.entry();
+    assert_eq!(theirs.as_ref().unwrap().pid, 0);
+    assert_eq!(other.ask("unlock"), "ok");
+    time_for_a_restart().await;
+    let (restarts, starts, entry) = (app.count("restarted"), app.starts(), app.entry());
+    if restarts > 0 {
+        app.change(&app.lock().await, "stop").await.unwrap();
+    }
+    assert_eq!(other.ask("user stop 1"), "ok");
+    assert_eq!((restarts, starts), (0, vec!["v1".into(), "v2".into()]));
+    assert!(entry == theirs, "the newer entry was written over");
+}
+
+/// Deploys `v1` and ends the runtime of its supervisor, so nobody waits for the child any
+/// more. One thread runs everything in turns: without a pause after the deploy, the
+/// supervisor has not run once.
+fn deploy_and_lose_the_supervisor(app: &App, it_ran: bool) -> i32 {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        app.change(&app.lock().await, "v1").await.unwrap();
+        if it_ran {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    });
+    drop(runtime);
+    let pid = app.entry().unwrap().pid;
+    assert!(is_alive(pid));
+    pid
+}
+
+fn has_ended(pid: i32) -> bool {
+    matches!(probe_pid(pid), LiveProcessProbe::NotFound)
+}
+
+/// A start looks at the child itself. It neither trusts the old number nor starts a second one.
+#[test]
+fn a_start_does_not_trust_the_number_of_a_child_without_a_supervisor() {
+    for it_ran in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let given_away = Arc::new(AtomicBool::new(false));
+        let other_has_it = Arc::clone(&given_away);
+        let app = App::with(dir.path(), |native| {
+            native.set_stat_fn(move |pid| match other_has_it.load(Ordering::SeqCst) {
+                true => (0.0, 0.0, true),
+                false => os_stats(pid),
+            });
+        });
+        let pid = deploy_and_lose_the_supervisor(&app, it_ran);
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            until(|| app.starts() == ["v1"]).await;
+            app.change(&app.lock().await, "start").await.unwrap();
+            time_for_a_restart().await;
+            assert_eq!(app.starts(), ["v1"], "started beside the running child");
+
+            fs::write(app.folder().join("crash"), "").unwrap();
+            until(|| has_ended(pid)).await;
+            given_away.store(true, Ordering::SeqCst);
+            app.change(&app.lock().await, "start").await.unwrap();
+            let started = tokio::time::timeout(LONG / 3, async {
+                until(|| app.starts() == ["v1", "v1"]).await;
+            });
+            assert!(started.await.is_ok(), "supervisor ran: {it_ran}: no start");
+            given_away.store(false, Ordering::SeqCst);
+            app.change(&app.lock().await, "stop").await.unwrap();
+        });
+    }
+}
+
+#[test]
+fn a_change_does_not_wait_for_a_supervisor_that_never_ran() {
+    for change in ["stop", "restart", "v2", "remove"] {
+        let dir = tempfile::tempdir().unwrap();
+        let app = App::new(dir.path());
+        let pid = deploy_and_lose_the_supervisor(&app, false);
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            until(|| app.starts() == ["v1"]).await;
+            let held = app.lock().await;
+            let done = tokio::time::timeout(LONG, app.change(&held, change)).await;
+            if done.is_err() {
+                cashpilot_desktop_native::native::os_signal(pid as u32, true).unwrap();
+            }
+            done.unwrap_or_else(|_| panic!("{change} still waits"))
+                .unwrap();
+            assert!(has_ended(pid), "{change}");
+            assert!(!app.folder().join("overlap").exists());
+            if change == "restart" || change == "v2" {
+                app.change(&held, "stop").await.unwrap();
+            }
+        });
+    }
+}
+
+/// An app whose signals for its own children do nothing, as for a child that hangs in the
+/// kernel. Answers the last child it identified too.
+fn with_children_that_hang(dir: &Path) -> (App, Arc<Mutex<i32>>) {
+    let child = Arc::new(Mutex::new(0));
+    let seen = Arc::clone(&child);
+    let app = App::with(dir, |native| {
+        native.list_wait = Duration::from_millis(300);
+        native.set_signal_fn(|_, _| Ok(()));
+        native.set_identity_fn(move |pid| {
+            *seen.lock().unwrap() = pid;
+            cashpilot_desktop_native::native::os_identity(pid)
+        });
+    });
+    (app, child)
+}
+
+/// No entry names the child, so the app itself has to know it: no second one starts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_child_that_is_not_recorded_and_does_not_end_is_not_forgotten() {
+    for given_up in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, child) = with_children_that_hang(dir.path());
+        let list = lock_list(dir.path());
+        let held = app.lock().await;
+        // Counted from the child on: a busy disk can hold up the deploy before it.
+        let limit = async {
+            until(|| *child.lock().unwrap() != 0).await;
+            tokio::time::sleep(Duration::from_millis(if given_up { 100 } else { 15_000 })).await;
+        };
+        let first = tokio::select! {
+            done = app.change(&held, "v1") => Some(done),
+            () = limit => None,
+        };
+        let pid = *child.lock().unwrap();
+        let kill = || cashpilot_desktop_native::native::os_signal(pid as u32, true).unwrap();
+        if first.is_none() != given_up {
+            kill();
+            panic!("given up: {given_up}: it waited without a limit");
+        }
+        assert!(first.is_none_or(|done| done.is_err()));
+        assert!(is_alive(pid) && app.entry().is_none());
+        drop(list);
+
+        // The entry of an earlier deploy, so that a start has something to start.
+        update_entry(&held, |entry| {
+            *entry = Some(NativeRegistryEntry {
+                slug: "demo".into(),
+                bin_path: app.folder().join("earner").display().to_string(),
+                desired: "stopped".into(),
+                ..Default::default()
+            })
+        })
+        .unwrap();
+        let second = app.change(&held, "start").await;
+        let starts = app.starts();
+        kill();
+        assert_not_confirmed(second);
+        assert_eq!(starts, ["v1"], "started beside the first one");
+        until(|| has_ended(pid)).await;
+        // `running` stays behind, because the kill gave the earner no time to remove it.
+        let _ = fs::remove_file(app.folder().join("running"));
+        app.change(&held, "start").await.unwrap();
+        until(|| app.starts() == ["v1", "v1"]).await;
+        let pid = app.entry().unwrap().pid;
+        let stop = app.change(&held, "stop");
+        let end = async { cashpilot_desktop_native::native::os_signal(pid as u32, true).unwrap() };
+        tokio::join!(stop, end).0.unwrap();
+    }
+}
+
+/// The same for a restart after a crash. A second manager on the folder gets the service only
+/// once that child has ended, and this app says meanwhile why it does not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_restart_that_is_not_recorded_keeps_the_service_until_it_has_ended() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, child) = with_children_that_hang(dir.path());
+    let second = App::new(dir.path());
+    app.deploy_first().await;
+    let first = app.entry().unwrap().pid;
+    let list = lock_list(dir.path());
+    app.crash().await;
+    until(|| app.starts() == ["v1", "v1"]).await;
+    until(|| *child.lock().unwrap() != first).await;
+    let pid = *child.lock().unwrap();
+    let stop = async {
+        let held = second.lock().await;
+        let alive = is_alive(pid);
+        (alive, second.change(&held, "stop").await)
+    };
+    let refused = async {
+        let refused = app.native.lock_for_change("demo", "Demo", 5).await;
+        let refused = refused.map(drop);
+        drop(list);
+        cashpilot_desktop_native::native::os_signal(pid as u32, true).unwrap();
+        refused
+    };
+    let ((alive, stopped), refused) = tokio::join!(stop, refused);
+    assert!(!alive, "the second manager got the service too early");
+    assert_not_confirmed(refused);
+    stopped.unwrap();
+    assert!(!is_alive(pid) && !is_alive(app.entry().unwrap().pid));
+}
+
+/// A start in this process fails or is given up, and its child does not end. The other Desktop
+/// process starts the same service only after that end.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn another_process_starts_nothing_beside_a_child_that_is_not_recorded() {
+    for given_up in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut other = Peer::start(dir.path());
+        assert_eq!(other.ask("user v1 1"), "ok");
+        assert_eq!(other.ask("user stop 1"), "ok");
+        let (app, child) = with_children_that_hang(dir.path());
+        let before = app.starts().len();
+        let list = lock_list(dir.path());
+        let held = app.lock().await;
+        other.send("user start 1");
+        until(|| held.someone_waits()).await;
+        let known = until(|| given_up && *child.lock().unwrap() != 0);
+        let first = tokio::select! {
+            done = app.change(&held, "start") => Some(done),
+            () = known => None,
+        };
+        let pid = *child.lock().unwrap();
+        until(|| app.starts().len() > before).await;
+        drop(list);
+        drop(held);
+        // The other process tries much more often than this one gives up.
+        let refused = app.native.lock_for_change("demo", "Demo", 5).await;
+        let refused = refused.map(drop);
+        // If this one gets the service, so does the other one.
+        let beside = refused.is_ok().then(|| other.answer());
+        let (starts, alive) = (app.starts().len(), is_alive(pid));
+        cashpilot_desktop_native::native::os_signal(pid as u32, true).unwrap();
+        assert_eq!(beside, None, "the other process started beside the child");
+        assert_eq!(other.answer(), "ok");
+        let ended = !is_alive(pid);
+        let next = app.entry().unwrap().pid;
+        let runs = is_alive(next);
+        assert_eq!(other.ask("user stop 1"), "ok");
+        assert_eq!(first.is_none(), given_up);
+        assert!(first.is_none_or(|done| done.is_err()));
+        assert!(alive, "the child was meant to hang");
+        assert_eq!(starts, before + 1, "started beside the first one");
+        assert_not_confirmed(refused);
+        assert!(ended && runs && next != pid);
+    }
+}
+
+/// Two such entries can differ only in `started_at`, which has whole seconds.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_later_start_has_the_time_of_an_unidentified_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = App::with(dir.path(), unidentified);
+    for change in ["v1", "restart", "crash", "crash"] {
+        if change == "crash" {
+            let before = app.starts().len();
+            app.crash().await;
+            until(|| app.starts().len() > before).await;
+        } else {
+            app.change(&app.lock().await, change).await.unwrap();
+        }
+        // The supervisor has the lock until its restart is done.
+        let _held = app.lock().await;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap();
+        let now = cashpilot_desktop_native::native::rfc3339_utc(now.as_secs() as i64);
+        let same = app.entry().unwrap().started_at == now;
+        assert!(!same, "{change}: the next start can look the same");
+    }
+    app.change(&app.lock().await, "stop").await.unwrap();
+}
+
+/// A start that nobody waits for any more has ended its child before the lock is let go, so
+/// a removal does not delete the files under it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_start_that_is_given_up_has_ended_its_child_before_the_next_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let started = Arc::new(Mutex::new(0));
+    let seen = Arc::clone(&started);
+    let app = App::with(dir.path(), |native| {
+        native.set_identity_fn(move |pid| {
+            *seen.lock().unwrap() = pid;
+            cashpilot_desktop_native::native::os_identity(pid)
+        });
+    });
+    app.deploy_first().await;
+    app.change(&app.lock().await, "stop").await.unwrap();
+    for round in 0..5 {
+        *started.lock().unwrap() = 0;
+        let list = lock_list(dir.path());
+        let held = app.lock().await;
+        let started_at = Instant::now();
+        let start = app.native.start(&held, "demo");
+        let given_up = tokio::time::timeout(Duration::from_millis(200), start).await;
+        let took = started_at.elapsed();
+        let pid = *started.lock().unwrap();
+        let alive = is_alive(pid);
+        assert!(given_up.is_err() && pid > 0);
+        assert!(!alive, "round {round}: the child still ends after {took:?}");
+        drop(list);
+    }
+    app.change(&app.lock().await, "remove").await.unwrap();
+    assert!(!app.folder().exists());
 }
 
 /// The process ends on the first signal, and its number goes to another program.
@@ -781,7 +1126,7 @@ async fn a_process_number_that_was_given_away_gets_no_second_signal() {
         });
     })
     .await;
-    update_entry(&app.lock().await, |entry| {
+    update_entry(&*app.lock().await, |entry| {
         let entry = entry.as_mut().unwrap();
         entry.pid = 4242;
         entry.exe_path = "/bin/theirs".into();
@@ -1042,7 +1387,9 @@ async fn the_lock_of_another_service_or_folder_changes_nothing() {
         ServiceLocks::new(elsewhere.path())
             .try_lock("demo")
             .unwrap(),
-    ] {
+    ]
+    .map(Arc::new)
+    {
         for change in ["start", "stop", "restart", "remove", "v2"] {
             assert!(app.change(&wrong, change).await.is_err(), "{change}");
         }
@@ -1081,4 +1428,45 @@ async fn the_uninstaller_waits_for_an_update() {
     until(gone).await;
     assert!(!app.folder().exists());
     assert!(!app.native.state_path().exists());
+}
+
+/// The supervisor compares the entry in the file with the one it wrote. A field that comes
+/// back changed, or that somebody else writes, would end the restarts without a word.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn every_crash_is_followed_by_a_restart_with_all_fields_set() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = App::new(dir.path());
+    let mut spec = spec("v1");
+    let nasty = "a \"q\" \\ é 日本 \u{1F600} \u{2028} \u{7f} \t=x";
+    spec.service.command = "--one two --flag=é".into();
+    spec.service.env = vec![
+        ("KEY".into(), nasty.into()),
+        ("EMPTY".into(), String::new()),
+    ];
+    spec.service.resources = cashpilot_desktop_native::native::ResourceLimits {
+        mem_limit: "512m".into(),
+        oom_score_adj: Some(-500),
+    };
+    spec.env.insert("MORE".into(), nasty.into());
+    let held = app.lock().await;
+    app.native.deploy(&held, &spec, None).await.unwrap();
+    // A stop another window could not confirm, taken back by a start.
+    update_entry(&held, |e| e.as_mut().unwrap().desired = "stopped".into()).unwrap();
+    app.native.start(&held, "demo").await.unwrap();
+    drop(held);
+    for n in 1..=3 {
+        until(|| app.starts().len() == n).await;
+        fs::write(app.folder().join("crash"), "").unwrap();
+        until(|| app.count("restarted") == n).await;
+    }
+    until(|| app.starts().len() == 4).await;
+    let e = app.entry().unwrap();
+    assert!(
+        !e.args.is_empty()
+            && e.env.len() >= 2
+            && !e.extra.is_empty()
+            && !e.exe_path.is_empty()
+            && e.create_time != 0
+    );
+    app.change(&app.lock().await, "stop").await.unwrap();
 }

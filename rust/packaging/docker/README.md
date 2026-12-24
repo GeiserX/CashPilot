@@ -8,7 +8,7 @@ build or runtime measurements are included.
 
 Use a clean Linux machine with Bash, GNU coreutils, `gcc`, a local Docker
 Engine on the default Unix endpoint and a local builder with a cached,
-trusted `debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e` base and a cached, trusted
+trusted `debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c` base and a cached, trusted
 `codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a` base for the socket proxy. Use a clean machine with no registry
 credentials or remote builders. The server and socket-proxy images build with
 `--network=none`, while the worker image uses `--network=default` so
@@ -38,7 +38,7 @@ context before `docker build`.
   trap 'rm -rf -- "$stage"' EXIT
   export HOME="$stage" DOCKER_CONFIG="$stage/config"
   unset DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH BUILDX_BUILDER BUILDKIT_HOST
-  docker image inspect --format '{{.Id}}' debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+  docker image inspect --format '{{.Id}}' debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
   docker image inspect --format '{{.Id}}' codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a
   for role in server worker; do
     recipe=Dockerfile

@@ -725,7 +725,7 @@
   "fleet_snippets.copy": "Kopyala",
   "fleet_snippets.worker": "Docker worker",
   "fleet_snippets.mobile": "Mobil / yardımcı",
-  "fleet_snippets.hidden": "Anahtar burada gizli. Kopyala, gerçek anahtarı 2 dakikalığına panonuza koyar.",
+  "fleet_snippets.hidden": "Anahtar burada gizli. Kopyala, gerçek anahtarı panonuza koyar. CashPilotClub 2 dakika sonra panoyu boşaltmayı dener.",
   "topbar.dashboard": "Pano",
   "topbar.fleet": "Filo",
   "topbar.activity": "Etkinlik",

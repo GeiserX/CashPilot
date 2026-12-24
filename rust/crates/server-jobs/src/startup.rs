@@ -75,6 +75,10 @@ pub async fn run_step(jobs: &ServerJobs, step: Step) -> Result<(), Failed> {
                 Err(_) => Err(Failed),
             }
         }
+        Step::Startup(StartupStep::RestoreSweep) => {
+            crate::jobs::restore_sweep::run_restore_sweep(jobs);
+            Ok(())
+        }
         // Cut/CARRIED startup steps must never silently return Ok(()).
         Step::Startup(_) => Err(Failed),
         // Runtime lifecycle hooks (not 3.x startup steps).

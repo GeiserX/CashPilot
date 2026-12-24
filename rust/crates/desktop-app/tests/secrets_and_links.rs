@@ -5,9 +5,11 @@ use cashpilot_desktop_app::{
     AppEvent, CLEAR_AFTER, ClipboardFailed, Copied, DesktopApp, Engines, FakeCatalogProvider,
     FakeContainerRuntime, FakeFirewall, FakeKeychain, FakeLanFence, FakePairingEnroller,
     FakeSchedulerProvider, FakeServiceRegistrar, FakeUpstreamProvider, KEY_MASK, Keychain,
-    KeychainError, LastCopy, RecordingEventSink, SecretClipboard, SecretCopier, SecretName,
-    SettingsState, StartupOptions, check_link, fleet_snippets, server_link, shown_address,
+    KeychainError, LastCopy, NotCopied, RecordingEventSink, SecretClipboard, SecretCopier,
+    SecretName, SettingsState, StartupOptions, check_link, fleet_snippets, server_link,
+    shown_address,
 };
+use cashpilot_desktop_runtime::client_id::ClientIdentity;
 use cashpilot_desktop_runtime::config::{
     DesktopConfig, PAIRING_FILE, Pairing, PairingCredential, load_config, save_config,
 };
@@ -83,6 +85,8 @@ struct Clip {
     emptied_on: Mutex<Vec<std::thread::ThreadId>>,
     /// Runs once, before a call that empties looks at the clipboard: other work goes first.
     before_empty: Hook,
+    /// Runs once, after the key was read and before the clipboard looks at the window again.
+    before_write: Hook,
     /// Runs once, after a copy was written and before the clipboard is free again.
     after_write: Hook,
     /// Runs once, after the clipboard refused to be emptied for the last time.
@@ -116,9 +120,13 @@ impl SecretClipboard for Clip {
     fn window_in_front(&self) -> bool {
         !self.behind.load(Ordering::SeqCst)
     }
-    fn put(&self, text: &str) -> Result<(Copied, u64), ClipboardFailed> {
+    fn put(&self, text: &str) -> Result<(Copied, u64), NotCopied> {
+        run(&self.before_write);
+        if !self.window_in_front() {
+            return Err(NotCopied::NotInFront);
+        }
         if self.refuses.load(Ordering::SeqCst) {
-            return Err(ClipboardFailed);
+            return Err(NotCopied::Failed);
         }
         self.last.lock().unwrap().put(|| {
             *self.content.lock().unwrap() = Some(text.to_owned());
@@ -214,6 +222,14 @@ fn a_copy_that_did_not_happen_says_why() {
     let behind = copier.copy(SecretName::FleetKey).unwrap_err();
     assert!(behind.contains("not in front"), "{behind}");
     assert_eq!(clip.content(), None);
+    clip.behind.store(false, Ordering::SeqCst);
+    // The user goes to another program while the key is read: the same answer.
+    let late = Arc::clone(&clip);
+    set(&clip.before_write, move || {
+        late.behind.store(true, Ordering::SeqCst)
+    });
+    assert_eq!(copier.copy(SecretName::FleetKey).unwrap_err(), behind);
+    assert_eq!((clip.content(), clip.last_copy()), (None, 0));
     clip.behind.store(false, Ordering::SeqCst);
     clip.refuses.store(true, Ordering::SeqCst);
     let refused = copier.copy(SecretName::FleetKey).unwrap_err();
@@ -399,8 +415,10 @@ async fn a_clipboard_that_cannot_be_emptied_is_reported() {
 const OLD_ADDRESS: &str = "https://attic:example@hub.example.test:8443/base";
 const SHOWN_ADDRESS: &str = "https://hub.example.test:8443/base";
 
-/// A follower whose stored address has a user name and password from an older version.
+/// A follower whose stored address has a user name and password from an older version. The
+/// folder has an identity, so this version opens it.
 fn old_follower(dir: &std::path::Path, keychain: &FakeKeychain) {
+    ClientIdentity::load_or_init(dir, None).unwrap();
     let revision = "rev-old".to_owned();
     let pairing = Pairing {
         revision: revision.clone(),

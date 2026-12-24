@@ -24,7 +24,7 @@ async fn login(
             None,
         )
         .await
-        .map_err(|e| Box::new(Output::unclassified(format!("IPRoyal login failed: {e}"))))?;
+        .map_err(|e| Box::new(e.into_output("IPRoyal login failed")))?;
 
     if resp.status == 429 || (500..=599).contains(&resp.status) {
         return Err(Box::new(Output::error(ErrorKind::Transient)));
@@ -88,19 +88,23 @@ pub async fn collect(
         .await
     {
         Ok(r) => r,
-        Err(e) => return Output::unclassified(format!("IPRoyal balance request failed: {e}")),
+        Err(e) => return e.into_output("IPRoyal balance request failed"),
     };
     let mut responses = vec![first.into_collector_response()];
-    if responses[0].status == 401
-        && let Ok(fresh) = login(base, email, password, client).await
-    {
+    if responses[0].status == 401 {
+        let fresh = match login(base, email, password, client).await {
+            Ok(token) => token,
+            Err(out) => return *out,
+        };
         let auth2 = format!("Bearer {fresh}");
-        if let Ok(second) = client
+        let second = match client
             .get(&url, &[("Authorization", &auth2)], None, false)
             .await
         {
-            responses.push(second.into_collector_response());
-        }
+            Ok(r) => r,
+            Err(e) => return e.into_output("IPRoyal balance request failed after a new login"),
+        };
+        responses.push(second.into_collector_response());
     }
 
     let input = Input::new(json!({}), now_unix, context, responses);

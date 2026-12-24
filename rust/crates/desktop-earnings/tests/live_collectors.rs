@@ -1185,7 +1185,7 @@ async fn login_outcomes_and_attempts() {
         ("proxyrack", 503, "providerDown"),
         ("vast-ai", 500, "providerDown"),
         ("honeygain", 401, "rejected"),
-        ("proxyrack", 200, "unexpected"),
+        ("proxyrack", 200, "ok"),
     ] {
         let calls = Arc::new(AtomicUsize::new(0));
         let count = calls.clone();
@@ -1214,6 +1214,61 @@ async fn login_outcomes_and_attempts() {
         let n = calls.load(Ordering::SeqCst);
         if !matches!(&result,Ok(r) if r.outcome==expected) || n != if code == 401 { 2 } else { 1 } {
             failures.push(format!("{slug} {code} got {result:?} in {n} requests"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// The login check takes every form of the amount the reader takes, and no other.
+#[tokio::test]
+async fn login_check_and_reader_agree_on_the_amount() {
+    let mut failures = Vec::new();
+    for (slug, field) in [
+        ("bitping", "/usdEarnings"),
+        ("grass", "/result/data/totalPoints"),
+        ("honeygain", "/data/payout/usd_cents"),
+        ("proxyrack", "/data/balance"),
+        ("traffmonetizer", "/data/balance"),
+    ] {
+        for (amount, readable) in [
+            (json!(5), true),
+            (json!("5.5"), true),
+            (json!(" 5.5 "), true),
+            (json!("$5.5"), slug == "proxyrack"),
+            (json!(" $5.5 "), slug == "proxyrack"),
+            (json!("five"), false),
+            (json!("NaN"), false),
+            (json!(true), false),
+            (json!(null), false),
+        ] {
+            let ReaderCase(mut creds, _, _, requests) = reader_cases().remove(slug).unwrap();
+            creds.remove("UUID");
+            let mut replies: BTreeMap<String, serde_json::Value> = requests
+                .into_iter()
+                .map(|(target, _, reply)| (target.split_once(' ').unwrap().1.to_owned(), reply))
+                .collect();
+            for reply in replies.values_mut() {
+                if let Some(value) = reply.pointer_mut(field) {
+                    *value = amount.clone();
+                }
+            }
+            let replies = Arc::new(replies);
+            let base = spawn_router(Router::new().fallback(move |uri: Uri| {
+                let reply = replies.get(uri.path()).cloned().unwrap_or_default();
+                async move { Json(reply) }
+            }))
+            .await;
+            let reg = LiveCollectorRegistry::new(HttpClient::default(), all_overrides(&base));
+            let checked = reg.check_credentials(slug, &creds).await.outcome;
+            if checked != if readable { "ok" } else { "unexpected" } {
+                failures.push(format!("{slug} {amount}: check says {checked}"));
+            }
+            if readable {
+                let read = reg.collect(slug, &creds, CancellationToken::new()).await;
+                if !matches!(&read, Ok(r) if r.balance > 0.0) {
+                    failures.push(format!("{slug} {amount}: read says {read:?}"));
+                }
+            }
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");

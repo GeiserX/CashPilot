@@ -28,8 +28,8 @@ use serde_json::{Map, Value, json};
 
 use crate::guards::{
     LABEL_ROLE, LABEL_SERVICE, ROLE_TUNNEL, fence_gated, gated_container, id_of, is_proxied,
-    is_tunnel_sidecar, label, name_of, network_mode, predates_fence, restore_marks, route_check,
-    service_name, status_of, stop_timeout,
+    is_tunnel_sidecar, label, name_of, network_mode, predates_fence, restore_marks_set,
+    route_check, service_name, status_of, stop_timeout,
 };
 use crate::i18n::t;
 use crate::state::{HeldReason, WorkerState, classify_outside_earners};
@@ -71,6 +71,7 @@ pub struct FenceRuntime {
     pub helper_grace: Duration,
     pub helper_poll: Duration,
     pub reconcile_state: AtomicU8,
+    pub reconcile_done: tokio::sync::watch::Sender<u64>,
     pub guard_running: AtomicBool,
     pub hold_running: AtomicBool,
     pub failed_starts_running: AtomicBool,
@@ -91,6 +92,7 @@ impl Default for FenceRuntime {
             helper_grace: HELPER_GRACE,
             helper_poll: HELPER_POLL,
             reconcile_state: AtomicU8::new(RECONCILE_IDLE),
+            reconcile_done: tokio::sync::watch::channel(0).0,
             guard_running: AtomicBool::new(false),
             hold_running: AtomicBool::new(false),
             failed_starts_running: AtomicBool::new(false),
@@ -2117,8 +2119,8 @@ pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
             BTreeSet::new()
         }
     };
-    let restoring: BTreeSet<String> = match restore_marks(&state.data_dir) {
-        Ok(m) => m.into_keys().collect(),
+    let restoring: BTreeSet<String> = match restore_marks_set(state) {
+        Ok(m) => m,
         Err(_) => {
             unread = Some(HeldReason::coded("reason.held.records_unread", json!({})));
             BTreeSet::new()
@@ -2411,4 +2413,25 @@ pub fn status_json(state: &WorkerState) -> Value {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .to_json()
+}
+
+/// Refresh tunnel exceptions in the LAN fence once a tunnel container is running
+/// (`app/lan_fence.py:tunnel_started`). Best-effort: only applies when isolation is on.
+pub async fn tunnel_started(state: &WorkerState) {
+    let is_on = state
+        .isolation
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .mode
+        .as_deref()
+        == Some(MODE_ON);
+    if !is_on {
+        return;
+    }
+    if let Err(err) = apply_fence(state).await {
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: Could not refresh the LAN fence for a started tunnel: {err}"
+        );
+    }
 }

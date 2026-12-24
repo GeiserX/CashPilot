@@ -37,17 +37,27 @@ pub enum Copied {
     CopiedNotMarked,
 }
 
-/// The clipboard did not do it. It says no more, so it cannot hold the text.
+/// The clipboard could not be emptied. It says no more, so it cannot hold the text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClipboardFailed;
+
+/// Why nothing was copied. It says no more, so it cannot hold the text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotCopied {
+    /// Our window was not in front any more when the text was to be written.
+    NotInFront,
+    /// The clipboard did not take it.
+    Failed,
+}
 
 /// The system clipboard, or a stand-in for it in a test.
 pub trait SecretClipboard: Send + Sync {
     /// Whether our window is the one the user works in.
     fn window_in_front(&self) -> bool;
-    /// Put `text` in, marked as secret where the system has such a mark. `Err` when the
-    /// clipboard did not take it. The number is the one of this copy ([`LastCopy`]).
-    fn put(&self, text: &str) -> Result<(Copied, u64), ClipboardFailed>;
+    /// Put `text` in, marked as secret where the system has such a mark. It looks again
+    /// whether our window is in front, right before it writes: the user can go to another
+    /// program while the key is read. The number is the one of this copy ([`LastCopy`]).
+    fn put(&self, text: &str) -> Result<(Copied, u64), NotCopied>;
     /// Empty the clipboard when it still holds what [`Self::put`] put there, and `copy` is
     /// the last one. `None` stands for the last one, whichever it is. It finds that out
     /// without reading the content. `Err` when it could not be emptied.
@@ -145,9 +155,12 @@ impl SecretCopier {
             .app
             .secret_to_copy(name)?
             .ok_or_else(|| self.text("go.app.copy.noKey"))?;
-        self.clipboard
-            .put(&secret)
-            .map_err(|ClipboardFailed| self.text("go.app.copy.failed"))
+        self.clipboard.put(&secret).map_err(|why| {
+            self.text(match why {
+                NotCopied::NotInFront => "go.app.copy.notInFront",
+                NotCopied::Failed => "go.app.copy.failed",
+            })
+        })
     }
 
     /// Wait, then empty the clipboard, unless a newer copy has taken over. The user is

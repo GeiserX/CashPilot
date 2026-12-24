@@ -725,7 +725,7 @@
   "fleet_snippets.copy": "Salin",
   "fleet_snippets.worker": "Worker Docker",
   "fleet_snippets.mobile": "Seluler / pendamping",
-  "fleet_snippets.hidden": "Kunci disembunyikan di sini. Salin menaruh kunci aslinya di papan klip Anda selama 2 menit.",
+  "fleet_snippets.hidden": "Kunci disembunyikan di sini. Salin menaruh kunci aslinya di papan klip Anda. CashPilotClub mencoba mengosongkan papan klip setelah 2 menit.",
   "topbar.dashboard": "Dasbor",
   "topbar.fleet": "Armada",
   "topbar.activity": "Aktivitas",

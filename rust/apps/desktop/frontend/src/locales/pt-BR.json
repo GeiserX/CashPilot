@@ -725,7 +725,7 @@
   "fleet_snippets.copy": "Copiar",
   "fleet_snippets.worker": "Worker Docker",
   "fleet_snippets.mobile": "Celular / app complementar",
-  "fleet_snippets.hidden": "A chave está oculta aqui. Copiar coloca a chave real na sua área de transferência por 2 minutos.",
+  "fleet_snippets.hidden": "A chave está oculta aqui. Copiar coloca a chave real na sua área de transferência. O CashPilotClub tenta esvaziar a área de transferência após 2 minutos.",
   "topbar.dashboard": "Painel",
   "topbar.fleet": "Frota",
   "topbar.activity": "Atividade",

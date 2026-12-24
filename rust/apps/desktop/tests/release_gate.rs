@@ -1,14 +1,10 @@
-//! This build is not releasable yet for two prerequisites:
-//! 1. The `--daemon` holds the helper slot but runs no background workload
-//!    (`run_background_workload` in `src/main.rs`), so shipping it would replace
-//!    a working 2.x helper with an idle one.
-//! 2. Desktop takeover refuses every stock 2.4 install with `backup_missing`
-//!    (`takeover.rs`) until the Desktop caller wires PR #1451's
-//!    `create_pre_upgrade_backup` into takeover.
+//! This build is not releasable yet: the `--daemon` holds the helper slot but runs no
+//! background workload (`run_background_workload` in `src/main.rs`), so shipping it would
+//! replace a working helper of an earlier version with an idle one.
 //!
-//! No release workflow may build or publish `cashpilot-desktop` until BOTH the
-//! background workload and the Desktop pre-upgrade backup caller have landed.
-//! Delete this test only once both prerequisites are wired in.
+//! No release workflow may build or publish `cashpilot-desktop` until the background
+//! workload has landed, with a lock per data folder for as long as the daemon works.
+//! Delete this test only then.
 
 use std::path::Path;
 
