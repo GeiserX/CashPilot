@@ -1681,7 +1681,9 @@ mod tests {
             Some(dir.path().to_path_buf()),
             Some(DateTime::from_timestamp(0, 0).unwrap()),
         ));
-        let (g1, _f1) = uploads.begin_receiving(None, "a").unwrap();
+        let (g1, f1) = uploads.begin_receiving(None, "a").unwrap();
+        // Closed first, as after a real upload: Windows does not delete an open file.
+        drop(f1);
         uploads.finish_receiving(
             g1,
             crate::restore_uploads::UploadEntry {
