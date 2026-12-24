@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use cashpilot_collectors::{Context, ErrorKind, Input, Output, parse};
+use cashpilot_collectors::{Context, ErrorKind, Input, Output, parse, status_error};
 use serde_json::json;
 
 use crate::transport::{EndpointOverrides, HttpClient};
@@ -43,8 +43,12 @@ pub async fn collect(
             Err(e) => return e.into_output("Vast.ai request failed"),
         };
         let retryable = resp.status == 429 || resp.status >= 500;
+        if retryable && (client.manages_retries() || attempt == 2) {
+            // The parser would ask again. The provider is busy or down for now.
+            return status_error(resp.status).expect("not a success");
+        }
         responses.push(resp.into_collector_response());
-        if client.manages_retries() || !retryable || attempt == 2 {
+        if !retryable {
             break;
         }
     }

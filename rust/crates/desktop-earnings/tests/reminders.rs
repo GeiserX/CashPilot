@@ -2,7 +2,7 @@
 //! Stage 2 claim closes on 22 Jan 2027 and warns 60 days ahead.
 
 use cashpilot_desktop_earnings::testing::{Harness, started};
-use cashpilot_desktop_earnings::{Cashout, ServiceMeta};
+use cashpilot_desktop_earnings::{Cashout, EarningsCatalog, LiveEarningsCatalog, ServiceMeta};
 use cashpilot_desktop_obligations::{Rule, When};
 use chrono::TimeZone;
 use tempfile::TempDir;
@@ -148,4 +148,41 @@ fn reminder_mute_lists_the_service_as_muted() {
         .reminder_action("grass", "claim-stage2-usdc", "unmute", "", 0)
         .unwrap();
     assert_eq!(view.items.len(), 1);
+}
+
+/// The monthly Mysterium claim as `services/` ships it: open from the 1st, 30 days long.
+#[test]
+fn the_shipped_mysterium_rule_reminds_every_month() {
+    let services = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../services");
+    let shared = cashpilot_catalog::Catalog::load(services).unwrap();
+    let live = LiveEarningsCatalog::new(shared.into(), None);
+    let dir = TempDir::new().unwrap();
+    let h = started(
+        dir.path(),
+        vec![live.get("mysterium").unwrap()],
+        local_ms(2026, 12, 5),
+        &[],
+        &[],
+    );
+    h.desktop
+        .with_store_mut(|s| {
+            s.write(|tx| {
+                tx.execute(
+                    "INSERT INTO deployments(slug, container_id, name, image, status, runtime, created_at, updated_at) \
+                     VALUES('mysterium', 'c1', 'cashpilot-mysterium', 'img', 'running', 'existing-docker', \
+                     '2026-10-30 10:00:00', '2026-10-30 10:00:00')",
+                    [],
+                )?;
+                Ok(())
+            })
+            .unwrap()
+        })
+        .unwrap();
+    let view = h.earnings.get_reminders().unwrap();
+    assert_eq!(view.items.len(), 1);
+    let item = &view.items[0];
+    assert_eq!(
+        (item.rule.as_str(), item.stage.as_str()),
+        ("claim-monthly-rewards-pool", "d30")
+    );
 }

@@ -31,18 +31,26 @@ use crate::traits::{
 use crate::window_fit::{DomReadyPlan, fit_window};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-#[cfg(test)]
-use cashpilot_desktop_runtime::config::read_pairing;
+use cashpilot_desktop_runtime::client_id::ClientIdentity;
 use cashpilot_desktop_runtime::config::{
-    CONFIG_LOCK_FILE, DesktopConfig, PAIRING_FILE, Pairing, PairingCredential, PendingCarryOver,
-    carry_over_env_into_config, detect_desktop_1x, load_config, save_config,
+    CONFIG_LOCK_FILE, ConfigSnapshot, DesktopConfig, PAIRING_FILE, PAIRING_LOCK_FILE, Pairing,
+    PairingCredential, PendingCarryOver, carry_over_env_into_config, load_config,
 };
+#[cfg(test)]
+use cashpilot_desktop_runtime::config::{read_pairing, save_config};
 use cashpilot_desktop_runtime::crypto::{EncryptedColumn, MasterKey};
+use cashpilot_desktop_runtime::handover::folder::check_data_folder;
+use cashpilot_desktop_runtime::handover::helpers::note_on_other_accounts;
+use cashpilot_desktop_runtime::handover::old_vm::{self, OsVmHost, VmHost};
+use cashpilot_desktop_runtime::handover::start::{DataState, ready_to_open};
+use cashpilot_desktop_runtime::handover::texts;
 use cashpilot_desktop_runtime::keychain::{
     ACCOUNT_FLEET_KEY, ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT, FALLBACK_FLEET_KEY, FALLBACK_PAIRING,
     FALLBACK_PAIRING_ALT, KEYRING_SERVICE, KeychainError, MasterKeyError, Secret, VerifyKeyError,
     read_secret, resolve_master_key_verified_with_stats, write_secret,
 };
+use cashpilot_desktop_runtime::paths::TargetOs;
+use cashpilot_desktop_runtime::takeover::OsProcessTable;
 use cashpilot_store_desktop::Store;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -134,6 +142,12 @@ pub struct StartupOptions {
     /// Optional per-locale translation overrides; when empty, embedded Desktop
     /// translations from `9aeb83bc` are used automatically.
     pub translations: BTreeMap<String, BTreeMap<String, String>>,
+    /// Where to look for the Secure VM of an earlier version.
+    pub vm_host: &'static dyn VmHost,
+    /// What to log about CashPilot in other accounts of this computer.
+    pub other_accounts: fn(&Path) -> Option<String>,
+    /// What the start found out before, for the log.
+    pub note: Option<String>,
 }
 
 impl fmt::Debug for StartupOptions {
@@ -161,6 +175,11 @@ impl StartupOptions {
             allow_mint_master_key: true,
             catalog_meta: Vec::new(),
             translations: BTreeMap::new(),
+            vm_host: &OsVmHost,
+            other_accounts: |app_dir| {
+                note_on_other_accounts(&OsProcessTable::new(), TargetOs::current(), app_dir)
+            },
+            note: None,
         }
     }
 }
@@ -483,6 +502,11 @@ impl DesktopApp {
             return Err("desktop app startup already ran".to_owned());
         }
 
+        // Before the first write, the log included.
+        if let Err(problem) = check_data_folder(&opts.app_dir) {
+            return Err(self.fail_start("config", &problem.to_string()));
+        }
+
         // D15: ensure <appDir>/logs non-fatally (Go never fails startup on logs).
         let logs_path = logs_dir(&opts.app_dir);
         let log_writer = match ensure_logs_dir(&opts.app_dir) {
@@ -492,6 +516,16 @@ impl DesktopApp {
                     DEFAULT_LOG_CAP_BYTES,
                 ));
                 w.log_line("startup: initializing CashPilotClub Desktop");
+                for notice in [
+                    old_vm::notice(opts.vm_host),
+                    (opts.other_accounts)(&opts.app_dir),
+                    opts.note.clone(),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    w.log_line(&format!("startup: {notice}"));
+                }
                 Some(w)
             }
             Err(err) => {
@@ -500,12 +534,33 @@ impl DesktopApp {
             }
         };
 
+        // Before anything below writes: data of an earlier version belongs to the takeover,
+        // which copies it first. A setting carried over from the environment would change it.
+        let opened = ready_to_open(&opts.app_dir, &opts.env).and_then(|(state, settings)| {
+            if state == DataState::Fresh {
+                // First, so the files written next are not taken for an earlier version's.
+                ClientIdentity::load_or_init(&opts.app_dir, None)?;
+            }
+            Ok(settings)
+        });
+        let decided = match opened {
+            Ok(settings) => settings,
+            Err(err) => {
+                if let Some(ref w) = log_writer {
+                    w.log_line(&format!("startup: {err}"));
+                }
+                return Err(self.fail_start("config", &err));
+            }
+        };
+
         // Complete a pairing publication that a crash left between the config marker
-        // and pairing.json, so the Desktop 1.x check below sees the committed pairing.
+        // and pairing.json, so the Desktop 1.x check below sees the committed pairing. It
+        // works only on the settings of the decision above: others were not copied.
         let kc_adapter = KeychainBackendAdapter(self.engines.keychain.as_ref());
         let kc_lock = self.engines.keychain.account_lock_path();
         match with_pairing_and_config_lock(&opts.app_dir, || {
-            complete_interrupted_publication_locked(
+            complete_interrupted_publication_of(
+                &decided,
                 &opts.app_dir,
                 &kc_adapter,
                 &kc_lock,
@@ -526,9 +581,23 @@ impl DesktopApp {
             }
         }
 
-        // Load config.json and check Desktop 1.x refusal + 6-var carry-over.
-        let (mut cfg, existed) = match load_config(&opts.app_dir) {
-            Ok(res) => res,
+        // Decide again under the lock of config.json, and save only what this decision saw. An
+        // earlier version may have written since the first look, and the marker of an
+        // interrupted pairing change hid a Desktop 1.x folder from it. Data that needs a
+        // takeover now is refused unchanged: the next start copies it first.
+        let loaded = with_config_lock(&opts.app_dir, || {
+            let (_, settings) = ready_to_open(&opts.app_dir, &opts.env)?;
+            let mut cfg = settings.config.clone();
+            let carried = carry_over_env_into_config(&mut cfg, &opts.env);
+            if !settings.existed() || !carried.is_empty() {
+                settings
+                    .replace_with(&opts.app_dir, &cfg)
+                    .map_err(|e| texts::open_again(&e))?;
+            }
+            Ok(cfg)
+        });
+        let cfg = match loaded {
+            Ok(cfg) => cfg,
             Err(err) => {
                 if let Some(ref w) = log_writer {
                     w.log_line(&format!("startup: config error: {err}"));
@@ -536,25 +605,10 @@ impl DesktopApp {
                 return Err(self.fail_start("config", &err));
             }
         };
-        if let Some(reason) = detect_desktop_1x(&opts.app_dir, &cfg) {
-            if let Some(ref w) = log_writer {
-                w.log_line(&format!("startup: desktop 1.x refused: {reason}"));
-            }
-            return Err(self.fail_start("config", &reason));
-        }
-        let carried = carry_over_env_into_config(&mut cfg, &opts.env);
-        if (!existed || !carried.is_empty())
-            && let Err(err) = save_config(&opts.app_dir, &cfg)
-        {
-            if let Some(ref w) = log_writer {
-                w.log_line(&format!("startup: config save error: {err}"));
-            }
-            return Err(self.fail_start("config", &err));
-        }
 
-        // Open SQLite store with accounts schema (B17c).
+        // Open the store. An old database that appears only now stays as it is.
         let data_dir = opts.app_dir.join("data");
-        let store = match Store::open_with_accounts(&data_dir) {
+        let store = match Store::open_current_accounts(&data_dir) {
             Ok(st) => st,
             Err(err) => {
                 if let Some(ref w) = log_writer {
@@ -2004,8 +2058,6 @@ fn require_ready_mut(lifecycle: &mut Lifecycle) -> Result<&mut RunningCore, Stri
         Lifecycle::Stopped => Err("app has stopped".to_owned()),
     }
 }
-
-const PAIRING_LOCK_FILE: &str = "pairing.json.lock";
 
 fn lock_file_cancellable(
     file: &std::fs::File,
@@ -4681,7 +4733,31 @@ fn complete_interrupted_publication_locked(
     keychain_lock: &KeychainLockPath,
     firewall_needed: bool,
 ) -> Result<Option<RecoveredPublication>, String> {
-    let (cfg, exists) = load_config(app_dir)?;
+    complete_interrupted_publication_of(
+        &ConfigSnapshot::read(app_dir)?,
+        app_dir,
+        backend,
+        keychain_lock,
+        firewall_needed,
+    )
+}
+
+/// [`complete_interrupted_publication_locked`] for the settings that `settings` holds. When
+/// `config.json` has others, it refuses before it writes anything.
+fn complete_interrupted_publication_of(
+    settings: &ConfigSnapshot,
+    app_dir: &Path,
+    backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+    keychain_lock: &KeychainLockPath,
+    firewall_needed: bool,
+) -> Result<Option<RecoveredPublication>, String> {
+    let check_unchanged = || {
+        settings
+            .check_unchanged(app_dir)
+            .map_err(|e| texts::open_again(&e))
+    };
+    check_unchanged()?;
+    let (cfg, exists) = (settings.config.clone(), settings.existed());
     if !exists || cfg.pairing_revision.is_empty() {
         if exists
             && let Ok(None) = read_pairing_file(app_dir)
@@ -4859,7 +4935,8 @@ fn complete_interrupted_publication_locked(
             if let Some(previous) = carry_over {
                 previous.restore_config(&mut back);
             }
-            // The caller holds the config lock.
+            // The caller holds the config lock, but an earlier version does not ask for it.
+            check_unchanged()?;
             cashpilot_desktop_runtime::config::write_config_unlocked(app_dir, &back)?;
             return complete_interrupted_publication_locked(
                 app_dir,
@@ -4887,6 +4964,7 @@ fn complete_interrupted_publication_locked(
     // it takes its own lock.
     let owner = pairing_owner_id(app_dir);
     let account_lock = lock_account_keychain(keychain_lock)?;
+    check_unchanged()?;
     let (mut legacy_notice, defer_legacy_notice) = if left {
         match prev.as_ref() {
             Some(p) => {
@@ -5515,6 +5593,233 @@ mod tests {
         )
         .unwrap();
         pairing
+    }
+
+    fn start_in(opts: StartupOptions) -> Result<(), String> {
+        DesktopApp::new(test_engines().0, Arc::new(crate::events::NoopEventSink)).startup(opts)
+    }
+
+    /// An earlier version saves its settings between the decision and our save. They were
+    /// not copied, so they stay as they are and the next start takes them over.
+    #[test]
+    fn settings_that_the_start_decision_did_not_see_are_never_saved() {
+        use cashpilot_desktop_runtime::fault::set_hook;
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut opts = StartupOptions::new(dir.path());
+        opts.env
+            .insert("CASHPILOT_PROXIED_ONLY".to_owned(), "true".to_owned());
+        let config = dir.path().join("config.json");
+        let old = r#"{"timezone":"Europe/Madrid"}"#;
+        let late = config.clone();
+        set_hook(Some(Box::new(move |point| {
+            if point == "written .client_id" {
+                std::fs::write(&late, old).unwrap();
+            }
+            Ok(())
+        })));
+        let refused = start_in(opts);
+        set_hook(None);
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), old);
+        let why = refused.unwrap_err();
+        assert!(why.contains("Open CashPilot again"), "{why}");
+    }
+
+    /// Settings that appear between the decision and the save were not looked at.
+    #[test]
+    fn settings_that_change_after_the_start_decision_are_never_replaced() {
+        use cashpilot_desktop_runtime::fault::set_hook;
+        let dir = tempfile::TempDir::new().unwrap();
+        let config = dir.path().join("config.json");
+        let other = r#"{"timezone":"Europe/Madrid"}"#;
+        let (late, mut decisions) = (config.clone(), 0);
+        set_hook(Some(Box::new(move |point| {
+            decisions += usize::from(point.starts_with("decided "));
+            if point.starts_with("decided ") && decisions == 2 {
+                std::fs::write(&late, other).unwrap();
+            }
+            Ok(())
+        })));
+        let refused = start_in(StartupOptions::new(dir.path()));
+        set_hook(None);
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), other);
+        let why = refused.unwrap_err();
+        assert!(why.contains("Open CashPilot again"), "{why}");
+    }
+
+    /// A backup of an older config.json comes back between the decision and the recovery of an
+    /// interrupted pairing change. Nobody copied it, so neither the way back nor the end of
+    /// that change writes anything.
+    #[test]
+    fn settings_that_the_start_decision_did_not_see_never_reach_the_pairing_recovery() {
+        use cashpilot_desktop_runtime::fault::set_hook;
+        for (what, url) in [("back", "https://other.example.test"), ("end", "")] {
+            let dir = tempfile::TempDir::new().unwrap();
+            start_in(StartupOptions::new(dir.path())).unwrap();
+            seed_follower(dir.path(), &FakeKeychain::default());
+            let config = dir.path().join("config.json");
+            let restored = format!(
+                r#"{{"timezone":"Europe/Madrid","pairingRevision":"rev-new","upstreamUrl":"{url}"}}"#
+            );
+            // What is there besides the settings and the log.
+            let others = || {
+                let mut found = BTreeMap::new();
+                for entry in std::fs::read_dir(dir.path()).unwrap() {
+                    let path = entry.unwrap().path();
+                    if path.is_file() && path != config {
+                        found.insert(path.clone(), std::fs::read(&path).unwrap());
+                    }
+                }
+                found
+            };
+            let before = others();
+            assert!(before.contains_key(&dir.path().join(PAIRING_FILE)));
+            let (late, text, mut decisions) = (config.clone(), restored.clone(), 0);
+            set_hook(Some(Box::new(move |point| {
+                decisions += usize::from(point.starts_with("decided "));
+                if point.starts_with("decided ") && decisions == 1 {
+                    std::fs::write(&late, &text).unwrap();
+                }
+                Ok(())
+            })));
+            let refused = start_in(StartupOptions::new(dir.path()));
+            set_hook(None);
+            assert_eq!(
+                std::fs::read_to_string(&config).unwrap(),
+                restored,
+                "{what}"
+            );
+            assert_eq!(others(), before, "{what}");
+            let why = refused.unwrap_err();
+            assert!(why.contains("Open CashPilot again"), "{what}: {why}");
+        }
+    }
+
+    /// Each step of the recovery that writes compares the settings itself: at the entry, before
+    /// the way back and before the end of the change.
+    #[test]
+    fn each_step_of_the_pairing_recovery_compares_the_settings_before_it_writes() {
+        /// Another program saves its settings while the recovery reads the keychain.
+        struct SavesMeanwhile<'a> {
+            slots: SharedSlots,
+            config: &'a Path,
+        }
+        impl cashpilot_desktop_runtime::keychain::KeychainBackend for SavesMeanwhile<'_> {
+            fn get(&self, service: &str, account: &str) -> Result<Secret, KeychainError> {
+                std::fs::write(self.config, OTHER).unwrap();
+                self.slots.get(service, account)
+            }
+            fn set(&self, service: &str, account: &str, v: &Secret) -> Result<(), KeychainError> {
+                self.slots.set(service, account, v)
+            }
+            fn delete(&self, service: &str, account: &str) -> Result<(), KeychainError> {
+                self.slots.delete(service, account)
+            }
+            fn is_always_present(&self) -> bool {
+                self.slots.is_always_present()
+            }
+        }
+        const OTHER: &str = r#"{"timezone":"Europe/Madrid"}"#;
+        for step in ["entry", "back", "end"] {
+            let dir = tempfile::TempDir::new().unwrap();
+            start_in(StartupOptions::new(dir.path())).unwrap();
+            let live = seed_follower(dir.path(), &FakeKeychain::default());
+            let config = dir.path().join("config.json");
+            // Only a pending change has a step after the entry.
+            let mut cfg = load_config(dir.path()).unwrap().0;
+            if step == "entry" {
+                cfg.pairing_revision.clear();
+            } else {
+                cfg.pairing_revision = "rev-new".to_owned();
+            }
+            save_config(dir.path(), &cfg).unwrap();
+            let slots = SharedSlots::default();
+            if step == "end" {
+                // The new key is there, so the change is completed.
+                let owner = pairing_owner_id(dir.path());
+                let staged = OwnedPairingCredential {
+                    revision: "rev-new",
+                    worker: "wk-new",
+                    enrolment: "en-new",
+                    owner: &owner,
+                };
+                let alternate = pairing_slot(!live.alternate).0;
+                slots.put(alternate, &serde_json::to_string(&staged).unwrap());
+            }
+            let pairing = std::fs::read(dir.path().join(PAIRING_FILE)).unwrap();
+            let decided = ConfigSnapshot::read(dir.path()).unwrap();
+            if step == "entry" {
+                std::fs::write(&config, OTHER).unwrap();
+            }
+            let backend = SavesMeanwhile {
+                slots,
+                config: &config,
+            };
+            let refused = complete_interrupted_publication_of(
+                &decided,
+                dir.path(),
+                &backend,
+                &Ok(None),
+                false,
+            );
+            assert_eq!(std::fs::read_to_string(&config).unwrap(), OTHER, "{step}");
+            assert_eq!(
+                std::fs::read(dir.path().join(PAIRING_FILE)).unwrap(),
+                pairing,
+                "{step}"
+            );
+            assert!(!backend.slots.mutated(""), "{step}");
+            let why = refused.map(|_| ()).expect_err(step);
+            assert!(
+                why.contains("another program changed config.json"),
+                "{step}: {why}"
+            );
+        }
+    }
+
+    /// Not even the log is written into a folder whose paths lead somewhere else.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_with_a_link_gets_no_log() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let elsewhere = tempfile::TempDir::new().unwrap();
+        std::os::unix::fs::symlink(elsewhere.path(), dir.path().join("data")).unwrap();
+        let why = start_in(StartupOptions::new(dir.path())).unwrap_err();
+        assert!(why.contains("link"), "{why}");
+        assert!(!dir.path().join("logs").exists());
+        assert_eq!(std::fs::read_dir(elsewhere.path()).unwrap().count(), 0);
+    }
+
+    /// The log is the first file the start writes. A link in its place would send the text
+    /// into the settings.
+    #[cfg(unix)]
+    #[test]
+    fn a_log_that_leads_into_the_data_refuses_the_start() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let config = dir.path().join("config.json");
+        std::fs::write(&config, "{}").unwrap();
+        std::fs::create_dir(dir.path().join("logs")).unwrap();
+        std::os::unix::fs::symlink("../config.json", dir.path().join("logs/desktop.log")).unwrap();
+        let why = start_in(StartupOptions::new(dir.path())).unwrap_err();
+        assert!(why.contains("desktop.log") && why.contains("link"), "{why}");
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), "{}");
+    }
+
+    /// The log is a second name of the settings. The refusal still reaches the user.
+    #[test]
+    fn a_log_with_a_second_name_refuses_the_start() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let config = dir.path().join("config.json");
+        std::fs::write(&config, "{}").unwrap();
+        std::fs::create_dir(dir.path().join("logs")).unwrap();
+        std::fs::hard_link(&config, dir.path().join("logs/desktop.log")).unwrap();
+        let why = start_in(StartupOptions::new(dir.path())).unwrap_err();
+        assert!(
+            why.contains("desktop.log")
+                && why.contains("hard link")
+                && why.contains("Delete this log file"),
+            "{why}"
+        );
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), "{}");
     }
 
     #[test]
@@ -6953,6 +7258,12 @@ mod tests {
         assert_ne!(on_disk.language, "es", "the refused change reached disk");
     }
 
+    /// Start options for a folder that this version already works with: it has an identity.
+    fn start_current(dir: impl AsRef<Path>) -> StartupOptions {
+        let _ = ClientIdentity::load_or_init(dir.as_ref(), None);
+        StartupOptions::new(dir.as_ref())
+    }
+
     /// A Leave that startup completes reaches the firewall, like a Leave saved live.
     #[tokio::test]
     async fn r3_startup_delivers_a_recovered_leave_to_the_firewall() {
@@ -6977,7 +7288,7 @@ mod tests {
             Arc::clone(&firewall),
         );
         let app = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
-        app.startup(StartupOptions::new(dir.path())).unwrap();
+        app.startup(start_current(dir.path())).unwrap();
         app.deliver_startup_effects().await;
         let calls = firewall.calls();
         assert!(
@@ -7833,7 +8144,7 @@ mod tests {
             let (mut engines, _, _) = test_engines();
             engines.keychain = Arc::clone(&kc) as Arc<dyn Keychain>;
             let app = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
-            app.startup(StartupOptions::new(dir.path()))
+            app.startup(start_current(dir.path()))
                 .expect("the start succeeds");
             app
         };
@@ -7936,7 +8247,7 @@ mod tests {
             );
             engines.keychain = Arc::clone(&kc) as Arc<dyn Keychain>;
             let app = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
-            if let Err(err) = app.startup(StartupOptions::new(dir.path())) {
+            if let Err(err) = app.startup(start_current(dir.path())) {
                 panic!("start {start} must run: {err}");
             }
             let (cfg, _) = load_config(dir.path()).unwrap();
@@ -8136,7 +8447,7 @@ mod tests {
             let (mut engines, _, _) = test_engines();
             engines.keychain = Arc::clone(kc) as Arc<dyn Keychain>;
             let app = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
-            app.startup(StartupOptions::new(dir))
+            app.startup(start_current(dir))
                 .map(|_| app)
                 .unwrap_or_else(|e| panic!("start must run: {e}"))
         };
@@ -8372,11 +8683,9 @@ mod tests {
         assert_eq!(std::fs::read(dir.path().join(CONFIG_FILE)).unwrap(), before);
         assert!(read_pairing_file(dir.path()).unwrap().is_none());
 
-        // A 1.x carry-over stopped after its marker with no proof (a Go 2.3 carry-over
-        // cut before an upgrade): only the marker goes, so the 1.x server and mode stay,
-        // byte for byte, and the 1.x credential stays for the carry-over to run again.
-        // This build refuses a 1.x folder (D5), on this start and the next, and changes
-        // nothing more.
+        // A 1.x carry-over stopped after its marker with no proof. This build refuses a 1.x
+        // folder (D5), on this start and the next, and changes nothing: the 1.x server,
+        // mode and credential stay, and so does the marker, for the version that wrote it.
         let dir = tempfile::TempDir::new().unwrap();
         write_config_atomic(
             dir.path(),
@@ -8388,13 +8697,13 @@ mod tests {
             },
         )
         .unwrap();
-        let before = std::fs::read(dir.path().join(CONFIG_FILE)).unwrap();
         let legacy = dir.path().join(".upstream_enrolment_key");
         std::fs::write(&legacy, ["legacy", "enrol", "value"].join("-")).unwrap();
         let _ = pairing_owner_id(dir.path());
         let (mut cfg, _) = load_config(dir.path()).unwrap();
         cfg.pairing_revision = "rev-carry".to_owned();
         write_config_atomic(dir.path(), &cfg).unwrap();
+        let before = std::fs::read(dir.path().join(CONFIG_FILE)).unwrap();
         for _ in 0..2 {
             let (res, _) = start(dir.path(), None);
             let err = res.expect_err("a 1.x folder is refused");
@@ -9876,7 +10185,7 @@ mod tests {
         write_config_atomic(dir.path(), &cfg).unwrap();
 
         let app = DesktopApp::new(test_engines().0, Arc::new(crate::events::NoopEventSink));
-        app.startup(StartupOptions::new(dir.path())).unwrap();
+        app.startup(start_current(dir.path())).unwrap();
 
         let settings_json = serde_json::to_string(&app.get_settings_state().unwrap()).unwrap();
         let saved_json =
@@ -9929,7 +10238,7 @@ mod tests {
         let mut engines1 = test_engines().0;
         engines1.firewall = Arc::clone(&fw1) as Arc<dyn Firewall>;
         let app1 = DesktopApp::new(engines1, Arc::new(crate::events::NoopEventSink));
-        app1.startup(StartupOptions::new(dir.path())).unwrap();
+        app1.startup(start_current(dir.path())).unwrap();
 
         let mut leave = BTreeMap::new();
         leave.insert("upstreamUrl".to_owned(), String::new());
@@ -9948,7 +10257,7 @@ mod tests {
         let mut engines2 = test_engines().0;
         engines2.firewall = Arc::clone(&fw2) as Arc<dyn Firewall>;
         let app2 = DesktopApp::new(engines2, Arc::new(crate::events::NoopEventSink));
-        app2.startup(StartupOptions::new(dir.path())).unwrap();
+        app2.startup(start_current(dir.path())).unwrap();
         app2.deliver_startup_effects().await;
 
         let calls = fw2.calls();
@@ -9978,7 +10287,7 @@ mod tests {
         write_config_atomic(dir.path(), &cfg).unwrap();
 
         let app = DesktopApp::new(test_engines().0, Arc::new(crate::events::NoopEventSink));
-        app.startup(StartupOptions::new(dir.path())).unwrap();
+        app.startup(start_current(dir.path())).unwrap();
         let state = app.get_settings_state().unwrap();
         let mut values: BTreeMap<String, String> = state
             .environment
@@ -10287,7 +10596,7 @@ mod tests {
         let mut engines1 = test_engines().0;
         engines1.firewall = Arc::clone(&fw1) as Arc<dyn Firewall>;
         let app = DesktopApp::new(engines1, Arc::new(crate::events::NoopEventSink));
-        app.startup(StartupOptions::new(dir.path())).unwrap();
+        app.startup(start_current(dir.path())).unwrap();
 
         // 1. Leave while firewall provider fails -> marker persists for rev A.
         let mut leave_vals = BTreeMap::new();
@@ -10322,7 +10631,7 @@ mod tests {
         let mut engines2 = test_engines().0;
         engines2.firewall = Arc::clone(&fw2) as Arc<dyn Firewall>;
         let app2 = DesktopApp::new(engines2, Arc::new(crate::events::NoopEventSink));
-        app2.startup(StartupOptions::new(dir.path())).unwrap();
+        app2.startup(start_current(dir.path())).unwrap();
         app2.deliver_startup_effects().await;
         assert!(
             read_firewall_retire_marker(dir.path()).unwrap().is_none(),
@@ -10799,7 +11108,7 @@ mod tests {
             test_engines().0,
             Arc::new(crate::events::NoopEventSink),
         ));
-        app.startup(StartupOptions::new(dir.path())).unwrap();
+        app.startup(start_current(dir.path())).unwrap();
 
         let plock_path = dir.path().join("pairing.json.lock");
         let plock =
@@ -10856,7 +11165,7 @@ mod tests {
             test_engines().0,
             Arc::new(crate::events::NoopEventSink),
         ));
-        app2.startup(StartupOptions::new(dir2.path())).unwrap();
+        app2.startup(start_current(dir2.path())).unwrap();
 
         let clock_path = dir2.path().join(CONFIG_LOCK_FILE);
         let clock =
@@ -11449,7 +11758,7 @@ mod tests {
         let mut engines1 = test_engines().0;
         engines1.firewall = Arc::clone(&fw1) as Arc<dyn Firewall>;
         let app = DesktopApp::new(engines1, Arc::new(crate::events::NoopEventSink));
-        app.startup(StartupOptions::new(dir.path())).unwrap();
+        app.startup(start_current(dir.path())).unwrap();
 
         // 1. Leave while firewall removal fails -> marker persists for rev A.
         let mut leave_vals = BTreeMap::new();
@@ -11490,7 +11799,7 @@ mod tests {
         let mut engines2 = test_engines().0;
         engines2.firewall = Arc::clone(&fw2) as Arc<dyn Firewall>;
         let app2 = DesktopApp::new(engines2, Arc::new(crate::events::NoopEventSink));
-        app2.startup(StartupOptions::new(dir.path())).unwrap();
+        app2.startup(start_current(dir.path())).unwrap();
         app2.deliver_startup_effects().await;
         assert!(
             read_firewall_retire_marker(dir.path()).unwrap().is_none(),

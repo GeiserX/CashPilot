@@ -37,6 +37,7 @@ use std::time::{Duration, Instant};
 
 use fs2::FileExt;
 use rusqlite::backup::{Backup, StepResult};
+use rusqlite::config::DbConfig;
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -2186,6 +2187,18 @@ fn sha256_sqlite_normalized(path: &Path) -> Result<String, PreUpgradeError> {
     Ok(hex)
 }
 
+/// Open a live database to read it. It is opened for writing, so that a hot rollback journal
+/// is rolled back first. The last connection that closes normally moves the WAL into the main
+/// file and removes it; here a WAL that holds something stays as it is.
+fn open_live_database(path: &Path) -> Result<Connection, PreUpgradeError> {
+    let has_wal = fs::symlink_metadata(path_with_suffix(path, "-wal")).is_ok_and(|m| m.len() > 0);
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    if has_wal {
+        conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
+    }
+    Ok(conn)
+}
+
 fn inspect_source_sqlite_version(
     spec: &BackupSpec,
 ) -> Result<(bool, Option<i32>), PreUpgradeError> {
@@ -2204,7 +2217,7 @@ fn inspect_source_sqlite_version(
                     "refusing symlinked or non-regular database file: {rel}"
                 )));
             }
-            let conn = Connection::open_with_flags(&abs, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+            let conn = open_live_database(&abs)?;
             conn.busy_timeout(Duration::from_secs(5))?;
             let uv: i32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
             return Ok((true, Some(uv)));
@@ -2349,7 +2362,7 @@ fn source_db_has_tables(spec: &BackupSpec) -> Result<bool, PreUpgradeError> {
     }) else {
         return Ok(false);
     };
-    let conn = Connection::open_with_flags(spec.root.join(rel), OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    let conn = open_live_database(&spec.root.join(rel))?;
     conn.busy_timeout(Duration::from_secs(5))?;
     let tables: i64 = conn.query_row(
         "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'",
@@ -3576,8 +3589,7 @@ fn sqlite_backup_file_synced_with_timeout(
     dest: &Path,
     contention_timeout: Duration,
 ) -> Result<(), PreUpgradeError> {
-    // N6: Open source READ_WRITE so any 3.x hot rollback journal rolls back cleanly before backup.
-    let reader = Connection::open_with_flags(src, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    let reader = open_live_database(src)?;
     // Cap SQLite's internal busy wait so the outer contention deadline is enforced promptly.
     reader.busy_timeout(contention_timeout.min(Duration::from_millis(250)))?;
     let mut writer = Connection::open(dest)?;
@@ -7645,6 +7657,38 @@ mod tests {
         assert_eq!(changed, ["data/cashpilot-desktop.db"]);
         assert_eq!(fs::metadata(&wal).unwrap().len(), wal_len);
         let copied = dir.join(".run/work/wal-row/backups/copy/data/cashpilot-desktop.db");
+        let rows: i64 = Connection::open(copied)
+            .unwrap()
+            .query_row("SELECT count(*) FROM t", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 2);
+    }
+
+    /// Nobody has the database open, so our connections are the last ones that close. The WAL
+    /// with the newest row stays beside it, and the copy has that row.
+    #[test]
+    fn a_copy_leaves_the_wal_of_a_database_nobody_has_open() {
+        let (from, _, open) = desktop_folder();
+        let (dir, spec, db) = desktop_folder();
+        let conn = Connection::open(&open).unwrap();
+        conn.execute("INSERT INTO t VALUES (2)", []).unwrap();
+        for suffix in ["", "-wal"] {
+            fs::copy(
+                path_with_suffix(&open, suffix),
+                path_with_suffix(&db, suffix),
+            )
+            .unwrap();
+        }
+        drop((conn, from));
+        let files = || ["", "-wal"].map(|s| fs::read(path_with_suffix(&db, s)).ok());
+        let before = files();
+        assert!(before[1].as_ref().is_some_and(|wal| !wal.is_empty()));
+        copy_as(dir.path(), &spec, "one");
+        assert!(files() == before, "the copy changed the live database");
+        assert!(!source_db_has_tables(&spec).is_err() && files() == before);
+        let copied = dir
+            .path()
+            .join(".run/work/one/backups/copy/data/cashpilot-desktop.db");
         let rows: i64 = Connection::open(copied)
             .unwrap()
             .query_row("SELECT count(*) FROM t", [], |r| r.get(0))

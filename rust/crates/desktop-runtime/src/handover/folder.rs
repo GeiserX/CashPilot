@@ -9,13 +9,15 @@ use crate::client_id::CLIENT_ID_FILE;
 use crate::config::{CONFIG_FILE, CONFIG_LOCK_FILE};
 use crate::helper::HELPER_RECORD_FILE;
 use crate::takeover::{TAKEOVER_LOCK_FILE, TAKEOVER_RUN_DIR, TAKEOVER_STATE_REL};
-use crate::uninstall::path_is_same_or_ancestor;
-use crate::vm_roles::{MACVM_ROOT_DIR, WINVM_PRODUCT_DATA_DIR};
+use crate::uninstall::{comparable_path, is_windows_path, path_is_same_or_ancestor};
+use crate::vm_roles::{
+    MACVM_INSTANCE_DIR_PREFIX, MACVM_ROOT_DIR, WINVM_INSTANCE_DIR_PREFIX, WINVM_PRODUCT_DATA_DIR,
+};
 use cashpilot_backup::MIGRATE_LOCK_FILENAME;
 use cashpilot_store_desktop::DATABASE_NAME;
 use std::fs;
 use std::io::{self, ErrorKind};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// A path that is not what a takeover may use, and why.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,29 +57,85 @@ pub fn check_data_folder(app_dir: &Path) -> Result<(), FolderProblem> {
 /// The folder of a Secure VM belongs to the system. The data folder is not it, not in it,
 /// and not above it.
 pub(crate) fn check_not_secure_vm(app_dir: &Path) -> Result<(), FolderProblem> {
+    let problem = |cause: String| FolderProblem {
+        path: app_dir.to_path_buf(),
+        cause,
+        next: texts::another_data_folder(),
+    };
+    let Some(real_app) = real_path(app_dir) else {
+        return Err(problem(
+            "goes back (..) over a folder that does not exist, so its place is not known"
+                .to_owned(),
+        ));
+    };
+    if let Some(vm) = named_vm_folder(app_dir).or_else(|| named_vm_folder(&real_app)) {
+        return Err(problem(format!(
+            "shares its place with a Secure VM ({vm}...)"
+        )));
+    }
     for vm in [MACVM_ROOT_DIR, WINVM_PRODUCT_DATA_DIR] {
         let vm = Path::new(vm);
         if [
             (app_dir.to_path_buf(), vm.to_path_buf()),
-            (real_path(app_dir), real_path(vm)),
+            (
+                real_app.clone(),
+                real_path(vm).unwrap_or_else(|| vm.to_path_buf()),
+            ),
         ]
         .iter()
         .any(|(app, vm)| path_is_same_or_ancestor(app, vm) || path_is_same_or_ancestor(vm, app))
         {
-            return Err(FolderProblem {
-                path: app_dir.to_path_buf(),
-                cause: format!("shares its place with the Secure VM ({})", vm.display()),
-                next: texts::another_data_folder(),
-            });
+            return Err(problem(format!(
+                "shares its place with the Secure VM ({})",
+                vm.display()
+            )));
         }
     }
     Ok(())
 }
 
+/// The start of the path of a named Secure VM, when `path` is the folder of one or in it. The
+/// names are not known here, so every name counts, in small or large letters.
+pub(crate) fn named_vm_folder(path: &Path) -> Option<&'static str> {
+    let path = comparable_path(path).to_ascii_lowercase();
+    [MACVM_INSTANCE_DIR_PREFIX, WINVM_INSTANCE_DIR_PREFIX]
+        .into_iter()
+        .find(|vm| {
+            let asked = |vm: &Path| comparable_path(vm).to_ascii_lowercase();
+            let vm = Path::new(vm);
+            path.starts_with(&asked(vm))
+                || real_path(vm).is_some_and(|real| path.starts_with(&asked(&real)))
+        })
+}
+
+/// Windows takes `missing\..` out of a path before it looks at the disk, so there the path is
+/// asked part by part, as it was given. Below `\\?\` a `..` is a name that no folder can have.
+/// On other systems the disk answers, and [`real_path`] sees the `..` that is left.
+fn goes_back_over_nothing(path: &Path) -> bool {
+    let text = path.to_string_lossy();
+    if !is_windows_path(&text) {
+        return false;
+    }
+    let verbatim = text.starts_with(r"\\?\");
+    let mut start = 0;
+    text.split(['/', '\\']).any(|part| {
+        let before = &text[..start];
+        start += part.len() + 1;
+        // With a space behind it, it depends on the place in the path what `..` means.
+        part.trim_end_matches(' ') == ".."
+            && (verbatim || part != ".." || !(before.is_empty() || Path::new(before).is_dir()))
+    })
+}
+
 /// Where `path` leads. What does not exist yet is placed below the longest part that does, so
-/// a new folder below a link is seen where it would be made.
-fn real_path(path: &Path) -> PathBuf {
-    path.ancestors()
+/// a new folder below a link is seen where it would be made. `None`: a `..` follows a part that
+/// does not exist, and where that leads depends on what is made there later.
+pub(crate) fn real_path(path: &Path) -> Option<PathBuf> {
+    if goes_back_over_nothing(path) {
+        return None;
+    }
+    let real = path
+        .ancestors()
         .find_map(|part| {
             let rest = path.strip_prefix(part).ok()?;
             let real = fs::canonicalize(part).ok()?;
@@ -87,7 +145,9 @@ fn real_path(path: &Path) -> PathBuf {
                 real.join(rest)
             })
         })
-        .unwrap_or_else(|| path.to_path_buf())
+        .unwrap_or_else(|| path.to_path_buf());
+    let unresolved = real.components().any(|part| part == Component::ParentDir);
+    (!unresolved).then_some(real)
 }
 
 /// Check every path a takeover opens, replaces or removes. What is missing is fine.
@@ -263,6 +323,97 @@ pub fn link_count_of(file: &fs::File) -> io::Result<u64> {
     }
 }
 
+/// Ways to write the folder of a Secure VM, or one above it, that every system judges by their
+/// text.
+#[cfg(test)]
+pub(crate) const SECURE_VM_PATHS: &[&str] = &[
+    r"C:\ProgramData\CashPilot",
+    r"C:\ProgramData\CashPilot.",
+    r"C:\ProgramData\CashPilot ",
+    r"C:\ProgramData.\CashPilot",
+    r"C:\ProgramData. ",
+    r"C:\ProgramData.\CashPilot-SecureVM-work",
+    r"C:\ProgramData\CashPilot-SecureVM-work. .\images",
+    r"\\?\C:\ProgramData\CashPilot",
+    r"\\?\C:\ProgramData\CashPilot-SecureVM-work",
+    r"\\.\C:\ProgramData\CashPilot-SecureVM-work",
+    r"\\?\c:\programdata",
+    r"C:\ProgramData\missing\..\CashPilot",
+    r"C:\ProgramData/missing/..\CashPilot",
+    r"C:\ProgramData\missing\.. \CashPilot",
+    r"\\?\C:\ProgramData\missing\..\CashPilot",
+    r"\\?\C:\ProgramData/missing/../CashPilot",
+    r"\\.\C:\ProgramData\missing\..\CashPilot-SecureVM-work",
+    r"C:\missing\..\ProgramData",
+];
+
+/// Paths beside them that stay allowed.
+#[cfg(test)]
+pub(crate) const OTHER_PATHS: &[&str] = &[
+    r"C:\Users\me\AppData\Roaming\CashPilot",
+    r"\\?\C:\Users\me\AppData\Roaming\CashPilot",
+    r"C:\ProgramData\CashPilot2",
+    r"C:\ProgramData\CashPilot.old",
+    r"C:\ProgramData\CashPilot-SecureVM",
+    r"D:\ProgramData\CashPilot.",
+    r"C:\Users\me\a..b\..c\CashPilot",
+];
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+
+    #[test]
+    fn no_other_way_to_write_the_folder_of_a_secure_vm_is_the_data_folder() {
+        for path in SECURE_VM_PATHS {
+            let found = check_data_folder(Path::new(path)).expect_err(path);
+            let way_back = path.contains("..") && found.cause.contains("does not exist");
+            assert!(found.cause.contains("Secure VM") || way_back, "{found}");
+        }
+        for path in OTHER_PATHS {
+            assert_eq!(check_data_folder(Path::new(path)), Ok(()), "{path}");
+        }
+    }
+
+    /// Windows takes `..` away before it looks at the disk.
+    #[cfg(windows)]
+    #[test]
+    fn windows_goes_back_only_over_a_folder_that_exists() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = fs::canonicalize(tmp.path()).unwrap();
+        // Without `\\?\`, or the standard library takes the `..` out itself.
+        let root = real
+            .to_str()
+            .unwrap()
+            .trim_start_matches(r"\\?\")
+            .to_owned();
+        fs::create_dir(real.join("there")).unwrap();
+        for way in [r"there\..\new", "there/../new", r"there\..\there", r"new."] {
+            let path = format!(r"{root}\{way}");
+            assert_eq!(check_data_folder(Path::new(&path)), Ok(()), "{path}");
+        }
+        for way in [
+            r"missing\..\new",
+            "missing/../there",
+            r"there\missing\..\..\new",
+        ] {
+            for path in [format!(r"{root}\{way}"), format!(r"\\?\{root}\{way}")] {
+                let found = check_data_folder(Path::new(&path)).expect_err(&path);
+                assert!(found.cause.contains("does not exist"), "{found}");
+            }
+        }
+        // Over a folder that every Windows has.
+        for path in [
+            r"C:\ProgramData\Microsoft\..\CashPilot",
+            r"\\?\C:\ProgramData\Microsoft\..\CashPilot",
+            "//?/C:/ProgramData/CashPilot",
+            "//./C:/ProgramData/CashPilot-SecureVM-work",
+        ] {
+            check_data_folder(Path::new(path)).expect_err(path);
+        }
+    }
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
@@ -374,6 +525,10 @@ mod tests {
             r"C:\ProgramData\CashPilot",
             r"c:\programdata\cashpilot\lab\cpd-svm-1",
             r"C:\ProgramData",
+            "/Library/Application Support/CashPilot/SecureVM-work",
+            "/library/application support/cashpilot/securevm-work/state",
+            r"C:\ProgramData\CashPilot-SecureVM-work-2",
+            r"c:\programdata\cashpilot-securevm-work-2\images",
         ] {
             let found = check_data_folder(Path::new(dir)).expect_err(dir);
             assert!(found.cause.contains("Secure VM"), "{dir}: {found}");
@@ -381,6 +536,11 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         assert_eq!(check_data_folder(&tmp.path().join("missing")), Ok(()));
         assert_eq!(check_data_folder(tmp.path()), Ok(()));
+        // The name alone is no reason: this one is somewhere else.
+        assert_eq!(
+            check_data_folder(&tmp.path().join("CashPilot-SecureVM-work")),
+            Ok(())
+        );
         symlink(tmp.path().join("missing"), tmp.path().join("nowhere")).unwrap();
         assert!(check_data_folder(&tmp.path().join("nowhere")).is_err());
     }
@@ -392,9 +552,12 @@ mod tests {
         let real = fs::canonicalize(tmp.path()).unwrap();
         let alias = real.join("alias");
         symlink(real.join("."), &alias).unwrap();
-        assert_eq!(real_path(&alias.join("new/data")), real.join("new/data"));
-        assert_eq!(real_path(&alias), real);
-        assert_eq!(real_path(&real.join("new")), real.join("new"));
+        assert_eq!(
+            real_path(&alias.join("new/data")),
+            Some(real.join("new/data"))
+        );
+        assert_eq!(real_path(&alias), Some(real.clone()));
+        assert_eq!(real_path(&real.join("new")), Some(real.join("new")));
         // The parent of both folders of a Secure VM exists on this system.
         let parent = Path::new(MACVM_ROOT_DIR)
             .ancestors()
@@ -404,8 +567,33 @@ mod tests {
         let rest = Path::new(MACVM_ROOT_DIR).strip_prefix(parent).unwrap();
         let vm = real.join("vm");
         symlink(parent, &vm).unwrap();
-        let found = check_data_folder(&vm.join(rest).join("lab")).unwrap_err();
+        for name in ["lab", "../SecureVM-work/state"] {
+            let found = check_data_folder(&vm.join(rest).join(name)).unwrap_err();
+            let unresolved = name.starts_with("..") && found.cause.contains("does not exist");
+            assert!(found.cause.contains("Secure VM") || unresolved, "{found}");
+        }
+        let mut named = vm.join(rest).into_os_string();
+        named.push("-work");
+        let found = check_data_folder(Path::new(&named)).unwrap_err();
         assert!(found.cause.contains("Secure VM"), "{found}");
+    }
+
+    /// Where `..` leads after a folder that is missing is decided by whoever makes it.
+    #[test]
+    fn a_way_back_over_a_missing_folder_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::create_dir(tmp.path().join("there")).unwrap();
+        assert_eq!(check_data_folder(&tmp.path().join("there/../new")), Ok(()));
+        for way in [
+            "missing/../new",
+            "missing/../there",
+            "there/missing/../../new",
+        ] {
+            let found = check_data_folder(&tmp.path().join(way)).expect_err(way);
+            assert!(found.cause.contains("does not exist"), "{way}: {found}");
+        }
+        let vm = "/Library/Application Support/CashPilot/missing/../SecureVM/new";
+        assert!(check_data_folder(Path::new(vm)).is_err());
     }
 
     #[test]

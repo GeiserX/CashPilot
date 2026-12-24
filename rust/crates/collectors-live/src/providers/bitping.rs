@@ -77,20 +77,26 @@ pub async fn collect(
         .await
     {
         Ok(r) => r,
-        Err(e) => return Output::unclassified(format!("Bitping earnings request failed: {e}")),
+        Err(e) => return e.into_output("Bitping earnings request failed"),
     };
     let mut responses = vec![first.into_collector_response()];
-    if !client.checking()
-        && responses[0].status == 401
-        && let Ok(fresh) = authenticate(base, email, password, client).await
-    {
+    if responses[0].status == 401 {
+        if client.checking() {
+            return Output::error(ErrorKind::Auth);
+        }
+        let fresh = match authenticate(base, email, password, client).await {
+            Ok(token) => token,
+            Err(out) => return *out,
+        };
         let auth2 = format!("Bearer {fresh}");
-        if let Ok(second) = client
+        let second = match client
             .get(&url, &[("Authorization", &auth2)], None, false)
             .await
         {
-            responses.push(second.into_collector_response());
-        }
+            Ok(r) => r,
+            Err(e) => return e.into_output("Bitping earnings request failed after a new login"),
+        };
+        responses.push(second.into_collector_response());
     }
 
     let input = Input::new(json!({}), now_unix, context, responses);
