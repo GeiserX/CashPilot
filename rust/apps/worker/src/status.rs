@@ -165,7 +165,7 @@ fn parse_stats_json(stats: &Value) -> ContainerStats {
         .pointer("/precpu_stats/system_cpu_usage")
         .and_then(Value::as_u64);
 
-    let (cpu_percent, memory_mb) = match (cpu_total, precpu_total, sys_cpu, presys_cpu) {
+    let cpu_percent = match (cpu_total, precpu_total, sys_cpu, presys_cpu) {
         (Some(ct), Some(pt), Some(sc), Some(ps)) => {
             let cpu_delta = ct.saturating_sub(pt) as f64;
             let sys_delta = sc.saturating_sub(ps) as f64;
@@ -184,14 +184,14 @@ fn parse_stats_json(stats: &Value) -> ContainerStats {
             } else {
                 0.0
             };
-            let mem = stats
-                .pointer("/memory_stats/usage")
-                .and_then(Value::as_u64)
-                .map(|u| ((u as f64 / (1024.0 * 1024.0)) * 10.0).round() / 10.0);
-            (Some(cpu), mem)
+            Some(cpu)
         }
-        _ => (None, None),
+        _ => None,
     };
+    let memory_mb = stats
+        .pointer("/memory_stats/usage")
+        .and_then(Value::as_u64)
+        .map(|u| ((u as f64 / (1024.0 * 1024.0)) * 10.0).round() / 10.0);
 
     let (net_rx_bytes, net_tx_bytes) = match stats.get("networks").and_then(Value::as_object) {
         Some(nets) if !nets.is_empty() => {
@@ -1034,4 +1034,38 @@ async fn collect_status_inner(state: &Arc<WorkerState>, include_stats: bool) -> 
     }
     state.record_listing_result(&Ok(()));
     (results, listed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_stats_reads_memory_when_cpu_counters_are_missing() {
+        let stats = json!({
+            "cpu_stats": { "cpu_usage": { "total_usage": 1000 } },
+            "memory_stats": { "usage": 104_857_600u64 }
+        });
+        let parsed = parse_stats_json(&stats);
+        assert_eq!(parsed.cpu_percent, None);
+        assert_eq!(parsed.memory_mb, Some(100.0));
+    }
+
+    #[test]
+    fn parse_stats_reads_cpu_when_memory_is_missing() {
+        let stats = json!({
+            "cpu_stats": {
+                "cpu_usage": { "total_usage": 200 },
+                "system_cpu_usage": 1000,
+                "online_cpus": 2
+            },
+            "precpu_stats": {
+                "cpu_usage": { "total_usage": 100 },
+                "system_cpu_usage": 500
+            }
+        });
+        let parsed = parse_stats_json(&stats);
+        assert_eq!(parsed.cpu_percent, Some(40.0));
+        assert_eq!(parsed.memory_mb, None);
+    }
 }

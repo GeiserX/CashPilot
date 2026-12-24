@@ -563,6 +563,13 @@ pub fn render_nft(
 }
 
 /// Render the `iptables-legacy` / `ip6tables-legacy` idempotent sh script.
+///
+/// Each table is swapped atomically via `iptables-legacy-restore --noflush -w`
+/// (`ip6tables-legacy-restore --noflush -w` for IPv6) with one `COMMIT` per table,
+/// so an active chain is never flushed empty while its jump is in place and a
+/// failed restore leaves the previous rules intact. IPv4 `mangle` is populated and
+/// linked before `nat`, so a fresh install never opens a forwarding gap. IPv6 comes
+/// last, so its failure costs no IPv4 rule.
 pub fn render_iptables(
     iface: &str,
     subnet: &str,
@@ -575,61 +582,36 @@ pub fn render_iptables(
     Ipv4Net::parse_strict(subnet)?;
     let mut out = vec!["set -e".to_owned()];
 
-    let chain = |out: &mut Vec<String>, ipt: &str, table: &str, name: &str, hook: &str, m: &str| {
-        out.push(format!("{ipt} -t {table} -N {name} 2>/dev/null || true"));
-        out.push(format!("{ipt} -t {table} -F {name}"));
+    let comment = |name: &str| format!("-m comment --comment {name}");
+    let jump = |out: &mut Vec<String>, ipt: &str, table: &str, hook: &str, m: &str, name: &str| {
         out.push(format!(
             "{ipt} -t {table} -C {hook} {m} -j {name} 2>/dev/null || {ipt} -t {table} -I {hook} 1 {m} -j {name}"
         ));
     };
-    let comment = |name: &str| format!("-m comment --comment {name}");
 
     let ipt = "iptables-legacy -w";
-    chain(
-        &mut out,
-        ipt,
-        "nat",
-        "CP-POST",
-        "POSTROUTING",
-        &format!("-s {subnet}"),
-    );
-    out.push(format!(
-        "{ipt} -t nat -A CP-POST ! -o {iface} {} -j MASQUERADE",
-        comment(&masq_rule(subnet))
-    ));
-    chain(
-        &mut out,
-        ipt,
-        "mangle",
-        "CP-FWD",
-        "FORWARD",
-        &format!("-i {iface}"),
-    );
-    chain(
-        &mut out,
-        ipt,
-        "mangle",
-        "CP-IN",
-        "INPUT",
-        &format!("-i {iface}"),
-    );
+    let ipt_restore = "iptables-legacy-restore --noflush -w";
 
+    // 1. IPv4 mangle (DROP rules) before IPv6 and before nat MASQUERADE.
+    out.push(format!("{ipt_restore} <<'EOF'"));
+    out.push("*mangle".to_owned());
+    out.push(":CP-FWD - [0:0]".to_owned());
+    out.push(":CP-IN - [0:0]".to_owned());
+    out.push("-F CP-FWD".to_owned());
+    out.push("-F CP-IN".to_owned());
     if filtered {
         let est = "-m conntrack --ctstate ESTABLISHED,RELATED --ctdir REPLY";
         out.push(format!(
-            "{ipt} -t mangle -A CP-FWD {est} {} -j RETURN",
+            "-A CP-FWD {est} {} -j RETURN",
             comment(FWD_EST_RULE)
         ));
         for &(name, cidr, _s) in BLOCKED {
-            out.push(format!(
-                "{ipt} -t mangle -A CP-FWD -d {cidr} {} -j DROP",
-                comment(name)
-            ));
+            out.push(format!("-A CP-FWD -d {cidr} {} -j DROP", comment(name)));
         }
         for cidr in extra_subnets {
             Ipv4Net::parse_strict(cidr)?;
             out.push(format!(
-                "{ipt} -t mangle -A CP-FWD -d {cidr} {} -j DROP",
+                "-A CP-FWD -d {cidr} {} -j DROP",
                 comment(&connected_rule(cidr))
             ));
         }
@@ -653,55 +635,92 @@ pub fn render_iptables(
                 port: a.port,
             };
             out.push(format!(
-                "{ipt} -t mangle -A CP-FWD -s {src}/32 -d {dst}/32 {what} {} -j RETURN",
+                "-A CP-FWD -s {src}/32 -d {dst}/32 {what} {} -j RETURN",
                 comment(&tunnel_rule(&canonical))
             ));
         }
         for ip in parse_exits(egress)? {
             out.push(format!(
-                "{ipt} -t mangle -A CP-FWD -d {ip}/32 {} -j DROP",
+                "-A CP-FWD -d {ip}/32 {} -j DROP",
                 comment(&egress_rule(&ip))
             ));
         }
-        out.push(format!(
-            "{ipt} -t mangle -A CP-IN {est} {} -j RETURN",
-            comment(IN_EST_RULE)
-        ));
-        out.push(format!(
-            "{ipt} -t mangle -A CP-IN {} -j DROP",
-            comment(HOST_RULE)
-        ));
+        out.push(format!("-A CP-IN {est} {} -j RETURN", comment(IN_EST_RULE)));
+        out.push(format!("-A CP-IN {} -j DROP", comment(HOST_RULE)));
     }
+    out.push("COMMIT".to_owned());
+    out.push("EOF".to_owned());
+    jump(
+        &mut out,
+        ipt,
+        "mangle",
+        "FORWARD",
+        &format!("-i {iface}"),
+        "CP-FWD",
+    );
+    jump(
+        &mut out,
+        ipt,
+        "mangle",
+        "INPUT",
+        &format!("-i {iface}"),
+        "CP-IN",
+    );
 
+    // 2. IPv4 nat (MASQUERADE), once the IPv4 DROP rules and jumps are in place.
+    out.push(format!("{ipt_restore} <<'EOF'"));
+    out.push("*nat".to_owned());
+    out.push(":CP-POST - [0:0]".to_owned());
+    out.push("-F CP-POST".to_owned());
+    out.push(format!(
+        "-A CP-POST ! -o {iface} {} -j MASQUERADE",
+        comment(&masq_rule(subnet))
+    ));
+    out.push("COMMIT".to_owned());
+    out.push("EOF".to_owned());
+    jump(
+        &mut out,
+        ipt,
+        "nat",
+        "POSTROUTING",
+        &format!("-s {subnet}"),
+        "CP-POST",
+    );
+
+    // 3. IPv6 mangle last: a host without a working ip6tables still gets its nat rule, as in 3.x.
     if ipv6 {
         let ip6t = "ip6tables-legacy -w";
-        chain(
+        let ip6t_restore = "ip6tables-legacy-restore --noflush -w";
+        out.push(format!("{ip6t_restore} <<'EOF'"));
+        out.push("*mangle".to_owned());
+        out.push(":CP6-FWD - [0:0]".to_owned());
+        out.push(":CP6-IN - [0:0]".to_owned());
+        out.push("-F CP6-FWD".to_owned());
+        out.push("-F CP6-IN".to_owned());
+        if filtered {
+            out.push(format!("-A CP6-FWD {} -j DROP", comment(IPV6_FWD_RULE)));
+            out.push(format!("-A CP6-IN {} -j DROP", comment(IPV6_HOST_RULE)));
+        }
+        out.push("COMMIT".to_owned());
+        out.push("EOF".to_owned());
+        jump(
             &mut out,
             ip6t,
             "mangle",
-            "CP6-FWD",
             "FORWARD",
             &format!("-i {iface}"),
+            "CP6-FWD",
         );
-        chain(
+        jump(
             &mut out,
             ip6t,
             "mangle",
-            "CP6-IN",
             "INPUT",
             &format!("-i {iface}"),
+            "CP6-IN",
         );
-        if filtered {
-            out.push(format!(
-                "{ip6t} -t mangle -A CP6-FWD {} -j DROP",
-                comment(IPV6_FWD_RULE)
-            ));
-            out.push(format!(
-                "{ip6t} -t mangle -A CP6-IN {} -j DROP",
-                comment(IPV6_HOST_RULE)
-            ));
-        }
     }
+
     Ok(format!("{}\n", out.join("\n")))
 }
 

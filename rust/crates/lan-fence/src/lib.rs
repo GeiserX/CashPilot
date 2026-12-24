@@ -567,8 +567,95 @@ ip6tables-legacy -w -t mangle -A CP6-IN -m comment --comment ipv6-host -j DROP
         assert!(!got.contains("drop"));
     }
 
+    type ChainRules = BTreeMap<(String, String, String), Vec<String>>;
+    type JumpRules = BTreeSet<(String, String, String)>;
+
+    /// Parse the resulting iptables/ip6tables chain rules (in order) and jumps from either
+    /// 3.x imperative commands (`iptables-legacy -w -t <table> -A ...`) or atomic restore
+    /// heredocs (`iptables-legacy-restore --noflush -w <<'EOF' ... COMMIT`).
+    fn extract_iptables_rules(script: &str) -> (ChainRules, JumpRules) {
+        let mut chains: ChainRules = BTreeMap::new();
+        let mut jumps: JumpRules = BTreeSet::new();
+        let mut restore_ctx: Option<(String, String)> = None; // (family, table)
+
+        for raw in script.lines() {
+            let line = raw.trim();
+            if line.is_empty() || line == "set -e" {
+                continue;
+            }
+            if let Some((ref family, ref mut table)) = restore_ctx {
+                if line == "EOF" {
+                    restore_ctx = None;
+                    continue;
+                }
+                if let Some(t) = line.strip_prefix('*') {
+                    *table = t.to_owned();
+                } else if line == "COMMIT" {
+                    table.clear();
+                } else if let Some(rest) = line.strip_prefix("-F ") {
+                    let chain = rest.trim().to_owned();
+                    chains
+                        .entry((family.clone(), table.clone(), chain))
+                        .or_default()
+                        .clear();
+                } else if let Some(rest) = line.strip_prefix("-A ") {
+                    let mut parts = rest.splitn(2, ' ');
+                    let chain = parts.next().unwrap().to_owned();
+                    let rule = parts.next().unwrap_or("").to_owned();
+                    chains
+                        .entry((family.clone(), table.clone(), chain))
+                        .or_default()
+                        .push(rule);
+                }
+                continue;
+            }
+            if line.starts_with("iptables-legacy-restore ") && line.contains("<<'EOF'") {
+                restore_ctx = Some(("ip".to_owned(), String::new()));
+                continue;
+            }
+            if line.starts_with("ip6tables-legacy-restore ") && line.contains("<<'EOF'") {
+                restore_ctx = Some(("ip6".to_owned(), String::new()));
+                continue;
+            }
+            let (family, rest) = if let Some(r) = line.strip_prefix("iptables-legacy -w -t ") {
+                ("ip", r)
+            } else if let Some(r) = line.strip_prefix("ip6tables-legacy -w -t ") {
+                ("ip6", r)
+            } else {
+                continue;
+            };
+            let mut parts = rest.splitn(2, ' ');
+            let table = parts.next().unwrap().to_owned();
+            let body = parts.next().unwrap_or("");
+            if let Some(after_f) = body.strip_prefix("-F ") {
+                let chain = after_f.trim().to_owned();
+                chains
+                    .entry((family.to_owned(), table, chain))
+                    .or_default()
+                    .clear();
+            } else if let Some(after_a) = body.strip_prefix("-A ") {
+                let mut ap = after_a.splitn(2, ' ');
+                let chain = ap.next().unwrap().to_owned();
+                let rule = ap.next().unwrap_or("").to_owned();
+                chains
+                    .entry((family.to_owned(), table, chain))
+                    .or_default()
+                    .push(rule);
+            } else if let Some(after_c) = body.strip_prefix("-C ") {
+                let jump = after_c
+                    .split(" 2>/dev/null")
+                    .next()
+                    .unwrap_or(after_c)
+                    .trim()
+                    .to_owned();
+                jumps.insert((family.to_owned(), table, jump));
+            }
+        }
+        (chains, jumps)
+    }
+
     #[test]
-    fn iptables_golden_matches_byte_for_byte() {
+    fn iptables_rules_match_3x_and_swap_atomically() {
         let got = render_iptables(
             "cp-isolated",
             "172.18.0.0/16",
@@ -579,7 +666,72 @@ ip6tables-legacy -w -t mangle -A CP6-IN -m comment --comment ipv6-host -j DROP
             &[],
         )
         .unwrap();
-        assert_eq!(got, GOLDEN_IPTABLES);
+
+        // Resulting rules per (family, table, chain) in exact order and all jumps must match 3.x.
+        let (got_chains, got_jumps) = extract_iptables_rules(&got);
+        let (want_chains, want_jumps) = extract_iptables_rules(GOLDEN_IPTABLES);
+        assert_eq!(
+            got_chains, want_chains,
+            "resulting rules must match 3.x in exact order"
+        );
+        assert_eq!(got_jumps, want_jumps, "resulting jumps must match 3.x");
+
+        // Must never flush an active chain outside an atomic restore transaction.
+        assert!(
+            !got.lines()
+                .any(|l| l.starts_with("iptables-legacy ") && l.contains(" -F ")),
+            "standalone IPv4 flush opens a gap:\n{got}"
+        );
+        assert!(
+            !got.lines()
+                .any(|l| l.starts_with("ip6tables-legacy ") && l.contains(" -F ")),
+            "standalone IPv6 flush opens a gap:\n{got}"
+        );
+
+        // Must use iptables-legacy-restore --noflush and ip6tables-legacy-restore --noflush,
+        // one COMMIT per table, with IPv4 mangle -> IPv4 nat -> IPv6 mangle ordering,
+        // and each chain populated before its jump is installed.
+        let pos_v4_mangle = got
+            .find("iptables-legacy-restore --noflush")
+            .expect("must use iptables-legacy-restore --noflush");
+        let pos_v4_fwd_jump = got
+            .find("iptables-legacy -w -t mangle -C FORWARD")
+            .expect("must install IPv4 FORWARD jump");
+        let pos_v6_mangle = got
+            .find("ip6tables-legacy-restore --noflush")
+            .expect("must use ip6tables-legacy-restore --noflush");
+        let pos_v6_fwd_jump = got
+            .find("ip6tables-legacy -w -t mangle -C FORWARD")
+            .expect("must install IPv6 FORWARD jump");
+        let pos_v4_nat = got.find("*nat").expect("must restore nat table");
+        let pos_v4_post_jump = got
+            .find("iptables-legacy -w -t nat -C POSTROUTING")
+            .expect("must install IPv4 POSTROUTING jump");
+        assert!(
+            pos_v4_mangle < pos_v4_fwd_jump,
+            "IPv4 mangle chains must populate before jump"
+        );
+        assert!(
+            pos_v4_fwd_jump < pos_v4_nat,
+            "IPv4 filters must precede nat masquerade"
+        );
+        assert!(
+            pos_v6_mangle < pos_v6_fwd_jump,
+            "IPv6 mangle chains must populate before jump"
+        );
+        assert!(
+            pos_v4_post_jump < pos_v6_mangle,
+            "a failing IPv6 part must not cost the nat rule"
+        );
+        assert!(
+            pos_v4_nat < pos_v4_post_jump,
+            "nat chain must populate before POSTROUTING jump"
+        );
+        assert_eq!(
+            got.matches("\nCOMMIT\n").count(),
+            3,
+            "one COMMIT per table (v4 mangle, v4 nat, v6 mangle)"
+        );
     }
 
     #[test]
