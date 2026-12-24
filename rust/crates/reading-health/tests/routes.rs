@@ -95,7 +95,7 @@ async fn query_validation_and_authorization_precede_clock_and_database() {
 }
 
 #[tokio::test]
-async fn flatlines_use_source_order_native_balance_and_only_reporting_platforms() {
+async fn flatlines_use_account_order_native_balance_and_only_reporting_platforms() {
     let app = fixture();
     let result = get(
         &app,
