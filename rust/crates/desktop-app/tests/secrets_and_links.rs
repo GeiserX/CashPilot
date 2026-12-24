@@ -9,6 +9,7 @@ use cashpilot_desktop_app::{
     SecretName, SettingsState, StartupOptions, check_link, fleet_snippets, server_link,
     shown_address,
 };
+use cashpilot_desktop_runtime::client_id::ClientIdentity;
 use cashpilot_desktop_runtime::config::{
     DesktopConfig, PAIRING_FILE, Pairing, PairingCredential, load_config, save_config,
 };
@@ -414,8 +415,10 @@ async fn a_clipboard_that_cannot_be_emptied_is_reported() {
 const OLD_ADDRESS: &str = "https://attic:example@hub.example.test:8443/base";
 const SHOWN_ADDRESS: &str = "https://hub.example.test:8443/base";
 
-/// A follower whose stored address has a user name and password from an older version.
+/// A follower whose stored address has a user name and password from an older version. The
+/// folder has an identity, so this version opens it.
 fn old_follower(dir: &std::path::Path, keychain: &FakeKeychain) {
+    ClientIdentity::load_or_init(dir, None).unwrap();
     let revision = "rev-old".to_owned();
     let pairing = Pairing {
         revision: revision.clone(),

@@ -1294,6 +1294,8 @@ async fn a_new_key_for_an_old_address_with_a_password_is_accepted() {
             },
         )
         .unwrap();
+    // With an identity this version opens the folder.
+    cashpilot_desktop_runtime::client_id::ClientIdentity::load_or_init(dir.path(), None).unwrap();
     let app = app_on_keychain(dir.path(), Arc::clone(&kc), |e| Arc::new(e));
     // The window shows the address without the password and sends it back like that.
     let mut values = join_values();

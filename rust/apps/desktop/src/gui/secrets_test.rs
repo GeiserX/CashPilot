@@ -16,6 +16,7 @@ use cashpilot_desktop_app::{
     FakeSchedulerProvider, FakeServiceRegistrar, FakeUpstreamProvider, Keychain, KeychainError,
     NotCopied, RecordingEventSink, SecretClipboard, SecretName, check_link,
 };
+use cashpilot_desktop_runtime::client_id::ClientIdentity;
 use cashpilot_desktop_runtime::config::{
     CONFIG_FILE, CollectorKeys, DesktopConfig, ENV_EARNFM_KEY, ENV_REPOCKET_KEY, PAIRING_FILE,
     Pairing, PairingCredential, save_config,
@@ -454,6 +455,8 @@ fn every_command_without_a_secret(master: &str) {
         .into_iter()
         .map(|(key, value)| (key.to_owned(), value))
         .collect();
+    // With an identity this version opens the folder.
+    ClientIdentity::load_or_init(dir.path(), None).unwrap();
     app.startup(opts).unwrap();
     let login = marked("login");
     let logins = values(&[
@@ -574,6 +577,8 @@ fn a_broken_or_old_file(master: &str) {
             every_secret(dir.path(), &keychain, master);
         }
         std::fs::write(dir.path().join(file), content).unwrap();
+        // The start must stop at the broken file, not at a missing identity.
+        ClientIdentity::load_or_init(dir.path(), None).unwrap();
         let events = Arc::new(RecordingEventSink::new());
         let app = DesktopApp::new(engines(keychain), events.clone());
         if let Err(error) = app.startup(StartupOptions::new(dir.path())) {
