@@ -7,6 +7,7 @@
 //! - Linux systemd user unit: `cashpilot-helper.service`
 
 use crate::crypto::write_private_atomic;
+use crate::paths::TargetOs;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -264,6 +265,12 @@ pub(crate) fn run_command_with_timeout(
             "{desc} not started: the deadline has already passed"
         ));
     }
+    // The window starts a console program without an empty console window beside it.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    }
     let deadline = Instant::now() + timeout;
     let mut child = cmd
         .stdout(Stdio::piped())
@@ -349,23 +356,35 @@ pub fn systemd_uninstall_with(
     systemd_uninstall_observed(unit, systemctl, &|| {})
 }
 
-/// Take `lock` (opened at `path`), waiting while another holder has it. `on_contention`
+/// How long a change of the systemd unit waits for another one. A holder reloads systemd
+/// under this lock, and that has the same limit.
+pub(crate) const UNIT_LOCK_WAIT: Duration = Duration::from_secs(30);
+
+/// Take `lock` (opened at `path`), waiting up to `wait` while another holder has it: the
+/// caller may hold the locks of a whole takeover. `on_contention`
 /// runs when the first attempt finds the lock held, just before the wait, so a test can
 /// see that the operation itself met the lock.
 pub(crate) fn lock_waiting(
     lock: &fs::File,
     path: &Path,
+    wait: Duration,
     on_contention: &dyn Fn(),
 ) -> Result<(), String> {
+    let failed = |e: std::io::Error| format!("failed to lock {}: {e}", path.display());
     match lock.try_lock() {
         Ok(()) => return Ok(()),
         Err(fs::TryLockError::WouldBlock) => on_contention(),
-        Err(fs::TryLockError::Error(e)) => {
-            return Err(format!("failed to lock {}: {e}", path.display()));
-        }
+        Err(fs::TryLockError::Error(e)) => return Err(failed(e)),
     }
-    lock.lock()
-        .map_err(|e| format!("failed to lock {}: {e}", path.display()))
+    let taken = crate::takeover::try_lock_until(lock, wait, &Instant::now, &std::thread::sleep);
+    match taken.map_err(failed)? {
+        true => Ok(()),
+        false => Err(format!(
+            "another program has held {} for {} seconds",
+            path.display(),
+            wait.as_secs()
+        )),
+    }
 }
 
 /// [`systemd_uninstall_with`], with `on_contention` run when the unit's lock is found
@@ -385,7 +404,7 @@ pub fn systemd_uninstall_observed(
     }
     let lock = crate::crypto::open_regular_lock_file(&lock_path, true)
         .map_err(|e| format!("failed to open {}: {e}", lock_path.display()))?;
-    lock_waiting(&lock, &lock_path, on_contention)?;
+    lock_waiting(&lock, &lock_path, UNIT_LOCK_WAIT, on_contention)?;
     let res = systemd_uninstall_locked(unit, &marker, systemctl);
     let _ = lock.unlock();
     res
@@ -737,40 +756,364 @@ pub fn loaded_job_leaves_this_folder(
     }
 }
 
-/// Unload a loaded helper job that starts another executable, so launchd cannot start
-/// the old program again while takeover migrates. Returns `true` when a job was
-/// unloaded. A job that stays loaded is an error. `verify` gets the `launchctl print`
-/// output of any loaded job, this executable's included, and must accept it first: the
-/// plist on disk does not prove which data folder the loaded job serves, so a job whose
-/// folder is not proven to be the takeover's is refused and stays loaded.
-#[cfg(target_os = "macos")]
-pub(crate) fn unload_foreign_launch_agent(
-    own_exe: &str,
-    verify: &dyn Fn(&str) -> Result<(), String>,
-    before_unload: &dyn Fn() -> Result<(), String>,
-    timeout: Duration,
-) -> Result<bool, String> {
-    let deadline = Instant::now() + timeout;
-    if !loaded_job_fence_needs_bootout(launchctl_print_helper(timeout), own_exe, verify)? {
-        return Ok(false);
-    }
-    before_unload()?;
-    let target = format!("gui/{}/{DEFAULT_LABEL}", current_uid_string());
-    let mut cmd = Command::new("launchctl");
-    cmd.args(["bootout", &target]);
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    let out = run_command_with_timeout(cmd, remaining, "launchctl bootout")?;
-    if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
-        if !stderr.contains("could not find") && !stderr.contains("no such process") {
-            return Err(format!("launchctl bootout failed: {}", stderr.trim()));
+/// The two things the unload asks of launchd. Tests give their own.
+pub trait LaunchdJob {
+    /// `launchctl print` of the helper job: `(success, stdout, stderr)`.
+    fn print(&self) -> Result<(bool, String, String), String>;
+    /// `launchctl bootout`: takes the job away and ends the process it runs.
+    fn bootout(&self) -> Result<(), String>;
+    /// The text of the plist, which launchd reads at the next sign-in.
+    fn plist(&self) -> Result<Option<String>, String>;
+}
+
+/// The process launchd runs for the job right now, from its `launchctl print` output.
+/// `Ok(None)`: the job is loaded and runs nothing. A job that runs without an ID that can be
+/// read is an error.
+pub fn loaded_job_pid(print: &str) -> Result<Option<u32>, String> {
+    let mut depth = 0usize;
+    let mut pid = None;
+    let mut running = false;
+    for line in print.lines().map(str::trim) {
+        if line == "}" {
+            depth = depth.saturating_sub(1);
+        } else if line.ends_with('{') {
+            depth += 1;
+        } else if depth == 1 {
+            if let Some(value) = line.strip_prefix("pid = ") {
+                let read = value.trim().parse().map_err(|_| {
+                    format!("launchctl print names an unreadable process ID ({value})")
+                })?;
+                if pid.replace(read).is_some() {
+                    return Err("launchctl print names the process twice".to_owned());
+                }
+            }
+            running |= matches!(
+                line,
+                "state = running"
+                    | "state = spawning"
+                    | "state = activating"
+                    | "state = terminating"
+            );
         }
     }
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    match loaded_launch_agent(own_exe, remaining)? {
-        LoadedLaunchAgent::NotLoaded => Ok(true),
-        _ => Err("the old helper job is still loaded after launchctl bootout".to_owned()),
+    if running && pid.is_none() {
+        return Err(
+            "launchd runs the helper job, but does not name its process; it was left loaded"
+                .to_owned(),
+        );
     }
+    Ok(pid)
+}
+
+/// Unload the loaded helper job, so launchd cannot start its program again while takeover
+/// migrates. Returns `true` when a job was unloaded. A job that stays loaded is an error.
+///
+/// `verify` gets the `launchctl print` output of any loaded job, this executable's included,
+/// and must accept it first: the plist on disk does not prove which data folder the loaded
+/// job serves. A job that starts `own_exe` stays loaded.
+///
+/// The unload ends the process the job runs. launchd may have started a new one since the
+/// processes were looked at, so its ID is read again right before the unload: it must be the
+/// same as at the first look, and `may_end` must accept it both times. launchd has no unload
+/// that names a process, so a job that is started or replaced after the last look is unloaded
+/// too.
+///
+/// `note(true)` comes right before the unload, after the last look, and `note(false)` says
+/// that it did not happen. When launchd gives no answer after the unload, the note stays.
+pub fn unload_job_with(
+    launchd: &dyn LaunchdJob,
+    own_exe: &str,
+    verify: &dyn Fn(&str) -> Result<(), String>,
+    may_end: &dyn Fn(u32) -> Result<(), String>,
+    note: &dyn Fn(bool) -> Result<(), String>,
+) -> Result<bool, String> {
+    // `None`: there is nothing to unload.
+    let look = || -> Result<Option<Option<u32>>, String> {
+        let print = launchd.print()?;
+        let out = print.1.clone();
+        if !loaded_job_fence_needs_bootout(Ok(print), own_exe, verify)? {
+            return Ok(None);
+        }
+        let pid = loaded_job_pid(&out)?;
+        if let Some(pid) = pid {
+            may_end(pid)?;
+        }
+        Ok(Some(pid))
+    };
+    let plist = launchd.plist()?;
+    let Some(first) = look()? else {
+        return Ok(false);
+    };
+    let still_the_same = look().and_then(|now| {
+        if now != Some(first) {
+            return Err("launchd started or ended the helper job meanwhile".to_owned());
+        }
+        if launchd.plist()? != plist {
+            return Err("the setup of the helper job changed meanwhile".to_owned());
+        }
+        Ok(())
+    });
+    if let Err(why) = still_the_same {
+        return Err(format!("{why}; the job was left as it is"));
+    }
+    note(true)?;
+    let ended = launchd.bootout();
+    if classify_loaded_launch_agent(launchd.print(), own_exe)? != LoadedLaunchAgent::NotLoaded {
+        note(false)?;
+        ended?;
+        return Err("the helper job is still loaded after launchctl bootout".to_owned());
+    }
+    if launchd.plist()? != plist {
+        return Err(
+            "the helper job was unloaded, and its setup changed at the same time".to_owned(),
+        );
+    }
+    Ok(true)
+}
+
+/// The real launchd, with one deadline for all its answers.
+#[cfg(target_os = "macos")]
+pub(crate) struct Launchctl(Instant);
+
+#[cfg(target_os = "macos")]
+impl Launchctl {
+    pub(crate) fn new(timeout: Duration) -> Self {
+        Self(Instant::now() + timeout)
+    }
+    fn left(&self) -> Duration {
+        self.0.saturating_duration_since(Instant::now())
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl LaunchdJob for Launchctl {
+    fn print(&self) -> Result<(bool, String, String), String> {
+        launchctl_print_helper(self.left())
+    }
+
+    fn bootout(&self) -> Result<(), String> {
+        let mut cmd = Command::new("launchctl");
+        cmd.args([
+            "bootout",
+            &format!("gui/{}/{DEFAULT_LABEL}", current_uid_string()),
+        ]);
+        let out = run_command_with_timeout(cmd, self.left(), "launchctl bootout")?;
+        if !out.status.success() {
+            let stderr = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
+            if !stderr.contains("could not find") && !stderr.contains("no such process") {
+                return Err(format!("launchctl bootout failed: {}", stderr.trim()));
+            }
+        }
+        Ok(())
+    }
+
+    fn plist(&self) -> Result<Option<String>, String> {
+        let home = std::env::var("HOME")
+            .map_err(|_| "HOME not set while reading LaunchAgent plist".to_owned())?;
+        let path = Path::new(&home)
+            .join("Library/LaunchAgents")
+            .join(format!("{DEFAULT_LABEL}.plist"));
+        match crate::crypto::read_regular_file_nonblocking(&path) {
+            Ok(raw) => Ok(Some(raw)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("cannot read {}: {e}", path.display())),
+        }
+    }
+}
+
+/// Whether the user has turned the job `label` off, from `launchctl print-disabled`. A job
+/// that is not listed is on.
+pub fn launchd_has_disabled(print: &str, label: &str) -> bool {
+    print.lines().any(|line| {
+        line.trim().split_once(" => ").is_some_and(|(name, state)| {
+            name.trim_matches('"') == label
+                && matches!(state.trim_end_matches([';', ',']), "disabled" | "true")
+        })
+    })
+}
+
+/// Whether systemd starts the unit by itself, from `systemctl --user is-enabled`.
+pub fn systemd_unit_is_enabled(stdout: &str, stderr: &str) -> Result<bool, String> {
+    match stdout.trim() {
+        "enabled" | "enabled-runtime" | "static" | "alias" | "indirect" | "generated"
+        | "transient" => Ok(true),
+        "disabled" | "masked" | "masked-runtime" | "linked" | "linked-runtime" => Ok(false),
+        other => Err(format!(
+            "systemctl --user is-enabled gave no answer ({other}{})",
+            stderr.trim()
+        )),
+    }
+}
+
+/// Whether the program at `exe` will not stay there: macOS runs a new download from a random
+/// place that is gone after a while.
+pub fn is_temporary_place(os: TargetOs, exe: &str) -> bool {
+    os == TargetOs::MacOs && exe.contains("/AppTranslocation/")
+}
+
+/// Whether `exe` is on a read-only disk, such as a disk image that the user will eject.
+pub fn is_on_a_disk_image(exe: &str) -> bool {
+    #[cfg(target_os = "macos")]
+    #[allow(unsafe_code)]
+    {
+        let Ok(path) = std::ffi::CString::new(exe) else {
+            return false;
+        };
+        let mut disk = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+        // SAFETY: `path` ends with a zero byte, and `disk` is read only after a success.
+        unsafe {
+            libc::statvfs(path.as_ptr(), disk.as_mut_ptr()) == 0
+                && disk.assume_init().f_flag & libc::ST_RDONLY != 0
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = exe;
+        false
+    }
+}
+
+/// What a setup of background earning has that no version of CashPilot writes: another start
+/// than the one at sign-in, or a switch in the file itself. A new setup would lose it. The
+/// folder variables are not among it, because they are kept.
+pub fn unknown_setting(os: TargetOs, setup: &str) -> Result<Option<String>, String> {
+    match os {
+        TargetOs::MacOs => unknown_plist_setting(setup),
+        TargetOs::Windows => unknown_task_trigger(setup),
+        TargetOs::Linux => Ok(unknown_unit_line(setup)),
+    }
+}
+
+fn unknown_plist_setting(plist: &str) -> Result<Option<String>, String> {
+    let is_known = |name: &str, tag: &str, value: &str| match name {
+        "RunAtLoad" | "KeepAlive" => tag == "true",
+        "ThrottleInterval" => value == "<integer>30</integer>",
+        "ProcessType" => value == "<string>Background</string>",
+        "Label"
+        | "ProgramArguments"
+        | "StandardOutPath"
+        | "StandardErrorPath"
+        | "EnvironmentVariables" => true,
+        _ => false,
+    };
+    Ok(plist_top_level_entries(plist)?
+        .into_iter()
+        .find(|(name, tag, value)| !is_known(name, tag, value))
+        .map(|(name, _, _)| name))
+}
+
+/// Task Scheduler writes a task in its own words, so only what starts it is compared. A
+/// task without a start is known: it stays without one.
+fn unknown_task_trigger(xml: &str) -> Result<Option<String>, String> {
+    let Some(from) = xml.find("<Triggers>") else {
+        return Ok(None);
+    };
+    let (_, all, _) = parse_xml_element(&xml[from..])?;
+    let mut left = inside(all, "Triggers");
+    let mut starts = 0;
+    while !skip_xml_trivia(left)?.is_empty() {
+        let (tag, trigger, after) = parse_xml_element(skip_xml_trivia(left)?)?;
+        starts += 1;
+        if tag != "LogonTrigger" || starts > 1 {
+            return Ok(Some(tag.to_owned()));
+        }
+        let mut parts = inside(trigger, tag);
+        while !skip_xml_trivia(parts)?.is_empty() {
+            let (part, _, after) = parse_xml_element(skip_xml_trivia(parts)?)?;
+            if part != "Enabled" && part != "UserId" {
+                return Ok(Some(part.to_owned()));
+            }
+            parts = after;
+        }
+        left = after;
+    }
+    Ok(None)
+}
+
+/// What stands between the opening and the closing tag of `element`.
+fn inside<'a>(element: &'a str, tag: &str) -> &'a str {
+    find_tag_close(element)
+        .and_then(|end| element[end + 1..].strip_suffix(&format!("</{tag}>")))
+        .unwrap_or_default()
+}
+
+fn unknown_unit_line(unit: &str) -> Option<String> {
+    let rendered = render_systemd_user_unit("", &[], "");
+    let kept = ["Description=", "ExecStart="];
+    let only_folder_variables = |assignments: &str| {
+        crate::takeover::systemd_environment_words(assignments).is_ok_and(|words| {
+            words.iter().all(|word| {
+                word.split_once('=')
+                    .is_some_and(|(var, _)| crate::process_probe::FOLDER_ENV_KEYS.contains(&var))
+            })
+        })
+    };
+    unit.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with(['#', ';']))
+        .find(|line| {
+            !kept.iter().any(|key| line.starts_with(key))
+                && !line
+                    .strip_prefix("Environment=")
+                    .is_some_and(only_folder_variables)
+                && !rendered.lines().any(|l| l == *line)
+        })
+        .map(str::to_owned)
+}
+
+const TASK_ON: &str = "<Enabled>true</Enabled>";
+const TASK_OFF: &str = "<Enabled>false</Enabled>";
+
+/// Whether the task may run, and whether it starts at sign-in.
+fn windows_task_switches(xml: &str) -> (bool, bool) {
+    let block = |tag: &str| {
+        let from = xml.find(&format!("<{tag}>"))?;
+        let len = xml[from..].find(&format!("</{tag}>"))?;
+        Some(&xml[from..from + len])
+    };
+    (
+        !block("Settings").is_some_and(|settings| settings.contains(TASK_OFF)),
+        block("Triggers").is_some_and(|t| t.contains("Trigger>") && !t.contains(TASK_OFF)),
+    )
+}
+
+/// `false`: the user has turned the task, or its start at sign-in, off.
+pub fn windows_task_is_enabled(xml: &str) -> bool {
+    windows_task_switches(xml) == (true, true)
+}
+
+/// `rendered`, with what the user has turned off in the task `current` still off.
+pub fn keep_windows_task_switches(rendered: &str, current: &str) -> String {
+    let (runs, starts) = windows_task_switches(current);
+    let mut out = rendered.to_owned();
+    for (tag, on) in [("<Settings>", runs), ("<Triggers>", starts)] {
+        if !on
+            && let Some(from) = out.find(tag)
+            && let Some(at) = out[from..].find(TASK_ON)
+        {
+            out.replace_range(from + at..from + at + TASK_ON.len(), TASK_OFF);
+        }
+    }
+    out
+}
+
+/// Whether the user has turned the helper job off (`launchctl disable`, or the switch in the
+/// system settings).
+#[cfg(target_os = "macos")]
+pub(crate) fn launch_agent_is_disabled(timeout: Duration) -> Result<bool, String> {
+    let mut cmd = Command::new("launchctl");
+    cmd.args(["print-disabled", &format!("gui/{}", current_uid_string())]);
+    let out = run_command_with_timeout(cmd, timeout, "launchctl print-disabled")?;
+    if !out.status.success() {
+        return Err(format!(
+            "launchctl print-disabled failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    Ok(launchd_has_disabled(
+        &String::from_utf8_lossy(&out.stdout),
+        DEFAULT_LABEL,
+    ))
 }
 
 /// Load the helper plist into the user's launchd domain.
@@ -1091,7 +1434,7 @@ pub fn render_launch_agent_plist(
 }
 
 /// Render a macOS LaunchAgent plist, preserving any `<key>EnvironmentVariables</key><dict>...</dict>`
-/// block present in an existing 2.x plist (`C1B-SPEC.md` Step 8).
+/// block present in an existing 2.x plist.
 pub fn render_launch_agent_plist_preserving_env(
     label: &str,
     exec_path: &str,
@@ -2166,6 +2509,30 @@ fn ask_windows_task(
 
 #[cfg(test)]
 mod tests {
+    /// The caller holds the locks of a takeover, so a holder that never lets go must not
+    /// keep it waiting without end.
+    #[test]
+    fn a_held_unit_lock_is_given_up_after_its_time() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("unit.lock");
+        let held = fs::File::create(&path).unwrap();
+        held.lock().unwrap();
+        let (tell, told) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let lock = fs::File::options().write(true).open(&path).unwrap();
+            let _ = tell.send(lock_waiting(
+                &lock,
+                &path,
+                Duration::from_millis(100),
+                &|| {},
+            ));
+        });
+        let answer = told.recv_timeout(Duration::from_secs(20));
+        drop(held);
+        let why = answer.expect("it waits without end").unwrap_err();
+        assert!(why.contains("unit.lock"), "{why}");
+    }
+
     use super::*;
 
     /// CodeRabbit #1446 4949085539: a command that writes more than one pipe buffer

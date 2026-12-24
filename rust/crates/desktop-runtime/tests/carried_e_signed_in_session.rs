@@ -1,10 +1,9 @@
 //! CARRIED E (plan/CARRIED.md row E): Windows Credential Manager error 1312
-//! (`ERROR_NO_SUCH_LOGON_SESSION`) reaches takeover and the upgrade preflight as its
+//! (`ERROR_NO_SUCH_LOGON_SESSION`) reaches takeover and `--check` as its
 //! own "needs a signed-in session" outcome. It is never reported as an unreadable key
 //! and never leads to a new key. Every other key error keeps its existing outcome.
 
 use cashpilot_desktop_runtime::crypto::MasterKey;
-use cashpilot_desktop_runtime::helper::{HelperManager, HelperStatus};
 use cashpilot_desktop_runtime::keychain::{
     FALLBACK_MASTER_KEY, KeyOrigin, KeychainBackend, KeychainError, NEEDS_SIGNED_IN_SESSION,
     Secret, resolve_master_key, windows_cred_read_via,
@@ -14,7 +13,6 @@ use cashpilot_desktop_runtime::takeover::{
     self, CallerRole, Clock, HelperRegistrar, ProcProbe, ProcessTable, RewriteResult, StopSignal,
     TakeoverContext, TakeoverState,
 };
-use cashpilot_desktop_runtime::upgrade::{UpgradeContext, run_preflight};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
@@ -76,22 +74,6 @@ impl HelperRegistrar for NoReg {
     }
 }
 
-struct NoHelper;
-impl HelperManager for NoHelper {
-    fn status(&self) -> Result<HelperStatus, String> {
-        Ok(HelperStatus::default())
-    }
-    fn stop(&self) -> Result<(), String> {
-        Ok(())
-    }
-    fn uninstall(&self) -> Result<(), String> {
-        Ok(())
-    }
-    fn install(&self, _: &str, _: &[String]) -> Result<(), String> {
-        Ok(())
-    }
-}
-
 struct FixedClock;
 impl Clock for FixedClock {
     fn now_rfc3339(&self) -> String {
@@ -111,14 +93,17 @@ fn config_only_install() -> TempDir {
     tmp
 }
 
-fn takeover_outcome(app_dir: &Path, kc: &dyn KeychainBackend) -> (TakeoverState, String, String) {
-    let env = BTreeMap::new();
-    let ctx = TakeoverContext::new(
+fn with_ctx<T>(
+    app_dir: &Path,
+    kc: &dyn KeychainBackend,
+    act: impl FnOnce(&TakeoverContext<'_>) -> T,
+) -> T {
+    act(&TakeoverContext::new(
         CallerRole::Window,
         TargetOs::Linux,
         app_dir,
         None,
-        &env,
+        &BTreeMap::new(),
         300,
         Some(1),
         "/usr/local/bin/cashpilot-desktop",
@@ -127,64 +112,29 @@ fn takeover_outcome(app_dir: &Path, kc: &dyn KeychainBackend) -> (TakeoverState,
         &NoReg,
         kc,
         &FixedClock,
-    );
-    let out = takeover::run(&ctx).unwrap();
+    ))
+}
+
+fn takeover_outcome(app_dir: &Path, kc: &dyn KeychainBackend) -> (TakeoverState, String, String) {
+    let out = with_ctx(app_dir, kc, |ctx| takeover::run(ctx).unwrap());
     (out.state, out.reason, out.detail)
 }
 
-/// The key-check finding of the upgrade preflight. Other refusals of a bare
-/// `config.json` install (such as `backup_missing`) are left out.
-const KEY_FINDING_CODES: [&str; 3] = [
-    NEEDS_SIGNED_IN_SESSION,
-    "keychain_unavailable_or_locked",
-    "master_key_unreadable",
-];
-
-/// A 3.x install (`config.json` and a valid `data/.client_id`). It is not a legacy
-/// install, so the preflight needs no pre-3.0.0 backup and reaches the key check.
-fn install_3x() -> TempDir {
+/// What `--check` finds: the exit code, the finding's code and message, and the install (to
+/// check no key was written).
+fn check_finding(kc: &dyn KeychainBackend) -> (u8, String, String, TempDir) {
     let tmp = config_only_install();
-    fs::create_dir_all(tmp.path().join("data")).unwrap();
-    let id = format!("{:08x}-0000-4000-8000-{:012x}", 1, 1);
-    fs::write(
-        tmp.path().join("data").join(".client_id"),
-        format!(r#"{{"id":"{id}","merged":true}}"#),
-    )
-    .unwrap();
-    tmp
-}
-
-/// Run the upgrade preflight on a fresh 3.x install; returns the exit code, the key
-/// finding's code and message, and the install (to check no key was written).
-fn preflight_finding(kc: &dyn KeychainBackend) -> (u8, String, String, TempDir) {
-    let tmp = install_3x();
-    let app_dir = tmp.path();
-    let env = BTreeMap::new();
-    let ctx = UpgradeContext::new(
-        app_dir,
-        None,
-        &env,
-        kc,
-        &NoHelper,
-        "/usr/local/bin/cashpilot-desktop",
-        "4.0.0",
-        None,
-        false,
-    );
-    let report = run_preflight(&ctx);
-    let key: Vec<_> = report
-        .findings
-        .iter()
-        .filter(|f| KEY_FINDING_CODES.contains(&f.code.as_str()))
-        .collect();
-    assert_eq!(key.len(), 1, "one key finding: {:?}", report.findings);
-    assert_eq!(key[0].level, "refuse", "{:?}", key[0]);
-    let (code, message) = (key[0].code.clone(), key[0].message.clone());
+    let report = with_ctx(tmp.path(), kc, takeover::run_check);
+    let [found] = &report.findings[..] else {
+        panic!("one finding: {:?}", report.findings);
+    };
+    assert_eq!(found.level, "refuse", "{found:?}");
+    let (code, message) = (found.code.clone(), found.message.clone());
     (report.exit_code, code, message, tmp)
 }
 
 #[test]
-fn credential_manager_1312_is_needs_a_signed_in_session_in_takeover_and_upgrade() {
+fn credential_manager_1312_is_needs_a_signed_in_session_in_takeover_and_check() {
     let tmp = config_only_install();
     let kc = CredReadFails::new(1312);
 
@@ -198,7 +148,7 @@ fn credential_manager_1312_is_needs_a_signed_in_session_in_takeover_and_upgrade(
     );
     assert!(!detail.contains("unreadable"), "{detail}");
 
-    let (exit_code, code, message, pre) = preflight_finding(&kc);
+    let (exit_code, code, message, pre) = check_finding(&kc);
     assert_eq!(exit_code, 1);
     assert_eq!(code, "needs_signed_in_session");
     assert!(
@@ -222,9 +172,9 @@ fn other_credential_manager_errors_keep_their_existing_outcomes() {
         let (state, reason, _) = takeover_outcome(tmp.path(), &kc);
         assert_eq!(state, TakeoverState::Refused, "code {code}");
         assert_eq!(reason, "key_unreadable", "code {code}");
-        let (exit_code, finding, _, pre) = preflight_finding(&kc);
+        let (exit_code, finding, _, pre) = check_finding(&kc);
         assert_eq!(exit_code, 1);
-        assert_eq!(finding, "keychain_unavailable_or_locked", "code {code}");
+        assert_eq!(finding, "key_unreadable", "code {code}");
         assert_eq!(kc.sets.load(Ordering::SeqCst), 0);
         assert!(!tmp.path().join(FALLBACK_MASTER_KEY).exists());
         assert!(!pre.path().join(FALLBACK_MASTER_KEY).exists());
