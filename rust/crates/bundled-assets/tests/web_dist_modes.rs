@@ -42,7 +42,11 @@ fn web_build_script_uses_distinct_dist_directory_per_mode() {
 #[test]
 fn every_desktop_build_embeds_the_folder_of_the_screens() {
     let root = repo_root();
-    let read = |path: &str| fs::read_to_string(root.join(path)).unwrap();
+    // Git writes CRLF on Windows.
+    let read = |path: &str| {
+        let text = fs::read_to_string(root.join(path)).unwrap();
+        text.replace('\r', "")
+    };
     let tauri_conf: Value =
         serde_json::from_str(&read("rust/apps/desktop/tauri.conf.json")).unwrap();
     assert_eq!(tauri_conf["build"]["frontendDist"], "frontend/dist");
