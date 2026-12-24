@@ -493,7 +493,11 @@ export function drawPage(html: string, wire: (scope: ParentNode) => void = () =>
  * always on its page is emptied instead, or drawn again in the same step.
  */
 export function closeForm(at: string) {
-  document.querySelectorAll(at).forEach((form) => form.remove());
+  document.querySelectorAll(at).forEach((form) => {
+    form.remove();
+    // Nor is it kept in memory, with what was typed in it.
+    held.delete(form);
+  });
 }
 
 /** What a form holds is stored now, so that is what it was drawn with. Its secrets go. */
@@ -550,8 +554,14 @@ export interface Sending<R = unknown> {
   readAgain?: () => Promise<R>;
   /** After Check again, while the form still holds what was sent: ends it when that is stored. */
   stored?: (read: R) => unknown;
-  /** What the note says meanwhile. */
+  /** What the note says meanwhile. sayMeanwhile changes it. */
   say?: string;
+}
+
+/** Another text for the note of an area that is being sent with `say`; none takes it away. */
+export function sayMeanwhile(area: string, text = "") {
+  const note = locks.get(area)?.note;
+  if (note) note.textContent = text;
 }
 
 /**

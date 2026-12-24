@@ -4,7 +4,7 @@ import { NotReady, AllowServerCommandsThroughFirewall, CollectService, ConfirmSt
 import { ask } from "../app/ask";
 import { loadAppState, openWizard, render } from "../app/hooks";
 import { refreshState } from "../app/refresh";
-import { closeForm, draw, drawPage, pageFoot, pageHead, send, showLocks, topbar } from "../app/shell";
+import { closeForm, draw, drawPage, pageFoot, pageHead, sayMeanwhile, send, showLocks, topbar } from "../app/shell";
 import { Reads, state, visit } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
 import { wireWalletCopy } from "../app/wallet_copy";
@@ -232,7 +232,12 @@ export function renderDashboard(current: AppState) {
 
 // An action says at once what it did. Then the page reads what it changed.
 const refresh = () => refreshState().catch((error) => showErrorToast(String(error)));
-const sayError = (error: unknown) => setOutput(String(error));
+// The line stays on the page. The toast is what a screen reader reads, and what is seen
+// when the line is below the window.
+const sayError = (error: unknown) => {
+  setOutput(String(error));
+  showErrorToast(String(error));
+};
 const COMMANDS = "[data-server-commands]";
 /** Every button that changes a service or one of its copies, wherever it is on the page. */
 const serviceArea = (slug: string) => `[data-row-action]:not([data-row-action="logs"])[data-slug="${slug}"], [data-drift-action][data-slug="${slug}"]`;
@@ -586,14 +591,16 @@ function drawReveal(slot: HTMLElement) {
 type RemovalAnswers = RemovalChoice & {plan: RemovalPlan | null; cli: string};
 
 async function readRemoval(slug: string): Promise<{cli: string; plan: RemovalPlan | null}> {
-  const cli = await ContainerCLI(slug).catch(orWithout(""));
-  return {cli, plan: await PlanServiceRemoval(slug).catch(orWithout(null))};
+  // Both at once: the row is locked until the slower one ends, not for one after the other.
+  const [cli, plan] = await Promise.all([ContainerCLI(slug).catch(orWithout("")), PlanServiceRemoval(slug).catch(orWithout(null))]);
+  return {cli, plan};
 }
 
 async function askAboutRemoval(slug: string, serviceName: string): Promise<RemovalAnswers | null> {
   // A plan that comes after the user left the page opens no question.
   const askedIn = visit;
   const {cli, plan} = await readRemoval(slug);
+  sayMeanwhile(serviceArea(slug));
   if (visit !== askedIn) return null;
   if (!plan) {
     // The removal keeps any saved login (services.Manager.remove).
@@ -646,7 +653,7 @@ function runServiceAction(slug: string, action: string) {
       say(cli);
       if (!cli) void ContainerCLI(slug).catch(() => "").then((found) => { if (found) say(found); });
       await refresh();
-    }, sayError);
+    }, sayError, { say: t("dockerguide.checking") });
   }
 }
 

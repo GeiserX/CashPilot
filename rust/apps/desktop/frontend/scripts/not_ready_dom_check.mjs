@@ -6,6 +6,7 @@
 // The start of the window is here too: what it shows while Rust still moves the data of
 // an earlier version, after Rust refused to start, and with a note from the start.
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { bundle, checkPages, openPage } from "./app_page.mjs";
 import { TABLE } from "./fake_tauri.mjs";
 
@@ -121,6 +122,8 @@ const parts = {
   "the Secure VM": [["SecureVMStatus"], { clicks: ['[data-view="security"]'], place: "#securevm-slot [data-not-ready]", waitMs: 10_000 }],
   "cash-outs": [["ListPayouts"], { clicks: setUp, place: "[data-payouts-slug] .tip" }],
   "the check before a deploy": [["PreflightService"], { clicks: setUp, place: "[data-preflight-slug] [data-not-ready]" }],
+  "the mode": [["GetModeState"], { clicks: ['[data-view="settings"]'], place: "#mode-card-slot [data-not-ready]", fixed: { GetSettingsState: { environment: [], collectors: [] } } }],
+  "restores that did not finish": [["UnfinishedRestores"], { clicks: ['[data-view="settings"]'], place: "#restore-card [data-not-ready]", fixed: { GetSettingsState: { environment: [], collectors: [] } } }],
 };
 await checkPages("not ready DOM, a part", parts, async (_, [names, options]) => {
   const { text, toasts, error, role } = await run(options, names);
@@ -129,7 +132,8 @@ await checkPages("not ready DOM, a part", parts, async (_, [names, options]) => 
 
 // Without the plan nobody can say what a removal keeps, so there is no question to answer.
 const remove = { clicks: ['[data-row-action="remove"][data-slug="honeygain"]'], place: "#service-output:not(:empty)" };
-await checkPages("not ready DOM, a removal", { "the plan": "PlanServiceRemoval", "the command line": "ContainerCLI" }, async (_, name) => {
+const removals = { "the plan": "PlanServiceRemoval", "the command line": "ContainerCLI" };
+await checkPages("not ready DOM, a removal", removals, async (_, name) => {
   const { text, asked, sent, error } = await run(remove, [name]);
   assert.deepEqual({ text, asked, error }, { text: `Error: ${TEXT}`, asked: 0, error: undefined });
   assert.ok(!sent.includes("RemoveServiceReport"));
@@ -164,6 +168,27 @@ await checkPages("not ready DOM, a step before a change", orWithout, async (_, [
   assert.ok(!sent.includes(change), "nothing was changed");
 });
 
+// THE LIST. Every place in the screens that tells a call that is not ready from an error is
+// a case above: a page (renderPageError), a part (instanceof NotReady), and a step before a
+// change (orWithout). The command is the last one that the code before the place names.
+const source = new URL("../src/", import.meta.url);
+const places = readdirSync(new URL("screens/", source)).filter((file) => file.endsWith(".ts")).flatMap((file) => {
+  const code = readFileSync(new URL(`screens/${file}`, source), "utf8").replace(/^import [^;]*;/gm, "").replace(/\/\*.*?\*\/|(?<![:"])\/\/[^\n]*/gs, "");
+  return [...code.matchAll(/\b(renderPageError\(|instanceof NotReady\b|orWithout\()/g)].map(({ 1: how, index }) => {
+    const named = [...code.slice(0, index).matchAll(/\b([A-Z]\w+)\(/g)].map(([, name]) => name).filter((name) => TABLE.has(name));
+    return `${file} ${how.match(/\w+$|\w+(?=\()/)[0]} ${named.at(-1)}`;
+  });
+});
+const page = { GetFleetState: "fleet", GetActivity: "activity", GetSettingsState: "settings" };
+const part = { GetUsage: "dashboard", SecureVMStatus: "security", ListPayouts: "wizard", PreflightService: "wizard", GetModeState: "settings", UnfinishedRestores: "settings" };
+const step = { PreflightService: "import", ContainerCLI: "fleet" };
+assert.deepEqual(places.sort(), [
+  ...Object.values(pages).map((name) => `${page[name]}.ts renderPageError ${name}`),
+  ...Object.values(parts).map(([[name]]) => `${part[name]}.ts NotReady ${name}`),
+  ...Object.values(removals).map((name) => `dashboard.ts orWithout ${name}`),
+  ...Object.values(orWithout).map(([name]) => `${step[name]}.ts orWithout ${name}`),
+].sort(), "every place that knows of a call that is not ready is a case");
+
 const pending = { state: "pending", reason: "in_progress", detail: "Checking" };
 const dashboard = '.topnav [data-view="dashboard"]';
 const starts = {
@@ -186,11 +211,11 @@ await checkPages("start DOM", starts, async (_, [options, wanted]) => {
 });
 
 // The page that replaced another one has the focus on its heading, and says its reason.
-const places = {
+const headed = {
   "starting": [{ starts: [pending], place: '[data-boot="starting"]' }, { heading: "Starting CashPilotClub…", role: "status" }],
   "failed": [{ starts: [{ state: "refused", reason: "busy", detail: "" }], place: '[data-boot="failed"]' }, { heading: "CashPilotClub failed to start", role: "alert" }],
 };
-await checkPages("start DOM, the focus", places, async (_, [options, wanted]) => {
+await checkPages("start DOM, the focus", headed, async (_, [options, wanted]) => {
   const { heading, role, error } = await run(options);
   assert.deepEqual({ heading, role, error }, { ...wanted, error: undefined });
 });

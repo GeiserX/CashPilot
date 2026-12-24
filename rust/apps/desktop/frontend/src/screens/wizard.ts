@@ -540,6 +540,10 @@ function markWizardSecretsSaved(slug: string, keys: string[]) {
 const credentialReads = new ReadsByName("wizard");
 
 async function hydrateWizardForm(service: Service) {
+  // Not while a save runs: what is stored now is older than what is being sent, and the save
+  // reads it again when it ends. A deploy does not, so a card that is opened meanwhile reads.
+  const saving = document.querySelector(`[data-form-slug="${CSS.escape(service.slug)}"] > .credential-grid[inert]`) && !wizardDeploying.has(service.slug);
+  if (saving) return;
   const inputs = wizardCredentialInputs(service.slug);
   const counts = credentialReads.of(service.slug).begin();
   try {

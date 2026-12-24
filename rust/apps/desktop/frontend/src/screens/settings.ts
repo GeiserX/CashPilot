@@ -449,6 +449,8 @@ function saveSettingsFromForm() {
     showSaveNote(document);
   };
   const saved = () => {
+    // A page that was read before this save would bring back the older values.
+    settingsReads.end();
     formSaved("#settings-variables");
     for (const input of inputs) if (input.dataset.initial !== undefined) input.dataset.initial = input.value;
     ended({ state: "saved" });

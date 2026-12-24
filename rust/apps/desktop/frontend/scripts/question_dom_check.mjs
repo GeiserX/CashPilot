@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { checkPages, openPage } from "./app_page.mjs";
 
 // steps: a selector is clicked, a [selector, value] is filled in.
-function scenario({ steps = [], trigger, answers: replies, change = {}, broken = false, hold, holdFrom = 1, silent, leave }) {
+function scenario({ steps = [], trigger, answers: replies, change = {}, broken = false, hold, holdFrom = 1, silent, leave, says }) {
   const service = (slug, name) => ({
     slug, name, category: "bandwidth", status: "active", website: `https://${slug}.example`, description: "", shortDescription: "",
     docker: { image: `example/${slug}:1`, env: [], volumes: [], ports: [] }, requirements: {}, manualOnly: false,
@@ -70,11 +70,13 @@ function scenario({ steps = [], trigger, answers: replies, change = {}, broken =
   const sent = [];
   const asked = [];
   const held = [];
+  const read = [];
   let calls = 0;
   window.answers = new Proxy({}, { get: (_, name) => async (...args) => {
     // What only reads, or only chooses a file, changes nothing.
     if (!/^(Get|List|Plan|Preflight|Preview|Choose|HostCheck|ContainerCLI|SetupResume|UnfinishedRestores|BackgroundHelperStatus|SecureVMStatus|DeployAdminStep|VolumesOnComputer)/.test(name)) sent.push([name, ...args]);
-    if (name === hold && ++calls >= holdFrom) await new Promise((done) => { held.push(done); });
+    if (/^(ContainerCLI|PlanServiceRemoval)$/.test(name)) read.push(name);
+    if ((name === hold && ++calls >= holdFrom) || name === says) await new Promise((done) => { held.push(done); });
     return answers[name]?.(...args) ?? null;
   } });
   window.onQuestion = (text) => {
@@ -117,6 +119,23 @@ function scenario({ steps = [], trigger, answers: replies, change = {}, broken =
     await find(trigger);
     sent.length = 0;
     let unshown;
+    if (says) {
+      // While it reads, and while it removes: what stands beside the locked part.
+      const note = () => [...document.querySelectorAll('main p.compact-copy[role="status"]')].map((one) => one.textContent).filter(Boolean);
+      const before = note();
+      q(trigger).click();
+      await until(() => held.length);
+      await wait(100);
+      const during = note();
+      const commands = [...read].sort();
+      for (const answer of held.splice(0)) answer();
+      await until(() => held.length);
+      await wait(100);
+      const removing = note();
+      for (const answer of held.splice(0)) answer();
+      await wait(500);
+      return { before, during, commands, removing, read: read.length, sent: sent[0]?.[0] };
+    }
     if (silent) {
       // Rust never answers in time. locked: before the 45 s are over, and after them.
       const state = () => [Boolean(q(trigger).closest("[inert]")), asked.length];
@@ -126,6 +145,8 @@ function scenario({ steps = [], trigger, answers: replies, change = {}, broken =
       const before = [...state(), said()];
       await wait(4_000);
       const after = [...state(), said()];
+      const live = (q('#toast-stack[aria-live="polite"]')?.textContent ?? "").includes("Unknown. Check again.");
+      if (trigger.includes("data-row-action") && !live) throw Error("the error is not in the live region");
       const page = q("#app").innerHTML;
       for (const answer of held.splice(0)) answer();
       await wait(500);
@@ -282,6 +303,16 @@ await checkPages("question DOM, no answer in time", {
 }, async (_, page) => {
   assert.deepEqual(await openPage(scenario, { ...page, answers: ["no"], silent: true }),
     { before: [true, 0, false], after: [false, 0, true], late: [0, true], sent: 0, again: 1 });
+});
+// Meanwhile the page says that it reads. What a removal needs is asked at once, so the row
+// is locked for the slower answer, and nothing is asked after it.
+await checkPages("question DOM, while it reads", {
+  "a service": [waits["a service"][0], 2, "RemoveServiceReport"],
+  "a service, its container tool": [{ ...waits["a service"][0], ...tool }, 2, "RemoveServiceReport"],
+  "a copy behind a proxy": [copy, 1, "RemoveProxiedCopy"],
+}, async (_, [page, reads, says]) => {
+  assert.deepEqual(await openPage(scenario, { ...page, answers: ["yes", "no"], says }),
+    { before: [], during: ["Checking…"], commands: ["ContainerCLI", "PlanServiceRemoval"].slice(0, reads), removing: [], read: reads, sent: says });
 });
 // After the removal only the words of the message wait for the container tool.
 await checkPages("question DOM, no answer in time", { "after a copy is removed": copy }, async (_, page) => {
