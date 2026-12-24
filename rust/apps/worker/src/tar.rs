@@ -339,6 +339,54 @@ fn apply_pax(member: &mut Member, pax: &BTreeMap<String, String>) -> Result<(), 
     Ok(())
 }
 
+/// One regular file entry to pack into a ustar archive for Docker `put_archive`.
+pub struct FileEntry<'a> {
+    pub name: &'a str,
+    pub data: &'a [u8],
+    pub mode: u32,
+    pub uid: u64,
+    pub gid: u64,
+    pub mtime: u64,
+}
+
+/// Build a POSIX ustar archive containing `entries`, matching Python's `tarfile.open(..., "w")`.
+pub fn write_files(entries: &[FileEntry<'_>]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for entry in entries {
+        let mut block = [0u8; BLOCK];
+        let name_bytes = entry.name.as_bytes();
+        let copy_len = name_bytes.len().min(100);
+        block[..copy_len].copy_from_slice(&name_bytes[..copy_len]);
+        let octal = |field: &mut [u8], value: u64| {
+            let width = field.len() - 1;
+            let text = format!("{value:0width$o}");
+            let bytes = text.as_bytes();
+            let start = bytes.len().saturating_sub(width);
+            field[..width].copy_from_slice(&bytes[start..]);
+            field[width] = 0;
+        };
+        octal(&mut block[100..108], u64::from(entry.mode));
+        octal(&mut block[108..116], entry.uid);
+        octal(&mut block[116..124], entry.gid);
+        octal(&mut block[124..136], entry.data.len() as u64);
+        octal(&mut block[136..148], entry.mtime);
+        block[148..156].copy_from_slice(b"        ");
+        block[156] = b'0';
+        block[257..263].copy_from_slice(b"ustar\0");
+        block[263..265].copy_from_slice(b"00");
+        let sum: u32 = block.iter().map(|b| u32::from(*b)).sum();
+        let text = format!("{sum:06o}\0 ");
+        block[148..156].copy_from_slice(text.as_bytes());
+        out.extend_from_slice(&block);
+        if !entry.data.is_empty() {
+            out.extend_from_slice(entry.data);
+            out.resize(out.len().div_ceil(BLOCK) * BLOCK, 0);
+        }
+    }
+    out.extend_from_slice(&[0u8; BLOCK * 2]);
+    out
+}
+
 /// A plain ustar archive for tests.
 #[cfg(test)]
 pub fn write_ustar(entries: &[(&str, Kind, &[u8], &str, u32)]) -> Vec<u8> {

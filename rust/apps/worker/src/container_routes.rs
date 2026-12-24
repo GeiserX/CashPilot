@@ -179,7 +179,7 @@ async fn api_deploy_container(
     Path(slug): Path<String>,
     body: Bytes,
 ) -> Response {
-    lifecycle::deploy(state, slug, body).await
+    crate::deploy::handle_deploy(state, slug, body, true).await
 }
 
 async fn api_deploy_container_checked(
@@ -187,7 +187,7 @@ async fn api_deploy_container_checked(
     Path(slug): Path<String>,
     body: Bytes,
 ) -> Response {
-    lifecycle::deploy(state, slug, body).await
+    crate::deploy::handle_deploy(state, slug, body, false).await
 }
 
 fn is_floating_ref(image_ref: &str) -> bool {
@@ -586,7 +586,8 @@ async fn api_restore(
                 .get(step_up::APPROVAL_HEADER)
                 .and_then(|v| v.to_str().ok())
         });
-    let wk = state.auth.worker_key.as_ref().map(|s| s.expose());
+    let wk = state.own_worker_key();
+    let wk = wk.as_ref().map(|s| s.expose());
     let target = step_up::restore_target(&slug, &state.client_id, &digest);
     if let Err(err) = step_up::check(
         &state.step_up_nonces,
