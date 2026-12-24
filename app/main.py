@@ -718,7 +718,7 @@ async def _container_down_check(statuses: list[dict[str, Any]], account_disabled
         # Services whose every down copy was stopped or removed from CashPilot.
         stopped_here: set[str] = set()
         for slug, copies in down.items():
-            if slug in account_disabled:
+            if slug in account_disabled or _is_dead_service(slug):
                 continue
             stopped_on: set[tuple[Any, int]] = set()
             for wid, copy in {(c.get("_worker_id"), _copy_number(c)) for c in copies}:
@@ -741,7 +741,9 @@ async def _container_down_check(statuses: list[dict[str, Any]], account_disabled
         # went down.
         listed = {s.get("slug") for s in statuses}
         for slug in await database.get_alert_subjects("container"):
-            if slug in account_disabled:
+            if _is_dead_service(slug):
+                cause = "is discontinued"
+            elif slug in account_disabled:
                 cause = "has an account-disabled alert"
             elif slug in down and slug not in stopped_here:
                 continue
@@ -929,6 +931,12 @@ async def _account_disabled_evidence(
     return from_logs, from_logs.keys() | from_other_sources
 
 
+def _is_dead_service(slug: str) -> bool:
+    """True when the catalog marks ``slug`` as discontinued (status == 'dead')."""
+    svc = catalog.get_service(slug)
+    return bool(svc and svc.get("status") == "dead")
+
+
 @i18n.owner_text
 async def _account_disabled_check(statuses: list[dict[str, Any]]) -> set[str]:
     """Raise one alert per service whose provider disabled the account; clear it when the account is back.
@@ -941,7 +949,9 @@ async def _account_disabled_check(statuses: list[dict[str, Any]]) -> set[str]:
     global _collector_alerts, _disabled_by_logs
     disabled = set(_account_disabled)
     try:
-        _disabled_by_logs, disabled = await _account_disabled_evidence(statuses)
+        raw_by_logs, raw_disabled = await _account_disabled_evidence(statuses)
+        _disabled_by_logs = {slug: copies for slug, copies in raw_by_logs.items() if not _is_dead_service(slug)}
+        disabled = {slug for slug in raw_disabled if not _is_dead_service(slug)}
         for slug in (_account_disabled.keys() - disabled) | _account_disabled_clear_failed:
             try:
                 await database.clear_alerts("account_disabled", slug)
@@ -1003,6 +1013,9 @@ async def _account_disabled_check(statuses: list[dict[str, Any]]) -> set[str]:
 async def _restore_account_disabled(alert: dict[str, Any]) -> bool:
     """Restore the evidence that still supports this account-disabled row."""
     slug = alert["subject"]
+    if _is_dead_service(slug):
+        _account_disabled_clear_failed.add(slug)
+        return False
     category = alert.get("category")
     try:
         evidence = json.loads(alert.get("account_evidence") or "null")
@@ -2274,7 +2287,8 @@ async def _track_fully_configured_services() -> int:
         waiting = await database.import_waiting_slugs()
         tracked = 0
         for slug in sorted(fully_configured_slugs(config)):
-            if slug in existing or slug in removed or slug in waiting or not catalog.get_service(slug):
+            svc = catalog.get_service(slug)
+            if slug in existing or slug in removed or slug in waiting or not svc or svc.get("status") == "dead":
                 continue
             await database.save_deployment(slug=slug, container_id="", status="external")
             tracked += 1
@@ -4523,6 +4537,9 @@ def _collector_needs_setup(slug: str, config: dict[str, str]) -> bool:
 
     if slug not in COLLECTOR_MAP:
         return False
+    svc = catalog.get_service(slug)
+    if svc and svc.get("status") == "dead":
+        return False
     for arg in _COLLECTOR_ARGS.get(slug, []):
         if arg.startswith("?"):  # optional arg — not required for setup
             continue
@@ -4823,6 +4840,7 @@ async def api_services_deployed(request: Request) -> list[dict[str, Any]]:
     drift_ignored = _drift_ignored(config) if drift_on else {}
     for slug, agg in slug_agg.items():
         svc = catalog.get_service(slug)
+        is_dead = _is_dead_service(slug)
         health = health_map.get(slug, {})
         custom_images = await database.get_custom_images(slug) if svc else {}
 
@@ -4870,6 +4888,7 @@ async def api_services_deployed(request: Request) -> list[dict[str, Any]]:
             # carries CashPilot's labels or a catalog image.
             if (
                 drift_on
+                and not is_dead
                 and isinstance(inst.get("shape"), dict)
                 and inst.get("deployed_by") in constants.CASHPILOT_DEPLOYED
                 and drift_ignored.get(f"{slug}|{inst.get('_worker_id')}") != drift.catalog_fingerprint(svc)
@@ -4934,19 +4953,22 @@ async def api_services_deployed(request: Request) -> list[dict[str, Any]]:
             "unstable": health.get("crashes", 0) >= 3,
             "instances": len(agg["instances"]),
             "instance_details": instance_details,
-            "collector_disconnected": slug in alert_slugs and slug not in account_disabled,
-            "collector_needs_setup": slug not in alert_slugs and _collector_needs_setup(slug, config),
+            "discontinued": is_dead,
+            "collector_disconnected": False if is_dead else (slug in alert_slugs and slug not in account_disabled),
+            "collector_needs_setup": False
+            if is_dead
+            else (slug not in alert_slugs and _collector_needs_setup(slug, config)),
             # The provider turned the account off: one cause for every box and
             # for the missing balance, shown as itself (_account_disabled_check).
-            "account_disabled": slug in account_disabled,
-            "collector_notice": notice_map.get(slug, ""),
+            "account_disabled": False if is_dead else (slug in account_disabled),
+            "collector_notice": "" if is_dead else notice_map.get(slug, ""),
             # True when the running container's image no longer matches the catalog
             # (provider migrated / re-pinned) — the dashboard prompts a re-deploy so a
             # retired image doesn't keep looking healthy while it silently stops earning.
             "image_outdated": False,
         }
         _apply_service_meta(entry, svc, in_use)
-        if svc:
+        if svc and not is_dead:
             # Each instance against the image it was deployed from: the catalog's,
             # or the one the operator chose for that worker, which is not drift.
             catalog_image = (svc.get("docker") or {}).get("image", "")
@@ -4978,6 +5000,7 @@ async def api_services_deployed(request: Request) -> list[dict[str, Any]]:
         if not is_external and slug not in missing_slugs:
             continue
         svc = catalog.get_service(slug)
+        is_dead = _is_dead_service(slug)
         health = health_map.get(slug, {})
         entry = {
             "slug": slug,
@@ -5010,12 +5033,15 @@ async def api_services_deployed(request: Request) -> list[dict[str, Any]]:
             "unstable": False if is_external else health.get("crashes", 0) >= 3,
             "instances": 0,
             "instance_details": [],
-            "collector_disconnected": slug in alert_slugs and slug not in account_disabled,
-            "collector_needs_setup": slug not in alert_slugs and _collector_needs_setup(slug, config),
+            "discontinued": is_dead,
+            "collector_disconnected": False if is_dead else (slug in alert_slugs and slug not in account_disabled),
+            "collector_needs_setup": False
+            if is_dead
+            else (slug not in alert_slugs and _collector_needs_setup(slug, config)),
             # The provider turned the account off: one cause for every box and
             # for the missing balance, shown as itself (_account_disabled_check).
-            "account_disabled": slug in account_disabled,
-            "collector_notice": notice_map.get(slug, ""),
+            "account_disabled": False if is_dead else (slug in account_disabled),
+            "collector_notice": "" if is_dead else notice_map.get(slug, ""),
         }
         _apply_service_meta(entry, svc, in_use)
         if not is_external and not svc and slug in customs:
@@ -11729,7 +11755,9 @@ async def _credential_report() -> list[dict[str, Any]]:
     # An imported login nobody has tried yet has no health: its saved date
     # would read as "in date" with no provider ever asked.
     waiting = await database.import_waiting_slugs()
-    return [row for row in rows if row.get("service") not in waiting]
+    return [
+        row for row in rows if row.get("service") not in waiting and not _is_dead_service(str(row.get("service") or ""))
+    ]
 
 
 def _rejected_credentials() -> set[str]:
@@ -11741,7 +11769,9 @@ def _rejected_credentials() -> set[str]:
     return {
         a.get("platform")
         for a in _collector_alerts
-        if a.get("kind", "collector") == "collector" and a.get("category") == "auth"
+        if a.get("kind", "collector") == "collector"
+        and a.get("category") == "auth"
+        and not _is_dead_service(str(a.get("platform") or ""))
     }
 
 
@@ -14442,6 +14472,10 @@ async def api_collector_alerts(request: Request) -> dict[str, Any]:
         kind = str(alert.get("kind", ""))
         if not owner and (kind.startswith("activity_") or kind == "image_update"):
             continue
+        if kind in ("", "collector", "account_disabled", "notice", "flatline") and _is_dead_service(
+            str(alert.get("platform", ""))
+        ):
+            continue
         error_msg = alert.get("error", "")
         clean = error_msg[:_MAX_ALERT_ERROR_LEN]
         if len(error_msg) > _MAX_ALERT_ERROR_LEN:
@@ -15391,7 +15425,7 @@ async def api_set_config(
         ):
             continue
         svc = catalog.get_service(slug)
-        if not svc:
+        if not svc or svc.get("status") == "dead":
             continue
         # No has_image gate. Collection is driven by DEPLOYMENT ROWS
         # (make_collectors iterates deployments), so a service with no row is

@@ -455,7 +455,7 @@ in each `services/*/*.yml`) are limits, not usage, but they show the spread:
 | Storage nodes | Sia (hostd), Storj | The highest memory caps (4 GB and 2 GB), steady disk I/O, a large data disk |
 | Relays and VPN exits | Anyone Protocol, Mysterium | Memory caps of 1.5 GB and 768 MB, CPU that rises with traffic. Mysterium's published UDP ports also run `docker-proxy` processes outside its container ([what each port costs](mysterium-fence.md#what-each-port-costs)) |
 | GPU compute | Salad, Vast.ai, io.net | The whole GPU, plus CPU and memory while a job runs |
-| Most bandwidth earners | Honeygain, EarnApp, Traffmonetizer, Repocket | Memory caps of 128 to 256 MB |
+| Most bandwidth earners | Honeygain, EarnApp, Traffmonetizer | Memory caps of 128 to 256 MB |
 
 A [proxied copy](proxies.md) adds its earner; the box runs one tunnel container
 per proxy, shared by every copy through it.

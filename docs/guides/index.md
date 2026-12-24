@@ -24,8 +24,8 @@ Setup and configuration for every service CashPilotClub supports.
     **Does it publish your IP?** A relay or exit node, such as Anyone
     Protocol or [MystNodes](mysterium.md), lists your public IP in a
     directory anyone can read. Residential bandwidth apps such as
-    [EarnApp](earnapp.md), [Repocket](repocket.md) and
-    [PacketStream](packetstream.md) pay for IPs that look like an ordinary
+    [EarnApp](earnapp.md) and [PacketStream](packetstream.md)
+    pay for IPs that look like an ordinary
     home connection, and an IP on a relay list may get rated as VPN or
     datacenter. We have not seen that happen, but keep it in mind, and
     run relays on a different public IP if you can. Those apps also refuse
@@ -55,7 +55,7 @@ Setup and configuration for every service CashPilotClub supports.
 | [ProxyBase Markets](proxybase-xyz.md) | — | Docker | $1 | active |
 | [ProxyLite](proxylite.md) | — | Docker | $5 | active |
 | [ProxyRack](proxyrack.md) | — | Docker | $20 | active |
-| [Repocket](repocket.md) | Residential IP | Docker | $4 ($2 after the first payout) | active |
+| [Repocket](repocket.md) | Residential IP | Docker | $4 ($2 after the first payout) | dead |
 | [SpeedShare](speedshare.md) | Residential IP | Docker | $5 | dead |
 | [Spide](spide.md) | Residential IP | App only | $5 | active |
 | [Traffmonetizer](traffmonetizer.md) | Residential IP | Docker | $10 | active |

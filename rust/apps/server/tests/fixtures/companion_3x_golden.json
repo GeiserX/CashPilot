@@ -1651,243 +1651,6 @@
           }
         },
         {
-          "name": "Repocket",
-          "slug": "repocket",
-          "category": "bandwidth",
-          "status": "active",
-          "priority": 8,
-          "website": "https://repocket.com",
-          "description": "Repocket lets you earn passive income by sharing your unused internet bandwidth. Residential IPs earn the most; VPS/datacenter IPs are accepted at lower rates. The Docker container needs only the API key from the Repocket dashboard.\n",
-          "short_description": "Bandwidth sharing with API key authentication",
-          "referral": {
-            "signup_url": "https://link.repocket.com/b1zM",
-            "code": "b1zM",
-            "program": true,
-            "bonus": {
-              "referrer": "$2 once the referee has earned $7, then 5% of their earnings for life",
-              "referee": "$2 wallet bonus on sign-up"
-            }
-          },
-          "docker": {
-            "image": "repocket/repocket:1.2.0@sha256:cb390c16d8989fdd91dde6ec8c74a8ebac771b5656acb06766dba938adf8d9ea",
-            "platforms": [
-              "linux/amd64",
-              "linux/arm64"
-            ],
-            "resources": {
-              "mem_limit": "128m",
-              "oom_score_adj": 300
-            },
-            "env": [
-              {
-                "key": "RP_API_KEY",
-                "label": "API Key (UUIDv4, not your password)",
-                "required": true,
-                "secret": true,
-                "pattern": "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}",
-                "description": "Your Repocket API key \u2014 sign in to Repocket, open Bandwidth sharing, and copy the API key shown under Use this API key with Docker (this is NOT your account password)."
-              }
-            ],
-            "ports": [],
-            "volumes": [],
-            "command": "",
-            "network_mode": "",
-            "privileged": false
-          },
-          "requirements": {
-            "residential_ip": true,
-            "note": "Repocket may limit devices, IPs, or connections per account. Its terms give no fixed limit.",
-            "note_column": "devices_per_ip",
-            "min_bandwidth": "",
-            "gpu": false,
-            "min_storage": ""
-          },
-          "payment": {
-            "methods": [
-              "giftcard",
-              "crypto"
-            ],
-            "crypto_token": "USDT",
-            "minimum_payout": "$4 ($2 after the first payout)",
-            "currency": "USD",
-            "frequency": "On request"
-          },
-          "earnings": {
-            "currency": "USD",
-            "notes": "Residential IPs earn more. VPS/datacenter IPs accepted but at lower rates."
-          },
-          "cashout": {
-            "method": "redirect",
-            "dashboard_url": "https://app.repocket.com/dashboard/wallet",
-            "min_amount": 4.0,
-            "min_after_first": 2.0,
-            "currency": "USD",
-            "notes": "Repocket sets the minimum per account: $4 before the first payout and $2 after it in October 2026, far below the $20 it used to advertise. Methods: Tremendous (to your email) or USDT on Polygon. Each request is confirmed from an emailed link within 2 hours, and only one request can be pending at a time. In October 2026 Repocket refused a Tremendous request with \"Please, message support\", while USDT on Polygon went through."
-          },
-          "platforms": [
-            "docker",
-            "windows",
-            "macos",
-            "linux",
-            "android"
-          ],
-          "collector": {
-            "type": "api",
-            "notes": "Earnings collector authenticates separately via Firebase (account email/password) to read the balance \u2014 distinct from the container's RP_API_KEY. Per-device earnings visible.",
-            "credential_hint": "Use your Repocket account email and password."
-          },
-          "payout": {
-            "model": "internal",
-            "notes": "Balance held by Repocket; withdrawn on request."
-          },
-          "disclosure": {
-            "sells": "Bandwidth. Repocket sells your unused internet capacity to its commercial partners for proxy and data-collection use.",
-            "third_party_traffic": "Yes. Repocket and its partners route traffic through your connection, and the terms do not name those partners or explain how they are vetted.",
-            "data_collected": "Your account email, API key, IP address, and bandwidth usage. Terms allow requiring identity or account verification at any time for payouts; the client is closed source.",
-            "isp_risk": "Real on home connections. Unidentified third-party traffic leaves through your IP, which can violate consumer ISP terms or trigger IP blocks.",
-            "account_rules": "Repocket may limit devices, IPs, or connections per account. Its terms give no fixed limit. Terms allow containers you own, and unpaid balances on accounts dormant for 12 months may be forfeited."
-          },
-          "obligations": [
-            {
-              "id": "avoid-12-month-dormancy",
-              "action": "keep-active",
-              "title": "Keep a Repocket device sharing, or withdraw your balance",
-              "loss": "After 12 months with no login, payout or bandwidth sharing, Repocket may forfeit the unpaid balance.",
-              "how": "Keep a device sharing, sign in, or withdraw. If you stop using Repocket, withdraw first.",
-              "when": {
-                "since": "last_activity",
-                "days": 365
-              },
-              "warn_days": [
-                90,
-                30,
-                7
-              ],
-              "source": "https://repocket.com/payment-and-rewards-policy",
-              "checked": "2026-11-24"
-            }
-          ],
-          "rating": {
-            "reviewed_on": "2026-12-03",
-            "verdicts": {
-              "payout_record": "poor",
-              "payout_terms": "poor",
-              "account_safety": "poor",
-              "terms_fit": "good",
-              "traffic_transparency": "fair",
-              "privacy": "fair",
-              "identity_checks": "fair",
-              "support": "fair",
-              "earnings_realism": "unknown",
-              "longevity": "fair"
-            },
-            "notes": {
-              "payout_record": "Our Polygon payout arrived in about 12 days. Other users report withdrawals rejected without repayment.",
-              "payout_terms": "Earnings can be forfeited on suspicion, PayPal removed",
-              "account_safety": "Reviewers report cancelled payouts and balances reset to zero",
-              "terms_fit": "Own Docker image, terms allow containers you own",
-              "traffic_transparency": "Partners use your capacity, who they are is not said",
-              "privacy": "The privacy policy lists device, session, routing and diagnostic data.",
-              "identity_checks": "Verification can be required at any time, payouts depend on it",
-              "support": "Some users report long waits or no answer. Repocket has replied publicly to at least one payout complaint.",
-              "earnings_realism": "We checked the terms and user reports. Demand varies by location, and we could not verify typical earnings on a home connection.",
-              "longevity": "Current terms name Repocket Pte. Ltd., older ones no company"
-            },
-            "cons": [
-              {
-                "text": "Several Trustpilot reviewers report cancelled payouts and balances reset to zero; one says support cited irregular bandwidth earnings. The page rates Repocket 2.7 and notes it has not replied to negative reviews.",
-                "criterion": "account_safety",
-                "kind": "user_reports",
-                "source": "https://www.trustpilot.com/review/repocket.com",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "Reviewers report rejected withdrawals and having to chase payment.",
-                "criterion": "payout_record",
-                "kind": "user_reports",
-                "source": "https://www.trustpilot.com/review/repocket.com",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "Repocket's payment policy lets it reverse, cancel or permanently forfeit earnings whenever it suspects they are invalid, and forfeit the unpaid earnings of a dormant account.",
-                "criterion": "payout_terms",
-                "kind": "terms",
-                "source": "https://repocket.com/payment-and-rewards-policy",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "The same policy lets Repocket add, remove or replace payout methods at any time without notice; PayPal was removed.",
-                "criterion": "payout_terms",
-                "kind": "terms",
-                "source": "https://repocket.com/payment-and-rewards-policy",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "The terms say Repocket may require identity or account verification at any time, and payout eligibility depends on it.",
-                "criterion": "identity_checks",
-                "kind": "terms",
-                "source": "https://repocket.com/terms-and-conditions",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "The terms say Repocket and its partners use the network capacity, but do not say who the partners are or how they are vetted.",
-                "criterion": "traffic_transparency",
-                "kind": "terms",
-                "source": "https://repocket.com/terms-and-conditions",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "The current terms name Repocket Pte. Ltd. in Singapore; older terms named no company.",
-                "criterion": "longevity",
-                "kind": "terms",
-                "source": "https://repocket.com/terms-and-conditions",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "The privacy policy lists device details, routing data and app usage, including a hashed hardware identifier on supported devices.",
-                "criterion": "privacy",
-                "kind": "terms",
-                "source": "https://repocket.com/privacy-policy",
-                "checked_on": "2026-12-03"
-              },
-              {
-                "text": "Users report waiting weeks for a reply about a withdrawal or getting no reply to their messages.",
-                "criterion": "support",
-                "kind": "user_reports",
-                "source": "https://www.trustpilot.com/review/repocket.com",
-                "checked_on": "2026-12-03"
-              }
-            ],
-            "pros": [
-              {
-                "text": "Repocket publishes its own Docker image, repocket/repocket, and its terms allow containers you own.",
-                "criterion": "terms_fit",
-                "kind": "terms",
-                "source": "https://repocket.com/terms-and-conditions",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "The minimum is low: $4 before the first payout and $2 after it.",
-                "criterion": "payout_terms",
-                "kind": "our_experience",
-                "source": "https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/repocket.yml",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "Our USDT payout arrived on Polygon about 12 days after we requested it.",
-                "criterion": "payout_record",
-                "kind": "our_experience",
-                "source": "https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md",
-                "checked_on": "2026-12-03"
-              }
-            ]
-          },
-          "daily_reward": {
-            "exists": false,
-            "checked": "2026-12-09"
-          }
-        },
-        {
           "name": "PacketStream",
           "slug": "packetstream",
           "category": "bandwidth",
@@ -4541,6 +4304,243 @@
                 "checked_on": "2026-12-03"
               }
             ]
+          }
+        },
+        {
+          "name": "Repocket",
+          "slug": "repocket",
+          "category": "bandwidth",
+          "status": "dead",
+          "resurrection_checked": "2026-12-24",
+          "website": "https://repocket.com",
+          "description": "Repocket lets you earn passive income by sharing your unused internet bandwidth. Residential IPs earn the most; VPS/datacenter IPs are accepted at lower rates. The Docker container needs only the API key from the Repocket dashboard.\n",
+          "short_description": "Bandwidth sharing with API key authentication",
+          "referral": {
+            "signup_url": "https://link.repocket.com/b1zM",
+            "code": "b1zM",
+            "program": true,
+            "bonus": {
+              "referrer": "$2 once the referee has earned $7, then 5% of their earnings for life",
+              "referee": "$2 wallet bonus on sign-up"
+            }
+          },
+          "docker": {
+            "image": "repocket/repocket:1.2.0@sha256:cb390c16d8989fdd91dde6ec8c74a8ebac771b5656acb06766dba938adf8d9ea",
+            "platforms": [
+              "linux/amd64",
+              "linux/arm64"
+            ],
+            "resources": {
+              "mem_limit": "128m",
+              "oom_score_adj": 300
+            },
+            "env": [
+              {
+                "key": "RP_API_KEY",
+                "label": "API Key (UUIDv4, not your password)",
+                "required": true,
+                "secret": true,
+                "pattern": "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}",
+                "description": "Your Repocket API key \u2014 sign in to Repocket, open Bandwidth sharing, and copy the API key shown under Use this API key with Docker (this is NOT your account password)."
+              }
+            ],
+            "ports": [],
+            "volumes": [],
+            "command": "",
+            "network_mode": "",
+            "privileged": false
+          },
+          "requirements": {
+            "residential_ip": true,
+            "note": "Repocket may limit devices, IPs, or connections per account. Its terms give no fixed limit.",
+            "note_column": "devices_per_ip",
+            "min_bandwidth": "",
+            "gpu": false,
+            "min_storage": ""
+          },
+          "payment": {
+            "methods": [
+              "giftcard",
+              "crypto"
+            ],
+            "crypto_token": "USDT",
+            "minimum_payout": "$4 ($2 after the first payout)",
+            "currency": "USD",
+            "frequency": "On request"
+          },
+          "earnings": {
+            "currency": "USD",
+            "notes": "Residential IPs earn more. VPS/datacenter IPs accepted but at lower rates."
+          },
+          "cashout": {
+            "method": "redirect",
+            "dashboard_url": "https://app.repocket.com/dashboard/wallet",
+            "min_amount": 4.0,
+            "min_after_first": 2.0,
+            "currency": "USD",
+            "notes": "Repocket sets the minimum per account: $4 before the first payout and $2 after it in October 2026, far below the $20 it used to advertise. Methods: Tremendous (to your email) or USDT on Polygon. Each request is confirmed from an emailed link within 2 hours, and only one request can be pending at a time. In October 2026 Repocket refused a Tremendous request with \"Please, message support\", while USDT on Polygon went through."
+          },
+          "platforms": [
+            "docker",
+            "windows",
+            "macos",
+            "linux",
+            "android"
+          ],
+          "collector": {
+            "type": "api",
+            "notes": "Earnings collector authenticates separately via Firebase (account email/password) to read the balance \u2014 distinct from the container's RP_API_KEY. Per-device earnings visible.",
+            "credential_hint": "Use your Repocket account email and password."
+          },
+          "payout": {
+            "model": "internal",
+            "notes": "Balance held by Repocket; withdrawn on request."
+          },
+          "disclosure": {
+            "sells": "Bandwidth. Repocket sells your unused internet capacity to its commercial partners for proxy and data-collection use.",
+            "third_party_traffic": "Yes. Repocket and its partners route traffic through your connection, and the terms do not name those partners or explain how they are vetted.",
+            "data_collected": "Your account email, API key, IP address, and bandwidth usage. Terms allow requiring identity or account verification at any time for payouts; the client is closed source.",
+            "isp_risk": "Real on home connections. Unidentified third-party traffic leaves through your IP, which can violate consumer ISP terms or trigger IP blocks.",
+            "account_rules": "Repocket may limit devices, IPs, or connections per account. Its terms give no fixed limit. Terms allow containers you own, and unpaid balances on accounts dormant for 12 months may be forfeited."
+          },
+          "obligations": [
+            {
+              "id": "avoid-12-month-dormancy",
+              "action": "keep-active",
+              "title": "Keep a Repocket device sharing, or withdraw your balance",
+              "loss": "After 12 months with no login, payout or bandwidth sharing, Repocket may forfeit the unpaid balance.",
+              "how": "Keep a device sharing, sign in, or withdraw. If you stop using Repocket, withdraw first.",
+              "when": {
+                "since": "last_activity",
+                "days": 365
+              },
+              "warn_days": [
+                90,
+                30,
+                7
+              ],
+              "source": "https://repocket.com/payment-and-rewards-policy",
+              "checked": "2026-11-24"
+            }
+          ],
+          "rating": {
+            "reviewed_on": "2026-12-03",
+            "verdicts": {
+              "payout_record": "poor",
+              "payout_terms": "poor",
+              "account_safety": "poor",
+              "terms_fit": "good",
+              "traffic_transparency": "fair",
+              "privacy": "fair",
+              "identity_checks": "fair",
+              "support": "fair",
+              "earnings_realism": "unknown",
+              "longevity": "fair"
+            },
+            "notes": {
+              "payout_record": "Our Polygon payout arrived in about 12 days. Other users report withdrawals rejected without repayment.",
+              "payout_terms": "Earnings can be forfeited on suspicion, PayPal removed",
+              "account_safety": "Reviewers report cancelled payouts and balances reset to zero",
+              "terms_fit": "Own Docker image, terms allow containers you own",
+              "traffic_transparency": "Partners use your capacity, who they are is not said",
+              "privacy": "The privacy policy lists device, session, routing and diagnostic data.",
+              "identity_checks": "Verification can be required at any time, payouts depend on it",
+              "support": "Some users report long waits or no answer. Repocket has replied publicly to at least one payout complaint.",
+              "earnings_realism": "We checked the terms and user reports. Demand varies by location, and we could not verify typical earnings on a home connection.",
+              "longevity": "Current terms name Repocket Pte. Ltd., older ones no company"
+            },
+            "cons": [
+              {
+                "text": "Several Trustpilot reviewers report cancelled payouts and balances reset to zero; one says support cited irregular bandwidth earnings. The page rates Repocket 2.7 and notes it has not replied to negative reviews.",
+                "criterion": "account_safety",
+                "kind": "user_reports",
+                "source": "https://www.trustpilot.com/review/repocket.com",
+                "checked_on": "2026-11-04"
+              },
+              {
+                "text": "Reviewers report rejected withdrawals and having to chase payment.",
+                "criterion": "payout_record",
+                "kind": "user_reports",
+                "source": "https://www.trustpilot.com/review/repocket.com",
+                "checked_on": "2026-11-04"
+              },
+              {
+                "text": "Repocket's payment policy lets it reverse, cancel or permanently forfeit earnings whenever it suspects they are invalid, and forfeit the unpaid earnings of a dormant account.",
+                "criterion": "payout_terms",
+                "kind": "terms",
+                "source": "https://repocket.com/payment-and-rewards-policy",
+                "checked_on": "2026-11-04"
+              },
+              {
+                "text": "The same policy lets Repocket add, remove or replace payout methods at any time without notice; PayPal was removed.",
+                "criterion": "payout_terms",
+                "kind": "terms",
+                "source": "https://repocket.com/payment-and-rewards-policy",
+                "checked_on": "2026-11-04"
+              },
+              {
+                "text": "The terms say Repocket may require identity or account verification at any time, and payout eligibility depends on it.",
+                "criterion": "identity_checks",
+                "kind": "terms",
+                "source": "https://repocket.com/terms-and-conditions",
+                "checked_on": "2026-11-04"
+              },
+              {
+                "text": "The terms say Repocket and its partners use the network capacity, but do not say who the partners are or how they are vetted.",
+                "criterion": "traffic_transparency",
+                "kind": "terms",
+                "source": "https://repocket.com/terms-and-conditions",
+                "checked_on": "2026-11-04"
+              },
+              {
+                "text": "The current terms name Repocket Pte. Ltd. in Singapore; older terms named no company.",
+                "criterion": "longevity",
+                "kind": "terms",
+                "source": "https://repocket.com/terms-and-conditions",
+                "checked_on": "2026-11-04"
+              },
+              {
+                "text": "The privacy policy lists device details, routing data and app usage, including a hashed hardware identifier on supported devices.",
+                "criterion": "privacy",
+                "kind": "terms",
+                "source": "https://repocket.com/privacy-policy",
+                "checked_on": "2026-12-03"
+              },
+              {
+                "text": "Users report waiting weeks for a reply about a withdrawal or getting no reply to their messages.",
+                "criterion": "support",
+                "kind": "user_reports",
+                "source": "https://www.trustpilot.com/review/repocket.com",
+                "checked_on": "2026-12-03"
+              }
+            ],
+            "pros": [
+              {
+                "text": "Repocket publishes its own Docker image, repocket/repocket, and its terms allow containers you own.",
+                "criterion": "terms_fit",
+                "kind": "terms",
+                "source": "https://repocket.com/terms-and-conditions",
+                "checked_on": "2026-11-04"
+              },
+              {
+                "text": "The minimum is low: $4 before the first payout and $2 after it.",
+                "criterion": "payout_terms",
+                "kind": "our_experience",
+                "source": "https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/repocket.yml",
+                "checked_on": "2026-11-04"
+              },
+              {
+                "text": "Our USDT payout arrived on Polygon about 12 days after we requested it.",
+                "criterion": "payout_record",
+                "kind": "our_experience",
+                "source": "https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md",
+                "checked_on": "2026-12-03"
+              }
+            ]
+          },
+          "daily_reward": {
+            "exists": false,
+            "checked": "2026-12-09"
           }
         },
         {
@@ -15150,243 +15150,6 @@
           }
         },
         {
-          "name": "Repocket",
-          "slug": "repocket",
-          "category": "bandwidth",
-          "status": "active",
-          "priority": 8,
-          "website": "https://repocket.com",
-          "description": "Repocket te permite obtener ingresos pasivos compartiendo el ancho de banda de internet que no usas. Las IP residenciales son las que m\u00e1s ganan; las IP de VPS/centros de datos se aceptan con tarifas m\u00e1s bajas. El contenedor de Docker solo necesita la clave de API del panel de Repocket.\n",
-          "short_description": "Ancho de banda compartido con autenticaci\u00f3n por clave de API",
-          "referral": {
-            "signup_url": "https://link.repocket.com/b1zM",
-            "code": "b1zM",
-            "program": true,
-            "bonus": {
-              "referrer": "$2 cuando el referido haya ganado $7, y despu\u00e9s el 5% de sus ganancias de por vida",
-              "referee": "Bono de $2 en la billetera al registrarte"
-            }
-          },
-          "docker": {
-            "image": "repocket/repocket:1.2.0@sha256:cb390c16d8989fdd91dde6ec8c74a8ebac771b5656acb06766dba938adf8d9ea",
-            "platforms": [
-              "linux/amd64",
-              "linux/arm64"
-            ],
-            "resources": {
-              "mem_limit": "128m",
-              "oom_score_adj": 300
-            },
-            "env": [
-              {
-                "key": "RP_API_KEY",
-                "label": "Clave de API (UUIDv4, no tu contrase\u00f1a)",
-                "required": true,
-                "secret": true,
-                "pattern": "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}",
-                "description": "Tu clave de API de Repocket: inicia sesi\u00f3n en el panel de Repocket y copia la clave de API que aparece en la p\u00e1gina Bandwidth sharing, bajo \u00abUse this API key with Docker\u00bb (NO es la contrase\u00f1a de tu cuenta)."
-              }
-            ],
-            "ports": [],
-            "volumes": [],
-            "command": "",
-            "network_mode": "",
-            "privileged": false
-          },
-          "requirements": {
-            "residential_ip": true,
-            "note": "Repocket puede limitar los dispositivos, las IP o las conexiones por cuenta. Sus condiciones no fijan ning\u00fan l\u00edmite.",
-            "note_column": "devices_per_ip",
-            "min_bandwidth": "",
-            "gpu": false,
-            "min_storage": ""
-          },
-          "payment": {
-            "methods": [
-              "giftcard",
-              "crypto"
-            ],
-            "crypto_token": "USDT",
-            "minimum_payout": "$4 ($2 despu\u00e9s del primer pago)",
-            "currency": "USD",
-            "frequency": "Bajo petici\u00f3n"
-          },
-          "earnings": {
-            "currency": "USD",
-            "notes": "Las IP residenciales ganan m\u00e1s. Se aceptan IP de VPS/centros de datos, pero con tarifas m\u00e1s bajas."
-          },
-          "cashout": {
-            "method": "redirect",
-            "dashboard_url": "https://app.repocket.com/dashboard/wallet",
-            "min_amount": 4.0,
-            "min_after_first": 2.0,
-            "currency": "USD",
-            "notes": "Repocket fija el m\u00ednimo por cuenta: $4 antes del primer pago y $2 despu\u00e9s, en octubre de 2026, muy por debajo de los $20 que anunciaba antes. M\u00e9todos: Tremendous (a tu correo) o USDT en Polygon. Cada solicitud se confirma desde un enlace enviado por correo en un plazo de 2 horas, y solo puede haber una solicitud pendiente a la vez. En octubre de 2026, Repocket rechaz\u00f3 una solicitud por Tremendous con \"Please, message support\", mientras que una en USDT en Polygon se complet\u00f3."
-          },
-          "platforms": [
-            "docker",
-            "windows",
-            "macos",
-            "linux",
-            "android"
-          ],
-          "collector": {
-            "type": "api",
-            "notes": "Earnings collector authenticates separately via Firebase (account email/password) to read the balance \u2014 distinct from the container's RP_API_KEY. Per-device earnings visible.",
-            "credential_hint": "Usa el correo y la contrase\u00f1a de tu cuenta de Repocket."
-          },
-          "payout": {
-            "model": "internal",
-            "notes": "Saldo en poder de Repocket; se retira bajo petici\u00f3n."
-          },
-          "disclosure": {
-            "sells": "Ancho de banda. Repocket vende tu capacidad de internet sin usar a sus socios comerciales para usos de proxy y recopilaci\u00f3n de datos.",
-            "third_party_traffic": "S\u00ed. Repocket y sus socios env\u00edan tr\u00e1fico a trav\u00e9s de tu conexi\u00f3n, y las condiciones no nombran a esos socios ni explican c\u00f3mo se los verifica.",
-            "data_collected": "El correo de tu cuenta, la clave de API, la direcci\u00f3n IP y el uso de ancho de banda. Las condiciones permiten exigir en cualquier momento una verificaci\u00f3n de identidad o de cuenta para los pagos; el cliente es de c\u00f3digo cerrado.",
-            "isp_risk": "Real en conexiones dom\u00e9sticas. Tr\u00e1fico de terceros sin identificar sale a trav\u00e9s de tu IP, lo que puede incumplir las condiciones de los ISP para particulares o provocar bloqueos de IP.",
-            "account_rules": "Repocket puede limitar los dispositivos, las IP o las conexiones por cuenta. Sus condiciones no fijan ning\u00fan l\u00edmite. Las condiciones permiten contenedores que sean tuyos, y los saldos pendientes de cuentas inactivas durante 12 meses pueden anularse."
-          },
-          "obligations": [
-            {
-              "id": "avoid-12-month-dormancy",
-              "action": "keep-active",
-              "title": "Mant\u00e9n un dispositivo de Repocket compartiendo, o retira tu saldo",
-              "loss": "Tras 12 meses sin iniciar sesi\u00f3n, sin pagos y sin compartir ancho de banda, Repocket puede anular el saldo pendiente.",
-              "how": "Mant\u00e9n un dispositivo compartiendo, inicia sesi\u00f3n o retira. Si dejas de usar Repocket, retira antes.",
-              "when": {
-                "since": "last_activity",
-                "days": 365
-              },
-              "warn_days": [
-                90,
-                30,
-                7
-              ],
-              "source": "https://repocket.com/payment-and-rewards-policy",
-              "checked": "2026-11-24"
-            }
-          ],
-          "rating": {
-            "reviewed_on": "2026-12-03",
-            "verdicts": {
-              "payout_record": "poor",
-              "payout_terms": "poor",
-              "account_safety": "poor",
-              "terms_fit": "good",
-              "traffic_transparency": "fair",
-              "privacy": "fair",
-              "identity_checks": "fair",
-              "support": "fair",
-              "earnings_realism": "unknown",
-              "longevity": "fair"
-            },
-            "notes": {
-              "payout_record": "Our Polygon payout arrived in about 12 days. Other users report withdrawals rejected without repayment.",
-              "payout_terms": "Earnings can be forfeited on suspicion, PayPal removed",
-              "account_safety": "Reviewers report cancelled payouts and balances reset to zero",
-              "terms_fit": "Own Docker image, terms allow containers you own",
-              "traffic_transparency": "Partners use your capacity, who they are is not said",
-              "privacy": "The privacy policy lists device, session, routing and diagnostic data.",
-              "identity_checks": "Verification can be required at any time, payouts depend on it",
-              "support": "Some users report long waits or no answer. Repocket has replied publicly to at least one payout complaint.",
-              "earnings_realism": "We checked the terms and user reports. Demand varies by location, and we could not verify typical earnings on a home connection.",
-              "longevity": "Current terms name Repocket Pte. Ltd., older ones no company"
-            },
-            "cons": [
-              {
-                "text": "Varias rese\u00f1as de Trustpilot cuentan pagos cancelados y saldos puestos a cero; una dice que el soporte aleg\u00f3 ganancias irregulares por ancho de banda. La p\u00e1gina da a Repocket un 2.7 e indica que no ha contestado a las rese\u00f1as negativas.",
-                "criterion": "account_safety",
-                "kind": "user_reports",
-                "source": "https://www.trustpilot.com/review/repocket.com",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "Algunos usuarios cuentan retiros rechazados y que tuvieron que insistir para cobrar.",
-                "criterion": "payout_record",
-                "kind": "user_reports",
-                "source": "https://www.trustpilot.com/review/repocket.com",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "La pol\u00edtica de pagos de Repocket le permite revertir, cancelar o anular para siempre las ganancias siempre que sospeche que no son v\u00e1lidas, y anular las ganancias pendientes de una cuenta inactiva.",
-                "criterion": "payout_terms",
-                "kind": "terms",
-                "source": "https://repocket.com/payment-and-rewards-policy",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "La misma pol\u00edtica permite a Repocket a\u00f1adir, quitar o sustituir m\u00e9todos de pago en cualquier momento y sin aviso; PayPal se elimin\u00f3.",
-                "criterion": "payout_terms",
-                "kind": "terms",
-                "source": "https://repocket.com/payment-and-rewards-policy",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "Las condiciones dicen que Repocket puede exigir una verificaci\u00f3n de identidad o de la cuenta en cualquier momento, y que el derecho a cobrar depende de ella.",
-                "criterion": "identity_checks",
-                "kind": "terms",
-                "source": "https://repocket.com/terms-and-conditions",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "Las condiciones dicen que Repocket y sus socios usan la capacidad de la red, pero no dicen qui\u00e9nes son los socios ni c\u00f3mo se les verifica.",
-                "criterion": "traffic_transparency",
-                "kind": "terms",
-                "source": "https://repocket.com/terms-and-conditions",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "Las condiciones actuales nombran a Repocket Pte. Ltd., en Singapur; las condiciones anteriores no nombraban ninguna empresa.",
-                "criterion": "longevity",
-                "kind": "terms",
-                "source": "https://repocket.com/terms-and-conditions",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "La pol\u00edtica de privacidad enumera datos del dispositivo, datos de enrutamiento y uso de la app, incluido un identificador de hardware con hash en los dispositivos compatibles.",
-                "criterion": "privacy",
-                "kind": "terms",
-                "source": "https://repocket.com/privacy-policy",
-                "checked_on": "2026-12-03"
-              },
-              {
-                "text": "Algunos usuarios cuentan que esperaron semanas una respuesta sobre un retiro o que no recibieron respuesta a sus mensajes.",
-                "criterion": "support",
-                "kind": "user_reports",
-                "source": "https://www.trustpilot.com/review/repocket.com",
-                "checked_on": "2026-12-03"
-              }
-            ],
-            "pros": [
-              {
-                "text": "Repocket publica su propia imagen de Docker, repocket/repocket, y sus condiciones permiten contenedores que sean tuyos.",
-                "criterion": "terms_fit",
-                "kind": "terms",
-                "source": "https://repocket.com/terms-and-conditions",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "El m\u00ednimo es bajo: $4 antes del primer pago y $2 despu\u00e9s.",
-                "criterion": "payout_terms",
-                "kind": "our_experience",
-                "source": "https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/repocket.yml",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "Nuestro pago en USDT lleg\u00f3 por Polygon unos 12 d\u00edas despu\u00e9s de solicitarlo.",
-                "criterion": "payout_record",
-                "kind": "our_experience",
-                "source": "https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md",
-                "checked_on": "2026-12-03"
-              }
-            ]
-          },
-          "daily_reward": {
-            "exists": false,
-            "checked": "2026-12-09"
-          }
-        },
-        {
           "name": "PacketStream",
           "slug": "packetstream",
           "category": "bandwidth",
@@ -18040,6 +17803,243 @@
                 "checked_on": "2026-12-03"
               }
             ]
+          }
+        },
+        {
+          "name": "Repocket",
+          "slug": "repocket",
+          "category": "bandwidth",
+          "status": "dead",
+          "resurrection_checked": "2026-12-24",
+          "website": "https://repocket.com",
+          "description": "Repocket te permite obtener ingresos pasivos compartiendo el ancho de banda de internet que no usas. Las IP residenciales son las que m\u00e1s ganan; las IP de VPS/centros de datos se aceptan con tarifas m\u00e1s bajas. El contenedor de Docker solo necesita la clave de API del panel de Repocket.\n",
+          "short_description": "Ancho de banda compartido con autenticaci\u00f3n por clave de API",
+          "referral": {
+            "signup_url": "https://link.repocket.com/b1zM",
+            "code": "b1zM",
+            "program": true,
+            "bonus": {
+              "referrer": "$2 cuando el referido haya ganado $7, y despu\u00e9s el 5% de sus ganancias de por vida",
+              "referee": "Bono de $2 en la billetera al registrarte"
+            }
+          },
+          "docker": {
+            "image": "repocket/repocket:1.2.0@sha256:cb390c16d8989fdd91dde6ec8c74a8ebac771b5656acb06766dba938adf8d9ea",
+            "platforms": [
+              "linux/amd64",
+              "linux/arm64"
+            ],
+            "resources": {
+              "mem_limit": "128m",
+              "oom_score_adj": 300
+            },
+            "env": [
+              {
+                "key": "RP_API_KEY",
+                "label": "Clave de API (UUIDv4, no tu contrase\u00f1a)",
+                "required": true,
+                "secret": true,
+                "pattern": "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}",
+                "description": "Tu clave de API de Repocket: inicia sesi\u00f3n en el panel de Repocket y copia la clave de API que aparece en la p\u00e1gina Bandwidth sharing, bajo \u00abUse this API key with Docker\u00bb (NO es la contrase\u00f1a de tu cuenta)."
+              }
+            ],
+            "ports": [],
+            "volumes": [],
+            "command": "",
+            "network_mode": "",
+            "privileged": false
+          },
+          "requirements": {
+            "residential_ip": true,
+            "note": "Repocket puede limitar los dispositivos, las IP o las conexiones por cuenta. Sus condiciones no fijan ning\u00fan l\u00edmite.",
+            "note_column": "devices_per_ip",
+            "min_bandwidth": "",
+            "gpu": false,
+            "min_storage": ""
+          },
+          "payment": {
+            "methods": [
+              "giftcard",
+              "crypto"
+            ],
+            "crypto_token": "USDT",
+            "minimum_payout": "$4 ($2 despu\u00e9s del primer pago)",
+            "currency": "USD",
+            "frequency": "Bajo petici\u00f3n"
+          },
+          "earnings": {
+            "currency": "USD",
+            "notes": "Las IP residenciales ganan m\u00e1s. Se aceptan IP de VPS/centros de datos, pero con tarifas m\u00e1s bajas."
+          },
+          "cashout": {
+            "method": "redirect",
+            "dashboard_url": "https://app.repocket.com/dashboard/wallet",
+            "min_amount": 4.0,
+            "min_after_first": 2.0,
+            "currency": "USD",
+            "notes": "Repocket fija el m\u00ednimo por cuenta: $4 antes del primer pago y $2 despu\u00e9s, en octubre de 2026, muy por debajo de los $20 que anunciaba antes. M\u00e9todos: Tremendous (a tu correo) o USDT en Polygon. Cada solicitud se confirma desde un enlace enviado por correo en un plazo de 2 horas, y solo puede haber una solicitud pendiente a la vez. En octubre de 2026, Repocket rechaz\u00f3 una solicitud por Tremendous con \"Please, message support\", mientras que una en USDT en Polygon se complet\u00f3."
+          },
+          "platforms": [
+            "docker",
+            "windows",
+            "macos",
+            "linux",
+            "android"
+          ],
+          "collector": {
+            "type": "api",
+            "notes": "Earnings collector authenticates separately via Firebase (account email/password) to read the balance \u2014 distinct from the container's RP_API_KEY. Per-device earnings visible.",
+            "credential_hint": "Usa el correo y la contrase\u00f1a de tu cuenta de Repocket."
+          },
+          "payout": {
+            "model": "internal",
+            "notes": "Saldo en poder de Repocket; se retira bajo petici\u00f3n."
+          },
+          "disclosure": {
+            "sells": "Ancho de banda. Repocket vende tu capacidad de internet sin usar a sus socios comerciales para usos de proxy y recopilaci\u00f3n de datos.",
+            "third_party_traffic": "S\u00ed. Repocket y sus socios env\u00edan tr\u00e1fico a trav\u00e9s de tu conexi\u00f3n, y las condiciones no nombran a esos socios ni explican c\u00f3mo se los verifica.",
+            "data_collected": "El correo de tu cuenta, la clave de API, la direcci\u00f3n IP y el uso de ancho de banda. Las condiciones permiten exigir en cualquier momento una verificaci\u00f3n de identidad o de cuenta para los pagos; el cliente es de c\u00f3digo cerrado.",
+            "isp_risk": "Real en conexiones dom\u00e9sticas. Tr\u00e1fico de terceros sin identificar sale a trav\u00e9s de tu IP, lo que puede incumplir las condiciones de los ISP para particulares o provocar bloqueos de IP.",
+            "account_rules": "Repocket puede limitar los dispositivos, las IP o las conexiones por cuenta. Sus condiciones no fijan ning\u00fan l\u00edmite. Las condiciones permiten contenedores que sean tuyos, y los saldos pendientes de cuentas inactivas durante 12 meses pueden anularse."
+          },
+          "obligations": [
+            {
+              "id": "avoid-12-month-dormancy",
+              "action": "keep-active",
+              "title": "Mant\u00e9n un dispositivo de Repocket compartiendo, o retira tu saldo",
+              "loss": "Tras 12 meses sin iniciar sesi\u00f3n, sin pagos y sin compartir ancho de banda, Repocket puede anular el saldo pendiente.",
+              "how": "Mant\u00e9n un dispositivo compartiendo, inicia sesi\u00f3n o retira. Si dejas de usar Repocket, retira antes.",
+              "when": {
+                "since": "last_activity",
+                "days": 365
+              },
+              "warn_days": [
+                90,
+                30,
+                7
+              ],
+              "source": "https://repocket.com/payment-and-rewards-policy",
+              "checked": "2026-11-24"
+            }
+          ],
+          "rating": {
+            "reviewed_on": "2026-12-03",
+            "verdicts": {
+              "payout_record": "poor",
+              "payout_terms": "poor",
+              "account_safety": "poor",
+              "terms_fit": "good",
+              "traffic_transparency": "fair",
+              "privacy": "fair",
+              "identity_checks": "fair",
+              "support": "fair",
+              "earnings_realism": "unknown",
+              "longevity": "fair"
+            },
+            "notes": {
+              "payout_record": "Our Polygon payout arrived in about 12 days. Other users report withdrawals rejected without repayment.",
+              "payout_terms": "Earnings can be forfeited on suspicion, PayPal removed",
+              "account_safety": "Reviewers report cancelled payouts and balances reset to zero",
+              "terms_fit": "Own Docker image, terms allow containers you own",
+              "traffic_transparency": "Partners use your capacity, who they are is not said",
+              "privacy": "The privacy policy lists device, session, routing and diagnostic data.",
+              "identity_checks": "Verification can be required at any time, payouts depend on it",
+              "support": "Some users report long waits or no answer. Repocket has replied publicly to at least one payout complaint.",
+              "earnings_realism": "We checked the terms and user reports. Demand varies by location, and we could not verify typical earnings on a home connection.",
+              "longevity": "Current terms name Repocket Pte. Ltd., older ones no company"
+            },
+            "cons": [
+              {
+                "text": "Varias rese\u00f1as de Trustpilot cuentan pagos cancelados y saldos puestos a cero; una dice que el soporte aleg\u00f3 ganancias irregulares por ancho de banda. La p\u00e1gina da a Repocket un 2.7 e indica que no ha contestado a las rese\u00f1as negativas.",
+                "criterion": "account_safety",
+                "kind": "user_reports",
+                "source": "https://www.trustpilot.com/review/repocket.com",
+                "checked_on": "2026-11-04"
+              },
+              {
+                "text": "Algunos usuarios cuentan retiros rechazados y que tuvieron que insistir para cobrar.",
+                "criterion": "payout_record",
+                "kind": "user_reports",
+                "source": "https://www.trustpilot.com/review/repocket.com",
+                "checked_on": "2026-11-04"
+              },
+              {
+                "text": "La pol\u00edtica de pagos de Repocket le permite revertir, cancelar o anular para siempre las ganancias siempre que sospeche que no son v\u00e1lidas, y anular las ganancias pendientes de una cuenta inactiva.",
+                "criterion": "payout_terms",
+                "kind": "terms",
+                "source": "https://repocket.com/payment-and-rewards-policy",
+                "checked_on": "2026-11-04"
+              },
+              {
+                "text": "La misma pol\u00edtica permite a Repocket a\u00f1adir, quitar o sustituir m\u00e9todos de pago en cualquier momento y sin aviso; PayPal se elimin\u00f3.",
+                "criterion": "payout_terms",
+                "kind": "terms",
+                "source": "https://repocket.com/payment-and-rewards-policy",
+                "checked_on": "2026-11-04"
+              },
+              {
+                "text": "Las condiciones dicen que Repocket puede exigir una verificaci\u00f3n de identidad o de la cuenta en cualquier momento, y que el derecho a cobrar depende de ella.",
+                "criterion": "identity_checks",
+                "kind": "terms",
+                "source": "https://repocket.com/terms-and-conditions",
+                "checked_on": "2026-11-04"
+              },
+              {
+                "text": "Las condiciones dicen que Repocket y sus socios usan la capacidad de la red, pero no dicen qui\u00e9nes son los socios ni c\u00f3mo se les verifica.",
+                "criterion": "traffic_transparency",
+                "kind": "terms",
+                "source": "https://repocket.com/terms-and-conditions",
+                "checked_on": "2026-11-04"
+              },
+              {
+                "text": "Las condiciones actuales nombran a Repocket Pte. Ltd., en Singapur; las condiciones anteriores no nombraban ninguna empresa.",
+                "criterion": "longevity",
+                "kind": "terms",
+                "source": "https://repocket.com/terms-and-conditions",
+                "checked_on": "2026-11-04"
+              },
+              {
+                "text": "La pol\u00edtica de privacidad enumera datos del dispositivo, datos de enrutamiento y uso de la app, incluido un identificador de hardware con hash en los dispositivos compatibles.",
+                "criterion": "privacy",
+                "kind": "terms",
+                "source": "https://repocket.com/privacy-policy",
+                "checked_on": "2026-12-03"
+              },
+              {
+                "text": "Algunos usuarios cuentan que esperaron semanas una respuesta sobre un retiro o que no recibieron respuesta a sus mensajes.",
+                "criterion": "support",
+                "kind": "user_reports",
+                "source": "https://www.trustpilot.com/review/repocket.com",
+                "checked_on": "2026-12-03"
+              }
+            ],
+            "pros": [
+              {
+                "text": "Repocket publica su propia imagen de Docker, repocket/repocket, y sus condiciones permiten contenedores que sean tuyos.",
+                "criterion": "terms_fit",
+                "kind": "terms",
+                "source": "https://repocket.com/terms-and-conditions",
+                "checked_on": "2026-11-04"
+              },
+              {
+                "text": "El m\u00ednimo es bajo: $4 antes del primer pago y $2 despu\u00e9s.",
+                "criterion": "payout_terms",
+                "kind": "our_experience",
+                "source": "https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/repocket.yml",
+                "checked_on": "2026-11-04"
+              },
+              {
+                "text": "Nuestro pago en USDT lleg\u00f3 por Polygon unos 12 d\u00edas despu\u00e9s de solicitarlo.",
+                "criterion": "payout_record",
+                "kind": "our_experience",
+                "source": "https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md",
+                "checked_on": "2026-12-03"
+              }
+            ]
+          },
+          "daily_reward": {
+            "exists": false,
+            "checked": "2026-12-09"
           }
         },
         {
@@ -29952,443 +29952,6 @@
             "summary": "C, 13 of 20"
           },
           "route_refusal": "EarnApp's terms forbid running it in Docker, a virtual machine or a hosting service, so CashPilotClub does not run it through a proxy.",
-          "route_needs": [],
-          "route_udp": false,
-          "routes": {},
-          "route_acks_missing": {}
-        },
-        {
-          "name": "Repocket",
-          "slug": "repocket",
-          "category": "bandwidth",
-          "status": "active",
-          "priority": 8,
-          "website": "https://repocket.com",
-          "description": "Repocket lets you earn passive income by sharing your unused internet bandwidth. Residential IPs earn the most; VPS/datacenter IPs are accepted at lower rates. The Docker container needs only the API key from the Repocket dashboard.\n",
-          "short_description": "Bandwidth sharing with API key authentication",
-          "referral": {
-            "signup_url": "https://link.repocket.com/b1zM",
-            "code": "b1zM",
-            "program": true,
-            "bonus": {
-              "referrer": "$2 once the referee has earned $7, then 5% of their earnings for life",
-              "referee": "$2 wallet bonus on sign-up"
-            }
-          },
-          "docker": {
-            "image": "repocket/repocket:1.2.0@sha256:cb390c16d8989fdd91dde6ec8c74a8ebac771b5656acb06766dba938adf8d9ea",
-            "platforms": [
-              "linux/amd64",
-              "linux/arm64"
-            ],
-            "resources": {
-              "mem_limit": "128m",
-              "oom_score_adj": 300
-            },
-            "env": [
-              {
-                "key": "RP_API_KEY",
-                "label": "API Key (UUIDv4, not your password)",
-                "required": true,
-                "secret": true,
-                "pattern": "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}",
-                "description": "Your Repocket API key \u2014 sign in to Repocket, open Bandwidth sharing, and copy the API key shown under Use this API key with Docker (this is NOT your account password)."
-              }
-            ],
-            "ports": [],
-            "volumes": [],
-            "command": "",
-            "network_mode": "",
-            "privileged": false
-          },
-          "requirements": {
-            "residential_ip": true,
-            "note": "Repocket may limit devices, IPs, or connections per account. Its terms give no fixed limit.",
-            "note_column": "devices_per_ip",
-            "min_bandwidth": "",
-            "gpu": false,
-            "min_storage": ""
-          },
-          "payment": {
-            "methods": [
-              "giftcard",
-              "crypto"
-            ],
-            "crypto_token": "USDT",
-            "minimum_payout": "$4 ($2 after the first payout)",
-            "currency": "USD",
-            "frequency": "On request"
-          },
-          "earnings": {
-            "currency": "USD",
-            "notes": "Residential IPs earn more. VPS/datacenter IPs accepted but at lower rates."
-          },
-          "cashout": {
-            "method": "redirect",
-            "dashboard_url": "https://app.repocket.com/dashboard/wallet",
-            "min_amount": 4.0,
-            "min_after_first": 2.0,
-            "currency": "USD",
-            "notes": "Repocket sets the minimum per account: $4 before the first payout and $2 after it in October 2026, far below the $20 it used to advertise. Methods: Tremendous (to your email) or USDT on Polygon. Each request is confirmed from an emailed link within 2 hours, and only one request can be pending at a time. In October 2026 Repocket refused a Tremendous request with \"Please, message support\", while USDT on Polygon went through."
-          },
-          "platforms": [
-            "docker",
-            "windows",
-            "macos",
-            "linux",
-            "android"
-          ],
-          "collector": {
-            "type": "api",
-            "notes": "Earnings collector authenticates separately via Firebase (account email/password) to read the balance \u2014 distinct from the container's RP_API_KEY. Per-device earnings visible.",
-            "credential_hint": "Use your Repocket account email and password."
-          },
-          "payout": {
-            "model": "internal",
-            "notes": "Balance held by Repocket; withdrawn on request."
-          },
-          "disclosure": {
-            "sells": "Bandwidth. Repocket sells your unused internet capacity to its commercial partners for proxy and data-collection use.",
-            "third_party_traffic": "Yes. Repocket and its partners route traffic through your connection, and the terms do not name those partners or explain how they are vetted.",
-            "data_collected": "Your account email, API key, IP address, and bandwidth usage. Terms allow requiring identity or account verification at any time for payouts; the client is closed source.",
-            "isp_risk": "Real on home connections. Unidentified third-party traffic leaves through your IP, which can violate consumer ISP terms or trigger IP blocks.",
-            "account_rules": "Repocket may limit devices, IPs, or connections per account. Its terms give no fixed limit. Terms allow containers you own, and unpaid balances on accounts dormant for 12 months may be forfeited."
-          },
-          "obligations": [
-            {
-              "id": "avoid-12-month-dormancy",
-              "action": "keep-active",
-              "title": "Keep a Repocket device sharing, or withdraw your balance",
-              "loss": "After 12 months with no login, payout or bandwidth sharing, Repocket may forfeit the unpaid balance.",
-              "how": "Keep a device sharing, sign in, or withdraw. If you stop using Repocket, withdraw first.",
-              "when": {
-                "since": "last_activity",
-                "days": 365
-              },
-              "warn_days": [
-                90,
-                30,
-                7
-              ],
-              "source": "https://repocket.com/payment-and-rewards-policy",
-              "checked": "2026-11-24"
-            }
-          ],
-          "rating": {
-            "reviewed_on": "2026-12-03",
-            "verdicts": {
-              "payout_record": "poor",
-              "payout_terms": "poor",
-              "account_safety": "poor",
-              "terms_fit": "good",
-              "traffic_transparency": "fair",
-              "privacy": "fair",
-              "identity_checks": "fair",
-              "support": "fair",
-              "earnings_realism": "unknown",
-              "longevity": "fair"
-            },
-            "notes": {
-              "payout_record": "Our Polygon payout arrived in about 12 days. Other users report withdrawals rejected without repayment.",
-              "payout_terms": "Earnings can be forfeited on suspicion, PayPal removed",
-              "account_safety": "Reviewers report cancelled payouts and balances reset to zero",
-              "terms_fit": "Own Docker image, terms allow containers you own",
-              "traffic_transparency": "Partners use your capacity, who they are is not said",
-              "privacy": "The privacy policy lists device, session, routing and diagnostic data.",
-              "identity_checks": "Verification can be required at any time, payouts depend on it",
-              "support": "Some users report long waits or no answer. Repocket has replied publicly to at least one payout complaint.",
-              "earnings_realism": "We checked the terms and user reports. Demand varies by location, and we could not verify typical earnings on a home connection.",
-              "longevity": "Current terms name Repocket Pte. Ltd., older ones no company"
-            },
-            "cons": [
-              {
-                "text": "Several Trustpilot reviewers report cancelled payouts and balances reset to zero; one says support cited irregular bandwidth earnings. The page rates Repocket 2.7 and notes it has not replied to negative reviews.",
-                "criterion": "account_safety",
-                "kind": "user_reports",
-                "source": "https://www.trustpilot.com/review/repocket.com",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "Reviewers report rejected withdrawals and having to chase payment.",
-                "criterion": "payout_record",
-                "kind": "user_reports",
-                "source": "https://www.trustpilot.com/review/repocket.com",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "Repocket's payment policy lets it reverse, cancel or permanently forfeit earnings whenever it suspects they are invalid, and forfeit the unpaid earnings of a dormant account.",
-                "criterion": "payout_terms",
-                "kind": "terms",
-                "source": "https://repocket.com/payment-and-rewards-policy",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "The same policy lets Repocket add, remove or replace payout methods at any time without notice; PayPal was removed.",
-                "criterion": "payout_terms",
-                "kind": "terms",
-                "source": "https://repocket.com/payment-and-rewards-policy",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "The terms say Repocket may require identity or account verification at any time, and payout eligibility depends on it.",
-                "criterion": "identity_checks",
-                "kind": "terms",
-                "source": "https://repocket.com/terms-and-conditions",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "The terms say Repocket and its partners use the network capacity, but do not say who the partners are or how they are vetted.",
-                "criterion": "traffic_transparency",
-                "kind": "terms",
-                "source": "https://repocket.com/terms-and-conditions",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "The current terms name Repocket Pte. Ltd. in Singapore; older terms named no company.",
-                "criterion": "longevity",
-                "kind": "terms",
-                "source": "https://repocket.com/terms-and-conditions",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "The privacy policy lists device details, routing data and app usage, including a hashed hardware identifier on supported devices.",
-                "criterion": "privacy",
-                "kind": "terms",
-                "source": "https://repocket.com/privacy-policy",
-                "checked_on": "2026-12-03"
-              },
-              {
-                "text": "Users report waiting weeks for a reply about a withdrawal or getting no reply to their messages.",
-                "criterion": "support",
-                "kind": "user_reports",
-                "source": "https://www.trustpilot.com/review/repocket.com",
-                "checked_on": "2026-12-03"
-              }
-            ],
-            "pros": [
-              {
-                "text": "Repocket publishes its own Docker image, repocket/repocket, and its terms allow containers you own.",
-                "criterion": "terms_fit",
-                "kind": "terms",
-                "source": "https://repocket.com/terms-and-conditions",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "The minimum is low: $4 before the first payout and $2 after it.",
-                "criterion": "payout_terms",
-                "kind": "our_experience",
-                "source": "https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/repocket.yml",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "Our USDT payout arrived on Polygon about 12 days after we requested it.",
-                "criterion": "payout_record",
-                "kind": "our_experience",
-                "source": "https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md",
-                "checked_on": "2026-12-03"
-              }
-            ]
-          },
-          "daily_reward": {
-            "exists": false,
-            "checked": "2026-12-09"
-          },
-          "deployed": false,
-          "in_use": null,
-          "manual_only": false,
-          "third_party_image": false,
-          "requires_third_party_secret_ack": false,
-          "node_count": 0,
-          "has_collector": true,
-          "rating_result": {
-            "rated": true,
-            "grade": "D",
-            "band_grade": "D",
-            "score": 7,
-            "max": 20,
-            "percent": 35.0,
-            "caps": [],
-            "unknown_count": 1,
-            "thin_evidence": false,
-            "reviewed_on": "2026-12-03",
-            "verdicts": [
-              {
-                "key": "payout_record",
-                "title": "Payout record",
-                "verdict": "poor"
-              },
-              {
-                "key": "payout_terms",
-                "title": "Payout terms",
-                "verdict": "poor"
-              },
-              {
-                "key": "account_safety",
-                "title": "Account safety",
-                "verdict": "poor"
-              },
-              {
-                "key": "terms_fit",
-                "title": "Fit with how CashPilotClub runs it",
-                "verdict": "good"
-              },
-              {
-                "key": "traffic_transparency",
-                "title": "Traffic transparency",
-                "verdict": "fair"
-              },
-              {
-                "key": "privacy",
-                "title": "Privacy",
-                "verdict": "fair"
-              },
-              {
-                "key": "identity_checks",
-                "title": "Identity checks",
-                "verdict": "fair"
-              },
-              {
-                "key": "support",
-                "title": "Support",
-                "verdict": "fair"
-              },
-              {
-                "key": "earnings_realism",
-                "title": "Earnings realism",
-                "verdict": "unknown"
-              },
-              {
-                "key": "longevity",
-                "title": "Longevity",
-                "verdict": "fair"
-              }
-            ],
-            "notes": {
-              "payout_record": "Our Polygon payout arrived in about 12 days. Other users report withdrawals rejected without repayment.",
-              "payout_terms": "Earnings can be forfeited on suspicion, PayPal removed",
-              "account_safety": "Reviewers report cancelled payouts and balances reset to zero",
-              "terms_fit": "Own Docker image, terms allow containers you own",
-              "traffic_transparency": "Partners use your capacity, who they are is not said",
-              "privacy": "The privacy policy lists device, session, routing and diagnostic data.",
-              "identity_checks": "Verification can be required at any time, payouts depend on it",
-              "support": "Some users report long waits or no answer. Repocket has replied publicly to at least one payout complaint.",
-              "earnings_realism": "We checked the terms and user reports. Demand varies by location, and we could not verify typical earnings on a home connection.",
-              "longevity": "Current terms name Repocket Pte. Ltd., older ones no company"
-            },
-            "cons": [
-              {
-                "text": "Several Trustpilot reviewers report cancelled payouts and balances reset to zero; one says support cited irregular bandwidth earnings. The page rates Repocket 2.7 and notes it has not replied to negative reviews.",
-                "criterion": "account_safety",
-                "kind": "user_reports",
-                "source": "https://www.trustpilot.com/review/repocket.com",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "Reviewers report rejected withdrawals and having to chase payment.",
-                "criterion": "payout_record",
-                "kind": "user_reports",
-                "source": "https://www.trustpilot.com/review/repocket.com",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "Repocket's payment policy lets it reverse, cancel or permanently forfeit earnings whenever it suspects they are invalid, and forfeit the unpaid earnings of a dormant account.",
-                "criterion": "payout_terms",
-                "kind": "terms",
-                "source": "https://repocket.com/payment-and-rewards-policy",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "The same policy lets Repocket add, remove or replace payout methods at any time without notice; PayPal was removed.",
-                "criterion": "payout_terms",
-                "kind": "terms",
-                "source": "https://repocket.com/payment-and-rewards-policy",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "The terms say Repocket may require identity or account verification at any time, and payout eligibility depends on it.",
-                "criterion": "identity_checks",
-                "kind": "terms",
-                "source": "https://repocket.com/terms-and-conditions",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "The terms say Repocket and its partners use the network capacity, but do not say who the partners are or how they are vetted.",
-                "criterion": "traffic_transparency",
-                "kind": "terms",
-                "source": "https://repocket.com/terms-and-conditions",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "The current terms name Repocket Pte. Ltd. in Singapore; older terms named no company.",
-                "criterion": "longevity",
-                "kind": "terms",
-                "source": "https://repocket.com/terms-and-conditions",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "The privacy policy lists device details, routing data and app usage, including a hashed hardware identifier on supported devices.",
-                "criterion": "privacy",
-                "kind": "terms",
-                "source": "https://repocket.com/privacy-policy",
-                "checked_on": "2026-12-03"
-              },
-              {
-                "text": "Users report waiting weeks for a reply about a withdrawal or getting no reply to their messages.",
-                "criterion": "support",
-                "kind": "user_reports",
-                "source": "https://www.trustpilot.com/review/repocket.com",
-                "checked_on": "2026-12-03"
-              }
-            ],
-            "pros": [
-              {
-                "text": "Repocket publishes its own Docker image, repocket/repocket, and its terms allow containers you own.",
-                "criterion": "terms_fit",
-                "kind": "terms",
-                "source": "https://repocket.com/terms-and-conditions",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "The minimum is low: $4 before the first payout and $2 after it.",
-                "criterion": "payout_terms",
-                "kind": "our_experience",
-                "source": "https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/repocket.yml",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "Our USDT payout arrived on Polygon about 12 days after we requested it.",
-                "criterion": "payout_record",
-                "kind": "our_experience",
-                "source": "https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md",
-                "checked_on": "2026-12-03"
-              }
-            ],
-            "top_cons": [
-              {
-                "text": "Several Trustpilot reviewers report cancelled payouts and balances reset to zero; one says support cited irregular bandwidth earnings. The page rates Repocket 2.7 and notes it has not replied to negative reviews.",
-                "criterion": "account_safety",
-                "kind": "user_reports",
-                "source": "https://www.trustpilot.com/review/repocket.com",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "Reviewers report rejected withdrawals and having to chase payment.",
-                "criterion": "payout_record",
-                "kind": "user_reports",
-                "source": "https://www.trustpilot.com/review/repocket.com",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "Repocket's payment policy lets it reverse, cancel or permanently forfeit earnings whenever it suspects they are invalid, and forfeit the unpaid earnings of a dormant account.",
-                "criterion": "payout_terms",
-                "kind": "terms",
-                "source": "https://repocket.com/payment-and-rewards-policy",
-                "checked_on": "2026-11-04"
-              }
-            ],
-            "summary": "D, 7 of 20"
-          },
-          "route_refusal": null,
           "route_needs": [],
           "route_udp": false,
           "routes": {},

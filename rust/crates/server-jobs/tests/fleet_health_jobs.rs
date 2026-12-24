@@ -467,12 +467,12 @@ async fn health_check_events_container_down_account_disabled_missing_proxied_sta
     // Online Docker worker reporting:
     // - earnapp: running (check_ok)
     // - honeygain: exited 35 min ago (> 30 min grace) with exit_code 1 (container alert!)
-    // - repocket: exited 35 min ago but stopped by CashPilotClub (NO container alert!)
+    // - traffmonetizer: exited 35 min ago but stopped by CashPilotClub (NO container alert!)
     // - pawns: fatal=account_disabled (account_disabled alert, suppresses container alert!)
     let containers = json!([
         {"slug": "earnapp", "name": "cashpilot-earnapp", "status": "running", "deployed_by": "worker", "instance": 1},
         {"slug": "honeygain", "name": "cashpilot-honeygain", "status": "exited", "deployed_by": "worker", "instance": 1, "finished_at": down_since, "exit_code": 1, "restart_policy": "no"},
-        {"slug": "repocket", "name": "cashpilot-repocket", "status": "exited", "deployed_by": "worker", "instance": 1, "finished_at": down_since},
+        {"slug": "traffmonetizer", "name": "cashpilot-traffmonetizer", "status": "exited", "deployed_by": "worker", "instance": 1, "finished_at": down_since},
         {"slug": "pawns", "name": "cashpilot-pawns", "status": "exited", "deployed_by": "worker", "instance": 1, "finished_at": down_since, "fatal": "account_disabled", "fatal_at": down_since}
     ])
     .to_string();
@@ -496,9 +496,9 @@ async fn health_check_events_container_down_account_disabled_missing_proxied_sta
         Some("enc:k"),
     );
 
-    // Record owner Stop for repocket on wid copy 1.
+    // Record owner Stop for traffmonetizer on wid copy 1.
     store
-        .record_health_event("repocket", "stop", "", Some(wid), Some(1))
+        .record_health_event("traffmonetizer", "stop", "", Some(wid), Some(1))
         .unwrap();
 
     // Missing deployment: packetstream deployed 2 hours ago, absent from heartbeat!

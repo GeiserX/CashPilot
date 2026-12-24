@@ -3775,7 +3775,7 @@
       "body": {
         "files": [
           {
-            "content": "HONEYGAIN_EMAIL=example@example.invalid\nHONEYGAIN_PASSWD=sample-value\nREPOCKET_APIKEY=sample-other",
+            "content": "HONEYGAIN_EMAIL=example@example.invalid\nHONEYGAIN_PASSWD=sample-value\nREPOCKET_APIKEY=sample-other\nEARNAPP_DEVICE_UUID=invalid",
             "name": ".env"
           }
         ],
@@ -3796,6 +3796,31 @@
           "Stop money4band first: choose 'Stop apps stack' in its menu, or run `docker compose down` in its folder."
         ],
         "rows": [
+          {
+            "app": "earnapp",
+            "collector": "none",
+            "existing": {
+              "deployed": false,
+              "draft": true
+            },
+            "fields": [
+              {
+                "key": "EARNAPP_UUID",
+                "label": "Node UUID",
+                "pattern": "sdk-node-[0-9a-f]{32}",
+                "required": true,
+                "secret": false,
+                "state": "invalid",
+                "value": "invalid"
+              }
+            ],
+            "name": "EarnApp",
+            "off_in_source": false,
+            "reason": "A value does not have the format this service needs.",
+            "selected": false,
+            "slug": "earnapp",
+            "state": "invalid"
+          },
           {
             "app": "honeygain",
             "collector": "will_set",
@@ -3836,22 +3861,13 @@
               "deployed": false,
               "draft": true
             },
-            "fields": [
-              {
-                "key": "RP_API_KEY",
-                "label": "API Key (UUIDv4, not your password)",
-                "pattern": "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}",
-                "required": true,
-                "secret": true,
-                "state": "invalid"
-              }
-            ],
+            "fields": [],
             "name": "Repocket",
             "off_in_source": false,
-            "reason": "A value does not have the format this service needs.",
+            "reason": "This service is no longer available.",
             "selected": false,
             "slug": "repocket",
-            "state": "invalid"
+            "state": "not_deployable"
           }
         ],
         "source": "money4band",
@@ -3876,7 +3892,7 @@
       "body": {
         "files": [
           {
-            "content": "HONEYGAIN_EMAIL=example@example.invalid\nHONEYGAIN_PASSWD=sample-value\nREPOCKET_APIKEY=sample-other",
+            "content": "HONEYGAIN_EMAIL=example@example.invalid\nHONEYGAIN_PASSWD=sample-value\nREPOCKET_APIKEY=sample-other\nEARNAPP_DEVICE_UUID=invalid",
             "name": ".env"
           }
         ],
@@ -3892,7 +3908,7 @@
       "method": "POST",
       "path": "/api/import/apply",
       "response": {
-        "detail": "Repocket cannot be imported yet: A value does not have the format this service needs."
+        "detail": "Repocket cannot be imported yet: This service is no longer available."
       },
       "role": "owner",
       "status": 400
@@ -3901,7 +3917,7 @@
       "body": {
         "files": [
           {
-            "content": "HONEYGAIN_EMAIL=example@example.invalid\nHONEYGAIN_PASSWD=sample-value\nREPOCKET_APIKEY=sample-other",
+            "content": "HONEYGAIN_EMAIL=example@example.invalid\nHONEYGAIN_PASSWD=sample-value\nREPOCKET_APIKEY=sample-other\nEARNAPP_DEVICE_UUID=invalid",
             "name": ".env"
           }
         ],
@@ -3917,6 +3933,31 @@
           "Stop money4band first: choose 'Stop apps stack' in its menu, or run `docker compose down` in its folder."
         ],
         "rows": [
+          {
+            "app": "earnapp",
+            "collector": "none",
+            "existing": {
+              "deployed": false,
+              "draft": true
+            },
+            "fields": [
+              {
+                "key": "EARNAPP_UUID",
+                "label": "Node UUID",
+                "pattern": "sdk-node-[0-9a-f]{32}",
+                "required": true,
+                "secret": false,
+                "state": "invalid",
+                "value": "invalid"
+              }
+            ],
+            "name": "EarnApp",
+            "off_in_source": false,
+            "reason": "A value does not have the format this service needs.",
+            "selected": false,
+            "slug": "earnapp",
+            "state": "invalid"
+          },
           {
             "app": "honeygain",
             "collector": "will_set",
@@ -3957,22 +3998,13 @@
               "deployed": false,
               "draft": true
             },
-            "fields": [
-              {
-                "key": "RP_API_KEY",
-                "label": "API Key (UUIDv4, not your password)",
-                "pattern": "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}",
-                "required": true,
-                "secret": true,
-                "state": "invalid"
-              }
-            ],
+            "fields": [],
             "name": "Repocket",
             "off_in_source": false,
-            "reason": "A value does not have the format this service needs.",
+            "reason": "This service is no longer available.",
             "selected": false,
             "slug": "repocket",
-            "state": "invalid"
+            "state": "not_deployable"
           }
         ],
         "source": "money4band",
@@ -3985,7 +4017,7 @@
       "body": {
         "files": [
           {
-            "content": "HONEYGAIN_EMAIL=example@example.invalid\nHONEYGAIN_PASSWD=sample-value\nREPOCKET_APIKEY=sample-other",
+            "content": "HONEYGAIN_EMAIL=example@example.invalid\nHONEYGAIN_PASSWD=sample-value\nREPOCKET_APIKEY=sample-other\nEARNAPP_DEVICE_UUID=invalid",
             "name": ".env"
           }
         ],
@@ -4065,7 +4097,7 @@
       "body": {
         "files": [
           {
-            "content": "HONEYGAIN_EMAIL=example@example.invalid\nHONEYGAIN_PASSWD=sample-value\nREPOCKET_APIKEY=sample-other",
+            "content": "HONEYGAIN_EMAIL=example@example.invalid\nHONEYGAIN_PASSWD=sample-value\nREPOCKET_APIKEY=sample-other\nEARNAPP_DEVICE_UUID=invalid",
             "name": ".env"
           }
         ],
@@ -4081,6 +4113,31 @@
           "Stop money4band first: choose 'Stop apps stack' in its menu, or run `docker compose down` in its folder."
         ],
         "rows": [
+          {
+            "app": "earnapp",
+            "collector": "none",
+            "existing": {
+              "deployed": false,
+              "draft": true
+            },
+            "fields": [
+              {
+                "key": "EARNAPP_UUID",
+                "label": "Node UUID",
+                "pattern": "sdk-node-[0-9a-f]{32}",
+                "required": true,
+                "secret": false,
+                "state": "invalid",
+                "value": "invalid"
+              }
+            ],
+            "name": "EarnApp",
+            "off_in_source": false,
+            "reason": "A value does not have the format this service needs.",
+            "selected": false,
+            "slug": "earnapp",
+            "state": "invalid"
+          },
           {
             "app": "honeygain",
             "collector": "already_set",
@@ -4121,22 +4178,13 @@
               "deployed": false,
               "draft": true
             },
-            "fields": [
-              {
-                "key": "RP_API_KEY",
-                "label": "API Key (UUIDv4, not your password)",
-                "pattern": "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}",
-                "required": true,
-                "secret": true,
-                "state": "invalid"
-              }
-            ],
+            "fields": [],
             "name": "Repocket",
             "off_in_source": false,
-            "reason": "A value does not have the format this service needs.",
+            "reason": "This service is no longer available.",
             "selected": false,
             "slug": "repocket",
-            "state": "invalid"
+            "state": "not_deployable"
           }
         ],
         "source": "money4band",

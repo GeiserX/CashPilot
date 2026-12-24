@@ -854,7 +854,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn bound_worker_serve_announces_shutdown_when_shutdown_signal_fires() {
+    async fn bound_worker_serve_marks_shutdown_before_it_returns() {
         use axum::{Json, Router, routing::get};
         use serde_json::json;
 
@@ -906,7 +906,7 @@ mod tests {
         assert!(res.is_ok(), "BoundWorker::serve returned error: {res:?}");
         assert!(
             state.is_shutting_down(),
-            "BoundWorker::serve must call state.request_shutdown() when its shutdown signal fires"
+            "BoundWorker::serve must mark the shutdown before it returns"
         );
     }
 }

@@ -62,6 +62,12 @@ fn balance_read_at(jobs: &ServerJobs, slug: &str) -> Option<DateTime<Utc>> {
 /// Port of `app/main.py:_restore_account_disabled`.
 fn restore_account_disabled(jobs: &ServerJobs, alert: &HistoryRow) -> bool {
     let slug = &alert.subject;
+    if jobs.catalog.is_discontinued(slug) {
+        if let Ok(mut g) = jobs.fleet.inner.lock() {
+            g.account_disabled_clear_failed.insert(slug.clone());
+        }
+        return false;
+    }
     let category = alert.category.as_deref();
     let evidence = alert
         .account_evidence
@@ -343,7 +349,13 @@ fn run_step_sync(jobs: &ServerJobs, step: Step) -> Result<(), Failed> {
             let slugs: Vec<&str> = configured
                 .iter()
                 .map(String::as_str)
-                .filter(|slug| !waiting.contains(*slug) && jobs.catalog.get(slug).is_some())
+                .filter(|slug| {
+                    !waiting.contains(*slug)
+                        && jobs
+                            .catalog
+                            .get(slug)
+                            .is_some_and(|svc| !svc.is_discontinued())
+                })
                 .collect();
             jobs.store
                 .sync_discovered_deployments(&slugs)

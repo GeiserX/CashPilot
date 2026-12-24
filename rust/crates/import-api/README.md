@@ -5,7 +5,9 @@ creates a disposable store. Router clones share writes. Inject trusted
 `Extension(Caller { uid, role })` and optional `Extension(Fixture(json))`
 per request. Missing callers get 401. Reader and fleet get 403. Only the
 owner may write or use import routes. Viewer and writer can list masked
-custom services. The pure `custom::Definition`, `custom::Services` and
+custom services. `src/catalog.json` stays at the pinned 3.x catalog that the
+replay is compared with, so a service that ended later is still active there.
+The shipped server does not read it. The pure `custom::Definition`, `custom::Services` and
 `imports::Drafts` APIs also work without HTTP.
 
 | Route | Behavior |

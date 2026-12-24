@@ -1672,8 +1672,8 @@ mod archive_timeout_tests {
                 b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n",
             );
             let _ = sock.flush();
-            // Sleep well past the client's 25 ms per-request timeout before sending the frame.
-            std::thread::sleep(Duration::from_millis(200));
+            // Far longer than the 25 ms request timeout, so a slow test client cannot hide one.
+            std::thread::sleep(Duration::from_secs(1));
             let line = b"{\"status\":\"Pull complete\"}\n";
             let chunk = format!("{:x}\r\n", line.len());
             let _ = sock.write_all(chunk.as_bytes());

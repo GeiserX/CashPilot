@@ -99,7 +99,15 @@ fn missing(deployment: &Value, fixture: &Value) -> bool {
     })
 }
 
-fn row_metadata(slug: &str, svc: &Value, fixture: &Value, external: bool, disabled: bool) -> Value {
+fn row_metadata(
+    slug: &str,
+    catalog: &Catalog,
+    svc: &Value,
+    fixture: &Value,
+    external: bool,
+    disabled: bool,
+) -> Value {
+    let is_dead = catalog.is_discontinued(slug);
     let earnings = list(&fixture["earnings"])
         .iter()
         .rfind(|r| r["platform"] == slug);
@@ -126,8 +134,11 @@ fn row_metadata(slug: &str, svc: &Value, fixture: &Value, external: bool, disabl
         "currency":earnings.and_then(|e| e["currency"].as_str()).unwrap_or("USD"),
         "health_score":health["score"], "uptime_pct":health["uptime_pct"],
         "restarts_7d":health["restarts"].as_u64().unwrap_or(0), "crashes_7d":crashes, "unstable":crashes >= 3,
-        "collector_disconnected":alert && !disabled, "collector_needs_setup":!alert && collectors::needs_setup(slug, fixture),
-        "account_disabled":disabled, "collector_notice":notice
+        "discontinued":is_dead,
+        "collector_disconnected":!is_dead && alert && !disabled,
+        "collector_needs_setup":!is_dead && !alert && collectors::needs_setup(slug, catalog, fixture),
+        "account_disabled":!is_dead && disabled,
+        "collector_notice":if is_dead { "" } else { notice }
     });
     if svc.is_object() {
         if present(&svc["cashout"]) {
@@ -182,8 +193,9 @@ fn aggregate(
     row["stats_unknown"] = (copies.len() - measured).into();
     row["instances"] = copies.len().into();
     row["instance_details"] = Value::Array(details);
+    let is_dead = row["discontinued"] == true;
     row["image"] = string(&copies[0]["image"]).into();
-    row["image_outdated"] = outdated.into();
+    row["image_outdated"] = (!is_dead && outdated).into();
     let category = string(&copies[0]["category"]);
     row["category"] = if category.is_empty() {
         fallback_category
@@ -223,7 +235,14 @@ pub fn rows(catalog: &Catalog, fixture: &Value, show_route: bool) -> Vec<Value> 
                 && c["_is_android"] != true
                 && status(c) != "unknown"
         });
-        let mut row = row_metadata(slug, svc, fixture, false, disabled(slug) || refused);
+        let mut row = row_metadata(
+            slug,
+            catalog,
+            svc,
+            fixture,
+            false,
+            disabled(slug) || refused,
+        );
         aggregate(
             &mut row,
             copies,
@@ -253,7 +272,7 @@ pub fn rows(catalog: &Catalog, fixture: &Value, show_route: bool) -> Vec<Value> 
             continue;
         }
         let svc = catalog.get(slug).map(|s| s.data()).unwrap_or(&Value::Null);
-        let mut row = row_metadata(slug, svc, fixture, external, disabled(slug));
+        let mut row = row_metadata(slug, catalog, svc, fixture, external, disabled(slug));
         row["container_status"] = if external { "external" } else { "missing" }.into();
         row["cpu"] = if external { "".into() } else { Value::Null };
         row["memory"] = row["cpu"].clone();

@@ -260,8 +260,11 @@ async fn recorded_routes_and_distinct_hosts_agree_on_detail_and_wizard() {
 async fn collector_registry_is_sorted_and_includes_optional_fields_and_original_hints() {
     let meta = get(META, "owner", json!({"locale":"es"})).await;
     let rows = meta.as_array().unwrap();
-    assert_eq!(rows.len(), 20);
-    assert!(rows.iter().all(|row| row["slug"] != "iproyal"));
+    assert_eq!(rows.len(), 19);
+    assert!(
+        rows.iter()
+            .all(|row| row["slug"] != "iproyal" && row["slug"] != "repocket")
+    );
     assert!(
         rows.windows(2)
             .all(|w| w[0]["slug"].as_str() < w[1]["slug"].as_str())
@@ -410,17 +413,70 @@ async fn missing_requires_fresh_complete_inventory_after_grace() {
 #[tokio::test]
 async fn disabled_accounts_suppress_disconnect_and_missing_image_is_unknown() {
     let f = json!({
-        "containers":[{"slug":"repocket","status":"exited","image":"retired.test/app:1","fatal":"account_disabled"},
+        "containers":[{"slug":"honeygain","status":"exited","image":"retired.test/app:1","fatal":"account_disabled"},
                       {"slug":"earnapp","status":"running","image":"sha256:abc"}],
-        "alerts":[{"platform":"repocket"},{"platform":"earnapp","kind":"collector"}]
+        "alerts":[{"platform":"honeygain"},{"platform":"earnapp","kind":"collector"}]
     });
     let rows = get(DEPLOYED, "owner", f).await;
+    assert_eq!(rows[0]["discontinued"], false);
     assert_eq!(rows[0]["account_disabled"], true);
     assert_eq!(rows[0]["collector_disconnected"], false);
     assert_eq!(rows[0]["image_outdated"], true);
+    assert_eq!(rows[1]["discontinued"], false);
     assert_eq!(rows[1]["image_outdated"], false);
     assert_eq!(rows[1]["collector_disconnected"], true);
     assert_eq!(rows[1]["collector_needs_setup"], false);
+}
+
+#[tokio::test]
+async fn discontinued_services_force_flags_and_keep_balance_across_all_row_kinds() {
+    let f = json!({
+        "now": 7200,
+        "containers":[
+            {"slug":"repocket","status":"running","image":"retired.test/app:1","fatal":"account_disabled"}
+        ],
+        "deployments":[
+            {"slug":"iproyal","status":"external"},
+            {"slug":"peer2profit","status":"running","deployed_at":1000}
+        ],
+        "inventories":[{"worker_id":1,"online":true,"complete":true,"seen_at":7150}],
+        "earnings":[
+            {"platform":"repocket","balance":1.25,"currency":"USD"},
+            {"platform":"iproyal","balance":2.5,"currency":"USD"},
+            {"platform":"peer2profit","balance":3.75,"currency":"USD"}
+        ],
+        "alerts":[
+            {"platform":"repocket","kind":"collector","error":"403"},
+            {"platform":"repocket","kind":"notice","error":"stale notice"},
+            {"platform":"iproyal","kind":"collector","error":"403"},
+            {"platform":"iproyal","kind":"notice","error":"stale notice"},
+            {"platform":"peer2profit","kind":"collector","error":"403"}
+        ],
+        "account_disabled":["repocket","iproyal","peer2profit"]
+    });
+    let rows = get(DEPLOYED, "owner", f).await;
+    assert_eq!(rows.as_array().unwrap().len(), 3);
+    for (idx, (slug, status, bal)) in [
+        ("repocket", "running", 1.25),
+        ("iproyal", "external", 2.5),
+        ("peer2profit", "missing", 3.75),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(rows[idx]["slug"], slug);
+        assert_eq!(rows[idx]["container_status"], status);
+        assert_eq!(rows[idx]["discontinued"], true);
+        assert_eq!(rows[idx]["balance"], bal);
+        assert_eq!(rows[idx]["balance_known"], true);
+        assert_eq!(rows[idx]["collector_disconnected"], false);
+        assert_eq!(rows[idx]["collector_needs_setup"], false);
+        assert_eq!(rows[idx]["account_disabled"], false);
+        assert_eq!(rows[idx]["collector_notice"], "");
+        if status == "running" {
+            assert_eq!(rows[idx]["image_outdated"], false);
+        }
+    }
 }
 
 #[tokio::test]

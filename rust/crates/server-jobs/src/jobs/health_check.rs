@@ -544,8 +544,10 @@ pub(crate) fn account_disabled_check(
         }
     }
 
+    from_logs.retain(|slug, _| !jobs.catalog.is_discontinued(slug));
     let mut disabled: BTreeSet<String> = from_logs.keys().cloned().collect();
     disabled.extend(from_other_sources);
+    disabled.retain(|slug| !jobs.catalog.is_discontinued(slug));
 
     let masks = device_masks(&jobs.catalog, None);
     let to_clear: BTreeSet<String> = prev_disabled
@@ -788,7 +790,7 @@ fn container_down_check(
     let mut stopped_here: BTreeSet<String> = BTreeSet::new();
 
     for (slug, copies) in &down {
-        if account_disabled.contains(slug) {
+        if account_disabled.contains(slug) || jobs.catalog.is_discontinued(slug) {
             continue;
         }
         let mut stopped_on: BTreeSet<(i64, i64)> = BTreeSet::new();
@@ -852,7 +854,8 @@ fn container_down_check(
     };
 
     for slug in existing {
-        if account_disabled.contains(&slug)
+        if jobs.catalog.is_discontinued(&slug)
+            || account_disabled.contains(&slug)
             || stopped_here.contains(&slug)
             || !down.contains_key(&slug)
         {

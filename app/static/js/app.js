@@ -2965,7 +2965,7 @@ const CP = (() => {
         // The provider can still be disabled when its box is offline. The alert
         // carries the catalog's name and Contact link for a missing deployment.
         const svc = services.find(s => s.slug === a.platform);
-        if (!svc?.account_disabled) items.push(accountDisabledItem(svc || { slug: a.platform, name: a.name || a.platform, support_url: a.support_url }));
+        if (!svc?.account_disabled && !svc?.discontinued) items.push(accountDisabledItem(svc || { slug: a.platform, name: a.name || a.platform, support_url: a.support_url }));
         continue;
       }
       if (a.kind !== 'missing') continue;
@@ -3011,6 +3011,12 @@ const CP = (() => {
       }
     }
     for (const svc of services) {
+      if (svc.discontinued) {
+        // The provider ended this service: show one prominent red notice with
+        // an explicit Remove button, never deleting containers unasked.
+        items.push(discontinuedItem(svc));
+        continue;
+      }
       if (svc.account_disabled) {
         // One cause for every box and for the missing balance: the provider
         // turned the account off. A card per crash-looping box with a Start
@@ -3177,9 +3183,10 @@ const CP = (() => {
     _attentionAlertMarkup.set(list, alertItems?.map(attentionItemHtml).join('') ?? null);
     _attentionDrawnRead = Math.max(_attentionDrawnRead, alertsRead || 0);
     // A disabled account can come from either the service rows or the latest alerts.
-    // The service rows skip every other row of a disabled account; a newer alert
-    // hides the same ones here, so no Start, Redeploy or Fix credentials stays.
-    const disabled = new Set(items.filter(i => i.key?.[0] === 'disabled').map(i => i.key[1]));
+    // The service rows skip every other row of a disabled account or discontinued
+    // service; a newer alert hides the same ones here, so no Start, Redeploy or
+    // Fix credentials stays.
+    const disabled = new Set(items.filter(i => i.key?.[0] === 'disabled' || i.key?.[0] === 'discontinued').map(i => i.key[1]));
     const perAccount = ['forecast', 'instance', 'held', 'collector', 'drift', 'outdated'];
     const visible = items.filter(i => !perAccount.includes(i.key?.[0]) || !disabled.has(i.key[1]));
     const order = { fail: 0, warn: 1, unknown: 2 };
@@ -3201,6 +3208,44 @@ const CP = (() => {
   function stoppableCopies(svc) {
     return (svc.instance_details || []).filter(inst => inst.can_command && !inst.unmanaged && !inst.is_android
       && inst.worker_id != null && !['exited', 'stopped', 'dead'].includes(String(inst.status || '').toLowerCase()));
+  }
+
+  // The boxes "Remove everywhere" would act on: unique managed Docker boxes
+  // running or holding CashPilot's own containers for this service.
+  function removableBoxes(svc) {
+    const seen = new Set();
+    const out = [];
+    for (const inst of (svc.instance_details || [])) {
+      if (!inst.can_command || inst.unmanaged || inst.is_android || inst.worker_id == null) continue;
+      const key = String(inst.worker_id);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ worker_id: inst.worker_id, node: inst.node });
+    }
+    return out;
+  }
+
+  function discontinuedItem(svc) {
+    const name = escapeHtml(svc.name);
+    const boxes = removableBoxes(svc);
+    let actions = '';
+    if (_canWrite && boxes.length) {
+      const label = boxes.length > 1 ? t('app.attn.remove_everywhere') : t('app.attn.remove');
+      actions += `<button class="btn btn-danger btn-sm" data-action="removeEverywhere" data-a1="${escapeHtml(svc.slug)}">${label}</button>`;
+    } else if (_canWrite && (svc.container_status === 'external' || svc.container_status === 'missing')) {
+      actions += `<button class="btn btn-danger btn-sm" data-action="forgetDeployment" data-a1="${escapeHtml(svc.slug)}">${t('app.attn.forget')}</button>`;
+    }
+    const known = svc.balance_known !== false && svc.balance != null;
+    return {
+      key: ['discontinued', svc.slug],
+      level: 'fail',
+      tag: t('app.attn.tag.discontinued'),
+      what: svc.name,
+      why: known
+        ? t('app.attn.discontinued_why_balance', { name, amount: escapeHtml(formatCurrency(svc.balance, svc.currency || 'USD')) })
+        : t('app.attn.discontinued_why', { name }),
+      actions,
+    };
   }
 
   function accountDisabledItem(svc) {
@@ -3681,6 +3726,9 @@ const CP = (() => {
         ? ` <span class="badge badge-stopped" title="${t('app.row.outdated_custom_title')}">${t('app.row.update_available')}</span>`
         : ` <span class="badge badge-stopped" title="${t('app.row.outdated_title')}">${t('app.row.update_available')}</span>`)
       : '';
+    const discontinuedBadge = svc.discontinued === true
+      ? ` <span class="badge badge-error" title="${t('app.row.discontinued_title')}">${t('app.row.discontinued')}</span>`
+      : '';
     // A service the user added from an image reference: not reviewed, no collector.
     const customLabel = svc.custom
       ? ` <span class="badge badge-category" title="${CUSTOM_SERVICE_TITLE}">${t('app.row.custom')}</span>`
@@ -3690,7 +3738,9 @@ const CP = (() => {
     // (e.g. wrong credentials). "needs setup" = the service is deployed and
     // earning, but its (separate) earnings-tracking credentials aren't set yet.
     let disconnectedLabel = '';
-    if (svc.account_disabled) {
+    if (svc.discontinued) {
+      disconnectedLabel = `<div title="${t('app.row.discontinued_title')}" class="cell-sub cell-sub-fail">${t('app.row.discontinued')}</div>`;
+    } else if (svc.account_disabled) {
       disconnectedLabel = `<div title="${t('app.row.disabled_title', { name: escapeHtml(svc.name) })}" class="cell-sub cell-sub-warn">${t('app.row.account_disabled')}</div>`;
     } else if (svc.collector_disconnected) {
       disconnectedLabel = `<div title="${t('app.row.no_reading_title')}" class="cell-sub cell-sub-warn">${t('app.row.no_reading')}${_isOwner ? ` <button class="btn btn-link" data-action="openCredentialModal" data-stop="1" data-a1="${escapeHtml(svc.slug)}">${t('app.row.fix')}</button>` : ''}</div>`;
@@ -3865,7 +3915,7 @@ const CP = (() => {
       <td class="c-name">${nameHtml}<div class="cell-sub cell-mono c-name-image">${subtitle}</div></td>
       <td class="c-status">${partialDown
         ? `<span class="badge badge-stopped" title="${t('app.row.down_title', { down: downCount, total: details.length })}"><span class="status-dot stopped"></span> ${t('app.row.n_up', { up: details.length - downCount, total: details.length })}</span>`
-        : `<span class="badge badge-${statusClass}"><span class="status-dot ${statusClass}"></span> ${statusLabel}</span>${instanceLabel}`}${unmanagedLabel}${customLabel}${outdatedBadge}${!isMulti && details[0] ? ` ${routeBadge(details[0])} ${layersBadge(details[0])}` : ''}</td>
+        : `<span class="badge badge-${statusClass}"><span class="status-dot ${statusClass}"></span> ${statusLabel}</span>${instanceLabel}`}${discontinuedBadge}${unmanagedLabel}${customLabel}${outdatedBadge}${!isMulti && details[0] ? ` ${routeBadge(details[0])} ${layersBadge(details[0])}` : ''}</td>
       <td class="c-health c-num" data-label="${t('app.label.health')}">${healthBadge}</td>
       <td class="c-bal c-num">${balanceHtml}</td>
       <td class="c-chg c-num"><span class="delta">${deltaStr}</span></td>
@@ -4573,6 +4623,38 @@ const CP = (() => {
     else toast(t('app.svc.stopped_n', { slug, n: copies.length }), 'success');
     if (warnings.length) toast(warnings.join('; '), 'warning');
     loadServicesTable();
+  }
+
+  // Only ever on the user's click: CashPilot never removes a discontinued
+  // service's containers on its own. Removes containers on every managed box
+  // without deleting volumes and keeps past earnings history intact.
+  async function removeEverywhere(slug) {
+    let svc;
+    try {
+      svc = (await api('/api/services/deployed')).find(s => s.slug === slug);
+    } catch (err) {
+      toast(err.message, 'error');
+      return;
+    }
+    const boxes = svc ? removableBoxes(svc) : [];
+    if (!boxes.length) { toast(t('app.svc.not_deployed', { slug }), 'success'); return; }
+    if (!await askConfirm({ text: t('app.svc.remove_all_confirm', { name: svc.name, n: boxes.length }), ok: t('app.attn.remove'), danger: true })) return;
+    const failed = [];
+    const pending = [];
+    for (const box of boxes) {
+      try {
+        const res = await api(`/api/services/${encodeURIComponent(slug)}?worker_id=${encodeURIComponent(box.worker_id)}`, { method: 'DELETE' });
+        if (res && res.proxied_error) failed.push(`${box.node}: ${res.proxied_error}`);
+        else if (res && res.status === 'removing') pending.push(box.node);
+      } catch (err) {
+        failed.push(`${box.node}: ${err.message}`);
+      }
+    }
+    if (failed.length) toast(t('app.svc.remove_failed', { slug, where: failed.join('; ') }), 'error');
+    if (pending.length) toast(t('app.svc.remove_pending', { slug, where: pending.join(', ') }), 'warning');
+    if (!failed.length && !pending.length) toast(t('app.svc.removed_boxes', { name: svc.name, n: boxes.length }), 'success');
+    loadServicesTable();
+    loadCollectorAlerts();
   }
 
   async function startService(slug, workerId, instance) {
@@ -10206,6 +10288,7 @@ const CP = (() => {
     restartService,
     stopService,
     stopEverywhere,
+    removeEverywhere,
     startService,
     removeService,
     forgetDeployment,

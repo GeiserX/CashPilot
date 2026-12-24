@@ -188,10 +188,17 @@ fn custom_image_outdated(deployed: &str, wanted: &str) -> bool {
 
 /// Port of `app/main.py:4515-4531` (`_collector_needs_setup`).
 /// Only an empty or absent value is unset.
-fn collector_needs_setup(slug: &str, config: &BTreeMap<String, String>) -> bool {
+fn collector_needs_setup(
+    slug: &str,
+    config: &BTreeMap<String, String>,
+    cat: &cashpilot_catalog::Catalog,
+) -> bool {
     let Some((_, args)) = COLLECTOR_ARGS.iter().find(|(s, _)| *s == slug) else {
         return false;
     };
+    if cat.is_discontinued(slug) {
+        return false;
+    }
     for &arg in *args {
         if arg.starts_with('?') {
             continue;
@@ -977,6 +984,7 @@ pub(crate) async fn get_services_deployed(
             }
 
             if drift_on
+                && !cat.is_discontinued(slug)
                 && let Some(svc_data) = svc.map(Service::data)
                 && let Some(shape) = inst.shape.as_ref().filter(|v| v.is_object())
                 && is_cashpilot_deployed(Some(&inst.deployed_by))
@@ -1110,27 +1118,37 @@ pub(crate) async fn get_services_deployed(
             "instance_details".to_owned(),
             Value::Array(instance_details.into_iter().map(Value::Object).collect()),
         );
+        let is_dead = cat.is_discontinued(slug);
+        entry.insert("discontinued".to_owned(), json!(is_dead));
         entry.insert(
             "collector_disconnected".to_owned(),
-            json!(alert_slugs.contains(slug) && !account_disabled.contains(slug)),
+            json!(!is_dead && alert_slugs.contains(slug) && !account_disabled.contains(slug)),
         );
         entry.insert(
             "collector_needs_setup".to_owned(),
-            json!(!alert_slugs.contains(slug) && collector_needs_setup(slug, &config)),
+            json!(
+                !is_dead
+                    && !alert_slugs.contains(slug)
+                    && collector_needs_setup(slug, &config, cat)
+            ),
         );
         entry.insert(
             "account_disabled".to_owned(),
-            json!(account_disabled.contains(slug)),
+            json!(!is_dead && account_disabled.contains(slug)),
         );
         entry.insert(
             "collector_notice".to_owned(),
-            json!(notice_map.get(slug).map(String::as_str).unwrap_or("")),
+            json!(if is_dead {
+                ""
+            } else {
+                notice_map.get(slug).map(String::as_str).unwrap_or("")
+            }),
         );
         entry.insert("image_outdated".to_owned(), json!(false));
 
         apply_service_meta(&mut entry, svc, &in_use, cat);
 
-        if let Some(s) = svc {
+        if let Some(s) = svc.filter(|_| !is_dead) {
             let catalog_image = s
                 .data()
                 .get("docker")
@@ -1266,21 +1284,31 @@ pub(crate) async fn get_services_deployed(
         );
         entry.insert("instances".to_owned(), json!(0));
         entry.insert("instance_details".to_owned(), json!([]));
+        let is_dead = cat.is_discontinued(slug);
+        entry.insert("discontinued".to_owned(), json!(is_dead));
         entry.insert(
             "collector_disconnected".to_owned(),
-            json!(alert_slugs.contains(slug) && !account_disabled.contains(slug)),
+            json!(!is_dead && alert_slugs.contains(slug) && !account_disabled.contains(slug)),
         );
         entry.insert(
             "collector_needs_setup".to_owned(),
-            json!(!alert_slugs.contains(slug) && collector_needs_setup(slug, &config)),
+            json!(
+                !is_dead
+                    && !alert_slugs.contains(slug)
+                    && collector_needs_setup(slug, &config, cat)
+            ),
         );
         entry.insert(
             "account_disabled".to_owned(),
-            json!(account_disabled.contains(slug)),
+            json!(!is_dead && account_disabled.contains(slug)),
         );
         entry.insert(
             "collector_notice".to_owned(),
-            json!(notice_map.get(slug).map(String::as_str).unwrap_or("")),
+            json!(if is_dead {
+                ""
+            } else {
+                notice_map.get(slug).map(String::as_str).unwrap_or("")
+            }),
         );
 
         apply_service_meta(&mut entry, svc, &in_use, cat);
@@ -1489,10 +1517,14 @@ pub(crate) fn rejected_credentials(store: &ServerStore, now: DateTime<Utc>) -> B
             ns.bell(false, now, 0, 60)
         })
         .ok();
+    let cat = load_catalog();
     let mut rejected = BTreeSet::new();
     if let Some(b) = bell {
         for a in b.alerts {
-            if a.kind == "collector" && a.category.as_deref() == Some("auth") {
+            if a.kind == "collector"
+                && a.category.as_deref() == Some("auth")
+                && !cat.is_discontinued(&a.platform)
+            {
                 rejected.insert(a.platform);
             }
         }

@@ -184,9 +184,13 @@ async fn get_credentials_health(State(state): State<InsightsState>) -> Response 
         return crate::s6a_support::internal_error();
     };
     let rejected = crate::deployed::rejected_credentials(&state.store, now);
+    let cat = crate::live_routes::load_catalog();
 
     let mut rows = Vec::new();
     for &(slug, args) in COLLECTOR_ARGS {
+        if cat.is_discontinued(slug) {
+            continue;
+        }
         let durable = cashpilot_collectors_live::durable_alternative(slug);
         let missing_durable: Vec<&str> = durable
             .iter()

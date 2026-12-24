@@ -248,9 +248,9 @@ class TestAccess:
 class TestApply:
     def test_ready_rows_become_encrypted_drafts(self, owner, db, caplog):
         caplog.set_level(logging.DEBUG)
-        res = owner.post("/api/import/apply", json={"files": M4B, "slugs": ["honeygain", "repocket", "earnapp"]})
+        res = owner.post("/api/import/apply", json={"files": M4B, "slugs": ["honeygain", "bitping", "earnapp"]})
         assert res.status_code == 200, res.text
-        assert sorted(res.json()["saved"]) == ["earnapp", "honeygain", "repocket"]
+        assert sorted(res.json()["saved"]) == ["bitping", "earnapp", "honeygain"]
         _assert_no_secret(res.text)
         _assert_no_secret(caplog.text)
 
@@ -336,7 +336,7 @@ class TestApply:
         assert res.status_code == 200, res.text
 
     def test_the_collector_login_is_filled_only_for_the_linked_services(self, owner):
-        owner.post("/api/import/apply", json={"files": M4B, "slugs": ["honeygain", "repocket", "bitping"]})
+        owner.post("/api/import/apply", json={"files": M4B, "slugs": ["honeygain", "earnapp", "bitping"]})
         config = _run(database.get_config)
         assert config.get("honeygain_email") == "hg@example.com"
         assert config.get("honeygain_password") == "fake-pass-honeygain"
@@ -411,15 +411,15 @@ class TestApply:
         real = database.save_import_draft
 
         async def second_fails(slug, source, env):
-            if slug == "repocket":
+            if slug == "earnapp":
                 raise RuntimeError("disk I/O error")
             return await real(slug, source, env)
 
         with patch.object(database, "save_import_draft", side_effect=second_fails):
-            res = owner.post("/api/import/apply", json={"files": M4B, "slugs": ["honeygain", "repocket"]})
+            res = owner.post("/api/import/apply", json={"files": M4B, "slugs": ["honeygain", "earnapp"]})
         assert res.status_code == 500
         detail = res.json()["detail"]
-        assert "1 service is already saved: honeygain." in detail and "Repocket" in detail
+        assert "1 service is already saved: honeygain." in detail and "EarnApp" in detail
         assert "disk I/O" not in res.text  # the exception text never reaches the browser
         assert [d["slug"] for d in owner.get("/api/import/drafts").json()] == ["honeygain"]
 
