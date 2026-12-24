@@ -42,7 +42,6 @@ function check(name, condition, detail = "") {
   console.error(`FAIL  ${name}${detail ? `\n      ${detail}` : ""}`);
 }
 
-const TITLEBAR = `<div class="titlebar"><button data-window-action="close"></button></div>`;
 // A command rejects with an Error whose message is the Rust error's text.
 const stillStarting = () => new Error(STILL_STARTING);
 
@@ -86,11 +85,8 @@ function makeBoot(next, opts = {}) {
   const root = fakeRoot(log);
   let clock = 0;
   let calls = 0;
-  let wired = 0;
   const boot = createBoot({
     root,
-    chrome: (body) => `${body}${TITLEBAR}`,
-    wireChrome: () => { wired++; },
     load: async () => {
       const outcome = next(calls, clock);
       calls++;
@@ -118,7 +114,6 @@ const script = (outcomes) => (call) => outcomes[Math.min(call, outcomes.length -
   check("RULE 1: the starting page shows once, then the first screen", JSON.stringify(run.log) === JSON.stringify(["starting", "first"]), JSON.stringify(run.log));
   check("RULE 1: the failed page never shows", !run.log.includes("failed"), JSON.stringify(run.log));
   check("RULE 1: GetAppState is asked three times", run.calls() === 3, String(run.calls()));
-  check("RULE 1: the starting page has the title bar, wired", run.root.pages[0].endsWith(TITLEBAR) && run.wired() === 1, `${run.wired()}`);
   check("RULE 1: the still-starting error is recognised", isStillStarting(stillStarting()) && isStillStarting(STILL_STARTING));
   check("RULE 1: another error is not", !isStillStarting(new Error("store: database is locked")) && !isStillStarting(new Error(`x ${STILL_STARTING}`)));
 }
@@ -133,7 +128,6 @@ const script = (outcomes) => (call) => outcomes[Math.min(call, outcomes.length -
   check("RULE 2: no wait before a real error", run.clock() === 0, String(run.clock()));
   check("RULE 2: the failed page names the error", run.root.innerHTML.includes("CashPilotClub failed to start") && run.root.innerHTML.includes("store: database is locked"), run.root.innerHTML);
   check("RULE 2: the failed page has a Try again button", /<button[^>]*data-boot-retry[^>]*>Try again<\/button>/.test(run.root.innerHTML), run.root.innerHTML);
-  check("RULE 2: the failed page has the title bar, wired", run.root.innerHTML.endsWith(TITLEBAR) && run.wired() === 1, String(run.wired()));
   check("RULE 2: the Try again button is wired", run.root.buttons.length === 1 && run.root.buttons[0].listeners.length === 1, String(run.root.buttons.length));
   const button = run.root.buttons[0];
   button?.click();
@@ -229,11 +223,9 @@ const script = (outcomes) => (call) => outcomes[Math.min(call, outcomes.length -
 // RULE 4: the title bar stays, and the error text is escaped.
 // ---------------------------------------------------------------------------
 {
-  check("RULE 4: the starting page keeps the title bar", renderStarting(TITLEBAR).startsWith(TITLEBAR));
-  check("RULE 4: the starting page says it is starting", renderStarting(TITLEBAR).includes("Starting CashPilotClub"));
-  check("RULE 4: the starting page is not a failure", !renderStarting(TITLEBAR).includes("failed"));
-  const failed = renderFailed(TITLEBAR, new Error(`<img src=x onerror=alert(1)>`));
-  check("RULE 4: the failed page keeps the title bar", failed.startsWith(TITLEBAR));
+  check("RULE 4: the starting page says it is starting", renderStarting().includes("Starting CashPilotClub"));
+  check("RULE 4: the starting page is not a failure", !renderStarting().includes("failed"));
+  const failed = renderFailed(new Error(`<img src=x onerror=alert(1)>`));
   check("RULE 4: the error text is escaped", !failed.includes("<img") && failed.includes("&lt;img"), failed);
 }
 

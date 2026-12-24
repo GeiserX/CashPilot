@@ -7,17 +7,27 @@
 //! stdout and stderr go to a bounded rotating log; a supervisor task restarts a crashed
 //! process with bounded backoff. `<appDir>/native/state.json` records each process in
 //! Go's shape (`entries.{slug}.env ["K=V"]`, plaintext, CARRIED).
+//!
+//! Every function that changes a service, its files, its process or its entry takes the
+//! service's [`ServiceLock`], the private ones too. So a change without the lock does not
+//! compile, and no other Desktop process changes the same service meanwhile.
 
 use crate::firewall::{self, AdminStep, FirewallError, NativeFirewall};
 use crate::i18n::ts;
-use cashpilot_desktop_app::SlugLocker;
 use cashpilot_desktop_runtime::crypto::{NativeRegistry, NativeRegistryEntry};
+use cashpilot_desktop_runtime::native_registry::{self, LIST_WAIT, RegistryError};
+use cashpilot_desktop_runtime::process_probe::{PidLiveness, probe_pid, signal_verified_pid};
+use cashpilot_desktop_runtime::service_lock::{
+    LockError, POLL_INTERVAL, ServiceLock, ServiceLocks, USER_WAIT,
+};
+use cashpilot_desktop_runtime::uninstall::{EntryOwnership, ProcessProbe, entry_ownership};
 use regex::Regex;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
@@ -38,7 +48,16 @@ pub const MAX_LOG_BYTES: u64 = 8 << 20;
 pub const DEFAULT_STOP_TIMEOUT: i64 = 30;
 /// Go fence_gated_start.go:373-381.
 pub const MAX_STOP_GRACE: Duration = Duration::from_secs(10 * 60);
+/// How long the restart after a crash waits for another change of its service.
 pub const HELD_CHANGE_BOUND: Duration = Duration::from_secs(2 * 60 + 10 * 60);
+/// What a change may take beyond the stop of the old process.
+const CHANGE_MARGIN: Duration = Duration::from_secs(180);
+/// How often a change tries again while another one writes the list.
+const LIST_POLL: Duration = Duration::from_millis(10);
+/// How long a process that cannot be identified is looked at again.
+const LOOK_AGAIN: Duration = Duration::from_secs(1);
+/// How long a killed process may take to end.
+const KILL_WAIT: Duration = Duration::from_secs(5);
 /// Go deploy_target.go:16.
 pub const NO_CONTAINER: &str = "none";
 /// Names the checksum of the artifact whose files are installed (Go native.go:1096).
@@ -357,6 +376,18 @@ impl From<FirewallError> for NativeError {
     }
 }
 
+/// The refusal for a lock that does not work. Nothing was changed.
+fn lock_broken(name: &str, e: &LockError) -> NativeError {
+    let error = match e {
+        LockError::Failed { path, reason, .. } => format!("{}: {reason}", path.display()),
+        other => other.to_string(),
+    };
+    NativeError::Text(ts(
+        "go.runtime.native.lockBroken",
+        &[("name", name), ("error", &error)],
+    ))
+}
+
 fn io_text(e: &io::Error) -> NativeError {
     NativeError::Text(e.to_string())
 }
@@ -412,6 +443,8 @@ impl Downloader for NoDownloader {
 type StatFn = Arc<dyn Fn(i32) -> (f64, f64, bool) + Send + Sync>;
 type IdentityFn = Arc<dyn Fn(i32) -> Option<(String, i64)> + Send + Sync>;
 type SignalFn = Arc<dyn Fn(u32, bool) -> Result<(), String> + Send + Sync>;
+type ProbeFn = Arc<dyn Fn(i32) -> ProcessProbe + Send + Sync>;
+type VerifiedSignalFn = Arc<dyn Fn(u32, &str, i64, bool) -> Result<(), String> + Send + Sync>;
 type EventFn = Arc<dyn Fn(&str, &str, &str) + Send + Sync>;
 
 /// Go `procIdentity` (native.go:249-252).
@@ -419,6 +452,17 @@ type EventFn = Arc<dyn Fn(&str, &str, &str) + Send + Sync>;
 struct ProcIdentity {
     pid: i32,
     created: i64,
+}
+
+fn is_certain(found: &EntryOwnership) -> bool {
+    !matches!(found, EntryOwnership::Unknown(_))
+}
+
+fn not_confirmed(name: &str, why: &str) -> NativeError {
+    NativeError::Text(ts(
+        "go.runtime.native.stopNotConfirmed",
+        &[("name", name), ("error", why)],
+    ))
 }
 
 fn identity_of(e: Option<&NativeRegistryEntry>) -> ProcIdentity {
@@ -432,6 +476,8 @@ struct ManagedInner {
     pid: Option<u32>,
     child: Option<tokio::process::Child>,
     stopping: bool,
+    /// How long a stop leaves the child to end by itself.
+    grace: Duration,
     recorded: ProcIdentity,
 }
 
@@ -446,6 +492,8 @@ struct Managed {
     inner: Mutex<ManagedInner>,
     stop: CancellationToken,
     done: CancellationToken,
+    /// Whether the event for a lock that does not work was sent. It says so once.
+    lock_failure_sent: AtomicBool,
 }
 
 impl Managed {
@@ -455,15 +503,52 @@ impl Managed {
     fn pid(&self) -> Option<u32> {
         self.inner.lock().unwrap().pid
     }
-    /// Go `beginStop`: marks stopping and answers the running pid.
-    fn begin_stop(&self) -> Option<u32> {
+    /// The child, to end it. Its pid goes with it: it can soon be another process.
+    fn take_child(&self) -> Option<tokio::process::Child> {
+        let mut g = self.inner.lock().unwrap();
+        g.pid = None;
+        g.child.take()
+    }
+    /// Go `beginStop`: asks the supervisor to end the child. Only the supervisor signals it.
+    fn begin_stop(&self, grace: Duration) {
         let mut g = self.inner.lock().unwrap();
         g.stopping = true;
-        g.pid
+        g.grace = grace;
+        drop(g);
+        self.stop.cancel();
+    }
+}
+
+/// A new child that the registry does not name yet. When its start is dropped before that, it
+/// ends here, because nobody would find it again.
+struct Unrecorded<'a>(Option<&'a Managed>);
+
+impl Drop for Unrecorded<'_> {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.0.take().and_then(Managed::take_child) {
+            let _ = child.start_kill();
+        }
     }
 }
 
 /// Go `NativeProcessProvider` (native.go:86-160).
+///
+/// Every change needs the lock of its service, which this provider hands out:
+/// ```
+/// # use cashpilot_desktop_native::native::{NativeError, NativeProvider};
+/// async fn stop(native: &NativeProvider) -> Result<(), NativeError> {
+///     let held = native.lock_for_change("demo", "Demo", 30).await?;
+///     native.stop(&held, "demo", 30).await
+/// }
+/// ```
+/// The name of the service does not do:
+/// ```compile_fail
+/// # use cashpilot_desktop_native::native::{NativeError, NativeProvider};
+/// async fn stop(native: &NativeProvider) -> Result<(), NativeError> {
+///     let held = "demo";
+///     native.stop(&held, "demo", 30).await
+/// }
+/// ```
 pub struct NativeProvider {
     base_dir: PathBuf,
     state_path: PathBuf,
@@ -479,13 +564,18 @@ pub struct NativeProvider {
     pub max_extract: u64,
     stat_fn: StatFn,
     identity_fn: IdentityFn,
+    /// Only for our own child, and only from the task that owns it: see `run_child`.
     signal_fn: SignalFn,
+    probe_fn: ProbeFn,
+    /// For every other process: it checks path and start time right before the signal.
+    verified_signal_fn: VerifiedSignalFn,
     on_event: Mutex<Option<EventFn>>,
     firewall: Arc<dyn NativeFirewall>,
     downloader: Arc<dyn Downloader>,
-    slugs: Mutex<SlugLocker>,
+    locks: ServiceLocks,
+    /// How long a change tries to write its entry.
+    pub list_wait: Duration,
     procs: Mutex<HashMap<String, Arc<Managed>>>,
-    reg_mu: Mutex<()>,
 }
 
 /// Go `GOOS` / `GOARCH` of this build.
@@ -564,12 +654,14 @@ impl NativeProvider {
             stat_fn: Arc::new(os_stats),
             identity_fn: Arc::new(os_identity),
             signal_fn: Arc::new(os_signal),
+            probe_fn: Arc::new(|pid| probe_pid(pid).into()),
+            verified_signal_fn: Arc::new(signal_verified_pid),
             on_event: Mutex::new(None),
             firewall,
             downloader,
-            slugs: Mutex::new(SlugLocker::default()),
+            locks: ServiceLocks::new(app_dir),
+            list_wait: LIST_WAIT,
             procs: Mutex::new(HashMap::new()),
-            reg_mu: Mutex::new(()),
         }
     }
 
@@ -595,6 +687,15 @@ impl NativeProvider {
     ) {
         self.signal_fn = Arc::new(f);
     }
+    pub fn set_probe_fn(&mut self, f: impl Fn(i32) -> ProcessProbe + Send + Sync + 'static) {
+        self.probe_fn = Arc::new(f);
+    }
+    pub fn set_verified_signal_fn(
+        &mut self,
+        f: impl Fn(u32, &str, i64, bool) -> Result<(), String> + Send + Sync + 'static,
+    ) {
+        self.verified_signal_fn = Arc::new(f);
+    }
     pub fn base_dir(&self) -> &Path {
         &self.base_dir
     }
@@ -607,9 +708,43 @@ impl NativeProvider {
         *self.on_event.lock().unwrap() = Some(Arc::new(f));
     }
 
-    /// Go `SetSlugLocks` (native.go:836-838).
-    pub fn set_slug_locks(&self, l: SlugLocker) {
-        *self.slugs.lock().unwrap() = l;
+    /// The locks of the services in this data folder. A round of the app itself only
+    /// tries ([`ServiceLocks::try_lock`]) and leaves out a service that is being changed.
+    pub fn locks(&self) -> &ServiceLocks {
+        &self.locks
+    }
+
+    /// The lock for a change a person asked for. `name` is what they know the service as.
+    /// While another change runs, this waits, and it answers with a text for that person
+    /// when the wait is over. What was read before this call may be out of date after it.
+    pub async fn lock_for_change(
+        &self,
+        slug: &str,
+        name: &str,
+        stop_timeout_seconds: i64,
+    ) -> Result<ServiceLock, NativeError> {
+        let limit = USER_WAIT.max(self.grace_for(stop_timeout_seconds) + CHANGE_MARGIN);
+        let deadline = tokio::time::Instant::now() + limit;
+        let mut waiter = self.locks.waiter(slug);
+        loop {
+            match waiter.poll() {
+                Ok(Some(held)) => return Ok(held),
+                Ok(None) if tokio::time::Instant::now() < deadline => {
+                    tokio::time::sleep(POLL_INTERVAL).await;
+                }
+                Ok(None) => {
+                    return Err(NativeError::Text(ts(
+                        "go.runtime.native.changeRunning",
+                        &[("name", name)],
+                    )));
+                }
+                Err(e) => return Err(lock_broken(name, &e)),
+            }
+        }
+    }
+
+    fn check_held(&self, held: &ServiceLock, slug: &str) -> Result<(), NativeError> {
+        self.locks.check(held, slug).map_err(NativeError::Text)
     }
 
     fn emit(&self, slug: &str, event: &str, detail: &str) {
@@ -675,12 +810,11 @@ impl NativeProvider {
     /// approval is checked and the old process has stopped.
     pub async fn deploy(
         self: &Arc<Self>,
-        held: &cashpilot_desktop_app::HeldSlug,
+        held: &ServiceLock,
         spec: &NativeDeploySpec,
         progress: Option<&(dyn Fn(String) + Send + Sync)>,
     ) -> Result<NativeInfo, NativeError> {
-        held.verify(&spec.slug)
-            .map_err(|e| NativeError::Text(e.to_string()))?;
+        self.check_held(held, &spec.slug)?;
         let svc = &spec.service;
         let Some(bin) = svc.native_binary_for(&self.goos, &self.goarch).cloned() else {
             return Err(NativeError::Text(ts(
@@ -706,7 +840,7 @@ impl NativeProvider {
             }
         }
         let slug_dir = self.base_dir.join(&spec.slug);
-        let (bin_path, update) = self.ensure_binary(&slug_dir, &bin, progress).await?;
+        let (bin_path, update) = self.ensure_binary(held, &bin, progress).await?;
         let env = build_native_env(svc, &spec.env, &self.hostname);
         // The binary's own args go first (native.go:354-356).
         let mut args = build_command_args(&bin.args, &env);
@@ -742,11 +876,13 @@ impl NativeProvider {
             .unwrap()
             .get(&spec.slug)
             .is_some_and(|mp| !mp.done.is_cancelled())
-            || self.entry_is_ours(prev);
-        self.stop_internal(&spec.slug, false, self.grace_for(stop_timeout_seconds(svc)))
-            .await?;
+            || prev.is_some_and(|e| {
+                e.desired != "stopped" && self.ownership(e) != EntryOwnership::NotOurs
+            });
+        let grace = self.grace_for(stop_timeout_seconds(svc));
+        self.stop_internal(held, &svc.name, false, grace).await?;
         if let Some(update) = update
-            && let Err(failed) = update.publish()
+            && let Err(failed) = update.publish(held)
         {
             let mut text = failed.error.to_string();
             if !failed.restored {
@@ -782,7 +918,7 @@ impl NativeProvider {
         };
         let mp = self
             .launch_process(
-                &spec.slug,
+                held,
                 &bin_path,
                 args,
                 env_slice(&env),
@@ -811,16 +947,19 @@ impl NativeProvider {
     /// they come back from the registry.
     pub async fn start(
         self: &Arc<Self>,
-        held: &cashpilot_desktop_app::HeldSlug,
+        held: &ServiceLock,
         slug: &str,
     ) -> Result<(), NativeError> {
-        held.verify(slug)
-            .map_err(|e| NativeError::Text(e.to_string()))?;
+        self.check_held(held, slug)?;
         let mp = self.procs.lock().unwrap().get(slug).cloned();
         if let Some(mp) = mp
             && self.proc_alive(&mp)
         {
-            return Ok(());
+            // Another process may have saved a stop that it could not confirm.
+            return match self.read_registry()?.entries.get(slug) {
+                Some(e) => self.keep_running(held, e).await,
+                None => Ok(()),
+            };
         }
         let reg = self.read_registry()?;
         let Some(e) = reg.entries.get(slug) else {
@@ -835,8 +974,12 @@ impl NativeProvider {
                 &[("slug", &format!("{slug:?}"))],
             )));
         }
-        if self.entry_is_ours(Some(e)) {
-            return Ok(());
+        if !self.is_own_child(slug, e) {
+            match self.look(e, LOOK_AGAIN, is_certain).await {
+                EntryOwnership::Ours => return self.keep_running(held, e).await,
+                EntryOwnership::Unknown(why) => return Err(not_confirmed(slug, &why)),
+                EntryOwnership::NotOurs => {}
+            }
         }
         self.check_installed(slug, e)?;
         let desc = RegistryDesc {
@@ -846,7 +989,7 @@ impl NativeProvider {
             firewall_block: e.firewall_block.clone(),
         };
         self.launch_process(
-            slug,
+            held,
             &e.bin_path.clone(),
             e.args.clone(),
             e.env.clone(),
@@ -856,6 +999,24 @@ impl NativeProvider {
         )
         .await
         .map(|_| ())
+    }
+
+    /// The process of an entry runs and shall go on. A stop that could not be confirmed may
+    /// have left the wish "stopped".
+    async fn keep_running(
+        &self,
+        held: &ServiceLock,
+        e: &NativeRegistryEntry,
+    ) -> Result<(), NativeError> {
+        if e.desired != "stopped" {
+            return Ok(());
+        }
+        self.update_entry(held, |e| {
+            if let Some(e) = e {
+                e.desired = "running".into();
+            }
+        })
+        .await
     }
 
     /// The installed files must be the ones this entry was recorded for: a deploy can
@@ -879,45 +1040,74 @@ impl NativeProvider {
     /// Go `Stop` (native.go:442-464).
     pub async fn stop(
         &self,
-        held: &cashpilot_desktop_app::HeldSlug,
+        held: &ServiceLock,
         slug: &str,
         stop_timeout_seconds: i64,
     ) -> Result<(), NativeError> {
-        held.verify(slug)
-            .map_err(|e| NativeError::Text(e.to_string()))?;
-        if self
-            .stop_managed(slug, self.grace_for(stop_timeout_seconds))
-            .await
-        {
-            return self.mutate_registry(|reg| mark_stopped(reg, slug));
+        self.check_held(held, slug)?;
+        let grace = self.grace_for(stop_timeout_seconds);
+        let ended = self.stop_managed(held, grace).await;
+        let ours = ended.is_some();
+        // Another Desktop process may have started the service since our own child ended,
+        // so what the list names is stopped too.
+        let mut unconfirmed = None;
+        match self.read_registry() {
+            Ok(reg) => match reg.entries.get(slug) {
+                Some(e) if ended != Some(identity_of(Some(e))) => {
+                    unconfirmed = self.end_other(e, false, grace).await.err();
+                }
+                None if !ours => {
+                    return Err(NativeError::Text(ts(
+                        "go.runtime.native.notRunning",
+                        &[("slug", &format!("{slug:?}"))],
+                    )));
+                }
+                _ => {}
+            },
+            Err(e) if !ours => return Err(e),
+            // The write below reads it again, and says what is wrong if it still is.
+            Err(_) => {}
         }
-        let reg = self.read_registry()?;
-        let Some(e) = reg.entries.get(slug) else {
-            return Err(NativeError::Text(ts(
-                "go.runtime.native.notRunning",
-                &[("slug", &format!("{slug:?}"))],
-            )));
+        let Some(why) = unconfirmed else {
+            return self.update_entry(held, mark_stopped).await.map_err(|e| {
+                NativeError::Text(ts(
+                    "go.runtime.native.stopNotSaved",
+                    &[("name", slug), ("error", &e.to_string())],
+                ))
+            });
         };
-        if e.pid > 0 && self.entry_is_ours(Some(e)) {
-            self.signal_pid(e.pid, false).await;
-        }
-        self.mutate_registry(|reg| mark_stopped(reg, slug))
+        // Nothing starts it again, but its pid stays, so that the next change looks again.
+        let saved = self
+            .update_entry(held, |e| {
+                if let Some(e) = e {
+                    e.desired = "stopped".into();
+                }
+            })
+            .await;
+        Err(match saved {
+            Ok(()) => not_confirmed(slug, &why),
+            Err(e) => not_confirmed(slug, &format!("{why}; {e}")),
+        })
     }
 
-    /// Go `Restart` (native.go:467-475). A process that `start` would refuse to bring
-    /// back is not stopped.
+    /// Go `Restart` (native.go:467-475). When `start` would refuse to bring it back, or the
+    /// stop could not be confirmed, nothing is changed.
     pub async fn restart(
         self: &Arc<Self>,
-        held: &cashpilot_desktop_app::HeldSlug,
+        held: &ServiceLock,
         slug: &str,
         stop_timeout_seconds: i64,
     ) -> Result<(), NativeError> {
-        held.verify(slug)
-            .map_err(|e| NativeError::Text(e.to_string()))?;
+        self.check_held(held, slug)?;
         if let Ok(reg) = self.read_registry()
             && let Some(e) = reg.entries.get(slug)
         {
             self.check_installed(slug, e)?;
+            if !self.is_own_child(slug, e)
+                && let EntryOwnership::Unknown(why) = self.look(e, LOOK_AGAIN, is_certain).await
+            {
+                return Err(not_confirmed(slug, &why));
+            }
         }
         self.stop(held, slug, stop_timeout_seconds).await?;
         self.start(held, slug).await
@@ -926,15 +1116,14 @@ impl NativeProvider {
     /// Go `Remove` (native.go:489-512).
     pub async fn remove(
         &self,
-        held: &cashpilot_desktop_app::HeldSlug,
+        held: &ServiceLock,
         slug: &str,
         stop_timeout_seconds: i64,
     ) -> Result<(), NativeError> {
-        held.verify(slug)
-            .map_err(|e| NativeError::Text(e.to_string()))?;
+        self.check_held(held, slug)?;
         let reg = self.read_registry()?;
         let e = reg.entries.get(slug).cloned();
-        self.stop_internal(slug, true, self.grace_for(stop_timeout_seconds))
+        self.stop_internal(held, slug, true, self.grace_for(stop_timeout_seconds))
             .await?;
         match std::fs::remove_dir_all(self.base_dir.join(slug)) {
             Ok(()) => {}
@@ -947,8 +1136,11 @@ impl NativeProvider {
         {
             self.firewall.remove(slug, &e.bin_path, true)?;
         }
-        self.mutate_registry(|reg| {
-            reg.entries.remove(slug);
+        self.update_entry(held, |e| *e = None).await.map_err(|e| {
+            NativeError::Text(ts(
+                "go.runtime.native.removeNotSaved",
+                &[("name", slug), ("error", &e.to_string())],
+            ))
         })
     }
 
@@ -963,7 +1155,9 @@ impl NativeProvider {
         let mut out = Vec::with_capacity(reg.entries.len());
         for (slug, e) in &reg.entries {
             let _ = slug;
-            let alive = self.entry_is_ours(Some(e));
+            // What cannot be identified may still run, so it is not called stopped.
+            let owner = self.ownership(e);
+            let alive = owner != EntryOwnership::NotOurs;
             let mut info = NativeInfo {
                 slug: e.slug.clone(),
                 container_id: e.pid.to_string(),
@@ -972,7 +1166,7 @@ impl NativeProvider {
                 status: if alive { "running" } else { "stopped" }.into(),
                 ..Default::default()
             };
-            if alive {
+            if owner == EntryOwnership::Ours {
                 let (cpu, mem, ok) = (self.stat_fn)(e.pid);
                 info.cpu_percent = cpu;
                 info.memory_mb = mem;
@@ -988,7 +1182,7 @@ impl NativeProvider {
     #[allow(clippy::too_many_arguments)]
     async fn launch_process(
         self: &Arc<Self>,
-        slug: &str,
+        held: &ServiceLock,
         bin_path: &str,
         args: Vec<String>,
         env: Vec<String>,
@@ -996,6 +1190,7 @@ impl NativeProvider {
         may_elevate: bool,
         desc: RegistryDesc,
     ) -> Result<Arc<Managed>, NativeError> {
+        let slug = held.slug();
         // Fail closed: a binary that declares firewall_block never runs without its rule.
         if !desc.firewall_block.is_empty() {
             self.firewall
@@ -1015,12 +1210,18 @@ impl NativeProvider {
                 pid: None,
                 child: None,
                 stopping: false,
+                grace: Duration::ZERO,
                 recorded: ProcIdentity::default(),
             }),
             stop: CancellationToken::new(),
             done: CancellationToken::new(),
+            lock_failure_sent: AtomicBool::new(false),
         });
-        if let Err(e) = self.start_once(&mp) {
+        if let Err(e) = self.start_once(held, &mp) {
+            mp.log.close();
+            return Err(e);
+        }
+        if let Err(e) = Self::recorded(&mp, self.persist_running(held, &mp, &desc)).await {
             mp.log.close();
             return Err(e);
         }
@@ -1028,35 +1229,33 @@ impl NativeProvider {
             .lock()
             .unwrap()
             .insert(slug.to_owned(), Arc::clone(&mp));
-        if let Err(e) = self.persist_running(&mp, &desc) {
-            // A child the registry does not name would outlive the app untracked.
-            {
-                let mut procs = self.procs.lock().unwrap();
-                if procs.get(slug).is_some_and(|m| Arc::ptr_eq(m, &mp)) {
-                    procs.remove(slug);
-                }
-            }
-            mp.stop.cancel();
-            let child = {
-                let mut g = mp.inner.lock().unwrap();
-                g.stopping = true;
-                g.child.take()
-            };
-            if let Some(mut c) = child {
-                let _ = c.start_kill();
-                let _ = c.wait().await;
-            }
-            mp.log.close();
-            return Err(e);
-        }
         let me = Arc::clone(self);
         let sup = Arc::clone(&mp);
         tokio::spawn(async move { me.supervise(sup).await });
         Ok(mp)
     }
 
+    /// Run `record`, which writes the new child of `mp` into the registry. A child that the
+    /// registry does not name would outlive the app untracked, so when that fails it has ended
+    /// before this returns, and when this is dropped it is killed.
+    async fn recorded(
+        mp: &Managed,
+        record: impl Future<Output = Result<(), NativeError>>,
+    ) -> Result<(), NativeError> {
+        let mut unrecorded = Unrecorded(Some(mp));
+        let done = record.await;
+        unrecorded.0 = None;
+        if done.is_err()
+            && let Some(mut child) = mp.take_child()
+        {
+            let _ = child.start_kill();
+            let _ = child.wait().await;
+        }
+        done
+    }
+
     /// Go `startOnce` (native.go:652-673): execs the process, refusing after a Stop.
-    fn start_once(&self, mp: &Managed) -> Result<(), NativeError> {
+    fn start_once(&self, _held: &ServiceLock, mp: &Managed) -> Result<(), NativeError> {
         let mut g = mp.inner.lock().unwrap();
         if g.stopping {
             return Err(NativeError::StopRequested);
@@ -1088,6 +1287,8 @@ impl NativeProvider {
 
     /// Go `supervise` (native.go:680-744).
     async fn supervise(self: Arc<Self>, mp: Arc<Managed>) {
+        // Also when this task ends in another way, so that no stop waits for ever.
+        let _done = mp.done.clone().drop_guard();
         let mut backoff = self.backoff_min;
         let mut restarts: u32 = 0;
         let mut last_err: Option<NativeError> = None;
@@ -1096,15 +1297,14 @@ impl NativeProvider {
             let run_start = Instant::now();
             let had = child.is_some();
             let mut wait_detail = String::new();
-            if let Some(mut c) = child {
-                wait_detail = match c.wait().await {
+            if let Some(c) = child {
+                wait_detail = match self.run_child(&mp, c).await {
                     Ok(st) => exit_detail(&st),
                     Err(e) => format!("exited: {e}"),
                 };
                 mp.inner.lock().unwrap().pid = None;
             }
             if mp.is_stopping() {
-                mp.done.cancel();
                 return;
             }
             if had {
@@ -1117,21 +1317,19 @@ impl NativeProvider {
                     detail.push_str(&format!(": {e}"));
                 }
                 self.emit(&mp.slug, "restart_error", &detail);
-                mp.done.cancel();
                 return;
             }
             if had && run_start.elapsed() >= self.backoff_max {
                 backoff = self.backoff_min;
             }
             tokio::select! {
-                _ = mp.stop.cancelled() => { mp.done.cancel(); return; }
+                _ = mp.stop.cancelled() => return,
                 _ = tokio::time::sleep(backoff) => {}
             }
             backoff = (backoff * 2).min(self.backoff_max);
             match self.respawn(&mp).await {
                 Err(e) => {
                     if mp.is_stopping() {
-                        mp.done.cancel();
                         return;
                     }
                     last_err = Some(e);
@@ -1139,7 +1337,6 @@ impl NativeProvider {
                 }
                 Ok(false) => {
                     self.retire(&mp);
-                    mp.done.cancel();
                     return;
                 }
                 Ok(true) => self.emit(&mp.slug, "restarted", "native supervisor respawn"),
@@ -1147,36 +1344,77 @@ impl NativeProvider {
         }
     }
 
-    /// Go `respawn` (native.go:753-771): under the service's lock, waiting at most
-    /// [`HELD_CHANGE_BOUND`] and no longer than this process's own stop.
-    async fn respawn(&self, mp: &Arc<Managed>) -> Result<bool, NativeError> {
-        let locker = self.slugs.lock().unwrap().clone();
-        let deadline = Instant::now() + HELD_CHANGE_BOUND;
-        let (held, _guard) = loop {
-            match locker.try_lock(mp.slug.clone()) {
-                Ok(pair) => break pair,
-                Err(e) => {
-                    if Instant::now() >= deadline {
-                        return Err(NativeError::Text(e.to_string()));
-                    }
-                    tokio::select! {
-                        _ = mp.stop.cancelled() => return Err(NativeError::Text("context canceled".into())),
-                        _ = tokio::time::sleep(Duration::from_millis(50)) => {}
-                    }
+    /// Go `gracefulKill` (native.go:976-989): waits until the child has ended, and ends it
+    /// when a stop asks for that. The pid of a child belongs to it until its parent has
+    /// waited for it. That happens only here, so no signal can reach another process.
+    async fn run_child(
+        &self,
+        mp: &Managed,
+        mut child: tokio::process::Child,
+    ) -> io::Result<std::process::ExitStatus> {
+        tokio::select! {
+            biased;
+            ended = child.wait() => return ended,
+            _ = mp.stop.cancelled() => {}
+        }
+        let grace = mp.inner.lock().unwrap().grace;
+        if let Some(pid) = child.id() {
+            if (self.signal_fn)(pid, false).is_ok() {
+                tokio::select! {
+                    biased;
+                    ended = child.wait() => return ended,
+                    _ = tokio::time::sleep(grace) => {}
                 }
             }
-        };
-        self.respawn_held(&held, mp)
+            let _ = (self.signal_fn)(pid, true);
+        }
+        child.wait().await
     }
 
-    /// Go `respawnHeld` (native.go:779-820).
-    fn respawn_held(
+    /// Go `respawn` (native.go:753-771): under the service's lock, waiting at most
+    /// [`HELD_CHANGE_BOUND`] and no longer than this process's own stop. The wish to run
+    /// is read after the wait, not before it.
+    async fn respawn(&self, mp: &Arc<Managed>) -> Result<bool, NativeError> {
+        let deadline = Instant::now() + HELD_CHANGE_BOUND;
+        let mut waiter = self.locks.waiter(&mp.slug);
+        let held = loop {
+            match waiter.poll() {
+                Ok(Some(held)) => break held,
+                Ok(None) if Instant::now() < deadline => {}
+                Ok(None) => {
+                    return Err(NativeError::Text(
+                        LockError::TimeOver {
+                            slug: mp.slug.clone(),
+                        }
+                        .to_string(),
+                    ));
+                }
+                // Waiting does not cure it, and without the lock nothing may start.
+                Err(e) => {
+                    let e = lock_broken(&mp.slug, &e);
+                    if !mp.lock_failure_sent.swap(true, Ordering::Relaxed) {
+                        self.emit(&mp.slug, "restart_error", &e.to_string());
+                    }
+                    return Err(e);
+                }
+            }
+            tokio::select! {
+                _ = mp.stop.cancelled() => return Err(NativeError::Text("context canceled".into())),
+                _ = tokio::time::sleep(POLL_INTERVAL) => {}
+            }
+        };
+        mp.lock_failure_sent.store(false, Ordering::Relaxed);
+        self.respawn_held(&held, mp).await
+    }
+
+    /// Go `respawnHeld` (native.go:779-820). `false` means that the service was stopped,
+    /// removed or started anew since the exit, so this process has nothing left to run.
+    async fn respawn_held(
         &self,
-        held: &cashpilot_desktop_app::HeldSlug,
+        held: &ServiceLock,
         mp: &Arc<Managed>,
     ) -> Result<bool, NativeError> {
-        held.verify(&mp.slug)
-            .map_err(|e| NativeError::Text(e.to_string()))?;
+        self.check_held(held, &mp.slug)?;
         let current = self
             .procs
             .lock()
@@ -1196,17 +1434,10 @@ impl NativeProvider {
         if e.create_time == 0 && e.pid > 0 && (self.stat_fn)(e.pid).2 {
             return Ok(false);
         }
-        self.start_once(mp)?;
-        if let Err(err) = self.update_pid(mp) {
-            let child = mp.inner.lock().unwrap().child.take();
-            if let Some(mut c) = child {
-                let _ = c.start_kill();
-                tokio::spawn(async move {
-                    let _ = c.wait().await;
-                });
-            }
-            return Err(err);
-        }
+        // An update that failed after its new files were in place left the old entry.
+        self.check_installed(&mp.slug, e)?;
+        self.start_once(held, mp)?;
+        Self::recorded(mp, self.update_pid(held, mp)).await?;
         Ok(true)
     }
 
@@ -1229,55 +1460,45 @@ impl NativeProvider {
         }
     }
 
-    /// Go `stopManaged` (native.go:853-868).
-    async fn stop_managed(&self, slug: &str, grace: Duration) -> bool {
-        let Some(mp) = self.procs.lock().unwrap().remove(slug) else {
-            return false;
-        };
-        mp.stop.cancel();
-        let pid = mp.begin_stop();
-        self.graceful_kill(pid, grace, &mp.done).await;
+    /// Go `stopManaged` (native.go:853-868). Answers how the registry knew the child that
+    /// has ended now, or an empty identity when its supervisor went away before that.
+    async fn stop_managed(&self, held: &ServiceLock, grace: Duration) -> Option<ProcIdentity> {
+        let mp = self.procs.lock().unwrap().remove(held.slug())?;
+        mp.begin_stop(grace);
         mp.done.cancelled().await;
         mp.log.close();
-        true
+        let g = mp.inner.lock().unwrap();
+        Some(if g.pid.is_none() {
+            g.recorded
+        } else {
+            ProcIdentity::default()
+        })
     }
 
-    /// Go `gracefulKill` (native.go:976-989).
-    async fn graceful_kill(&self, pid: Option<u32>, timeout: Duration, done: &CancellationToken) {
-        let Some(pid) = pid else {
-            return;
-        };
-        if (self.signal_fn)(pid, false).is_err() {
-            let _ = (self.signal_fn)(pid, true);
-            return;
-        }
-        tokio::select! {
-            _ = done.cancelled() => {}
-            _ = tokio::time::sleep(timeout) => { let _ = (self.signal_fn)(pid, true); }
-        }
-    }
-
-    /// Go `stopInternal` (native.go:874-888).
+    /// Go `stopInternal` (native.go:874-888). When it fails, our own child was
+    /// not touched unless its supervisor is gone, and the caller changes nothing.
     async fn stop_internal(
         &self,
-        slug: &str,
+        held: &ServiceLock,
+        name: &str,
         force: bool,
         grace: Duration,
     ) -> Result<(), NativeError> {
-        if self.stop_managed(slug, grace).await {
-            return Ok(());
-        }
+        // Not only without a child of our own: see `stop`.
         let reg = self.read_registry()?;
-        if let Some(e) = reg.entries.get(slug)
-            && e.pid > 0
-            && self.entry_is_ours(Some(e))
-        {
-            if force {
-                let _ = (self.signal_fn)(e.pid as u32, true);
-            } else {
-                self.signal_pid(e.pid, false).await;
-            }
+        let e = reg.entries.get(held.slug());
+        let own = e.is_some_and(|e| self.is_own_child(held.slug(), e));
+        let mut ended = None;
+        if own {
+            ended = self.stop_managed(held, grace).await;
         }
+        if let Some(e) = e
+            && ended != Some(identity_of(Some(e)))
+        {
+            let done = self.end_other(e, force, grace).await;
+            done.map_err(|why| not_confirmed(name, &why))?;
+        }
+        self.stop_managed(held, grace).await;
         Ok(())
     }
 
@@ -1286,18 +1507,38 @@ impl NativeProvider {
         mp.pid().is_some_and(|pid| (self.stat_fn)(pid as i32).2)
     }
 
-    /// Go `entryIsOurs` (native.go:908-918).
-    fn entry_is_ours(&self, e: Option<&NativeRegistryEntry>) -> bool {
-        let Some(e) = e else {
-            return false;
-        };
-        if e.pid <= 0 {
-            return false;
+    /// Whether the registry names the child that this process supervises.
+    fn is_own_child(&self, slug: &str, e: &NativeRegistryEntry) -> bool {
+        let procs = self.procs.lock().unwrap();
+        procs
+            .get(slug)
+            .is_some_and(|mp| mp.inner.lock().unwrap().recorded == identity_of(Some(e)))
+    }
+
+    /// Whether the process of an entry is the one the entry was written for.
+    fn ownership(&self, e: &NativeRegistryEntry) -> EntryOwnership {
+        entry_ownership(e, &*self.probe_fn, &|pid| match (self.probe_fn)(pid) {
+            ProcessProbe::Alive(_) => PidLiveness::Alive,
+            ProcessProbe::NotFound => PidLiveness::NotFound,
+            ProcessProbe::Unreadable { reason, .. } => PidLiveness::Unknown(reason),
+        })
+    }
+
+    /// [`Self::ownership`], again and again until `enough` or until `limit` is over.
+    async fn look(
+        &self,
+        e: &NativeRegistryEntry,
+        limit: Duration,
+        enough: fn(&EntryOwnership) -> bool,
+    ) -> EntryOwnership {
+        let deadline = Instant::now() + limit;
+        loop {
+            let found = self.ownership(e);
+            if enough(&found) || Instant::now() >= deadline {
+                return found;
+            }
+            tokio::time::sleep(POLL_INTERVAL).await;
         }
-        if e.exe_path.is_empty() && e.create_time == 0 {
-            return (self.stat_fn)(e.pid).2;
-        }
-        (self.identity_fn)(e.pid).is_some_and(|(exe, ct)| exe == e.exe_path && ct == e.create_time)
     }
 
     /// Go `processIdentity` (native.go:924-933).
@@ -1308,35 +1549,73 @@ impl NativeProvider {
         (self.identity_fn)(pid).unwrap_or_default()
     }
 
-    /// Go `signalPID` (native.go:941-964), never forced (force goes straight to kill).
-    async fn signal_pid(&self, pid: i32, force: bool) {
-        let pid_u = pid as u32;
-        if force {
-            let _ = (self.signal_fn)(pid_u, true);
-            return;
+    /// A child that has ended before it could be identified leaves no pid in the list. It
+    /// would name another process soon.
+    fn pid_to_record(&self, pid: i32, create_time: i64) -> i32 {
+        if create_time == 0 && (self.probe_fn)(pid) == ProcessProbe::NotFound {
+            0
+        } else {
+            pid
         }
-        if (self.signal_fn)(pid_u, false).is_err() {
-            let _ = (self.signal_fn)(pid_u, true);
-            return;
+    }
+
+    /// End the process of an entry that is not our own child, and wait until it has ended.
+    /// It gets no signal unless its path and start time are the recorded ones at that
+    /// moment. The error says why it may still run.
+    async fn end_other(
+        &self,
+        e: &NativeRegistryEntry,
+        force: bool,
+        grace: Duration,
+    ) -> Result<(), String> {
+        match self.look(e, LOOK_AGAIN, is_certain).await {
+            EntryOwnership::Ours => {}
+            EntryOwnership::NotOurs => return Ok(()),
+            EntryOwnership::Unknown(why) => return Err(why),
         }
-        let deadline = Instant::now() + self.stop_timeout;
-        while Instant::now() < deadline {
-            if !(self.stat_fn)(pid).2 {
-                return;
+        if !force && self.signal_other(e, false, grace).await? {
+            return Ok(());
+        }
+        if self.signal_other(e, true, KILL_WAIT).await? {
+            return Ok(());
+        }
+        Err(format!("pid {} did not end", e.pid))
+    }
+
+    /// Signal the process of an entry once it is verified. `true` means that it has ended
+    /// within `limit`.
+    async fn signal_other(
+        &self,
+        e: &NativeRegistryEntry,
+        kill: bool,
+        limit: Duration,
+    ) -> Result<bool, String> {
+        let ended = |found: &EntryOwnership| *found == EntryOwnership::NotOurs;
+        let deadline = Instant::now() + LOOK_AGAIN;
+        while let Err(why) =
+            (self.verified_signal_fn)(e.pid as u32, &e.exe_path, e.create_time, kill)
+        {
+            if self.ownership(e) == EntryOwnership::NotOurs {
+                return Ok(true);
             }
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            if Instant::now() >= deadline {
+                return Err(why);
+            }
+            tokio::time::sleep(POLL_INTERVAL).await;
         }
-        let _ = (self.signal_fn)(pid_u, true);
+        Ok(ended(&self.look(e, limit, ended).await))
     }
 
     /// Go `ensureBinary` (native.go:1071-1121): the executable's path, and the update to
     /// publish there when the installed files are not the pinned artifact's.
     async fn ensure_binary(
         &self,
-        slug_dir: &Path,
+        held: &ServiceLock,
         bin: &NativeBinary,
         progress: Option<&(dyn Fn(String) + Send + Sync)>,
     ) -> Result<(String, Option<StagedUpdate>), NativeError> {
+        let slug_dir = self.base_dir.join(held.slug());
+        let slug_dir = slug_dir.as_path();
         create_dir_all_mode(slug_dir).map_err(|e| io_text(&e))?;
         if bin.bin.is_empty() || !is_local(&bin.bin) {
             return Err(NativeError::Text(format!(
@@ -1413,20 +1692,7 @@ impl NativeProvider {
 
     /// Go `readRegistry` (native.go:1492-1519).
     pub fn read_registry(&self) -> Result<NativeRegistry, NativeError> {
-        let _g = self.reg_mu.lock().unwrap();
-        self.load_registry_locked()
-    }
-
-    fn load_registry_locked(&self) -> Result<NativeRegistry, NativeError> {
-        let raw = match std::fs::read(&self.state_path) {
-            Ok(r) => r,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(NativeRegistry::default()),
-            Err(e) => return Err(self.registry_unreadable(&e.to_string())),
-        };
-        if raw.trim_ascii() == b"null" {
-            return Err(self.registry_unreadable("the file holds null"));
-        }
-        serde_json::from_slice(&raw).map_err(|e| self.registry_unreadable(&e.to_string()))
+        native_registry::read(self.locks.app_dir()).map_err(|e| self.registry_unreadable(&e))
     }
 
     /// Go `registryUnreadable` (native.go:1523-1525).
@@ -1437,24 +1703,42 @@ impl NativeProvider {
         ))
     }
 
-    /// Go `mutateRegistry` (native.go:1529-1550): read-modify-write, temp file and
-    /// rename, 0600 in a 0700 folder, two-space indent.
-    pub fn mutate_registry(&self, f: impl FnOnce(&mut NativeRegistry)) -> Result<(), NativeError> {
-        let _g = self.reg_mu.lock().unwrap();
-        let mut reg = self.load_registry_locked()?;
-        f(&mut reg);
-        create_dir_all_mode(&self.base_dir).map_err(|e| io_text(&e))?;
-        let raw = serde_json::to_vec_pretty(&reg).map_err(|e| NativeError::Text(e.to_string()))?;
-        let tmp = PathBuf::from(format!("{}.tmp", self.state_path.to_string_lossy()));
-        write_mode(&tmp, &raw, 0o600).map_err(|e| io_text(&e))?;
-        std::fs::rename(&tmp, &self.state_path).map_err(|e| io_text(&e))
+    /// Go `mutateRegistry` (native.go:1529-1550), for the entry of the held service only.
+    /// Another writer, a full disk or a scanner on the file can be over in a moment, so a
+    /// failed write is tried again until [`Self::list_wait`] is over.
+    async fn update_entry(
+        &self,
+        held: &ServiceLock,
+        change: impl Fn(&mut Option<NativeRegistryEntry>),
+    ) -> Result<(), NativeError> {
+        let deadline = Instant::now() + self.list_wait;
+        loop {
+            let e = match native_registry::update_entry(held, &change) {
+                Ok(()) => return Ok(()),
+                Err(e) => e,
+            };
+            if Instant::now() >= deadline {
+                return Err(match e {
+                    RegistryError::Unreadable(e) => self.registry_unreadable(&e),
+                    other => NativeError::Text(other.to_string()),
+                });
+            }
+            let busy = matches!(e, RegistryError::Lock(LockError::Busy { .. }));
+            tokio::time::sleep(if busy { LIST_POLL } else { POLL_INTERVAL }).await;
+        }
     }
 
     /// Go `persistRunning` (native.go:1552-1580).
-    fn persist_running(&self, mp: &Managed, desc: &RegistryDesc) -> Result<(), NativeError> {
+    async fn persist_running(
+        &self,
+        held: &ServiceLock,
+        mp: &Managed,
+        desc: &RegistryDesc,
+    ) -> Result<(), NativeError> {
         let pid = mp.pid().map_or(0, |p| p as i32);
         let (exe_path, create_time) = self.process_identity(pid);
-        self.mutate_registry(|reg| {
+        let pid = self.pid_to_record(pid, create_time);
+        self.update_entry(held, |current| {
             let mut entry = NativeRegistryEntry {
                 slug: mp.slug.clone(),
                 pid,
@@ -1472,8 +1756,9 @@ impl NativeProvider {
                 ..Default::default()
             };
             mp.res.store(&mut entry);
-            reg.entries.insert(mp.slug.clone(), entry);
-        })?;
+            *current = Some(entry);
+        })
+        .await?;
         mp.inner.lock().unwrap().recorded = ProcIdentity {
             pid,
             created: create_time,
@@ -1482,18 +1767,20 @@ impl NativeProvider {
     }
 
     /// Go `updatePID` (native.go:1586-1605).
-    fn update_pid(&self, mp: &Managed) -> Result<(), NativeError> {
+    async fn update_pid(&self, held: &ServiceLock, mp: &Managed) -> Result<(), NativeError> {
         let pid = mp.pid().map_or(0, |p| p as i32);
         let (exe_path, create_time) = self.process_identity(pid);
-        self.mutate_registry(|reg| {
-            if let Some(e) = reg.entries.get_mut(&mp.slug) {
+        let pid = self.pid_to_record(pid, create_time);
+        self.update_entry(held, |entry| {
+            if let Some(e) = entry {
                 e.pid = pid;
                 e.exe_path = exe_path.clone();
                 e.create_time = create_time;
                 e.started_at = rfc3339_now();
                 e.desired = "running".into();
             }
-        })?;
+        })
+        .await?;
         mp.inner.lock().unwrap().recorded = ProcIdentity {
             pid,
             created: create_time,
@@ -1512,8 +1799,8 @@ struct RegistryDesc {
 }
 
 /// Go `markStopped` (native.go:1482-1487).
-fn mark_stopped(reg: &mut NativeRegistry, slug: &str) {
-    if let Some(e) = reg.entries.get_mut(slug) {
+fn mark_stopped(entry: &mut Option<NativeRegistryEntry>) {
+    if let Some(e) = entry {
         e.pid = 0;
         e.desired = "stopped".into();
     }
@@ -1911,7 +2198,7 @@ impl StagedUpdate {
 
     /// Puts the update in place of the installed files. On an error the previous files
     /// and their mark are put back.
-    fn publish(mut self) -> Result<(), PublishFailed> {
+    fn publish(mut self, _held: &ServiceLock) -> Result<(), PublishFailed> {
         let mut done = Published::default();
         match self.swap(&mut done) {
             Ok(()) => {
@@ -2378,7 +2665,6 @@ mod tests {
     #[cfg(unix)]
     use crate::firewall::fake::FakeFirewallHost;
     use crate::firewall::{HostFirewall, NoWindowsFirewall};
-    use cashpilot_desktop_app::HeldSlug;
 
     struct MapDownloader(Mutex<BTreeMap<String, Vec<u8>>>, Mutex<Vec<String>>);
 
@@ -2427,6 +2713,11 @@ mod tests {
         p.backoff_max = Duration::from_millis(40);
         p.stop_timeout = Duration::from_secs(2);
         (Arc::new(p), dl)
+    }
+
+    /// The lock of a service. Its supervisor may have it for a moment.
+    async fn hold(p: &NativeProvider, slug: &str) -> ServiceLock {
+        p.lock_for_change(slug, slug, 0).await.unwrap()
     }
 
     fn svc(url: &str, sha: &str, command: &str) -> NativeService {
@@ -2554,10 +2845,11 @@ mod tests {
         );
     }
 
-    #[test]
-    fn registry_errors_are_gos() {
+    #[tokio::test]
+    async fn registry_errors_are_gos() {
         let dir = tempfile::tempdir().unwrap();
-        let (p, _) = provider(dir.path(), &[]);
+        let (mut p, _) = provider(dir.path(), &[]);
+        Arc::get_mut(&mut p).unwrap().list_wait = Duration::ZERO;
         assert!(p.read_registry().unwrap().entries.is_empty());
         std::fs::create_dir_all(p.base_dir()).unwrap();
         std::fs::write(p.state_path(), "null").unwrap();
@@ -2566,10 +2858,13 @@ mod tests {
         };
         let err = err.to_string();
         assert!(err.contains("(the file holds null)"), "{err}");
-        assert!(
-            p.mutate_registry(|_| {}).is_err(),
+        let held = hold(&p, "demo").await;
+        assert_eq!(
+            p.update_entry(&held, |e| *e = None).await,
+            Err(NativeError::Text(err)),
             "a registry it cannot read is never written over"
         );
+        assert_eq!(std::fs::read(p.state_path()).unwrap(), b"null");
     }
 
     #[cfg(unix)]
@@ -2583,7 +2878,7 @@ mod tests {
         let events = Arc::new(Mutex::new(Vec::<(String, String)>::new()));
         let ev = events.clone();
         p.set_event_recorder(move |_, e, d| ev.lock().unwrap().push((e.to_owned(), d.to_owned())));
-        let held = HeldSlug::mint_for_test("demo");
+        let held = hold(&p, "demo").await;
         let spec = NativeDeploySpec {
             slug: "demo".into(),
             service: svc("https://x/earner", &sha, "run --id ${ID}"),
@@ -2641,7 +2936,8 @@ mod tests {
                 0o700
             );
         }
-        // The supervisor records each crash and each respawn.
+        // The supervisor records each crash and each respawn, once it gets the lock.
+        drop(held);
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             let got = events.lock().unwrap().clone();
@@ -2670,6 +2966,7 @@ mod tests {
             log.contains("args=--global run --id 42") || log.contains("name=box-42"),
             "{log}"
         );
+        let held = hold(&p, "demo").await;
         p.stop(&held, "demo", 1).await.unwrap();
         let raw: serde_json::Value =
             serde_json::from_slice(&std::fs::read(p.state_path()).unwrap()).unwrap();
@@ -2690,7 +2987,7 @@ mod tests {
         let body = script(&format!("trap 'exit 0' TERM; {WAIT}"));
         let sha = hex::encode(Sha256::digest(&body));
         let (p, _) = provider(dir.path(), &[("https://x/earner", body)]);
-        let held = HeldSlug::mint_for_test("demo");
+        let held = hold(&p, "demo").await;
         let spec = NativeDeploySpec {
             slug: "demo".into(),
             service: svc("https://x/earner", &sha, ""),
@@ -2705,7 +3002,7 @@ mod tests {
         p.start(&held, "demo").await.unwrap();
         assert_eq!(p.list().unwrap()[0].status, "running");
         p.remove(&held, "demo", 1).await.unwrap();
-        let wrong = HeldSlug::mint_for_test("other");
+        let wrong = hold(&p, "other").await;
         assert!(p.start(&wrong, "demo").await.is_err());
     }
 
@@ -2739,7 +3036,7 @@ mod tests {
             serde_json::to_value(&step).unwrap(),
             serde_json::json!({"needed": true, "kind": "firewall-rule", "ruleName": firewall::firewall_rule_name("demo", &program), "program": program, "networks": ["10.0.0.0/8"]})
         );
-        let held = HeldSlug::mint_for_test("demo");
+        let held = hold(&p, "demo").await;
         let mut spec = NativeDeploySpec {
             slug: "demo".into(),
             service: service.clone(),
@@ -2816,7 +3113,7 @@ mod tests {
 
     /// Deploys and waits until the earner's TERM trap is set.
     #[cfg(unix)]
-    async fn deploy_ready(p: &Arc<NativeProvider>, held: &HeldSlug, spec: &NativeDeploySpec) {
+    async fn deploy_ready(p: &Arc<NativeProvider>, held: &ServiceLock, spec: &NativeDeploySpec) {
         let ready = p.base_dir().join("demo/ready");
         let _ = std::fs::remove_file(&ready);
         p.deploy(held, spec, None).await.unwrap();
@@ -2855,7 +3152,7 @@ mod tests {
             dir.path(),
             &[("https://x/1", v1.clone()), ("https://x/2", v2.clone())],
         );
-        let held = HeldSlug::mint_for_test("demo");
+        let held = hold(&p, "demo").await;
         deploy_ready(&p, &held, &deploy_spec("https://x/1", &v1, "none")).await;
         let demo = p.base_dir().join("demo");
         std::fs::write(demo.join("wallet.dat"), "mine").unwrap();
@@ -2898,7 +3195,7 @@ mod tests {
             dir.path(),
             &[("https://x/1", good.clone()), ("https://x/2", bad.clone())],
         );
-        let held = HeldSlug::mint_for_test("demo");
+        let held = hold(&p, "demo").await;
         let spec = deploy_spec("https://x/1", &good, "zip");
         deploy_ready(&p, &held, &spec).await;
         let pid = recorded_pid(&p);
@@ -2940,7 +3237,7 @@ mod tests {
         let mut p = NativeProvider::new(dir.path(), fw, dl);
         p.stop_timeout = Duration::from_secs(2);
         let p = Arc::new(p);
-        let held = HeldSlug::mint_for_test("demo");
+        let held = hold(&p, "demo").await;
         deploy_ready(&p, &held, &deploy_spec("https://x/1", &v1, "none")).await;
         let pid = recorded_pid(&p);
         let mut spec = deploy_spec("https://x/2", &v2, "none");
@@ -2973,7 +3270,7 @@ mod tests {
             dir.path(),
             &[("https://x/1", v1.clone()), ("https://x/2", v2.clone())],
         );
-        let held = HeldSlug::mint_for_test("demo");
+        let held = hold(&p, "demo").await;
         let spec = deploy_spec("https://x/1", &v1, "none");
         deploy_ready(&p, &held, &spec).await;
         let pid = recorded_pid(&p);
@@ -3020,10 +3317,11 @@ mod tests {
     fn a_publish_that_fails_halfway_is_undone() {
         let dir = tempfile::tempdir().unwrap();
         let demo = dir.path().join("demo");
+        let held = ServiceLocks::new(dir.path()).try_lock("demo").unwrap();
         let update = staged(&demo);
         // The executable is published last; without it every other file is in place.
         std::fs::remove_file(update.new_dir().join("earner")).unwrap();
-        let failed = update.publish().expect_err("a staged file is gone");
+        let failed = update.publish(&held).expect_err("a staged file is gone");
         assert!(failed.restored, "{}", failed.error);
         let mut names: Vec<_> = std::fs::read_dir(&demo)
             .unwrap()
@@ -3046,7 +3344,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let v1 = earner("v1", "");
         let (p, dl) = provider(dir.path(), &[("https://x/1", v1.clone())]);
-        let held = HeldSlug::mint_for_test("demo");
+        let held = hold(&p, "demo").await;
         let spec = deploy_spec("https://x/1", &v1, "none");
         deploy_ready(&p, &held, &spec).await;
         p.stop(&held, "demo", 5).await.unwrap();
@@ -3107,7 +3405,7 @@ mod tests {
         ));
         let fw = Arc::new(HostFirewall(FakeFirewallHost::default()));
         let p = Arc::new(NativeProvider::new(dir.path(), fw, dl));
-        let held = HeldSlug::mint_for_test("demo");
+        let held = hold(&p, "demo").await;
         let demo = p.base_dir().join("demo");
 
         // The undo cannot put `a` back, because a folder took its name.
@@ -3147,7 +3445,7 @@ mod tests {
         let bin = &deploy_spec("https://x/3", &v3, "none").service.binaries[0];
         let update = StagedUpdate::extract(&demo, bin, &v3, 1 << 20).unwrap();
         std::fs::remove_file(update.new_dir().join("earner")).unwrap();
-        assert!(update.publish().unwrap_err().restored);
+        assert!(update.publish(&held).unwrap_err().restored);
         assert_eq!(kept(&demo), only);
 
         deploy_ready(&p, &held, &good).await;
@@ -3192,7 +3490,7 @@ mod tests {
             dir.path(),
             &[("https://x/1", v1.clone()), ("https://x/2", v2.clone())],
         );
-        let held = HeldSlug::mint_for_test("demo");
+        let held = hold(&p, "demo").await;
         deploy_ready(&p, &held, &deploy_spec("https://x/1", &v1, "none")).await;
         let pid = recorded_pid(&p);
         let sub = p.base_dir().join("demo/sub");
@@ -3236,7 +3534,7 @@ mod tests {
                 ("https://x/late", stopping.clone()),
             ],
         );
-        let held = HeldSlug::mint_for_test("demo");
+        let held = hold(&p, "demo").await;
         deploy_ready(&p, &held, &deploy_spec("https://x/1", &v1, "none")).await;
         let pid = recorded_pid(&p);
         let demo = p.base_dir().join("demo");
@@ -3315,7 +3613,7 @@ mod tests {
         let mut p = NativeProvider::new(dir.path(), fw.clone(), dl.clone());
         p.stop_timeout = Duration::from_secs(2);
         let p = Arc::new(p);
-        let held = HeldSlug::mint_for_test("demo");
+        let held = hold(&p, "demo").await;
         deploy_ready(&p, &held, &deploy_spec("https://x/1", &v1, "none")).await;
         let mut spec = deploy_spec("https://x/2", &v2, "none");
         spec.service.binaries[0].firewall_block = vec!["10.0.0.0/8".into()];
@@ -3360,7 +3658,7 @@ mod tests {
         let v1 = earner("v1", "");
         let sha = sha_of(&v1);
         let (p, _) = provider(dir.path(), &[("https://x/1", v1.clone())]);
-        let held = HeldSlug::mint_for_test("demo");
+        let held = hold(&p, "demo").await;
         deploy_ready(&p, &held, &deploy_spec("https://x/1", &v1, "none")).await;
         let mark = p.base_dir().join("demo").join(VERIFIED_MARK);
         std::fs::remove_file(&mark).unwrap();
@@ -3382,11 +3680,12 @@ mod tests {
             if let Some(m) = marked {
                 std::fs::write(&mark, m).unwrap();
             }
-            p.mutate_registry(|r| {
-                let e = r.entries.get_mut("demo").unwrap();
-                e.sha256 = recorded;
+            p.update_entry(&held, |e| {
+                let e = e.as_mut().unwrap();
+                e.sha256.clone_from(&recorded);
                 e.extra.clear();
             })
+            .await
             .unwrap();
             let started = p.start(&held, "demo").await.is_ok();
             if started {
@@ -3445,7 +3744,7 @@ mod tests {
             dir.path(),
             &[("https://x/1", v1.clone()), ("https://x/2", v2.clone())],
         );
-        let held = HeldSlug::mint_for_test("demo");
+        let held = hold(&p, "demo").await;
         let demo = p.base_dir().join("demo");
         let staging = demo.join(".cashpilot-staging");
         std::fs::create_dir_all(&demo).unwrap();
@@ -3506,7 +3805,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let v1 = earner("v1", "");
         let (p, _) = provider(dir.path(), &[("https://x/1", v1.clone())]);
-        let held = HeldSlug::mint_for_test("demo");
+        let held = hold(&p, "demo").await;
         let limits = ResourceLimits {
             mem_limit: "768m".into(),
             oom_score_adj: Some(500),
@@ -3550,17 +3849,15 @@ mod tests {
     async fn a_checked_deploy_only_creates() {
         let dir = tempfile::tempdir().unwrap();
         let (p, _) = provider(dir.path(), &[]);
-        p.mutate_registry(|r| {
-            r.entries.insert(
-                "demo".into(),
-                NativeRegistryEntry {
-                    slug: "demo".into(),
-                    ..Default::default()
-                },
-            );
+        let held = hold(&p, "demo").await;
+        p.update_entry(&held, |e| {
+            *e = Some(NativeRegistryEntry {
+                slug: "demo".into(),
+                ..Default::default()
+            });
         })
+        .await
         .unwrap();
-        let held = HeldSlug::mint_for_test("demo");
         let spec = NativeDeploySpec {
             slug: "demo".into(),
             service: svc("https://x/e", &"a".repeat(64), ""),

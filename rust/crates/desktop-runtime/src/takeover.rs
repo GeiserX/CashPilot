@@ -11,6 +11,8 @@
 use crate::client_id::ClientIdentity;
 use crate::config::{carry_over_env_into_config, detect_desktop_1x, load_config};
 use crate::crypto::write_private_atomic;
+use crate::handover::old_vm::{OsVmHost, VmHost};
+use crate::handover::{Stop, texts};
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 use crate::helper::LINUX_UNIT_NAME;
 #[cfg(target_os = "macos")]
@@ -27,7 +29,7 @@ use crate::helper::{
 use crate::helper::{WINDOWS_TASK_NAME, render_windows_task_xml, utf16le_with_bom};
 use crate::keychain::{KeychainBackend, VerifyKeyError, preflight_master_key_full_scan};
 use crate::paths::TargetOs;
-use crate::process_probe::{self, LiveProcessProbe, strip_linux_deleted_suffix};
+use crate::process_probe::{self, LiveProcessProbe, SecondLooks, strip_linux_deleted_suffix};
 #[cfg(any(test, feature = "fault-injection"))]
 use crate::upgrade::FaultPoint;
 use crate::upgrade::{
@@ -36,7 +38,7 @@ use crate::upgrade::{
     check_db_compatible_no_copy, check_opened_accounts_db,
     check_verified_backup_covers_live_accounts_db, connection_holds_no_rows,
     inspect_pre_300_backup_with_manifest, inspect_pre_300_backup_with_marker,
-    open_db_readonly_without_sidecars, run_migration_locked, settle_accounts_db_created_marker,
+    open_settled_db_readonly, run_migration_locked, settle_accounts_db_created_marker,
 };
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
 use serde::{Deserialize, Serialize};
@@ -152,9 +154,9 @@ pub struct TakeoverOutcome {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct RecordedProcess {
-    pid: u32,
-    start_time_ms: i64,
+pub(crate) struct RecordedProcess {
+    pub(crate) pid: u32,
+    pub(crate) start_time_ms: i64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -208,8 +210,31 @@ pub enum StopSignal {
 
 pub trait ProcessTable: Send + Sync {
     fn list_pids(&self) -> Result<Vec<u32>, String>;
+    /// One question of a search. All of them together wait at most one second for programs
+    /// that are just ending.
     fn probe(&self, pid: u32) -> ProcProbe;
+    /// A question about this one process, with a second of its own.
+    fn probe_alone(&self, pid: u32) -> ProcProbe {
+        self.probe(pid)
+    }
+    /// A single look, for a caller that asks again by itself or that must not wait.
+    fn look(&self, pid: u32) -> ProcProbe {
+        self.probe(pid)
+    }
     fn signal(&self, pid: u32, sig: StopSignal) -> Result<(), String>;
+    /// Whether the system says that another computer account owns this process. `false` also
+    /// when it does not say.
+    fn is_of_another_account(&self, _pid: u32) -> bool {
+        false
+    }
+    /// The program that the command line of this process names, for one that hides its path.
+    fn called_as(&self, _pid: u32) -> Option<String> {
+        None
+    }
+    /// The programs other accounts run and whose name is `wanted`, for a note to the user.
+    fn of_other_accounts(&self, _wanted: &dyn Fn(&str) -> bool) -> Vec<(u32, String)> {
+        Vec::new()
+    }
     /// Instance-bound signal verifying `expected` identity before delivering `sig`.
     /// Defaults to `signal(pid, sig)` for simple test doubles; `OsProcessTable`
     /// overrides this with the OS instance-bound verified stop path.
@@ -483,6 +508,8 @@ pub struct TakeoverContext<'a> {
     pub poll_interval: Duration,
     /// Optional override for available disk bytes (for deterministic tests; `None` queries real OS).
     pub free_disk_bytes_override: Option<Result<u64, String>>,
+    /// Where the guard of an old Secure VM is looked for.
+    pub vm_host: &'a dyn VmHost,
     #[cfg(any(test, feature = "fault-injection"))]
     pub fault: TakeoverFault,
 }
@@ -523,6 +550,7 @@ impl<'a> TakeoverContext<'a> {
             stop_timeout: DEFAULT_HELPER_STOP_TIMEOUT,
             poll_interval: DEFAULT_POLL_INTERVAL,
             free_disk_bytes_override: None,
+            vm_host: &OsVmHost,
             #[cfg(any(test, feature = "fault-injection"))]
             fault: TakeoverFault::None,
         }
@@ -542,6 +570,11 @@ impl<'a> TakeoverContext<'a> {
         self.lock_wait_timeout = lock_wait_timeout;
         self.stop_timeout = stop_timeout;
         self.poll_interval = poll_interval;
+        self
+    }
+
+    pub fn with_vm_host(mut self, vm_host: &'a dyn VmHost) -> Self {
+        self.vm_host = vm_host;
         self
     }
 
@@ -756,7 +789,8 @@ fn record_process_entry(
             if e.pid == own_pid {
                 return false;
             }
-            match processes.probe(e.pid) {
+            // Never a wait under this lock. What is still ending goes with a later start.
+            match processes.look(e.pid) {
                 ProcProbe::Alive(id) => id.start_time_ms == e.start_time_ms,
                 ProcProbe::Unreadable { .. } => true,
                 ProcProbe::Gone => false,
@@ -791,7 +825,7 @@ fn record_process_entry(
 /// Strictly read `<appDir>/.takeover.run/3x-processes.json` (Finding 4).
 /// ONLY `ErrorKind::NotFound` returns `Ok(Vec::new())`. Any IO or JSON parse error
 /// returns `Err`, which causes takeover to refuse with `old_helper_alive`.
-fn read_recorded_3x(app_dir: &Path) -> Result<Vec<RecordedProcess>, String> {
+pub(crate) fn read_recorded_3x(app_dir: &Path) -> Result<Vec<RecordedProcess>, String> {
     read_recorded_3x_list(app_dir).map(|l| l.entries)
 }
 
@@ -809,10 +843,15 @@ fn read_recorded_3x_list_unlocked(list_path: &Path) -> Result<RecordedProcessLis
     }
 }
 
-fn is_recorded_3x(recorded: &[RecordedProcess], pid: u32, start_time_ms: i64) -> bool {
+pub(crate) fn is_recorded_3x(recorded: &[RecordedProcess], pid: u32, start_time_ms: i64) -> bool {
     recorded
         .iter()
         .any(|r| r.pid == pid && r.start_time_ms == start_time_ms)
+}
+
+/// The programs this version or a later one has run from on this folder.
+pub(crate) fn known_programs_of_ours(app_dir: &Path) -> Result<Vec<String>, String> {
+    read_recorded_3x_list(app_dir).map(|list| list.known_exes)
 }
 
 /// Go's `samePath`: lexically cleaned, case-insensitive on Windows.
@@ -837,7 +876,7 @@ pub fn same_path(a: &str, b: &str, os: TargetOs) -> bool {
     }
 }
 
-fn path_basename(raw: &str) -> &str {
+pub(crate) fn path_basename(raw: &str) -> &str {
     raw.rsplit(['/', '\\']).next().unwrap_or(raw)
 }
 
@@ -899,11 +938,11 @@ fn clean_path(raw: &str, os: TargetOs) -> String {
     }
 }
 
-fn matches_any_target(exe: &str, targets: &[String], os: TargetOs) -> bool {
+pub(crate) fn matches_any_target(exe: &str, targets: &[String], os: TargetOs) -> bool {
     targets.iter().any(|t| same_path(exe, t, os))
 }
 
-fn is_unclassifiable_deleted_exe(exe: &str, os: TargetOs) -> bool {
+pub(crate) fn is_unclassifiable_deleted_exe(exe: &str, os: TargetOs) -> bool {
     if os != TargetOs::Linux {
         return false;
     }
@@ -1201,7 +1240,7 @@ fn check_done_record_generation(
                     return DoneGenerationCheck::Changed;
                 }
                 if db_exists && !generation.db_present {
-                    let guard = match open_db_readonly_without_sidecars(&db_path) {
+                    let guard = match open_settled_db_readonly(&db_path) {
                         Ok(g) => g,
                         Err(e) => {
                             return DoneGenerationCheck::Unknown(format!(
@@ -1277,7 +1316,7 @@ fn check_done_record_generation(
         None
     };
     if db_exists {
-        let guard = match open_db_readonly_without_sidecars(&db_path) {
+        let guard = match open_settled_db_readonly(&db_path) {
             Ok(g) => g,
             Err(e) => {
                 return DoneGenerationCheck::Unknown(format!(
@@ -1461,7 +1500,7 @@ fn lock_timeout_outcome() -> TakeoverOutcome {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum FolderComparison {
+pub(crate) enum FolderComparison {
     Same,
     Different,
     Indeterminate(String),
@@ -1511,7 +1550,7 @@ fn canonicalize_best_effort(path: &Path) -> Result<PathBuf, String> {
 ///
 /// The exe-path quirks of `same_path` (Linux `" (deleted)"` stripping, lexical `..`
 /// cleaning) never apply. A resolve error is `Indeterminate`, so callers refuse.
-fn compare_folders(a: &Path, b: &Path, os: TargetOs) -> FolderComparison {
+pub(crate) fn compare_folders(a: &Path, b: &Path, os: TargetOs) -> FolderComparison {
     let has_parent = |p: &Path| p.to_string_lossy().split(['/', '\\']).any(|c| c == "..");
     if has_parent(a) || has_parent(b) {
         return FolderComparison::Indeterminate(format!(
@@ -3215,11 +3254,11 @@ fn step_preflight(ctx: &TakeoverContext<'_>) -> Result<Option<TakeoverOutcome>, 
     // 4d. No-mint rule + full-scan key verification (R4-1 / F4 ruling):
     // accept the key when zero ciphertexts exist OR ANY ciphertext in the full scan decrypts;
     // refuse only when zero decrypt and at least one ciphertext exists, BEFORE stopping helpers.
-    // Uses the shared sidecar-free read-only snapshot (`open_db_readonly_without_sidecars`) so
+    // Uses the shared sidecar-free read-only snapshot (`open_settled_db_readonly`) so
     // daemon refusal and `--check` follow one consistent policy and never create `-shm` in live `data/`.
     let db_path = ctx.app_dir.join("data").join(DATABASE_NAME);
     let db_guard = if db_path.exists() {
-        let guard = match open_db_readonly_without_sidecars(&db_path) {
+        let guard = match open_settled_db_readonly(&db_path) {
             Ok(g) => g,
             Err(e) => {
                 return Ok(Some(refuse(
@@ -3304,6 +3343,34 @@ fn collect_target_exes(ctx: &TakeoverContext<'_>) -> Result<Vec<String>, String>
         }
     }
     Ok(targets)
+}
+
+/// The programs an old helper of this folder may run from: the registration, the record the
+/// old version left, and what an unfinished takeover has fenced off. They only say which
+/// processes to look at, never what those serve.
+///
+/// Each of the three has its own answer for the user when it cannot be read: only the record
+/// is a mere note.
+pub(crate) fn old_program_paths(ctx: &TakeoverContext<'_>) -> Result<Vec<String>, Stop> {
+    let stop = |why: String, next: String| Stop::new("old_helper_alive", why, next);
+    let mut paths = read_fenced_from(ctx.app_dir).map_err(|e| {
+        let note = ctx.app_dir.join(TAKEOVER_RUN_DIR).join(FENCED_FROM_FILE);
+        stop(e, texts::unfinished_note_unreadable(&note))
+    })?;
+    paths.extend(ctx.registrar.registered_exe().map_err(|e| {
+        Stop::new(
+            "registration_failed",
+            format!("the setup of background earning cannot be read: {e}"),
+            texts::registration_unreadable(ctx.os),
+        )
+    })?);
+    let record = read_helper_record_strict(ctx.app_dir).map_err(|e| {
+        let record = ctx.app_dir.join(crate::helper::HELPER_RECORD_FILE);
+        stop(e, texts::process_list_unreadable(&record))
+    })?;
+    paths.extend(record.map(|rec| rec.exe));
+    paths.retain(|path| !path.trim().is_empty());
+    Ok(paths)
 }
 
 fn read_fenced_from(app_dir: &Path) -> Result<Vec<String>, String> {
@@ -6210,9 +6277,20 @@ fn query_windows_registered_exe() -> Result<Option<String>, String> {
 
 /// Live OS process table backed by the shared `crate::process_probe` module
 /// (Findings 1, 2, 4, 8).
-#[derive(Default)]
+///
+/// One table serves one takeover, because all its searches share the time for second looks.
 pub struct OsProcessTable {
     exe_hints: Mutex<BTreeMap<u32, String>>,
+    second_looks: SecondLooks,
+}
+
+impl Default for OsProcessTable {
+    fn default() -> Self {
+        Self {
+            exe_hints: Mutex::default(),
+            second_looks: SecondLooks::one_second(),
+        }
+    }
 }
 
 impl OsProcessTable {
@@ -6229,31 +6307,15 @@ impl OsProcessTable {
     pub fn current_parent_pid() -> Option<u32> {
         process_probe::current_parent_pid()
     }
-}
 
-impl ProcessTable for OsProcessTable {
-    fn list_pids(&self) -> Result<Vec<u32>, String> {
-        let listed = process_probe::list_candidate_pids()?;
-        let mut hints = self.exe_hints.lock().unwrap_or_else(|e| e.into_inner());
-        hints.clear();
-        let mut pids = Vec::with_capacity(listed.len());
-        for (pid, hint) in listed {
-            if let Some(h) = hint {
-                hints.insert(pid, h);
-            }
-            pids.push(pid);
-        }
-        Ok(pids)
-    }
-
-    fn probe(&self, pid: u32) -> ProcProbe {
+    fn probe_within(&self, pid: u32, looks: &SecondLooks) -> ProcProbe {
         let hint = self
             .exe_hints
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .get(&pid)
             .cloned();
-        match process_probe::probe_pid_with_hint(pid as i32, hint) {
+        match process_probe::probe_pid_with_hint(pid as i32, hint, looks) {
             LiveProcessProbe::Alive(id) => ProcProbe::Alive(ProcIdentity {
                 exe_path: id.exe_path,
                 start_time_ms: id.create_time_ms,
@@ -6274,6 +6336,46 @@ impl ProcessTable for OsProcessTable {
                 reason,
             },
         }
+    }
+}
+
+impl ProcessTable for OsProcessTable {
+    fn list_pids(&self) -> Result<Vec<u32>, String> {
+        let listed = process_probe::list_candidate_pids()?;
+        let mut hints = self.exe_hints.lock().unwrap_or_else(|e| e.into_inner());
+        hints.clear();
+        let mut pids = Vec::with_capacity(listed.len());
+        for (pid, hint) in listed {
+            if let Some(h) = hint {
+                hints.insert(pid, h);
+            }
+            pids.push(pid);
+        }
+        Ok(pids)
+    }
+
+    fn probe(&self, pid: u32) -> ProcProbe {
+        self.probe_within(pid, &self.second_looks)
+    }
+
+    fn probe_alone(&self, pid: u32) -> ProcProbe {
+        self.probe_within(pid, &SecondLooks::one_second())
+    }
+
+    fn look(&self, pid: u32) -> ProcProbe {
+        self.probe_within(pid, &SecondLooks::none())
+    }
+
+    fn is_of_another_account(&self, pid: u32) -> bool {
+        process_probe::is_of_another_account(pid)
+    }
+
+    fn called_as(&self, pid: u32) -> Option<String> {
+        process_probe::called_as(pid)
+    }
+
+    fn of_other_accounts(&self, wanted: &dyn Fn(&str) -> bool) -> Vec<(u32, String)> {
+        process_probe::programs_of_other_accounts(wanted)
     }
 
     fn signal(&self, pid: u32, sig: StopSignal) -> Result<(), String> {

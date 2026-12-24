@@ -190,7 +190,7 @@ export function renderJoinedBanner(pairing: PairingStatus, now: number = Date.no
           <p class="muted compact-copy">${ht("mode.joined.body", { url: pairing.serverUrl })}</p>
           ${pairingLine(pairing, now)}
         </div>
-        <button class="btn btn-ghost btn-sm" data-url="${escapeHtml(pairing.serverUrl)}">${ht("mode.joined.open")}</button>
+        <button class="btn btn-ghost btn-sm" data-open-server>${ht("mode.joined.open")}</button>
       </div>
     </section>
   `;

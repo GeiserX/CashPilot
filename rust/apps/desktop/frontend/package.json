@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "harness:build": "tsc -p tsconfig.harness.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "npm run harness:build && node scripts/run_checks.mjs"
+    "test": "npm run harness:build && node scripts/run_checks.mjs",
+    "test:dom": "npm run harness:build && node scripts/run_dom_checks.mjs"
   },
   "dependencies": {},
   "devDependencies": {
