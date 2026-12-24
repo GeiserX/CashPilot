@@ -2074,6 +2074,7 @@
   "main.dashboard.title": "डैशबोर्ड",
   "main.dashboard.refresh": "रीफ़्रेश करें",
   "main.dashboard.refreshed": "डैशबोर्ड रीफ़्रेश हो गया।",
+  "main.dashboard.refreshedStored": "पेज सहेजे गए मानों के साथ फिर से दिखाया गया है। कोई नया बैलेंस नहीं पढ़ा गया।",
   "main.dashboard.earningsLabel": "कमाई",
   "main.dashboard.balance": "बैलेंस",
   "main.dashboard.today": "आज",

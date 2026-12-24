@@ -2112,6 +2112,7 @@
   "main.dashboard.title": "Dashboard",
   "main.dashboard.refresh": "Refresh",
   "main.dashboard.refreshed": "Dashboard refreshed.",
+  "main.dashboard.refreshedStored": "The page was drawn again from the stored values. No new balance was read.",
   "main.dashboard.earningsLabel": "Earnings",
   "main.dashboard.balance": "Balance",
   "main.dashboard.today": "Today",

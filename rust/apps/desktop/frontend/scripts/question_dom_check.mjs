@@ -5,11 +5,13 @@
 // anything was sent. After OK the command was sent, so the button was the right one.
 // A question that is closed without an answer is a no as well. A question that comes too
 // late, after the user left the page, is not asked, and two clicks ask once.
+// The page can change while a question is open: a yes for a setup that closed sends
+// nothing, and the focus never ends on nothing.
 import assert from "node:assert/strict";
 import { checkPages, openPage } from "./app_page.mjs";
 
 // steps: a selector is clicked, a [selector, value] is filled in.
-function scenario({ steps = [], trigger, answers: replies, change = {}, broken = false, hold, holdFrom = 1, silent, leave, says }) {
+function scenario({ steps = [], trigger, answers: replies, change = {}, broken = false, hold, holdFrom = 1, silent, leave, says, during }) {
   const service = (slug, name) => ({
     slug, name, category: "bandwidth", status: "active", website: `https://${slug}.example`, description: "", shortDescription: "",
     docker: { image: `example/${slug}:1`, env: [], volumes: [], ports: [] }, requirements: {}, manualOnly: false,
@@ -82,6 +84,8 @@ function scenario({ steps = [], trigger, answers: replies, change = {}, broken =
     if ((name === hold && ++calls >= holdFrom) || name === says) await new Promise((done) => { held.push(done); });
     return answers[name]?.(...args) ?? null;
   } });
+  window.events = {};
+  window.onListen = (name, send) => { window.events[name] = send; };
   window.onQuestion = (text) => {
     asked.push(text);
     asking.push(...note());
@@ -123,6 +127,25 @@ function scenario({ steps = [], trigger, answers: replies, change = {}, broken =
     await find(trigger);
     sent.length = 0;
     let unshown;
+    if (during) {
+      // The question stays open while an event of Rust draws the page again.
+      window.onQuestion = undefined;
+      const opener = q(trigger);
+      opener.focus();
+      opener.click();
+      await until(() => q("dialog[open]"));
+      Object.assign(state, during.state);
+      window.setupAsked = () => during.event === "setup:resume";
+      if (during.event) window.events[during.event]();
+      await wait(500);
+      const gone = !opener.isConnected;
+      const open = Boolean(q("dialog[open]"));
+      q(`dialog [data-answer="${replies[0]}"]`).click();
+      await until(() => !q("dialog"));
+      const focus = document.activeElement === opener ? "the button" : document.activeElement.tagName;
+      await wait(500);
+      return { gone, open, focus, sent: sent.map(([name]) => name) };
+    }
     if (says) {
       // While it reads, while it asks and while it removes.
       const before = note();
@@ -321,4 +344,30 @@ await checkPages("question DOM, while it reads", {
 await checkPages("question DOM, no answer in time", { "after a copy is removed": copy }, async (_, page) => {
   assert.deepEqual(await openPage(scenario, { ...page, change: { ...page.change, cli: "" }, holdFrom: 2, answers: ["yes"], silent: true }),
     { before: [true, 1, false], after: [false, 1, false], late: [1, true], sent: 1 });
+});
+
+// The button that asked can be gone when the question closes: then the page's heading has
+// the focus. A button that is still there gets it back from the browser.
+const drift = cases["redeploy a changed service"];
+await checkPages("question DOM, the focus after it", {
+  "the page stays": [{}, { gone: false, focus: "the button" }],
+  "the page is drawn again": [{ event: "deployment:changed", state: { deployments: [], drift: {} } }, { gone: true, focus: "H1" }],
+}, async (_, [during, wanted]) => {
+  assert.deepEqual(await openPage(scenario, { ...drift, answers: ["no"], during }), { ...wanted, open: true, sent: [] });
+});
+
+// The setup closes while a deploy asks, and with it go the secrets that were typed: the yes
+// deploys nothing. While the setup stays open the same yes deploys.
+const setups = {
+  "leave a proxy": [cases["leave a proxy"], ["DeployServiceLeavingRoute"]],
+  "replace the copy on this computer": [cases["replace the copy on this computer"], ["DeployService"]],
+  "deploy to a worker": [{ steps: [...wizard, ["[data-wizard-where]", "23"]], trigger: deploy,
+    change: { workerAsks: "step_up_required", state: { deployments: [], workerTargets: [{ id: 23, name: "garage", online: true, reason: "", services: [] }] } } }, ["DeployToWorker", "DeployToWorker"]],
+};
+await checkPages("question DOM, a setup that closes meanwhile", setups, async (name, [page, sends]) => {
+  const run = (during) => openPage(scenario, { ...page, answers: ["yes"], during });
+  const { gone, sent } = await run({ event: "setup:resume" });
+  // The worker was called once already: that call brought the question.
+  assert.deepEqual({ gone, sent }, { gone: true, sent: name === "deploy to a worker" ? ["DeployToWorker"] : [] });
+  assert.deepEqual((await run({})).sent, sends);
 });

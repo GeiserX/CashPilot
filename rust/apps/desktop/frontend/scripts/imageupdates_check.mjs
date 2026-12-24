@@ -1,12 +1,10 @@
 #!/usr/bin/env node
 // Browser-free checks on Settings > App image updates (render/imageupdates.ts):
-// the three choices, the offer on an upgraded install, the history with its
-// results, and the edit counter that keeps a choice not saved yet across a
-// reload (main.ts redraws the card only when canRedraw is true).
+// the three choices, the offer on an upgraded install and the history with its results.
 //
 //   node scripts/imageupdates_check.mjs      # against ./.harness-build
 
-import { ImageUpdateEdits, draftOf, drawsOver, renderImageUpdatesCard, shortDigest } from "../.harness-build/render/imageupdates.js";
+import { renderImageUpdatesCard, shortDigest } from "../.harness-build/render/imageupdates.js";
 
 let failures = 0;
 let checks = 0;
@@ -66,61 +64,6 @@ check("shortDigest of nothing is an em dash", shortDigest("") === "—", shortDi
 // A failed read says so, never an empty history.
 html = renderImageUpdatesCard(null, "backend not ready");
 check("a failed read names the error", html.includes("backend not ready") && !html.includes("Nothing yet."), html);
-
-// The edit counter: a reload redraws only when every change is saved.
-const edits = new ImageUpdateEdits();
-check("nothing changed: a reload redraws", edits.canRedraw(), "");
-edits.change();
-check("a change not saved stops a redraw", !edits.canRedraw(), "");
-const sent = edits.sent();
-edits.change();
-edits.saved(sent);
-check("a change made during the save still stops a redraw", !edits.canRedraw(), "");
-edits.saved(edits.sent());
-check("once every change is saved, a reload redraws", edits.canRedraw(), "");
-edits.saved(sent);
-check("an older save answering late does not undo a newer one", edits.canRedraw(), "");
-
-// Only the newest load is drawn: an older answer arriving last is dropped.
-const older = edits.beginLoad();
-const newer = edits.beginLoad();
-check("the newest load is drawn", edits.isLatest(newer), "");
-check("an older load answering last is not drawn", !edits.isLatest(older), "");
-
-// A load in flight when a save goes through holds the choices from before it.
-const across = new ImageUpdateEdits();
-across.change();
-const beforeSave = across.beginLoad();
-const carried = across.sent();
-check("a load in flight while the save runs is still the newest", across.isLatest(beforeSave), "");
-across.saved(carried);
-check("a load that began before the save ended is not drawn", !across.isLatest(beforeSave), "");
-check("the load after the save is drawn", across.isLatest(across.beginLoad()) && across.canRedraw(), "");
-
-// A page redraw's unsaved choices reach whichever load draws: a newer load with
-// no draft of its own still puts them back, once.
-const kept = new ImageUpdateEdits();
-kept.holdDraft({ "image-updates-mode": "notify" });
-const withDraft = kept.beginLoad();
-kept.holdDraft(null);
-const without = kept.beginLoad();
-check("the older load with the draft is not drawn", !kept.isLatest(withDraft), "");
-const drawn = kept.isLatest(without) ? kept.takeDraft() : null;
-check("the newest load draws the held draft", drawn?.["image-updates-mode"] === "notify", JSON.stringify(drawn));
-check("a draft is put back only once", kept.takeDraft() === null, "");
-
-// A redraw of a slot with no choices on it (empty, or the error card) holds no
-// draft, so the one held from before survives.
-check("a slot with no choices makes no draft", draftOf([]) === null, "");
-check("a card's choices make the draft", draftOf([["image-updates-mode", "off"]])?.["image-updates-mode"] === "off", "");
-
-// What a load draws over: an error card gives way to the next answer, and a card
-// stays when the reload failed or a change on it is not saved.
-check("an empty slot takes an error", drawsOver("empty", true, false), "");
-check("an error card gives way to a later answer, even with unsaved choices held", drawsOver("error", false, false), "");
-check("a card stays when the reload failed", !drawsOver("card", true, true), "");
-check("a card with an unsaved change stays", !drawsOver("card", false, false), "");
-check("a card with every change saved is redrawn", drawsOver("card", false, true), "");
 
 if (failures) {
   console.error(`\n${failures} of ${checks} image update checks failed`);

@@ -3,8 +3,7 @@
 // the updates did (internal/imageupdates, a port of the web app's Fleet page
 // section, docs/image-updates.md over there).
 //
-// Pure: takes the view, returns HTML. main.ts wires the buttons and keeps a
-// choice that is not saved yet across a redraw (unsavedImageUpdateChoices).
+// Pure: takes the view, returns HTML. screens/settings.ts wires the buttons.
 
 import type { ImageUpdatesView } from "../wails";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
@@ -130,61 +129,4 @@ export function renderImageUpdatesCard(view: ImageUpdatesView | null, error = ""
       <tbody>${history || `<tr><td colspan="6" class="muted">${ht("imageUpdates.noHistory")}</td></tr>`}</tbody>
     </table></div>
   </section>`;
-}
-
-/**
- * The unsaved choices of a card, by select: null when the slot holds no card
- * (empty, or the error), so a redraw keeps the draft held from before.
- */
-export function draftOf(entries: Array<[string, string]>): Record<string, string> | null {
-  return entries.length ? Object.fromEntries(entries) : null;
-}
-
-/**
- * Whether a load's answer is drawn into the slot. An empty slot and an error card
- * always take it; a card on screen takes only a successful answer, and only when
- * every change on it is saved.
- */
-export function drawsOver(slot: "empty" | "error" | "card", failed: boolean, canRedraw: boolean): boolean {
-  return slot !== "card" || (!failed && canRedraw);
-}
-
-/**
- * Counts the owner's changes so a reload never draws over one that is not saved:
- * change() on each edit, sent() when a save starts (it returns the count the save
- * carries), saved(n) when that save went through. A load that began before the
- * save ended can hold the choices from before it, so saved() makes it an old one
- * and the caller loads again. canRedraw is true only when
- * every change is saved. Pure state, so the check can drive it without a DOM.
- */
-export class ImageUpdateEdits {
-  private edits = 0;
-  private savedEdits = 0;
-  private loads = 0;
-  change(): void { this.edits += 1; }
-  sent(): number { return this.edits; }
-  saved(n: number): void {
-    this.savedEdits = Math.max(this.savedEdits, n);
-    this.loads += 1;
-  }
-  canRedraw(): boolean { return this.edits === this.savedEdits; }
-  /**
-   * Numbers a load. Only the newest one's answer is drawn (isLatest): answers can
-   * arrive out of order, and an older one would show a choice the app no longer
-   * holds, which the next Save would send back.
-   */
-  beginLoad(): number { return ++this.loads; }
-  isLatest(load: number): boolean { return load === this.loads; }
-  private pending: Record<string, string> | null = null;
-  /**
-   * Keeps the unsaved choices a page redraw carries until a load draws them,
-   * whichever load that is: a newer load with no draft of its own still puts
-   * them back, instead of drawing the saved ones over them.
-   */
-  holdDraft(draft: Record<string, string> | null): void { if (draft) this.pending = draft; }
-  takeDraft(): Record<string, string> | null {
-    const draft = this.pending;
-    this.pending = null;
-    return draft;
-  }
 }

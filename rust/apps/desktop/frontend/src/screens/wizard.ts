@@ -958,10 +958,11 @@ async function deployFromCard(
   slug: string, settings: WizardDeploySettings, worker: WorkerTarget | undefined, approval: AdminStep | null,
 ): Promise<DeployAnswer> {
   const { values, proxyId, image, instances, route, secretKeys, typedSecrets, wallet } = settings;
+  // A yes counts only while its setup card is still open: closing it empties the secrets.
+  const askHere = async (message: string) => (settings.open && (await ask(message)) === "yes" && settings.open ? "yes" : "no");
   if (worker) {
     const outcome = await runWorkerDeploy(slug, worker, proxyId, instances, {
-      // A yes counts only while its setup card is still open.
-      ask: async (message) => (settings.open && (await ask(message)) === "yes" && settings.open ? "yes" : "no"),
+      ask: askHere,
       deploy: (yes) => sendLogin(slug, values, secretKeys, (request) =>
         DeployToWorker(slug, { workerId: worker.id, values: request, image: image || "", ...yes }),
       ),
@@ -974,7 +975,7 @@ async function deployFromCard(
   }
   if (wallet) return runWalletDeploy(slug, values, image, instances, wallet, secretKeys, typedSecrets);
   const outcome = await runRouteDeploy(slug, proxyId, image, instances, route, {
-    ask,
+    ask: askHere,
     routed: (proxyId) => sendLogin(slug, values, secretKeys, (request) =>
       DeployServiceRouted(slug, request, proxyId, readAcks("data-wizard-route-ack", slug)),
     ),

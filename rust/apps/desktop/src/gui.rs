@@ -4,12 +4,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use cashpilot_desktop_app::{
-    AppEvent, AppState, DesktopApp, Engines, EventSink, LanguageState, Notification, SecretCopier,
-    SettingsState, StartupOptions,
+    AppEvent, AppState, DesktopApp, Engines, EventSink, LanguageState, SecretCopier, SettingsState,
+    StartupOptions,
 };
 use cashpilot_desktop_winsetup::{
-    CheckRuntimeResult, EngineStatusFn, FirmwareRestart, HostCheckResult, InstallGuide,
-    ManagedRuntimePlan, SetupResumeView, SetupStepResult, WinSetupService,
+    EngineStatusFn, FirmwareRestart, HostCheckResult, SetupResumeView, SetupStepResult,
+    WinSetupService,
 };
 use serde::Serialize;
 use tauri::{
@@ -21,31 +21,12 @@ use tauri::{
     webview::NewWindowResponse,
 };
 
-use crate::{accounts::Accounts, cli, dashboard, tray};
+use crate::{cli, tray};
 
 const TITLE: &str = "CashPilotClub Desktop";
 pub(crate) const WINDOW: &str = "main";
 const INSTANCE_ID: &str = "com.cashpilot.desktop.window";
 
-#[tauri::command]
-async fn demo_accounts(
-    action: Option<cashpilot_account_ui::Response>,
-    accounts: State<'_, Accounts>,
-) -> Result<cashpilot_account_ui::ReviewResult, &'static str> {
-    accounts.dispatch(action).await
-}
-
-#[tauri::command]
-async fn demo_dashboard() -> Result<cashpilot_dashboard::Dashboard, &'static str> {
-    dashboard::load(false).await
-}
-
-#[tauri::command]
-async fn refresh_dashboard() -> Result<cashpilot_dashboard::Dashboard, &'static str> {
-    dashboard::load(true).await
-}
-
-#[tauri::command]
 fn desktop_locale() -> String {
     tray::preferred_locale(sys_locale::get_locales()).to_owned()
 }
@@ -79,13 +60,6 @@ fn take_setup_resume(pending: State<'_, AtomicBool>) -> bool {
 struct TrayItems {
     show: MenuItem<Wry>,
     quit: MenuItem<Wry>,
-}
-
-#[tauri::command]
-fn set_tray_locale(locale: String, items: State<'_, TrayItems>) -> Result<(), &'static str> {
-    let (show, quit) = tray::labels(&locale).ok_or("unsupported-locale")?;
-    items.show.set_text(show).map_err(|_| "tray-unavailable")?;
-    items.quit.set_text(quit).map_err(|_| "tray-unavailable")
 }
 
 fn show_window(app: &AppHandle) {
@@ -152,29 +126,11 @@ impl Default for TakeoverUiStatus {
 
 struct TakeoverStateStore(Mutex<TakeoverUiStatus>);
 
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct StartupUiStatus {
-    state: String,
-    error: String,
-}
-
-impl Default for StartupUiStatus {
-    fn default() -> Self {
-        Self {
-            state: "starting".to_owned(),
-            error: String::new(),
-        }
-    }
-}
-
-struct StartupStateStore(Mutex<StartupUiStatus>);
-
 struct StartupThreadHandle(Mutex<Option<std::thread::JoinHandle<()>>>);
 
 pub(crate) struct DesktopAppState(pub(crate) Arc<DesktopApp>);
 
-/// The addresses of the setup guides, as `get_runtime_guides` sends them to the screens.
+/// The addresses of the setup guides, as `get_app_state` sends them to the screens.
 pub(crate) fn guide_links(app: &AppHandle) -> Vec<String> {
     let guides = app
         .try_state::<WinSetupState>()
@@ -215,32 +171,11 @@ async fn win_setup_try<T: Send + 'static>(
 }
 
 #[tauri::command]
-async fn check_runtime(
-    setup: State<'_, WinSetupState>,
-    app_state: State<'_, DesktopAppState>,
-) -> Result<CheckRuntimeResult, String> {
-    win_setup(&setup, &app_state, |s| s.check_runtime_binding()).await
-}
-
-#[tauri::command]
 async fn host_check(
     setup: State<'_, WinSetupState>,
     app_state: State<'_, DesktopAppState>,
 ) -> Result<HostCheckResult, String> {
     win_setup(&setup, &app_state, |s| s.host_check()).await
-}
-
-#[tauri::command]
-async fn get_runtime_guides(
-    setup: State<'_, WinSetupState>,
-    app_state: State<'_, DesktopAppState>,
-) -> Result<Vec<InstallGuide>, String> {
-    win_setup(&setup, &app_state, |s| s.get_runtime_guides()).await
-}
-
-#[tauri::command]
-fn managed_runtime_plan(setup: State<'_, WinSetupState>) -> ManagedRuntimePlan {
-    setup.0.managed_runtime_plan()
 }
 
 #[tauri::command]
@@ -356,11 +291,6 @@ fn takeover_status(store: State<'_, TakeoverStateStore>) -> TakeoverUiStatus {
 }
 
 #[tauri::command]
-fn startup_status(store: State<'_, StartupStateStore>) -> StartupUiStatus {
-    store.0.lock().map(|g| g.clone()).unwrap_or_default()
-}
-
-#[tauri::command]
 async fn get_app_state(
     app_state: State<'_, DesktopAppState>,
     shell: State<'_, crate::shell::ShellState>,
@@ -456,13 +386,6 @@ async fn complete_onboarding(app_state: State<'_, DesktopAppState>) -> Result<()
         .map_err(|e| format!("complete onboarding task failed: {e}"))?
 }
 
-#[tauri::command]
-async fn get_notifications(
-    app_state: State<'_, DesktopAppState>,
-) -> Result<Vec<Notification>, String> {
-    app_state.0.notifications().await
-}
-
 /// What a second launch does to the running window.
 #[derive(Debug, PartialEq, Eq)]
 enum SecondLaunch {
@@ -514,9 +437,7 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             .map(|(dir, _)| dir);
     let app = tauri::Builder::default()
         .manage(AtomicBool::new(launch.resume_setup))
-        .manage(Accounts::default())
         .manage(TakeoverStateStore(Mutex::new(TakeoverUiStatus::default())))
-        .manage(StartupStateStore(Mutex::new(StartupUiStatus::default())))
         .manage(StartupThreadHandle(Mutex::new(None)))
         .manage(crate::shell::ShellState::default())
         .plugin(
@@ -551,29 +472,19 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
-            demo_accounts,
-            demo_dashboard,
-            refresh_dashboard,
-            desktop_locale,
             desktop_info,
             take_setup_resume,
-            set_tray_locale,
             takeover_status,
-            startup_status,
             get_app_state,
             get_language_state,
             set_language,
             get_settings_state,
             save_settings,
             complete_onboarding,
-            get_notifications,
             crate::shell::remove_background_helper,
             crate::shell::background_helper_status,
             crate::shell::dismiss_release_notice,
-            check_runtime,
             host_check,
-            get_runtime_guides,
-            managed_runtime_plan,
             run_setup_step,
             restart_now,
             sign_out_now,
@@ -690,16 +601,12 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                 let _ = handle.emit_to(WINDOW, "takeover:progress", &progress);
 
                 let mut final_status = run_window_takeover(cli_data_dir.as_deref());
-                let startup_ui = if final_status.state != "done" {
+                if final_status.state != "done" {
                     eprintln!(
                         "CashPilotClub Desktop takeover {}: {} ({})",
                         final_status.state, final_status.reason, final_status.detail
                     );
-                    let err = desktop_app.fail_start(&final_status.reason, &final_status.detail);
-                    StartupUiStatus {
-                        state: "failed".to_owned(),
-                        error: err,
-                    }
+                    desktop_app.fail_start(&final_status.reason, &final_status.detail);
                 } else {
                     match cashpilot_desktop_runtime::paths::resolve_app_dir(cli_data_dir.as_deref())
                     {
@@ -718,34 +625,19 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                                     tauri::async_runtime::spawn(async move {
                                         effects_app.deliver_startup_effects().await;
                                     });
-                                    StartupUiStatus {
-                                        state: "ready".to_owned(),
-                                        error: String::new(),
-                                    }
                                 }
                                 Err(err) => {
                                     // P2-1: publish startup failure as refused/startup_failed so
                                     // the web client treats it as terminal and never leaves a spinner.
-                                    final_status = startup_failure_takeover_status(err.clone());
-                                    StartupUiStatus {
-                                        state: "failed".to_owned(),
-                                        error: err,
-                                    }
+                                    final_status = startup_failure_takeover_status(err);
                                 }
                             }
                         }
                         Err(err) => {
                             let formatted = desktop_app.fail_start("config", &err);
-                            final_status = startup_failure_takeover_status(formatted.clone());
-                            StartupUiStatus {
-                                state: "failed".to_owned(),
-                                error: formatted,
-                            }
+                            final_status = startup_failure_takeover_status(formatted);
                         }
                     }
-                };
-                if let Ok(mut guard) = handle.state::<StartupStateStore>().0.lock() {
-                    *guard = startup_ui;
                 }
                 if let Ok(mut guard) = handle.state::<TakeoverStateStore>().0.lock() {
                     *guard = final_status.clone();
@@ -976,20 +868,6 @@ mod tests {
         let locale = desktop_locale();
         assert_eq!(cashpilot_i18n::supported(&locale), Some(locale.as_str()));
         assert!(tray::labels(&locale).is_some());
-    }
-
-    #[test]
-    fn initial_read_and_refresh_replay_the_same_offline_fixtures() {
-        let snapshot = tauri::async_runtime::block_on(demo_dashboard()).unwrap();
-        assert!(!snapshot.services.is_empty());
-        assert_eq!(
-            tauri::async_runtime::block_on(refresh_dashboard()),
-            Ok(snapshot.clone())
-        );
-        assert_eq!(
-            tauri::async_runtime::block_on(demo_dashboard()),
-            Ok(snapshot)
-        );
     }
 
     #[test]

@@ -2074,6 +2074,7 @@
   "main.dashboard.title": "Dasbor",
   "main.dashboard.refresh": "Muat ulang",
   "main.dashboard.refreshed": "Dasbor diperbarui.",
+  "main.dashboard.refreshedStored": "Halaman ditampilkan lagi dengan nilai yang tersimpan. Tidak ada saldo baru yang dibaca.",
   "main.dashboard.earningsLabel": "Penghasilan",
   "main.dashboard.balance": "Saldo",
   "main.dashboard.today": "Hari ini",

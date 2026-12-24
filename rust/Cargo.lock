@@ -1245,10 +1245,7 @@ dependencies = [
 name = "cashpilot-desktop"
 version = "0.1.0"
 dependencies = [
- "cashpilot-account-demo",
- "cashpilot-account-ui",
  "cashpilot-contracts",
- "cashpilot-dashboard",
  "cashpilot-desktop-app",
  "cashpilot-desktop-core",
  "cashpilot-desktop-runtime",

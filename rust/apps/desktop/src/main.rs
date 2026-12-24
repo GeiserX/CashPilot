@@ -4,11 +4,7 @@
     windows_subsystem = "windows"
 )]
 
-#[cfg(feature = "gui")]
-mod accounts;
 mod cli;
-#[cfg(feature = "gui")]
-mod dashboard;
 #[cfg(feature = "gui")]
 mod gui;
 #[cfg(feature = "headless")]

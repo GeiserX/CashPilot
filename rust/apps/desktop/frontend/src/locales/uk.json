@@ -2074,6 +2074,7 @@
   "main.dashboard.title": "Панель",
   "main.dashboard.refresh": "Оновити",
   "main.dashboard.refreshed": "Панель оновлено.",
+  "main.dashboard.refreshedStored": "Сторінку знову показано зі збереженими значеннями. Нові баланси не зчитувалися.",
   "main.dashboard.earningsLabel": "Заробіток",
   "main.dashboard.balance": "Баланс",
   "main.dashboard.today": "Сьогодні",

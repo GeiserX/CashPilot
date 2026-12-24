@@ -2074,6 +2074,7 @@
   "main.dashboard.title": "Dashboard",
   "main.dashboard.refresh": "I-refresh",
   "main.dashboard.refreshed": "Na-refresh ang dashboard.",
+  "main.dashboard.refreshedStored": "Ipinakita muli ang pahina gamit ang mga naka-save na halaga. Walang bagong balanseng binasa.",
   "main.dashboard.earningsLabel": "Kita",
   "main.dashboard.balance": "Balanse",
   "main.dashboard.today": "Ngayong araw",

@@ -1180,7 +1180,6 @@ export interface FirmwareRestart {
   reopens: boolean;
 }
 
-// Whether the app opens on the checklist after a restart (internal/setupresume).
 // The start of the program. detail is a text for the user, in English.
 export interface TakeoverStatus {
   state: "pending" | "done" | "refused" | "failed";
@@ -1188,6 +1187,7 @@ export interface TakeoverStatus {
   detail: string;
 }
 
+// Whether the app opens on the checklist after a restart (internal/setupresume).
 export interface SetupResumeView {
   active: boolean;
   flow: string;

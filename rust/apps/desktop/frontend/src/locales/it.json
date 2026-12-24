@@ -2074,6 +2074,7 @@
   "main.dashboard.title": "Dashboard",
   "main.dashboard.refresh": "Aggiorna",
   "main.dashboard.refreshed": "Pannello aggiornato.",
+  "main.dashboard.refreshedStored": "La pagina è stata ricaricata con i valori salvati. Nessun nuovo saldo è stato letto.",
   "main.dashboard.earningsLabel": "Guadagni",
   "main.dashboard.balance": "Saldo",
   "main.dashboard.today": "Oggi",

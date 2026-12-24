@@ -2074,6 +2074,7 @@
   "main.dashboard.title": "لوحة التحكم",
   "main.dashboard.refresh": "تحديث",
   "main.dashboard.refreshed": "تم تحديث لوحة التحكم.",
+  "main.dashboard.refreshedStored": "أُعيد عرض الصفحة بالقيم المحفوظة. لم تتم قراءة أي رصيد جديد.",
   "main.dashboard.earningsLabel": "الأرباح",
   "main.dashboard.balance": "الرصيد",
   "main.dashboard.today": "اليوم",
