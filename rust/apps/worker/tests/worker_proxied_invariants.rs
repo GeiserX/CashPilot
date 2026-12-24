@@ -86,6 +86,8 @@ struct FakeDocker {
     suppress_ready_on_start_ids: HashSet<String>,
     freeze_dir_on_start_name: Option<(String, PathBuf)>,
     recreate_count: u64,
+    on_ready_read_action: HashMap<String, &'static str>,
+    fail_once_ids: HashSet<String>,
 }
 
 impl FakeDocker {
@@ -312,7 +314,14 @@ async fn spawn_fake_docker(
         .route(
             "/containers/{id}/json",
             get(|State(f): State<SharedFake>, Path(id): Path<String>| async move {
-                let g = f.lock().unwrap();
+                let mut g = f.lock().unwrap();
+                if g.fail_once_ids.remove(&id) {
+                    return (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        axum::Json(json!({"message": "inspect failed once"})),
+                    )
+                        .into_response();
+                }
                 if g.fail_inspect_names.contains(&id) {
                     return (
                         StatusCode::INTERNAL_SERVER_ERROR,
@@ -676,7 +685,7 @@ async fn spawn_fake_docker(
                                 .join(" ")
                         })
                         .unwrap_or_default();
-                    if g.fail_exec_ids.contains(&cid) {
+                    if g.fail_exec_ids.contains(&cid) || g.fail_once_ids.remove(&cid) {
                         return (
                             StatusCode::INTERNAL_SERVER_ERROR,
                             axum::Json(json!({"message": "exec failed"})),
@@ -727,13 +736,25 @@ async fn spawn_fake_docker(
         .route(
             "/exec/{eid}/json",
             get(|State(f): State<SharedFake>, Path(eid): Path<String>| async move {
-                let g = f.lock().unwrap();
-                let Some((cid, cmd)) = g.execs.get(&eid) else {
+                let mut g = f.lock().unwrap();
+                let Some((cid, cmd)) = g.execs.get(&eid).cloned() else {
                     return axum::Json(json!({"ExitCode": 1}));
                 };
+                if cmd == "cat /run/ready"
+                    && let Some(action) = g.on_ready_read_action.remove(&cid)
+                {
+                    if let Some(c) = g.containers.get_mut(&cid) {
+                        if action == "restart" {
+                            c.started_at = chrono::Utc::now().to_rfc3339();
+                        } else if action == "ready" {
+                            c.ready_json = Some(r#"{"ip":"8.8.4.4"}"#.into());
+                        }
+                    }
+                    return axum::Json(json!({"ExitCode": 1}));
+                }
                 let code = if cmd == "cat /run/ready" {
                     if g.containers
-                        .get(cid)
+                        .get(&cid)
                         .and_then(|c| c.ready_json.as_ref())
                         .is_some()
                     {
@@ -742,7 +763,7 @@ async fn spawn_fake_docker(
                         1
                     }
                 } else if cmd == "test -e /run/tripped" {
-                    if g.containers.get(cid).is_some_and(|c| c.tripped) {
+                    if g.containers.get(&cid).is_some_and(|c| c.tripped) {
                         0
                     } else {
                         1
@@ -7035,7 +7056,7 @@ async fn settle_move_stops_source_tunnel_when_only_retired_original_remains() {
 
 #[tokio::test]
 async fn start_without_settings_replaces_obsolete_tunnel_and_heartbeat_skips_unreadable_gate() {
-    // Part 1 (Rule 15): Start without proxy settings replaces an obsolete (unless-stopped) tunnel.
+    // Part 1: Start without proxy settings replaces an obsolete (unless-stopped) tunnel.
     {
         let dir = tempfile::tempdir().unwrap();
         let fake = Arc::new(Mutex::new(FakeDocker::default()));
@@ -7121,7 +7142,7 @@ async fn start_without_settings_replaces_obsolete_tunnel_and_heartbeat_skips_unr
         srv.abort();
     }
 
-    // Part 2 (Rule 20): Heartbeat does not start a tunnel whose gate trip cannot be read.
+    // Part 2: Heartbeat does not start a tunnel whose gate trip cannot be read.
     {
         let dir = tempfile::tempdir().unwrap();
         let fake = Arc::new(Mutex::new(FakeDocker::default()));
@@ -7525,4 +7546,282 @@ async fn start_resuming_move_with_unreadable_held_list_fails_without_starting_co
         "copy must not be left running when the stop list cannot be read"
     );
     srv.abort();
+}
+
+struct StaleMoveFixture {
+    state: Arc<WorkerState>,
+    fake: SharedFake,
+    dst: String,
+    clone: String,
+    cname: String,
+    neighbour: String,
+    srv: tokio::task::JoinHandle<()>,
+    _dir: tempfile::TempDir,
+}
+
+async fn setup_stale_move(
+    orig_status: &str,
+    clone_ran: bool,
+    ready: bool,
+    gated: bool,
+) -> StaleMoveFixture {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(FakeDocker::default()));
+    let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
+    let state = make_state(docker, dir.path().to_path_buf());
+    let old = "2026-01-01T00:00:00Z";
+    let cname = earner_name("honeygain", 7);
+    let neighbour = earner_name("repocket", 7);
+    let (dst, orig, clone) = {
+        let mut g = fake.lock().unwrap();
+        let src = g.next_id();
+        let dst = g.next_id();
+        let orig = g.next_id();
+        let clone = g.next_id();
+        let nbid = g.next_id();
+        let gid = g.next_id();
+        let lab = |kv: &[(&str, &str)]| -> BTreeMap<String, String> {
+            kv.iter()
+                .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+                .collect()
+        };
+        let mut put = |id: &str,
+                       name: String,
+                       status: &str,
+                       started: &str,
+                       labels: BTreeMap<String, String>,
+                       net: String,
+                       rj: Option<String>| {
+            g.by_name.insert(name.clone(), id.to_owned());
+            g.containers.insert(
+                id.to_owned(),
+                FakeContainer {
+                    id: id.to_owned(),
+                    name,
+                    status: status.into(),
+                    started_at: started.into(),
+                    created: old.into(),
+                    labels,
+                    host_config: json!({"NetworkMode": net, "RestartPolicy": {"Name": "no"}}),
+                    ready_json: rj,
+                    ..Default::default()
+                },
+            );
+        };
+        let rj = Some(r#"{"ip":"8.8.4.4"}"#.to_owned());
+        put(
+            &src,
+            tunnel_name("honeygain", 7),
+            "running",
+            old,
+            lab(&[
+                (LABEL_MANAGED, "true"),
+                (LABEL_ROLE, ROLE_TUNNEL),
+                (LABEL_SERVICE, "honeygain"),
+                (LABEL_PROXY, "7"),
+            ]),
+            "bridge".into(),
+            rj.clone(),
+        );
+        let mut dl = lab(&[
+            (LABEL_MANAGED, "true"),
+            (LABEL_ROLE, ROLE_TUNNEL),
+            (LABEL_SERVICE, "proxy-tunnel"),
+            (LABEL_PROXY, "7"),
+        ]);
+        if gated {
+            dl.insert(LABEL_GATE.into(), "stale-tag".into());
+        }
+        put(
+            &dst,
+            shared_tunnel_name(7, None),
+            "running",
+            old,
+            dl,
+            "bridge".into(),
+            if ready { rj } else { None },
+        );
+        if gated {
+            put(
+                &gid,
+                gate_name("stale-tag"),
+                "running",
+                old,
+                lab(&[
+                    (LABEL_MANAGED, "true"),
+                    (LABEL_ROLE, "proxy-gate"),
+                    (LABEL_PROXY, "7"),
+                    (LABEL_GATE_OF, "stale-tag"),
+                ]),
+                "bridge".into(),
+                None,
+            );
+        }
+        let el = |s: &str| {
+            lab(&[
+                (LABEL_MANAGED, "true"),
+                (LABEL_SERVICE, s),
+                (LABEL_PROXY, "7"),
+            ])
+        };
+        put(
+            &orig,
+            format!("{cname}{MOVING_SUFFIX}"),
+            orig_status,
+            old,
+            el("honeygain"),
+            format!("container:{src}"),
+            None,
+        );
+        put(
+            &clone,
+            cname.clone(),
+            if clone_ran { "exited" } else { "created" },
+            if clone_ran {
+                old
+            } else {
+                "0001-01-01T00:00:00Z"
+            },
+            el("honeygain"),
+            format!("container:{dst}"),
+            None,
+        );
+        put(
+            &nbid,
+            neighbour.clone(),
+            "running",
+            old,
+            el("repocket"),
+            format!("container:{dst}"),
+            None,
+        );
+        (dst, orig, clone)
+    };
+    std::fs::write(
+        markers::marker_path(&state.data_dir, markers::MOVE_MARKER),
+        format!("{cname}@{orig}@{clone}@renamed\n"),
+    )
+    .unwrap();
+    StaleMoveFixture {
+        state,
+        fake,
+        dst,
+        clone,
+        cname,
+        neighbour,
+        srv,
+        _dir: dir,
+    }
+}
+
+impl StaleMoveFixture {
+    fn held(&self, name: &str) -> bool {
+        markers::held(&self.state.proxied, &self.state.data_dir)
+            .unwrap()
+            .contains(name)
+    }
+
+    fn dst_running(&self) -> bool {
+        self.fake.lock().unwrap().containers[&self.dst].status == "running"
+    }
+
+    fn has_clone(&self) -> bool {
+        self.fake
+            .lock()
+            .unwrap()
+            .containers
+            .contains_key(&self.clone)
+    }
+
+    async fn recover(&self) {
+        let _ = recovery::recover_moves(&self.state, Some(0.0), None, None).await;
+    }
+}
+
+impl Drop for StaleMoveFixture {
+    fn drop(&mut self) {
+        self.srv.abort();
+    }
+}
+
+#[tokio::test]
+async fn stale_move_without_guards_is_undone() {
+    let f = setup_stale_move("exited", false, false, false).await;
+    f.recover().await;
+    assert!(
+        !f.dst_running() && !f.has_clone(),
+        "plain stale move must stop its unready tunnel and remove the clone"
+    );
+}
+
+#[tokio::test]
+async fn stale_move_left_alone_when_destination_tunnel_starts_new_run() {
+    let f = setup_stale_move("exited", false, false, false).await;
+    f.fake
+        .lock()
+        .unwrap()
+        .on_ready_read_action
+        .insert(f.dst.clone(), "restart");
+    f.recover().await;
+    assert!(
+        f.dst_running() && f.has_clone(),
+        "stale move must be left alone when the destination tunnel starts a new run"
+    );
+}
+
+#[tokio::test]
+async fn stale_move_left_alone_when_original_is_already_being_removed() {
+    let f = setup_stale_move("removing", false, false, false).await;
+    f.recover().await;
+    assert!(
+        f.dst_running() && f.has_clone(),
+        "stale move must be left alone while the original container is already being removed"
+    );
+}
+
+#[tokio::test]
+async fn stale_move_holds_neighbour_when_destination_trip_file_is_seen() {
+    let f = setup_stale_move("exited", false, false, false).await;
+    f.fake
+        .lock()
+        .unwrap()
+        .containers
+        .get_mut(&f.dst)
+        .unwrap()
+        .tripped = true;
+    f.recover().await;
+    assert!(
+        f.held(&f.neighbour),
+        "neighbour behind the tripped destination tunnel must be held before stopping it"
+    );
+}
+
+#[tokio::test]
+async fn stale_move_does_not_hold_copy_on_single_unreadable_gate_check() {
+    let f = setup_stale_move("exited", true, true, true).await;
+    f.fake
+        .lock()
+        .unwrap()
+        .fail_once_ids
+        .insert(gate_name("stale-tag"));
+    f.recover().await;
+    assert!(
+        !f.held(&f.cname),
+        "a single unreadable gate check must not hold a healthy copy"
+    );
+}
+
+#[tokio::test]
+async fn stale_move_left_alone_when_destination_tunnel_is_ready_on_second_read() {
+    let f = setup_stale_move("exited", false, false, false).await;
+    f.fake
+        .lock()
+        .unwrap()
+        .on_ready_read_action
+        .insert(f.dst.clone(), "ready");
+    f.recover().await;
+    assert!(
+        f.dst_running() && f.has_clone(),
+        "stale move must be left alone when the destination tunnel is ready on the second read"
+    );
 }

@@ -251,9 +251,11 @@ pub struct WorkerState {
     /// - Blocking async locks:
     ///   `route_locks(slug)` -> `proxied.proxy_lock(proxy_id)` -> `gated_lock` -> `proxied.swap_lock` -> `fence.helper_lock`.
     ///   - Direct deploy / restart: `route_locks(slug)` -> `slug_work` claim -> `gated_lock` -> `fence.helper_lock`.
-    ///   - Proxied deploy / start / stop / remove: `route_locks(slug)` -> `proxied.proxy_lock(proxy_id)` -> `slug_work` claim -> `proxied.swap_lock` -> `fence.helper_lock`.
+    ///   - Proxied deploy / start: `route_locks(slug)` -> `proxied.proxy_lock(proxy_id)` -> `slug_work` claim -> `proxied.swap_lock` -> `fence.helper_lock`.
+    ///   - Proxied stop / restart / remove: `proxied.proxy_lock(proxy_id)` -> `slug_work` claim (remove) -> `proxied.swap_lock`.
     ///   - Restore: `restore_lock` (`try_lock`) -> `slug_work` claim -> `route_locks(slug)` -> `gated_lock` -> `fence.helper_lock`.
-    ///   - Backup / remove: `slug_work` claim -> `gated_lock` (when gated) -> `fence.helper_lock`.
+    ///   - Backup: `slug_work` claim -> `route_locks(slug)` (`try_lock`).
+    ///   - Direct remove: `slug_work` claim -> `gated_lock` (when gated) -> `fence.helper_lock`.
     ///   - Guard / reconcile: `gated_lock` (`try_lock` in guard) -> `fence.helper_lock`.
     ///   - Heartbeat / proxied status: `proxied.swap_lock` -> `proxied.proxy_lock(proxy_id)` (`try_lock` only).
     /// - Leaf synchronous mutexes (never held across `.await`, never acquire another lock):
