@@ -17,6 +17,7 @@ type EngineReading = Pick<RuntimeInput, "available" | "reason">;
 /** The fence's state in plain words, without the setting. */
 export function fenceStatusText(fence: FenceStatus, runtime: EngineReading): string {
   const { kind, label } = runtimeState(runtime);
+  if (kind === "not-available") return label;
   if (kind === "unknown") return t("fence_status.unknown");
   const inside = (fence.inside || []).length;
   const outside = (fence.outside || []).length;

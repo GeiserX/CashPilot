@@ -1,10 +1,10 @@
 // The Dashboard: the earnings, the services running here and their actions, usage,
 // reminders, backups and the wallet details.
-import { NotReady, AllowServerCommandsThroughFirewall, CollectService, ConfirmStateBackup, ContainerCLI, DeployService, EnableIsolation, ExportIncomeCSV, ExportStateBackup, GetCopyLogs, GetLogs, GetUsage, IgnoreDrift, PlanServiceRemoval, ReminderAction, RemoveServiceReport, RevealWalletSeed, SetServerCommands, StartService, StartServiceCopy, StopService, StopServiceCopy, UndoStateBackup, orWithout } from "../bridge/app";
+import { NotReady, StartAsLead, lacks, AllowServerCommandsThroughFirewall, CollectService, ConfirmStateBackup, ContainerCLI, DeployService, EnableIsolation, ExportIncomeCSV, ExportStateBackup, GetCopyLogs, GetLogs, GetUsage, IgnoreDrift, PlanServiceRemoval, ReminderAction, RemoveServiceReport, RevealWalletSeed, SetServerCommands, StartService, StartServiceCopy, StopService, StopServiceCopy, UndoStateBackup, orWithout } from "../bridge/app";
 import { ask } from "../app/ask";
 import { loadAppState, openWizard, render } from "../app/hooks";
 import { refreshState } from "../app/refresh";
-import { closeForm, draw, drawPage, inTime, pageFoot, pageHead, send, showLocks, topbar } from "../app/shell";
+import { closeForm, draw, drawPage, pageFoot, pageHead, sayMeanwhile, send, showLocks, topbar } from "../app/shell";
 import { Reads, state, visit } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
 import { wireWalletCopy } from "../app/wallet_copy";
@@ -18,6 +18,7 @@ import { escapeHtml, formatBalance } from "../render/format";
 import { ht, t } from "../render/i18n";
 import { renderIncomeExport } from "../render/income_export";
 import { renderLogLines } from "../render/logs";
+import { lacksLine, missingLine, notReady, notReadyLine } from "../render/not_ready";
 import { renderJoinedBanner } from "../render/mode";
 import { renderReminders, withReminders } from "../render/reminders";
 import { deleteDataConfirmText, type RemovalChoice, removalChoice, removeConfirmText, removedText, volumesToCheck } from "../render/removal";
@@ -26,7 +27,7 @@ import { wireServerCommandsFirewall } from "../render/server_commands_wire";
 import { renderServicesTable } from "../render/services";
 import { stallItems } from "../render/stall";
 import { renderStallServerNote } from "../render/stall_server";
-import { allTimeNote, totalCaption, totalText } from "../render/total";
+import { allTimeNote, totalCaption, totalText, UNKNOWN_TOTAL } from "../render/total";
 import { renderUsagePanel } from "../render/usage";
 import { phraseWords, renderRevealPanel, type RevealView } from "../render/wallet";
 import type { AppState, PointsBalance, RemovalPlan, UsageView } from "../wails";
@@ -84,6 +85,14 @@ export function renderDashboard(current: AppState) {
   const containers = [...deployments, ...Object.values(copies).flat()];
   const upCount = containers.filter((item) => item.status === "running").length;
   const points = summary?.points || [];
+  // A number stands only when every part of it is ready.
+  const money = !notReady(current, "summary");
+  const counted = !notReady(current, "runtime", "copies");
+  const card = (known: boolean, value: string, note: string) => known
+    ? `<div class="stat-value">${value}</div>${note}`
+    : `<div class="stat-value">${UNKNOWN_TOTAL}</div><div class="stat-note" data-not-ready>${ht("notReady.short")}</div>`;
+  // Collect is a read of the balance: without the list nobody knows who can be read.
+  const balanceReaders = notReady(current, "balanceReaders") ? [] : current.balanceReaders;
   const completedDriftDeploys = Object.entries(driftDeploys)
     .filter(([slug, result]) => result.kind === "ok" && !current.drift?.[slug]?.length)
     .map(([, result]) => result);
@@ -98,11 +107,12 @@ export function renderDashboard(current: AppState) {
     drift: current.drift,
     driftDeploys,
     producerStates: current.producerStates,
-    balanceReaders: current.balanceReaders,
+    balanceReaders,
     inUse: current,
     isolation: current.isolation,
   }).concat(stallItems(current.stalls)), current.reminders);
 
+  const noExport = lacks(ExportIncomeCSV);
   const output = document.querySelector("#service-output");
   drawPage(`
     <div class="app-layout">
@@ -112,6 +122,8 @@ export function renderDashboard(current: AppState) {
         ${pageHead(t("main.dashboard.title"), `
           <button class="btn btn-ghost btn-sm" id="refresh">${ht("main.dashboard.refresh")}</button>
         `)}
+        ${!current.config.firstRunComplete && lacks(StartAsLead) ? lacksLine(t("notReady.firstRun")) : ""}
+          ${missingLine(current)}
         ${current.pairing ? renderJoinedBanner(current.pairing) : ""}
         ${current.serverCommands ? renderServerCommands(current.serverCommands) : ""}
         <!-- The money first and largest; the container count sits at the far
@@ -119,23 +131,23 @@ export function renderDashboard(current: AppState) {
         <section class="stats-grid money-strip" aria-label="${ht("main.dashboard.earningsLabel")}">
           <div class="stat-card stat-card-balance">
             <div class="stat-label">${ht("main.dashboard.balance")}</div>
-            <div class="stat-value">${escapeHtml(totalText(summary, disp))}</div>
+            ${card(money, escapeHtml(totalText(summary, disp)), `
             <div class="stat-note">${escapeHtml(totalCaption(summary))}</div>
-            ${allTimeNote(summary, disp) ? `<div class="stat-note">${escapeHtml(allTimeNote(summary, disp))}</div>` : ""}
+            ${allTimeNote(summary, disp) ? `<div class="stat-note">${escapeHtml(allTimeNote(summary, disp))}</div>` : ""}`)}
           </div>
           <div class="stat-card">
             <div class="stat-label">${ht("main.dashboard.today")}</div>
-            <div class="stat-value">${escapeHtml(formatBalance(summary?.today ?? 0, disp))}</div>
-            <div class="stat-change">${escapeHtml(changeCaption(summary?.todayChange ?? 0, "day"))}</div>
+            ${card(money, escapeHtml(formatBalance(summary?.today ?? 0, disp)), `
+            <div class="stat-change">${escapeHtml(changeCaption(summary?.todayChange ?? 0, "day"))}</div>`)}
           </div>
           <div class="stat-card">
             <div class="stat-label">${ht("main.dashboard.month")}</div>
-            <div class="stat-value">${escapeHtml(formatBalance(summary?.month ?? 0, disp))}</div>
-            <div class="stat-change">${escapeHtml(summary?.monthChange ? changeCaption(summary.monthChange, "month") : t("main.dashboard.soFarThisMonth"))}</div>
+            ${card(money, escapeHtml(formatBalance(summary?.month ?? 0, disp)), `
+            <div class="stat-change">${escapeHtml(summary?.monthChange ? changeCaption(summary.monthChange, "month") : t("main.dashboard.soFarThisMonth"))}</div>`)}
           </div>
           <div class="stat-card stat-card-ops">
             <div class="stat-label">${ht("main.dashboard.containersUp")}</div>
-            <div class="stat-value">${upCount}${containers.length !== upCount ? ` <span class="stat-qual">${ht("main.dashboard.ofTotal", {total: containers.length})}</span>` : ""}</div>
+            ${card(counted, `${upCount}${containers.length !== upCount ? ` <span class="stat-qual">${ht("main.dashboard.ofTotal", {total: containers.length})}</span>` : ""}`, "")}
           </div>
         </section>
 
@@ -143,7 +155,9 @@ export function renderDashboard(current: AppState) {
         ${renderAttention(attention, upCount, containers.length, completedDriftDeploys, current)}
         ${renderStallServerNote(current.stallsServer)}
 
-        ${renderReminders(current.reminders, current.services, current)}
+        ${notReady(current, "reminders") && !current.reminders?.joined
+          ? `<section class="attention money-waiting attention-quiet" aria-label="${ht("reminders.title")}"><h2 class="block-title">${ht("reminders.title")}</h2>${notReadyLine()}</section>`
+          : renderReminders(current.reminders, current.services, current)}
 
         ${renderStateBackups(current.stateBackups)}
 
@@ -154,10 +168,13 @@ export function renderDashboard(current: AppState) {
               ${[7, 30].map((days) => `<button class="tab-btn ${chartDays === days ? "active" : ""}" data-chart-days="${days}">${ht("main.dashboard.days", {days})}</button>`).join("")}
             </div>
           </div>
-          ${renderEarningsBars(summary?.daily || [], disp, chartDays)}
+          ${money ? renderEarningsBars(summary?.daily || [], disp, chartDays) : notReadyLine("div")}
         </section>
 
-        ${renderIncomeExport({
+        ${noExport ? `<section class="income-export" aria-labelledby="income-export-title">
+          <div class="block-head"><h2 class="block-title" id="income-export-title">${ht("incomeExport.title")}</h2></div>
+          ${lacksLine(noExport)}
+        </section>` : renderIncomeExport({
           today: new Date().toISOString().slice(0, 10),
           fiatCurrencies: summary?.fiatCurrencies,
           displayCurrency: disp,
@@ -195,7 +212,8 @@ export function renderDashboard(current: AppState) {
               copies,
               displayCurrency: disp,
               runtime: current.runtime,
-              balanceReaders: current.balanceReaders,
+              balanceReaders,
+              noLogs: lacks(GetLogs),
             })}
           </div>
         </section>
@@ -220,7 +238,12 @@ export function renderDashboard(current: AppState) {
 
 // An action says at once what it did. Then the page reads what it changed.
 const refresh = () => refreshState().catch((error) => showErrorToast(String(error)));
-const sayError = (error: unknown) => setOutput(String(error));
+// The line stays on the page. The toast is what a screen reader reads, and what is seen
+// when the line is below the window.
+const sayError = (error: unknown) => {
+  setOutput(String(error));
+  showErrorToast(String(error));
+};
 const COMMANDS = "[data-server-commands]";
 /** Every button that changes a service or one of its copies, wherever it is on the page. */
 const serviceArea = (slug: string) => `[data-row-action]:not([data-row-action="logs"])[data-slug="${slug}"], [data-drift-action][data-slug="${slug}"]`;
@@ -574,14 +597,16 @@ function drawReveal(slot: HTMLElement) {
 type RemovalAnswers = RemovalChoice & {plan: RemovalPlan | null; cli: string};
 
 async function readRemoval(slug: string): Promise<{cli: string; plan: RemovalPlan | null}> {
-  const cli = await ContainerCLI(slug).catch(orWithout(""));
-  return {cli, plan: await PlanServiceRemoval(slug).catch(orWithout(null))};
+  // Both at once: the row is locked until the slower one ends, not for one after the other.
+  const [cli, plan] = await Promise.all([ContainerCLI(slug).catch(orWithout("")), PlanServiceRemoval(slug).catch(orWithout(null))]);
+  return {cli, plan};
 }
 
 async function askAboutRemoval(slug: string, serviceName: string): Promise<RemovalAnswers | null> {
   // A plan that comes after the user left the page opens no question.
   const askedIn = visit;
-  const {cli, plan} = await inTime(serviceName, readRemoval(slug));
+  const {cli, plan} = await readRemoval(slug);
+  sayMeanwhile(serviceArea(slug));
   if (visit !== askedIn) return null;
   if (!plan) {
     // The removal keeps any saved login (services.Manager.remove).
@@ -618,6 +643,7 @@ function runServiceAction(slug: string, action: string) {
     void send(serviceArea(slug), async () => {
       const answers = await askAboutRemoval(slug, name);
       if (!answers) return null;
+      sayMeanwhile(serviceArea(slug), t("removal.removing"));
       // The fingerprint of the plan the questions named: a service that changed
       // since is refused, so an answer never covers data it did not name. The
       // post-removal volume check and engine identity run on the same bound engine
@@ -634,7 +660,7 @@ function runServiceAction(slug: string, action: string) {
       say(cli);
       if (!cli) void ContainerCLI(slug).catch(() => "").then((found) => { if (found) say(found); });
       await refresh();
-    }, sayError);
+    }, sayError, { say: t("dockerguide.checking") });
   }
 }
 

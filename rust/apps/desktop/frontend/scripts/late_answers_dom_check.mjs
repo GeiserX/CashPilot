@@ -10,7 +10,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { checkPages, openPage } from "./app_page.mjs";
-import { TABLE } from "./fake_tauri.mjs";
+import { READS, TABLE } from "./fake_tauri.mjs";
 
 function scenario(name) {
   const noCap = { enabled: false, capBytes: 0, thresholdPct: 90, resetDay: 0, usedBytes: 0, periodStart: "", cappedAt: "", capReason: "" };
@@ -1415,6 +1415,70 @@ function scenario(name) {
       await open("catalog", "#catalog-search");
       return [during, kept()];
     },
+    async "page: a form that was in use is let go when it is closed"() {
+      const sets = new Set();
+      const add = Set.prototype.add;
+      Set.prototype.add = function (value) {
+        if (value instanceof Element) add.call(sets, this);
+        return add.call(this, value);
+      };
+      await open("fleet", "[data-proxy-new]");
+      click("[data-proxy-new]");
+      await settle();
+      set('[data-proxy-editor] [data-proxy-field="name"]', "mine");
+      await redraw();
+      const kept = () => [...sets].flatMap((one) => [...one]).filter((one) => one.matches("[data-proxy-editor]")).length;
+      const during = kept();
+      click("[data-proxy-cancel]");
+      await settle();
+      return [during, kept()];
+    },
+    async "Wizard: a draw while an empty field is saved"() {
+      rich();
+      answers.GetCredentials = () => ({ values: {}, savedSecrets: {} });
+      await fresh();
+      await page("catalog", '[data-catalog-open="honeygain"]', '[data-catalog-open="honeygain"]')();
+      const saving = await reads("SaveCredentials", () => click('[data-wizard-action="save"]'));
+      answers.GetCredentials = () => ({ values: { EMAIL: "old" }, savedSecrets: {} });
+      await page("fleet", "h1")();
+      await page("catalog", '[data-catalog-open="honeygain"]', '[data-catalog-open="honeygain"]')();
+      const locked = Boolean(q('[data-wizard-env="EMAIL"]').closest("[inert]"));
+      answers.GetCredentials = () => ({ values: {}, savedSecrets: {} });
+      saving.works(null);
+      await settle();
+      return [locked, q('[data-wizard-env="EMAIL"]').value];
+    },
+    async "Wizard: a card that is opened while its deploy runs"() {
+      rich();
+      state.deployments = [];
+      answers.GetCredentials = () => ({ values: { EMAIL: "stored" }, savedSecrets: { TOKEN: true } });
+      await fresh();
+      await page("catalog", '[data-catalog-open="honeygain"]', '[data-catalog-open="honeygain"]')();
+      await reads("DeployService", () => click('[data-wizard-action="deploy"]'));
+      await page("fleet", "h1")();
+      await page("catalog", '[data-catalog-open="honeygain"]', '[data-catalog-open="honeygain"]')();
+      const email = q('[data-wizard-env="EMAIL"]');
+      return [Boolean(email.closest("[inert]")), email.value];
+    },
+    async "Settings: a page that was read before Save Variables"() {
+      const line = (value) => ({ key: "upstreamUrl", label: "URL", value, source: "", secret: false, readOnly: false, help: "" });
+      const holds = (value) => () => ({ ...settings("local"), environment: [line(value)] });
+      answers.GetSettingsState = holds("http://old.example.test");
+      await open("settings", "[data-setting]");
+      const older = await reads("GetSettingsState", () => raw('[data-view="settings"]'));
+      held.GetSettingsState = null;
+      set("[data-setting]", "http://new.example.test");
+      answers.SaveSettings = () => settings("local");
+      const app = await reads("GetAppState", () => click("#save-settings"));
+      held.GetAppState = null;
+      older.works(holds("http://old.example.test")());
+      await settle();
+      const during = q("[data-setting]").value;
+      answers.GetSettingsState = holds("http://new.example.test");
+      app.works(structuredClone(state));
+      await settle();
+      return [during, q("[data-setting]").value];
+    },
     async "toast: a live region that is there before the first one"() {
       const stack = q("#toast-stack");
       const seen = [stack?.getAttribute("aria-live"), stack?.children.length];
@@ -2270,6 +2334,10 @@ const wanted = {
   "Wizard: the stored values come while an empty field is saved": [""],
   "consent: an answer while another choice is sent": [false, true],
   "page: a form that was in use is let go with its page": [1, 0],
+  "page: a form that was in use is let go when it is closed": [1, 0],
+  "Wizard: a draw while an empty field is saved": [true, ""],
+  "Wizard: a card that is opened while its deploy runs": [true, "stored"],
+  "Settings: a page that was read before Save Variables": ["http://new.example.test", "http://new.example.test"],
   "toast: a live region that is there before the first one": ["polite", 0, true, true],
   "Dashboard: the export form after the page was left": [["2026-02-03", "Error: the export"], true, ["", ""]],
   "Fleet: a refresh of the miners that is newer than the page": [true, 1, true, true, false, true],
@@ -2298,11 +2366,6 @@ const NO_LIMIT = `AllowServerCommandsThroughFirewall CollectService CollectServi
   StartService StartServiceCopy StopProxiedCopy StopService StopServiceCopy SwitchToLead TestProxy`;
 // The page of these has no form with text.
 const NO_FORM = `CompleteOnboarding DeleteActivityData DeleteCustomService SetActivityEnabled:off SetActivityEnabled:on StartAsLead`;
-const READS = `BackgroundHelperStatus CheckProxyList ChooseRestoreFile ContainerCLI DeployAdminStep DockerDesktopEngineReady
-  GetActivity GetActivityDetail GetAppState GetCopyLogs GetCredentials GetDesktopInfo GetEarningsSummary GetFleetState
-  GetImageUpdates GetLanguageState GetLogs GetModeState GetProxiesState GetSettingsState GetUsage HostCheck
-  ListCustomServices ListPayouts PlanServiceRemoval PreflightService PreviewImport RefreshDeployments SecureVMStatus
-  SecureVMUndoPlan SetupResume TakeoverStatus TakeSetupResume TestServiceCredentials UnfinishedRestores`;
 // These lock nothing. A copy, a file and a link change nothing that is stored.
 const NO_LOCK = `CopySecret DismissReleaseNotice ExportCompose OpenLink OpenMyServer SetLanguage
   CancelSetup OpenWindowsUpdate RestartNow RestartToFirmware RunSetupStep SignOutNow StartDockerDesktop
@@ -2318,10 +2381,11 @@ const called = {};
 for (const file of files) {
   const text = readFileSync(new URL(file, source), "utf8");
   const names = text.match(/import \{([^}]*)\} from "[^"]*bridge\/app"/)?.[1].split(",").map((name) => name.trim()).filter((name) => TABLE.has(name)) ?? [];
-  const code = text.replace(/^import [^;]*;/gm, "").replace(/\/\*.*?\*\/|(?<![:"])\/\/[^\n]*/gs, "");
-  for (const name of names) called[name] = (called[name] ?? 0) + code.match(new RegExp(`\\b${name}\\b`, "g")).length;
+  const code = text.replace(/^import [^;]*;/gm, "").replace(/\/\*.*?\*\/|(?<![:"])\/\/[^\n]*/gs, "")
+    .replace(/\blacks\(\w+\)/g, ""); // asks whether the command is there, and sends nothing
+  for (const name of names) called[name] = (called[name] ?? 0) + (code.match(new RegExp(`\\b${name}\\b`, "g")) ?? []).length;
 }
-const writes = Object.keys(called).filter((name) => ![...words(READS), ...words(NO_LOCK)].includes(name)).flatMap((name) => Array(called[name]).fill(name));
+const writes = Object.keys(called).filter((name) => ![...READS, ...words(NO_LOCK)].includes(name)).flatMap((name) => Array(called[name]).fill(name));
 const listed = [...words(LIMIT), ...words(NO_LIMIT)];
 assert.deepEqual(listed.map((name) => name.split(" ")[0]).sort(), writes.sort(), "every call of a command that writes is a case");
 

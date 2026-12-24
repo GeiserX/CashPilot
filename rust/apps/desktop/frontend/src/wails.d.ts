@@ -464,6 +464,9 @@ export interface AppState {
   // The services whose balance the backend can read, and so may offer Collect; empty
   // while joined (the server reads them), null from an older backend.
   balanceReaders?: string[] | null;
+  // The parts of this answer, and of the app, that this version does not fill
+  // (render/not_ready.ts). Their values here are empty and mean nothing.
+  notReady?: string[] | null;
 }
 
 // ReleaseNotice mirrors Rust's ReleaseNotice.
@@ -982,11 +985,14 @@ export interface SettingsState {
 // BackgroundStatus mirrors Rust's Status returned by
 // BackgroundHelperStatus: whether the OS login agent is registered
 // (installed) and whether the service manager reports the helper alive
-// (running). label is the agent's service identifier.
+// (running). label is the agent's service identifier. version is the installed
+// helper's, "" when it is not known; sameVersion is never true for an unknown one.
 export interface BackgroundStatus {
   installed: boolean;
   running: boolean;
   label: string;
+  version: string;
+  sameVersion: boolean;
 }
 
 export interface FleetDevice {
