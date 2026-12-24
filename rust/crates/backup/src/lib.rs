@@ -5,6 +5,9 @@
 
 pub mod archive;
 pub mod pre_upgrade;
+pub mod private_fs;
+
+pub use private_fs::{ArchivePermissionsError, create_private_dir, create_private_file};
 
 pub use archive::{
     Entry as ArchiveEntry, Header as ArchiveHeader, MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES,

@@ -976,6 +976,7 @@ dependencies = [
  "sha2 0.11.3",
  "subtle",
  "tempfile",
+ "windows-sys 0.61.2",
  "x25519-dalek",
 ]
 
@@ -1357,7 +1358,6 @@ dependencies = [
  "sha2 0.10.9",
  "subtle",
  "tempfile",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
