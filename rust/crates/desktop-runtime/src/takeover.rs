@@ -6115,9 +6115,7 @@ fn query_windows_task_xml() -> Result<Option<String>, String> {
     let script = format!(
         "$ErrorActionPreference = 'Stop'\n\
          $ProgressPreference = 'SilentlyContinue'\n\
-         [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false\n\
-         $s = New-Object -ComObject Schedule.Service\n\
-         $s.Connect()\n\
+         {connect}\n\
          try {{ $task = $s.GetFolder({folder}).GetTask({name}) }} catch {{\n\
            for ($e = $_.Exception; $e; $e = $e.InnerException) {{\n\
              if ($e.HResult -eq -2147024894 -or $e.HResult -eq -2147024893) {{ exit 0 }}\n\
@@ -6126,6 +6124,7 @@ fn query_windows_task_xml() -> Result<Option<String>, String> {
          }}\n\
          [Console]::Out.Write($task.Xml)\n\
          exit 0\n",
+        connect = crate::helper::WINDOWS_TASK_CONNECT,
         folder = ps_lit(&folder),
         name = ps_lit(name),
     );
