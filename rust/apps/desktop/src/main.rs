@@ -15,6 +15,8 @@ mod gui;
 mod headless;
 #[cfg(feature = "gui")]
 mod shell;
+#[cfg(feature = "gui")]
+mod system;
 #[cfg(any(feature = "gui", test))]
 mod tray;
 

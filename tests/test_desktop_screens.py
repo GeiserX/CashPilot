@@ -278,3 +278,38 @@ def test_the_window_knows_the_text_that_rust_sends_while_it_starts():
     sent = re.findall(r'pub const ERR_STILL_STARTING: &str = ("[^"]+");', rust)
     known = re.findall(r'export const STILL_STARTING = ("[^"]+");', screens)
     assert len(sent) == 1 and sent == known
+
+
+def test_the_screens_and_rust_use_the_same_names_for_secrets():
+    """A wrong name shows only when somebody clicks Copy, or when Remove keeps the key."""
+    rust = ROOT / "rust/crates/desktop-app/src"
+    settings = (rust / "settings.rs").read_text(encoding="utf-8")
+    copy = (rust / "secret_copy.rs").read_text(encoding="utf-8")
+    frontend = DESKTOP / "frontend" / "src"
+    types = (frontend / "wails.d.ts").read_text(encoding="utf-8")
+    drawing = (frontend / "render" / "settings.ts").read_text(encoding="utf-8")
+
+    for kind in ("SecretName", "Copied"):
+        variants = re.search(rf"pub enum {kind} \{{(.*?)\n\}}", copy, re.S)[1]
+        names = re.findall(r"^    (\w+),$", variants, re.M)
+        in_rust = [re.sub(r"(?<=.)([A-Z])", r"-\1", name).lower() for name in names]
+        in_screens = re.findall(r'"([a-z-]+)"', re.search(rf"export type {kind} = ([^;]+);", types)[1])
+        assert len(in_rust) >= 2 and in_screens == in_rust
+
+    rows = re.findall(r'EnvSetting::secret\(\s*"(\w+)"', settings)
+    assert rows == ["fleetApiKey", "upstreamKey", "earnfmSupabaseAnonKey", "repocketFirebaseKey"]
+    # A secret row can only come from the constructor that takes no value.
+    assert settings.count("secret: true") == 1
+    clears = dict(re.findall(r'^  (\w+): "(clear\w+)",$', drawing, re.M))
+    assert clears.keys() == set(rows) - {"fleetApiKey", "upstreamKey"}
+    for name in clears.values():
+        assert f'"{name}"' in settings.replace("`", '"'), f"Rust does not know {name}"
+
+
+def test_the_link_table_covers_every_fixed_link_of_rust():
+    table = json.loads((ROOT / "tests" / "desktop_links.json").read_text(encoding="utf-8"))
+    source = (ROOT / "rust/crates/desktop-app/src/links.rs").read_text(encoding="utf-8")
+    exact, ours = (re.findall(r'"(https?://[^"]+)"', part) for part in re.findall(r"&\[&str\] = &\[(.*?)\];", source, re.S))
+    assert len(exact) == 7 and len(ours) == 3
+    assert set(exact) <= set(table["opens"])
+    assert all(any(link.startswith(start) and link != start for link in table["opens"]) for start in ours)

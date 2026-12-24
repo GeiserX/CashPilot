@@ -64,7 +64,7 @@ function checkDockerGate(scenario) {
     async GetAppState() { return structuredClone(state); },
     async GetSettingsState() {
       const env = (key) => ({ key, label: key, description: "", value: "", defaultValue: "" });
-      return { environment: [env("CASHPILOT_RUNTIME_PROVIDER"), env("CASHPILOT_ISOLATION")], collectors: [] };
+      return { environment: [env("runtimeProvider"), env("isolation")], collectors: [] };
     },
     async GetFleetState() {
       return { workers: 0, mobiles: 0, online: 0, services: 0, devices: [], workerSnippet: "", mobileSnippet: "", reach: { hubOff: true } };

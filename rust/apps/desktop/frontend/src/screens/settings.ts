@@ -1,29 +1,29 @@
 // The Settings page: language, how this computer runs, the runtime, variables,
 // collectors, image updates, restore and the background helper.
-import { BackgroundHelperStatus, ChooseRestoreFile, CopySecret, DiscardPartialRestore, GetImageUpdates, GetModeState, GetSettingsState, InstallBackgroundHelper, RemoveBackgroundHelper, RestoreStateBackup, RetryServerCommandsFirewallRemoval, RunImageUpdates, SaveImageUpdates, SaveSettings, SwitchToLead, UnfinishedRestores } from "../bridge/app";
+import { BackgroundHelperStatus, ChooseRestoreFile, DiscardPartialRestore, GetImageUpdates, GetModeState, GetSettingsState, InstallBackgroundHelper, NotReady, RemoveBackgroundHelper, RestoreStateBackup, RetryServerCommandsFirewallRemoval, RunImageUpdates, SaveImageUpdates, SaveSettings, SwitchToLead, UnfinishedRestores } from "../bridge/app";
 import { ask } from "../app/ask";
 import { wireSessionConsent } from "../app/consent";
 import { loadAppState, openWizard, refreshRuntimeSnapshot, render } from "../app/hooks";
 import { wireJoinForm } from "../app/join";
 import { chooseLanguage, languageState } from "../app/language";
 import { refreshState } from "../app/refresh";
+import { copySecret } from "../app/secret_copy";
 import { closeForm, draw, drawPage, formSaved, pageFoot, pageHead, renderPageError, send, topbar } from "../app/shell";
 import { Reads, state, visit } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
-import { flashCopied } from "../render/copy";
 import { renderFenceStatusLine } from "../render/fence_status";
 import { escapeHtml } from "../render/format";
 import { ht, t } from "../render/i18n";
 import { renderImageUpdatesCard } from "../render/imageupdates";
 import { renderIPChecksCard } from "../render/ipquality";
 import { renderLanguageCard } from "../render/language";
-import { type ModeCardView, renderModeCard } from "../render/mode";
+import { type ModeCardView, renderModeCard, renderModeCardMissing } from "../render/mode";
 import { renderRestoreCard, renderRestorePreview, restoreResultText } from "../render/restore";
 import { renderRuntimeSettings, runtimeProviderNote } from "../render/runtime_state";
 import { renderSaveNote, type SaveNote, saveNoteSlot } from "../render/savenote";
 import { renderSessionConsentCard } from "../render/session";
-import { envInputName, renderEnvSetting, renderSupportLine, settingField, settingsSaveValues } from "../render/settings";
-import type { AppState, BackgroundStatus, ImageUpdateSettings, IPChecksView, LeaveResult, ModeState, SecretName, SettingsState, UnfinishedRestore } from "../wails";
+import { holdsSetting, renderEnvSetting, renderSupportLine, settingField, settingsSaveValues } from "../render/settings";
+import type { AppState, BackgroundStatus, ImageUpdateSettings, IPChecksView, LeaveResult, ModeState, SettingsState, UnfinishedRestore } from "../wails";
 
 // The Settings card "How this computer runs": its screen, its state, and what the
 // last switch to Run everything here said to do on the server.
@@ -70,19 +70,24 @@ export async function renderSettings(current: AppState) {
     backgroundError = String(error);
   }
   // A restore that did not finish holds its service; the card lists it. An error
-  // reading the list is shown, never read as "none".
+  // reading the list is shown, never read as "none". A command that this version does
+  // not have is no error: its card says so.
   let unfinished: UnfinishedRestore[] = [];
+  let restoreMissing = "";
+  let modeMissing = "";
   try {
     unfinished = (await UnfinishedRestores()) || [];
   } catch (error) {
-    if (counts()) showErrorToast({scope: "restore", error: String(error)});
+    if (error instanceof NotReady) restoreMissing = error.message;
+    else if (counts()) showErrorToast({scope: "restore", error: String(error)});
   }
   // One that cannot be read again stays, and with it a join form that is open.
   let mode = modeState;
   try {
     mode = await GetModeState();
   } catch (error) {
-    if (counts()) showErrorToast({scope: "mode", error: String(error)});
+    if (error instanceof NotReady) modeMissing = error.message;
+    else if (counts()) showErrorToast({scope: "mode", error: String(error)});
   }
   // Kept local until here: a newer draw's mode must not be replaced by an older one.
   if (!counts()) return;
@@ -103,7 +108,7 @@ export async function renderSettings(current: AppState) {
         <main class="page-content">
           ${pageHead(t("main.settings.title"))}
           ${languageState ? renderLanguageCard(languageState) : ""}
-          <div id="mode-card-slot">${modeState ? renderModeCard(modeState, modeCardView, modeLeft) : ""}</div>
+          <div id="mode-card-slot">${modeState ? renderModeCard(modeState, modeCardView, modeLeft) : modeMissing ? renderModeCardMissing(modeMissing) : ""}</div>
           <div id="runtime-settings-slot">${renderRuntimeSettings(runtime)}</div>
           <section class="card" id="settings-variables">
             <div class="card-header">
@@ -146,7 +151,7 @@ export async function renderSettings(current: AppState) {
 
           ${renderSessionConsentCard((state ?? current).config?.sessionConsent, current.services)}
 
-          ${renderRestoreCard(unfinished)}
+          ${renderRestoreCard(unfinished, restoreMissing)}
 
           ${renderBackgroundCard(background, backgroundError)}
 
@@ -335,12 +340,6 @@ function wireRestoreForm(form: HTMLFormElement | null, needsName: boolean) {
   });
 }
 
-// The names Rust knows the secret settings by when it copies one.
-const SECRET_NAMES: Record<string, SecretName> = {
-  CASHPILOT_API_KEY: "fleet-key",
-  CASHPILOT_UPSTREAM_KEY: "pairing-key",
-};
-
 // The Secret rows of Settings (render/settings.ts) carry no stored value in the
 // page. Show reveals what the user types, Remove marks the saved value for
 // deletion on Save, and Copy asks Rust to copy a read-only secret.
@@ -374,16 +373,8 @@ function wireSecretSettings(page: ParentNode) {
     });
   });
   page.querySelectorAll<HTMLButtonElement>("[data-secret-copy]").forEach((button) => {
-    button.addEventListener("click", async () => {
-      try {
-        const name = SECRET_NAMES[button.dataset.secretCopy || ""];
-        if (name) await CopySecret(name);
-        else throw new Error(`${button.dataset.secretCopy} cannot be copied`);
-        flashCopied(button);
-      } catch (error) {
-        showErrorToast({scope: "clipboard", error: String(error)});
-      }
-    });
+    // The fleet key is the one read-only secret of this page.
+    button.addEventListener("click", () => void copySecret("fleet-key", button));
   });
 }
 
@@ -469,8 +460,7 @@ function saveSettingsFromForm() {
     render();
   }, (error) => ended({ state: "failed", error: String(error) }), { readAgain: GetSettingsState, stored: ({ environment }) => {
     // Rust does not tell the value of a secret, so a new one stays typed.
-    const isStored = ([key, value]: [string, string]) => environment.some((item) => envInputName(item.key) === key && (item.secret ? !value && !item.saved : item.value === value));
-    if (Object.entries(values).every(isStored)) saved();
+    if (Object.entries(values).every(([name, value]) => holdsSetting(environment, name, value))) saved();
   } });
 }
 

@@ -5,9 +5,7 @@ import { defineConfig } from "vite";
 // refuses the rest.
 const permissions = readFileSync(new URL("../permissions/local.toml", import.meta.url), "utf-8");
 const allowed = permissions.match(/^commands\.allow = \[([^\]]*)\]/m);
-// The Settings page comes in a later part. Its two commands are switched on with it.
-const later = ["get_settings_state", "save_settings"];
-const ready = [...(allowed?.[1] ?? "").matchAll(/"(\w+)"/g)].map((match) => match[1]).filter((name) => !later.includes(name));
+const ready = [...(allowed?.[1] ?? "").matchAll(/"(\w+)"/g)].map((match) => match[1]);
 if (ready.length === 0) throw new Error("permissions/local.toml names no command");
 
 export default defineConfig({

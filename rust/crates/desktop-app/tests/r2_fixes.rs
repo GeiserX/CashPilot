@@ -575,8 +575,8 @@ mod pairing {
         assert!(err.contains("no matching pairing was published"), "{err}");
     }
 
-    /// The settings view shows the enrolment key only for the revision the live config
-    /// names, never a key from another revision on disk.
+    /// The settings view says that a pairing key is saved only for the revision the live
+    /// config names, never for another revision on disk.
     #[test]
     fn r2_settings_state_never_mixes_revisions() {
         let dir = TempDir::new().unwrap();
@@ -592,7 +592,12 @@ mod pairing {
             .iter()
             .find(|row| row.key == "upstreamKey")
             .expect("upstreamKey row");
-        assert_eq!(key_row.value, "", "a key from another revision leaked");
+        assert_eq!(key_row.value, "");
+        assert_eq!(
+            key_row.saved,
+            Some(false),
+            "a key from another revision counted"
+        );
     }
 
     /// Startup reports how many stored values the accepted key cannot read.
