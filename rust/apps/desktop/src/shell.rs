@@ -1,6 +1,5 @@
-//! B19j window wiring: the background helper bindings (L20–L22), keeping the helper
-//! on the copy that was opened (L23) and the daily release check with its note
-//! (L24–L25). The rules live in `cashpilot-desktop-shell`; this module only hands
+//! B19j window wiring: the background helper bindings (L21–L22) and the daily release
+//! check with its note (L24–L25). The rules live in `cashpilot-desktop-shell`; this module only hands
 //! them the window's data folder, version and events.
 
 use std::path::PathBuf;
@@ -43,23 +42,8 @@ async fn blocking<T: Send + 'static>(
         .map_err(|e| format!("background helper task failed: {e}"))?
 }
 
-/// L20 `InstallBackgroundHelper`.
-#[tauri::command]
-pub async fn install_background_helper(
-    app: State<'_, DesktopAppState>,
-    shell: State<'_, ShellState>,
-) -> Result<(), String> {
-    app.0.ready()?;
-    let (dir, custom) = shell.dirs()?.clone();
-    blocking(move || {
-        let exe = std::env::current_exe()
-            .map_err(|e| format!("resolve executable path: {e}"))?
-            .display()
-            .to_string();
-        helper::install_background_helper(&OsHelperManager::new(&dir), &exe, custom.as_deref())
-    })
-    .await
-}
+// L20 `InstallBackgroundHelper` is no command yet: the helper starts and does no work
+// (`NOT-READY.md`, `backgroundHelper`).
 
 /// L21 `RemoveBackgroundHelper`.
 #[tauri::command]
@@ -80,7 +64,15 @@ pub async fn background_helper_status(
 ) -> Result<helper::BackgroundHelperStatus, String> {
     app.0.ready()?;
     let (dir, _) = shell.dirs()?.clone();
-    blocking(move || helper::background_helper_status(&OsHelperManager::new(&dir))).await
+    blocking(move || {
+        helper::background_helper_status(
+            &OsHelperManager::new(&dir),
+            &dir,
+            crate::app_version(),
+            &helper::live_process_start,
+        )
+    })
+    .await
 }
 
 /// L25 `DismissReleaseNotice`.
@@ -95,8 +87,7 @@ pub async fn dismiss_release_notice(
     blocking(move || release::dismiss_release_notice(&dir, &version)).await
 }
 
-/// Once the window's startup succeeded: remember its folder, move an older helper to
-/// this copy (Go `DomReady` → `keepHelperOnThisCopy`), and start the release check
+/// Once the window's startup succeeded: remember its folder and start the release check
 /// (Go `startReleaseCheck`; only the window asks, never the helper).
 pub fn after_startup(handle: &AppHandle, cli_data_dir: Option<&std::path::Path>) {
     let Ok((dir, custom)) =
@@ -111,18 +102,9 @@ pub fn after_startup(handle: &AppHandle, cli_data_dir: Option<&std::path::Path>)
         return;
     }
 
-    let follow_dir = dir.clone();
-    std::thread::spawn(move || {
-        let manager = OsHelperManager::new(&follow_dir);
-        if let Some(line) = helper::keep_helper_on_this_copy(
-            &manager,
-            &follow_dir,
-            custom.as_deref(),
-            crate::app_version(),
-        ) {
-            eprintln!("{line}");
-        }
-    });
+    // An installed helper stays as it is. `helper::keep_helper_on_this_copy` would
+    // replace it with this program, whose helper does no work yet; it comes back
+    // together with that work (`NOT-READY.md`, `helperUpdate`).
 
     let fetcher = match release::GithubFetcher::new(release::LATEST_URL) {
         Ok(f) => f,

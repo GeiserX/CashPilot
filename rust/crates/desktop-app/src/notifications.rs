@@ -15,7 +15,7 @@
 use crate::app::{CatalogEntryMeta, DeviceLinkMeta};
 use crate::i18n;
 use crate::state::{DeploymentRecord, EarningsRecord, PendingDeviceLink, ReminderItem};
-use crate::traits::RuntimeStatus;
+use crate::traits::{RuntimeStatus, STAND_IN_REASON};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -371,6 +371,9 @@ fn percent_encode_path_segment(input: &str) -> String {
 
 /// Runtime notification (matches Go `runtime_gate.go:69-102`).
 pub fn runtime_notification(locale: &str, status: &RuntimeStatus) -> Option<Notification> {
+    if status.reason == STAND_IN_REASON {
+        return None;
+    }
     if !status.available && !status.native_available {
         return Some(Notification {
             level: "warning".to_owned(),

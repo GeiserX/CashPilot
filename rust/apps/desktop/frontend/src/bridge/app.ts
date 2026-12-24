@@ -15,13 +15,57 @@ import type * as T from "../wails";
 /** A call that this version cannot carry out yet. Every screen shows its text as it is. */
 export class NotReady extends Error {}
 
+/** After this long without an answer a screen says so. Rust waits up to 30 s for a busy
+ * database and then answers with an error: that answer comes first. */
+export const NO_ANSWER_MS = 45_000;
+
+/** A read without an answer in time. */
+export class NoAnswer extends Error {
+  toString() {
+    return this.message;
+  }
+}
+
+// The reads. A page, a row or a button often waits for one while it is locked, so each of
+// them ends: after NO_ANSWER_MS with NoAnswer. An answer that comes later is dropped. Not
+// here: a file dialog, which waits for the user, and what only the start reads.
+const READS = [
+  "background_helper_status", "check_proxy_list", "container_cli", "deploy_admin_step",
+  "docker_desktop_engine_ready", "get_activity", "get_activity_detail", "get_app_state", "get_copy_logs",
+  "get_credentials", "get_earnings_summary", "get_fleet_state", "get_image_updates", "get_logs",
+  "get_mode_state", "get_proxies_state", "get_settings_state", "get_usage", "host_check",
+  "list_custom_services", "list_payouts", "plan_service_removal", "preflight_service", "preview_import",
+  "refresh_deployments", "secure_vm_status", "secure_vm_undo_plan", "setup_resume",
+  "test_service_credentials", "unfinished_restores",
+];
+
+let patient = false;
+
+/** One read without that limit, for the start: it has its own (render/boot.ts). */
+export function patiently<T>(read: () => Promise<T>): Promise<T> {
+  patient = true;
+  try {
+    return read();
+  } finally {
+    patient = false;
+  }
+}
+
+function inTime<T>(answer: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const end = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new NoAnswer(`${t("runtime_state.attention.tag.unknown")}. ${t("runtimepage.checkAgain")}.`)), NO_ANSWER_MS);
+  });
+  return Promise.race([answer, end]).finally(() => clearTimeout(timer));
+}
+
 /**
  * The end of a read that a screen can do without: `await Read().catch(orWithout(null))`.
- * An error gives the fallback. A call that is not ready stays an error, because its text
- * must reach the user: an empty place would look like an answer.
+ * An error gives the fallback. A call that is not ready, or that got no answer, stays an
+ * error, because its text must reach the user: an empty place would look like an answer.
  */
 export const orWithout = <V>(fallback: V) => (error: unknown): V => {
-  if (error instanceof NotReady) throw error;
+  if (error instanceof NotReady || error instanceof NoAnswer) throw error;
   return fallback;
 };
 
@@ -39,6 +83,10 @@ function mayOpen(url: unknown): boolean {
 }
 
 const ready = new Set(__READY_COMMANDS__);
+const missing = new Set<unknown>();
+
+/** Why this version cannot carry out a call, or "": for a form, before the user types in it. */
+export const lacks = (call: unknown): string => (missing.has(call) ? t("bridge.notReady") : "");
 
 // Every answer with settings or with the fleet is checked here, so no screen can forget
 // it: an answer with a saved key in it is refused (render/no_secrets.ts).
@@ -56,6 +104,7 @@ type Names<P extends unknown[]> = { [K in keyof P]: string };
 
 function command<F extends Call>(rust: string, ...names: Names<Parameters<F>>): F {
   const call = async (...args: unknown[]) => {
+    const limited = READS.includes(rust) && !patient;
     if (args.length !== names.length) throw new Error(`${rust} takes ${names.length} values, not ${args.length}`);
     if (!ready.has(rust)) throw new NotReady(t("bridge.notReady"));
     if (rust === "open_link" && !mayOpen(args[0])) throw new Error(t("bridge.linkRefused"));
@@ -63,7 +112,8 @@ function command<F extends Call>(rust: string, ...names: Names<Parameters<F>>): 
     const named = Object.fromEntries((names as string[]).map((name, i) => [name, args[i] ?? null]));
     let answer: unknown;
     try {
-      answer = await window.__TAURI_INTERNALS__.invoke(rust, named);
+      const sent = window.__TAURI_INTERNALS__.invoke(rust, named);
+      answer = await (limited ? inTime(sent) : sent);
     } catch (error) {
       // Rust sends the plain text of its error. The text stays exactly as it is, because
       // render/boot.ts and render/deploy_consent.ts compare it.
@@ -72,6 +122,7 @@ function command<F extends Call>(rust: string, ...names: Names<Parameters<F>>): 
     const check = CHECKS[rust];
     return check ? check(answer) : answer;
   };
+  if (!ready.has(rust)) missing.add(call);
   return call as unknown as F;
 }
 

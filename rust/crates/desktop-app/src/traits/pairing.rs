@@ -107,6 +107,10 @@ impl std::error::Error for PairingError {}
 /// `worker` mirrors Go `enrolPairing`'s fourth argument (`mode.go:209`): an existing
 /// worker key presented during upgrade carry-over in place of the shared enrolment key.
 pub trait PairingEnroller: Send + Sync {
+    /// Whether this is a stand-in that does nothing. See `crate::not_ready`.
+    fn stand_in(&self) -> bool {
+        false
+    }
     fn enrol<'a>(
         &'a self,
         req: &'a JoinRequest,
@@ -121,6 +125,10 @@ pub trait PairingEnroller: Send + Sync {
 pub struct UnavailablePairingEnroller;
 
 impl PairingEnroller for UnavailablePairingEnroller {
+    fn stand_in(&self) -> bool {
+        true
+    }
+
     fn enrol<'a>(
         &'a self,
         _req: &'a JoinRequest,
