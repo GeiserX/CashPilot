@@ -8,7 +8,7 @@ use crate::docker::{
     DirectStart, Docker, DockerError, Inspect, LABEL_SERVICE, first_name, instance_of,
     is_desktop_container, is_proxied,
 };
-use crate::setaside::{SET_ASIDE_SUFFIX, lock_within};
+use crate::setaside::{lock_within, set_aside_base};
 use cashpilot_desktop_app::{BoxFuture, HeldSlug, Settled, SlugLocker};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -71,7 +71,7 @@ pub async fn failed_starts<D: Docker + ?Sized>(
         {
             continue;
         }
-        if first_name(&c.names).ends_with(SET_ASIDE_SUFFIX) {
+        if set_aside_base(&first_name(&c.names), &c.labels).is_some() {
             continue;
         }
         match docker.inspect(&c.id).await {
@@ -276,6 +276,14 @@ mod tests {
             "x",
             "always",
         ));
+        // A service whose own name ends like that is no previous container.
+        d.add(earner(
+            "foo-replaced",
+            "cashpilot-foo-replaced",
+            "exited",
+            "port taken",
+            "always",
+        ));
         let mut copy = earner(
             "pawns",
             "cashpilot-pawns-2",
@@ -288,7 +296,9 @@ mod tests {
         let mut prox = earner("pawns", "cashpilot-pawns-p1", "exited", "x", "always");
         prox.labels.insert("cashpilot.proxy".into(), "1".into());
         d.add(prox);
-        let got = failed_starts(&d).await.unwrap();
+        let mut got = failed_starts(&d).await.unwrap();
+        let own = got.iter().position(|f| f.slug == "foo-replaced").unwrap();
+        got.remove(own);
         assert_eq!(
             got,
             [

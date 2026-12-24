@@ -36,6 +36,8 @@ pub const HELD_CHANGE_BOUND: Duration = Duration::from_secs(2 * 60 + MAX_STOP_GR
 #[derive(Default)]
 pub struct StopRecord {
     inner: Mutex<(Option<PathBuf>, BTreeSet<String>)>,
+    /// The stops that the user took back, and the file still has them.
+    to_clear: Mutex<BTreeSet<String>>,
 }
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -54,9 +56,26 @@ impl StopRecord {
         Ok(names)
     }
 
+    /// Whether the user took back the stop of `name`, that could not be saved, and nobody noted
+    /// a stop since.
+    pub fn still_to_clear(&self, name: &str) -> bool {
+        self.to_clear.lock().unwrap().contains(name)
+    }
+
     /// Go `markStopped`: records (`stopped`) or clears the user's stop of `name`. Answers
     /// whether that changed the record.
     pub fn mark(&self, name: &str, stopped: bool) -> Result<bool, String> {
+        let mut to_clear = self.to_clear.lock().unwrap();
+        // This is the newest wish.
+        let took_back = to_clear.remove(name);
+        let done = self.save(name, stopped);
+        if !stopped && done.is_err() {
+            to_clear.insert(name.to_owned());
+        }
+        done.map(|changed| changed || took_back)
+    }
+
+    fn save(&self, name: &str, stopped: bool) -> Result<bool, String> {
         let mut g = self.inner.lock().unwrap();
         // In memory first: that part cannot fail.
         let in_memory = if stopped {
@@ -808,6 +827,41 @@ mod tests {
         assert!(!g.stopped.read().unwrap().contains(NODE));
         g.start_gated(NET).await.unwrap();
         assert_eq!(state(&d), "running");
+    }
+
+    /// The user took a stop back, and that could not be saved. A stop that is noted since, here by
+    /// the move of an older node off its restart policy, is newer: it is not taken back later. A
+    /// stop that then fails is new again, so that it can be taken back.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_stop_noted_since_ends_what_was_still_to_clear() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let may = |mode| {
+            let to = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(dir.path(), to).unwrap();
+        };
+        let d = FakeDocker::default();
+        let mut n = node("exited");
+        n.restart_policy = "unless-stopped".into();
+        d.add(n);
+        let g = gated(&d, Some(dir.path().join("stopped")));
+        g.stopped.mark(NODE, true).unwrap();
+        may(0o500);
+        g.stopped.mark(NODE, false).unwrap_err();
+        assert!(g.stopped.still_to_clear(NODE));
+        may(0o700);
+        g.pin_gated_restart().await.unwrap();
+        assert!(!g.stopped.still_to_clear(NODE));
+        assert!(g.stopped.read().unwrap().contains(NODE));
+
+        may(0o500);
+        g.stopped.mark(NODE, false).unwrap_err();
+        assert_eq!(g.stopped.mark(NODE, true), Ok(true));
+        assert_eq!(g.stopped.mark(NODE, true), Ok(false));
+        may(0o700);
+        g.stopped.mark(NODE, false).unwrap();
+        assert!(!g.stopped.still_to_clear(NODE));
     }
 
     // The hold stopped the node, and neither that nor a second stop by the user could be

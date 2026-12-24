@@ -9177,6 +9177,40 @@ mod tests {
         }
     }
 
+    /// A service whose own name ends like that of a set-aside container has its policy back.
+    #[tokio::test]
+    async fn a_hold_gives_the_policy_back_to_a_service_named_like_a_replaced_one() {
+        let (engine, state, _handle, dir) = update_mock().await;
+        engine.set_holds_dir(&dir.path().join("holds"));
+        let slug = "sia-hostd-replaced";
+        there(&state, &[("own-1", ASIDE, "exited", OLD)]);
+        {
+            let mut g = state.lock().unwrap();
+            let c = g.containers.get_mut(ASIDE).unwrap();
+            c["Labels"][LABEL_SERVICE] = json!(slug);
+            c["HostConfig"]["RestartPolicy"] = json!({"Name": "unless-stopped"});
+        }
+        let direct = FakeDirectStart::default();
+        let hold = async || {
+            let mark_stopped = |_: &str, _: bool| Ok(true);
+            let hold = DirectHold {
+                direct: &direct,
+                gated: false,
+                stop_timeout_secs: 1,
+                mark_stopped: &mark_stopped,
+                step: HoldStep::Policy,
+            };
+            let (held, _g) = SlugLocker::new().try_lock(slug).unwrap();
+            let done = engine.settle_direct(&held, slug, hold, CancellationToken::new());
+            assert!(done.await.unwrap().left.is_empty());
+            held_state(&state)[0].2.clone()
+        };
+        direct.refuse("proxied_only");
+        assert_eq!(hold().await, "no");
+        direct.allow();
+        assert_eq!(hold().await, "unless-stopped");
+    }
+
     /// While the notes cannot be listed, any container can be a replaced one: no restart policy is
     /// given back. The next pass that can read them does it.
     #[tokio::test]
@@ -10263,8 +10297,15 @@ mod tests {
         std::fs::write(own.join(SIA), "half a rec").unwrap();
         assert_eq!(hold().await, "no");
         std::fs::remove_file(own.join(SIA)).unwrap();
-        std::fs::write(own.join("cashpilot-other"), "half a rec").unwrap();
-        assert_eq!(hold().await, "unless-stopped", "another service");
+        for copy in ["cashpilot-sia-hostd-2", "cashpilot-sia-hostd-12"] {
+            std::fs::write(own.join(copy), "half a rec").unwrap();
+            assert_eq!(hold().await, "no", "{copy}");
+            std::fs::remove_file(own.join(copy)).unwrap();
+        }
+        for other in ["cashpilot-other", "cashpilot-sia-hostd-too"] {
+            std::fs::write(own.join(other), "half a rec").unwrap();
+        }
+        assert_eq!(hold().await, "unless-stopped", "other services");
     }
 
     /// Docker does not show the container that the user stops. The one that its last deploy

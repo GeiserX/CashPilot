@@ -1866,17 +1866,24 @@ async fn remove_old(
     })
 }
 
+/// Whether `found` is the name of a direct copy of `service`.
+fn is_copy_name(found: &str, service: &str) -> bool {
+    let first = container_name(service, 1);
+    found.strip_prefix(&first).is_some_and(|rest| {
+        rest.is_empty()
+            || rest
+                .strip_prefix('-')
+                .is_some_and(|n| n.parse::<u32>().is_ok())
+    })
+}
+
 /// Whether `found` is a name that this app gives to a container of `service`, or the one that
 /// Docker Compose gives it while it makes it again.
 fn is_cashpilot_name(found: &str, id: &str, service: &str) -> bool {
     let short = format!("{}_", id.get(..12).unwrap_or(id));
     let found = found.strip_prefix(&short).unwrap_or(found);
     let found = found.strip_suffix(SET_ASIDE_SUFFIX).unwrap_or(found);
-    let first = container_name(service, 1);
-    found == first
-        || found
-            .strip_prefix(&format!("{first}-"))
-            .is_some_and(|n| n.parse::<u32>().is_ok())
+    is_copy_name(found, service)
 }
 
 /// Why nothing is undone: the container that a deploy of `name` replaced is not there any more,
@@ -3920,11 +3927,10 @@ pub async fn settle_direct(
     let (items, left) = list_direct_checked(session).await?;
     // The old containers of deploys that succeeded have to stay down. `None`: not known, also
     // when a note about this service cannot be read.
-    let first = container_name(slug, 1);
     let replaced: Option<BTreeSet<String>> = known.settling.all().ok().and_then(|notes| {
         let old = notes.into_iter().filter_map(|(name, note)| match note {
             Unfinished::Done(done) => Some(Some(done.old)),
-            Unfinished::Unreadable { shared: false, .. } if name.starts_with(&first) => Some(None),
+            Unfinished::Unreadable { shared: false, .. } if is_copy_name(&name, slug) => Some(None),
             _ => None,
         });
         old.collect()
@@ -3959,7 +3965,7 @@ pub async fn settle_direct(
             )),
             Ok(c) => {
                 let one = HeldOne {
-                    replaced: name.ends_with(SET_ASIDE_SUFFIX)
+                    replaced: set_aside_base(&name, &item.labels).is_some()
                         || replaced.as_ref().is_none_or(|ids| ids.contains(&item.id)),
                     slug,
                     name: &name,

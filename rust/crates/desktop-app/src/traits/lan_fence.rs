@@ -56,6 +56,11 @@ pub trait LanFence: Send + Sync {
     /// start it again, or, with `stopped` false, that the user started it. Answers whether
     /// that is new.
     fn mark_stopped(&self, name: &str, stopped: bool) -> Result<bool, FirewallError>;
+    /// Try once more to note that the user started `name`, after that failed. A stop noted since,
+    /// by anybody, is newer, and then nothing is left to do.
+    fn clear_again(&self, name: &str) -> Result<bool, FirewallError> {
+        self.mark_stopped(name, false)
+    }
 }
 
 /// Honest production stub wired until B19c supplies the real LAN-fence implementation.
@@ -261,8 +266,12 @@ mod fake {
 
         fn mark_stopped(&self, name: &str, stopped: bool) -> Result<bool, FirewallError> {
             let mut st = self.inner.lock().unwrap();
-            if let Some(ref err) = st.fail_with {
-                return Err(err.clone());
+            if let Some(err) = st.fail_with.clone() {
+                // A stop counts all the same, as in the record of the real one.
+                if stopped {
+                    st.stopped.insert(name.to_owned());
+                }
+                return Err(err);
             }
             Ok(if stopped {
                 st.stopped.insert(name.to_owned())

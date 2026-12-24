@@ -61,6 +61,8 @@ struct MockHealthDocker {
     renamed: String,
     /// What happens once the engine has closed it and is reached again.
     reached_again: Option<Box<dyn FnOnce() + Send>>,
+    /// Docker does not answer the list of all containers, and cancels this when it is asked.
+    list_hangs: Option<CancellationToken>,
 }
 
 struct TestRestartPolicy {
@@ -219,6 +221,7 @@ async fn start_mock_docker() -> (
         left_beside: String::new(),
         renamed: String::new(),
         reached_again: None,
+        list_hangs: None,
     }));
     let state_srv = Arc::clone(&state);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -251,6 +254,14 @@ async fn start_mock_docker() -> (
                         let happens = st.lock().unwrap().meanwhile.take();
                         if let Some(happens) = happens {
                             happens();
+                        }
+                    }
+
+                    if stripped == "/containers/json" {
+                        let hangs = st.lock().unwrap().list_hangs.clone();
+                        if let Some(asked) = hangs {
+                            asked.cancel();
+                            std::future::pending::<()>().await;
                         }
                     }
 
@@ -870,6 +881,46 @@ async fn an_automatic_restart_gives_the_earner_its_own_grace_period() {
         state.lock().unwrap().restart_queries,
         ["t=300", "t=300", "t=30", "t=120", "t=30"]
     );
+    handle.abort();
+}
+
+/// Docker does not answer the list of all containers. A restart that is cancelled then ends at
+/// once and lets go of the service.
+#[tokio::test]
+async fn a_cancelled_restart_does_not_wait_for_the_list() {
+    let (engine, state, handle) = start_mock_docker().await;
+    let listed_at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_797_789_600);
+    let locker = Arc::new(SlugLocker::new());
+    let adapter = DockerHealthAdapter::new(engine, Arc::clone(&locker), None, None)
+        .with_policy(Arc::new(TestRestartPolicy::allow_all()) as Arc<dyn RestartPolicy>);
+    for (instance, proxy) in [(1, 0), (2, 0), (0, 7)] {
+        let cancel = CancellationToken::new();
+        state.lock().unwrap().list_hangs = Some(cancel.clone());
+        let restart = async {
+            if instance == 1 {
+                let done = adapter.restart_stuck("proxybase", listed_at, "stuck", cancel.clone());
+                done.await
+            } else {
+                let cancel = cancel.clone();
+                let done = adapter.restart_stuck_copy(
+                    "proxybase",
+                    instance,
+                    proxy,
+                    listed_at,
+                    "stuck",
+                    cancel,
+                );
+                done.await
+            }
+        };
+        // Docker gets 30 seconds for a list.
+        let done = tokio::time::timeout(Duration::from_secs(15), restart).await;
+        let err = done.expect("it waits for the list").unwrap_err();
+        assert!(err.contains("cancelled"), "{err}");
+        assert!(cancel.is_cancelled());
+        assert!(locker.try_lock("proxybase").is_ok());
+    }
+    assert!(state.lock().unwrap().restarted.is_empty());
     handle.abort();
 }
 

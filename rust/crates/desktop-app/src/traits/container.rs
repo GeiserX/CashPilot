@@ -1079,6 +1079,7 @@ mod fake {
         undescribed: Vec<String>,
         stop_wants: Vec<Option<String>>,
         fail_stops: bool,
+        fail_removals: bool,
         fail_proxied: bool,
         fail_not_wanted: bool,
         warnings: Vec<String>,
@@ -1244,6 +1245,11 @@ mod fake {
         /// Every stop fails, and the container runs on.
         pub fn set_fail_stops(&self, fail: bool) {
             self.inner.lock().unwrap().fail_stops = fail;
+        }
+
+        /// Every removal of a direct container fails, after it was noted.
+        pub fn set_fail_removals(&self, fail: bool) {
+            self.inner.lock().unwrap().fail_removals = fail;
         }
 
         /// The copies behind a proxy cannot be removed.
@@ -2044,6 +2050,9 @@ mod fake {
         if let Some(ref err) = st.fail_with {
             return Err(err.clone());
         }
+        if st.fail_removals {
+            return Err(ContainerError::Failed("removal failed".to_owned()));
+        }
         if opts.delete_data && plan.has_critical() && !opts.allow_critical {
             return Err(ContainerError::Conflict(format!(
                 "refusing to delete critical volumes for {} without allow_critical",
@@ -2114,6 +2123,8 @@ mod fake {
             Box::pin(async move {
                 check_cancel(&cancel)?;
                 held.verify(slug)?;
+                // As the real one: what cannot be noted does not end the removal.
+                let _ = (note.mark_stopped)(&container_name(slug, instance), true);
                 let mut st = self.inner.lock().unwrap();
                 st.calls.push(format!(
                     "session:{}:not_wanted:{slug}:{instance}:gated={}",

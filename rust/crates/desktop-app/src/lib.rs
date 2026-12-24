@@ -94,22 +94,29 @@ pub fn write_note(dir: &Path, name: &str, content: &str) -> std::io::Result<()> 
         .collect();
     if !missing.is_empty() {
         let mut builder = std::fs::DirBuilder::new();
-        builder.recursive(true);
         #[cfg(unix)]
         {
             use std::os::unix::fs::DirBuilderExt;
             builder.mode(0o700);
         }
-        builder.create(dir)?;
-        // Each new folder is a name in the one above it.
-        for made in missing {
-            let above = made.parent().filter(|p| !p.as_os_str().is_empty());
-            sync_dir(above.unwrap_or(Path::new(".")))?;
+        for folder in missing.into_iter().rev() {
+            match builder.create(folder) {
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && folder.is_dir() => {}
+                made => made?,
+            }
+            // It is a name in the one above it. When that is not safe, the folder goes again: a
+            // later try would take one that is there for safe.
+            let above = folder.parent().filter(|p| !p.as_os_str().is_empty());
+            sync_dir(above.unwrap_or(Path::new("."))).inspect_err(|_| {
+                let _ = std::fs::remove_dir(folder);
+            })?;
         }
     }
     let new = dir.join(format!("{name}+new"));
+    // What is left of an earlier try can be anything, so nothing is written into it.
+    if_there(&new, std::fs::remove_file(&new))?;
     let mut opts = std::fs::OpenOptions::new();
-    opts.create(true).write(true).truncate(true);
+    opts.create_new(true).write(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
@@ -129,13 +136,11 @@ pub fn write_note(dir: &Path, name: &str, content: &str) -> std::io::Result<()> 
 }
 
 /// Remove the note `name` from `dir`, so that a power cut does not bring it back. No note is no
-/// error. Something that is not a folder in the place of `dir` is one, as for a read.
+/// error, and the folder is made safe all the same: an earlier try can have failed right there. Something that is not a folder in the place of `dir` is one, as for a read.
 pub fn remove_note(dir: &Path, name: &str) -> std::io::Result<()> {
     let note = dir.join(name);
-    match if_there(&note, std::fs::remove_file(&note))? {
-        Some(()) => sync_dir(dir),
-        None => Ok(()),
-    }
+    if_there(&note, std::fs::remove_file(&note))?;
+    if_there(dir, sync_dir(dir)).map(drop)
 }
 
 /// `answer` is what the system said about the note or folder `path`. `None`: it is certain that
@@ -747,6 +752,48 @@ mod tests {
             .collect();
         names.sort();
         assert_eq!(names, ["first", "second"]);
+    }
+
+    /// The names in a folder cannot be made safe while it cannot be opened. A later try does not
+    /// take what the first one left for safe: neither a new folder, nor a note that is gone.
+    #[cfg(unix)]
+    #[test]
+    fn a_later_try_makes_safe_what_the_first_one_could_not() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let may = |mode| {
+            let to = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(tmp.path(), to).unwrap();
+        };
+        let dir = tmp.path().join("one/two");
+        std::fs::write(tmp.path().join("old"), "text").unwrap();
+        // Names can be added and removed, and the folder cannot be opened.
+        may(0o300);
+        for _ in 0..2 {
+            write_note(&dir, "new", "text").unwrap_err();
+            remove_note(tmp.path(), "old").unwrap_err();
+        }
+        may(0o700);
+        assert!(!tmp.path().join("old").exists());
+        remove_note(tmp.path(), "old").unwrap();
+        write_note(&dir, "new", "text").unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("new")).unwrap(), "text");
+        remove_note(&tmp.path().join("no folder"), "old").unwrap();
+    }
+
+    /// What is in the place of an unfinished note is not written into: a link leads elsewhere.
+    #[cfg(unix)]
+    #[test]
+    fn a_note_is_not_written_through_a_link() {
+        let tmp = tempfile::tempdir().unwrap();
+        let other = tmp.path().join("other");
+        std::fs::write(&other, "mine").unwrap();
+        std::os::unix::fs::symlink(&other, tmp.path().join("c+new")).unwrap();
+        write_note(tmp.path(), "c", "text").unwrap();
+        assert_eq!(std::fs::read_to_string(&other).unwrap(), "mine");
+        let note = tmp.path().join("c");
+        assert!(note.symlink_metadata().unwrap().is_file());
+        assert_eq!(std::fs::read_to_string(note).unwrap(), "text");
     }
 
     /// Notes in a folder, for the endpoint `here`.

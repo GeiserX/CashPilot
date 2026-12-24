@@ -117,6 +117,9 @@ pub struct ServiceManager {
     /// Runs just before a deploy saves its form, so a test can save in between.
     #[cfg(test)]
     before_deploy_save: std::sync::Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
+    /// Runs just before a pass records what it stopped, so a test can look at the lock.
+    #[cfg(test)]
+    before_hold_record: std::sync::Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
 }
 
 /// The container that a start by the user found, before the fence repaired its network.
@@ -146,6 +149,11 @@ fn is_back(name: &str, back: &Back, why: &str) -> String {
     )
 }
 
+/// Go go.runtime.deploy.checkBeforeStart.
+fn check_failed(name: &str, e: &ContainerError) -> String {
+    format!("could not check {name} before starting it: {e}")
+}
+
 /// Shows what the runtime could not do when this ends, however it ends.
 struct Warnings<'a>(&'a ServiceManager);
 
@@ -171,6 +179,8 @@ impl ServiceManager {
             update_gap: std::sync::Mutex::new(image_updates::UPDATE_GAP),
             #[cfg(test)]
             before_deploy_save: std::sync::Mutex::new(None),
+            #[cfg(test)]
+            before_hold_record: std::sync::Mutex::new(None),
         }
     }
 
@@ -193,6 +203,8 @@ impl ServiceManager {
             update_gap: std::sync::Mutex::new(image_updates::UPDATE_GAP),
             #[cfg(test)]
             before_deploy_save: std::sync::Mutex::new(None),
+            #[cfg(test)]
+            before_hold_record: std::sync::Mutex::new(None),
         }
     }
 
@@ -798,8 +810,7 @@ impl ServiceManager {
         instance: u32,
         container: Option<&str>,
     ) -> Result<(), String> {
-        let name = container_name(slug, instance);
-        *self.lock_user_stops().entry(name).or_default() += 1;
+        self.count_user_stop(slug, instance);
         let engines = self.app.engines();
         let mark_stopped = |name: &str, stopped: bool| self.note_stopped(name, stopped);
         let container = container.filter(|id| !id.is_empty());
@@ -836,11 +847,19 @@ impl ServiceManager {
         slug: &str,
         instance: u32,
     ) -> Result<Option<String>, String> {
+        self.count_user_stop(slug, instance);
         let mark_stopped = |name: &str, stopped: bool| self.note_stopped(name, stopped);
         let note = self.stop_note(slug, None, &mark_stopped);
         let cancel = self.app.cancellation_token();
         let noted = session.not_wanted(held, slug, instance, note, cancel).await;
         noted.map_err(|e| e.to_string())
+    }
+
+    /// The user does not want copy `instance` of `slug` to run. Before that is noted anywhere, so
+    /// that a start which waits sees it, whatever becomes of the stop or the removal.
+    fn count_user_stop(&self, slug: &str, instance: u32) {
+        let name = container_name(slug, instance);
+        *self.lock_user_stops().entry(name).or_default() += 1;
     }
 
     fn lock_user_stops(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, u64>> {
@@ -856,10 +875,11 @@ impl ServiceManager {
     }
 
     /// Tell the fence whether the container `name` is stopped on purpose. This is the newest
-    /// wish, so once it is noted, nothing is left to do for an earlier one.
+    /// wish, so nothing is left to do for an earlier one. A stop counts from here on also when it
+    /// could not be saved.
     fn note_stopped(&self, name: &str, stopped: bool) -> Result<bool, String> {
         let told = self.app.engines().lan_fence.mark_stopped(name, stopped);
-        if told.is_ok() {
+        if stopped || told.is_ok() {
             self.lock_still_noted().remove(name);
         }
         told.map_err(|e| e.to_string())
@@ -874,9 +894,9 @@ impl ServiceManager {
                 continue;
             };
             let still = self.lock_still_noted().contains_key(&name);
-            if still {
-                // One that fails again stays for the next pass.
-                let _ = self.note_stopped(&name, false);
+            // One that fails again stays for the next pass.
+            if still && self.app.engines().lan_fence.clear_again(&name).is_ok() {
+                self.lock_still_noted().remove(&name);
             }
         }
     }
@@ -962,7 +982,9 @@ impl ServiceManager {
     ) -> bool {
         let engines = self.app.engines();
         let mark_stopped = |name: &str, stopped: bool| self.note_stopped(name, stopped);
-        let done = match self.locker.try_lock(slug) {
+        // Until what was done is recorded, or an older "stopped" could follow a newer start.
+        let lock = self.locker.try_lock(slug);
+        let done = match &lock {
             Ok((held, _guard)) => {
                 let hold = DirectHold {
                     direct: self.app.as_ref(),
@@ -974,16 +996,20 @@ impl ServiceManager {
                 let cancel = self.app.cancellation_token();
                 engines
                     .runtime
-                    .settle_direct(&held, slug, hold, cancel)
+                    .settle_direct(held, slug, hold, cancel)
                     .await
             }
-            Err(e) => Err(e),
+            Err(e) => Err(e.clone()),
         };
         let done = done.unwrap_or_else(|e| DirectSettled {
             left: vec![format!("{slug} ({e})")],
             ..DirectSettled::default()
         });
         for (instance, why) in done.stopped {
+            #[cfg(test)]
+            if let Some(hook) = self.before_hold_record.lock().unwrap().as_ref() {
+                hook();
+            }
             if instance == 1 {
                 let _ = lifecycle::update_deployment_status(&self.app, slug, "stopped");
             }
@@ -1029,6 +1055,14 @@ impl ServiceManager {
                 ));
             }
             lifecycle::check_direct_allowed(&self.app, slug, None).map_err(|e| e.message)?;
+            // Before a deploy is settled: one that came since the first try is not for this request.
+            if let Some((seen, _)) = &first {
+                let same = self.look_before_start(slug, instance, Some(seen)).await;
+                same.map_err(|why| match &undone {
+                    None => why,
+                    Some(back) => is_back(&name, back, &why),
+                })?;
+            }
             if let Some(back) = self.settle_before_start(&held, slug, instance).await? {
                 let started = back == Back::Started;
                 // The guard leaves one alone that the user stopped before.
@@ -1094,6 +1128,28 @@ impl ServiceManager {
         done.await.map_err(|e| e.to_string())
     }
 
+    /// The container of copy `instance` of `slug`, which has to be of that service, and the one
+    /// that an earlier try for the same wish saw.
+    async fn look_before_start(
+        &self,
+        slug: &str,
+        instance: u32,
+        first: Option<&FirstTry>,
+    ) -> Result<cashpilot_desktop_app::ContainerDetails, String> {
+        let name = container_name(slug, instance);
+        let runtime = &self.app.engines().runtime;
+        let cancel = self.app.cancellation_token();
+        let got = runtime.inspect(slug, instance, cancel).await;
+        let got = got.map_err(|e| check_failed(&name, &e))?;
+        let service = got.labels.get(LABEL_SERVICE).filter(|s| !s.is_empty());
+        if service.is_some_and(|s| s != slug) || first.is_some_and(|c| c.id != got.container_id) {
+            return Err(format!(
+                "{name} was not started: it was replaced, try again"
+            ));
+        }
+        Ok(got)
+    }
+
     /// Start (or, with `restart`, restart) copy `instance` of `slug`. A fence-gated container
     /// (by its label or the catalog) starts only behind an applied fence and only when it
     /// sits on the fenced network alone, with the fence lock held from the check to the
@@ -1113,23 +1169,8 @@ impl ServiceManager {
         let cancel = self.app.cancellation_token();
         let runtime = Arc::clone(&self.app.engines().runtime);
         let name = container_name(slug, instance);
-        // Go go.runtime.deploy.checkBeforeStart.
-        let check_failed = |e: cashpilot_desktop_app::ContainerError| {
-            format!("could not check {name} before starting it: {e}")
-        };
-        let got = runtime
-            .inspect(slug, instance, cancel.clone())
-            .await
-            .map_err(check_failed)?;
+        let got = self.look_before_start(slug, instance, first).await?;
         let want = first.map(|seen| seen.id.as_str());
-        let replaced = |c: &cashpilot_desktop_app::ContainerDetails| {
-            let service = c.labels.get(LABEL_SERVICE).filter(|s| !s.is_empty());
-            (service.is_some_and(|s| s != slug) || want.is_some_and(|id| id != c.container_id))
-                .then(|| format!("{name} was not started: it was replaced, try again"))
-        };
-        if let Some(why) = replaced(&got) {
-            return Err(why);
-        }
         if let Some(seen) = first {
             // Without both of its starts, nothing says whether the wish is already done.
             if seen.started_at.is_empty() || got.started_at.is_empty() {
@@ -1154,7 +1195,7 @@ impl ServiceManager {
             let again = runtime
                 .inspect(slug, instance, cancel.clone())
                 .await
-                .map_err(check_failed)?;
+                .map_err(|e| check_failed(&name, &e))?;
             if self.is_gated(slug, &again.labels) {
                 fence_id =
                     deploy_rules::network_for_deploy(fence.as_ref(), true, cancel.clone()).await?;
@@ -4792,6 +4833,14 @@ requirements:
         h.mgr.stop_service("honeygain").await.unwrap();
         h.mgr.stop_service_copy("honeygain", 2).await.unwrap();
         h.fence.set_failure(None);
+        // They count all the same, until the user takes them back.
+        for name in h.fence.stopped() {
+            h.app
+                .engines()
+                .lan_fence
+                .mark_stopped(&name, false)
+                .unwrap();
+        }
 
         // One made before containers had the label is known by its service.
         h.runtime.change_details("mysterium", 1, |c| {
@@ -4967,6 +5016,106 @@ requirements:
             counted,
             BTreeMap::from([(container_name("mysterium", 1), 1)])
         );
+    }
+
+    /// The user removes the service while its start waits for the check of the fence, and the
+    /// removal fails after it was noted. The start sees that and changes nothing.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_removal_that_fails_ends_a_start_that_waits() {
+        let h = hold_harness().await;
+        let mgr = Arc::downgrade(&h.mgr);
+        h.fence.set_before_reconcile(move || {
+            let mgr = mgr.upgrade().unwrap();
+            let remove = async { mgr.remove_service("mysterium", false, false).await };
+            tokio::task::block_in_place(|| {
+                let done = tokio::runtime::Handle::current().block_on(remove);
+                done.unwrap_err();
+            });
+        });
+        h.runtime.set_fail_removals(true);
+        h.runtime.set_off_network(1);
+        let err = h.mgr.start_service("mysterium").await.unwrap_err();
+        assert!(err.contains("was stopped meanwhile"), "{err}");
+        assert!(!h.runtime.calls().contains(&"start:mysterium:1".to_owned()));
+        assert_eq!(h.fence.stopped(), ["cashpilot-mysterium"]);
+    }
+
+    /// Whatever the user does not want to run is counted: a service with its copies, one copy,
+    /// and the copies that a deploy with fewer of them removes.
+    #[tokio::test]
+    async fn every_way_to_not_want_a_container_is_counted() {
+        for (what, counted) in [
+            ("stop", vec![1]),
+            ("stop a copy", vec![2]),
+            ("remove", vec![1, 2]),
+            ("fewer copies", vec![2]),
+        ] {
+            let h = hold_harness().await;
+            match what {
+                "stop" => h.mgr.stop_service("honeygain").await.unwrap(),
+                "stop a copy" => h.mgr.stop_service_copy("honeygain", 2).await.unwrap(),
+                "remove" => {
+                    let done = h.mgr.remove_service("honeygain", false, false).await;
+                    done.unwrap();
+                }
+                _ => {
+                    let vals = BTreeMap::from([
+                        ("HONEYGAIN_EMAIL".to_owned(), "a@example.com".to_owned()),
+                        ("HONEYGAIN_PASSWORD".to_owned(), sample("hg")),
+                    ]);
+                    let one = DeployOptions {
+                        instances: Some(1),
+                        ..DeployOptions::default()
+                    };
+                    let done = h.mgr.deploy_service("honeygain", &vals, one).await;
+                    done.unwrap();
+                }
+            }
+            let names: Vec<String> = h.mgr.lock_user_stops().keys().cloned().collect();
+            let want = counted.iter().map(|n| container_name("honeygain", *n));
+            assert_eq!(names, want.collect::<Vec<_>>(), "{what}");
+        }
+    }
+
+    /// Another deploy came while the start waited for the check of the fence, and it did not
+    /// finish. The start was for the container before it, so it does not settle that deploy.
+    #[tokio::test]
+    async fn a_second_try_settles_no_deploy_that_came_meanwhile() {
+        for restart in [false, true] {
+            let h = hold_harness().await;
+            let runtime = Arc::clone(&h.runtime);
+            h.fence.set_before_reconcile(move || {
+                runtime.change_details("mysterium", 1, |c| c.container_id = "newer".to_owned());
+                runtime.set_before_start(|| Ok(Some(Back::Started)));
+            });
+            h.runtime.set_off_network(1);
+            let done = if restart {
+                h.mgr.restart_service("mysterium").await
+            } else {
+                h.mgr.start_service("mysterium").await
+            };
+            let err = done.unwrap_err();
+            assert!(err.contains("it was replaced, try again"), "{err}");
+        }
+    }
+
+    /// A pass has the service until it recorded what it stopped. A start in between would be
+    /// recorded first, and the older "stopped" would stay.
+    #[tokio::test]
+    async fn a_pass_has_the_service_until_its_stop_is_recorded() {
+        let h = hold_harness().await;
+        proxied_only(&h, true).await;
+        let looks = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (seen, locker) = (Arc::clone(&looks), h.mgr.locker.clone());
+        let look = move || {
+            let busy = ["honeygain", "mysterium"].map(|slug| locker.try_lock(slug).is_err());
+            seen.lock().unwrap().push(busy);
+        };
+        *h.mgr.before_hold_record.lock().unwrap() = Some(Box::new(look));
+        assert!(h.mgr.hold_direct().await.is_empty());
+        let looks = looks.lock().unwrap().clone();
+        assert_eq!(looks.len(), 3, "{looks:?}");
+        assert!(looks.iter().all(|busy| busy.contains(&true)), "{looks:?}");
     }
 
     /// The check of the fence can start the container itself. Then the one start that the user
@@ -5702,6 +5851,31 @@ requirements:
             }
             h.mgr.hold_direct().await;
             assert_eq!(h.fence.stopped(), ["cashpilot-mysterium"], "{held}");
+        }
+    }
+
+    /// The note of an earlier stop could not be removed, and then the user stops or removes the
+    /// container, which cannot be saved either. That counts all the same: no later pass takes it
+    /// back.
+    #[tokio::test]
+    async fn a_newer_stop_that_cannot_be_saved_ends_the_retry_too() {
+        for remove in [false, true] {
+            let h = hold_harness().await;
+            h.fence.mark_stopped("cashpilot-mysterium", true).unwrap();
+            let full = FirewallError::Unsupported("disk full".to_owned());
+            h.fence.set_failure(Some(full));
+            h.mgr.wanted_by_user("mysterium", 1);
+            assert!(!h.mgr.lock_still_noted().is_empty());
+            if remove {
+                h.runtime.set_fail_removals(true);
+                let done = h.mgr.remove_service("mysterium", false, false).await;
+                done.unwrap_err();
+            } else {
+                h.mgr.note_stopped("cashpilot-mysterium", true).unwrap_err();
+            }
+            h.fence.set_failure(None);
+            h.mgr.hold_direct().await;
+            assert_eq!(h.fence.stopped(), ["cashpilot-mysterium"], "{remove}");
         }
     }
 

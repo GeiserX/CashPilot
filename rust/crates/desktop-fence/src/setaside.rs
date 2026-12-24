@@ -111,6 +111,9 @@ struct Passes {
     waits: HashMap<String, (Unfinished, Instant)>,
     /// What the user was told in this run of the app.
     told: HashSet<String>,
+    /// The first container that the last pass had no time for. The next one begins with it, so
+    /// that a slow one does not keep the others from their turn.
+    next: Option<String>,
 }
 
 impl<D: Docker> SetAside<D> {
@@ -258,8 +261,13 @@ impl<D: Docker> SetAside<D> {
             return Vec::new();
         }
         let deadline = Instant::now() + self.budget;
-        let (left, mut said) = self.left(deadline).await;
+        let (mut left, mut said) = self.left(deadline).await;
         said.retain(|s| self.lock_passes().told.insert(s.clone()));
+        if let Some(next) = self.lock_passes().next.take()
+            && let Some(at) = left.iter().position(|(_, name)| *name == next)
+        {
+            left.rotate_left(at);
+        }
         for (slug, name) in left {
             let Ok((held, guard)) = self.locks.slugs.try_lock(slug.clone()) else {
                 continue;
@@ -277,7 +285,10 @@ impl<D: Docker> SetAside<D> {
             let failed = match &settled {
                 Ok(done) => matches!(done, Recovery::Undone(Back::NotStarted(_))),
                 // The time of this pass was over before anything was tried.
-                Err(e) if e == DEADLINE_EXCEEDED => continue,
+                Err(e) if e == DEADLINE_EXCEEDED => {
+                    self.lock_passes().next = Some(name);
+                    break;
+                }
                 Err(_) => true,
             };
             if failed {
@@ -750,6 +761,33 @@ mod tests {
         assert_eq!(recovered(&runtime), [PAWNS]);
         assert!(s.guard_pass().await.is_empty());
         assert_eq!(recovered(&runtime), [PAWNS, "cashpilot-second"]);
+    }
+
+    /// The first service takes the time of each pass and waits for the user, so no pause follows.
+    /// The others have their turn all the same, and it does too.
+    #[tokio::test(start_paused = true)]
+    async fn a_slow_service_does_not_take_the_turn_of_the_others() {
+        let (s, runtime) = fence(&[]);
+        for slug in ["pawns", "second", "third"] {
+            let mut note = note("a");
+            note.service = slug.into();
+            let name = format!("cashpilot-{slug}");
+            s.settling.write(&name, &note).unwrap();
+        }
+        runtime.set_recover(|_, _| {
+            Box::pin(async move {
+                tokio::time::sleep(SET_ASIDE_BUDGET + CLEANUP_SLACK / 2).await;
+                Ok(Recovery::Stays {
+                    why: "look at it".into(),
+                    each_time: false,
+                })
+            })
+        });
+        for _ in 0..4 {
+            s.guard_pass().await;
+        }
+        let order = [PAWNS, "cashpilot-second", "cashpilot-third", PAWNS];
+        assert_eq!(recovered(&runtime), order);
     }
 
     /// After a failed step a pass waits, unless the note is another one or the user did something.

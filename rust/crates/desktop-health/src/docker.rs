@@ -612,6 +612,21 @@ impl DockerHealthAdapter {
         Ok(got)
     }
 
+    /// [`DockerEngine::settled`], until it is cancelled: the service is held meanwhile.
+    async fn settled<'h>(
+        &self,
+        session: &EngineSession,
+        held: &'h HeldSlug,
+        id: &str,
+        cancel: &CancellationToken,
+    ) -> Result<Option<Settled<'h>>, String> {
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => Err("cancelled".to_owned()),
+            r = self.engine.settled(session, held, id) => r.map_err(|e| e.to_string()),
+        }
+    }
+
     /// Restart the container of `settled`, never a name: the one whose labels were checked. `allowed`
     /// decides last, once the connection can take the request
     /// (`PinnedConnection::request_if` says what it may do).
@@ -694,8 +709,7 @@ impl DockerHealthAdapter {
             return Ok(false);
         }
         // One whose last deploy is not over is left to whoever settles that.
-        let settled = self.engine.settled(session, held, &now.id).await;
-        let Some(settled) = settled.map_err(|e| e.to_string())? else {
+        let Some(settled) = self.settled(session, held, &now.id, cancel).await? else {
             return Ok(false);
         };
         let grace = self.stop_timeout(slug, &now);
@@ -895,8 +909,7 @@ impl DockerHealthAdapter {
         if !earner.runs() || !paired_with_tunnel {
             return Ok(false);
         }
-        let settled = self.engine.settled(session, held, &earner.id).await;
-        let Some(settled) = settled.map_err(|e| e.to_string())? else {
+        let Some(settled) = self.settled(session, held, &earner.id, cancel).await? else {
             return Ok(false);
         };
         let grace = self.stop_timeout(slug, &earner);
