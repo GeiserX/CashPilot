@@ -100,7 +100,10 @@ jobs:
         if: runner.os == 'Linux'
         run: mkdir "$RUNNER_TEMP/http-results"
 
+      # cargo fmt puts every file name on one command line, and Windows cuts that at
+      # 32,767 characters. The other two systems check the same files.
       - name: Check formatting
+        if: runner.os != 'Windows'
         run: cargo fmt --all --check
 
       - name: Run workspace tests including contract fixtures
