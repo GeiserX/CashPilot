@@ -42,7 +42,8 @@ function preview(overrides = {}) {
 const card = renderRestoreCard([]);
 check("the card has the file button", card.includes('id="restore-choose"'), card);
 check("the card says it only creates", card.includes("only creates a new container"));
-check("the card points key-sealed files to the command line", card.includes("Files sealed to a key") && card.includes("docs/backup.md#restore-a-backup-from-the-command-line"));
+check("the card points key-sealed files to the command line", card.includes("Files sealed to a key") && /<button class="guide-link" data-url="https:\/\/github\.com\/GeiserX\/CashPilot\/blob\/main\/docs\/backup\.md#restore-a-backup-from-the-command-line">Open the backup guide<\/button>/.test(card), card);
+check("it does so when this version cannot restore", renderRestoreCard([], "Not yet.").includes("backup.md#restore-a-backup-from-the-command-line\">"));
 check("no unfinished restore, no list", !card.includes("did not finish"));
 
 const stuck = renderRestoreCard([{slug: "mysterium", service: "Mysterium", volumes: ["mysterium-data"], startedAt: "2026-11-16T10:20:30Z"}]);

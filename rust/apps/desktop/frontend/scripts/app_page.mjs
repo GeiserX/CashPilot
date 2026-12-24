@@ -4,7 +4,7 @@
 // breaks that policy, whatever else it finds. Rust is a stand-in: a scenario runs in the
 // page before the app and sets
 //   window.answers      the answers, under the names the screens use
-//   window.onListen     (name, send) for every event the app listens to
+//   window.onListen     (name, send) for every event the app listens to; a promise holds the answer
 //   window.onOpen       (url) for every link that Rust would open
 //   window.onQuestion   (text) => true for OK, false for Cancel, null to close it
 // and leaves its result as JSON in #result.
@@ -94,7 +94,7 @@ function standIn(table) {
     transformCallback: (callback) => callbacks.push(callback) - 1,
     async invoke(command, args = {}) {
       if (command === "plugin:event|listen") {
-        window.onListen?.(args.event, (payload) => callbacks[args.handler]({ event: args.event, id: args.handler, payload }));
+        await window.onListen?.(args.event, (payload) => callbacks[args.handler]({ event: args.event, id: args.handler, payload }));
         return args.handler;
       }
       const { name, args: names } = table[command];
