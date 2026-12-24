@@ -1678,6 +1678,10 @@ async fn heartbeat_starts_down_tunnel_in_background_without_blocking() {
     let (docker, srv) = spawn_unix_docker(fake.clone(), dir.path().join("docker.sock"), dead).await;
     let state = make_worker_state(docker, dir.path().to_path_buf());
 
+    // Warm up one-time process initialization (i18n bundle + status path) before starting the clock.
+    let _ = cashpilot_worker::i18n::t("fleet.copy.tripped", json!({}));
+    let _ = status::status_with_inventory(&state, false).await.unwrap();
+
     {
         let mut g = fake.lock().unwrap();
         g.delay_start_ms = 400;

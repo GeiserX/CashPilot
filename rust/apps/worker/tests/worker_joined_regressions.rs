@@ -802,7 +802,7 @@ async fn serve_shutdown_waits_for_active_cleanup_task_before_exiting() {
                 })],
             },
         );
-        g.pause_archive_delay = Some(Duration::from_millis(300));
+        g.pause_archive_delay = Some(Duration::from_secs(6));
         g.paused_tx = Some(paused_tx);
         cid
     };
@@ -889,8 +889,8 @@ async fn serve_shutdown_waits_for_active_cleanup_task_before_exiting() {
         "worker serve must exit cleanly on SIGTERM"
     );
     assert!(
-        shutdown_elapsed >= Duration::from_millis(200),
-        "worker serve exited in {shutdown_elapsed:?} before the 300ms unpause cleanup finished"
+        shutdown_elapsed >= Duration::from_secs(5),
+        "worker serve exited in {shutdown_elapsed:?} before the 6s unpause cleanup finished"
     );
     assert!(
         fake.lock().unwrap().unpaused_ids.contains(&cid),
