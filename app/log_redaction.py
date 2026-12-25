@@ -35,7 +35,7 @@ _SECRET_PARAM_RE = re.compile(
     re.IGNORECASE,
 )
 # The public payout address in a HeroMiners request identifies this installation's wallet.
-_HEROMINERS_ADDRESS_PARAM_RE = re.compile(r"(\baddress=)(?:kaspa(?::|%3a)|prl1)[a-z0-9]+", re.IGNORECASE)
+_HEROMINERS_ADDRESS_PARAM_RE = re.compile(r"(\baddress=)(?:kaspa(?::|%3a)|prl1|qz)[a-z0-9]+", re.IGNORECASE)
 _ONCHAIN_ADDRESS_RE = re.compile(
     r"(/address/)(bc1[a-z0-9]{11,87}|[13][a-z0-9]{13,34})(?=[^a-z0-9]|$)"
     r"|(/addresses/)kaspa(?::|%3a)([a-z0-9]{61,63})(?=/balance)",

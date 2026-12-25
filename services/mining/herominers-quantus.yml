@@ -1,0 +1,152 @@
+name: HeroMiners Quantus
+slug: herominers-quantus
+category: mining
+# beta until the entry has run on our own fleet.
+status: beta
+website: https://quantus.herominers.com/
+description: >
+  Track the unpaid Quantus balance HeroMiners holds for your public payout
+  address. Run your own Quantus miner and point it at the pool. CashPilotClub reads
+  the pool balance and asks you to confirm payouts when the balance drops.
+short_description: Quantus mining pool, tracked by your payout address
+
+# The Visit link opens the pool dashboard. No referral programme: HeroMiners has
+# no accounts to carry a code ("There is no account and no KYC on any of the
+# pools", https://herominers.com/about/, checked 2026-12-25).
+referral:
+  account: false
+  program: false
+  signup_url: https://quantus.herominers.com/
+
+# The terms (updated 23 December 2026) do not mention virtual machines or
+# containers. Mining one address from a very large number of rented machines
+# needs a mining proxy of your own, which is not a VM ban.
+terms:
+  url: "https://herominers.com/terms/"
+  checked: "2026-12-25"
+  vm: allowed
+
+docker:
+  image: ""
+  platforms: []
+  env: []
+  ports: []
+  volumes: []
+  command: ""
+  network_mode: ""
+
+requirements:
+  note: "Needs a Quantus miner pointed at HeroMiners"
+
+payment:
+  methods: [crypto]
+  minimum_payout: "0.11 QTC (adjustable)"
+  currency: QTC
+  frequency: "The pool checks your payout threshold hourly"
+
+cashout:
+  method: auto
+  dashboard_url: https://quantus.herominers.com/
+  min_amount: 0.11
+  currency: QTC
+  notes: >
+    HeroMiners pays your address automatically once you reach your chosen
+    threshold. The lowest threshold is 0.11 QTC.
+
+platforms: [linux, windows]
+
+collector:
+  type: api
+  quiet_days: 2
+  accrual: pool
+  notes: >
+    Reads stats.balance from the public Quantus stats API, in atomic units
+    (1 trillion per QTC). HeroMiners reports an unknown or invalid address
+    as an error.
+  credential_hint: >
+    Enter the full public Quantus payout address your miner uses on HeroMiners.
+    Include the <b>qz</b> prefix and omit the worker name.
+
+payout:
+  model: external
+  chain: quantus
+  address_source: collector
+  notes: >
+    The balance is accrued at HeroMiners. Check your wallet for the amount you
+    received before confirming a payout in CashPilotClub.
+
+disclosure:
+  sells: compute
+  third_party_traffic: "No. Your miner sends mining work to the pool."
+  data_collected: "The pool's public stats show each payout address and its mining activity."
+  account_rules: "The pool uses your payout address in place of an account."
+
+rating:
+  reviewed_on: "2026-12-25"
+  verdicts:
+    payout_record: unknown
+    payout_terms: fair
+    account_safety: fair
+    terms_fit: fair
+    traffic_transparency: good
+    privacy: good
+    identity_checks: good
+    support: unknown
+    earnings_realism: unknown
+    longevity: unknown
+  notes:
+    payout_record: The pool publishes a payout schedule. CashPilotClub has not yet confirmed a Quantus
+      payout from this pool.
+    payout_terms: HeroMiners lists a 1% pool fee, an hourly payment interval, and a minimum threshold
+      of 0.11 QTC.
+    account_safety: The terms define ways to release pool-hopping and botnet holds. For other abuse, release
+      is at the pool’s discretion.
+    terms_fit: You run the miner and CashPilotClub tracks it. The pool documents conditions for using rented
+      GPU fleets.
+    traffic_transparency: HeroMiners describes how its mining pool uses and verifies work. Its terms set
+      rules against pool hopping and botnet mining.
+    privacy: The published policy identifies mining and browser data and optional alert identifiers. It
+      requires no personal identity information.
+    identity_checks: The pool sends mining rewards directly to the configured payout address.
+    support: HeroMiners documents Discord, Telegram, and a ticket workflow. We found no reliable recent
+      record of how quickly it answers tickets.
+    earnings_realism: The pool documents its rewards and estimator. We found no reliable measured comparison
+      at a stated hashrate and power cost.
+    longevity: The project site dates back several years. Its public terms and About page do not name
+      the legal entity operating the pool.
+  cons:
+  - text: The pool charges a 1% fee and holds payouts until your threshold is reached.
+    criterion: payout_terms
+    kind: terms
+    source: https://quantus.herominers.com/api/stats
+    checked_on: "2026-12-25"
+  - text: If HeroMiners suspects abuse, it can hold unpaid rewards. Outside its stated pool-hopping and
+      botnet procedures, the pool decides whether and when to pay.
+    criterion: account_safety
+    kind: terms
+    source: https://herominers.com/terms/
+    checked_on: "2026-12-25"
+  - text: HeroMiners can hold payouts when large groups of rented miners connect directly. It documents
+      using a mining proxy for those groups.
+    criterion: terms_fit
+    kind: terms
+    source: https://herominers.com/terms/
+    checked_on: "2026-12-25"
+  pros:
+  - text: The pool combines your work with other miners’ to find blocks and checks every submitted share.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://herominers.com/about/
+    checked_on: "2026-12-25"
+  - text: The policy lists the technical mining data the pool needs. It describes alerts as optional and
+      says it does not sell or rent user data.
+    criterion: privacy
+    kind: terms
+    source: https://herominers.com/privacy/
+    checked_on: "2026-12-25"
+  - text: A payout address is enough to mine and receive payments. HeroMiners requires no account or identity
+      check.
+    criterion: identity_checks
+    kind: terms
+    source: https://herominers.com/about/
+    checked_on: "2026-12-25"

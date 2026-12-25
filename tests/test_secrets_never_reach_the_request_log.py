@@ -80,6 +80,7 @@ def _send_alert(caplog, **env) -> str:
     [
         ("kaspa", "kaspa:qp5y3dq23g8nts03peqhvlq9xx4asd2mr84r22zqxqglkle7jf5qvrjsw5lkd"),
         ("pearl", "prl1ppcpm8s8f78yt90tupdfhmtmefncaru4sl07qp8d5c5wwehe82yjqg9v5gu"),
+        ("quantus", "qzjmcQVrYPcP4dUSCJuB7ASpoMbTqnphm2a9VwTbi45v1A3i6"),
     ],
 )
 async def test_herominers_request_logs_omit_the_payout_address(redacting, caplog, coin, address):

@@ -1,0 +1,16 @@
+{
+  "slug": "herominers-quantus",
+  "currency": "QTC",
+  "fields": ["stats.balance", "stats.lastShare"],
+  "note": "Shape of a HeroMiners Quantus API reply on 2026-12-25, with made-up figures so no miner is identified. The unpaid balance is in atomic units, 1 trillion per QTC. The other balance and payout fields are unused.",
+  "parsed": 0.084216350927,
+  "sample": {
+    "stats": {
+      "balance": "84216350927",
+      "unconfirmedBalance": "0",
+      "minPayoutLevel": "110000000000",
+      "lastShare": "1798179600",
+      "hashrate": 265000000
+    }
+  }
+}
