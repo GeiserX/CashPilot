@@ -2,7 +2,7 @@
 # commit pinned in COMMIT, unmodified (its 1% dev fee stays). See README.md.
 #
 # alpine:3.24, pinned to its multi-arch index (amd64, arm64).
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS build
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS build
 
 RUN apk add --no-cache build-base cmake git hwloc-dev libuv-dev linux-headers openssl-dev
 
@@ -28,7 +28,7 @@ RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DWITH_CUDA=OFF -DWITH_OPENCL
 	&& cmake --build build -j"$(nproc)" \
 	&& strip build/xmrig
 
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 RUN apk add --no-cache hwloc libcrypto3 libgcc libssl3 libstdc++ libuv
 
