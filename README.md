@@ -33,6 +33,16 @@
 
 ![The CashPilotClub dashboard with sample data: the balance first, money waiting to be claimed or cashed out, what needs attention (an outdated app image, a payout to confirm), which earner runs on which of three fenced boxes across bandwidth, storage, mining, sensor and compute apps, earnings per day, resource use, and the services table](https://raw.githubusercontent.com/GeiserX/CashPilot/main/docs/images/screenshots/dashboard.png)
 
+## Android testers wanted
+
+**We need your help.** If you find CashPilotClub useful, please join the Google Play test of [its Android app](https://github.com/GeiserX/CashPilot-android). Google only lets us publish it after 12 people have been in the test for 14 days in a row.
+
+1. Join the [testers group](https://groups.google.com/g/geiserx-android-testers) with the Google account you use in the Play Store.
+2. Open the [test page](https://play.google.com/apps/testing/club.cashpilot.android) with the same account and tap **Become a tester**.
+3. Tap **download it on Google Play**, install the app, and keep it installed until the test ends.
+
+More details and help: [issue #1550](https://github.com/GeiserX/CashPilot/issues/1550).
+
 ## Security
 
 Earners are closed-source apps from third parties, so CashPilotClub treats each one as hostile:
