@@ -404,7 +404,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn raise_for_window_releases_alert_row_when_push_fails() {
+    async fn raise_for_window_keeps_the_alert_when_the_target_refuses_the_connection() {
         let dir = tempfile::tempdir().unwrap();
         let (store, _) = ServerStore::open(
             dir.path(),
@@ -443,25 +443,27 @@ mod tests {
             Some(targets),
         );
 
-        let mut remaining = 1i64;
+        let mut row = (0i64, false);
         for _ in 0..100 {
-            remaining = store
+            row = store
                 .with_connection(|c| {
                     c.query_row(
-                        "SELECT COUNT(*) FROM alerts WHERE kind = 'activity_mail' AND subject = 'cid-dead:cashpilot-honeygain'",
+                        "SELECT COUNT(*), COALESCE(MAX(push_pending), 0) FROM alerts \
+                         WHERE kind = 'activity_mail' AND subject = 'cid-dead:cashpilot-honeygain'",
                         [],
-                        |r| r.get(0),
+                        |r| Ok((r.get(0)?, r.get(1)?)),
                     )
                 })
                 .unwrap();
-            if remaining == 0 {
+            if row.1 {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         assert_eq!(
-            remaining, 0,
-            "alert row must be released after failed push delivery"
+            row,
+            (1, true),
+            "a failed push must keep the alert for the bell and mark it for another push"
         );
     }
 
