@@ -409,11 +409,27 @@ the old data back, and the worker stays stopped with the data it had. If even
 that fails, or the restore is killed while it moves files, the old data stays
 in `.restore-previous`, and the block says so when it can. A later restore
 stops before it changes any data while that folder exists.
-Move its contents back into the worker's folder, hidden files included, and
-then remove the empty folder. Or delete it if you want the backup in place
-anyway. Then restore again. The worker's `.restore-previous` rollback copy stays
-in place until the UI copy also finishes, so if the UI copy fails after the
-worker swap, both services stay stopped and you can still restore the worker's
+
+To put the old data back, run this while no restore runs. With your own
+`CASHPILOT_DATA_DIR`, use that folder in the first line:
+
+```bash
+DATA=/data
+docker run --rm --volumes-from cashpilot-worker --user 0 -e DATA="$DATA" --entrypoint sh \
+  "$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)" -c '
+    cd "$DATA/.restore-previous" || exit 1
+    for f in * .[!.]* ..?*; do
+      if [ ! -e "$f" ] && [ ! -L "$f" ]; then continue; fi
+      rm -rf "../$f" && mv "./$f" ../ || exit 1
+    done
+    cd .. && rmdir .restore-previous && echo "The old worker data is back"'
+```
+
+If it stops halfway, run it again. Or delete `.restore-previous` if you want
+the backup in place anyway. Then restore again.
+
+The worker's `.restore-previous` rollback copy stays in place until the UI copy
+also finishes, so if the UI copy fails after the worker swap, both services stay stopped and you can still restore the worker's
 previous state from `.restore-previous` (or fix the UI backup, clear
 `.restore-previous`, and retry). Look for **Worker identity and key restored**
 in the output only after both copies succeed.

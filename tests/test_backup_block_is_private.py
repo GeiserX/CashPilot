@@ -1074,6 +1074,48 @@ def test_the_worker_only_restore_keeps_what_a_failed_full_restore_set_aside(tmp_
     assert not [s for s in steps if s.startswith(("docker stop", "docker start", "cp-into-worker"))], steps
 
 
+def _put_back_block() -> str:
+    text = PAGE.read_text(encoding="utf-8")
+    (block,) = [b for b in re.findall(r"```bash\n(.*?)```", text, re.S) if "The old worker data is back" in b]
+    return block
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+@pytest.mark.parametrize("backup_in_place", [False, True], ids=["half-set-aside", "backup-already-in-place"])
+def test_the_old_worker_data_can_be_put_back_after_an_interrupted_move(tmp_path, backup_in_place):
+    """A press during the moves leaves each old entry in one of the two folders.
+
+    With the backup already in place, both folders hold a folder of one name, and
+    a plain ``mv`` refuses that.
+    """
+    data = tmp_path / "worker-volume"
+    old = data / ".restore-previous"
+    (old / ".kept").mkdir(parents=True)
+    (old / ".kept" / "a").write_text("old a")
+    (old / ".worker_id").write_text("old id")
+    (old / "..odd").write_text("old odd")
+    (old / "-dash").write_text("old dash")
+    (old / "gone").symlink_to("nowhere")
+    if backup_in_place:
+        (data / ".kept").mkdir()
+        (data / ".kept" / "b").write_text("backup b")
+        (data / ".worker_id").write_text("backup id")
+    else:
+        (data / "zz-not-moved-yet").write_text("old z")
+    env = _restore_env(tmp_path, tmp_path / "no-backup", tmp_path / "ui-volume", FAKE_WORKER_DATA=str(data))
+    result = subprocess.run(["bash", "-c", _put_back_block()], env=env, capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    assert "The old worker data is back" in result.stdout
+    assert not old.exists()
+    assert (data / ".worker_id").read_text() == "old id"
+    assert sorted(p.name for p in (data / ".kept").iterdir()) == ["a"]
+    assert (data / "..odd").read_text() == "old odd"
+    assert (data / "-dash").read_text() == "old dash"
+    assert (data / "gone").is_symlink()
+    if not backup_in_place:
+        assert (data / "zz-not-moved-yet").read_text() == "old z"
+
+
 def test_the_worker_only_restore_never_deletes_the_restore_folders():
     """Its cleanup leaves both restore folders alone, as the full restore does."""
     block = _worker_only_block()
