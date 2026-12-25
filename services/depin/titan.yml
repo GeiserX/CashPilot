@@ -49,7 +49,9 @@ cashout:
   currency: USD
   notes: ""
 
-platforms: [browser-extension, windows, macos, linux, android]
+# No android, on purpose: Titan's Android guide is open only for China. Read
+# docs/discontinued-services.md#titan-network-on-android before you add it.
+platforms: [browser-extension, windows, macos, linux]
 
 collector:
   type: manual

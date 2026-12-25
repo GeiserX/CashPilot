@@ -306,7 +306,7 @@ Per-status and per-category counts come from `services/*/*.yml`; `scripts/genera
 | Dawn | Chrome extension / hardware | Community Python bots (HTTP API) exist, containerizable |
 | Nodepay | Browser extension | Behind Cloudflare |
 | Wipter | Desktop/mobile only | No web login/dashboard |
-| Titan | Desktop/mobile | WebUI cannot generate device ID |
+| Titan | Browser extension, desktop apps | WebUI cannot generate device ID. Android is left out on purpose: `docs/discontinued-services.md` |
 | Golem | Provider node | Complex setup |
 | Nosana | Solana-based | Requires Solana wallet + GPU |
 | Salad | Desktop app | Requires GPU passthrough |
