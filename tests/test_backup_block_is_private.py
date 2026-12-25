@@ -186,9 +186,9 @@ docker() {{
 #: ``chown`` are stubbed because the container's GNU stat and root chown are not.
 #: With PAUSE_AFTER set, the script stops after it copies that file from the
 #: backup, writes $PAUSE_DIR/reached, and goes on once $PAUSE_DIR/go exists.
-#: PAUSE_AT=after-stop or before-up stops the same way around those compose
-#: steps, FAIL_AT=stop or up makes that step fail, and every compose step is
-#: written to $CALLS, with "rm <name>" for each ``docker rm`` and
+#: PAUSE_AT=after-stop or before-up stops the same way around the UI's stop and
+#: the last ``up``, FAIL_AT=stop or up makes that step fail, and every compose
+#: step and ``docker stop`` is written to $CALLS, with "rm <name>" for each ``docker rm`` and
 #: "release-lock" for the run that lets the lock go.
 #: With FAKE_STATE set, the copy (the run that mounts the backup) runs as a
 #: child of this client, the way the container outlives a killed ``docker
@@ -451,7 +451,7 @@ def test_a_second_restore_while_one_runs_changes_nothing(tmp_path, first_waits):
         b = _run_restore(tmp_path, backups["b"], data, CALLS=str(calls_b))
         assert "Another restore is running" in b.stderr, b.stderr
         b_steps = calls_b.read_text().splitlines() if calls_b.exists() else []
-        assert "docker stop cashpilot-ui" not in b_steps and "up" not in b_steps, (
+        assert not any(s.startswith(("docker stop", "stop")) for s in b_steps) and "up" not in b_steps, (
             f"the refused restore went on: {b_steps}"
         )
         assert _volume(data) == before, "the refused restore changed the volume"
@@ -1268,5 +1268,5 @@ def test_a_lock_that_cannot_be_taken_says_why(tmp_path):
     assert "Could not take the restore lock" in result.stderr, result.stderr
     assert "ermission denied" in result.stderr, result.stderr
     steps = calls.read_text().splitlines() if calls.exists() else []
-    assert "docker stop cashpilot-ui" not in steps and "up" not in steps, f"the restore went on: {steps}"
+    assert not any(s.startswith(("docker stop", "stop", "up")) for s in steps), f"the restore went on: {steps}"
     assert (data / "cashpilot.db").read_text() == "old db"

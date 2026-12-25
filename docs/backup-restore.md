@@ -211,7 +211,11 @@ The block below puts everything that matters into one dated directory:
   has stopped, which can take 10 seconds, and starts it again. No new backup is
   made then, so run the block again.
 - `cashpilot.db` is copied from the stopped container, alongside
-  `cashpilot.db-wal` if an uncheckpointed WAL file is present.
+  `cashpilot.db-wal` if an uncheckpointed WAL file is present. That file can
+  hold your newest changes. Restore such a backup only with the steps on this
+  page: the restore steps of 3.7.4 and earlier leave the file out.
+- Do not run the backup while a restore runs: at its end it starts
+  `cashpilot-ui` again, which the restore needs stopped.
 - Then THE key (`.fernet_key`): without it the database is half a backup.
 - `.secret_key` is absent when `CASHPILOT_SECRET_KEY` (or
   `CASHPILOT_SECRET_KEY_FILE`) is set in the environment, and `.identity_key`
@@ -338,7 +342,7 @@ restores the UI's data and, with `WORKER_OUT`, the local worker's data. If the
 fresh UI has already started and made its own keys, the restore replaces the
 fresh install's keys. After an interrupted restore, run the restore block again
 before you start the UI. If it then names a `.restore-previous` folder, follow
-the steps for that folder after the block first.
+the steps for that folder first. They are further down, just before the block.
 
 Compose names the volume after your project (for example
 `cashpilot_cashpilot_data`), not plain `cashpilot_data`. So the restore never
@@ -413,6 +417,10 @@ worker swap, both services stay stopped and you can still restore the worker's
 previous state from `.restore-previous` (or fix the UI backup, clear
 `.restore-previous`, and retry). Look for **Worker identity and key restored**
 in the output only after both copies succeed.
+
+Some versions of Docker Compose do not end after one Ctrl-C (seen with 5.1.3).
+If the prompt does not come back, press Ctrl-C once more. If the block was
+already at its last step, run `docker compose up -d` to finish it.
 
 If this host still has an unmigrated legacy worker volume (from before the
 worker volume migration completed), finish or remove that legacy volume before

@@ -211,19 +211,23 @@ You need the `.cpbackup` file and its passphrase or private key.
 **1. Open the file** on a machine you trust. The tool asks for the passphrase or
 private key at the prompt; it never takes it on the command line. On 4.0+,
 `cashpilot backup decrypt` is the native command; the `python -m app.state_backup`
-form works on both 3.x and 4.0+. Pass `--user "$(id -u):$(id -g)"` so the private
-output folder (`0700`) and `.tar` files (`0600`) belong to your host user:
+form works on both 3.x and 4.0+. The native command always makes the output
+folder (`0700`) and the `.tar` files (`0600`) private. The Python tool of 3.x
+follows the umask of its own process, so the commands below set `umask 077`
+there. For the container, a umask in your own shell has no effect. Pass
+`--user "$(id -u):$(id -g)"` so the output belongs to your host user:
 
 ```bash
 docker run --rm -it --network none --user "$(id -u):$(id -g)" \
-  -v "$PWD:/work" --entrypoint python \
-  drumsergio/cashpilot:<version> -m app.state_backup decrypt /work/<file>.cpbackup --out /work/restored
+  -v "$PWD:/work" --entrypoint sh drumsergio/cashpilot:<version> \
+  -c 'umask 077 && exec python -m app.state_backup "$@"' sh \
+  decrypt /work/<file>.cpbackup --out /work/restored
 ```
 
 Or with Python and the `cryptography` package, from a copy of `app/state_backup.py`:
 
 ```bash
-python3 state_backup.py decrypt <file>.cpbackup --out restored
+(umask 077 && python3 state_backup.py decrypt <file>.cpbackup --out restored)
 ```
 
 It checks the file's integrity, refuses an altered one, and writes one tar
