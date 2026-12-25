@@ -739,6 +739,12 @@ def test_api_workers_includes_deployed_slugs_matching_rust():
         _auth_owner(),
         patch.object(main.database, "list_workers", AsyncMock(return_value=[worker])),
         patch.object(main.database, "list_deployment_placements", AsyncMock(return_value=placements)),
+        # iproyal has no deployment record left, only its copy behind a proxy.
+        patch.object(
+            main.database,
+            "list_proxied_copies",
+            AsyncMock(return_value=[{"proxy_id": 4, "worker_id": 7, "slug": s} for s in ("iproyal", "repocket")]),
+        ),
         patch.object(main.database, "get_config", AsyncMock(return_value={})),
         patch.object(main, "_ip_scores", AsyncMock(return_value={})),
         TestClient(main.app, raise_server_exceptions=False) as client,
@@ -747,7 +753,7 @@ def test_api_workers_includes_deployed_slugs_matching_rust():
         assert resp.status_code == 200
         rows = resp.json()
         w = next(r for r in rows if r["id"] == 7)
-        assert w["deployed_slugs"] == ["honeygain", "repocket"]
+        assert w["deployed_slugs"] == ["honeygain", "iproyal", "repocket"]
 
 
 def test_device_still_deployed_skips_dead_service_even_when_declared():
@@ -1192,3 +1198,40 @@ def test_image_updates_skip_dead_services_in_targets_and_bell():
         asyncio.run(main._refresh_image_update_bell())
         assert "1|repocket" not in bell
         assert "1|honeygain" in bell
+
+
+def test_share_card_does_not_count_a_discontinued_service_as_an_earner():
+    import json as _json
+    import shutil
+    import subprocess
+
+    import pytest
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    harness = r"""
+const src = require('fs').readFileSync(process.argv[process.argv.length - 1], 'utf8');
+const from = src.indexOf('  async function _shareRealData(');
+const body = src.slice(from, src.indexOf('\n  }\n', from) + 4);
+const answers = {
+  '/api/earnings/summary': { has_readings: true, month: 5 },
+  '/api/services/deployed': [
+    { slug: 'earnfm', category: 'bandwidth', balance: 2, balance_known: true, currency: 'USD' },
+    { slug: 'repocket', category: 'bandwidth', balance: 1, balance_known: true, currency: 'USD', discontinued: true },
+  ],
+  '/api/fleet/summary': { total_workers: 1 },
+};
+const share = new Function('api', '_shareUsd', `${body}; return _shareRealData;`)(async (p) => answers[p], (v) => v);
+share().then((got) => console.log(JSON.stringify(got)));
+"""
+    out = subprocess.run(
+        [node, "-e", harness, str(ROOT / "app/static/js/app.js")],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    got = _json.loads(out.stdout)
+    assert got["earners"] == 1
+    assert got["byCategory"] == {"bandwidth": 3}  # its last balance stays in the breakdown

@@ -2121,7 +2121,8 @@ const CP = (() => {
     // Before the first reading there is no month to show, not a month of $0.
     return {
       monthUsd: summary && summary.has_readings ? Number(summary.month) || 0 : null,
-      earners: rows.length,
+      // A discontinued service keeps its row for the notice, but it earns nothing.
+      earners: rows.filter((row) => row && !row.discontinued).length,
       boxes: Number(fleet && fleet.total_workers) || 0,
       byCategory,
     };

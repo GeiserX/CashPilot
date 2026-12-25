@@ -16690,6 +16690,9 @@ async def api_list_workers(request: Request) -> list[dict[str, Any]]:
     for row in await database.list_deployment_placements():
         if row.get("slug"):
             placements_by_worker.setdefault(row["worker_id"], set()).add(row["slug"])
+    # A copy behind a proxy can be all that is left of a service on a box.
+    for copy in await database.list_proxied_copies():
+        placements_by_worker.setdefault(copy["worker_id"], set()).add(copy["slug"])
     ver = ip_quality.config_version()
     config = await database.get_config() or {}
     ui_version = version.current()

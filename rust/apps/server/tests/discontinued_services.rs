@@ -452,6 +452,12 @@ async fn api_workers_includes_deployed_slugs_for_offline_detection() {
             [],
         )
         .unwrap();
+        // iproyal has no deployment record left, only its copy behind a proxy.
+        conn.execute(
+            "INSERT INTO proxied_copies (proxy_id, worker_id, slug) VALUES (4, 7, 'iproyal'), (4, 7, 'repocket')",
+            [],
+        )
+        .unwrap();
     });
 
     let (status, body) = send_json(app, Method::GET, "/api/workers", &token, None).await;
@@ -461,7 +467,7 @@ async fn api_workers_includes_deployed_slugs_for_offline_detection() {
         .iter()
         .find(|w| w["id"] == 7)
         .expect("offline worker must be listed");
-    assert_eq!(w["deployed_slugs"], json!(["honeygain", "repocket"]));
+    assert_eq!(w["deployed_slugs"], json!(["honeygain", "iproyal", "repocket"]));
 }
 
 #[tokio::test]

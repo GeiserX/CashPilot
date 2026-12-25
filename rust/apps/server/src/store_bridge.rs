@@ -1672,8 +1672,10 @@ async fn list_workers(
         })?;
         let mut placements_by_worker: BTreeMap<i64, std::collections::BTreeSet<String>> =
             BTreeMap::new();
-        let mut pstmt =
-            conn.prepare("SELECT slug, worker_id FROM deployment_specs ORDER BY slug, worker_id")?;
+        // A copy behind a proxy can be all that is left of a service on a box.
+        let mut pstmt = conn.prepare(
+            "SELECT slug, worker_id FROM deployment_specs UNION SELECT slug, worker_id FROM proxied_copies",
+        )?;
         let prows = pstmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
         for prow in prows {
             let (slug, wid) = prow?;
