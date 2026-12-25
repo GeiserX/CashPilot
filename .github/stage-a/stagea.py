@@ -349,7 +349,7 @@ class Stack:
 
     def setup_token(self) -> str:
         logs = sh("docker", "logs", "cashpilot-ui")
-        found = re.findall(r"Setup token to create the owner account: (\S+)", logs.stdout + logs.stderr)
+        found = re.findall(r"(?i)setup token to create the owner account: (\S+)", logs.stdout + logs.stderr)
         if not found:
             raise RuntimeError("no setup token in the server log")
         return found[-1]
