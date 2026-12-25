@@ -107,7 +107,11 @@ cashout:
     Telegram or Skype) before the first withdrawal. A request pays whole
     dollars and the cents stay in the balance.
 
-platforms: [docker, windows, macos]
+# Android: not on Google Play. The dashboard's own script
+# (https://app.traffmonetizer.io, main.*.js, "androidApp") names the provider's APK:
+# https://data.traffmonetizer.io/downloads/android/app-production-release.apk
+# com.traffmonetizer.client 2.1.0 (checked 2026-12-25)
+platforms: [docker, windows, macos, android]
 
 collector:
   type: api

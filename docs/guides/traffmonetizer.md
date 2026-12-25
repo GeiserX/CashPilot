@@ -47,7 +47,7 @@ The account, balance and devices carried over unchanged. Referral links on the o
 | Minimum bandwidth | None |
 | GPU required | No |
 | Minimum storage | None |
-| Supported platforms | Docker, Windows, Macos |
+| Supported platforms | Docker, Windows, Macos, Android |
 
 ## Setup Instructions
 
