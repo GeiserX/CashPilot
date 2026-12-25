@@ -196,6 +196,8 @@ gh attestation verify "oci://index.docker.io/drumsergio/cashpilot@$digest" -R Ge
 
 Both commands exit with an error when the image was not built by this repository's workflow, and also when the tag was published before signing started. Pin the digest that passed in your compose file (`drumsergio/cashpilot@sha256:...`), so the image you run is the image you checked.
 
+After each release, a follow-up workflow re-checks that both the signature and provenance attestation are discoverable through Docker Hub's referrers list.
+
 The same commands work for every image in the table. Use a tag that the image publishes: only `drumsergio/cashpilot` and `drumsergio/cashpilot-worker` have the `:3` tag, and the others have exact version tags (the image's Docker Hub page lists them). Use the workflow file that builds the image in both `--certificate-identity` and `--signer-workflow`:
 
 | Image | Workflow in `--certificate-identity` and `--signer-workflow` |
