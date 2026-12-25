@@ -3,6 +3,16 @@ description: Request a new passive income service to be added
 title: "[Service]: "
 labels: ["new-service"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        CashPilotClub is free and open source. Disclosed affiliate links help fund the project.
+        We list and feature services with a new-user bonus first. The bonus gives users
+        a better deal, and a referral can earn the project a commission.
+        Partnership terms do not affect provider ratings.
+
+        Share only public terms here. You can skip any partnership questions you can't answer.
+
   - type: input
     id: name
     attributes:
@@ -15,6 +25,7 @@ body:
     id: website
     attributes:
       label: Website URL
+      description: Link to the service homepage. We use CashPilotClub referral links for sign-ups, never personal codes.
       placeholder: "https://..."
     validations:
       required: true
@@ -63,23 +74,63 @@ body:
   - type: dropdown
     id: referral
     attributes:
-      label: Has Referral Program?
+      label: What kind of affiliate or referral program does the service offer?
       options:
-        - "Yes"
-        - "No"
-        - "Unknown"
+        - Revenue share
+        - Per sign-up
+        - Both
+        - No affiliate or referral program
+        - "I don't know"
 
   - type: input
+    id: referrer_reward
+    attributes:
+      label: What does the referrer earn?
+      description: Include the percentage or fixed amount, what qualifies and how long it lasts.
+      placeholder: "For example, 10% of each new user's earnings for 12 months"
+
+  - type: input
+    id: signup_bonus
+    attributes:
+      label: What bonus do new users get when they sign up through CashPilotClub?
+      description: Include any conditions or deadlines.
+      placeholder: "For example, $5 after the first payout"
+
+  - type: input
+    id: program_terms
+    attributes:
+      label: Where can we verify the public program terms?
+      description: Link to the terms, if available. Leave out personal referral links and codes.
+      placeholder: "https://..."
+
+  - type: dropdown
+    id: special_deal
+    attributes:
+      label: Can you offer CashPilotClub users a special deal?
+      options:
+        - "Yes"
+        - "Let's talk"
+        - "No"
+
+  - type: checkboxes
+    id: representative
+    attributes:
+      label: Service representatives
+      description: If you represent the service, email info@cashpilot.club to discuss a partnership.
+      options:
+        - label: I work for or represent this service
+
+  - type: textarea
     id: earnings
     attributes:
-      label: Estimated Monthly Earnings
-      placeholder: "e.g. $2-5/month per device"
+      label: How do users earn and get paid?
+      description: What does the service pay for (bandwidth, storage, GPU hours or uptime)? Include the payout method and minimum.
 
   - type: textarea
     id: notes
     attributes:
       label: Additional Notes
-      description: Any other relevant details (payout methods, device limits, etc.)
+      description: Any other relevant details (device limits, supported regions, etc.)
 
   - type: checkboxes
     id: contribution
