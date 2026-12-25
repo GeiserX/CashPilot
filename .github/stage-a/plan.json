@@ -1,13 +1,17 @@
 {
-  "commit": "06000f16aa9f5fbbe402fed92a1d52652ba95027",
+  "commit": "d580d7993f74a8d87f35215a26adae17f393b25e",
   "arch": [
-    "amd64"
+    "amd64",
+    "arm64"
   ],
   "part": [
     "part_a_fresh",
     "part_b_upgrade",
     "part_c_update",
     "part_d_fence",
-    "part_e_mixed"
+    "part_e_mixed",
+    "part_f_hardware",
+    "part_g_console",
+    "part_h_backup"
   ]
 }

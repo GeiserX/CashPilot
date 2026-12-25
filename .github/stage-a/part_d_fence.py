@@ -117,9 +117,10 @@ def body(run: Run) -> None:
     inner("ip", "-6", "neigh", "replace", "fd99::1", "lladdr", mac, "dev", device, "nud", "permanent")
     # Let Docker's own rules pass this traffic, so that a block can only come from the fence.
     sh("sysctl", "-qw", "net.ipv6.conf.all.forwarding=1")
-    rule = ("FORWARD", "-i", "cp-isolated", "-j", "ACCEPT")
-    sh("ip6tables", "-I", *rule)
-    run.on_cleanup("IPv6 rule", lambda: sh("ip6tables", "-D", *rule, check=False))
+    for way in ("-i", "-o"):
+        rule = ("FORWARD", way, "cp-isolated", "-j", "ACCEPT")
+        sh("ip6tables", "-I", *rule)
+        run.on_cleanup("IPv6 rule", lambda rule=rule: sh("ip6tables", "-D", *rule, check=False))
     six = probe(inside, {"LAN": lan6["LAN"], "host": f"http://[fd99::1]:{HOST_PORT}/"})
     run.check("IPv6 forced on: LAN blocked", not six["LAN"])
     run.check("IPv6 forced on: host blocked", not six["host"])
