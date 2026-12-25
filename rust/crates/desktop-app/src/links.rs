@@ -106,13 +106,11 @@ pub fn shown_address(saved: &str) -> String {
     }
 }
 
-/// Whether there is an `@` in `text`, also in code (`%40`, or `%2540` when coded twice).
+/// Whether there is an `@` in `text`, also in code: `%40`, `%2540` when coded twice, and one
+/// more `25` for each time after that. Every character is looked at once.
 fn may_have_at_sign(text: &str) -> bool {
-    let mut text = text.to_owned();
-    while text.contains("%25") {
-        text = text.replace("%25", "%");
-    }
-    text.contains('@') || text.contains("%40")
+    let coded = |code: &str| code.trim_start_matches("25").starts_with("40");
+    text.contains('@') || text.split('%').skip(1).any(coded)
 }
 
 /// A saved address to connect to, without its user name and password. The rest stays as it

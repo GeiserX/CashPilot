@@ -31,7 +31,8 @@
     ["GET /api/v1/users/me/balance-dashboard", {"authorization":"Bearer mock-issued"}, {"balance":9.1}]]],
   "mysterium": [{"MYSTNODES_EMAIL":"mock-user","MYSTNODES_PASSWORD":"mock-pass"},50,"MYST",[
     ["POST /api/v2/auth/login", {}, {"accessToken":"mock-issued"}],
-    ["GET /api/v2/node/total-earnings", {"authorization":"Bearer mock-issued"}, {"earningsTotal":50}]]],
+    ["GET /api/v2/node/total-earnings", {"authorization":"Bearer mock-issued"}, {"earningsTotal":50}],
+    ["GET /api/v2/node?page=1&itemsPerPage=100", {"authorization":"Bearer mock-issued"}, {"nodes":[]}]]],
   "ocean": [{"OCEAN_ADDRESS":"BC1QQQQQQQQQQQQQQQQQ"},0.00125,"BTC",[
     ["GET /v1/statsnap/bc1qqqqqqqqqqqqqqqqq", {}, {"result":{"unpaid":0.00125}}]]],
   "packetstream": [{"PACKETSTREAM_AUTH_TOKEN":"mock-cookie"},2.4,"USD",[

@@ -909,4 +909,126 @@ fn an_export_through_a_link_to_a_new_file_makes_that_file() {
         assert!(save_income(&at(name)).is_err(), "{name}");
         assert!(is_link(name), "{name}");
     }
+
+    // 40 links are followed, and one more is not.
+    symlink("end.csv", at("1.csv")).unwrap();
+    for link in 2..=41 {
+        symlink(format!("{}.csv", link - 1), at(&format!("{link}.csv"))).unwrap();
+    }
+    assert!(save_income(&at("41.csv")).is_err());
+    assert!(!at("end.csv").exists());
+    save_income(&at("40.csv")).unwrap();
+    assert!(!is_link("end.csv") && is_link("1.csv") && is_link("40.csv"));
+}
+
+fn save_backup(
+    app: &App,
+    path: &Path,
+) -> Result<String, cashpilot_desktop_backup::state::BindingError> {
+    let services = Services::new(dirs_tar(1));
+    let dialogs = FakeDialogs::default();
+    *dialogs.save_to.borrow_mut() = path.to_string_lossy().into_owned();
+    let key = "ab".repeat(32);
+    export_state_backup(app, &services, &dialogs, "keeper", "", "", &key)
+}
+
+/// Each screen shows its own text, and nothing counts as saved.
+#[test]
+fn a_file_that_cannot_be_written_is_told_and_leaves_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let taken = dir.path().join("taken");
+    std::fs::create_dir(&taken).unwrap();
+    std::fs::write(taken.join("inside"), "kept").unwrap();
+    let app = App::new();
+    for path in [taken.clone(), dir.path().join("missing").join("file")] {
+        let income = save_income(&path).unwrap_err();
+        assert!(
+            income.starts_with("Could not save the income CSV: "),
+            "{income}"
+        );
+        let backup = save_backup(&app, &path).unwrap_err();
+        assert!(
+            backup.message.starts_with("could not save the backup: "),
+            "{backup}"
+        );
+        assert_eq!(backup.path, None);
+        assert!(store::state_backup(app.conn(), "keeper").unwrap().is_none());
+        assert_eq!(names(dir.path()), ["taken"]);
+        assert_eq!(names(&taken), ["inside"]);
+    }
+}
+
+/// What `icacls` saves is the same text in every language of Windows.
+#[cfg(windows)]
+fn access_to(dir: &Path, file: &str) -> String {
+    icacls(dir, &[file, "/save", "saved-access"]);
+    let saved = dir.join("saved-access");
+    let raw = std::fs::read(&saved).unwrap();
+    std::fs::remove_file(saved).unwrap();
+    let (units, _) = raw.as_chunks::<2>();
+    let units = units.iter().map(|unit| u16::from_le_bytes(*unit));
+    let text: String = char::decode_utf16(units)
+        .map(|c| c.unwrap_or('?'))
+        .collect();
+    let rules = text.lines().find(|line| line.starts_with("D:"));
+    rules.expect("the access rules").trim().to_owned()
+}
+
+#[cfg(windows)]
+fn icacls(dir: &Path, args: &[&str]) {
+    let mut run = std::process::Command::new("icacls");
+    let done = run.current_dir(dir).args(args).output().unwrap();
+    assert!(done.status.success(), "icacls: {}", done.status);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_shared_folder_opens_no_export_and_no_backup_to_others() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    // Everybody may read what is made in this folder.
+    icacls(dir.path(), &[".", "/grant", "*S-1-1-0:(OI)(CI)(R)"]);
+    let for_everybody = |file: &str| access_to(dir.path(), file).contains(";;;WD)");
+    let for_the_user_only = |file: &str| {
+        let access = access_to(dir.path(), file);
+        // One rule of its own, full access, and the folder adds none.
+        assert!(access.starts_with("D:P"), "{file}: {access}");
+        assert_eq!(access.matches('(').count(), 1, "{file}: {access}");
+        assert!(access.contains("(A;;FA;;;"), "{file}: {access}");
+        assert!(!for_everybody(file), "{file}: {access}");
+    };
+    let app = App::new();
+    let save = |file: &str| {
+        let path = dir.path().join(file);
+        match file {
+            "income.csv" => save_income(&path),
+            _ => save_backup(&app, &path).map_err(|e| e.message),
+        }
+    };
+    for file in ["income.csv", "keeper.cpbackup"] {
+        let path = dir.path().join(file);
+        // A new file, then over one that is for the user only already.
+        for _ in 0..2 {
+            save(file).unwrap();
+            for_the_user_only(file);
+        }
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(&path, "earlier").unwrap();
+        assert!(for_everybody(file), "a plain file is readable here");
+
+        // Another program has it open and lets nobody replace it.
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&path)
+            .unwrap();
+        assert!(save(file).is_err());
+        drop(held);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "earlier");
+
+        save(file).unwrap();
+        for_the_user_only(file);
+        assert_ne!(std::fs::read(&path).unwrap(), b"earlier");
+    }
+    assert_eq!(names(dir.path()), ["income.csv", "keeper.cpbackup"]);
 }

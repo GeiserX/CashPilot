@@ -202,8 +202,8 @@ fn write_private_with(
 /// exist yet, so the link always stays.
 fn behind_links(path: &Path) -> std::io::Result<PathBuf> {
     let mut path = path.to_owned();
-    // As many links as Linux follows.
-    for _ in 0..40 {
+    // As many links as Linux follows, and what the last one points at.
+    for _ in 0..=40 {
         if let Ok(real) = fs::canonicalize(&path) {
             return Ok(real);
         }

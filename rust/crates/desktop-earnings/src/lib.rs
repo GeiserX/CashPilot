@@ -59,7 +59,7 @@ pub use live_collectors::{CHECK_TIMEOUT, DeviceState, LiveCollectorRegistry, Pre
 pub use maintenance::{
     AnnounceDeploymentsFn, ContainerLister, DesktopPostCycle, FleetSweeper, RuntimeContainers,
 };
-pub use mysterium::{DetailSaverFn, MystNode, NodeReaderFn, collect_mysterium, with_node_readings};
+pub use mysterium::{MystNode, NodeReaderFn, collect_mysterium, with_node_readings};
 pub use reminders::RemindersView;
 pub use store::{Payout, StoredEarnings};
 pub use summary::{

@@ -52,7 +52,8 @@ check(
 );
 check(
   "a day with nothing earned is still a number",
-  /0/.test(gainText({ total: 5, totalKnown: true }, 0, "USD"))
+  gainText({ total: 5, totalKnown: true }, 0, "USD") === "$0.00",
+  `got: ${JSON.stringify(gainText({ total: 5, totalKnown: true }, 0, "USD"))}`
 );
 
 // A genuine zero is a real measurement and must still be shown as one --
@@ -60,7 +61,7 @@ check(
 const genuineZero = { total: 0, totalKnown: true, ratesStale: false };
 check(
   "a GENUINE zero still renders as a number, not the em dash",
-  totalText(genuineZero, "USD") !== UNKNOWN_TOTAL && /0/.test(totalText(genuineZero, "USD")),
+  totalText(genuineZero, "USD") === "$0.00",
   `got: ${JSON.stringify(totalText(genuineZero, "USD"))}`
 );
 

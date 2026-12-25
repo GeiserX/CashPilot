@@ -229,7 +229,11 @@ async fn a_collection_that_is_stopped_midway_starts_no_step() {
         })
         .unwrap();
     assert_eq!(saved, 1, "the first service was read before the stop");
-    assert_eq!(h.events.events(), []);
+    let told = h.events.events();
+    assert_eq!(
+        told,
+        [("earnings:changed".to_owned(), serde_json::json!(1))]
+    );
     assert_eq!(step.entered(), 0);
 
     *h.collectors.during.lock().unwrap() = None;
@@ -492,27 +496,13 @@ async fn the_link_reads_the_nodes_the_catalog_declares() {
 }
 
 #[tokio::test]
-async fn the_link_saves_details_and_knows_the_last_balance_of_an_account() {
+async fn the_link_knows_the_last_balance_of_an_account() {
     let dir = TempDir::new().unwrap();
     let h = app(&dir);
     let link = EarningsLink::default();
-    let (save, last) = (link.detail_saver(), link.previous_balance());
-    assert!(save("mysterium".into(), "{}".into()).is_err());
+    let last = link.previous_balance();
     assert!(last("anyone").is_err());
     link.attach(&h.earnings);
-
-    for detail in ["{\"nodes\":1}", "{\"nodes\":2}"] {
-        save("mysterium".into(), detail.into()).unwrap();
-    }
-    let stored: String = h
-        .desktop
-        .with_store(|s| {
-            let sql = "SELECT detail FROM service_details WHERE slug='mysterium'";
-            s.connection().query_row(sql, [], |r| r.get(0)).unwrap()
-        })
-        .unwrap();
-    assert_eq!(stored, "{\"nodes\":2}");
-
     let login = |who: &str| BTreeMap::from([("BYTELIXIR_SESSION".to_owned(), who.to_owned())]);
     let (mine, other) = (login("mine"), login("other"));
     let selector = account_selector("bytelixir", &mine);

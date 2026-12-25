@@ -6,7 +6,7 @@
 
 use crate::collect::{KIND_UNREAD, ProviderError};
 use crate::live_collectors::PreviousBalanceFn;
-use crate::mysterium::{DetailSaverFn, NodeReaderFn};
+use crate::mysterium::NodeReaderFn;
 use crate::noderead::NodeReadDeps;
 use crate::{EarningsApp, store};
 use cashpilot_desktop_app::settings::SaveSettingsOutcome;
@@ -39,20 +39,6 @@ impl EarningsLink {
                 let earnings = link.get().ok_or(NOT_ATTACHED)?;
                 earnings.read_nodes(&deps, &slug).await
             })
-        })
-    }
-
-    /// Saves the breakdown that a collector reads beside the balance.
-    pub fn detail_saver(&self) -> DetailSaverFn {
-        let link = self.clone();
-        Arc::new(move |slug, detail| {
-            let earnings = link.get().ok_or(NOT_ATTACHED)?;
-            earnings
-                .app()
-                .with_store_mut(|s| {
-                    s.write(|tx| Ok(store::save_service_detail(tx, &slug, &detail)?))
-                })?
-                .map_err(|e| e.to_string())
         })
     }
 

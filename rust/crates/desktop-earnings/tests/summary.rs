@@ -5,11 +5,11 @@ use cashpilot_desktop_earnings::store::{self, StoredEarnings};
 use cashpilot_desktop_earnings::summary::{DISCONTINUED_COUNTS_IN_TOTAL, with_ended_balances};
 use cashpilot_desktop_earnings::testing::{Harness, started};
 use cashpilot_desktop_earnings::{
-    Cashout, Collected, EarningsCatalog, EarningsSummary, LiveEarningsCatalog, ServiceMeta,
-    account_selector, reader_slugs,
+    Cashout, Clock, Collected, EarningsApp, EarningsCatalog, EarningsDeps, EarningsSummary,
+    LiveEarningsCatalog, ServiceMeta, account_selector, reader_slugs,
 };
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
 
 /// 2026-11-02T12:00:00Z.
@@ -729,4 +729,56 @@ fn old_balance_of(h: &Harness, slug: &str) -> Option<(f64, String)> {
     let sum = h.earnings.get_earnings_summary().unwrap();
     let row = sum.breakdown.iter().find(|s| s.platform == slug)?;
     Some((row.balance, row.as_of.clone()))
+}
+
+/// Saves a balance when it is asked for the time, which is between the rows and the history.
+struct SavesMeanwhile(
+    std::sync::Weak<cashpilot_desktop_app::DesktopApp>,
+    Mutex<Vec<f64>>,
+);
+
+impl Clock for SavesMeanwhile {
+    fn now_ms(&self) -> i64 {
+        if let Some(balance) = self.1.lock().unwrap().pop() {
+            let app = self.0.upgrade().unwrap();
+            let save = |s: &mut cashpilot_store_desktop::Store| {
+                s.write(|tx| {
+                    let mut row = StoredEarnings {
+                        platform: "honeygain".into(),
+                        balance,
+                        currency: "USD".into(),
+                        created_at: "2026-11-02T11:00:00Z".into(),
+                        ..Default::default()
+                    };
+                    Ok(store::insert_earnings(tx, &mut row)?)
+                })
+            };
+            app.with_store_mut(save).unwrap().unwrap();
+        }
+        NOW_MS
+    }
+}
+
+#[tokio::test]
+async fn the_rows_and_the_total_are_of_the_same_readings() {
+    let dir = TempDir::new().unwrap();
+    let seed = [("honeygain", 5.0, "USD", "2026-11-02T10:00:00Z")];
+    let (h, _) = summary_for(&dir, "USD", &[], &seed).await;
+    let clock = SavesMeanwhile(Arc::downgrade(&h.desktop), Mutex::new(vec![7.0]));
+    let clock = Arc::new(clock);
+    let deps = EarningsDeps {
+        catalog: Arc::clone(&h.catalog) as Arc<_>,
+        exchange: Arc::clone(h.earnings.exchange()),
+        collectors: Arc::clone(&h.collectors) as Arc<_>,
+        checker: None,
+        clock: Arc::clone(&clock) as Arc<_>,
+    };
+    let earnings = EarningsApp::new(Arc::clone(&h.desktop), deps);
+    let summary = earnings.get_earnings_summary().unwrap();
+    assert!(
+        clock.1.lock().unwrap().is_empty(),
+        "nothing was saved meanwhile"
+    );
+    assert_eq!(summary.breakdown[0].balance, 7.0);
+    assert_eq!(summary.total, 7.0);
 }

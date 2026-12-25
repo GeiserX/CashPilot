@@ -40,7 +40,7 @@ fn ok(platform: &str, balance: f64, currency: &str) -> Result<Collected, Provide
         balance,
         currency: currency.into(),
         pool_address_hash: String::new(),
-        withdrawable_only: false,
+        ..Collected::default()
     })
 }
 

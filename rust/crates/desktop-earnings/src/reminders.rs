@@ -255,9 +255,10 @@ impl EarningsApp {
             st.anchor_at = an.anchor_at.clone();
             st.anchor_censored = an.anchor_censored;
         }
-        let services: Vec<ob::Service> =
-            self.catalog.list().iter().map(obligation_service).collect();
-        let mut ev = ob::evaluate(&services, &facts, &state, today(now_ms), &self.locale());
+        let locale = self.locale();
+        let services = self.catalog.list_in(&locale);
+        let services: Vec<ob::Service> = services.iter().map(obligation_service).collect();
+        let mut ev = ob::evaluate(&services, &facts, &state, today(now_ms), &locale);
         // The reminder of a provider that is removed or not sure keeps its text and
         // loses its link.
         for item in &mut ev.items {
@@ -372,8 +373,7 @@ impl EarningsApp {
         });
         // The services that ended are in it too, each once, with the balance that the summary
         // counts (`with_ended_balances` adds the same rows to the answer without this crate).
-        let latest = self.latest_earnings()?;
-        let summary = self.compute_earnings_summary_at(&latest, self.clock.now_ms());
+        let (latest, summary) = self.earnings_and_summary()?;
         Ok(MoneyPart {
             balance_readers: self.balance_readers(),
             earnings: latest.iter().map(|row| row.to_record()).collect(),

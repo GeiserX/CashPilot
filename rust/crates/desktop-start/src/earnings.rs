@@ -34,7 +34,6 @@ pub fn put_together(
     let clock = Arc::new(SystemClock);
     // One registry: the collection and the check of a login share what it knows.
     let balances = providers.balances;
-    let balances = balances.with_detail_saver(link.detail_saver());
     let balances = Arc::new(balances.with_previous_balance(link.previous_balance()));
     let deps = EarningsDeps {
         catalog: Arc::clone(&catalog) as _,

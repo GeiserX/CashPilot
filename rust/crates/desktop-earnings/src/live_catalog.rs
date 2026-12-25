@@ -17,13 +17,13 @@
 
 use crate::catalog::{Cashout, EarningsCatalog, EnvField, NodeReadSpec, ServiceMeta};
 use crate::stall::TrafficStall;
-use cashpilot_catalog::Catalog;
+use cashpilot_catalog::{Catalog, Overlay};
 use regex::Regex;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 /// Only these top-level fields may be added by a desktop overlay.
 pub const OVERLAY_ALLOWED_FIELDS: &[&str] = &["native", "guest"];
@@ -513,6 +513,8 @@ pub struct LiveEarningsCatalog {
     by_slug: BTreeMap<String, usize>,
     env_rules: BTreeMap<String, Vec<EnvRule>>,
     custom: RwLock<Vec<ServiceMeta>>,
+    /// The last language that was asked for, and `metas` with the reminders in it.
+    translated: Mutex<Option<(&'static str, Vec<ServiceMeta>)>>,
 }
 
 impl LiveEarningsCatalog {
@@ -628,7 +630,34 @@ impl LiveEarningsCatalog {
             by_slug,
             env_rules,
             custom: RwLock::new(Vec::new()),
+            translated: Mutex::new(None),
         }
+    }
+
+    fn metas_in(&self, locale: &str) -> Vec<ServiceMeta> {
+        let locale = cashpilot_catalog::match_locale(locale);
+        if locale == "en" {
+            return self.metas.clone();
+        }
+        let mut translated = self
+            .translated
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some((known, metas)) = translated.as_ref()
+            && *known == locale
+        {
+            return metas.clone();
+        }
+        let texts = cashpilot_bundled_assets::catalog_overlay_yml(locale);
+        let overlay = Overlay::from_bytes(locale, texts);
+        let mut metas = self.metas.clone();
+        for (meta, service) in metas.iter_mut().zip(self.catalog.services()) {
+            let data = overlay.localized(service);
+            meta.obligations = parse_obligations(&meta.slug, data.get("obligations"));
+            meta.cashout.notes = parse_cashout(data.get("cashout")).notes;
+        }
+        *translated = Some((locale, metas.clone()));
+        metas
     }
 
     pub fn shared_catalog(&self) -> &Arc<Catalog> {
@@ -711,7 +740,11 @@ impl EarningsCatalog for LiveEarningsCatalog {
     }
 
     fn list(&self) -> Vec<ServiceMeta> {
-        let mut out = self.metas.clone();
+        self.list_in("en")
+    }
+
+    fn list_in(&self, locale: &str) -> Vec<ServiceMeta> {
+        let mut out = self.metas_in(locale);
         if let Ok(custom) = self.custom.read() {
             out.extend(custom.iter().cloned());
         }

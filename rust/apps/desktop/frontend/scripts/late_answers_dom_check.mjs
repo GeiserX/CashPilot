@@ -1407,6 +1407,31 @@ function scenario(name) {
       }
       return seen;
     },
+    async "Import: one app is saved and the next one fails"() {
+      rich();
+      await fresh();
+      await importRows();
+      const rows = answers.PreviewImport;
+      answers.ApplyImport = () => Promise.reject("the second app");
+      answers.PreviewImport = () => {
+        const found = rows();
+        found.rows[1].existing = { configured: true, deployed: false };
+        return found;
+      };
+      asked.clear();
+      const says = () => q("#import-preview").textContent.includes("already set up here");
+      const before = says();
+      raw("#import-apply-btn");
+      await settle();
+      await settle();
+      const seen = [before, says(), asked.has("GetAppState"), q("#toast-stack").textContent.includes("the second app")];
+      // What was typed for the app that failed is there for the next try.
+      set(".import-extra", "mine");
+      raw("#import-apply-btn");
+      await settle();
+      await settle();
+      return [...seen, q(".import-extra").value];
+    },
     async "Wizard: the stored values come after a Save that fails"() {
       rich();
       await fresh();
@@ -2401,6 +2426,7 @@ const wanted = {
   "Wizard: a Collect that ends after a Deploy": [[1, true, true], [1, true, true], [1, false, false], "Error: the same login"],
   "send: a page that fails while it is wired keeps the lock": [true, true],
   "Wizard: the stored values come after a Save": ["new", "new", "true", "new", "new", "new", "true", "new"],
+  "Import: one app is saved and the next one fails": [false, true, true, true, "mine"],
   "Wizard: the stored values come after a Save that fails": ["stored", "mine"],
   "Wizard: the stored values come while an empty field is saved": [""],
   "consent: an answer while another choice is sent": [false, true],

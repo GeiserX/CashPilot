@@ -219,8 +219,39 @@ impl EarningsApp {
     /// E02: Go `GetEarningsSummary`.
     pub fn get_earnings_summary(&self) -> Result<EarningsSummary, String> {
         self.app.ready()?;
-        let latest = self.latest_earnings()?;
-        Ok(self.compute_earnings_summary_at(&latest, self.clock.now_ms()))
+        Ok(self.earnings_and_summary()?.1)
+    }
+
+    /// The rows and the summary of the same readings. A balance or a login that is saved while
+    /// they are read is in both or in none, so they are read again then.
+    pub(crate) fn earnings_and_summary(
+        &self,
+    ) -> Result<(Vec<store::StoredEarnings>, EarningsSummary), String> {
+        let mut state = self.stored_state()?;
+        let mut tries = 0;
+        loop {
+            let latest = self.latest_earnings()?;
+            let summary = self.compute_earnings_summary_at(&latest, self.clock.now_ms());
+            let now = self.stored_state()?;
+            tries += 1;
+            // Saves that never stop must not keep the window waiting. After each new balance
+            // it reads again anyway.
+            if now == state || tries == 5 {
+                return Ok((latest, summary));
+            }
+            state = now;
+        }
+    }
+
+    /// Changes with each reading, cash-out and login that this or another process saves.
+    fn stored_state(&self) -> Result<(i64, i64), String> {
+        self.app
+            .with_store(|s| {
+                let sql = "SELECT total_changes(), data_version FROM pragma_data_version";
+                s.connection()
+                    .query_row(sql, [], |r| Ok((r.get(0)?, r.get(1)?)))
+            })?
+            .map_err(|e: rusqlite::Error| e.to_string())
     }
 
     fn display_currency(&self) -> String {

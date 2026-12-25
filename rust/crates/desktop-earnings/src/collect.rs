@@ -7,7 +7,7 @@
 //! account id and the "saved account changed" check) happens here.
 
 use crate::{EarningsApp, fields, payouts, store};
-use cashpilot_desktop_app::{BoxFuture, DesktopApp};
+use cashpilot_desktop_app::{BoxFuture, DesktopApp, ERR_SETTINGS_LOCKED};
 use regex::Regex;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -44,6 +44,9 @@ pub struct Collected {
     pub pool_address_hash: String,
     /// The provider reported only the part currently available for withdrawal.
     pub withdrawable_only: bool,
+    /// What the window shows beside the balance (JSON). It is saved with the balance or not
+    /// at all, so it is always of the same account.
+    pub detail: Option<String>,
 }
 
 /// A provider failure: the message and Go's error kind (`""`, `unread`,
@@ -379,10 +382,13 @@ impl EarningsApp {
     /// saved config again (`app.go:2138, 2201, 2265`), so a join saved by the other
     /// process holds here too. A failed read keeps the config in memory, as Go does.
     ///
-    /// An error means that nobody knows it, and then this computer reads no balance.
+    /// An error means that nobody knows it, and then this computer reads no balance. That is
+    /// also so while another program keeps the settings locked: it may be saving a join.
     async fn joined(&self) -> Result<bool, String> {
-        let _ = self.app.reload_config_off_worker().await;
-        self.joined_in_memory()
+        match self.app.reload_config_off_worker().await {
+            Err(error) if error == ERR_SETTINGS_LOCKED => Err(error),
+            _ => self.joined_in_memory(),
+        }
     }
 
     fn joined_in_memory(&self) -> Result<bool, String> {
@@ -395,7 +401,7 @@ impl EarningsApp {
         slug: &str,
         creds: &BTreeMap<String, String>,
         cancel: CancellationToken,
-    ) -> (store::StoredEarnings, bool) {
+    ) -> (store::StoredEarnings, bool, Option<String>) {
         let answer = if self.collectors.supports(slug) {
             self.collectors.collect(slug, creds, cancel).await
         } else {
@@ -413,6 +419,7 @@ impl EarningsApp {
                     currency: "USD".to_owned(),
                     pool_address_hash: String::new(),
                     withdrawable_only: false,
+                    detail: None,
                 },
                 e.message,
                 e.kind,
@@ -441,7 +448,7 @@ impl EarningsApp {
             fx_rate_usd: fx,
             created_at: String::new(),
         };
-        (record, result.withdrawable_only)
+        (record, result.withdrawable_only, result.detail)
     }
 
     /// Go `Registry.CollectSaved` + `Store.SaveEarningsIfCredentialsMatch`
@@ -456,7 +463,7 @@ impl EarningsApp {
             return Err(CollectError::Other(self.discontinued_message(slug)));
         }
         let (hash, pool) = fields::pool_address_hash(slug, Some(creds));
-        let (mut record, withdrawable_only) =
+        let (mut record, withdrawable_only, detail) =
             self.collect_record(slug, creds, cancel.clone()).await;
         if cancel.is_cancelled() {
             return Err(CollectError::Cancelled);
@@ -509,6 +516,9 @@ impl EarningsApp {
                             rec.account_id.clear();
                             rec.fx_rate_usd = None;
                         }
+                    }
+                    if let Some(detail) = &detail {
+                        store::save_service_detail(tx, slug, detail)?;
                     }
                     store::insert_earnings(tx, &mut rec)?;
                     Ok(Some(rec))
@@ -757,13 +767,14 @@ impl EarningsApp {
         while let Some(done) = set.join_next().await {
             self.tell_a_fault(done);
         }
-        // Go looks at the first one only. A stop that comes later must not start a step either.
-        if aborted || cancel.is_cancelled() {
-            return;
-        }
+        // Also after a stop: these balances are saved, and a new loop may read them much later.
         let n = collected.load(Ordering::Acquire);
         if n > 0 {
             self.emit_event(EVENT_EARNINGS_CHANGED, json!(n));
+        }
+        // Go looks at the first one only. A stop that comes later must not start a step either.
+        if aborted || cancel.is_cancelled() {
+            return;
         }
         let hook = self.sched.post_cycle.lock().ok().and_then(|h| h.clone());
         if let Some(hook) = hook {

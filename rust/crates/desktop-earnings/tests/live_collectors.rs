@@ -11,9 +11,9 @@ use axum::{
 use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
 use cashpilot_desktop_app::{DesktopApp, RecordingEventSink, StartupOptions};
 use cashpilot_desktop_earnings::{
-    CollectorRegistry, CredentialChecker, DESKTOP_READER_SLUGS, EarningsApp, EarningsDeps,
-    Exchange, FakeEarningsCatalog, LiveCollectorRegistry, ManualClock, RateSource, ServiceMeta,
-    account_selector,
+    Collected, CollectorRegistry, CredentialChecker, DESKTOP_READER_SLUGS, EarningsApp,
+    EarningsDeps, Exchange, FakeEarningsCatalog, LiveCollectorRegistry, ManualClock, RateSource,
+    ServiceMeta, account_selector,
     collect::KIND_UNREAD,
     current_message, has_reader, noderead, reader_slugs, scrub_credentials,
     store::save_service_detail,
@@ -248,15 +248,13 @@ async fn mysterium_noderead_and_service_details() {
             }),
         );
     let base = spawn_router(router).await;
-    let saved_details: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
-    let saved_ref = Arc::clone(&saved_details);
 
     let creds = BTreeMap::from([
         ("MYSTNODES_EMAIL".to_owned(), "member-alpha".to_owned()),
         ("MYSTNODES_PASSWORD".to_owned(), "marker-pass-01".to_owned()),
     ]);
 
-    // 1. Local node unsettled earnings (3.25) wins over cloud earningsTotal (50.0) and saves service_details.
+    // 1. Local node unsettled earnings (3.25) wins over cloud earningsTotal (50.0) and is in the detail.
     let reg = LiveCollectorRegistry::new(HttpClient::default(), all_overrides(&base))
         .with_node_reader(Arc::new(|_slug| {
             Box::pin(async {
@@ -268,10 +266,6 @@ async fn mysterium_noderead_and_service_details() {
                     ..noderead::Reading::default()
                 }])
             })
-        }))
-        .with_detail_saver(Arc::new(move |slug, json_str| {
-            saved_ref.lock().unwrap().push((slug, json_str));
-            Ok(())
         }));
 
     let res = reg
@@ -280,7 +274,11 @@ async fn mysterium_noderead_and_service_details() {
         .expect("mysterium local + cloud");
     assert!((res.balance - 3.25).abs() < 1e-6);
     assert_eq!(res.currency, "MYST");
-    assert_eq!(saved_details.lock().unwrap().len(), 1);
+    let nodes = |answer: &Collected| -> serde_json::Value {
+        serde_json::from_str(answer.detail.as_deref().unwrap()).unwrap()
+    };
+    assert_eq!(nodes(&res).as_array().unwrap().len(), 1);
+    assert_eq!(nodes(&res)[0]["lifetimeUnsettledMyst"], 3.25);
 
     // 2. Cloud `/api/v2/node` fails -> local node readings still succeed and save.
     fail_nodes.store(true, Ordering::SeqCst);
@@ -289,6 +287,7 @@ async fn mysterium_noderead_and_service_details() {
         .await
         .expect("local readings must survive cloud /api/v2/node failure");
     assert!((res_local_only.balance - 3.25).abs() < 1e-6);
+    assert_eq!(nodes(&res_local_only)[0]["lifetimeUnsettledMyst"], 3.25);
 
     // 3. `ERR_NOT_DECLARED` (no local reader) -> falls back to cloud earningsTotal (50.0).
     fail_nodes.store(false, Ordering::SeqCst);
@@ -298,6 +297,7 @@ async fn mysterium_noderead_and_service_details() {
         .await
         .expect("cloud fallback");
     assert!((res_cloud.balance - 50.0).abs() < 1e-6);
+    assert_eq!(nodes(&res_cloud)[0]["identity"], "0xaaa");
 
     // 4. Zero nodes from both local and cloud -> KIND_UNREAD.
     let empty_router = Router::new()

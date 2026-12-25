@@ -14,6 +14,7 @@ cashpilot-backup = { path = "../backup" }
 cashpilot-catalog = { path = "../catalog" }
 cashpilot-desktop-app = { path = "../desktop-app" }
 cashpilot-desktop-earnings = { path = "../desktop-earnings" }
+cashpilot-desktop-runtime = { path = "../desktop-runtime" }
 cashpilot-desktop-services = { path = "../desktop-services" }
 cashpilot-earnings = { path = "../earnings" }
 cashpilot-income-export = { path = "../income-export" }

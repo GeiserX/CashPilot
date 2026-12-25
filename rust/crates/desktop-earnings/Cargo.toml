@@ -11,6 +11,7 @@ fakes = ["cashpilot-desktop-app/fakes"]
 
 [dependencies]
 base64 = "0.22"
+cashpilot-bundled-assets = { path = "../bundled-assets" }
 cashpilot-catalog = { path = "../catalog" }
 cashpilot-collectors = { path = "../collectors" }
 cashpilot-collectors-live = { path = "../collectors-live" }
