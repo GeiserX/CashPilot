@@ -82,8 +82,8 @@ def _expected(services: list[dict]) -> list[str]:
 
 
 class TestTheRealCatalog:
-    def test_honeygain_is_the_first_bandwidth_row(self):
-        assert _groups(_page_services(), "bandwidth")["Not running"][0] == "honeygain"
+    def test_the_first_bandwidth_row_is_the_first_priority(self):
+        assert _groups(_page_services(), "bandwidth")["Not running"][0] == "bytelixir"
 
     def test_every_tab_lists_by_priority_then_category_then_name(self):
         services = _page_services()

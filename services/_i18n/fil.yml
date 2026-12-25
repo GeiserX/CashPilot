@@ -1055,11 +1055,11 @@ herominers-kas.rating.pros.2.text:
   text: "Sapat na ang isang payout address para mag-mine at tumanggap ng bayad. Walang hinihinging account o identity check ang HeroMiners."
   source: "d50b2748e2ed"
 honeygain.description:
-  text: "I-share ang hindi mo nagagamit na internet bandwidth at kumita ng passive income. Idinadaan ng Honeygain sa koneksyon mo ang traffic para sa web intelligence, content delivery at market research. Isa ito sa pinakamatatag na bandwidth-sharing platform, na may 12M+ user at mahigit 1M na natapos na payout.\n"
-  source: "b219f969ba34"
+  text: "I-share ang hindi mo nagagamit na internet bandwidth at kumita ng passive income. Idinadaan ng Honeygain sa koneksyon mo ang traffic para sa web intelligence, content delivery at market research. Puwedeng awtomatikong suspindihin ng Honeygain ang isang account at alisin ang mga credit dito. Basahin ang gabay bago mag-sign up.\n"
+  source: "012170ea47ff"
 honeygain.short_description:
-  text: "Bandwidth sharing - pinakamatatag na platform"
-  source: "c0542c471f29"
+  text: "Bandwidth sharing - opisyal na Docker image"
+  source: "e464fb64bf60"
 honeygain.docker.env.HONEYGAIN_EMAIL.label:
   text: "Email"
   source: "969ccbd3cf63"
@@ -1136,26 +1136,38 @@ honeygain.disclosure.account_rules:
   text: "Max 10 device kada account at 1 device kada residential IP. Ipinagbabawal ang mga VPN, proxy, at datacenter IP at puwedeng humantong sa suspensyon ng account; puwedeng mag-expire ang kitang hindi na-cash out sa loob ng 24 buwan o matapos ang 6 na buwang walang aktibidad."
   source: "4609ae0651d9"
 honeygain.rating.cons.0.text:
+  text: "Tatlong Trustpilot review, noong Nobyembre 10, Disyembre 16 at Disyembre 21, 2026, ang nagsasabing sinuspinde o hinarang ng Honeygain ang account nang magwi-withdraw na sila at hindi nila natanggap ang pera."
+  source: "cea7e807237e"
+honeygain.rating.cons.1.text:
+  text: "Sinasabi ng help center na isang awtomatikong system ang nagsususpinde ng mga account, na hindi sasabihin ng Honeygain kung anong aktibidad ang dahilan, at na inaalis ang mga credit na kinita hanggang noon."
+  source: "a007df4d49c0"
+honeygain.rating.cons.2.text:
+  text: "Hinarang ng Honeygain ang account namin nang walang babala noong Disyembre 22, 2026. Walang binanggit na nilabag na patakaran ang unang sagot sa apela namin at hindi ito nangako ng pagsusuri ng tao. May mga pagkakataong nagbahagi ng iisang IP address ang dalawa sa mga device namin, na hindi pinapayagan ng mga patakaran. Bukas pa ang apela noong Disyembre 25."
+  source: "efb576ae88e0"
+honeygain.rating.cons.3.text:
   text: "Pinapayagan ng mga termino ang Honeygain na burahin ang kitang umabot sa $20 na threshold at hindi na-payout sa loob ng 24 na buwan, at ituring na expired ang kita matapos ang anim na buwang walang paggamit."
   source: "de362cb2d239"
-honeygain.rating.cons.1.text:
+honeygain.rating.cons.4.text:
   text: "$20 ang minimum, at dumadaan sa Tipalti ang mga PayPal payout, na naniningil ng $2.02 kada bayad."
   source: "bb6affb086a6"
-honeygain.rating.cons.2.text:
+honeygain.rating.cons.5.text:
   text: "Pinapayagan ng mga termino ang Honeygain na i-suspend ang isang account at pigilan o burahin ang kitang itinuturing nitong naipon sa mapanlinlang na paraan."
   source: "d3b629e06af3"
-honeygain.rating.cons.3.text:
+honeygain.rating.cons.6.text:
   text: "Bago ang unang PayPal payout, ipapakumpirma ng Tipalti ang isang mobile number sa SMS at hihingin ang iyong pangalan, address at petsa ng kapanganakan."
   source: "10ee30dd6977"
-honeygain.rating.cons.4.text:
+honeygain.rating.cons.7.text:
   text: "Sinasabi mismo ng Honeygain sa mga sagot nito sa mga review tungkol sa mababang kita na nakadepende ang kita sa demand ng network at sa lokasyon; iniuulat ng mga reviewer na napakatagal bago nila naabot ang $20 na minimum."
   source: "634fb331e65b"
-honeygain.rating.cons.5.text:
+honeygain.rating.cons.8.text:
   text: "Inililista ng privacy policy ang mga detalye ng device, tinatayang lokasyon, kung kailan huling nakita ang app at usage analytics."
   source: "2b42a2a6d254"
-honeygain.rating.cons.6.text:
+honeygain.rating.cons.9.text:
   text: "Nagbababala ang help centre na inaabot ng apat hanggang limang business day ang mga sagot ng support kapag mataas ang demand."
   source: "92551ae26d49"
+honeygain.rating.cons.10.text:
+  text: "Noong Nobyembre 12, 2026, sinabi ng Honeygain sa isang taong na-block ang account na pinababagal ng maraming support ticket ang mga sagot nito."
+  source: "ecf3298fd2d2"
 honeygain.rating.pros.0.text:
   text: "Naglalathala ang Honeygain ng sarili nitong Docker image, honeygain/honeygain."
   source: "ea44bd3c855c"
@@ -1166,15 +1178,18 @@ honeygain.rating.pros.2.text:
   text: "Sinasabi ng press page ng Honeygain na itinatag ito noong 2019."
   source: "a3bfbdb33f54"
 honeygain.rating.pros.3.text:
-  text: "Dumating ang dalawa naming PayPal payout sa loob ng mga isang araw sa pamamagitan ng Tipalti."
-  source: "c6277ccfded4"
+  text: "Dumating ang lahat ng tatlong PayPal payout namin sa loob ng humigit-kumulang isang araw sa pamamagitan ng Tipalti, ang huli ay isang linggo bago masuspinde ang account namin."
+  source: "b7e1ba087260"
 honeygain.rating.pros.4.text:
+  text: "Sinasabi ng help center na puwede kang umapela sa suspensyon at iniimbestigahan ang bawat apela nang isa-isa."
+  source: "fb6cf466acd1"
+honeygain.rating.pros.5.text:
   text: "Sinasabi ng Honeygain na karaniwang inaabot ng dalawa hanggang tatlong business day ang mga PayPal payout pagkatapos ng pagrehistro sa Tipalti."
   source: "3391403c3820"
-honeygain.rating.pros.5.text:
+honeygain.rating.pros.6.text:
   text: "Pinapangalanan ng mga termino ng Honeygain ang mga kumpanya sa market research, brand protection at web analytics bilang mga buyer."
   source: "cfcc414dc223"
-honeygain.rating.pros.6.text:
+honeygain.rating.pros.7.text:
   text: "Sinasabi ng Honeygain na tinatanong nito ang mga negosyo kung paano nila gagamitin ang traffic bago sila bigyan ng access. Hinihingi nitong legal ang paggamit."
   source: "25754dd4a31f"
 idlepay.description:

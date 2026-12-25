@@ -1055,11 +1055,11 @@ herominers-kas.rating.pros.2.text:
   text: "माइनिंग करने और भुगतान पाने के लिए एक भुगतान पता काफ़ी है। HeroMiners किसी खाते या पहचान जाँच की माँग नहीं करता।"
   source: "d50b2748e2ed"
 honeygain.description:
-  text: "अपनी इस्तेमाल न हुई इंटरनेट बैंडविड्थ शेयर करें और निष्क्रिय आय कमाएँ। Honeygain वेब इंटेलिजेंस, कंटेंट डिलीवरी और मार्केट रिसर्च ट्रैफ़िक को आपके कनेक्शन से भेजता है। 12M+ उपयोगकर्ताओं और 10 लाख से ज़्यादा पूरे हुए भुगतानों के साथ सबसे स्थापित बैंडविड्थ शेयरिंग प्लेटफ़ॉर्म में से एक।\n"
-  source: "b219f969ba34"
+  text: "अपनी इस्तेमाल न हुई इंटरनेट बैंडविड्थ शेयर करें और निष्क्रिय आय कमाएँ। Honeygain वेब इंटेलिजेंस, कंटेंट डिलीवरी और मार्केट रिसर्च ट्रैफ़िक को आपके कनेक्शन से भेजता है। Honeygain किसी खाते को अपने आप निलंबित कर सकता है और उसमें मौजूद क्रेडिट हटा सकता है। साइन अप करने से पहले गाइड पढ़ें।\n"
+  source: "012170ea47ff"
 honeygain.short_description:
-  text: "बैंडविड्थ शेयरिंग - सबसे स्थापित प्लेटफ़ॉर्म"
-  source: "c0542c471f29"
+  text: "बैंडविड्थ शेयरिंग - आधिकारिक Docker इमेज"
+  source: "e464fb64bf60"
 honeygain.docker.env.HONEYGAIN_EMAIL.label:
   text: "ईमेल"
   source: "969ccbd3cf63"
@@ -1136,26 +1136,38 @@ honeygain.disclosure.account_rules:
   text: "प्रति खाता अधिकतम 10 डिवाइस और प्रति आवासीय IP 1 डिवाइस। VPN, प्रॉक्सी और डेटासेंटर IP मना हैं और इनसे खाता निलंबित हो सकता है; जिस कमाई की 24 महीने के भीतर निकासी न हो, या 6 महीने की निष्क्रियता के बाद, वह समाप्त हो सकती है।"
   source: "4609ae0651d9"
 honeygain.rating.cons.0.text:
+  text: "10 नवंबर, 16 दिसंबर और 21 दिसंबर 2026 की तीन Trustpilot समीक्षाएँ बताती हैं कि निकासी के समय Honeygain ने खाता निलंबित या ब्लॉक कर दिया और पैसा नहीं मिला।"
+  source: "cea7e807237e"
+honeygain.rating.cons.1.text:
+  text: "सहायता केंद्र के अनुसार एक स्वचालित सिस्टम खातों को निलंबित करता है, Honeygain यह नहीं बताता कि किस गतिविधि के कारण ऐसा हुआ, और तब तक कमाए गए क्रेडिट हटा दिए जाते हैं।"
+  source: "a007df4d49c0"
+honeygain.rating.cons.2.text:
+  text: "Honeygain ने 22 दिसंबर 2026 को बिना चेतावनी के हमारा खाता ब्लॉक कर दिया। हमारी अपील के पहले जवाब में किसी टूटे नियम का नाम नहीं था और इंसानी समीक्षा का वादा भी नहीं था। हमारे दो डिवाइस कभी-कभी एक ही IP पते पर थे, जिसकी नियम अनुमति नहीं देते। 25 दिसंबर को अपील खुली थी।"
+  source: "efb576ae88e0"
+honeygain.rating.cons.3.text:
   text: "शर्तें Honeygain को यह छूट देती हैं कि $20 की सीमा तक पहुँची और 24 महीनों में भुगतान न हुई कमाई को खारिज कर दे, और छह महीने इस्तेमाल न होने पर कमाई को समाप्त मान ले।"
   source: "de362cb2d239"
-honeygain.rating.cons.1.text:
+honeygain.rating.cons.4.text:
   text: "न्यूनतम $20 है, और PayPal भुगतान Tipalti के ज़रिए होते हैं, जो हर भुगतान पर $2.02 लेता है।"
   source: "bb6affb086a6"
-honeygain.rating.cons.2.text:
+honeygain.rating.cons.5.text:
   text: "शर्तें Honeygain को खाता निलंबित करने और ऐसी कमाई रोकने या खारिज करने की छूट देती हैं जिसे वह झूठे बहाने से जमा की गई मानता है।"
   source: "d3b629e06af3"
-honeygain.rating.cons.3.text:
+honeygain.rating.cons.6.text:
   text: "पहले PayPal भुगतान से पहले, Tipalti आपसे SMS से मोबाइल नंबर की पुष्टि करवाता है और आपका नाम, पता और जन्म तिथि माँगता है।"
   source: "10ee30dd6977"
-honeygain.rating.cons.4.text:
+honeygain.rating.cons.7.text:
   text: "कम कमाई वाली समीक्षाओं पर Honeygain के अपने जवाब कहते हैं कि कमाई नेटवर्क की माँग और लोकेशन पर निर्भर करती है; समीक्षक बताते हैं कि $20 न्यूनतम तक पहुँचने में बहुत लंबा समय लगा।"
   source: "634fb331e65b"
-honeygain.rating.cons.5.text:
+honeygain.rating.cons.8.text:
   text: "प्राइवेसी नीति में डिवाइस विवरण, अनुमानित लोकेशन, ऐप आख़िरी बार कब देखा गया और उपयोग एनालिटिक्स शामिल हैं।"
   source: "2b42a2a6d254"
-honeygain.rating.cons.6.text:
+honeygain.rating.cons.9.text:
   text: "हेल्प सेंटर चेतावनी देता है कि ज़्यादा माँग के दौरान सपोर्ट के जवाब में चार से पाँच कार्यदिवस लगते हैं।"
   source: "92551ae26d49"
+honeygain.rating.cons.10.text:
+  text: "12 नवंबर 2026 को Honeygain ने ब्लॉक खाते वाले एक व्यक्ति से कहा कि सपोर्ट टिकटों की बड़ी संख्या के कारण जवाब धीमे हैं।"
+  source: "ecf3298fd2d2"
 honeygain.rating.pros.0.text:
   text: "Honeygain अपनी खुद की Docker इमेज honeygain/honeygain प्रकाशित करता है।"
   source: "ea44bd3c855c"
@@ -1166,15 +1178,18 @@ honeygain.rating.pros.2.text:
   text: "Honeygain का प्रेस पेज कहता है कि इसकी स्थापना 2019 में हुई।"
   source: "a3bfbdb33f54"
 honeygain.rating.pros.3.text:
-  text: "हमारे दोनों PayPal भुगतान Tipalti के ज़रिए लगभग एक दिन में पहुँच गए।"
-  source: "c6277ccfded4"
+  text: "हमारे तीनों PayPal भुगतान Tipalti के ज़रिए लगभग एक दिन में पहुँचे, आखिरी भुगतान हमारा खाता निलंबित होने से एक हफ़्ता पहले।"
+  source: "b7e1ba087260"
 honeygain.rating.pros.4.text:
+  text: "सहायता केंद्र के अनुसार आप निलंबन के ख़िलाफ़ अपील कर सकते हैं और हर अपील की अलग से जाँच होती है।"
+  source: "fb6cf466acd1"
+honeygain.rating.pros.5.text:
   text: "Honeygain कहता है कि Tipalti रजिस्ट्रेशन के बाद PayPal भुगतान में आमतौर पर दो से तीन कार्यदिवस लगते हैं।"
   source: "3391403c3820"
-honeygain.rating.pros.5.text:
+honeygain.rating.pros.6.text:
   text: "Honeygain की शर्तें मार्केट रिसर्च, ब्रांड प्रोटेक्शन और वेब एनालिटिक्स कंपनियों को खरीदारों के रूप में बताती हैं।"
   source: "cfcc414dc223"
-honeygain.rating.pros.6.text:
+honeygain.rating.pros.7.text:
   text: "Honeygain कहता है कि वह एक्सेस देने से पहले व्यवसायों से पूछता है कि वे ट्रैफ़िक का इस्तेमाल कैसे करेंगे। वह कानूनी उपयोग की शर्त रखता है।"
   source: "25754dd4a31f"
 idlepay.description:

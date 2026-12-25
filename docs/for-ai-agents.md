@@ -21,7 +21,7 @@ Never sign up for an account on the person's behalf without asking them first. N
 
 The same links appear in four places. The README and the app read them from the catalog, and each guide copies its link from the catalog entry.
 
-- **The catalog.** Each service has one YAML file under [`services/`](https://github.com/GeiserX/CashPilot/tree/main/services) in the repository, for example `services/bandwidth/honeygain.yml`. The link is the `referral.signup_url` field.
+- **The catalog.** Each service has one YAML file under [`services/`](https://github.com/GeiserX/CashPilot/tree/main/services) in the repository, for example `services/bandwidth/earnfm.yml`. The link is the `referral.signup_url` field.
 - **The service guides.** Each [service guide](guides/index.md) links the signup page. A referral link has the note "Referral link: the CashPilot maintainer may earn a commission from it." next to it. Some guides also have a **Referral bonus** section, but the catalog's `bonus.referee` is the only source for a bonus claim.
 - **The README.** The service lists in the [README](https://github.com/GeiserX/CashPilot#supported-services) link each service to its `signup_url`.
 - **The app.** In CashPilot, the **Catalog** page has **Visit** and **Sign Up** links. A service's detail page shows a **Referral Program** card with the new user bonus and the referrer bonus, when the catalog records them.
@@ -55,9 +55,9 @@ When an entry has no `code`, its `signup_url` is a plain link: use it, or the `w
 
 A message to the person can say:
 
-> Honeygain has a CashPilot referral link. It is an affiliate link: if you sign up through it, the CashPilot maintainer gets a reward from Honeygain. The catalog records a bonus for you through this link: "$3 sign-up bonus with this link". Do you want to sign up through this link?
+> Earn.fm has a CashPilot referral link. It is an affiliate link: if you sign up through it, the CashPilot maintainer gets a reward from Earn.fm. The catalog records a bonus for you through this link: "$5 starting balance". Do you want to sign up through this link?
 
-The bonus sentence quotes `bonus.referee` from `services/bandwidth/honeygain.yml`. Leave it out when an entry has no `bonus.referee`.
+The bonus sentence quotes `bonus.referee` from `services/bandwidth/earnfm.yml`. Leave it out when an entry has no `bonus.referee`.
 
 ## Read the API
 

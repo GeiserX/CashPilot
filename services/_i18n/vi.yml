@@ -1055,11 +1055,11 @@ herominers-kas.rating.pros.2.text:
   text: "Chỉ cần địa chỉ nhận thanh toán là đủ để đào và nhận thanh toán. HeroMiners không yêu cầu tài khoản hay kiểm tra danh tính."
   source: "d50b2748e2ed"
 honeygain.description:
-  text: "Chia sẻ băng thông internet chưa dùng và kiếm thu nhập thụ động. Honeygain định tuyến lưu lượng thu thập dữ liệu web, phân phối nội dung và nghiên cứu thị trường qua kết nối của bạn. Một trong những nền tảng chia sẻ băng thông lâu đời nhất với hơn 12M người dùng và hơn 1M khoản thanh toán đã hoàn tất.\n"
-  source: "b219f969ba34"
+  text: "Chia sẻ băng thông internet chưa dùng và kiếm thu nhập thụ động. Honeygain định tuyến lưu lượng thu thập dữ liệu web, phân phối nội dung và nghiên cứu thị trường qua kết nối của bạn. Honeygain có thể tự động đình chỉ tài khoản và xóa số tín dụng trong đó. Hãy đọc hướng dẫn trước khi đăng ký.\n"
+  source: "012170ea47ff"
 honeygain.short_description:
-  text: "Chia sẻ băng thông - nền tảng lâu đời nhất"
-  source: "c0542c471f29"
+  text: "Chia sẻ băng thông - image Docker chính thức"
+  source: "e464fb64bf60"
 honeygain.docker.env.HONEYGAIN_EMAIL.label:
   text: "Email"
   source: "969ccbd3cf63"
@@ -1136,26 +1136,38 @@ honeygain.disclosure.account_rules:
   text: "Tối đa 10 thiết bị mỗi tài khoản và 1 thiết bị mỗi IP dân cư. VPN, proxy và IP trung tâm dữ liệu bị cấm và có thể khiến tài khoản bị đình chỉ; thu nhập không được rút trong vòng 24 tháng hoặc sau 6 tháng không hoạt động có thể hết hạn."
   source: "4609ae0651d9"
 honeygain.rating.cons.0.text:
+  text: "Ba đánh giá trên Trustpilot, ngày 10 tháng 11, 16 tháng 12 và 21 tháng 12 năm 2026, cho biết Honeygain đã đình chỉ hoặc chặn tài khoản khi rút tiền và họ không nhận được tiền."
+  source: "cea7e807237e"
+honeygain.rating.cons.1.text:
+  text: "Trung tâm trợ giúp cho biết một hệ thống tự động đình chỉ tài khoản, Honeygain sẽ không nói hoạt động nào là nguyên nhân, và số tín dụng kiếm được đến lúc đó bị xóa."
+  source: "a007df4d49c0"
+honeygain.rating.cons.2.text:
+  text: "Honeygain đã chặn tài khoản của chúng tôi mà không báo trước vào ngày 22 tháng 12 năm 2026. Câu trả lời đầu tiên cho khiếu nại của chúng tôi không nêu quy tắc nào bị vi phạm và không hứa sẽ có người xem xét. Hai thiết bị của chúng tôi đôi khi dùng chung một địa chỉ IP, điều mà quy tắc không cho phép. Khiếu nại vẫn còn mở vào ngày 25 tháng 12."
+  source: "efb576ae88e0"
+honeygain.rating.cons.3.text:
   text: "Điều khoản cho phép Honeygain xóa thu nhập đã đạt ngưỡng $20 mà không được thanh toán trong vòng 24 tháng, và coi thu nhập là hết hạn sau sáu tháng không sử dụng."
   source: "de362cb2d239"
-honeygain.rating.cons.1.text:
+honeygain.rating.cons.4.text:
   text: "Mức tối thiểu là $20, và khoản thanh toán PayPal đi qua Tipalti, nơi thu $2.02 mỗi khoản."
   source: "bb6affb086a6"
-honeygain.rating.cons.2.text:
+honeygain.rating.cons.5.text:
   text: "Điều khoản cho phép Honeygain tạm ngưng tài khoản và giữ lại hoặc xóa thu nhập mà họ cho là tích lũy bằng cách gian dối."
   source: "d3b629e06af3"
-honeygain.rating.cons.3.text:
+honeygain.rating.cons.6.text:
   text: "Trước khoản thanh toán PayPal đầu tiên, Tipalti yêu cầu bạn xác nhận số di động qua SMS và cung cấp họ tên, địa chỉ và ngày sinh."
   source: "10ee30dd6977"
-honeygain.rating.cons.4.text:
+honeygain.rating.cons.7.text:
   text: "Chính các phản hồi của Honeygain với đánh giá về thu nhập thấp nói rằng thu nhập phụ thuộc vào nhu cầu của mạng và vị trí; người đánh giá cho biết mất rất lâu mới đạt mức tối thiểu $20."
   source: "634fb331e65b"
-honeygain.rating.cons.5.text:
+honeygain.rating.cons.8.text:
   text: "Chính sách quyền riêng tư liệt kê thông tin thiết bị, vị trí gần đúng, thời điểm ứng dụng được thấy lần cuối và dữ liệu phân tích sử dụng."
   source: "2b42a2a6d254"
-honeygain.rating.cons.6.text:
+honeygain.rating.cons.9.text:
   text: "Trung tâm trợ giúp cảnh báo rằng phản hồi hỗ trợ mất bốn đến năm ngày làm việc khi nhu cầu cao."
   source: "92551ae26d49"
+honeygain.rating.cons.10.text:
+  text: "Ngày 12 tháng 11 năm 2026, Honeygain nói với một người có tài khoản bị chặn rằng số lượng lớn yêu cầu hỗ trợ làm chậm việc trả lời."
+  source: "ecf3298fd2d2"
 honeygain.rating.pros.0.text:
   text: "Honeygain phát hành image Docker riêng, honeygain/honeygain."
   source: "ea44bd3c855c"
@@ -1166,15 +1178,18 @@ honeygain.rating.pros.2.text:
   text: "Trang báo chí của Honeygain cho biết công ty được thành lập năm 2019."
   source: "a3bfbdb33f54"
 honeygain.rating.pros.3.text:
-  text: "Cả hai khoản thanh toán PayPal của chúng tôi đều đến trong khoảng một ngày qua Tipalti."
-  source: "c6277ccfded4"
+  text: "Cả ba khoản thanh toán PayPal của chúng tôi đều đến trong khoảng một ngày qua Tipalti, khoản cuối cùng một tuần trước khi tài khoản của chúng tôi bị đình chỉ."
+  source: "b7e1ba087260"
 honeygain.rating.pros.4.text:
+  text: "Trung tâm trợ giúp cho biết bạn có thể khiếu nại việc đình chỉ và mỗi khiếu nại được xem xét riêng."
+  source: "fb6cf466acd1"
+honeygain.rating.pros.5.text:
   text: "Honeygain cho biết khoản thanh toán PayPal thường mất hai đến ba ngày làm việc sau khi đăng ký Tipalti."
   source: "3391403c3820"
-honeygain.rating.pros.5.text:
+honeygain.rating.pros.6.text:
   text: "Điều khoản của Honeygain nêu tên các công ty nghiên cứu thị trường, bảo vệ thương hiệu và phân tích web là bên mua."
   source: "cfcc414dc223"
-honeygain.rating.pros.6.text:
+honeygain.rating.pros.7.text:
   text: "Honeygain cho biết họ hỏi doanh nghiệp sẽ dùng lưu lượng như thế nào trước khi cấp quyền truy cập. Họ yêu cầu sử dụng hợp pháp."
   source: "25754dd4a31f"
 idlepay.description:

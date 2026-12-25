@@ -1055,11 +1055,11 @@ herominers-kas.rating.pros.2.text:
   text: "Eine Auszahlungsadresse genügt, um zu minen und Zahlungen zu erhalten. HeroMiners verlangt weder ein Konto noch eine Identitätsprüfung."
   source: "d50b2748e2ed"
 honeygain.description:
-  text: "Teile deine ungenutzte Internet-Bandbreite und verdiene passives Einkommen. Honeygain leitet Datenverkehr für Web Intelligence, Content Delivery und Marktforschung über deinen Anschluss. Eine der etabliertesten Plattformen zum Teilen von Bandbreite mit 12M+ Nutzern und über 1M abgeschlossenen Auszahlungen.\n"
-  source: "b219f969ba34"
+  text: "Teile deine ungenutzte Internet-Bandbreite und verdiene passives Einkommen. Honeygain leitet Datenverkehr für Web Intelligence, Content Delivery und Marktforschung über deinen Anschluss. Honeygain kann ein Konto automatisch sperren und die Credits darin entfernen. Lies die Anleitung, bevor du dich registrierst.\n"
+  source: "012170ea47ff"
 honeygain.short_description:
-  text: "Bandbreite teilen - die etablierteste Plattform"
-  source: "c0542c471f29"
+  text: "Bandbreite teilen - offizielles Docker-Image"
+  source: "e464fb64bf60"
 honeygain.docker.env.HONEYGAIN_EMAIL.label:
   text: "E-Mail"
   source: "969ccbd3cf63"
@@ -1136,26 +1136,38 @@ honeygain.disclosure.account_rules:
   text: "Maximal 10 Geräte pro Konto und 1 Gerät pro Residential-IP. VPNs, Proxys und Rechenzentrums-IPs sind verboten und können zur Aussetzung des Kontos führen; Einnahmen, die nicht innerhalb von 24 Monaten oder nach 6 Monaten Inaktivität ausgezahlt werden, können verfallen."
   source: "4609ae0651d9"
 honeygain.rating.cons.0.text:
+  text: "Drei Trustpilot-Bewertungen vom 10. November, 16. Dezember und 21. Dezember 2026 berichten, dass Honeygain das Konto sperrte, als sie auszahlen wollten, und dass sie das Geld nicht bekamen."
+  source: "cea7e807237e"
+honeygain.rating.cons.1.text:
+  text: "Das Hilfecenter sagt, dass ein automatisches System Konten sperrt, dass Honeygain nicht mitteilt, welche Aktivität der Grund war, und dass die bis dahin verdienten Credits entfernt werden."
+  source: "a007df4d49c0"
+honeygain.rating.cons.2.text:
+  text: "Honeygain hat unser Konto am 22. Dezember 2026 ohne Vorwarnung gesperrt. Die erste Antwort auf unseren Einspruch nannte keine verletzte Regel und versprach keine Prüfung durch einen Menschen. Zwei unserer Geräte hatten sich zeitweise eine IP-Adresse geteilt, was die Regeln nicht erlauben. Am 25. Dezember war der Einspruch noch offen."
+  source: "efb576ae88e0"
+honeygain.rating.cons.3.text:
   text: "Die Nutzungsbedingungen erlauben Honeygain, Einnahmen abzuschreiben, die die Schwelle von $20 erreicht haben und nicht innerhalb von 24 Monaten ausgezahlt wurden, und Einnahmen nach sechs Monaten ohne Nutzung als verfallen zu betrachten."
   source: "de362cb2d239"
-honeygain.rating.cons.1.text:
+honeygain.rating.cons.4.text:
   text: "Das Minimum liegt bei $20, und PayPal-Auszahlungen laufen über Tipalti, das $2.02 pro Zahlung berechnet."
   source: "bb6affb086a6"
-honeygain.rating.cons.2.text:
+honeygain.rating.cons.5.text:
   text: "Die Nutzungsbedingungen erlauben Honeygain, ein Konto zu sperren und Einnahmen einzubehalten oder abzuschreiben, die es als unter falschen Voraussetzungen angesammelt ansieht."
   source: "d3b629e06af3"
-honeygain.rating.cons.3.text:
+honeygain.rating.cons.6.text:
   text: "Vor der ersten PayPal-Auszahlung musst du bei Tipalti eine Handynummer per SMS bestätigen und deinen Namen, deine Adresse und dein Geburtsdatum angeben."
   source: "10ee30dd6977"
-honeygain.rating.cons.4.text:
+honeygain.rating.cons.7.text:
   text: "Honeygains eigene Antworten auf Bewertungen über geringe Einnahmen sagen, dass die Einnahmen von der Nachfrage im Netzwerk und vom Standort abhängen; Rezensenten berichten, dass es sehr lange dauert, das Minimum von $20 zu erreichen."
   source: "634fb331e65b"
-honeygain.rating.cons.5.text:
+honeygain.rating.cons.8.text:
   text: "Die Datenschutzerklärung nennt Gerätedetails, den ungefähren Standort, wann die App zuletzt gesehen wurde, und Nutzungsanalysen."
   source: "2b42a2a6d254"
-honeygain.rating.cons.6.text:
+honeygain.rating.cons.9.text:
   text: "Das Hilfecenter warnt, dass Antworten des Supports bei hoher Nachfrage vier bis fünf Werktage dauern."
   source: "92551ae26d49"
+honeygain.rating.cons.10.text:
+  text: "Am 12. November 2026 schrieb Honeygain jemandem mit einem gesperrten Konto, dass viele Support-Tickets die Antworten verzögern."
+  source: "ecf3298fd2d2"
 honeygain.rating.pros.0.text:
   text: "Honeygain veröffentlicht ein eigenes Docker-Image, honeygain/honeygain."
   source: "ea44bd3c855c"
@@ -1166,15 +1178,18 @@ honeygain.rating.pros.2.text:
   text: "Laut der Presseseite von Honeygain wurde es 2019 gegründet."
   source: "a3bfbdb33f54"
 honeygain.rating.pros.3.text:
-  text: "Unsere beiden PayPal-Auszahlungen kamen über Tipalti in etwa einem Tag an."
-  source: "c6277ccfded4"
+  text: "Alle drei PayPal-Auszahlungen kamen über Tipalti in etwa einem Tag an, die letzte eine Woche vor der Sperrung unseres Kontos."
+  source: "b7e1ba087260"
 honeygain.rating.pros.4.text:
+  text: "Das Hilfecenter sagt, dass man gegen eine Sperrung Einspruch einlegen kann und dass jeder Einspruch einzeln geprüft wird."
+  source: "fb6cf466acd1"
+honeygain.rating.pros.5.text:
   text: "Laut Honeygain dauern PayPal-Auszahlungen nach der Registrierung bei Tipalti normalerweise zwei bis drei Werktage."
   source: "3391403c3820"
-honeygain.rating.pros.5.text:
+honeygain.rating.pros.6.text:
   text: "Die Nutzungsbedingungen von Honeygain nennen Unternehmen aus Marktforschung, Markenschutz und Webanalyse als Käufer."
   source: "cfcc414dc223"
-honeygain.rating.pros.6.text:
+honeygain.rating.pros.7.text:
   text: "Honeygain sagt, dass es Unternehmen fragt, wie sie den Datenverkehr nutzen werden, bevor es Zugang gewährt. Es verlangt eine rechtmäßige Nutzung."
   source: "25754dd4a31f"
 idlepay.description:

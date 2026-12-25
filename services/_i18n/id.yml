@@ -1055,11 +1055,11 @@ herominers-kas.rating.pros.2.text:
   text: "Alamat pembayaran sudah cukup untuk menambang dan menerima pembayaran. HeroMiners tidak mewajibkan akun atau pemeriksaan identitas."
   source: "d50b2748e2ed"
 honeygain.description:
-  text: "Bagikan bandwidth internet Anda yang tidak terpakai dan dapatkan penghasilan pasif. Honeygain meneruskan lalu lintas intelijen web, pengiriman konten, dan riset pasar melalui koneksi Anda. Salah satu platform berbagi bandwidth paling mapan dengan 12M+ pengguna dan lebih dari 1M pembayaran yang telah diselesaikan.\n"
-  source: "b219f969ba34"
+  text: "Bagikan bandwidth internet Anda yang tidak terpakai dan dapatkan penghasilan pasif. Honeygain meneruskan lalu lintas intelijen web, pengiriman konten, dan riset pasar melalui koneksi Anda. Honeygain dapat menangguhkan akun secara otomatis dan menghapus kredit di dalamnya. Baca panduannya sebelum mendaftar.\n"
+  source: "012170ea47ff"
 honeygain.short_description:
-  text: "Berbagi bandwidth - platform paling mapan"
-  source: "c0542c471f29"
+  text: "Berbagi bandwidth - image Docker resmi"
+  source: "e464fb64bf60"
 honeygain.docker.env.HONEYGAIN_EMAIL.label:
   text: "Email"
   source: "969ccbd3cf63"
@@ -1136,26 +1136,38 @@ honeygain.disclosure.account_rules:
   text: "Maksimal 10 perangkat per akun dan 1 perangkat per IP residensial. VPN, proxy, dan IP pusat data dilarang dan dapat menyebabkan penangguhan akun; penghasilan yang tidak ditarik dalam 24 bulan atau setelah 6 bulan tidak aktif dapat kedaluwarsa."
   source: "4609ae0651d9"
 honeygain.rating.cons.0.text:
+  text: "Tiga ulasan Trustpilot, tanggal 10 November, 16 Desember, dan 21 Desember 2026, melaporkan bahwa Honeygain menangguhkan atau memblokir akun saat penarikan dan uangnya tidak diterima."
+  source: "cea7e807237e"
+honeygain.rating.cons.1.text:
+  text: "Pusat bantuan menyatakan bahwa sistem otomatis menangguhkan akun, bahwa Honeygain tidak akan memberi tahu aktivitas penyebabnya, dan bahwa kredit yang diperoleh hingga saat itu dihapus."
+  source: "a007df4d49c0"
+honeygain.rating.cons.2.text:
+  text: "Honeygain memblokir akun kami tanpa peringatan pada 22 Desember 2026. Jawaban pertama atas banding kami tidak menyebut aturan yang dilanggar dan tidak menjanjikan peninjauan oleh manusia. Dua perangkat kami terkadang berbagi satu alamat IP, yang tidak diizinkan aturan. Banding masih terbuka pada 25 Desember."
+  source: "efb576ae88e0"
+honeygain.rating.cons.3.text:
   text: "Ketentuan mengizinkan Honeygain menghapus penghasilan yang mencapai ambang $20 dan tidak dibayarkan dalam 24 bulan, serta menganggap penghasilan kedaluwarsa setelah enam bulan tidak digunakan."
   source: "de362cb2d239"
-honeygain.rating.cons.1.text:
+honeygain.rating.cons.4.text:
   text: "Minimumnya $20, dan pembayaran PayPal melalui Tipalti, yang mengenakan $2.02 per pembayaran."
   source: "bb6affb086a6"
-honeygain.rating.cons.2.text:
+honeygain.rating.cons.5.text:
   text: "Ketentuan mengizinkan Honeygain menangguhkan akun dan menahan atau menghapus penghasilan yang dianggapnya dikumpulkan dengan alasan palsu."
   source: "d3b629e06af3"
-honeygain.rating.cons.3.text:
+honeygain.rating.cons.6.text:
   text: "Sebelum pembayaran PayPal pertama, Tipalti meminta Anda mengonfirmasi nomor ponsel lewat SMS dan memberikan nama, alamat, dan tanggal lahir."
   source: "10ee30dd6977"
-honeygain.rating.cons.4.text:
+honeygain.rating.cons.7.text:
   text: "Balasan Honeygain sendiri atas ulasan tentang penghasilan rendah menyebutkan bahwa penghasilan bergantung pada permintaan jaringan dan lokasi; pengulas melaporkan butuh waktu sangat lama untuk mencapai minimum $20."
   source: "634fb331e65b"
-honeygain.rating.cons.5.text:
+honeygain.rating.cons.8.text:
   text: "Kebijakan privasi mencantumkan detail perangkat, perkiraan lokasi, kapan aplikasi terakhir terlihat, dan analitik penggunaan."
   source: "2b42a2a6d254"
-honeygain.rating.cons.6.text:
+honeygain.rating.cons.9.text:
   text: "Pusat bantuan memperingatkan bahwa balasan dukungan memakan waktu empat hingga lima hari kerja saat permintaan tinggi."
   source: "92551ae26d49"
+honeygain.rating.cons.10.text:
+  text: "Pada 12 November 2026 Honeygain memberi tahu seseorang yang akunnya diblokir bahwa banyaknya tiket dukungan memperlambat balasannya."
+  source: "ecf3298fd2d2"
 honeygain.rating.pros.0.text:
   text: "Honeygain memublikasikan image Docker miliknya sendiri, honeygain/honeygain."
   source: "ea44bd3c855c"
@@ -1166,15 +1178,18 @@ honeygain.rating.pros.2.text:
   text: "Halaman pers Honeygain menyebutkan perusahaan ini didirikan pada 2019."
   source: "a3bfbdb33f54"
 honeygain.rating.pros.3.text:
-  text: "Kedua pembayaran PayPal kami tiba dalam sekitar satu hari melalui Tipalti."
-  source: "c6277ccfded4"
+  text: "Ketiga pembayaran PayPal kami tiba dalam sekitar satu hari melalui Tipalti, yang terakhir seminggu sebelum akun kami ditangguhkan."
+  source: "b7e1ba087260"
 honeygain.rating.pros.4.text:
+  text: "Pusat bantuan menyatakan bahwa Anda dapat mengajukan banding atas penangguhan dan setiap banding diselidiki satu per satu."
+  source: "fb6cf466acd1"
+honeygain.rating.pros.5.text:
   text: "Honeygain menyatakan pembayaran PayPal biasanya memakan waktu dua hingga tiga hari kerja setelah pendaftaran Tipalti."
   source: "3391403c3820"
-honeygain.rating.pros.5.text:
+honeygain.rating.pros.6.text:
   text: "Ketentuan Honeygain menyebutkan perusahaan riset pasar, perlindungan merek, dan analitik web sebagai pembeli."
   source: "cfcc414dc223"
-honeygain.rating.pros.6.text:
+honeygain.rating.pros.7.text:
   text: "Honeygain menyatakan bahwa mereka menanyakan kepada bisnis bagaimana lalu lintas akan digunakan sebelum memberikan akses. Honeygain mewajibkan penggunaan yang sah."
   source: "25754dd4a31f"
 idlepay.description:

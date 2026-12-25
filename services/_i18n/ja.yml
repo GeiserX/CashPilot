@@ -1055,11 +1055,11 @@ herominers-kas.rating.pros.2.text:
   text: "支払いアドレスだけでマイニングと支払いの受け取りができます。HeroMiners はアカウントも本人確認も必要としません。"
   source: "d50b2748e2ed"
 honeygain.description:
-  text: "使っていないインターネット帯域を共有して不労所得を得られます。Honeygain は、ウェブインテリジェンス、コンテンツ配信、市場調査のトラフィックをあなたの回線経由で送ります。12M+ のユーザーと 1M を超える支払い実績を持つ、最も定評のある帯域共有プラットフォームの 1 つです。\n"
-  source: "b219f969ba34"
+  text: "使っていないインターネット帯域を共有して不労所得を得られます。Honeygain は、ウェブインテリジェンス、コンテンツ配信、市場調査のトラフィックをあなたの回線経由で送ります。Honeygain はアカウントを自動的に停止し、残っているクレジットを削除することがあります。登録する前にガイドをお読みください。\n"
+  source: "012170ea47ff"
 honeygain.short_description:
-  text: "帯域共有 - 最も定評のあるプラットフォーム"
-  source: "c0542c471f29"
+  text: "帯域共有 - 公式 Docker イメージ"
+  source: "e464fb64bf60"
 honeygain.docker.env.HONEYGAIN_EMAIL.label:
   text: "メールアドレス"
   source: "969ccbd3cf63"
@@ -1136,26 +1136,38 @@ honeygain.disclosure.account_rules:
   text: "1 アカウントあたり最大 10 デバイス、住宅用 IP ごとに 1 デバイスです。VPN、プロキシ、データセンターの IP は禁止されており、アカウント停止につながることがあります。24 か月以内に出金されなかった収益や、6 か月間活動がなかった後の収益は失効することがあります。"
   source: "4609ae0651d9"
 honeygain.rating.cons.0.text:
+  text: "2026 年 11 月 10 日、12 月 16 日、12 月 21 日の 3 件の Trustpilot レビューは、出金しようとしたときに Honeygain がアカウントを停止またはブロックし、お金を受け取れなかったと報告しています。"
+  source: "cea7e807237e"
+honeygain.rating.cons.1.text:
+  text: "ヘルプセンターによると、自動システムがアカウントを停止し、Honeygain は原因となった行為を知らせず、停止までに獲得したクレジットは削除されます。"
+  source: "a007df4d49c0"
+honeygain.rating.cons.2.text:
+  text: "Honeygain は 2026 年 12 月 22 日に警告なしで私たちのアカウントをブロックしました。異議申し立てへの最初の回答は、違反した規則を示さず、人による審査も約束しませんでした。私たちの 2 台のデバイスは、規則で認められていない IP アドレスの共有をすることが時々ありました。12 月 25 日の時点で異議申し立ては未解決でした。"
+  source: "efb576ae88e0"
+honeygain.rating.cons.3.text:
   text: "利用規約では、$20 のしきい値に達してから 24 か月以内に支払われなかった収益を Honeygain が帳消しにでき、6 か月使われなかった収益を失効扱いにできるとされています。"
   source: "de362cb2d239"
-honeygain.rating.cons.1.text:
+honeygain.rating.cons.4.text:
   text: "最低額は $20 で、PayPal の支払いは Tipalti 経由となり、支払い 1 回につき $2.02 がかかります。"
   source: "bb6affb086a6"
-honeygain.rating.cons.2.text:
+honeygain.rating.cons.5.text:
   text: "利用規約では、虚偽の口実で貯めたと Honeygain が判断した収益について、アカウントを停止し、収益を保留または帳消しにできるとされています。"
   source: "d3b629e06af3"
-honeygain.rating.cons.3.text:
+honeygain.rating.cons.6.text:
   text: "初回の PayPal の支払い前に、Tipalti で SMS による携帯電話番号の確認と、氏名、住所、生年月日の入力が必要です。"
   source: "10ee30dd6977"
-honeygain.rating.cons.4.text:
+honeygain.rating.cons.7.text:
   text: "収益が少ないというレビューに対する Honeygain 自身の返信では、収益はネットワークの需要と所在地によって決まるとされています。レビューでは、最低額の $20 に達するまで非常に長くかかったと報告されています。"
   source: "634fb331e65b"
-honeygain.rating.cons.5.text:
+honeygain.rating.cons.8.text:
   text: "プライバシーポリシーには、デバイスの詳細、おおよその位置情報、アプリが最後に確認された日時、利用状況の分析が記載されています。"
   source: "2b42a2a6d254"
-honeygain.rating.cons.6.text:
+honeygain.rating.cons.9.text:
   text: "ヘルプセンターでは、需要が多い時期はサポートの返信に 4〜5 営業日かかると注意書きされています。"
   source: "92551ae26d49"
+honeygain.rating.cons.10.text:
+  text: "2026 年 11 月 12 日、Honeygain はアカウントをブロックされた人に、サポートチケットが多いため返信が遅れていると伝えました。"
+  source: "ecf3298fd2d2"
 honeygain.rating.pros.0.text:
   text: "Honeygain は独自の Docker イメージ honeygain/honeygain を公開しています。"
   source: "ea44bd3c855c"
@@ -1166,15 +1178,18 @@ honeygain.rating.pros.2.text:
   text: "Honeygain のプレスページによると、2019 年に設立されました。"
   source: "a3bfbdb33f54"
 honeygain.rating.pros.3.text:
-  text: "私たちが受けた PayPal の支払いは 2 回とも、Tipalti 経由で約 1 日で届きました。"
-  source: "c6277ccfded4"
+  text: "3 回の PayPal 支払いはすべて Tipalti 経由で約 1 日で届き、最後の支払いはアカウント停止の 1 週間前でした。"
+  source: "b7e1ba087260"
 honeygain.rating.pros.4.text:
+  text: "ヘルプセンターによると、停止に異議を申し立てることができ、各申し立ては個別に調査されます。"
+  source: "fb6cf466acd1"
+honeygain.rating.pros.5.text:
   text: "Honeygain によると、PayPal の支払いは通常、Tipalti への登録後 2〜3 営業日かかります。"
   source: "3391403c3820"
-honeygain.rating.pros.5.text:
+honeygain.rating.pros.6.text:
   text: "Honeygain の利用規約では、購入者として市場調査、ブランド保護、ウェブ分析の企業が挙げられています。"
   source: "cfcc414dc223"
-honeygain.rating.pros.6.text:
+honeygain.rating.pros.7.text:
   text: "Honeygain によると、アクセスを許可する前に企業にトラフィックの利用方法を確認しています。合法的な利用を求めています。"
   source: "25754dd4a31f"
 idlepay.description:
