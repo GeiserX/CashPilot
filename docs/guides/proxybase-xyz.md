@@ -72,6 +72,15 @@ docker run --rm -v proxybase-data:/home/proxybase/.proxybase \
 
 This saves the upstream config to the volume. Subsequent starts without `--upstream` will reuse the saved config.
 
+## Android app
+
+The ProxyBase Markets Android app (direct APK from GitHub Releases) opens on the buyer market after you create a wallet and sign in, with selling turned off. Installing it and signing in shares nothing until you start the seller:
+
+1. Open the **Seller** tab and tap **Start Seller**.
+2. Keep **Include direct (sell own bandwidth)** on and **Volunteer Mode** off (**Volunteer Mode** donates bandwidth without earnings).
+
+Starting the seller routes other people's traffic through your connection. Use Wi-Fi unless you want to spend mobile data.
+
 ## Docker Configuration
 
 - **Image:** `ghcr.io/proxybasehq/proxybase-cli:proxybase-cli-v0.1.60@sha256:007e2be8087e6926230ac69de9b23b4b9d7d195f63e0d87fd8626916c91cc268` (digest-pinned; the catalog entry is authoritative if they ever differ)
