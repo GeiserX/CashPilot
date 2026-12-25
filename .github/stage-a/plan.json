@@ -5,9 +5,6 @@
     "arm64"
   ],
   "part": [
-    "part_e_mixed",
-    "part_i_recreate",
-    "part_k_keys",
-    "part_l_restore_press"
+    "part_m_put_back"
   ]
 }
