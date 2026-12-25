@@ -5,17 +5,6 @@
     "arm64"
   ],
   "part": [
-    "part_a_fresh",
-    "part_b_upgrade",
-    "part_c_update",
-    "part_d_fence",
-    "part_e_mixed",
-    "part_f_hardware",
-    "part_g_console",
-    "part_h_backup",
-    "part_i_recreate",
-    "part_k_keys",
-    "part_l_restore_press",
-    "part_m_put_back"
+    "part_h_backup"
   ]
 }

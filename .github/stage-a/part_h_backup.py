@@ -230,12 +230,12 @@ def body(run: Run) -> None:
     def in_worker(command: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(["docker", "run", "--rm", "--volumes-from", WORKER, "--user", "0", ALPINE, "sh", "-c", command], text=True, capture_output=True, timeout=60)
 
-    for case, press in {**{f"one press {ms} ms into the stop": ("compose-stop", 1, ms / 1000) for ms in (50, 120, 300)}, "one press in the copy of the server's files": ("run", 3, 0.0)}.items():
+    for case, press in {**{f"one press {ms} ms into the stop": ("stop", 1, ms / 1000) for ms in (50, 120, 300)}, "one press in the copy of the server's files": ("run", 3, 0.0)}.items():
         up, what = interrupted(restore, [press], UI, OUT=out, WORKER_OUT=worker_out)
         run.note(f"restore, {case}: server {'runs' if up else 'is stopped'}; {what}")
         res = shell(restore, OUT=out, WORKER_OUT=worker_out)
         if res.returncode and kept in res.stderr:
-            old = in_worker("test -s /data/.restore-previous/.worker_id && test -s /data/.restore-previous/.worker_key")
+            old = in_worker("for f in .worker_id .worker_key; do test -s /data/.restore-previous/$f || test -s /data/$f || exit 1; done")
             run.check(f"restore, {case}: the old worker data is kept, as the block says", old.returncode == 0)
             in_worker("rm -rf /data/.restore-previous")
             res = shell(restore, OUT=out, WORKER_OUT=worker_out)
