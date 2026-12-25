@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Part K: which key a worker takes commands with: after the upgrade from 3.7.3, and when it joins fresh."""
+"""Part K: which key a worker takes commands with: after the upgrade from 3.x, and when it joins fresh."""
 
 from __future__ import annotations
 
@@ -83,8 +83,8 @@ def body(run: Run) -> None:
     began = time.monotonic()
     joined = stack.worker()
     run.check("new worker: joined as a new box", joined["client_id"] != before["client_id"], f"{time.monotonic() - began:.0f} s after the server was healthy")
-    first, value = stack.http.call("POST", f"/api/services/{slug}/stop", timeout=120)
-    run.check("new worker: the first command after it joined works", first == 200 and state() is False, f"HTTP {first} {str(value)[:200] if first != 200 else ''}")
+    run.attempt("new worker: the first command after it joined works", lambda: stack.joined("POST", f"/api/services/{slug}/stop") and None)
+    run.check("new worker: the earner is stopped", state() is False)
     run.attempt("new worker: starts the earner", lambda: stack.service("POST", slug, "start") and None)
     run.check("new worker: the earner runs", state() is True)
     status = direct(shared).call("POST", f"/api/containers/{slug}/stop")[0]

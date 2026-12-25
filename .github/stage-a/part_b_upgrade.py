@@ -20,7 +20,7 @@ ALWAYS = {"collection_status": {"succeeded"}}  # the time of the last collection
 AFTER_REPORTS = ALWAYS | {"workers": {"containers", "system_info", "last_heartbeat"}, "usage_hourly": {"beats", "no_counters"}}
 
 run = Run(
-    "b", __doc__, {"lose-row": "every 3.x row is still there", "wrong-key": "4.0 starts on the 3.x data", "other-box": "4.0 forgets the last placement as 3.7.3 does"},
+    "b", __doc__, {"lose-row": "every 3.x row is still there", "wrong-key": "4.0 starts on the 3.x data", "other-box": f"4.0 forgets the last placement as {OLD} does"},
     lambda p: p.add_argument("--snapshot", metavar="DIR", help="use a copy of real data (cashpilot.db, .fernet_key, ...) instead of made-up data"),
 )
 
@@ -295,8 +295,8 @@ def body(run: Run) -> None:
         new = forget(srv, NEW_IMAGE, made["workers"][0], run.args.broken == "other-box")
         srv.tool(NEW_IMAGE, "restore-backup", "pre-4.0.0", entry="cashpilot")
         old = forget(srv, OLD_IMAGE, made["workers"][0])
-        run.check("3.7.3 forgets the last placement", old["answer"] == 200 and old["records left"] == [0, 0], str(old))
-        run.check("4.0 forgets the last placement as 3.7.3 does", new == old, str(new))
+        run.check(f"{OLD} forgets the last placement", old["answer"] == 200 and old["records left"] == [0, 0], str(old))
+        run.check(f"4.0 forgets the last placement as {OLD} does", new == old, str(new))
 
 
 if __name__ == "__main__":

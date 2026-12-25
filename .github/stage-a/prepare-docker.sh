@@ -5,7 +5,7 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-old=${OLD_VERSION:-3.7.3}
+old=${OLD_VERSION:-3.7.4}
 
 install_docker() {
     apt-get -qq update

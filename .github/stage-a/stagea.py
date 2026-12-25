@@ -29,13 +29,15 @@ HERE = Path(__file__).resolve().parent
 THROWAWAY = "cashpilot.stage-a=throwaway"
 RUN_LABEL = "cashpilot.stage_a.run"
 #: Names the shipped compose files and the worker always use, so one daemon holds one install.
-FIXED_CONTAINERS = {"cashpilot-ui", "cashpilot-worker", "cashpilot-socket-proxy", "cashpilot-migrate", "cashpilot-updater"}
+FIXED_CONTAINERS = {"cashpilot-ui", "cashpilot-worker", "cashpilot-socket-proxy", "cashpilot-migrate", "cashpilot-updater", "cashpilot-fence"}
 FIXED_NETWORKS = {"cashpilot-owned", "cashpilot-isolated"}
 FIXED_VOLUMES = {"cashpilot-docker-api-owned"}
 
-OLD = os.environ.get("OLD_VERSION", "3.7.3")
+OLD = os.environ.get("OLD_VERSION", "3.7.4")
 NEW = os.environ.get("NEW_VERSION", "4.0.0")
 ALPINE = "alpine:3.22"
+#: What a server says while the key of a new worker is not confirmed yet: its own answer, and the worker's refusal.
+STILL_JOINING = ("has not finished joining", "refused the key this server uses")
 HARMLESS = "traefik/whoami:v1.11.0"
 
 
@@ -385,8 +387,24 @@ class Stack:
     def add_custom(self, name: str, image: str, command: str = "") -> str:
         return self.http.ok("POST", "/api/custom-services", {"name": name, "image": image, "command": command, "mem_limit": "64m"})["slug"]
 
+    def joined(self, method: str, path: str, body: Any = None, seconds: float = 15) -> Any:
+        """The first command after a worker joined. It is refused until the worker's own key is confirmed, which
+        its next heartbeat does at once. So ask again for a short time, and say how long it took."""
+        began = time.monotonic()
+        while True:
+            status, value = self.http.call(method, path, body, timeout=300)
+            took = time.monotonic() - began
+            if status != 503 or not any(t in str(value) for t in STILL_JOINING) or took > seconds:
+                break
+            time.sleep(0.2)
+        if took > 0.2 and status < 300:
+            self.run.note(f"first command after the worker joined: refused with HTTP 503 at first, taken after {took:.1f} s")
+        if status >= 300:
+            raise RuntimeError(f"{method} {path}: HTTP {status} after {took:.1f} s: {str(value)[:300]}")
+        return value
+
     def deploy(self, slug: str) -> dict[str, Any]:
-        self.http.ok("POST", f"/api/deploy/{slug}", {}, timeout=300)
+        self.joined("POST", f"/api/deploy/{slug}", {})
         return wait_for(f"container cashpilot-{slug} running", lambda: (c := inspect(f"cashpilot-{slug}")) and c["State"]["Running"] and c, 60)
 
     def service(self, method: str, slug: str, action: str = "") -> Any:

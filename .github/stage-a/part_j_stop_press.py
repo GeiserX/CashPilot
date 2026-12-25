@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Part J: one Ctrl+C in `docker compose stop`: alone, in the 4.0 restore block and in the 3.7.3 one, with two Compose versions."""
+"""Part J: one Ctrl+C in `docker compose stop`: alone, in the 4.0 restore block and in the 3.x one, with two Compose versions."""
 
 from __future__ import annotations
 
