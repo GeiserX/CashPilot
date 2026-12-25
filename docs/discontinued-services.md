@@ -15,6 +15,7 @@ Services that were evaluated but are no longer listed in the catalog due to bein
 | GagaNode | Dead | The domain is parked and the dashboard no longer answers | Nov 2026 |
 | IPRoyal Pawns | Dead | Pawns.app ended internet bandwidth sharing in 2026 ([source](https://pawns.app/llm-info/)). Its CLI has nothing left to earn from, so the catalog marks it dead and hides it | Dec 2026 |
 | BlockMesh (Perceptron) | Dropped | Rebranded, requires browser dev mode, shady | Mar 2026 |
+| Noderr Micronodes | Dropped | Its Android app 2.6.1 contains code for automated account creation, reading Google verification codes from SMS, bulk Telegram messages and silent app installs. Its website mentions only "automation tasks" ([details](guides/noderr.md)) | Dec 2026 |
 | Filecoin | Not viable | Enterprise-only (10 TiB min, datacenter infrastructure required) | Mar 2026 |
 | Bearshare | Dead | `bearshare.app` serves a Namecheap WHOIS verification page; image has not been updated since Sep 2024 | Nov 2026 |
 | Nockpool | Closed | Closed per official site ("NockPool is closed") | Nov 2026 |
