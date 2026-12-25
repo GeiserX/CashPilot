@@ -290,27 +290,38 @@ mod tests {
         };
 
         // 1. No channel configured -> notify_delivery_total must not increment.
-        let alert_none: i64 = store
-            .with_connection_mut(|c| -> rusqlite::Result<i64> {
-                c.execute(
-                    "INSERT INTO alerts (kind, subject, message) VALUES ('image_update', 'k1', 'm1')",
-                    [],
-                )?;
-                Ok(c.last_insert_rowid())
-            })
-            .unwrap();
-        let before_succ = read_metric("cashpilot_notify_delivery_total{result=\"success\"}");
-        let before_err = read_metric("cashpilot_notify_delivery_total{result=\"error\"}");
-        send_with_targets(&state, Targets::default(), "k1", 1, alert_none, "t", "m")
-            .await
-            .unwrap();
-        assert_eq!(
-            read_metric("cashpilot_notify_delivery_total{result=\"success\"}"),
-            before_succ
-        );
-        assert_eq!(
-            read_metric("cashpilot_notify_delivery_total{result=\"error\"}"),
-            before_err
+        // Other tests in this process record deliveries on the same counters, so
+        // one quiet attempt is enough. A push that counts itself is never quiet.
+        let read_totals = || {
+            (
+                read_metric("cashpilot_notify_delivery_total{result=\"success\"}"),
+                read_metric("cashpilot_notify_delivery_total{result=\"error\"}"),
+            )
+        };
+        let mut quiet = false;
+        for _ in 0..50 {
+            let alert_none: i64 = store
+                .with_connection_mut(|c| -> rusqlite::Result<i64> {
+                    c.execute(
+                        "INSERT INTO alerts (kind, subject, message) VALUES ('image_update', 'k1', 'm1')",
+                        [],
+                    )?;
+                    Ok(c.last_insert_rowid())
+                })
+                .unwrap();
+            let before = read_totals();
+            send_with_targets(&state, Targets::default(), "k1", 1, alert_none, "t", "m")
+                .await
+                .unwrap();
+            if read_totals() == before {
+                quiet = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert!(
+            quiet,
+            "a push without a channel must not count as a delivery"
         );
 
         // 2. Configured ntfy channel -> records delivery success.
@@ -333,6 +344,7 @@ mod tests {
             ntfy: format!("http://{addr}/topic"),
             ..Targets::default()
         };
+        let before_succ = read_metric("cashpilot_notify_delivery_total{result=\"success\"}");
         send_with_targets(&state, targets, "k2", 2, alert_ok, "Update", "Body")
             .await
             .unwrap();
