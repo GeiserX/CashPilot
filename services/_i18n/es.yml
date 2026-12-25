@@ -1055,11 +1055,11 @@ herominers-kas.rating.pros.2.text:
   text: "Basta con una dirección de pago para minar y recibir pagos. HeroMiners no exige cuenta ni verificación de identidad."
   source: "d50b2748e2ed"
 honeygain.description:
-  text: "Comparte el ancho de banda de internet que no usas y obtén ingresos pasivos. Honeygain envía tráfico de inteligencia web, distribución de contenidos y estudios de mercado a través de tu conexión. Es una de las plataformas de ancho de banda compartido más consolidadas, con más de 12M de usuarios y más de 1M de pagos realizados.\n"
-  source: "b219f969ba34"
+  text: "Comparte el ancho de banda de internet que no usas y obtén ingresos pasivos. Honeygain envía tráfico de inteligencia web, distribución de contenidos y estudios de mercado a través de tu conexión. Honeygain puede suspender una cuenta de forma automática y eliminar los créditos que contiene. Lee la guía antes de registrarte.\n"
+  source: "012170ea47ff"
 honeygain.short_description:
-  text: "Ancho de banda compartido: la plataforma más consolidada"
-  source: "c0542c471f29"
+  text: "Ancho de banda compartido: imagen oficial de Docker"
+  source: "e464fb64bf60"
 honeygain.docker.env.HONEYGAIN_EMAIL.label:
   text: "Correo electrónico"
   source: "969ccbd3cf63"
@@ -1139,26 +1139,38 @@ honeygain.disclosure.account_rules:
   text: "Máximo 10 dispositivos por cuenta y 1 dispositivo por IP residencial. Las VPN, los proxies y las IP de centro de datos están prohibidos y pueden llevar a la suspensión de la cuenta; las ganancias no retiradas en 24 meses o tras 6 meses de inactividad pueden caducar."
   source: "4609ae0651d9"
 honeygain.rating.cons.0.text:
+  text: "Tres reseñas de Trustpilot, del 10 de noviembre, el 16 de diciembre y el 21 de diciembre de 2026, cuentan que Honeygain suspendió o bloqueó la cuenta al ir a retirar y que no recibieron el dinero."
+  source: "cea7e807237e"
+honeygain.rating.cons.1.text:
+  text: "El centro de ayuda dice que un sistema automático suspende las cuentas, que Honeygain no dirá qué actividad lo causó y que se eliminan los créditos ganados hasta la suspensión."
+  source: "a007df4d49c0"
+honeygain.rating.cons.2.text:
+  text: "Honeygain suspendió nuestra cuenta el 22 de diciembre de 2026. La primera respuesta a nuestra apelación no indicó qué norma incumplimos ni prometió una revisión humana. Dos de nuestros dispositivos habían compartido a veces una dirección IP, algo que las normas no permiten. La apelación seguía abierta el 25 de diciembre."
+  source: "a197dde77936"
+honeygain.rating.cons.3.text:
   text: "Las condiciones permiten a Honeygain anular las ganancias que llegaron al umbral de $20 y no se pagaron en 24 meses, y dar por caducadas las ganancias tras seis meses sin uso."
   source: "de362cb2d239"
-honeygain.rating.cons.1.text:
+honeygain.rating.cons.4.text:
   text: "El mínimo es $20, y los pagos por PayPal pasan por Tipalti, que cobra $2.02 por pago."
   source: "bb6affb086a6"
-honeygain.rating.cons.2.text:
+honeygain.rating.cons.5.text:
   text: "Las condiciones permiten a Honeygain suspender una cuenta y retener o anular las ganancias que considere acumuladas de forma fraudulenta."
   source: "d3b629e06af3"
-honeygain.rating.cons.3.text:
+honeygain.rating.cons.6.text:
   text: "Antes del primer pago por PayPal, Tipalti te hace confirmar un número de móvil por SMS y dar tu nombre, dirección y fecha de nacimiento."
   source: "10ee30dd6977"
-honeygain.rating.cons.4.text:
+honeygain.rating.cons.7.text:
   text: "Las respuestas de Honeygain a las reseñas sobre ganancias bajas dicen que las ganancias dependen de la demanda de la red y de la ubicación; algunos usuarios cuentan que tardaron muchísimo en llegar al mínimo de $20."
   source: "634fb331e65b"
-honeygain.rating.cons.5.text:
+honeygain.rating.cons.8.text:
   text: "La política de privacidad enumera detalles del dispositivo, la ubicación aproximada, cuándo se vio la app por última vez y analíticas de uso."
   source: "2b42a2a6d254"
-honeygain.rating.cons.6.text:
+honeygain.rating.cons.9.text:
   text: "El centro de ayuda advierte que las respuestas del soporte tardan de cuatro a cinco días hábiles en épocas de mucha demanda."
   source: "92551ae26d49"
+honeygain.rating.cons.10.text:
+  text: "El 12 de noviembre de 2026 Honeygain dijo a una persona con la cuenta bloqueada que un gran volumen de tickets de soporte retrasaba sus respuestas."
+  source: "ecf3298fd2d2"
 honeygain.rating.pros.0.text:
   text: "Honeygain publica su propia imagen de Docker, honeygain/honeygain."
   source: "ea44bd3c855c"
@@ -1169,15 +1181,18 @@ honeygain.rating.pros.2.text:
   text: "La página de prensa de Honeygain dice que se fundó en 2019."
   source: "a3bfbdb33f54"
 honeygain.rating.pros.3.text:
-  text: "Nuestros dos pagos por PayPal llegaron en aproximadamente un día a través de Tipalti."
-  source: "c6277ccfded4"
+  text: "Nuestros tres pagos por PayPal llegaron en torno a un día a través de Tipalti, el último una semana antes de que suspendieran nuestra cuenta."
+  source: "b7e1ba087260"
 honeygain.rating.pros.4.text:
+  text: "El centro de ayuda dice que puedes apelar una suspensión y que cada apelación se investiga caso por caso."
+  source: "fb6cf466acd1"
+honeygain.rating.pros.5.text:
   text: "Honeygain dice que los pagos por PayPal suelen tardar de dos a tres días hábiles tras el registro en Tipalti."
   source: "3391403c3820"
-honeygain.rating.pros.5.text:
+honeygain.rating.pros.6.text:
   text: "Las condiciones de Honeygain nombran como compradores a empresas de estudios de mercado, protección de marca y analítica web."
   source: "cfcc414dc223"
-honeygain.rating.pros.6.text:
+honeygain.rating.pros.7.text:
   text: "Honeygain dice que pregunta a las empresas cómo usarán el tráfico antes de darles acceso. Exige un uso legal."
   source: "25754dd4a31f"
 idlepay.description:

@@ -1055,11 +1055,11 @@ herominers-kas.rating.pros.2.text:
   text: "Een uitbetalingsadres is genoeg om te minen en betalingen te ontvangen. HeroMiners vereist geen account of identiteitscontrole."
   source: "d50b2748e2ed"
 honeygain.description:
-  text: "Deel je ongebruikte internetbandbreedte en verdien passief inkomen. Honeygain stuurt verkeer voor web intelligence, contentlevering en marktonderzoek via je verbinding. Een van de meest gevestigde platforms voor het delen van bandbreedte, met 12M+ gebruikers en meer dan 1M voltooide uitbetalingen.\n"
-  source: "b219f969ba34"
+  text: "Deel je ongebruikte internetbandbreedte en verdien passief inkomen. Honeygain stuurt verkeer voor web intelligence, contentlevering en marktonderzoek via je verbinding. Honeygain kan een account automatisch opschorten en de credits erin verwijderen. Lees de handleiding voordat je je aanmeldt.\n"
+  source: "012170ea47ff"
 honeygain.short_description:
-  text: "Bandbreedte delen - het meest gevestigde platform"
-  source: "c0542c471f29"
+  text: "Bandbreedte delen - officiële Docker-image"
+  source: "e464fb64bf60"
 honeygain.docker.env.HONEYGAIN_EMAIL.label:
   text: "E-mailadres"
   source: "969ccbd3cf63"
@@ -1139,26 +1139,38 @@ honeygain.disclosure.account_rules:
   text: "Maximaal 10 apparaten per account en 1 apparaat per residentieel IP-adres. VPN's, proxy's en datacenter-IP-adressen zijn verboden en kunnen leiden tot opschorting van het account; inkomsten die niet binnen 24 maanden zijn uitbetaald, of na 6 maanden inactiviteit, kunnen vervallen."
   source: "4609ae0651d9"
 honeygain.rating.cons.0.text:
+  text: "Drie Trustpilot-reviews, van 10 november, 16 december en 21 december 2026, melden dat Honeygain het account opschortte of blokkeerde bij het opnemen en dat het geld niet aankwam."
+  source: "cea7e807237e"
+honeygain.rating.cons.1.text:
+  text: "Het helpcentrum zegt dat een automatisch systeem accounts opschort, dat Honeygain niet vertelt welke activiteit de oorzaak was en dat de tot dan toe verdiende credits worden verwijderd."
+  source: "a007df4d49c0"
+honeygain.rating.cons.2.text:
+  text: "Honeygain schortte ons account op 22 december 2026 op. Het eerste antwoord op ons bezwaar noemde geen overtreden regel en beloofde geen beoordeling door een mens. Twee van onze apparaten hadden soms een IP-adres gedeeld, wat de regels niet toestaan. Op 25 december was het bezwaar nog open."
+  source: "a197dde77936"
+honeygain.rating.cons.3.text:
   text: "Volgens de voorwaarden mag Honeygain inkomsten afboeken die de drempel van $20 hebben bereikt en niet binnen 24 maanden zijn uitbetaald, en inkomsten na zes maanden zonder gebruik als verlopen beschouwen."
   source: "de362cb2d239"
-honeygain.rating.cons.1.text:
+honeygain.rating.cons.4.text:
   text: "Het minimum is $20, en PayPal-uitbetalingen lopen via Tipalti, dat $2.02 per betaling rekent."
   source: "bb6affb086a6"
-honeygain.rating.cons.2.text:
+honeygain.rating.cons.5.text:
   text: "Volgens de voorwaarden mag Honeygain een account opschorten en inkomsten inhouden of afboeken waarvan het vindt dat ze onder valse voorwendselen zijn opgebouwd."
   source: "d3b629e06af3"
-honeygain.rating.cons.3.text:
+honeygain.rating.cons.6.text:
   text: "Vóór de eerste PayPal-uitbetaling laat Tipalti je een mobiel nummer per sms bevestigen en je naam, adres en geboortedatum opgeven."
   source: "10ee30dd6977"
-honeygain.rating.cons.4.text:
+honeygain.rating.cons.7.text:
   text: "In de eigen reacties van Honeygain op reviews over lage inkomsten staat dat de inkomsten afhangen van de vraag op het netwerk en de locatie; reviewers melden dat het heel lang duurt om het minimum van $20 te bereiken."
   source: "634fb331e65b"
-honeygain.rating.cons.5.text:
+honeygain.rating.cons.8.text:
   text: "Het privacybeleid noemt apparaatdetails, de geschatte locatie, wanneer de app voor het laatst is gezien en gebruiksanalyses."
   source: "2b42a2a6d254"
-honeygain.rating.cons.6.text:
+honeygain.rating.cons.9.text:
   text: "Het helpcentrum waarschuwt dat antwoorden van support bij grote drukte vier tot vijf werkdagen duren."
   source: "92551ae26d49"
+honeygain.rating.cons.10.text:
+  text: "Op 12 november 2026 schreef Honeygain aan iemand met een geblokkeerd account dat een groot aantal supporttickets de antwoorden vertraagde."
+  source: "ecf3298fd2d2"
 honeygain.rating.pros.0.text:
   text: "Honeygain publiceert een eigen Docker-image, honeygain/honeygain."
   source: "ea44bd3c855c"
@@ -1169,15 +1181,18 @@ honeygain.rating.pros.2.text:
   text: "Volgens de perspagina van Honeygain is het in 2019 opgericht."
   source: "a3bfbdb33f54"
 honeygain.rating.pros.3.text:
-  text: "Onze beide PayPal-uitbetalingen kwamen via Tipalti binnen ongeveer een dag binnen."
-  source: "c6277ccfded4"
+  text: "Al onze drie PayPal-uitbetalingen kwamen via Tipalti binnen ongeveer een dag aan, de laatste een week voordat ons account werd opgeschort."
+  source: "b7e1ba087260"
 honeygain.rating.pros.4.text:
+  text: "Het helpcentrum zegt dat je bezwaar kunt maken tegen een opschorting en dat elk bezwaar apart wordt onderzocht."
+  source: "fb6cf466acd1"
+honeygain.rating.pros.5.text:
   text: "Volgens Honeygain duren PayPal-uitbetalingen na registratie bij Tipalti meestal twee tot drie werkdagen."
   source: "3391403c3820"
-honeygain.rating.pros.5.text:
+honeygain.rating.pros.6.text:
   text: "De voorwaarden van Honeygain noemen bedrijven voor marktonderzoek, merkbescherming en webanalyse als kopers."
   source: "cfcc414dc223"
-honeygain.rating.pros.6.text:
+honeygain.rating.pros.7.text:
   text: "Honeygain zegt dat het bedrijven vraagt hoe ze het verkeer gaan gebruiken voordat het toegang verleent. Het vereist rechtmatig gebruik."
   source: "25754dd4a31f"
 idlepay.description:

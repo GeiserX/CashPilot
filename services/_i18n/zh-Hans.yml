@@ -1055,11 +1055,11 @@ herominers-kas.rating.pros.2.text:
   text: "只需一个收款地址即可挖矿并接收付款。HeroMiners 不要求账户，也不进行身份验证。"
   source: "d50b2748e2ed"
 honeygain.description:
-  text: "共享你闲置的网络带宽，赚取被动收入。Honeygain 通过你的网络连接转发网络情报、内容分发和市场调研流量。它是最成熟的带宽共享平台之一，拥有超过 1200 万用户，已完成超过 100 万笔付款。\n"
-  source: "b219f969ba34"
+  text: "共享你闲置的网络带宽，赚取被动收入。Honeygain 通过你的网络连接转发网络情报、内容分发和市场调研流量。Honeygain 可能会自动封停账户并清除其中的积分。注册前请先阅读指南。\n"
+  source: "012170ea47ff"
 honeygain.short_description:
-  text: "带宽共享 - 最成熟的平台"
-  source: "c0542c471f29"
+  text: "带宽共享 - 官方 Docker 镜像"
+  source: "e464fb64bf60"
 honeygain.docker.env.HONEYGAIN_EMAIL.label:
   text: "电子邮件"
   source: "969ccbd3cf63"
@@ -1139,26 +1139,38 @@ honeygain.disclosure.account_rules:
   text: "每个账户最多 10 台设备，每个住宅 IP 1 台设备。禁止使用 VPN、代理和数据中心 IP，否则可能导致账户被暂停；24 个月内未提现或连续 6 个月不活跃的收益可能会失效。"
   source: "4609ae0651d9"
 honeygain.rating.cons.0.text:
+  text: "2026 年 11 月 10 日、12 月 16 日和 12 月 21 日的三条 Trustpilot 评价称，Honeygain 在他们提现时封停或冻结了账户，他们没有收到钱。"
+  source: "cea7e807237e"
+honeygain.rating.cons.1.text:
+  text: "帮助中心称，账户由自动系统封停，Honeygain 不会说明是哪项活动导致的，并且封停前赚取的积分会被清除。"
+  source: "a007df4d49c0"
+honeygain.rating.cons.2.text:
+  text: "Honeygain 于 2026 年 12 月 22 日封停了我们的账户。对我们申诉的首次回复没有指出违反了哪条规则，也没有承诺人工审核。我们的两台设备曾有时共用一个 IP 地址，这是规则不允许的。截至 12 月 25 日，申诉仍未结束。"
+  source: "a197dde77936"
+honeygain.rating.cons.3.text:
   text: "条款允许 Honeygain 注销已达到 $20 门槛但 24 个月内未付出的收益，并在六个月未使用后将收益视为过期。"
   source: "de362cb2d239"
-honeygain.rating.cons.1.text:
+honeygain.rating.cons.4.text:
   text: "最低额为 $20，PayPal 付款通过 Tipalti 进行，每笔收取 $2.02。"
   source: "bb6affb086a6"
-honeygain.rating.cons.2.text:
+honeygain.rating.cons.5.text:
   text: "条款允许 Honeygain 暂停账户，并扣留或注销其认为以虚假理由累积的收益。"
   source: "d3b629e06af3"
-honeygain.rating.cons.3.text:
+honeygain.rating.cons.6.text:
   text: "第一笔 PayPal 付款前，Tipalti 会要求你通过短信验证手机号，并提供姓名、地址和出生日期。"
   source: "10ee30dd6977"
-honeygain.rating.cons.4.text:
+honeygain.rating.cons.7.text:
   text: "Honeygain 在回复低收益评价时自己也说，收益取决于网络需求和所在地区；评价者反映要很长时间才能达到 $20 最低额。"
   source: "634fb331e65b"
-honeygain.rating.cons.5.text:
+honeygain.rating.cons.8.text:
   text: "隐私政策列出了设备详情、大致位置、应用最后在线时间和使用分析数据。"
   source: "2b42a2a6d254"
-honeygain.rating.cons.6.text:
+honeygain.rating.cons.9.text:
   text: "帮助中心提示，在需求高峰期，客服回复需要四到五个工作日。"
   source: "92551ae26d49"
+honeygain.rating.cons.10.text:
+  text: "2026 年 11 月 12 日，Honeygain 告诉一位账户被冻结的用户，大量支持工单拖慢了回复速度。"
+  source: "ecf3298fd2d2"
 honeygain.rating.pros.0.text:
   text: "Honeygain 发布了自己的 Docker 镜像 honeygain/honeygain。"
   source: "ea44bd3c855c"
@@ -1169,15 +1181,18 @@ honeygain.rating.pros.2.text:
   text: "Honeygain 的新闻页面说它成立于 2019 年。"
   source: "a3bfbdb33f54"
 honeygain.rating.pros.3.text:
-  text: "我们的两笔 PayPal 付款都通过 Tipalti 在大约一天内到账。"
-  source: "c6277ccfded4"
+  text: "我们的三笔 PayPal 付款都通过 Tipalti 在约一天内到账，最后一笔是在我们的账户被封停前一周。"
+  source: "b7e1ba087260"
 honeygain.rating.pros.4.text:
+  text: "帮助中心称，你可以对封停提出申诉，每项申诉都会逐案调查。"
+  source: "fb6cf466acd1"
+honeygain.rating.pros.5.text:
   text: "Honeygain 称，完成 Tipalti 注册后，PayPal 付款通常需要两到三个工作日。"
   source: "3391403c3820"
-honeygain.rating.pros.5.text:
+honeygain.rating.pros.6.text:
   text: "Honeygain 的条款写明买方为市场调研、品牌保护和网络分析公司。"
   source: "cfcc414dc223"
-honeygain.rating.pros.6.text:
+honeygain.rating.pros.7.text:
   text: "Honeygain 称，在授予访问权限前会询问企业将如何使用流量，并要求合法使用。"
   source: "25754dd4a31f"
 idlepay.description:

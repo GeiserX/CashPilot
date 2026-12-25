@@ -1055,11 +1055,11 @@ herominers-kas.rating.pros.2.text:
   text: "Madencilik yapmak ve ödeme almak için bir ödeme adresi yeterlidir. HeroMiners hesap veya kimlik doğrulaması gerektirmez."
   source: "d50b2748e2ed"
 honeygain.description:
-  text: "Kullanılmayan internet bant genişliğinizi paylaşın ve pasif gelir elde edin. Honeygain, web istihbaratı, içerik dağıtımı ve pazar araştırması trafiğini sizin bağlantınız üzerinden yönlendirir. 12M+ kullanıcısı ve 1M'den fazla tamamlanmış ödemesiyle en köklü bant genişliği paylaşım platformlarından biridir.\n"
-  source: "b219f969ba34"
+  text: "Kullanılmayan internet bant genişliğinizi paylaşın ve pasif gelir elde edin. Honeygain, web istihbaratı, içerik dağıtımı ve pazar araştırması trafiğini sizin bağlantınız üzerinden yönlendirir. Honeygain bir hesabı otomatik olarak askıya alabilir ve içindeki kredileri silebilir. Kaydolmadan önce kılavuzu okuyun.\n"
+  source: "012170ea47ff"
 honeygain.short_description:
-  text: "Bant genişliği paylaşımı - en köklü platform"
-  source: "c0542c471f29"
+  text: "Bant genişliği paylaşımı - resmî Docker imajı"
+  source: "e464fb64bf60"
 honeygain.docker.env.HONEYGAIN_EMAIL.label:
   text: "E-posta"
   source: "969ccbd3cf63"
@@ -1139,26 +1139,38 @@ honeygain.disclosure.account_rules:
   text: "Hesap başına en fazla 10 cihaz ve ev IP'si başına 1 cihaz. VPN'ler, proxy'ler ve veri merkezi IP'leri yasaktır ve hesabın askıya alınmasına yol açabilir; 24 ay içinde çekilmeyen ya da 6 aylık hareketsizliğin ardından kalan kazançların süresi dolabilir."
   source: "4609ae0651d9"
 honeygain.rating.cons.0.text:
+  text: "10 Kasım, 16 Aralık ve 21 Aralık 2026 tarihli üç Trustpilot yorumu, Honeygain'in para çekme sırasında hesabı askıya aldığını veya engellediğini ve paranın alınamadığını bildiriyor."
+  source: "cea7e807237e"
+honeygain.rating.cons.1.text:
+  text: "Yardım merkezi, hesapları otomatik bir sistemin askıya aldığını, Honeygain'in buna hangi etkinliğin yol açtığını söylemeyeceğini ve o ana kadar kazanılan kredilerin silindiğini belirtiyor."
+  source: "a007df4d49c0"
+honeygain.rating.cons.2.text:
+  text: "Honeygain hesabımızı 22 Aralık 2026'da askıya aldı. İtirazımıza gelen ilk yanıt ihlal edilen bir kural belirtmedi ve bir insanın inceleyeceğine söz vermedi. İki cihazımız zaman zaman aynı IP adresini paylaşmıştı; kurallar buna izin vermiyor. İtiraz 25 Aralık'ta hâlâ açıktı."
+  source: "a197dde77936"
+honeygain.rating.cons.3.text:
   text: "Koşullar, Honeygain'in $20 eşiğine ulaşıp 24 ay içinde ödenmeyen kazançları silmesine ve altı ay kullanılmayan kazançları süresi dolmuş saymasına izin verir."
   source: "de362cb2d239"
-honeygain.rating.cons.1.text:
+honeygain.rating.cons.4.text:
   text: "Minimum tutar $20'dır ve PayPal ödemeleri, ödeme başına $2.02 ücret alan Tipalti üzerinden yapılır."
   source: "bb6affb086a6"
-honeygain.rating.cons.2.text:
+honeygain.rating.cons.5.text:
   text: "Koşullar, Honeygain'in bir hesabı askıya almasına ve yanıltıcı yollarla biriktirildiğini düşündüğü kazançları alıkoymasına veya silmesine izin verir."
   source: "d3b629e06af3"
-honeygain.rating.cons.3.text:
+honeygain.rating.cons.6.text:
   text: "İlk PayPal ödemesinden önce Tipalti, bir cep telefonu numarasını SMS ile onaylamanızı ve adınızı, adresinizi ve doğum tarihinizi vermenizi ister."
   source: "10ee30dd6977"
-honeygain.rating.cons.4.text:
+honeygain.rating.cons.7.text:
   text: "Honeygain'in düşük kazanç yorumlarına verdiği yanıtlara göre kazanç ağ talebine ve konuma bağlıdır; yorumcular $20 minimuma ulaşmanın çok uzun sürdüğünü bildiriyor."
   source: "634fb331e65b"
-honeygain.rating.cons.5.text:
+honeygain.rating.cons.8.text:
   text: "Gizlilik politikası cihaz ayrıntılarını, yaklaşık konumu, uygulamanın en son ne zaman görüldüğünü ve kullanım analizlerini listeler."
   source: "2b42a2a6d254"
-honeygain.rating.cons.6.text:
+honeygain.rating.cons.9.text:
   text: "Yardım merkezi, yoğun talep dönemlerinde destek yanıtlarının dört ila beş iş günü sürdüğü konusunda uyarır."
   source: "92551ae26d49"
+honeygain.rating.cons.10.text:
+  text: "Honeygain, 12 Kasım 2026'da hesabı engellenen bir kişiye, çok sayıda destek talebinin yanıtlarını yavaşlattığını söyledi."
+  source: "ecf3298fd2d2"
 honeygain.rating.pros.0.text:
   text: "Honeygain kendi Docker imajını yayımlar: honeygain/honeygain."
   source: "ea44bd3c855c"
@@ -1169,15 +1181,18 @@ honeygain.rating.pros.2.text:
   text: "Honeygain'in basın sayfasına göre şirket 2019'da kuruldu."
   source: "a3bfbdb33f54"
 honeygain.rating.pros.3.text:
-  text: "İki PayPal ödememiz de Tipalti üzerinden yaklaşık bir günde ulaştı."
-  source: "c6277ccfded4"
+  text: "Üç PayPal ödememizin tümü Tipalti üzerinden yaklaşık bir günde ulaştı; sonuncusu hesabımız askıya alınmadan bir hafta önceydi."
+  source: "b7e1ba087260"
 honeygain.rating.pros.4.text:
+  text: "Yardım merkezi, askıya almaya itiraz edebileceğinizi ve her itirazın ayrı ayrı incelendiğini söylüyor."
+  source: "fb6cf466acd1"
+honeygain.rating.pros.5.text:
   text: "Honeygain'e göre PayPal ödemeleri, Tipalti kaydından sonra genellikle iki ila üç iş günü sürer."
   source: "3391403c3820"
-honeygain.rating.pros.5.text:
+honeygain.rating.pros.6.text:
   text: "Honeygain'in koşulları, alıcı olarak pazar araştırması, marka koruma ve web analitiği şirketlerini sayar."
   source: "cfcc414dc223"
-honeygain.rating.pros.6.text:
+honeygain.rating.pros.7.text:
   text: "Honeygain, erişim vermeden önce işletmelere trafiği nasıl kullanacaklarını sorduğunu söylüyor. Yasal kullanım şartı arar."
   source: "25754dd4a31f"
 idlepay.description:
