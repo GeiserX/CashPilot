@@ -506,3 +506,410 @@ async fn no_job_stops_or_removes_running_stopped_or_remote_dead_containers() {
     assert!(deps.iter().any(|d| d.slug == "repocket"));
     assert!(deps.iter().any(|d| d.slug == "iproyal"));
 }
+
+#[tokio::test]
+async fn proxied_copy_check_skips_dead_clears_stored_and_filters_shared_tunnel() {
+    let (_dir, store) = open_temp_store();
+    let now = Utc.with_ymd_and_hms(2026, 12, 24, 12, 0, 0).unwrap();
+    let seen_at = "2026-12-24 11:59:30";
+    let old_created = "2026-12-24 09:00:00";
+
+    let proxy_def = store.fernet().encrypt(br#"{"name":"eu-1"}"#).unwrap();
+    let empty_masks = DeviceMasks::from_catalog(std::iter::empty(), None);
+
+    // 1. Stopped proxied copy of dead service (repocket) vs active (honeygain),
+    //    plus a pre-existing stored alert for repocket that must be cleared.
+    store.with_connection_mut(|conn| {
+        conn.execute(
+            "INSERT INTO proxies (id, definition_encrypted, state) VALUES (10, ?1, '{}')",
+            params![proxy_def],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO proxied_copies (proxy_id, worker_id, slug, created_at) VALUES \
+             (10, 1, 'repocket', ?1), (10, 1, 'honeygain', ?1)",
+            params![old_created],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted, deployed_at) VALUES \
+             ('repocket', 1, '', ?1), ('honeygain', 1, '', ?1)",
+            params![old_created],
+        )
+        .unwrap();
+        let info = json!({
+            "docker_available": true,
+            "containers_listed": true,
+            "features": ["proxy_tunnel"],
+            "proxied_listed": true,
+            "proxied": [
+                {
+                    "proxy_id": 10,
+                    "slug": "repocket",
+                    "name": "cashpilot-repocket-p10",
+                    "status": "exited",
+                    "held": false,
+                    "tunnel_status": "running",
+                    "tunnel_shared": true
+                },
+                {
+                    "proxy_id": 10,
+                    "slug": "honeygain",
+                    "name": "cashpilot-honeygain-p10",
+                    "status": "exited",
+                    "held": false,
+                    "tunnel_status": "running",
+                    "tunnel_shared": true
+                }
+            ]
+        });
+        conn.execute(
+            "INSERT INTO workers (id, name, url, status, client_id, last_heartbeat, system_info, containers) \
+             VALUES (1, 'box-a', 'http://127.0.0.1:18081', 'online', 'cid-box-a', ?1, ?2, '[]')",
+            params![seen_at, info.to_string()],
+        )
+        .unwrap();
+        let mut ns = NotificationStore::new(conn, &empty_masks).unwrap();
+        ns.record_alert(
+            &StoreAlert::new("proxied", "cashpilot-repocket-p10@1", "old dead alert"),
+            now - chrono::Duration::hours(2),
+        )
+        .unwrap();
+    });
+
+    let jobs = make_jobs(store.clone(), EndpointOverrides::new());
+    // First pass sets first_seen; second pass after grace alerts active only and clears dead.
+    let _ = run_health_check_at(&jobs, now - chrono::Duration::hours(1)).await;
+    let outcome = run_health_check_at(&jobs, now).await;
+    assert_eq!(outcome, Outcome::Success);
+
+    let alerts = store.list_alerts_by_kind("proxied", 20).unwrap();
+    assert!(
+        alerts
+            .iter()
+            .all(|a| a.subject != "cashpilot-repocket-p10@1"),
+        "dead proxied copy alert must be cleared and never re-raised: {alerts:?}"
+    );
+    assert!(
+        alerts
+            .iter()
+            .any(|a| a.subject == "cashpilot-honeygain-p10@1"),
+        "active proxied copy must still alert: {alerts:?}"
+    );
+
+    // 2. Shared tunnel down used by both active (honeygain) and dead (repocket):
+    //    must alert and name ONLY cashpilot-honeygain-p10.
+    let shared_info = json!({
+        "docker_available": true,
+        "containers_listed": true,
+        "features": ["proxy_tunnel"],
+        "proxied_listed": true,
+        "proxied": [
+            {
+                "proxy_id": 10,
+                "slug": "repocket",
+                "name": "cashpilot-repocket-p10",
+                "status": "running",
+                "held": false,
+                "tunnel_status": "exited",
+                "tunnel_shared": true
+            },
+            {
+                "proxy_id": 10,
+                "slug": "honeygain",
+                "name": "cashpilot-honeygain-p10",
+                "status": "running",
+                "held": false,
+                "tunnel_status": "exited",
+                "tunnel_shared": true
+            }
+        ]
+    });
+    store.with_connection(|conn| {
+        conn.execute(
+            "UPDATE workers SET system_info = ?1 WHERE id = 1",
+            params![shared_info.to_string()],
+        )
+        .unwrap();
+    });
+    let _ = run_health_check_at(&jobs, now + chrono::Duration::minutes(1)).await;
+    let _ = run_health_check_at(&jobs, now + chrono::Duration::hours(1)).await;
+    let alerts = store.list_alerts_by_kind("proxied", 20).unwrap();
+    let tunnel_alert = alerts
+        .iter()
+        .find(|a| a.subject == "cashpilot-tunnel-p10@1")
+        .unwrap_or_else(|| panic!("shared tunnel alert missing: {alerts:?}"));
+    assert!(
+        tunnel_alert.message.contains("cashpilot-honeygain-p10"),
+        "shared tunnel alert must name active copy: {}",
+        tunnel_alert.message
+    );
+    assert!(
+        !tunnel_alert.message.contains("cashpilot-repocket-p10"),
+        "shared tunnel alert must NOT name dead copy: {}",
+        tunnel_alert.message
+    );
+
+    // 3. Shared tunnel used ONLY by dead copy (repocket): raises nothing and clears stored alert.
+    store.with_connection(|conn| {
+        conn.execute("DELETE FROM proxied_copies WHERE slug = 'honeygain'", [])
+            .unwrap();
+        let dead_only_info = json!({
+            "docker_available": true,
+            "containers_listed": true,
+            "features": ["proxy_tunnel"],
+            "proxied_listed": true,
+            "proxied": [
+                {
+                    "proxy_id": 10,
+                    "slug": "repocket",
+                    "name": "cashpilot-repocket-p10",
+                    "status": "running",
+                    "held": false,
+                    "tunnel_status": "exited",
+                    "tunnel_shared": true
+                }
+            ]
+        });
+        conn.execute(
+            "UPDATE workers SET system_info = ?1 WHERE id = 1",
+            params![dead_only_info.to_string()],
+        )
+        .unwrap();
+    });
+    let _ = run_health_check_at(&jobs, now + chrono::Duration::hours(2)).await;
+    let alerts = store.list_alerts_by_kind("proxied", 20).unwrap();
+    assert!(
+        alerts.iter().all(|a| a.subject != "cashpilot-tunnel-p10@1"),
+        "tunnel used only by dead copies must be cleared and not alert: {alerts:?}"
+    );
+}
+
+#[tokio::test]
+async fn traffic_stall_check_skips_dead_clears_stored_and_alerts_active() {
+    let (_dir, store) = open_temp_store();
+    let now = Utc.with_ymd_and_hms(2026, 12, 24, 12, 30, 0).unwrap();
+    let seen_at = "2026-12-24 12:29:30";
+    let last_hour = (now.timestamp().div_euclid(3600)) * 3600 - 3600;
+
+    let mut jobs = make_jobs(store.clone(), EndpointOverrides::new());
+    let hg_src = std::str::from_utf8(jobs.catalog.get("honeygain").unwrap().source()).unwrap();
+    let dead_src = hg_src
+        .replacen("slug: honeygain", "slug: deadstall", 1)
+        .replacen("name: Honeygain", "name: DeadStall", 1)
+        .replacen("status: active", "status: dead", 1);
+    let catalog = cashpilot_catalog::Catalog::load_entries(
+        [
+            (
+                std::path::PathBuf::from("bandwidth/deadstall.yml"),
+                dead_src.as_bytes(),
+            ),
+            (
+                std::path::PathBuf::from("bandwidth/honeygain.yml"),
+                hg_src.as_bytes(),
+            ),
+        ],
+        Some(include_bytes!("../../../../services/_ratings.yml").as_slice()),
+    )
+    .unwrap();
+    assert!(
+        catalog
+            .get("deadstall")
+            .is_some_and(|s| s.is_discontinued())
+    );
+    assert!(
+        catalog
+            .get("honeygain")
+            .is_some_and(|s| !s.is_discontinued())
+    );
+
+    let empty_masks = DeviceMasks::from_catalog(std::iter::empty(), None);
+    store.with_connection_mut(|conn| {
+        let info = json!({"docker_available": true, "containers_listed": true});
+        for (wid, name, cid) in [(1, "box-1", "cid-1"), (2, "box-2", "cid-2")] {
+            let containers = json!([
+                {"slug": "deadstall", "name": "cashpilot-deadstall", "status": "running", "deployed_by": "worker"},
+                {"slug": "honeygain", "name": "cashpilot-honeygain", "status": "running", "deployed_by": "worker"}
+            ]);
+            conn.execute(
+                "INSERT INTO workers (id, name, url, status, client_id, last_heartbeat, system_info, containers) \
+                 VALUES (?1, ?2, ?3, 'online', ?4, ?5, ?6, ?7)",
+                params![wid, name, format!("http://127.0.0.1:{}", 18080 + wid), cid, seen_at, info.to_string(), containers.to_string()],
+            )
+            .unwrap();
+        }
+        for slug in ["deadstall", "honeygain"] {
+            let cname = format!("cashpilot-{slug}");
+            for i in 0..24 {
+                let h = last_hour - 3600 * i;
+                conn.execute(
+                    "INSERT INTO usage_hourly (worker_id, container, hour, slug, tx_bytes, net_seconds) \
+                     VALUES (1, ?1, ?2, ?3, 0, 3600.0)",
+                    params![cname, h, slug],
+                )
+                .unwrap();
+                conn.execute(
+                    "INSERT INTO usage_hourly (worker_id, container, hour, slug, tx_bytes, net_seconds) \
+                     VALUES (2, ?1, ?2, ?3, 50000000, 3600.0)",
+                    params![cname, h, slug],
+                )
+                .unwrap();
+            }
+        }
+        let mut ns = NotificationStore::new(conn, &empty_masks).unwrap();
+        ns.record_alert(
+            &StoreAlert::new("stall", "cashpilot-deadstall@1", "old dead stall"),
+            now - chrono::Duration::hours(2),
+        )
+        .unwrap();
+    });
+
+    jobs.catalog = Arc::new(catalog);
+    let outcome = run_health_check_at(&jobs, now).await;
+    assert_eq!(outcome, Outcome::Success);
+
+    let alerts = store.list_alerts_by_kind("stall", 20).unwrap();
+    assert!(
+        alerts.iter().all(|a| a.subject != "cashpilot-deadstall@1"),
+        "dead service stall alert must be cleared and never raised: {alerts:?}"
+    );
+    assert!(
+        alerts.iter().any(|a| a.subject == "cashpilot-honeygain@1"),
+        "active service stall must still alert: {alerts:?}"
+    );
+}
+
+#[tokio::test]
+async fn retry_device_links_skips_dead_service() {
+    let (_dir, store) = open_temp_store();
+    let now = Utc.with_ymd_and_hms(2026, 12, 24, 12, 0, 0).unwrap();
+    let seen_at = "2026-12-24 11:59:30";
+
+    let mut jobs = make_jobs(store.clone(), EndpointOverrides::new());
+    let pr_src = std::str::from_utf8(jobs.catalog.get("proxyrack").unwrap().source()).unwrap();
+    let dead_pr = pr_src
+        .replacen("slug: proxyrack", "slug: deadlink", 1)
+        .replacen("name: ProxyRack", "name: DeadLink", 1)
+        .replacen("status: active", "status: dead", 1);
+    let catalog = cashpilot_catalog::Catalog::load_entries(
+        [(
+            std::path::PathBuf::from("bandwidth/deadlink.yml"),
+            dead_pr.as_bytes(),
+        )],
+        Some(include_bytes!("../../../../services/_ratings.yml").as_slice()),
+    )
+    .unwrap();
+    assert!(catalog.get("deadlink").is_some_and(|s| s.is_discontinued()));
+
+    let spec_enc = store
+        .fernet()
+        .encrypt(br#"{"env":{"UUID":"aabbccdd11223344"}}"#)
+        .unwrap();
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (id, name, url, status, client_id, last_heartbeat, system_info, containers) \
+             VALUES (1, 'box-1', 'http://127.0.0.1:18081', 'online', 'cid-1', ?1, ?2, ?3)",
+            params![
+                seen_at,
+                json!({"docker_available": true, "containers_listed": true}).to_string(),
+                json!([{"slug": "deadlink", "name": "cashpilot-deadlink", "status": "running", "deployed_by": "worker"}]).to_string(),
+            ],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted, deployed_at) \
+             VALUES ('deadlink', 1, ?1, '2026-12-20 00:00:00')",
+            params![spec_enc],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO pending_device_links (slug, device_id, name, attempts, first_at, next_at, gave_up) \
+             VALUES ('deadlink', 'aabbccdd11223344', 'box-1', 0, '2026-12-20 00:00:00', '2026-12-20 00:06:00', 0)",
+            [],
+        )
+        .unwrap();
+    });
+
+    jobs.catalog = Arc::new(catalog);
+    assert_eq!(
+        run_retry_device_links_at(&jobs, now).await,
+        Outcome::Success
+    );
+
+    let pending: i64 = store.with_connection(|conn| {
+        conn.query_row(
+            "SELECT COUNT(*) FROM pending_device_links WHERE slug = 'deadlink'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    assert_eq!(
+        pending, 0,
+        "dead service pending device link must be removed"
+    );
+    assert!(
+        store
+            .list_alerts_by_kind("notice", 10)
+            .unwrap()
+            .iter()
+            .all(|a| a.subject != "deadlink"),
+        "dead service must not raise a device-link give-up notice"
+    );
+}
+
+#[tokio::test]
+async fn missing_deployment_check_skips_and_clears_dead_service() {
+    let (_dir, store) = open_temp_store();
+    let now = Utc.with_ymd_and_hms(2026, 12, 24, 12, 0, 0).unwrap();
+    let seen_at = "2026-12-24 11:59:30";
+    let old_deployed = "2026-12-24 08:00:00";
+
+    let empty_masks = DeviceMasks::from_catalog(std::iter::empty(), None);
+    store.with_connection_mut(|conn| {
+        let info = json!({
+            "docker_available": true,
+            "containers_listed": true,
+            "proxied_listed": true,
+            "routes_read": true
+        });
+        conn.execute(
+            "INSERT INTO workers (id, name, url, status, client_id, last_heartbeat, system_info, containers) \
+             VALUES (1, 'box-a', 'http://127.0.0.1:18081', 'online', 'cid-a', ?1, ?2, '[]')",
+            params![seen_at, info.to_string()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO deployments (slug, container_id, status, deployed_at) VALUES \
+             ('repocket', 'cid-rp', 'running', ?1), ('honeygain', 'cid-hg', 'running', ?1)",
+            params![old_deployed],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted, deployed_at) VALUES \
+             ('repocket', 1, '', ?1), ('honeygain', 1, '', ?1)",
+            params![old_deployed],
+        )
+        .unwrap();
+        let mut ns = NotificationStore::new(conn, &empty_masks).unwrap();
+        ns.record_alert(
+            &StoreAlert::new("missing", "repocket", "old missing alert"),
+            now - chrono::Duration::hours(2),
+        )
+        .unwrap();
+    });
+
+    let jobs = make_jobs(store.clone(), EndpointOverrides::new());
+    let _ = run_health_check_at(&jobs, now - chrono::Duration::hours(1)).await;
+    assert_eq!(run_health_check_at(&jobs, now).await, Outcome::Success);
+
+    let alerts = store.list_alerts_by_kind("missing", 20).unwrap();
+    assert!(
+        alerts.iter().all(|a| a.subject != "repocket"),
+        "dead service missing alert must be cleared and never raised: {alerts:?}"
+    );
+    assert!(
+        alerts.iter().any(|a| a.subject == "honeygain"),
+        "active service missing deployment must still alert: {alerts:?}"
+    );
+}

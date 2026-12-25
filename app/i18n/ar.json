@@ -5447,6 +5447,10 @@
     "text": "إزالة {name} على {n, plural, zero {# جهاز} one {جهاز واحد} two {جهازين} few {# أجهزة} many {# جهازًا} other {# جهاز}}؟ ستُوقف الحاويات وتُزال؛ وتبقى وحدات البيانات وسجل الأرباح السابق.",
     "source": "3ef9a33693c4"
   },
+  "app.svc.remove_all_confirm_unreachable": {
+    "text": "إزالة {name} على {n, plural, zero {# جهاز قابل للوصول} one {جهاز قابل للوصول واحد} two {جهازين قابلين للوصول} few {# أجهزة قابلة للوصول} many {# جهازًا قابلًا للوصول} other {# جهاز قابل للوصول}}؟ تعذّر الوصول ولم يُزَل: {where}. أزله هناك عند إمكانية الوصول. ستُوقف الحاويات وتُزال؛ وتبقى وحدات البيانات وسجل الأرباح السابق.",
+    "source": "e48e04ebfdf0"
+  },
   "app.svc.remove_confirm": {
     "text": "إزالة {slug}؟ سيؤدي ذلك إلى إيقاف الحاوية وحذفها.",
     "source": "8ea53180df79"
@@ -5467,6 +5471,10 @@
     "text": "لا تزال إزالة {slug} على {where} قيد التقدم",
     "source": "7e2e835bfb4f"
   },
+  "app.svc.remove_unreachable_only": {
+    "text": "تعذّر الوصول إلى {where} لإزالة {name}. أزله هناك عند إمكانية الوصول.",
+    "source": "b18ddbcc4642"
+  },
   "app.svc.removed": {
     "text": "أُزيلت {slug}",
     "source": "5b0173e1b62a"
@@ -5474,6 +5482,10 @@
   "app.svc.removed_boxes": {
     "text": "أُزيلت {name} على {n, plural, zero {# جهاز} one {جهاز واحد} two {جهازين} few {# أجهزة} many {# جهازًا} other {# جهاز}}",
     "source": "7c73124faa7d"
+  },
+  "app.svc.removed_boxes_unreachable": {
+    "text": "تمت إزالة {name} على {n, plural, zero {# جهاز} one {جهاز واحد} two {جهازين} few {# أجهزة} many {# جهازًا} other {# جهاز}}. تعذّر الوصول ولا يزال هناك: {where}. أزله هناك عند إمكانية الوصول.",
+    "source": "4c4c2a386ada"
   },
   "app.svc.removed_from": {
     "text": "أُزيلت {slug} من {box}",

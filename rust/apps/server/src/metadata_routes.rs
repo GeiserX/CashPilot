@@ -602,6 +602,7 @@ fn image_update_targets(info: &Value, listed: &[Value]) -> Option<Vec<String>> {
     if !features.is_some_and(|f| f.iter().any(|v| v.as_str() == Some(IMAGE_UPDATE_FEATURE))) {
         return None;
     }
+    let cat = crate::live_routes::load_catalog();
     let mut slugs: BTreeSet<String> = BTreeSet::new();
     for entry in listed.iter().filter_map(Value::as_object) {
         // constants.CASHPILOT_DEPLOYED
@@ -610,7 +611,7 @@ fn image_update_targets(info: &Value, listed: &[Value]) -> Option<Vec<String>> {
             Some("worker" | "direct")
         ) {
             let slug = crate::placement::container_slug(entry);
-            if !slug.is_empty() {
+            if !slug.is_empty() && !cat.is_discontinued(&slug) {
                 slugs.insert(slug);
             }
         }

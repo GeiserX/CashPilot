@@ -26,7 +26,6 @@ menu **More** (Lainnya) pada baris itu membukanya.
 | MystNodes | Klaim imbalan bulan lalu | Dalam 30 hari setelah setiap distribusi bulanan |
 | Honeygain | Tarik saldo Anda | 24 bulan setelah saldo pertama kali mencapai $20 |
 | Honeygain | Biarkan satu perangkat tetap berbagi, atau lakukan pembayaran | 6 bulan setelah aktivitas atau pembayaran terakhir |
-| Repocket | Biarkan satu perangkat tetap berbagi, atau tarik dana | 12 bulan setelah aktivitas atau pembayaran terakhir |
 | Bitping | Tarik saldo Anda | 12 bulan setelah penarikan terakhir |
 | Salad | Kumpulkan beberapa Reward Points, atau belanjakan saldo Anda | 12 bulan setelah saldo terakhir kali bertambah. Membelanjakan sebagian saldo tidak mengatur ulang hitungan ini. |
 

@@ -26,7 +26,6 @@ menüsündeki **Source** (Kaynak) bağlantısı o sayfayı açar.
 | MystNodes | Geçen ayın ödüllerini talep edin | Her aylık dağıtımdan sonraki 30 gün içinde |
 | Honeygain | Bakiyenizi çekin | Bakiye ilk kez $20'a ulaştıktan 24 ay sonra |
 | Honeygain | Bir cihazı paylaşımda tutun veya bir ödeme alın | Son etkinlikten veya ödemeden 6 ay sonra |
-| Repocket | Bir cihazı paylaşımda tutun veya para çekin | Son etkinlikten veya ödemeden 12 ay sonra |
 | Bitping | Bakiyenizi çekin | Son para çekme işleminden 12 ay sonra |
 | Salad | Biraz Reward Points kazanın veya bakiyenizi harcayın | Bakiyenin en son arttığı tarihten 12 ay sonra. Bir kısmını harcamak bu süreyi sıfırlamaz. |
 

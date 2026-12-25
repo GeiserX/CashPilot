@@ -1670,16 +1670,37 @@ async fn list_workers(
                 registered_at: r.get(11)?,
             })
         })?;
+        let mut placements_by_worker: BTreeMap<i64, std::collections::BTreeSet<String>> =
+            BTreeMap::new();
+        let mut pstmt =
+            conn.prepare("SELECT slug, worker_id FROM deployment_specs ORDER BY slug, worker_id")?;
+        let prows = pstmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
+        for prow in prows {
+            let (slug, wid) = prow?;
+            if !slug.is_empty() {
+                placements_by_worker.entry(wid).or_default().insert(slug);
+            }
+        }
         let mut out = Vec::new();
         for row in rows {
-            out.push(build_worker_json(
-                row?,
+            let row = row?;
+            let wid = row.id;
+            let mut obj = build_worker_json(
+                row,
                 &config,
                 show_pool_user,
                 true,
                 now,
                 updates_ref,
-            ));
+            );
+            if let Some(map) = obj.as_object_mut() {
+                let slugs: Vec<String> = placements_by_worker
+                    .remove(&wid)
+                    .map(|s| s.into_iter().collect())
+                    .unwrap_or_default();
+                map.insert("deployed_slugs".to_owned(), json!(slugs));
+            }
+            out.push(obj);
         }
         Ok(out)
     });

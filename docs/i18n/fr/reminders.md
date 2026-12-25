@@ -26,7 +26,6 @@ menu **More** (Plus) de la ligne l'ouvre.
 | MystNodes | Réclamez les récompenses du mois dernier | Dans les 30 jours suivant chaque distribution mensuelle |
 | Honeygain | Retirez votre solde | 24 mois après qu'il a atteint 20 $ pour la première fois |
 | Honeygain | Gardez un appareil en partage, ou demandez un paiement | 6 mois après la dernière activité ou le dernier paiement |
-| Repocket | Gardez un appareil en partage, ou retirez | 12 mois après la dernière activité ou le dernier paiement |
 | Bitping | Retirez votre solde | 12 mois après le dernier retrait |
 | Salad | Gagnez quelques Reward Points, ou dépensez votre solde | 12 mois après la dernière hausse du solde. En dépenser une partie ne remet pas ce délai à zéro. |
 

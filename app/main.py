@@ -1110,8 +1110,8 @@ async def _missing_deployment_check(workers: list[dict[str, Any]] | None = None)
         stored = await database.get_alert_subjects("missing")
         scopes = {slug: _missing_scope(slug) for slug in stored}
         found = placement.missing(
-            await database.get_deployments(),
-            await database.list_deployment_placements(),
+            [d for d in await database.get_deployments() if not _is_dead_service(d["slug"])],
+            [p for p in await database.list_deployment_placements() if not _is_dead_service(p["slug"])],
             workers,
             now=datetime.now(UTC),
             first_missing=_deployment_first_missing,
@@ -1285,6 +1285,7 @@ async def _proxied_copy_check(workers: list[dict[str, Any]] | None = None) -> No
                 or (copy.get("stopped_by_cap") and (pid, wid, slug) not in _proxy_start_needs_approval)
                 or (proxy.get("state") or {}).get("capped_at")
                 or slug in _account_disabled
+                or _is_dead_service(slug)
             ):
                 continue
             entries = _proxied_reportable(by_id.get(wid))
@@ -1513,7 +1514,11 @@ async def _traffic_stall_check(workers: list[dict[str, Any]], statuses: list[dic
     """
     global _collector_alerts
     try:
-        specs = {svc["slug"]: spec for svc in catalog.get_services() if (spec := traffic_stall.spec_of(svc))}
+        specs = {
+            svc["slug"]: spec
+            for svc in catalog.get_services()
+            if not _is_dead_service(svc["slug"]) and (spec := traffic_stall.spec_of(svc))
+        }
         now = time.time()
         stalled: dict[traffic_stall.Copy, tuple[str, traffic_stall.Stall, int]] = {}
         carrying: set[traffic_stall.Copy] = set()
@@ -2368,6 +2373,8 @@ async def _register_device(slug: str, device_id: str, env: dict[str, Any]) -> bo
 
 async def _device_still_deployed(slug: str, device_id: str) -> bool:
     """Whether ``device_id`` still runs: a deployment's id, or a proxied copy's derived one."""
+    if _is_dead_service(slug):
+        return False
     link = (catalog.get_service(slug) or {}).get("device_link") or {}
     if not link.get("id_env"):
         return False
@@ -5050,6 +5057,63 @@ async def api_services_deployed(request: Request) -> list[dict[str, Any]]:
             entry["category"] = "custom"
             entry["custom"] = True
             entry["image"] = definition.get("image", "")
+        result.append(entry)
+
+    # Discontinued services whose main container was already removed while a
+    # proxied copy (or legacy per-service tunnel) is still reported by an online
+    # worker keep a row so the dashboard's Discontinued card and Remove button
+    # stay visible without changing running counts, totals, or alerts.
+    seen_slugs = {r["slug"] for r in result}
+    proxied_dead_slugs: set[str] = set()
+    for w in workers:
+        if w.get("status") != "online":
+            continue
+        info = placement.system_info(w)
+        raw_proxied = info.get("proxied")
+        if not isinstance(raw_proxied, list):
+            continue
+        for entry_p in raw_proxied:
+            if not isinstance(entry_p, dict):
+                continue
+            p_slug = egress.container_slug(entry_p)
+            if not p_slug or p_slug in seen_slugs or not _is_dead_service(p_slug):
+                continue
+            st = str(entry_p.get("status") or "").lower()
+            tunnel_left = (
+                entry_p.get("tunnel_shared") is False
+                and bool(entry_p.get("tunnel_status"))
+                and str(entry_p.get("tunnel_status")).lower() != "missing"
+            )
+            if st != "missing" or tunnel_left:
+                proxied_dead_slugs.add(p_slug)
+    for slug in sorted(proxied_dead_slugs):
+        svc = catalog.get_service(slug)
+        health = health_map.get(slug, {})
+        entry = {
+            "slug": slug,
+            "name": svc["name"] if svc else slug,
+            "container_status": "stopped",
+            "balance": balance_map.get(slug),
+            "balance_known": slug in balance_map,
+            "currency": currency_map.get(slug, "USD"),
+            "cpu": None,
+            "memory": None,
+            "image": (svc.get("docker") or {}).get("image", "") if svc else "",
+            "category": svc.get("category", "") if svc else "",
+            "health_score": health.get("score"),
+            "uptime_pct": health.get("uptime_pct"),
+            "restarts_7d": health.get("restarts", 0),
+            "crashes_7d": health.get("crashes", 0),
+            "unstable": health.get("crashes", 0) >= 3,
+            "instances": 0,
+            "instance_details": [],
+            "discontinued": True,
+            "collector_disconnected": False,
+            "collector_needs_setup": False,
+            "account_disabled": False,
+            "collector_notice": "",
+        }
+        _apply_service_meta(entry, svc, in_use)
         result.append(entry)
 
     return result
@@ -14438,6 +14502,38 @@ async def api_health(response: Response) -> dict[str, Any]:
     return body
 
 
+_DISCONTINUED_ALERT_KINDS = frozenset(
+    {"", "collector", "account_disabled", "notice", "flatline", "container", "missing", "proxied", "stall"}
+)
+_PROXIED_TUNNEL_SLUG_RE = re.compile(r"^cashpilot-tunnel-(.+)-p\d+$")
+_PROXIED_COPY_SLUG_RE = re.compile(r"^cashpilot-(.+)-p\d+$")
+_COPY_SUFFIX_RE = re.compile(r"-(?:p)?\d+$")
+
+
+def _alert_service_slug(kind: str, raw: str) -> str | None:
+    """Resolve the exact catalog slug an alert subject names, never by prefix."""
+    base = raw.rpartition("@")[0] if "@" in raw else raw
+    if not base:
+        return None
+    if kind == "proxied":
+        if base.startswith("cashpilot-tunnel-"):
+            m = _PROXIED_TUNNEL_SLUG_RE.match(base)
+            return m.group(1) if m else None
+        if base.startswith("cashpilot-"):
+            m = _PROXIED_COPY_SLUG_RE.match(base)
+            return m.group(1) if m else None
+        return base if catalog.get_service(base) is not None else None
+    if kind in ("container", "stall"):
+        stem = base.removeprefix("cashpilot-")
+        if catalog.get_service(stem) is not None:
+            return stem
+        trimmed = _COPY_SUFFIX_RE.sub("", stem)
+        if trimmed != stem and catalog.get_service(trimmed) is not None:
+            return trimmed
+        return None
+    return base
+
+
 @app.get("/api/collector-alerts")
 async def api_collector_alerts(request: Request) -> dict[str, Any]:
     """The bell: collector errors and notices from the last run, the dated
@@ -14472,10 +14568,10 @@ async def api_collector_alerts(request: Request) -> dict[str, Any]:
         kind = str(alert.get("kind", ""))
         if not owner and (kind.startswith("activity_") or kind == "image_update"):
             continue
-        if kind in ("", "collector", "account_disabled", "notice", "flatline") and _is_dead_service(
-            str(alert.get("platform", ""))
-        ):
-            continue
+        if kind in _DISCONTINUED_ALERT_KINDS:
+            slug = _alert_service_slug(kind, str(alert.get("platform", "")))
+            if slug and _is_dead_service(slug):
+                continue
         error_msg = alert.get("error", "")
         clean = error_msg[:_MAX_ALERT_ERROR_LEN]
         if len(error_msg) > _MAX_ALERT_ERROR_LEN:
@@ -16590,6 +16686,10 @@ async def api_list_workers(request: Request) -> list[dict[str, Any]]:
     """List all registered workers."""
     user = _require_auth_api(request)
     workers = await database.list_workers()
+    placements_by_worker: dict[int, set[str]] = {}
+    for row in await database.list_deployment_placements():
+        if row.get("slug"):
+            placements_by_worker.setdefault(row["worker_id"], set()).add(row["slug"])
     ver = ip_quality.config_version()
     config = await database.get_config() or {}
     ui_version = version.current()
@@ -16642,6 +16742,7 @@ async def api_list_workers(request: Request) -> list[dict[str, Any]]:
         # Why this box gets no commands at all: its address is plain http to a
         # public host (worker_proxy.plain_http_refusal). None when it is fine.
         w["url_refused"] = plain_http_refusal(w["url"]) if w.get("url") else None
+        w["deployed_slugs"] = sorted(placements_by_worker.get(w.get("id"), ()))
     # How good each box's own line is for earning (app/ip_quality.py). Never for
     # a phone: its carrier address moves with it. Reads only, never waits.
     lines: dict[str, set[str]] = {}
@@ -16876,7 +16977,7 @@ def _image_update_targets(worker: dict[str, Any]) -> list[str] | None:
         for entry in _safe_json(worker.get("containers", "[]"), [])
         if isinstance(entry, dict) and entry.get("deployed_by") in constants.CASHPILOT_DEPLOYED
     }
-    return sorted(s for s in slugs if s)
+    return sorted(s for s in slugs if s and not _is_dead_service(s))
 
 
 async def _image_update_check(worker_id: int, slug: str) -> dict[str, Any]:
@@ -17195,7 +17296,7 @@ async def _refresh_image_update_bell(outcomes: dict[int, dict[str, str]] | None 
                 ):
                     answered[key] = row["id"]
                     continue
-                if row["result"] == image_updates.UPDATED or wid not in names:
+                if row["result"] == image_updates.UPDATED or wid not in names or _is_dead_service(slug):
                     continue
                 # Off for it now: no notice, and the history stays.
                 if image_updates.effective_mode(settings, wid, slug) == image_updates.OFF:

@@ -26,7 +26,6 @@ Menü **More** (Mehr) der Zeile öffnet sie.
 | MystNodes | Hol die Belohnungen des letzten Monats ab | Innerhalb von 30 Tagen nach jeder monatlichen Verteilung |
 | Honeygain | Zahl dein Guthaben aus | 24 Monate, nachdem es erstmals $20 erreicht hat |
 | Honeygain | Lass ein Gerät weiter teilen oder mach eine Auszahlung | 6 Monate nach der letzten Aktivität oder Auszahlung |
-| Repocket | Lass ein Gerät weiter teilen oder zahl aus | 12 Monate nach der letzten Aktivität oder Auszahlung |
 | Bitping | Zahl dein Guthaben aus | 12 Monate nach der letzten Auszahlung |
 | Salad | Verdien ein paar Reward Points oder gib dein Guthaben aus | 12 Monate, nachdem das Guthaben zuletzt gewachsen ist. Wenn du einen Teil davon ausgibst, setzt das die Frist nicht zurück. |
 

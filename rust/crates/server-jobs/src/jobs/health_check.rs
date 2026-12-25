@@ -1061,7 +1061,11 @@ fn missing_deployment_check(
     let mut held: BTreeSet<(String, Option<i64>)> = BTreeSet::new();
 
     for d in deployments {
-        if d.slug.is_empty() || d.status == "external" || where_map.contains_key(&d.slug) {
+        if d.slug.is_empty()
+            || d.status == "external"
+            || where_map.contains_key(&d.slug)
+            || jobs.catalog.is_discontinued(&d.slug)
+        {
             continue;
         }
         let deployed_at = parse_timestamp(Some(&d.deployed_at));
@@ -1077,7 +1081,7 @@ fn missing_deployment_check(
     }
 
     for p in placements {
-        if p.slug.is_empty() {
+        if p.slug.is_empty() || jobs.catalog.is_discontinued(&p.slug) {
             continue;
         }
         let Some(w) = by_id.get(&p.worker_id) else {
@@ -1539,6 +1543,7 @@ fn proxied_copy_check(
                 && !needs_approval.contains(&(copy.proxy_id, copy.worker_id, copy.slug.clone())))
             || capped
             || account_disabled.contains(&copy.slug)
+            || jobs.catalog.is_discontinued(&copy.slug)
         {
             continue;
         }
@@ -1864,6 +1869,7 @@ fn traffic_stall_check(
         .catalog
         .services()
         .iter()
+        .filter(|s| !s.is_discontinued())
         .filter_map(|s| stall_spec_of(s.data()).map(|spec| (s.slug().to_owned(), spec)))
         .collect();
 

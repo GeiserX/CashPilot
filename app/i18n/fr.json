@@ -5447,6 +5447,10 @@
     "text": "Supprimer {name} sur {n, plural, one {# machine} other {# machines}} ? Les conteneurs seront arrêtés et supprimés ; les volumes de données et l'historique des gains sont conservés.",
     "source": "3ef9a33693c4"
   },
+  "app.svc.remove_all_confirm_unreachable": {
+    "text": "Supprimer {name} sur {n, plural, one {# machine joignable} other {# machines joignables}} ? Injoignable et non supprimé : {where}. Supprimez-le là-bas une fois joignable. Les conteneurs seront arrêtés et supprimés ; les volumes de données et l'historique des gains sont conservés.",
+    "source": "e48e04ebfdf0"
+  },
   "app.svc.remove_confirm": {
     "text": "Supprimer {slug} ? Le conteneur sera arrêté et supprimé.",
     "source": "8ea53180df79"
@@ -5467,6 +5471,10 @@
     "text": "La suppression de {slug} sur {where} est toujours en cours",
     "source": "7e2e835bfb4f"
   },
+  "app.svc.remove_unreachable_only": {
+    "text": "Impossible de joindre {where} pour supprimer {name}. Supprimez-le là-bas une fois joignable.",
+    "source": "b18ddbcc4642"
+  },
   "app.svc.removed": {
     "text": "{slug} supprimé",
     "source": "5b0173e1b62a"
@@ -5474,6 +5482,10 @@
   "app.svc.removed_boxes": {
     "text": "{name} supprimé sur {n, plural, one {# machine} other {# machines}}",
     "source": "7c73124faa7d"
+  },
+  "app.svc.removed_boxes_unreachable": {
+    "text": "{name} supprimé sur {n, plural, one {# machine} other {# machines}}. Injoignable et toujours présent : {where}. Supprimez-le là-bas une fois joignable.",
+    "source": "4c4c2a386ada"
   },
   "app.svc.removed_from": {
     "text": "{slug} supprimé de {box}",

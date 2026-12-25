@@ -1334,6 +1334,115 @@ pub(crate) async fn get_services_deployed(
         result.push(Value::Object(entry));
     }
 
+    // Discontinued services whose main container was already removed while a
+    // proxied copy (or legacy per-service tunnel) is still reported by an online
+    // worker keep a row so the dashboard's Discontinued card and Remove button
+    // stay visible without changing running counts, totals, or alerts.
+    let seen_all: BTreeSet<String> = result
+        .iter()
+        .filter_map(|r| r.get("slug").and_then(Value::as_str).map(str::to_owned))
+        .collect();
+    let mut proxied_dead: BTreeSet<String> = BTreeSet::new();
+    for w in &workers {
+        if w.status != "online" {
+            continue;
+        }
+        let Ok(info) = serde_json::from_str::<Value>(&w.system_info_raw) else {
+            continue;
+        };
+        let Some(arr) = info.get("proxied").and_then(Value::as_array) else {
+            continue;
+        };
+        for item in arr.iter().filter_map(Value::as_object) {
+            let p_slug = crate::placement::container_slug(item);
+            if p_slug.is_empty() || seen_all.contains(&p_slug) || !cat.is_discontinued(&p_slug) {
+                continue;
+            }
+            let st = item
+                .get("status")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let tunnel_left = item.get("tunnel_shared") == Some(&Value::Bool(false))
+                && item
+                    .get("tunnel_status")
+                    .and_then(Value::as_str)
+                    .is_some_and(|ts| !ts.is_empty() && !ts.eq_ignore_ascii_case("missing"));
+            if st != "missing" || tunnel_left {
+                proxied_dead.insert(p_slug);
+            }
+        }
+    }
+    for slug in proxied_dead {
+        let svc = cat.get(&slug);
+        let health = health_map.get(&slug);
+        let mut entry = Map::new();
+        entry.insert("slug".to_owned(), json!(slug));
+        entry.insert(
+            "name".to_owned(),
+            json!(
+                svc.and_then(|s| s.data().get("name"))
+                    .and_then(Value::as_str)
+                    .unwrap_or(&slug)
+            ),
+        );
+        entry.insert("container_status".to_owned(), json!("stopped"));
+        entry.insert("balance".to_owned(), json!(balance_map.get(&slug)));
+        entry.insert(
+            "balance_known".to_owned(),
+            json!(balance_map.contains_key(&slug)),
+        );
+        entry.insert(
+            "currency".to_owned(),
+            json!(currency_map.get(&slug).map(String::as_str).unwrap_or("USD")),
+        );
+        entry.insert("cpu".to_owned(), Value::Null);
+        entry.insert("memory".to_owned(), Value::Null);
+        entry.insert(
+            "image".to_owned(),
+            json!(
+                svc.and_then(|s| s.data().get("docker"))
+                    .and_then(|d| d.get("image"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+            ),
+        );
+        entry.insert(
+            "category".to_owned(),
+            json!(
+                svc.and_then(|s| s.data().get("category"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+            ),
+        );
+        entry.insert("health_score".to_owned(), json!(health.map(|h| h.score)));
+        entry.insert(
+            "uptime_pct".to_owned(),
+            json!(health.and_then(|h| h.uptime_pct)),
+        );
+        entry.insert(
+            "restarts_7d".to_owned(),
+            json!(health.map_or(0, |h| h.restarts)),
+        );
+        entry.insert(
+            "crashes_7d".to_owned(),
+            json!(health.map_or(0, |h| h.crashes)),
+        );
+        entry.insert(
+            "unstable".to_owned(),
+            json!(health.is_some_and(|h| h.crashes >= 3)),
+        );
+        entry.insert("instances".to_owned(), json!(0));
+        entry.insert("instance_details".to_owned(), json!([]));
+        entry.insert("discontinued".to_owned(), json!(true));
+        entry.insert("collector_disconnected".to_owned(), json!(false));
+        entry.insert("collector_needs_setup".to_owned(), json!(false));
+        entry.insert("account_disabled".to_owned(), json!(false));
+        entry.insert("collector_notice".to_owned(), json!(""));
+        apply_service_meta(&mut entry, svc, &in_use, cat);
+        result.push(Value::Object(entry));
+    }
+
     (StatusCode::OK, Json(Value::Array(result))).into_response()
 }
 

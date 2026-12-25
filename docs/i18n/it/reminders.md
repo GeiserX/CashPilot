@@ -26,7 +26,6 @@ menu **More** (Altro) della riga la apre.
 | MystNodes | Riscuoti le ricompense del mese scorso | Entro 30 giorni da ogni distribuzione mensile |
 | Honeygain | Preleva il tuo saldo | 24 mesi dopo che ha raggiunto per la prima volta 20 $ |
 | Honeygain | Tieni un dispositivo in condivisione, o fai un pagamento | 6 mesi dopo l'ultima attività o l'ultimo pagamento |
-| Repocket | Tieni un dispositivo in condivisione, o preleva | 12 mesi dopo l'ultima attività o l'ultimo pagamento |
 | Bitping | Preleva il tuo saldo | 12 mesi dopo l'ultimo prelievo |
 | Salad | Guadagna qualche Reward Point, o spendi il tuo saldo | 12 mesi dopo l'ultima volta che il saldo è cresciuto. Spenderne una parte non azzera il conteggio. |
 

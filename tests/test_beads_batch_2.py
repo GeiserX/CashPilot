@@ -35,10 +35,10 @@ class TestANeverReadServiceIsNotAServiceEarningZero:
         assert "balance_map.get(slug, 0.0)" not in source
         assert '"balance_known": slug in balance_map,' in source
 
-    def test_both_entry_paths_were_fixed(self):
-        """Container-backed and external services build separate dicts."""
+    def test_every_entry_path_was_fixed(self):
+        """Container-backed, external and proxied-copies-only services build separate dicts."""
         source = (ROOT / "app" / "main.py").read_text(encoding="utf-8")
-        assert source.count('"balance_known": slug in balance_map,') == 2
+        assert source.count('"balance_known": slug in balance_map,') == 3
 
     def test_the_renderer_does_not_coerce_null_back_to_zero(self):
         """`|| 0` would silently undo the whole fix."""

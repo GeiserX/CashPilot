@@ -110,6 +110,7 @@
           "enrollment": "confirmed",
           "locked_out": false,
           "url_refused": null,
+          "deployed_slugs": [],
           "egress_score": null
         }
       ]

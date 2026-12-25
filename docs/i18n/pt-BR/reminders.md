@@ -26,7 +26,6 @@ menu **More** (Mais) da linha abre essa página.
 | MystNodes | Resgate as recompensas do mês passado | Dentro de 30 dias após cada distribuição mensal |
 | Honeygain | Saque o seu saldo | 24 meses depois de ele chegar a $20 pela primeira vez |
 | Honeygain | Mantenha um dispositivo compartilhando ou faça um pagamento | 6 meses após a última atividade ou pagamento |
-| Repocket | Mantenha um dispositivo compartilhando ou saque | 12 meses após a última atividade ou pagamento |
 | Bitping | Saque o seu saldo | 12 meses após o último saque |
 | Salad | Ganhe alguns Reward Points ou gaste o seu saldo | 12 meses depois da última vez que o saldo cresceu. Gastar parte dele não reinicia esse prazo. |
 

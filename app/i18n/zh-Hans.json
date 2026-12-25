@@ -5447,6 +5447,10 @@
     "text": "要在 {n, plural, other {# 台机器}}上移除 {name} 吗？容器将被停止并移除；数据卷和过往收益记录会保留。",
     "source": "3ef9a33693c4"
   },
+  "app.svc.remove_all_confirm_unreachable": {
+    "text": "要在 {n, plural, other {# 台可连接机器}}上移除 {name} 吗？无法连接且未移除：{where}。恢复可连接后请在那里移除。容器将被停止并移除；数据卷和过往收益记录会保留。",
+    "source": "e48e04ebfdf0"
+  },
   "app.svc.remove_confirm": {
     "text": "移除 {slug}？这会停止并删除容器。",
     "source": "8ea53180df79"
@@ -5467,6 +5471,10 @@
     "text": "正在 {where} 上移除 {slug}，尚未完成",
     "source": "7e2e835bfb4f"
   },
+  "app.svc.remove_unreachable_only": {
+    "text": "无法连接 {where} 以移除 {name}。恢复可连接后请在那里移除。",
+    "source": "b18ddbcc4642"
+  },
   "app.svc.removed": {
     "text": "已移除 {slug}",
     "source": "5b0173e1b62a"
@@ -5474,6 +5482,10 @@
   "app.svc.removed_boxes": {
     "text": "已在 {n, plural, other {# 台机器}}上移除 {name}",
     "source": "7c73124faa7d"
+  },
+  "app.svc.removed_boxes_unreachable": {
+    "text": "已在 {n, plural, other {# 台机器}}上移除 {name}。无法连接且仍留在那里：{where}。恢复可连接后请在那里移除。",
+    "source": "4c4c2a386ada"
   },
   "app.svc.removed_from": {
     "text": "已从 {box} 移除 {slug}",

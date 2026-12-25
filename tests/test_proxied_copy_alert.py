@@ -168,12 +168,12 @@ def test_a_missing_routed_copy_alert_only_fills_a_gap(monkeypatch, deployment_al
 
 class TestOneAlertPerTunnel:
     def test_a_missing_shared_tunnel_is_one_alert_naming_every_copy_in_it(self):
-        alerts = _Alerts([_copy("earnfm"), _copy("honeygain"), _copy("repocket")])
+        alerts = _Alerts([_copy("earnfm"), _copy("honeygain"), _copy("traffmonetizer")])
         entries = [_entry(s, status="exited", tunnel="missing", shared=False) for s in ("earnfm", "honeygain")]
-        _past_grace(alerts, [_worker([*entries, _entry("repocket", status="exited", tunnel="missing")])])
+        _past_grace(alerts, [_worker([*entries, _entry("traffmonetizer", status="exited", tunnel="missing")])])
         assert list(alerts.rows) == ["cashpilot-tunnel-p3@1"]
         message = alerts.rows["cashpilot-tunnel-p3@1"]
-        for slug in ("earnfm", "honeygain", "repocket"):
+        for slug in ("earnfm", "honeygain", "traffmonetizer"):
             assert f"cashpilot-{slug}-p3" in message
         assert alerts.titles == ["CashPilotClub: cashpilot-tunnel-p3 is gone from alpha"]
 
