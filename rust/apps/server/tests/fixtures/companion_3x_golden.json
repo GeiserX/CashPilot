@@ -7442,12 +7442,12 @@
           "name": "Noderr Micronodes",
           "slug": "noderr",
           "category": "depin",
-          "status": "beta",
-          "website": "https://micronodes.noderr.xyz",
-          "description": "Noderr Micronodes is the entry tier of the Noderr Protocol on Base. Turn a spare Android phone, your Windows PC, Mac or Linux box, or your browser into a micronode. A micronode can share part of your internet connection with the network and earn NODR. Sharing is off unless you turn it on. Sites others visit through it see your IP address.\n",
-          "short_description": "Noderr micronode: Android, Windows, Mac, Linux (incl. Raspberry Pi), Chrome extension",
+          "status": "dropped",
+          "website": "",
+          "description": "CashPilotClub no longer offers Noderr Micronodes. Static analysis of its Android app, version 2.6.1, found code that tasks from Noderr's server can start: automated creation of email, GitHub and Telegram accounts, reading Google verification codes from SMS, bulk Telegram messages, silent installs of other apps, and avoiding detection. Noderr's website mentions only \"automation tasks\" and does not explain these functions. We do not know whether Noderr sends such tasks to users.\n",
+          "short_description": "No longer offered - its Android app contains functions its website does not explain",
           "referral": {
-            "signup_url": "https://micronodes.noderr.xyz/",
+            "signup_url": "",
             "program": false,
             "account": false
           },
@@ -7460,19 +7460,11 @@
             "command": "",
             "network_mode": ""
           },
-          "disclosure": {
-            "sells": "Part of the device's internet connection. When sharing is on, other people's web traffic goes through the node and the sites they visit see its IP address. On Android, shared traffic over mobile data counts against the data plan. An Android phone set up as a full node also runs the provider's automation tasks, which need Accessibility and wireless debugging.",
-            "third_party_traffic": "Yes, when sharing is on. Other people's web traffic goes through the node and the sites they visit see your IP address. On Android the app asks for consent first, and shared traffic over mobile data uses the data allowance.",
-            "data_collected": "The provider says: \"Your wallet keys stay on your device and are never sent to the network.\" Wallet addresses and TrustFingerprint scores are public on-chain. Noderr's design builds the score from uptime, success rate and stake; its docs say the on-chain scores are still starting values. Unless you turn off \"Send anonymous setup counts\", the app sends a random install ID, the platform and the app version. It also reports sharing consent if you grant it and whether the first node registration succeeds or fails.",
-            "isp_risk": "On Android the shared connection is a carrier mobile plan: the provider's own docs warn that sharing may not be allowed under some carriers' acceptable-use policies, and shared traffic uses the plan's allowance. For the desktop and browser clients the provider says nothing about ISP terms.",
-            "account_rules": "One node per device, each with its own Utility NFT; running several devices is allowed and encouraged. No per-IP limit is published. There is no account in the usual sense: the identity is a wallet the app generates on first launch."
-          },
           "requirements": {
             "devices_per_account": 0,
             "min_bandwidth": "",
             "gpu": false,
-            "min_storage": "",
-            "note": "Android connects over Wi-Fi or mobile data; sharing its carrier connection needs a SIM with mobile data. The other clients publish no IP requirement."
+            "min_storage": ""
           },
           "payment": {
             "methods": [
@@ -7485,20 +7477,19 @@
           },
           "earnings": {
             "currency": "USD",
-            "notes": "Up to 0.1 NODR for each hour your node is online and sharing for at least 45 minutes, if its wallet holds the Utility NFT. Up to 2.4 NODR a day per wallet. Rewards are paid out in batches, and a new wallet waits 7 days for its first payout. A batch can be lower if its budget is reached."
+            "notes": "Rewards were testnet NODR, which has no market value."
           },
           "cashout": {
             "method": "auto",
-            "dashboard_url": "https://dapp.noderr.xyz/nodes",
             "min_amount": null,
             "currency": "NODR",
-            "notes": "Noderr sends testnet NODR directly to the node wallet on Base Sepolia. Payouts are designed to run weekly, with a 7-day wait for a new wallet's first payout. Testnet NODR has no market value."
+            "notes": "Noderr sends testnet NODR directly to the node wallet on Base Sepolia. Testnet NODR has no market value."
           },
           "payout": {
             "model": "minted",
             "chain": "base",
             "address_source": "app",
-            "notes": "Create or import the node wallet as your client allows. Noderr claims the free Utility NFT automatically. Keep a recoverable backup. Rewards go to the node wallet on Base Sepolia."
+            "notes": "Rewards go to the node wallet on Base Sepolia. CashPilotClub never held or read that wallet."
           },
           "platforms": [
             "android",
@@ -7509,91 +7500,7 @@
           ],
           "collector": {
             "type": "manual",
-            "notes": "Connect the node wallet in the Noderr dApp to see rewards. CashPilotClub does not collect Micronode balances."
-          },
-          "rating": {
-            "reviewed_on": "2026-12-03",
-            "verdicts": {
-              "payout_record": "unknown",
-              "payout_terms": "fair",
-              "account_safety": "unknown",
-              "terms_fit": "good",
-              "traffic_transparency": "fair",
-              "privacy": "fair",
-              "identity_checks": "good",
-              "support": "unknown",
-              "earnings_realism": "poor",
-              "longevity": "fair"
-            },
-            "notes": {
-              "payout_record": "Testnet beta: the provider says rewards are paid in batches; we have no payout reports yet.",
-              "payout_terms": "Crypto only (testnet NODR on Base Sepolia), sent to the node wallet in batches designed to run weekly; no minimum published",
-              "account_safety": "There is no account in the usual sense; the identity is a wallet.",
-              "terms_fit": "CashPilotClub does not run Noderr; you use its own app, extension or Linux installer. Noderr says the Linux node runs on servers, headless.",
-              "traffic_transparency": "Says others' web traffic exits through your IP when sharing is on, not who sends it or how they are checked",
-              "privacy": "Wallet keys stay local; wallet address and score are public on-chain; setup counts on by default",
-              "identity_checks": "No account, the app generates a wallet",
-              "support": "No reports found.",
-              "earnings_realism": "Testnet NODR with no market value, up to 2.4 a day",
-              "longevity": "Noderr Foundation is named in the terms; its governance timelock on Base Sepolia dates from 13 Nov 2025; still a testnet, mainnet planned for Q4 2027"
-            },
-            "cons": [
-              {
-                "text": "Rewards are testnet NODR with no market value. The published cap is 0.1 NODR an hour and 2.4 NODR a day per wallet, paid in batches.",
-                "criterion": "earnings_realism",
-                "kind": "terms",
-                "source": "https://docs.noderr.xyz/node-operators/micro-nodes/",
-                "checked_on": "2026-12-02"
-              },
-              {
-                "text": "With sharing on, other people's web traffic exits through your IP address. Noderr does not say who sends that traffic or how it checks them.",
-                "criterion": "traffic_transparency",
-                "kind": "terms",
-                "source": "https://docs.noderr.xyz/node-operators/micro-nodes/setup-and-installation",
-                "checked_on": "2026-12-02"
-              },
-              {
-                "text": "Wallet keys stay on the device, but wallet addresses and TrustFingerprint scores are public on-chain, and the app sends anonymous setup counts unless you turn them off.",
-                "criterion": "privacy",
-                "kind": "terms",
-                "source": "https://noderr.xyz/privacy",
-                "checked_on": "2026-12-02"
-              },
-              {
-                "text": "Still a testnet beta on Base Sepolia.",
-                "criterion": "longevity",
-                "kind": "terms",
-                "source": "https://docs.noderr.xyz/introduction/testnet-status",
-                "checked_on": "2026-12-02"
-              },
-              {
-                "text": "Rewards are paid only in testnet NODR, sent directly to the node wallet on Base Sepolia in batches.",
-                "criterion": "payout_terms",
-                "kind": "terms",
-                "source": "https://docs.noderr.xyz/introduction/testnet-status",
-                "checked_on": "2026-12-02"
-              }
-            ],
-            "pros": [
-              {
-                "text": "No account: the app generates a wallet on first launch.",
-                "criterion": "identity_checks",
-                "kind": "our_experience",
-                "source": "https://github.com/GeiserX/CashPilot/blob/main/services/depin/noderr.yml",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "Noderr's Linux micronode is built for PCs and servers and runs headless.",
-                "criterion": "terms_fit",
-                "kind": "terms",
-                "source": "https://micronodes.noderr.xyz/",
-                "checked_on": "2026-12-03"
-              }
-            ]
-          },
-          "daily_reward": {
-            "exists": false,
-            "checked": "2026-12-09"
+            "notes": "CashPilotClub never collected Micronode balances."
           }
         },
         {
@@ -20942,12 +20849,12 @@
           "name": "Noderr Micronodes",
           "slug": "noderr",
           "category": "depin",
-          "status": "beta",
-          "website": "https://micronodes.noderr.xyz",
-          "description": "Noderr Micronodes es el nivel de entrada de Noderr Protocol en Base. Convierte un m\u00f3vil Android que no uses, tu PC con Windows, Mac o equipo Linux, o tu navegador en un micronodo. Un micronodo puede compartir parte de tu conexi\u00f3n a internet con la red y ganar NODR. La compartici\u00f3n est\u00e1 desactivada salvo que la actives. Los sitios que otras personas visiten a trav\u00e9s de \u00e9l ver\u00e1n tu direcci\u00f3n IP.\n",
-          "short_description": "Micronodo de Noderr: Android, Windows, Mac, Linux (incl. Raspberry Pi), extensi\u00f3n de Chrome",
+          "status": "dropped",
+          "website": "",
+          "description": "CashPilotClub no longer offers Noderr Micronodes. Static analysis of its Android app, version 2.6.1, found code that tasks from Noderr's server can start: automated creation of email, GitHub and Telegram accounts, reading Google verification codes from SMS, bulk Telegram messages, silent installs of other apps, and avoiding detection. Noderr's website mentions only \"automation tasks\" and does not explain these functions. We do not know whether Noderr sends such tasks to users.\n",
+          "short_description": "No longer offered - its Android app contains functions its website does not explain",
           "referral": {
-            "signup_url": "https://micronodes.noderr.xyz/",
+            "signup_url": "",
             "program": false,
             "account": false
           },
@@ -20960,19 +20867,11 @@
             "command": "",
             "network_mode": ""
           },
-          "disclosure": {
-            "sells": "Parte de la conexi\u00f3n a internet del dispositivo. Cuando la compartici\u00f3n est\u00e1 activada, el tr\u00e1fico web de otras personas pasa por el nodo y los sitios que visitan ven su direcci\u00f3n IP. En Android, el tr\u00e1fico compartido por datos m\u00f3viles consume datos de tu tarifa m\u00f3vil. Un m\u00f3vil Android configurado como nodo completo tambi\u00e9n ejecuta las tareas de automatizaci\u00f3n del proveedor, que necesitan Accesibilidad y depuraci\u00f3n inal\u00e1mbrica.",
-            "third_party_traffic": "S\u00ed, cuando la compartici\u00f3n est\u00e1 activada. El tr\u00e1fico web de otras personas pasa por el nodo y los sitios que visitan ven tu direcci\u00f3n IP. En Android la app pide tu consentimiento primero, y el tr\u00e1fico compartido por datos m\u00f3viles consume datos de tu tarifa m\u00f3vil.",
-            "data_collected": "El proveedor dice: \"Las claves de tu billetera permanecen en tu dispositivo y nunca se env\u00edan a la red\". Las direcciones de las billeteras y las puntuaciones TrustFingerprint son p\u00fablicas on-chain. El dise\u00f1o de Noderr calcula la puntuaci\u00f3n a partir del tiempo en l\u00ednea, la tasa de \u00e9xito y el stake; su documentaci\u00f3n dice que las puntuaciones on-chain todav\u00eda son valores iniciales. Salvo que desactives \"Send anonymous setup counts\", la app env\u00eda un identificador de instalaci\u00f3n aleatorio, la plataforma y la versi\u00f3n de la app. Tambi\u00e9n informa del consentimiento para compartir si lo concedes y de si el primer registro del nodo se completa o falla.",
-            "isp_risk": "En Android, la conexi\u00f3n compartida es una tarifa m\u00f3vil de un operador: la propia documentaci\u00f3n del proveedor advierte de que compartirla puede no estar permitido por las pol\u00edticas de uso aceptable de algunos operadores, y el tr\u00e1fico compartido consume los datos de la tarifa. Para los clientes de escritorio y de navegador, el proveedor no dice nada sobre las condiciones del ISP.",
-            "account_rules": "Un nodo por dispositivo, cada uno con su propio Utility NFT; se permite y se fomenta usar varios dispositivos. No se publica ning\u00fan l\u00edmite por IP. No hay una cuenta en el sentido habitual: la identidad es una billetera que la app genera en el primer arranque."
-          },
           "requirements": {
             "devices_per_account": 0,
             "min_bandwidth": "",
             "gpu": false,
-            "min_storage": "",
-            "note": "Android se conecta por Wi-Fi o datos m\u00f3viles; compartir la conexi\u00f3n del operador necesita una SIM con datos m\u00f3viles. Los dem\u00e1s clientes no publican ning\u00fan requisito de IP."
+            "min_storage": ""
           },
           "payment": {
             "methods": [
@@ -20981,24 +20880,23 @@
             "crypto_token": "NODR",
             "minimum_payout": "",
             "currency": "NODR",
-            "frequency": "Por lotes"
+            "frequency": "In batches"
           },
           "earnings": {
             "currency": "USD",
-            "notes": "Hasta 0.1 NODR por cada hora que tu nodo est\u00e9 en l\u00ednea y compartiendo durante al menos 45 minutos, si su billetera tiene el Utility NFT. Hasta 2.4 NODR al d\u00eda por billetera. Las recompensas se pagan por lotes, y una billetera nueva espera 7 d\u00edas para su primer pago. Un lote puede ser menor si se alcanza su presupuesto."
+            "notes": "Rewards were testnet NODR, which has no market value."
           },
           "cashout": {
             "method": "auto",
-            "dashboard_url": "https://dapp.noderr.xyz/nodes",
             "min_amount": null,
             "currency": "NODR",
-            "notes": "Noderr env\u00eda NODR de testnet directamente a la billetera del nodo en Base Sepolia. Los pagos est\u00e1n dise\u00f1ados para realizarse semanalmente, con una espera de 7 d\u00edas para el primer pago de una billetera nueva. El NODR de testnet no tiene valor de mercado."
+            "notes": "Noderr sends testnet NODR directly to the node wallet on Base Sepolia. Testnet NODR has no market value."
           },
           "payout": {
             "model": "minted",
             "chain": "base",
             "address_source": "app",
-            "notes": "Crea o importa la billetera del nodo seg\u00fan lo permita tu cliente. Noderr reclama autom\u00e1ticamente el Utility NFT gratuito. Guarda una copia de seguridad que puedas recuperar. Las recompensas van a la billetera del nodo en Base Sepolia."
+            "notes": "Rewards go to the node wallet on Base Sepolia. CashPilotClub never held or read that wallet."
           },
           "platforms": [
             "android",
@@ -21009,91 +20907,7 @@
           ],
           "collector": {
             "type": "manual",
-            "notes": "Connect the node wallet in the Noderr dApp to see rewards. CashPilotClub does not collect Micronode balances."
-          },
-          "rating": {
-            "reviewed_on": "2026-12-03",
-            "verdicts": {
-              "payout_record": "unknown",
-              "payout_terms": "fair",
-              "account_safety": "unknown",
-              "terms_fit": "good",
-              "traffic_transparency": "fair",
-              "privacy": "fair",
-              "identity_checks": "good",
-              "support": "unknown",
-              "earnings_realism": "poor",
-              "longevity": "fair"
-            },
-            "notes": {
-              "payout_record": "Testnet beta: the provider says rewards are paid in batches; we have no payout reports yet.",
-              "payout_terms": "Crypto only (testnet NODR on Base Sepolia), sent to the node wallet in batches designed to run weekly; no minimum published",
-              "account_safety": "There is no account in the usual sense; the identity is a wallet.",
-              "terms_fit": "CashPilotClub does not run Noderr; you use its own app, extension or Linux installer. Noderr says the Linux node runs on servers, headless.",
-              "traffic_transparency": "Says others' web traffic exits through your IP when sharing is on, not who sends it or how they are checked",
-              "privacy": "Wallet keys stay local; wallet address and score are public on-chain; setup counts on by default",
-              "identity_checks": "No account, the app generates a wallet",
-              "support": "No reports found.",
-              "earnings_realism": "Testnet NODR with no market value, up to 2.4 a day",
-              "longevity": "Noderr Foundation is named in the terms; its governance timelock on Base Sepolia dates from 13 Nov 2025; still a testnet, mainnet planned for Q4 2027"
-            },
-            "cons": [
-              {
-                "text": "Las recompensas son NODR de testnet sin valor de mercado. El l\u00edmite publicado es de 0.1 NODR por hora y 2.4 NODR al d\u00eda por billetera, pagados por lotes.",
-                "criterion": "earnings_realism",
-                "kind": "terms",
-                "source": "https://docs.noderr.xyz/node-operators/micro-nodes/",
-                "checked_on": "2026-12-02"
-              },
-              {
-                "text": "Con la compartici\u00f3n activada, el tr\u00e1fico web de otras personas sale por tu direcci\u00f3n IP. Noderr no dice qui\u00e9n env\u00eda ese tr\u00e1fico ni c\u00f3mo comprueba a esas personas.",
-                "criterion": "traffic_transparency",
-                "kind": "terms",
-                "source": "https://docs.noderr.xyz/node-operators/micro-nodes/setup-and-installation",
-                "checked_on": "2026-12-02"
-              },
-              {
-                "text": "Las claves de la billetera permanecen en el dispositivo, pero las direcciones de las billeteras y las puntuaciones TrustFingerprint son p\u00fablicas on-chain, y la app env\u00eda recuentos an\u00f3nimos de configuraci\u00f3n salvo que los desactives.",
-                "criterion": "privacy",
-                "kind": "terms",
-                "source": "https://noderr.xyz/privacy",
-                "checked_on": "2026-12-02"
-              },
-              {
-                "text": "Sigue siendo una beta en la testnet Base Sepolia.",
-                "criterion": "longevity",
-                "kind": "terms",
-                "source": "https://docs.noderr.xyz/introduction/testnet-status",
-                "checked_on": "2026-12-02"
-              },
-              {
-                "text": "Las recompensas se pagan solo en testnet NODR y se env\u00edan directamente a la billetera del nodo en Base Sepolia por lotes.",
-                "criterion": "payout_terms",
-                "kind": "terms",
-                "source": "https://docs.noderr.xyz/introduction/testnet-status",
-                "checked_on": "2026-12-02"
-              }
-            ],
-            "pros": [
-              {
-                "text": "Sin cuenta: la app genera una billetera en el primer arranque.",
-                "criterion": "identity_checks",
-                "kind": "our_experience",
-                "source": "https://github.com/GeiserX/CashPilot/blob/main/services/depin/noderr.yml",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "El micronodo de Linux de Noderr est\u00e1 pensado para PC y servidores y funciona sin interfaz gr\u00e1fica.",
-                "criterion": "terms_fit",
-                "kind": "terms",
-                "source": "https://micronodes.noderr.xyz/",
-                "checked_on": "2026-12-03"
-              }
-            ]
-          },
-          "daily_reward": {
-            "exists": false,
-            "checked": "2026-12-09"
+            "notes": "CashPilotClub never collected Micronode balances."
           }
         },
         {
@@ -38870,329 +38684,6 @@
               }
             ],
             "summary": "F, 5 of 20, thin evidence: 4 of 10 criteria unchecked"
-          },
-          "route_refusal": null,
-          "route_needs": [],
-          "route_udp": false,
-          "routes": {},
-          "route_acks_missing": {}
-        },
-        {
-          "name": "Noderr Micronodes",
-          "slug": "noderr",
-          "category": "depin",
-          "status": "beta",
-          "website": "https://micronodes.noderr.xyz",
-          "description": "Noderr Micronodes is the entry tier of the Noderr Protocol on Base. Turn a spare Android phone, your Windows PC, Mac or Linux box, or your browser into a micronode. A micronode can share part of your internet connection with the network and earn NODR. Sharing is off unless you turn it on. Sites others visit through it see your IP address.\n",
-          "short_description": "Noderr micronode: Android, Windows, Mac, Linux (incl. Raspberry Pi), Chrome extension",
-          "referral": {
-            "signup_url": "https://micronodes.noderr.xyz/",
-            "program": false,
-            "account": false
-          },
-          "docker": {
-            "image": "",
-            "platforms": [],
-            "env": [],
-            "ports": [],
-            "volumes": [],
-            "command": "",
-            "network_mode": ""
-          },
-          "disclosure": {
-            "sells": "Part of the device's internet connection. When sharing is on, other people's web traffic goes through the node and the sites they visit see its IP address. On Android, shared traffic over mobile data counts against the data plan. An Android phone set up as a full node also runs the provider's automation tasks, which need Accessibility and wireless debugging.",
-            "third_party_traffic": "Yes, when sharing is on. Other people's web traffic goes through the node and the sites they visit see your IP address. On Android the app asks for consent first, and shared traffic over mobile data uses the data allowance.",
-            "data_collected": "The provider says: \"Your wallet keys stay on your device and are never sent to the network.\" Wallet addresses and TrustFingerprint scores are public on-chain. Noderr's design builds the score from uptime, success rate and stake; its docs say the on-chain scores are still starting values. Unless you turn off \"Send anonymous setup counts\", the app sends a random install ID, the platform and the app version. It also reports sharing consent if you grant it and whether the first node registration succeeds or fails.",
-            "isp_risk": "On Android the shared connection is a carrier mobile plan: the provider's own docs warn that sharing may not be allowed under some carriers' acceptable-use policies, and shared traffic uses the plan's allowance. For the desktop and browser clients the provider says nothing about ISP terms.",
-            "account_rules": "One node per device, each with its own Utility NFT; running several devices is allowed and encouraged. No per-IP limit is published. There is no account in the usual sense: the identity is a wallet the app generates on first launch."
-          },
-          "requirements": {
-            "devices_per_account": 0,
-            "min_bandwidth": "",
-            "gpu": false,
-            "min_storage": "",
-            "note": "Android connects over Wi-Fi or mobile data; sharing its carrier connection needs a SIM with mobile data. The other clients publish no IP requirement."
-          },
-          "payment": {
-            "methods": [
-              "crypto"
-            ],
-            "crypto_token": "NODR",
-            "minimum_payout": "",
-            "currency": "NODR",
-            "frequency": "In batches"
-          },
-          "earnings": {
-            "currency": "USD",
-            "notes": "Up to 0.1 NODR for each hour your node is online and sharing for at least 45 minutes, if its wallet holds the Utility NFT. Up to 2.4 NODR a day per wallet. Rewards are paid out in batches, and a new wallet waits 7 days for its first payout. A batch can be lower if its budget is reached."
-          },
-          "cashout": {
-            "method": "auto",
-            "dashboard_url": "https://dapp.noderr.xyz/nodes",
-            "min_amount": null,
-            "currency": "NODR",
-            "notes": "Noderr sends testnet NODR directly to the node wallet on Base Sepolia. Payouts are designed to run weekly, with a 7-day wait for a new wallet's first payout. Testnet NODR has no market value."
-          },
-          "payout": {
-            "model": "minted",
-            "chain": "base",
-            "address_source": "app",
-            "notes": "Create or import the node wallet as your client allows. Noderr claims the free Utility NFT automatically. Keep a recoverable backup. Rewards go to the node wallet on Base Sepolia."
-          },
-          "platforms": [
-            "android",
-            "windows",
-            "macos",
-            "linux",
-            "browser-extension"
-          ],
-          "collector": {
-            "type": "manual",
-            "notes": "Connect the node wallet in the Noderr dApp to see rewards. CashPilotClub does not collect Micronode balances."
-          },
-          "rating": {
-            "reviewed_on": "2026-12-03",
-            "verdicts": {
-              "payout_record": "unknown",
-              "payout_terms": "fair",
-              "account_safety": "unknown",
-              "terms_fit": "good",
-              "traffic_transparency": "fair",
-              "privacy": "fair",
-              "identity_checks": "good",
-              "support": "unknown",
-              "earnings_realism": "poor",
-              "longevity": "fair"
-            },
-            "notes": {
-              "payout_record": "Testnet beta: the provider says rewards are paid in batches; we have no payout reports yet.",
-              "payout_terms": "Crypto only (testnet NODR on Base Sepolia), sent to the node wallet in batches designed to run weekly; no minimum published",
-              "account_safety": "There is no account in the usual sense; the identity is a wallet.",
-              "terms_fit": "CashPilotClub does not run Noderr; you use its own app, extension or Linux installer. Noderr says the Linux node runs on servers, headless.",
-              "traffic_transparency": "Says others' web traffic exits through your IP when sharing is on, not who sends it or how they are checked",
-              "privacy": "Wallet keys stay local; wallet address and score are public on-chain; setup counts on by default",
-              "identity_checks": "No account, the app generates a wallet",
-              "support": "No reports found.",
-              "earnings_realism": "Testnet NODR with no market value, up to 2.4 a day",
-              "longevity": "Noderr Foundation is named in the terms; its governance timelock on Base Sepolia dates from 13 Nov 2025; still a testnet, mainnet planned for Q4 2027"
-            },
-            "cons": [
-              {
-                "text": "Rewards are testnet NODR with no market value. The published cap is 0.1 NODR an hour and 2.4 NODR a day per wallet, paid in batches.",
-                "criterion": "earnings_realism",
-                "kind": "terms",
-                "source": "https://docs.noderr.xyz/node-operators/micro-nodes/",
-                "checked_on": "2026-12-02"
-              },
-              {
-                "text": "With sharing on, other people's web traffic exits through your IP address. Noderr does not say who sends that traffic or how it checks them.",
-                "criterion": "traffic_transparency",
-                "kind": "terms",
-                "source": "https://docs.noderr.xyz/node-operators/micro-nodes/setup-and-installation",
-                "checked_on": "2026-12-02"
-              },
-              {
-                "text": "Wallet keys stay on the device, but wallet addresses and TrustFingerprint scores are public on-chain, and the app sends anonymous setup counts unless you turn them off.",
-                "criterion": "privacy",
-                "kind": "terms",
-                "source": "https://noderr.xyz/privacy",
-                "checked_on": "2026-12-02"
-              },
-              {
-                "text": "Still a testnet beta on Base Sepolia.",
-                "criterion": "longevity",
-                "kind": "terms",
-                "source": "https://docs.noderr.xyz/introduction/testnet-status",
-                "checked_on": "2026-12-02"
-              },
-              {
-                "text": "Rewards are paid only in testnet NODR, sent directly to the node wallet on Base Sepolia in batches.",
-                "criterion": "payout_terms",
-                "kind": "terms",
-                "source": "https://docs.noderr.xyz/introduction/testnet-status",
-                "checked_on": "2026-12-02"
-              }
-            ],
-            "pros": [
-              {
-                "text": "No account: the app generates a wallet on first launch.",
-                "criterion": "identity_checks",
-                "kind": "our_experience",
-                "source": "https://github.com/GeiserX/CashPilot/blob/main/services/depin/noderr.yml",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "Noderr's Linux micronode is built for PCs and servers and runs headless.",
-                "criterion": "terms_fit",
-                "kind": "terms",
-                "source": "https://micronodes.noderr.xyz/",
-                "checked_on": "2026-12-03"
-              }
-            ]
-          },
-          "daily_reward": {
-            "exists": false,
-            "checked": "2026-12-09"
-          },
-          "deployed": false,
-          "in_use": false,
-          "manual_only": true,
-          "third_party_image": false,
-          "requires_third_party_secret_ack": false,
-          "node_count": 0,
-          "has_collector": false,
-          "rating_result": {
-            "rated": true,
-            "grade": "D",
-            "band_grade": "D",
-            "score": 8,
-            "max": 20,
-            "percent": 40.0,
-            "caps": [],
-            "unknown_count": 3,
-            "thin_evidence": false,
-            "reviewed_on": "2026-12-03",
-            "verdicts": [
-              {
-                "key": "payout_record",
-                "title": "Payout record",
-                "verdict": "unknown"
-              },
-              {
-                "key": "payout_terms",
-                "title": "Payout terms",
-                "verdict": "fair"
-              },
-              {
-                "key": "account_safety",
-                "title": "Account safety",
-                "verdict": "unknown"
-              },
-              {
-                "key": "terms_fit",
-                "title": "Fit with how CashPilotClub runs it",
-                "verdict": "good"
-              },
-              {
-                "key": "traffic_transparency",
-                "title": "Traffic transparency",
-                "verdict": "fair"
-              },
-              {
-                "key": "privacy",
-                "title": "Privacy",
-                "verdict": "fair"
-              },
-              {
-                "key": "identity_checks",
-                "title": "Identity checks",
-                "verdict": "good"
-              },
-              {
-                "key": "support",
-                "title": "Support",
-                "verdict": "unknown"
-              },
-              {
-                "key": "earnings_realism",
-                "title": "Earnings realism",
-                "verdict": "poor"
-              },
-              {
-                "key": "longevity",
-                "title": "Longevity",
-                "verdict": "fair"
-              }
-            ],
-            "notes": {
-              "payout_record": "Testnet beta: the provider says rewards are paid in batches; we have no payout reports yet.",
-              "payout_terms": "Crypto only (testnet NODR on Base Sepolia), sent to the node wallet in batches designed to run weekly; no minimum published",
-              "account_safety": "There is no account in the usual sense; the identity is a wallet.",
-              "terms_fit": "CashPilotClub does not run Noderr; you use its own app, extension or Linux installer. Noderr says the Linux node runs on servers, headless.",
-              "traffic_transparency": "Says others' web traffic exits through your IP when sharing is on, not who sends it or how they are checked",
-              "privacy": "Wallet keys stay local; wallet address and score are public on-chain; setup counts on by default",
-              "identity_checks": "No account, the app generates a wallet",
-              "support": "No reports found.",
-              "earnings_realism": "Testnet NODR with no market value, up to 2.4 a day",
-              "longevity": "Noderr Foundation is named in the terms; its governance timelock on Base Sepolia dates from 13 Nov 2025; still a testnet, mainnet planned for Q4 2027"
-            },
-            "cons": [
-              {
-                "text": "Rewards are testnet NODR with no market value. The published cap is 0.1 NODR an hour and 2.4 NODR a day per wallet, paid in batches.",
-                "criterion": "earnings_realism",
-                "kind": "terms",
-                "source": "https://docs.noderr.xyz/node-operators/micro-nodes/",
-                "checked_on": "2026-12-02"
-              },
-              {
-                "text": "With sharing on, other people's web traffic exits through your IP address. Noderr does not say who sends that traffic or how it checks them.",
-                "criterion": "traffic_transparency",
-                "kind": "terms",
-                "source": "https://docs.noderr.xyz/node-operators/micro-nodes/setup-and-installation",
-                "checked_on": "2026-12-02"
-              },
-              {
-                "text": "Wallet keys stay on the device, but wallet addresses and TrustFingerprint scores are public on-chain, and the app sends anonymous setup counts unless you turn them off.",
-                "criterion": "privacy",
-                "kind": "terms",
-                "source": "https://noderr.xyz/privacy",
-                "checked_on": "2026-12-02"
-              },
-              {
-                "text": "Still a testnet beta on Base Sepolia.",
-                "criterion": "longevity",
-                "kind": "terms",
-                "source": "https://docs.noderr.xyz/introduction/testnet-status",
-                "checked_on": "2026-12-02"
-              },
-              {
-                "text": "Rewards are paid only in testnet NODR, sent directly to the node wallet on Base Sepolia in batches.",
-                "criterion": "payout_terms",
-                "kind": "terms",
-                "source": "https://docs.noderr.xyz/introduction/testnet-status",
-                "checked_on": "2026-12-02"
-              }
-            ],
-            "pros": [
-              {
-                "text": "No account: the app generates a wallet on first launch.",
-                "criterion": "identity_checks",
-                "kind": "our_experience",
-                "source": "https://github.com/GeiserX/CashPilot/blob/main/services/depin/noderr.yml",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "Noderr's Linux micronode is built for PCs and servers and runs headless.",
-                "criterion": "terms_fit",
-                "kind": "terms",
-                "source": "https://micronodes.noderr.xyz/",
-                "checked_on": "2026-12-03"
-              }
-            ],
-            "top_cons": [
-              {
-                "text": "Rewards are testnet NODR with no market value. The published cap is 0.1 NODR an hour and 2.4 NODR a day per wallet, paid in batches.",
-                "criterion": "earnings_realism",
-                "kind": "terms",
-                "source": "https://docs.noderr.xyz/node-operators/micro-nodes/",
-                "checked_on": "2026-12-02"
-              },
-              {
-                "text": "With sharing on, other people's web traffic exits through your IP address. Noderr does not say who sends that traffic or how it checks them.",
-                "criterion": "traffic_transparency",
-                "kind": "terms",
-                "source": "https://docs.noderr.xyz/node-operators/micro-nodes/setup-and-installation",
-                "checked_on": "2026-12-02"
-              },
-              {
-                "text": "Wallet keys stay on the device, but wallet addresses and TrustFingerprint scores are public on-chain, and the app sends anonymous setup counts unless you turn them off.",
-                "criterion": "privacy",
-                "kind": "terms",
-                "source": "https://noderr.xyz/privacy",
-                "checked_on": "2026-12-02"
-              }
-            ],
-            "summary": "D, 8 of 20"
           },
           "route_refusal": null,
           "route_needs": [],

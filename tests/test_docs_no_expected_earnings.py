@@ -177,8 +177,6 @@ PUBLISHED_RATES = (
     "$1/TB egress",  # Storj
     "$1/TB audit/repair",  # Storj
     "$1 per TB stored per month",  # Sia's recommended host price
-    "0.1 NODR for each hour",  # Noderr's published testnet reward rule
-    "2.4 NODR a day per wallet",  # Noderr's published testnet cap
 )
 
 # "a monthly estimate" for each catalogue row: the catalogue shows none since #1289.

@@ -32,7 +32,6 @@ NO_ACCOUNT = re.compile(r"\bno (?:sign-?up or )?account\b|\bno sign-?up\b", re.I
 NO_ACCOUNT_SLUGS = (
     "anyone-protocol",
     "golem",
-    "noderr",
     "proxybase-xyz",
     "sentinel-dvpn",
     "sia-hostd",
