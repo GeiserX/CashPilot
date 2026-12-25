@@ -10,6 +10,8 @@ default = []
 gui = [
     "dep:cashpilot-contracts",
     "dep:cashpilot-desktop-app",
+    "dep:cashpilot-desktop-backup",
+    "dep:cashpilot-desktop-earnings",
     "dep:cashpilot-desktop-services",
     "dep:cashpilot-desktop-start",
     "dep:cashpilot-desktop-winsetup",
@@ -19,6 +21,7 @@ gui = [
     "dep:objc2",
     "dep:objc2-app-kit",
     "dep:objc2-foundation",
+    "dep:rfd",
     "dep:windows-sys",
     "dep:serde",
     "dep:sys-locale",
@@ -33,7 +36,9 @@ custom-protocol = ["tauri?/custom-protocol"]
 [dependencies]
 cashpilot-contracts = { path = "../../crates/contracts", optional = true }
 cashpilot-desktop-app = { path = "../../crates/desktop-app", optional = true }
+cashpilot-desktop-backup = { path = "../../crates/desktop-backup", optional = true }
 cashpilot-desktop-core = { path = "../../crates/desktop-core", optional = true }
+cashpilot-desktop-earnings = { path = "../../crates/desktop-earnings", optional = true }
 cashpilot-desktop-runtime = { path = "../../crates/desktop-runtime" }
 cashpilot-desktop-services = { path = "../../crates/desktop-services", optional = true }
 cashpilot-desktop-start = { path = "../../crates/desktop-start", optional = true }
@@ -59,6 +64,11 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"], optional = true }
 
+# The save dialog. Not on Linux: there `rfd` runs GTK on a second thread, and `money.rs` opens the
+# dialog of the GTK that Tauri runs.
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+rfd = { version = "=0.18.0", default-features = false, optional = true }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = { version = "0.19", optional = true }
 
@@ -66,7 +76,9 @@ gtk = { version = "0.19", optional = true }
 tauri-build = { version = "2", optional = true }
 
 [dev-dependencies]
+cashpilot-collectors-live = { path = "../../crates/collectors-live" }
 cashpilot-desktop-app = { path = "../../crates/desktop-app", features = ["fakes"] }
 cashpilot-i18n = { path = "../../crates/i18n" }
 tempfile = "3"
 tokio = { version = "1", features = ["rt", "test-util", "time"] }
+tokio-util = "0.7"

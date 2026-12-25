@@ -83,6 +83,17 @@ pub fn current_env_map_for_cli(
 
 pub const ENV_PROXIED_ONLY: &str = "CASHPILOT_PROXIED_ONLY";
 pub const ENV_EARNER_SECRETS: &str = "CASHPILOT_EARNER_SECRETS";
+
+/// How secrets reach an earner, "file" or "env", for a value of the setting (Go
+/// `EarnerSecretsMode`). Capitals and spaces do not count, and nothing set is "env". The save,
+/// the Settings screen and the deploy all take this answer.
+pub fn earner_secrets_mode(value: Option<&str>) -> &'static str {
+    match value {
+        Some(v) if v.trim().eq_ignore_ascii_case("file") => "file",
+        _ => "env",
+    }
+}
+
 pub const ENV_PIDS_LIMIT: &str = "CASHPILOT_PIDS_LIMIT";
 pub const ENV_TUNNEL_IMAGE: &str = "CASHPILOT_TUNNEL_IMAGE";
 pub const ENV_EARNFM_KEY: &str = "CASHPILOT_EARNFM_SUPABASE_ANON_KEY";
@@ -1416,10 +1427,7 @@ pub fn settings_rows(cfg: &DesktopConfig, app_dir: &Path) -> Vec<SettingsRow> {
         SettingsRow {
             key: "earnerSecrets",
             label: "Earner secrets delivery",
-            value: cfg
-                .earner_secrets
-                .clone()
-                .unwrap_or_else(|| "file".to_owned()),
+            value: earner_secrets_mode(cfg.earner_secrets.as_deref()).to_owned(),
             read_only: false,
         },
         SettingsRow {

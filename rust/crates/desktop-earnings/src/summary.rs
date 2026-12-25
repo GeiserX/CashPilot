@@ -10,9 +10,8 @@ use cashpilot_readings::PoolRow;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Whether the last good balance of a service that its provider ended counts in the total
-/// and in the points, as it does on the server. This is the only place that decides it, and
-/// the tests follow it. "Earned all time" has that balance either way.
+/// The last good balance of a service that its provider ended keeps counting in the total and
+/// in the points, as it does on the server. "Earned all time" has that balance either way.
 pub const DISCONTINUED_COUNTS_IN_TOTAL: bool = true;
 
 /// Go `EarningsSummary` (`app.go:633-661`).
@@ -225,10 +224,12 @@ impl EarningsApp {
     }
 
     fn display_currency(&self) -> String {
+        // From memory: the settings screen's read waits for the config lock, which another
+        // process can hold.
         let disp = self
             .app
-            .get_settings_state()
-            .map(|s| s.config.display_currency)
+            .live_config()
+            .map(|config| config.display_currency)
             .unwrap_or_default();
         if disp.is_empty() {
             "USD".to_owned()

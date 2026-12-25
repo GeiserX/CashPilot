@@ -27,7 +27,7 @@ use cashpilot_desktop_backup::store;
 use cashpilot_earnings::Day;
 use cashpilot_income_export::Rates;
 use cashpilot_store_desktop::Store;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, Transaction, params};
 use serde_json::{Map, Value};
 
 /// 2026-03-10T12:00:00Z, the clock of Go's income tests.
@@ -35,6 +35,8 @@ const NOW: i64 = 1_773_144_000;
 
 struct App {
     store: Store,
+    /// The only way to a change.
+    writer: RefCell<Store>,
     now: i64,
     errors: RefCell<Vec<(String, String)>>,
     _dir: tempfile::TempDir,
@@ -46,6 +48,7 @@ impl App {
         let store = Store::open(dir.path()).unwrap();
         let app = Self {
             store,
+            writer: RefCell::new(Store::open(dir.path()).unwrap()),
             now: NOW,
             errors: RefCell::new(Vec::new()),
             _dir: dir,
@@ -94,10 +97,26 @@ impl AppContext for App {
         "Box One".to_owned()
     }
     fn with_conn<T>(&self, f: impl FnOnce(&Connection) -> T) -> Result<T, String> {
-        Ok(f(self.store.connection()))
+        // A change that goes around `write` fails here.
+        let conn = self.store.connection();
+        conn.pragma_update(None, "query_only", true).unwrap();
+        let out = f(conn);
+        conn.pragma_update(None, "query_only", false).unwrap();
+        Ok(out)
+    }
+    fn write<T>(
+        &self,
+        mut op: impl FnMut(&Transaction<'_>) -> rusqlite::Result<T>,
+    ) -> Result<T, String> {
+        let mut store = self.writer.borrow_mut();
+        let done = store.write(|tx| op(tx).map_err(Into::into));
+        done.map_err(|e| e.to_string())
     }
     fn credentials(&self, _slug: &str) -> Result<BTreeMap<String, String>, String> {
         Ok(BTreeMap::new())
+    }
+    fn change<T>(&self, step: impl FnOnce() -> T) -> Result<T, String> {
+        Ok(step())
     }
     fn emit_error(&self, scope: &str, err: &str) {
         self.errors
@@ -420,7 +439,8 @@ fn export_confirms_only_the_state_it_read() {
         let dir = tempfile::tempdir().unwrap();
         let dest = dest(&dir);
         *dialogs.save_to.borrow_mut() = dest.to_string_lossy().into_owned();
-        store::confirm_state_backup(app.conn(), "keeper", "fp-A", "manual", earlier).unwrap();
+        app.write(|tx| store::confirm_state_backup(tx, "keeper", "fp-A", "manual", earlier))
+            .unwrap();
 
         let p = pass();
         let got = export_state_backup(&app, &services, &dialogs, "keeper", &p, &p, "");
@@ -792,5 +812,101 @@ fn income_export_cancel_writes_nothing_and_a_save_writes_the_header() {
             std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
             0o600
         );
+    }
+}
+
+fn save_income(path: &Path) -> Result<String, String> {
+    let history = NoHistory {
+        rates_asked: Cell::new(0),
+    };
+    let dialogs = FakeDialogs::default();
+    *dialogs.save_to.borrow_mut() = path.to_string_lossy().into_owned();
+    export_income_csv(&App::new(), &history, &dialogs, "", "", "").map_err(|e| e.message)
+}
+
+fn names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// The file of an earlier export is replaced whole, and an export that fails keeps it.
+#[test]
+fn an_export_that_fails_keeps_the_earlier_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("income.csv");
+    let earlier = "x".repeat(4096);
+    std::fs::write(&path, &earlier).unwrap();
+    let access = std::fs::metadata(&path).unwrap().permissions();
+    let mut closed = access.clone();
+    closed.set_readonly(true);
+    std::fs::set_permissions(&path, closed).unwrap();
+    assert!(save_income(&path).is_err(), "the user protected the file");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), earlier);
+    assert_eq!(names(dir.path()), ["income.csv"]);
+
+    std::fs::set_permissions(&path, access).unwrap();
+    save_income(&path).unwrap();
+    assert!(std::fs::read_to_string(&path).unwrap().starts_with("date,"));
+    assert_eq!(names(dir.path()), ["income.csv"]);
+
+    // A folder is in the way: the new file is complete, and it cannot take its place.
+    let taken = dir.path().join("taken.csv");
+    std::fs::create_dir(&taken).unwrap();
+    std::fs::write(taken.join("inside"), "kept").unwrap();
+    assert!(save_income(&taken).is_err());
+    assert_eq!(names(dir.path()), ["income.csv", "taken.csv"]);
+    assert_eq!(
+        std::fs::read_to_string(taken.join("inside")).unwrap(),
+        "kept"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_replaced_export_is_for_the_user_only_and_a_link_stays() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("income.csv");
+    let link = dir.path().join("link.csv");
+    std::fs::write(&path, "earlier").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    std::os::unix::fs::symlink(&path, &link).unwrap();
+    let before = std::fs::File::open(&path).unwrap();
+    save_income(&link).unwrap();
+    assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+    assert!(std::fs::read_to_string(&path).unwrap().starts_with("date,"));
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    // Whoever has the earlier file open still reads all of it: nobody emptied it.
+    assert_eq!(std::io::read_to_string(before).unwrap(), "earlier");
+}
+
+/// As when a program opens the link and writes: the file appears where the link points.
+#[cfg(unix)]
+#[test]
+fn an_export_through_a_link_to_a_new_file_makes_that_file() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name);
+    let is_link = |name: &str| std::fs::symlink_metadata(at(name)).unwrap().is_symlink();
+    std::fs::create_dir(at("sub")).unwrap();
+    symlink("sub/second.csv", at("first.csv")).unwrap();
+    symlink("../income.csv", at("sub/second.csv")).unwrap();
+    save_income(&at("first.csv")).unwrap();
+    assert!(is_link("first.csv") && is_link("sub/second.csv"));
+    assert!(!is_link("income.csv"));
+    let made = std::fs::read_to_string(at("income.csv")).unwrap();
+    assert!(made.starts_with("date,"));
+
+    // Nothing can be written there, so the export fails and the link still stays.
+    symlink("missing/income.csv", at("nowhere.csv")).unwrap();
+    symlink("circle.csv", at("circle.csv")).unwrap();
+    for name in ["nowhere.csv", "circle.csv"] {
+        assert!(save_income(&at(name)).is_err(), "{name}");
+        assert!(is_link(name), "{name}");
     }
 }

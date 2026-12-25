@@ -1246,9 +1246,12 @@ dependencies = [
 name = "cashpilot-desktop"
 version = "0.1.0"
 dependencies = [
+ "cashpilot-collectors-live",
  "cashpilot-contracts",
  "cashpilot-desktop-app",
+ "cashpilot-desktop-backup",
  "cashpilot-desktop-core",
+ "cashpilot-desktop-earnings",
  "cashpilot-desktop-runtime",
  "cashpilot-desktop-services",
  "cashpilot-desktop-shell",
@@ -1262,6 +1265,7 @@ dependencies = [
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
+ "rfd",
  "serde",
  "serde_json",
  "sys-locale",
@@ -1270,6 +1274,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tempfile",
  "tokio",
+ "tokio-util",
  "windows-sys 0.61.2",
 ]
 
@@ -1353,6 +1358,8 @@ dependencies = [
  "cashpilot-backup",
  "cashpilot-catalog",
  "cashpilot-desktop-app",
+ "cashpilot-desktop-earnings",
+ "cashpilot-desktop-services",
  "cashpilot-earnings",
  "cashpilot-income-export",
  "cashpilot-store-desktop",
@@ -1360,12 +1367,14 @@ dependencies = [
  "regex",
  "rpassword",
  "rusqlite",
+ "rustix",
  "serde",
  "serde_json",
  "serde_norway",
  "sha2 0.10.9",
  "subtle",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -1699,7 +1708,9 @@ name = "cashpilot-desktop-start"
 version = "0.1.0"
 dependencies = [
  "cashpilot-catalog",
+ "cashpilot-collectors-live",
  "cashpilot-desktop-app",
+ "cashpilot-desktop-earnings",
  "cashpilot-desktop-fence",
  "cashpilot-desktop-runtime",
  "cashpilot-desktop-services",
@@ -5765,6 +5776,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-foundation",
  "objc2-quartz-core",
+ "objc2-uniform-type-identifiers",
 ]
 
 [[package]]
@@ -5913,6 +5925,16 @@ dependencies = [
  "objc2-foundation",
  "objc2-quartz-core",
  "objc2-user-notifications",
+]
+
+[[package]]
+name = "objc2-uniform-type-identifiers"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7902ac02859fc1f7045f8b598c63f1ae0cc7efeaa06a9bc9f3d9a3c955974fa4"
+dependencies = [
+ "objc2",
+ "objc2-foundation",
 ]
 
 [[package]]
@@ -6609,6 +6631,30 @@ dependencies = [
  "wasm-bindgen-futures",
  "wasm-streams",
  "web-sys",
+]
+
+[[package]]
+name = "rfd"
+version = "0.18.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c4b9d4857b10297ffb0f64cae711e983a7aeaee561848d56d429d3858bd8ed93"
+dependencies = [
+ "block2",
+ "dispatch2",
+ "js-sys",
+ "libc",
+ "log",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-core-foundation",
+ "objc2-foundation",
+ "objc2-uniform-type-identifiers",
+ "percent-encoding",
+ "raw-window-handle",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

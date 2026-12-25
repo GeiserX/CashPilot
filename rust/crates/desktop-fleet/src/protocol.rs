@@ -10,7 +10,8 @@
 
 use base64::Engine;
 use cashpilot_desktop_app::{
-    BoxFuture, Keychain, KeychainBackendAdapter, shown_address, validate_server_url,
+    BoxFuture, Keychain, KeychainBackendAdapter, address_without_login, shown_address,
+    validate_server_url,
 };
 use cashpilot_desktop_runtime::keychain::{
     ACCOUNT_FLEET_KEY, FALLBACK_FLEET_KEY, KEYRING_SERVICE, KeychainBackend, KeychainError, Secret,
@@ -338,7 +339,7 @@ impl UpstreamTransport for HttpUpstreamTransport {
             // An older version accepted an address with a user name and password. Go never
             // sends them, because the request has its own key. `reqwest` would send both, and
             // a server could then read the wrong one.
-            let server = shown_address(server_url.trim());
+            let server = address_without_login(server_url.trim());
             let endpoint = format!("{}/api/workers/heartbeat", server.trim_end_matches('/'));
             let req = self
                 .client

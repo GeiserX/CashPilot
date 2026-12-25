@@ -4,8 +4,8 @@
 use cashpilot_desktop_app::{AppEvent, BoxFuture};
 use cashpilot_desktop_earnings::testing::{Harness, started};
 use cashpilot_desktop_earnings::{
-    Collected, ContainerLister, DesktopPostCycle, FleetSweeper, PostCycle, ProviderError,
-    ServiceMeta,
+    AnnounceDeploymentsFn, Collected, ContainerLister, DesktopPostCycle, EarningsApp, FleetSweeper,
+    PostCycle, ProviderError, ServiceMeta,
 };
 use rusqlite::params;
 use std::collections::{BTreeMap, BTreeSet};
@@ -64,6 +64,16 @@ fn all_app_errors(h: &Harness) -> Vec<(String, String)> {
             _ => None,
         })
         .collect()
+}
+
+/// The purge is off in the app, and these tests are about it.
+fn with_purge(
+    earnings: &Arc<EarningsApp>,
+    containers: Option<Arc<dyn ContainerLister>>,
+    fleet: Option<Arc<dyn FleetSweeper>>,
+    announce: Option<AnnounceDeploymentsFn>,
+) -> DesktopPostCycle {
+    DesktopPostCycle::new(earnings, containers, fleet, announce).with_purge()
 }
 
 struct StubContainers {
@@ -213,8 +223,8 @@ async fn post_cycle_runs_health_then_purge_then_sweep_and_isolates_failures() {
         order: Some(Arc::clone(&order)),
         thresholds: Mutex::new(Vec::new()),
     });
-    let post = DesktopPostCycle::new(
-        Arc::clone(&h.earnings),
+    let post = with_purge(
+        &h.earnings,
         Some(Arc::new(StubContainers {
             result: Mutex::new(Ok(running)),
             order: Some(Arc::clone(&order)),
@@ -271,8 +281,8 @@ async fn post_cycle_runs_health_then_purge_then_sweep_and_isolates_failures() {
     // Now test failure isolation: health list fails AND sweep fails; purge still runs.
     let announcements = Arc::new(AtomicUsize::new(0));
     let ann = Arc::clone(&announcements);
-    let post_fail = DesktopPostCycle::new(
-        Arc::clone(&h.earnings),
+    let post_fail = with_purge(
+        &h.earnings,
         Some(Arc::new(StubContainers {
             result: Mutex::new(Err("runtime unavailable".to_owned())),
             order: None,
@@ -293,13 +303,50 @@ async fn post_cycle_runs_health_then_purge_then_sweep_and_isolates_failures() {
     assert_eq!(announcements.load(Ordering::SeqCst), 0);
 }
 
+/// As long as a writer goes past `Store::write`, a collection deletes nothing, however old it is.
+#[tokio::test]
+async fn a_collection_deletes_no_old_data() {
+    let dir = TempDir::new().unwrap();
+    let h = started(dir.path(), vec![svc("honeygain")], NOW_MS, &[], &[]);
+    let old = |s: &mut cashpilot_store_desktop::Store| {
+        s.write(|tx| {
+            for day in ["2020-01-01", "2020-02-01"] {
+                tx.execute(
+                    "INSERT INTO earnings(platform, account_id, balance, currency, created_at) \
+                     VALUES('honeygain', 'a', 1.0, 'USD', ?1)",
+                    [format!("{day}T00:00:00Z")],
+                )?;
+            }
+            Ok(())
+        })
+    };
+    h.desktop.with_store_mut(old).unwrap().unwrap();
+    let left = || {
+        let count = "SELECT COUNT(*) FROM earnings";
+        let count = |s: &cashpilot_store_desktop::Store| {
+            s.connection().query_row(count, [], |r| r.get::<_, i64>(0))
+        };
+        h.desktop.with_store(count).unwrap().unwrap()
+    };
+    let post = DesktopPostCycle::new(&h.earnings, None, None, None);
+    h.earnings.set_post_cycle(Arc::new(post));
+    h.earnings.collect_all(CancellationToken::new()).await;
+    assert_eq!(left(), 2);
+
+    // With the purge on, the same collection does delete one of them.
+    let post = with_purge(&h.earnings, None, None, None);
+    h.earnings.set_post_cycle(Arc::new(post));
+    h.earnings.collect_all(CancellationToken::new()).await;
+    assert_eq!(left(), 1);
+}
+
 /// `sample_health` does not call the container lister when there are no deployments.
 #[tokio::test]
 async fn sample_health_skips_lister_when_no_deployments() {
     let dir = TempDir::new().unwrap();
     let h = started(dir.path(), vec![], NOW_MS, &[], &[]);
-    let post = DesktopPostCycle::new(
-        Arc::clone(&h.earnings),
+    let post = with_purge(
+        &h.earnings,
         Some(Arc::new(StubContainers {
             result: Mutex::new(Err("should not be called".to_owned())),
             order: None,
@@ -324,8 +371,8 @@ async fn post_cycle_emits_deployment_changed_only_when_sweep_changes_state() {
         thresholds: Mutex::new(Vec::new()),
     });
     let ann = Arc::clone(&announcements);
-    let post = DesktopPostCycle::new(
-        Arc::clone(&h.earnings),
+    let post = with_purge(
+        &h.earnings,
         None,
         Some(Arc::clone(&fleet) as Arc<_>),
         Some(Arc::new(move || {
@@ -374,7 +421,7 @@ async fn post_cycle_surfaces_refused_as_app_error_and_only_logs_deferred() {
         .unwrap()
         .unwrap();
 
-    let post = DesktopPostCycle::new(Arc::clone(&h.earnings), None, None, None);
+    let post = with_purge(&h.earnings, None, None, None);
 
     // Deferred: short budget expires -> 0 `app:error("store", ...)`.
     h.desktop
@@ -436,8 +483,8 @@ async fn two_instances_same_folder_collect_and_maintain_without_corruption() {
     single
         .collectors
         .answer("earnapp", ok("earnapp", 7.25, "USD"));
-    let single_post = Arc::new(DesktopPostCycle::new(
-        Arc::clone(&single.earnings),
+    let single_post = Arc::new(with_purge(
+        &single.earnings,
         None,
         Some(Arc::new(StoreBackedSweeper {
             desktop: Arc::clone(&single.desktop),
@@ -542,8 +589,8 @@ async fn two_instances_same_folder_collect_and_maintain_without_corruption() {
         h.collectors
             .answer("honeygain", ok("honeygain", 12.5, "USD"));
         h.collectors.answer("earnapp", ok("earnapp", 7.25, "USD"));
-        let post = Arc::new(DesktopPostCycle::new(
-            Arc::clone(&h.earnings),
+        let post = Arc::new(with_purge(
+            &h.earnings,
             None,
             Some(Arc::new(StoreBackedSweeper {
                 desktop: Arc::clone(&h.desktop),
@@ -668,7 +715,7 @@ async fn purge_does_not_block_with_store_reads_or_current_thread_runtime() {
         })
         .unwrap();
 
-    let post = DesktopPostCycle::new(Arc::clone(&h.earnings), None, None, None);
+    let post = with_purge(&h.earnings, None, None, None);
     let desktop = Arc::clone(&h.desktop);
     let observer = async move {
         entered_rx.await.expect("purge reached hook");
@@ -729,7 +776,7 @@ async fn post_cycle_uses_configured_retention_days() {
         .unwrap()
         .unwrap();
 
-    let post = DesktopPostCycle::new(Arc::clone(&h.earnings), None, None, None);
+    let post = with_purge(&h.earnings, None, None, None);
     post.after_collect(CancellationToken::new()).await;
 
     let count: i64 = h
@@ -785,8 +832,8 @@ async fn sample_health_continues_when_one_event_write_fails() {
     running.insert("aaa-bad".to_owned());
     running.insert("zzz-good".to_owned());
 
-    let post = DesktopPostCycle::new(
-        Arc::clone(&h.earnings),
+    let post = with_purge(
+        &h.earnings,
         Some(Arc::new(StubContainers {
             result: Mutex::new(Ok(running)),
             order: None,
@@ -851,7 +898,7 @@ async fn direct_insert_through_with_store_mut_succeeds_after_held_purge() {
         })
         .unwrap();
 
-    let post = DesktopPostCycle::new(Arc::clone(&h.earnings), None, None, None);
+    let post = with_purge(&h.earnings, None, None, None);
     let purge_task = tokio::spawn(async move { post.purge_old_data().await });
 
     entered_rx
@@ -931,7 +978,7 @@ async fn with_store_read_returns_immediately_while_writer_waits_for_held_purge()
         })
         .unwrap();
 
-    let post = DesktopPostCycle::new(Arc::clone(&h.earnings), None, None, None);
+    let post = with_purge(&h.earnings, None, None, None);
     let purge_task = tokio::spawn(async move { post.purge_old_data().await });
 
     entered_rx
@@ -1090,7 +1137,7 @@ async fn with_store_read_returns_immediately_while_save_credentials_waits_for_he
         })
         .unwrap();
 
-    let post = DesktopPostCycle::new(Arc::clone(&h.earnings), None, None, None);
+    let post = with_purge(&h.earnings, None, None, None);
     let purge_task = tokio::spawn(async move { post.purge_old_data().await });
 
     entered_rx
@@ -1172,7 +1219,7 @@ async fn with_store_read_returns_immediately_while_delete_credentials_waits_for_
         })
         .unwrap();
 
-    let post = DesktopPostCycle::new(Arc::clone(&h.earnings), None, None, None);
+    let post = with_purge(&h.earnings, None, None, None);
     let purge_task = tokio::spawn(async move { post.purge_old_data().await });
 
     entered_rx
@@ -1223,8 +1270,8 @@ async fn an_installed_post_cycle_does_not_keep_the_apps_alive() {
     let sweeper = StoreBackedSweeper {
         desktop: Arc::clone(&h.desktop),
     };
-    h.earnings.set_post_cycle(Arc::new(DesktopPostCycle::new(
-        Arc::clone(&h.earnings),
+    h.earnings.set_post_cycle(Arc::new(with_purge(
+        &h.earnings,
         None,
         Some(Arc::new(sweeper)),
         None,
@@ -1249,8 +1296,8 @@ async fn a_post_cycle_without_its_app_does_nothing() {
     let dir = TempDir::new().unwrap();
     let h = started(dir.path(), vec![svc("honeygain")], NOW_MS, &[], &[]);
     let order = Arc::new(Mutex::new(Vec::new()));
-    let hook = DesktopPostCycle::new(
-        Arc::clone(&h.earnings),
+    let hook = with_purge(
+        &h.earnings,
         Some(Arc::new(StubContainers {
             result: Mutex::new(Err("no listing".into())),
             order: Some(Arc::clone(&order)),

@@ -17,6 +17,7 @@ pub mod fields;
 pub mod history;
 pub mod in_use;
 pub mod legacy_messages;
+pub mod link;
 pub mod live_catalog;
 pub mod live_collectors;
 pub mod maintenance;
@@ -49,12 +50,15 @@ pub use credentials::FakeCredentialChecker;
 pub use credentials::{CheckResult, CredentialChecker, CredentialView};
 pub use exchange::{Exchange, HttpRateSource, RateSource, RatesSnapshot};
 pub use legacy_messages::{DESKTOP_READER_SLUGS, current_message, has_reader, reader_slugs};
+pub use link::EarningsLink;
 pub use live_catalog::{
     DesktopOverlay, GuestPolicy, LiveEarningsCatalog, OVERLAY_ALLOWED_FIELDS, OverlayError,
     ServiceOverlay,
 };
 pub use live_collectors::{CHECK_TIMEOUT, DeviceState, LiveCollectorRegistry, PreviousBalanceFn};
-pub use maintenance::{AnnounceDeploymentsFn, ContainerLister, DesktopPostCycle, FleetSweeper};
+pub use maintenance::{
+    AnnounceDeploymentsFn, ContainerLister, DesktopPostCycle, FleetSweeper, RuntimeContainers,
+};
 pub use mysterium::{DetailSaverFn, MystNode, NodeReaderFn, collect_mysterium, with_node_readings};
 pub use reminders::RemindersView;
 pub use store::{Payout, StoredEarnings};

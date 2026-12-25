@@ -1,13 +1,15 @@
 //! E07 `GetReminders` and E08 `ReminderAction` (Go `reminders_app.go` at
 //! `9aeb83bc`), on the `desktop-obligations` engine.
 
+use crate::credentials::CHECK_SLUGS;
 use crate::in_use::{self, InUse};
-use crate::{EarningsApp, ServiceMeta, store};
-use cashpilot_desktop_app::ReminderItem;
+use crate::{EarningsApp, ServiceMeta, fields, store};
+use cashpilot_desktop_app::{AppState, ReminderItem, shown_address};
 use cashpilot_desktop_obligations::{self as ob, Facts, Key, State};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 pub use cashpilot_desktop_runtime::fleet_times::{
     FLEET_OFFLINE_AFTER_MOBILE_SECS, FLEET_OFFLINE_AFTER_SECS, FLEET_REAP_AFTER_SECS,
@@ -71,6 +73,38 @@ fn today(now_ms: i64) -> NaiveDate {
         .unwrap_or_default()
 }
 
+/// What the window calls a value, as `AppState` holds it.
+fn window_shape<T: serde::de::DeserializeOwned>(value: &impl Serialize) -> Result<T, String> {
+    serde_json::to_value(value)
+        .and_then(serde_json::from_value)
+        .map_err(|e| e.to_string())
+}
+
+/// The part of `AppState` that this crate knows.
+struct MoneyPart {
+    earnings: Vec<cashpilot_desktop_app::EarningsRecord>,
+    summary: cashpilot_desktop_app::EarningsSummary,
+    reminders: cashpilot_desktop_app::RemindersView,
+    collector_fields: BTreeMap<String, Vec<serde_json::Value>>,
+    credential_checks: Vec<String>,
+    balance_readers: Vec<String>,
+    used: InUse,
+}
+
+impl MoneyPart {
+    fn fill(self, state: &mut AppState) {
+        state.earnings = self.earnings;
+        state.summary = self.summary;
+        state.reminders = self.reminders;
+        state.collector_fields = self.collector_fields;
+        state.credential_checks = self.credential_checks;
+        state.balance_readers = self.balance_readers;
+        state.in_use = self.used.in_use.into_iter().collect();
+        state.in_use_unknown = self.used.unknown.into_iter().collect();
+        state.in_use_all_unknown = self.used.all_unknown;
+    }
+}
+
 impl EarningsApp {
     /// Go `remindersServer`.
     fn reminders_server(&self) -> (bool, String) {
@@ -90,7 +124,10 @@ impl EarningsApp {
         }
         (
             true,
-            config.upstream_url.trim().trim_end_matches('/').to_owned(),
+            // The window gets this address, never a login that is in it.
+            shown_address(config.upstream_url.trim())
+                .trim_end_matches('/')
+                .to_owned(),
         )
     }
 
@@ -302,7 +339,10 @@ impl EarningsApp {
 
     /// Go `GetAppState` (`app.go:803-815`): the config is read again and the
     /// reminders evaluated, so a join or a change another process saved shows.
-    pub async fn get_app_state(&self) -> Result<cashpilot_desktop_app::AppState, String> {
+    ///
+    /// The money part is read here too: the latest earnings, the summary made from the same
+    /// rows, the credential fields and the services whose login can be tested.
+    pub async fn get_app_state(self: &Arc<Self>) -> Result<AppState, String> {
         self.app.ready()?;
         // Go `refreshConfig` (`reminders_app.go:41`). Another process can hold
         // config.json.lock, so the wait runs on a blocking task with an end, never on
@@ -311,6 +351,18 @@ impl EarningsApp {
             Err(error) if error == cashpilot_desktop_app::ERR_SETTINGS_LOCKED => return Err(error),
             _ => {}
         }
+        // The database is on the disk, so its reads stay off this async worker too.
+        let app = Arc::clone(self);
+        let money = tokio::task::spawn_blocking(move || app.money_part())
+            .await
+            .map_err(|e| e.to_string())??;
+        // The bell reads the reminders, so this comes after `money_part` stored them.
+        let mut state = self.app.get_app_state().await?;
+        money.fill(&mut state);
+        Ok(state)
+    }
+
+    fn money_part(&self) -> Result<MoneyPart, String> {
         let used = self.in_use();
         let view = self.reminders_loaded(&used);
         let _ = self.app.set_reminders(if view.joined {
@@ -318,15 +370,23 @@ impl EarningsApp {
         } else {
             view.items.clone()
         });
-        let mut state = self.app.get_app_state().await?;
-        state.earnings = crate::summary::with_ended_balances(&self.app, state.earnings)?;
-        state.reminders = serde_json::to_value(&view)
-            .and_then(serde_json::from_value)
-            .map_err(|e| e.to_string())?;
-        state.in_use = used.in_use.into_iter().collect();
-        state.in_use_unknown = used.unknown.into_iter().collect();
-        state.in_use_all_unknown = used.all_unknown;
-        Ok(state)
+        // The services that ended are in it too, each once, with the balance that the summary
+        // counts (`with_ended_balances` adds the same rows to the answer without this crate).
+        let latest = self.latest_earnings()?;
+        let summary = self.compute_earnings_summary_at(&latest, self.clock.now_ms());
+        Ok(MoneyPart {
+            balance_readers: self.balance_readers(),
+            earnings: latest.iter().map(|row| row.to_record()).collect(),
+            summary: window_shape(&summary)?,
+            reminders: window_shape(&view)?,
+            collector_fields: window_shape(&fields::all_fields(&self.locale()))?,
+            credential_checks: CHECK_SLUGS
+                .iter()
+                .filter(|slug| !self.discontinued(slug))
+                .map(|slug| (*slug).to_owned())
+                .collect(),
+            used,
+        })
     }
 
     /// E07: Go `GetReminders`.

@@ -6,11 +6,13 @@
 #![forbid(unsafe_code)]
 
 mod docker;
+pub mod earnings;
 mod fence;
 mod jobs;
 
 use cashpilot_desktop_app::i18n::say;
 use cashpilot_desktop_app::{CatalogProvider, DesktopApp, Engines, EventSink, StartupOptions};
+use cashpilot_desktop_earnings::{EarningsApp, EarningsLink, LiveEarningsCatalog};
 use cashpilot_desktop_fence::failed_starts::FailedStartRetrier;
 use cashpilot_desktop_fence::gated::{FENCE_GUARD, GatedStarts};
 use cashpilot_desktop_fence::reconcile::{Reconciler, run_fence};
@@ -19,6 +21,7 @@ use cashpilot_desktop_services::catalog_view::shipped;
 use cashpilot_desktop_services::{DesktopCatalogProvider, ServiceManager};
 use cashpilot_docker_engine::{DockerEngine, OneEngine};
 use docker::LiveDocker;
+use earnings::Providers;
 pub use fence::EgressLookup;
 use fence::{LiveFence, public_ip_now};
 use jobs::LiveJobs;
@@ -42,6 +45,7 @@ pub struct Parts {
     /// Those that this crate does not fill: the keychain and what is not connected yet.
     pub others: Engines,
     pub lookup: EgressLookup,
+    pub providers: Providers,
     /// How long a round of the hold, the recovery and a new engine takes. Only a test has
     /// another one than [`FENCE_GUARD`].
     pub round: Duration,
@@ -58,6 +62,7 @@ impl Parts {
             catalog: Arc::new(DesktopCatalogProvider::new(shipped().catalog())),
             others: Engines::product(),
             lookup: public_ip_now,
+            providers: Providers::product(),
             round: FENCE_GUARD,
             each_round: |_, _| {},
         }
@@ -69,6 +74,9 @@ impl Parts {
 pub struct Desktop {
     pub app: Arc<DesktopApp>,
     pub services: Arc<ServiceManager>,
+    pub earnings: Arc<EarningsApp>,
+    /// The catalog that `earnings` was made with.
+    pub earnings_catalog: Arc<LiveEarningsCatalog>,
     parts: Arc<Loops>,
 }
 
@@ -90,9 +98,11 @@ impl Desktop {
             catalog,
             others,
             lookup,
+            providers,
             round,
             each_round,
         } = parts;
+        let link = EarningsLink::default();
         // From the first moment, so that no command can be faster than the start.
         engine.need_first_pass();
         let settling = engine.open_deploys();
@@ -114,11 +124,14 @@ impl Desktop {
                 runtime: Arc::new(docker.engine.clone()),
                 lan_fence: Arc::clone(fence) as _,
                 catalog: Arc::clone(&catalog) as Arc<dyn CatalogProvider>,
+                scheduler: Arc::new(link.clone()),
                 ..others
             }
         });
         let (docker, fence, lock) = made.into_inner().expect("the engines were made");
         let slugs = app.slug_locker().clone();
+        let (earnings, earnings_catalog) =
+            earnings::put_together(&app, catalog.shared_catalog(), &link, providers);
         let services = ServiceManager::with_catalog_provider(Arc::clone(&app), catalog);
         let set_aside = SetAsides::new(
             Arc::new(FenceLocks::new(slugs.clone(), lock)),
@@ -133,6 +146,8 @@ impl Desktop {
         Self {
             app,
             services: Arc::new(services),
+            earnings,
+            earnings_catalog,
             parts: Arc::new(Loops {
                 docker,
                 fence,
@@ -173,6 +188,12 @@ impl Desktop {
             app.settle_deploys(after.clone(), again)
         });
         self.keep(on, move |app, _| app.keep_the_fence(done.clone()));
+        self.keep(on, |this, _| {
+            earnings::keep_the_rates(this.app, this.earnings)
+        });
+        // It reads the balances now, and then in the interval of the settings.
+        let _in = on.enter();
+        self.earnings.start_scheduler();
         Ok(())
     }
 

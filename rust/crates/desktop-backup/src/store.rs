@@ -1,20 +1,23 @@
 //! The Desktop database rows this crate reads and writes, on the schema
 //! `cashpilot-store-desktop` already creates. Port of Go `internal/store/state_backups.go`
 //! and the `FleetDevices` / `GetDeployment` reads it needs.
+//!
+//! A write takes the transaction of [`crate::host::AppContext::write`], so none of them can
+//! go around the store's writer lock.
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::status::{Confirmation, parse_rfc3339, rfc3339};
 
 /// Record the user's word that `slug`'s state is backed up (Go `ConfirmStateBackup`).
 pub fn confirm_state_backup(
-    conn: &Connection,
+    tx: &Transaction<'_>,
     slug: &str,
     state_id: &str,
     method: &str,
     at: i64,
 ) -> rusqlite::Result<()> {
-    conn.execute(
+    tx.execute(
         "INSERT INTO state_backups(slug, state_id, method, confirmed_at) VALUES(?1, ?2, ?3, ?4) \
          ON CONFLICT(slug) DO UPDATE SET state_id=excluded.state_id, method=excluded.method, \
          confirmed_at=excluded.confirmed_at",
@@ -24,8 +27,8 @@ pub fn confirm_state_backup(
 }
 
 /// Withdraw a confirmation (Go `ClearStateBackup`).
-pub fn clear_state_backup(conn: &Connection, slug: &str) -> rusqlite::Result<()> {
-    conn.execute("DELETE FROM state_backups WHERE slug = ?1", params![slug])?;
+pub fn clear_state_backup(tx: &Transaction<'_>, slug: &str) -> rusqlite::Result<()> {
+    tx.execute("DELETE FROM state_backups WHERE slug = ?1", params![slug])?;
     Ok(())
 }
 
@@ -50,12 +53,12 @@ pub fn state_backup(conn: &Connection, slug: &str) -> rusqlite::Result<Option<Co
 
 /// Record that this app saved the file with this SHA-256 (Go `RecordExportedBackup`).
 pub fn record_exported_backup(
-    conn: &Connection,
+    tx: &Transaction<'_>,
     sha256: &str,
     slug: &str,
     at: i64,
 ) -> rusqlite::Result<()> {
-    conn.execute(
+    tx.execute(
         "INSERT INTO exported_backups(sha256, slug, exported_at) VALUES(?1, ?2, ?3) \
          ON CONFLICT(sha256) DO NOTHING",
         params![sha256, slug, rfc3339(at)],

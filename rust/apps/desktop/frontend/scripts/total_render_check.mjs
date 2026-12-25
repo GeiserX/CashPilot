@@ -17,7 +17,7 @@
 //
 //   node scripts/total_render_check.mjs      # against ./.harness-build
 
-import { allTimeNote, totalText, totalCaption, totalIsKnown, UNKNOWN_TOTAL } from "../.harness-build/render/total.js";
+import { allTimeNote, gainText, totalText, totalCaption, totalIsKnown, UNKNOWN_TOTAL } from "../.harness-build/render/total.js";
 
 let failures = 0;
 let checks = 0;
@@ -43,6 +43,16 @@ check(
   "and it contains no digit at all, so no currency formatter can leak a 0 through",
   !/\d/.test(totalText(unpriceable, "JPY")),
   `got: ${JSON.stringify(totalText(unpriceable, "JPY"))}`
+);
+
+check(
+  "today and this month are as unknown as the total they are priced with",
+  gainText(unpriceable, 0, "JPY") === UNKNOWN_TOTAL && gainText(null, undefined, "USD") === UNKNOWN_TOTAL,
+  `got: ${JSON.stringify(gainText(unpriceable, 0, "JPY"))}`
+);
+check(
+  "a day with nothing earned is still a number",
+  /0/.test(gainText({ total: 5, totalKnown: true }, 0, "USD"))
 );
 
 // A genuine zero is a real measurement and must still be shown as one --

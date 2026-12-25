@@ -213,7 +213,7 @@ function scenario(name) {
   };
   const paid = (id, amount, method = "") => ({ id, platform: "honeygain", amount, currency: "USD", method, paidOn: "2026-01-01", fxRateUsd: 1, createdAt: "" });
   const today = () => q(".stats-grid, main").textContent.match(/(?:111|222|333)/g)?.[0] ?? "";
-  const total = (n) => ({ ...summary, today: n });
+  const total = (n) => ({ ...summary, total: 1, totalKnown: true, today: n });
   const log = (n) => q(`[data-row-action="logs"]${n > 1 ? `[data-copy="${n}"]` : ":not([data-copy])"}`);
   const output = () => q("#service-output").textContent;
   const vm = '[data-securevm-action="undo-ask"]';

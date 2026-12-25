@@ -98,7 +98,11 @@ function scenario({ open, names, rows, reads, services, joined = false, finished
   const use = (node, value) => {
     if (node.localName === "select") node.value = [...node.options].find((one) => one.value !== node.value)?.value ?? node.value;
     else if (node.localName !== "input" && node.localName !== "textarea" || ["checkbox", "radio"].includes(node.type)) return node.click();
-    else node.value = value ?? (node.type === "date" ? "2026-02-03" : `${node.value}2`);
+    else if (node.type === "file") {
+      const chosen = new DataTransfer();
+      chosen.items.add(new File(["a1"], "a1.txt"));
+      node.files = chosen.files;
+    } else node.value = value ?? (node.type === "date" ? "2026-02-03" : `${node.value}2`);
     node.dispatchEvent(new Event("input", { bubbles: true }));
     node.dispatchEvent(new Event("change", { bubbles: true }));
   };

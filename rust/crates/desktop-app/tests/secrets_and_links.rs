@@ -6,8 +6,8 @@ use cashpilot_desktop_app::{
     FakeContainerRuntime, FakeFirewall, FakeKeychain, FakeLanFence, FakePairingEnroller,
     FakeSchedulerProvider, FakeServiceRegistrar, FakeUpstreamProvider, KEY_MASK, Keychain,
     KeychainError, LastCopy, NotCopied, RecordingEventSink, SecretClipboard, SecretCopier,
-    SecretName, SettingsState, StartupOptions, check_link, fleet_snippets, server_link,
-    shown_address,
+    SecretName, SettingsState, StartupOptions, address_without_login, check_link, fleet_snippets,
+    server_link, shown_address,
 };
 use cashpilot_desktop_runtime::client_id::ClientIdentity;
 use cashpilot_desktop_runtime::config::{
@@ -635,7 +635,35 @@ fn a_shown_address_never_has_a_password() {
         ("hub.example.test", "hub.example.test"),
         ("attic:example@hub.example.test", ""),
         ("https://attic:example@", ""),
+        // The parser refuses these, and the login is still in them.
+        ("https://attic:example%40hub.example.test", ""),
+        ("https://attic:example%2540hub.example.test", ""),
+        ("https://attic%3aexample%40hub.example.test", ""),
+        ("attic:example%40hub.example.test", ""),
+        ("https://attic:example", ""),
+        ("attic:example", ""),
+        ("other://attic%40hub.example.test", ""),
+        // It takes the name for the server.
+        ("https://attic:12/34@hub.example.test", "https://attic"),
+        ("https://attic:12/34%40hub.example.test", "https://attic"),
+        ("https://attic:12/34%2540hub.example.test", "https://attic"),
+        // These work, so what is shown is never empty.
+        (
+            "https://hub.example.test:8443/u%40home/",
+            "https://hub.example.test",
+        ),
+        ("hub.example.test:8080", "hub.example.test:8080"),
+        (
+            "https://hub.example.test/a%20b",
+            "https://hub.example.test/a%20b",
+        ),
     ] {
         assert_eq!(shown_address(saved), shown, "{saved}");
     }
+    // The connection needs the whole address, without the login only.
+    let login = "attic:example";
+    assert_eq!(
+        address_without_login(&format!("https://{login}@hub.example.test/u%40home")),
+        "https://hub.example.test/u%40home"
+    );
 }

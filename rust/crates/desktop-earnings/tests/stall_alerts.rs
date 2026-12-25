@@ -2,10 +2,16 @@
 //! catalog's honeygain declares share 0.05, 10 MB an hour, 12 hours; earnapp
 //! declares no check.
 
+use cashpilot_desktop_app::ContainerInfo;
+use cashpilot_desktop_earnings::ServiceMeta;
 use cashpilot_desktop_earnings::stall::{
-    ListedCopy, MB, Spec, StallAlert, StallAlerts, UsageHour, last_whole_hour, stall_notifications,
+    ListedCopy, MB, Spec, StallAlert, StallAlerts, TrafficStall, UsageHour, last_whole_hour,
+    stall_hook, stall_notifications,
 };
+use cashpilot_desktop_earnings::testing::{Harness, started};
 use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const NOW: i64 = 1_800_000_000 / 3600 * 3600 + 1500;
 
@@ -341,4 +347,187 @@ async fn a_stall_of_an_ended_service_is_told_nowhere() {
             assert_eq!(told.count(), alerts, "{status}");
         }
     }
+}
+
+/// Honeygain with its check and EarnApp without one, as the catalog declares them, and `rows`
+/// in the app's own usage table.
+fn app_with(dir: &std::path::Path, rows: &[UsageHour]) -> Harness {
+    let service = |slug: &str, name: &str, traffic_stall| ServiceMeta {
+        slug: slug.into(),
+        name: name.into(),
+        traffic_stall,
+        ..Default::default()
+    };
+    let services = vec![
+        service("honeygain", "Honeygain", Some(TrafficStall::default())),
+        service("earnapp", "EarnApp", None),
+    ];
+    let h = started(dir, services, NOW * 1000, &[], &[]);
+    h.desktop
+        .with_store_mut(|store| {
+            for r in rows {
+                store
+                    .connection()
+                    .execute(
+                        "INSERT INTO usage_hourly (container, hour, slug, beats, tx_bytes, net_seconds) \
+                         VALUES (?1, ?2, ?3, 12, ?4, ?5)",
+                        (&r.container, r.hour, &r.slug, r.tx_bytes, r.net_seconds),
+                    )
+                    .unwrap();
+            }
+        })
+        .unwrap();
+    h
+}
+
+fn unit(slug: &str, n: u32, status: &str) -> ContainerInfo {
+    ContainerInfo {
+        slug: slug.into(),
+        name: copy_name(slug, i64::from(n)),
+        status: status.into(),
+        instance: n,
+        ..Default::default()
+    }
+}
+
+/// A copy behind a proxy, as the sampler lists it.
+fn proxied(slug: &str, proxy_id: i64) -> ContainerInfo {
+    ContainerInfo {
+        slug: slug.into(),
+        name: format!("cashpilot-{slug}-p{proxy_id}"),
+        status: "running".into(),
+        proxy_id,
+        ..Default::default()
+    }
+}
+
+/// The hook reads the rules from the catalog and the hours from the app's own table, as far
+/// back as a stall is counted.
+#[tokio::test]
+async fn the_hook_judges_a_reading_with_the_catalog_and_the_stored_hours() {
+    let mut rows = vec![];
+    for slug in ["honeygain", "earnapp"] {
+        sent(&mut rows, slug, 1, NOW, 168, 30_000_000);
+        sent(&mut rows, slug, 2, NOW, 168, 20_000);
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let h = app_with(dir.path(), &rows);
+    let hook = stall_hook(Arc::clone(&h.earnings), |_| false);
+    let units = ["honeygain", "earnapp"]
+        .map(|slug| [unit(slug, 1, "running"), unit(slug, 2, "running")])
+        .concat();
+    hook(&units, NOW);
+    let got = h.earnings.stalls().current();
+    assert_eq!(got.len(), 1, "{got:?}");
+    let al = &got[0];
+    assert_eq!(
+        (al.service.as_str(), al.container.as_str(), al.copy),
+        ("Honeygain", "cashpilot-honeygain-2", 2)
+    );
+    assert_eq!(al.hours, 168);
+    let bell = h.desktop.notifications().await.unwrap();
+    assert!(
+        bell.iter()
+            .any(|n| n.title == "Honeygain copy 2: almost no traffic")
+    );
+}
+
+/// A server that judges this computer's own copies does not see the proxied ones, so those
+/// stay judged here. The hook asks with the time of the reading.
+#[test]
+fn the_hook_leaves_only_the_own_copies_to_the_server() {
+    let mut rows = vec![];
+    sent(&mut rows, "honeygain", 1, NOW, 12, 30_000_000);
+    sent(&mut rows, "honeygain", 2, NOW, 12, 0);
+    let mut behind_proxy = vec![];
+    sent(&mut behind_proxy, "honeygain", 1, NOW, 12, 10_000);
+    for r in &mut behind_proxy {
+        r.container = "cashpilot-honeygain-p3".into();
+    }
+    rows.extend(behind_proxy);
+    let dir = tempfile::TempDir::new().unwrap();
+    let h = app_with(dir.path(), &rows);
+    let judges = Arc::new(AtomicBool::new(false));
+    let asked = Arc::clone(&judges);
+    let hook = stall_hook(Arc::clone(&h.earnings), move |now| {
+        assert_eq!(now, NOW);
+        asked.load(Ordering::SeqCst)
+    });
+    let units = [
+        unit("honeygain", 1, "running"),
+        unit("honeygain", 2, "running"),
+        proxied("honeygain", 3),
+    ];
+    let found = || {
+        let alerts = h.earnings.stalls().current();
+        let ids = alerts.iter().map(|al| (al.copy, al.proxy_id));
+        ids.collect::<Vec<_>>()
+    };
+    hook(&units, NOW);
+    assert_eq!(found(), [(0, 3), (2, 0)]);
+    judges.store(true, Ordering::SeqCst);
+    hook(&units, NOW);
+    assert_eq!(found(), [(0, 3)]);
+}
+
+/// Hours that cannot be read decide nothing: an alert stays, also for a copy that stopped.
+#[test]
+fn the_hook_changes_nothing_when_the_hours_cannot_be_read() {
+    let mut rows = vec![];
+    sent(&mut rows, "honeygain", 1, NOW, 12, 30_000_000);
+    sent(&mut rows, "honeygain", 2, NOW, 12, 0);
+    let dir = tempfile::TempDir::new().unwrap();
+    let h = app_with(dir.path(), &rows);
+    let hook = stall_hook(Arc::clone(&h.earnings), |_| false);
+    let running = [
+        unit("honeygain", 1, "running"),
+        unit("honeygain", 2, "running"),
+    ];
+    hook(&running, NOW);
+    assert_eq!(h.earnings.stalls().current().len(), 1);
+    h.desktop
+        .with_store_mut(|store| {
+            store
+                .connection()
+                .execute_batch("ALTER TABLE usage_hourly RENAME TO usage_hourly_away")
+                .unwrap();
+        })
+        .unwrap();
+    let stopped = [
+        unit("honeygain", 1, "running"),
+        unit("honeygain", 2, "exited"),
+    ];
+    hook(&stopped, NOW);
+    assert_eq!(h.earnings.stalls().current().len(), 1);
+}
+
+/// Two quiet copies through two proxies both have copy 0. They are listed by proxy, so two
+/// reads of the same alerts never differ.
+#[test]
+fn proxied_copies_are_listed_by_proxy() {
+    let mut rows = vec![];
+    sent(&mut rows, "honeygain", 1, NOW, 12, 30_000_000);
+    sent(&mut rows, "honeygain", 2, NOW, 12, 30_000_000);
+    sent(&mut rows, "honeygain", 3, NOW, 12, 30_000_000);
+    let mut units = listing("honeygain", 3, &[]);
+    for proxy_id in [3, 7, 10] {
+        let copy = proxied("honeygain", proxy_id);
+        let mut mine = vec![];
+        sent(&mut mine, "honeygain", 1, NOW, 12, 0);
+        for r in &mut mine {
+            r.container.clone_from(&copy.name);
+        }
+        rows.extend(mine);
+        units.push(ListedCopy {
+            slug: copy.slug,
+            name: copy.name,
+            status: copy.status,
+            instance: 0,
+            proxy_id,
+        });
+    }
+    let s = StallAlerts::default();
+    check(&s, &units, &rows, NOW);
+    let ids: Vec<i64> = s.current().iter().map(|al| al.proxy_id).collect();
+    assert_eq!(ids, [3, 7, 10]);
 }

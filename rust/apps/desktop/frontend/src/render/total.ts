@@ -56,6 +56,19 @@ export function totalText(
 }
 
 /**
+ * What came in today or this month. It is made with the same rates as the total, so without
+ * them nobody knows it either.
+ */
+export function gainText(
+  summary: TotalSummaryLike | null | undefined,
+  amount: number | undefined,
+  displayCurrency: string,
+): string {
+  if (!totalIsKnown(summary)) return UNKNOWN_TOTAL;
+  return formatBalance(amount ?? 0, displayCurrency);
+}
+
+/**
  * The caption under the headline. An unknown total needs to say WHY, otherwise
  * the em dash reads as a bug. "Rates may be stale" is the weaker, partial-sum
  * case and must not be reused for it: stale describes a number that is slightly

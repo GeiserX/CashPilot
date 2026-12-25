@@ -16,6 +16,7 @@
 //!   Secure VM (fail-closed).
 
 use crate::catalog::{Cashout, EarningsCatalog, EnvField, NodeReadSpec, ServiceMeta};
+use crate::stall::TrafficStall;
 use cashpilot_catalog::Catalog;
 use regex::Regex;
 use serde_json::Value;
@@ -288,9 +289,18 @@ fn collect_yaml_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), OverlayE
     Ok(())
 }
 
+/// The field that stops a service, by the name that the form shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WrongField<'a> {
+    Missing(&'a str),
+    Invalid(&'a str),
+}
+
 #[derive(Debug, Clone)]
 struct EnvRule {
     field: EnvField,
+    /// What the form calls the field.
+    label: String,
     pattern: Option<Result<Regex, regex::Error>>,
     port_range: bool,
     is_port: bool,
@@ -372,7 +382,12 @@ fn parse_env_rules(arr: Option<&Value>) -> Vec<EnvRule> {
             .get("type")
             .and_then(|v| v.as_str())
             .is_some_and(|t| t == "port");
+        let label = obj.get("label").and_then(|v| v.as_str());
         out.push(EnvRule {
+            label: label
+                .filter(|l| !l.is_empty())
+                .unwrap_or(&field.key)
+                .to_owned(),
             field,
             pattern,
             is_port,
@@ -462,6 +477,16 @@ fn parse_node_read(val: Option<&Value>) -> Option<NodeReadSpec> {
         lifetime: get("lifetime"),
         settled_net: get("settled_net"),
         settled_fees: get("settled_fees"),
+    })
+}
+
+fn parse_traffic_stall(val: Option<&Value>) -> Option<TrafficStall> {
+    let obj = val?.as_object()?;
+    let number = |k: &str| obj.get(k).and_then(Value::as_f64).unwrap_or_default();
+    Some(TrafficStall {
+        share: number("share"),
+        peer_min_mb_per_hour: number("peer_min_mb_per_hour"),
+        hours: obj.get("hours").and_then(Value::as_i64).unwrap_or_default(),
     })
 }
 
@@ -588,6 +613,7 @@ impl LiveEarningsCatalog {
                 referral_account_group,
                 rating: svc.rating().clone(),
                 obligations: parse_obligations(&slug, d.get("obligations")),
+                traffic_stall: parse_traffic_stall(d.pointer("/docker/traffic_stall")),
             };
 
             let idx = metas.len();
@@ -607,6 +633,26 @@ impl LiveEarningsCatalog {
 
     pub fn shared_catalog(&self) -> &Arc<Catalog> {
         &self.catalog
+    }
+
+    /// Go `validateRequired`: the first field that is missing or that the service would not
+    /// accept. A wallet seed is never one of them.
+    pub fn wrong_field(
+        &self,
+        slug: &str,
+        creds: &BTreeMap<String, String>,
+    ) -> Option<WrongField<'_>> {
+        let rules = self.env_rules.get(slug)?.iter();
+        rules.filter(|r| !r.field.seed_file).find_map(|r| {
+            let value = creds.get(&r.field.key).map_or("", String::as_str);
+            if r.accepts(value) {
+                None
+            } else if value.trim().is_empty() {
+                Some(WrongField::Missing(&r.label))
+            } else {
+                Some(WrongField::Invalid(&r.label))
+            }
+        })
     }
 
     pub fn overlay(&self) -> Result<&DesktopOverlay, &OverlayError> {
@@ -673,11 +719,8 @@ impl EarningsCatalog for LiveEarningsCatalog {
     }
 
     fn required_credentials_met(&self, slug: &str, creds: &BTreeMap<String, String>) -> bool {
-        if let Some(rules) = self.env_rules.get(slug) {
-            return rules.iter().filter(|r| !r.field.seed_file).all(|r| {
-                let val = creds.get(&r.field.key).map(String::as_str).unwrap_or("");
-                r.accepts(val)
-            });
+        if self.env_rules.contains_key(slug) {
+            return self.wrong_field(slug, creds).is_none();
         }
         // Fallback for custom services.
         let Some(svc) = self.get(slug) else {

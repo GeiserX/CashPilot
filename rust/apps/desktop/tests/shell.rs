@@ -160,24 +160,35 @@ fn local_permission_exposes_only_the_desktop_commands() {
     assert_eq!(
         commands,
         [
+            "apply_import",
             "background_helper_status",
             "cancel_setup",
+            "collect_service",
             "complete_onboarding",
             "copy_secret",
             "desktop_info",
             "dismiss_release_notice",
             "docker_desktop_engine_ready",
+            "export_income_csv",
             "get_app_state",
+            "get_credentials",
+            "get_earnings_summary",
             "get_language_state",
             "get_settings_state",
             "host_check",
+            "list_payouts",
             "open_link",
             "open_my_server",
             "open_windows_update",
+            "preview_import",
+            "record_payout",
+            "reminder_action",
             "remove_background_helper",
+            "remove_payout",
             "restart_now",
             "restart_to_firmware",
             "run_setup_step",
+            "save_credentials",
             "save_settings",
             "set_language",
             "setup_resume",
@@ -185,6 +196,7 @@ fn local_permission_exposes_only_the_desktop_commands() {
             "start_docker_desktop",
             "take_setup_resume",
             "takeover_status",
+            "test_service_credentials",
         ]
     );
 }
@@ -222,6 +234,99 @@ fn registered_and_permitted_commands_are_the_same_list() {
     );
     let registered: std::collections::BTreeSet<String> = registered.into_iter().collect();
     assert_eq!(registered, allowed, "gui.rs and permissions/local.toml");
+}
+
+/// The dialog for a file is opened by Rust alone. The window has no plugin that the page could ask
+/// for one, and the only files that it may ask for are those of `money.rs`, by no path.
+#[test]
+fn the_page_cannot_open_a_file_dialog_or_name_a_file() {
+    let permission = include_str!("../permissions/local.toml");
+    let config = include_str!("../tauri.conf.json");
+    for text in [permission, config] {
+        for plugin in ["dialog", "fs:", "plugin:"] {
+            assert!(!text.contains(plugin), "{plugin}");
+        }
+    }
+    let window = include_str!("../src/gui.rs");
+    let plugins: Vec<_> = window.matches(".plugin(").collect();
+    assert_eq!(plugins.len(), 1, "a plugin beside the single instance");
+    let manifest = include_str!("../Cargo.toml");
+    let plugins = manifest.lines().filter(|l| l.starts_with("tauri-plugin-"));
+    let plugins: Vec<_> = plugins.filter_map(|l| l.split(' ').next()).collect();
+    assert_eq!(plugins, ["tauri-plugin-single-instance"]);
+}
+
+/// Every command of `money.rs`: what the page can give it, and whether closing the app waits for it.
+///
+/// A new one, or a new parameter, needs a look first. The page names no file and no folder: the user
+/// does, in the dialog. And what changes something takes `change`, or it could be cut off in the
+/// middle or begin while the app closes. Two of these change something and count it themselves: the
+/// export only while it writes, not while the dialog is open, and a balance in `EarningsApp`.
+#[test]
+fn every_money_command_is_known_here() {
+    let commands = [
+        "get_credentials(slug: String) off_worker",
+        "save_credentials(slug: String, values: Values) change",
+        "test_service_credentials(slug: String, values: Values) -",
+        "get_earnings_summary() off_worker",
+        "list_payouts(slug: String) off_worker",
+        "record_payout(slug: String, amount: f64, currency: String, method: String, date: String) change",
+        "remove_payout(id: i64) change",
+        "reminder_action(slug: String, rule: String, action: String, occurrence: String, days: i64) change",
+        "preview_import(req: ImportRequest) off_worker",
+        "apply_import(req: ImportApplyRequest) change",
+        "collect_service(slug: String) off_worker",
+        "export_income_csv(start: String, end: String, currency: String) off_worker",
+    ];
+    let source = include_str!("../src/money.rs").replace("\r\n", "\n");
+    let found: Vec<String> = source
+        .split("#[tauri::command]\n")
+        .skip(1)
+        .map(|command| {
+            let command = command.split("\n}\n").next().unwrap();
+            let (head, body) = command.split_once(" {\n").unwrap();
+            let head = head.strip_prefix("pub async fn ").unwrap();
+            let (name, asked) = head.split_once('(').unwrap();
+            let asked = asked.split_once(") ->").unwrap().0;
+            let asked = asked.replace("State<'_, Money>", "State");
+            let asked = asked.split(',').map(str::trim).filter(|p| {
+                let of_tauri = ["money: State", "window: WebviewWindow"].contains(p);
+                !p.is_empty() && !of_tauri
+            });
+            let asked = asked.collect::<Vec<_>>().join(", ");
+            let ways = ["off_worker", "change"].into_iter();
+            let mut ways = ways.filter(|way| body.contains(&format!("{way}(&money, ")));
+            let way = ways.next().unwrap_or("-");
+            assert_eq!(ways.next(), None, "{name}");
+            format!("{name}({asked}) {way}")
+        })
+        .collect();
+    assert_eq!(found, commands);
+}
+
+/// `rfd` runs GTK on a thread of its own, beside the one of Tauri.
+#[test]
+fn the_linux_window_has_no_second_gtk_thread() {
+    let tree = |target: &str| {
+        let cargo = std::process::Command::new(env!("CARGO"))
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .args(["tree", "--locked", "--features", "gui", "--prefix", "none"])
+            .args(["--format", "{p}", "--target", target])
+            .output()
+            .unwrap();
+        let error = String::from_utf8_lossy(&cargo.stderr);
+        assert!(cargo.status.success(), "{target}: {error}");
+        let names = String::from_utf8(cargo.stdout).unwrap();
+        let names = names.lines().filter_map(|line| line.split(' ').next());
+        names.map(str::to_owned).collect::<Vec<_>>()
+    };
+    let has = |tree: &[String], name: &str| tree.iter().any(|package| package == name);
+    for target in ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"] {
+        let tree = tree(target);
+        assert!(has(&tree, "gtk"), "{target}");
+        assert!(!has(&tree, "rfd"), "{target}");
+    }
+    assert!(has(&tree("aarch64-apple-darwin"), "rfd"));
 }
 
 /// As long as this version's helper does no work, only the takeover of an earlier version

@@ -4,6 +4,7 @@
 //! crate asks for the credential, seed and cash-out fields through its own trait.
 //! B19b supplies the live catalog; tests use [`FakeEarningsCatalog`].
 
+use crate::stall::TrafficStall;
 use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock};
 
@@ -84,6 +85,8 @@ pub struct ServiceMeta {
     pub rating: serde_json::Value,
     /// `obligations:` in the window's language (Go `Catalog.Localized`).
     pub obligations: Vec<cashpilot_desktop_obligations::Rule>,
+    /// `docker.traffic_stall`: when a quiet copy is told to the user.
+    pub traffic_stall: Option<TrafficStall>,
 }
 
 impl Default for ServiceMeta {
@@ -105,6 +108,7 @@ impl Default for ServiceMeta {
             referral_account_group: String::new(),
             rating: serde_json::Value::Null,
             obligations: Vec::new(),
+            traffic_stall: None,
         }
     }
 }

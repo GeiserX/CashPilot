@@ -693,6 +693,38 @@ async fn the_dashboard_shows_the_balance_of_an_ended_service_that_the_summary_co
     }
 }
 
+/// A service that ended, with a balance above its payout minimum: the list has it once, the
+/// total counts it, and nobody says that a payout is ready, because the balance is old.
+#[tokio::test]
+async fn an_ended_service_above_its_minimum_is_there_once_and_not_ready_for_a_payout() {
+    for status in ["active", "dead"] {
+        let dir = TempDir::new().unwrap();
+        let service = ServiceMeta {
+            status: status.into(),
+            cashout: Cashout {
+                min_amount: 20.0,
+                currency: "USD".into(),
+                ..Default::default()
+            },
+            ..svc("honeygain", "Honeygain")
+        };
+        let h = started(dir.path(), vec![service], NOW_MS, &[], &[]);
+        login(&h, "honeygain", &[("HONEYGAIN_EMAIL", A)]);
+        seed(&h, &[("honeygain", A, 25.0, "USD", "", TODAY)]);
+
+        let state = h.earnings.get_app_state().await.unwrap();
+        let rows: Vec<_> = state.earnings.iter().map(|e| e.balance).collect();
+        assert_eq!(rows, [25.0], "{status}");
+        assert_eq!(state.summary.total, 25.0, "{status}");
+        let summary = h.earnings.get_earnings_summary().unwrap();
+        let [row] = &summary.breakdown[..] else {
+            panic!("{status}: {:?}", summary.breakdown);
+        };
+        assert_eq!(row.cashout.eligible, status == "active", "{status}");
+        assert_eq!(row.as_of.is_empty(), status == "active", "{status}");
+    }
+}
+
 fn old_balance_of(h: &Harness, slug: &str) -> Option<(f64, String)> {
     let sum = h.earnings.get_earnings_summary().unwrap();
     let row = sum.breakdown.iter().find(|s| s.platform == slug)?;

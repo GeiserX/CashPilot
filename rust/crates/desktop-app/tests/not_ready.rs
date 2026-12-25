@@ -32,6 +32,15 @@ const FILLED_BY_WINDOW: [&str; 7] = [
     "notOffered",
 ];
 
+/// Filled by the earnings app, which the window asks (`desktop-earnings/tests/app_state.rs`).
+const FILLED_BY_EARNINGS: [&str; 5] = [
+    "summary",
+    "reminders",
+    "collectorFields",
+    "credentialChecks",
+    "balanceReaders",
+];
+
 /// Every field with its value. A field that `AppState` gets and this list lacks does
 /// not compile.
 macro_rules! fields {
@@ -54,7 +63,7 @@ fn camel(name: &str) -> String {
 fn all_fields(state: AppState) -> Vec<(String, Value)> {
     fields!(state; config, runtime, services, deployments, outdated_services, earnings,
         guides, notifications, currencies, summary, health, producer_states, service_details,
-        fleet, pairing, server_commands, hostname, collector_fields, credential_checks,
+        fleet, pairing, server_commands, hostname, collector_fields, credential_checks, balance_readers,
         scaling, copies, added_devices, retrying_devices, state_backups, drift, isolation,
         route, reminders, stalls, stalls_server, worker_targets, release_notice, in_use, in_use_unknown,
         in_use_all_unknown, not_offered, not_ready)
@@ -130,7 +139,8 @@ async fn faults(state: AppState) -> Vec<String> {
     let fence = json!(UnavailableLanFence.status(CancellationToken::new()).await);
     let mut out = Vec::new();
     for (name, mut value) in all_fields(state) {
-        if FILLED_BY_WINDOW.contains(&name.as_str()) {
+        if FILLED_BY_WINDOW.contains(&name.as_str()) || FILLED_BY_EARNINGS.contains(&name.as_str())
+        {
             continue;
         }
         if !named.contains(&name) {
@@ -168,10 +178,8 @@ async fn every_field_is_filled_or_named_and_never_both() {
     }
     // The comparison can fail, in both directions.
     let mut hidden = product_state(false).await;
-    hidden.not_ready.retain(|n| n != "summary");
-    // The display currency alone does not count as filled once the name is gone.
-    hidden.summary.display_currency.clear();
-    assert_eq!(faults(hidden).await, ["summary is empty and not named"]);
+    hidden.not_ready.retain(|n| n != "fleet");
+    assert_eq!(faults(hidden).await, ["fleet is empty and not named"]);
     let mut late = product_state(false).await;
     late.stalls_server = "https://server.example".to_owned();
     let found = faults(late).await;
@@ -256,7 +264,8 @@ fn a_real_engine_ends_only_the_entries_whose_code_exists() {
             "runtime",
             "isolation",
             "outdatedServices",
-            "retryingDevices"
+            "retryingDevices",
+            "collection"
         ]
     );
 }

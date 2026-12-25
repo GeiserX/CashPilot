@@ -32,6 +32,8 @@ pub type PreviousBalanceFn = Arc<dyn Fn(&str) -> Result<Option<f64>, ProviderErr
 #[derive(Default)]
 pub struct DeviceState {
     inner: Mutex<BTreeMap<String, (String, bool)>>,
+    /// Per service, the device that the app itself added to the account.
+    added: Mutex<BTreeMap<String, String>>,
 }
 
 impl DeviceState {
@@ -55,6 +57,22 @@ impl DeviceState {
         {
             *status = linked;
         }
+    }
+
+    /// Remember that the app added `device_id` to the account, or that the last registration
+    /// for `slug` did not (`None`). Go `setAddedDevice` and `registerDevice`, app.go:1036-1072.
+    pub fn set_added(&self, slug: &str, device_id: Option<&str>) {
+        let mut added = self.added.lock().unwrap_or_else(|p| p.into_inner());
+        match device_id {
+            Some(id) => added.insert(slug.to_owned(), id.trim().to_owned()),
+            None => added.remove(slug),
+        };
+    }
+
+    /// The device of each service that needs no manual step: the state of the window.
+    pub fn added(&self) -> BTreeMap<String, String> {
+        let added = self.added.lock().unwrap_or_else(|p| p.into_inner());
+        added.clone()
     }
 
     pub fn unlinked(&self, slug: &str) -> Vec<String> {

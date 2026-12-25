@@ -353,6 +353,106 @@ async fn a_missing_config_file_keeps_the_join() {
     assert!(h.earnings.get_reminders().unwrap().joined);
 }
 
+/// An app with a saved login and an interval of 17 minutes. It joined, and it knows that.
+fn joined_with_17_minutes(dir: &TempDir) -> Harness {
+    let h = app(dir);
+    h.earnings
+        .save_credentials("honeygain", &map(&[("HONEYGAIN_EMAIL", "a@example.com")]))
+        .unwrap();
+    h.collectors
+        .answer("honeygain", ok("honeygain", 3.0, "USD"));
+    join_on_disk(dir.path());
+    let path = dir
+        .path()
+        .join(cashpilot_desktop_runtime::config::CONFIG_FILE);
+    let mut cfg: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    cfg["collectIntervalMinutes"] = 17.into();
+    std::fs::write(&path, serde_json::to_vec(&cfg).unwrap()).unwrap();
+    h.desktop.reload_config().unwrap();
+    h
+}
+
+/// Every way to a balance: the loop, one service after its deploy, and on demand.
+async fn read_in_every_way(h: &Harness) -> Result<(), String> {
+    h.earnings.start_post_deploy_collect("honeygain");
+    let ((), on_demand) = tokio::join!(
+        h.earnings.collect_all(h.desktop.cancellation_token()),
+        h.earnings.collect_service("honeygain"),
+    );
+    h.earnings.stop_post_deploy().await;
+    on_demand.map(|_| ())
+}
+
+const SEVENTEEN: std::time::Duration = std::time::Duration::from_secs(17 * 60);
+
+/// Another process can hold config.json.lock for a while. The settings in memory decide then, and
+/// the other tasks go on.
+#[test]
+fn a_held_config_lock_changes_neither_the_join_nor_the_interval() {
+    let dir = TempDir::new().unwrap();
+    let h = joined_with_17_minutes(&dir);
+    let path = dir
+        .path()
+        .join(cashpilot_desktop_runtime::config::CONFIG_LOCK_FILE);
+    let (held, ready) = std::sync::mpsc::channel();
+    let (alive, is_alive) = std::sync::mpsc::channel::<()>();
+    let (done, is_done) = std::sync::mpsc::channel::<()>();
+    let other = std::thread::spawn(move || {
+        let lock = std::fs::File::create(path).unwrap();
+        lock.lock().unwrap();
+        held.send(()).unwrap();
+        // It lets go after a time, so that a worker that waits for it comes to an end.
+        let went_on = is_alive.recv_timeout(std::time::Duration::from_secs(8));
+        let ended = is_done.recv_timeout(std::time::Duration::from_secs(60));
+        (went_on.is_ok(), ended.is_ok())
+    });
+    ready.recv().unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let (interval, readers, answer) = rt.block_on(async {
+        let interval = h.earnings.collect_interval();
+        let readers = h.earnings.balance_readers();
+        let (answer, ()) = tokio::join!(read_in_every_way(&h), async {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            let _ = alive.send(());
+        });
+        (interval, readers, answer)
+    });
+    let _ = done.send(());
+    assert_eq!(
+        other.join().unwrap(),
+        (true, true),
+        "a task waited for the lock on the worker"
+    );
+    assert_eq!(interval, SEVENTEEN);
+    assert_eq!(readers, [""; 0]);
+    assert_eq!(answer, Err(ERR_JOINED_NO_COLLECT.to_owned()));
+    assert!(h.collectors.calls().is_empty());
+}
+
+/// The same when the lock cannot be taken at all: here a folder has its name.
+#[tokio::test]
+async fn settings_that_cannot_be_locked_change_neither_the_join_nor_the_interval() {
+    let dir = TempDir::new().unwrap();
+    let h = joined_with_17_minutes(&dir);
+    let lock = dir
+        .path()
+        .join(cashpilot_desktop_runtime::config::CONFIG_LOCK_FILE);
+    std::fs::remove_file(&lock).unwrap();
+    std::fs::create_dir(&lock).unwrap();
+    assert!(h.desktop.reload_config().is_err());
+    assert_eq!(
+        read_in_every_way(&h).await,
+        Err(ERR_JOINED_NO_COLLECT.to_owned())
+    );
+    assert!(h.collectors.calls().is_empty());
+    assert_eq!(h.earnings.balance_readers(), [""; 0]);
+    assert_eq!(h.earnings.collect_interval(), SEVENTEEN);
+}
+
 /// Go `GetAppState` reads the saved config again before it answers
 /// (`app.go:803-815`, `reminders_app.go:40-45`).
 #[tokio::test]

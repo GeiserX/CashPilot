@@ -53,9 +53,10 @@ impl std::fmt::Display for BindingError {
 impl std::error::Error for BindingError {}
 
 #[derive(Debug)]
-struct WriteStateBackupError {
-    source: std::io::Error,
-    committed: bool,
+pub(crate) struct WriteStateBackupError {
+    pub(crate) source: std::io::Error,
+    /// The file has its name already.
+    pub(crate) committed: bool,
 }
 
 impl std::fmt::Display for WriteStateBackupError {
@@ -70,9 +71,8 @@ impl std::error::Error for WriteStateBackupError {
     }
 }
 
-fn db<T>(r: Result<rusqlite::Result<T>, String>) -> Result<T, BindingError> {
-    r.map_err(BindingError::msg)?
-        .map_err(|e| BindingError::msg(e.to_string()))
+fn written(result: Result<(), String>) -> Result<(), BindingError> {
+    result.map_err(BindingError::msg)
 }
 
 /// The card's rows: every deployed service (`slugs`) whose catalog entry has critical
@@ -153,13 +153,13 @@ pub fn confirm_state_backup(
     backup_target(app, services, slug)?;
     let live = services.state_fingerprint(slug).unwrap_or_default();
     let now = app.now();
-    db(app.with_conn(|c| store::confirm_state_backup(c, slug, &live, "manual", now)))
+    written(app.write(|tx| store::confirm_state_backup(tx, slug, &live, "manual", now)))
 }
 
 /// B02: take a confirmation back (Go `UndoStateBackup`).
 pub fn undo_state_backup(app: &impl AppContext, slug: &str) -> Result<(), BindingError> {
     app.ready().map_err(BindingError::msg)?;
-    db(app.with_conn(|c| store::clear_state_backup(c, slug)))
+    written(app.write(|tx| store::clear_state_backup(tx, slug)))
 }
 
 /// Go `unsafeFileChars.ReplaceAllString(host, "-")` then `strings.Trim(.., "-")`,
@@ -205,7 +205,7 @@ pub fn write_state_backup_file(path: &Path, bundle: &[u8]) -> std::io::Result<()
         .map_err(|e| std::io::Error::new(e.source.kind(), e))
 }
 
-fn write_state_backup_file_with(
+pub(crate) fn write_state_backup_file_with(
     path: &Path,
     bundle: &[u8],
     sync: impl Fn(&Path) -> std::io::Result<()>,
@@ -222,12 +222,13 @@ fn write_state_backup_file_with(
     let tmp = dir.join(format!(".cashpilot-backup-{}", hex(&suffix)));
     let mut committed = false;
     let result = (|| -> std::io::Result<()> {
-        let mut f = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp)?;
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let mut f = options.open(&tmp)?;
         f.write_all(bundle)?;
-        f.sync_all()?;
+        sync_whole(&f)?;
         drop(f);
         fs::rename(&tmp, path)?;
         committed = true;
@@ -237,15 +238,53 @@ fn write_state_backup_file_with(
     result.map_err(|source| WriteStateBackupError { source, committed })
 }
 
+/// Go `File.Sync`: some network shares do not know the full sync of macOS, and there the
+/// plain one is all that can be had.
+fn sync_whole(file: &fs::File) -> std::io::Result<()> {
+    let full = file.sync_all();
+    #[cfg(target_os = "macos")]
+    let full = or_plain_sync(full, || Ok(rustix::fs::fsync(file)?));
+    full
+}
+
+#[cfg(target_os = "macos")]
+fn or_plain_sync(
+    full: std::io::Result<()>,
+    plain: impl FnOnce() -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    match full {
+        Err(e) if e.raw_os_error() == Some(rustix::io::Errno::NOTSUP.raw_os_error()) => plain(),
+        done => done,
+    }
+}
+
 #[cfg(unix)]
-fn sync_dir(dir: &Path) -> std::io::Result<()> {
-    fs::File::open(dir)?.sync_all()
+pub(crate) fn sync_dir(dir: &Path) -> std::io::Result<()> {
+    synced_as_far_as_possible(sync_whole(&fs::File::open(dir)?))
+}
+
+/// Go `syncDirWith`: a network share, FUSE or FAT may have no sync for a folder. Then there
+/// is nothing more to persist with, as on Windows. Any other error stays one.
+#[cfg(unix)]
+fn synced_as_far_as_possible(synced: std::io::Result<()>) -> std::io::Result<()> {
+    use rustix::io::Errno;
+    let none = [Errno::INVAL, Errno::NOTSUP, Errno::OPNOTSUPP, Errno::NOSYS];
+    match synced {
+        Err(e)
+            if none
+                .iter()
+                .any(|n| e.raw_os_error() == Some(n.raw_os_error())) =>
+        {
+            Ok(())
+        }
+        done => done,
+    }
 }
 
 /// Go `state_backup_dirsync_windows.go`: Windows has no directory sync; the rename is
 /// already durable once the file was synced.
 #[cfg(not(unix))]
-fn sync_dir(_dir: &Path) -> std::io::Result<()> {
+pub(crate) fn sync_dir(_dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
@@ -352,7 +391,7 @@ pub fn export_state_backup(
     }
     // A restore of this exact file needs no typed service name: this app made it.
     let sum = hex(&Sha256::digest(&bundle));
-    if let Err(err) = db(app.with_conn(|c| store::record_exported_backup(c, &sum, slug, now))) {
+    if let Err(err) = written(app.write(|tx| store::record_exported_backup(tx, &sum, slug, now))) {
         return Err(BindingError::at(
             &path,
             format!(
@@ -380,7 +419,7 @@ pub fn export_state_backup(
         ));
     }
     if let Err(err) =
-        db(app.with_conn(|c| store::confirm_state_backup(c, slug, &state_id, "export", now)))
+        written(app.write(|tx| store::confirm_state_backup(tx, slug, &state_id, "export", now)))
     {
         return Err(BindingError::at(
             &path,
@@ -412,5 +451,46 @@ mod tests {
         let err = result.unwrap_err();
         assert!(err.committed);
         assert_eq!(std::fs::read(&path).unwrap(), b"bundle");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_without_a_sync_is_no_failure_and_a_broken_disk_is_one() {
+        use super::synced_as_far_as_possible;
+        use rustix::io::Errno;
+        let answer = |code: Errno| {
+            synced_as_far_as_possible(Err(io::Error::from_raw_os_error(code.raw_os_error())))
+        };
+        for none in [Errno::INVAL, Errno::NOTSUP, Errno::OPNOTSUPP, Errno::NOSYS] {
+            answer(none).unwrap();
+        }
+        for broken in [Errno::IO, Errno::NOSPC, Errno::ACCESS] {
+            assert_eq!(
+                answer(broken).unwrap_err().raw_os_error(),
+                Some(broken.raw_os_error())
+            );
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_share_without_the_full_sync_gets_the_plain_one() {
+        use super::or_plain_sync;
+        let error =
+            |code: rustix::io::Errno| Err(io::Error::from_raw_os_error(code.raw_os_error()));
+        let mut plain = 0;
+        or_plain_sync(error(rustix::io::Errno::NOTSUP), || {
+            plain += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(plain, 1);
+        assert!(
+            or_plain_sync(error(rustix::io::Errno::NOTSUP), || error(
+                rustix::io::Errno::IO
+            ))
+            .is_err()
+        );
+        assert!(or_plain_sync(error(rustix::io::Errno::IO), || Ok(())).is_err());
     }
 }

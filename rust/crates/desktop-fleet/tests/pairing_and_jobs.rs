@@ -374,13 +374,28 @@ async fn an_old_address_with_a_password_still_sends_its_heartbeat() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let old = format!("http://attic:example@127.0.0.1:{port}/base");
+    let login = "attic:example";
+    let old = format!("http://{login}@127.0.0.1:{port}/base/u%40home");
     let server = tokio::spawn(async move {
         let (mut sock, _) = listener.accept().await.unwrap();
         let (mut seen, mut buf) = (Vec::new(), [0u8; 4096]);
-        while !seen.windows(4).any(|w| w == b"\r\n\r\n") {
+        // The whole request, also its body: Windows resets a connection that closes with
+        // unread bytes, and then the answer is lost.
+        let whole = |seen: &[u8]| {
+            let text = String::from_utf8_lossy(seen).to_ascii_lowercase();
+            let (head, _) = text.split_once("\r\n\r\n")?;
+            let body: usize = head
+                .lines()
+                .find_map(|l| l.strip_prefix("content-length:"))
+                .expect("a heartbeat says its length")
+                .trim()
+                .parse()
+                .unwrap();
+            Some(head.len() + 4 + body)
+        };
+        while whole(&seen).is_none_or(|len| seen.len() < len) {
             let n = sock.read(&mut buf).await.unwrap();
-            assert!(n > 0, "closed before the headers");
+            assert!(n > 0, "closed before the end of the request");
             seen.extend_from_slice(&buf[..n]);
         }
         let body = r#"{"status":"ok","worker_id":7}"#;
@@ -434,7 +449,7 @@ async fn an_old_address_with_a_password_still_sends_its_heartbeat() {
         .expect("no request reached the server")
         .unwrap();
     assert!(
-        request.starts_with("POST /base/api/workers/heartbeat "),
+        request.starts_with("POST /base/u%40home/api/workers/heartbeat "),
         "{request}"
     );
     let keys: Vec<&str> = request
@@ -449,7 +464,8 @@ async fn an_old_address_with_a_password_still_sends_its_heartbeat() {
     let failed = mgr.send_turn(&old, CancellationToken::new()).await;
     let after = mode().await;
     assert_eq!(after.error_code, "unreachable");
-    assert_eq!(after.server_url, format!("http://127.0.0.1:{port}/base"));
+    // The coded `@` could be the end of a password, so the window gets the server only.
+    assert_eq!(after.server_url, "http://127.0.0.1");
     for text in [
         request,
         format!("{failed:?}"),

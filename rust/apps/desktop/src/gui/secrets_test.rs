@@ -10,12 +10,21 @@
 //! new secret: `every_secret` names each field of the config and each keychain entry.
 
 use super::*;
+use crate::money::Money;
+use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
 use cashpilot_desktop_app::{
-    AppEvent, CatalogEntryMeta, ClipboardFailed, Copied, DeviceLinkMeta, Engines,
+    AppEvent, BoxFuture, CatalogEntryMeta, ClipboardFailed, Copied, DeviceLinkMeta, Engines,
     FakeCatalogProvider, FakeContainerRuntime, FakeFirewall, FakeKeychain, FakeLanFence,
     FakePairingEnroller, FakeSchedulerProvider, FakeServiceRegistrar, FakeUpstreamProvider,
     Keychain, KeychainError, NotCopied, RecordingEventSink, SecretClipboard, SecretName,
     check_link,
+};
+use cashpilot_desktop_backup::host::{Dialogs, OpenDialog, SaveDialog};
+use cashpilot_desktop_backup::importers::{self, ImportApplyRequest, ImportFile, ImportRequest};
+use cashpilot_desktop_backup::income;
+use cashpilot_desktop_earnings::{
+    Collected, CollectorRegistry, EarningsApp, EarningsDeps, EarningsEvents, EarningsLink,
+    Exchange, LiveCollectorRegistry, LiveEarningsCatalog, ProviderError, RateSource, SystemClock,
 };
 use cashpilot_desktop_runtime::client_id::ClientIdentity;
 use cashpilot_desktop_runtime::config::{
@@ -26,6 +35,7 @@ use cashpilot_desktop_runtime::crypto::MasterKey;
 use cashpilot_desktop_runtime::helper::{HelperManager, HelperStatus};
 use cashpilot_desktop_runtime::keychain as kc;
 use cashpilot_desktop_shell::{helper, release};
+use cashpilot_desktop_start::earnings::{self, Providers};
 use cashpilot_desktop_winsetup::{
     FakeHostProbes, FakeRunOnceStore, FakeSetupRunner, HostFactsCache, MemoryJournalStore,
     PROBE_TIMEOUT, snapshot,
@@ -247,6 +257,38 @@ fn setup_service() -> WinSetupService {
     )
 }
 
+/// The test asks nobody for a rate.
+pub(super) struct NoRates;
+
+impl RateSource for NoRates {
+    fn get(&self, _: String) -> BoxFuture<'_, Result<(u16, Vec<u8>), String>> {
+        Box::pin(async { Err("no network here".to_owned()) })
+    }
+}
+
+/// What the money code tells the window.
+#[derive(Clone, Default)]
+struct Told(Arc<Mutex<Vec<String>>>);
+
+impl EarningsEvents for Told {
+    fn emit(&self, name: &str, payload: serde_json::Value) {
+        self.0.lock().unwrap().push(format!("{name}: {payload}"));
+    }
+}
+
+/// The user always chooses this file.
+struct SaveTo(PathBuf);
+
+impl Dialogs for SaveTo {
+    fn save(&self, _: &SaveDialog) -> Result<String, String> {
+        Ok(self.0.to_str().unwrap().to_owned())
+    }
+
+    fn open(&self, _: &OpenDialog) -> Result<String, String> {
+        unreachable!()
+    }
+}
+
 struct FailingHelper;
 
 impl HelperManager for FailingHelper {
@@ -308,14 +350,19 @@ struct Desk {
     events: Arc<RecordingEventSink>,
     setup: WinSetupService,
     copier: Arc<SecretCopier>,
+    money: Money,
     clip: Arc<Clip>,
     dir: PathBuf,
 }
 
 /// Run what `command` runs, with good and with wrong input.
 fn call(command: &str, desk: &Desk, seen: &mut Seen) {
-    let (app, setup) = (&desk.app, &desk.setup);
+    let (app, setup, earnings) = (&desk.app, &desk.setup, &desk.money.earnings);
     let at = command;
+    let typed_login = values(&[
+        ("HONEYGAIN_EMAIL", "me@example.test"),
+        ("HONEYGAIN_PASSWORD", &marked("typed")),
+    ]);
     match command {
         "desktop_info" => seen.add(at, desktop_info()),
         // Yes or no.
@@ -323,8 +370,87 @@ fn call(command: &str, desk: &Desk, seen: &mut Seen) {
         // `a_broken_or_old_file` fills this one with the error of a failed start.
         "takeover_status" => seen.add(at, TakeoverUiStatus::default()),
         "get_app_state" => {
-            seen.add(at, block_on(app.get_app_state()));
+            seen.add(at, block_on(earnings.get_app_state()));
             seen.add(at, release::release_notice_at(&desk.dir, "0.0.1"));
+        }
+        "get_credentials" => {
+            for slug in ["honeygain", "no-such"] {
+                seen.add(at, earnings.get_credentials(slug));
+            }
+        }
+        "save_credentials" => {
+            seen.add(at, earnings.save_credentials("no-such", &typed_login));
+            seen.add(at, earnings.save_credentials("honeygain", &typed_login));
+            // The password was stored, and the window learns only that.
+            let view = earnings.get_credentials("honeygain").unwrap();
+            assert_eq!(view.values["HONEYGAIN_EMAIL"], "me@example.test");
+            assert!(view.saved_secrets["HONEYGAIN_PASSWORD"]);
+            seen.add(at, view);
+        }
+        // A service without a check: the others ask the provider.
+        "test_service_credentials" => {
+            let check = earnings.test_service_credentials("no-such", &typed_login);
+            seen.add(at, block_on(check));
+        }
+        // This computer joined a server, which reads the balances.
+        "collect_service" => {
+            for slug in ["honeygain", "no-such"] {
+                seen.add(at, block_on(earnings.collect_service(slug)));
+            }
+        }
+        "export_income_csv" => {
+            let (live, to) = (&*desk.money.live, SaveTo(desk.dir.join("income.csv")));
+            for (start, currency) in [("", "USD"), ("no day", "USD"), ("", "EUR")] {
+                let done = income::export_income_csv(&**app, live, &to, start, "", currency);
+                seen.add(at, done.map_err(|why| why.message));
+            }
+            seen.add(at, std::fs::read_to_string(&to.0).unwrap());
+        }
+        "get_earnings_summary" => seen.add(at, earnings.get_earnings_summary()),
+        "list_payouts" => seen.add(at, earnings.list_payouts("")),
+        "record_payout" | "remove_payout" => {
+            seen.add(at, earnings.record_payout("honeygain", -1.0, "", "", ""));
+            let paid = earnings.record_payout("honeygain", 1.0, "USD", "", "");
+            let id = paid.as_ref().unwrap().id;
+            seen.add(at, paid);
+            seen.add(at, earnings.remove_payout(id));
+            seen.add(at, earnings.remove_payout(id));
+        }
+        "reminder_action" => {
+            for action in ["snooze", "no-such"] {
+                let done = earnings.reminder_action("honeygain", "cashout", action, "", 1);
+                seen.add(at, done);
+            }
+        }
+        "preview_import" | "apply_import" => {
+            let secret = marked("imported");
+            let env = format!("HONEYGAIN_EMAIL=you@example.test\nHONEYGAIN_PASSWORD={secret}\n");
+            let broken = format!("{{\"honeygain\": {secret}");
+            let live = &*desk.money.live;
+            for (name, content) in [(".env", env), ("user-config.json", broken)] {
+                let files = vec![ImportFile {
+                    name: name.to_owned(),
+                    content,
+                }];
+                let asked = ImportRequest {
+                    source: "money4band".to_owned(),
+                    files: files.clone(),
+                };
+                let preview = importers::preview_import(&**app, live, &asked);
+                if name == ".env" {
+                    assert!(!preview.as_ref().unwrap().rows.is_empty());
+                }
+                seen.add(at, preview);
+                let wanted = ImportApplyRequest {
+                    source: asked.source,
+                    files,
+                    slugs: vec!["honeygain".to_owned()],
+                    ..ImportApplyRequest::default()
+                };
+                let done = importers::apply_import(&**app, live, &wanted);
+                assert_eq!(done.is_ok(), name == ".env");
+                seen.add(at, done.map_err(|(_, why)| why));
+            }
         }
         "get_language_state" => seen.add(at, app.get_language_state(&["en".to_owned()])),
         "set_language" => {
@@ -510,7 +636,16 @@ fn every_command_without_a_secret(master: &str) {
     );
 
     let clip = Arc::new(Clip::default());
+    let providers = Providers {
+        balances: LiveCollectorRegistry::default(),
+        rates: Arc::new(NoRates),
+    };
+    let link = EarningsLink::default();
+    let (earnings, catalog) = earnings::put_together(&app, shipped().catalog(), &link, providers);
+    let about_money = Told::default();
+    earnings.set_events(Arc::new(about_money.clone()));
     let desk = Desk {
+        money: Money::new(earnings, catalog),
         copier: Arc::new(SecretCopier::new(app.clone(), clip.clone())),
         app,
         events,
@@ -542,8 +677,138 @@ fn every_command_without_a_secret(master: &str) {
         |event: &AppEvent| matches!(event, AppEvent::Error { scope, .. } if scope == "clipboard");
     assert!(events.iter().any(told), "no event about the clipboard");
     seen.add("an event", format!("{events:?}"));
+    seen.add("an event about money", &*about_money.0.lock().unwrap());
     read_logs(&desk.dir, &mut seen);
     seen.check(master);
+}
+
+/// A balance that cannot be read, with the whole login in the reason.
+struct Repeats;
+
+impl CollectorRegistry for Repeats {
+    fn supports(&self, slug: &str) -> bool {
+        slug == "honeygain"
+    }
+
+    fn collect<'a>(
+        &'a self,
+        _: &'a str,
+        login: &'a BTreeMap<String, String>,
+        _: tokio_util::sync::CancellationToken,
+    ) -> BoxFuture<'a, Result<Collected, ProviderError>> {
+        let kind = String::new();
+        let message = format!("refused: {login:?}");
+        assert!(message.contains(MARK));
+        Box::pin(async { Err(ProviderError { message, kind }) })
+    }
+}
+
+/// A provider on this computer. It refuses every request with the text of the request.
+fn a_provider_that_repeats() -> (String, Arc<Mutex<Vec<String>>>) {
+    use std::io::{Read, Write};
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", port.local_addr().unwrap());
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let requests = Arc::clone(&asked);
+    std::thread::spawn(move || {
+        for stream in port.incoming() {
+            let (mut stream, mut request, mut part) = (stream.unwrap(), Vec::new(), [0; 1024]);
+            loop {
+                let text = String::from_utf8_lossy(&request).to_lowercase();
+                if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                    let length = head.split_once("content-length: ").map_or("0", |(_, n)| n);
+                    let length = length.lines().next().unwrap_or("0");
+                    if body.len() >= length.trim().parse().unwrap() {
+                        break;
+                    }
+                }
+                match stream.read(&mut part) {
+                    Ok(n) if n > 0 => request.extend_from_slice(&part[..n]),
+                    _ => break,
+                }
+            }
+            let text = String::from_utf8_lossy(&request).into_owned();
+            let answer = serde_json::json!({ "error": text, "message": text }).to_string();
+            requests.lock().unwrap().push(text);
+            let _ = write!(
+                stream,
+                "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\n\
+                 Content-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                answer.len()
+            );
+        }
+    });
+    (base, asked)
+}
+
+/// The money code of a computer that reads its balances itself. `at` is where a login is checked.
+pub(crate) fn lead_with(dir: &Path, at: EndpointOverrides) -> Money {
+    lead(dir, at, Arc::new(RecordingEventSink::new()))
+}
+
+fn lead(dir: &Path, at: EndpointOverrides, events: Arc<RecordingEventSink>) -> Money {
+    let app = Arc::new(DesktopApp::new(
+        engines(Arc::new(FakeKeychain::default())),
+        events,
+    ));
+    ClientIdentity::load_or_init(dir, None).unwrap();
+    app.startup(StartupOptions::new(dir)).unwrap();
+    let catalog = Arc::new(LiveEarningsCatalog::new(shipped().catalog(), None));
+    let clock = Arc::new(SystemClock);
+    let deps = EarningsDeps {
+        catalog: Arc::clone(&catalog) as _,
+        exchange: Arc::new(Exchange::new(Arc::new(NoRates), Arc::clone(&clock) as _)),
+        collectors: Arc::new(Repeats),
+        checker: Some(Arc::new(LiveCollectorRegistry::new(
+            HttpClient::default(),
+            at,
+        ))),
+        clock,
+    };
+    Money::new(EarningsApp::new(app, deps), catalog)
+}
+
+/// The provider says the login back, when it is checked and when the balance is read.
+#[test]
+fn a_provider_that_repeats_a_login_does_not_give_it_away() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let (base, asked) = a_provider_that_repeats();
+    let events = Arc::new(RecordingEventSink::new());
+    let at = EndpointOverrides::new().with_base("honeygain", &base);
+    let money = lead(dir.path(), at, events.clone());
+    let (earnings, told) = (&money.earnings, Told::default());
+    earnings.set_events(Arc::new(told.clone()));
+    let login = values(&[
+        ("HONEYGAIN_EMAIL", "me@example.test"),
+        ("HONEYGAIN_PASSWORD", &marked("login")),
+    ]);
+    let mut seen = Seen::default();
+
+    let checked = block_on(earnings.test_service_credentials("honeygain", &login));
+    assert_eq!(checked.as_ref().unwrap().outcome, "rejected");
+    seen.add("test_service_credentials", checked);
+    let asked = asked.lock().unwrap();
+    assert!(asked.iter().any(|request| request.contains(MARK)));
+
+    earnings.save_credentials("honeygain", &login).unwrap();
+    let read = block_on(earnings.collect_service("honeygain"));
+    seen.add("collect_service", read);
+    block_on(earnings.collect_all(earnings.app().cancellation_token()));
+    let state = block_on(earnings.get_app_state()).unwrap();
+    assert!(
+        state
+            .earnings
+            .iter()
+            .any(|row| row.error.starts_with("refused"))
+    );
+    seen.add("get_app_state", state);
+    seen.add("get_earnings_summary", earnings.get_earnings_summary());
+    let told = told.0.lock().unwrap();
+    assert!(told.iter().any(|event| event.contains("refused")));
+    seen.add("an event about money", &*told);
+    seen.add("an event", format!("{:?}", events.events()));
+    read_logs(dir.path(), &mut seen);
+    seen.check("");
 }
 
 /// A start that fails shows its error on the first page.

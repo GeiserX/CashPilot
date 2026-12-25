@@ -111,10 +111,24 @@ impl std::fmt::Display for CollectError {
 #[derive(Default)]
 pub struct SchedulerState {
     collecting: AtomicBool,
-    loop_handle: Mutex<Option<(CancellationToken, JoinHandle<()>)>>,
+    scheduler: Mutex<Scheduler>,
     post_deploy: Mutex<PostDeploy>,
     events: Mutex<Option<Arc<dyn EarningsEvents>>>,
     post_cycle: Mutex<Option<Arc<dyn PostCycle>>>,
+}
+
+/// The latest collection loop. An earlier one ends before it starts to collect.
+#[derive(Default)]
+struct Scheduler {
+    stopped: bool,
+    latest: Option<Loop>,
+}
+
+#[derive(Clone)]
+struct Loop {
+    cancel: CancellationToken,
+    /// Cancelled when the loop is gone.
+    gone: CancellationToken,
 }
 
 #[derive(Default)]
@@ -364,12 +378,15 @@ impl EarningsApp {
     /// Go `refreshConfig` then `joined`: every caller is a point where Go reads the
     /// saved config again (`app.go:2138, 2201, 2265`), so a join saved by the other
     /// process holds here too. A failed read keeps the config in memory, as Go does.
-    fn joined(&self) -> bool {
-        let _ = self.app.reload_config();
-        self.app
-            .get_settings_state()
-            .map(|s| s.config.mode == MODE_FOLLOWER)
-            .unwrap_or(false)
+    ///
+    /// An error means that nobody knows it, and then this computer reads no balance.
+    async fn joined(&self) -> Result<bool, String> {
+        let _ = self.app.reload_config_off_worker().await;
+        self.joined_in_memory()
+    }
+
+    fn joined_in_memory(&self) -> Result<bool, String> {
+        Ok(self.app.live_config()?.mode == MODE_FOLLOWER)
     }
 
     /// Go `collectRecord` (`collectors.go:201-238`).
@@ -542,7 +559,9 @@ impl EarningsApp {
         slug: &str,
     ) -> Result<cashpilot_desktop_app::EarningsRecord, String> {
         self.app.ready()?;
-        if self.joined() {
+        // The store closes after it.
+        let _work = self.app.running().begin()?;
+        if self.joined().await? {
             return Err(ERR_JOINED_NO_COLLECT.to_owned());
         }
         if self.discontinued(slug) {
@@ -575,7 +594,10 @@ impl EarningsApp {
 
     /// Go `collectOne` (`app.go:2200-2218`).
     async fn collect_one(&self, slug: &str, cancel: CancellationToken) {
-        if self.joined() || self.discontinued(slug) {
+        let Ok(_work) = self.app.running().begin() else {
+            return;
+        };
+        if self.joined().await != Ok(false) || self.discontinued(slug) {
             return;
         }
         let creds = match self.app.get_credentials(slug) {
@@ -678,10 +700,14 @@ impl EarningsApp {
             }
         }
         let _reset = Reset(&self.sched.collecting);
+        // The store closes after it. After a stop nothing begins.
+        let Ok(_work) = self.app.running().begin() else {
+            return;
+        };
 
         let mut slugs = Vec::new();
         let mut seen = BTreeSet::new();
-        if !self.joined() {
+        if self.joined().await == Ok(false) {
             for slug in self
                 .deployment_slugs()
                 .into_iter()
@@ -728,8 +754,11 @@ impl EarningsApp {
                 }
             });
         }
-        while set.join_next().await.is_some() {}
-        if aborted {
+        while let Some(done) = set.join_next().await {
+            self.tell_a_fault(done);
+        }
+        // Go looks at the first one only. A stop that comes later must not start a step either.
+        if aborted || cancel.is_cancelled() {
             return;
         }
         let n = collected.load(Ordering::Acquire);
@@ -742,12 +771,12 @@ impl EarningsApp {
         }
     }
 
-    /// Go `collectInterval` (`app.go:2412-2421`).
+    /// Go `collectInterval` (`app.go:2412-2421`). It takes no config lock either.
     pub fn collect_interval(&self) -> Duration {
         let minutes = self
             .app
-            .get_settings_state()
-            .map(|s| s.config.collect_interval_minutes)
+            .live_config()
+            .map(|c| c.collect_interval_minutes)
             .unwrap_or(0);
         let minutes = if minutes > 0 {
             minutes
@@ -780,6 +809,11 @@ impl EarningsApp {
 
     /// E09: Go `runScheduler` (`app.go:2434-2468`): replace any running loop,
     /// collect once now, then every `interval`.
+    ///
+    /// The new loop waits until the old one has ended. A collection of the old loop that still
+    /// winds down would otherwise make the new one skip its first collection. After
+    /// [`EarningsApp::stop_scheduler`] nothing starts any more: settings that are saved during
+    /// the shutdown must not bring a loop back.
     pub fn run_scheduler(self: &Arc<Self>, interval: Duration) {
         let Ok(handle) = tokio::runtime::Handle::try_current() else {
             return;
@@ -789,51 +823,92 @@ impl EarningsApp {
         } else {
             interval
         };
-        let cancel = self.app.cancellation_token().child_token();
+        let mut scheduler = self.scheduler();
+        if scheduler.stopped {
+            return;
+        }
+        let new = Loop {
+            cancel: self.app.cancellation_token().child_token(),
+            gone: CancellationToken::new(),
+        };
+        let previous = scheduler.latest.replace(new.clone());
+        if let Some(previous) = &previous {
+            previous.cancel.cancel();
+        }
         let this = Arc::clone(self);
-        let loop_cancel = cancel.clone();
-        let task = handle.spawn(async move {
-            this.collect_all(loop_cancel.clone()).await;
+        let gone = new.gone.drop_guard();
+        handle.spawn(async move {
+            let _gone = gone;
+            let cancel = new.cancel;
+            // Also when this loop is cancelled already: a stop waits for the last loop only.
+            if let Some(previous) = previous {
+                previous.gone.cancelled().await;
+            }
+            if cancel.is_cancelled() {
+                return;
+            }
+            this.one_round(cancel.clone()).await;
             let mut ticker =
                 tokio::time::interval_at(tokio::time::Instant::now() + interval, interval);
+            // After a sleep of the computer one collection is due, not one per missed interval.
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 tokio::select! {
-                    _ = loop_cancel.cancelled() => return,
-                    _ = ticker.tick() => this.collect_all(loop_cancel.clone()).await,
+                    _ = cancel.cancelled() => return,
+                    _ = ticker.tick() => this.one_round(cancel.clone()).await,
                 }
             }
         });
-        let mut slot = self
-            .sched
-            .loop_handle
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
-        if let Some((prev, _)) = slot.replace((cancel, task)) {
-            prev.cancel();
+    }
+
+    /// A fault in it (a panic) does not end the loop, or no balance would be read any more and
+    /// nobody would know.
+    async fn one_round(self: &Arc<Self>, cancel: CancellationToken) {
+        let this = Arc::clone(self);
+        let round = tokio::spawn(async move { this.collect_all(cancel).await });
+        self.tell_a_fault(round.await);
+    }
+
+    fn tell_a_fault(&self, done: Result<(), tokio::task::JoinError>) {
+        if done.is_err_and(|e| e.is_panic()) {
+            self.app.tell(&self.t("go.runtime.guard.loopFailed", &[]));
         }
     }
 
-    /// E09: Go `stopScheduler` (`app.go:2474-2486`): cancel and join. Idempotent.
+    fn scheduler(&self) -> std::sync::MutexGuard<'_, Scheduler> {
+        let scheduler = self.sched.scheduler.lock();
+        scheduler.unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// E09: Go `stopScheduler` (`app.go:2474-2486`): cancel every loop and wait for its end,
+    /// for good. Idempotent. The shell calls it before it closes the store.
     pub async fn stop_scheduler(&self) {
-        let prev = self
-            .sched
-            .loop_handle
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .take();
-        if let Some((cancel, task)) = prev {
-            cancel.cancel();
-            let _ = task.await;
+        let latest = {
+            let mut scheduler = self.scheduler();
+            scheduler.stopped = true;
+            scheduler.latest.clone()
+        };
+        if let Some(latest) = latest {
+            latest.cancel.cancel();
+            latest.gone.cancelled().await;
         }
     }
 
     /// True while a scheduler loop is installed.
     pub fn scheduler_running(&self) -> bool {
-        self.sched
-            .loop_handle
-            .lock()
-            .map(|s| s.as_ref().is_some_and(|(_, t)| !t.is_finished()))
-            .unwrap_or(false)
+        let scheduler = self.scheduler();
+        let latest = scheduler.latest.as_ref();
+        latest.is_some_and(|l| !l.gone.is_cancelled())
+    }
+
+    /// Go `balanceReaders` (`app.go:2311-2319`): the services whose balance this computer can
+    /// read. Empty while joined, because the server reads them then. The config in memory decides,
+    /// so a caller reads the saved one again before.
+    pub fn balance_readers(&self) -> Vec<String> {
+        if self.joined_in_memory() != Ok(false) {
+            return Vec::new();
+        }
+        crate::legacy_messages::reader_slugs()
     }
 }
 

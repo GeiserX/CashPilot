@@ -6,15 +6,14 @@
 //! earnings crate turns Desktop's readings into the ledger reports this needs.
 
 use std::fs;
-use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use cashpilot_desktop_app::i18n::t;
 use cashpilot_earnings::{Day, Report};
 use cashpilot_income_export::{Error, Payout, Provider, Rates, Request, Service};
 
 use crate::host::{AppContext, Dialogs, FileFilter, SaveDialog};
-use crate::state::BindingError;
+use crate::state::{BindingError, sync_dir, write_state_backup_file_with};
 
 /// One service's ledger report through the export's end.
 pub struct ServiceReport {
@@ -163,7 +162,9 @@ pub fn export_income_csv(
     if path.trim().is_empty() {
         return Ok(String::new());
     }
-    if let Err(err) = write_private(Path::new(&path), csv.chunks.concat().as_bytes()) {
+    // Only this, because the dialog can be open for as long as the user likes.
+    let written = app.change(|| write_private(Path::new(&path), csv.chunks.concat().as_bytes()));
+    if let Err(err) = written.map_err(BindingError::msg)? {
         return Err(BindingError::msg(format!(
             "{}: {err}",
             t(&locale, "go.app.incomeExport.saveFailed", &[])
@@ -172,14 +173,66 @@ pub fn export_income_csv(
     Ok(path)
 }
 
-/// Go `os.WriteFile(path, data, 0o600)`: create or truncate, owner-only on create.
+/// Go `os.WriteFile` empties the file first, so a failed write there loses an earlier
+/// export. Here the new file is complete before it takes the place of the old one, and
+/// only the user can read it.
 fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    let mut opts = fs::OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
+    write_private_with(path, data, sync_dir)
+}
+
+fn write_private_with(
+    path: &Path,
+    data: &[u8],
+    sync: impl Fn(&Path) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let path = &behind_links(path)?;
+    // A rename would replace a file that the user protected against changes.
+    if fs::metadata(path).is_ok_and(|old| old.permissions().readonly()) {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
     }
-    opts.open(path)?.write_all(data)
+    match write_state_backup_file_with(path, data, sync) {
+        Err(e) if !e.committed => Err(e.source),
+        // The file is there, whole and under its name. That its folder could not be synced
+        // is no failed export: the user can make the file again at any time.
+        _ => Ok(()),
+    }
+}
+
+/// The file to write. Through a link that is the file it points at, also one that does not
+/// exist yet, so the link always stays.
+fn behind_links(path: &Path) -> std::io::Result<PathBuf> {
+    let mut path = path.to_owned();
+    // As many links as Linux follows.
+    for _ in 0..40 {
+        if let Ok(real) = fs::canonicalize(&path) {
+            return Ok(real);
+        }
+        if !fs::symlink_metadata(&path).is_ok_and(|m| m.is_symlink()) {
+            return Ok(path);
+        }
+        let to = fs::read_link(&path)?;
+        path = path.parent().unwrap_or(Path::new("")).join(to);
+    }
+    Err(std::io::Error::other("too many links"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::write_private_with;
+    use std::io::{Error, ErrorKind};
+
+    #[test]
+    fn a_complete_export_is_no_failure_when_its_folder_cannot_be_synced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("income.csv");
+        std::fs::write(&path, "earlier").unwrap();
+        let failed = |_: &std::path::Path| Err(Error::other("the disk is gone"));
+        write_private_with(&path, b"new", failed).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
+
+        // What fails before the file has its name is still a failure.
+        let nowhere = dir.path().join("missing").join("income.csv");
+        let error = write_private_with(&nowhere, b"new", failed).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::NotFound);
+    }
 }
