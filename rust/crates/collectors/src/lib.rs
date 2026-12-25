@@ -13,6 +13,7 @@ mod pools;
 pub use bandwidth::proxyrack_amount;
 pub use devices::grass_settled_points;
 pub use nodes::storj_payout_cents;
+pub use pools::hero_address;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]

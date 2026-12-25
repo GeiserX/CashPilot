@@ -12,8 +12,8 @@ pub fn parse(slug: &str, input: &Input) -> Output {
         .trim();
     match slug {
         "2miners-etc" => two_miners(input, address),
-        "herominers-kas" => hero_miners(input, "KAS", 8, kaspa_address(address)),
-        "herominers-prl" => hero_miners(input, "PRL", 8, pearl_address(address)),
+        "herominers-kas" => hero_miners(input, "KAS", 8, hero_address(slug, address)),
+        "herominers-prl" => hero_miners(input, "PRL", 8, hero_address(slug, address)),
         "ocean" => ocean(input, address),
         "supportxmr" => support_xmr(input, address),
         "unmineable" => unmineable(input, address),
@@ -146,6 +146,15 @@ fn pearl_address(address: &str) -> bool {
         .strip_prefix("prl1")
         .and_then(|s| s.strip_prefix(['p', 'z']))
         .is_some_and(|s| s.len() == 58 && bech32(s))
+}
+
+/// Whether this is a payout address of that HeroMiners pool's coin.
+pub fn hero_address(slug: &str, address: &str) -> bool {
+    match slug {
+        "herominers-kas" => kaspa_address(address),
+        "herominers-prl" => pearl_address(address),
+        _ => false,
+    }
 }
 
 /// One reader for every HeroMiners pool. They differ in coin, units and address format.
