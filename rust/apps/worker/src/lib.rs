@@ -2,6 +2,7 @@
 //! 45 Python 3.x worker routes behind constant-time worker/fleet Bearer auth.
 #![forbid(unsafe_code)]
 
+pub mod activity;
 pub mod catalog;
 pub mod container_routes;
 pub mod deploy;
@@ -22,7 +23,9 @@ pub mod layers;
 pub mod lenient;
 pub mod lifecycle;
 pub mod loops;
+pub mod miner_read;
 pub mod node_reads;
+pub mod procnet;
 pub mod proxied_routes;
 pub mod proxy_tunnel;
 pub mod read_routes;
@@ -690,6 +693,11 @@ pub async fn bind(
     }
     if let Some(raw) = env.raw("CASHPILOT_COMPOSE_DIR") {
         state.compose_dir_env = raw.to_owned();
+    }
+    if let Some(raw) = env.raw("CASHPILOT_MINERS") {
+        let (targets, errors) = miner_read::parse_targets(raw);
+        state.miner_targets = targets;
+        state.miner_errors = errors;
     }
     let state = Arc::new(state);
     let router = build_worker_router_with_state(state.clone());

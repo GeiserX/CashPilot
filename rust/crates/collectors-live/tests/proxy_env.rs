@@ -673,6 +673,7 @@ fn no_proxy_mount_priority_and_edge_entries_match_httpx() {
             https_proxy: Some(proxy.to_owned()),
             all_proxy: Some(proxy.to_owned()),
             no_proxy: Some(no_proxy.replace("LOGIN", "user:pw")),
+            ..ProxyEnv::default()
         };
         let url = url::Url::parse(url_str).unwrap();
         let got = env.resolve_for(&url).is_some();
@@ -709,6 +710,7 @@ fn no_proxy_scheme_qualified_idna_hostname_matches_httpx() {
             https_proxy: Some(proxy.to_owned()),
             all_proxy: Some(proxy.to_owned()),
             no_proxy: Some(no_proxy.to_owned()),
+            ..ProxyEnv::default()
         };
         let url = url::Url::parse(url_str).unwrap();
         let got = env.resolve_for(&url).is_some();

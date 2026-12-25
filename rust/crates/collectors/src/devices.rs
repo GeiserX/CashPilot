@@ -82,7 +82,10 @@ pub fn parse(slug: &str, input: &Input) -> Output {
     }
     let Some(body) = json(response) else {
         return if slug == "idlepay" {
-            Output::error(ErrorKind::Shape)
+            Output::with_error(
+                ErrorKind::Shape,
+                "/api/overview did not answer JSON — the API shape may have changed",
+            )
         } else {
             Output::unclassified("JSONDecodeError")
         };
@@ -173,12 +176,28 @@ fn balance_field(body: &Value, path: &[&str], divisor: f64, missing_msg: &str) -
 }
 
 fn idlepay(body: &Value) -> Output {
-    let balance = &body["balance"];
-    // Both parts must be JSON numbers, even when one is zero.
-    match (balance["available"].as_f64(), balance["estimated"].as_f64()) {
-        (Some(available), Some(estimated)) => reading((available + estimated) / 1_000_000.0),
-        _ => Output::error(ErrorKind::Shape),
+    let Some(balance) = body.get("balance").and_then(Value::as_object) else {
+        return Output::with_error(
+            ErrorKind::Shape,
+            "balance.available missing from /api/overview — the API shape may have changed",
+        );
+    };
+    // Both parts must be JSON numbers (not booleans or null), even when one is zero.
+    let mut sum = 0.0;
+    for key in ["available", "estimated"] {
+        match balance.get(key).and_then(Value::as_f64) {
+            Some(v) if v.is_finite() => sum += v,
+            _ => {
+                return Output::with_error(
+                    ErrorKind::Shape,
+                    format!(
+                        "balance.{key} missing from /api/overview — the API shape may have changed"
+                    ),
+                );
+            }
+        }
     }
+    reading(sum / 1_000_000.0)
 }
 
 fn earnapp(input: &Input, body: &Value) -> Output {
@@ -199,10 +218,16 @@ fn earnapp(input: &Input, body: &Value) -> Output {
         };
         return Output::unclassified(message);
     }
-    let Some(balance) = number(&body["balance"]) else {
+    let Some(raw) = body.get("balance").filter(|v| !v.is_null()) else {
         return Output::with_error(
             ErrorKind::Shape,
             "balance field missing — API shape may have changed",
+        );
+    };
+    let Some(balance) = number(raw) else {
+        return Output::with_error(
+            ErrorKind::Shape,
+            "balance field invalid — API shape may have changed",
         );
     };
     Output {
@@ -288,7 +313,23 @@ fn grass(input: &Input, body: &Value) -> Output {
         return Output::unclassified("AttributeError: expected an object");
     }
     let Some(devices) = body["result"].get("data") else {
-        return Output::error(ErrorKind::Shape);
+        let mut keys: Vec<&str> = body
+            .as_object()
+            .map(|m| m.keys().map(String::as_str).collect())
+            .unwrap_or_default();
+        keys.sort_unstable();
+        keys.truncate(6);
+        let saw = keys
+            .iter()
+            .map(|k| format!("'{k}'"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Output::with_error(
+            ErrorKind::Shape,
+            format!(
+                "Grass /activeDevices has no result.data (saw: [{saw}]) — the API shape may have changed"
+            ),
+        );
     };
     if !truthy(devices) {
         return reading(0.0);

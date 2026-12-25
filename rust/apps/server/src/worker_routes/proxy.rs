@@ -365,7 +365,6 @@ async fn command_inner(
             "api.command_start_stop",
         ));
     }
-    let _lock = api.proxies.lock(pid).await;
     let routed_copy = cmd == "stop" && is_routed_copy(api.store(), pid, wid, &slug);
     let _direct_copy_lock = if routed_copy {
         Some(
@@ -480,7 +479,6 @@ async fn remove_inner(
     }
     let pid = pid.expect("validated proxy_id");
     let wid = wid.expect("validated worker_id");
-    let _lock = api.proxies.lock(pid).await;
     let state = ActionState::new(api.auth.clone(), None);
     let result =
         routed::remove_copy(&state, pid, wid, &slug, resolve_locale(&headers), false).await?;
@@ -511,17 +509,19 @@ async fn reset_inner(
 ) -> Reply {
     let id = parse(&raw)?;
     let lang = resolve_locale(&headers);
-    let _lock = api.proxies.lock(id).await;
-    let store = api.store();
-    proxy(store, id, lang)?;
-    change_state(store, id, |s| {
-        s["used_bytes"] = json!(0);
-        s["period_start"] = json!(Utc::now().date_naive().to_string());
-        if let Some(obj) = s.as_object_mut() {
-            obj.remove("capped_at");
-            obj.remove("cap_reason");
-        }
-    })?;
+    {
+        let _lock = api.proxies.lock(id).await;
+        let store = api.store();
+        proxy(store, id, lang)?;
+        change_state(store, id, |s| {
+            s["used_bytes"] = json!(0);
+            s["period_start"] = json!(Utc::now().date_naive().to_string());
+            if let Some(obj) = s.as_object_mut() {
+                obj.remove("capped_at");
+                obj.remove("cap_reason");
+            }
+        })?;
+    }
     let started = release(&api, id, lang, fleet.as_ref()).await?;
     Ok(Json(json!({"status":"reset","started":started})))
 }
@@ -540,12 +540,20 @@ pub(super) async fn release(
             )
         })
         .map_err(internal)?;
+    crate::proxy_caps::clear_unstopped(store, id);
     let copies=store.with_connection(|c|->rusqlite::Result<Vec<_>>{
         let mut stmt=c.prepare("SELECT worker_id,slug FROM proxied_copies WHERE proxy_id=? AND stopped_by_cap=1 AND removing_since IS NULL ORDER BY worker_id,slug")?;
         stmt.query_map([id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?)))?.collect()
     }).map_err(internal)?;
     let mut started = Vec::new();
     for (wid, slug) in copies {
+        if crate::proxy_caps::cap_stop_in_flight(store, id, wid, &slug) {
+            continue;
+        }
+        let Some(_start_guard) = crate::proxy_caps::try_begin_cap_start(store, id, wid, &slug)
+        else {
+            continue;
+        };
         let _copy_lock = crate::action_routes::routed::copy_lock(id, wid, &slug).await;
         let still_pending: bool = store
             .with_connection(|c| {
@@ -568,9 +576,26 @@ pub(super) async fn release(
                 if let Some(f) = fleet {
                     f.clear_proxy_start_needs_approval(id, wid, &slug);
                 }
-                if proxy(store, id, lang)?.check_cap(lang).is_ok() {
-                    clear_mark(store, id, wid, &slug)?;
-                }
+                store
+                    .with_connection_mut(|c| -> rusqlite::Result<()> {
+                        use rusqlite::OptionalExtension as _;
+                        let tx = c
+                            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                        let state_raw: Option<String> = tx
+                            .query_row("SELECT state FROM proxies WHERE id=?", [id], |r| r.get(0))
+                            .optional()?;
+                        let uncapped = state_raw
+                            .map(|s| decoded(&s))
+                            .is_some_and(|v| text(&v["capped_at"]).is_none());
+                        if uncapped {
+                            tx.execute(
+                                "UPDATE proxied_copies SET stopped_by_cap=0 WHERE proxy_id=? AND worker_id=? AND slug=?",
+                                params![id, wid, slug],
+                            )?;
+                        }
+                        tx.commit()
+                    })
+                    .map_err(internal)?;
                 started.push(format!("{slug} on worker {wid}"));
             }
             Err(e)
@@ -592,4 +617,252 @@ pub(super) async fn release(
         }
     }
     Ok(started)
+}
+
+/// On a worker heartbeat: retry copies left `stopped_by_cap = 1` (and not being removed)
+/// while their proxy is uncapped (`app/main.py:11201-11214, 11227-11258`).
+/// Never blocks or rejects the heartbeat.
+pub(crate) fn queue_cap_release_retries(
+    store: Arc<ServerStore>,
+    fleet_key: Option<cashpilot_config::secrets::Secret>,
+    fleet: Option<cashpilot_server_jobs::FleetHealthState>,
+    worker_id: i64,
+    proxied: &[Value],
+) {
+    if proxied.is_empty() {
+        return;
+    }
+    let mut stopped_reported: std::collections::BTreeSet<(i64, String)> =
+        std::collections::BTreeSet::new();
+    for entry in proxied {
+        let Some(pid) = entry.get("proxy_id").and_then(Value::as_i64) else {
+            continue;
+        };
+        // Its own status: a tunnel shared with another copy can still run.
+        if crate::proxy_caps::earner_running(entry) {
+            continue;
+        }
+        let slug = crate::s6a_support::container_slug(entry);
+        if !slug.is_empty() {
+            stopped_reported.insert((pid, slug));
+        }
+    }
+    if stopped_reported.is_empty() {
+        return;
+    }
+
+    let Ok(candidates) = store.with_connection(|c| -> rusqlite::Result<Vec<(i64, String)>> {
+        let mut stmt = c.prepare(
+            "SELECT pc.proxy_id, pc.slug, COALESCE(p.state, '{}')
+             FROM proxied_copies pc
+             JOIN proxies p ON p.id = pc.proxy_id
+             WHERE pc.worker_id = ?1
+               AND pc.stopped_by_cap = 1
+               AND pc.removing_since IS NULL
+             ORDER BY pc.proxy_id, pc.slug",
+        )?;
+        let rows = stmt
+            .query_map([worker_id], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows
+            .into_iter()
+            .filter(|(pid, slug, state_raw)| {
+                let state = decoded(state_raw);
+                text(&state["capped_at"]).is_none()
+                    && stopped_reported.contains(&(*pid, slug.clone()))
+            })
+            .map(|(pid, slug, _)| (pid, slug))
+            .collect())
+    }) else {
+        return;
+    };
+    if candidates.is_empty() {
+        return;
+    }
+
+    let to_run: Vec<(i64, i64, String, crate::proxy_caps::CapStartGuard)> = candidates
+        .into_iter()
+        .filter_map(|(pid, slug)| {
+            crate::proxy_caps::try_begin_cap_start(&store, pid, worker_id, &slug)
+                .map(|guard| (pid, worker_id, slug, guard))
+        })
+        .collect();
+    if to_run.is_empty() {
+        return;
+    }
+
+    tokio::spawn(async move {
+        for (pid, wid, slug, _guard) in to_run {
+            if crate::worker_proxy::validate_slug(&slug, "en").is_err() {
+                continue;
+            }
+            let _copy_lock = crate::action_routes::routed::copy_lock(pid, wid, &slug).await;
+            let still_pending: bool = store
+                .with_connection(|c| {
+                    c.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM proxied_copies
+                         WHERE proxy_id = ?1 AND worker_id = ?2 AND slug = ?3
+                           AND stopped_by_cap = 1 AND removing_since IS NULL)",
+                        params![pid, wid, &slug],
+                        |r| r.get(0),
+                    )
+                })
+                .unwrap_or(false);
+            if !still_pending {
+                continue;
+            }
+            let Ok(p) = proxy(&store, pid, "en") else {
+                continue;
+            };
+            if p.check_cap("en").is_err() {
+                continue;
+            }
+            let features = load_worker(&store, wid)
+                .map(|w| w.features())
+                .unwrap_or_default();
+            if check_kind(&p, &features, "en").is_err() {
+                continue;
+            }
+            let body = json!({
+                "proxy": p.spec(),
+                "expected_container": Value::Null,
+                "unless_tripped": true,
+            });
+            let path = format!("/api/proxied/{slug}/{pid}/start");
+            let call_res = match crate::worker_proxy::proxy_to_worker(
+                &store,
+                fleet_key.as_ref(),
+                wid,
+                Method::POST,
+                &format!("{path}-checked"),
+                None,
+                Some(&body),
+                None,
+                "en",
+                Duration::from_secs(90),
+            )
+            .await
+            {
+                Err(e)
+                    if e.status == StatusCode::METHOD_NOT_ALLOWED
+                        || (e.status == StatusCode::NOT_FOUND
+                            && e.detail == crate::worker_proxy::worker_failure_text(404)) =>
+                {
+                    crate::worker_proxy::proxy_to_worker(
+                        &store,
+                        fleet_key.as_ref(),
+                        wid,
+                        Method::POST,
+                        &path,
+                        None,
+                        Some(&json!({"proxy": body["proxy"]})),
+                        None,
+                        "en",
+                        Duration::from_secs(90),
+                    )
+                    .await
+                    .map_err(|e| p.mask(e))
+                }
+                res => res.map_err(|e| p.mask(e)),
+            };
+            match call_res {
+                Ok(_) => {
+                    if let Some(f) = fleet.as_ref() {
+                        f.clear_proxy_start_needs_approval(pid, wid, &slug);
+                    }
+                    let _ = store.with_connection_mut(|c| -> rusqlite::Result<()> {
+                        use rusqlite::OptionalExtension as _;
+                        let tx =
+                            c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                        let state_raw: Option<String> = tx
+                            .query_row("SELECT state FROM proxies WHERE id = ?1", [pid], |r| {
+                                r.get(0)
+                            })
+                            .optional()?;
+                        let uncapped = state_raw
+                            .map(|s| decoded(&s))
+                            .is_some_and(|v| text(&v["capped_at"]).is_none());
+                        if uncapped {
+                            tx.execute(
+                                "UPDATE proxied_copies SET stopped_by_cap = 0
+                                 WHERE proxy_id = ?1 AND worker_id = ?2 AND slug = ?3",
+                                params![pid, wid, &slug],
+                            )?;
+                        }
+                        tx.commit()
+                    });
+                }
+                Err(e)
+                    if e.status == StatusCode::CONFLICT
+                        && e.error_code() == Some("tunnel_tripped") =>
+                {
+                    let _ = clear_mark(&store, pid, wid, &slug);
+                }
+                Err(e) => {
+                    if e.status == StatusCode::CONFLICT
+                        && matches!(
+                            e.error_code(),
+                            Some("deploy_target_changed" | "confirm_proxy_start_targets")
+                        )
+                        && let Some(f) = fleet.as_ref()
+                    {
+                        f.record_proxy_start_needs_approval(pid, wid, &slug);
+                    }
+                    eprintln!("{}", format_cap_retry_warning(&slug, pid, &p, e));
+                }
+            }
+        }
+    });
+}
+
+fn format_cap_retry_warning(slug: &str, pid: i64, p: &Proxy, err: ApiError) -> String {
+    let masked = p.mask(err);
+    let detail = masked
+        .detail
+        .as_str()
+        .map(str::to_owned)
+        .unwrap_or_else(|| masked.detail.to_string());
+    format!("Could not restart {slug} through proxy {pid} after a reset: {detail}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cap_retry_warning_omits_proxy_credentials() {
+        let (login, typed) = ("fixture-proxy-user", "fixture-typed-by-owner");
+        let p = Proxy {
+            id: 7,
+            definition: json!({
+                "kind": "socks5",
+                "host": "198.51.100.10",
+                "port": 1080,
+                "username": login,
+                "password": typed,
+                "auth_key": "",
+                "wg_config": ""
+            }),
+            state: json!({}),
+        };
+        let mut err = ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            json!(format!(
+                "socks5://{login}:{typed}@198.51.100.10:1080 failed"
+            )),
+        );
+        err.worker_text = true;
+        let msg = format_cap_retry_warning("honeygain", 7, &p, err);
+        assert!(msg.contains("Could not restart honeygain through proxy 7 after a reset:"));
+        assert!(
+            !msg.contains(typed) && !msg.contains(login),
+            "warning must never contain proxy credentials: {msg}"
+        );
+    }
 }

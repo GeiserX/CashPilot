@@ -816,6 +816,9 @@ impl HttpClient {
                 .proxy_env
                 .clone()
                 .unwrap_or_else(crate::proxy::ProxyEnv::from_process_env);
+            if env.invalid_utf8 {
+                return Err(HttpError::InvalidUrl("invalid proxy URL".into()));
+            }
             env.resolve_for(url)
         };
         let parsed_proxy = match proxy_url.as_deref() {

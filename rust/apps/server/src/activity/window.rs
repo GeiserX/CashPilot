@@ -203,6 +203,7 @@ pub(super) fn record(
     now: i64,
     end: i64,
     samples: &Value,
+    current: impl Fn() -> bool,
 ) -> rusqlite::Result<()> {
     let geo_db = store.db_path().and_then(|path| {
         Connection::open_with_flags(
@@ -219,6 +220,7 @@ pub(super) fn record(
             [wid],
             |r| r.get::<_, bool>(0),
         )? || !enabled(&tx, wid, cid)?
+            || !current()
         {
             return Ok(());
         }

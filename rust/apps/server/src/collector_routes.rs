@@ -429,7 +429,6 @@ fn reminder_bell(
 
 /// Derive current caps from the proxy state, never from historical alerts.
 fn proxy_caps(store: &ServerStore, locale: &'static str) -> rusqlite::Result<Vec<Value>> {
-    let messages = messages_for(locale);
     store.with_connection(|conn| {
         let mut stmt =
             conn.prepare("SELECT id, definition_encrypted, state FROM proxies ORDER BY id")?;
@@ -464,12 +463,13 @@ fn proxy_caps(store: &ServerStore, locale: &'static str) -> rusqlite::Result<Vec
                 .filter(|n| !n.is_empty())
                 .map(str::to_owned)
                 .unwrap_or_else(|| format!("proxy {id}"));
-            let reason = state["cap_reason"]
-                .as_str()
-                .filter(|r| !r.is_empty())
-                .map(str::to_owned)
-                .unwrap_or_else(|| messages.t("alert.proxy_cap.reason", &json!({})));
-            let mut error = messages.t("alert.proxy_cap.stopped", &json!({"reason":reason}));
+            let mut error = crate::proxy_caps::format_cap_message_conn(
+                store,
+                conn,
+                id,
+                state["cap_reason"].as_str(),
+                locale,
+            );
             if let Some((end, _)) = error.char_indices().nth(200) {
                 error.truncate(end);
                 error.push_str("...");
