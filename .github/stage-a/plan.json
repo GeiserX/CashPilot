@@ -1,11 +1,10 @@
 {
-  "commit": "3fcfee9b43f3b978fc04d65b633b06940bcadcfe",
+  "commit": "522c8d514d3c70e071c155a27508afbb01c493f0",
   "arch": [
     "amd64",
     "arm64"
   ],
   "part": [
-    "part_b_upgrade",
     "part_h_backup"
   ]
 }

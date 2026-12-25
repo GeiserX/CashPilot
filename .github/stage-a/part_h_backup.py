@@ -118,10 +118,15 @@ def body(run: Run) -> None:
     (shim / "docker").write_text(f'#!/bin/sh\n[ "$1" = compose ] && w="compose-$2" || w="$1"\necho "$w" >> {calls}\nexec {shutil.which("docker")} "$@"\n')
     (shim / "docker").chmod(0o755)
 
-    def interrupted(block: str, presses: list[tuple[str, int, float]], container: str = UI, slow: bool = False, **variables: str) -> tuple[bool, str]:
+    def docker_busy(pause: bool) -> None:
+        """Pause the Docker daemon, or let it go on: a call that is on its way then waits, as on a busy host."""
+        os.kill(int(Path("/var/run/docker.pid").read_text()), signal.SIGSTOP if pause else signal.SIGCONT)
+
+    def interrupted(block: str, presses: list[tuple[str, int, float]], container: str = UI, slow: bool = False, busy: bool = False, **variables: str) -> tuple[bool, str]:
         """Run the block in an interactive shell, as a reader does. Each press is (docker call, which one, seconds after it).
         slow: the program does not react to the stop, so Docker needs its full 10 seconds.
-        Returns whether the container runs 14 seconds after the block ended, and what happened."""
+        busy: Docker does not answer while the key is pressed, so the press always meets a call that is not done.
+        Returns whether the container still runs some seconds after the block ended, and what happened."""
         (work / "block.sh").write_text(block)
         calls.write_text("")
         since = str(time.time())
@@ -140,13 +145,21 @@ def body(run: Run) -> None:
             while calls.read_text().split().count(call) < nth and time.monotonic() < end and "BLOCKEND" not in term.text:
                 time.sleep(0.003)
             if calls.read_text().split().count(call) >= nth:
-                time.sleep(delay)
-                term.type("\x03")
-                pressed += 1
+                try:
+                    if busy:
+                        docker_busy(True)
+                    time.sleep(delay)
+                    term.type("\x03")
+                    pressed += 1
+                    if busy:
+                        time.sleep(0.3)
+                finally:
+                    if busy:
+                        docker_busy(False)
         term.expect("BLOCKEND|ready> $", 90)
         term.type("\rexit\r")
         term.finish(15)
-        time.sleep(14)
+        time.sleep(14 if slow else 5)  # a slow stop can still end the container up to 10 seconds later
         up = inspect(container)["State"]["Running"]
         events = docker("events", "--since", since, "--until", str(time.time()), "--filter", f"container={container}", "--format", "{{.TimeNano}} {{.Action}}")
         steps = [f"{int(t) / 1e9 - float(since):.1f}s {what}" for t, what in (line.split(" ", 1) for line in events.splitlines()) if what.split(":")[0] in ("kill", "die", "stop", "start")]
@@ -159,11 +172,11 @@ def body(run: Run) -> None:
         "one press in the stop": ([("stop", 1, 0.08)], False),
         "one press in a slow stop": ([("stop", 1, 1.0)], True),
         "one press in the copy": ([("cp", 1, 0.03)], False),
-        "one press in the start": ([("start", 1, 0.03)], False),
-        "one press early in the start": ([("start", 1, 0.0)], False),
-        "one press a little later in the start": ([("start", 1, 0.012)], False),
         "a press in each stop": ([("stop", 1, 1.0), ("stop", 2, 1.0)], True),
     }
+    # The start is over in a moment. Three presses meet a busy Docker, three come at a natural moment.
+    aimed = {f"one press in the start, Docker busy, {n}": 0.25 for n in (1, 2, 3)}
+    free = {f"one press {ms} ms into the start": ms / 1000 for ms in (10, 20, 35)}
     seen = payouts()
     if run.args.broken == "no-start":
         broken = text["ui backup"].replace("docker start cashpilot-ui >/dev/null", "true")
@@ -172,10 +185,20 @@ def body(run: Run) -> None:
         return
     for label, container, name in (("UI backup", UI, "ui backup"), ("worker backup", WORKER, "worker backup")):
         prefix = "cashpilot-backup" if container == UI else "cashpilot-worker-backup"
-        for case, (presses, slow) in cases.items():
+        todo = {case: (presses, slow, False) for case, (presses, slow) in cases.items()}
+        todo |= {case: ([("start", 1, delay)], False, case in aimed) for case, delay in (aimed | free).items()}
+        hits = 0
+        for case, (presses, slow, busy) in todo.items():
             old = backups(prefix)
-            up, what = interrupted(text[name], presses, container, slow)
+            up, what = interrupted(text[name], presses, container, slow, busy)
             run.note(what)
+            if case in aimed or case in free:
+                # Interrupted: Docker said so, or the block had to start a second time.
+                hit = calls.read_text().split().count("start") > 1 or "failed to start containers" in what
+                hits += hit
+                run.note(f"{label}, {case}: the press {'interrupted the start' if hit else 'came before or after the start'}")
+                if case in aimed:
+                    run.check(f"{label}, {case}: the press really hit the start", hit)
             run.check(f"{label}, {case}: the {'server' if container == UI else 'worker'} runs again", up, "" if up else what)
             if not up:
                 docker("start", container)
@@ -183,6 +206,7 @@ def body(run: Run) -> None:
             if container == UI:
                 stack.wait_healthy()
                 run.check(f"{label}, {case}: no data lost", payouts() == seen, str(payouts()))
+        run.note(f"{label}: {hits} of {len(aimed) + len(free)} presses interrupted the start")
     run.check("worker backup: after all of it the same box, online", stack.worker()["client_id"] == worker_before)
 
     # The page: after an interrupted restore, run the block again before you start the server.
