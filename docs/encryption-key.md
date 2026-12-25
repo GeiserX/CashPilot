@@ -293,7 +293,7 @@ above does not have that problem.
 When rolling back an `infisical run` install, run `restore-backup` with the 4.0
 Rust image (overriding its entrypoint with `/app/cashpilot-server`, because the
 3.7 image has no `restore-backup` command and the 4.0 image's default entrypoint
-prepends `--disposable`) through `infisical run` so the service's key policy
+starts `serve`) through `infisical run` so the service's key policy
 carries into the restore, then check that `/data/.fernet_key` is absent before
 starting 3.x:
 

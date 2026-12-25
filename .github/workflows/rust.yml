@@ -674,6 +674,9 @@ jobs:
             install -m 0755 packaging/docker/compat-python.sh "$stage/$role/"
             if [ "$role" = server ]; then
               cp -R ../services "$stage/$role/services"
+              mkdir -p "$stage/$role/scripts"
+              install -m 0644 ../scripts/cashpilot-gvisor "$stage/$role/scripts/cashpilot-gvisor"
+              install -m 0644 ../scripts/cashpilot-vm "$stage/$role/scripts/cashpilot-vm"
               mkdir -p "$stage/$role/app/i18n" "$stage/$role/web"
               cp ../app/i18n/*.json "$stage/$role/app/i18n/"
               install -m 0644 ../app/themes.json "$stage/$role/app/themes.json"

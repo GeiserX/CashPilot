@@ -482,6 +482,34 @@ class TestTheTunnelImageShips:
     def test_a_tunnel_change_builds_the_worker(self, path):
         assert self._flags(path)["worker"] == "true"
 
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "rust/Cargo.toml",
+            "rust/Cargo.lock",
+            "rust/apps/server/src/main.rs",
+            "rust/apps/worker/src/main.rs",
+            "rust/apps/web/build.sh",
+            "rust/apps/socket-proxy/src/main.rs",
+            "rust/crates/socket-policy/src/lib.rs",
+            "rust/packaging/docker/Dockerfile.worker",
+        ],
+    )
+    def test_rust_changes_reach_both_release_gates(self, path):
+        from tests.test_beads_batch_65 import path_filter_matches, release_push_paths
+
+        assert path_filter_matches(release_push_paths(), path)
+        assert self._flags(path) == {"ui": "true", "worker": "true"}
+
+    @pytest.mark.parametrize(
+        "path", ["rust/PLAN.md", "rust/apps/desktop/src/main.rs", "rust/packaging/desktop/open.sh"]
+    )
+    def test_desktop_and_planning_changes_alone_do_not_release_images(self, path):
+        from tests.test_beads_batch_65 import path_filter_matches, release_push_paths
+
+        assert not path_filter_matches(release_push_paths(), path)
+        assert self._flags(path) == {"ui": "false", "worker": "false"}
+
     def test_an_unrelated_file_builds_nothing(self):
         """The control: the extracted block can answer false."""
         assert self._flags("README.md") == {"ui": "false", "worker": "false"}

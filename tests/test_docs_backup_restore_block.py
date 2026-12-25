@@ -54,9 +54,24 @@ def _make_fake_docker(bin_dir: Path) -> Path:
             set -u
             cmd="$1"
             shift
-            printf '%s %s\\n' "$cmd" "$*" >> "$FAKE_DOCKER_LOG"
+            printf '%s %s\\n' "$cmd" "$(printf '%s' "$*" | tr '\\n' ' ')" >> "$FAKE_DOCKER_LOG"
             case "$cmd" in
+              inspect)
+                [ "$*" = '-f {{.Image}} cashpilot-ui' ] || exit 99
+                echo "${FAKE_DOCKER_IMAGE:-ui}"
+                ;;
+              run)
+                prefix="--rm --sig-proxy=false --network none --volumes-from cashpilot-ui --user 0 -e"
+                [ "$1 $2 $3 $4 $5 $6 $7 $8 $9" = "$prefix" ] || exit 99
+                shift 9
+                case "$1" in LOCK_ID=*) export "$1" ;; *) exit 99 ;; esac
+                shift
+                [ "$1 $2 $3 $4" = "--entrypoint sh ${FAKE_DOCKER_IMAGE:-ui} -c" ] || exit 99
+                script=$(printf '%s' "$5" | sed "s|/data/|$FAKE_DOCKER_DATA/|g")
+                sh -c "$script"
+                ;;
               stop)
+                echo stopped > "$FAKE_DOCKER_DATA/state"
                 if [ "${FAKE_DOCKER_FAIL_STOP:-0}" = "1" ]; then
                   echo "Error response from daemon: cannot stop container" >&2
                   exit 1
@@ -64,6 +79,7 @@ def _make_fake_docker(bin_dir: Path) -> Path:
                 exit 0
                 ;;
               start)
+                echo running > "$FAKE_DOCKER_DATA/state"
                 if [ "${FAKE_DOCKER_FAIL_START:-0}" = "1" ]; then
                   echo "Error response from daemon: cannot start container" >&2
                   exit 1
@@ -148,6 +164,26 @@ def _seed_container_data(
 
 
 @pytest.mark.parametrize("shell", _shells())
+@pytest.mark.parametrize("image", ["3.7.4", "4.0.0"])
+@pytest.mark.parametrize("state", ["stopped", "running"])
+def test_ui_backup_leaves_a_restore_alone(tmp_path: Path, shell: str, image: str, state: str) -> None:
+    _make_fake_docker(tmp_path)
+    data = tmp_path / "data"
+    _seed_container_data(data, tag=image)
+    (data / "state").write_text(state)
+    lock = data / ".restore.lock"
+    lock.mkdir()
+    log = tmp_path / "docker.log"
+    result = _run_block(shell, tmp_path, tmp_path, data, log, {"FAKE_DOCKER_IMAGE": image})
+    assert result.returncode != 0
+    assert ".restore.lock" in result.stderr
+    assert lock.is_dir()
+    assert (data / "state").read_text() == state
+    assert not list(tmp_path.glob("cashpilot-backup-*"))
+    assert [line.split()[0] for line in log.read_text().splitlines()] == ["inspect", "run", "run"]
+
+
+@pytest.mark.parametrize("shell", _shells())
 def test_first_run_and_same_day_replacement(tmp_path: Path, shell: str) -> None:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -177,6 +213,10 @@ def test_first_run_and_same_day_replacement(tmp_path: Path, shell: str) -> None:
     log_lines = log_file.read_text(encoding="utf-8").splitlines()
     assert any(line.startswith("stop cashpilot-ui") for line in log_lines)
     assert any(line.startswith("start cashpilot-ui") for line in log_lines)
+
+    assert not (data_dir / ".restore.lock").exists()
+    assert "mkdir /data/.restore.lock" in log_lines[1]
+    assert "rmdir /data/.restore.lock" in log_lines[-1]
 
     # Second run the same day: replaces $OUT with new files.
     _seed_container_data(data_dir, tag="v2")
@@ -250,6 +290,7 @@ def test_copy_error_keeps_old_backup_and_always_restarts_ui(tmp_path: Path, shel
     assert (out_dir / ".fernet_key").read_text(encoding="utf-8") == "fernet-old"
     assert (out_dir / ".identity_key").read_text(encoding="utf-8") == "identity-old"
     log_lines = log_file.read_text(encoding="utf-8").splitlines()
+    assert not (data_dir / ".restore.lock").exists()
     assert any(line.startswith("start cashpilot-ui") for line in log_lines), (
         f"docker start was not called after {failing_file} failure: {log_lines}"
     )
@@ -392,6 +433,8 @@ def _make_async_stop_fake_docker(bin_dir: Path, state_file: Path, stop_count_fil
             state_file="{state_file}"
             count_file="{stop_count_file}"
             case "$cmd" in
+              inspect) echo ui ;;
+              run) exit 0 ;;
               stop)
                 n=0
                 [ -f "$count_file" ] && n=$(cat "$count_file")
@@ -508,7 +551,8 @@ def test_backup_blocks_trap_signals_and_restart_on_mid_copy_sigterm(tmp_path: Pa
             shift
             printf '%s %s\\n' "$cmd" "$*" >> "$FAKE_DOCKER_LOG"
             case "$cmd" in
-              stop|start)
+              inspect) echo ui ;;
+              run|stop|start)
                 exit 0
                 ;;
               cp)

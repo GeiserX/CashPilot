@@ -412,7 +412,7 @@ def test_rust_entrypoint_uses_setpriv_with_group_1000_and_no_new_privs(tmp_path:
         f'echo "setpriv $*" >> "{log_file}"; echo "$HOME" > "{home_out}"',
     )
     res = subprocess.run(
-        ["/bin/sh", str(RUST_ENTRYPOINT), "/app/cashpilot-worker", "--disposable"],
+        ["/bin/sh", str(RUST_ENTRYPOINT), "/app/cashpilot-worker", "serve"],
         env={
             "PATH": f"{bin_dir}:/usr/bin:/bin",
             "CASHPILOT_DATA_DIR": "/mnt/user",
@@ -426,9 +426,9 @@ def test_rust_entrypoint_uses_setpriv_with_group_1000_and_no_new_privs(tmp_path:
     assert res.returncode == 0, res.stderr
     calls = log_file.read_text()
     assert "--clear-groups" not in calls
-    assert (
-        "setpriv --no-new-privs --reuid=1000 --regid=0 --groups=0,1000 -- /app/cashpilot-worker --disposable" in calls
-    ), f"unexpected setpriv args: {calls}"
+    assert "setpriv --no-new-privs --reuid=1000 --regid=0 --groups=0,1000 -- /app/cashpilot-worker serve" in calls, (
+        f"unexpected setpriv args: {calls}"
+    )
     assert home_out.read_text().strip() == "/mnt/user"
 
 

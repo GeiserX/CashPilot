@@ -1,87 +1,156 @@
 # Protecting your home network
 
-CashPilotClub runs closed-source containers from companies you have never met, on a
-machine inside your home. This page is about keeping that from costing you more
-than the earnings are worth.
-
-Three things can go wrong, in order of how likely they are:
-
-1. **Someone else's traffic leaves under your IP address.** That is what most
-   bandwidth-sharing services sell, and nothing on your side can filter it.
-   [Network isolation](isolation.md) explains the attribution risk, and the
-   dashboard warns you before deploying a service that does this.
-2. **A container reaches the rest of your network.** Your NAS, your Home
-   Assistant, your router's admin page, the machine CashPilotClub runs on. For a
-   hostile image, those are the prize, not your bandwidth.
-3. **A container escapes to the host** through a kernel bug. CashPilotClub's
-   defaults already make this hard, as
-   [what every deploy gets](#what-every-deploy-already-gets) lists, and gVisor can
-   make it harder on some hosts.
-
-You cannot fix the first one, only decide whether to accept it. The rest of this
-page is about the second and third.
+On a new Docker install, CashPilotClub puts earners behind a [firewall on the
+worker](isolation.md). Your router can enforce a second boundary for the whole machine.
+Keep both in place. The router protects your other networks even if the
+worker is offline. The worker protects the host from its own containers.
 
 ## The short version
 
-1. [Put the earning machine on its own network segment](#1-give-it-its-own-network-segment),
-   a guest network or VLAN.
-2. [Firewall the containers off your LAN and off the host](#2-firewall-the-containers-off-your-lan-and-the-host).
-   CashPilotClub does this by default; check that it holds.
-3. [Keep CashPilotClub's own dashboard and worker private](#3-keep-cashpilots-control-plane-private).
-4. [Don't run it next to your valuable data](#4-dont-run-it-next-to-what-you-cannot-lose),
-   or put it in a VM.
-5. [Tidy up the router](#5-router-hygiene).
-6. [Protect the accounts and the money](#6-accounts-and-payouts).
-7. Optionally, [run the containers under gVisor](#7-gvisor-optional) on a host
-   that supports it. The Fleet page installs, checks and removes it.
-
-Do the first two and you have removed most of the risk.
+| Goal | Where to start |
+|---|---|
+| Keep earners away from your NAS and other devices | [Give the machine its own VLAN or guest network](#1-give-it-its-own-network-segment). Then [test it from the machine](#test-the-vlan). |
+| Check what the containers can reach | Review [what every deploy gets](#what-every-deploy-already-gets) and [test the worker's firewall](#2-firewall-the-containers-off-your-lan-and-the-host). |
+| Manage the dashboard from another computer | [Use an SSH tunnel or a private VPN](#3-keep-cashpilots-control-plane-private). |
+| Separate earners from personal files | [Use dedicated hardware or a VM](#4-dont-run-it-next-to-what-you-cannot-lose). Add [gVisor](#7-gvisor-optional) to compatible earners. |
+| Control traffic leaving home | [Secure the router](#5-router-hygiene), [filter DNS](#filter-dns) and [choose an exit IP and traffic cap](#choose-an-exit-ip-and-traffic-cap). |
+| Keep account access and payouts separate | [Protect credentials and wallets](#6-accounts-and-payouts). |
 
 ## 1. Give it its own network segment
 
-The strongest and simplest protection is a network the earning machine shares
-with nothing else you care about.
+Put the machine or VM that runs Docker on a network reserved for earners.
+A VLAN separates devices at the switch. **The router firewall decides which
+networks they can reach.** A VLAN alone can still route to the main LAN.
 
-- **A guest network** on your router is often enough. Most consumer routers keep
-  guest devices off the main LAN. To check yours, open your NAS or another
-  computer from a device on the guest network. It should fail.
-- **A VLAN** does the same thing on a wired network, with a firewall rule on the
-  router that lets the VLAN reach the internet but not your other VLANs.
+### Set up the earner VLAN
 
-A segment protects against everything on that machine, including a service
-that uses the host's network directly or breaks out of its container. The
-container firewall below cannot confine those.
+Keep a way to administer the router from the main LAN while you work.
+Replace the example addresses with unused ones on your network.
 
-Storj, Sia (hostd) and Anyone Protocol need an inbound port forwarded, and
-Mysterium earns more with its UDP port range forwarded. Point those forwards
-into the new segment and nothing else changes.
+1. Create VLAN `30` on the router with subnet `192.168.30.0/24` and gateway
+   `192.168.30.1`. Enable DHCP and reserve `192.168.30.10` for the earner.
+2. Carry VLAN 30 tagged between the router and switch. For a physical box,
+   set its switch port to untagged access on VLAN 30 only. For Wi-Fi, map
+   a separate SSID to VLAN 30.
+3. Apply the rules below before moving the box. Remove its other connections
+   to the main LAN, including saved Wi-Fi connections and extra VM adapters.
+4. Renew the lease. Confirm the box has the reserved address and gateway.
+   On a new install, leave `CASHPILOT_CONTAINER_NETWORK` unset for the
+   [managed container firewall](isolation.md#lan-isolation-by-default).
+
+Keep other devices off this segment. Traffic between peers on the same VLAN
+can skip the router. If several boxes share it, enable switch port isolation
+or Wi-Fi client isolation. Apply equivalent access rules to any VPN on the
+box. A router cannot filter the destinations inside an encrypted tunnel.
+
+### Router firewall rules
+
+Use a stateful firewall. Apply each rule where the connection starts. Routers
+often have separate rules for traffic to the router itself and traffic they
+forward. Check both. Put narrow exceptions above broader drops.
+
+| Order | Source and destination | Action |
+|---|---|---|
+| 1 | Replies to allowed connections, either direction | Allow `ESTABLISHED,RELATED`. Drop invalid traffic. |
+| 2 | Earner VLAN to required network services | Allow DHCP to the DHCP server. Allow TCP and UDP 53 to the [chosen resolvers](#filter-dns). Block port 53 to all other destinations before allowing WAN traffic. |
+| 3 | One management device on the main LAN to `192.168.30.10` | If needed, allow TCP 22 for the [SSH tunnel](#3-keep-cashpilots-control-plane-private). For a private dashboard listener, allow only its configured port from that device. Drop other new connections from the main LAN to this VLAN. |
+| 4 | Earner VLAN to the router | Drop all other access to every router address, including SSH (22), HTTP (80), HTTPS (443) and DNS (53) unless explicitly allowed above. Keep DNS administration private. |
+| 5 | Earner VLAN to local or routed private destinations | Drop `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16` (RFC 1918), `100.64.0.0/10` (CGNAT and Tailscale), and `169.254.0.0/16` (link-local and metadata). Block all other internal, management and VPN networks too. |
+| 6 | Earner VLAN to the internet | Allow outbound traffic via WAN. Block access through your own public IPs and NAT loopback before this allow rule. |
+| 7 | Any other traffic between zones | Drop new connections by default. Add only the [service forwards](#forward-only-service-ports) you need. |
+
+For a [remote worker](fleet.md#worker-communication), allow only the specific
+worker and UI addresses and ports they use, in each required direction.
+Place those exceptions before the private network drops. Skip them when the
+UI and worker share the same Docker host.
+
+If you route IPv6, apply the same policy to IPv6. Include your LAN's global
+prefixes, `fc00::/7` and router management addresses. Preserve required
+ICMPv6, including neighbor discovery, and DHCPv6 if used. Otherwise, leave
+IPv6 routing off on this VLAN. IPv4 rules alone leave IPv6 unaffected.
+
+### Router and hypervisor settings
+
+| Platform | Apply the policy |
+|---|---|
+| [UniFi](https://help.ui.com/hc/en-us/articles/115003173168-Zone-Based-Firewalls-in-UniFi) | Put the VLAN in a separate zone. Restrict access to **Gateway** and **Internal** separately. Allow internet access to **External** and return traffic. Check the VPN zones too. |
+| [OPNsense](https://docs.opnsense.org/manual/how-tos/guestnet.html) or [pfSense](https://docs.netgate.com/pfsense/en/latest/firewall/rule-list-intro.html) | Assign the VLAN to an interface. Under **Firewall > Rules**, block the firewall itself and an alias of internal networks on that interface before allowing internet access. On LAN, put the management exception and VLAN block above any broad LAN allow rule. |
+| OpenWrt | Give the VLAN interface its own firewall zone. Set input and forward to `REJECT`, then allow DHCP and any required DNS. Add forwarding to `wan` only, with the destination blocks above. |
+| [Proxmox VE](https://pve.proxmox.com/pve-docs/pve-admin-guide.pdf) | Carry VLAN 30 tagged on the uplink. Enable **VLAN aware** on `vmbr0` and set the guest network adapter's **VLAN Tag** to `30`. Keep Proxmox management on a separate network. Apply the routing rules on the router. |
+
+If your router has no VLAN support, use **Guest Wi-Fi** or **Guest Network**.
+Turn off access to the local network and enable client isolation. Some guest
+networks also block SSH from the main LAN and inbound port forwards. Test
+what yours allows before you deploy a service that needs either.
+
+### Test the VLAN
+
+First, confirm from a trusted computer that the router's admin page, NAS and
+another LAN service respond on their usual ports. Use those same addresses
+and ports below. Run these three checks **on the earner machine or inside
+the worker VM**, outside Docker. The example uses HTTPS, SMB and SSH.
+
+```sh
+nc -vz -w 3 192.168.1.1 443
+nc -vz -w 3 192.168.1.20 445
+nc -vz -w 3 192.168.1.30 22
+```
+
+All three connections must time out or fail. Repeat the first check with
+the VLAN gateway (`192.168.30.1`) to catch a router that listens there too.
+Check the router's drop logs or counters for each attempt. A closed port or
+offline NAS alone proves nothing. If a connection succeeds, check the VLAN
+assignment, rule order and alternate routes before starting earners.
+
+As a control, `curl --noproxy '*' -fsS --max-time 10 https://example.com/` must return a
+page. If it fails, check DNS and WAN access. Repeat the private checks with
+the devices' IPv6 addresses and `nc -6` where applicable. Test again after
+router updates or changes to VPN routes.
+
+### Forward only service ports
+
+If your ISP allows inbound connections, point each required WAN forward
+at the reserved earner address (`192.168.30.10` here). Match the port Docker
+publishes on the host. Remove old forwards to the main LAN.
+
+| Service | Default WAN ports |
+|---|---|
+| [Storj](guides/storj.md) | TCP and UDP 28967 |
+| [Sia (hostd)](guides/sia-hostd.md) | TCP 9981, TCP and UDP 9984 |
+| [Anyone Protocol](guides/anyone-protocol.md) | TCP 9001 |
+| [Mysterium](guides/mysterium.md) | UDP 23000 through 23029, or your configured `UDP_PORTS` range. Recommended for direct sessions. |
+
+Keep node dashboards and management APIs private. A forward on your router
+alone cannot provide inbound IPv4 through an ISP's CGNAT.
 
 ## 2. Firewall the containers off your LAN and the host
 
-**CashPilotClub does this for you.** A worker puts every earner it deploys onto a
-bridge into its own network, `cashpilot-isolated`, and writes one firewall
-table that drops traffic from it to private ranges, your tailnet, cloud
-metadata and the host itself. Nothing to set up on a new install. An upgraded
-install keeps its earners where they were until you press **Turn on isolation**
-on the Fleet page. [LAN isolation by default](isolation.md#lan-isolation-by-default)
-explains how it works, its modes, how to turn it off and what it does not
-cover. [Check isolation](isolation.md#check-it-from-the-dashboard) on the Fleet
-page proves it on your host.
+On a new Docker install the worker puts earners on `cashpilot-isolated`.
+It applies nftables or legacy iptables rules to block the host, private
+networks, tailnet and cloud metadata. See [LAN isolation by default](isolation.md#lan-isolation-by-default)
+for modes, upgrades and coverage. On a legacy install, review the mounts
+and [back up node identities](backup.md) before using **Turn on isolation**.
 
-The rest of this section is for running your own rules instead, with
-`CASHPILOT_CONTAINER_NETWORK`. Then CashPilotClub writes no firewall rule at all.
+Use **Fleet > Check isolation** on each worker after setup, periodically
+and after Docker, VPN or firewall changes. [Read the results](isolation.md#check-it-from-the-dashboard)
+alongside the [VLAN test](#test-the-vlan). A router block can make a LAN
+target unreachable even from the host. The worker also checks its own drop
+counters in managed mode.
 
-When you manage the firewall yourself, two separate things need blocking:
+### When you manage your own bridge
 
-- **Other machines on your networks.** Traffic from a container to another
-  machine is *forwarded* by the host, and Docker's `DOCKER-USER` chain is where
-  you filter it.
-- **The host itself.** Traffic from a container to the machine it runs on never
-  reaches `DOCKER-USER`; it arrives on the host's `INPUT` chain. On a NAS this is
-  the part that matters most, because the host *is* the NAS.
+Skip the manual steps below if you use the default fence. Setting
+`CASHPILOT_CONTAINER_NETWORK` replaces the managed drops with your own
+rules. A VLAN does not require this setting.
 
-A Docker network on its own does neither. It only keeps containers off *other
-Docker networks*.
+On a host using [Docker's iptables backend](https://docs.docker.com/engine/network/firewall-iptables),
+filter forwarded packets in `DOCKER-USER`. Filter traffic to services on
+the host itself in `INPUT`. A Docker bridge alone leaves both paths open.
+Apply the rules before attaching earners.
+For a new manual bridge, create the bridge first, install the rules, then
+configure the worker. Skip creation if the network already exists.
+Include [your own public addresses](isolation.md#drop-your-own-public-ips-too)
+and any local subnets outside the private ranges.
 
 ### Put the containers on their own bridge
 
@@ -104,11 +173,9 @@ that worker:
 CASHPILOT_CONTAINER_NETWORK: cashpilot-isolated
 ```
 
-From then on, every service the worker deploys onto a bridge joins
-`cashpilot-isolated` instead of Docker's default bridge. Services that use host
-networking are unaffected. The worker never creates the network or any firewall
-rule itself. If the network is missing, it refuses the deploy and tells you the
-command above, and it checks before it touches the running container.
+The worker now uses `cashpilot-isolated` for new bridge deployments.
+Host networking is unaffected. If the network is missing, the worker
+refuses the deploy before touching the running container.
 
 Already-deployed services move over on their next redeploy. To move one now
 without recreating it, keeping its configuration and identity as they are:
@@ -119,8 +186,8 @@ docker network disconnect bridge cashpilot-honeygain
 ```
 
 Published ports move with it and survive a restart. A service that holds a
-long-lived connection may keep trying the old one for a while; Bitping did, and a
-`docker restart` of that one service fixed it.
+long-lived connection may keep trying the old one for a while. A restart with
+`docker restart` fixed this for Bitping.
 
 A container moved this way is still set up for Docker's default bridge
 (`docker inspect` shows `"NetworkMode": "bridge"`). Docker puts it back on that
@@ -182,27 +249,26 @@ on the host, it is often `100.100.100.100`, which the `100.64.0.0/10` rule
 blocks. Every lookup then fails, or waits about four seconds for Docker to fall
 through to the next server on its list.
 
-The worker handles this for you. A container it puts on CashPilotClub's own
-network or on `CASHPILOT_CONTAINER_NETWORK` gets its own DNS servers, `1.1.1.1` and `9.9.9.9`
-by default, which the rules allow. Containers on other networks, and the host
-itself, keep the Docker daemon's list. To pick other servers, give the worker
-their addresses:
+The worker's built-in DNS servers for the isolated bridge and
+`CASHPILOT_CONTAINER_NETWORK` are `1.1.1.1` and `9.9.9.9`. The host keeps its
+own settings. To choose different resolvers, set their addresses on the
+worker. Allow the same addresses on the router.
 
 ```yaml
 CASHPILOT_CONTAINER_DNS: 9.9.9.9,149.112.112.112
 ```
 
-Set it empty to give the isolated containers the daemon's list instead. A value
-that is not a list of IP addresses is refused before the running container is
-touched. The setting applies when a container is next deployed: a container
-keeps the DNS servers it was created with until then.
+Use a comma-separated list of IP addresses. The worker rejects invalid
+values before it touches a running container. Existing containers keep
+their DNS settings until the next deploy. If Docker supplies the resolvers,
+check that the fence permits them.
 
-To use your router's DNS instead, set `CASHPILOT_CONTAINER_DNS` to the router's
-address and let the containers reach its DNS port and nothing else on it, by
-adding this to the script:
+Use the router as a resolver only if it provides a separate DNS view for
+the earner VLAN. Set `CASHPILOT_CONTAINER_DNS` to its address. In the manual
+script, allow only TCP and UDP port 53 to that address.
 
 ```sh
-ROUTER=192.168.1.1
+ROUTER=192.168.30.1
 add DOCKER-USER -i "$BR" -d "$ROUTER" -p udp --dport 53 -j RETURN
 add DOCKER-USER -i "$BR" -d "$ROUTER" -p tcp --dport 53 -j RETURN
 ```
@@ -210,12 +276,12 @@ add DOCKER-USER -i "$BR" -d "$ROUTER" -p tcp --dport 53 -j RETURN
 We tested the exception: lookups through the router work and the router's web
 interface stays blocked.
 
-If you enabled IPv6 on the bridge and your router also answers DNS on an IPv6
-address, add the same exception to the [IPv6 script](#the-rules) below, with
-that address. We tested the exception only over IPv4.
+For an IPv6 bridge and resolver, add the same exception to the
+[IPv6 script](#the-rules) with the router's IPv6 address. We tested the
+exception only over IPv4.
 
 ```sh
-ROUTER6=fe80::1   # your router's IPv6 DNS address
+ROUTER6=2001:db8:1:2::1   # replace with your routed IPv6 DNS address
 add DOCKER-USER -i "$BR" -d "$ROUTER6" -p udp --dport 53 -j RETURN
 add DOCKER-USER -i "$BR" -d "$ROUTER6" -p tcp --dport 53 -j RETURN
 ```
@@ -229,8 +295,8 @@ run at array start.
 **IPv6.** Docker bridges have IPv6 off unless you enabled it. If you did, the
 IPv6 rules need your LAN's own prefix as well as the private and link-local
 ranges, because a home network with IPv6 usually has a globally routed prefix
-that `fc00::/7` does not cover. `ip -6 route` lists it; the `2001:db8:1:2::/64`
-below is only an example:
+that `fc00::/7` does not cover. Find it with `ip -6 route` and replace the
+example `2001:db8:1:2::/64`.
 
 ```sh
 #!/bin/sh
@@ -286,72 +352,145 @@ error but `wget http://1.1.1.1/` works, it is DNS: see
 
 ## 3. Keep CashPilotClub's control plane private { #3-keep-cashpilots-control-plane-private }
 
-The dashboard can command the worker, and the worker can start containers,
-which is close to root on that machine: through the socket proxy with the
-shipped compose files, and with the raw Docker socket, which is root, in the
-[app-store listings](app-stores.md). Both bind to `127.0.0.1` out of the box
-([security defaults](security-defaults.md)). Keep it that way:
+The Quick Start publishes the dashboard at `127.0.0.1:8080`. The worker API
+(`8081`) stays inside the Compose network. The worker-only file binds it to
+loopback. The optional TLS [fleet port](fleet.md#the-fleet-port) (`8443`)
+serves reports and stays unpublished by default. **Never forward ports
+8080, 8081 or 8443 from the internet.**
 
-- **Never port-forward** the dashboard (8080) or the worker (8081) from your
-  router.
-- **Use a VPN** such as Tailscale or WireGuard to reach the dashboard from
-  elsewhere, or put an authenticating reverse proxy in front of it.
-- **Bind the worker to one address**, on a multi-machine setup, with
-  `CASHPILOT_WORKER_BIND_ADDR`: the one the dashboard reaches it on, never
-  `0.0.0.0` on a machine with a public address.
-- **Don't publish a node's own management UI to your LAN** unless you need it.
-  Mysterium's WebUI is published on `127.0.0.1` only by default, and its API
-  never leaves the node. Reach the WebUI over an SSH tunnel, or add to
-  `UI_ADDRESS` only the one address of this machine your reverse proxy
-  connects to: a Docker network gateway such as `172.18.0.1` for a proxy on
-  the same machine, or this machine's LAN address for a proxy elsewhere.
-  `UI_ADDRESS` names addresses on this machine, never the proxy's own. A published port goes through
-  Docker's forwarding, so a host `INPUT` rule does not restrict it: limit it
-  with the address you publish on, or a rule in `DOCKER-USER`.
+From your management computer, open an SSH tunnel to the reserved address.
+Replace `operator` with your account on the earner machine.
+
+```sh
+ssh -N -L 127.0.0.1:18080:127.0.0.1:8080 operator@192.168.30.10
+```
+
+Open `http://127.0.0.1:18080` on that computer. Close the tunnel with Ctrl+C.
+Away from home, use Tailscale or WireGuard and the machine's VPN address for
+SSH. This keeps the dashboard on loopback. If you need a private listener,
+bind it to the VPN address and restrict access to trusted peers. For a
+remote worker, set `CASHPILOT_WORKER_BIND_ADDR` to the one private address
+the UI uses. See [security defaults](security-defaults.md) and check
+[app-store settings](app-stores.md) if you installed from a template.
+
+Keep node management pages private too. Mysterium publishes its WebUI on
+`127.0.0.1` by default and keeps its API inside the node. Use an SSH tunnel
+or add only the local address your reverse proxy connects to in `UI_ADDRESS`.
+Use a Docker gateway such as `172.18.0.1` for a local proxy or the host's LAN
+address for a remote proxy. Docker forwards published ports, so an `INPUT`
+rule alone cannot restrict them. Limit the bind address or filter in
+`DOCKER-USER` on the iptables backend.
 
 ## 4. Don't run it next to what you cannot lose
 
-The machine that runs these containers should hold nothing you would hate to see
-leak. On a NAS or a server with your photos, documents and password vault, the
-best move is a **virtual machine**:
+Keep earners off your NAS, backup server and personal workstation. Use a
+dedicated mini PC, single-board computer such as a Raspberry Pi, or spare
+laptop with no access to your personal files.
 
-- Proxmox, Unraid and most NAS systems can run a small Linux VM.
-- Install Docker and the CashPilotClub worker inside it, and give the VM its own
-  network segment if you can.
-- A container that escapes lands in the VM, not on your NAS. A VM is a stronger
-  boundary than any container runtime, and it works everywhere, including on
-  Unraid, where gVisor cannot run.
+If you share hardware, run Docker and the worker in a dedicated Linux VM
+on Proxmox, KVM or Unraid. Attach only the earner network. Leave NAS shares,
+backup disks and host folders out of the guest. LXC separates files and
+processes but shares the host kernel.
 
-A Raspberry Pi or an old laptop dedicated to earning does the same job for very
-little money.
+On x86_64 Linux with KVM, **Fleet** also offers a [Secure VM](secure-vm.md).
+It runs a worker in a hardware-virtualized guest with its own kernel and a
+separate firewall on the host. Deploy to the guest worker to use that
+boundary. The guest shares the host's public IP unless you route its
+traffic elsewhere.
+
+### Limit resource use and disk writes
+
+- Check `docker stats --no-stream` under normal load. The worker defaults to
+  512 processes per earner (`CASHPILOT_PIDS_LIMIT`). Catalog entries can set
+  a memory limit and CPU shares. Shares set priority under contention.
+  Use VM limits for a hard CPU or memory ceiling across all earners.
+- For a service you manage in Compose yourself, set [resource limits](https://docs.docker.com/engine/containers/resource_constraints/)
+  with `cpus`, `mem_limit` and `pids_limit`. Test `read_only: true` on a
+  compatible image. Keep identity and data volumes writable. Use `tmpfs`
+  only for temporary files. Verify the node keeps its identity after restart.
+- The socket proxy and tunnel have automatic log rotation. For containers
+  that inherit Docker's defaults, configure [log rotation](https://docs.docker.com/engine/logging/configure/)
+  on the daemon. For example, use `json-file` with `max-size` set to `"10m"`
+  and `max-file` set to `"3"`. Changes apply to new containers. Check mounts
+  and backups before recreating a stateful service.
 
 ## 5. Router hygiene
 
-- **Turn off UPnP.** It lets any device on your network open ports on your
-  router without asking you. Forward the few ports a service documents by hand.
-- **Change the router's admin password** and turn off remote administration.
-- **Keep the router's firmware updated.**
-- **Watch the traffic.** CashPilotClub shows network use per container. A service
-  that suddenly moves far more than usual deserves a look.
+Disable UPnP and remote router administration. Set a unique router password
+and install firmware updates. Check [traffic per container](activity.md)
+when a service suddenly uses more bandwidth than usual.
+
+### Filter DNS
+
+Use a dedicated Pi-hole or AdGuard Home resolver for the earner VLAN, or a
+filtered public upstream such as NextDNS. Keep the resolver's admin page on
+the management network. Do not serve your private DNS zone or forward
+internal names to your home resolver.
+
+1. Advertise the resolver to the host through DHCP. For containers on the
+   managed bridge, set `CASHPILOT_CONTAINER_DNS` on the worker to reachable
+   **public resolver IPs**. The fence blocks private resolvers even when the
+   router permits them. If you manage the bridge yourself, use a
+   [narrow DNS exception](#name-lookups-need-a-resolver-the-rules-allow).
+2. Check which DNS servers each running earner uses. Changing
+   `CASHPILOT_CONTAINER_DNS` takes effect on the next deploy. Redeploy
+   each affected earner before you change the router rules.
+3. Confirm that lookups from each direct earner reach the chosen resolver.
+   Check its query log. Only then block other outbound TCP and UDP port 53
+   traffic from the VLAN.
+4. Enable malware and command-and-control blocklists. Review the
+   [query log](https://docs.pi-hole.net/main/pihole-command/) for repeated
+   blocks and verify that each service can still connect.
+
+DNS logs show only queries that reach that resolver. Direct IP connections,
+encrypted DNS and [lookups inside proxy tunnels](proxies.md#dns) can bypass
+this view. Keep the router and worker firewalls in place.
+
+### Choose an exit IP and traffic cap
+
+A VLAN can share the same public IP as your main LAN. When you run a
+bandwidth service directly, other people's traffic can appear to come from
+your home connection. Review the [deployment notice](isolation.md#before-you-deploy)
+and check your ISP's terms. Some plans prohibit reselling bandwidth.
+
+If the service permits proxies, select a dedicated residential proxy you
+are authorized to use under [Route at deploy](proxies.md#route-a-service-at-deploy).
+Check the exit IP on the routed row. Adding an extra proxied copy leaves
+the original running directly. To require routes across a worker, review
+[proxy-only mode](proxies.md#a-worker-that-runs-only-routed-services).
+If neither route is acceptable, leave that service off.
+
+In 4.0, set a [traffic cap per proxy](proxies.md#traffic-cap) in GB and
+choose a monthly reset day from 1 to 28. For a 10 GB plan, the default 90%
+threshold stops copies at the first report showing at least 9 GB. Leave
+headroom for reporting delays and differences in provider accounting.
+At reset, only copies stopped by the cap restart automatically.
 
 ## 6. Accounts and payouts
 
-- **Use a unique password, and two-factor authentication where offered,** for
-  every earning account. These accounts hold money.
-- **Pay out to a wallet you control,** never to an exchange deposit address
-  unless the provider says that is supported. See each service's guide.
-- **Back up CashPilotClub's encryption key.** It decrypts every stored credential.
-  See [backing up the encryption key](security-defaults.md#backing-up-the-encryption-key).
-- **Check your ISP's terms.** Many consumer contracts forbid reselling the
-  connection, and the account that gets suspended is yours.
+- Use a dedicated email address or alias and a unique password for each
+  provider. Keep access to the inbox for recovery. Enable two-factor
+  authentication where available.
+- Back up the [encryption key](security-defaults.md#backing-up-the-encryption-key)
+  separately. Set [`CASHPILOT_ENCRYPTION_KEY_FILE`](encryption-key.md) on the
+  UI to keep the key outside `/data`. Check old backups for copies.
+- Set [`CASHPILOT_EARNER_SECRETS=file`](earner-secrets.md) on the worker
+  to keep supported catalog secrets out of `docker inspect` on the next
+  deploy. The Quick Start installer sets this for fresh installs. Check the
+  worker log for fallback warnings. Host root can still read these secrets.
+  Custom services keep their own environment variables.
+- For crypto payouts, use a receiving address you control. Verify the network
+  and address on your hardware wallet if you use one. Keep the recovery
+  phrase offline. Use an exchange deposit address only if the provider
+  supports it.
 
 ## 7. gVisor, optional
 
-[gVisor](https://gvisor.dev/) runs a container against a kernel written in user
-space instead of the host's kernel. A container that exploits a kernel bug hits
-gVisor's kernel, not yours. It adds a layer against risk 3 above. It does
-nothing for risks 1 and 2: traffic still leaves under your IP address, and a
-container can still reach your LAN unless you firewall it.
+[gVisor](https://gvisor.dev/) handles application system calls in a
+[user-space kernel](https://gvisor.dev/docs/architecture_guide/intro/).
+This reduces the host kernel surface each compatible earner can reach.
+Choose it per earner on **Fleet**. Keep the network rules in place.
+The runtime does not change the exit IP or set router policy.
 
 ### What it costs
 
@@ -484,12 +623,10 @@ the GPU miners, because gVisor cannot pass the GPU in. The Fleet page shows
 their choice locked, with that reason. We did not try Storj, whose disk traffic
 would pay gVisor's overhead on every read and write.
 
-You can also set the runtime on the worker, next to
-`CASHPILOT_CONTAINER_NETWORK`. A variable wins over the Fleet page, and the page
+You can also set the runtime on the worker. A variable wins over the Fleet page, and the page
 shows the choice locked and names the variable:
 
 ```yaml
-CASHPILOT_CONTAINER_NETWORK: cashpilot-isolated
 CASHPILOT_CONTAINER_RUNTIME: runsc-hostnet
 CASHPILOT_CONTAINER_RUNTIME_OVERRIDES: bitping=runsc-hostnet-raw
 ```
@@ -506,19 +643,20 @@ Every layer, what it guards and what it costs:
 
 ## What every deploy already gets
 
-You do not have to configure any of this; it is always on
-([security defaults](security-defaults.md)):
+The worker applies these [security defaults](security-defaults.md) to new
+Linux earner containers.
 
-- every Linux capability dropped, and only the ones a service's own catalog
-  entry declares added back;
-- `no-new-privileges`, and a limit on the number of processes;
-- no privileged containers, and no host device unless the service's own entry
-  declares it and it is on a fixed allow-list, which today holds
-  `/dev/net/tun`, for Mysterium, and one USB receiver
-  (`/dev/ttyUSB<n>` or `/dev/ttyACM<n>`, read/write only) for a sensor service
-  such as onocoy;
-- no bind mounts of system paths, including the Docker socket;
-- credentials encrypted at rest;
-- for a [proxied copy](proxies.md), a tunnel container that drops every packet
-  not bound for the proxy, so the copy can never fall back to your own
-  connection or reach your LAN.
+- It sets `cap_drop: ALL`, adds back only approved catalog capabilities,
+  sets `no-new-privileges` and limits processes. It refuses privileged
+  containers and system mounts, including the Docker socket.
+- A catalog entry must qualify for each device grant. Examples include
+  `/dev/net/tun` for Mysterium, a single USB receiver for onocoy and a
+  [GPU grant](gpu.md) for a supported miner.
+- For a [proxied copy](proxies.md), the tunnel firewall blocks direct
+  fallback to the host connection if the proxy fails.
+
+The UI encrypts stored service credentials. The shipped Compose files route
+Docker requests through the [Rust socket proxy](security-defaults.md#docker-socket-proxy).
+Active and beta catalog images use digests. For CashPilotClub release images,
+[verify the Cosign signature and build provenance and inspect the software bill of materials](https://github.com/GeiserX/CashPilot/blob/main/SECURITY.md#verify-an-image)
+before deployment.

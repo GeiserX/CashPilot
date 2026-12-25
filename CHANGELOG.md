@@ -10,6 +10,21 @@ Every release, grouped by what changed. Generated from commit history.
 Releases before `1.0.0` were recorded by hand and are kept verbatim in
 [docs/changelog-0.x-handwritten.md](docs/changelog-0.x-handwritten.md).
 
+## [4.0.0] - 2026-12-25
+
+### What changed
+
+- The server and worker now run in Rust. They keep your existing data folders, earnings history and keys.
+- The server and each worker save a backup before upgrading. Restore it before going back to 3.7.
+- The socket proxy now includes its policy. Upgrade the server first, then each proxy and its worker together.
+- One Compose file covers the dashboard and local worker, including fleet servers. Remote workers still have their own file.
+- The 4.0 images use the same names. The `:latest` tag stays on 3.x.
+- A worker accepts the shared fleet key for enrollment only.
+- Run `cashpilot users` on the server, `cashpilot retire` on a worker and `cashpilot backup` in either container. The old Python commands for these tasks still work.
+- SIGHUP no longer reloads the catalog. The server and worker ignore the signal.
+- A discontinued service’s balance now excludes confirmed cash-outs dated after the UTC day of its last reading.
+- Desktop 4.0 will be released separately.
+
 ## [3.7.0] - 2026-12-11
 
 ### CI

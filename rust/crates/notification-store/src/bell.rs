@@ -227,6 +227,22 @@ impl Store<'_> {
         Ok(alerts)
     }
 
+    /// Read the bell and the rows used to display it from one SQLite snapshot.
+    pub fn bell_with<T>(
+        &self,
+        owner: bool,
+        now: DateTime<Utc>,
+        age_seconds: u64,
+        interval_minutes: u32,
+        read: impl FnOnce(&rusqlite::Connection) -> T,
+    ) -> Result<(Bell, T)> {
+        let tx = self.db.unchecked_transaction()?;
+        let bell = self.bell(owner, now, age_seconds, interval_minutes)?;
+        let related = read(&tx);
+        tx.commit()?;
+        Ok((bell, related))
+    }
+
     /// Reconstruct the persisted part of the bell. Reading does not acknowledge
     /// pushes or mutate history. Supply monotonic age separately from UTC.
     pub fn bell(
