@@ -53,7 +53,7 @@ def body(run: Run) -> None:
 
     def payouts() -> list[float]:
         value = admin.ok("GET", "/api/earnings/payouts")
-        return sorted(float(p["amount"]) for p in (value["payouts"] if isinstance(value, dict) else value))
+        return sorted(float(p["amount"]) for p in value["confirmed"] + value["probable"])
 
     def shell(block: str, **variables: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(["bash", "-c", block], cwd=work, env={**os.environ, **env, **variables}, text=True, capture_output=True, timeout=180)

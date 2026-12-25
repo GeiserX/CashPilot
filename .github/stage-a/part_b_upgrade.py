@@ -91,20 +91,22 @@ asyncio.run(main())
 '''
 
 
-def lost(before: dict, after: dict) -> dict[str, int]:
+def lost(before: dict, after: dict) -> dict[str, str]:
+    """Tables with rows that changed or went away: how many, and in which columns."""
     out = {}
     for name, table in before["tables"].items():
         if name in MAY_CHANGE:
             continue
         now = after["tables"].get(name)
         if now is None or now["missing"]:
-            out[name] = len(table["rows"]) or 1
+            out[name] = "the table or a column is missing"
             continue
         # Config keys that start with "_" are the server's own stamps (last check, last run).
         want = Counter(h for own, h in table["rows"] if not own)
         gone = want - Counter(h for _, h in now["rows"])
         if gone:
-            out[name] = sum(gone.values())
+            names = [c for c, old, new in zip(table["columns"], table["cells"], now["cells"], strict=True) if Counter(old) - Counter(new)]
+            out[name] = f"{sum(gone.values())} of {len(table['rows'])} rows, columns {', '.join(names)}"
     return out
 
 
@@ -152,7 +154,7 @@ def views(http: Http) -> dict:
     return {
         "total": round(float(summary["total"]), 2),
         "breakdown": sorted((r.get("platform") or r.get("slug"), round(float(r.get("balance") or 0), 2)) for r in http.ok("GET", "/api/earnings/breakdown")),
-        "payouts": len(http.ok("GET", "/api/earnings/payouts")["payouts"]) if isinstance(http.ok("GET", "/api/earnings/payouts"), dict) else len(http.ok("GET", "/api/earnings/payouts")),
+        "payouts": {kind: len(rows) for kind, rows in http.ok("GET", "/api/earnings/payouts").items()},
         "proxies": len(http.ok("GET", "/api/proxies")["proxies"]) if isinstance(http.ok("GET", "/api/proxies"), dict) else len(http.ok("GET", "/api/proxies")),
         "workers": sorted(w["name"] for w in http.ok("GET", "/api/workers")),
         "users": sorted((u["username"], u["role"]) for u in http.ok("GET", "/api/users")),
@@ -190,7 +192,7 @@ def body(run: Run) -> None:
             return
         run.check("readings written", made["readings"] == "484", made["readings"])
     seen = views(admin)
-    run.note(f"3.x shows: total {'(hidden)' if real else seen['total']}, {seen['payouts']} payouts, {seen['proxies']} proxies, {len(seen['workers'])} workers, {len(seen['users'])} users, {seen['stored logins']} stored logins")
+    run.note(f"3.x shows: total {'(hidden)' if real else seen['total']}, {sum(seen['payouts'].values())} payouts, {seen['proxies']} proxies, {len(seen['workers'])} workers, {len(seen['users'])} users, {seen['stored logins']} stored logins")
     srv.stop()
     before = srv.facts()
     columns = {n: t["columns"] for n, t in before["tables"].items()}

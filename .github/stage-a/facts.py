@@ -26,7 +26,7 @@ for name in names:
     # After the upgrade a table can have more columns: compare the ones 3.x had.
     columns = only.get(name, have) if only else have
     missing = [c for c in columns if c not in have]
-    rows = []
+    rows, by_column = [], []
     for row in db.execute("SELECT {} FROM \"{}\"".format(", ".join(f'"{c}"' for c in columns if c in have), name)):
         cells = []
         for value in row:
@@ -39,6 +39,7 @@ for name in names:
                 except InvalidToken:
                     out["unreadable"] += 1
             cells.append(value)
+        by_column.append([hmac.new(key, json.dumps(c).encode(), hashlib.sha256).hexdigest()[:12] for c in cells])
         rows.append([str(row[0]) if name == "config" and str(row[0]).startswith("_") else "", hmac.new(key, json.dumps(cells).encode(), hashlib.sha256).hexdigest()[:24]])
-    out["tables"][name] = {"columns": columns, "missing": missing, "rows": rows}
+    out["tables"][name] = {"columns": columns, "missing": missing, "rows": rows, "cells": [list(c) for c in zip(*by_column)] or [[] for _ in columns]}
 json.dump(out, sys.stdout)

@@ -33,8 +33,11 @@ def companions(run: Run, stack: Stack, label: str) -> None:
     res = subprocess.run([sys.executable, str(HERE / "test-companions.py"), "--base-url", stack.http.base, "--ha-username", stack.user, "--check-metrics", "--test-mutations", "--json-report", str(report)],
                          text=True, capture_output=True, timeout=180, env=env)
     data = json.loads(report.read_text()) if report.exists() else {"counts": {}, "results": []}
-    bad = [f"{r['companion']} {r['method']} {r['path']}: {r['http_status']} {r['detail'][:80]}" for r in data["results"] if r["status"] != "PASS"]
-    run.check(f"{label}: companion routes", res.returncode == 0 and not bad and data["counts"].get("PASS", 0) >= 30, f"{data['counts'].get('PASS', 0)} passed" + ("; " + "; ".join(bad) if bad else ""))
+    # 3.x has no /api/version, so there a 404 is the right answer.
+    old = label.startswith("3.x server")
+    failed = [r for r in data["results"] if r["status"] != "PASS" and not (old and r["path"] == "/api/version" and r["http_status"] == 404)]
+    bad = [f"{r['companion']} {r['method']} {r['path']}: {r['http_status']} {r['detail'][:80]}" for r in failed]
+    run.check(f"{label}: companion routes", (res.returncode == 0 or old) and not bad and data["counts"].get("PASS", 0) >= 30, f"{data['counts'].get('PASS', 0)} passed" + ("; " + "; ".join(bad) if bad else ""))
 
 
 def pair(run: Run, label: str, compose: str, server: str, worker: str) -> None:
