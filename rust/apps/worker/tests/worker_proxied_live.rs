@@ -1596,7 +1596,7 @@ async fn proxied_deploy_past_deadline_returns_409_and_touches_nothing() {
 }
 
 #[tokio::test]
-async fn proxy_test_slow_pull_has_no_read_timeout() {
+async fn proxy_test_slow_pull_with_progress_is_not_cut() {
     let docker = Arc::new(Mutex::new(FakeDockerState::new()));
     let host = spawn_fake_docker_streaming(docker.clone()).await;
     let dir = TempDir::new().unwrap();
@@ -1607,12 +1607,12 @@ async fn proxy_test_slow_pull_has_no_read_timeout() {
     };
     raw.docker = DockerClient::from_host(&host)
         .unwrap()
-        .with_timeout(Duration::from_millis(250));
+        .with_timeout(Duration::from_secs(1));
     let router = build_worker_router_with_state(Arc::new(raw));
     {
         let mut s = docker.lock().unwrap();
         s.images.clear();
-        s.pull_delay = Some(Duration::from_millis(700));
+        s.pull_delay = Some(Duration::from_millis(1500));
         s.pull_progress_interval = Some(Duration::from_millis(100));
     }
     let t0 = std::time::Instant::now();
@@ -1626,7 +1626,7 @@ async fn proxy_test_slow_pull_has_no_read_timeout() {
     .await;
     assert_eq!(status, StatusCode::OK, "body={body}");
     assert!(
-        t0.elapsed() >= Duration::from_millis(650),
+        t0.elapsed() >= Duration::from_millis(1450),
         "proxy-test pull must wait for a slow pull that keeps making progress, elapsed={:?}",
         t0.elapsed()
     );

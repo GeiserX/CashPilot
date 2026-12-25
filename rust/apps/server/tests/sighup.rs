@@ -49,9 +49,9 @@ fn wait_for_ready_line<R: std::io::Read + Send + 'static>(
             match reader.read_line(&mut line) {
                 Ok(0) | Err(_) => break,
                 Ok(_) => {
-                    if tx.send(line).is_err() {
-                        break;
-                    }
+                    // Read on after the ready line: a closed pipe would break the
+                    // child's next log line.
+                    let _ = tx.send(line);
                 }
             }
         }
