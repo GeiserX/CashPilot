@@ -936,16 +936,30 @@ class TestGvisorCheckLeftoversFleetCard:
                     "checked_at": "2026-10-28T10:15:00Z",
                     "runtimes": [{"name": "runsc-hostnet", "kernel_why": "gVisor", "dns_why": "resolved"}],
                     "leftovers": ["cashpilot-gvisor-probe-12345678"],
+                    "removable_leftovers": [{"name": "cashpilot-gvisor-probe-12345678", "id": "a1" * 32}],
                 },
                 "escaped": {
                     "state": "red",
                     "message": "Failed.",
-                    "leftovers": ["probe-<bad>", "probe-2"],
+                    "removable_leftovers": [
+                        {"name": "probe-<bad>", "id": "b2" * 32},
+                        {"name": "probe-2", "id": "c3" * 32},
+                    ],
+                },
+                "not_ours": {
+                    "state": "red",
+                    "message": "Failed.",
+                    "leftovers": ["cashpilot-gvisor-probe-12345678"],
+                },
+                "bad_id": {
+                    "state": "red",
+                    "message": "Failed.",
+                    "removable_leftovers": [{"name": "x", "id": "x; reboot"}, {"name": "y"}, None, 7],
                 },
                 "not_list": {
                     "state": "green",
                     "message": "Every earner works.",
-                    "leftovers": "not-a-list",
+                    "removable_leftovers": "not-a-list",
                 },
             }
         )
@@ -954,12 +968,14 @@ class TestGvisorCheckLeftoversFleetCard:
 
         assert "text-warn" in html["one"]
         assert "cashpilot-gvisor-probe-12345678" in html["one"]
-        assert "<code>docker rm -fv cashpilot-gvisor-probe-12345678</code>" in html["one"]
+        assert "<code>docker rm -fv a1a1a1a1a1a1</code>" in html["one"]
 
         assert "text-warn" in html["escaped"]
         assert "probe-&lt;bad&gt;, probe-2" in html["escaped"]
-        assert "<code>docker rm -fv probe-&lt;bad&gt; probe-2</code>" in html["escaped"]
+        assert "<code>docker rm -fv b2b2b2b2b2b2 c3c3c3c3c3c3</code>" in html["escaped"]
         assert "<bad>" not in html["escaped"]
 
-        assert "text-warn" not in html["not_list"]
-        assert "docker rm -fv" not in html["not_list"]
+        # No command for a name the worker could not confirm as its own, or for a malformed answer.
+        for case in ("not_ours", "bad_id", "not_list"):
+            assert "text-warn" not in html[case], case
+            assert "docker rm -fv" not in html[case], case

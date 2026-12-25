@@ -2150,7 +2150,13 @@ async fn w2b_gvisor_cleanup_failure_or_unexpected_start_vetoes_green() {
         assert!(engine.containers.contains_key("cashpilot-worker"));
         match fail {
             "start" => assert_eq!(engine.removed, [probe_name()]),
-            "delete" => assert_eq!(body["leftovers"], json!([probe_name()])),
+            "delete" => {
+                assert_eq!(body["leftovers"], json!([probe_name()]));
+                assert_eq!(
+                    body["removable_leftovers"],
+                    json!([{"name": probe_name(), "id": "a".repeat(64)}])
+                );
+            }
             _ => assert!(engine.removed.is_empty() && engine.started.is_empty()),
         }
         assert!(
@@ -2862,6 +2868,7 @@ async fn gvisor_created_probe_with_foreign_labels_is_reported_not_removed() {
     let (_, body) = send(&app, Method::POST, CHECK, TOK, None).await;
     assert_eq!(body["state"], "red", "{body}");
     assert_eq!(body["leftovers"], json!([probe_name()]), "{body}");
+    assert!(body.get("removable_leftovers").is_none(), "{body}");
     let engine = engine.lock().unwrap();
     assert!(engine.started.is_empty());
     assert!(engine.removed.is_empty(), "{:?}", engine.removed);
@@ -3870,6 +3877,10 @@ async fn gvisor_pre_cleanup_warns_post_cleanup_reports_leftovers_and_never_remov
     assert_eq!(st, StatusCode::OK, "{body}");
     assert_eq!(body["state"], "red", "{body}");
     assert_eq!(body["leftovers"], json!([pname.clone()]), "{body}");
+    assert!(
+        body.get("removable_leftovers").is_none(),
+        "another container's name must never be offered for removal: {body}"
+    );
     let engine = engine.lock().unwrap();
     // Pre-cleanup did not abort before attempting create.
     assert!(
@@ -4941,14 +4952,31 @@ async fn gvisor_check_publishes_to_heartbeat_and_isolation_on_survives_restart()
         // Fresh WorkerState simulating a restart with isolation_env="auto" and persisted
         // .isolation_on marker in data_dir: gvisor-check must probe on cashpilot-isolated
         // and publish its result into system_info.layers.gvisor_check.
-        let fake = FakeDockerState {
+        // A managed earner on the default bridge makes the marker decide the network.
+        let mut fake = FakeDockerState {
             runtimes: vec!["runc".into()],
             ..Default::default()
         };
+        fake.containers.insert(
+            "cashpilot-honeygain".into(),
+            json!({
+                "Id": "c".repeat(64),
+                "Name": "/cashpilot-honeygain",
+                "Names": ["/cashpilot-honeygain"],
+                "Labels": {"cashpilot.managed": "true", "cashpilot.service": "honeygain"},
+                "Config": {"Labels": {"cashpilot.managed": "true", "cashpilot.service": "honeygain"}},
+                "State": {"Status": "running", "Running": true},
+                "HostConfig": {"NetworkMode": "bridge"},
+                "NetworkSettings": {"Networks": {"bridge": {}}}
+            }),
+        );
         let h = harness(fake, |ws| {
             ws.isolation_env = "auto".to_owned();
         })
         .await;
+        let (st, body) = send(&h.app, Method::POST, "/api/layers/gvisor-check", TOK, None).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert_eq!(body["network"], "bridge", "without the marker: {body}");
         std::fs::write(h.state.data_dir.join(".isolation_on"), "on\n").unwrap();
 
         let (st, body) = send(&h.app, Method::POST, "/api/layers/gvisor-check", TOK, None).await;

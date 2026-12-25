@@ -388,11 +388,34 @@ struct Created {
     warnings: Option<Vec<String>>,
 }
 
+/// Probes Docker may not have removed. `names` is 3.x's `leftovers`, which also holds a name that
+/// another container has. `removable` holds only probes whose labels said they are ours, by ID, so
+/// that the Fleet page never tells the owner to remove somebody else's container.
+#[derive(Default)]
+struct Leftovers {
+    names: Vec<String>,
+    removable: Vec<Value>,
+}
+
+impl Leftovers {
+    fn unconfirmed(&mut self, name: &str) {
+        self.names.push(name.to_owned());
+    }
+
+    fn ours(&mut self, name: &str, id: &str) {
+        self.names.push(name.to_owned());
+        let row = json!({"name": name, "id": id});
+        if !self.removable.contains(&row) {
+            self.removable.push(row);
+        }
+    }
+}
+
 async fn probe(
     state: &WorkerState,
     name: &str,
     spec: &Value,
-    leftovers: &mut Vec<String>,
+    leftovers: &mut Leftovers,
 ) -> Result<Value> {
     // 3.x `gvisor_check._probe`: `_remove(client, [])` discards pre-cleanup warnings
     // and never removes a container this worker does not own.
@@ -431,13 +454,17 @@ async fn probe(
             // its labels say it is ours; one that cannot be confirmed gone is a leftover.
             match owned_id(state, &created.id).await {
                 Ok(None) => (),
-                Ok(Some(id)) if remove(state, &id).await.is_ok() => (),
-                _ => leftovers.push(name.to_owned()),
+                Ok(Some(id)) => {
+                    if remove(state, &id).await.is_err() {
+                        leftovers.ours(name, &id);
+                    }
+                }
+                Err(_) => leftovers.unconfirmed(name),
             }
             return Err(invalid());
         }
         Err(e) => {
-            leftovers.push(name.to_owned());
+            leftovers.unconfirmed(name);
             return Err(e);
         }
     };
@@ -449,7 +476,7 @@ async fn probe(
     // vetoing the kernel and DNS results already observed.
     if let Err(err) = remove(state, &id).await {
         eprintln!("Could not remove the gVisor probe {name}: {err}");
-        leftovers.push(name.to_owned());
+        leftovers.ours(name, &id);
     }
     result
 }
@@ -498,7 +525,7 @@ pub(crate) async fn run(state: &WorkerState) -> Result<Value> {
     }
     let tag = hex::encode(Sha256::digest(state.client_id.as_bytes()));
     let name = format!("cashpilot-gvisor-probe-{}", &tag[..8]);
-    let mut leftovers = Vec::new();
+    let mut leftovers = Leftovers::default();
     let mut rows = Vec::new();
     for runtime in targets {
         spec["HostConfig"]["Runtime"] = json!(runtime);
@@ -523,8 +550,11 @@ pub(crate) async fn run(state: &WorkerState) -> Result<Value> {
             "gVisor is not protecting the earners correctly on this host; see each runtime below."
         );
     }
-    if !leftovers.is_empty() {
-        result["leftovers"] = json!(leftovers);
+    if !leftovers.names.is_empty() {
+        result["leftovers"] = json!(leftovers.names);
+    }
+    if !leftovers.removable.is_empty() {
+        result["removable_leftovers"] = json!(leftovers.removable);
     }
     Ok(result)
 }
