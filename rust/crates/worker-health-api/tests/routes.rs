@@ -201,6 +201,32 @@ fn incomplete_reports_and_vm_age_do_not_imply_success() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn gvisor_check_view_keeps_only_well_formed_removable_leftovers() {
+    let router = routes();
+    let mut f = input();
+    let probe = json!({"name": "cashpilot-gvisor-probe-12345678", "id": "a".repeat(64)});
+    let check = &mut f["workers"][0]["system_info"]["layers"]["gvisor_check"];
+    check["leftovers"] = json!(["somebody-elses-container"]);
+    check["removable_leftovers"] = json!([
+        probe,
+        42,
+        "cashpilot-gvisor-probe-87654321",
+        {"name": "no-id"},
+        {"name": "bad-id", "id": 7}
+    ]);
+    let body = send(&router, "owner", "/api/layers", &f, json!({}), 200).await;
+    assert_eq!(
+        body["workers"]["7"]["check"]["removable_leftovers"],
+        json!([probe]),
+        "{body}"
+    );
+    assert!(
+        body["workers"]["7"]["check"].get("leftovers").is_none(),
+        "a name that may belong to another container must not reach the page: {body}"
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn explicit_resets_survive_default_changes_across_clones() {
     let router = routes();
     let mut f = input();

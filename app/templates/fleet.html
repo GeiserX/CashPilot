@@ -1256,7 +1256,12 @@ CASHPILOT_WORKER_NAME=server-name</code>
       : check.state === 'red' ? t('layers.check.red') : t('layers.check.not_installed');
     const lines = (check.runtimes || []).map(r => `<li>${esc(r.name)}: ${esc(r.error || `${r.kernel_why}; ${r.dns_why}`)}</li>`).join('');
     const when = check.checked_at ? ` <span class="muted">${esc(CP.fmtTimestamp(check.checked_at).text)}</span>` : '';
-    return `<div class="iso-line ${tone}">${esc(head)} ${esc(check.message || '')}${when}</div>${lines ? `<ul class="layer-check">${lines}</ul>` : ''}`;
+    // Only probes the worker confirmed as its own, and by ID: check.leftovers can also hold the name of another container.
+    const probes = (Array.isArray(check.removable_leftovers) ? check.removable_leftovers : []).filter(p => /^[0-9a-f]{64}$/.test(p?.id));
+    const leftovers = probes.length
+      ? `<div class="iso-line text-warn">${t('fleet.iso.leftover_html', { n: probes.length, list: esc(probes.map(p => p.name).join(', ')), names: esc(probes.map(p => p.id.slice(0, 12)).join(' ')) })}</div>`
+      : '';
+    return `<div class="iso-line ${tone}">${esc(head)} ${esc(check.message || '')}${when}</div>${lines ? `<ul class="layer-check">${lines}</ul>` : ''}${leftovers}`;
   }
 
   function commandBox(cmd, label) {

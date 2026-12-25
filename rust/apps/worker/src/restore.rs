@@ -750,7 +750,9 @@ pub async fn restore_state_tracked(
         .as_deref()
         .is_some_and(|m| m.starts_with("container:"));
     let gated = guards::fence_gated(&state, &slug) && !joined;
-    if let Err(exc) = state.docker.ping().await
+    let ping = state.docker.ping().await;
+    state.record_ping_result(&ping);
+    if let Err(exc) = ping
         && matches!(exc, DockerError::Connect(_) | DockerError::Timeout)
     {
         let _ = writeln!(

@@ -1008,7 +1008,7 @@ async fn run_probe(
 pub async fn run(state: &WorkerState) -> Result<Value, String> {
     let client = DockerClient::new(state.docker.endpoint().clone()).with_timeout(DOCKER_TIMEOUT);
     let ping = client.ping().await;
-    state.record_docker_result(&ping);
+    state.record_ping_result(&ping);
     ping.map_err(|exc| {
         t(
             "err.isolation_check.docker_socket_not_available",

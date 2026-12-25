@@ -4408,3 +4408,119 @@ async fn unreadable_restore_unfinished_omits_field_from_heartbeat() {
 
     docker_handle.abort();
 }
+
+#[cfg(not(windows))]
+#[tokio::test]
+async fn heartbeat_ping_500_keeps_outage_and_reports_unlisted_containers() {
+    // Docker fails /_ping with HTTP 500 while /containers/json still answers 200.
+    let list_calls = Arc::new(AtomicUsize::new(0));
+    let list_calls_bg = list_calls.clone();
+    let docker_app = Router::new()
+        .route(
+            "/_ping",
+            get(|| async { (StatusCode::INTERNAL_SERVER_ERROR, "ping down") }),
+        )
+        .route(
+            "/containers/json",
+            get(move || {
+                let lc = list_calls_bg.clone();
+                async move {
+                    lc.fetch_add(1, Ordering::SeqCst);
+                    Json(json!([
+                        {
+                            "Id": "hb_c1",
+                            "Names": ["/cashpilot-honeygain"],
+                            "Image": "honeygain/honeygain:latest",
+                            "State": "running",
+                            "Status": "Up 1 hour",
+                            "Labels": {
+                                "cashpilot.managed": "true",
+                                "cashpilot.service": "honeygain"
+                            }
+                        }
+                    ]))
+                }
+            }),
+        )
+        .route("/info", get(|| async { Json(json!({})) }));
+    let docker_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let docker_addr = docker_listener.local_addr().unwrap();
+    let docker_handle = tokio::spawn(async move {
+        let _ = axum::serve(docker_listener, docker_app).await;
+    });
+
+    // Capture the outbound heartbeat payload sent to the UI server.
+    let seen: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+    let seen_bg = seen.clone();
+    let ui_app = Router::new().route(
+        "/api/workers/heartbeat",
+        post(move |Json(body): Json<Value>| {
+            let s = seen_bg.clone();
+            async move {
+                s.lock().unwrap().push(body);
+                Json(json!({"status": "ok"}))
+            }
+        }),
+    );
+    let ui_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ui_addr = ui_listener.local_addr().unwrap();
+    let ui_handle = tokio::spawn(async move {
+        let _ = axum::serve(ui_listener, ui_app).await;
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let ui_url = format!("http://127.0.0.1:{}", ui_addr.port());
+    let state = make_worker_state(dir.path(), docker_addr, &ui_url, Some("wk-1"), None);
+    state.set_docker_unreachable_for(Duration::from_secs(11 * 60));
+
+    let outcome = heartbeat::send_heartbeat(&state).await;
+    assert_eq!(outcome, HeartbeatOutcome::Ok);
+
+    // 1. /api/health must stay 503 degraded (outage not cleared by 500 ping or working listing).
+    let app = build_worker_router_with_state(state.clone());
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/health")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::SERVICE_UNAVAILABLE,
+        "heartbeat with 500 ping must keep /api/health at 503"
+    );
+
+    // 2. Heartbeat must not list containers when ping fails and must send containers_listed: false
+    //    and docker_available: false so the server never mistakes it for "no containers".
+    assert_eq!(
+        list_calls.load(Ordering::SeqCst),
+        0,
+        "must not list containers when ping failed"
+    );
+    let payloads = seen.lock().unwrap();
+    assert_eq!(payloads.len(), 1);
+    let body = &payloads[0];
+    assert_eq!(body["containers"], json!([]), "{body}");
+    assert_eq!(
+        body["system_info"]["containers_listed"],
+        json!(false),
+        "{body}"
+    );
+    assert_eq!(
+        body["system_info"]["docker_available"],
+        json!(false),
+        "{body}"
+    );
+    assert!(
+        body["system_info"]["docker_unreachable_for"]
+            .as_u64()
+            .is_some_and(|s| s >= 660),
+        "must carry outage duration >= 660s: {body}"
+    );
+
+    docker_handle.abort();
+    ui_handle.abort();
+}

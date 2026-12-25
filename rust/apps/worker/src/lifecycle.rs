@@ -104,6 +104,27 @@ pub async fn start(
     }
 }
 
+fn start_wait_timeout_response(slug: &str) -> Response {
+    detail(
+        StatusCode::CONFLICT,
+        t(
+            "err.orchestrator.restart_waits_for_deploy",
+            json!({"slug": slug}),
+        ),
+    )
+}
+
+fn gated_wait_timeout_response(slug: &str) -> Response {
+    let problem = t("reason.fence.unread", json!({"error": "timed out"}));
+    detail(
+        StatusCode::CONFLICT,
+        t(
+            "err.orchestrator.not_started",
+            json!({"slug": slug, "problem": problem}),
+        ),
+    )
+}
+
 async fn start_inner(
     state: Arc<WorkerState>,
     slug: String,
@@ -113,17 +134,12 @@ async fn start_inner(
         Ok(v) => v,
         Err(resp) => return resp,
     };
+    let deadline = tokio::time::Instant::now() + state.start_wait;
     let route = route_lock(&state, &slug);
-    let Ok(route_guard) = tokio::time::timeout(state.start_wait, route.lock()).await else {
-        return detail(
-            StatusCode::CONFLICT,
-            t(
-                "err.orchestrator.restart_waits_for_deploy",
-                json!({"slug": slug}),
-            ),
-        );
+    let Ok(route_guard) = tokio::time::timeout_at(deadline, route.lock()).await else {
+        return start_wait_timeout_response(&slug);
     };
-    start_under_route_lock(&state, &slug, instance, None, &route_guard).await
+    start_under_route_lock(&state, &slug, instance, None, Some(deadline), &route_guard).await
 }
 
 /// Inner start body executed while the caller already holds `route_lock(state, slug)`.
@@ -133,6 +149,7 @@ pub(crate) async fn start_under_route_lock(
     slug: &str,
     instance: i64,
     expected_id: Option<&str>,
+    deadline: Option<tokio::time::Instant>,
     _route: &tokio::sync::MutexGuard<'_, ()>,
 ) -> Response {
     let _claim = match claim_slug(state, slug, Work::Operating, "start") {
@@ -143,7 +160,13 @@ pub(crate) async fn start_under_route_lock(
         return resp;
     }
     let _gated = if guards::fence_gated(state, slug) {
-        Some(state.gated_lock.lock().await)
+        match deadline {
+            Some(dl) => match tokio::time::timeout_at(dl, state.gated_lock.lock()).await {
+                Ok(g) => Some(g),
+                Err(_) => return gated_wait_timeout_response(slug),
+            },
+            None => Some(state.gated_lock.lock().await),
+        }
     } else {
         None
     };
@@ -166,8 +189,16 @@ pub(crate) async fn start_under_route_lock(
         return resp;
     }
     if gated_container(state, slug, &container) {
-        if let Err(msg) = crate::lan_fence::require_startable(state, &container, slug).await {
-            return detail(StatusCode::SERVICE_UNAVAILABLE, msg);
+        match crate::lan_fence::require_startable_with_deadline(state, &container, slug, deadline)
+            .await
+        {
+            Ok(()) => {}
+            Err(crate::lan_fence::StartableError::TimedOut) => {
+                return gated_wait_timeout_response(slug);
+            }
+            Err(crate::lan_fence::StartableError::Refused(msg)) => {
+                return detail(StatusCode::SERVICE_UNAVAILABLE, msg);
+            }
         }
         if let Err(err) = crate::guards::mark_stopped(&state.data_dir, &name_of(&container), false)
         {
