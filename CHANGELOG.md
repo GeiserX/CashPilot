@@ -14,6 +14,7 @@ Releases before `1.0.0` were recorded by hand and are kept verbatim in
 
 ### Catalog
 
+- Lower Honeygain's grade from C to D and stop suggesting it first. Its help centre says that an automated system can suspend an account and remove the balance. The guide has a warning. Honeygain still works as a service, and its referral link has not changed.
 - Stop offering Noderr. Its Android app has functions that its website does not explain. Existing records and history stay. The [Noderr guide](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/noderr.md) says what we found and how to stop using the app.
 
 ### Install files
