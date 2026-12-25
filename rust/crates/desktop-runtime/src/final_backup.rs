@@ -12,23 +12,36 @@ use sha2::{Digest, Sha256};
 
 use crate::config::{CONFIG_LOCK_FILE, PAIRING_LOCK_FILE};
 use crate::paths::ERASE_MARKER_FILE;
+use crate::service_lock::HELPER_LOCK_FILE;
 use crate::takeover::{TAKEOVER_LOCK_FILE, TAKEOVER_RUN_DIR};
 
 /// Every lock file of the data folder. A lock file holds no data, and Windows lets nobody
 /// read a file while it is locked, not even the process that holds the lock: whatever reads
 /// the whole folder leaves these out.
-pub const LOCK_FILES: [&str; 5] = [
+pub const LOCK_FILES: [&str; 13] = [
     MIGRATE_LOCK_FILENAME,
     TAKEOVER_LOCK_FILE,
+    HELPER_LOCK_FILE,
     CONFIG_LOCK_FILE,
     PAIRING_LOCK_FILE,
     "data/.client_id.lock",
+    "data/image_updates.lock",
+    "data/account-import.lock",
+    "data/ipgeo.lock",
+    "data/ipquality.lock",
+    "data/heartbeat.lock",
+    // This version has it in the app folder, the older app in `data`.
+    "heartbeat.lock",
+    "server-commands-firewall.json.lock",
 ];
+
+/// The folder of the locks of the services ([`crate::service_lock`]), which are lock files too.
+pub const LOCK_FOLDER: &str = "data/locks";
 
 /// What a copy of the app folder leaves out, as paths from that folder. Everything else in
 /// it, at any depth, is copied.
 /// - `backups`: the copies themselves.
-/// - [`LOCK_FILES`].
+/// - [`LOCK_FILES`] and [`LOCK_FOLDER`].
 /// - `.restore-in-progress`: the shared module's own marker.
 /// - `.takeover.run`: this takeover's run state.
 /// - the erase marker: `--uninstall-cleanup --delete-data` owns it.
@@ -41,6 +54,7 @@ pub fn excluded_names() -> Vec<String> {
         TAKEOVER_RUN_DIR,
         ERASE_MARKER_FILE,
         "logs",
+        LOCK_FOLDER,
     ]
     .into_iter()
     .chain(LOCK_FILES)
@@ -132,4 +146,39 @@ fn quick_check(db: &PathBuf) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::service_lock::ServiceLocks;
+
+    /// Windows lets nobody read a locked file, and a takeover copies the folder while services
+    /// can be locked. So the copy must not even open one.
+    #[test]
+    fn a_copy_leaves_out_every_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("data")).unwrap();
+        fs::write(dir.path().join("config.json"), b"{}").unwrap();
+        let _held = ServiceLocks::new(dir.path()).try_lock("demo").unwrap();
+        for file in LOCK_FILES {
+            fs::write(dir.path().join(file), b"").unwrap();
+        }
+        #[cfg(unix)]
+        for file in LOCK_FILES.into_iter().chain(["data/locks/demo.lock"]) {
+            use std::os::unix::fs::PermissionsExt;
+            let none = fs::Permissions::from_mode(0o000);
+            fs::set_permissions(dir.path().join(file), none).unwrap();
+        }
+        let spec = final_snapshot_spec_for(dir.path(), "check", None);
+        cashpilot_backup::check_source_readable(&spec).unwrap();
+        // The same check does find a file that nobody can read.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let none = fs::Permissions::from_mode(0o000);
+            fs::set_permissions(dir.path().join("config.json"), none).unwrap();
+            cashpilot_backup::check_source_readable(&spec).unwrap_err();
+        }
+    }
 }

@@ -19,11 +19,13 @@ use crate::wallet::{
     SeedFileHint, WalletOutcome, check_wallet_request, prepare_wallet, undo_wallet, wallet_stays,
 };
 use bytes::Bytes;
+use cashpilot_desktop_app::i18n::{join, say};
 use cashpilot_desktop_app::{
     Back, ContainerDetails, ContainerError, ContainerEvent, ContainerInfo, ContainerStats,
     DataMount, DeploySpec, DirectHold, DirectServices, DirectSettled, HeldSlug, HoldStep,
-    LABEL_ATTEMPT, MountSpec, NOT_ON_NETWORK, OpenDeploy, OpenDeploys, Recovery, RemovalPlan,
-    RemoveOptions, RouteError, Settled, StartGate, StopNote, Unfinished, own_name, stopped_by_user,
+    LABEL_ATTEMPT, Listed, MountSpec, NOT_ON_NETWORK, OpenDeploy, OpenDeploys, Recovery,
+    RemovalPlan, RemoveOptions, RouteError, Settled, StartGate, StartedBy, StopNote, Unfinished,
+    listed_name, own_name, stopped_by_user,
 };
 pub use cashpilot_desktop_app::{SET_ASIDE_SUFFIX, set_aside_base};
 use http::{Method, StatusCode};
@@ -239,6 +241,14 @@ pub fn other_owner(labels: &BTreeMap<String, String>, slug: &str, instance: u32)
     None
 }
 
+/// Another CashPilotClub program made the container `name`.
+fn made_elsewhere(name: &str) -> String {
+    let who = say("go.runtime.other.program.who", &[("name", name)]);
+    let manage = say("go.runtime.other.program.manage", &[]);
+    let args = [("who", who.as_str()), ("manage", manage.as_str())];
+    say("go.runtime.other.leftAsIs", &args)
+}
+
 /// Verify that `name` is owned by CashPilot Desktop (`internal/runtime/desktop_containers.go:73-82`).
 pub fn check_desktop_owned(
     name: &str,
@@ -248,16 +258,11 @@ pub fn check_desktop_owned(
         return Ok(());
     }
     if is_other_cashpilot_container(labels) {
-        let maker = labels
-            .get(LABEL_DEPLOYED_BY)
-            .map(String::as_str)
-            .unwrap_or("another CashPilot program");
-        return Err(ContainerError::Conflict(format!(
-            "container {name} is managed by {maker} and was left as is"
-        )));
+        return Err(ContainerError::Conflict(made_elsewhere(name)));
     }
-    Err(ContainerError::Conflict(format!(
-        "container {name} was not created by CashPilot Desktop"
+    Err(ContainerError::Conflict(say(
+        "go.runtime.other.notDesktops",
+        &[("name", name)],
     )))
 }
 
@@ -281,8 +286,9 @@ fn check_copy_of(
     if is_copy_of(labels, slug, instance) {
         return Ok(());
     }
-    Err(ContainerError::Conflict(format!(
-        "container {name} is not the CashPilot Desktop container it should be"
+    Err(ContainerError::Conflict(say(
+        "go.runtime.recover.replaced",
+        &[("name", name)],
     )))
 }
 
@@ -542,8 +548,8 @@ async fn list_labelled(
         .map_err(|e| ContainerError::Failed(format!("invalid container list JSON: {e}")))
 }
 
-/// The proof that the container `id` of the service that `held` has the lock of may be started.
-/// An error: why it may not (see [`Settled`]).
+/// The proof that the container `id` of the service that `held` has the lock of may be started by
+/// the app itself. An error: why it may not (see [`Settled`]).
 pub async fn settled<'h>(
     session: &EngineSession,
     held: &'h HeldSlug,
@@ -551,7 +557,7 @@ pub async fn settled<'h>(
     notes: &OpenDeploys,
 ) -> Result<Settled<'h>, ContainerError> {
     let all = list_labelled(session, &[]).await?;
-    settled_in(&all, held, id, notes)
+    settled_in(&all, held, id, notes, StartedBy::App)
 }
 
 /// [`settled`], from the list `all` of every container.
@@ -560,13 +566,33 @@ fn settled_in<'h>(
     held: &'h HeldSlug,
     id: &str,
     notes: &OpenDeploys,
+    by: StartedBy,
 ) -> Result<Settled<'h>, ContainerError> {
-    let names: Vec<_> = all.iter().map(|c| summary_name(&c.names)).collect();
-    let all = all
-        .iter()
-        .zip(&names)
-        .map(|(c, name)| (c.id.as_str(), name.as_str(), &c.labels));
-    Settled::of(held, id, all, notes).map_err(ContainerError::Conflict)
+    Settled::of(held, id, listed(all), notes, by).map_err(ContainerError::Conflict)
+}
+
+fn listed(all: &[ApiContainerSummary]) -> impl Iterator<Item = Listed<'_>> + Clone {
+    all.iter()
+        .map(|c| (c.id.as_str(), listed_name(&c.names), &c.labels))
+}
+
+/// The notes in `notes` for the engine of `session`, whose folder is `engine`. Docker is asked for
+/// its containers only when there are notes of another engine. Without an answer nobody knows
+/// whether one of those is about a container here, so that is an error.
+pub async fn notes_on(
+    session: &EngineSession,
+    engine: &str,
+    notes: &OpenDeploys,
+    cancel: &CancellationToken,
+) -> Result<OpenDeploys, ContainerError> {
+    let mut own = notes.on(engine);
+    let all = if own.others() {
+        cancellable(cancel, list_labelled(session, &[])).await?
+    } else {
+        Vec::new()
+    };
+    own.find(listed(&all));
+    Ok(own)
 }
 
 /// Every direct container of this app, stopped and set-aside ones included.
@@ -630,7 +656,7 @@ pub(crate) struct ApiInspectResponse {
     #[serde(default, rename = "Id")]
     id: String,
     #[serde(default, rename = "Name")]
-    name: String,
+    pub(crate) name: String,
     #[serde(default, rename = "Image")]
     image_id: String,
     #[serde(default, rename = "State")]
@@ -638,7 +664,7 @@ pub(crate) struct ApiInspectResponse {
     #[serde(default, rename = "RestartCount")]
     pub(crate) restart_count: i64,
     #[serde(rename = "Config")]
-    config: ApiInspectConfig,
+    pub(crate) config: ApiInspectConfig,
     #[serde(default, rename = "HostConfig")]
     host_config: ApiInspectHostConfig,
     #[serde(default, rename = "NetworkSettings")]
@@ -704,14 +730,14 @@ impl ApiInspectState {
 }
 
 #[derive(Debug, Default, Deserialize)]
-struct ApiInspectConfig {
+pub(crate) struct ApiInspectConfig {
     #[serde(default, rename = "Image")]
     image: String,
     #[serde(default, rename = "Env")]
     env: Vec<String>,
     /// Docker always sends them. Without them nobody knows whose the container is.
     #[serde(rename = "Labels")]
-    labels: BTreeMap<String, String>,
+    pub(crate) labels: BTreeMap<String, String>,
     #[serde(default, rename = "Entrypoint")]
     entrypoint: Option<Vec<String>>,
     #[serde(default, rename = "StopTimeout")]
@@ -1293,9 +1319,9 @@ fn check_by_name(
     let done = check_status(resp, &format!("{what} {name}")).map_err(|e| by_name(e, id, name));
     match done {
         Err(ContainerError::NotFound(why)) if gated && why.contains("No such container") => Err(
-            ContainerError::NotFound(format!("{what} {name}: it was replaced, try again")),
+            ContainerError::NotFound(say("go.runtime.recover.replaced", &[("name", name)])),
         ),
-        Err(e) if gated => Err(needs_a_deploy(e)),
+        Err(e) if gated => Err(needs_a_deploy(e, name)),
         done => done,
     }
 }
@@ -1315,12 +1341,15 @@ fn by_name(err: ContainerError, id: &str, name: &str) -> ContainerError {
 
 /// A container that runs only behind the LAN fence is for one network, by its ID. When that
 /// one is gone, only a new deploy puts it on the network that is filtered now.
-fn needs_a_deploy(err: ContainerError) -> ContainerError {
+fn needs_a_deploy(err: ContainerError, name: &str) -> ContainerError {
     match err {
         ContainerError::NotFound(why) | ContainerError::Failed(why)
             if why.contains("network ") && why.contains(" not found") =>
         {
-            not_on_network(format!("{why}. Deploy it again"))
+            not_on_network(join(
+                &why,
+                &say("go.runtime.recover.hintDeploy", &[("name", name)]),
+            ))
         }
         err => err,
     }
@@ -1348,14 +1377,20 @@ pub const LABEL_NETWORK_MODE_HINT: &str = "cashpilot.internal.network_mode";
 /// `runtime.go:921-940`). `network_mode` is `None` when the runtime did not say.
 pub fn only_on_fence(network_mode: Option<&str>, networks: &[String]) -> Option<String> {
     let mode = network_mode.unwrap_or("");
+    if mode.is_empty() {
+        return Some(say("go.runtime.fence.networksUnknown", &[]));
+    }
     if mode != FENCE_NETWORK {
-        return Some(format!("its network mode is {mode:?}"));
+        return Some(say("go.runtime.fence.networkMode", &[("mode", mode)]));
     }
     if let Some(other) = networks.iter().find(|n| n.as_str() != FENCE_NETWORK) {
-        return Some(format!("it is also attached to {other}"));
+        return Some(say("go.runtime.fence.alsoAttached", &[("network", other)]));
     }
     if !networks.iter().any(|n| n == FENCE_NETWORK) {
-        return Some(format!("it is not attached to {FENCE_NETWORK}"));
+        return Some(say(
+            "go.runtime.fence.notAttached",
+            &[("network", FENCE_NETWORK)],
+        ));
     }
     None
 }
@@ -1366,8 +1401,16 @@ fn runs_behind_fence(labels: &BTreeMap<String, String>, gate: StartGate<'_>) -> 
     gate.fence_network.is_some() || labelled_gated(labels)
 }
 
-fn labelled_gated(labels: &BTreeMap<String, String>) -> bool {
+pub(crate) fn labelled_gated(labels: &BTreeMap<String, String>) -> bool {
     labels.get(LABEL_FENCE_GATED).map(String::as_str) == Some("true")
+}
+
+/// The filter holds no network now.
+pub(crate) fn not_filtered() -> ContainerError {
+    not_on_network(say(
+        "go.runtime.fence.notFiltered",
+        &[("network", FENCE_NETWORK)],
+    ))
 }
 
 /// A container that runs only behind the LAN fence starts only while Docker shows it on the
@@ -1387,13 +1430,15 @@ fn check_filtered(gate: StartGate<'_>, c: &ApiInspectResponse) -> Result<(), Con
             (Some(net), Some(at)) if !net.id.is_empty() && at.network_id == net.id => {
                 return Ok(());
             }
-            _ => format!(
-                "Docker does not show it on the {FENCE_NETWORK} network that is filtered now"
+            _ => say(
+                "go.runtime.fence.notFiltered",
+                &[("network", FENCE_NETWORK)],
             ),
         },
     };
-    Err(not_on_network(format!(
-        "it runs only behind the LAN fence, but {problem}. Deploy it again"
+    Err(not_on_network(say(
+        "go.runtime.fence.gatedOffFence",
+        &[("name", called(c)), ("problem", &problem)],
     )))
 }
 
@@ -1434,10 +1479,9 @@ fn called(c: &ApiInspectResponse) -> &str {
     c.name.trim_start_matches('/')
 }
 
-fn unclear(what: &str) -> ContainerError {
-    ContainerError::Failed(format!(
-        "Docker did not say {what}, so nothing more was changed. Try again"
-    ))
+/// Docker did not say enough about the containers of `name` to go on.
+fn unclear(name: &str) -> ContainerError {
+    ContainerError::Failed(say("go.runtime.recover.unclear", &[("name", name)]))
 }
 
 /// The one look at the containers of the deploy `note` of `name`. A failed or unclear answer is
@@ -1449,7 +1493,7 @@ async fn look(
 ) -> Result<Look, ContainerError> {
     let all = list_labelled(session, &[]).await?;
     if all.iter().any(|c| c.id.is_empty()) {
-        return Err(unclear("the ID of each container"));
+        return Err(unclear(name));
     }
     let aside = format!("{name}{SET_ASIDE_SUFFIX}");
     let made_in = |c: &ApiContainerSummary, attempt: &str| {
@@ -1474,8 +1518,9 @@ async fn look(
             [] => (false, None),
             [one] => (false, Some(one.id.as_str())),
             _ => {
-                return Err(ContainerError::Conflict(format!(
-                    "More than one container can be the previous one of {name}, so nothing was changed"
+                return Err(ContainerError::Conflict(say(
+                    "go.runtime.recover.manyPrevious",
+                    &[("name", name)],
                 )));
             }
         }
@@ -1484,16 +1529,12 @@ async fn look(
         Some(id) => {
             let c = match inspect_raw(session, id).await {
                 Err(ContainerError::NotFound(_)) => {
-                    return Err(unclear(&format!(
-                        "what the previous container of {name} is"
-                    )));
+                    return Err(unclear(name));
                 }
                 c => Box::new(c?),
             };
             if called(&c).is_empty() {
-                return Err(unclear(&format!(
-                    "the name of the previous container of {name}"
-                )));
+                return Err(unclear(name));
             }
             if here {
                 Old::Here(c)
@@ -1533,14 +1574,14 @@ async fn stop_and_look(
     if now.state.up() == Some(false) {
         return Ok(now);
     }
-    let why = stopped
-        .err()
-        .map_or("it still runs".to_owned(), |e| reason_of(&e));
+    let why = stopped.err().map_or_else(
+        || say("go.runtime.recover.stillRuns", &[]),
+        |e| reason_of(&e),
+    );
     let id = &c.id;
-    Err(ContainerError::Failed(format!(
-        "could not stop {} ({})",
-        called(c),
-        why.replace(id, called(c))
+    Err(ContainerError::Failed(say(
+        "go.runtime.recover.stopFailed",
+        &[("name", called(c)), ("error", &why.replace(id, called(c)))],
     )))
 }
 
@@ -1557,11 +1598,16 @@ async fn rename_and_look(
     if called(&now) == name {
         return Ok(now);
     }
-    let why = renamed
-        .err()
-        .map_or("it kept its name".to_owned(), |e| reason_of(&e));
+    let why = renamed.err().map_or_else(
+        || say("go.runtime.recover.keptName", &[]),
+        |e| reason_of(&e),
+    );
     Err(ContainerError::Failed(format!(
-        "could not put {from} back as {name}: {why}"
+        "{}: {why}",
+        say(
+            "go.runtime.aside.putBackFailed",
+            &[("aside", from), ("name", name)]
+        )
     )))
 }
 
@@ -1634,9 +1680,10 @@ async fn undo(
         // Only a list without them proves that they are gone.
         let seen = look(session, name, note).await?;
         if let Some((_, left)) = seen.new.first() {
-            let why = failed.unwrap_or_else(|| "it is there again".to_owned());
+            let why = failed.unwrap_or_else(|| say("go.runtime.recover.thereAgain", &[]));
             return Err(ContainerError::Failed(format!(
-                "could not remove {left}, which a deploy made and did not see through: {why}"
+                "{}: {why}",
+                say("go.runtime.aside.removeLeftFailed", &[("name", left)])
             )));
         }
         seen
@@ -1647,18 +1694,16 @@ async fn undo(
         // Its name was looked at before the removal, and it can have another one since.
         Old::Successor(c) if called(&c) == name || called(&c) == aside => (Some(c), true),
         Old::Successor(_) | Old::Gone | Old::Unproven => {
-            return Err(unclear(&format!(
-                "where the previous container of {name} is"
-            )));
+            return Err(unclear(name));
         }
     };
     let had_name = old.as_ref().is_some_and(|c| called(c) == name);
     let now = match old {
         Some(c) if !had_name => {
             if seen.holder.is_some() {
-                return stays(format!(
-                    "An earlier deploy of {name} did not finish, and another container has the name {name} now, so the previous one is kept as {}. Rename or remove the other one, or choose Remove for this service and keep its data. Then deploy again",
-                    called(&c)
+                return stays(say(
+                    "go.runtime.recover.nameTaken",
+                    &[("name", name), ("aside", called(&c))],
                 ));
             }
             // From here on Docker refuses a create that is still under way.
@@ -1682,11 +1727,7 @@ async fn undo(
         }
         now => now,
     };
-    let not_said = |what: &str| {
-        unclear(&format!(
-            "the {what} of the container that comes back as {name}"
-        ))
-    };
+    let not_said = |_: &str| unclear(name);
     let up = match &now {
         Some(c) => Some(c.state.up().ok_or_else(|| not_said("state"))?),
         None => None,
@@ -1717,7 +1758,11 @@ async fn undo(
                 let key = Key::Note { note, id: &c.id };
                 match start_direct(session, gate, name, key, None).await {
                     Ok(()) => Back::Started,
-                    Err(ContainerError::Refused(why)) => Back::Refused(why.to_string()),
+                    // Only a rule that is known ends it. The app closes, or a setting cannot be
+                    // read now: the note stays, and the next pass or the next start asks again.
+                    Err(ContainerError::Refused(why)) if !why.is_unknown() => {
+                        Back::Refused(why.to_string())
+                    }
                     Err(e) => Back::NotStarted(reason_of(&e)),
                 }
             }
@@ -1754,8 +1799,9 @@ async fn finish(
         }
         Old::Unproven => {
             return stays(
-                format!(
-                    "{aside} may not be the container that the last deploy of {name} replaced, so it is kept as it is. Choose Remove for this service, keep its data, and rename or remove {aside} yourself"
+                say(
+                    "go.runtime.recover.asideUnknown",
+                    &[("name", name), ("aside", &aside)],
                 ),
                 false,
             );
@@ -1770,13 +1816,20 @@ async fn finish(
             return Ok(Recovery::Nothing);
         }
         let end = if its_name == aside {
-            format!("Deploy {name} again, or choose Remove for it")
+            say("go.runtime.recover.hintEither", &[("name", name)])
         } else {
-            format!("Remove {its_name} in Docker yourself, and then deploy {name} again")
+            say(
+                "go.runtime.recover.hintRemoveOther",
+                &[("other", &its_name), ("name", name)],
+            )
         };
         return stays(
-            format!(
-                "The container that the last deploy of {name} made is gone, and the previous one is still there as {its_name}. {end}"
+            join(
+                &say(
+                    "go.runtime.recover.newGone",
+                    &[("name", name), ("other", &its_name)],
+                ),
+                &end,
             ),
             false,
         );
@@ -1791,32 +1844,36 @@ async fn finish(
         };
         // Docker does not start it by itself any more. When that fails too, a later pass stops it.
         let _ = set_restart_policy(session, &c.id, "no").await;
-        return Err(ContainerError::Failed(format!(
-            "{aside}, which the last deploy of {name} replaced, could not be removed ({failed}). CashPilot Desktop tries again"
+        return Err(ContainerError::Failed(say(
+            "go.runtime.recover.oldNotRemoved",
+            &[("name", name), ("aside", &aside), ("error", &failed)],
         )));
     }
     if is_cashpilot_name(&its_name, &c.id, &note.service) {
         return stays(
-            format!(
-                "The container that the last deploy of {name} replaced is called {its_name} now, so it was not removed. Remove {its_name} in Docker yourself"
+            say(
+                "go.runtime.recover.oldOtherName",
+                &[("name", name), ("other", &its_name)],
             ),
             false,
         );
     }
     match c.state.up() {
         Some(true) => stays(
-            format!(
-                "{its_name}, which the last deploy of {name} replaced, still runs beside {name}. Both use the same account and data. Stop or remove {its_name}"
+            say(
+                "go.runtime.recover.bothRun",
+                &[("name", name), ("other", &its_name)],
             ),
             true,
         ),
         Some(false) => {
             known.over(name, note);
-            Ok(Recovery::Told(format!(
-                "{its_name}, which the last deploy of {name} replaced, was renamed, so it is kept. It is stopped. Do not start it beside {name}: both use the same account and data"
+            Ok(Recovery::Told(say(
+                "go.runtime.recover.oldRenamed",
+                &[("name", name), ("other", &its_name)],
             )))
         }
-        None => Err(unclear(&format!("whether {its_name} runs"))),
+        None => Err(unclear(name)),
     }
 }
 
@@ -1826,9 +1883,9 @@ fn one_new_at_most(name: &str, seen: &Look) -> Result<(), ContainerError> {
         return Ok(());
     }
     let names: Vec<&str> = seen.new.iter().map(|(_, n)| n.as_str()).collect();
-    Err(ContainerError::Conflict(format!(
-        "The last deploy of {name} has more than one container ({}), so nothing was changed. Remove the ones that you do not want",
-        names.join(", ")
+    Err(ContainerError::Conflict(say(
+        "go.runtime.recover.manyNew",
+        &[("name", name), ("names", &names.join(", "))],
     )))
 }
 
@@ -1850,19 +1907,16 @@ async fn remove_old(
     one_new_at_most(name, &seen)?;
     let same = |old: &Old| matches!(old, Old::Here(now) | Old::Successor(now) if now.id == c.id && called(now) == called(c));
     if seen.new.is_empty() || !same(&seen.old) {
-        return Err(unclear(&format!(
-            "that only the previous container of {name} would go"
-        )));
+        return Err(unclear(name));
     }
     let anonymous = here && note.service.starts_with("custom-");
     let removed = remove_container_by_name(session, &c.id, false, anonymous).await;
     Ok(match look(session, name, note).await?.old {
         Old::Gone => None,
-        _ => Some(
-            removed
-                .err()
-                .map_or("it is there again".to_owned(), |e| reason_of(&e)),
-        ),
+        _ => Some(removed.err().map_or_else(
+            || say("go.runtime.recover.thereAgain", &[]),
+            |e| reason_of(&e),
+        )),
     })
 }
 
@@ -1890,16 +1944,25 @@ fn is_cashpilot_name(found: &str, id: &str, service: &str) -> bool {
 /// or nobody knows whether what is there is that one.
 fn gone_replaced(name: &str, seen: &Look) -> String {
     let made: Vec<&str> = seen.new.iter().map(|(_, n)| n.as_str()).collect();
-    let made = match made[..] {
-        [] => String::new(),
-        _ => format!(", so {} is kept as it is", made.join(" and ")),
-    };
+
     let old = match &seen.old {
-        Old::Successor(c) => format!("is called {} now", called(c)),
-        _ => "is gone".to_owned(),
+        Old::Successor(c) => say(
+            "go.runtime.recover.unknownRenamed",
+            &[("name", name), ("other", called(c))],
+        ),
+        _ => say("go.runtime.recover.unknownGone", &[("name", name)]),
     };
-    format!(
-        "It is not known whether the last deploy of {name} finished. Its previous container {old}{made}. Deploy it again to be sure"
+    and_made(old, &made)
+}
+
+/// `why`, and what the last deploy made, when that is there.
+fn and_made(why: String, made: &[&str]) -> String {
+    if made.is_empty() {
+        return why;
+    }
+    join(
+        &why,
+        &say("go.runtime.recover.made", &[("names", &made.join(", "))]),
     )
 }
 
@@ -1907,8 +1970,12 @@ fn gone_replaced(name: &str, seen: &Look) -> String {
 /// that an unfinished deploy made. A removal of the service takes both and keeps the volumes, and
 /// then nothing stops the next deploy.
 fn unproven_replacement(name: &str, aside: &str) -> String {
-    format!(
-        "An earlier deploy of {name} did not finish, and the container {name} may not be the one that it made, so nothing was changed: {name} and the previous container {aside} are both kept. Choose Remove for this service, which keeps its volumes when you keep its data, and then deploy it again"
+    join(
+        &say(
+            "go.runtime.recover.unprovenNew",
+            &[("name", name), ("aside", aside)],
+        ),
+        &say("go.runtime.recover.hintRemove", &[("name", name)]),
     )
 }
 
@@ -1923,8 +1990,7 @@ impl Known<'_> {
     /// Take the note away. When that fails, the next pass finds that nothing is left to do.
     fn over(&self, name: &str, note: &OpenDeploy) {
         if let Err(e) = self.settling.over(name, note.shared) {
-            self.warnings
-                .say(format!("{e}. The next deploy or app start tries again"));
+            self.warnings.say(e);
         }
     }
 }
@@ -1958,19 +2024,22 @@ pub async fn recover_set_aside(
     };
     let unreadable = |why: &str| {
         // A removal cannot take away what is in a folder that cannot be read.
-        if let Err(e) = known.settling.all() {
-            return format!(
-                "The notes about the last deploys cannot be read ({e}), so nothing was changed. Give this app access to that folder, and try again"
-            );
+        if let Some(e) = known.settling.all().unread.first() {
+            return say("go.runtime.recover.notesUnread", &[("why", e)]);
         }
-        format!(
-            "The note about the last deploy of {name} cannot be read ({why}), so nothing was changed. Choose Remove for this service, keep its data, and deploy it again"
+        join(
+            &say(
+                "go.runtime.recover.noteUnread",
+                &[("name", name), ("why", why)],
+            ),
+            &say("go.runtime.recover.hintRemove", &[("name", name)]),
         )
     };
     let empty = match known.settling.unfinished(name) {
         Unfinished::Open(note) | Unfinished::Done(note) if note.service != slug => {
-            return Err(ContainerError::Conflict(format!(
-                "The note about the last deploy of {name} is about another service, so nothing was changed"
+            return Err(ContainerError::Conflict(say(
+                "go.runtime.recover.noteOther",
+                &[("name", name)],
             )));
         }
         Unfinished::Open(open) => return undo(&open).await,
@@ -1996,9 +2065,7 @@ pub async fn recover_set_aside(
     if labels.get(LABEL_SERVICE).is_none_or(String::is_empty) {
         // This can be the old container, so nothing may be deployed over it.
         if empty.is_some() && (labels.is_empty() || is_desktop_container(labels)) {
-            return Err(unclear(&format!(
-                "what {aside} is, and an earlier deploy of {name} did not finish"
-            )));
+            return Err(unclear(name));
         }
         return Ok(Recovery::Nothing);
     }
@@ -2010,15 +2077,11 @@ pub async fn recover_set_aside(
         Some(Err(why)) => return stays(why),
         Some(Ok(shared)) => {
             if left.state.started_at.is_empty() {
-                return Err(unclear(&format!("the last start of {aside}")));
+                return Err(unclear(name));
             }
             let open = OpenDeploy {
-                service: slug.to_owned(),
-                old: left.id,
-                old_attempt: labels.get(LABEL_ATTEMPT).cloned().unwrap_or_default(),
-                started_at: left.state.started_at,
                 shared,
-                ..OpenDeploy::default()
+                ..replaced_by_2x(slug, left)
             };
             known
                 .settling
@@ -2033,8 +2096,9 @@ pub async fn recover_set_aside(
         Err(ContainerError::NotFound(_)) => {
             // One of this copy under another name can run, and this one would start beside it.
             if let Some(other) = renamed_copy(session, slug, name, &left.id).await? {
-                return stays(format!(
-                    "{other} was made as {name} and has another name now, so {aside}, the previous container, did not get its name back. Rename {other} back to {name}, or remove it in Docker yourself"
+                return stays(say(
+                    "go.runtime.recover.copyRenamed",
+                    &[("name", name), ("other", &other), ("aside", &aside)],
                 ));
             }
             rename_and_look(session, &left.id, &aside, name).await?;
@@ -2044,18 +2108,14 @@ pub async fn recover_set_aside(
     };
     let hl = &held.config.labels;
     if is_other_cashpilot_container(hl) {
-        return Err(ContainerError::Conflict(format!(
-            "container {name} is managed by another CashPilot instance"
-        )));
+        return Err(ContainerError::Conflict(made_elsewhere(name)));
     }
     check_desktop_owned(name, hl)?;
     if !is_copy_of(hl, slug, instance) {
         return Ok(Recovery::Nothing);
     }
     if held.state.up().is_none() {
-        return Err(ContainerError::Failed(format!(
-            "Docker did not say the state of {name}, so nothing was changed: {name} and {aside} are kept as they are"
-        )));
+        return Err(unclear(name));
     }
     if held.state.never_started() {
         return stays(unproven_replacement(name, &aside));
@@ -2067,7 +2127,8 @@ pub async fn recover_set_aside(
     };
     removed.await.map_err(|e| {
         ContainerError::Failed(format!(
-            "could not remove {aside}, left by a deploy that did not finish: {}",
+            "{}: {}",
+            say("go.runtime.aside.removeLeftFailed", &[("name", &aside)]),
             reason_of(&e)
         ))
     })?;
@@ -2128,11 +2189,7 @@ async fn replace_unsettled(
         }
         (new, _) => {
             let names: Vec<&str> = new.iter().map(|(_, n)| n.as_str()).collect();
-            let made = match names[..] {
-                [] => String::new(),
-                _ => format!(". The last deploy made {}", names.join(" and ")),
-            };
-            Err(ContainerError::Conflict(format!("{why}{made}")))
+            Err(ContainerError::Conflict(and_made(why, &names)))
         }
     }
 }
@@ -2160,7 +2217,8 @@ async fn remove_set_aside(
         .await
         .map_err(|e| {
             ContainerError::Failed(format!(
-                "could not remove {aside}, the container a deploy that did not finish had set aside: {e}"
+                "{}: {e}",
+                say("go.runtime.aside.removeAsideFailed", &[("name", &aside)])
             ))
         })
 }
@@ -2184,15 +2242,13 @@ async fn remove_noted(
         if [name, &format!("{name}{SET_ASIDE_SUFFIX}")].contains(&called(&c)) {
             ids.push(c.id);
         } else {
-            let end = if c.state.up() == Some(false) {
-                "Remove it in Docker yourself when you do not need it"
-            } else {
-                "It may still run. Stop or remove it in Docker yourself"
+            let key = match c.state.up() {
+                Some(false) => "go.runtime.recover.oldKeptDown",
+                _ => "go.runtime.recover.oldKept",
             };
-            notes.warnings.say(format!(
-                "{}, which the last deploy of {name} replaced, was renamed, so it is kept. {end}",
-                called(&c)
-            ));
+            notes
+                .warnings
+                .say(say(key, &[("name", name), ("other", called(&c))]));
         }
     }
     for id in ids.iter().filter(|id| Some(id.as_str()) != target) {
@@ -2222,11 +2278,43 @@ async fn removed_noted(session: &EngineSession, name: &str, notes: Notes<'_>) {
         inspect_raw(session, &aside).await,
         Err(ContainerError::NotFound(_))
     ) {
-        notes.warnings.say(format!(
-            "{name} is removed, but {aside} is still there or could not be looked at: nothing proves that CashPilot Desktop made it, so it was kept, and it may run. Rename or remove it yourself before the next deploy"
+        notes.warnings.say(say(
+            "go.runtime.recover.removedAsideStays",
+            &[("name", name), ("aside", &aside)],
         ));
     }
     notes.known().over(name, &note);
+}
+
+/// The container that a deploy of `name`, a copy of `slug`, set aside.
+async fn set_aside_of(
+    session: &EngineSession,
+    slug: &str,
+    name: &str,
+) -> Result<Option<ApiInspectResponse>, ContainerError> {
+    let aside = format!("{name}{SET_ASIDE_SUFFIX}");
+    match inspect_raw(session, &aside).await {
+        Ok(c) => {
+            let instance = instance_of(&c.config.labels);
+            let its = is_copy_of(&c.config.labels, slug, instance);
+            Ok((its && container_name(slug, instance) == name).then_some(c))
+        }
+        Err(ContainerError::NotFound(_)) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// The deploy that replaced `old`, from an empty note of the app of 2.x.
+fn replaced_by_2x(slug: &str, old: ApiInspectResponse) -> OpenDeploy {
+    let made_by = old.config.labels.get(LABEL_ATTEMPT).cloned();
+    OpenDeploy {
+        service: slug.to_owned(),
+        old: old.id,
+        old_attempt: made_by.unwrap_or_default(),
+        started_at: old.state.started_at,
+        shared: true,
+        ..OpenDeploy::default()
+    }
 }
 
 /// The set-aside container of copy `instance` of `slug`, for a removal that finds nothing under
@@ -2308,7 +2396,7 @@ pub(crate) fn reason_of(err: &ContainerError) -> String {
 /// Docker's refusal of a replacement, with what became of the container it was to replace
 /// (Go `refusedReplacement`, `setaside.go:300-307`).
 fn refused(err: ContainerError, restored: &str) -> ContainerError {
-    let text = format!("{}. {restored}.", reason_of(&err).trim_end_matches('.'));
+    let text = join(&reason_of(&err), restored);
     match err {
         ContainerError::Conflict(_) => ContainerError::Conflict(text),
         ContainerError::NotFound(_) => ContainerError::NotFound(text),
@@ -2508,8 +2596,9 @@ async fn deploy_over(
         let net = ctx.gate.fence_network;
         let id = net.map(|net| net.id).filter(|id| !id.is_empty());
         if id.is_none() || spec.network.as_deref() != Some(FENCE_NETWORK) {
-            return Err(not_on_network(format!(
-                "{name} runs only behind the LAN fence, but the network that is filtered now is not known. The running container was not touched"
+            return Err(not_on_network(say(
+                "go.runtime.fence.unknownNetwork",
+                &[("name", &name)],
             )));
         }
         id
@@ -2534,17 +2623,20 @@ async fn deploy_over(
         // Go checkRuntime (runtime.go:1787-1804): a daemon that does not say which runtimes
         // it has is refused too, since the create would fail after the removal.
         let Some(di) = info.as_ref().filter(|di| !di.runtimes.is_empty()) else {
-            return Err(ContainerError::Failed(format!(
-                "{} runs only under the {want_runtime} runtime, and the container runtime did not say which runtimes it has. The running container was not touched",
-                spec.slug
+            return Err(ContainerError::Failed(say(
+                "go.runtime.deploy.runtimeUnknown",
+                &[("name", &name), ("runtime", &want_runtime)],
             )));
         };
         if !di.runtimes.contains_key(&want_runtime) {
             let have: Vec<&str> = di.runtimes.keys().map(String::as_str).collect();
-            return Err(ContainerError::Failed(format!(
-                "service {} requires runtime {want_runtime:?}, but daemon only provides [{}]",
-                spec.slug,
-                have.join(", ")
+            return Err(ContainerError::Failed(say(
+                "go.runtime.deploy.runtimeMissing",
+                &[
+                    ("name", &name),
+                    ("runtime", &want_runtime),
+                    ("have", &have.join(", ")),
+                ],
             )));
         }
     }
@@ -2565,9 +2657,9 @@ async fn deploy_over(
         && !is_expected_build(expect, &pulled_id, &pulled.repo_digests)
     {
         // Go go.runtime.update.moved (runtime.go:435-437).
-        return Err(ContainerError::Conflict(format!(
-            "The tag {} moved to another build after the check. Nothing changed; the next check tries it",
-            spec.image
+        return Err(ContainerError::Conflict(say(
+            "go.runtime.update.moved",
+            &[("image", &spec.image)],
         )));
     }
     if boots_init_system(&img_ep, &img_cmd, &entrypoint, &spec.command) {
@@ -2608,8 +2700,9 @@ async fn deploy_over(
     if let Some(expected) = &spec.expected_container {
         let actual = existing.as_ref().map(|e| e.id.as_str());
         if actual != Some(expected.as_str()) {
-            return Err(ContainerError::Conflict(format!(
-                "expected container {expected}, found {actual:?}"
+            return Err(ContainerError::Conflict(say(
+                "go.runtime.recover.replaced",
+                &[("name", &name)],
             )));
         }
     }
@@ -2619,30 +2712,37 @@ async fn deploy_over(
         && ex.state.running != Some(true)
         && !ex.state.status.eq_ignore_ascii_case("running")
     {
-        return Err(ContainerError::Conflict(format!(
-            "{name} is not running, and an update would start it. Nothing changed"
+        return Err(ContainerError::Conflict(say(
+            "go.runtime.update.notRunning",
+            &[("name", &name)],
         )));
     }
     if spec.create_only && existing.is_some() {
-        return Err(ContainerError::Conflict(format!(
-            "container {name} already exists"
+        return Err(ContainerError::Conflict(say(
+            "go.runtime.deploy.restoreExists",
+            &[("name", &name)],
         )));
     }
     if let Some(ref ex) = existing {
         if is_other_cashpilot_container(&ex.config.labels) {
-            return Err(ContainerError::Conflict(format!(
-                "container {name} is managed by another CashPilot instance and was left running"
-            )));
+            return Err(ContainerError::Conflict(made_elsewhere(&name)));
         }
         if is_proxied(&ex.config.labels) {
-            return Err(ContainerError::Conflict(format!(
-                "container {name} belongs to a copy that runs through a proxy, so it was not replaced. Nothing was changed"
+            return Err(ContainerError::Conflict(say(
+                "go.runtime.deploy.proxied",
+                &[("name", &name)],
             )));
         }
         // Go runtime.go:1611-1620: refuse another service/copy's container, allow replacing unlabelled hand-made containers.
         if let Some(owner) = other_owner(&ex.config.labels, &spec.slug, inst) {
-            return Err(ContainerError::Conflict(format!(
-                "container name {name} is already owned by {owner}"
+            return Err(ContainerError::Conflict(say(
+                "go.runtime.deploy.nameTaken",
+                &[
+                    ("name", &name),
+                    ("owner", &owner),
+                    ("n", &inst.to_string()),
+                    ("slug", &spec.slug),
+                ],
             )));
         }
     }
@@ -2652,8 +2752,9 @@ async fn deploy_over(
     let aside_name = format!("{name}{SET_ASIDE_SUFFIX}");
     match inspect_raw(session, &aside_name).await {
         Ok(_) => {
-            return Err(ContainerError::Conflict(format!(
-                "cannot deploy {name}: the name {aside_name} is already in use. Rename or remove that container"
+            return Err(ContainerError::Conflict(say(
+                "go.runtime.deploy.asideInUse",
+                &[("name", &name), ("aside", &aside_name)],
             )));
         }
         Err(ContainerError::NotFound(_)) => {}
@@ -2667,9 +2768,7 @@ async fn deploy_over(
         Some(ex) if ex.state.up() == Some(true) && !ex.state.started_at.is_empty() => true,
         Some(ex) if ex.state.up() == Some(false) => false,
         Some(_) => {
-            return Err(ContainerError::Failed(format!(
-                "Docker did not say whether {name} runs, so it was not replaced and nothing was changed. Try again"
-            )));
+            return Err(unclear(&name));
         }
     };
 
@@ -2680,9 +2779,9 @@ async fn deploy_over(
     let wallet = match &seed_hint {
         Some(hint) if inst == 1 => {
             if spec.create_only {
-                return Err(ContainerError::Failed(format!(
-                    "{} keeps its wallet in a file, and a restore cannot write it. Nothing was deployed",
-                    spec.slug
+                return Err(ContainerError::Failed(say(
+                    "go.runtime.deploy.seedRestore",
+                    &[("name", &name)],
                 )));
             }
             let live_seed = existing
@@ -2808,20 +2907,24 @@ impl Attempt<'_> {
             Ok(_) => String::new(),
             Err(why) => {
                 let (name, why) = (self.name, reason_of(&why));
-                let mut left = Vec::new();
+                let mut left = say(
+                    "go.runtime.recover.notUndone",
+                    &[("name", name), ("error", why.trim_end_matches('.'))],
+                );
                 if matches!(self.tried.create, Create::Unknown | Create::Answered) {
-                    left.push("its new container may run".to_owned());
+                    left = join(&left, &say("go.runtime.recover.newMayRun", &[]));
                 }
                 if !self.note.old.is_empty() {
-                    left.push(format!(
-                        "the previous one is kept, with its data, as {name} or {name}{SET_ASIDE_SUFFIX}"
-                    ));
+                    let aside = format!("{name}{SET_ASIDE_SUFFIX}");
+                    left = join(
+                        &left,
+                        &say(
+                            "go.runtime.recover.previousIs",
+                            &[("name", name), ("aside", &aside)],
+                        ),
+                    );
                 }
-                format!(
-                    "This deploy of {name} is not undone yet ({}), so {}. Deploy again, or choose Remove for this service",
-                    why.trim_end_matches('.'),
-                    left.join(", and ")
-                )
+                left
             }
         };
         let wallet = self.tried.wallet.and_then(wallet_stays);
@@ -3081,6 +3184,14 @@ async fn replace_container(
         }
     }
     if let Err(why) = ctx.settling.write(name, &note) {
+        // It can be on the disk all the same, and an undo would then stop and start a container
+        // that nothing was done to.
+        if matches!(ctx.settling.unfinished(name), Unfinished::Open(now) if now.attempt == note.attempt)
+            && let Err(e) = ctx.settling.over(name, note.shared)
+            && ctx.settling.pending(name)
+        {
+            ctx.warnings.say(e);
+        }
         let err = ContainerError::Failed(why);
         return Err(before_the_note(session, existing.as_ref(), wallet, err).await);
     }
@@ -3100,8 +3211,9 @@ async fn replace_container(
     // Set the existing container aside as `<name>-replaced` (M5, N7; Go runtime.go:576-627).
     let aside_name = format!("{name}{SET_ASIDE_SUFFIX}");
     if let Some(ex) = &existing {
-        progress(&format!(
-            "Stopping {name} (up to {stop_secs} s for it to finish cleanly)"
+        progress(&say(
+            "go.runtime.deploy.stopping",
+            &[("name", name), ("seconds", &stop_secs.to_string())],
         ));
         // Always: somebody else can have started one that was down when it was looked at.
         let stopped = match send_stop(session, &ex.id, stop_secs).await {
@@ -3117,15 +3229,15 @@ async fn replace_container(
         let why = match &now {
             Ok(now) if now.state.up() == Some(false) => None,
             // A look with no State is not taken as stopped (Go runtime.go:602).
-            Ok(now) if now.state.up().is_some() => Some("it still runs".to_owned()),
-            Ok(_) => Some("Docker did not say whether it still runs".to_owned()),
-            Err(e) => Some(format!("it could not be looked at ({})", reason_of(e))),
+            Ok(now) if now.state.up().is_some() => Some(say("go.runtime.recover.stillRuns", &[])),
+            Ok(_) => Some(say("go.runtime.recover.unknownRuns", &[])),
+            Err(e) => Some(reason_of(e)),
         };
         if let Some(why) = why {
-            let stop = stopped.err().map(|e| format!(": {}", reason_of(&e)));
-            let err = ContainerError::Failed(format!(
-                "could not stop {name}, and {why}, so it was not replaced{}",
-                stop.unwrap_or_default()
+            let why = stopped.err().map_or(why, |e| reason_of(&e));
+            let err = ContainerError::Failed(say(
+                "go.runtime.deploy.stopFailed",
+                &[("name", name), ("error", &why)],
             ));
             return Err(this.undo(err).await.0);
         }
@@ -3145,7 +3257,10 @@ async fn replace_container(
         if ctx.cancel.is_cancelled() {
             return Err(this.undo(ContainerError::Cancelled).await.0);
         }
-        progress(&format!("Setting {name} aside as {aside_name}"));
+        progress(&say(
+            "go.runtime.deploy.settingAside",
+            &[("name", name), ("aside", &aside_name)],
+        ));
         if let Err(err) = rename_container(session, &ex.id, &aside_name).await {
             return Err(this.undo(err).await.0);
         }
@@ -3175,7 +3290,7 @@ async fn replace_container(
         check_status(&create_resp, &format!("create {name}")).map_err(|e| {
             this.tried.create = Create::Refused;
             if fence_id.is_some() {
-                needs_a_deploy(e)
+                needs_a_deploy(e, name)
             } else {
                 e
             }
@@ -3189,8 +3304,9 @@ async fn replace_container(
             Ok(created) if !created.id.is_empty() => Ok(created.id),
             answer => {
                 let why = answer.err().map_or("no ID".to_owned(), |e| e.to_string());
-                Err(ContainerError::Failed(format!(
-                    "Docker did not say which container it created as {name}: {why}"
+                Err(ContainerError::Failed(say(
+                    "go.runtime.deploy.unknownCreated",
+                    &[("name", name), ("error", &why)],
                 )))
             }
         }
@@ -3224,14 +3340,14 @@ async fn replace_container(
         // This look can come on a new connection, and what an earlier one showed of the network
         // does not hold there.
         let fits = if made.image_id != pulled_id {
-            let (doing, next) = if updates {
-                ("the update", "the next check tries the new build")
+            let key = if updates {
+                "go.runtime.update.movedAtCreate"
             } else {
-                ("the deploy", "deploy again to try the new build")
+                "go.runtime.deploy.movedAtCreate"
             };
-            Err(ContainerError::Conflict(format!(
-                "The tag {} moved to another build while {doing} created its container; {next}",
-                spec.image
+            Err(ContainerError::Conflict(say(
+                key,
+                &[("image", &spec.image)],
             )))
         } else {
             check_filtered(ctx.gate, &made)
@@ -3269,9 +3385,12 @@ async fn replace_container(
             return Err(this.undo(ContainerError::Cancelled).await.0);
         }
         if checked {
-            progress(&format!(
-                "Watching {name} for {} s before the previous container is removed",
-                spec.settle_seconds
+            progress(&say(
+                "go.runtime.update.watching",
+                &[
+                    ("name", name),
+                    ("seconds", &spec.settle_seconds.to_string()),
+                ],
             ));
             // Go settles on the deploy's ctx and rolls back when it is cancelled
             // (imageupdate.go:215-216, runtime.go:731-732).
@@ -3309,8 +3428,12 @@ async fn replace_container(
                 return Err(this.undo(ContainerError::Failed(why)).await.0);
             }
             _ => {
-                return Err(ContainerError::Failed(format!(
-                    "{name} was replaced, but that could not be noted ({why}), and the note cannot be read, so nothing more was changed. Choose Remove for this service, keep its data, and deploy it again"
+                return Err(ContainerError::Failed(join(
+                    &say(
+                        "go.runtime.recover.replacedNotNoted",
+                        &[("name", name), ("error", &why)],
+                    ),
+                    &say("go.runtime.recover.hintRemove", &[("name", name)]),
                 )));
             }
         }
@@ -3325,7 +3448,10 @@ async fn replace_container(
                 Ok(left) => left.text(name),
                 Err(e) => reason_of(&e),
             };
-            ctx.warnings.say(format!("{name} is deployed. {why}"));
+            ctx.warnings.say(join(
+                &say("go.runtime.recover.deployed", &[("name", name)]),
+                &why,
+            ));
             false
         }
     };
@@ -3337,7 +3463,7 @@ async fn replace_container(
         if checked && !ex.image_id.is_empty() && ex.image_id != pulled_id {
             let kept = remove_old_image(session, &ex.image_id).await;
             if !kept.is_empty() {
-                progress(&format!("The previous image stays: {kept}"));
+                progress(&say("go.imageupdates.oldKept", &[("why", &kept)]));
             }
         }
     }
@@ -3359,7 +3485,7 @@ async fn replace_container(
 }
 
 /// What a start or restart of a container needs.
-enum Key<'a> {
+pub(crate) enum Key<'a> {
     Settled(Settled<'a>),
     /// The container `id` belongs to the deploy `note`, and this is that deploy or its undo.
     Note {
@@ -3371,7 +3497,7 @@ enum Key<'a> {
 /// Start the direct container of `key`, called `name`, if `gate` allows it now. `seen` is
 /// how Docker just described it; a container this app made a moment ago needs none, because
 /// the deploy looked at it.
-async fn start_direct(
+pub(crate) async fn start_direct(
     session: &EngineSession,
     gate: StartGate<'_>,
     name: &str,
@@ -3511,8 +3637,9 @@ fn check_direct(
     want: Option<&str>,
 ) -> Result<(), ContainerError> {
     if want.is_some_and(|id| id != raw.id) {
-        return Err(ContainerError::NotFound(format!(
-            "container {name}: it was replaced, try again"
+        return Err(ContainerError::NotFound(say(
+            "go.runtime.recover.replaced",
+            &[("name", name)],
         )));
     }
     check_copy_of(name, &raw.config.labels, slug, instance)
@@ -3529,8 +3656,12 @@ pub async fn settle_before_start(
     notes: Notes<'_>,
 ) -> Result<Option<Back>, ContainerError> {
     let name = container_name(slug, instance);
-    let not_started =
-        |why: &str| ContainerError::Conflict(format!("{name} was not started. {why}"));
+    let not_started = |why: &str| {
+        ContainerError::Conflict(say(
+            "go.runtime.recover.notStarted",
+            &[("name", &name), ("why", why)],
+        ))
+    };
     let mut first = false;
     if let Unfinished::Open(open) = notes.settling.unfinished(&name) {
         first = open.old.is_empty();
@@ -3542,16 +3673,18 @@ pub async fn settle_before_start(
         Err(ContainerError::Cancelled) => return Err(ContainerError::Cancelled),
         Err(e) => {
             let why = reason_of(&e);
-            return Err(not_started(&format!(
-                "Its last deploy is not finished: {why}"
+            return Err(not_started(&say(
+                "go.runtime.recover.unfinished",
+                &[("why", &why)],
             )));
         }
     };
     let text = done.text(&name);
     match done {
         // It replaced nothing, so there is nothing that ever passed a check.
-        Recovery::Nothing if first => Err(not_started(&format!(
-            "The first deploy of {name} did not finish. Deploy it again"
+        Recovery::Nothing if first => Err(not_started(&join(
+            &say("go.runtime.recover.open", &[("name", &name)]),
+            &say("go.runtime.recover.hintDeploy", &[("name", &name)]),
         ))),
         Recovery::Undone(Back::None | Back::Refused(_) | Back::NotStarted(_))
         | Recovery::Stays { .. } => Err(not_started(&text)),
@@ -3585,10 +3718,11 @@ async fn settled_direct<'h>(
     // then takes, and a list in between could be on a new one.
     let all = list_labelled(session, &[]).await?;
     let (name, raw) = managed_direct(session, held.slug(), instance, gate.container).await?;
-    match settled_in(&all, held, &raw.id, notes.settling) {
+    match settled_in(&all, held, &raw.id, notes.settling, StartedBy::User) {
         Ok(settled) => Ok((name, raw, Key::Settled(settled))),
-        Err(ContainerError::Conflict(why)) => Err(ContainerError::Conflict(format!(
-            "{name} was not started. {why}"
+        Err(ContainerError::Conflict(why)) => Err(ContainerError::Conflict(say(
+            "go.runtime.recover.notStarted",
+            &[("name", &name), ("why", &why)],
         ))),
         Err(e) => Err(e),
     }
@@ -3689,8 +3823,9 @@ async fn stop_replaced(
         Err(_) => true,
     };
     match stopped {
-        Ok(()) if runs => Err(ContainerError::Failed(format!(
-            "{name} is stopped, but its previous container may still run. {left}"
+        Ok(()) if runs => Err(ContainerError::Failed(join(
+            &say("go.runtime.recover.stoppedOldRuns", &[("name", name)]),
+            &left,
         ))),
         Err(e) if runs => Err(told(e, &left)),
         stopped => {
@@ -3721,7 +3856,7 @@ pub async fn not_wanted_by_user(
     notes: Notes<'_>,
 ) -> NotWanted {
     let told = (note.mark_stopped)(name, true);
-    notes.not_wanted(name);
+    notes.not_wanted(session, slug, name).await;
     let why = match told {
         Ok(changed) => {
             let problem = None;
@@ -3740,13 +3875,15 @@ pub async fn not_wanted_by_user(
             Err(_) => true,
         };
     let problem = gated.then(|| {
-        format!(
-            "The stop of {name} could not be noted for the guard of the LAN fence ({why}), so {name} may start again by itself after the next start of CashPilot Desktop. Stop it again if it does"
+        say(
+            "go.runtime.recover.stopNotNoted",
+            &[("name", name), ("error", &why)],
         )
     });
     if !gated {
-        notes.warnings.say(format!(
-            "The stop of {name} could not be noted for the guard of the LAN fence ({why}). {name} does not run behind the fence, so it stays down"
+        notes.warnings.say(say(
+            "go.runtime.recover.stopNotNotedDown",
+            &[("name", name), ("error", &why)],
         ));
     }
     NotWanted {
@@ -3756,8 +3893,9 @@ pub async fn not_wanted_by_user(
 }
 
 fn stop_still_noted(name: &str, why: &str) -> String {
-    format!(
-        "{name} still runs, but the note that it was stopped could not be removed ({why}), so it stays down after a crash. Start it once to correct that"
+    say(
+        "go.runtime.recover.stopNoteStays",
+        &[("name", name), ("error", why)],
     )
 }
 
@@ -3779,22 +3917,33 @@ impl<'a> Notes<'a> {
 
     /// The user stops the service, so an undo of an unfinished deploy must not start the old
     /// container. Before the stop: an app that ends right after it has said so.
-    fn not_wanted(&self, name: &str) {
+    async fn not_wanted(&self, session: &EngineSession, slug: &str, name: &str) {
         let noted = match self.settling.unfinished(name) {
-            Unfinished::Open(mut open) => {
-                if std::mem::take(&mut open.started_at).is_empty() {
-                    return;
-                }
-                self.settling.write(name, &open)
-            }
+            Unfinished::Open(open) if open.started_at.is_empty() => return,
+            Unfinished::Open(open) => self.settling.stop_wanted(name, open),
             Unfinished::Empty { shared: false } | Unfinished::Unreadable { shared: false, .. } => {
-                Err("its record cannot be read".into())
+                Err(say("go.runtime.recover.recordUnread", &[]))
+            }
+            // It can be about another Docker. What has the set-aside name here says whether it
+            // is about this one, and which container an undo would start.
+            note @ (Unfinished::Empty { shared: true }
+            | Unfinished::Unreadable { shared: true, .. }) => {
+                match (set_aside_of(session, slug, name).await, note) {
+                    (Ok(None), _) => return,
+                    (Ok(Some(old)), Unfinished::Empty { .. }) => {
+                        self.settling.stop_wanted(name, replaced_by_2x(slug, old))
+                    }
+                    (Ok(Some(_)), Unfinished::Unreadable { why, .. }) => Err(why),
+                    (Ok(Some(_)), _) => return,
+                    (Err(e), _) => Err(reason_of(&e)),
+                }
             }
             _ => return,
         };
         if let Err(e) = noted {
-            self.warnings.say(format!(
-                "An earlier deploy of {name} did not finish, and the stop could not be noted there ({e}), so the previous container may start again after the next app start"
+            self.warnings.say(say(
+                "go.runtime.recover.stopNotInDeploy",
+                &[("name", name), ("error", &e)],
             ));
         }
     }
@@ -3818,8 +3967,9 @@ impl<'a> Notes<'a> {
     /// any more.
     fn told(&self, name: &str, id: &str) {
         if let Err(e) = self.holds.told(id) {
-            self.warnings.say(format!(
-                "{name} was started, but the note of an earlier stop could not be removed ({e}), so it stays down after a crash"
+            self.warnings.say(say(
+                "go.runtime.recover.startNoteStays",
+                &[("name", name), ("error", &e)],
             ));
         }
     }
@@ -3888,18 +4038,18 @@ pub async fn direct_slugs(
 ) -> Result<DirectServices, ContainerError> {
     let (items, mut left) = list_direct_checked(session).await?;
     let complete = left.is_empty();
-    let marked = marks.all().unwrap_or_else(|e| {
-        left.push(format!("the notes of what was stopped ({})", reason_of(&e)));
-        BTreeSet::new()
-    });
-    for id in &marked {
+    let (marked, unread) = marks.all();
+    if let Some(why) = unread.first() {
+        left.push(say("go.runtime.guard.notesUnread", &[("why", why)]));
+    }
+    for id in &marks.of_this_engine() {
         if !complete || items.iter().any(|item| item.id == *id) {
             continue;
         }
         let gone = match inspect_raw(session, id).await {
             Err(ContainerError::NotFound(_)) => marks.forget(id),
             Err(e) => Err(reason_of(&e)),
-            Ok(_) => Err("Docker does not list it".to_owned()),
+            Ok(_) => Err(say("go.runtime.recover.notListed", &[])),
         };
         if let Err(why) = gone {
             left.push(format!("{id} ({why})"));
@@ -3925,16 +4075,30 @@ pub async fn settle_direct(
 ) -> Result<DirectSettled, ContainerError> {
     let warnings = known.warnings;
     let (items, left) = list_direct_checked(session).await?;
-    // The old containers of deploys that succeeded have to stay down. `None`: not known, also
-    // when a note about this service cannot be read.
-    let replaced: Option<BTreeSet<String>> = known.settling.all().ok().and_then(|notes| {
-        let old = notes.into_iter().filter_map(|(name, note)| match note {
-            Unfinished::Done(done) => Some(Some(done.old)),
-            Unfinished::Unreadable { shared: false, .. } if is_copy_name(&name, slug) => Some(None),
-            _ => None,
-        });
-        old.collect()
-    });
+    // The old containers of deploys that succeeded have to stay down. `unread`: why not all of
+    // them are known.
+    let all = known.settling.all();
+    let cannot = |why: &str| say("go.runtime.recover.notesUnread", &[("why", why)]);
+    let mut unread = all.unread.first().map(|why| cannot(why));
+    let mut old = BTreeSet::new();
+    for n in all.notes {
+        match n.note {
+            Unfinished::Done(done) => {
+                old.insert(done.old);
+            }
+            Unfinished::Unreadable { why, .. } if is_copy_name(&n.name, slug) => {
+                unread.get_or_insert_with(|| {
+                    if !n.own {
+                        return cannot(&why);
+                    }
+                    let args = [("name", n.name.as_str()), ("why", &why)];
+                    let hint = say("go.runtime.recover.hintRemove", &args[..1]);
+                    join(&say("go.runtime.recover.noteUnread", &args), &hint)
+                });
+            }
+            _ => {}
+        }
+    }
     let mut done = DirectSettled {
         left,
         ..DirectSettled::default()
@@ -3960,13 +4124,18 @@ pub async fn settle_direct(
                 done.up = true;
                 Err(e)
             }
-            Ok(_) if name.is_empty() => Err(ContainerError::Failed(
-                "Docker did not say its name".to_owned(),
-            )),
+            Ok(_) if name.is_empty() => Err(ContainerError::Failed(say(
+                "go.runtime.recover.noName",
+                &[],
+            ))),
             Ok(c) => {
+                let aside = set_aside_base(&name, &item.labels).is_some();
                 let one = HeldOne {
-                    replaced: set_aside_base(&name, &item.labels).is_some()
-                        || replaced.as_ref().is_none_or(|ids| ids.contains(&item.id)),
+                    replaced: match &unread {
+                        _ if aside || old.contains(&item.id) => Replaced::Yes,
+                        Some(why) => Replaced::Unknown(why),
+                        None => Replaced::No,
+                    },
                     slug,
                     name: &name,
                     id: &item.id,
@@ -3994,10 +4163,18 @@ pub async fn settle_direct(
     Ok(done)
 }
 
+/// Whether a deploy replaced a container. Docker must not start one by itself again.
+#[derive(Clone, Copy)]
+enum Replaced<'a> {
+    No,
+    Yes,
+    /// Not known, and why.
+    Unknown(&'a str),
+}
+
 /// One direct container that a hold looks at.
 struct HeldOne<'a> {
-    /// A deploy replaced it, or may have: Docker must not start it by itself again.
-    replaced: bool,
+    replaced: Replaced<'a>,
     slug: &'a str,
     name: &'a str,
     id: &'a str,
@@ -4022,7 +4199,7 @@ fn up_now(c: &ApiInspectResponse, listed: &ApiContainerSummary) -> Option<bool> 
 }
 
 fn unknown_if_up() -> ContainerError {
-    ContainerError::Failed("Docker did not say whether it runs".to_owned())
+    ContainerError::Failed(say("go.runtime.recover.unknownRuns", &[]))
 }
 
 /// The first step for one direct container: its restart policy, and what the guard has to know.
@@ -4059,12 +4236,22 @@ async fn hold_policy(
 
     match hold.direct.direct_start_allowed(slug, None) {
         Ok(()) => {
-            if !replaced && marks.policy.all().is_ok_and(|marked| marked.contains(id)) {
-                // The guard starts a gated one, never Docker by itself.
-                if !gated && c.host_config.policy()? == "no" {
-                    set_restart_policy(session, id, "unless-stopped").await?;
+            if !marks.policy.all().0.contains(id) {
+                return told;
+            }
+            match replaced {
+                Replaced::Yes => {}
+                // It keeps the policy "no", and the user has to know why.
+                Replaced::Unknown(why) => {
+                    return told.and_then(|()| Err(ContainerError::Failed(why.to_owned())));
                 }
-                marks.policy.clear(id).map_err(ContainerError::Failed)?;
+                Replaced::No => {
+                    // The guard starts a gated one, never Docker by itself.
+                    if !gated && c.host_config.policy()? == "no" {
+                        set_restart_policy(session, id, "unless-stopped").await?;
+                    }
+                    marks.policy.clear(id).map_err(ContainerError::Failed)?;
+                }
             }
             return told;
         }
@@ -4158,7 +4345,7 @@ async fn stop_held(
 
 /// Change the restart policy, and read it back: the change counts only when Docker shows it.
 /// Returns that look.
-async fn set_restart_policy(
+pub(crate) async fn set_restart_policy(
     session: &EngineSession,
     id: &str,
     policy: &str,
@@ -4759,8 +4946,8 @@ pub async fn list_copy_indices(
     let first = container_name(slug, 1);
     // The first container of the service `a-2` has the name of the second copy of `a`.
     let of_another = |name: &str| all.iter().any(|c| c.name == name && c.slug != slug);
-    let noted = notes.all().unwrap_or_default().into_iter();
-    let noted = noted.filter_map(|(name, note)| {
+    let noted = notes.here().into_iter().filter_map(|noted| {
+        let (name, note) = (noted.name, noted.note);
         let n = name.strip_prefix(&first)?.strip_prefix('-')?;
         let n = n.parse::<u32>().ok().filter(|n| *n > 1)?;
         let ours = match &note {

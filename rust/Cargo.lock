@@ -1252,6 +1252,7 @@ dependencies = [
  "cashpilot-desktop-runtime",
  "cashpilot-desktop-services",
  "cashpilot-desktop-shell",
+ "cashpilot-desktop-start",
  "cashpilot-desktop-winsetup",
  "cashpilot-i18n",
  "cashpilot-securevm-macos",
@@ -1333,6 +1334,7 @@ dependencies = [
  "getrandom 0.3.4",
  "if-addrs",
  "libc",
+ "regex",
  "rusqlite",
  "serde",
  "serde_json",
@@ -1690,6 +1692,30 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "cashpilot-desktop-start"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-catalog",
+ "cashpilot-desktop-app",
+ "cashpilot-desktop-fence",
+ "cashpilot-desktop-runtime",
+ "cashpilot-desktop-services",
+ "cashpilot-docker-engine",
+ "chrono",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "reqwest",
+ "rusqlite",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]

@@ -1,0 +1,49 @@
+# Texts that stay English. Only faults of the catalog, of the code or of Docker's answer, for a
+# report. A sentence that the user is meant to act on goes into the messages.
+Catalog entry unavailable; volume treated as critical.
+Container runtime is not available in this build.
+Docker did not change its restart policy
+Docker did not say its restart policy
+Docker did not say the ID of {id_or_name}
+Docker refused to delete it ({s})
+Fake container runtime ready
+GPU grants are not permitted for custom services or secondary copies
+GPU grants require a Linux Docker daemon (found {os_type})
+change the restart policy
+container {name} is not managed copy {copy_index} of {slug}
+copy index for {slug} must be >= 2
+copy index {copy_index} names the primary of {slug}, not a copy
+could not delete volume {volume}: {err}
+could not inspect image {image}
+device {entry:?} declares no host path
+device {host_path:?} is not in the runtime device allowlist
+dropping it is its use
+held-slug lock for {:?} has already been released
+held-slug lock is for {:?}, not {:?}
+image {image} has the label {label}, which only CashPilot Desktop may set on a container. Nothing was changed
+image {} boots an OS init system as PID 1 and cannot run under Desktop hardening
+invalid container list JSON: {e}
+invalid cpu_shares {shares}: must be between 2 and 262144
+invalid health signals hint: {e}
+invalid image inspect JSON: {e}
+invalid network inspect JSON: {e}
+invalid proxied list JSON: {e}
+not from this IP: {code}
+not on the filtered network
+pull {} failed: Docker sent a progress record that is too long
+refusing to delete critical volumes for {} without allow_critical
+stale removal plan for {}: expected container {want_id}, found {}
+stale removal plan for {}: expected container {}, found {}
+stale removal plan for {}: found {} as {name}{SET_ASIDE_SUFFIX}
+stale removal plan for {}: plan captured container {plan_id}, options name {opt_id}
+stale removal plan for {}: the plan found no container, but one is running now
+the container runtime did not describe image {image}
+the fence is free again as soon as this is dropped
+the service is free again as soon as this is dropped
+this runtime cannot say how its containers were created
+{name} cannot be deployed as a part of a proxied copy. Nothing was changed
+{name} is stopped, but that could not be noted: {e}
+{raw:?} has no numeric value
+{raw:?} is not a valid size: {e}
+{raw:?} must be a positive size
+{} may be stopped now

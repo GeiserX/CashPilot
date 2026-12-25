@@ -158,6 +158,8 @@ pub struct NotificationInputs<'a> {
     pub stalls: &'a [Notification],
     /// See `DesktopApp::set_unsettled`.
     pub unsettled: &'a [String],
+    /// See `DesktopApp::tell`. The newest first.
+    pub told: &'a [String],
 }
 
 /// Build the notification bell list in the exact Go order and wording.
@@ -327,6 +329,18 @@ pub fn build_notifications(input: &NotificationInputs<'_>) -> Vec<Notification> 
                 "go.app.notify.holdDirect.message",
                 &[("names", &input.unsettled.join(", "))],
             ),
+            runtime: false,
+            reminder: None,
+            dynamic: None,
+        });
+    }
+
+    for text in input.told {
+        items.push(Notification {
+            level: "warning".to_owned(),
+            // The name of a product, so it is the same in every language.
+            title: "Docker".to_owned(),
+            message: text.clone(),
             runtime: false,
             reminder: None,
             dynamic: None,

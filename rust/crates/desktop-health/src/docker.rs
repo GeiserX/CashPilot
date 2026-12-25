@@ -10,8 +10,8 @@
 use crate::events::{EVENT_RESTART_ERROR, record_runtime_event};
 use crate::producer::HealthSignal;
 use crate::windowed::{
-    CopyRestarter, CopyWindowReader, LogReader, Restarter, RunLogReader, ServiceLookup,
-    WindowReader,
+    CopyRestarter, CopyWindowReader, LogReader, RESTART_TIMEOUT, Restarter, RunLogReader,
+    ServiceLookup, WindowReader,
 };
 use cashpilot_catalog::Catalog;
 use cashpilot_desktop_app::{
@@ -493,6 +493,12 @@ impl DockerHealthAdapter {
         self
     }
 
+    /// The logs are not read over SSH. An address that cannot be used fails later, with its reason.
+    fn is_ssh(&self) -> bool {
+        let at = self.engine.endpoint();
+        at.is_ok_and(|at| matches!(at.target, EndpointTarget::Ssh { .. }))
+    }
+
     pub fn with_clock(mut self, clock: Arc<dyn Fn() -> SystemTime + Send + Sync>) -> Self {
         self.clock = clock;
         self
@@ -746,7 +752,7 @@ impl DockerHealthAdapter {
         if cancel.is_cancelled() {
             return Err("cancelled".to_owned());
         }
-        if matches!(self.engine.endpoint().target, EndpointTarget::Ssh { .. }) {
+        if self.is_ssh() {
             return Err("LogsMatching refuses SSH Docker contexts".to_owned());
         }
         let stream = session.stream(Method::GET, path_and_query, LOGS_TIMEOUT, &mut on_chunk);
@@ -803,7 +809,7 @@ impl DockerHealthAdapter {
         if cancel.is_cancelled() {
             return Err("cancelled".to_owned());
         }
-        if matches!(self.engine.endpoint().target, EndpointTarget::Ssh { .. }) {
+        if self.is_ssh() {
             return Err("LogsMatching refuses SSH Docker contexts".to_owned());
         }
         let session = self
@@ -1055,7 +1061,8 @@ impl Restarter for DockerHealthAdapter {
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
-            let (held, _guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
+            let lock = self.locker.lock(slug, RESTART_TIMEOUT, &cancel).await;
+            let (held, _guard) = lock.map_err(|e| e.to_string())?;
             if self.stopped_since(slug, listed_at) {
                 return Ok(());
             }
@@ -1118,7 +1125,8 @@ impl CopyRestarter for DockerHealthAdapter {
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
-            let (held, _guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
+            let lock = self.locker.lock(slug, RESTART_TIMEOUT, &cancel).await;
+            let (held, _guard) = lock.map_err(|e| e.to_string())?;
             let key = copy_stop_key(slug, instance, proxy_id);
             if self.stopped_since(&key, listed_at) {
                 return Ok(());

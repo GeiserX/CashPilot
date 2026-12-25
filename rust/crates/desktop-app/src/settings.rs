@@ -1063,6 +1063,9 @@ pub struct SaveSettingsOutcome {
     pub interval_changed: bool,
     pub fleet_restart_needed: bool,
     pub isolation_changed: bool,
+    /// Whether services may run from this computer's own IP. The environment can rule it all the
+    /// same.
+    pub proxied_only_changed: bool,
     pub pairing_left: bool,
 }
 
@@ -1279,6 +1282,7 @@ pub fn apply_settings(
         fleet_restart_needed: next.fleet_port != prev_fleet_port
             || next.fleet_bind_address != prev_fleet_bind,
         isolation_changed: next.isolation != prev_isolation,
+        proxied_only_changed: next.proxied_only != cfg.proxied_only,
         pairing_left: false,
     };
 

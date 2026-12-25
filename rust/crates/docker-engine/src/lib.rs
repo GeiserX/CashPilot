@@ -6,6 +6,7 @@
 
 pub mod api;
 pub mod drift;
+pub mod fence;
 pub mod gpu;
 pub mod host;
 #[cfg(test)]
@@ -65,7 +66,6 @@ use cashpilot_desktop_app::{
     DirectSettled, HeldSlug, OpenDeploys, Recovery, RemovalPlan, RemoveOptions, RuntimeStatus,
     Settled, StartGate, StopNote,
 };
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
@@ -73,70 +73,114 @@ use tokio_util::sync::CancellationToken;
 /// Production Docker Engine implementation of [`ContainerRuntime`].
 #[derive(Debug, Clone)]
 pub struct DockerEngine {
-    endpoint: ResolvedEndpoint,
+    /// Where it is. `None`: that is looked up in `env` for each session.
+    endpoint: Option<ResolvedEndpoint>,
     env: ResolveEnv,
+    first: Arc<FirstPass>,
     settling: Arc<OpenDeploys>,
     warnings: Arc<Warnings>,
-    holds: Arc<HoldMarks>,
+    holds: HoldMarks,
     timing: SettleTiming,
 }
 
-impl DockerEngine {
-    /// Resolve the Docker endpoint from the current process environment.
-    pub fn from_env() -> Result<Self, HostError> {
-        let env = ResolveEnv::from_process();
-        let endpoint = resolve_endpoint_with(&env)?;
-        Ok(Self::with_endpoint(endpoint, env))
-    }
+/// Which engine was put in order since the app started, or since another one is at the address:
+/// what may not run from this computer's own IP is held, and deploys that did not finish are
+/// settled.
+#[derive(Debug, Default)]
+struct FirstPass {
+    needed: std::sync::atomic::AtomicBool,
+    done: std::sync::Mutex<Option<String>>,
+}
 
-    /// Construct a `DockerEngine` pointing at an explicit [`ResolvedEndpoint`].
-    pub fn with_endpoint(endpoint: ResolvedEndpoint, env: ResolveEnv) -> Self {
-        Self {
-            endpoint,
-            env,
-            settling: Arc::new(OpenDeploys::default()),
-            warnings: Arc::new(Warnings::default()),
-            holds: Arc::new(HoldMarks::default()),
-            timing: SettleTiming::default(),
-        }
-    }
+/// The name of the folder with what is noted about the engine of `session`.
+fn folder(session: &EngineSession) -> String {
+    host::engine_folder(&session.engine_ref().daemon_id, session.target())
+}
 
-    /// Keep the deploys that are not finished in `dir`, so that one the app did not see through
-    /// is undone at the next deploy or app start (Go `settlingMarks`, `settling.go`, kept in
-    /// `<data>/image_update_settling` by `app.go:304`). Each endpoint has a folder of its own.
-    /// Without a folder they are in memory only.
-    pub fn set_settling_dir(&self, dir: std::path::PathBuf) {
-        self.settling.set_dir(dir, &self.endpoint_key());
-    }
+/// The notes for one session. They stay with the engine that it was opened to.
+struct SessionNotes {
+    settling: OpenDeploys,
+    holds: HoldMarks,
+    warnings: Arc<Warnings>,
+}
 
-    /// The deploys that are not finished. The recovery at app start works on these same ones.
-    pub fn open_deploys(&self) -> Arc<OpenDeploys> {
-        Arc::clone(&self.settling)
-    }
-
-    fn endpoint_key(&self) -> String {
-        hex::encode(Sha256::digest(self.endpoint.target.key().as_bytes()))
-    }
-
-    fn notes(&self) -> Notes<'_> {
+impl SessionNotes {
+    fn all(&self) -> Notes<'_> {
         Notes {
             settling: &self.settling,
             holds: &self.holds,
             warnings: &self.warnings,
         }
     }
+}
+
+impl DockerEngine {
+    /// The Docker that the user has. Where it is, is looked up for each session: it can be
+    /// installed, or another one chosen, while the app runs.
+    pub fn from_env() -> Self {
+        Self::found_in(ResolveEnv::from_process())
+    }
+
+    /// [`Self::from_env`], for the environment `env`.
+    pub fn found_in(env: ResolveEnv) -> Self {
+        Self::at(None, env)
+    }
+
+    /// Construct a `DockerEngine` pointing at an explicit [`ResolvedEndpoint`].
+    pub fn with_endpoint(endpoint: ResolvedEndpoint, env: ResolveEnv) -> Self {
+        Self::at(Some(endpoint), env)
+    }
+
+    fn at(endpoint: Option<ResolvedEndpoint>, env: ResolveEnv) -> Self {
+        let settling = Arc::new(OpenDeploys::default());
+        Self {
+            endpoint,
+            env,
+            first: Arc::default(),
+            holds: HoldMarks::of(settling.engine()),
+            settling,
+            warnings: Arc::new(Warnings::default()),
+            timing: SettleTiming::default(),
+        }
+    }
+
+    /// Keep the deploys that are not finished in `dir`, so that one the app did not see through
+    /// is undone at the next deploy or app start (Go `settlingMarks`, `settling.go`, kept in
+    /// `<data>/image_update_settling` by `app.go:304`). Each engine has a folder of its own there.
+    /// Without a folder they are in memory only. Only the first call counts.
+    pub fn set_settling_dir(&self, dir: std::path::PathBuf) {
+        self.settling.set_root(dir);
+    }
+
+    /// The deploys that are not finished, on every engine that was asked. The recovery at app start
+    /// goes by these.
+    pub fn open_deploys(&self) -> Arc<OpenDeploys> {
+        Arc::clone(&self.settling)
+    }
+
+    /// The notes for `session`, taken once for all of its steps.
+    async fn notes(
+        &self,
+        session: &EngineSession,
+        cancel: &CancellationToken,
+    ) -> Result<SessionNotes, ContainerError> {
+        let engine = folder(session);
+        Ok(SessionNotes {
+            settling: api::notes_on(session, &engine, &self.settling, cancel).await?,
+            holds: self.holds.on(&engine),
+            warnings: Arc::clone(&self.warnings),
+        })
+    }
 
     /// Keep in `dir` which containers got the restart policy `no` from
     /// [`ContainerRuntime::settle_direct`], so that a later start of the app can give it back,
     /// and, in its folder `stops`, which ones it stopped without the fence's guard knowing.
-    /// Each endpoint has a folder of its own: a container that one engine does not list can
-    /// still exist on another.
+    /// Each engine has a folder of its own there: a container that one does not list can still
+    /// exist on another. Only the first call counts.
     pub fn set_holds_dir(&self, dir: &std::path::Path) {
-        let endpoint = self.endpoint_key();
-        self.holds.untold.set_dir(dir.join("stops").join(&endpoint));
-        // Not `dir` itself: what is there and names no container goes, and the folder of
-        // [`Self::set_settling_dir`] can be the same one.
-        self.holds.policy.set_dir(dir.join("policy").join(endpoint));
+        self.holds.untold.set_root(dir.join("stops"));
+        // Not `dir` itself: the folder of [`Self::set_settling_dir`] can be the same one.
+        self.holds.policy.set_root(dir.join("policy"));
     }
 
     /// The IDs of the containers that [`ContainerRuntime::settle_direct`] stopped without the
@@ -152,13 +196,61 @@ impl DockerEngine {
         self
     }
 
-    /// Return the resolved endpoint metadata.
-    pub fn endpoint(&self) -> &ResolvedEndpoint {
-        &self.endpoint
+    /// Where Docker is now. An error: the settings of this computer name none that can be used.
+    pub fn endpoint(&self) -> Result<ResolvedEndpoint, HostError> {
+        match &self.endpoint {
+            Some(endpoint) => Ok(endpoint.clone()),
+            None => resolve_endpoint_with(&self.env),
+        }
+    }
+
+    /// The same for a session, where nothing works without it.
+    fn place(&self) -> Result<ResolvedEndpoint, ContainerError> {
+        self.endpoint()
+            .map_err(|e| ContainerError::Unavailable(e.to_string()))
+    }
+
+    /// From now on nothing is deployed or started on an engine before [`Self::first_pass_done`]
+    /// was called for it. What the first pass itself puts back is started.
+    pub fn need_first_pass(&self) {
+        let needed = &self.first.needed;
+        needed.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// The engine that answers now, by the name of its folder, and whether its first pass is
+    /// still to be done.
+    pub async fn engine_now(&self) -> Result<(String, bool), ContainerError> {
+        let session = self.open_engine_session().await?;
+        let engine = folder(&session);
+        session.close().await;
+        let new = self.first_pass().as_ref() != Some(&engine);
+        Ok((engine, new))
+    }
+
+    pub fn first_pass_done(&self, engine: &str) {
+        *self.first_pass() = Some(engine.to_owned());
+    }
+
+    fn first_pass(&self) -> std::sync::MutexGuard<'_, Option<String>> {
+        let done = self.first.done.lock();
+        done.unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Refuses a deploy or a start on an engine without its first pass: there, one could run that
+    /// the user stopped, or beside the previous one of a deploy that did not finish.
+    fn may_start(&self, session: &EngineSession) -> Result<(), ContainerError> {
+        let needed = &self.first.needed;
+        if needed.load(std::sync::atomic::Ordering::SeqCst)
+            && self.first_pass().as_ref() != Some(&folder(session))
+        {
+            return Err(fence::starting());
+        }
+        Ok(())
     }
 
     /// The proof that the container `id` of the service that `held` has the lock of may be
-    /// started. `None`: its last deploy is not over, or it is not the service's. An error: Docker
+    /// started by the app itself. `None`: its last deploy is not over, that cannot be told, or it
+    /// is not the service's. An error: Docker
     /// did not say.
     pub async fn settled<'h>(
         &self,
@@ -166,7 +258,8 @@ impl DockerEngine {
         held: &'h HeldSlug,
         id: &str,
     ) -> Result<Option<Settled<'h>>, ContainerError> {
-        match api::settled(session, held, id, &self.settling).await {
+        let notes = self.notes(session, &CancellationToken::new()).await?;
+        match api::settled(session, held, id, &notes.settling).await {
             Err(ContainerError::Conflict(_)) => Ok(None),
             settled => settled.map(Some),
         }
@@ -174,7 +267,8 @@ impl DockerEngine {
 
     /// Open a checked single-connection [`EngineSession`].
     pub async fn open_engine_session(&self) -> Result<EngineSession, ContainerError> {
-        EngineSession::open(&self.endpoint.target, &self.endpoint.api_version, &self.env)
+        let at = self.place()?;
+        EngineSession::open(&at.target, &at.api_version, &self.env)
             .await
             .map_err(api::map_session_err)
     }
@@ -198,7 +292,7 @@ impl DockerEngine {
     ) -> Result<DaemonFacts, ContainerError> {
         check_cancel(&cancel)?;
         let session = self.open_engine_session().await?;
-        let facts = api::get_daemon_facts(&session, &self.endpoint.target.display_uri()).await;
+        let facts = api::get_daemon_facts(&session, &session.target().display_uri()).await;
         session.close().await;
         Ok(facts)
     }
@@ -215,7 +309,7 @@ fn check_cancel(cancel: &CancellationToken) -> Result<(), ContainerError> {
 /// Checked single-connection removal session implementing [`BoundContainerSession`].
 pub struct DockerBoundSession {
     session: Arc<EngineSession>,
-    engine: DockerEngine,
+    notes: SessionNotes,
 }
 
 impl BoundContainerSession for DockerBoundSession {
@@ -234,7 +328,7 @@ impl BoundContainerSession for DockerBoundSession {
         Box::pin(async move {
             check_cancel(&cancel)?;
             held.verify(&plan.slug)?;
-            let notes = self.engine.notes();
+            let notes = self.notes.all();
             api::remove_container_with_plan(&self.session, plan, instance, opts, notes, &cancel)
                 .await
         })
@@ -251,7 +345,7 @@ impl BoundContainerSession for DockerBoundSession {
         Box::pin(async move {
             held.verify(slug)?;
             let name = container_name(slug, instance);
-            let notes = self.engine.notes();
+            let notes = self.notes.all();
             let noted = async {
                 Ok(api::not_wanted_by_user(&self.session, slug, &name, note, notes).await)
             };
@@ -266,7 +360,7 @@ impl BoundContainerSession for DockerBoundSession {
     ) -> BoxFuture<'a, Result<Vec<u32>, ContainerError>> {
         Box::pin(async move {
             check_cancel(&cancel)?;
-            api::list_copy_indices(&self.session, slug, &self.engine.settling).await
+            api::list_copy_indices(&self.session, slug, &self.notes.settling).await
         })
     }
 
@@ -288,7 +382,7 @@ impl BoundContainerSession for DockerBoundSession {
                 copy_index,
                 stop_timeout_secs,
                 volumes,
-                self.engine.notes(),
+                self.notes.all(),
                 &cancel,
             )
             .await
@@ -323,13 +417,15 @@ impl ContainerRuntime for DockerEngine {
 
     fn status(&self, cancel: CancellationToken) -> BoxFuture<'_, RuntimeStatus> {
         Box::pin(async move {
+            let endpoint = self.endpoint();
+            let context = endpoint.map(|e| e.context).unwrap_or_default();
             if cancel.is_cancelled() {
                 return RuntimeStatus {
                     available: false,
                     kind: "docker".to_owned(),
                     reason: "cancelled".to_owned(),
                     message: "Status check cancelled".to_owned(),
-                    context: self.endpoint.context.clone(),
+                    context,
                     ..RuntimeStatus::default()
                 };
             }
@@ -340,7 +436,7 @@ impl ContainerRuntime for DockerEngine {
                         .map(|v| v.version)
                         .unwrap_or_default();
                     let mut tools = BTreeMap::new();
-                    tools.insert("daemon.host".to_owned(), self.endpoint.target.display_uri());
+                    tools.insert("daemon.host".to_owned(), session.target().display_uri());
                     if let Ok(info) = api::get_info(&session).await {
                         if !info.architecture.is_empty() {
                             tools.insert("daemon.arch".to_owned(), info.architecture);
@@ -371,7 +467,7 @@ impl ContainerRuntime for DockerEngine {
                         reason: "ready".to_owned(),
                         message: "Docker Engine is ready".to_owned(),
                         version,
-                        context: self.endpoint.context.clone(),
+                        context,
                         tools,
                         ..RuntimeStatus::default()
                     }
@@ -382,7 +478,7 @@ impl ContainerRuntime for DockerEngine {
                     kind: "docker".to_owned(),
                     reason: "unreachable".to_owned(),
                     message: err.to_string(),
-                    context: self.endpoint.context.clone(),
+                    context,
                     ..RuntimeStatus::default()
                 },
             }
@@ -414,8 +510,10 @@ impl ContainerRuntime for DockerEngine {
             check_cancel(&cancel)?;
             held.verify(&spec.slug)?;
             let session = self.open_engine_session().await?;
+            self.may_start(&session)?;
+            let notes = self.notes(&session, &cancel).await?;
             let ctx = DeployContext {
-                settling: &self.settling,
+                settling: &notes.settling,
                 warnings: &self.warnings,
                 timing: &self.timing,
                 held,
@@ -572,11 +670,13 @@ impl ContainerRuntime for DockerEngine {
             check_cancel(&cancel)?;
             held.verify(slug)?;
             let session = self.open_engine_session().await?;
+            self.may_start(&session)?;
+            let notes = self.notes(&session, &cancel).await?;
             // Go passes ctx into each engine call of Start (runtime.go:839-853): a cancel
             // while the session opens or the start runs sends no further request.
             let res = api::cancellable(
                 &cancel,
-                api::start_managed_container(&session, held, instance, gate, self.notes()),
+                api::start_managed_container(&session, held, instance, gate, notes.all()),
             )
             .await;
             session.close().await;
@@ -597,6 +697,7 @@ impl ContainerRuntime for DockerEngine {
             check_cancel(&cancel)?;
             held.verify(slug)?;
             let session = self.open_engine_session().await?;
+            let notes = self.notes(&session, &cancel).await?;
             // Go passes ctx into each engine call of Stop (runtime.go:794-830).
             let res = api::cancellable(
                 &cancel,
@@ -606,7 +707,7 @@ impl ContainerRuntime for DockerEngine {
                     instance,
                     timeout_secs,
                     note,
-                    self.notes(),
+                    notes.all(),
                 ),
             )
             .await;
@@ -628,6 +729,8 @@ impl ContainerRuntime for DockerEngine {
             check_cancel(&cancel)?;
             held.verify(slug)?;
             let session = self.open_engine_session().await?;
+            self.may_start(&session)?;
+            let notes = self.notes(&session, &cancel).await?;
             // Go passes ctx into each engine call of Restart (runtime.go:943-957).
             let res = api::cancellable(
                 &cancel,
@@ -637,7 +740,7 @@ impl ContainerRuntime for DockerEngine {
                     instance,
                     gate,
                     timeout_secs,
-                    self.notes(),
+                    notes.all(),
                 ),
             )
             .await;
@@ -659,7 +762,9 @@ impl ContainerRuntime for DockerEngine {
             check_cancel(&cancel)?;
             held.verify(slug)?;
             let session = self.open_engine_session().await?;
-            let notes = self.notes();
+            self.may_start(&session)?;
+            let notes = self.notes(&session, &cancel).await?;
+            let notes = notes.all();
             let settle =
                 api::settle_before_start(&session, held, slug, instance, gate, gated, notes);
             let res = api::cancellable(&cancel, settle).await;
@@ -681,7 +786,8 @@ impl ContainerRuntime for DockerEngine {
             check_cancel(&cancel)?;
             held.verify(slug)?;
             let session = self.open_engine_session().await?;
-            let known = self.notes().known();
+            let notes = self.notes(&session, &cancel).await?;
+            let known = notes.all().known();
             let recover = recover_set_aside(&session, held, slug, name, known, gate, gated);
             let res = api::cancellable(&cancel, recover).await;
             session.close().await;
@@ -700,7 +806,8 @@ impl ContainerRuntime for DockerEngine {
                 return Ok(DirectServices::default());
             }
             let session = self.open_engine_session().await?;
-            let res = api::cancellable(&cancel, api::direct_slugs(&session, &self.holds)).await;
+            let notes = self.notes(&session, &cancel).await?;
+            let res = api::cancellable(&cancel, api::direct_slugs(&session, &notes.holds)).await;
             session.close().await;
             res
         })
@@ -717,8 +824,9 @@ impl ContainerRuntime for DockerEngine {
             check_cancel(&cancel)?;
             held.verify(slug)?;
             let session = self.open_engine_session().await?;
-            let known = self.notes().known();
-            let settle = api::settle_direct(&session, slug, hold, &self.holds, known);
+            let notes = self.notes(&session, &cancel).await?;
+            let known = notes.all().known();
+            let settle = api::settle_direct(&session, slug, hold, &notes.holds, known);
             let res = api::cancellable(&cancel, settle).await;
             session.close().await;
             res
@@ -736,14 +844,12 @@ impl ContainerRuntime for DockerEngine {
         Box::pin(async move {
             check_cancel(&cancel)?;
             held.verify(&plan.slug)?;
-            let session = EngineSession::open_cancellable(
-                &self.endpoint.target,
-                &self.endpoint.api_version,
-                &self.env,
-                &cancel,
-            )
-            .await?;
-            let notes = self.notes();
+            let at = self.place()?;
+            let session =
+                EngineSession::open_cancellable(&at.target, &at.api_version, &self.env, &cancel)
+                    .await?;
+            let notes = self.notes(&session, &cancel).await?;
+            let notes = notes.all();
             let res =
                 api::remove_container_with_plan(&session, plan, instance, opts, notes, &cancel)
                     .await;
@@ -791,9 +897,10 @@ impl ContainerRuntime for DockerEngine {
         Box::pin(async move {
             check_cancel(&cancel)?;
             let session = self.open_engine_session().await?;
+            let notes = self.notes(&session, &cancel).await?;
             let bound: Box<dyn BoundContainerSession> = Box::new(DockerBoundSession {
                 session: Arc::new(session.without_reconnect()),
-                engine: self.clone(),
+                notes,
             });
             Ok(bound)
         })
@@ -815,6 +922,7 @@ mod tests {
     use hyper_util::rt::TokioIo;
     use serde_json::{Value, json};
     use std::sync::Mutex;
+    use std::time::Duration;
 
     type Change = Box<dyn FnOnce(&mut MockDaemonState) + Send>;
 
@@ -851,6 +959,8 @@ mod tests {
         hold_after: Option<(String, std::time::Duration)>,
         /// `/info` gives a new ID on each read, so the engine cannot be checked by its ID.
         unstable_id: bool,
+        /// The ID in `/info`, when it is not [`MOCK_ID`].
+        daemon_id: Option<String>,
         /// Every new connection is closed at once, before it is read.
         refuse_connections: bool,
         /// The next container delete whose path contains this is refused, and the
@@ -963,6 +1073,17 @@ mod tests {
         g.image_id
             .clone()
             .unwrap_or_else(|| "sha256:img1".to_owned())
+    }
+
+    const MOCK_ID: &str = "MOCK-DAEMON-1";
+
+    fn folder_of(engine: &DockerEngine, daemon_id: &str) -> String {
+        host::engine_folder(daemon_id, &engine.endpoint().unwrap().target)
+    }
+
+    /// The folder of the engine that was asked last.
+    fn endpoint_key(engine: &DockerEngine) -> String {
+        engine.settling.engine().name().unwrap()
     }
 
     async fn start_mock_daemon() -> (
@@ -1177,11 +1298,10 @@ mod tests {
             named: true,
             given: format!("tcp://{host}:2375"),
         };
-        (
-            DockerEngine::with_endpoint(endpoint, ResolveEnv::default()),
-            state,
-            handle,
-        )
+        let engine = DockerEngine::with_endpoint(endpoint, ResolveEnv::default());
+        // Most tests write a note before they ask it for something.
+        engine.settling.engine().asked(&folder_of(&engine, MOCK_ID));
+        (engine, state, handle)
     }
 
     /// The containers of the mock that are copies of the service.
@@ -1232,7 +1352,7 @@ mod tests {
                 let id = if g.unstable_id {
                     format!("MOCK-{}", g.requests.len())
                 } else {
-                    "MOCK-DAEMON-1".to_owned()
+                    g.daemon_id.clone().unwrap_or_else(|| MOCK_ID.to_owned())
                 };
                 drop(g);
                 let mut info = json!({
@@ -2720,16 +2840,10 @@ mod tests {
         let detail = msg.strip_prefix(IMAGE_UPDATE_UNDONE_PREFIX).unwrap();
         assert_eq!(
             detail,
-            "The new cashpilot-sia-hostd stopped (exited) within its 1 s check. The previous container was put back and is running again."
+            "The new container of cashpilot-sia-hostd stopped (exited) within its 1 s check. The previous container was put back and is running again"
         );
         assert!(!detail.contains("container operation"), "{detail}");
-        assert_eq!(
-            err.to_string()
-                .matches("container operation failed")
-                .count(),
-            1,
-            "{err}"
-        );
+        assert!(!err.to_string().contains("container operation"), "{err}");
         handle.abort();
     }
 
@@ -2810,7 +2924,7 @@ mod tests {
         .expect("the rollback must not wait on the cut-off look")
         .unwrap_err();
         assert!(is_image_update_undone(&err), "{err}");
-        assert!(err.to_string().contains("did not describe"), "{err}");
+        assert!(err.to_string().contains("did not say enough"), "{err}");
         assert!(err.to_string().contains("is running again"), "{err}");
         let g = state.lock().unwrap();
         let back = g.containers.get("cashpilot-sia-hostd").unwrap();
@@ -3350,7 +3464,7 @@ mod tests {
             let closed = state.lock().unwrap().close_once.is_none();
             let outcome = match res.map(|_| ()) {
                 Err(ContainerError::Failed(msg))
-                    if msg.contains("previous one is kept, with its data") =>
+                    if msg.contains("The previous container is kept, with its data") =>
                 {
                     "Failed: kept".to_owned()
                 }
@@ -3816,6 +3930,7 @@ mod tests {
         let (engine, state, handle, dir) = update_mock().await;
         let blocked = dir.path().join("not-a-folder");
         std::fs::write(&blocked, b"").unwrap();
+        let engine = DockerEngine::with_endpoint(engine.endpoint().unwrap(), engine.env);
         engine.set_settling_dir(blocked);
         let err = deploy_gated(&engine, &direct_spec(1), open_gate())
             .await
@@ -4105,8 +4220,8 @@ mod tests {
                 let err = deploy_gated(&engine, &direct_spec(1), open_gate()).await;
                 let err = err.unwrap_err().to_string();
                 assert!(
-                    err.contains("another container has the name")
-                        && err.contains("choose Remove for this service and keep its data"),
+                    err.contains("another container has that name now")
+                        && err.contains("choose Remove for cashpilot-sia-hostd and keep its data"),
                     "{case}: {err}"
                 );
                 both_stay();
@@ -4343,7 +4458,7 @@ mod tests {
             set_aside(&state, if ran { "running" } else { "exited" });
             engine.settling.write(SIA, &open_deploy(ran)).unwrap();
             // A new record is written beside the old one first, and a folder is in its place.
-            let folder = dir.path().join(engine.endpoint_key());
+            let folder = dir.path().join(endpoint_key(&engine));
             std::fs::create_dir(folder.join(format!("{SIA}+new"))).unwrap();
             by_hand(&engine, what, 1, open_gate()).await.unwrap();
             assert_eq!(state.lock().unwrap().containers[SIA]["Status"], now);
@@ -4352,6 +4467,171 @@ mod tests {
             assert!(said.join("").contains(says), "{what}: {said:?}");
             assert_eq!(requests_with(&state, "/new-1/start"), 0, "{what}");
         }
+    }
+
+    /// The user stops a service whose deploy did not finish, and the note cannot be saved. The
+    /// undo that comes in the next round of the guard does not start the old container.
+    #[tokio::test]
+    async fn a_stop_that_cannot_be_noted_is_kept_by_the_undo() {
+        let (engine, state, _handle, dir) = update_mock().await;
+        set_aside(&state, "running");
+        let session = engine.open_engine_session().await.unwrap();
+        let notes = engine
+            .notes(&session, &CancellationToken::new())
+            .await
+            .unwrap();
+        engine.settling.write(SIA, &open_deploy(true)).unwrap();
+        let folder = dir.path().join(endpoint_key(&engine));
+        std::fs::create_dir(folder.join(format!("{SIA}+new"))).unwrap();
+        let note = StopNote {
+            mark_stopped: &|_, _| Ok(true),
+            gated: false,
+            container: None,
+        };
+        api::not_wanted_by_user(&session, "sia-hostd", SIA, note, notes.all()).await;
+        assert_eq!(engine.take_warnings().len(), 1);
+        recover(&engine, open_gate()).await.unwrap();
+        assert_eq!(ids(&state)[SIA], "old-1");
+        assert_eq!(requests_with(&state, "/start"), 0);
+        // A new deploy is about the new wish.
+        std::fs::remove_dir(folder.join(format!("{SIA}+new"))).unwrap();
+        engine.settling.write(SIA, &open_deploy(true)).unwrap();
+        let Unfinished::Open(open) = engine.settling.unfinished(SIA) else {
+            panic!("no note");
+        };
+        assert_eq!(open.started_at, STARTED);
+    }
+
+    /// The user stops a service after a deploy that did not finish, and the note cannot be
+    /// saved. A later pass saves it, so the stop also counts after the next start of the app. Two
+    /// kinds of note: one of this version, and the empty one of 2.x. Without a stop the old one
+    /// runs again.
+    #[tokio::test]
+    async fn a_stop_that_was_not_noted_counts_after_the_next_start_too() {
+        for of_2x in [false, true] {
+            for (stop, blocked) in [(false, false), (true, false), (true, true)] {
+                let case = format!("{of_2x} {stop} {blocked}");
+                let (engine, state, _handle, dir) = update_mock().await;
+                let (old, name) = ("old-1", "cashpilot-sia-hostd-replaced");
+                let old = desktop_container(old, name, "sha256:old", "exited");
+                state.lock().unwrap().containers = BTreeMap::from([(name.to_owned(), old)]);
+                // The engine has a name by its first answer.
+                engine.open_engine_session().await.unwrap().close().await;
+                if of_2x {
+                    std::fs::write(dir.path().join(SIA), "").unwrap();
+                } else {
+                    engine.settling.write(SIA, &open_deploy(true)).unwrap();
+                }
+                let folder = dir.path().join(endpoint_key(&engine));
+                std::fs::create_dir_all(&folder).unwrap();
+                let in_the_way = folder.join(format!("{SIA}+new"));
+                if blocked {
+                    std::fs::create_dir(&in_the_way).unwrap();
+                }
+                if stop {
+                    let session = engine.open_engine_session().await.unwrap();
+                    let cancel = CancellationToken::new();
+                    let notes = engine.notes(&session, &cancel).await.unwrap();
+                    let note = StopNote {
+                        mark_stopped: &|_, _| Ok(true),
+                        gated: false,
+                        container: None,
+                    };
+                    api::not_wanted_by_user(&session, "sia-hostd", SIA, note, notes.all()).await;
+                    assert_eq!(engine.take_warnings().len(), usize::from(blocked), "{case}");
+                }
+                if blocked {
+                    std::fs::remove_dir(&in_the_way).unwrap();
+                    let unsaved = vec![("sia-hostd".to_owned(), SIA.to_owned())];
+                    assert_eq!(engine.settling.unsaved_stops(), unsaved, "{case}");
+                    engine.settling.save_stop(SIA);
+                }
+                assert!(engine.settling.unsaved_stops().is_empty(), "{case}");
+
+                let again =
+                    DockerEngine::with_endpoint(engine.endpoint().unwrap(), ResolveEnv::default());
+                again.set_settling_dir(dir.path().to_path_buf());
+                recover(&again, open_gate()).await.unwrap();
+                let status = if stop { "exited" } else { "running" };
+                assert_only_the_old_one(&state, status);
+                assert!(!again.settling.pending(SIA), "{case}");
+                assert!(!dir.path().join(SIA).exists(), "{case}");
+            }
+        }
+    }
+
+    /// The empty note of 2.x whose stop cannot be saved: the undo of this run of the app knows it.
+    #[tokio::test]
+    async fn a_stop_after_a_deploy_of_2x_is_kept_by_the_undo() {
+        let (engine, state, _handle, dir) = update_mock().await;
+        set_aside(&state, "running");
+        state.lock().unwrap().containers.remove(SIA);
+        std::fs::write(dir.path().join(SIA), "").unwrap();
+        engine.open_engine_session().await.unwrap().close().await;
+        let folder = dir.path().join(endpoint_key(&engine));
+        std::fs::create_dir_all(folder.join(format!("{SIA}+new"))).unwrap();
+        // Nothing has its name, and the user means the service all the same.
+        let _ = by_hand(&engine, "stop", 1, open_gate()).await;
+        assert_eq!(engine.take_warnings().len(), 1);
+        std::fs::remove_dir(folder.join(format!("{SIA}+new"))).unwrap();
+        recover(&engine, open_gate()).await.unwrap();
+        assert_only_the_old_one(&state, "exited");
+    }
+
+    /// A stop that was not saved is about its deploy only: a newer one, or none, is left alone.
+    #[tokio::test]
+    async fn a_late_save_of_a_stop_changes_no_newer_note() {
+        for newer in [false, true] {
+            let (engine, _state, _handle, dir) = update_mock().await;
+            engine.open_engine_session().await.unwrap().close().await;
+            engine.settling.write(SIA, &open_deploy(true)).unwrap();
+            let folder = dir.path().join(endpoint_key(&engine));
+            let in_the_way = folder.join(format!("{SIA}+new"));
+            std::fs::create_dir(&in_the_way).unwrap();
+            let stop = engine.settling.stop_wanted(SIA, open_deploy(true));
+            stop.unwrap_err();
+            std::fs::remove_dir(&in_the_way).unwrap();
+            // As the other process does it, which does not tell this one.
+            let mut now = open_deploy(true);
+            now.attempt = "attempt-2".into();
+            if newer {
+                let text = serde_json::to_string(&now).unwrap();
+                std::fs::write(folder.join(SIA), text).unwrap();
+            } else {
+                std::fs::remove_file(folder.join(SIA)).unwrap();
+            }
+            engine.settling.save_stop(SIA);
+            let note = engine.settling.unfinished(SIA);
+            let left = if newer {
+                Unfinished::Open(now)
+            } else {
+                Unfinished::No
+            };
+            assert_eq!(note, left);
+            assert!(engine.settling.unsaved_stops().is_empty());
+        }
+    }
+
+    /// The note of a deploy gets into its folder, and only then the write fails. Nothing was done
+    /// to the container yet, so no undo may stop it.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_note_whose_write_failed_late_is_taken_away_again() {
+        use std::os::unix::fs::PermissionsExt;
+        let (engine, state, direct, dir) = direct_mock("running").await;
+        engine.open_engine_session().await.unwrap().close().await;
+        let folder = dir.path().join(endpoint_key(&engine));
+        std::fs::create_dir_all(&folder).unwrap();
+        // Files come and go in it, and it cannot be opened to be made safe.
+        let may = |mode| {
+            std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        may(0o300);
+        let done = deploy_gated(&engine, &direct_spec(1), direct.gate()).await;
+        may(0o700);
+        done.unwrap_err();
+        assert_eq!(requests_with(&state, "/stop"), 0);
+        assert!(!engine.settling.pending(SIA));
     }
 
     /// The old container of a deploy that did not finish, set aside and down, and a container
@@ -4371,7 +4651,7 @@ mod tests {
     async fn a_record_that_cannot_be_read_proves_nothing() {
         for mark in ["{\"id\":\"old-1\"}", "half a rec", "cannot be read"] {
             let (engine, state, _handle, dir) = update_mock().await;
-            let folder = dir.path().join(engine.endpoint_key());
+            let folder = dir.path().join(endpoint_key(&engine));
             std::fs::create_dir(&folder).unwrap();
             let file = folder.join(SIA);
             if mark == "cannot be read" {
@@ -4403,7 +4683,7 @@ mod tests {
                 .await
                 .unwrap_err()
                 .to_string();
-            assert!(err.contains("did not say the state of"), "{err}");
+            assert!(err.contains("did not say enough"), "{err}");
             assert_eq!(state.lock().unwrap().containers.len(), 2);
             assert_eq!(requests_with(&state, "DELETE"), 0);
         }
@@ -4433,7 +4713,7 @@ mod tests {
                 .unwrap_err()
                 .to_string();
             let case = format!("{status:?}, {missing}");
-            assert!(err.contains("did not say whether"), "{case}: {err}");
+            assert!(err.contains("did not say enough"), "{case}: {err}");
             assert_only_the_old_one(&state, status);
             for never in ["/stop", "/start", "/rename", "/containers/create"] {
                 assert_eq!(requests_with(&state, never), 0, "{case}: {never}");
@@ -4448,7 +4728,7 @@ mod tests {
     async fn a_deploy_whose_replacement_runs_is_done() {
         for (record_stays, old_stays) in [(true, false), (false, true), (true, true)] {
             let (engine, state, _handle, dir) = update_mock().await;
-            let file = dir.path().join(engine.endpoint_key()).join(SIA);
+            let file = dir.path().join(endpoint_key(&engine)).join(SIA);
             let kept = Arc::new(Mutex::new(Vec::new()));
             {
                 let (file, kept) = (file.clone(), Arc::clone(&kept));
@@ -4471,7 +4751,7 @@ mod tests {
             let said = engine.take_warnings();
             assert_eq!(said.len(), 1, "{case}: {said:?}");
             assert_eq!(said[0].contains("-replaced"), old_stays, "{said:?}");
-            assert_eq!(said[0].contains("remove settling mark"), !old_stays);
+            assert_eq!(said[0].contains("The note about the deploy of"), !old_stays);
             assert!(engine.take_warnings().is_empty(), "{case}: told once");
             if record_stays {
                 std::fs::remove_dir(&file).unwrap();
@@ -4493,7 +4773,7 @@ mod tests {
     async fn a_deploy_that_cannot_be_noted_as_done_has_failed() {
         for readable in [true, false] {
             let (engine, state, _handle, dir) = update_mock().await;
-            let file = dir.path().join(engine.endpoint_key()).join(SIA);
+            let file = dir.path().join(endpoint_key(&engine)).join(SIA);
             state.lock().unwrap().once = Some((
                 "/cid-0001/start".into(),
                 Box::new(move |_| {
@@ -4508,13 +4788,13 @@ mod tests {
             ));
             let err = deploy_gated(&engine, &direct_spec(1), open_gate()).await;
             let err = err.unwrap_err().to_string();
-            assert!(err.contains("settling mark"), "{err}");
+            assert!(err.contains("could not be saved"), "{err}");
             if readable {
                 assert_only_the_old_one(&state, "running");
                 assert_eq!(state.lock().unwrap().most_running, 1);
                 assert!(!engine.settling.pending(SIA));
             } else {
-                assert!(err.contains("the note cannot be read"), "{err}");
+                assert!(err.contains("but that could not be noted"), "{err}");
                 assert_eq!(state.lock().unwrap().containers.len(), 2);
                 assert_eq!(requests_with(&state, "DELETE"), 0);
             }
@@ -4527,7 +4807,7 @@ mod tests {
     async fn a_record_that_cannot_be_read_ends_with_a_removal() {
         for replaces in [false, true] {
             let (engine, state, _handle, dir) = update_mock().await;
-            let folder = dir.path().join(engine.endpoint_key());
+            let folder = dir.path().join(endpoint_key(&engine));
             std::fs::create_dir_all(&folder).unwrap();
             std::fs::write(folder.join(SIA), "half a rec").unwrap();
             if !replaces {
@@ -5424,7 +5704,10 @@ mod tests {
                 _ => by_hand(&engine, what, 1, gate).await,
             };
             let err = done.unwrap_err().to_string();
-            assert!(err.contains("is not filtered now"), "{what}: {err}");
+            assert!(
+                err.contains("the network that is filtered now is not known"),
+                "{what}: {err}"
+            );
             assert_eq!(requests_with(&state, "/start"), 0, "{what}");
             assert_eq!(requests_with(&state, "/restart"), 0, "{what}");
         }
@@ -5472,7 +5755,7 @@ mod tests {
                 assert_eq!(requests_with(&state, &format!("/{what}")), sent, "{done:?}");
                 if sent == 0 {
                     let err = done.unwrap_err().to_string();
-                    assert!(err.contains("it was replaced, try again"), "{err}");
+                    assert!(err.contains("was replaced meanwhile. Try again"), "{err}");
                 }
             }
         }
@@ -5664,7 +5947,7 @@ mod tests {
             let err = by_hand(&engine, what, 1, gate()).await.unwrap_err();
             assert!(matches!(err, ContainerError::NotFound(_)), "{err}");
             let text = err.to_string();
-            assert!(text.contains("it was replaced, try again"), "{text}");
+            assert!(text.contains("was replaced meanwhile. Try again"), "{text}");
             let sent = requests_with(&state, &format!("/{what}"));
             assert_eq!(sent, 1, "no second try");
 
@@ -5676,7 +5959,7 @@ mod tests {
             );
             let text = err.to_string();
             assert!(
-                text.contains("network net-old not found. Deploy it again"),
+                text.contains("network net-old not found. Deploy cashpilot-sia-hostd again"),
                 "{text}"
             );
         }
@@ -5687,7 +5970,7 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(
-            err.contains("network net-1 not found. Deploy it again"),
+            err.contains("network net-1 not found. Deploy cashpilot-sia-hostd again"),
             "{err}"
         );
     }
@@ -5759,7 +6042,7 @@ mod tests {
         let done = deploy_gated(&engine, &direct_spec(1), direct.gate()).await;
         let err = done.unwrap_err().to_string();
         assert!(err.contains("network net-old not found"), "{err}");
-        assert!(!err.contains("Deploy it again"), "{err}");
+        assert!(!err.contains("Deploy cashpilot-sia-hostd again"), "{err}");
 
         let (engine, state, _direct, _dir) = direct_mock("running").await;
         state.lock().unwrap().stop_fails = Some((500, "the disk of old-1 is full".into()));
@@ -5805,7 +6088,11 @@ mod tests {
                 ..on_filtered(&direct, &fence)
             };
             let err = by_hand(&engine, what, 1, gate).await.unwrap_err();
-            assert!(err.to_string().contains("is not filtered now"), "{err}");
+            assert!(
+                err.to_string()
+                    .contains("the network that is filtered now is not known"),
+                "{err}"
+            );
             assert_eq!(requests_with(&state, &format!("/{what}")), 0);
         }
     }
@@ -5957,7 +6244,7 @@ mod tests {
 
     /// The engine of the next start of the app, on the same data.
     fn later_start(engine: &DockerEngine, dir: &tempfile::TempDir) -> DockerEngine {
-        let later = DockerEngine::with_endpoint(engine.endpoint.clone(), engine.env.clone());
+        let later = DockerEngine::with_endpoint(engine.endpoint().unwrap(), engine.env.clone());
         later.set_holds_dir(dir.path());
         later
     }
@@ -6196,7 +6483,7 @@ mod tests {
         let (engine, _state, _, _dir) = hold_mock(&[]).await;
         let id = "no such folder/id-0";
         engine.holds.note_untold(id);
-        assert!(!engine.holds.untold.all().unwrap().contains(id));
+        assert!(!engine.holds.untold.all().0.contains(id));
         assert_eq!(engine.holds.is_untold(id), Some(true));
         assert!(!engine.holds.is_empty());
         engine.holds.told(id).unwrap();
@@ -6222,13 +6509,13 @@ mod tests {
         later.holds.note_untold(id);
         assert_eq!(later.open_stops(), Ok(BTreeSet::from([id.to_owned()])));
 
-        let endpoint = engine.endpoint_key();
+        let endpoint = endpoint_key(&engine);
         let folder = dir.path().join("stops").join(endpoint);
         std::fs::remove_dir(&folder).unwrap();
         std::fs::write(&folder, b"").unwrap();
         assert!(later.open_stops().is_err(), "it cannot be read");
 
-        let unset = DockerEngine::with_endpoint(engine.endpoint.clone(), engine.env.clone());
+        let unset = DockerEngine::with_endpoint(engine.endpoint().unwrap(), engine.env.clone());
         assert_eq!(unset.open_stops(), Ok(BTreeSet::new()), "no folder set");
     }
 
@@ -6454,7 +6741,7 @@ mod tests {
         // Docker has it, and does not list it.
         state.lock().unwrap().containers.get_mut(SIA).unwrap()["Unlisted"] = json!(true);
         let found = engine.direct_slugs(true, cancel.clone()).await.unwrap();
-        assert_eq!(found.left, ["id-0 (Docker does not list it)"]);
+        assert_eq!(found.left, ["id-0 (Docker does not list this container)"]);
         assert!(!engine.holds.is_empty(), "not listed");
         // One without labels: it could be any.
         {
@@ -6471,7 +6758,7 @@ mod tests {
         let (engine, _state, _, dir) = hold_mock(&[(SIA, "exited", "no")]).await;
         let policy = dir.path().join("policy");
         std::fs::create_dir_all(&policy).unwrap();
-        std::fs::write(policy.join(engine.endpoint_key()), b"").unwrap();
+        std::fs::write(policy.join(endpoint_key(&engine)), b"").unwrap();
         let found = engine.direct_slugs(false, cancel).await.unwrap();
         assert_eq!(found.slugs.get("sia-hostd"), Some(&false));
         assert_eq!(found.left.len(), 1, "{found:?}");
@@ -6551,7 +6838,7 @@ mod tests {
         assert!(!engine.holds.is_empty(), "another engine");
 
         // A mark that cannot be removed is still open.
-        let endpoint = engine.endpoint_key();
+        let endpoint = endpoint_key(&engine);
         let mark = dir.path().join("policy").join(endpoint).join("id-0");
         std::fs::remove_file(&mark).unwrap();
         std::fs::create_dir(&mark).unwrap();
@@ -6991,11 +7278,11 @@ mod tests {
     async fn marks_behind_a_link_to_nowhere_are_not_none() {
         for folder in ["stops", "policy"] {
             let (engine, _state, _direct, dir) = hold_mock(&[(SIA, "exited", "no")]).await;
-            assert!(engine.holds.all().unwrap().is_empty());
+            assert!(engine.holds.is_empty());
             let link = dir.path().join(folder);
             let _ = std::fs::remove_dir_all(&link);
             std::os::unix::fs::symlink(dir.path().join("gone"), &link).unwrap();
-            let err = engine.holds.all().unwrap_err().to_string();
+            let err = engine.holds.all().1.join(", ");
             assert!(err.contains(folder), "{err}");
         }
     }
@@ -7094,7 +7381,7 @@ mod tests {
             }),
         ));
         let err = recover(&engine, open_gate()).await.unwrap_err().to_string();
-        assert!(err.contains("another container has the name"), "{err}");
+        assert!(err.contains("another container has that name now"), "{err}");
         let left = [
             (format!("{SIA}-replaced"), "old-1"),
             (SIA.to_owned(), "new-2"),
@@ -7185,7 +7472,8 @@ mod tests {
         let (first, state, _handle, dir) = update_mock().await;
         set_aside(&state, "running");
         leave_open(&first);
-        let (other, _state, _handle_other) = start_mock_daemon().await;
+        let (other, its, _handle_other) = start_mock_daemon().await;
+        its.lock().unwrap().daemon_id = Some("another".into());
         other.set_settling_dir(dir.path().to_path_buf());
         deploy_gated(&other, &direct_spec(1), open_gate())
             .await
@@ -7286,7 +7574,7 @@ mod tests {
         let (engine, state, _handle, dir) = update_mock().await;
         set_aside(&state, "running");
         leave_open(&engine);
-        let mut endpoint = engine.endpoint.clone();
+        let mut endpoint = engine.endpoint().unwrap();
         endpoint.given.push('/');
         endpoint.target = host::parse_host_uri(&endpoint.given, None).unwrap();
         let later = DockerEngine::with_endpoint(endpoint, ResolveEnv::default());
@@ -7583,7 +7871,7 @@ mod tests {
     #[tokio::test]
     async fn a_stop_says_when_the_open_deploy_cannot_be_read() {
         let (engine, state, _handle, dir) = update_mock().await;
-        let folder = dir.path().join(engine.endpoint_key());
+        let folder = dir.path().join(endpoint_key(&engine));
         std::fs::create_dir(&folder).unwrap();
         std::fs::write(folder.join(SIA), "half a rec").unwrap();
         by_hand(&engine, "stop", 1, open_gate()).await.unwrap();
@@ -7605,9 +7893,9 @@ mod tests {
         for (status, last, ran, starts, missing) in [
             ("dead", STARTED, true, true, ""),
             ("dead", "later", true, false, ""),
-            ("exited", "", true, false, "last start"),
+            ("exited", "", true, false, "did not say enough"),
             ("exited", "", false, false, ""),
-            ("removing", STARTED, false, false, "state"),
+            ("removing", STARTED, false, false, "did not say enough"),
         ] {
             let (engine, state, _handle, _dir) = update_mock().await;
             {
@@ -7895,7 +8183,7 @@ mod tests {
     #[tokio::test]
     async fn an_empty_note_with_nothing_set_aside_goes() {
         let (engine, state, _handle, dir) = update_mock().await;
-        let folder = dir.path().join(engine.endpoint_key());
+        let folder = dir.path().join(endpoint_key(&engine));
         std::fs::create_dir(&folder).unwrap();
         std::fs::write(folder.join(SIA), "").unwrap();
         assert!(engine.settling.pending(SIA));
@@ -8200,7 +8488,7 @@ mod tests {
             there(&state, &[(id, ASIDE, "running", OLD)]);
             noted(&engine, true);
             let err = recover(&engine, open_gate()).await.unwrap_err().to_string();
-            assert!(err.contains("Deploy cashpilot-sia-hostd again"), "{err}");
+            assert!(err.contains("Deploy again, or choose Remove"), "{err}");
             assert_eq!(requests_with(&state, "POST"), 0);
             deploy_gated(&engine, &direct_spec(1), open_gate())
                 .await
@@ -8247,7 +8535,7 @@ mod tests {
             assert!(!engine.settling.pending(SIA));
             let err = deploy_gated(&engine, &direct_spec(1), open_gate()).await;
             let err = err.unwrap_err().to_string();
-            assert!(err.contains("already in use"), "{err}");
+            assert!(err.contains("another container has the name"), "{err}");
             assert!(!state.lock().unwrap().touched_other);
         }
     }
@@ -8264,7 +8552,7 @@ mod tests {
             ],
         );
         state.lock().unwrap().containers.get_mut(ASIDE).unwrap()["Labels"] = json!({});
-        let folder = dir.path().join(engine.endpoint_key());
+        let folder = dir.path().join(endpoint_key(&engine));
         std::fs::create_dir(&folder).unwrap();
         std::fs::write(folder.join(SIA), "half a rec").unwrap();
         remove_by_user(&engine).await.unwrap();
@@ -8285,7 +8573,7 @@ mod tests {
             let (engine, state, _handle, dir) = update_mock().await;
             state.lock().unwrap().containers.get_mut(SIA).unwrap()["Status"] = json!(status);
             // The folder for the note cannot be made.
-            let folder = dir.path().join(engine.endpoint_key());
+            let folder = dir.path().join(endpoint_key(&engine));
             state.lock().unwrap().once = Some((
                 "PUT ".into(),
                 Box::new(move |_| std::fs::write(folder, "").unwrap()),
@@ -8294,7 +8582,7 @@ mod tests {
             spec.env.insert(ENV_WALLET_PHRASE.to_owned(), phrase());
             let err = deploy_gated(&engine, &spec, open_gate()).await.unwrap_err();
             let up = status == "running";
-            assert!(err.to_string().contains("settling mark"), "{err}");
+            assert!(err.to_string().contains("could not be saved"), "{err}");
             assert_eq!(err.to_string().contains("stays in"), up, "{err}");
             assert_eq!(wallet_file(&state.lock().unwrap()), up);
             assert_only_the_old_one_of(&state, status);
@@ -8348,7 +8636,7 @@ mod tests {
             let (engine, state, _handle, dir) = update_mock().await;
             let file = dir
                 .path()
-                .join(engine.endpoint_key())
+                .join(endpoint_key(&engine))
                 .join(format!("{SIA}+new"));
             {
                 let mut g = state.lock().unwrap();
@@ -8438,7 +8726,10 @@ mod tests {
                 ),
                 _ => {
                     let err = by_hand(&engine, then, 1, open_gate()).await.unwrap_err();
-                    assert!(err.to_string().contains("Deploy it again"), "{err}");
+                    assert!(
+                        err.to_string().contains("Deploy cashpilot-sia-hostd again"),
+                        "{err}"
+                    );
                 }
             }
             assert_eq!(requests_with(&state, "/late-1/start"), 0, "{then}");
@@ -8494,8 +8785,13 @@ mod tests {
             .collect();
         let listed = || all.iter().map(|(id, name, l)| (*id, name.as_str(), l));
         let may = |c: &Value| {
-            cashpilot_desktop_app::unsettled(c["Id"].as_str().unwrap(), listed(), &engine.settling)
-                .is_none()
+            cashpilot_desktop_app::unsettled(
+                c["Id"].as_str().unwrap(),
+                listed(),
+                &engine.settling,
+                cashpilot_desktop_app::StartedBy::App,
+            )
+            .is_none()
         };
         (g.containers.iter())
             .filter(|(_, c)| api::is_desktop_container(&labels(c)) && may(c))
@@ -8915,7 +9211,7 @@ mod tests {
                 "the new one is gone, and the old one was renamed",
                 "done",
                 vec![old("kept-by-me", "exited")],
-                "Remove kept-by-me in Docker yourself, and then deploy",
+                "Remove kept-by-me in Docker yourself, then deploy",
                 &["by hand", "remove"],
             ),
             (
@@ -8939,7 +9235,7 @@ mod tests {
                 "a first deploy without an answer",
                 "first",
                 vec![],
-                "Deploy it again",
+                "Deploy cashpilot-sia-hostd again",
                 &["deploy", "remove"],
             ),
             (
@@ -8984,7 +9280,7 @@ mod tests {
                     }
                     "none" => {}
                     text => {
-                        let own = dir.path().join(engine.endpoint_key());
+                        let own = dir.path().join(endpoint_key(&engine));
                         std::fs::create_dir_all(&own).unwrap();
                         std::fs::write(own.join(SIA), text).unwrap();
                     }
@@ -9032,11 +9328,11 @@ mod tests {
     async fn notes_that_cannot_be_read_at_all_name_their_folder() {
         let (engine, state, _handle, dir) = update_mock().await;
         // A file is in its place.
-        std::fs::write(dir.path().join(engine.endpoint_key()), "").unwrap();
+        std::fs::write(dir.path().join(endpoint_key(&engine)), "").unwrap();
         set_aside(&state, "exited");
         let err = by_hand(&engine, "start", 1, open_gate()).await.unwrap_err();
         let err = err.to_string();
-        assert!(err.contains(&engine.endpoint_key()), "{err}");
+        assert!(err.contains(&endpoint_key(&engine)), "{err}");
         assert!(!err.contains("Remove"), "{err}");
         assert_eq!(requests_with(&state, "/start"), 0);
     }
@@ -9141,6 +9437,31 @@ mod tests {
         }
     }
 
+    /// While nobody knows whether the old one may start (the app closes, a setting cannot be
+    /// read), its deploy stays open, and the next recovery starts it. A known no ends the deploy.
+    #[tokio::test]
+    async fn an_undo_that_cannot_ask_for_the_start_leaves_it_to_the_next_one() {
+        for (code, ends) in [
+            ("setting_unknown", false),
+            ("route_unknown", false),
+            ("proxied_only", true),
+        ] {
+            let (engine, state, _handle, _dir) = update_mock().await;
+            set_aside(&state, "running");
+            leave_open(&engine);
+            let direct = FakeDirectStart::default();
+            direct.refuse(code);
+            let (said, down) = recover(&engine, direct.gate()).await.unwrap();
+            assert!(down && said.contains(code), "{code}: {said}");
+            assert_only_the_old_one(&state, "exited");
+            assert_eq!(engine.settling.pending(SIA), !ends, "{code}");
+            direct.allow();
+            recover(&engine, direct.gate()).await.unwrap();
+            assert_only_the_old_one(&state, if ends { "exited" } else { "running" });
+            assert!(!engine.settling.pending(SIA), "{code}");
+        }
+    }
+
     /// The old container of a deploy that is done, or one that has the set-aside name, never gets
     /// back a restart policy that a hold took: Docker would start it beside the new one.
     #[tokio::test]
@@ -9229,7 +9550,7 @@ mod tests {
             .await
             .unwrap();
         direct.allow();
-        let folder = dir.path().join(engine.endpoint_key());
+        let folder = dir.path().join(endpoint_key(&engine));
         std::fs::write(&folder, "").unwrap();
         for policy in ["no", "unless-stopped"] {
             settle(&engine, &state, &direct, false, false)
@@ -9981,7 +10302,7 @@ mod tests {
             "as it was" => {}
             "gone" => engine.settling.over(SIA, true).unwrap(),
             text => {
-                let own = dir.path().join(engine.endpoint_key());
+                let own = dir.path().join(endpoint_key(&engine));
                 std::fs::create_dir(&own).unwrap();
                 let (folder, text) = match text {
                     "without an endpoint" => (dir.path(), ""),
@@ -10175,7 +10496,7 @@ mod tests {
             there(&state, &[("main-1", SIA, "running", "")]);
             match note {
                 "half a rec" => {
-                    let own = dir.path().join(engine.endpoint_key());
+                    let own = dir.path().join(endpoint_key(&engine));
                     std::fs::create_dir_all(&own).unwrap();
                     std::fs::write(own.join(&second), note).unwrap();
                 }
@@ -10210,7 +10531,7 @@ mod tests {
         let mut other = desktop_container("other-1", &second, "sha256:x", "running");
         other["Labels"][LABEL_SERVICE] = json!("sia-hostd-2");
         (state.lock().unwrap().containers).insert(second.clone(), other);
-        let own = dir.path().join(engine.endpoint_key());
+        let own = dir.path().join(endpoint_key(&engine));
         std::fs::create_dir_all(&own).unwrap();
         std::fs::write(own.join(&second), "half a rec").unwrap();
         remove_by_user(&engine).await.unwrap();
@@ -10292,7 +10613,7 @@ mod tests {
         };
         assert_eq!(hold().await, "no");
         direct.allow();
-        let own = dir.path().join(engine.endpoint_key());
+        let own = dir.path().join(endpoint_key(&engine));
         std::fs::create_dir_all(&own).unwrap();
         std::fs::write(own.join(SIA), "half a rec").unwrap();
         assert_eq!(hold().await, "no");
@@ -10343,7 +10664,7 @@ mod tests {
     #[tokio::test]
     async fn a_deploy_is_not_undone_by_the_note_of_another_one() {
         let (engine, state, _handle, dir) = update_mock().await;
-        let file = dir.path().join(engine.endpoint_key()).join(SIA);
+        let file = dir.path().join(endpoint_key(&engine)).join(SIA);
         state.lock().unwrap().once = Some((
             "/cid-0001/start".into(),
             Box::new(move |_| {
@@ -10378,10 +10699,488 @@ mod tests {
         assert!(!engine.holds.is_empty());
         let cancel = CancellationToken::new();
         engine.direct_slugs(true, cancel).await.unwrap();
-        let notes = engine.settling.all().unwrap();
-        let names: Vec<_> = notes.iter().map(|(name, _)| name.as_str()).collect();
+        let notes = engine.settling.all().notes;
+        let names: Vec<_> = notes.iter().map(|n| n.name.as_str()).collect();
         assert_eq!(names, [SIA, &second]);
-        assert!(matches!(notes[0].1, Unfinished::Done(_)));
-        assert!(matches!(notes[1].1, Unfinished::Open(_)));
+        assert!(matches!(notes[0].note, Unfinished::Done(_)));
+        assert!(matches!(notes[1].note, Unfinished::Open(_)));
+    }
+
+    /// The files in `dir` and its folders, by path.
+    fn files(dir: &std::path::Path) -> Vec<String> {
+        let mut all = Vec::new();
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let (path, name) = {
+                let entry = entry.unwrap();
+                (entry.path(), entry.file_name().into_string().unwrap())
+            };
+            if path.is_dir() {
+                all.extend(files(&path).iter().map(|file| format!("{name}/{file}")));
+            } else {
+                all.push(name);
+            }
+        }
+        all.sort();
+        all
+    }
+
+    /// The app after its next start, for the same Docker at `host`, with the notes in `dir`.
+    fn next_start(
+        engine: &DockerEngine,
+        dir: &tempfile::TempDir,
+        at: Option<&str>,
+    ) -> DockerEngine {
+        let mut endpoint = engine.endpoint().unwrap();
+        if let (EndpointTarget::Tcp { host, .. }, Some(at)) = (&mut endpoint.target, at) {
+            at.clone_into(host);
+            endpoint.given = format!("tcp://{at}:2375");
+        }
+        let later = DockerEngine::with_endpoint(endpoint, ResolveEnv::default());
+        later.set_settling_dir(dir.path().to_path_buf());
+        later.set_holds_dir(&dir.path().join("holds"));
+        later.with_settle_timing(fast_timing())
+    }
+
+    /// Another Docker answers at the same address, with a container of the same name. The note of
+    /// the first one is no news for it, and is still there when the first one is back.
+    #[tokio::test]
+    async fn another_docker_at_the_same_address_has_notes_of_its_own() {
+        let (engine, state, _handle, dir) = update_mock().await;
+        set_aside(&state, "running");
+        leave_open(&engine);
+        let note = [format!("{}/{SIA}", folder_of(&engine, MOCK_ID))];
+        assert_eq!(files(dir.path()), note);
+        let first = std::mem::take(&mut state.lock().unwrap().containers);
+        {
+            let mut g = state.lock().unwrap();
+            g.daemon_id = Some("another".into());
+            let c = desktop_container("other-1", SIA, "sha256:old", "running");
+            g.containers.insert(SIA.to_owned(), c);
+        }
+        let done = recover(&engine, open_gate()).await.unwrap();
+        assert_eq!(done, (String::new(), false));
+        by_hand(&engine, "restart", 1, open_gate()).await.unwrap();
+        deploy_gated(&engine, &direct_spec(1), open_gate())
+            .await
+            .unwrap();
+        assert_eq!(engine.take_warnings(), Vec::<String>::new());
+        assert_eq!(files(dir.path()), note);
+        {
+            let mut g = state.lock().unwrap();
+            g.daemon_id = None;
+            g.containers = first;
+        }
+        recover(&engine, open_gate()).await.unwrap();
+        assert_eq!(ids(&state)[SIA], "old-1");
+        assert_eq!(running(&state), [SIA]);
+        assert!(files(dir.path()).is_empty());
+    }
+
+    /// One Docker with two addresses. A deploy is cut off through the first one, and undone
+    /// through the second one: both use the folder of its ID.
+    #[tokio::test]
+    async fn a_docker_with_two_addresses_has_one_folder() {
+        let (engine, state, _handle, dir) = update_mock().await;
+        state.lock().unwrap().hold =
+            Some(("/containers/create".into(), Duration::from_millis(100)));
+        let spec = direct_spec(1);
+        let cut = async {
+            while requests_with(&state, "/containers/create") == 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        tokio::select! {
+            done = deploy_gated(&engine, &spec, open_gate()) => panic!("{done:?}"),
+            () = cut => {}
+        }
+        assert_eq!(running(&state), Vec::<String>::new());
+        let EndpointTarget::Tcp { host, .. } = engine.endpoint().unwrap().target else {
+            panic!("not the fake one");
+        };
+        let second = memory_net::MemoryListener::second_name(&host);
+        let later = next_start(&engine, &dir, Some(&second));
+        assert_ne!(
+            later.endpoint().unwrap().target.key(),
+            engine.endpoint().unwrap().target.key()
+        );
+        let note = [format!("{}/{SIA}", folder_of(&engine, MOCK_ID))];
+        assert_eq!(files(dir.path()), note);
+        assert!(note[0].starts_with(&folder_of(&later, MOCK_ID)));
+        recover(&later, open_gate()).await.unwrap();
+        assert_eq!(ids(&state)[SIA], "old-1");
+        assert_eq!(running(&state), [SIA]);
+        assert!(files(dir.path()).is_empty());
+    }
+
+    /// The ID of the engine changes, and its containers stay. A note is found by the container it
+    /// replaced, by the attempt that it made, or by what was made again from the old one. It goes
+    /// from the folder where it is.
+    #[tokio::test]
+    async fn a_note_is_found_after_the_id_of_the_engine_changed() {
+        for by in ["old", "attempt", "made again"] {
+            let (engine, state, _handle, dir) = update_mock().await;
+            let old = if by == "made again" { "old-9" } else { "old-1" };
+            let all = [("new-1", SIA, "running", NEW), (old, ASIDE, "exited", OLD)];
+            there(&state, if by == "attempt" { &all[..1] } else { &all });
+            if by == "attempt" {
+                let mut first = open_deploy(false);
+                (first.old, first.old_attempt) = Default::default();
+                engine.settling.write(SIA, &first).unwrap();
+            } else {
+                noted(&engine, false);
+                state.lock().unwrap().containers.remove(SIA);
+            }
+            state.lock().unwrap().daemon_id = Some("after an upgrade".into());
+            let later = next_start(&engine, &dir, None);
+            // The guard goes by the list alone, before any session.
+            if by == "attempt" {
+                assert!(may_start(&later, &state).is_empty(), "{by}");
+            }
+            recover(&later, open_gate()).await.unwrap();
+            match by {
+                "attempt" => assert!(ids(&state).is_empty(), "{by}"),
+                _ => assert_eq!(ids(&state)[SIA], old, "{by}"),
+            }
+            if by == "old" {
+                assert_eq!(running(&state), [SIA]);
+            }
+            assert!(
+                files(dir.path()).is_empty(),
+                "{by}: {:?}",
+                files(dir.path())
+            );
+        }
+    }
+
+    /// Its note is in the folder of an engine that this one is not known to be, and no container
+    /// here is in it: the app stopped before the create. Nothing is undone, nothing is held up,
+    /// and the note stays.
+    #[tokio::test]
+    async fn a_note_without_a_container_holds_nothing_up() {
+        let (engine, state, _handle, dir) = update_mock().await;
+        let mut first = open_deploy(false);
+        (first.old, first.attempt) = (String::new(), "never made".into());
+        engine.settling.write(SIA, &first).unwrap();
+        let note = files(dir.path());
+        state.lock().unwrap().daemon_id = Some("after an upgrade".into());
+        let later = next_start(&engine, &dir, None);
+        recover(&later, open_gate()).await.unwrap();
+        assert_eq!(ids(&state)[SIA], "old-1");
+        assert_eq!(may_start(&later, &state), [(SIA.to_owned(), true)]);
+        by_hand(&later, "restart", 1, open_gate()).await.unwrap();
+        deploy_gated(&later, &direct_spec(1), open_gate())
+            .await
+            .unwrap();
+        assert_eq!(files(dir.path()), note);
+        // The next deploy of the same copy is noted in the folder of this engine.
+        noted(&later, false);
+        assert_eq!(files(dir.path()).len(), 2);
+    }
+
+    /// Something elsewhere cannot be read: a whole folder, or the note about this name. It can say
+    /// that the previous container is still needed, so that one is not removed, no deploy goes over
+    /// it, and the guard starts nothing. What does not touch it goes on.
+    #[tokio::test]
+    async fn what_cannot_be_read_elsewhere_protects_the_previous_container() {
+        for whole in [true, false] {
+            for text in ["", "half a rec"] {
+                let (engine, state, _handle, dir) = update_mock().await;
+                let elsewhere = dir.path().join(folder_of(&engine, "another"));
+                let file = if whole {
+                    elsewhere.clone()
+                } else {
+                    std::fs::create_dir(&elsewhere).unwrap();
+                    elsewhere.join(SIA)
+                };
+                std::fs::write(&file, text).unwrap();
+                set_aside(&state, "running");
+                let before = ids(&state);
+                let err = recover(&engine, open_gate()).await.unwrap_err().to_string();
+                assert!(err.contains(&folder_of(&engine, "another")), "{err}");
+                deploy_gated(&engine, &direct_spec(1), open_gate())
+                    .await
+                    .unwrap_err();
+                assert_eq!(ids(&state), before);
+                for never in ["DELETE", "/stop", "/rename", "/containers/create"] {
+                    assert_eq!(requests_with(&state, never), 0, "{whole}, {text}: {never}");
+                }
+                state.lock().unwrap().containers.remove(ASIDE);
+                assert!(may_start(&engine, &state).is_empty(), "{whole}, {text}");
+                // The user can start it, and deploy it when nothing is set aside.
+                by_hand(&engine, "restart", 1, open_gate()).await.unwrap();
+                deploy_gated(&engine, &direct_spec(1), open_gate())
+                    .await
+                    .unwrap();
+                // Another name is held up only by a whole folder.
+                let other = desktop_container("two-1", "cashpilot-sia-hostd-2", "x", "exited");
+                let mut g = state.lock().unwrap();
+                g.containers.clear();
+                g.containers.insert("cashpilot-sia-hostd-2".into(), other);
+                g.containers.get_mut("cashpilot-sia-hostd-2").unwrap()["Labels"][LABEL_INSTANCE] =
+                    json!("2");
+                drop(g);
+                assert_eq!(may_start(&engine, &state).is_empty(), whole, "{text}");
+            }
+        }
+    }
+
+    /// [`DockerEngine::settled`], as the health check and the retry of a failed start ask it.
+    async fn app_may_start(engine: &DockerEngine, id: &str) -> Result<bool, ContainerError> {
+        let session = engine.open_engine_session().await?;
+        let (held, _g) = SlugLocker::new().try_lock("sia-hostd").unwrap();
+        let settled = engine.settled(&session, &held, id).await;
+        settled.map(|proof| proof.is_some())
+    }
+
+    /// One that runs only behind the filter of the LAN fence is not started by the app itself
+    /// without it, also when only the catalog says so.
+    #[tokio::test]
+    async fn the_app_itself_starts_nothing_gated_without_the_filter() {
+        for (labelled, gated) in [(false, false), (false, true), (true, false)] {
+            let (engine, state, direct, _dir) = direct_mock("exited").await;
+            let id = {
+                let mut g = state.lock().unwrap();
+                let c = g.containers.get_mut(SIA).unwrap();
+                if labelled {
+                    c["Labels"][LABEL_FENCE_GATED] = json!("true");
+                }
+                c["Id"].as_str().unwrap().to_owned()
+            };
+            let session = engine.open_engine_session().await.unwrap();
+            let (held, _g) = SlugLocker::new().try_lock("sia-hostd").unwrap();
+            let settled = engine.settled(&session, &held, &id).await;
+            let gate = StartGate {
+                direct: direct.as_ref(),
+                leaving: None,
+                fence_network: None,
+                container: None,
+            };
+            let started = engine.start_settled(settled.unwrap().unwrap(), gate, gated);
+            let may = !labelled && !gated;
+            assert_eq!(started.await.is_ok(), may, "{labelled} {gated}");
+            assert_eq!(requests_with(&state, "/start"), usize::from(may));
+        }
+    }
+
+    /// The app itself starts nothing while a folder or a note elsewhere cannot be read. The user
+    /// can.
+    #[tokio::test]
+    async fn the_app_itself_waits_for_what_cannot_be_read_elsewhere() {
+        for whole in [true, false] {
+            let (engine, state, _handle, dir) = update_mock().await;
+            assert!(app_may_start(&engine, "old-1").await.unwrap());
+            let elsewhere = dir.path().join(folder_of(&engine, "another"));
+            if whole {
+                std::fs::write(&elsewhere, "").unwrap();
+            } else {
+                std::fs::create_dir(&elsewhere).unwrap();
+                std::fs::write(elsewhere.join(SIA), "half a rec").unwrap();
+            }
+            assert!(!app_may_start(&engine, "old-1").await.unwrap(), "{whole}");
+            by_hand(&engine, "restart", 1, open_gate()).await.unwrap();
+            assert_eq!(requests_with(&state, "/restart"), 1, "{whole}");
+        }
+    }
+
+    /// There is a note elsewhere, and Docker does not list the containers that would say whose it
+    /// is. Nobody starts anything then.
+    #[tokio::test]
+    async fn without_a_list_a_note_elsewhere_is_not_passed_over() {
+        let (engine, state, _handle, dir) = update_mock().await;
+        there(&state, &[("new-1", SIA, "exited", NEW)]);
+        let mut first = open_deploy(false);
+        first.old = String::new();
+        engine.settling.write(SIA, &first).unwrap();
+        state.lock().unwrap().daemon_id = Some("after an upgrade".into());
+        let later = next_start(&engine, &dir, None);
+        let refuse = || state.lock().unwrap().refuse_once = Some("/containers/json".into());
+        refuse();
+        let err = app_may_start(&later, "new-1").await.unwrap_err();
+        assert!(err.to_string().contains("refused once"), "{err}");
+        refuse();
+        let (held, _g) = SlugLocker::new().try_lock("sia-hostd").unwrap();
+        let cancel = CancellationToken::new();
+        let start = later.start(&held, "sia-hostd", 1, open_gate(), cancel);
+        let err = start.await.unwrap_err();
+        assert!(err.to_string().contains("refused once"), "{err}");
+        assert_eq!(requests_with(&state, "/start"), 0);
+        // With the list it is found.
+        assert!(!app_may_start(&later, "new-1").await.unwrap());
+    }
+
+    /// A service was copied to another engine with its labels. The note of the first engine is
+    /// about the deploy there, and is still there when that one is back.
+    #[tokio::test]
+    async fn a_copy_on_another_engine_does_not_end_a_note() {
+        for done in [false, true] {
+            let (engine, state, _handle, dir) = update_mock().await;
+            noted(&engine, done);
+            let note = files(dir.path());
+            state.lock().unwrap().daemon_id = Some("another".into());
+            there(&state, &[("copy-1", SIA, "running", OLD)]);
+            let later = next_start(&engine, &dir, None);
+            recover(&later, open_gate()).await.unwrap();
+            assert_eq!(files(dir.path()), note, "{done}");
+            assert_eq!(may_start(&later, &state), [(SIA.to_owned(), true)]);
+        }
+    }
+
+    /// Proxy-only is off again, but a folder or a note cannot be read, so nobody knows whether a
+    /// deploy replaced the container. It keeps the policy "no", and the user reads why. The next
+    /// pass gives the policy back.
+    #[tokio::test]
+    async fn a_policy_that_cannot_be_given_back_is_said() {
+        for (at, says) in [
+            ("folder", "Give CashPilotClub Desktop access to that folder"),
+            ("note", "Choose Remove for cashpilot-sia-hostd"),
+        ] {
+            let have = [(SIA, "exited", "unless-stopped")];
+            let (engine, state, direct, dir) = hold_mock(&have).await;
+            let notes = dir.path().join("notes");
+            engine.set_settling_dir(notes.clone());
+            settle(&engine, &state, &direct, false, false)
+                .await
+                .unwrap();
+            assert_eq!(held_state(&state), [row(SIA, "exited", "no")]);
+            direct.allow();
+            let broken = if at == "folder" {
+                std::fs::create_dir(&notes).unwrap();
+                notes.join(folder_of(&engine, "another"))
+            } else {
+                let own = notes.join(endpoint_key(&engine));
+                std::fs::create_dir_all(&own).unwrap();
+                own.join(SIA)
+            };
+            std::fs::write(&broken, "half a rec").unwrap();
+            let left = settle(&engine, &state, &direct, false, false)
+                .await
+                .unwrap()
+                .left;
+            assert_eq!(left.len(), 1, "{at}: {left:?}");
+            assert!(left[0].contains(&*broken.to_string_lossy()), "{left:?}");
+            assert!(left[0].contains(says), "{left:?}");
+            assert_eq!(held_state(&state), [row(SIA, "exited", "no")]);
+            std::fs::remove_file(&broken).unwrap();
+            let done = settle(&engine, &state, &direct, false, false).await;
+            assert!(done.unwrap().left.is_empty(), "{at}");
+            assert_eq!(held_state(&state), [row(SIA, "exited", "unless-stopped")]);
+        }
+    }
+
+    /// The marks of a hold count after the ID of the engine changed too: the policy is given back,
+    /// the guard is told of the stop, and both marks go from the folder where they are.
+    #[tokio::test]
+    async fn the_marks_of_a_hold_are_found_after_the_id_of_the_engine_changed() {
+        let have = [(SIA, "running", "unless-stopped")];
+        for allowed in [true, false] {
+            let (engine, state, direct, dir) = hold_mock(&have).await;
+            settle(&engine, &state, &direct, true, true).await.unwrap();
+            assert_eq!(held_state(&state), [row(SIA, "exited", "no")]);
+            let old = folder_of(&engine, MOCK_ID);
+            let marks = ["policy", "stops"].map(|kind| format!("{kind}/{old}/id-0"));
+            assert_eq!(files(dir.path()), marks);
+            state.lock().unwrap().daemon_id = Some("after an upgrade".into());
+            let later = later_start(&engine, &dir);
+            let open = later.open_stops();
+            assert_eq!(open, Ok(BTreeSet::from(["id-0".to_owned()])));
+            if allowed {
+                direct.allow();
+            }
+            settle(&later, &state, &direct, !allowed, false)
+                .await
+                .unwrap();
+            if allowed {
+                assert_eq!(held_state(&state)[0].2, "unless-stopped");
+                assert!(files(dir.path()).is_empty(), "{:?}", files(dir.path()));
+            } else {
+                assert_eq!(requests_with(&state, &format!("NOTE {SIA} true")), 1);
+                assert_eq!(files(dir.path()), marks[..1]);
+            }
+        }
+    }
+
+    /// A mark of a container that this engine does not list stays, also when the engine has none
+    /// at all: it can be of another Docker. The folder of its own is tidied.
+    #[tokio::test]
+    async fn the_marks_of_another_engine_stay() {
+        let (engine, state, direct, dir) = hold_mock(&[(SIA, "exited", "always")]).await;
+        settle(&engine, &state, &direct, false, false)
+            .await
+            .unwrap();
+        let mark = files(dir.path());
+        assert_eq!(mark.len(), 1);
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.clear();
+            g.daemon_id = Some("another".into());
+        }
+        let cancel = CancellationToken::new();
+        engine.direct_slugs(true, cancel.clone()).await.unwrap();
+        assert_eq!(files(dir.path()), mark);
+        state.lock().unwrap().daemon_id = None;
+        engine.direct_slugs(true, cancel).await.unwrap();
+        assert!(files(dir.path()).is_empty());
+    }
+
+    /// The folder of another engine with marks cannot be read. The hold says so, no stop is taken
+    /// for told, and the guard starts nothing.
+    #[tokio::test]
+    async fn marks_elsewhere_that_cannot_be_read_are_told() {
+        for kind in ["stops", "policy"] {
+            let (engine, _state, _direct, dir) = hold_mock(&[(SIA, "exited", "no")]).await;
+            let elsewhere = dir.path().join(kind);
+            std::fs::create_dir_all(&elsewhere).unwrap();
+            std::fs::write(elsewhere.join(folder_of(&engine, "another")), "").unwrap();
+            let cancel = CancellationToken::new();
+            let found = engine.direct_slugs(false, cancel).await.unwrap();
+            assert_eq!(found.left.len(), 1, "{found:?}");
+            assert_eq!(engine.open_stops().is_err(), kind == "stops");
+            let unknown = engine.holds.is_untold("id-0").is_none();
+            assert_eq!(unknown, kind == "stops");
+        }
+    }
+
+    /// Another Docker answers at the address while a deploy waits for its create. The deploy goes
+    /// on with the first one, and all that it notes is in the folder of that one.
+    #[tokio::test]
+    async fn a_deploy_notes_to_its_end_where_it_began() {
+        let (engine, state, _handle, dir) = update_mock().await;
+        {
+            let mut g = state.lock().unwrap();
+            g.hold = Some(("/containers/create".into(), Duration::from_millis(100)));
+            // Its last step fails, so that the note stays.
+            g.refuse_delete_once = Some("old-1".into());
+        }
+        let meanwhile = async {
+            while requests_with(&state, "/containers/create") == 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            state.lock().unwrap().daemon_id = Some("another".into());
+            let cancel = CancellationToken::new();
+            engine.direct_slugs(true, cancel).await.unwrap();
+            assert_eq!(endpoint_key(&engine), folder_of(&engine, "another"));
+        };
+        let spec = direct_spec(1);
+        let deploy = deploy_gated(&engine, &spec, open_gate());
+        let (done, ()) = tokio::join!(deploy, meanwhile);
+        done.unwrap();
+        let first = folder_of(&engine, MOCK_ID);
+        assert_eq!(files(dir.path()), [format!("{first}/{SIA}")]);
+        let note = engine.settling.on(&first).unfinished(SIA);
+        assert!(matches!(note, Unfinished::Done(_)), "{note:?}");
+    }
+
+    /// Reading never makes a folder for notes.
+    #[tokio::test]
+    async fn a_look_makes_no_folder() {
+        let (engine, _state, _handle, dir) = update_mock().await;
+        let engine = next_start(&engine, &dir, None);
+        let cancel = CancellationToken::new;
+        assert!(ContainerRuntime::status(&engine, cancel()).await.available);
+        engine.list(cancel()).await.unwrap();
+        engine.direct_slugs(true, cancel()).await.unwrap();
+        engine.open_stops().unwrap();
+        recover(&engine, open_gate()).await.unwrap();
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 }

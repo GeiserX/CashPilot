@@ -7,14 +7,15 @@ there, never a zero or an empty list. The table itself is
 No release may contain the Desktop app while a name stands under "Not ready" and not
 under "Accepted for a release" (`tests/release_gate.rs`).
 
+**Do not run such a build on a computer with live containers of CashPilot Desktop.** It is
+connected to Docker: with only proxies allowed it stops services, it undoes deploys that did
+not finish, and it writes the LAN fence. It has no button yet to start or remove a service.
+Nothing enforces the data limit of a proxied copy of an earlier version either.
+
 ## Not ready
 
 | Part | Today | Filled by | Filled already |
 |---|---|---|---|
-| `runtime` | the Docker engine is a stand-in | shared start |  |
-| `isolation` | the LAN fence is a stand-in | shared start |  |
-| `outdatedServices` | compared with an empty catalog | shared start |  |
-| `retryingDevices` | looked up in an empty catalog | shared start |  |
 | `collectorFields` | always empty | credential commands |  |
 | `credentialChecks` | always empty | credential commands |  |
 | `scaling` | always empty | dashboard data |  |
@@ -31,14 +32,26 @@ under "Accepted for a release" (`tests/release_gate.rs`).
 | `serverCommands` | always null | worker API |  |
 | `workerTargets` | always empty | fleet API |  |
 | `summary` | every number is zero and none was computed; `accounts` and `fiatCurrencies` are not sent | dashboard data | displayCurrency |
-| `route` | no proxy is read; `proxied` is not sent | usage and proxy loops | proxiedOnly |
+| `route` | no proxy is read, and no data limit of a proxy is enforced; `proxied` is not sent | usage and proxy loops | proxiedOnly |
 | `reminders` | nothing computes the reminders in the window | dashboard data | joined, serverUrl |
 | `notifications` | only the alerts whose source is real are in the list | dashboard data | * |
 | `balanceReaders` | not sent | live collectors |  |
+| `serviceActions` | no service can be started, stopped or looked at from here | service actions |  |
+| `imageUpdates` | no new build of an image is looked for | service actions |  |
+| `deploy` | no service can be deployed | deploy from the window |  |
+| `wallet` | the wallet of a service cannot be made or shown | deploy from the window |  |
+| `customServices` | no service of your own can be added | deploy from the window |  |
+| `composeExport` | no Compose file can be saved | deploy from the window |  |
+| `sessionConsent` | the risk notice of an app that you run yourself cannot be accepted | credential commands |  |
+| `payouts` | no payout can be recorded or saved to a file | dashboard data |  |
+| `importers` | nothing can be imported | import and export |  |
+| `stateRestore` | no backup of a service can be put back | service data backup |  |
+| `usage` | no processor, memory or traffic is measured | usage and proxy loops |  |
+| `activity` | nothing records what a service talks to | usage and proxy loops |  |
+| `secureVm` | the Secure VM cannot be installed, used or removed | Secure VM |  |
 | `collection` | no balance is collected, and the saved interval has no effect | live collectors |  |
-| `holdDirect` | a proxy-only setting, saved or from CASHPILOT_PROXIED_ONLY, does not reach Docker yet, so a service that runs already keeps this computer's own IP | shared start |  |
-| `removal` | no service can be removed, so the notice of a discontinued service has no Remove button | shared start |  |
-| `backgroundHelper` | it starts and does no work, also where it replaced a working one of an earlier version; it holds no lock on its data folder | helper shell |  |
+| `removal` | no service can be removed, so the notice of a discontinued service has no Remove button | service actions |  |
+| `backgroundHelper` | it starts and does no work, also where it replaced a working one of an earlier version | helper shell |  |
 | `helperUpdate` | after an update a running 4.x helper stays until the next sign-in; only the Windows setup program restarts it | helper shell |  |
 
 `*`: each item that is there is real, and some can be missing.
@@ -65,5 +78,5 @@ the installed helper yet.
 ## Accepted for a release
 
 Nothing is accepted. An entry needs a written reason and a decision of the owner. It goes
-on this page and into the code together. `backgroundHelper`, `helperUpdate` and
-`holdDirect` can never be accepted.
+on this page and into the code together. `backgroundHelper` and `helperUpdate` can never
+be accepted.

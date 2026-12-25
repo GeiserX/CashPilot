@@ -5,6 +5,7 @@
 //! D12 (`fail_start` / `app:error`), D15 (`logs_dir` / rotation), and K06
 //! (`get_credentials` / `save_credentials` / `save_credentials_keeping` / `decrypt_column`).
 
+use crate::SlugLocker;
 use crate::credentials::{self, CredentialError};
 use crate::events::{AppEvent, ERR_SETTINGS_LOCKED, ERR_STILL_STARTING, EventSink};
 use crate::i18n;
@@ -15,6 +16,7 @@ use crate::language::{
 use crate::links::{server_link, shown_address};
 use crate::logs::{DEFAULT_LOG_CAP_BYTES, RotatingLogWriter, ensure_logs_dir, logs_dir};
 use crate::notifications::{Notification, NotificationInputs, build_notifications};
+use crate::running::{Due, RunningWork, SHUTDOWN_WAIT};
 use crate::secret_copy::{SecretName, fleet_snippets};
 use crate::settings::{
     CollectorSetting, DesktopConfigView, IpChecksView, SettingsState, apply_settings,
@@ -63,7 +65,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use tokio_util::sync::CancellationToken;
 
 thread_local! {
@@ -283,6 +285,8 @@ struct RunningCore {
     stalls: Vec<Notification>,
     /// Direct containers that a pass could not bring in line with what may run here.
     unsettled: Vec<String>,
+    /// See [`DesktopApp::tell`].
+    told: Vec<String>,
 }
 
 enum Lifecycle {
@@ -291,6 +295,9 @@ enum Lifecycle {
     Failed(String),
     Stopped,
 }
+
+/// How many entries of [`DesktopApp::tell`] the bell keeps.
+const MAX_TOLD: usize = 20;
 
 type ShutdownHook = Box<dyn FnOnce() + Send>;
 #[cfg(test)]
@@ -318,6 +325,8 @@ type PostSaveHook = Arc<dyn Fn(&crate::settings::SaveSettingsOutcome) + Send + S
 /// and async engine calls (`runtime`, `lan_fence`, `firewall`) run with neither lock held.
 pub struct DesktopApp {
     engines: Engines,
+    /// The one locker of the services: see [`SlugLocker`].
+    slugs: SlugLocker,
     events: Arc<dyn EventSink>,
     state: Arc<Mutex<Lifecycle>>,
     store: Mutex<Option<Store>>,
@@ -346,6 +355,8 @@ pub struct DesktopApp {
     /// if no explicit save came after the deploy began (`app_credentials.go:153-168`).
     explicit_credential_saves: Mutex<BTreeMap<String, u64>>,
     cancel: CancellationToken,
+    running: RunningWork,
+    due: Due,
 }
 
 #[derive(Clone)]
@@ -384,8 +395,25 @@ impl CommitContext {
 
 impl DesktopApp {
     pub fn new(engines: Engines, events: Arc<dyn EventSink>) -> Self {
+        Self::with_locker(engines, SlugLocker::unopened(), events)
+    }
+
+    /// An app whose engines need the app itself, for its settings and its routes, and its locker.
+    /// Until this returns, the reference that `engines` gets leads nowhere.
+    pub fn with_engines(
+        events: Arc<dyn EventSink>,
+        engines: impl FnOnce(&Weak<Self>, &SlugLocker) -> Engines,
+    ) -> Arc<Self> {
+        Arc::new_cyclic(|app| {
+            let slugs = SlugLocker::unopened();
+            Self::with_locker(engines(app, &slugs), slugs, events)
+        })
+    }
+
+    fn with_locker(engines: Engines, slugs: SlugLocker, events: Arc<dyn EventSink>) -> Self {
         Self {
             engines,
+            slugs,
             events,
             state: Arc::new(Mutex::new(Lifecycle::Starting)),
             store: Mutex::new(None),
@@ -405,6 +433,8 @@ impl DesktopApp {
             post_save_hooks: Mutex::new(Vec::new()),
             explicit_credential_saves: Mutex::new(BTreeMap::new()),
             cancel: CancellationToken::new(),
+            running: RunningWork::default(),
+            due: Due::default(),
         }
     }
 
@@ -456,12 +486,29 @@ impl DesktopApp {
         &self.engines
     }
 
+    /// The locker of the services. Everything in this app that changes one takes this one.
+    pub fn slug_locker(&self) -> &SlugLocker {
+        &self.slugs
+    }
+
     pub fn cancellation_token(&self) -> CancellationToken {
         self.cancel.child_token()
     }
 
-    /// Signal cancellation to in-flight startup and background tasks without blocking.
+    /// The steps that a shutdown waits for.
+    pub fn running(&self) -> &RunningWork {
+        &self.running
+    }
+
+    /// What the tasks that change Docker have to do now.
+    pub fn due(&self) -> &Due {
+        &self.due
+    }
+
+    /// Signal cancellation to in-flight startup and background tasks without blocking. No new
+    /// step begins.
     pub fn cancel(&self) {
+        self.running.close();
         self.cancel.cancel();
     }
 
@@ -541,6 +588,7 @@ impl DesktopApp {
         if let Err(problem) = check_data_folder(&opts.app_dir) {
             return Err(self.fail_start("config", &problem.to_string()));
         }
+        self.slugs.open(&opts.app_dir);
 
         // D15: ensure <appDir>/logs non-fatally (Go never fails startup on logs).
         let logs_path = logs_dir(&opts.app_dir);
@@ -741,6 +789,7 @@ impl DesktopApp {
             reminders: Vec::new(),
             stalls: Vec::new(),
             unsettled: Vec::new(),
+            told: Vec::new(),
         };
 
         // Publish store and Ready state atomically under a single state -> store lock transition,
@@ -801,14 +850,14 @@ impl DesktopApp {
         late();
     }
 
-    /// L03: Cancel in-flight work, mark `Stopped` (terminal), drain registered hooks,
-    /// flush logs, and close the store.
+    /// L03: Cancel in-flight work, wait for the steps that run ([`SHUTDOWN_WAIT`] at most), mark
+    /// `Stopped` (terminal), drain registered hooks, flush logs, and close the store.
     ///
     /// The first caller owns the drain. Concurrent callers wait until it finishes and
     /// return its result; later calls return that result at once. A hook that calls
     /// `shutdown()` from the draining thread returns `Ok` instead of waiting for itself.
     pub fn shutdown(&self) -> Result<(), String> {
-        self.cancel.cancel();
+        self.cancel();
         {
             let mut st = self
                 .shutdown
@@ -845,6 +894,8 @@ impl DesktopApp {
     }
 
     fn drain_for_shutdown(&self) -> Result<(), String> {
+        // Before anything closes: what ends now still records its result.
+        let still = self.running.wait(SHUTDOWN_WAIT);
         // Close the commit gate first. This waits for a commit already admitted to
         // install its config, and refuses every later commit before it writes.
         match self.commit_gate.write() {
@@ -885,6 +936,9 @@ impl DesktopApp {
         if let Lifecycle::Ready(core) = prev
             && let Some(ref w) = core.log_writer
         {
+            if still > 0 {
+                w.log_line(&format!("shutdown: {still} step(s) did not end in time"));
+            }
             w.log_line("shutdown: closing desktop store");
             let _ = w.close();
         }
@@ -1566,18 +1620,21 @@ impl DesktopApp {
             self.deliver_firewall_retirement(app_dir, new_pairing_rev.unwrap_or(""))
                 .await;
         }
+        // The newer save may not touch these two either. Who does them reads the newest setting.
+        if outcome.proxied_only_changed {
+            self.due.hold.notify_one();
+        }
+        if outcome.isolation_changed {
+            self.due.fence.notify_one();
+        }
         if seq < *delivered {
             // A newer commit superseded this one's pairing effects and hooks, but not a
-            // fleet port/bind change that still differs from the running process or an
-            // isolation change the newer commit never reconciled.
+            // fleet port/bind change that still differs from the running process.
             if outcome.fleet_restart_needed && self.live_fleet_differs_from_startup() {
                 self.emit_notice(
                     "fleet-api",
                     &i18n::t(locale, "go.app.notice.fleetRestart", &[]),
                 );
-            }
-            if outcome.isolation_changed {
-                self.reconcile_isolation().await;
             }
             return;
         }
@@ -1589,10 +1646,6 @@ impl DesktopApp {
                 &i18n::t(locale, "go.app.notice.fleetRestart", &[]),
             );
         }
-        if outcome.isolation_changed {
-            self.reconcile_isolation().await;
-        }
-
         if let Err(err) = self
             .engines
             .scheduler
@@ -1617,13 +1670,6 @@ impl DesktopApp {
             .unwrap_or_default();
         for hook in hooks {
             hook(outcome);
-        }
-    }
-
-    async fn reconcile_isolation(&self) {
-        let cancel = self.cancellation_token();
-        if let Err(err) = self.engines.lan_fence.reconcile(cancel).await {
-            self.emit_notice("isolation", &err.to_string());
         }
     }
 
@@ -1761,6 +1807,31 @@ impl DesktopApp {
         Ok(())
     }
 
+    /// Tell the user what the app did in Docker by itself, or could not do. A message on the
+    /// screen goes away, and at the start nobody may look yet, so the bell keeps it, once, until
+    /// the app ends.
+    pub fn tell(&self, text: &str) {
+        let new = self.lock_state().is_ok_and(|mut guard| {
+            require_ready_mut(&mut guard).is_ok_and(|core| {
+                let new = !core.told.iter().any(|told| told == text);
+                if new {
+                    core.told.truncate(MAX_TOLD - 1);
+                    core.told.insert(0, text.to_owned());
+                }
+                new
+            })
+        });
+        if new {
+            self.emit_error("containers", text);
+            self.events.emit(AppEvent::Changed);
+        }
+    }
+
+    /// Have the screens read the app state again.
+    pub fn emit_changed(&self) {
+        self.events.emit(AppEvent::Changed);
+    }
+
     /// The config this app holds in memory, read without the config lock, as Go
     /// reads `a.cfg.Config()` (`mode.go:45-47`, `reminders_app.go:42-45`).
     pub fn live_config(&self) -> Result<DesktopConfig, String> {
@@ -1866,10 +1937,14 @@ impl DesktopApp {
         };
 
         let outdated = outdated_services(&deployments, &catalog_meta);
-        let (stalls, unsettled) = {
+        let (stalls, unsettled, told) = {
             let guard = self.lock_state()?;
             let core = require_ready(&guard)?;
-            (core.stalls.clone(), core.unsettled.clone())
+            (
+                core.stalls.clone(),
+                core.unsettled.clone(),
+                core.told.clone(),
+            )
         };
         Ok(build_notifications(&NotificationInputs {
             locale: &locale,
@@ -1885,6 +1960,7 @@ impl DesktopApp {
             reminders: &reminders,
             stalls: &stalls,
             unsettled: &unsettled,
+            told: &told,
         }))
     }
 
@@ -1955,10 +2031,14 @@ impl DesktopApp {
         let joined = cfg.mode == "follower";
         let active_reminders = if joined { Vec::new() } else { reminders };
 
-        let (stalls, unsettled) = {
+        let (stalls, unsettled, told) = {
             let guard = self.lock_state()?;
             let core = require_ready(&guard)?;
-            (core.stalls.clone(), core.unsettled.clone())
+            (
+                core.stalls.clone(),
+                core.unsettled.clone(),
+                core.told.clone(),
+            )
         };
         let notifications = build_notifications(&NotificationInputs {
             locale: &locale,
@@ -1974,6 +2054,7 @@ impl DesktopApp {
             reminders: &active_reminders,
             stalls: &stalls,
             unsettled: &unsettled,
+            told: &told,
         });
 
         let mut retrying_devices = BTreeMap::new();
@@ -2089,6 +2170,17 @@ impl DesktopApp {
             Ok((_, false)) => Err(unknown("config.json is missing".to_owned())),
             Err(err) => Err(unknown(err)),
         }
+    }
+
+    /// Read the services of the catalog again: the user's own ones are in the store, which is not
+    /// open yet when the start of the app reads the others.
+    pub fn read_catalog_again(&self) -> Result<(), String> {
+        let mut all = self.engines.catalog.entries();
+        let mut guard = self.lock_state()?;
+        let core = require_ready_mut(&mut guard)?;
+        all.retain(|m| !core.discontinued.contains(&m.slug));
+        core.catalog_meta = all;
+        Ok(())
     }
 
     /// The proxy that the service's recorded route names, read from the store now.
@@ -7423,17 +7515,12 @@ mod tests {
         engines
     }
 
-    /// An isolation change whose effects are overtaken by a newer, unrelated save is
-    /// still reconciled.
+    /// A change of what may run, or of the LAN fence, is still carried out when a newer,
+    /// unrelated save overtakes its effects. One that changes neither asks for nothing.
     #[tokio::test]
-    async fn r3_an_overtaken_isolation_change_is_still_reconciled() {
+    async fn r3_an_overtaken_change_is_still_carried_out() {
         let dir = tempfile::TempDir::new().unwrap();
-        let fence = Arc::new(crate::traits::FakeLanFence::default());
-        let engines = engines_with(
-            Arc::clone(&fence),
-            Arc::new(crate::traits::FakeFirewall::default()),
-        );
-        let app = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
+        let app = DesktopApp::new(test_engines().0, Arc::new(crate::events::NoopEventSink));
         app.startup(StartupOptions::new(dir.path())).unwrap();
 
         let (paused_tx, paused_rx) = tokio::sync::oneshot::channel();
@@ -7442,6 +7529,7 @@ mod tests {
 
         let mut isolation = BTreeMap::new();
         isolation.insert("isolation".to_owned(), "on".to_owned());
+        isolation.insert("proxiedOnly".to_owned(), "true".to_owned());
         let mut newer = BTreeMap::new();
         newer.insert("collectIntervalMinutes".to_owned(), "15".to_owned());
 
@@ -7455,11 +7543,15 @@ mod tests {
         let (a, b) = tokio::join!(first, second);
         a.unwrap();
         b.unwrap();
-        assert!(
-            fence.calls().iter().any(|c| c == "reconcile"),
-            "the isolation change was never reconciled: {:?}",
-            fence.calls()
-        );
+        let due = async || {
+            let now = std::time::Duration::ZERO;
+            let hold = tokio::time::timeout(now, app.due().hold.notified()).await;
+            let fence = tokio::time::timeout(now, app.due().fence.notified()).await;
+            (hold.is_ok(), fence.is_ok())
+        };
+        assert_eq!(due().await, (true, true));
+        app.save_settings(&newer).await.unwrap();
+        assert_eq!(due().await, (false, false));
     }
 
     /// A panicking shutdown hook does not skip the other hooks, and shutdown settles
@@ -7480,6 +7572,34 @@ mod tests {
         assert!(res.is_err());
         assert!(ran.load(Ordering::SeqCst), "the later hook was skipped");
         assert_eq!(app.shutdown(), res, "later callers get the settled result");
+    }
+
+    /// A step that runs when the app closes hears of it, and still records how it ended. No other
+    /// one begins.
+    #[test]
+    fn a_shutdown_waits_for_a_step_that_records_its_end() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let app = Arc::new(DesktopApp::new(
+            test_engines().0,
+            Arc::new(crate::events::NoopEventSink),
+        ));
+        app.startup(StartupOptions::new(dir.path())).unwrap();
+        let work = app.running().begin().unwrap();
+        let step = {
+            let (app, cancel) = (Arc::clone(&app), app.cancellation_token());
+            std::thread::spawn(move || {
+                let _work = work;
+                while !cancel.is_cancelled() {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                // Longer than a shutdown without a step takes.
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                assert!(app.running().begin().is_err());
+                app.with_store_mut(|_| ())
+            })
+        };
+        app.shutdown().unwrap();
+        assert_eq!(step.join().unwrap(), Ok(()));
     }
 
     /// Go applyLanguage sets the process language at startup and on every change

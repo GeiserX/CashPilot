@@ -180,6 +180,12 @@ impl FenceIo for Io {
     }
 }
 
+impl Reconciler<FakeDocker> {
+    async fn reconcile_once(&self) {
+        self.check(FENCE_WAIT).await.unwrap();
+    }
+}
+
 fn fixture(state: &str) -> (Reconciler<FakeDocker>, Arc<Io>) {
     let docker = FakeDocker::default();
     docker.add(Container {
@@ -201,10 +207,12 @@ fn fixture(state: &str) -> (Reconciler<FakeDocker>, Arc<Io>) {
         docker: docker.clone(),
         ..Default::default()
     });
+    let slugs = SlugLocker::new();
     (
         Reconciler::new(
-            GatedStarts::new(docker, SlugLocker::new(), |s| s == "node"),
+            GatedStarts::new(docker, slugs.clone(), |s| s == "node"),
             io.clone(),
+            Arc::new(FenceLock::new(slugs)),
         ),
         io,
     )
@@ -261,9 +269,8 @@ async fn go_off_keeps_table_for_busy_or_foreign_nodes() {
 }
 
 impl GuardJobs for Io {
-    fn hold_direct(&self, _: CancellationToken) -> BoxFuture<'_, ()> {
-        self.note("hold");
-        ready(())
+    fn not_checked(&self, why: &str) {
+        self.note(why);
     }
     fn start_failed_starts(&self, cancel: CancellationToken) -> BoxFuture<'_, ()> {
         self.note("retry");
@@ -279,7 +286,7 @@ async fn go_five_minute_recheck_and_independent_guards() {
         let f = fence.clone();
         let jobs = io.clone();
         let c = cancel.clone();
-        async move { run_fence(&*f, jobs, c).await }
+        async move { run_fence(&*f, jobs, &Notify::new(), c).await }
     });
     tokio::task::yield_now().await;
     assert_eq!(fence.calls(), ["reconcile"]);
@@ -301,9 +308,39 @@ async fn go_five_minute_recheck_and_independent_guards() {
             .count(),
         10
     );
-    let mut want = vec!["hold"];
-    want.extend(["hold", "retry"].repeat(10));
-    assert_eq!(*io.trace.lock().unwrap(), want);
+    assert_eq!(*io.trace.lock().unwrap(), ["retry"].repeat(10));
+}
+
+/// A changed setting is checked at once, and the user hears when that was not possible.
+#[tokio::test(start_paused = true)]
+async fn a_changed_setting_is_checked_at_once() {
+    let (mut f, io) = fixture("exited");
+    let dir = tempfile::tempdir().unwrap();
+    let new = || Arc::new(FenceLock::new(SlugLocker::in_folder(dir.path())));
+    f.fence = new();
+    let (theirs, due, cancel) = (new(), Arc::new(Notify::new()), CancellationToken::new());
+    let task = tokio::spawn({
+        let (jobs, due, cancel) = (io.clone(), due.clone(), cancel.clone());
+        async move { run_fence(&f, jobs, &due, cancel).await }
+    });
+    let checks = || {
+        let trace = io.trace.lock().unwrap();
+        trace.iter().filter(|t| *t == "apply").count()
+    };
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(checks(), 1);
+    due.notify_one();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(checks(), 2);
+    let held = theirs.lock(FENCE_WAIT, &CancellationToken::new()).await;
+    due.notify_one();
+    tokio::time::sleep(FENCE_WAIT + Duration::from_secs(1)).await;
+    let trace = io.trace.lock().unwrap().clone();
+    let told = trace.iter().filter(|t| t.contains("nothing was changed"));
+    assert_eq!(told.count(), 1, "{trace:?}");
+    drop(held);
+    cancel.cancel();
+    task.await.unwrap();
 }
 
 /// A retry that is starting an earner when the app quits is finished, not cut off.
@@ -315,9 +352,7 @@ async fn a_running_retry_ends_before_the_fence_loop_does() {
         ended: AtomicBool,
     }
     impl GuardJobs for SlowRetry {
-        fn hold_direct(&self, _: CancellationToken) -> BoxFuture<'_, ()> {
-            ready(())
-        }
+        fn not_checked(&self, _: &str) {}
         fn start_failed_starts(&self, cancel: CancellationToken) -> BoxFuture<'_, ()> {
             Box::pin(async move {
                 self.begun.store(true, SeqCst);
@@ -331,7 +366,7 @@ async fn a_running_retry_ends_before_the_fence_loop_does() {
     let cancel = CancellationToken::new();
     let task = tokio::spawn({
         let (jobs, cancel) = (jobs.clone(), cancel.clone());
-        async move { run_fence(&FakeLanFence::default(), jobs, cancel).await }
+        async move { run_fence(&FakeLanFence::default(), jobs, &Notify::new(), cancel).await }
     });
     tokio::time::sleep(FENCE_GUARD + Duration::from_secs(1)).await;
     assert!(jobs.begun.load(SeqCst));
@@ -770,7 +805,6 @@ struct Jobs {
     docker: FakeDocker,
     settling: Arc<OpenDeploys>,
     retrier: FailedStartRetrier,
-    holds: Mutex<Vec<usize>>,
 }
 impl Jobs {
     fn new(f: &Reconciler<FakeDocker>) -> Arc<Self> {
@@ -778,7 +812,6 @@ impl Jobs {
             docker: f.gated.docker.clone(),
             settling: f.gated.settling.clone(),
             retrier: FailedStartRetrier::new(f.gated.slugs.clone()),
-            holds: Mutex::default(),
         })
     }
 }
@@ -810,11 +843,9 @@ impl RetryHost for Jobs {
     }
     fn record_event(&self, _: &str, _: &str, _: &str) {}
 }
-impl GuardJobs for Jobs {
-    fn hold_direct(&self, _: CancellationToken) -> BoxFuture<'_, ()> {
-        // How many calls Docker had by then.
-        let calls = self.docker.calls.lock().unwrap().len();
-        self.holds.lock().unwrap().push(calls);
+impl Jobs {
+    /// The start of the app does this before the loop.
+    fn hold(&self) {
         if self.docker.no_direct.lock().unwrap().is_some() {
             for c in self.docker.containers.lock().unwrap().iter_mut() {
                 if is_live(&c.state) {
@@ -822,11 +853,15 @@ impl GuardJobs for Jobs {
                 }
             }
         }
-        ready(())
     }
+}
+impl GuardJobs for Jobs {
+    fn not_checked(&self, _: &str) {}
     fn start_failed_starts(&self, _: CancellationToken) -> BoxFuture<'_, ()> {
         Box::pin(async {
-            self.retrier.start_failed_starts(self).await;
+            self.retrier
+                .start_failed_starts(self, &CancellationToken::new())
+                .await;
         })
     }
 }
@@ -873,10 +908,11 @@ async fn nothing_starts_from_this_ip_after_a_reboot_when_that_is_not_allowed() {
             let (f, io) = left_down(way, state);
             *io.docker.no_direct.lock().unwrap() = why.map(Into::into);
             let jobs = Jobs::new(&f);
+            jobs.hold();
             let cancel = CancellationToken::new();
             let task = tokio::spawn({
                 let (jobs, cancel) = (jobs.clone(), cancel.clone());
-                async move { run_fence(&f, jobs, cancel).await }
+                async move { run_fence(&f, jobs, &Notify::new(), cancel).await }
             });
             tokio::time::sleep(Duration::from_secs(11 * 60)).await;
             cancel.cancel();
@@ -885,11 +921,6 @@ async fn nothing_starts_from_this_ip_after_a_reboot_when_that_is_not_allowed() {
             let runs = io.docker.container(&name).unwrap().state == "running";
             assert_eq!(runs, why.is_none(), "{case}");
             assert_eq!(io.docker.starts(), usize::from(why.is_none()), "{case}");
-            assert_eq!(
-                jobs.holds.lock().unwrap()[0],
-                0,
-                "{case}: the hold is first"
-            );
             assert!(io.trace.lock().unwrap().contains(&"apply".into()), "{case}");
         }
     }
@@ -920,7 +951,7 @@ async fn a_noted_stop_keeps_a_gated_earner_down_without_a_pass_of_the_hold() {
         let cancel = CancellationToken::new();
         let task = tokio::spawn({
             let (f, jobs, cancel) = (f.clone(), jobs.clone(), cancel.clone());
-            async move { run_fence(&*f, jobs, cancel).await }
+            async move { run_fence(&*f, jobs, &Notify::new(), cancel).await }
         });
         tokio::time::sleep(Duration::from_secs(11 * 60)).await;
         f.reconcile(CancellationToken::new()).await.unwrap();
@@ -1194,4 +1225,49 @@ async fn a_stop_at_the_moment_of_a_later_try_stands() {
         stops.join().unwrap();
         assert_eq!(lost, 0);
     });
+}
+
+/// While another process checks the fence, this one changes nothing. It does not answer with what
+/// it knew before either: a deploy would go by that.
+#[tokio::test(start_paused = true)]
+async fn a_check_of_another_process_is_waited_for_and_no_old_answer_given() {
+    let (mut f, io) = fixture("exited");
+    f.reconcile(CancellationToken::new()).await.unwrap();
+    assert_eq!(f.snapshot().state, "applied");
+    let dir = tempfile::tempdir().unwrap();
+    let new = || Arc::new(FenceLock::new(SlugLocker::in_folder(dir.path())));
+    f.fence = new();
+    let theirs = new();
+    let held = theirs
+        .lock(FENCE_WAIT, &CancellationToken::new())
+        .await
+        .unwrap()
+        .unwrap();
+    io.trace.lock().unwrap().clear();
+    let refused = f.reconcile(CancellationToken::new()).await;
+    assert!(
+        matches!(refused, Err(FirewallError::Failed(_))),
+        "{refused:?}"
+    );
+    f.enable(CancellationToken::new()).await.unwrap_err();
+    f.network_for_deploy(true).await.unwrap_err();
+    assert!(io.trace.lock().unwrap().is_empty());
+    drop(held);
+    f.reconcile(CancellationToken::new()).await.unwrap();
+}
+
+/// A deploy has its service and then waits for the fence. So whoever has the fence never waits
+/// for a service, or both would wait for ever.
+#[tokio::test(start_paused = true)]
+async fn a_check_never_waits_for_a_service() {
+    for state in ["exited", "running"] {
+        let (f, io) = fixture(state);
+        let _deploys = f.gated.slugs.try_lock("node").unwrap();
+        for (fails, off) in [(false, false), (true, false), (false, true)] {
+            io.fail.store(fails, SeqCst);
+            io.off.store(off, SeqCst);
+            let done = timeout(Duration::from_secs(1), f.reconcile_once()).await;
+            done.expect("it waits for the service");
+        }
+    }
 }

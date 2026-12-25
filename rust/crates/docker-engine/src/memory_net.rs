@@ -34,6 +34,15 @@ impl MemoryListener {
         &self.host
     }
 
+    /// Another name for the same daemon, as a second address.
+    pub fn second_name(host: &str) -> String {
+        let second = format!("again-{host}");
+        let mut all = LISTENERS.lock().unwrap();
+        let sender = all[host].clone();
+        all.insert(second.clone(), sender);
+        second
+    }
+
     pub async fn accept(&mut self) -> DuplexStream {
         self.incoming.recv().await.expect("the sender is kept")
     }

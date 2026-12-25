@@ -3,19 +3,20 @@
 //! [`ContainerRuntime::recover_deploy`]; here are the names, the locks and the time for it.
 
 use crate::docker::{
-    DEADLINE_EXCEEDED, Docker, DockerError, LABEL_SERVICE, Summary, first_name, is_proxied,
+    DEADLINE_EXCEEDED, Docker, DockerError, LABEL_SERVICE, Summary, first_name, is_proxied, listed,
 };
 use crate::failed_starts::START_RETRY;
 use crate::lanfence::is_gated;
+use cashpilot_desktop_app::i18n::{join, say};
 use cashpilot_desktop_app::{
-    Back, ContainerError, ContainerRuntime, HeldSlug, OpenDeploys, Recovery, SlugLocker,
-    SlugReleaseGuard, StartGate, Unfinished, listed_name, own_name,
+    AllDeploys, Back, ContainerError, ContainerRuntime, HeldSlug, Noted, OpenDeploys, Recovery,
+    SlugLocker, SlugReleaseGuard, StartGate, Unfinished, listed_name, own_name, wait_for_lock,
 };
 pub use cashpilot_desktop_app::{SET_ASIDE_SUFFIX, set_aside_base};
-use cashpilot_desktop_native::i18n::ts;
+use cashpilot_desktop_runtime::service_lock::{LockError, ServiceLock};
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -28,20 +29,92 @@ pub const CLEANUP_SLACK: Duration = Duration::from_secs(30);
 
 /// The locks a fence-gated change takes, in Go's order: the service's lock, the
 /// fence's reconcile lock, then the name's replacement lock (setaside.go:89-101).
-#[derive(Default)]
 pub struct FenceLocks {
     pub slugs: SlugLocker,
-    pub reconcile: Arc<tokio::sync::Mutex<()>>,
+    /// The same one as the [`crate::reconcile::Reconciler`] has.
+    pub reconcile: Arc<FenceLock>,
     replacing: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
 
+/// The lock of the LAN fence: one check or change of it at a time, in this process and among all
+/// that use the data folder.
+///
+/// A service is waited for only before this lock. Whoever holds it may only try a service, never
+/// wait for one: a deploy has its service first and then waits here.
+pub struct FenceLock {
+    process: tokio::sync::Mutex<()>,
+    slugs: SlugLocker,
+}
+
+#[must_use = "the fence is free again as soon as this is dropped"]
+pub struct FenceGuard<'a> {
+    // First, so that the other process gets its turn before the next one here.
+    _file: Option<ServiceLock>,
+    _process: tokio::sync::MutexGuard<'a, ()>,
+}
+
+impl FenceLock {
+    pub fn new(slugs: SlugLocker) -> Self {
+        Self {
+            process: tokio::sync::Mutex::default(),
+            slugs,
+        }
+    }
+
+    /// Wait for the fence up to `limit`: `None` when that is over. An error: the lock does not
+    /// work or the app closes, and nothing may be changed then either. The wait never blocks the
+    /// thread, and it ends with `cancel` or when this is dropped.
+    pub async fn lock(
+        &self,
+        limit: Duration,
+        cancel: &CancellationToken,
+    ) -> Result<Option<FenceGuard<'_>>, String> {
+        let deadline = Instant::now() + limit;
+        let process = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err(ContainerError::Cancelled.to_string()),
+            process = tokio::time::timeout_at(deadline, self.process.lock()) => process,
+        };
+        let Ok(process) = process else {
+            return Ok(None);
+        };
+        let file = match self.slugs.folder().map_err(|e| e.to_string())? {
+            None => None,
+            Some(locks) => {
+                let mut waiter = locks.fence_waiter();
+                let left = deadline.saturating_duration_since(Instant::now());
+                match wait_for_lock(|| waiter.poll(), left, cancel).await {
+                    Ok(None) => return Ok(None),
+                    Ok(file) => file,
+                    Err(LockError::Cancelled { .. }) => {
+                        return Err(ContainerError::Cancelled.to_string());
+                    }
+                    Err(e) => return Err(e.to_string()),
+                }
+            }
+        };
+        Ok(Some(FenceGuard {
+            _file: file,
+            _process: process,
+        }))
+    }
+}
+
 impl FenceLocks {
+    pub fn new(slugs: SlugLocker, reconcile: Arc<FenceLock>) -> Self {
+        Self {
+            slugs,
+            reconcile,
+            replacing: Mutex::default(),
+        }
+    }
+
     /// Go `lockReplacing`: name's replacement lock.
     pub async fn lock_replacing(&self, name: &str) -> tokio::sync::OwnedMutexGuard<()> {
         let m = self
             .replacing
             .lock()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .entry(name.to_owned())
             .or_default()
             .clone();
@@ -51,28 +124,23 @@ impl FenceLocks {
 
 /// Go `Locker.LockWithin` (slughold.go:212-229): waits for slug's lock until
 /// `deadline`. A deadline already past is refused before the lock is tried, and a
-/// wait that reaches it ends with Go's `"{slug}: context deadline exceeded"`. The
-/// time left is read once per turn, saturating at zero, so a deadline that passes
-/// between two reads is an error, never a panic.
+/// wait that reaches it ends with Go's `"{slug}: context deadline exceeded"`. It ends with
+/// `cancel` too: the app closes.
 pub async fn lock_within(
     locks: &SlugLocker,
     slug: &str,
     deadline: Instant,
+    cancel: &CancellationToken,
 ) -> Result<(HeldSlug, SlugReleaseGuard), String> {
-    let expired = || format!("{slug}: {DEADLINE_EXCEEDED}");
-    loop {
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(expired());
-        }
-        match locks.try_lock(slug.to_owned()) {
-            Ok(pair) => return Ok(pair),
-            Err(ContainerError::Busy(_)) => {
-                tokio::time::sleep(Duration::from_millis(10).min(left)).await;
-            }
-            Err(e) => return Err(format!("{slug}: {e}")),
-        }
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+        return Err(format!("{slug}: {DEADLINE_EXCEEDED}"));
     }
+    let lock = locks.lock(slug, left, cancel).await;
+    lock.map_err(|e| match e {
+        ContainerError::Busy(_) => format!("{slug}: {DEADLINE_EXCEEDED}"),
+        e => format!("{slug}: {e}"),
+    })
 }
 
 async fn within<T>(
@@ -140,25 +208,30 @@ impl<D: Docker> SetAside<D> {
     /// and what could not be read.
     async fn left(&self, deadline: Instant) -> (Vec<(String, String)>, Vec<String>) {
         let mut said = Vec::new();
-        let notes = self.settling.all().unwrap_or_else(|e| {
-            said.push(format!(
-                "The notes about deploys that did not finish could not be read ({e}), so nothing was changed"
-            ));
-            Vec::new()
-        });
+        let AllDeploys { mut notes, unread } = self.settling.all();
+        for e in unread {
+            said.push(say("go.runtime.guard.notesUnread", &[("why", &e)]));
+        }
         let items = match within(deadline, self.docker.list_desktop(false)).await {
             Ok(items) => items,
             Err(e) => {
-                if !notes.is_empty() {
-                    let names: Vec<&str> = notes.iter().map(|(name, _)| name.as_str()).collect();
-                    said.push(format!(
-                        "The last deploy of {} is not finished, and Docker did not list the containers ({e}), so nothing was changed",
-                        names.join(", ")
+                // Before an engine was asked, nobody knows whose they are. This question can have
+                // been the first one that it answered, so they are read again.
+                let asked = self.settling.engine().name().is_some();
+                let notes = self.settling.all().notes;
+                let own = notes.iter().filter(|n| n.own || !asked);
+                let names: Vec<&str> = own.map(|n| n.name.as_str()).collect();
+                if !names.is_empty() {
+                    said.push(say(
+                        "go.runtime.guard.notListed",
+                        &[("names", &names.join(", ")), ("error", &e.to_string())],
                     ));
                 }
                 return (Vec::new(), said);
             }
         };
+        // The others are about another Docker.
+        notes.retain(|n| n.is_about(listed(&items)));
         said.extend(self.renamed(&items, &notes));
         let mut left: Vec<(String, String)> = Vec::new();
         for c in items {
@@ -167,15 +240,19 @@ impl<D: Docker> SetAside<D> {
                 left.push((slug, base));
             }
         }
-        for (name, note) in notes {
+        for Noted { name, note, .. } in notes {
             if left.iter().any(|(_, seen)| *seen == name) {
                 continue;
             }
             match note {
                 Unfinished::Open(note) | Unfinished::Done(note) => left.push((note.service, name)),
                 // It names no service, so nobody knows whose lock it needs. The user is told.
-                Unfinished::Unreadable { why, .. } => said.push(format!(
-                    "The note about the last deploy of {name} cannot be read ({why}), so nothing was changed. Choose Remove for this service, keep its data, and deploy it again"
+                Unfinished::Unreadable { why, .. } => said.push(join(
+                    &say(
+                        "go.runtime.recover.noteUnread",
+                        &[("name", &name), ("why", &why)],
+                    ),
+                    &say("go.runtime.recover.hintRemove", &[("name", &name)]),
                 )),
                 // A deploy or a removal of the service ends it.
                 Unfinished::Empty { .. } | Unfinished::No => {}
@@ -187,9 +264,9 @@ impl<D: Docker> SetAside<D> {
     /// The stopped containers that the guard of the LAN fence would start, if they still had the
     /// name of their copy. For the user, once in this run of the app. One that a note is about is
     /// told by the recovery of that deploy.
-    fn renamed(&self, items: &[Summary], notes: &[(String, Unfinished)]) -> Vec<String> {
+    fn renamed(&self, items: &[Summary], notes: &[Noted]) -> Vec<String> {
         let noted = |id: &str| {
-            notes.iter().any(|(_, note)| match note {
+            notes.iter().any(|n| match &n.note {
                 Unfinished::Open(note) | Unfinished::Done(note) => note.old == id,
                 _ => false,
             })
@@ -212,15 +289,15 @@ impl<D: Docker> SetAside<D> {
             }
             let taken = |own: &str| items.iter().any(|c| listed_name(&c.names) == own);
             said.push(match own {
-                Some(own) if taken(&own) => format!(
-                    "{name} was made as {own}, and another container has that name now. CashPilot Desktop does not start {name}, because both use the same account and data. Remove {name} in Docker when you do not need it"
+                Some(own) if taken(&own) => say(
+                    "go.runtime.guard.nameClash",
+                    &[("name", name), ("own", &own)],
                 ),
-                Some(own) => format!(
-                    "{name} was made as {own} and has another name now, so CashPilot Desktop does not start it. Rename it back to {own}, or remove it in Docker and deploy {slug} again"
+                Some(own) => say(
+                    "go.runtime.guard.otherName",
+                    &[("name", name), ("own", &own), ("slug", slug)],
                 ),
-                None => format!(
-                    "The labels of {name} do not say which copy of {slug} it is, so CashPilot Desktop does not start it. Remove it in Docker, and deploy {slug} again when you need it"
-                ),
+                None => say("go.runtime.guard.noCopy", &[("name", name), ("slug", slug)]),
             });
         }
         said
@@ -228,20 +305,27 @@ impl<D: Docker> SetAside<D> {
 
     /// Go `RecoverSetAside` (setaside.go:53-82), at the app start: one budget for the list, every
     /// lock wait and every deploy that is settled. Never fails. Returns what it did and what it
-    /// could not do, for the user: a service can be down now, and why.
-    pub async fn recover_all(&self) -> Vec<String> {
+    /// could not do, for the user: a service can be down now, and why. With `cancel` it ends
+    /// between two services: one that began is seen through.
+    pub async fn recover_all(&self, cancel: &CancellationToken) -> Vec<String> {
         let deadline = Instant::now() + self.budget;
-        let (left, mut said) = self.left(deadline).await;
+        let Some((left, mut said)) = cancel.run_until_cancelled(self.left(deadline)).await else {
+            return Vec::new();
+        };
         for (slug, name) in left {
-            let Ok((held, guard)) = lock_within(&self.locks.slugs, &slug, deadline).await else {
-                if Instant::now() >= deadline {
+            let locked = lock_within(&self.locks.slugs, &slug, deadline, cancel).await;
+            let Ok((held, guard)) = locked else {
+                if Instant::now() >= deadline || cancel.is_cancelled() {
                     break;
                 }
                 continue;
             };
-            let settled = self.settle(deadline, &held, &slug, &name).await;
+            let settled = self.settle(deadline, &held, &slug, &name, cancel).await;
             drop(guard);
-            said.push(settled.map_or_else(|e| e, |done| text(&name, &done)));
+            if settled.is_err() && cancel.is_cancelled() {
+                break;
+            }
+            said.push(settled.map_or_else(|e| e, |done| done.text(&name)));
         }
         said.retain(|s| !s.is_empty());
         // The guard does not say it again.
@@ -252,16 +336,25 @@ impl<D: Docker> SetAside<D> {
     /// One pass of the guard over the notes: a service that is busy is left for the next one, and
     /// a step that failed is not tried again for [`START_RETRY`]. One at a time. Returns what the
     /// user was not told yet in this run of the app, and each time that two copies run.
-    pub async fn guard_pass(&self) -> Vec<String> {
+    pub async fn guard_pass(&self, cancel: &CancellationToken) -> Vec<String> {
         let Ok(_running) = self.running.try_lock() else {
             return Vec::new();
         };
-        if matches!(self.settling.all(), Ok(notes) if notes.is_empty()) {
+        // One that is busy is saved by a later pass.
+        for (slug, name) in self.settling.unsaved_stops() {
+            if let Ok((_held, _guard)) = self.locks.slugs.try_lock(slug) {
+                self.settling.save_stop(&name);
+            }
+        }
+        if self.settling.all() == AllDeploys::default() {
             self.lock_passes().waits.clear();
             return Vec::new();
         }
         let deadline = Instant::now() + self.budget;
-        let (mut left, mut said) = self.left(deadline).await;
+        let left = cancel.run_until_cancelled(self.left(deadline)).await;
+        let Some((mut left, mut said)) = left else {
+            return Vec::new();
+        };
         said.retain(|s| self.lock_passes().told.insert(s.clone()));
         if let Some(next) = self.lock_passes().next.take()
             && let Some(at) = left.iter().position(|(_, name)| *name == next)
@@ -269,6 +362,9 @@ impl<D: Docker> SetAside<D> {
             left.rotate_left(at);
         }
         for (slug, name) in left {
+            if cancel.is_cancelled() {
+                break;
+            }
             let Ok((held, guard)) = self.locks.slugs.try_lock(slug.clone()) else {
                 continue;
             };
@@ -281,7 +377,10 @@ impl<D: Docker> SetAside<D> {
                 self.lock_passes().waits.insert(name, (of, until));
                 continue;
             }
-            let settled = self.settle(deadline, &held, &slug, &name).await;
+            let settled = self.settle(deadline, &held, &slug, &name, cancel).await;
+            if settled.is_err() && cancel.is_cancelled() {
+                break;
+            }
             let failed = match &settled {
                 Ok(done) => matches!(done, Recovery::Undone(Back::NotStarted(_))),
                 // The time of this pass was over before anything was tried.
@@ -305,7 +404,7 @@ impl<D: Docker> SetAside<D> {
                     ..
                 })
             );
-            let what = settled.map_or_else(|e| e, |done| text(&name, &done));
+            let what = settled.map_or_else(|e| e, |done| done.text(&name));
             if !what.is_empty() && (self.lock_passes().told.insert(what.clone()) || each_time) {
                 said.push(what);
             }
@@ -319,27 +418,26 @@ impl<D: Docker> SetAside<D> {
     }
 
     fn lock_passes(&self) -> std::sync::MutexGuard<'_, Passes> {
-        self.passes
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.passes.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Go `settleSetAside` (setaside.go:89-101).
+    /// Go `settleSetAside` (setaside.go:89-101). `cancel` ends the waits, never the change itself.
     pub async fn settle(
         &self,
         deadline: Instant,
         held: &HeldSlug,
         slug: &str,
         name: &str,
+        cancel: &CancellationToken,
     ) -> Result<Recovery, String> {
         held.verify(slug).map_err(|e| e.to_string())?;
         // Go ctxMutex.LockCtx: a context already done is refused before the lock.
         if Instant::now() >= deadline {
             return Err(DEADLINE_EXCEEDED.to_owned());
         }
-        let _reconcile = tokio::time::timeout_at(deadline, self.locks.reconcile.lock())
-            .await
-            .map_err(|_| DEADLINE_EXCEEDED.to_owned())?;
+        let left = deadline.saturating_duration_since(Instant::now());
+        let fence = self.locks.reconcile.lock(left, cancel).await?;
+        let _reconcile = fence.ok_or_else(|| DEADLINE_EXCEEDED.to_owned())?;
         // Go waits here without a bound; every wait counts against the one budget.
         let _replacing = tokio::time::timeout_at(deadline, self.locks.lock_replacing(name))
             .await
@@ -352,27 +450,15 @@ impl<D: Docker> SetAside<D> {
             container: None,
         };
         let gated = (self.gated_slug)(slug);
-        let cancel = CancellationToken::new();
+        // Not `cancel`: an undo that is cut off leaves no version running.
+        let seen_through = CancellationToken::new();
         let done = self
             .runtime
-            .recover_deploy(held, slug, name, gate, gated, cancel);
+            .recover_deploy(held, slug, name, gate, gated, seen_through);
         match tokio::time::timeout_at(deadline + CLEANUP_SLACK, done).await {
             Ok(done) => done.map_err(|e| e.to_string()),
             Err(_) => Err(format!("{name}: {DEADLINE_EXCEEDED}")),
         }
-    }
-}
-
-/// [`Recovery::text`], in the language of the user where there is a translation.
-fn text(name: &str, done: &Recovery) -> String {
-    let aside = format!("{name}{SET_ASIDE_SUFFIX}");
-    match done {
-        Recovery::RemovedLeft => ts("go.runtime.aside.removedLeft", &[("name", &aside)]),
-        Recovery::PutBack => ts(
-            "go.runtime.aside.putBack",
-            &[("name", name), ("aside", &aside)],
-        ),
-        done => done.text(name),
     }
 }
 
@@ -398,6 +484,11 @@ mod tests {
 
     const PAWNS: &str = "cashpilot-pawns";
 
+    /// The app does not close.
+    fn never() -> CancellationToken {
+        CancellationToken::new()
+    }
+
     fn aside(slug: &str) -> Container {
         Container {
             id: format!("id-old-{slug}"),
@@ -413,6 +504,12 @@ mod tests {
             state: "exited".into(),
             ..Default::default()
         }
+    }
+
+    /// All locks, as the app makes them from its one locker.
+    fn locks(slugs: SlugLocker) -> Arc<FenceLocks> {
+        let fence = Arc::new(FenceLock::new(slugs.clone()));
+        Arc::new(FenceLocks::new(slugs, fence))
     }
 
     fn far() -> Instant {
@@ -435,7 +532,7 @@ mod tests {
             d.add(aside(slug));
         }
         let runtime = Arc::new(FakeContainerRuntime::default());
-        let locks = Arc::new(FenceLocks::default());
+        let locks = locks(SlugLocker::new());
         let s = SetAside::new(d, runtime.clone(), locks, Arc::default(), |s| s == "node");
         (s, runtime)
     }
@@ -468,15 +565,17 @@ mod tests {
     async fn an_expired_budget_is_a_deadline_error_not_a_panic() {
         let locks = SlugLocker::default();
         let expired = "pawns: context deadline exceeded";
-        let spent = lock_within(&locks, "pawns", Instant::now()).await;
+        let spent = lock_within(&locks, "pawns", Instant::now(), &never()).await;
         assert_eq!(spent.err().unwrap(), expired, "a free lock is not taken");
         let (_h, _g) = locks.try_lock("pawns").unwrap();
         let soon = Instant::now() + Duration::from_millis(15);
-        let late = lock_within(&locks, "pawns", soon).await;
+        let late = lock_within(&locks, "pawns", soon, &never()).await;
         assert_eq!(late.err().unwrap(), expired, "a held lock is waited for");
         let (s, runtime) = fence(&["pawns"]);
         let (held, _release) = s.locks.slugs.try_lock("pawns").unwrap();
-        let late = s.settle(Instant::now(), &held, "pawns", PAWNS).await;
+        let late = s
+            .settle(Instant::now(), &held, "pawns", PAWNS, &never())
+            .await;
         assert_eq!(late.unwrap_err(), "context deadline exceeded");
         assert!(recovered(&runtime).is_empty());
     }
@@ -490,16 +589,20 @@ mod tests {
         for lock in ["reconcile", "replacing"] {
             let (mut reconcile, mut replacing) = (None, None);
             match lock {
-                "reconcile" => reconcile = Some(s.locks.reconcile.lock().await),
+                "reconcile" => {
+                    reconcile = Some(s.locks.reconcile.lock(SET_ASIDE_BUDGET, &never()).await)
+                }
                 _ => replacing = Some(s.locks.lock_replacing(PAWNS).await),
             }
             let soon = Instant::now() + Duration::from_millis(50);
-            let late = s.settle(soon, &held, "pawns", PAWNS).await;
+            let late = s.settle(soon, &held, "pawns", PAWNS, &never()).await;
             assert_eq!(late.unwrap_err(), "context deadline exceeded", "{lock}");
             assert!(recovered(&runtime).is_empty(), "{lock}");
             drop((reconcile, replacing));
         }
-        s.settle(far(), &held, "pawns", PAWNS).await.unwrap();
+        s.settle(far(), &held, "pawns", PAWNS, &never())
+            .await
+            .unwrap();
         assert_eq!(recovered(&runtime), [PAWNS]);
     }
 
@@ -508,7 +611,7 @@ mod tests {
     async fn recovery_waits_for_locks_within_one_budget() {
         let (s, runtime) = fence(&["orderly", "pending"]);
         let (_h, _g) = s.locks.slugs.try_lock("orderly").unwrap();
-        assert!(s.recover_all().await.is_empty());
+        assert!(s.recover_all(&never()).await.is_empty());
         assert!(recovered(&runtime).is_empty());
     }
 
@@ -534,7 +637,7 @@ mod tests {
                     Ok(Recovery::Undone(Back::Started))
                 })
             });
-            let got = s.recover_all().await;
+            let got = s.recover_all(&never()).await;
             assert_eq!(got.len(), 1, "{got:?}");
             assert!(got[0].starts_with(said), "{got:?}");
             assert_eq!(recovered(&runtime), ["cashpilot-orderly"]);
@@ -560,7 +663,7 @@ mod tests {
                 }
             })
         });
-        let said = s.recover_all().await;
+        let said = s.recover_all(&never()).await;
         assert_eq!(
             recovered(&runtime),
             [PAWNS, "cashpilot-node", "cashpilot-gone"]
@@ -579,7 +682,7 @@ mod tests {
         let mut c = aside("pawns");
         c.links = vec!["/db/earner".into()];
         s.docker.add(c);
-        s.recover_all().await;
+        s.recover_all(&never()).await;
         assert_eq!(recovered(&runtime), [PAWNS]);
     }
 
@@ -621,7 +724,7 @@ mod tests {
                     _ => {}
                 }
                 s.docker.add(c);
-                let said = s.recover_all().await;
+                let said = s.recover_all(&never()).await;
                 let told = said.iter().filter(|t| t.contains(name)).collect::<Vec<_>>();
                 assert_eq!(
                     told.len(),
@@ -633,13 +736,23 @@ mod tests {
                 // What its note keeps from being told is told when the note is over.
                 if case == "noted" {
                     s.settling.over(own, false).unwrap();
-                    let said = s.recover_all().await;
+                    let said = s.recover_all(&never()).await;
                     assert!(said.iter().any(|t| t.contains(name)), "{said:?}");
                 }
                 // Neither another start of the list nor the pass says it again.
-                assert!(!s.recover_all().await.iter().any(|t| t.contains(name)));
+                assert!(
+                    !s.recover_all(&never())
+                        .await
+                        .iter()
+                        .any(|t| t.contains(name))
+                );
                 s.settling.write(PAWNS, &note("b")).unwrap();
-                assert!(!s.guard_pass().await.iter().any(|t| t.contains(name)));
+                assert!(
+                    !s.guard_pass(&never())
+                        .await
+                        .iter()
+                        .any(|t| t.contains(name))
+                );
             }
         }
     }
@@ -648,15 +761,15 @@ mod tests {
     #[tokio::test]
     async fn a_pass_tells_of_another_name_too() {
         let (s, _) = fence(&[]);
-        assert!(s.recover_all().await.is_empty());
+        assert!(s.recover_all(&never()).await.is_empty());
         let mut c = aside("node");
         c.name = "kept-by-me".into();
         s.docker.add(c);
         s.settling.write(PAWNS, &note("a")).unwrap();
-        let said = s.guard_pass().await;
+        let said = s.guard_pass(&never()).await;
         assert_eq!(said.len(), 1, "{said:?}");
         assert!(said[0].contains("kept-by-me was made as cashpilot-node"));
-        assert!(s.guard_pass().await.is_empty());
+        assert!(s.guard_pass(&never()).await.is_empty());
     }
 
     /// Docker does not list the containers, or the notes cannot be read: the user is told while
@@ -665,21 +778,116 @@ mod tests {
     async fn a_list_that_fails_is_said_while_a_note_is_there() {
         let (s, runtime) = fence(&["pawns"]);
         s.docker.fail_call("GET /containers/json", "daemon down");
-        assert!(s.recover_all().await.is_empty());
+        assert!(s.recover_all(&never()).await.is_empty());
         s.settling.write(PAWNS, &note("a")).unwrap();
-        let said = s.recover_all().await;
+        let said = s.recover_all(&never()).await;
         assert_eq!(said.len(), 1, "{said:?}");
         assert!(said[0].contains(PAWNS) && said[0].contains("daemon down"));
-        assert!(s.guard_pass().await.is_empty(), "once in a run of the app");
+        assert!(
+            s.guard_pass(&never()).await.is_empty(),
+            "once in a run of the app"
+        );
         assert!(recovered(&runtime).is_empty());
 
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("here"), "not a folder").unwrap();
-        s.settling.set_dir(dir.path().to_owned(), "here");
+        std::fs::write(dir.path().join("id-here"), "not a folder").unwrap();
+        s.settling.set_root(dir.path().to_owned());
+        s.settling.engine().asked("id-here");
         s.docker.fail.lock().unwrap().clear();
-        let said = s.recover_all().await;
-        assert!(said[0].contains("could not be read"), "{said:?}");
-        assert!(s.guard_pass().await.is_empty());
+        let said = s.recover_all(&never()).await;
+        assert!(said[0].contains("cannot be read"), "{said:?}");
+        assert!(s.guard_pass(&never()).await.is_empty());
+    }
+
+    /// A stop of the user that could not be saved in the note of a deploy is saved by a later round,
+    /// also while Docker does not answer. Not while something else has the service.
+    #[tokio::test]
+    async fn a_stop_that_was_not_saved_is_saved_by_a_later_round() {
+        let (s, _) = fence(&["pawns"]);
+        let dir = tempfile::tempdir().unwrap();
+        s.settling.set_root(dir.path().to_owned());
+        s.settling.engine().asked("id-here");
+        s.docker.fail_call("GET /containers/json", "daemon down");
+        let mut open = note("a");
+        open.started_at = "then".into();
+        s.settling.write(PAWNS, &open).unwrap();
+        let in_the_way = dir.path().join("id-here").join(format!("{PAWNS}+new"));
+        std::fs::create_dir(&in_the_way).unwrap();
+        s.settling.stop_wanted(PAWNS, open).unwrap_err();
+        let saved = || {
+            // As the next start of the app reads it.
+            let next = OpenDeploys::default();
+            next.set_root(dir.path().to_owned());
+            let Unfinished::Open(open) = next.on("id-here").unfinished(PAWNS) else {
+                panic!("no note");
+            };
+            open.started_at.is_empty()
+        };
+        s.guard_pass(&never()).await;
+        assert!(!saved());
+        std::fs::remove_dir(&in_the_way).unwrap();
+        let busy = s.locks.slugs.try_lock("pawns").unwrap();
+        s.guard_pass(&never()).await;
+        assert!(!saved());
+        drop(busy);
+        s.guard_pass(&never()).await;
+        assert!(saved());
+    }
+
+    /// A note about another Docker is neither tried nor told. One of this Docker from before its ID
+    /// changed is settled. A folder that cannot be read is named once, and the rest goes on.
+    #[tokio::test]
+    async fn notes_of_other_engines_are_settled_only_when_they_are_ours() {
+        let (s, runtime) = fence(&["pawns"]);
+        let dir = tempfile::tempdir().unwrap();
+        s.settling.set_root(dir.path().to_owned());
+        let old = s.settling.on("id-old");
+        s.settling.engine().asked("id-here");
+        let mut ours = note("a");
+        ours.old = "id-old-pawns".into();
+        old.write(PAWNS, &ours).unwrap();
+        let mut other = note("b");
+        (other.service, other.old) = ("other".into(), "not here".into());
+        old.write("cashpilot-other", &other).unwrap();
+        std::fs::write(dir.path().join("id-broken"), "").unwrap();
+        let said = s.recover_all(&never()).await;
+        assert_eq!(recovered(&runtime), [PAWNS]);
+        let named = said.iter().filter(|t| t.contains("id-broken")).count();
+        assert_eq!(named, 1, "{said:?}");
+        assert!(!said.iter().any(|t| t.contains("cashpilot-other")));
+        assert!(!(s.guard_pass(&never()).await.iter()).any(|t| t.contains("id-broken")));
+        s.docker.fail_call("GET /containers/json", "daemon down");
+        let said = s.recover_all(&never()).await;
+        assert!(
+            !said.iter().any(|t| t.contains("cashpilot-other")),
+            "{said:?}"
+        );
+    }
+
+    /// The app has just started, so no engine was asked yet. A note of another one is not
+    /// settled here, and one of this one is. While Docker does not list the containers, nobody
+    /// knows, and the user is told of both.
+    #[tokio::test]
+    async fn at_a_cold_start_only_our_notes_are_settled() {
+        let (s, runtime) = fence(&["pawns"]);
+        let dir = tempfile::tempdir().unwrap();
+        s.settling.set_root(dir.path().to_owned());
+        let mut other = note("b");
+        (other.service, other.old) = ("other".into(), "not here".into());
+        // Not from `s.settling`: that would count as an engine that was asked.
+        let first = OpenDeploys::default();
+        first.set_root(dir.path().to_owned());
+        let first = first.on("id-first");
+        first.write("cashpilot-other", &other).unwrap();
+        first.write(PAWNS, &note("a")).unwrap();
+        s.recover_all(&never()).await;
+        assert_eq!(recovered(&runtime), [PAWNS]);
+        s.docker.fail_call("GET /containers/json", "daemon down");
+        let said = s.recover_all(&never()).await.concat();
+        assert!(
+            said.contains("cashpilot-other") && said.contains(PAWNS),
+            "{said}"
+        );
     }
 
     /// A note that cannot be read names no service. The user is told which file it is, and an empty
@@ -688,15 +896,19 @@ mod tests {
     async fn a_note_that_cannot_be_read_is_said() {
         let (s, runtime) = fence(&[]);
         let dir = tempfile::tempdir().unwrap();
-        let folder = dir.path().join("here");
+        let folder = dir.path().join("id-here");
         std::fs::create_dir(&folder).unwrap();
         std::fs::write(folder.join(PAWNS), "half a rec").unwrap();
         std::fs::write(folder.join("cashpilot-empty"), "").unwrap();
-        s.settling.set_dir(dir.path().to_owned(), "here");
-        let said = s.recover_all().await;
+        s.settling.set_root(dir.path().to_owned());
+        s.settling.engine().asked("id-here");
+        let said = s.recover_all(&never()).await;
         assert_eq!(said.len(), 1, "{said:?}");
         assert!(said[0].contains(&folder.join(PAWNS).display().to_string()));
-        assert!(s.guard_pass().await.is_empty(), "once in a run of the app");
+        assert!(
+            s.guard_pass(&never()).await.is_empty(),
+            "once in a run of the app"
+        );
         assert!(recovered(&runtime).is_empty());
     }
 
@@ -704,16 +916,16 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_pass_runs_only_for_a_note_and_never_waits() {
         let (s, runtime) = fence(&["pawns"]);
-        assert!(s.guard_pass().await.is_empty());
+        assert!(s.guard_pass(&never()).await.is_empty());
         assert!(s.docker.calls.lock().unwrap().is_empty());
         s.settling.write(PAWNS, &note("a")).unwrap();
         let busy = s.locks.slugs.try_lock("pawns").unwrap();
         let before = Instant::now();
-        assert!(s.guard_pass().await.is_empty());
+        assert!(s.guard_pass(&never()).await.is_empty());
         assert_eq!(Instant::now(), before);
         assert!(recovered(&runtime).is_empty());
         drop(busy);
-        s.guard_pass().await;
+        s.guard_pass(&never()).await;
         assert_eq!(recovered(&runtime), [PAWNS]);
     }
 
@@ -731,10 +943,11 @@ mod tests {
         let calls = async {
             tokio::time::sleep(Duration::from_millis(500)).await;
             let lists = s.docker.calls.lock().unwrap().len();
-            assert!(s.guard_pass().await.is_empty());
+            assert!(s.guard_pass(&never()).await.is_empty());
             assert_eq!(s.docker.calls.lock().unwrap().len(), lists);
         };
-        tokio::join!(s.guard_pass(), calls);
+        let never = never();
+        tokio::join!(s.guard_pass(&never), calls);
         assert_eq!(recovered(&runtime).len(), 1);
     }
 
@@ -757,9 +970,9 @@ mod tests {
                 Ok(Recovery::Nothing)
             })
         });
-        assert_eq!(s.guard_pass().await.len(), 1);
+        assert_eq!(s.guard_pass(&never()).await.len(), 1);
         assert_eq!(recovered(&runtime), [PAWNS]);
-        assert!(s.guard_pass().await.is_empty());
+        assert!(s.guard_pass(&never()).await.is_empty());
         assert_eq!(recovered(&runtime), [PAWNS, "cashpilot-second"]);
     }
 
@@ -784,7 +997,7 @@ mod tests {
             })
         });
         for _ in 0..4 {
-            s.guard_pass().await;
+            s.guard_pass(&never()).await;
         }
         let order = [PAWNS, "cashpilot-second", "cashpilot-third", PAWNS];
         assert_eq!(recovered(&runtime), order);
@@ -805,20 +1018,23 @@ mod tests {
                 Box::pin(async move { failed })
             });
             let tries = || recovered(&runtime).len();
-            assert_eq!(s.guard_pass().await.len(), 1, "{case}");
+            assert_eq!(s.guard_pass(&never()).await.len(), 1, "{case}");
             tokio::time::advance(START_RETRY - Duration::from_secs(1)).await;
-            s.guard_pass().await;
+            s.guard_pass(&never()).await;
             assert_eq!(tries(), 1, "{case}");
             tokio::time::advance(Duration::from_secs(1)).await;
-            assert!(s.guard_pass().await.is_empty(), "{case}: told before");
+            assert!(
+                s.guard_pass(&never()).await.is_empty(),
+                "{case}: told before"
+            );
             assert_eq!(tries(), 2, "{case}");
             s.acted(PAWNS);
-            s.guard_pass().await;
+            s.guard_pass(&never()).await;
             assert_eq!(tries(), 3, "{case}");
             s.settling.write(PAWNS, &note("b")).unwrap();
-            s.guard_pass().await;
+            s.guard_pass(&never()).await;
             assert_eq!(tries(), 4, "{case}");
-            s.guard_pass().await;
+            s.guard_pass(&never()).await;
             assert_eq!(tries(), 4, "{case}");
         }
     }
@@ -834,8 +1050,8 @@ mod tests {
                 let why = "look at it".to_owned();
                 Box::pin(async move { Ok(Recovery::Stays { why, each_time }) })
             });
-            assert_eq!(s.guard_pass().await, ["look at it"]);
-            assert_eq!(s.guard_pass().await.len(), usize::from(each_time));
+            assert_eq!(s.guard_pass(&never()).await, ["look at it"]);
+            assert_eq!(s.guard_pass(&never()).await.len(), usize::from(each_time));
             assert_eq!(recovered(&runtime).len(), 2);
         }
     }
@@ -854,5 +1070,89 @@ mod tests {
         ]);
         let names: Vec<String> = left.iter().map(|c| first_name(&c.names)).collect();
         assert_eq!(names, ["cashpilot-pawns", "cashpilot-other-replaced"]);
+    }
+
+    /// Another process has a service while it deploys it. Its new container is not finished yet,
+    /// and that must not look like a deploy that died.
+    #[tokio::test(start_paused = true)]
+    async fn a_deploy_of_another_process_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let theirs = SlugLocker::in_folder(dir.path());
+        let (mut s, runtime) = fence(&["pawns"]);
+        s.locks = locks(SlugLocker::in_folder(dir.path()));
+        let deploys = theirs.try_lock("pawns").unwrap();
+        s.recover_all(&never()).await;
+        s.guard_pass(&never()).await;
+        assert!(recovered(&runtime).is_empty());
+        drop(deploys);
+        s.recover_all(&never()).await;
+        assert_eq!(recovered(&runtime), [PAWNS]);
+    }
+
+    /// The fence is for one process at a time, a wait for it does not block the thread, and one
+    /// that is given up leaves nothing behind.
+    #[tokio::test]
+    async fn the_fence_is_for_one_process_at_a_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let new = || FenceLock::new(SlugLocker::in_folder(dir.path()));
+        let (ours, theirs) = (new(), new());
+        let moment = Duration::from_millis(50);
+        let held = theirs.lock(moment, &never()).await.unwrap().unwrap();
+        assert!(
+            ours.lock(moment, &never()).await.unwrap().is_none(),
+            "the limit"
+        );
+        let given_up = tokio::time::timeout(moment, ours.lock(SET_ASIDE_BUDGET, &never())).await;
+        assert!(given_up.is_err());
+        let never = never();
+        let (got, ()) = tokio::join!(ours.lock(SET_ASIDE_BUDGET, &never), async {
+            tokio::time::sleep(moment).await;
+            drop(held);
+        });
+        let _ours = got.unwrap().unwrap();
+        assert!(theirs.lock(moment, &never).await.unwrap().is_none());
+        // Without a lock that works, nobody has the fence.
+        let broken = tempfile::tempdir().unwrap();
+        std::fs::create_dir(broken.path().join("data")).unwrap();
+        std::fs::write(broken.path().join("data/locks"), b"").unwrap();
+        let broken = FenceLock::new(SlugLocker::in_folder(broken.path()));
+        assert!(broken.lock(moment, &never).await.is_err());
+    }
+
+    /// A wait for a lock ends when the app closes, and nothing was changed. The user is not told:
+    /// the next start of the app does it.
+    #[tokio::test(start_paused = true)]
+    async fn a_wait_for_a_lock_ends_when_the_app_closes() {
+        let dir = tempfile::tempdir().unwrap();
+        for case in ["service", "fence here", "fence of the other process"] {
+            let d = FakeDocker::default();
+            d.add(aside("pawns"));
+            let runtime = Arc::new(FakeContainerRuntime::default());
+            let locks = locks(SlugLocker::in_folder(dir.path()));
+            let s = SetAside::new(d, runtime.clone(), locks, Arc::default(), |_| false);
+            let theirs = FenceLock::new(SlugLocker::in_folder(dir.path()));
+            let (mut service, mut fence) = (None, None);
+            match case {
+                "service" => service = Some(s.locks.slugs.try_lock("pawns").unwrap()),
+                "fence here" => fence = Some(s.locks.reconcile.lock(s.budget, &never()).await),
+                _ => fence = Some(theirs.lock(s.budget, &never()).await),
+            }
+            let cancel = CancellationToken::new();
+            let began = Instant::now();
+            let closes = async {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                cancel.cancel();
+            };
+            let (said, ()) = tokio::join!(s.recover_all(&cancel), closes);
+            assert!(said.is_empty(), "{case}: {said:?}");
+            assert!(began.elapsed() < Duration::from_secs(2), "{case}");
+            assert!(s.guard_pass(&cancel).await.is_empty(), "{case}");
+            assert!(recovered(&runtime).is_empty(), "{case}");
+            drop((service, fence));
+            assert!(s.recover_all(&cancel).await.is_empty(), "{case}");
+            assert!(recovered(&runtime).is_empty(), "{case}: none begins");
+            s.recover_all(&never()).await;
+            assert_eq!(recovered(&runtime), [PAWNS], "{case}");
+        }
     }
 }
