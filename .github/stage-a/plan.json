@@ -1,10 +1,18 @@
 {
-  "commit": "522c8d514d3c70e071c155a27508afbb01c493f0",
+  "commit": "3af7ea47d38a3d699c9d40addde5f42a6826199b",
   "arch": [
     "amd64",
     "arm64"
   ],
   "part": [
-    "part_j_stop_press"
+    "part_a_fresh",
+    "part_b_upgrade",
+    "part_c_update",
+    "part_d_fence",
+    "part_e_mixed",
+    "part_f_hardware",
+    "part_g_console",
+    "part_h_backup",
+    "part_i_recreate"
   ]
 }
