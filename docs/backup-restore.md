@@ -131,7 +131,7 @@ BACKUP="cashpilot-worker-backup-$(date +%Y%m%d-%H%M%S)"
      test -s "$BACKUP.part/.worker_id" && test -s "$BACKUP.part/.worker_key"; then
     copied=yes
   fi
-  docker start cashpilot-worker || { echo "cashpilot-worker may be stopped; docker start cashpilot-worker failed, start it manually" >&2; exit 1; }
+  for i in 1 2 3 4 5; do docker start cashpilot-worker && break; done || { echo "cashpilot-worker may be stopped; docker start cashpilot-worker failed, start it manually" >&2; exit 1; }
   if [ "$copied" != yes ] || [ -e "$BACKUP" ] || ! mv -f "$BACKUP.part" "$BACKUP"; then
     echo "Worker backup incomplete. Check the copy and enrollment." >&2
     exit 1
@@ -260,7 +260,7 @@ trap '' INT HUP TERM &&
       "no .identity_key (the fleet port was always off), fine" );
   rc=$?
   start_rc=0
-  docker start cashpilot-ui >/dev/null || { echo "cashpilot-ui may be stopped; docker start cashpilot-ui failed, start it manually" >&2; start_rc=1; }
+  for i in 1 2 3 4 5; do docker start cashpilot-ui >/dev/null && break; done || { echo "cashpilot-ui may be stopped; docker start cashpilot-ui failed, start it manually" >&2; start_rc=1; }
   [ "$rc" -eq 0 ]; } &&
 rm -rf "$OUT" && mv "$OUT.part" "$OUT" &&
 find "$OUT" -type f -exec chmod 600 {} + &&

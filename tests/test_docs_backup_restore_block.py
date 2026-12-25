@@ -353,7 +353,8 @@ def _make_async_stop_fake_docker(bin_dir: Path, state_file: Path, stop_count_fil
     """Stand-in docker where the first `interrupted` stops fail (simulating Ctrl-C on the
     client) while the daemon finishes stopping the container 0.25 s later. The next `stop`
     waits for that in-flight stop to finish; a `start` arriving while still `stopping`
-    is a no-op (matching Docker daemon behaviour).
+    is a no-op (matching Docker daemon behaviour). The first `start` is interrupted
+    too and changes nothing, so the blocks must repeat it.
     """
     script = bin_dir / "docker"
     script.write_text(
@@ -383,6 +384,10 @@ def _make_async_stop_fake_docker(bin_dir: Path, state_file: Path, stop_count_fil
                 exit 0
                 ;;
               start)
+                if [ ! -f "$state_file.start-interrupted" ]; then
+                  : > "$state_file.start-interrupted"
+                  exit 1
+                fi
                 if [ "$(cat "$state_file" 2>/dev/null)" = "stopped" ]; then
                   printf 'running' > "$state_file"
                 fi
@@ -449,7 +454,7 @@ def test_interrupted_docker_stop_waits_and_restarts_container(
     )
     lines = log_file.read_text(encoding="utf-8").splitlines()
     assert lines.count(f"stop {container}") == interrupted + 1, f"expected a stop that waits for the daemon: {lines}"
-    assert f"start {container}" in lines, f"expected start after interrupted stop: {lines}"
+    assert lines.count(f"start {container}") == 2, f"expected the interrupted start to be repeated: {lines}"
     if kind == "ui":
         assert (out_dir / "cashpilot.db").read_text(encoding="utf-8") == "db-old"
 
