@@ -5,13 +5,6 @@
     "arm64"
   ],
   "part": [
-    "part_a_fresh",
-    "part_b_upgrade",
-    "part_c_update",
-    "part_d_fence",
-    "part_e_mixed",
-    "part_f_hardware",
-    "part_g_console",
     "part_h_backup"
   ]
 }

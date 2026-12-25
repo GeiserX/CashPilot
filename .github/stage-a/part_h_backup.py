@@ -5,15 +5,17 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
+import signal
 import subprocess
 import time
 from pathlib import Path
 
-from stagea import HERE, NEW, Run, close_stack, inspect, open_stack, wait_for
+from stagea import HERE, NEW, Run, close_stack, docker, inspect, open_stack, wait_for
 from terminal import Terminal
 
 UI, WORKER = "cashpilot-ui", "cashpilot-worker"
-run = Run("h", __doc__, {"no-start": "UI backup, Ctrl+C: the server runs again", "no-restore": "restore: the data is what the backup held"})
+run = Run("h", __doc__, {"no-start": "UI backup, one press in the stop: the server runs again", "no-restore": "restore: the data is what the backup held"})
 
 
 def blocks() -> dict[str, str]:
@@ -36,7 +38,7 @@ def body(run: Run) -> None:
         f"install {NEW}, two payouts, then the UI backup, the worker backup and the check of the page",
         "one more payout, then the full restore: the third payout is gone, the first two and the login are there, the worker keeps its id",
         "the worker-only restore",
-        "the UI backup, the worker backup and the restore again, each with Ctrl+C in the terminal during the stop",
+        "the UI backup, the worker backup and the restore again, with Ctrl+C in the terminal during the stop, the copy and the start, and once in each of the two stops",
     ])
     text = blocks()
     stack = open_stack(run)
@@ -108,71 +110,86 @@ def body(run: Run) -> None:
         run.check("worker-only restore", res.returncode == 0, res.stderr.strip()[-250:])
         run.check("worker-only restore: same box, online", running(WORKER) and stack.worker()["client_id"] == worker_before)
 
-    # --- Ctrl+C during the stop
-    def interrupted(block: str, container: str, delay: float, **variables: str) -> Terminal:
-        """Run the block in an interactive shell, as a reader does, and press Ctrl+C once Docker stops the container."""
-        path = work / "block.sh"
-        path.write_text(block)
-        events = subprocess.Popen(["docker", "events", "--filter", f"container={container}", "--filter", "event=kill", "--format", "kill"], stdout=subprocess.PIPE, text=True)
-        try:
-            time.sleep(1)
-            term = Terminal("bash", "--norc", "--noprofile", "-i", cwd=str(work), env={**env, **variables, "PS1": "ready> "})
-            term.expect("ready> ", 10)
-            term.type(". ./block.sh\r")
-            events.stdout.readline()
-            time.sleep(delay)
-            for _ in range(3):
-                term.type("\x03")
-                time.sleep(0.05)
-            time.sleep(1)
-            term.type("\recho BLOCK''END\r")
-            term.expect("BLOCKEND", 90)
-            term.type("exit\r")
-            term.finish(15)
-            return term
-        finally:
-            events.kill()
-            events.wait()
+    # --- Ctrl+C. This `docker` notes each call and becomes the real one, so the test knows when to press.
+    calls, shim = run.dir / "calls", run.dir / "bin"
+    shim.mkdir()
+    (shim / "docker").write_text(f'#!/bin/sh\n[ "$1" = compose ] && w="compose-$2" || w="$1"\necho "$w" >> {calls}\nexec {shutil.which("docker")} "$@"\n')
+    (shim / "docker").chmod(0o755)
 
+    def interrupted(block: str, presses: list[tuple[str, int, float]], container: str = UI, slow: bool = False, **variables: str) -> tuple[bool, str]:
+        """Run the block in an interactive shell, as a reader does. Each press is (docker call, which one, seconds after it).
+        slow: the program does not react to the stop, so Docker needs its full 10 seconds.
+        Returns whether the container runs 14 seconds after the block ended, and what happened."""
+        (work / "block.sh").write_text(block)
+        calls.write_text("")
+        since = str(time.time())
+        if slow:
+            pids = [line.split()[0] for line in docker("top", container, "-eo", "pid,comm").splitlines()[1:] if "cashpilot-" in line]
+            if not pids:
+                raise RuntimeError(f"no program found in {container}")
+            for pid in pids:
+                os.kill(int(pid), signal.SIGSTOP)
+        term = Terminal("bash", "--norc", "--noprofile", "-i", cwd=str(work), env={**env, **variables, "PS1": "ready> ", "PATH": f"{shim}:{os.environ['PATH']}"})
+        term.expect("ready> ", 10)
+        term.type(". ./block.sh; echo CODE=$? BLOCK''END\r")
+        pressed = 0
+        for call, nth, delay in presses:
+            end = time.monotonic() + 40
+            while calls.read_text().split().count(call) < nth and time.monotonic() < end and "BLOCKEND" not in term.text:
+                time.sleep(0.003)
+            if calls.read_text().split().count(call) >= nth:
+                time.sleep(delay)
+                term.type("\x03")
+                pressed += 1
+        term.expect("BLOCKEND|ready> $", 90)
+        term.type("\rexit\r")
+        term.finish(15)
+        time.sleep(14)
+        up = inspect(container)["State"]["Running"]
+        events = docker("events", "--since", since, "--until", str(time.time()), "--filter", f"container={container}", "--format", "{{.TimeNano}} {{.Action}}")
+        steps = [f"{int(t) / 1e9 - float(since):.1f}s {what}" for t, what in (line.split(" ", 1) for line in events.splitlines()) if what.split(":")[0] in ("kill", "die", "stop", "start")]
+        shown = " | ".join(line.strip() for line in term.text.split("block.sh", 1)[-1].splitlines() if line.strip())[-350:]
+        if pressed != len(presses):
+            raise RuntimeError(f"only {pressed} of {len(presses)} presses: {calls.read_text().split()}")
+        return up, f"calls: {' '.join(calls.read_text().split())}; Docker: {', '.join(steps)}; terminal: {shown}"
+
+    cases = {
+        "one press in the stop": ([("stop", 1, 0.08)], False),
+        "one press in a slow stop": ([("stop", 1, 1.0)], True),
+        "one press in the copy": ([("cp", 1, 0.03)], False),
+        "one press in the start": ([("start", 1, 0.03)], False),
+        "a press in each stop": ([("stop", 1, 1.0), ("stop", 2, 1.0)], True),
+    }
     seen = payouts()
-    block = text["ui backup"]
     if run.args.broken == "no-start":
-        block = re.sub(r"docker start cashpilot-ui >/dev/null", "true", block)
-    good = True
-    for delay in (0.0,) if run.args.broken else (0.0, 0.05, 0.3):
-        old = backups("cashpilot-backup")
-        term = interrupted(block, UI, delay)
-        up = running(UI)
-        good = good and up
-        run.note(f"UI backup, Ctrl+C after {delay} s: server {'runs' if up else 'is stopped'}; terminal: {' | '.join(line.strip() for line in term.text.splitlines()[-8:] if line.strip())[-300:]}")
-        if not up:
-            subprocess.run(["docker", "start", UI], capture_output=True)
-        stack.wait_healthy()
-        run.check(f"UI backup, Ctrl+C after {delay} s: a finished backup is there", not old or bool(backups("cashpilot-backup")))
-    run.check("UI backup, Ctrl+C: the server runs again", good)
-    run.check("UI backup, Ctrl+C: no data lost", payouts() == seen, str(payouts()))
-    if run.args.broken:
+        broken = text["ui backup"].replace("docker start cashpilot-ui >/dev/null", "true")
+        up, what = interrupted(broken, *cases["one press in the stop"])
+        run.check("UI backup, one press in the stop: the server runs again", up, what)
         return
-    good = True
-    for delay in (0.0, 0.3):
-        term = interrupted(text["worker backup"], WORKER, delay)
-        up = running(WORKER)
-        good = good and up
-        run.note(f"worker backup, Ctrl+C after {delay} s: worker {'runs' if up else 'is stopped'}; terminal: {' | '.join(line.strip() for line in term.text.splitlines()[-8:] if line.strip())[-300:]}")
-        if not up:
-            subprocess.run(["docker", "start", WORKER], capture_output=True)
-    run.check("worker backup, Ctrl+C: the worker runs again", good)
-    run.check("worker backup, Ctrl+C: same box, online", stack.worker()["client_id"] == worker_before)
+    for label, container, name in (("UI backup", UI, "ui backup"), ("worker backup", WORKER, "worker backup")):
+        prefix = "cashpilot-backup" if container == UI else "cashpilot-worker-backup"
+        for case, (presses, slow) in cases.items():
+            old = backups(prefix)
+            up, what = interrupted(text[name], presses, container, slow)
+            run.note(what)
+            run.check(f"{label}, {case}: the {'server' if container == UI else 'worker'} runs again", up, "" if up else what)
+            if not up:
+                docker("start", container)
+            run.check(f"{label}, {case}: the earlier backup is still there", set(old) <= set(backups(prefix)))
+            if container == UI:
+                stack.wait_healthy()
+                run.check(f"{label}, {case}: no data lost", payouts() == seen, str(payouts()))
+    run.check("worker backup: after all of it the same box, online", stack.worker()["client_id"] == worker_before)
 
     # The page: after an interrupted restore, run the block again before you start the server.
-    term = interrupted(restore, WORKER, 0.0, OUT=out, WORKER_OUT=worker_out)
-    run.note(f"restore, Ctrl+C: server {'runs' if inspect(UI)['State']['Running'] else 'is stopped'}, worker {'runs' if inspect(WORKER)['State']['Running'] else 'is stopped'}; terminal: {' | '.join(line.strip() for line in term.text.splitlines()[-8:] if line.strip())[-300:]}")
+    up, what = interrupted(restore, [("compose-stop", 1, 0.3)], UI, OUT=out, WORKER_OUT=worker_out)
+    run.note(f"restore, one press in the stop: server {'runs' if up else 'is stopped'}; {what}")
     res = shell(restore, OUT=out, WORKER_OUT=worker_out)
-    run.check("restore, Ctrl+C: the second run works", res.returncode == 0, (res.stdout + res.stderr).strip()[-300:])
-    run.attempt("restore, Ctrl+C: the server is healthy", stack.wait_healthy)
-    run.check("restore, Ctrl+C: the data is what the backup held", payouts() == [11, 12], str(payouts()))
+    run.check("restore, one press in the stop: the second run works", res.returncode == 0, (res.stdout + res.stderr).strip()[-300:])
+    run.attempt("restore again: the server is healthy", stack.wait_healthy)
+    run.check("restore again: the data is what the backup held", payouts() == [11, 12], str(payouts()))
     stack.login()
-    run.check("restore, Ctrl+C: the worker is the same box", stack.worker()["client_id"] == worker_before and len(stack.http.ok("GET", "/api/workers")) == 1)
+    run.check("restore again: the worker is the same box", stack.worker()["client_id"] == worker_before and len(stack.http.ok("GET", "/api/workers")) == 1)
     close_stack(run, stack)
 
 
