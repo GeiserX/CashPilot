@@ -1,29 +1,35 @@
 # Security layers
 
-You decide how many layers protect your computer from the earners. Each layer
-guards against a different threat, and each one you add closes a path the
-others leave open.
+Start on **Fleet**. Each worker's **Security layers** row shows Docker access
+and network isolation. Check the runtime and fence status for each earner,
+especially after an upgrade. [Security defaults](security-defaults.md)
+lists what the worker enforces at deployment.
 
-The Fleet page shows the layers of each worker in its **Security layers** row.
-For each earner it shows the layers that the earner really got. It says whether
-the earner is fenced, and whether it runs under Docker's own runtime (Standard,
-runc) or under gVisor.
+| Layer | Coverage | Setup and cost |
+|---|---|---|
+| [Socket proxy](#the-socket-proxy) | Filters Docker requests and restricts which containers the worker can manage | Included in the shipped Compose files |
+| [LAN fence](#the-lan-fence) | Blocks connections from earners to the host, LAN, tailnet and cloud metadata | Automatic on new Docker installs. Check legacy workers in Fleet. |
+| [gVisor](#gvisor) | Handles system calls in a user-space kernel for each compatible earner | Optional. Network passthrough used about [six times the CPU per byte in tests](home-network-security.md#what-it-costs). |
+| [Secure VM](#the-secure-vm) | Runs a worker in a separate guest kernel with a host firewall | Optional on x86_64 Linux with KVM. [Check memory and disk requirements](secure-vm.md#what-you-need). |
 
-| Layer | What it guards | Default | What it costs |
-|---|---|---|---|
-| Socket proxy | Docker on the host, from the worker: no privileged containers, no host folders, only CashPilotClub's own containers | On in the shipped compose files | Nothing |
-| LAN fence | Your LAN, this host, your tailnet and cloud metadata, from each earner | On for new installs. An upgraded install turns it on with one click on the Fleet page | Nothing |
-| gVisor | The host's kernel, from an earner that escapes its container | Off. You install it and choose it per earner | Throughput close to Standard, and about six times the CPU for the same traffic ([measured](home-network-security.md#what-it-costs)) |
-| Secure VM | The host's kernel, files and passwords, your LAN and your tailnet | One command from the Fleet page, on a Linux host with KVM: [The Secure VM on Linux](secure-vm.md) | 580 to 810 MB of RAM and 1.6 GB of disk |
+## Controls outside Fleet
 
-Nothing turns a layer on by itself. An upgrade offers a new layer and leaves your
-earners as they are.
+- [Put the worker on a VLAN or guest network](home-network-security.md#1-give-it-its-own-network-segment)
+  so the router also blocks access from the host. [Test the VLAN](home-network-security.md#test-the-vlan)
+  independently of Docker.
+- [Keep management private](home-network-security.md#3-keep-cashpilots-control-plane-private)
+  and [separate credentials from the database](encryption-key.md).
+- [Filter DNS](home-network-security.md#filter-dns) for visibility into lookups.
+  [Choose a proxy and monthly cap](home-network-security.md#choose-an-exit-ip-and-traffic-cap)
+  to control which address carries eligible traffic and how much it uses.
+- [Set resource limits](home-network-security.md#limit-resource-use-and-disk-writes)
+  to reserve capacity for the host.
 
 ## The socket proxy
 
 The worker never holds the raw Docker socket in the shipped compose files. It
 talks to a proxy that refuses privileged containers, binds of `/` and of the
-socket, and anything without CashPilotClub's owner label
+socket, and access to containers without the worker's owner label
 ([security defaults](security-defaults.md)). The Fleet page shows **Socket
 proxy: off** for a worker that holds the raw socket, as the TrueNAS listing and
 an Unraid worker installed before the proxy template still do.
@@ -41,10 +47,9 @@ Each earner shows **fenced** or **not fenced**, so check each one.
 
 ## gVisor
 
-gVisor runs each earner against a kernel written in user space, so a kernel bug
-an earner exploits hits gVisor, not your host. It needs root on the host to
-install, which the worker does not have and must not get. So the Fleet page
-gives you one command to run on the host.
+gVisor reduces direct access to the host kernel. Installation requires
+root on the host. Fleet gives you a command to run there so the worker
+keeps its existing permissions.
 
 1. **Install.** Open the worker's **Security layers** row and copy the install
    command. It downloads the helper from this repository at your release's tag
@@ -108,10 +113,8 @@ container in a VM. The helper refuses both and says why.
 
 ## The Secure VM
 
-A Secure VM runs the earners in a fenced VM on the same host, so an escape lands
-in the VM, not on your computer. The VM reaches the UI and the internet and
-nothing else. On a Linux host with KVM, the Fleet page shows the command that
-adds it, and the commands that check and remove it. It also shows the VM's
-fence and its last self-test, with a button that asks the host for a new one.
-How it works, what it needs and what it costs:
-[The Secure VM on Linux](secure-vm.md).
+Deploy to the Secure VM's worker for a separate guest kernel. The host
+firewall limits the guest to the UI and the internet. On a Linux host
+with KVM, Fleet shows the commands to install, check and remove the VM.
+It also shows the guest's fence status and last self-test. Request a new
+test after network changes. See [The Secure VM on Linux](secure-vm.md).
