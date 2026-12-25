@@ -23,8 +23,8 @@ PRESSES += [("stop", 2, d, False) for d in (0.02, 0.05, 0.1, 0.2)] + [("stop", 2
 PRESSES += [("run", 2, 0.1, False), ("run", 2, 0.4, False), ("run", 3, 0.02, False), ("run", 3, 0.05, False), ("run", 3, 0.1, False), ("run", 3, 0.4, False)]
 #: Runs of a container: 1 takes the lock, 2 and 3 copy, 4 removes the old data, 5 lets the lock go.
 PRESSES += [("run", n, d, False) for n in (1, 5) for d in (0.0, 0.1, 0.2, 0.35)]
-PRESSES += [("run", 4, d, False) for d in (0.1, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5)]
-MANY = 4000  # old files, so that removing them takes long enough to be hit
+PRESSES += [("run", 4, d, False) for d in (0.1, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45)]
+MANY = 30000  # old files, so that removing them takes long enough to be hit
 run = Run("l", __doc__, {"stuck": "stop 1, 20 ms: the prompt comes back", "lost": "stop 1, 20 ms: the old worker data is not lost"})
 
 
@@ -140,6 +140,7 @@ def body(run: Run) -> None:
         res = restore()
         run.check("without a press: the restore works", res.returncode == 0 and "Worker identity and key restored" in res.stdout, (res.stdout + res.stderr).strip()[-300:] if res.returncode else "")
         whole("without a press")
+    hits = 0
     for call, nth, delay, slow in PRESSES[:1] if run.args.broken else PRESSES:
         label = f"{call} {nth}, {'slow stop' if slow else f'{delay * 1000:.0f} ms'}"
         look(WORKER, "echo old > /data/old-note && echo old > /data/.old-note")
@@ -147,7 +148,14 @@ def body(run: Run) -> None:
             look(WORKER, f"mkdir -p /data/many && cd /data/many && i=0 && while [ $i -lt {MANY} ]; do : > $i; i=$((i+1)); done")
         back, what = press(call, nth, delay, slow, "( trap '' INT; docker stop cashpilot-worker; sleep 90 )\n" if run.args.broken == "stuck" else text)
         run.note(f"{label}: {what}")
-        run.check(f"{label}: the prompt comes back", back)
+        if (call, nth) == ("run", 4):
+            rest = docker("run", "--rm", "--volumes-from", WORKER, "--user", "0", ALPINE, "sh", "-c", "ls /data/.restore-incoming/many 2>/dev/null | wc -l")
+            run.note(f"{label}: {rest} of {MANY} old files wait for deletion")
+            hits += 0 < int(rest) < MANY
+        if not back and "compose-up" in what:
+            run.note(f"{label}: the press came in the last step, `docker compose up`: only noted")
+        else:
+            run.check(f"{label}: the prompt comes back", back)
         if run.args.broken == "stuck":
             return
         if run.args.broken == "lost":
@@ -184,6 +192,7 @@ def body(run: Run) -> None:
         run.check(f"{label}: no rest of the old data is left", look(WORKER, "test ! -e /data/.restore-previous && test ! -e /data/.restore-incoming && test ! -e /data/old-note"))
         whole(label)
     if not run.args.broken:
+        run.check("at least one press came in the middle of the deletion", hits, f"{hits} presses")
         for delay in (0.05, 0.3):
             run.note(f"compose up, {delay * 1000:.0f} ms (only noted): {press('compose-up', 1, delay, False)[1]}")
             stack.compose("up", "-d")

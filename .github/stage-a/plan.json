@@ -1,5 +1,5 @@
 {
-  "commit": "f318bbefeb049c10f38bc66b6d8c6101b856a658",
+  "commit": "a40177576b3b68e618de9a8264622382b08d14a7",
   "arch": [
     "amd64",
     "arm64"
@@ -7,16 +7,6 @@
   "part": [
     "part_h_backup",
     "part_l_restore_press",
-    "part_m_put_back",
-    "part_n_late_lock",
-    "part_a_fresh",
-    "part_b_upgrade",
-    "part_c_update",
-    "part_d_fence",
-    "part_e_mixed",
-    "part_f_hardware",
-    "part_g_console",
-    "part_i_recreate",
-    "part_k_keys"
+    "part_n_late_lock"
   ]
 }

@@ -103,12 +103,12 @@ def body(run: Run) -> None:
             term.type(". ./block.sh; echo CODE=$? BLOCK''END\r")
             if watch:
                 # `docker compose create` of the restore makes nothing, so the first new container is the lock's.
-                # The blocks name the image by its id, and nothing else here does.
+                # The blocks name the image of the server by its id, and nothing else here does.
                 assert watch.stdout
                 limit = threading.Timer(40, watch.kill)
                 limit.start()
                 try:
-                    if not any(line.startswith("sha256:") for line in iter(watch.stdout.readline, "")):
+                    if not any(line.strip() == image for line in iter(watch.stdout.readline, "")):
                         raise RuntimeError(f"no container for the lock in 40 s: {term.text[-300:]!r}")
                 finally:
                     limit.cancel()
@@ -145,7 +145,7 @@ def body(run: Run) -> None:
         time.sleep(after)
         then = lock()
         rows = [line.split() for line in docker("events", "--since", str(since), "--until", str(time.time()), "--filter", "type=container", "--format", "{{.TimeNano}} {{.Action}} {{.Actor.ID}} {{.Actor.Attributes.image}}").splitlines()]
-        rows = [r for r in rows if len(r) == 4 and r[1] in ("create", "start", "die") and r[3].startswith("sha256:")]
+        rows = [r for r in rows if len(r) == 4 and r[1] in ("create", "start", "die") and r[3] == image]
         ids = list(dict.fromkeys(r[2] for r in rows))
         steps = ", ".join(f"{'ABCDEFGH'[min(ids.index(r[2]), 7)]} {r[1]} {int(r[0]) / 1e6 - pressed * 1000:+.0f}" for r in rows[:12])
         # The first container is the one that takes the lock.
@@ -172,6 +172,9 @@ def body(run: Run) -> None:
             docker("start", UI)
         stack.wait_healthy()
 
+    ui = inspect(UI)
+    assert ui
+    image = ui["Image"]
     for ms in CALLED:
         press(f"backup, {ms} ms after the call", backup, ms, created=False)
     for what, block in (("backup", backup), ("restore", restore)):
@@ -229,7 +232,7 @@ def body(run: Run) -> None:
             try_it = shell(printed[-1])
             run.note(f"after a killed run: the command that the {what} prints {'leaves' if lock() else 'clears'} the lock: {(try_it.stdout + try_it.stderr).strip()[-200:]}")
         else:
-            run.note(f"the {what} prints no command: {res.stderr.strip()[-300:]}")
+            run.check(f"after a killed run: the {what} names the section that clears the lock", 'follow "Clear a leftover lock"' in res.stderr, res.stderr.strip()[-300:])
         on_volume(f"rm -rf {LOCK}")
         on_volume(f"mkdir -p {LOCK}/of-a-killed-run")
     res = shell(clear)
