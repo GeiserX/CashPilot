@@ -1055,11 +1055,11 @@ herominers-kas.rating.pros.2.text:
   text: "ที่อยู่รับเงินเพียงอย่างเดียวก็เพียงพอสำหรับการขุดและรับเงิน HeroMiners ไม่ต้องใช้บัญชีหรือการตรวจสอบตัวตน"
   source: "d50b2748e2ed"
 honeygain.description:
-  text: "แชร์แบนด์วิดท์อินเทอร์เน็ตที่ไม่ได้ใช้เพื่อสร้างรายได้แบบพาสซีฟ Honeygain ส่งทราฟฟิกข่าวกรองเว็บ การส่งเนื้อหา และการวิจัยตลาดผ่านการเชื่อมต่อนี้ เป็นหนึ่งในแพลตฟอร์มแชร์แบนด์วิดท์ที่มีมานานที่สุด มีผู้ใช้มากกว่า 12M ราย และจ่ายเงินสำเร็จแล้วมากกว่า 1M ครั้ง\n"
-  source: "b219f969ba34"
+  text: "แชร์แบนด์วิดท์อินเทอร์เน็ตที่ไม่ได้ใช้เพื่อสร้างรายได้แบบพาสซีฟ Honeygain ส่งทราฟฟิกข่าวกรองเว็บ การส่งเนื้อหา และการวิจัยตลาดผ่านการเชื่อมต่อนี้ Honeygain อาจระงับบัญชีโดยอัตโนมัติและลบเครดิตในบัญชีนั้น โปรดอ่านคู่มือก่อนสมัคร\n"
+  source: "012170ea47ff"
 honeygain.short_description:
-  text: "แชร์แบนด์วิดท์ - แพลตฟอร์มที่มีมานานที่สุด"
-  source: "c0542c471f29"
+  text: "แชร์แบนด์วิดท์ - อิมเมจ Docker อย่างเป็นทางการ"
+  source: "e464fb64bf60"
 honeygain.docker.env.HONEYGAIN_EMAIL.label:
   text: "อีเมล"
   source: "969ccbd3cf63"
@@ -1139,26 +1139,38 @@ honeygain.disclosure.account_rules:
   text: "สูงสุด 10 อุปกรณ์ต่อบัญชี และ 1 อุปกรณ์ต่อ IP ที่อยู่อาศัย ห้ามใช้ VPN, พร็อกซี และ IP ศูนย์ข้อมูล ซึ่งอาจทำให้บัญชีถูกระงับ รายได้ที่ไม่ได้ถอนเงินภายใน 24 เดือน หรือหลังไม่มีการใช้งาน 6 เดือน อาจหมดอายุ"
   source: "4609ae0651d9"
 honeygain.rating.cons.0.text:
+  text: "รีวิวบน Trustpilot สามรายการ วันที่ 10 พฤศจิกายน 16 ธันวาคม และ 21 ธันวาคม 2026 ระบุว่า Honeygain ระงับหรือบล็อกบัญชีตอนถอนเงิน และผู้รีวิวไม่ได้รับเงิน"
+  source: "cea7e807237e"
+honeygain.rating.cons.1.text:
+  text: "ศูนย์ช่วยเหลือระบุว่าระบบอัตโนมัติเป็นผู้ระงับบัญชี Honeygain จะไม่บอกว่ากิจกรรมใดเป็นสาเหตุ และเครดิตที่ได้รับจนถึงตอนนั้นจะถูกลบ"
+  source: "a007df4d49c0"
+honeygain.rating.cons.2.text:
+  text: "Honeygain บล็อกบัญชีของเราโดยไม่มีการเตือนเมื่อวันที่ 22 ธันวาคม 2026 คำตอบแรกต่อคำอุทธรณ์ของเราไม่ได้ระบุกฎที่ถูกละเมิดและไม่ได้รับปากว่าจะมีคนตรวจสอบ อุปกรณ์สองเครื่องของเราเคยใช้ที่อยู่ IP เดียวกันเป็นบางครั้ง ซึ่งกฎไม่อนุญาต ณ วันที่ 25 ธันวาคม คำอุทธรณ์ยังเปิดอยู่"
+  source: "efb576ae88e0"
+honeygain.rating.cons.3.text:
   text: "ข้อกำหนดให้ Honeygain ตัดรายได้ที่ถึงเกณฑ์ $20 แล้วแต่ไม่ได้จ่ายภายใน 24 เดือนทิ้งได้ และถือว่ารายได้หมดอายุหลังไม่ได้ใช้งานหกเดือน"
   source: "de362cb2d239"
-honeygain.rating.cons.1.text:
+honeygain.rating.cons.4.text:
   text: "ขั้นต่ำคือ $20 และการจ่ายทาง PayPal ผ่าน Tipalti ซึ่งเก็บค่าธรรมเนียม $2.02 ต่อครั้ง"
   source: "bb6affb086a6"
-honeygain.rating.cons.2.text:
+honeygain.rating.cons.5.text:
   text: "ข้อกำหนดให้ Honeygain ระงับบัญชีและระงับหรือตัดรายได้ที่เห็นว่าสะสมมาโดยการหลอกลวงได้"
   source: "d3b629e06af3"
-honeygain.rating.cons.3.text:
+honeygain.rating.cons.6.text:
   text: "ก่อนการจ่ายทาง PayPal ครั้งแรก Tipalti จะให้ยืนยันหมายเลขโทรศัพท์มือถือทาง SMS และให้ข้อมูลชื่อ ที่อยู่ และวันเกิด"
   source: "10ee30dd6977"
-honeygain.rating.cons.4.text:
+honeygain.rating.cons.7.text:
   text: "คำตอบของ Honeygain ต่อรีวิวเรื่องรายได้ต่ำระบุว่ารายได้ขึ้นอยู่กับความต้องการของเครือข่ายและตำแหน่งที่ตั้ง ผู้รีวิวแจ้งว่าใช้เวลานานมากกว่าจะถึงขั้นต่ำ $20"
   source: "634fb331e65b"
-honeygain.rating.cons.5.text:
+honeygain.rating.cons.8.text:
   text: "นโยบายความเป็นส่วนตัวระบุรายละเอียดอุปกรณ์ ตำแหน่งที่ตั้งโดยประมาณ เวลาที่พบแอปครั้งล่าสุด และข้อมูลวิเคราะห์การใช้งาน"
   source: "2b42a2a6d254"
-honeygain.rating.cons.6.text:
+honeygain.rating.cons.9.text:
   text: "ศูนย์ช่วยเหลือเตือนว่าในช่วงที่มีความต้องการสูง ฝ่ายสนับสนุนจะใช้เวลาตอบกลับสี่ถึงห้าวันทำการ"
   source: "92551ae26d49"
+honeygain.rating.cons.10.text:
+  text: "เมื่อวันที่ 12 พฤศจิกายน 2026 Honeygain แจ้งผู้ใช้ที่บัญชีถูกบล็อกว่าคำขอรับการสนับสนุนจำนวนมากทำให้ตอบช้าลง"
+  source: "ecf3298fd2d2"
 honeygain.rating.pros.0.text:
   text: "Honeygain เผยแพร่อิมเมจ Docker ของตนเอง คือ honeygain/honeygain"
   source: "ea44bd3c855c"
@@ -1169,15 +1181,18 @@ honeygain.rating.pros.2.text:
   text: "หน้าข่าวประชาสัมพันธ์ของ Honeygain ระบุว่าก่อตั้งในปี 2019"
   source: "a3bfbdb33f54"
 honeygain.rating.pros.3.text:
-  text: "การจ่ายเงินทาง PayPal ทั้งสองครั้งของเราได้รับภายในประมาณหนึ่งวันผ่าน Tipalti"
-  source: "c6277ccfded4"
+  text: "การจ่ายเงินผ่าน PayPal ทั้งสามครั้งของเรามาถึงในเวลาประมาณหนึ่งวันผ่าน Tipalti ครั้งสุดท้ายคือหนึ่งสัปดาห์ก่อนบัญชีของเราถูกระงับ"
+  source: "b7e1ba087260"
 honeygain.rating.pros.4.text:
+  text: "ศูนย์ช่วยเหลือระบุว่าสามารถอุทธรณ์การระงับได้ และคำอุทธรณ์แต่ละรายการจะได้รับการตรวจสอบเป็นกรณีไป"
+  source: "fb6cf466acd1"
+honeygain.rating.pros.5.text:
   text: "Honeygain ระบุว่าการจ่ายเงินทาง PayPal มักใช้เวลาสองถึงสามวันทำการหลังจากลงทะเบียนกับ Tipalti"
   source: "3391403c3820"
-honeygain.rating.pros.5.text:
+honeygain.rating.pros.6.text:
   text: "ข้อกำหนดของ Honeygain ระบุว่าผู้ซื้อคือบริษัทด้านการวิจัยตลาด การปกป้องแบรนด์ และการวิเคราะห์เว็บ"
   source: "cfcc414dc223"
-honeygain.rating.pros.6.text:
+honeygain.rating.pros.7.text:
   text: "Honeygain ระบุว่าจะสอบถามธุรกิจว่าจะใช้ทราฟฟิกอย่างไรก่อนให้สิทธิ์เข้าถึง และกำหนดให้ใช้งานอย่างถูกกฎหมาย"
   source: "25754dd4a31f"
 idlepay.description:

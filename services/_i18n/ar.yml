@@ -1055,11 +1055,11 @@ herominers-kas.rating.pros.2.text:
   text: "يكفي عنوان الدفع للتعدين وتلقي المدفوعات. لا يتطلب HeroMiners حسابًا ولا تحققًا من الهوية."
   source: "d50b2748e2ed"
 honeygain.description:
-  text: "شارك عرض النطاق غير المستخدم في اتصالك بالإنترنت واكسب دخلًا سلبيًا. يوجّه Honeygain حركة مرور استخبارات الويب وتوصيل المحتوى وأبحاث السوق عبر اتصالك. من أكثر منصات مشاركة عرض النطاق رسوخًا، بأكثر من 12M مستخدم وأكثر من مليون دفعة مكتملة.\n"
-  source: "b219f969ba34"
+  text: "شارك عرض النطاق غير المستخدم في اتصالك بالإنترنت واكسب دخلًا سلبيًا. يوجّه Honeygain حركة مرور استخبارات الويب وتوصيل المحتوى وأبحاث السوق عبر اتصالك. يمكن أن يعلّق Honeygain الحساب تلقائيًا ويزيل الأرصدة الموجودة فيه. اقرأ الدليل قبل التسجيل.\n"
+  source: "012170ea47ff"
 honeygain.short_description:
-  text: "مشاركة عرض النطاق - المنصة الأكثر رسوخًا"
-  source: "c0542c471f29"
+  text: "مشاركة عرض النطاق - صورة Docker رسمية"
+  source: "e464fb64bf60"
 honeygain.docker.env.HONEYGAIN_EMAIL.label:
   text: "البريد الإلكتروني"
   source: "969ccbd3cf63"
@@ -1139,26 +1139,38 @@ honeygain.disclosure.account_rules:
   text: "10 أجهزة كحد أقصى لكل حساب وجهاز واحد لكل عنوان IP منزلي. تُحظر شبكات VPN والبروكسيات وعناوين IP مراكز البيانات، وقد يؤدي استخدامها إلى تعليق الحساب؛ وقد تنتهي صلاحية الأرباح التي لا تُسحب خلال 24 شهرًا أو بعد 6 أشهر من عدم النشاط."
   source: "4609ae0651d9"
 honeygain.rating.cons.0.text:
+  text: "تذكر ثلاث مراجعات على Trustpilot بتاريخ 10 نوفمبر و16 ديسمبر و21 ديسمبر 2026 أن Honeygain علّق الحساب أو حظره عند السحب وأن المال لم يصل."
+  source: "cea7e807237e"
+honeygain.rating.cons.1.text:
+  text: "يقول مركز المساعدة إن نظامًا آليًا يعلّق الحسابات، وإن Honeygain لن يذكر النشاط الذي سبّب ذلك، وإن الأرصدة المكتسبة حتى التعليق تُزال."
+  source: "a007df4d49c0"
+honeygain.rating.cons.2.text:
+  text: "حظر Honeygain حسابنا دون سابق إنذار في 22 ديسمبر 2026. لم يذكر الرد الأول على اعتراضنا أي قاعدة خالفناها ولم يَعِد بمراجعة بشرية. وكان جهازان من أجهزتنا قد تشاركا أحيانًا عنوان IP واحدًا، وهو ما لا تسمح به القواعد. وكان الاعتراض لا يزال مفتوحًا في 25 ديسمبر."
+  source: "efb576ae88e0"
+honeygain.rating.cons.3.text:
   text: "تسمح الشروط لـ Honeygain بشطب الأرباح التي بلغت حد $20 ولم تُدفع خلال 24 شهرًا، وبعدّ الأرباح منتهية الصلاحية بعد ستة أشهر دون استخدام."
   source: "de362cb2d239"
-honeygain.rating.cons.1.text:
+honeygain.rating.cons.4.text:
   text: "الحد الأدنى $20، وتمر دفعات PayPal عبر Tipalti، الذي يفرض $2.02 على كل دفعة."
   source: "bb6affb086a6"
-honeygain.rating.cons.2.text:
+honeygain.rating.cons.5.text:
   text: "تسمح الشروط لـ Honeygain بتعليق الحساب وحجب الأرباح أو شطبها إذا رأى أنها تراكمت بذرائع كاذبة."
   source: "d3b629e06af3"
-honeygain.rating.cons.3.text:
+honeygain.rating.cons.6.text:
   text: "قبل أول دفعة عبر PayPal، يطلب منك Tipalti تأكيد رقم هاتف محمول عبر SMS وتقديم اسمك وعنوانك وتاريخ ميلادك."
   source: "10ee30dd6977"
-honeygain.rating.cons.4.text:
+honeygain.rating.cons.7.text:
   text: "تقول ردود Honeygain نفسها على المراجعات التي تشكو من ضعف الأرباح إن الأرباح تعتمد على الطلب على الشبكة والموقع؛ ويذكر المراجعون أنهم احتاجوا وقتًا طويلًا جدًا للوصول إلى الحد الأدنى البالغ $20."
   source: "634fb331e65b"
-honeygain.rating.cons.5.text:
+honeygain.rating.cons.8.text:
   text: "تسرد سياسة الخصوصية تفاصيل الجهاز والموقع التقريبي وآخر مرة شوهد فيها التطبيق وتحليلات الاستخدام."
   source: "2b42a2a6d254"
-honeygain.rating.cons.6.text:
+honeygain.rating.cons.9.text:
   text: "يحذّر مركز المساعدة من أن ردود الدعم تستغرق من أربعة إلى خمسة أيام عمل في أوقات ارتفاع الطلب."
   source: "92551ae26d49"
+honeygain.rating.cons.10.text:
+  text: "في 12 نوفمبر 2026 أخبر Honeygain شخصًا حسابه محظور بأن كثرة تذاكر الدعم تبطئ ردوده."
+  source: "ecf3298fd2d2"
 honeygain.rating.pros.0.text:
   text: "تنشر Honeygain صورة حاوية Docker خاصة بها، honeygain/honeygain."
   source: "ea44bd3c855c"
@@ -1169,15 +1181,18 @@ honeygain.rating.pros.2.text:
   text: "تذكر صفحة الصحافة في Honeygain أنها تأسست عام 2019."
   source: "a3bfbdb33f54"
 honeygain.rating.pros.3.text:
-  text: "وصلت دفعتانا عبر PayPal كلتاهما في نحو يوم واحد عبر Tipalti."
-  source: "c6277ccfded4"
+  text: "وصلت دفعاتنا الثلاث عبر PayPal في نحو يوم واحد من خلال Tipalti، وكانت آخرها قبل أسبوع من تعليق حسابنا."
+  source: "b7e1ba087260"
 honeygain.rating.pros.4.text:
+  text: "يقول مركز المساعدة إنه يمكنك الاعتراض على التعليق وإن كل اعتراض يُدرس على حدة."
+  source: "fb6cf466acd1"
+honeygain.rating.pros.5.text:
   text: "يقول Honeygain إن دفعات PayPal تستغرق عادةً من يومين إلى ثلاثة أيام عمل بعد التسجيل في Tipalti."
   source: "3391403c3820"
-honeygain.rating.pros.5.text:
+honeygain.rating.pros.6.text:
   text: "تذكر شروط Honeygain شركات أبحاث السوق وحماية العلامات التجارية وتحليلات الويب بوصفها مشترين."
   source: "cfcc414dc223"
-honeygain.rating.pros.6.text:
+honeygain.rating.pros.7.text:
   text: "يقول Honeygain إنه يسأل الشركات عن كيفية استخدامها لحركة المرور قبل منحها الوصول. ويشترط الاستخدام القانوني."
   source: "25754dd4a31f"
 idlepay.description:

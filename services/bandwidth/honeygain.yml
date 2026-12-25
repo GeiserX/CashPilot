@@ -2,14 +2,13 @@ name: Honeygain
 slug: honeygain
 category: bandwidth
 status: active
-priority: 1
 website: https://www.honeygain.com
 description: >
   Share your unused internet bandwidth and earn passive income. Honeygain routes
   web intelligence, content delivery, and market research traffic through your
-  connection. One of the most established bandwidth-sharing platforms with 12M+
-  users and over 1M payouts completed.
-short_description: Bandwidth sharing - most established platform
+  connection. Honeygain can suspend an account automatically and remove the
+  credits in it. Read the guide before you sign up.
+short_description: Bandwidth sharing - official Docker image
 
 referral:
   signup_url: "https://dashboard.honeygain.com/ref/SERGIB4014"
@@ -174,11 +173,11 @@ obligations:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-12-03"
+  reviewed_on: "2026-12-25"
   verdicts:
     payout_record: good
     payout_terms: poor
-    account_safety: fair
+    account_safety: poor
     terms_fit: good
     traffic_transparency: good
     privacy: fair
@@ -187,9 +186,10 @@ rating:
     earnings_realism: fair
     longevity: good
   notes:
-    payout_record: Our two PayPal payouts arrived in about a day each.
+    payout_record: Our three PayPal payouts arrived in about a day each.
     payout_terms: Unpaid earnings can be written off after 24 months
-    account_safety: Can suspend accounts and withhold or write off earnings
+    account_safety: Suspends accounts automatically and removes the credits; reviewers report it at
+      withdrawal
     terms_fit: Own Docker image, honeygain/honeygain
     traffic_transparency: Honeygain names buyer categories and says it screens business clients before
       giving access.
@@ -199,6 +199,29 @@ rating:
     earnings_realism: Earnings depend on demand and location, slow to reach $20
     longevity: Run by Honeygain UAB (Lithuania), founded 2019
   cons:
+  # The three withdrawal reports, each read on 2026-12-25:
+  #   2026-11-10 https://www.trustpilot.com/reviews/6af30452c0dcae9e897e466e
+  #   2026-12-16 https://www.trustpilot.com/reviews/6b22b8862f4409326bdb87f4
+  #   2026-12-21 https://www.trustpilot.com/reviews/6b291172d89fe4bd419fe46d
+  - text: Three Trustpilot reviewers, on 10 November, 16 December and 21 December 2026, report that Honeygain
+      suspended or blocked their account when they went to withdraw, and that they did not get the money.
+    criterion: account_safety
+    kind: user_reports
+    source: https://www.trustpilot.com/review/honeygain.com
+    checked_on: "2026-12-25"
+  - text: The help centre says an automated system suspends accounts, that Honeygain will not say which
+      activity caused it, and that credits earned up to the suspension are removed.
+    criterion: account_safety
+    kind: terms
+    source: https://support.honeygain.com/hc/en-us/articles/30688493199516-Why-was-my-account-suspended
+    checked_on: "2026-12-25"
+  - text: Honeygain blocked our account without warning on 22 December 2026. The first answer to our appeal
+      named no rule we broke and did not promise a human review. Two of our devices had at times shared
+      an IP address, which the rules do not allow. The appeal was still open on 25 December.
+    criterion: account_safety
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
+    checked_on: "2026-12-25"
   - text: The terms let Honeygain write off earnings that reached the $20 threshold and were not paid
       out within 24 months, and treat earnings as expired after six months without use.
     criterion: payout_terms
@@ -239,6 +262,12 @@ rating:
     kind: terms
     source: https://support.honeygain.com/hc/en-us/articles/30688365946908-What-is-Tipalti-and-how-do-I-register
     checked_on: "2026-12-03"
+  - text: On 12 November 2026 Honeygain told a reviewer with a blocked account that a high volume of support
+      tickets was slowing its replies.
+    criterion: support
+    kind: provider_reply
+    source: https://www.trustpilot.com/reviews/6af30452c0dcae9e897e466e
+    checked_on: "2026-12-25"
   pros:
   - text: Honeygain publishes its own Docker image, honeygain/honeygain.
     criterion: terms_fit
@@ -255,11 +284,17 @@ rating:
     kind: terms
     source: https://www.honeygain.com/press-area/
     checked_on: "2026-11-04"
-  - text: Both of our PayPal payouts arrived in about one day through Tipalti.
+  - text: All three of our PayPal payouts arrived in about one day through Tipalti, the last one a week
+      before our account was suspended.
     criterion: payout_record
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
-    checked_on: "2026-12-03"
+    checked_on: "2026-12-25"
+  - text: The help centre says you can appeal a suspension and that each appeal is investigated case by case.
+    criterion: account_safety
+    kind: terms
+    source: https://support.honeygain.com/hc/en-us/articles/30688493199516-Why-was-my-account-suspended
+    checked_on: "2026-12-25"
   - text: Honeygain says PayPal payouts usually take two to three business days after Tipalti registration.
     criterion: payout_record
     kind: terms
