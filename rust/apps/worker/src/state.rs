@@ -233,6 +233,9 @@ pub struct WorkerState {
     pub copy_removals: Mutex<HashMap<(String, i64), usize>>,
     pub isolation_check_busy: AtomicBool,
     pub gvisor_check_busy: AtomicBool,
+    pub self_update_busy: AtomicBool,
+    /// Timeout for the socketless `docker compose config` self-update preflight (60 s).
+    pub self_update_preflight_timeout: Duration,
     /// Deadline for `POST /api/containers/{slug}/image-check` pulls (`orchestrator.check_image`, 900s).
     pub image_check_timeout: std::time::Duration,
     pub step_up_nonces: NonceReplayStore,
@@ -465,6 +468,8 @@ impl WorkerState {
             copy_removals: Mutex::new(HashMap::new()),
             isolation_check_busy: AtomicBool::new(false),
             gvisor_check_busy: AtomicBool::new(false),
+            self_update_busy: AtomicBool::new(false),
+            self_update_preflight_timeout: crate::self_update::DEFAULT_PREFLIGHT_TIMEOUT,
             image_check_timeout: DockerClient::IMAGE_CHECK_PULL_TIMEOUT,
             step_up_nonces: NonceReplayStore::default(),
             proxy_start_key,
@@ -1076,6 +1081,16 @@ impl WorkerState {
 
     pub fn release_gvisor_check(&self) {
         self.gvisor_check_busy.store(false, Ordering::Release);
+    }
+
+    pub fn try_acquire_self_update(&self) -> bool {
+        self.self_update_busy
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+    }
+
+    pub fn release_self_update(&self) {
+        self.self_update_busy.store(false, Ordering::Release);
     }
 }
 

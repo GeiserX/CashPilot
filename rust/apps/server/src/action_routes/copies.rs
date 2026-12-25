@@ -401,6 +401,59 @@ impl Target<'_> {
         notes
     }
 }
+pub(super) fn rebuild_target_keys(
+    store: &ServerStore,
+    wid: i64,
+    slug: &str,
+    route: Option<i64>,
+) -> Result<Vec<String>, ApiError> {
+    store
+        .with_connection(|c| -> rusqlite::Result<Vec<String>> {
+            let mut s = c.prepare(
+                "SELECT proxy_id, removing_since, stopped_by_cap FROM proxied_copies \
+                 WHERE worker_id=? AND slug=? ORDER BY proxy_id",
+            )?;
+            let rows = s
+                .query_map(params![wid, slug], |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, Option<String>>(1)?
+                            .is_some_and(|v| !v.is_empty()),
+                        r.get::<_, bool>(2)?,
+                    ))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(rows
+                .into_iter()
+                .filter(|(pid, removing, stopped)| Some(*pid) != route && !*removing && !*stopped)
+                .map(|(pid, _, _)| format!("p{pid}"))
+                .collect())
+        })
+        .map_err(internal)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn refresh_proxied_copies(
+    state: &ActionState,
+    slug: &str,
+    wid: i64,
+    lang: &str,
+    svc: &Value,
+    record: &Value,
+    expected: &Value,
+    approve: bool,
+) -> Vec<String> {
+    Target {
+        state,
+        slug,
+        wid,
+        lang,
+        svc,
+    }
+    .refresh(record, false, expected, approve)
+    .await
+}
+
 pub(super) async fn rename(
     ip: Extension<ClientIp>,
     state: State<ActionState>,

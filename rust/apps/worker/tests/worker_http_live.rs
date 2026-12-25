@@ -1835,26 +1835,35 @@ async fn w2b_update_lock_precedes_docker_and_no_helper_is_spawned() {
         let mut state = WorkerState::new(default_auth(), client.clone());
         state.upgrade_mode = mode.map(str::to_owned);
         let app = build_worker_router_with_state(Arc::new(state));
-        let expected = if matches!(mode, Some("announce" | "typo")) {
-            "This server refuses updates from the dashboard because CASHPILOT_UPGRADE_MODE is set on its worker. Update it with your own pipeline. To update it from here, set CASHPILOT_UPGRADE_MODE=managed (or remove it) and recreate the worker."
+        let locked = matches!(mode, Some("announce" | "typo"));
+        let resp = send(
+            &app,
+            Method::POST,
+            "/api/update/self",
+            TOK,
+            Some(r#"{"image":"ignored"}"#),
+        )
+        .await;
+        if locked {
+            let expected = "This server refuses updates from the dashboard because CASHPILOT_UPGRADE_MODE is set on its worker. Update it with your own pipeline. To update it from here, set CASHPILOT_UPGRADE_MODE=managed (or remove it) and recreate the worker.";
+            assert_eq!(
+                resp,
+                (
+                    StatusCode::CONFLICT,
+                    json!({"detail":{"error":"self_update_unavailable","message":expected}})
+                )
+            );
+            assert!(docker.lock().unwrap().requests.is_empty());
         } else {
-            "The worker cannot identify its own container, so it cannot locate your compose project. Update manually: docker compose pull && docker compose up -d"
-        };
-        assert_eq!(
-            send(
-                &app,
-                Method::POST,
-                "/api/update/self",
-                TOK,
-                Some(r#"{"image":"ignored"}"#)
-            )
-            .await,
-            (
-                StatusCode::CONFLICT,
-                json!({"detail":{"error":"self_update_unavailable","message":expected}})
-            )
-        );
-        assert!(docker.lock().unwrap().requests.is_empty());
+            assert_eq!(resp.0, StatusCode::SERVICE_UNAVAILABLE);
+            assert!(
+                resp.1["detail"]
+                    .as_str()
+                    .unwrap()
+                    .contains("Docker socket not available")
+            );
+            assert!(docker.lock().unwrap().created.is_empty());
+        }
     }
 }
 

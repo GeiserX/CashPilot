@@ -70,6 +70,14 @@ impl WorkerApi {
     }
 }
 
+async fn method_not_allowed() -> impl IntoResponse {
+    (
+        StatusCode::METHOD_NOT_ALLOWED,
+        [(axum::http::header::ALLOW, "GET")],
+        Json(json!({ "detail": "Method Not Allowed" })),
+    )
+}
+
 pub(crate) fn routes(
     auth: Arc<AuthState>,
     proxies: Arc<proxy::Locks>,
@@ -90,7 +98,10 @@ pub(crate) fn routes(
         .route("/api/workers/{worker_id}/secure-vm/selftest", post(check))
         .route("/api/workers/{worker_id}/gvisor-check", post(check))
         .route("/api/workers/{worker_id}/isolation", post(check))
-        .route("/api/update-info", get(update_info))
+        .route(
+            "/api/update-info",
+            get(update_info).head(method_not_allowed),
+        )
         .route("/api/update", post(update))
         .route("/api/restore", post(secrets::restore))
         .route(
@@ -106,7 +117,7 @@ pub(crate) fn routes(
         .route("/api/payout-registry", get(readings::registry))
         .route(
             "/api/services/{slug}/producer-state",
-            get(readings::producer),
+            get(readings::producer).head(method_not_allowed),
         )
         .route(
             "/api/services/{slug}/test-credentials",
@@ -209,63 +220,6 @@ pub(crate) enum Field {
     WalletSeed(&'static str),
 }
 
-fn model_bool(value: &Value) -> Option<bool> {
-    match value {
-        Value::Bool(b) => Some(*b),
-        Value::Number(n) => match n.as_f64()? {
-            0.0 => Some(false),
-            1.0 => Some(true),
-            _ => None,
-        },
-        Value::String(s) => match s.to_ascii_lowercase().as_str() {
-            "0" | "false" | "f" | "n" | "no" | "off" => Some(false),
-            "1" | "true" | "t" | "y" | "yes" | "on" => Some(true),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
-fn json_error(bytes: &[u8], err: serde_json::Error) -> ApiError {
-    let offset = bytes
-        .split(|b| *b == b'\n')
-        .take(err.line().saturating_sub(1))
-        .map(|l| l.len() + 1)
-        .sum::<usize>();
-    let end = if err.is_eof() {
-        bytes.len()
-    } else {
-        offset + err.column().saturating_sub(1)
-    };
-    let pos = String::from_utf8_lossy(&bytes[..end.min(bytes.len())])
-        .chars()
-        .count();
-    let msg = err.to_string();
-    let reason = if msg.contains("key must be a string")
-        || msg.contains("parsing an object") && bytes.trim_ascii_end().ends_with(b"{")
-    {
-        "Expecting property name enclosed in double quotes"
-    } else if msg.contains("expected `:`") {
-        "Expecting ':' delimiter"
-    } else if msg.contains("trailing characters") {
-        "Extra data"
-    } else if msg.contains("expected `,`")
-        || msg.contains("parsing an object")
-        || msg.contains("parsing a list")
-    {
-        "Expecting ',' delimiter"
-    } else {
-        "Expecting value"
-    };
-    ApiError::new(
-        StatusCode::UNPROCESSABLE_ENTITY,
-        json!([{
-            "type":"json_invalid","loc":["body",pos],"msg":"JSON decode error",
-            "input":{},"ctx":{"error":reason}
-        }]),
-    )
-}
-
 pub(crate) const DEPLOY_FIELDS: &[Field] = &[
     Field::NonNullStringMap("env"),
     Field::StrictBool("replace_existing"),
@@ -281,6 +235,21 @@ pub(crate) const DEPLOY_FIELDS: &[Field] = &[
     Field::WalletSeed("wallet_seed"),
 ];
 
+fn py_error_input(v: &crate::pycompat::PyVal) -> Value {
+    match v {
+        crate::pycompat::PyVal::Float(f) if !f.is_finite() => {
+            if f.is_nan() {
+                json!("nan")
+            } else if *f > 0.0 {
+                json!("inf")
+            } else {
+                json!("-inf")
+            }
+        }
+        other => crate::pycompat::to_serde(other),
+    }
+}
+
 // Pydantic collects all field errors in declaration order. Unknown properties
 // (notably env supplied to the draft route) never become deploy inputs.
 pub(crate) fn model(
@@ -289,6 +258,10 @@ pub(crate) fn model(
     required: bool,
     fields: &[Field],
 ) -> Result<Value, ApiError> {
+    use crate::pycompat::{
+        JsonError, PyVal, dict_get, lax_bool_str, py_decode_json_bytes, py_json_loads, to_serde,
+    };
+    let raw_dict: crate::pycompat::Dict;
     let mut body: Value = if bytes.is_empty() {
         if required {
             return Err(invalid(
@@ -298,6 +271,7 @@ pub(crate) fn model(
                 &Value::Null,
             ));
         }
+        raw_dict = Vec::new();
         json!({})
     } else if !crate::pycompat::is_json_content_type(headers) {
         return Err(invalid(
@@ -307,32 +281,86 @@ pub(crate) fn model(
             &Value::String(String::from_utf8_lossy(bytes).into_owned()),
         ));
     } else {
-        serde_json::from_slice(bytes).map_err(|e| json_error(bytes, e))?
+        let Some(text) = py_decode_json_bytes(bytes) else {
+            return Err(ApiError::body_parse_reject());
+        };
+        let py_val = match py_json_loads(&text) {
+            Ok(v) => v,
+            Err(JsonError::IntegerTooLong | JsonError::RecursionLimit) => {
+                return Err(ApiError::body_parse_reject());
+            }
+            Err(JsonError::Syntax { msg, pos }) => {
+                return Err(ApiError::new(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!([{
+                        "type": "json_invalid",
+                        "loc": ["body", pos],
+                        "msg": "JSON decode error",
+                        "input": {},
+                        "ctx": { "error": msg }
+                    }]),
+                ));
+            }
+        };
+        let py_val = if matches!(py_val, PyVal::Null) && !required {
+            PyVal::Dict(Vec::new())
+        } else {
+            py_val
+        };
+        match py_val {
+            PyVal::Dict(d) => {
+                let v = to_serde(&PyVal::Dict(d.clone()));
+                raw_dict = d;
+                v
+            }
+            other => {
+                return Err(invalid(
+                    "model_attributes_type",
+                    json!(["body"]),
+                    "Input should be a valid dictionary or object to extract fields from",
+                    &py_error_input(&other),
+                ));
+            }
+        }
     };
-    if body.is_null() && !required {
-        body = json!({});
-    }
-    if !body.is_object() {
-        return Err(invalid(
-            "model_attributes_type",
-            json!(["body"]),
-            "Input should be a valid dictionary or object to extract fields from",
-            &body,
-        ));
-    }
     let mut failures = Vec::new();
     let mut push = |kind: &str, loc: Value, msg: &str, input: &Value| {
         failures.push(json!({"type":kind,"loc":loc,"msg":msg,"input":input}));
     };
     for field in fields {
         match *field {
-            Field::RequiredInteger(k) | Field::RequiredString(k) if body.get(k).is_none() => {
+            Field::RequiredInteger(k) | Field::RequiredString(k)
+                if dict_get(&raw_dict, k).is_none() =>
+            {
                 push("missing", json!(["body", k]), "Field required", &body)
             }
             Field::RequiredInteger(k) | Field::OptionalInteger(k)
                 if matches!(*field, Field::RequiredInteger(_))
-                    || (body.get(k).is_some() && !body[k].is_null()) =>
+                    || dict_get(&raw_dict, k).is_some_and(|v| !matches!(v, PyVal::Null)) =>
             {
+                if let Some(raw) = dict_get(&raw_dict, k) {
+                    match raw {
+                        PyVal::Float(f) if !f.is_finite() => {
+                            push(
+                                "finite_number",
+                                json!(["body", k]),
+                                "Input should be a finite number",
+                                &py_error_input(raw),
+                            );
+                            continue;
+                        }
+                        PyVal::Int(i) if i.small.is_none() => {
+                            push(
+                                "int_parsing_size",
+                                json!(["body", k]),
+                                "Unable to parse input string as an integer, exceeded maximum size",
+                                &json!(i.text),
+                            );
+                            continue;
+                        }
+                        _ => {}
+                    }
+                }
                 let v = &body[k];
                 if let Some(n) = v
                     .as_i64()
@@ -390,152 +418,209 @@ pub(crate) fn model(
                     )
                 }
             }
-            Field::RequiredString(k) if !body[k].is_string() => push(
-                "string_type",
-                json!(["body", k]),
-                "Input should be a valid string",
-                &body[k],
-            ),
-            Field::Strings(k) | Field::OptionalStrings(k)
-                if body.get(k).is_some()
-                    && (matches!(*field, Field::Strings(_)) || !body[k].is_null()) =>
-            {
-                if let Some(values) = body[k].as_array() {
-                    for (i, v) in values.iter().enumerate() {
-                        if !v.is_string() {
-                            push(
-                                "string_type",
-                                json!(["body", k, i]),
-                                "Input should be a valid string",
-                                v,
-                            )
-                        }
-                    }
-                } else {
-                    push(
-                        "list_type",
-                        json!(["body", k]),
-                        "Input should be a valid list",
-                        &body[k],
-                    )
-                }
-            }
-            Field::StrictBool(k) if body.get(k).is_some() => {
-                if !body[k].is_boolean() {
-                    push(
-                        "bool_type",
-                        json!(["body", k]),
-                        "Input should be a valid boolean",
-                        &body[k],
-                    );
-                }
-            }
-            Field::WalletSeed(k) if body.get(k).is_some() && !body[k].is_null() => {
-                if let Some(obj) = body[k].as_object() {
-                    match obj.get("mode") {
-                        None => push(
-                            "missing",
-                            json!(["body", k, "mode"]),
-                            "Field required",
-                            &body[k],
-                        ),
-                        Some(v) if matches!(v.as_str(), Some("generate" | "import")) => {}
-                        Some(v) => push(
-                            "literal_error",
-                            json!(["body", k, "mode"]),
-                            "Input should be 'generate' or 'import'",
-                            v,
-                        ),
-                    }
-                    if let Some(phrase) = obj.get("phrase")
-                        && !phrase.is_null()
-                        && !phrase.is_string()
-                    {
-                        push(
-                            "string_type",
-                            json!(["body", k, "phrase"]),
-                            "Input should be a valid string",
-                            phrase,
-                        );
-                    }
-                } else {
-                    push(
-                        "model_attributes_type",
-                        json!(["body", k]),
-                        "Input should be a valid dictionary or object to extract fields from",
-                        &body[k],
-                    );
-                }
-            }
-            Field::Bool(k) if body.get(k).is_some() => {
-                let v = &body[k];
-                if let Some(b) = model_bool(v) {
-                    body[k] = json!(b)
-                } else if v.is_string()
-                    || v.as_i64().is_some()
-                    || v.as_f64().is_some_and(|f| f.fract() == 0.0)
+            Field::RequiredString(k) => {
+                if let Some(raw) = dict_get(&raw_dict, k)
+                    && !matches!(raw, PyVal::Str(_))
                 {
                     push(
-                        "bool_parsing",
+                        "string_type",
                         json!(["body", k]),
-                        "Input should be a valid boolean, unable to interpret input",
-                        v,
+                        "Input should be a valid string",
+                        &py_error_input(raw),
                     );
-                } else {
+                }
+            }
+            Field::Strings(k) | Field::OptionalStrings(k) => {
+                if let Some(raw) = dict_get(&raw_dict, k)
+                    && (matches!(*field, Field::Strings(_)) || !matches!(raw, PyVal::Null))
+                {
+                    if let PyVal::List(values) = raw {
+                        for (i, v) in values.iter().enumerate() {
+                            if !matches!(v, PyVal::Str(_)) {
+                                push(
+                                    "string_type",
+                                    json!(["body", k, i]),
+                                    "Input should be a valid string",
+                                    &py_error_input(v),
+                                );
+                            }
+                        }
+                    } else {
+                        push(
+                            "list_type",
+                            json!(["body", k]),
+                            "Input should be a valid list",
+                            &py_error_input(raw),
+                        );
+                    }
+                }
+            }
+            Field::StrictBool(k) => {
+                if let Some(raw) = dict_get(&raw_dict, k)
+                    && !matches!(raw, PyVal::Bool(_))
+                {
                     push(
                         "bool_type",
                         json!(["body", k]),
                         "Input should be a valid boolean",
-                        v,
+                        &py_error_input(raw),
                     );
                 }
             }
-            Field::String(k) if !body[k].is_null() && !body[k].is_string() => {
-                push(
-                    "string_type",
-                    json!(["body", k]),
-                    "Input should be a valid string",
-                    &body[k],
-                );
-            }
-            Field::NonNullString(k) if body.get(k).is_some() && !body[k].is_string() => {
-                push(
-                    "string_type",
-                    json!(["body", k]),
-                    "Input should be a valid string",
-                    &body[k],
-                );
-            }
-            Field::Object(k) if body.get(k).is_some() && !body[k].is_object() => {
-                push(
-                    "dict_type",
-                    json!(["body", k]),
-                    "Input should be a valid dictionary",
-                    &body[k],
-                );
-            }
-            Field::StringMap(k) | Field::NonNullStringMap(k)
-                if (matches!(*field, Field::NonNullStringMap(_)) && body.get(k).is_some())
-                    || !body[k].is_null() =>
-            {
-                if let Some(map) = body[k].as_object() {
-                    for (id, val) in map {
-                        if !val.is_string() {
+            Field::WalletSeed(k) => {
+                if let Some(raw) = dict_get(&raw_dict, k)
+                    && !matches!(raw, PyVal::Null)
+                {
+                    if let PyVal::Dict(pairs) = raw {
+                        match dict_get(pairs, "mode") {
+                            None => push(
+                                "missing",
+                                json!(["body", k, "mode"]),
+                                "Field required",
+                                &py_error_input(raw),
+                            ),
+                            Some(PyVal::Str(s)) if matches!(s.as_str(), "generate" | "import") => {}
+                            Some(v) => push(
+                                "literal_error",
+                                json!(["body", k, "mode"]),
+                                "Input should be 'generate' or 'import'",
+                                &py_error_input(v),
+                            ),
+                        }
+                        if let Some(phrase) = dict_get(pairs, "phrase")
+                            && !matches!(phrase, PyVal::Null | PyVal::Str(_))
+                        {
                             push(
                                 "string_type",
-                                json!(["body", k, id]),
+                                json!(["body", k, "phrase"]),
                                 "Input should be a valid string",
-                                val,
+                                &py_error_input(phrase),
                             );
                         }
+                    } else {
+                        push(
+                            "model_attributes_type",
+                            json!(["body", k]),
+                            "Input should be a valid dictionary or object to extract fields from",
+                            &py_error_input(raw),
+                        );
                     }
-                } else {
+                }
+            }
+            Field::Bool(k) => {
+                if let Some(raw) = dict_get(&raw_dict, k) {
+                    match raw {
+                        PyVal::Bool(b) => body[k] = json!(*b),
+                        PyVal::Int(i) => match i.small {
+                            Some(0) => body[k] = json!(false),
+                            Some(1) => body[k] = json!(true),
+                            Some(_) => push(
+                                "bool_parsing",
+                                json!(["body", k]),
+                                "Input should be a valid boolean, unable to interpret input",
+                                &py_error_input(raw),
+                            ),
+                            None => push(
+                                "bool_type",
+                                json!(["body", k]),
+                                "Input should be a valid boolean",
+                                &json!(i.text),
+                            ),
+                        },
+                        PyVal::Float(f) if f.is_nan() => push(
+                            "bool_type",
+                            json!(["body", k]),
+                            "Input should be a valid boolean",
+                            &py_error_input(raw),
+                        ),
+                        PyVal::Float(f) if *f == 0.0 => body[k] = json!(false),
+                        PyVal::Float(f) if *f == 1.0 => body[k] = json!(true),
+                        PyVal::Float(_) => push(
+                            "bool_parsing",
+                            json!(["body", k]),
+                            "Input should be a valid boolean, unable to interpret input",
+                            &py_error_input(raw),
+                        ),
+                        PyVal::Str(s) => {
+                            if let Some(b) = lax_bool_str(s) {
+                                body[k] = json!(b);
+                            } else {
+                                push(
+                                    "bool_parsing",
+                                    json!(["body", k]),
+                                    "Input should be a valid boolean, unable to interpret input",
+                                    &py_error_input(raw),
+                                );
+                            }
+                        }
+                        _ => push(
+                            "bool_type",
+                            json!(["body", k]),
+                            "Input should be a valid boolean",
+                            &py_error_input(raw),
+                        ),
+                    }
+                }
+            }
+            Field::String(k) => {
+                if let Some(raw) = dict_get(&raw_dict, k)
+                    && !matches!(raw, PyVal::Null | PyVal::Str(_))
+                {
+                    push(
+                        "string_type",
+                        json!(["body", k]),
+                        "Input should be a valid string",
+                        &py_error_input(raw),
+                    );
+                }
+            }
+            Field::NonNullString(k) => {
+                if let Some(raw) = dict_get(&raw_dict, k)
+                    && !matches!(raw, PyVal::Str(_))
+                {
+                    push(
+                        "string_type",
+                        json!(["body", k]),
+                        "Input should be a valid string",
+                        &py_error_input(raw),
+                    );
+                }
+            }
+            Field::Object(k) => {
+                if let Some(raw) = dict_get(&raw_dict, k)
+                    && !matches!(raw, PyVal::Dict(_))
+                {
                     push(
                         "dict_type",
                         json!(["body", k]),
                         "Input should be a valid dictionary",
-                        &body[k],
+                        &py_error_input(raw),
                     );
+                }
+            }
+            Field::StringMap(k) | Field::NonNullStringMap(k) => {
+                if let Some(raw) = dict_get(&raw_dict, k)
+                    && (matches!(*field, Field::NonNullStringMap(_)) || !matches!(raw, PyVal::Null))
+                {
+                    if let PyVal::Dict(pairs) = raw {
+                        for (id, val) in pairs {
+                            if !matches!(val, PyVal::Str(_)) {
+                                push(
+                                    "string_type",
+                                    json!(["body", k, id]),
+                                    "Input should be a valid string",
+                                    &py_error_input(val),
+                                );
+                            }
+                        }
+                    } else {
+                        push(
+                            "dict_type",
+                            json!(["body", k]),
+                            "Input should be a valid dictionary",
+                            &py_error_input(raw),
+                        );
+                    }
                 }
             }
             _ => {}
@@ -590,9 +675,7 @@ pub(crate) async fn validate(mut req: Request, next: Next) -> Response {
             .map(Some)
         }
         (&Method::GET, "/api/update-info" | "/api/services/{slug}/producer-state")
-        | (&Method::POST, "/api/update" | "/api/services/{slug}/wallet-seed/reveal") => {
-            query_id(req.uri())
-        }
+        | (&Method::POST, "/api/update") => query_id(req.uri()),
         _ => return next.run(req).await,
     };
     match valid {

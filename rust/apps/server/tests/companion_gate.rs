@@ -383,12 +383,12 @@ async fn companion_gate_clock_is_date_independent_on_2027_01_15() {
 }
 
 #[tokio::test]
-async fn carried_runtime_companion_ops_return_explicit_501() {
+async fn unknown_api_route_enforces_auth_and_returns_3x_404() {
     let (_dir, _store, app) = setup_companion_server();
 
-    let carried: &[(Method, &str)] = &[(Method::GET, "/api/unimplemented-route-check")];
+    let unknown: &[(Method, &str)] = &[(Method::GET, "/api/unimplemented-route-check")];
 
-    for (method, path) in carried {
+    for (method, path) in unknown {
         // Unauthorized -> 401
         let anon = app
             .clone()
@@ -403,7 +403,7 @@ async fn carried_runtime_companion_ops_return_explicit_501() {
             .unwrap();
         assert_eq!(anon.status(), StatusCode::UNAUTHORIZED, "{method} {path}");
 
-        // Authorized -> explicit 501
+        // Authorized -> 3.x 404
         let auth_resp = app
             .clone()
             .oneshot(
@@ -418,11 +418,11 @@ async fn carried_runtime_companion_ops_return_explicit_501() {
             .unwrap();
         assert_eq!(
             auth_resp.status(),
-            StatusCode::NOT_IMPLEMENTED,
-            "carried op {method} {path} must return explicit 501"
+            StatusCode::NOT_FOUND,
+            "unknown route {method} {path} must return 3.x 404"
         );
         let body: Value =
             serde_json::from_slice(&to_bytes(auth_resp.into_body(), 4096).await.unwrap()).unwrap();
-        assert_eq!(body, json!({"detail": "not_implemented_in_rust_yet"}));
+        assert_eq!(body, json!({"detail": "Not Found"}));
     }
 }

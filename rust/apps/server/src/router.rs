@@ -1,6 +1,6 @@
 //! Production server router assembly: mounts real `ServerStore`-backed routes
-//! plus explicit 501 responses for carried unimplemented routes behind real auth,
-//! sessions, CSRF, and base-path handling, and builds the authenticated 8443 TLS
+//! behind real auth, sessions, CSRF, and base-path handling, with a 3.x-compatible
+//! 404 fallback for unknown paths, and builds the authenticated 8443 TLS
 //! fleet router (`routes_v4 -> receive_v4`).
 use std::{
     collections::BTreeMap,
@@ -57,7 +57,7 @@ pub struct ServerRouters {
     pub image_updates: Arc<crate::action_routes::ImageUpdateJob>,
     pub image_tick: cashpilot_server_jobs::ImageTick,
     pub restore_sweep: cashpilot_server_jobs::RestoreSweepHook,
-    /// Mounted on the 8080 UI listener (real routes + explicit 501 fallback).
+    /// Mounted on the 8080 UI listener (real routes + 404 fallback).
     pub ui: Router,
     /// Mounted on the 8443 `FleetListener` TLS 1.3 listener (`routes_v4 -> receive_v4`
     /// + `earnings-import`, behind real per-worker / fleet key authentication).
@@ -118,10 +118,10 @@ async fn api_exchange_rates(rates: LiveRates, fixed_now: Option<DateTime<Utc>>) 
     }))
 }
 
-async fn not_implemented() -> impl IntoResponse {
+async fn not_found() -> impl IntoResponse {
     (
-        StatusCode::NOT_IMPLEMENTED,
-        Json(json!({ "detail": "not_implemented_in_rust_yet" })),
+        StatusCode::NOT_FOUND,
+        Json(json!({ "detail": "Not Found" })),
     )
 }
 
@@ -141,12 +141,27 @@ async fn sanitize_secret_prefix_422(
     if !is_secret_prefix || resp.status() != StatusCode::UNPROCESSABLE_ENTITY {
         return resp;
     }
+    let fixed_422 = |extensions| {
+        let mut out = (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({
+                "detail": [{
+                    "type": "value_error",
+                    "loc": ["body"],
+                    "msg": "Invalid request",
+                }]
+            })),
+        )
+            .into_response();
+        *out.extensions_mut() = extensions;
+        out
+    };
     let (parts, body) = resp.into_parts();
     let Ok(bytes) = axum::body::to_bytes(body, usize::MAX).await else {
-        return axum::response::Response::from_parts(parts, axum::body::Body::empty());
+        return fixed_422(parts.extensions);
     };
     let Ok(mut val) = serde_json::from_slice::<Value>(&bytes) else {
-        return axum::response::Response::from_parts(parts, axum::body::Body::from(bytes));
+        return fixed_422(parts.extensions);
     };
     if let Some(items) = val.get_mut("detail").and_then(Value::as_array_mut) {
         let is_deploy = path.starts_with("/api/deploy/");
@@ -546,8 +561,8 @@ fn build_routers_inner(
                 move || api_exchange_rates(fx_rates.clone(), fixed_now)
             }),
         )
-        // Unimplemented routes return explicit 501 after auth/CSRF/role enforcement.
-        .fallback(not_implemented);
+        // Unknown routes return 3.x 404 after auth/CSRF/role enforcement.
+        .fallback(not_found);
     if cfg.metrics_enabled {
         // 3.x app/metrics.py:296-352: the HTTP middleware and GET /metrics exist only when enabled.
         crate::metrics_bridge::init();

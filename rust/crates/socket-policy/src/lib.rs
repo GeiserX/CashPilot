@@ -27,8 +27,8 @@ const OWNER: &str = "worker";
 const OWNER_LABEL: &str = "cashpilot.deployed-by";
 const DENY_REASON: &str = "the CashPilot worker does not use this Docker API call";
 
-const ALLOWED_CAPABILITIES: &[&str] = &["NET_ADMIN", "NET_RAW", "SETUID", "SETGID"];
-const ALLOWED_RUNTIMES: &[&str] = &["runc", "runsc", "runsc-hostnet", "runsc-hostnet-raw"];
+pub const ALLOWED_CAPABILITIES: &[&str] = &["NET_ADMIN", "NET_RAW", "SETUID", "SETGID"];
+pub const ALLOWED_RUNTIMES: &[&str] = &["runc", "runsc", "runsc-hostnet", "runsc-hostnet-raw"];
 const ALLOWED_DEVICE_REQUESTS: &[&str] = &["{driver: nvidia, allowed_capabilities: [[gpu]]}"];
 
 const HA_SOCKET_GID: u32 = 1001;
@@ -125,7 +125,7 @@ impl From<io::Error> for PolicyError {
     }
 }
 
-fn default_allowed_devices() -> Vec<String> {
+pub fn default_allowed_devices() -> Vec<String> {
     let mut devices = vec!["/dev/net/tun".to_owned()];
     for n in 128..136 {
         devices.push(format!("/dev/dri/renderD{n}"));

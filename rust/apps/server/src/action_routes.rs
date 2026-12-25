@@ -1790,6 +1790,8 @@ struct DeployRequest {
     hostname: Option<String>,
     instances: Option<i64>,
     image: Option<String>,
+    #[serde(default)]
+    rename_devices: bool,
     step_up_password: Option<String>,
     route: Option<i64>,
     route_acknowledged: Option<Vec<String>>,
@@ -1862,6 +1864,20 @@ fn save_deployment_records(
     container_id: &str,
     spec: &Value,
 ) -> Result<(), ApiError> {
+    save_records(store, slug, worker_id, container_id, spec, false)
+}
+
+/// `renamed`: the new record names the devices differently, so every proxied copy
+/// is marked for its rebuild in the same transaction. A deploy that stops before
+/// the rebuild then leaves copies that a retry still finds.
+fn save_records(
+    store: &ServerStore,
+    slug: &str,
+    worker_id: i64,
+    container_id: &str,
+    spec: &Value,
+    renamed: bool,
+) -> Result<(), ApiError> {
     let spec_enc = store
         .fernet()
         .encrypt_value(&spec.to_string())
@@ -1922,6 +1938,14 @@ fn save_deployment_records(
              VALUES (?1, ?2, ?3, datetime('now'), ?4)",
                 rusqlite::params![slug, worker_id, spec_enc, prior_enc],
             )?;
+            if renamed {
+                // The routed copy is the service itself, never a copy to rebuild.
+                tx.execute(
+                    "UPDATE proxied_copies SET rename_pending = 1 \
+                     WHERE slug = ?1 AND worker_id = ?2 AND proxy_id IS NOT ?3",
+                    rusqlite::params![slug, worker_id, route_of_spec(spec)],
+                )?;
+            }
             tx.commit()
         })
         .map_err(internal)
@@ -2596,8 +2620,29 @@ async fn deploy_locked(
         Ok(r) => r,
         Err(e) => return e.into_response(),
     };
+    let device_renames = deployment::device_renames(
+        &slug,
+        rows(&docker_conf["env"]),
+        body.hostname.as_deref().filter(|s| !s.trim().is_empty()),
+        |k| body.env.get(k).map(String::as_str),
+        worker.as_ref().map(|w| w.client_id.as_str()),
+        worker.as_ref().map(|w| w.containers_raw.as_str()),
+        worker_id,
+        recorded.as_ref(),
+    );
     if body.replace_existing && body.expected_containers.is_none() {
-        let keys = confirm::target_keys(route.as_ref().map(|r| r.proxy.id), instances);
+        let mut keys = confirm::target_keys(route.as_ref().map(|r| r.proxy.id), instances);
+        if !device_renames.is_empty() && body.rename_devices {
+            match copies::rebuild_target_keys(
+                &state.store,
+                worker_id,
+                &slug,
+                route.as_ref().map(|r| r.proxy.id),
+            ) {
+                Ok(extra) => keys.extend(extra),
+                Err(e) => return e.into_response(),
+            }
+        }
         if let Err(e) =
             confirm::confirm_deploy_targets(&state, worker_id, &slug, &keys, locale).await
         {
@@ -2798,21 +2843,12 @@ async fn deploy_locked(
         spec = merged;
         divergence = div;
     }
-    let device_renames = deployment::device_renames(
-        &slug,
-        rows(&docker_conf["env"]),
-        body.hostname.as_deref().filter(|s| !s.trim().is_empty()),
-        |k| body.env.get(k).map(String::as_str),
-        worker.as_ref().map(|w| w.client_id.as_str()),
-        worker.as_ref().map(|w| w.containers_raw.as_str()),
-        worker_id,
-        recorded.as_ref(),
-    );
     if !device_renames.is_empty()
         && let Some(env_obj) = spec.get_mut("env").and_then(Value::as_object_mut)
     {
         for r in &device_renames {
-            env_obj.insert(r.key.clone(), Value::String(r.old.clone()));
+            let chosen = if body.rename_devices { &r.new } else { &r.old };
+            env_obj.insert(r.key.clone(), Value::String(chosen.clone()));
         }
     }
     let merged_env: BTreeMap<String, String> = spec
@@ -2942,6 +2978,8 @@ async fn deploy_locked(
         None
     };
     let expected_map = body.expected_containers.unwrap_or_default();
+    let expected_json = json!(expected_map);
+    let rename_copies = !device_renames.is_empty() && body.rename_devices;
     spec["moved_mounts"] = json!(moved_mounts);
     if let Some(route) = route {
         let key = format!("p{}", route.proxy.id);
@@ -2950,7 +2988,18 @@ async fn deploy_locked(
             spec["custom_image"] = json!(custom_image)
         }
         return match routed::deploy(
-            &state, route, worker_id, &slug, spec, expected, locale, approve, divergence,
+            &state,
+            route,
+            worker_id,
+            &slug,
+            data,
+            spec,
+            expected,
+            &expected_json,
+            rename_copies,
+            locale,
+            approve,
+            divergence,
         )
         .await
         {
@@ -3090,9 +3139,15 @@ async fn deploy_locked(
         }
     }
 
-    if let Err(e) =
-        save_deployment_records(&state.store, &slug, worker_id, &container_id, &stored_spec)
-            .and_then(|_| hold.finish(true))
+    if let Err(e) = save_records(
+        &state.store,
+        &slug,
+        worker_id,
+        &container_id,
+        &stored_spec,
+        rename_copies,
+    )
+    .and_then(|_| hold.finish(true))
     {
         return e.into_response();
     }
@@ -3206,6 +3261,22 @@ async fn deploy_locked(
         Ok(())
     }) {
         eprintln!("Could not forget the prior spec of {slug} on worker {worker_id}: {err}");
+    }
+    drop(_deploy_lock);
+    if rename_copies {
+        divergence.extend(
+            copies::refresh_proxied_copies(
+                &state,
+                &slug,
+                worker_id,
+                locale,
+                data,
+                &stored_spec,
+                &expected_json,
+                approve,
+            )
+            .await,
+        );
     }
     let mut response = json!({
         "status": "deployed",

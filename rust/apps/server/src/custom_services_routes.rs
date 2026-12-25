@@ -507,8 +507,11 @@ fn save_custom_service(store: &ServerStore, slug: &str, def: &Value) -> Result<(
 }
 
 /// `CustomServiceBody`: FastAPI's model check before the handler runs.
-fn custom_body(bytes: &[u8]) -> Result<Map<String, Value>, Response> {
-    let body = model_body(bytes, true)?;
+fn custom_body(
+    headers: &axum::http::HeaderMap,
+    bytes: &[u8],
+) -> Result<Map<String, Value>, Response> {
+    let body = model_body(headers, bytes, true)?;
     let mut errors = Vec::new();
     let mut out = Map::new();
     for (name, default) in [("name", None), ("image", None)] {
@@ -586,9 +589,10 @@ async fn list_custom_services(
 async fn create_custom_service(
     State(state): State<CustomSvcState>,
     tr: Tr,
+    headers: axum::http::HeaderMap,
     body: Bytes,
 ) -> Response {
-    let payload = match custom_body(&body) {
+    let payload = match custom_body(&headers, &body) {
         Ok(p) => p,
         Err(r) => return r,
     };
@@ -612,9 +616,10 @@ async fn update_custom_service(
     State(state): State<CustomSvcState>,
     tr: Tr,
     Path(slug): Path<String>,
+    headers: axum::http::HeaderMap,
     body: Bytes,
 ) -> Response {
-    let payload = match custom_body(&body) {
+    let payload = match custom_body(&headers, &body) {
         Ok(p) => p,
         Err(r) => return r,
     };

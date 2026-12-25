@@ -1528,7 +1528,7 @@ async fn blocker13_no_fake_success_stubs() {
         serde_json::from_slice(&to_bytes(health.into_body(), 4096).await.unwrap()).unwrap();
     assert_eq!(hbody["status"], "degraded");
 
-    // Unimplemented routes return explicit 501 {"detail":"not_implemented_in_rust_yet"}.
+    // Unknown routes return 3.x 404 {"detail":"Not Found"}.
     {
         let (method, path) = (Method::GET, "/api/unimplemented-route-check");
         let resp = env
@@ -1539,12 +1539,12 @@ async fn blocker13_no_fake_success_stubs() {
             .unwrap();
         assert_eq!(
             resp.status(),
-            StatusCode::NOT_IMPLEMENTED,
-            "{method} {path} must return 501, not fake success"
+            StatusCode::NOT_FOUND,
+            "{method} {path} must return 404, not fake success"
         );
         let body: Value =
             serde_json::from_slice(&to_bytes(resp.into_body(), 4096).await.unwrap()).unwrap();
-        assert_eq!(body, json!({"detail": "not_implemented_in_rust_yet"}));
+        assert_eq!(body, json!({"detail": "Not Found"}));
     }
 }
 
@@ -1698,7 +1698,7 @@ async fn f2_faithful_fleet_summary_earnings_and_honest_501s() {
         }])
     );
 
-    // 3. Unported routes return explicit 501 (never fake 200 or "healthy").
+    // 3. Unknown routes return 3.x 404 (never fake 200 or "healthy").
     for (method, path) in [
         (Method::GET, "/api/unimplemented-route-check"),
         (Method::POST, "/api/unimplemented-route-check"),
@@ -1711,8 +1711,8 @@ async fn f2_faithful_fleet_summary_earnings_and_honest_501s() {
             .unwrap();
         assert_eq!(
             resp.status(),
-            StatusCode::NOT_IMPLEMENTED,
-            "{method} {path} must return 501"
+            StatusCode::NOT_FOUND,
+            "{method} {path} must return 404"
         );
     }
 }

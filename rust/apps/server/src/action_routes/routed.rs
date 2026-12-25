@@ -262,11 +262,14 @@ pub(super) async fn deploy(
     route: Route,
     wid: i64,
     slug: &str,
+    svc: &Value,
     mut spec: Value,
     expected: &str,
+    expected_map: &Value,
+    rename_copies: bool,
     lang: &str,
     approve: bool,
-    divergence: Vec<String>,
+    mut divergence: Vec<String>,
 ) -> Result<Value, ApiError> {
     let pid = route.proxy.id;
     let _proxy_lock = state.proxies.lock(pid).await;
@@ -357,7 +360,7 @@ pub(super) async fn deploy(
         Err(e) => {
             if e.outcome_unknown || e.error_code() == Some("routed_copy_may_exist") {
                 if !route.redeploy {
-                    save_deployment_records(&state.store, slug, wid, "remote", &spec)?;
+                    super::save_records(&state.store, slug, wid, "remote", &spec, rename_copies)?;
                 }
             } else {
                 hold.finish(false)?;
@@ -370,7 +373,7 @@ pub(super) async fn deploy(
         .as_str()
         .filter(|v| !v.is_empty())
         .unwrap_or("remote");
-    save_deployment_records(&state.store, slug, wid, cid, &spec)?;
+    super::save_records(&state.store, slug, wid, cid, &spec, rename_copies)?;
     state.store.with_connection(|c|c.execute("UPDATE proxied_copies SET rename_pending=0 WHERE proxy_id=? AND worker_id=? AND slug=?",params![pid,wid,slug])).map_err(internal)?;
     hold.finish(true)?;
     record_health_event_best_effort(
@@ -381,6 +384,23 @@ pub(super) async fn deploy(
         wid,
         1,
     );
+    drop(_copy_lock);
+    drop(_deploy_lock);
+    if rename_copies {
+        divergence.extend(
+            super::copies::refresh_proxied_copies(
+                state,
+                slug,
+                wid,
+                lang,
+                svc,
+                &spec,
+                expected_map,
+                approve,
+            )
+            .await,
+        );
+    }
     let in_use = deploy_in_use(&state.store, slug);
     let mut out = json!({"status":"deployed","container_id":cid,"route":{"proxy_id":pid,"name":text(&p.definition["name"]),"exit_ip":crate::fleet_bridge::public_ipv4(result["exit"].get("ip")),"country":result["exit"]["country"].as_str().filter(|s|!s.is_empty())},"in_use":in_use});
     if !divergence.is_empty() {

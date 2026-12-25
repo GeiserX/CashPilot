@@ -14,15 +14,15 @@ use axum::{
 };
 use cashpilot_store_server::{ServerStore, WorkerRow};
 use rusqlite::{OptionalExtension, params};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use crate::{
     custom_services_routes::{as_service, load_custom_service},
     live_routes,
     s6a_support::{
         Tr, check_field, detail, get_or, internal_error, is_android, is_desktop, list_workers,
-        model_body, parse_json_list, py_display, py_str, query_int, reword, routed_entries,
-        system_info, truthy, validation, worker_apps,
+        parse_json_list, py_display, py_str, query_int, reword, routed_entries, system_info,
+        truthy, validation, worker_apps,
     },
 };
 
@@ -314,6 +314,7 @@ async fn post_deploy_device_names(
     Path(slug): Path<String>,
     RawQuery(query): RawQuery,
     tr: Tr,
+    headers: axum::http::HeaderMap,
     bytes: Bytes,
 ) -> Response {
     let store = &state.store;
@@ -331,31 +332,33 @@ async fn post_deploy_device_names(
             None
         }
     };
-    let body = match model_body(&bytes, false) {
+    let body = match crate::s6a_support::model_body_into(&headers, &bytes, false, &mut errors) {
         Ok(b) => b,
-        Err(resp) if errors.is_empty() => return resp,
-        Err(_) => Map::new(),
+        Err(resp) => return resp,
     };
-    for (name, kind) in [
-        ("env", "dict[str,str]"),
-        ("replace_existing", "strictbool"),
-        ("expected_containers", "dict[str,str]?"),
-        ("hostname", "str?"),
-        ("instances", "int?"),
-        ("image", "str?"),
-        ("rename_devices", "bool"),
-        ("step_up_password", "str?"),
-        ("route", "int?"),
-        ("route_acknowledged", "list[str]?"),
-        ("allow_shared_identity", "bool"),
-        ("wallet_seed", "object?"),
-    ] {
-        let key_loc = (name == "env").then_some("<environment key>");
-        check_field(&body, name, kind, false, key_loc, &mut errors);
+    if let Some(ref body) = body {
+        for (name, kind) in [
+            ("env", "dict[str,str]"),
+            ("replace_existing", "strictbool"),
+            ("expected_containers", "dict[str,str]?"),
+            ("hostname", "str?"),
+            ("instances", "int?"),
+            ("image", "str?"),
+            ("rename_devices", "bool"),
+            ("step_up_password", "str?"),
+            ("route", "int?"),
+            ("route_acknowledged", "list[str]?"),
+            ("allow_shared_identity", "bool"),
+            ("wallet_seed", "object?"),
+        ] {
+            let key_loc = (name == "env").then_some("<environment key>");
+            check_field(body, name, kind, false, key_loc, &mut errors);
+        }
     }
     if !errors.is_empty() {
         return validation(errors);
     }
+    let body = body.unwrap_or_default();
     let posted_env: BTreeMap<String, String> = body
         .get("env")
         .and_then(Value::as_object)

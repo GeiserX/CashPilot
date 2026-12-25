@@ -1033,6 +1033,7 @@ pub fn json_body(headers: &HeaderMap, bytes: &[u8], errs: &mut Errors) -> Body {
             Body::Invalid
         }
         Err(JsonError::Syntax { msg, pos }) => {
+            errs.0.clear();
             errs.0.push(ErrItem {
                 kind: "json_invalid",
                 loc: vec![Loc::Key("body".into()), Loc::Index(pos)],
