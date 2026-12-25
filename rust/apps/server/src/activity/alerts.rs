@@ -12,7 +12,6 @@ use std::{
 use cashpilot_notification_store::{Alert as StoreAlert, Store as NotificationStore};
 use cashpilot_notifications::{
     Alert as NotifyAlert, CONFIG_KEY, Channels, DeviceMasks, LocalTime, Payload, Preferences,
-    RowAction,
 };
 use cashpilot_store_server::ServerStore;
 use chrono::{DateTime, Utc};
@@ -319,10 +318,13 @@ pub(crate) fn raise_for_window(
             if channels.is_enabled() && !plan.payloads().is_empty() {
                 crate::metrics_bridge::record_notify_delivery(delivered > 0);
             }
-            if plan.row_action(delivered) == RowAction::Release {
-                let _ = store
-                    .with_connection(|c| c.execute("DELETE FROM alerts WHERE id=?", [alert_id]));
-            }
+            // A failed push keeps the row, so the bell still shows the alert, and
+            // marks it, so the next matching window pushes it again.
+            let _ = store.with_connection_mut(|conn| {
+                NotificationStore::new(conn, &masks)?
+                    .settle(alert_id, &plan, delivered)
+                    .map(drop)
+            });
         });
     }
 }
@@ -588,7 +590,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn raise_for_window_releases_alert_row_on_http_error_status_and_keeps_on_2xx_body() {
+    async fn raise_for_window_keeps_the_alert_and_pushes_again_after_an_http_error() {
         use std::sync::atomic::{AtomicUsize, Ordering};
 
         let dir = tempfile::tempdir().unwrap();
@@ -642,90 +644,68 @@ mod tests {
             }],
         }];
 
-        let count_for = |subject: &str| -> i64 {
+        // How many alert rows the subject has, and whether one waits for a push.
+        let rows_for = |subject: &str| -> (i64, bool) {
             store
                 .with_connection(|c| {
                     c.query_row(
-                        "SELECT COUNT(*) FROM alerts WHERE kind = 'activity_mail' AND subject = ?1",
+                        "SELECT COUNT(*), COALESCE(MAX(push_pending), 0) FROM alerts \
+                         WHERE kind = 'activity_mail' AND subject = ?1",
                         [subject],
-                        |r| r.get(0),
+                        |r| Ok((r.get(0)?, r.get(1)?)),
                     )
                 })
                 .unwrap()
         };
 
-        raise_for_window(
-            &store,
-            "cid-429",
-            "box-429",
-            &samples,
-            Utc::now(),
-            Some(PushTargets {
+        let refused = [
+            PushTargets {
                 webhook: format!("http://{addr}/rate-limited"),
                 ..Default::default()
-            }),
-        );
-        let mut remaining_429 = 1i64;
-        for _ in 0..60 {
-            remaining_429 = count_for("cid-429:cashpilot-honeygain");
-            if remaining_429 == 0 {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        assert_eq!(
-            remaining_429, 0,
-            "HTTP 429 must not count as delivered and must release the alert row"
-        );
-
-        raise_for_window(
-            &store,
-            "cid-500",
-            "box-500",
-            &samples,
-            Utc::now(),
-            Some(PushTargets {
+            },
+            PushTargets {
                 ntfy: format!("http://{addr}/server-error"),
                 ..Default::default()
-            }),
-        );
-        let mut remaining_500 = 1i64;
-        for _ in 0..60 {
-            remaining_500 = count_for("cid-500:cashpilot-honeygain");
-            if remaining_500 == 0 {
-                break;
+            },
+        ];
+        for (n, targets) in refused.into_iter().enumerate() {
+            let cid = format!("cid-{n}");
+            let subject = format!("{cid}:cashpilot-honeygain");
+            raise_for_window(&store, &cid, "box", &samples, Utc::now(), Some(targets));
+            for _ in 0..100 {
+                if rows_for(&subject).1 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
             }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        assert_eq!(
-            remaining_500, 0,
-            "HTTP 500 must not count as delivered and must release the alert row"
-        );
+            assert_eq!(
+                rows_for(&subject),
+                (1, true),
+                "a refused push must keep the alert for the bell and mark it for another push"
+            );
 
-        raise_for_window(
-            &store,
-            "cid-200",
-            "box-200",
-            &samples,
-            Utc::now(),
-            Some(PushTargets {
-                ntfy: format!("http://{addr}/ok-body-error"),
-                ..Default::default()
-            }),
-        );
-        for _ in 0..60 {
-            if ok_hits.load(Ordering::SeqCst) >= 1 {
-                break;
+            // The next matching window pushes the same alert again, and an accepted
+            // push settles it, also when the answer's body reports an error.
+            raise_for_window(
+                &store,
+                &cid,
+                "box",
+                &samples,
+                Utc::now(),
+                Some(PushTargets {
+                    ntfy: format!("http://{addr}/ok-body-error"),
+                    ..Default::default()
+                }),
+            );
+            for _ in 0..100 {
+                if !rows_for(&subject).1 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
             }
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            assert_eq!(rows_for(&subject), (1, false));
+            assert_eq!(ok_hits.load(Ordering::SeqCst), n + 1);
         }
-        assert_eq!(ok_hits.load(Ordering::SeqCst), 1);
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        assert_eq!(
-            count_for("cid-200:cashpilot-honeygain"),
-            1,
-            "2xx response with error body must keep today's delivered behaviour"
-        );
 
         server.abort();
     }
