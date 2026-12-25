@@ -30,7 +30,7 @@ SKIP_PREFIXES = ("changelog.d/", "rust/compat/")
 # Rule 1 still applies to every (repo, tag) pair inside these repos.
 ALLOWED_MULTI_TAG_REPOS: dict[str, str] = {
     "alpine": "lab/test scripts pin 3.22 while images/xmrig/Dockerfile pins 3.25",
-    "debian": "service/Rust images pin bookworm-slim while tunnel/earnapp pin trixie-slim",
+    "debian": "service images pin bookworm-slim while Rust/tunnel/earnapp pin trixie-slim",
     "traffmonetizer/cli_v2": "separate per-architecture tags (latest, arm64v8, arm32v7)",
 }
 
