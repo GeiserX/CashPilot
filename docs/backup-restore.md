@@ -425,8 +425,11 @@ docker run --rm --volumes-from cashpilot-worker --user 0 -e DATA="$DATA" --entry
     cd .. && rmdir .restore-previous && echo "The old worker data is back"'
 ```
 
-If it stops halfway, run it again. Or delete `.restore-previous` if you want
-the backup in place anyway. Then restore again.
+If it stops halfway, run it again. If it then says that it can't cd to
+`.restore-previous`, all the old data is already back. Files that only the
+backup had stay in the folder, and the next restore removes them. If you want
+the backup in place anyway, delete `.restore-previous` instead. Then restore
+again.
 
 The worker's `.restore-previous` rollback copy stays in place until the UI copy
 also finishes, so if the UI copy fails after the worker swap, both services stay stopped and you can still restore the worker's
