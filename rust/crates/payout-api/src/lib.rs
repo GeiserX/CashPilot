@@ -47,6 +47,8 @@ pub struct Service {
     pub cashout: Cashout<'static>,
     pub notes: &'static str,
     pub node_lifetime: Option<f64>,
+    pub discontinued: bool,
+    pub per_node_earnings: bool,
 }
 
 #[derive(Default)]

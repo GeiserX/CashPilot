@@ -207,9 +207,9 @@ The block below puts everything that matters into one dated directory:
   only when every step worked. A failed run leaves that backup as it was.
 - `trap '' INT HUP TERM` keeps Ctrl-C or a closed terminal from leaving
   `cashpilot-ui` stopped mid-copy; the subshell restarts `cashpilot-ui` before
-  returning. After Ctrl-C during the stop, the block waits until the container
-  has stopped, which can take 10 seconds, and starts it again. No new backup is
-  made then, so run the block again.
+  returning. If you press Ctrl-C during the stop, press it once: the block waits
+  until the container has stopped, which can take 10 seconds, and starts it
+  again. No new backup is made then, so run the block again.
 - `cashpilot.db` is copied from the stopped container, alongside
   `cashpilot.db-wal` if an uncheckpointed WAL file is present.
 - Then THE key (`.fernet_key`): without it the database is half a backup.

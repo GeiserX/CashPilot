@@ -57,6 +57,69 @@ pub struct CurrentBalance {
     pub platform: String,
     pub balance: f64,
     pub currency: String,
+    pub date: String,
+    pub fx_rate_usd: Option<f64>,
+}
+
+/// Per-platform aggregated node-earnings totals (`app/database.py:get_node_totals`, issue #488).
+#[derive(Debug, Clone, PartialEq)]
+pub struct NodeTotal {
+    pub currency: String,
+    pub lifetime: f64,
+    pub settled_gross: f64,
+    /// Net settled amount after the provider's fee share, or `None` when no settlement
+    /// history has been read yet.
+    pub settled: Option<f64>,
+}
+
+fn round6_even(value: f64) -> f64 {
+    let rounded = format!("{value:.6}").parse().unwrap_or(value);
+    if rounded == 0.0 { 0.0 } else { rounded }
+}
+
+/// Port of `app/database.py:get_node_totals`: sum `node_earnings` per `(platform, currency)`,
+/// keeping the last `(platform, currency)` row per platform (matching SQLite's `GROUP BY` order
+/// and Python's dict overwrite).
+pub fn node_totals_from_conn(
+    conn: &rusqlite::Connection,
+) -> rusqlite::Result<BTreeMap<String, NodeTotal>> {
+    let mut stmt = conn.prepare(
+        "SELECT platform, currency, SUM(lifetime) AS lifetime, SUM(lifetime - balance) AS settled,
+                SUM(CASE WHEN settled_net IS NOT NULL AND settled_fees IS NOT NULL THEN settled_net END) AS net,
+                SUM(CASE WHEN settled_net IS NOT NULL AND settled_fees IS NOT NULL THEN settled_fees END) AS fees
+         FROM node_earnings
+         GROUP BY platform, currency
+         ORDER BY platform, currency",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, Option<f64>>(2)?,
+            row.get::<_, Option<f64>>(3)?,
+            row.get::<_, Option<f64>>(4)?,
+            row.get::<_, Option<f64>>(5)?,
+        ))
+    })?;
+    let mut totals = BTreeMap::new();
+    for row in rows {
+        let (platform, currency, lifetime, settled_raw, net, fees) = row?;
+        let gross = settled_raw.unwrap_or(0.0).max(0.0);
+        let net_val = net.unwrap_or(0.0);
+        let fees_val = fees.unwrap_or(0.0);
+        let history = net_val + fees_val;
+        let fee_share = (history > 0.0).then(|| fees_val / history);
+        totals.insert(
+            platform,
+            NodeTotal {
+                currency,
+                lifetime: round6_even(lifetime.unwrap_or(0.0)),
+                settled_gross: round6_even(gross),
+                settled: fee_share.map(|share| round6_even(gross * (1.0 - share))),
+            },
+        );
+    }
+    Ok(totals)
 }
 
 /// Snapshot of a payout-account config row (`app/database.py:PayoutAccount`).
@@ -928,7 +991,10 @@ impl ServerStore {
     ) -> Result<Vec<CurrentBalance>, StoreError> {
         let db = self.connection_lock();
         let mut stmt = db.prepare(
-                "SELECT platform, SUM(balance) AS balance, currency
+                "SELECT platform, SUM(balance) AS balance, currency, MAX(date) AS date,
+                        CASE WHEN COUNT(fx_rate_usd) = COUNT(*) AND MIN(fx_rate_usd) > 0 THEN
+                          COALESCE(SUM(balance * fx_rate_usd) / NULLIF(SUM(balance), 0), MAX(fx_rate_usd))
+                        END AS fx_rate_usd
                  FROM (
                      WITH rules AS (
                          SELECT stream, effective, canonical FROM account_rules
@@ -978,6 +1044,8 @@ impl ServerStore {
                 platform: row.get(0)?,
                 balance: row.get(1)?,
                 currency: row.get(2)?,
+                date: row.get(3)?,
+                fx_rate_usd: row.get(4)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -2207,8 +2275,8 @@ impl ServerStore {
     pub fn known_egress_ips(&self) -> Result<Vec<String>, StoreError> {
         let mut seen = BTreeSet::new();
         for worker in self.list_workers()? {
-            let Ok(serde_json::Value::Object(info)) =
-                serde_json::from_str::<serde_json::Value>(&worker.system_info_json)
+            let serde_json::Value::Object(info) =
+                crate::parse_json_object_lossy(&worker.system_info_json)
             else {
                 continue;
             };

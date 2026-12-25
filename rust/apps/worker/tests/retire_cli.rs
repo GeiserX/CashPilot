@@ -205,9 +205,13 @@ async fn retire_timeout_and_unreachable_ui_messages() {
         ("CASHPILOT_DATA_DIR", tmp.path().to_str().unwrap()),
         ("CASHPILOT_UI_URL", &format!("http://{closed_addr}")),
     ]);
-    let (ok_c, msg_c) =
-        cashpilot_worker::retire::retire_with_timeout(&env_closed, "box-c", Duration::from_secs(2))
-            .await;
+    // Windows retries a closed port for about 2 s before it reports the refusal.
+    let (ok_c, msg_c) = cashpilot_worker::retire::retire_with_timeout(
+        &env_closed,
+        "box-c",
+        Duration::from_secs(20),
+    )
+    .await;
     assert!(!ok_c);
     assert_eq!(msg_c, "the UI did not answer: ConnectError");
 }

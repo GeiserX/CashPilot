@@ -1035,6 +1035,10 @@
     "text": "Ten Desktop nie zakończył jeszcze dołączania do twojej floty, więc nie ma jeszcze własnego klucza. Poczekaj na jego następny sygnał życia i spróbuj ponownie.",
     "source": "e4b2bb915c95"
   },
+  "api.desktop_key_unreadable": {
+    "text": "Ten serwer nie może już odczytać klucza tego Desktopa. Usuń jego wiersz w zakładce Flota i dołącz go ponownie z CashPilotClub Desktop.",
+    "source": "22bf93d59b22"
+  },
   "api.device_ids_deploy_sends_could": {
     "text": "Nie udało się zapisać identyfikatorów urządzeń wysyłanych przez to wdrożenie, więc {copy, select, none {niczego nie wdrożono} other {kopia {copy} i kolejne kopie po niej nie zostały wdrożone}}.",
     "source": "580d5cb2d339"
@@ -1850,6 +1854,10 @@
   "api.worker_id_required_multiple_workers": {
     "text": "worker_id jest wymagane (online jest kilka workerów)",
     "source": "275086697ec3"
+  },
+  "api.worker_key_unreadable": {
+    "text": "Ten serwer nie może już odczytać klucza tego workera. Worker używający wspólnego klucza floty dołączy ponownie sam po około 11 minutach. Jeśli został dodany jednorazowym tokenem, usuń jego wiersz w zakładce Flota i dodaj go ponownie z nowym tokenem.",
+    "source": "1dc206e4fb67"
   },
   "api.worker_name_client_id_required": {
     "text": "Wymagana nazwa workera lub client_id",

@@ -637,7 +637,7 @@ fn proxied_running_copies(workers: &[WorkerFullRow]) -> Vec<(WorkerStatus, Optio
         if w.status != "online" {
             continue;
         }
-        let info: Value = serde_json::from_str(&w.system_info_json).unwrap_or(Value::Null);
+        let info = cashpilot_store_server::parse_json_object_lossy(&w.system_info_json);
         if info.get("routes_read") == Some(&Value::Bool(false)) {
             continue;
         }

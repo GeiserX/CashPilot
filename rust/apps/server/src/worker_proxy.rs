@@ -315,39 +315,11 @@ pub fn confirmed_worker_key(store: &ServerStore, worker: &WorkerRecord) -> Optio
         .filter(|s| !s.is_empty())
 }
 
-/// Whether the shared fleet key may sign commands to this worker
-/// (`app/database.py:shared_key_may_sign`): false if an enrollment token was used
-/// to enroll this worker (so it never held the shared key).
-fn shared_key_may_sign(store: &ServerStore, worker_id: i64, client_id: &str) -> bool {
-    if client_id.is_empty() {
-        return true;
-    }
-    store.with_connection(|conn| {
-        let exists: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM workers WHERE id = ?1",
-                rusqlite::params![worker_id],
-                |r| r.get(0),
-            )
-            .unwrap_or(0);
-        if exists == 0 {
-            return false;
-        }
-        let enrolled_via_token: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM enrollment_tokens WHERE client_id = ?1",
-                rusqlite::params![client_id],
-                |r| r.get(0),
-            )
-            .unwrap_or(0);
-        enrolled_via_token == 0
-    })
-}
-
 /// Port of `app/main.py:_get_verified_worker_url` (lines 8526-8578).
+/// A worker accepts the shared fleet key for enrollment only, so outbound calls
+/// always require the worker's confirmed own key.
 async fn get_verified_worker_url(
     store: &ServerStore,
-    fleet_key: Option<&Secret>,
     worker: Option<&WorkerRecord>,
     lang: &str,
 ) -> Result<(url::Url, Option<String>, Option<std::net::SocketAddr>), ApiError> {
@@ -394,24 +366,24 @@ async fn get_verified_worker_url(
         return Err(bad("api.worker_s_address_cannot_parsed"));
     }
     let pin = crate::worker_url::pin(&base_url, raw, lang).await?;
-    let own_key = confirmed_worker_key(store, worker);
-    if own_key.is_none() && worker.is_desktop() {
+    let Some(own_key) = confirmed_worker_key(store, worker) else {
+        let key = if worker.key_confirmed && !worker.client_id.is_empty() {
+            if worker.is_desktop() {
+                "api.desktop_key_unreadable"
+            } else {
+                "api.worker_key_unreadable"
+            }
+        } else if worker.is_desktop() {
+            "api.desktop_has_not_finished_joining"
+        } else {
+            "api.worker_still_joining"
+        };
         return Err(ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
-            tr(lang, "api.desktop_has_not_finished_joining", Value::Null),
+            tr(lang, key, Value::Null),
         ));
-    }
-    if own_key.is_none()
-        && !worker.client_id.is_empty()
-        && !shared_key_may_sign(store, worker.id, &worker.client_id)
-    {
-        return Err(ApiError::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            tr(lang, "api.worker_still_joining", Value::Null),
-        ));
-    }
-    let auth_key = own_key.or_else(|| fleet_key.map(|s| s.expose().to_owned()));
-    Ok((base_url, auth_key, pin))
+    };
+    Ok((base_url, Some(own_key), pin))
 }
 
 /// Embedded Mozilla root store so outbound HTTPS works inside minimal Docker
@@ -1176,7 +1148,7 @@ pub async fn proxy_to_worker(
 #[allow(clippy::too_many_arguments)]
 pub async fn proxy_to_worker_with_options(
     store: &ServerStore,
-    fleet_key: Option<&Secret>,
+    _fleet_key: Option<&Secret>,
     worker_id: i64,
     method: Method,
     path: &str,
@@ -1199,7 +1171,7 @@ pub async fn proxy_to_worker_with_options(
     };
     let effective_body = desktop_projected.as_ref().or(json_body);
     let (mut parsed_url, auth_key, pin) =
-        get_verified_worker_url(store, fleet_key, worker.as_ref(), locale).await?;
+        get_verified_worker_url(store, worker.as_ref(), locale).await?;
     if !allow_plain_http && parsed_url.scheme() != "https" {
         let name = worker
             .as_ref()
@@ -1522,10 +1494,17 @@ pub fn sign_for_worker_for(
         .as_ref()
         .and_then(|w| confirmed_worker_key(store, w))
         .ok_or_else(|| {
-            ApiError::new(
-                StatusCode::CONFLICT,
-                tr(lang, "api.worker_has_not_finished_enrolling", Value::Null),
-            )
+            let msg_key = match worker.as_ref() {
+                Some(w) if w.key_confirmed && !w.client_id.is_empty() => {
+                    if w.is_desktop() {
+                        "api.desktop_key_unreadable"
+                    } else {
+                        "api.worker_key_unreadable"
+                    }
+                }
+                _ => "api.worker_has_not_finished_enrolling",
+            };
+            ApiError::new(StatusCode::CONFLICT, tr(lang, msg_key, Value::Null))
         })?;
     sign_step_up_for(&key, action, target, lang)
 }

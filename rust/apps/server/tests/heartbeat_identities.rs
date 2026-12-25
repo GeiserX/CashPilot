@@ -62,10 +62,31 @@ async fn send_heartbeat(
     routers: &cashpilot_server::router::ServerRouters,
     payload: Value,
 ) -> (StatusCode, Value) {
+    send_heartbeat_with_key(routers, FLEET_KEY, payload).await
+}
+
+/// Join with the shared key, then confirm the worker's own key, as a worker does.
+async fn join_fleet(
+    routers: &cashpilot_server::router::ServerRouters,
+    payload: Value,
+) -> (i64, String) {
+    let (st, body) = send_heartbeat(routers, payload.clone()).await;
+    assert_eq!(st, StatusCode::OK);
+    let own_key = body["worker_key"].as_str().unwrap().to_owned();
+    let (st, _) = send_heartbeat_with_key(routers, &own_key, payload).await;
+    assert_eq!(st, StatusCode::OK);
+    (body["worker_id"].as_i64().unwrap(), own_key)
+}
+
+async fn send_heartbeat_with_key(
+    routers: &cashpilot_server::router::ServerRouters,
+    key: &str,
+    payload: Value,
+) -> (StatusCode, Value) {
     let req = Request::builder()
         .method("POST")
         .uri("/api/workers/heartbeat")
-        .header(header::AUTHORIZATION, format!("Bearer {FLEET_KEY}"))
+        .header(header::AUTHORIZATION, format!("Bearer {key}"))
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(payload.to_string()))
         .unwrap();
@@ -485,7 +506,7 @@ async fn deploy_copy_1_only_rechecks_already_running_unproven_copy_2() {
     let digest2 = identity_digest(&id_keys, &env2, FLEET_KEY).unwrap();
 
     // 1. Heartbeat before any deploy record exists: copy 2 is running and unproven -> cached as checked.
-    let (st, body) = send_heartbeat(
+    let (wid, own_key) = join_fleet(
         &routers,
         json!({
             "name": "recheck-box",
@@ -506,8 +527,6 @@ async fn deploy_copy_1_only_rechecks_already_running_unproven_copy_2() {
         }),
     )
     .await;
-    assert_eq!(st, StatusCode::OK);
-    let wid = body["worker_id"].as_i64().unwrap();
     assert!(
         read_identities(&store, "proxyrack", wid).is_empty(),
         "copy 2 cannot be proven before a deploy record exists"
@@ -545,8 +564,9 @@ async fn deploy_copy_1_only_rechecks_already_running_unproven_copy_2() {
 
     // 3. Next heartbeat with copy 2 unchanged (same container_id & digest2):
     //    record fingerprint changed so copy 2 is re-checked and recorded as active.
-    let (st, _) = send_heartbeat(
+    let (st, _) = send_heartbeat_with_key(
         &routers,
+        &own_key,
         json!({
             "name": "recheck-box",
             "client_id": "cid-recheck-box",
@@ -999,7 +1019,7 @@ async fn heartbeat_during_deploy_and_concurrent_heartbeats_for_same_worker() {
         let _ = axum::serve(listener, mock_worker).await;
     });
 
-    let (st, body) = send_heartbeat(
+    let (wid, own_key) = join_fleet(
         &routers,
         json!({
             "name": "conc-box",
@@ -1010,8 +1030,6 @@ async fn heartbeat_during_deploy_and_concurrent_heartbeats_for_same_worker() {
         }),
     )
     .await;
-    assert_eq!(st, StatusCode::OK);
-    let wid = body["worker_id"].as_i64().unwrap();
 
     let (id_keys, _) = proxyrack_id_keys();
     let base_uuid = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
@@ -1061,8 +1079,8 @@ async fn heartbeat_during_deploy_and_concurrent_heartbeats_for_same_worker() {
         .expect("deploy must reach mock worker");
 
     let (hb1, hb2) = tokio::join!(
-        send_heartbeat(&routers, hb_payload.clone()),
-        send_heartbeat(&routers, hb_payload),
+        send_heartbeat_with_key(&routers, &own_key, hb_payload.clone()),
+        send_heartbeat_with_key(&routers, &own_key, hb_payload),
     );
     assert_eq!(hb1.0, StatusCode::OK);
     assert_eq!(hb2.0, StatusCode::OK);

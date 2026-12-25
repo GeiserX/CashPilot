@@ -411,7 +411,11 @@ while p.poll() is None and time.time() - t1 < 30:
             buf += os.read(m, 1024)
         except OSError:
             break
-rc = p.poll()
+# Linux ends the read as soon as the terminal closes, just before the exit.
+try:
+    rc = p.wait(timeout=max(0.1, 30 - (time.time() - t1)))
+except subprocess.TimeoutExpired:
+    rc = None
 if rc is None:
     p.kill()
     p.wait()

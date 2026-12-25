@@ -1035,6 +1035,10 @@
     "text": "Ce Desktop n'a pas fini de rejoindre le parc : il n'a donc pas encore de clé propre. Attendez son prochain signal de vie et réessayez.",
     "source": "e4b2bb915c95"
   },
+  "api.desktop_key_unreadable": {
+    "text": "Ce serveur ne peut plus lire la clé de ce Desktop. Supprimez sa ligne dans Parc puis reconnectez-le depuis CashPilotClub Desktop.",
+    "source": "22bf93d59b22"
+  },
   "api.device_ids_deploy_sends_could": {
     "text": "Les identifiants d'appareil envoyés par ce déploiement n'ont pas pu être enregistrés : {copy, select, none {rien n'a donc été déployé} other {la copie {copy} et les copies suivantes n'ont donc pas été déployées}}.",
     "source": "580d5cb2d339"
@@ -1850,6 +1854,10 @@
   "api.worker_id_required_multiple_workers": {
     "text": "worker_id est requis (plusieurs workers en ligne)",
     "source": "275086697ec3"
+  },
+  "api.worker_key_unreadable": {
+    "text": "Ce serveur ne peut plus lire la clé de ce worker. Un worker utilisant la clé de parc partagée rejoint le parc de lui-même au bout d'environ 11 minutes. S'il a été ajouté avec un jeton à usage unique, supprimez sa ligne dans Parc puis ajoutez-le de nouveau avec un nouveau jeton.",
+    "source": "1dc206e4fb67"
   },
   "api.worker_name_client_id_required": {
     "text": "Nom du worker ou client_id requis",
