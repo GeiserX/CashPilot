@@ -1054,6 +1054,60 @@ herominers-kas.rating.pros.1.text:
 herominers-kas.rating.pros.2.text:
   text: "只需一个收款地址即可挖矿并接收付款。HeroMiners 不要求账户，也不进行身份验证。"
   source: "d50b2748e2ed"
+herominers-quantus.description:
+  text: "跟踪 HeroMiners 为你的公开收款地址保留的未付 Quantus 余额。请自行运行 Quantus 矿机程序并将其指向该矿池。CashPilotClub 会读取矿池余额，并在余额下降时请你确认付款。\n"
+  source: "81091a6433f6"
+herominers-quantus.short_description:
+  text: "Quantus 矿池，按你的收款地址跟踪"
+  source: "2f483f34c467"
+herominers-quantus.payment.minimum_payout:
+  text: "0.11 QTC（可调整）"
+  source: "15b6f8cc4bda"
+herominers-quantus.payment.frequency:
+  text: "矿池每小时检查一次你的付款门槛"
+  source: "eb78dff751e8"
+herominers-quantus.cashout.notes:
+  text: "达到你设定的门槛后，HeroMiners 会自动向你的地址付款。最低门槛为 0.11 QTC。\n"
+  source: "e27070aeed1f"
+herominers-quantus.payout.notes:
+  text: "余额在 HeroMiners 累积。在 CashPilotClub 中确认付款之前，请先在钱包中核对实际到账金额。\n"
+  source: "ce27915cf157"
+herominers-quantus.collector.credential_hint:
+  text: "输入你的矿机在 HeroMiners 上使用的完整公开 Quantus 收款地址。请包含 <b>qz</b> 前缀，并去掉矿工名。\n"
+  source: "6e7eff199e70"
+herominers-quantus.requirements.note:
+  text: "需要一台指向 HeroMiners 的 Quantus 矿机"
+  source: "5fb8c3d3bb09"
+herominers-quantus.disclosure.sells:
+  text: "算力"
+  source: "b04a12f6483e"
+herominers-quantus.disclosure.third_party_traffic:
+  text: "否。你的矿机向矿池发送挖矿工作。"
+  source: "2e13888ee2d6"
+herominers-quantus.disclosure.data_collected:
+  text: "矿池的公开统计会显示每个收款地址及其挖矿活动。"
+  source: "672cec455360"
+herominers-quantus.disclosure.account_rules:
+  text: "矿池用你的收款地址代替账户。"
+  source: "93ed10865cd2"
+herominers-quantus.rating.cons.0.text:
+  text: "矿池收取 1% 的费用，并在达到你的门槛之前暂扣付款。"
+  source: "b47e2ed1a2ed"
+herominers-quantus.rating.cons.1.text:
+  text: "如果 HeroMiners 怀疑存在滥用，可以暂扣未付奖励。除其公布的跳池（pool-hopping）和僵尸网络处理流程外，是否付款以及何时付款都由矿池决定。"
+  source: "b956642404c5"
+herominers-quantus.rating.cons.2.text:
+  text: "当大批租用的矿机直接连接时，HeroMiners 可能暂扣付款。它在文档中说明这类矿机群应使用挖矿代理。"
+  source: "069653a1c471"
+herominers-quantus.rating.pros.0.text:
+  text: "矿池将你的算力与其他矿工的合并以寻找区块，并检查每一个提交的份额（share）。"
+  source: "7dd181b34ca3"
+herominers-quantus.rating.pros.1.text:
+  text: "该政策列出了矿池所需的挖矿技术数据。政策称警报为可选项，并表示不出售或出租用户数据。"
+  source: "647fa476ec21"
+herominers-quantus.rating.pros.2.text:
+  text: "只需一个收款地址即可挖矿并接收付款。HeroMiners 不要求账户，也不进行身份验证。"
+  source: "d50b2748e2ed"
 honeygain.description:
   text: "共享你闲置的网络带宽，赚取被动收入。Honeygain 通过你的网络连接转发网络情报、内容分发和市场调研流量。它是最成熟的带宽共享平台之一，拥有超过 1200 万用户，已完成超过 100 万笔付款。\n"
   source: "b219f969ba34"

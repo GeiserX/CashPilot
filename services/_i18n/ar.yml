@@ -1054,6 +1054,60 @@ herominers-kas.rating.pros.1.text:
 herominers-kas.rating.pros.2.text:
   text: "يكفي عنوان الدفع للتعدين وتلقي المدفوعات. لا يتطلب HeroMiners حسابًا ولا تحققًا من الهوية."
   source: "d50b2748e2ed"
+herominers-quantus.description:
+  text: "تتبّع رصيد Quantus غير المدفوع الذي يحتفظ به HeroMiners لعنوان الدفع العام الخاص بك. شغّل برنامج تعدين Quantus الخاص بك ووجّهه إلى المجمّع. يقرأ CashPilotClub رصيد المجمّع ويطلب منك تأكيد الدفعات عندما ينخفض الرصيد.\n"
+  source: "81091a6433f6"
+herominers-quantus.short_description:
+  text: "مجمّع تعدين Quantus، يُتتبَّع عبر عنوان الدفع الخاص بك"
+  source: "2f483f34c467"
+herominers-quantus.payment.minimum_payout:
+  text: "0.11 QTC (قابل للتعديل)"
+  source: "15b6f8cc4bda"
+herominers-quantus.payment.frequency:
+  text: "يتحقق المجمّع من حدّ الدفع الخاص بك كل ساعة"
+  source: "eb78dff751e8"
+herominers-quantus.cashout.notes:
+  text: "يدفع HeroMiners إلى عنوانك تلقائيًا بمجرد وصولك إلى الحد الذي اخترته. أدنى حد هو 0.11 QTC.\n"
+  source: "e27070aeed1f"
+herominers-quantus.payout.notes:
+  text: "يتراكم الرصيد لدى HeroMiners. تحقّق من المبلغ الذي وصل إلى محفظتك قبل تأكيد أي دفعة في CashPilotClub.\n"
+  source: "ce27915cf157"
+herominers-quantus.collector.credential_hint:
+  text: "أدخل عنوان الدفع العام الكامل لـ Quantus الذي يستخدمه برنامج التعدين على HeroMiners. ضمّن البادئة <b>qz</b> ولا تضف اسم العامل.\n"
+  source: "6e7eff199e70"
+herominers-quantus.requirements.note:
+  text: "يحتاج إلى برنامج تعدين Quantus موجَّه إلى HeroMiners"
+  source: "5fb8c3d3bb09"
+herominers-quantus.disclosure.sells:
+  text: "الحوسبة"
+  source: "b04a12f6483e"
+herominers-quantus.disclosure.third_party_traffic:
+  text: "لا. يرسل برنامج التعدين أعمال التعدين إلى المجمّع."
+  source: "2e13888ee2d6"
+herominers-quantus.disclosure.data_collected:
+  text: "تعرض الإحصاءات العامة للمجمّع كل عنوان دفع ونشاط التعدين الخاص به."
+  source: "672cec455360"
+herominers-quantus.disclosure.account_rules:
+  text: "يستخدم المجمّع عنوان الدفع الخاص بك بدلًا من الحساب."
+  source: "93ed10865cd2"
+herominers-quantus.rating.cons.0.text:
+  text: "يفرض المجمّع رسومًا بنسبة 1% ويحتجز الدفعات حتى تصل إلى الحد الذي اخترته."
+  source: "b47e2ed1a2ed"
+herominers-quantus.rating.cons.1.text:
+  text: "إذا اشتبه HeroMiners في إساءة الاستخدام، يمكنه احتجاز المكافآت غير المدفوعة. وخارج إجراءاته المعلنة بشأن التنقل بين المجمّعات (pool-hopping) وشبكات البوت، يقرر المجمّع ما إذا كان سيدفع ومتى."
+  source: "b956642404c5"
+herominers-quantus.rating.cons.2.text:
+  text: "يمكن لـ HeroMiners احتجاز الدفعات عندما تتصل مجموعات كبيرة من أجهزة التعدين المستأجرة مباشرة. ويوثّق استخدام بروكسي تعدين لتلك المجموعات."
+  source: "069653a1c471"
+herominers-quantus.rating.pros.0.text:
+  text: "يجمع المجمّع عملك مع عمل المعدّنين الآخرين للعثور على الكتل، ويتحقق من كل حصة (share) مُرسَلة."
+  source: "7dd181b34ca3"
+herominers-quantus.rating.pros.1.text:
+  text: "تسرد السياسة بيانات التعدين التقنية التي يحتاجها المجمّع. وتصف التنبيهات بأنها اختيارية، وتقول إنه لا يبيع بيانات المستخدمين ولا يؤجرها."
+  source: "647fa476ec21"
+herominers-quantus.rating.pros.2.text:
+  text: "يكفي عنوان الدفع للتعدين وتلقي المدفوعات. لا يتطلب HeroMiners حسابًا ولا تحققًا من الهوية."
+  source: "d50b2748e2ed"
 honeygain.description:
   text: "شارك عرض النطاق غير المستخدم في اتصالك بالإنترنت واكسب دخلًا سلبيًا. يوجّه Honeygain حركة مرور استخبارات الويب وتوصيل المحتوى وأبحاث السوق عبر اتصالك. من أكثر منصات مشاركة عرض النطاق رسوخًا، بأكثر من 12M مستخدم وأكثر من مليون دفعة مكتملة.\n"
   source: "b219f969ba34"

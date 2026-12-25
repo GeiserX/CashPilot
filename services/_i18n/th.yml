@@ -1054,6 +1054,60 @@ herominers-kas.rating.pros.1.text:
 herominers-kas.rating.pros.2.text:
   text: "ที่อยู่รับเงินเพียงอย่างเดียวก็เพียงพอสำหรับการขุดและรับเงิน HeroMiners ไม่ต้องใช้บัญชีหรือการตรวจสอบตัวตน"
   source: "d50b2748e2ed"
+herominers-quantus.description:
+  text: "ติดตามยอดคงเหลือ Quantus ที่ยังไม่ได้จ่ายซึ่ง HeroMiners เก็บไว้ให้ที่อยู่รับเงินสาธารณะ เรียกใช้เครื่องขุด Quantus ของตนเองและชี้ไปที่พูล CashPilotClub จะอ่านยอดคงเหลือในพูลและขอให้ยืนยันการจ่ายเงินเมื่อยอดคงเหลือลดลง\n"
+  source: "81091a6433f6"
+herominers-quantus.short_description:
+  text: "พูลขุด Quantus ติดตามด้วยที่อยู่รับเงิน"
+  source: "2f483f34c467"
+herominers-quantus.payment.minimum_payout:
+  text: "0.11 QTC (ปรับได้)"
+  source: "15b6f8cc4bda"
+herominers-quantus.payment.frequency:
+  text: "พูลตรวจสอบเกณฑ์การจ่ายเงินทุกชั่วโมง"
+  source: "eb78dff751e8"
+herominers-quantus.cashout.notes:
+  text: "HeroMiners จ่ายเงินเข้าที่อยู่โดยอัตโนมัติเมื่อถึงเกณฑ์ที่เลือกไว้ เกณฑ์ต่ำสุดคือ 0.11 QTC\n"
+  source: "e27070aeed1f"
+herominers-quantus.payout.notes:
+  text: "ยอดคงเหลือสะสมอยู่ที่ HeroMiners ตรวจสอบจำนวนที่ได้รับในกระเป๋าเงินก่อนยืนยันการจ่ายเงินใน CashPilotClub\n"
+  source: "ce27915cf157"
+herominers-quantus.collector.credential_hint:
+  text: "ป้อนที่อยู่รับเงิน Quantus สาธารณะแบบเต็มที่เครื่องขุดใช้บน HeroMiners รวมคำนำหน้า <b>qz</b> และไม่ต้องใส่ชื่อเวิร์กเกอร์\n"
+  source: "6e7eff199e70"
+herominers-quantus.requirements.note:
+  text: "ต้องมีเครื่องขุด Quantus ที่ชี้ไปที่ HeroMiners"
+  source: "5fb8c3d3bb09"
+herominers-quantus.disclosure.sells:
+  text: "การประมวลผล"
+  source: "b04a12f6483e"
+herominers-quantus.disclosure.third_party_traffic:
+  text: "ไม่ เครื่องขุดส่งงานขุดไปยังพูล"
+  source: "2e13888ee2d6"
+herominers-quantus.disclosure.data_collected:
+  text: "สถิติสาธารณะของพูลแสดงที่อยู่รับเงินแต่ละที่อยู่และกิจกรรมการขุด"
+  source: "672cec455360"
+herominers-quantus.disclosure.account_rules:
+  text: "พูลใช้ที่อยู่รับเงินแทนบัญชี"
+  source: "93ed10865cd2"
+herominers-quantus.rating.cons.0.text:
+  text: "พูลเก็บค่าธรรมเนียม 1% และระงับการจ่ายเงินไว้จนกว่าจะถึงเกณฑ์"
+  source: "b47e2ed1a2ed"
+herominers-quantus.rating.cons.1.text:
+  text: "หาก HeroMiners สงสัยว่ามีการละเมิด อาจระงับรางวัลที่ยังไม่ได้จ่ายไว้ได้ นอกเหนือจากขั้นตอนที่ระบุไว้สำหรับการสลับพูล (pool-hopping) และบอตเน็ต พูลเป็นผู้ตัดสินใจว่าจะจ่ายหรือไม่และเมื่อใด"
+  source: "b956642404c5"
+herominers-quantus.rating.cons.2.text:
+  text: "HeroMiners อาจระงับการจ่ายเงินเมื่อเครื่องขุดที่เช่ามาจำนวนมากเชื่อมต่อโดยตรง และมีเอกสารแนะนำให้ใช้พร็อกซีการขุดสำหรับกลุ่มดังกล่าว"
+  source: "069653a1c471"
+herominers-quantus.rating.pros.0.text:
+  text: "พูลรวมงานขุดเข้ากับงานของนักขุดรายอื่นเพื่อค้นหาบล็อก และตรวจสอบทุกแชร์ที่ส่งมา"
+  source: "7dd181b34ca3"
+herominers-quantus.rating.pros.1.text:
+  text: "นโยบายระบุข้อมูลการขุดทางเทคนิคที่พูลต้องใช้ อธิบายว่าการแจ้งเตือนเป็นตัวเลือกเสริม และระบุว่าไม่ขายหรือให้เช่าข้อมูลผู้ใช้"
+  source: "647fa476ec21"
+herominers-quantus.rating.pros.2.text:
+  text: "ที่อยู่รับเงินเพียงอย่างเดียวก็เพียงพอสำหรับการขุดและรับเงิน HeroMiners ไม่ต้องใช้บัญชีหรือการตรวจสอบตัวตน"
+  source: "d50b2748e2ed"
 honeygain.description:
   text: "แชร์แบนด์วิดท์อินเทอร์เน็ตที่ไม่ได้ใช้เพื่อสร้างรายได้แบบพาสซีฟ Honeygain ส่งทราฟฟิกข่าวกรองเว็บ การส่งเนื้อหา และการวิจัยตลาดผ่านการเชื่อมต่อนี้ เป็นหนึ่งในแพลตฟอร์มแชร์แบนด์วิดท์ที่มีมานานที่สุด มีผู้ใช้มากกว่า 12M ราย และจ่ายเงินสำเร็จแล้วมากกว่า 1M ครั้ง\n"
   source: "b219f969ba34"

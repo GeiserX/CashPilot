@@ -1054,6 +1054,60 @@ herominers-kas.rating.pros.1.text:
 herominers-kas.rating.pros.2.text:
   text: "Madencilik yapmak ve ödeme almak için bir ödeme adresi yeterlidir. HeroMiners hesap veya kimlik doğrulaması gerektirmez."
   source: "d50b2748e2ed"
+herominers-quantus.description:
+  text: "HeroMiners'ın herkese açık ödeme adresiniz için tuttuğu ödenmemiş Quantus bakiyesini takip edin. Kendi Quantus madencinizi çalıştırın ve havuza yönlendirin. CashPilotClub havuz bakiyesini okur ve bakiye düştüğünde ödemeleri onaylamanızı ister.\n"
+  source: "81091a6433f6"
+herominers-quantus.short_description:
+  text: "Quantus madencilik havuzu, ödeme adresinizle takip edilir"
+  source: "2f483f34c467"
+herominers-quantus.payment.minimum_payout:
+  text: "0.11 QTC (ayarlanabilir)"
+  source: "15b6f8cc4bda"
+herominers-quantus.payment.frequency:
+  text: "Havuz ödeme eşiğinizi saatte bir kontrol eder"
+  source: "eb78dff751e8"
+herominers-quantus.cashout.notes:
+  text: "HeroMiners, seçtiğiniz eşiğe ulaştığınızda adresinize otomatik olarak ödeme yapar. En düşük eşik 0.11 QTC'dir.\n"
+  source: "e27070aeed1f"
+herominers-quantus.payout.notes:
+  text: "Bakiye HeroMiners'ta birikir. CashPilotClub'ta bir ödemeyi onaylamadan önce cüzdanınızda gelen tutarı kontrol edin.\n"
+  source: "ce27915cf157"
+herominers-quantus.collector.credential_hint:
+  text: "Madencinizin HeroMiners'ta kullandığı herkese açık Quantus ödeme adresinin tamamını girin. <b>qz</b> önekini ekleyin ve worker adını yazmayın.\n"
+  source: "6e7eff199e70"
+herominers-quantus.requirements.note:
+  text: "HeroMiners'a yönlendirilmiş bir Quantus madencisi gerekir"
+  source: "5fb8c3d3bb09"
+herominers-quantus.disclosure.sells:
+  text: "işlem gücü"
+  source: "b04a12f6483e"
+herominers-quantus.disclosure.third_party_traffic:
+  text: "Hayır. Madenciniz madencilik işini havuza gönderir."
+  source: "2e13888ee2d6"
+herominers-quantus.disclosure.data_collected:
+  text: "Havuzun herkese açık istatistikleri her ödeme adresini ve madencilik etkinliğini gösterir."
+  source: "672cec455360"
+herominers-quantus.disclosure.account_rules:
+  text: "Havuz, hesap yerine ödeme adresinizi kullanır."
+  source: "93ed10865cd2"
+herominers-quantus.rating.cons.0.text:
+  text: "Havuz %1 ücret alır ve eşiğinize ulaşılana kadar ödemeleri bekletir."
+  source: "b47e2ed1a2ed"
+herominers-quantus.rating.cons.1.text:
+  text: "HeroMiners kötüye kullanımdan şüphelenirse ödenmemiş ödülleri bekletebilir. Belirttiği havuz atlama (pool-hopping) ve botnet prosedürleri dışında, ödeme yapılıp yapılmayacağına ve ne zaman yapılacağına havuz karar verir."
+  source: "b956642404c5"
+herominers-quantus.rating.cons.2.text:
+  text: "HeroMiners, büyük kiralık madenci grupları doğrudan bağlandığında ödemeleri bekletebilir. Bu gruplar için bir madencilik proxy'si kullanılmasını belgeler."
+  source: "069653a1c471"
+herominers-quantus.rating.pros.0.text:
+  text: "Havuz, blok bulmak için sizin işinizi diğer madencilerin işiyle birleştirir ve gönderilen her payı (share) kontrol eder."
+  source: "7dd181b34ca3"
+herominers-quantus.rating.pros.1.text:
+  text: "Politika, havuzun ihtiyaç duyduğu teknik madencilik verilerini listeler. Uyarıları isteğe bağlı olarak tanımlar ve kullanıcı verilerini satmadığını veya kiralamadığını belirtir."
+  source: "647fa476ec21"
+herominers-quantus.rating.pros.2.text:
+  text: "Madencilik yapmak ve ödeme almak için bir ödeme adresi yeterlidir. HeroMiners hesap veya kimlik doğrulaması gerektirmez."
+  source: "d50b2748e2ed"
 honeygain.description:
   text: "Kullanılmayan internet bant genişliğinizi paylaşın ve pasif gelir elde edin. Honeygain, web istihbaratı, içerik dağıtımı ve pazar araştırması trafiğini sizin bağlantınız üzerinden yönlendirir. 12M+ kullanıcısı ve 1M'den fazla tamamlanmış ödemesiyle en köklü bant genişliği paylaşım platformlarından biridir.\n"
   source: "b219f969ba34"

@@ -1054,6 +1054,60 @@ herominers-kas.rating.pros.1.text:
 herominers-kas.rating.pros.2.text:
   text: "支払いアドレスだけでマイニングと支払いの受け取りができます。HeroMiners はアカウントも本人確認も必要としません。"
   source: "d50b2748e2ed"
+herominers-quantus.description:
+  text: "公開支払いアドレスに対して HeroMiners が保有している未払いの Quantus 残高を追跡します。ご自身の Quantus マイナーを動かし、このプールに接続してください。CashPilotClub はプールの残高を読み取り、残高が減ったときに支払いの確認をお願いします。\n"
+  source: "81091a6433f6"
+herominers-quantus.short_description:
+  text: "Quantus マイニングプール、支払いアドレスで追跡"
+  source: "2f483f34c467"
+herominers-quantus.payment.minimum_payout:
+  text: "0.11 QTC(変更可能)"
+  source: "15b6f8cc4bda"
+herominers-quantus.payment.frequency:
+  text: "プールは 1 時間ごとに支払いしきい値を確認します"
+  source: "eb78dff751e8"
+herominers-quantus.cashout.notes:
+  text: "選んだしきい値に達すると、HeroMiners が自動的にアドレスへ支払います。しきい値の最低値は 0.11 QTC です。\n"
+  source: "e27070aeed1f"
+herominers-quantus.payout.notes:
+  text: "残高は HeroMiners に蓄積されます。CashPilotClub で支払いを確認する前に、受け取った金額をウォレットで確認してください。\n"
+  source: "ce27915cf157"
+herominers-quantus.collector.credential_hint:
+  text: "マイナーが HeroMiners で使っている公開 Quantus 支払いアドレスを完全な形で入力してください。<b>qz</b> の接頭辞を含め、ワーカー名は省いてください。\n"
+  source: "6e7eff199e70"
+herominers-quantus.requirements.note:
+  text: "HeroMiners に接続した Quantus マイナーが必要です"
+  source: "5fb8c3d3bb09"
+herominers-quantus.disclosure.sells:
+  text: "コンピュート"
+  source: "b04a12f6483e"
+herominers-quantus.disclosure.third_party_traffic:
+  text: "いいえ。マイナーはマイニング作業をプールに送信します。"
+  source: "2e13888ee2d6"
+herominers-quantus.disclosure.data_collected:
+  text: "プールの公開統計には、各支払いアドレスとそのマイニング活動が表示されます。"
+  source: "672cec455360"
+herominers-quantus.disclosure.account_rules:
+  text: "プールはアカウントの代わりに支払いアドレスを使います。"
+  source: "93ed10865cd2"
+herominers-quantus.rating.cons.0.text:
+  text: "プールは 1% の手数料を取り、しきい値に達するまで支払いを保留します。"
+  source: "b47e2ed1a2ed"
+herominers-quantus.rating.cons.1.text:
+  text: "HeroMiners は不正を疑った場合、未払いの報酬を保留できます。明示されているプールホッピングとボットネットの手続き以外では、支払うかどうか、いつ支払うかはプールが判断します。"
+  source: "b956642404c5"
+herominers-quantus.rating.cons.2.text:
+  text: "HeroMiners は、レンタルしたマイナーの大規模なグループが直接接続した場合に支払いを保留できます。そうしたグループにはマイニングプロキシを使う方法を文書化しています。"
+  source: "069653a1c471"
+herominers-quantus.rating.pros.0.text:
+  text: "プールはあなたの作業を他のマイナーの作業と組み合わせてブロックを見つけ、提出されたすべてのシェアを検証します。"
+  source: "7dd181b34ca3"
+herominers-quantus.rating.pros.1.text:
+  text: "ポリシーには、プールが必要とする技術的なマイニングデータが記載されています。アラートは任意とされ、ユーザーデータを販売・貸与しないと明記されています。"
+  source: "647fa476ec21"
+herominers-quantus.rating.pros.2.text:
+  text: "支払いアドレスだけでマイニングと支払いの受け取りができます。HeroMiners はアカウントも本人確認も必要としません。"
+  source: "d50b2748e2ed"
 honeygain.description:
   text: "使っていないインターネット帯域を共有して不労所得を得られます。Honeygain は、ウェブインテリジェンス、コンテンツ配信、市場調査のトラフィックをあなたの回線経由で送ります。12M+ のユーザーと 1M を超える支払い実績を持つ、最も定評のある帯域共有プラットフォームの 1 つです。\n"
   source: "b219f969ba34"

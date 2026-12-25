@@ -1054,6 +1054,60 @@ herominers-kas.rating.pros.1.text:
 herominers-kas.rating.pros.2.text:
   text: "Une adresse de paiement suffit pour miner et recevoir des paiements. HeroMiners n'exige ni compte ni vérification d'identité."
   source: "d50b2748e2ed"
+herominers-quantus.description:
+  text: "Suivez le solde Quantus non payé que HeroMiners conserve pour votre adresse de paiement publique. Faites tourner votre propre mineur Quantus et dirigez-le vers le pool. CashPilotClub lit le solde du pool et vous demande de confirmer les paiements quand le solde baisse.\n"
+  source: "81091a6433f6"
+herominers-quantus.short_description:
+  text: "Pool de minage Quantus, suivi par votre adresse de paiement"
+  source: "2f483f34c467"
+herominers-quantus.payment.minimum_payout:
+  text: "0.11 QTC (réglable)"
+  source: "15b6f8cc4bda"
+herominers-quantus.payment.frequency:
+  text: "Le pool vérifie votre seuil de paiement toutes les heures"
+  source: "eb78dff751e8"
+herominers-quantus.cashout.notes:
+  text: "HeroMiners paie automatiquement votre adresse dès que vous atteignez le seuil choisi. Le seuil le plus bas est de 0.11 QTC.\n"
+  source: "e27070aeed1f"
+herominers-quantus.payout.notes:
+  text: "Le solde s'accumule chez HeroMiners. Vérifiez dans votre portefeuille le montant reçu avant de confirmer un paiement dans CashPilotClub.\n"
+  source: "ce27915cf157"
+herominers-quantus.collector.credential_hint:
+  text: "Saisissez l'adresse de paiement Quantus publique complète que votre mineur utilise sur HeroMiners. Incluez le préfixe <b>qz</b> et omettez le nom du worker.\n"
+  source: "6e7eff199e70"
+herominers-quantus.requirements.note:
+  text: "Nécessite un mineur Quantus dirigé vers HeroMiners"
+  source: "5fb8c3d3bb09"
+herominers-quantus.disclosure.sells:
+  text: "calcul"
+  source: "b04a12f6483e"
+herominers-quantus.disclosure.third_party_traffic:
+  text: "Non. Votre mineur envoie du travail de minage au pool."
+  source: "2e13888ee2d6"
+herominers-quantus.disclosure.data_collected:
+  text: "Les statistiques publiques du pool affichent chaque adresse de paiement et son activité de minage."
+  source: "672cec455360"
+herominers-quantus.disclosure.account_rules:
+  text: "Le pool utilise votre adresse de paiement à la place d'un compte."
+  source: "93ed10865cd2"
+herominers-quantus.rating.cons.0.text:
+  text: "Le pool prélève 1 % de frais et retient les paiements jusqu'à ce que votre seuil soit atteint."
+  source: "b47e2ed1a2ed"
+herominers-quantus.rating.cons.1.text:
+  text: "Si HeroMiners soupçonne un abus, il peut retenir les récompenses non payées. En dehors de ses procédures déclarées concernant le pool-hopping et les botnets, le pool décide si et quand il paie."
+  source: "b956642404c5"
+herominers-quantus.rating.cons.2.text:
+  text: "HeroMiners peut retenir les paiements lorsque de grands groupes de mineurs loués se connectent directement. Il documente l'utilisation d'un proxy de minage pour ces groupes."
+  source: "069653a1c471"
+herominers-quantus.rating.pros.0.text:
+  text: "Le pool combine votre travail avec celui d'autres mineurs pour trouver des blocs et vérifie chaque share soumise."
+  source: "7dd181b34ca3"
+herominers-quantus.rating.pros.1.text:
+  text: "La politique liste les données techniques de minage dont le pool a besoin. Elle présente les alertes comme facultatives et indique ne pas vendre ni louer les données des utilisateurs."
+  source: "647fa476ec21"
+herominers-quantus.rating.pros.2.text:
+  text: "Une adresse de paiement suffit pour miner et recevoir des paiements. HeroMiners n'exige ni compte ni vérification d'identité."
+  source: "d50b2748e2ed"
 honeygain.description:
   text: "Partagez votre bande passante Internet inutilisée et gagnez des revenus passifs. Honeygain fait passer par votre connexion du trafic de veille web, de diffusion de contenu et d'études de marché. L'une des plateformes de partage de bande passante les plus établies, avec plus de 12M d'utilisateurs et plus de 1M de paiements effectués.\n"
   source: "b219f969ba34"

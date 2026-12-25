@@ -331,16 +331,16 @@ Tingnan ang bakanteng espasyo sa filesystem na naglalaman ng directory na angkop
 
 ## Mga suportadong serbisyo { #supported-services }
 
-Sinusuportahan ng CashPilotClub ang **<!-- n:live -->64<!-- /n --> serbisyo** na aktibo o nasa beta, sa anim na kategorya:
+Sinusuportahan ng CashPilotClub ang **<!-- n:live -->65<!-- /n --> serbisyo** na aktibo o nasa beta, sa anim na kategorya:
 
 - **Bandwidth Sharing** (<!-- n:bandwidth -->18<!-- /n -->): ibahagi ang iyong internet bandwidth para sa passive income
 - **DePIN** (<!-- n:depin -->16<!-- /n -->): mga decentralized physical infrastructure network
 - **GPU Compute** (<!-- n:compute -->7<!-- /n -->): paupahan ang iyong GPU para sa AI at compute na trabaho
 - **Storage** (<!-- n:storage -->3<!-- /n -->): ibahagi ang espasyo sa disk sa mga decentralized storage network
-- **Mining** (<!-- n:mining -->19<!-- /n -->): mag-deploy ng miner o subaybayan ang isang pool ayon sa payout address ([Mining](mining.md))
+- **Mining** (<!-- n:mining -->20<!-- /n -->): mag-deploy ng miner o subaybayan ang isang pool ayon sa payout address ([Mining](mining.md))
 - **Sensors**: mag-stream ng GNSS correction data mula sa isang [onocoy station](guides/onocoy.md)
 
-Sa mga ito, **<!-- n:docker -->31<!-- /n -->** ang maaaring i-deploy at pamahalaan nang awtomatiko sa pamamagitan ng Docker. Sinusubaybayan ng katalogo ang <!-- n:tracked -->30<!-- /n --> (<!-- n:extension -->19<!-- /n --> browser extension, app o self-managed node, <!-- n:gpu -->7<!-- /n --> GPU node, <!-- n:mining_pools -->4<!-- /n --> mining pool). Binabasa ng CashPilotClub ang mga balanse nila kung saan may collector. May <!-- n:manual_miners -->3<!-- /n --> pang entry sa pagmimina na may gabay para sa external na pag-setup at link sa dashboard ng provider.
+Sa mga ito, **<!-- n:docker -->31<!-- /n -->** ang maaaring i-deploy at pamahalaan nang awtomatiko sa pamamagitan ng Docker. Sinusubaybayan ng katalogo ang <!-- n:tracked -->31<!-- /n --> (<!-- n:extension -->19<!-- /n --> browser extension, app o self-managed node, <!-- n:gpu -->7<!-- /n --> GPU node, <!-- n:mining_pools -->5<!-- /n --> mining pool). Binabasa ng CashPilotClub ang mga balanse nila kung saan may collector. May <!-- n:manual_miners -->3<!-- /n --> pang entry sa pagmimina na may gabay para sa external na pag-setup at link sa dashboard ng provider.
 
 Tingnan ang buong katalogo sa seksyong [Mga gabay sa serbisyo](guides/index.md).
 

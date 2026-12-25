@@ -1054,6 +1054,60 @@ herominers-kas.rating.pros.1.text:
 herominers-kas.rating.pros.2.text:
   text: "Alamat pembayaran sudah cukup untuk menambang dan menerima pembayaran. HeroMiners tidak mewajibkan akun atau pemeriksaan identitas."
   source: "d50b2748e2ed"
+herominers-quantus.description:
+  text: "Pantau saldo Quantus yang belum dibayar, yang disimpan HeroMiners untuk alamat pembayaran publik Anda. Jalankan miner Quantus Anda sendiri dan arahkan ke pool. CashPilotClub membaca saldo pool dan meminta Anda mengonfirmasi pembayaran saat saldonya turun.\n"
+  source: "81091a6433f6"
+herominers-quantus.short_description:
+  text: "Pool penambangan Quantus, dipantau lewat alamat pembayaran Anda"
+  source: "2f483f34c467"
+herominers-quantus.payment.minimum_payout:
+  text: "0.11 QTC (dapat diubah)"
+  source: "15b6f8cc4bda"
+herominers-quantus.payment.frequency:
+  text: "Pool memeriksa ambang pembayaran Anda setiap jam"
+  source: "eb78dff751e8"
+herominers-quantus.cashout.notes:
+  text: "HeroMiners membayar ke alamat Anda secara otomatis begitu Anda mencapai ambang yang Anda pilih. Ambang terendah adalah 0.11 QTC.\n"
+  source: "e27070aeed1f"
+herominers-quantus.payout.notes:
+  text: "Saldo terkumpul di HeroMiners. Periksa jumlah yang Anda terima di dompet sebelum mengonfirmasi pembayaran di CashPilotClub.\n"
+  source: "ce27915cf157"
+herominers-quantus.collector.credential_hint:
+  text: "Masukkan alamat pembayaran Quantus publik lengkap yang digunakan miner Anda di HeroMiners. Sertakan awalan <b>qz</b> dan jangan sertakan nama worker.\n"
+  source: "6e7eff199e70"
+herominers-quantus.requirements.note:
+  text: "Memerlukan miner Quantus yang diarahkan ke HeroMiners"
+  source: "5fb8c3d3bb09"
+herominers-quantus.disclosure.sells:
+  text: "komputasi"
+  source: "b04a12f6483e"
+herominers-quantus.disclosure.third_party_traffic:
+  text: "Tidak. Miner Anda mengirim hasil kerja penambangan ke pool."
+  source: "2e13888ee2d6"
+herominers-quantus.disclosure.data_collected:
+  text: "Statistik publik pool menampilkan setiap alamat pembayaran dan aktivitas penambangannya."
+  source: "672cec455360"
+herominers-quantus.disclosure.account_rules:
+  text: "Pool menggunakan alamat pembayaran Anda sebagai pengganti akun."
+  source: "93ed10865cd2"
+herominers-quantus.rating.cons.0.text:
+  text: "Pool mengenakan biaya 1% dan menahan pembayaran sampai ambang Anda tercapai."
+  source: "b47e2ed1a2ed"
+herominers-quantus.rating.cons.1.text:
+  text: "Jika HeroMiners mencurigai penyalahgunaan, pool dapat menahan reward yang belum dibayar. Di luar prosedur pool-hopping dan botnet yang dinyatakannya, pool yang memutuskan apakah dan kapan membayar."
+  source: "b956642404c5"
+herominers-quantus.rating.cons.2.text:
+  text: "HeroMiners dapat menahan pembayaran saat sekelompok besar miner sewaan terhubung langsung. Pool ini mendokumentasikan penggunaan proxy penambangan untuk kelompok tersebut."
+  source: "069653a1c471"
+herominers-quantus.rating.pros.0.text:
+  text: "Pool menggabungkan hasil kerja Anda dengan hasil kerja miner lain untuk menemukan blok dan memeriksa setiap share yang dikirim."
+  source: "7dd181b34ca3"
+herominers-quantus.rating.pros.1.text:
+  text: "Kebijakan mencantumkan data teknis penambangan yang dibutuhkan pool. Kebijakan ini menyebut peringatan bersifat opsional dan menyatakan tidak menjual atau menyewakan data pengguna."
+  source: "647fa476ec21"
+herominers-quantus.rating.pros.2.text:
+  text: "Alamat pembayaran sudah cukup untuk menambang dan menerima pembayaran. HeroMiners tidak mewajibkan akun atau pemeriksaan identitas."
+  source: "d50b2748e2ed"
 honeygain.description:
   text: "Bagikan bandwidth internet Anda yang tidak terpakai dan dapatkan penghasilan pasif. Honeygain meneruskan lalu lintas intelijen web, pengiriman konten, dan riset pasar melalui koneksi Anda. Salah satu platform berbagi bandwidth paling mapan dengan 12M+ pengguna dan lebih dari 1M pembayaran yang telah diselesaikan.\n"
   source: "b219f969ba34"

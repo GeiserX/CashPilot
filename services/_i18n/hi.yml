@@ -1054,6 +1054,60 @@ herominers-kas.rating.pros.1.text:
 herominers-kas.rating.pros.2.text:
   text: "माइनिंग करने और भुगतान पाने के लिए एक भुगतान पता काफ़ी है। HeroMiners किसी खाते या पहचान जाँच की माँग नहीं करता।"
   source: "d50b2748e2ed"
+herominers-quantus.description:
+  text: "HeroMiners आपके सार्वजनिक भुगतान पते के लिए जो बिना भुगतान वाला Quantus बैलेंस रखता है, उसे ट्रैक करें। अपना खुद का Quantus माइनर चलाएँ और उसे पूल की ओर पॉइंट करें। CashPilotClub पूल बैलेंस पढ़ता है और बैलेंस घटने पर आपसे भुगतान की पुष्टि करने को कहता है।\n"
+  source: "81091a6433f6"
+herominers-quantus.short_description:
+  text: "Quantus माइनिंग पूल, आपके भुगतान पते से ट्रैक किया जाता है"
+  source: "2f483f34c467"
+herominers-quantus.payment.minimum_payout:
+  text: "0.11 QTC (बदला जा सकता है)"
+  source: "15b6f8cc4bda"
+herominers-quantus.payment.frequency:
+  text: "पूल हर घंटे आपकी भुगतान सीमा जाँचता है"
+  source: "eb78dff751e8"
+herominers-quantus.cashout.notes:
+  text: "आपकी चुनी हुई सीमा तक पहुँचते ही HeroMiners आपके पते पर अपने-आप भुगतान करता है। सबसे कम सीमा 0.11 QTC है।\n"
+  source: "e27070aeed1f"
+herominers-quantus.payout.notes:
+  text: "बैलेंस HeroMiners पर जमा होता है। CashPilotClub में भुगतान की पुष्टि करने से पहले अपने वॉलेट में मिली राशि जाँच लें।\n"
+  source: "ce27915cf157"
+herominers-quantus.collector.credential_hint:
+  text: "वह पूरा सार्वजनिक Quantus भुगतान पता डालें जो आपका माइनर HeroMiners पर इस्तेमाल करता है। <b>qz</b> उपसर्ग शामिल करें और वर्कर का नाम छोड़ दें।\n"
+  source: "6e7eff199e70"
+herominers-quantus.requirements.note:
+  text: "HeroMiners की ओर पॉइंट किया गया Quantus माइनर ज़रूरी है"
+  source: "5fb8c3d3bb09"
+herominers-quantus.disclosure.sells:
+  text: "कंप्यूट"
+  source: "b04a12f6483e"
+herominers-quantus.disclosure.third_party_traffic:
+  text: "नहीं। आपका माइनर माइनिंग का काम पूल को भेजता है।"
+  source: "2e13888ee2d6"
+herominers-quantus.disclosure.data_collected:
+  text: "पूल के सार्वजनिक आँकड़े हर भुगतान पता और उसकी माइनिंग गतिविधि दिखाते हैं।"
+  source: "672cec455360"
+herominers-quantus.disclosure.account_rules:
+  text: "पूल खाते की जगह आपके भुगतान पते का इस्तेमाल करता है।"
+  source: "93ed10865cd2"
+herominers-quantus.rating.cons.0.text:
+  text: "पूल 1% शुल्क लेता है और आपकी सीमा पूरी होने तक भुगतान रोक कर रखता है।"
+  source: "b47e2ed1a2ed"
+herominers-quantus.rating.cons.1.text:
+  text: "अगर HeroMiners को दुरुपयोग का संदेह हो, तो वह बिना भुगतान वाले इनाम रोक सकता है। pool-hopping और botnet के लिए बताई गई प्रक्रियाओं के अलावा, पूल ही तय करता है कि भुगतान करना है या नहीं और कब।"
+  source: "b956642404c5"
+herominers-quantus.rating.cons.2.text:
+  text: "जब किराए के माइनरों के बड़े समूह सीधे जुड़ते हैं, तो HeroMiners भुगतान रोक सकता है। वह ऐसे समूहों के लिए माइनिंग प्रॉक्सी इस्तेमाल करने का तरीका दस्तावेज़ में बताता है।"
+  source: "069653a1c471"
+herominers-quantus.rating.pros.0.text:
+  text: "पूल ब्लॉक खोजने के लिए आपके काम को दूसरे माइनरों के काम के साथ जोड़ता है और हर जमा किए गए शेयर की जाँच करता है।"
+  source: "7dd181b34ca3"
+herominers-quantus.rating.pros.1.text:
+  text: "नीति उस तकनीकी माइनिंग डेटा की सूची देती है जिसकी पूल को ज़रूरत है। यह अलर्ट को वैकल्पिक बताती है और कहती है कि पूल उपयोगकर्ता डेटा बेचता या किराए पर नहीं देता।"
+  source: "647fa476ec21"
+herominers-quantus.rating.pros.2.text:
+  text: "माइनिंग करने और भुगतान पाने के लिए एक भुगतान पता काफ़ी है। HeroMiners किसी खाते या पहचान जाँच की माँग नहीं करता।"
+  source: "d50b2748e2ed"
 honeygain.description:
   text: "अपनी इस्तेमाल न हुई इंटरनेट बैंडविड्थ शेयर करें और निष्क्रिय आय कमाएँ। Honeygain वेब इंटेलिजेंस, कंटेंट डिलीवरी और मार्केट रिसर्च ट्रैफ़िक को आपके कनेक्शन से भेजता है। 12M+ उपयोगकर्ताओं और 10 लाख से ज़्यादा पूरे हुए भुगतानों के साथ सबसे स्थापित बैंडविड्थ शेयरिंग प्लेटफ़ॉर्म में से एक।\n"
   source: "b219f969ba34"

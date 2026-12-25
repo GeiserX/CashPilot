@@ -1054,6 +1054,60 @@ herominers-kas.rating.pros.1.text:
 herominers-kas.rating.pros.2.text:
   text: "Eine Auszahlungsadresse genügt, um zu minen und Zahlungen zu erhalten. HeroMiners verlangt weder ein Konto noch eine Identitätsprüfung."
   source: "d50b2748e2ed"
+herominers-quantus.description:
+  text: "Verfolge das noch nicht ausgezahlte Quantus-Guthaben, das HeroMiners für deine öffentliche Auszahlungsadresse hält. Betreibe deinen eigenen Quantus-Miner und richte ihn auf den Pool aus. CashPilotClub liest das Pool-Guthaben aus und bittet dich, Auszahlungen zu bestätigen, wenn das Guthaben sinkt.\n"
+  source: "81091a6433f6"
+herominers-quantus.short_description:
+  text: "Quantus-Mining-Pool, verfolgt über deine Auszahlungsadresse"
+  source: "2f483f34c467"
+herominers-quantus.payment.minimum_payout:
+  text: "0.11 QTC (einstellbar)"
+  source: "15b6f8cc4bda"
+herominers-quantus.payment.frequency:
+  text: "Der Pool prüft deine Auszahlungsschwelle stündlich"
+  source: "eb78dff751e8"
+herominers-quantus.cashout.notes:
+  text: "HeroMiners zahlt automatisch an deine Adresse aus, sobald du deine gewählte Schwelle erreichst. Die niedrigste Schwelle ist 0.11 QTC.\n"
+  source: "e27070aeed1f"
+herominers-quantus.payout.notes:
+  text: "Das Guthaben sammelt sich bei HeroMiners an. Prüfe in deiner Wallet den erhaltenen Betrag, bevor du eine Auszahlung in CashPilotClub bestätigst.\n"
+  source: "ce27915cf157"
+herominers-quantus.collector.credential_hint:
+  text: "Gib die vollständige öffentliche Quantus-Auszahlungsadresse ein, die dein Miner bei HeroMiners verwendet. Gib das Präfix <b>qz</b> mit an und lass den Worker-Namen weg.\n"
+  source: "6e7eff199e70"
+herominers-quantus.requirements.note:
+  text: "Benötigt einen Quantus-Miner, der auf HeroMiners ausgerichtet ist"
+  source: "5fb8c3d3bb09"
+herominers-quantus.disclosure.sells:
+  text: "Rechenleistung"
+  source: "b04a12f6483e"
+herominers-quantus.disclosure.third_party_traffic:
+  text: "Nein. Dein Miner sendet Mining-Arbeit an den Pool."
+  source: "2e13888ee2d6"
+herominers-quantus.disclosure.data_collected:
+  text: "Die öffentlichen Statistiken des Pools zeigen jede Auszahlungsadresse und ihre Mining-Aktivität."
+  source: "672cec455360"
+herominers-quantus.disclosure.account_rules:
+  text: "Der Pool verwendet deine Auszahlungsadresse anstelle eines Kontos."
+  source: "93ed10865cd2"
+herominers-quantus.rating.cons.0.text:
+  text: "Der Pool berechnet eine Gebühr von 1% und hält Auszahlungen zurück, bis deine Schwelle erreicht ist."
+  source: "b47e2ed1a2ed"
+herominers-quantus.rating.cons.1.text:
+  text: "Wenn HeroMiners Missbrauch vermutet, kann es nicht ausgezahlte Belohnungen zurückhalten. Außerhalb seiner angegebenen Verfahren für Pool-Hopping und Botnetze entscheidet der Pool, ob und wann er auszahlt."
+  source: "b956642404c5"
+herominers-quantus.rating.cons.2.text:
+  text: "HeroMiners kann Auszahlungen zurückhalten, wenn sich große Gruppen gemieteter Miner direkt verbinden. Für solche Gruppen dokumentiert es die Nutzung eines Mining-Proxys."
+  source: "069653a1c471"
+herominers-quantus.rating.pros.0.text:
+  text: "Der Pool bündelt deine Arbeit mit der anderer Miner, um Blöcke zu finden, und prüft jeden eingereichten Share."
+  source: "7dd181b34ca3"
+herominers-quantus.rating.pros.1.text:
+  text: "Die Richtlinie listet die technischen Mining-Daten auf, die der Pool benötigt. Sie bezeichnet Warnungen als optional und sagt, dass keine Nutzerdaten verkauft oder vermietet werden."
+  source: "647fa476ec21"
+herominers-quantus.rating.pros.2.text:
+  text: "Eine Auszahlungsadresse genügt, um zu minen und Zahlungen zu erhalten. HeroMiners verlangt weder ein Konto noch eine Identitätsprüfung."
+  source: "d50b2748e2ed"
 honeygain.description:
   text: "Teile deine ungenutzte Internet-Bandbreite und verdiene passives Einkommen. Honeygain leitet Datenverkehr für Web Intelligence, Content Delivery und Marktforschung über deinen Anschluss. Eine der etabliertesten Plattformen zum Teilen von Bandbreite mit 12M+ Nutzern und über 1M abgeschlossenen Auszahlungen.\n"
   source: "b219f969ba34"
