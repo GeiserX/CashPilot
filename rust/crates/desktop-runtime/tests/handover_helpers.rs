@@ -14,7 +14,7 @@ use cashpilot_desktop_runtime::takeover::{
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use support::*;
 
@@ -657,6 +657,14 @@ fn waits_for_the_end_of_its_input() {
     }
 }
 
+/// Hold this from before a copy of this program is written until it was started. A program that
+/// another test starts in that time holds the unfinished copy open for a moment, and Linux
+/// does not start a file that is open for writing. A test that failed does not stop the others.
+fn one_copy_at_a_time() -> MutexGuard<'static, ()> {
+    static COPY: Mutex<()> = Mutex::new(());
+    COPY.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Start a copy of this program for the data folder `app`, and wait until it runs. Its output
 /// stays open for as long as the reader is kept.
 fn start_a_copy(
@@ -777,6 +785,7 @@ fn a_program_whose_file_was_deleted_blocks_only_when_it_is_cashpilot() {
         fs::create_dir(&app).unwrap();
         fs::create_dir(&bin).unwrap();
         let mut file = bin.join(case.file);
+        let alone = one_copy_at_a_time();
         fs::copy(std::env::current_exe().unwrap(), &file).unwrap();
         let mut start = file.clone();
         if let Some(link) = case.link {
@@ -784,6 +793,7 @@ fn a_program_whose_file_was_deleted_blocks_only_when_it_is_cashpilot() {
             std::os::unix::fs::symlink(&file, &start).unwrap();
         }
         let (mut child, output) = start_a_copy(&start, &app);
+        drop(alone);
         if let Some(name) = case.moved_to {
             fs::rename(&file, bin.join(name)).unwrap();
             file = bin.join(name);
@@ -877,8 +887,10 @@ fn a_running_second_download_is_known_as_the_system_names_it() {
                 .join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
         };
         let file = named(name);
+        let alone = one_copy_at_a_time();
         fs::copy(std::env::current_exe().unwrap(), &file).unwrap();
         let (mut child, output) = start_a_copy(&file, &app);
+        drop(alone);
         let look = || {
             let table = as_the_system_says(child.id());
             let mut case = Case::new(&app, &table);
