@@ -13,7 +13,8 @@ edit_uri = "edit/main/docs/"
 strict = true
 extra_css = ["stylesheets/theme.css"]
 # Keeps the language switcher on the same page and picks a language on the first visit.
-extra_javascript = ["javascripts/language.js"]
+# verified-stamps.js fills in the CI-written "last verified" dates on the threat model page.
+extra_javascript = ["javascripts/language.js", "javascripts/verified-stamps.js"]
 # Files that live under docs/ but must NEVER be published.
 #
 # Zensical builds EVERY file in docs/, whether or not it appears in nav, as

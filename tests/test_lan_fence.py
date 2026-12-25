@@ -648,6 +648,27 @@ class TestModes:
         with patch.object(lan_fence, "_SETTING", "yes please"):
             assert lan_fence.setting() == "auto"
 
+    def test_the_shipped_default_is_auto(self):
+        """A new install is fenced only because the code and the compose files default to auto."""
+        env = {k: v for k, v in os.environ.items() if k != "CASHPILOT_ISOLATION"}
+        out = subprocess.run(
+            [sys.executable, "-c", "from app import lan_fence; print(lan_fence.setting())"],
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert out.stdout.strip() == "auto"
+        lines = [
+            line.strip()
+            for compose in sorted(ROOT.glob("docker-compose*.yml"))
+            for line in compose.read_text(encoding="utf-8").splitlines()
+            if "CASHPILOT_ISOLATION=" in line
+        ]
+        assert lines, "no compose file sets CASHPILOT_ISOLATION"
+        assert set(lines) == {"- CASHPILOT_ISOLATION=${CASHPILOT_ISOLATION:-auto}"}
+
 
 class TestMoveAdvice:
     """The one action that moves a fence-gated node off the host's network, per isolation mode."""

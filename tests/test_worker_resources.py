@@ -485,6 +485,8 @@ class TestPidsLimitParsing:
         from app import orchestrator
 
         monkeypatch.delenv("CASHPILOT_PIDS_LIMIT", raising=False)
+        # The docs and the site promise 512: a different default must fail here.
+        assert orchestrator._PIDS_LIMIT_DEFAULT == 512
         assert orchestrator._read_pids_limit() == orchestrator._PIDS_LIMIT_DEFAULT
 
     def test_valid_override_is_honoured(self, monkeypatch):
