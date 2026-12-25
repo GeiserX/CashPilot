@@ -9,13 +9,16 @@
 use crate::api::{ApiInspectResponse, DeployContext, encode_seg, inspect_raw, map_transport_err};
 use crate::session::EngineSession;
 use crate::transport::DEFAULT_REQUEST_TIMEOUT;
-use cashpilot_desktop_app::{ContainerError, if_there, remove_note, write_note};
+use cashpilot_desktop_app::i18n::say;
+use cashpilot_desktop_app::{
+    ContainerError, EngineOf, engine_folders, noted_in, remove_note, write_note,
+};
 use http::{Method, StatusCode};
 use regex::bytes::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// Internal label hint carrying the catalog's log failure signals for the check period.
@@ -65,77 +68,139 @@ impl Default for SettleTiming {
 /// Longest log line the check keeps (Go `settleLineBytes`, 1 MiB).
 const SETTLE_LINE_BYTES: usize = 1 << 20;
 
-/// Notes that say something by being there, by name. With a folder they outlive the app;
-/// without one they are in memory only.
-#[derive(Debug, Default)]
+/// Notes that say something by being there, by container ID. With a folder they outlive the app;
+/// without one they are in memory only. Each engine has a folder of its own, as for
+/// [`cashpilot_desktop_app::OpenDeploys`]. No two engines have the same container ID, so a mark
+/// counts in whichever folder it is: the ID of an engine can change.
+#[derive(Debug, Clone, Default)]
 pub struct SettlingMarks {
-    inner: Mutex<SettlingState>,
+    kept: Arc<Kept>,
+    engine: EngineOf,
 }
 
 #[derive(Debug, Default)]
-struct SettlingState {
-    dir: Option<PathBuf>,
-    mem: BTreeSet<String>,
+struct Kept {
+    root: OnceLock<PathBuf>,
+    /// The engine, as [`EngineOf::name`] has it, and the ID.
+    mem: Mutex<BTreeSet<(Option<String>, String)>>,
 }
+
+/// The marks, and the folders that cannot be read, with the reason. One can have any mark.
+type Marked = (BTreeSet<String>, Vec<String>);
 
 impl SettlingMarks {
-    pub fn set_dir(&self, dir: PathBuf) {
-        if let Ok(mut st) = self.inner.lock() {
-            st.dir = Some(dir);
+    fn of(engine: EngineOf) -> Self {
+        let kept = Arc::default();
+        Self { kept, engine }
+    }
+
+    /// The marks for a session with `engine`.
+    fn on(&self, engine: &str) -> Self {
+        Self {
+            kept: Arc::clone(&self.kept),
+            engine: self.engine.on(engine),
         }
     }
 
-    pub fn mark(&self, name: &str) -> Result<(), String> {
-        let mut st = self
-            .inner
-            .lock()
-            .map_err(|_| "settling marks poisoned".to_owned())?;
-        match st.dir.clone() {
-            None => {
-                st.mem.insert(name.to_owned());
-                Ok(())
-            }
-            Some(dir) => write_note(&dir, name, "")
-                .map_err(|e| format!("write settling mark for {name} in {}: {e}", dir.display())),
-        }
+    /// Keep them in `root`. Only the first call counts.
+    pub fn set_root(&self, root: PathBuf) {
+        let _ = self.kept.root.set(root);
     }
 
-    /// Take `name`'s mark away. No mark is not an error.
-    pub fn clear(&self, name: &str) -> Result<(), String> {
-        let mut st = self
-            .inner
-            .lock()
-            .map_err(|_| "settling marks poisoned".to_owned())?;
-        match st.dir.clone() {
-            None => {
-                st.mem.remove(name);
-                Ok(())
-            }
-            Some(dir) => {
-                remove_note(&dir, name).map_err(|e| format!("remove settling mark for {name}: {e}"))
-            }
-        }
+    fn mem(&self) -> std::sync::MutexGuard<'_, BTreeSet<(Option<String>, String)>> {
+        self.kept.mem.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Every name that has a mark.
-    pub fn all(&self) -> Result<BTreeSet<String>, String> {
-        let st = self
-            .inner
-            .lock()
-            .map_err(|_| "settling marks poisoned".to_owned())?;
-        let Some(dir) = &st.dir else {
-            return Ok(st.mem.clone());
+    /// The folder of this engine. `None`: they are in memory.
+    fn own(&self) -> Result<Option<PathBuf>, String> {
+        let Some(root) = self.kept.root.get() else {
+            return Ok(None);
         };
-        let failed = |e: std::io::Error| format!("read {}: {e}", dir.display());
-        let entries = if_there(dir, std::fs::read_dir(dir)).map_err(failed)?;
-        entries
-            .into_iter()
-            .flatten()
-            .map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
-            // One that was never finished is no mark.
-            .filter(|name| !matches!(name, Ok(name) if name.contains('+')))
-            .collect::<Result<_, _>>()
-            .map_err(failed)
+        let engine = self
+            .engine
+            .name()
+            .ok_or_else(|| say("go.runtime.lock.starting", &[]))?;
+        Ok(Some(root.join(engine)))
+    }
+
+    pub fn mark(&self, id: &str) -> Result<(), String> {
+        let mut mem = self.mem();
+        let Some(dir) = self.own()? else {
+            mem.insert((self.engine.name(), id.to_owned()));
+            return Ok(());
+        };
+        write_note(&dir, id, "").map_err(|e| {
+            let (path, e) = (dir.display().to_string(), e.to_string());
+            say(
+                "go.runtime.recover.noteNotSaved",
+                &[("name", id), ("path", &path), ("error", &e)],
+            )
+        })
+    }
+
+    /// Take the mark of `id` away, wherever it is. No mark is not an error.
+    pub fn clear(&self, id: &str) -> Result<(), String> {
+        let mut mem = self.mem();
+        let (Some(own), Some(root)) = (self.own()?, self.kept.root.get()) else {
+            mem.retain(|(_, marked)| marked != id);
+            return Ok(());
+        };
+        let mut dirs = vec![own];
+        for engine in engine_folders(root)? {
+            let dir = root.join(engine);
+            // One that cannot be read is named by who reads them.
+            if !dirs.contains(&dir)
+                && noted_in(&dir).is_ok_and(|ids| ids.iter().any(|marked| marked == id))
+            {
+                dirs.push(dir);
+            }
+        }
+        for dir in dirs {
+            remove_note(&dir, id).map_err(|e| {
+                say(
+                    "go.runtime.recover.noteNotRemoved",
+                    &[("name", id), ("error", &e.to_string())],
+                )
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Every ID that has a mark.
+    pub fn all(&self) -> Marked {
+        let mem = self.mem();
+        let Some(root) = self.kept.root.get() else {
+            let ids = mem.iter().map(|(_, id)| id.clone()).collect();
+            return (ids, Vec::new());
+        };
+        let mut all = Marked::default();
+        match engine_folders(root) {
+            Err(why) => all.1.push(why),
+            Ok(engines) => {
+                for engine in engines {
+                    match noted_in(&root.join(engine)) {
+                        Err(why) => all.1.push(why),
+                        Ok(ids) => all.0.extend(ids),
+                    }
+                }
+            }
+        }
+        all
+    }
+
+    /// The IDs that are marked for this engine. Only there a mark can go because
+    /// Docker does not have its container.
+    fn of_this_engine(&self) -> BTreeSet<String> {
+        let mem = self.mem();
+        match self.own() {
+            Ok(None) => {
+                let engine = self.engine.name();
+                let own = mem.iter().filter(|(of, _)| *of == engine);
+                own.map(|(_, id)| id.clone()).collect()
+            }
+            Ok(Some(own)) => noted_in(&own).unwrap_or_default().into_iter().collect(),
+            Err(_) => BTreeSet::new(),
+        }
     }
 }
 
@@ -157,7 +222,7 @@ impl Warnings {
 }
 
 /// What a pass over the direct containers did, by container ID.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct HoldMarks {
     /// The containers that got the restart policy `no`. Docker cannot tell that `no` from
     /// one the user set, and only the first one is given back.
@@ -172,9 +237,27 @@ pub struct HoldMarks {
 }
 
 impl HoldMarks {
+    pub(crate) fn of(engine: &EngineOf) -> Self {
+        let marks = || SettlingMarks::of(engine.clone());
+        Self {
+            policy: marks(),
+            untold: marks(),
+            unsaved: marks(),
+        }
+    }
+
+    /// The marks for a session with `engine`.
+    pub(crate) fn on(&self, engine: &str) -> Self {
+        Self {
+            policy: self.policy.on(engine),
+            untold: self.untold.on(engine),
+            unsaved: self.unsaved.on(engine),
+        }
+    }
+
     /// Whether there is certainly no mark.
     pub(crate) fn is_empty(&self) -> bool {
-        matches!(self.all(), Ok(all) if all.is_empty())
+        self.all() == Marked::default()
     }
 
     /// Note that the container `id` is stopped and the guard does not know.
@@ -186,11 +269,9 @@ impl HoldMarks {
 
     /// `None` when the notes cannot be read. [`HoldMarks::all`] says that once.
     pub(crate) fn is_untold(&self, id: &str) -> Option<bool> {
-        let has = |notes: &SettlingMarks| notes.all().ok().map(|all| all.contains(id));
-        if has(&self.unsaved) == Some(true) {
-            return Some(true);
-        }
-        has(&self.untold)
+        let (ids, unread) = self.untold.all();
+        let open = ids.contains(id) || self.unsaved.all().0.contains(id);
+        (open || unread.is_empty()).then_some(open)
     }
 
     /// The guard knows by now, or the container was started since.
@@ -199,17 +280,29 @@ impl HoldMarks {
         self.untold.clear(id)
     }
 
-    /// The containers that are stopped without the guard knowing.
+    /// The containers that are stopped without the guard knowing, on every engine.
     pub(crate) fn open_stops(&self) -> Result<BTreeSet<String>, String> {
-        let mut open = self.untold.all()?;
-        open.extend(self.unsaved.all()?);
+        let (mut open, unread) = self.untold.all();
+        if let Some(why) = unread.into_iter().next() {
+            return Err(why);
+        }
+        open.extend(self.unsaved.all().0);
         Ok(open)
     }
 
-    pub(crate) fn all(&self) -> Result<BTreeSet<String>, ContainerError> {
-        let mut all = self.policy.all().map_err(ContainerError::Failed)?;
-        all.extend(self.open_stops().map_err(ContainerError::Failed)?);
-        Ok(all)
+    /// The containers with a mark, on every engine.
+    pub(crate) fn all(&self) -> Marked {
+        let mut all = self.policy.all();
+        for (ids, unread) in [self.untold.all(), self.unsaved.all()] {
+            all.0.extend(ids);
+            all.1.extend(unread);
+        }
+        all
+    }
+
+    pub(crate) fn of_this_engine(&self) -> BTreeSet<String> {
+        let all = [&self.policy, &self.untold, &self.unsaved];
+        all.into_iter().flat_map(|m| m.of_this_engine()).collect()
     }
 
     /// Drop the marks of the container `id`, which is gone.
@@ -255,8 +348,13 @@ pub async fn settle(
         let (problem, seen) = look.unwrap_or_default();
         if !problem.is_empty() {
             // Go go.runtime.update.failed.
-            return Err(ContainerError::Failed(format!(
-                "The new {name} {problem} within its {seconds} s check"
+            return Err(ContainerError::Failed(say(
+                "go.runtime.update.notPassed",
+                &[
+                    ("name", name),
+                    ("problem", &problem),
+                    ("seconds", &seconds.to_string()),
+                ],
             )));
         }
         if cancel.is_cancelled() {
@@ -268,8 +366,9 @@ pub async fn settle(
         let now = Instant::now();
         if now >= deadline + timing.grace {
             // Go go.runtime.update.unreadable.
-            return Err(ContainerError::Failed(format!(
-                "Docker did not describe the new {name} at the end of its {seconds} s check"
+            return Err(ContainerError::Failed(say(
+                "go.runtime.recover.unclear",
+                &[("name", name)],
             )));
         }
         let wait = if now < deadline {
@@ -296,7 +395,7 @@ async fn settle_problem(
 ) -> (String, bool) {
     let got: ApiInspectResponse = match inspect_raw(session, id).await {
         Ok(got) => got,
-        Err(ContainerError::NotFound(_)) => return ("is gone".to_owned(), true),
+        Err(ContainerError::NotFound(_)) => return (say("go.runtime.update.gone", &[]), true),
         Err(_) => return (String::new(), false),
     };
     let st = &got.state;
@@ -305,29 +404,31 @@ async fn settle_problem(
         return (String::new(), false);
     }
     if st.running == Some(false) || st.restarting {
-        return (format!("stopped ({})", st.status), true);
+        return (
+            say("go.runtime.update.stopped", &[("status", &st.status)]),
+            true,
+        );
     }
     if got.restart_count > 0 {
         return (
-            format!(
-                "crashed and was restarted by Docker ({}x)",
-                got.restart_count
+            say(
+                "go.runtime.update.restarted",
+                &[("count", &got.restart_count.to_string())],
             ),
             true,
         );
     }
     if st.health.as_ref().is_some_and(|h| h.status == "unhealthy") {
-        return (
-            "is reported unhealthy by its image's own health check".to_owned(),
-            true,
-        );
+        return (say("go.runtime.update.unhealthy", &[]), true);
     }
     if !logs {
         return (String::new(), true);
     }
     match failure_signal(session, id, signals, since_unix).await {
         None => (String::new(), false),
-        Some(means) if !means.is_empty() => (format!("logged a known failure ({means})"), true),
+        Some(means) if !means.is_empty() => {
+            (say("go.runtime.update.signal", &[("means", &means)]), true)
+        }
         Some(_) => (String::new(), true),
     }
 }
@@ -515,7 +616,7 @@ pub async fn remove_old_image(session: &EngineSession, image_id: &str) -> String
     };
     match resp.status {
         s if s.is_success() || s == StatusCode::NOT_FOUND => String::new(),
-        StatusCode::CONFLICT => "another container still uses it".to_owned(), // go.runtime.update.imageInUse
+        StatusCode::CONFLICT => say("go.runtime.update.imageInUse", &[]), // go.runtime.update.imageInUse
         s => format!("Docker refused to delete it ({s})"),
     }
 }
@@ -612,19 +713,48 @@ mod tests {
         assert!(demux_all(b"oops", &mut scan));
     }
 
+    /// The marks outlive the app, count in the folder of any engine, and go from where they are.
     #[test]
     fn settling_marks_persist_in_their_folder() {
         let tmp = tempfile::tempdir().unwrap();
-        let marks = SettlingMarks::default();
-        marks.set_dir(tmp.path().join("image_update_settling"));
-        assert_eq!(marks.all(), Ok(BTreeSet::new()));
-        marks.mark("cashpilot-honeygain").unwrap();
-        // A second set of marks on the same folder (an app restart) still sees it.
-        let after_restart = SettlingMarks::default();
-        after_restart.set_dir(tmp.path().join("image_update_settling"));
-        assert!(after_restart.all().unwrap().contains("cashpilot-honeygain"));
-        after_restart.clear("cashpilot-honeygain").unwrap();
-        assert_eq!(marks.all(), Ok(BTreeSet::new()));
-        after_restart.clear("cashpilot-honeygain").unwrap();
+        let start = |engine: &str| {
+            let marks = SettlingMarks::default();
+            marks.set_root(tmp.path().join("policy"));
+            marks.on(engine)
+        };
+        let one = |id: &str| (BTreeSet::from([id.to_owned()]), Vec::new());
+        let marks = start("id-1");
+        assert_eq!(marks.all(), Marked::default());
+        marks.mark("container-1").unwrap();
+        let again = start("id-1");
+        assert_eq!(again.all(), one("container-1"));
+        again.clear("container-1").unwrap();
+        assert_eq!(marks.all(), Marked::default());
+        again.clear("container-1").unwrap();
+
+        marks.mark("container-2").unwrap();
+        let renamed = start("id-2");
+        assert_eq!(renamed.all(), one("container-2"));
+        assert!(renamed.of_this_engine().is_empty());
+        renamed.clear("container-2").unwrap();
+        assert_eq!(marks.all(), Marked::default());
+        assert!(!tmp.path().join("policy/id-2").exists());
+    }
+
+    /// Marks that are only in memory belong to an engine too. Another one, which does not have the
+    /// container, must not take them for its own.
+    #[test]
+    fn marks_in_memory_are_of_one_engine() {
+        let marks = HoldMarks::of(&EngineOf::default());
+        let (one, two) = (marks.on("id-1"), marks.on("id-2"));
+        for mark in [&one.policy, &one.untold, &one.unsaved] {
+            mark.mark("container-1").unwrap();
+        }
+        assert_eq!(two.of_this_engine(), BTreeSet::new());
+        assert_eq!(one.of_this_engine(), BTreeSet::from(["container-1".into()]));
+        // It counts on every engine all the same, and goes from any.
+        assert_eq!(two.is_untold("container-1"), Some(true));
+        two.forget("container-1").unwrap();
+        assert!(one.is_empty());
     }
 }

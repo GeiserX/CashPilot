@@ -13,14 +13,15 @@ use crate::lanfence::{
     is_gated, not_behind_filter,
 };
 use cashpilot_desktop_app::{
-    ContainerError, HeldSlug, OpenDeploys, Settled, SlugLocker, unsettled,
+    ContainerError, HeldSlug, OpenDeploys, Settled, SlugLocker, StartedBy, unsettled,
 };
 use cashpilot_desktop_native::i18n::ts;
+use cashpilot_desktop_runtime::service_lock::{ServiceLock, ServiceLocks};
 use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 /// Go fence_gated_start.go:53.
@@ -39,41 +40,75 @@ pub struct StopRecord {
     inner: Mutex<(Option<PathBuf>, BTreeSet<String>)>,
     /// The stops that the user took back, and the file still has them.
     pub(crate) to_clear: Mutex<BTreeSet<String>>,
+    /// `None` only in tests of the file itself.
+    locker: Option<SlugLocker>,
 }
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 impl StopRecord {
+    /// The list for the time of one change: every process that uses the data folder writes it.
+    fn alone(&self) -> Result<Option<ServiceLock>, String> {
+        let Some(locker) = &self.locker else {
+            return Ok(None);
+        };
+        let locks = locker.folder().map_err(|e| e.to_string())?;
+        let lock = locks.map(ServiceLocks::lock_stop_list).transpose();
+        lock.map_err(|e| e.to_string())
+    }
+
     /// Go `SetGatedStoppedFile`.
     pub fn set_file(&self, path: PathBuf) {
-        self.inner.lock().unwrap().0 = Some(path);
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner).0 = Some(path);
     }
 
     /// Go `userStopped`: an error means nothing may be started.
     pub fn read(&self) -> Result<BTreeSet<String>, String> {
-        let g = self.inner.lock().unwrap();
+        let g = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         let mut names = read_file(g.0.as_deref())?;
         names.extend(g.1.iter().cloned());
         Ok(names)
     }
 
+    /// Save the stops that could not be saved before, so that they still count after the next
+    /// start of the app. Nobody can take one back meanwhile.
+    fn save_left(&self) {
+        let mut to_clear = self.to_clear.lock().unwrap_or_else(PoisonError::into_inner);
+        let left = {
+            let g = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+            // Without a file they are in memory anyway.
+            g.0.as_ref().and_then(|_| g.1.first().cloned())
+        };
+        // One save has all of them. The user was told when the first one failed.
+        if let Some(name) = left {
+            let _ = self.note(&mut to_clear, &name, true);
+        }
+    }
+
     /// Try once more to clear the stop of `name`. `None`: that is not wanted, or a stop was noted
     /// since. Nobody can note one between this look and the clearing.
     pub fn clear_again(&self, name: &str) -> Option<Result<bool, String>> {
-        let mut to_clear = self.to_clear.lock().unwrap();
+        let mut to_clear = self.to_clear.lock().unwrap_or_else(PoisonError::into_inner);
         let wanted = to_clear.contains(name);
         wanted.then(|| self.note(&mut to_clear, name, false))
     }
 
     #[cfg(all(test, unix))]
     fn still_to_clear(&self, name: &str) -> bool {
-        self.to_clear.lock().unwrap().contains(name)
+        self.to_clear
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(name)
     }
 
     /// Go `markStopped`: records (`stopped`) or clears the user's stop of `name`. Answers
     /// whether that changed the record.
     pub fn mark(&self, name: &str, stopped: bool) -> Result<bool, String> {
-        self.note(&mut self.to_clear.lock().unwrap(), name, stopped)
+        self.note(
+            &mut self.to_clear.lock().unwrap_or_else(PoisonError::into_inner),
+            name,
+            stopped,
+        )
     }
 
     /// [`Self::mark`], with the lock on `to_clear` held from the look to the end.
@@ -93,12 +128,17 @@ impl StopRecord {
     }
 
     fn save(&self, name: &str, stopped: bool) -> Result<bool, String> {
-        let mut g = self.inner.lock().unwrap();
+        let mut g = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         // In memory first: that part cannot fail.
         let in_memory = if stopped {
             !g.1.insert(name.to_owned())
         } else {
             g.1.remove(name)
+        };
+        // From the read to the rename, or a change of the other process is lost.
+        let _list = match &g.0 {
+            Some(_) => self.alone()?,
+            None => None,
         };
         let written = read_file(g.0.as_deref())?;
         let changed = (in_memory || written.contains(name)) != stopped;
@@ -246,8 +286,11 @@ impl<D: Docker> GatedStarts<D> {
     ) -> Self {
         Self {
             docker,
+            stopped: StopRecord {
+                locker: Some(slugs.clone()),
+                ..StopRecord::default()
+            },
             slugs,
-            stopped: StopRecord::default(),
             settling: Arc::default(),
             refused: Mutex::new(BTreeSet::new()),
             gated_slug: Box::new(gated_slug),
@@ -257,21 +300,33 @@ impl<D: Docker> GatedStarts<D> {
 
     /// The fence status, as the dashboard reads it.
     pub fn status(&self) -> FenceStatus {
-        self.status.lock().unwrap().clone()
+        self.status
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     fn set_waiting(&self, labels: Vec<String>) {
-        self.status.lock().unwrap().waiting = waiting_field(labels);
+        self.status
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .waiting = waiting_field(labels);
     }
 
     /// Go `refusedStarts`.
     pub fn refused_starts(&self) -> BTreeSet<String> {
-        self.refused.lock().unwrap().clone()
+        self.refused
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Go `startedByUser`: a Start or Deploy from the user lifts the guard's hold.
     pub fn started_by_user(&self, name: &str) {
-        self.refused.lock().unwrap().remove(name);
+        self.refused
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(name);
     }
 
     /// What may not be started now. An error means nothing may be. The notes first: who settles
@@ -294,7 +349,8 @@ impl<D: Docker> GatedStarts<D> {
         if stopped.names.contains(&label) || stopped.ids.contains(&c.id) {
             return false;
         }
-        fenced_alone(&earner(c)) && unsettled(&c.id, listed(all), &self.settling).is_none()
+        fenced_alone(&earner(c))
+            && unsettled(&c.id, listed(all), &self.settling, StartedBy::App).is_none()
     }
 
     /// Go `waitingNodes` (fence_gated_start.go:233-250).
@@ -326,8 +382,10 @@ impl<D: Docker> GatedStarts<D> {
     /// Go `GuardFenceGated` (fence_gated_start.go:65-85): nothing unless isolation is
     /// on and the last check applied the fence, or when Docker cannot be read; else
     /// the waiting list goes into the status, and the answer is whether a reconcile
-    /// should run now: one waiting node's start was not refused.
+    /// should run now: one waiting node's start was not refused. Before that, the stops that are
+    /// not in the file yet are saved.
     pub async fn guard(&self) -> bool {
+        self.stopped.save_left();
         let st = self.status();
         if st.mode != FENCE_MODE_ON || st.state != "applied" {
             return false;
@@ -386,7 +444,7 @@ impl<D: Docker> GatedStarts<D> {
                 }
             }
         }
-        *self.refused.lock().unwrap() = refused;
+        *self.refused.lock().unwrap_or_else(PoisonError::into_inner) = refused;
         if failed.is_empty() {
             Ok(())
         } else {
@@ -422,7 +480,7 @@ impl<D: Docker> GatedStarts<D> {
         if !behind_filter(&earner(c), net) {
             return Err(StartWaiting::Failed(not_behind_filter()));
         }
-        let settled = Settled::of(held, id, listed(&items), &self.settling);
+        let settled = Settled::of(held, id, listed(&items), &self.settling, StartedBy::App);
         let settled = settled.map_err(StartWaiting::Failed)?;
         self.docker
             .direct_start_allowed(slug, None)
@@ -588,10 +646,10 @@ mod tests {
             let g = gated(&d, None);
             applied(&g);
             if noted {
-                let folder = dir.path().join("notes");
+                let folder = dir.path().join("id-here");
                 std::fs::create_dir(&folder).unwrap();
                 std::fs::write(folder.join(NODE), "{").unwrap();
-                g.settling.set_dir(folder, "here");
+                g.settling.set_root(dir.path().to_owned());
             }
             assert!(!g.guard().await);
             g.start_gated(NET).await.unwrap();
@@ -737,6 +795,24 @@ mod tests {
         );
     }
 
+    /// Another process reads the record while it is saved. That must not stop the save, on
+    /// Windows too.
+    #[test]
+    fn a_stop_is_saved_while_somebody_reads_the_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let record = dir.path().join("stopped");
+        let stops = StopRecord::default();
+        stops.set_file(record.clone());
+        stops.mark("cashpilot-a", true).unwrap();
+        let reader = std::fs::File::open(&record).unwrap();
+        stops.mark(NODE, true).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&record).unwrap(),
+            "cashpilot-a\ncashpilot-mysterium\n"
+        );
+        drop(reader);
+    }
+
     /// A record that is a link to nowhere cannot be read, so nothing is started. No record is none.
     #[cfg(unix)]
     #[test]
@@ -834,7 +910,14 @@ mod tests {
         assert_eq!(g.stopped.mark(NODE, false), Ok(true));
         assert!(g.stopped.read().unwrap().is_empty());
         g.stopped.mark(NODE, true).unwrap_err();
+        // Each round of the guard tries to save it.
+        assert!(!g.guard().await);
         std::fs::create_dir(&folder).unwrap();
+        assert!(!g.guard().await);
+        assert_eq!(
+            std::fs::read_to_string(&record).unwrap(),
+            "cashpilot-mysterium\n"
+        );
         g.stopped.mark("cashpilot-a", true).unwrap();
         assert_eq!(
             std::fs::read_to_string(&record).unwrap(),
@@ -842,6 +925,38 @@ mod tests {
         );
         g.stopped.mark(NODE, false).unwrap();
         assert!(!g.stopped.read().unwrap().contains(NODE));
+        g.start_gated(NET).await.unwrap();
+        assert_eq!(state(&d), "running");
+    }
+
+    /// A fault (a panic) while something has one of these locks does not make every later round
+    /// fail: what they protect is whole at any moment.
+    #[tokio::test]
+    async fn the_guard_goes_on_after_a_fault_under_a_lock() {
+        fn fault<T: Send>(lock: &Mutex<T>) {
+            std::thread::scope(|s| {
+                let held = s.spawn(|| {
+                    let _held = lock.lock();
+                    panic!("a fault in the test");
+                });
+                held.join().unwrap_err();
+            });
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let d = FakeDocker::default();
+        d.add(node("exited"));
+        let g = gated(&d, Some(dir.path().join("stopped")));
+        applied(&g);
+        fault(&g.stopped.inner);
+        fault(&g.stopped.to_clear);
+        fault(&g.status);
+        fault(&g.refused);
+        g.stopped.mark(NODE, true).unwrap();
+        assert!(!g.guard().await);
+        g.start_gated(NET).await.unwrap();
+        assert_eq!(state(&d), "exited", "the user stopped it");
+        g.stopped.mark(NODE, false).unwrap();
+        assert!(g.guard().await);
         g.start_gated(NET).await.unwrap();
         assert_eq!(state(&d), "running");
     }
@@ -1005,5 +1120,42 @@ mod tests {
             g.pin_gated_restart().await.unwrap_err(),
             "could not take Docker's restart policy off cashpilot-mysterium (boom), so Docker may start it after a reboot before the LAN fence is back"
         );
+    }
+
+    /// Both processes write the whole list, so neither may read it while the other one changes it.
+    #[test]
+    fn two_processes_lose_no_stop() {
+        let dir = tempfile::tempdir().unwrap();
+        let record = dir.path().join("stopped");
+        std::thread::scope(|all| {
+            for process in ["a", "b"] {
+                let locker = SlugLocker::in_folder(dir.path());
+                let record = record.clone();
+                all.spawn(move || {
+                    let g = GatedStarts::new(FakeDocker::default(), locker, |_| true);
+                    g.stopped.set_file(record);
+                    for n in 0..100 {
+                        // On a busy computer one process can wait too long for its turn.
+                        while g.stopped.mark(&format!("{process}{n}"), true).is_err() {}
+                    }
+                });
+            }
+        });
+        let list = std::fs::read_to_string(&record).unwrap();
+        assert_eq!(list.lines().count(), 200, "a stop was lost");
+    }
+
+    /// The lock is broken: the stop is not in the file, but this process knows it.
+    #[test]
+    fn a_stop_that_cannot_be_locked_still_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("data")).unwrap();
+        std::fs::write(dir.path().join("data/locks"), b"").unwrap();
+        let locker = SlugLocker::in_folder(dir.path());
+        let g = GatedStarts::new(FakeDocker::default(), locker, |_| true);
+        g.stopped.set_file(dir.path().join("stopped"));
+        g.stopped.mark(NODE, true).unwrap_err();
+        assert!(g.stopped.read().unwrap().contains(NODE));
+        assert!(!dir.path().join("stopped").exists());
     }
 }

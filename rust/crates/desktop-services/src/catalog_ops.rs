@@ -632,6 +632,14 @@ impl DesktopCatalogProvider {
         }
         None
     }
+
+    /// The services that run only behind the LAN fence, also those that are not on offer. One of
+    /// the user is never one.
+    pub fn gated(&self) -> Vec<String> {
+        let all = self.catalog.services().iter().map(service_from_catalog);
+        let gated = all.filter(|s| s.docker.fence_gated);
+        gated.map(|s| s.slug).collect()
+    }
 }
 
 impl CatalogProvider for DesktopCatalogProvider {
@@ -771,40 +779,38 @@ pub fn save_custom_definition(
             json_plain.as_bytes(),
         )
         .map_err(|e| format!("encrypt custom service: {e}"))?;
-        let conn = store.connection();
-        if slug.is_empty() {
-            // Taken includes deleted slugs so a deleted custom service's volume is never reused.
-            let mut stmt = conn
-                .prepare("SELECT slug FROM custom_services")
-                .map_err(|e| format!("query custom slugs: {e}"))?;
-            let taken: BTreeSet<String> = stmt
-                .query_map([], |row| row.get(0))
-                .map_err(|e| format!("read custom slugs: {e}"))?
-                .filter_map(Result::ok)
-                .collect();
-            let new_slug = make_custom_slug(&def.name, &taken);
-            conn.execute(
-                "INSERT INTO custom_services (slug, value, deleted, created_at, updated_at) VALUES (?1, ?2, 0, ?3, ?3)",
-                params![new_slug, enc, now],
-            )
-            .map_err(|e| format!("insert custom service: {e}"))?;
-            let _ = conn.execute(
-                "INSERT INTO runtime_events (slug, event, detail, created_at) VALUES (?1, 'custom_created', ?2, ?3)",
-                params![new_slug, def.image, now],
-            );
-            Ok::<String, String>(new_slug)
-        } else {
-            conn.execute(
-                "UPDATE custom_services SET value = ?1, updated_at = ?2 WHERE slug = ?3 AND deleted = 0",
-                params![enc, now, slug],
-            )
-            .map_err(|e| format!("update custom service: {e}"))?;
-            let _ = conn.execute(
-                "INSERT INTO runtime_events (slug, event, detail, created_at) VALUES (?1, 'custom_updated', ?2, ?3)",
-                params![slug, def.image, now],
-            );
-            Ok::<String, String>(slug.to_owned())
-        }
+        let saved = store.write(|tx| {
+            let (slug, event) = if slug.is_empty() {
+                // Taken includes deleted slugs so a deleted custom service's volume is never reused.
+                let taken: BTreeSet<String> = tx
+                    .prepare("SELECT slug FROM custom_services")?
+                    .query_map([], |row| row.get(0))?
+                    .collect::<Result<_, _>>()?;
+                let new_slug = make_custom_slug(&def.name, &taken);
+                tx.execute(
+                    "INSERT INTO custom_services (slug, value, deleted, created_at, updated_at) VALUES (?1, ?2, 0, ?3, ?3)",
+                    params![new_slug, enc, now],
+                )?;
+                (new_slug, "custom_created")
+            } else {
+                let changed = tx.execute(
+                    "UPDATE custom_services SET value = ?1, updated_at = ?2 WHERE slug = ?3 AND deleted = 0",
+                    params![enc, now, slug],
+                )?;
+                if changed == 0 {
+                    return Ok(None);
+                }
+                (slug.to_owned(), "custom_updated")
+            };
+            tx.execute(
+                "INSERT INTO runtime_events (slug, event, detail, created_at) VALUES (?1, ?2, ?3, ?4)",
+                params![slug, event, def.image, now],
+            )?;
+            Ok(Some(slug))
+        });
+        saved
+            .map_err(|e| format!("save custom service: {e}"))?
+            .ok_or_else(|| format!("unknown custom service {slug}"))
     })??;
 
     Ok((final_slug, def))
@@ -812,23 +818,23 @@ pub fn save_custom_definition(
 
 pub fn soft_delete_custom_definition(app: &DesktopApp, slug: &str) -> Result<(), String> {
     let now = Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
-    app.with_store_mut(|store| {
-        let conn = store.connection();
-        let changed = conn
-            .execute(
-                "UPDATE custom_services SET deleted = 1, value = '', updated_at = ?1 WHERE slug = ?2 AND deleted = 0",
-                params![now, slug],
-            )
-            .map_err(|e| format!("delete custom service {slug}: {e}"))?;
-        if changed == 0 {
-            return Err(format!("unknown custom service {slug}"));
+    let changed = crate::lifecycle::write(app, &format!("delete custom service {slug}"), |tx| {
+        let changed = tx.execute(
+            "UPDATE custom_services SET deleted = 1, value = '', updated_at = ?1 WHERE slug = ?2 AND deleted = 0",
+            params![now, slug],
+        )?;
+        if changed > 0 {
+            tx.execute(
+                "INSERT INTO runtime_events (slug, event, detail, created_at) VALUES (?1, 'custom_deleted', '', ?2)",
+                params![slug, now],
+            )?;
         }
-        let _ = conn.execute(
-            "INSERT INTO runtime_events (slug, event, detail, created_at) VALUES (?1, 'custom_deleted', '', ?2)",
-            params![slug, now],
-        );
-        Ok(())
-    })?
+        Ok(changed)
+    })?;
+    if changed == 0 {
+        return Err(format!("unknown custom service {slug}"));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

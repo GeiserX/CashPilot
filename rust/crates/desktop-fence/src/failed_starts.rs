@@ -11,9 +11,10 @@ use crate::docker::{
 use crate::setaside::{lock_within, set_aside_base};
 use cashpilot_desktop_app::{BoxFuture, HeldSlug, Settled, SlugLocker};
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
 
 /// Go services/failed_starts.go:17.
 pub const START_RETRY: Duration = Duration::from_secs(5 * 60);
@@ -130,8 +131,12 @@ impl FailedStartRetrier {
     }
 
     /// Go `StartFailedStarts`: the names it started again. A pass that finds another
-    /// running returns at once. Never fails.
-    pub async fn start_failed_starts(&self, host: &dyn RetryHost) -> Vec<String> {
+    /// running returns at once. Never fails. With `cancel` it ends between two services.
+    pub async fn start_failed_starts(
+        &self,
+        host: &dyn RetryHost,
+        cancel: &CancellationToken,
+    ) -> Vec<String> {
         let Ok(_pass) = self.running.try_lock() else {
             return Vec::new();
         };
@@ -143,7 +148,7 @@ impl FailedStartRetrier {
         };
         let now = Instant::now();
         let due: Vec<FailedStart> = {
-            let mut tried = self.tried_at.lock().unwrap();
+            let mut tried = self.tried_at.lock().unwrap_or_else(PoisonError::into_inner);
             let seen: std::collections::HashSet<&str> =
                 failed.iter().map(|f| f.id.as_str()).collect();
             tried.retain(|id, _| seen.contains(id.as_str()));
@@ -159,9 +164,17 @@ impl FailedStartRetrier {
         };
         let mut started = Vec::new();
         for f in due {
-            let Ok((held, guard)) =
-                lock_within(&self.slugs, &f.slug, Instant::now() + self.lock_bound).await
+            let Ok((held, guard)) = lock_within(
+                &self.slugs,
+                &f.slug,
+                Instant::now() + self.lock_bound,
+                cancel,
+            )
+            .await
             else {
+                if cancel.is_cancelled() {
+                    break;
+                }
                 continue;
             };
             let r = self.retry_failed_start(host, &held, &f).await;
@@ -202,7 +215,7 @@ impl FailedStartRetrier {
             .map_err(|e| e.to_string())?;
         self.tried_at
             .lock()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .insert(f.id.clone(), Instant::now());
         host.start(settled, f).await
     }
@@ -400,7 +413,11 @@ mod tests {
             starts: Mutex::default(),
         };
         let r = FailedStartRetrier::new(SlugLocker::default());
-        assert_eq!(r.start_failed_starts(&host).await, ["cashpilot-pawns"]);
+        assert_eq!(
+            r.start_failed_starts(&host, &CancellationToken::new())
+                .await,
+            ["cashpilot-pawns"]
+        );
         assert_eq!(
             *host.events.lock().unwrap(),
             [(
@@ -410,18 +427,28 @@ mod tests {
             )]
         );
         assert!(
-            r.start_failed_starts(&host).await.is_empty(),
+            r.start_failed_starts(&host, &CancellationToken::new())
+                .await
+                .is_empty(),
             "not again within START_RETRY"
         );
         tokio::time::advance(START_RETRY).await;
-        assert_eq!(r.start_failed_starts(&host).await, ["cashpilot-pawns"]);
+        assert_eq!(
+            r.start_failed_starts(&host, &CancellationToken::new())
+                .await,
+            ["cashpilot-pawns"]
+        );
         // A routed service runs as its proxy's copy: never started here.
         let routed = Host {
             routed: true,
             ..host
         };
         let r = FailedStartRetrier::new(SlugLocker::default());
-        assert!(r.start_failed_starts(&routed).await.is_empty());
+        assert!(
+            r.start_failed_starts(&routed, &CancellationToken::new())
+                .await
+                .is_empty()
+        );
         assert_eq!(routed.starts.lock().unwrap().len(), 2);
     }
 
@@ -452,11 +479,19 @@ mod tests {
                 d.add(earner("pawns", &aside, "exited", "", "no"));
             }
             let r = FailedStartRetrier::new(SlugLocker::default());
-            assert!(r.start_failed_starts(&host).await.is_empty());
+            assert!(
+                r.start_failed_starts(&host, &CancellationToken::new())
+                    .await
+                    .is_empty()
+            );
             assert!(host.starts.lock().unwrap().is_empty(), "note {by_note}");
             host.notes.over(name, false).unwrap();
             d.containers.lock().unwrap().truncate(1);
-            assert_eq!(r.start_failed_starts(&host).await, [name]);
+            assert_eq!(
+                r.start_failed_starts(&host, &CancellationToken::new())
+                    .await,
+                [name]
+            );
         }
     }
 
@@ -487,11 +522,19 @@ mod tests {
                     host.notes.write(name, &note).unwrap();
                 }
                 let r = FailedStartRetrier::new(SlugLocker::default());
-                assert!(r.start_failed_starts(&host).await.is_empty());
+                assert!(
+                    r.start_failed_starts(&host, &CancellationToken::new())
+                        .await
+                        .is_empty()
+                );
                 assert!(host.starts.lock().unwrap().is_empty(), "{renamed} {noted}");
                 host.notes.over(name, false).unwrap();
                 d.containers.lock().unwrap()[0].name = name.into();
-                assert_eq!(r.start_failed_starts(&host).await, [name]);
+                assert_eq!(
+                    r.start_failed_starts(&host, &CancellationToken::new())
+                        .await,
+                    [name]
+                );
             }
         }
     }
@@ -524,7 +567,8 @@ mod tests {
             starts: Mutex::default(),
         };
         let r = FailedStartRetrier::new(SlugLocker::default());
-        r.start_failed_starts(&host).await;
+        r.start_failed_starts(&host, &CancellationToken::new())
+            .await;
         assert_eq!(d.names(), [name, "moved"]);
         assert!(host.starts.lock().unwrap().is_empty());
     }
@@ -567,7 +611,12 @@ mod tests {
                 starts: Mutex::default(),
             };
             let r = FailedStartRetrier::new(SlugLocker::default());
-            assert!(r.start_failed_starts(&host).await.is_empty(), "late {late}");
+            assert!(
+                r.start_failed_starts(&host, &CancellationToken::new())
+                    .await
+                    .is_empty(),
+                "late {late}"
+            );
             assert!(host.starts.lock().unwrap().is_empty(), "late {late}");
             assert!(host.events.lock().unwrap().is_empty(), "late {late}");
             // A refusal is no try: it is started as soon as it may be.
@@ -575,7 +624,11 @@ mod tests {
                 Box::pin(async {})
             });
             *d.no_direct.lock().unwrap() = None;
-            assert_eq!(r.start_failed_starts(&host).await, ["cashpilot-pawns"]);
+            assert_eq!(
+                r.start_failed_starts(&host, &CancellationToken::new())
+                    .await,
+                ["cashpilot-pawns"]
+            );
         }
     }
 }

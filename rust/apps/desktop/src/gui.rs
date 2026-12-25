@@ -4,10 +4,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use cashpilot_desktop_app::{
-    AppEvent, AppState, DesktopApp, Engines, EventSink, LanguageState, SecretCopier, SettingsState,
+    AppEvent, AppState, DesktopApp, EventSink, LanguageState, SecretCopier, SettingsState,
     StartupOptions, i18n,
 };
 use cashpilot_desktop_services::catalog_view::{shipped, with_ended_balances};
+use cashpilot_desktop_start::{Desktop, Parts};
 use cashpilot_desktop_winsetup::{
     EngineStatusFn, FirmwareRestart, HostCheckResult, SetupResumeView, SetupStepResult,
     WinSetupService,
@@ -282,6 +283,9 @@ impl EventSink for TauriEventSink {
                 let payload = serde_json::json!({ "scope": scope, "message": message });
                 let _ = self.0.emit_to(WINDOW, "app:notice", payload);
             }
+            AppEvent::Changed => {
+                let _ = self.0.emit_to(WINDOW, event.name(), ());
+            }
         }
     }
 }
@@ -519,12 +523,10 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
         ])
         .setup(move |app| {
             install_tray(app.handle())?;
-            let engines = Engines::product();
-            let setup_runtime = Arc::clone(&engines.runtime);
-            let desktop_app = Arc::new(DesktopApp::new(
-                engines,
-                Arc::new(TauriEventSink(app.handle().clone())),
-            ));
+            let events = Arc::new(TauriEventSink(app.handle().clone()));
+            let desktop = Desktop::new(Parts::product(), events);
+            let desktop_app = Arc::clone(&desktop.app);
+            let setup_runtime = Arc::clone(&desktop_app.engines().runtime);
             app.manage(DesktopAppState(Arc::clone(&desktop_app)));
             app.manage(crate::system::copier(app.handle(), Arc::clone(&desktop_app)));
             // M6: the setup journal lives in this folder's config.json, never in memory.
@@ -638,7 +640,8 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                             opts.note = note;
                             opts.discontinued = shipped().discontinued();
                             opts.os_locales = sys_locale::get_locales().collect();
-                            match desktop_app.startup(opts) {
+                            let tasks = tauri::async_runtime::handle();
+                            match desktop.start(opts, tasks.inner()) {
                                 Ok(()) => {
                                     // P1 #11: relabel tray in the active language after startup.
                                     relabel_tray(&handle, Arc::clone(&desktop_app));
@@ -686,7 +689,8 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             && let Some(state) = app_handle.try_state::<DesktopAppState>()
         {
             // P1 #5, P3-7 & P3-D: cancel in-flight startup, wait up to 2 s so a takeover
-            // lock wait never hangs quit for 120 s, then shut down. Note that cancellation
+            // lock wait never hangs quit for 120 s, then shut down, which waits for the steps
+            // that change Docker, with a limit of its own. Note that cancellation
             // does not reach `takeover::run`; if takeover is still blocked after the 2 s
             // exit wait, the startup thread is abandoned and exits with the process.
             state.0.cancel();
@@ -947,7 +951,7 @@ mod tests {
     /// about it, although nothing of it is deployed.
     #[test]
     fn the_window_gets_the_last_balance_of_an_ended_service() {
-        use cashpilot_desktop_app::{FakeKeychain, RecordingEventSink};
+        use cashpilot_desktop_app::{Engines, FakeKeychain, RecordingEventSink};
         let ended = shipped().discontinued();
         let slug = ended.first().expect("the catalog has an ended service");
         let mut engines = Engines::product();

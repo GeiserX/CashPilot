@@ -321,6 +321,11 @@ impl EngineSession {
         self
     }
 
+    /// Where it was opened.
+    pub fn target(&self) -> &EndpointTarget {
+        &self.target
+    }
+
     pub fn engine_ref(&self) -> &EngineRef {
         &self.engine_ref
     }

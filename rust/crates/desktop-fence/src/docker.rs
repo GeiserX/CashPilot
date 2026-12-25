@@ -5,7 +5,9 @@
 //! are Go's (runtime.go, copies.go, desktop_containers.go, proxied.go).
 
 pub use cashpilot_desktop_app::DirectStart;
-use cashpilot_desktop_app::{BoxFuture, HeldSlug, Listed, OpenDeploys, Settled, listed_name};
+use cashpilot_desktop_app::{
+    BoxFuture, HeldSlug, Listed, OpenDeploys, Settled, StartedBy, listed_name,
+};
 use cashpilot_desktop_native::i18n::ts;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -124,7 +126,7 @@ pub(crate) fn listed(all: &[Summary]) -> impl Iterator<Item = Listed<'_>> + Clon
 }
 
 /// The proof that the container `id` of the service that `held` has the lock of may be started,
-/// from a new list. An error: why it may not.
+/// by the app itself, from a new list. An error: why it may not.
 pub async fn settled<'h, D: Docker + ?Sized>(
     docker: &D,
     settling: &OpenDeploys,
@@ -133,7 +135,7 @@ pub async fn settled<'h, D: Docker + ?Sized>(
 ) -> Result<Settled<'h>, String> {
     let all = docker.list_desktop(false).await;
     let all = all.map_err(|e| e.to_string())?;
-    Settled::of(held, id, listed(&all), settling)
+    Settled::of(held, id, listed(&all), settling, StartedBy::App)
 }
 
 /// Go `containerName`.

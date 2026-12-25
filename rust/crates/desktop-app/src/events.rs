@@ -16,6 +16,9 @@ pub const EVENT_APP_ERROR: &str = "app:error";
 /// Event name emitted on advisory notices (matches Go `app.go:2758`).
 pub const EVENT_APP_NOTICE: &str = "app:notice";
 
+/// The screens read the app state again on this one. It has the name that they know already.
+pub const EVENT_APP_CHANGED: &str = "release:changed";
+
 /// Structured payload for `app:error` and `app:notice`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "event", content = "payload")]
@@ -24,6 +27,8 @@ pub enum AppEvent {
     Error { scope: String, error: String },
     #[serde(rename = "app:notice")]
     Notice { scope: String, message: String },
+    #[serde(rename = "release:changed")]
+    Changed,
 }
 
 impl AppEvent {
@@ -31,6 +36,7 @@ impl AppEvent {
         match self {
             Self::Error { .. } => EVENT_APP_ERROR,
             Self::Notice { .. } => EVENT_APP_NOTICE,
+            Self::Changed => EVENT_APP_CHANGED,
         }
     }
 }

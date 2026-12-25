@@ -1,0 +1,259 @@
+#![allow(dead_code)]
+
+pub mod docker;
+
+use cashpilot_desktop_app::{
+    AppEvent, BoxFuture, DesktopApp, Engines, EventSink, FakeKeychain, FakePairingEnroller,
+    FakeSchedulerProvider, FakeServiceRegistrar, FakeUpstreamProvider, Keychain, StartupOptions,
+};
+use cashpilot_desktop_runtime::keychain::Secret;
+use cashpilot_desktop_services::DesktopCatalogProvider;
+use cashpilot_desktop_start::{Desktop, Parts};
+use cashpilot_docker_engine::{DockerEngine, EndpointTarget, ResolveEnv, ResolvedEndpoint};
+use docker::{FakeDocker, LONG};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::runtime::Handle;
+
+const EARNER: &str = r#"
+name: Earner
+slug: earner
+category: bandwidth
+status: active
+description: Shares bandwidth
+short_description: Shares bandwidth
+docker:
+  image: example/earner:1
+"#;
+const OTHER: &str = r#"
+name: Other
+slug: other
+category: bandwidth
+status: active
+description: Shares bandwidth
+short_description: Shares bandwidth
+docker:
+  image: example/other:1
+"#;
+/// Runs only behind the filter of the LAN fence.
+const GATED: &str = r#"
+name: Gated
+slug: gated
+category: bandwidth
+status: active
+description: Shares bandwidth
+short_description: Shares bandwidth
+docker:
+  image: example/gated:1
+  fence_gated: true
+"#;
+
+#[derive(Default)]
+pub struct Events(pub Mutex<Vec<AppEvent>>);
+
+impl EventSink for Events {
+    fn emit(&self, event: AppEvent) {
+        self.0.lock().unwrap().push(event);
+    }
+}
+
+impl Events {
+    pub fn changed(&self) -> bool {
+        let all = self.0.lock().unwrap();
+        all.iter().any(|e| matches!(e, AppEvent::Changed))
+    }
+
+    /// The texts of the errors that were told.
+    pub fn errors(&self) -> Vec<String> {
+        let all = self.0.lock().unwrap();
+        let texts = all.iter().filter_map(|e| match e {
+            AppEvent::Error { error, .. } => Some(error.clone()),
+            _ => None,
+        });
+        texts.collect()
+    }
+
+    pub fn said(&self) -> String {
+        format!("{:?}", self.0.lock().unwrap())
+    }
+}
+
+/// The same master key in each process, as from the keychain of this computer.
+pub fn keychain() -> FakeKeychain {
+    let keys = FakeKeychain::default();
+    let key = Secret::new("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=".to_owned());
+    keys.set("CashPilot Desktop", "credential-master-key", &key)
+        .unwrap();
+    keys
+}
+
+pub fn parts(port: u16, keychain: Arc<dyn Keychain>) -> Parts {
+    let host = "127.0.0.1".to_owned();
+    let endpoint = ResolvedEndpoint {
+        given: format!("tcp://{host}:{port}"),
+        target: EndpointTarget::Tcp {
+            host,
+            port,
+            base_path: String::new(),
+            tls: None,
+        },
+        context: String::new(),
+        api_version: String::new(),
+        named: true,
+    };
+    let engine = DockerEngine::with_endpoint(endpoint, ResolveEnv::default());
+    let files = [("earner", EARNER), ("other", OTHER), ("gated", GATED)];
+    let files = files.map(|(slug, text)| (PathBuf::from(format!("{slug}.yml")), text.as_bytes()));
+    let catalog = cashpilot_catalog::Catalog::load_entries(files, None).unwrap();
+    assert_eq!(
+        catalog.diagnostics().len(),
+        0,
+        "{:?}",
+        catalog.diagnostics()
+    );
+    let others = Engines {
+        keychain,
+        registrar: Arc::new(FakeServiceRegistrar::default()),
+        pairing: Arc::new(FakePairingEnroller::default()),
+        scheduler: Arc::new(FakeSchedulerProvider::default()),
+        upstream: Arc::new(FakeUpstreamProvider::default()),
+        ..Engines::product()
+    };
+    fn nowhere() -> BoxFuture<'static, String> {
+        Box::pin(async { String::new() })
+    }
+    Parts {
+        engine,
+        catalog: Arc::new(DesktopCatalogProvider::new(Arc::new(catalog))),
+        others,
+        lookup: nowhere,
+        round: Duration::from_secs(30),
+        each_round: |_, _| {},
+    }
+}
+
+/// The app on `docker`, with its data in `dir`.
+pub struct Started {
+    pub desktop: Desktop,
+    pub events: Arc<Events>,
+}
+
+impl std::ops::Deref for Started {
+    type Target = DesktopApp;
+    fn deref(&self) -> &DesktopApp {
+        &self.desktop.app
+    }
+}
+
+pub fn put_together(port: u16) -> Started {
+    with_parts(parts(port, Arc::new(keychain())))
+}
+
+pub fn with_parts(parts: Parts) -> Started {
+    let events = Arc::new(Events::default());
+    let desktop = Desktop::new(parts, events.clone());
+    Started { desktop, events }
+}
+
+pub fn options(dir: &Path, proxied_only: bool) -> StartupOptions {
+    let mut opts = StartupOptions::new(dir);
+    opts.other_accounts = |_| None;
+    if proxied_only {
+        let name = "CASHPILOT_PROXIED_ONLY".to_owned();
+        opts.env.insert(name, "true".to_owned());
+    }
+    opts
+}
+
+pub fn start(docker: &FakeDocker, dir: &Path, proxied_only: bool) -> Started {
+    let app = put_together(docker.port);
+    let opts = options(dir, proxied_only);
+    app.desktop.start(opts, &Handle::current()).unwrap();
+    app
+}
+
+/// The next round comes at once. Moving the clock of a test instead would end a request that is
+/// still open at the fake Docker.
+pub fn start_quick(docker: &FakeDocker, dir: &Path, proxied_only: bool) -> Started {
+    let mut parts = parts(docker.port, Arc::new(keychain()));
+    parts.round = Duration::from_millis(50);
+    let app = with_parts(parts);
+    let opts = options(dir, proxied_only);
+    app.desktop.start(opts, &Handle::current()).unwrap();
+    app
+}
+
+impl Started {
+    /// Wait until the first round is over, and something can be started.
+    pub async fn in_order(&self) {
+        until("the end of the first round", || self.events.changed()).await;
+    }
+
+    /// What the bell shows.
+    pub async fn bell(&self) -> String {
+        format!("{:?}", self.notifications().await.unwrap())
+    }
+
+    /// Wait until the bell shows `text`.
+    pub async fn bell_with(&self, text: &str) {
+        let late = Instant::now() + LONG;
+        loop {
+            let bell = self.bell().await;
+            if bell.contains(text) {
+                return;
+            }
+            assert!(Instant::now() < late, "no {text:?} in the bell: {bell}");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    pub async fn close(&self) {
+        let app = Arc::clone(&self.desktop.app);
+        let closed = tokio::task::spawn_blocking(move || app.shutdown()).await;
+        closed.unwrap().unwrap();
+    }
+}
+
+/// Shown when a test fails.
+impl Drop for Started {
+    fn drop(&mut self) {
+        eprintln!("the user read: {}", self.events.said());
+    }
+}
+
+pub async fn until(what: &str, is: impl Fn() -> bool) {
+    let late = Instant::now() + LONG;
+    while !is() {
+        assert!(Instant::now() < late, "no {what}");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+pub fn db(dir: &Path) -> rusqlite::Connection {
+    rusqlite::Connection::open(dir.join("data/cashpilot-desktop.db")).unwrap()
+}
+
+/// The folder of the notes about the engine `id`.
+pub fn notes(dir: &Path, kind: &str, id: &str) -> PathBuf {
+    let anywhere = EndpointTarget::Unix {
+        path: PathBuf::new(),
+    };
+    let engine = cashpilot_docker_engine::host::engine_folder(id, &anywhere);
+    dir.join("data").join(kind).join(engine)
+}
+
+/// It is there at once with all its text, because an app can read it meanwhile.
+pub fn write_note(dir: &Path, engine: &str, name: &str, note: Value) {
+    let new = dir.join(format!("{name}.new"));
+    std::fs::write(&new, note.to_string()).unwrap();
+    let dir = notes(dir, "image_update_settling", engine);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::rename(new, dir.join(name)).unwrap();
+}
+
+/// A container that a deploy with the label `attempt` made.
+pub fn made_by(attempt: &str) -> Value {
+    json!({"Labels": {"cashpilot.attempt": attempt}})
+}

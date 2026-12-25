@@ -15,7 +15,7 @@ trap 'rm -f -- "$large"' EXIT
 # Dark on light and twice as large: Tesseract 4 of Ubuntu 22.04 reads nothing else.
 ffmpeg -nostdin -loglevel error -y -i "$picture" -vf negate,scale=iw*2:-1:flags=lanczos "$large"
 text=$(tesseract "$large" stdout 2> /dev/null | tr -s '[:space:]' ' ')
-for words in 'Dashboard' 'cannot check yet whether Docker is ready'; do
+for words in 'Dashboard' 'cannot ask yet how this computer will run'; do
 	grep -qiF "$words" <<< "$text" || { echo "the window does not show \"$words\". It shows: ${text:0:600}" >&2; exit 1; }
 done
 

@@ -46,7 +46,7 @@ function Read-Page {
     }
 }
 
-$words = 'cannot check yet whether Docker is ready'
+$words = 'cannot ask yet how this computer will run'
 for ($try = 1; ; $try++) {
     try {
         $shown = Read-Page

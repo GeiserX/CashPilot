@@ -16,6 +16,7 @@ pub mod links;
 pub mod logs;
 pub mod not_ready;
 pub mod notifications;
+pub mod running;
 pub mod secret_copy;
 pub mod securevm;
 pub mod securevm_sweep;
@@ -24,7 +25,8 @@ pub mod state;
 pub mod traits;
 pub mod window_fit;
 
-use std::collections::BTreeMap;
+use crate::i18n::{join, say};
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::path::Path;
 
@@ -41,8 +43,8 @@ pub use credentials::{
 #[cfg(any(test, feature = "fakes"))]
 pub use events::RecordingEventSink;
 pub use events::{
-    AppEvent, ERR_SETTINGS_LOCKED, ERR_STILL_STARTING, EVENT_APP_ERROR, EVENT_APP_NOTICE,
-    EventSink, NoopEventSink,
+    AppEvent, ERR_SETTINGS_LOCKED, ERR_STILL_STARTING, EVENT_APP_CHANGED, EVENT_APP_ERROR,
+    EVENT_APP_NOTICE, EventSink, NoopEventSink,
 };
 pub use language::{LanguageOption, LanguageState, shipped_languages, tray_labels_for};
 pub use links::{check_link, server_link, shown_address};
@@ -55,6 +57,7 @@ pub use notifications::{
     Notification, NotificationInputs, build_notifications, deadline_notifications,
     runtime_notification,
 };
+pub use running::{Due, RunningWork, SHUTDOWN_WAIT, Work};
 pub use secret_copy::{
     CLEAR_AFTER, ClipboardFailed, Copied, KEY_MASK, LastCopy, NotCopied, SecretClipboard,
     SecretCopier, SecretName, fleet_snippets,
@@ -83,6 +86,7 @@ pub use traits::{
     ServiceStatus, ServiceTrigger, SlugLocker, SlugReleaseGuard, StartGate, StopNote,
     UnavailableContainerRuntime, UnavailableFirewall, UnavailableLanFence,
     UnavailablePairingEnroller, UnavailableServiceRegistrar, UpstreamProvider, stopped_by_user,
+    wait_for_lock,
 };
 #[cfg(any(test, feature = "fakes"))]
 pub use traits::{
@@ -192,7 +196,10 @@ fn if_there_as<T>(
             Ok(_) if at == path => return Err(missing),
             Ok(true) => return Ok(None),
             Ok(false) => {
-                let why = format!("{} is not a folder", at.display());
+                let why = say(
+                    "go.runtime.recover.notFolder",
+                    &[("path", &at.display().to_string())],
+                );
                 return Err(Error::new(NotADirectory, why));
             }
         }
@@ -245,6 +252,27 @@ pub struct OpenDeploy {
 }
 
 impl OpenDeploy {
+    /// Whether this deploy, of the container `copy`, made or replaced the listed one, or that was
+    /// made again from the replaced one. Labels can be copied to another engine, and there the
+    /// one with the label of the old container is the service itself. So that label counts only
+    /// for the one that is still set aside.
+    fn names(&self, copy: &str, (id, name, labels): Listed<'_>) -> bool {
+        if !self.old.is_empty() && self.old == id {
+            return true;
+        }
+        let label = |key: &str| labels.get(key).map_or("", String::as_str);
+        let made_in = label(LABEL_ATTEMPT);
+        if made_in.is_empty()
+            || label("cashpilot.managed") != "true"
+            || label("cashpilot.runtime") != "existing-docker"
+            || label("cashpilot.service") != self.service
+        {
+            return false;
+        }
+        let aside = || name.trim_start_matches('/').strip_suffix(SET_ASIDE_SUFFIX) == Some(copy);
+        made_in == self.attempt || made_in == self.old_attempt && aside()
+    }
+
     /// Whether the old container, which has its name back, has to be started: it ran before the
     /// deploy and nobody has started it since. `up` and `started_at` are what Docker says of it
     /// now. An error: what Docker did not say.
@@ -306,20 +334,21 @@ impl Recovery {
     /// What it did with the last deploy of `name`, for the user. Empty when there is nothing to
     /// say.
     pub fn text(&self, name: &str) -> String {
+        let aside = format!("{name}{SET_ASIDE_SUFFIX}");
         match self {
             Self::Nothing => String::new(),
-            Self::Undone(Back::None) => format!(
-                "The first deploy of {name} did not finish, so its container was removed. Its volumes and its wallet file are kept. Deploy it again"
+            Self::Undone(Back::None) => join(
+                &say("go.runtime.recover.firstUndone", &[("name", name)]),
+                &say("go.runtime.recover.hintDeploy", &[("name", name)]),
             ),
-            Self::Undone(back) => format!(
-                "Undid the last deploy of {name}, which did not finish. {}",
-                back.text()
+            Self::Undone(back) => join(
+                &say("go.runtime.recover.undone", &[("name", name)]),
+                &back.text(),
             ),
-            Self::RemovedLeft => format!(
-                "Removed {name}{SET_ASIDE_SUFFIX}, the container a deploy that did not finish had replaced. Its volumes were kept"
-            ),
-            Self::PutBack => format!(
-                "Put back {name}, which a deploy that did not finish had set aside as {name}{SET_ASIDE_SUFFIX}. It was not started"
+            Self::RemovedLeft => say("go.runtime.aside.removedLeft", &[("name", &aside)]),
+            Self::PutBack => say(
+                "go.runtime.aside.putBack",
+                &[("name", name), ("aside", &aside)],
             ),
             Self::Told(why) | Self::Stays { why, .. } => why.clone(),
         }
@@ -349,27 +378,21 @@ pub enum Back {
 impl Back {
     /// What became of it, for the user.
     pub fn text(&self) -> String {
-        let text = match self {
-            Self::None => "",
-            Self::Runs => "The previous container runs",
-            Self::Started => "The previous container was put back and is running again",
-            Self::Stopped => "The previous container was put back and is stopped, as it was",
-            Self::Guard => {
-                "The previous container was put back, and starts again behind the LAN fence"
-            }
-            Self::Down => {
-                "The previous container was made again by somebody else. It was put back and is stopped. Start it yourself"
-            }
+        let key = match self {
+            Self::None => return String::new(),
+            Self::Runs => "go.runtime.recover.backRuns",
+            Self::Started => "go.runtime.aside.previousRunning",
+            Self::Stopped => "go.runtime.aside.previousStopped",
+            Self::Guard => "go.runtime.recover.backGuard",
+            Self::Down => "go.runtime.recover.backAgain",
             Self::Refused(why) => {
-                return format!("The previous container was put back and is kept stopped: {why}");
+                return say("go.runtime.recover.backRefused", &[("why", why)]);
             }
             Self::NotStarted(why) => {
-                return format!(
-                    "The previous container was put back but could not be started again ({why})"
-                );
+                return say("go.runtime.aside.previousNotStarted", &[("error", why)]);
             }
         };
-        text.to_owned()
+        say(key, &[])
     }
 
     /// Whether it is down although it ran before, and nobody starts it soon.
@@ -378,96 +401,387 @@ impl Back {
     }
 }
 
+/// Which engine the notes and marks of a session are about: the name of its folder. Without a
+/// session it is the engine that was asked last, which only says where to look first.
+#[derive(Debug, Clone, Default)]
+pub struct EngineOf {
+    session: Option<String>,
+    last: std::sync::Arc<std::sync::Mutex<Option<String>>>,
+}
+
+impl EngineOf {
+    /// For a session with `engine`. It stays that one, whatever is asked later.
+    pub fn on(&self, engine: &str) -> Self {
+        self.asked(engine);
+        Self {
+            session: Some(engine.to_owned()),
+            last: std::sync::Arc::clone(&self.last),
+        }
+    }
+
+    pub fn asked(&self, engine: &str) {
+        *self
+            .last
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(engine.to_owned());
+    }
+
+    pub fn name(&self) -> Option<String> {
+        self.session.clone().or_else(|| {
+            let last = self.last.lock();
+            last.unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone()
+        })
+    }
+}
+
+/// The folders in `root` that hold what is noted about one engine each, by name. Their names begin
+/// with `id-` or `addr-`: a folder for notes can have other things in it.
+pub fn engine_folders(root: &Path) -> Result<Vec<String>, String> {
+    let mut all = noted_in(root)?;
+    all.retain(|name| name.starts_with("id-") || name.starts_with("addr-"));
+    Ok(all)
+}
+
+/// The names of the notes in `dir`, sorted.
+pub fn noted_in(dir: &Path) -> Result<Vec<String>, String> {
+    let failed = |e: std::io::Error| format!("read {}: {e}", dir.display());
+    let entries = if_there(dir, std::fs::read_dir(dir)).map_err(failed)?;
+    let entries = entries.into_iter().flatten().collect::<Result<Vec<_>, _>>();
+    let names = entries.map_err(failed)?.into_iter();
+    Ok(note_names(
+        names.map(|e| e.file_name().to_string_lossy().into_owned()),
+    ))
+}
+
+/// One note, as [`OpenDeploys::all`] finds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Noted {
+    /// The container name.
+    pub name: String,
+    pub note: Unfinished,
+    /// It is in the folder of the engine that was asked. Before one was asked, none is.
+    pub own: bool,
+    folder: std::path::PathBuf,
+}
+
+impl Noted {
+    /// Whether it says something about the engine that has the containers `all`. The ID of an
+    /// engine can change, and then its notes are in the folder of the old one. What proves that
+    /// they are its own is a container that one names (see [`OpenDeploy::names`]).
+    pub fn is_about<'a>(&self, mut all: impl Iterator<Item = Listed<'a>>) -> bool {
+        self.own
+            || match &self.note {
+                Unfinished::Open(note) | Unfinished::Done(note) => {
+                    all.any(|c| note.names(&self.name, c))
+                }
+                Unfinished::Empty { .. } | Unfinished::Unreadable { .. } => {
+                    let aside = format!("{}{SET_ASIDE_SUFFIX}", self.name);
+                    all.any(|(_, name, _)| {
+                        let name = name.trim_start_matches('/');
+                        name == self.name || name == aside
+                    })
+                }
+                Unfinished::No => false,
+            }
+    }
+}
+
+/// The notes of every engine.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AllDeploys {
+    pub notes: Vec<Noted>,
+    /// The folders that cannot be read, and why. They can have a note about any container.
+    pub unread: Vec<String>,
+}
+
 /// The [`OpenDeploy`]s by container name. With a folder they outlive the app; without one they
-/// are in memory only.
-#[derive(Debug, Default)]
+/// are in memory only. Each engine has a folder of its own: a container that one Docker does not
+/// have can exist on another. A note in `root` itself is for an engine that is not known.
+///
+/// Who changes something in Docker takes the notes [`OpenDeploys::on`] the engine of its session.
+#[derive(Debug, Clone, Default)]
 pub struct OpenDeploys {
-    inner: std::sync::Mutex<OpenDeploysState>,
+    kept: std::sync::Arc<Kept>,
+    engine: EngineOf,
+    /// The notes of this engine that are in the folder of another one: where each is.
+    found: BTreeMap<String, std::path::PathBuf>,
+    /// By name, the ones elsewhere that can be about this engine, and why nobody knows.
+    unclear: BTreeMap<String, String>,
+    /// The folders elsewhere that cannot be read.
+    unread: Vec<String>,
 }
 
 #[derive(Debug, Default)]
-struct OpenDeploysState {
-    root: Option<std::path::PathBuf>,
-    endpoint: String,
-    mem: BTreeMap<String, OpenDeploy>,
+struct Kept {
+    root: std::sync::OnceLock<std::path::PathBuf>,
+    mem: std::sync::Mutex<BTreeMap<String, OpenDeploy>>,
+    /// The deploys whose service the user stopped, when that could not be saved in the note.
+    stopped: std::sync::Mutex<UnsavedStops>,
 }
 
-impl OpenDeploysState {
-    fn dir(&self) -> Option<std::path::PathBuf> {
-        self.root.as_ref().map(|root| root.join(&self.endpoint))
+/// By the folder of the note and the container name: two engines can have one of the same name.
+type UnsavedStops = BTreeMap<(std::path::PathBuf, String), UnsavedStop>;
+
+/// What [`OpenDeploys::stop_wanted`] could not write.
+#[derive(Debug, Clone)]
+struct UnsavedStop {
+    open: OpenDeploy,
+}
+
+impl UnsavedStop {
+    /// Whether it is about the deploy of `note`.
+    fn is_of(&self, note: &Unfinished) -> bool {
+        match note {
+            Unfinished::Open(open) => {
+                open.old == self.open.old && open.attempt == self.open.attempt
+            }
+            // The app of 2.x wrote no more than that a deploy was open.
+            Unfinished::Empty { shared: true } => self.open.shared && self.open.attempt.is_empty(),
+            _ => false,
+        }
     }
 }
 
 impl OpenDeploys {
-    /// Keep them in the folder `endpoint` of `root`: a container that one Docker does not have
-    /// can exist on another. A note in `root` itself is for an endpoint that is not known.
-    pub fn set_dir(&self, root: std::path::PathBuf, endpoint: &str) {
-        let mut st = self.lock();
-        st.root = Some(root);
-        st.endpoint = endpoint.to_owned();
+    /// Keep them in `root`. Only the first call counts.
+    pub fn set_root(&self, root: std::path::PathBuf) {
+        let _ = self.kept.root.set(root);
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, OpenDeploysState> {
-        self.inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    pub fn engine(&self) -> &EngineOf {
+        &self.engine
+    }
+
+    /// The notes for a session with `engine`. They stay with it: another engine at the same address
+    /// changes nothing for a deploy that is under way.
+    pub fn on(&self, engine: &str) -> Self {
+        Self {
+            kept: std::sync::Arc::clone(&self.kept),
+            engine: self.engine.on(engine),
+            ..Self::default()
+        }
+    }
+
+    /// Whether something is noted for another engine, so that [`OpenDeploys::find`] needs the
+    /// containers of this one.
+    pub fn others(&self) -> bool {
+        self.all().notes.iter().any(|n| !n.own)
+    }
+
+    /// Look for the notes of this engine in the folders of other ones. `all`: every container that
+    /// it has.
+    pub fn find<'a>(&mut self, all: impl Iterator<Item = Listed<'a>> + Clone) {
+        let AllDeploys { notes, unread } = self.all();
+        self.unread = unread;
+        for n in notes.into_iter().filter(|n| !n.own) {
+            if !n.is_about(all.clone()) {
+                continue;
+            }
+            let unclear = match n.note {
+                Unfinished::Unreadable { why, .. } => why,
+                Unfinished::Empty { .. } => damaged(&n.folder.join(&n.name)),
+                _ => {
+                    self.found.entry(n.name).or_insert(n.folder);
+                    continue;
+                }
+            };
+            self.unclear.entry(n.name).or_insert(unclear);
+        }
+    }
+
+    /// Nobody can look for the notes of this engine in the folders of other ones, and why. Each
+    /// one there can be about it.
+    pub fn not_found(&mut self, why: &str) {
+        let AllDeploys { notes, unread } = self.all();
+        self.unread = unread;
+        let others = notes.into_iter().filter(|n| !n.own);
+        self.unclear = others.map(|n| (n.name, why.to_owned())).collect();
+    }
+
+    /// Why nobody knows whether the folder of another engine has a note about `name` here.
+    pub fn elsewhere(&self, name: &str) -> Option<&String> {
+        self.unclear.get(name).or_else(|| self.unread.first())
+    }
+
+    /// The notes about containers of the engine of this session, wherever they are.
+    pub fn here(&self) -> Vec<Noted> {
+        let mut notes = self.all().notes;
+        notes.retain(|n| n.own || self.found.get(&n.name) == Some(&n.folder));
+        notes
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, OpenDeploy>> {
+        let mem = self.kept.mem.lock();
+        mem.unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The folder of the note about `name`: where it is, or where a new one goes.
+    fn place(&self, root: &Path, name: &str) -> Result<std::path::PathBuf, String> {
+        let there = |dir: &Path| {
+            let file = dir.join(name);
+            !matches!(if_there(&file, file.symlink_metadata()), Ok(None))
+        };
+        let own = self.engine.name().map(|engine| root.join(engine));
+        let own = own.ok_or_else(|| say("go.runtime.lock.starting", &[]))?;
+        Ok(match self.found.get(name) {
+            Some(found) if !there(&own) && there(found) => found.clone(),
+            _ => own,
+        })
+    }
+
+    fn stopped(&self) -> std::sync::MutexGuard<'_, UnsavedStops> {
+        let stopped = self.kept.stopped.lock();
+        stopped.unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The user stops the service of the deploy `open` of `name`, so an undo must not start the
+    /// old container. When that cannot be saved, it counts all the same while the app runs, and
+    /// [`OpenDeploys::save_stop`] tries again.
+    pub fn stop_wanted(&self, name: &str, mut open: OpenDeploy) -> Result<(), String> {
+        open.started_at.clear();
+        let saved = self.write(name, &open);
+        if saved.is_err()
+            && let Some(root) = self.kept.root.get()
+            && let Ok(folder) = self.place(root, name)
+        {
+            let unsaved = UnsavedStop { open };
+            self.stopped().insert((folder, name.to_owned()), unsaved);
+        }
+        saved
+    }
+
+    /// The service and the container of each stop that is not in its note yet, on every engine.
+    pub fn unsaved_stops(&self) -> Vec<(String, String)> {
+        let stopped = self.stopped();
+        let named = stopped
+            .iter()
+            .map(|((_, name), stop)| (stop.open.service.clone(), name.clone()));
+        let each_once: BTreeSet<_> = named.collect();
+        each_once.into_iter().collect()
+    }
+
+    /// Try once more to save the stops of `name`, so that they still count after the next start of
+    /// the app. The caller has the lock of the service: no process writes a newer note meanwhile.
+    pub fn save_stop(&self, name: &str) {
+        let _one_at_a_time = self.lock();
+        let Some(root) = self.kept.root.get() else {
+            return;
+        };
+        let mut stops = self.stopped().clone();
+        stops.retain(|(_, of), _| of == name);
+        for (at, stop) in stops {
+            let folder = &at.0;
+            let note = match read_open(&folder.join(name), false) {
+                Unfinished::No => read_open(&root.join(name), true),
+                note => note,
+            };
+            let saved = match note {
+                Unfinished::Unreadable { .. } => false,
+                // The deploy is over, or a newer one took its place.
+                note if !stop.is_of(&note) => true,
+                _ => serde_json::to_string(&stop.open)
+                    .map_err(std::io::Error::from)
+                    .and_then(|text| write_note(folder, name, &text))
+                    .is_ok(),
+            };
+            if saved {
+                self.stopped().remove(&at);
+            }
+        }
+    }
+
+    /// `note` about `name`, which is in `folder`, with a stop since then that could not be saved
+    /// in it. For a note that says nothing about its engine, `folder` is the one of this engine.
+    fn with_stop(&self, folder: &Path, name: &str, mut note: Unfinished) -> Unfinished {
+        let stopped = self.stopped();
+        let stop = stopped.get(&(folder.to_owned(), name.to_owned()));
+        let Some(stop) = stop.filter(|stop| stop.is_of(&note)) else {
+            return note;
+        };
+        match &mut note {
+            Unfinished::Open(open) => open.started_at.clear(),
+            _ => return Unfinished::Open(stop.open.clone()),
+        }
+        note
     }
 
     /// Record `open` as the deploy of `name`, in place of an earlier one.
     pub fn write(&self, name: &str, open: &OpenDeploy) -> Result<(), String> {
-        let mut st = self.lock();
-        let Some(dir) = st.dir() else {
-            st.mem.insert(name.to_owned(), open.clone());
+        let mut mem = self.lock();
+        let Some(root) = self.kept.root.get() else {
+            mem.insert(name.to_owned(), open.clone());
             return Ok(());
         };
+        let dir = self.place(root, name).map_err(|e| {
+            say(
+                "go.runtime.recover.noteNotSaved",
+                &[
+                    ("name", name),
+                    ("path", &root.display().to_string()),
+                    ("error", &e),
+                ],
+            )
+        })?;
         serde_json::to_string(open)
             .map_err(std::io::Error::from)
             .and_then(|text| write_note(&dir, name, &text))
-            .map_err(|e| format!("write settling mark for {name} in {}: {e}", dir.display()))
+            .map_err(|e| {
+                say(
+                    "go.runtime.recover.noteNotSaved",
+                    &[
+                        ("name", name),
+                        ("path", &dir.display().to_string()),
+                        ("error", &e.to_string()),
+                    ],
+                )
+            })?;
+        // What this one says is newer.
+        self.stopped().remove(&(dir, name.to_owned()));
+        Ok(())
     }
 
-    /// What the notes say about `name`. One of this endpoint wins over one without an endpoint.
+    /// What the notes say about `name`. One in the folder of this engine wins over one of it
+    /// elsewhere, and that one over one without an engine.
     pub fn unfinished(&self, name: &str) -> Unfinished {
-        let known = |open: OpenDeploy| {
-            if open.done {
-                Unfinished::Done(open)
-            } else {
-                Unfinished::Open(open)
+        let mem = self.lock();
+        let Some(root) = self.kept.root.get() else {
+            let open = mem.get(name).cloned();
+            return open.map_or(Unfinished::No, how_far);
+        };
+        let unclear = |why: &String, shared| Unfinished::Unreadable {
+            why: why.clone(),
+            shared,
+        };
+        let own = self.engine.name();
+        let mut dirs: Vec<_> = own.iter().map(|engine| root.join(engine)).collect();
+        if self.engine.session.is_some() {
+            dirs.extend(self.found.get(name).cloned());
+        } else {
+            match engine_folders(root) {
+                Ok(all) => dirs.extend(all.iter().map(|engine| root.join(engine))),
+                Err(why) => return unclear(&why, false),
             }
-        };
-        let st = self.lock();
-        let (Some(root), Some(dir)) = (&st.root, st.dir()) else {
-            return st.mem.get(name).cloned().map_or(Unfinished::No, known);
-        };
-        for (dir, shared) in [(&dir, false), (root, true)] {
-            let file = dir.join(name);
-            let unreadable = |why: &str| Unfinished::Unreadable {
-                why: format!("{}: {why}", file.display()),
-                shared,
-            };
-            return match if_there(&file, std::fs::read_to_string(&file)) {
-                Ok(None) => continue,
-                Err(e) => unreadable(&e.to_string()),
-                Ok(Some(text)) if text.is_empty() => Unfinished::Empty { shared },
-                Ok(Some(_)) if shared => unreadable("it is not empty"),
-                Ok(Some(text)) => match serde_json::from_str::<OpenDeploy>(&text) {
-                    // It has to name a container.
-                    Ok(open)
-                        if !open.service.is_empty()
-                            && !(open.old.is_empty() && open.attempt.is_empty()) =>
-                    {
-                        known(open)
-                    }
-                    Ok(_) => unreadable("it names no container"),
-                    Err(e) => unreadable(&e.to_string()),
-                },
-            };
         }
-        Unfinished::No
+        for dir in dirs {
+            let note = read_open(&dir.join(name), false);
+            if note != Unfinished::No {
+                return self.with_stop(&dir, name, note);
+            }
+        }
+        // It can say something else than one without an engine.
+        if let Some(why) = self.elsewhere(name) {
+            return unclear(why, true);
+        }
+        let note = read_open(&root.join(name), true);
+        match own {
+            Some(engine) => self.with_stop(&root.join(engine), name, note),
+            None => note,
+        }
     }
 
-    /// Whether this endpoint has a note about `name`. One without an endpoint does not count: it
-    /// can be about another Docker, and blocks nothing here.
+    /// Whether this engine has a note about `name`. One that can be about another Docker does not
+    /// count, and blocks nothing here.
     pub fn pending(&self, name: &str) -> bool {
         !matches!(
             self.unfinished(name),
@@ -477,45 +791,137 @@ impl OpenDeploys {
         )
     }
 
-    /// The deploy of `name` is over. `shared`: its note came from one without an endpoint, which
-    /// goes first, because only the other one says so. Any other note without an endpoint stays:
-    /// it can be about another Docker.
-    pub fn over(&self, name: &str, shared: bool) -> Result<(), String> {
-        let mut st = self.lock();
-        let root = st.root.clone().filter(|_| shared);
-        let done = root
-            .map_or(Ok(()), |root| remove_note(&root, name))
-            .and_then(|()| st.dir().map_or(Ok(()), |dir| remove_note(&dir, name)));
-        if done.is_ok() {
-            st.mem.remove(name);
+    /// Why the container `name`, one of `all`, waits for the end of a deploy. When the app itself
+    /// wants to start it, a note elsewhere that cannot be read is a reason too.
+    fn waits<'a>(
+        &self,
+        name: &str,
+        all: impl Iterator<Item = Listed<'a>> + Clone,
+        by: StartedBy,
+    ) -> Option<String> {
+        let (open, unread) = if self.engine.session.is_some() || self.kept.root.get().is_none() {
+            (self.pending(name), self.elsewhere(name).cloned())
+        } else {
+            let AllDeploys { notes, unread } = self.all();
+            let mut of_name = notes.iter().filter(|n| n.name == name);
+            let open = of_name.any(|n| n.is_about(all.clone()));
+            (open, unread.into_iter().next())
+        };
+        if open {
+            return Some(say("go.runtime.recover.open", &[("name", name)]));
         }
-        done.map_err(|e| format!("remove settling mark for {name}: {e}"))
+        let why = &unread.filter(|_| by == StartedBy::App)?;
+        Some(say("go.runtime.recover.notesUnread", &[("why", why)]))
     }
 
-    /// Every note of this endpoint, by container name.
-    pub fn all(&self) -> Result<Vec<(String, Unfinished)>, String> {
-        let names: Vec<String> = {
-            let st = self.lock();
-            match st.dir() {
-                None => st.mem.keys().cloned().collect(),
-                Some(dir) => {
-                    let failed = |e: std::io::Error| format!("read {}: {e}", dir.display());
-                    let entries = if_there(&dir, std::fs::read_dir(&dir)).map_err(failed)?;
-                    let entries = entries.into_iter().flatten().collect::<Result<Vec<_>, _>>();
-                    let entries = entries.map_err(failed)?;
-                    let names = entries.into_iter();
-                    note_names(names.map(|e| e.file_name().to_string_lossy().into_owned()))
-                }
-            }
-        };
-        Ok(names
-            .into_iter()
-            .map(|name| {
-                let note = self.unfinished(&name);
-                (name, note)
+    /// The deploy of `name` is over. `shared`: its note came from one without an engine, which
+    /// goes first, because only the other one says so. Any other note without an engine stays:
+    /// it can be about another Docker.
+    pub fn over(&self, name: &str, shared: bool) -> Result<(), String> {
+        let mut mem = self.lock();
+        let done = match self.kept.root.get() {
+            None => Ok(()),
+            Some(root) => (if shared {
+                remove_note(root, name)
+            } else {
+                Ok(())
             })
-            .filter(|(_, note)| *note != Unfinished::No)
-            .collect())
+            .map_err(|e| e.to_string())
+            .and_then(|()| self.place(root, name))
+            .and_then(|dir| remove_note(&dir, name).map_err(|e| e.to_string())),
+        };
+        if done.is_ok() {
+            mem.remove(name);
+        }
+        done.map_err(|e| {
+            say(
+                "go.runtime.recover.noteNotRemoved",
+                &[("name", name), ("error", &e)],
+            )
+        })
+    }
+
+    /// Every note of every engine, by container name. Those without an engine are not among them.
+    pub fn all(&self) -> AllDeploys {
+        let Some(root) = self.kept.root.get() else {
+            let noted = |(name, open): (&String, &OpenDeploy)| Noted {
+                name: name.clone(),
+                note: how_far(open.clone()),
+                own: true,
+                folder: std::path::PathBuf::new(),
+            };
+            let notes = self.lock().iter().map(noted).collect();
+            let unread = Vec::new();
+            return AllDeploys { notes, unread };
+        };
+        let mut all = AllDeploys::default();
+        let last = self.engine.name();
+        let folders = engine_folders(root).unwrap_or_else(|why| {
+            all.unread.push(why);
+            Vec::new()
+        });
+        for engine in folders {
+            let folder = root.join(&engine);
+            let own = last.as_ref().is_some_and(|last| *last == engine);
+            match noted_in(&folder) {
+                Err(why) => all.unread.push(why),
+                Ok(names) => all.notes.extend(names.into_iter().filter_map(|name| {
+                    let note = read_open(&folder.join(&name), false);
+                    let folder = folder.clone();
+                    (note != Unfinished::No).then_some(Noted {
+                        name,
+                        note,
+                        own,
+                        folder,
+                    })
+                })),
+            }
+        }
+        all.notes.sort_by(|a, b| a.name.cmp(&b.name));
+        all
+    }
+}
+
+fn how_far(open: OpenDeploy) -> Unfinished {
+    if open.done {
+        Unfinished::Done(open)
+    } else {
+        Unfinished::Open(open)
+    }
+}
+
+fn damaged(file: &Path) -> String {
+    let path = file.display().to_string();
+    say("go.runtime.recover.noteDamaged", &[("path", &path)])
+}
+
+/// What the note `file` says. `shared`: it is without an engine, and says only that a deploy was
+/// open.
+fn read_open(file: &Path, shared: bool) -> Unfinished {
+    let unreadable = |why: &str| Unfinished::Unreadable {
+        why: format!("{}: {why}", file.display()),
+        shared,
+    };
+    let broken = || Unfinished::Unreadable {
+        why: damaged(file),
+        shared,
+    };
+    match if_there(file, std::fs::read_to_string(file)) {
+        Ok(None) => Unfinished::No,
+        Err(e) => unreadable(&e.to_string()),
+        Ok(Some(text)) if text.is_empty() => Unfinished::Empty { shared },
+        Ok(Some(_)) if shared => broken(),
+        Ok(Some(text)) => match serde_json::from_str::<OpenDeploy>(&text) {
+            // It has to name a container.
+            Ok(open)
+                if !open.service.is_empty()
+                    && !(open.old.is_empty() && open.attempt.is_empty()) =>
+            {
+                how_far(open)
+            }
+            Ok(_) => broken(),
+            Err(e) => unreadable(&e.to_string()),
+        },
     }
 }
 
@@ -595,6 +1001,16 @@ pub fn set_aside_base(name: &str, labels: &BTreeMap<String, String>) -> Option<S
 /// A container as a list of all of them has it: its ID, its name and its labels.
 pub type Listed<'a> = (&'a str, &'a str, &'a BTreeMap<String, String>);
 
+/// Who wants to start a container.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartedBy {
+    /// The user asked for this one, now.
+    User,
+    /// The app does it by itself: the guard of the LAN fence, a retry, the health check, the move
+    /// to another network. It starts nothing that it is not sure about.
+    App,
+}
+
 /// Why the container `id` may not be started: the last deploy of its copy is not over, it does not
 /// have the name of its copy any more, or that cannot be told. `all`: every container that the
 /// engine has.
@@ -602,39 +1018,47 @@ pub fn unsettled<'a>(
     id: &str,
     all: impl Iterator<Item = Listed<'a>> + Clone,
     notes: &OpenDeploys,
+    by: StartedBy,
 ) -> Option<String> {
     let Some((_, name, labels)) = all.clone().find(|(listed, ..)| *listed == id) else {
-        return Some("Docker does not list it".to_owned());
+        return Some(say("go.runtime.recover.notListed", &[]));
     };
     let name = name.trim_start_matches('/');
     if name.is_empty() {
-        return Some("Docker did not say its name".to_owned());
+        return Some(say("go.runtime.recover.noName", &[]));
     }
     if let Some(base) = set_aside_base(name, labels) {
-        return Some(format!("{name} is the previous container of {base}"));
+        return Some(say(
+            "go.runtime.recover.isPrevious",
+            &[("name", name), ("base", &base)],
+        ));
     }
     // Everything that is known about a deploy goes by this name. One that got another name can be
     // the previous container of the copy, and then it would run beside the new one.
     match own_name(labels) {
         Some(own) if own == name => {}
         Some(own) => {
-            return Some(format!("{name} was made as {own} and has another name now"));
-        }
-        None => {
-            return Some(format!(
-                "The labels of {name} do not say which copy of a service it is"
+            return Some(say(
+                "go.runtime.recover.otherName",
+                &[("name", name), ("own", &own)],
             ));
         }
+        None => {
+            return Some(say("go.runtime.recover.noCopy", &[("name", name)]));
+        }
     }
-    if notes.pending(name) {
-        return Some(format!("The last deploy of {name} is not finished"));
+    if let Some(why) = notes.waits(name, all.clone(), by) {
+        return Some(why);
     }
     let mut asides = all.filter(|(_, other, labels)| {
         set_aside_base(other, labels).is_some_and(|base| base == name)
     });
     asides.next().map(|(_, aside, _)| {
         let aside = aside.trim_start_matches('/');
-        format!("{aside}, the previous container of {name}, is still there")
+        say(
+            "go.runtime.recover.previousThere",
+            &[("aside", aside), ("name", name)],
+        )
     })
 }
 
@@ -644,7 +1068,7 @@ pub fn unsettled<'a>(
 ///
 /// ```
 /// use std::collections::BTreeMap;
-/// use cashpilot_desktop_app::{OpenDeploys, Settled, SlugLocker};
+/// use cashpilot_desktop_app::{OpenDeploys, Settled, SlugLocker, StartedBy};
 ///
 /// let (held, _guard) = SlugLocker::new().try_lock("pawns").unwrap();
 /// let labels = BTreeMap::from([
@@ -653,7 +1077,8 @@ pub fn unsettled<'a>(
 ///     ("cashpilot.service".to_owned(), "pawns".to_owned()),
 /// ]);
 /// let all = [("id-1", "/cashpilot-pawns", &labels)];
-/// let settled = Settled::of(&held, "id-1", all.into_iter(), &OpenDeploys::default()).unwrap();
+/// let notes = OpenDeploys::default();
+/// let settled = Settled::of(&held, "id-1", all.into_iter(), &notes, StartedBy::User).unwrap();
 /// assert_eq!(settled.spend().unwrap(), "id-1");
 /// ```
 ///
@@ -661,12 +1086,13 @@ pub fn unsettled<'a>(
 ///
 /// ```compile_fail,E0382
 /// use std::collections::BTreeMap;
-/// use cashpilot_desktop_app::{OpenDeploys, Settled, SlugLocker};
+/// use cashpilot_desktop_app::{OpenDeploys, Settled, SlugLocker, StartedBy};
 ///
 /// let (held, _guard) = SlugLocker::new().try_lock("pawns").unwrap();
 /// let labels = BTreeMap::new();
 /// let all = [("id-1", "/cashpilot-pawns", &labels)];
-/// let settled = Settled::of(&held, "id-1", all.into_iter(), &OpenDeploys::default()).unwrap();
+/// let notes = OpenDeploys::default();
+/// let settled = Settled::of(&held, "id-1", all.into_iter(), &notes, StartedBy::User).unwrap();
 /// settled.spend().unwrap();
 /// settled.spend().unwrap();
 /// ```
@@ -691,13 +1117,14 @@ pub fn unsettled<'a>(
 ///
 /// ```compile_fail,E0597
 /// use std::collections::BTreeMap;
-/// use cashpilot_desktop_app::{OpenDeploys, Settled, SlugLocker};
+/// use cashpilot_desktop_app::{OpenDeploys, Settled, SlugLocker, StartedBy};
 ///
 /// let labels = BTreeMap::new();
 /// let all = [("id-1", "/cashpilot-pawns", &labels)];
+/// let notes = OpenDeploys::default();
 /// let settled = {
 ///     let (held, _guard) = SlugLocker::new().try_lock("pawns").unwrap();
-///     Settled::of(&held, "id-1", all.into_iter(), &OpenDeploys::default()).unwrap()
+///     Settled::of(&held, "id-1", all.into_iter(), &notes, StartedBy::User).unwrap()
 /// };
 /// settled.spend().unwrap();
 /// ```
@@ -716,18 +1143,24 @@ impl<'h> Settled<'h> {
         id: &str,
         all: impl Iterator<Item = Listed<'a>> + Clone,
         notes: &OpenDeploys,
+        by: StartedBy,
     ) -> Result<Self, String> {
         held.verify(held.slug()).map_err(|e| e.to_string())?;
-        if let Some(why) = unsettled(id, all.clone(), notes) {
+        if let Some(why) = unsettled(id, all.clone(), notes, by) {
             return Err(why);
         }
         let mut same = all.filter(|(listed, ..)| *listed == id);
         let service = same.next().and_then(|(.., l)| l.get("cashpilot.service"));
         if service.is_none_or(|s| s != held.slug()) {
-            return Err("it is a container of another service".to_owned());
+            return Err(say("go.runtime.recover.otherService", &[]));
         }
         let id = id.to_owned();
         Ok(Self { held, id })
+    }
+
+    /// The ID of the container, to look at it before the start.
+    pub fn id(&self) -> &str {
+        &self.id
     }
 
     /// The service of the container.
@@ -812,8 +1245,8 @@ mod tests {
     fn notes() -> (OpenDeploys, tempfile::TempDir) {
         let tmp = tempfile::tempdir().unwrap();
         let notes = OpenDeploys::default();
-        notes.set_dir(tmp.path().to_owned(), "here");
-        (notes, tmp)
+        notes.set_root(tmp.path().to_owned());
+        (notes.on("id-here"), tmp)
     }
 
     fn open() -> OpenDeploy {
@@ -823,6 +1256,58 @@ mod tests {
             attempt: "attempt-1".into(),
             ..OpenDeploy::default()
         }
+    }
+
+    /// Two engines have a container of the same name. A stop that could not be saved belongs to one
+    /// of them, and it is kept until something newer about that one is saved.
+    #[test]
+    fn a_stop_that_was_not_saved_is_kept_for_its_engine() {
+        let (here, tmp) = notes();
+        let there = here.on("id-there");
+        let ran = OpenDeploy {
+            started_at: "then".into(),
+            ..open()
+        };
+        here.write("svc", &ran).unwrap();
+        let in_the_way = tmp.path().join("id-here/svc+new");
+        std::fs::create_dir(&in_the_way).unwrap();
+        here.stop_wanted("svc", ran.clone()).unwrap_err();
+        let stopped = |notes: &OpenDeploys| match notes.unfinished("svc") {
+            Unfinished::Open(open) => open.started_at.is_empty(),
+            other => panic!("{other:?}"),
+        };
+        assert!(stopped(&here));
+
+        there.write("svc", &ran).unwrap();
+        assert!(stopped(&here), "another engine took it away");
+        assert!(!stopped(&there), "it is about another engine");
+
+        let newer = OpenDeploy {
+            attempt: "attempt-2".into(),
+            ..ran.clone()
+        };
+        here.write("svc", &newer).unwrap_err();
+        assert!(stopped(&here), "a note that was not saved took it away");
+        let unsaved = [("svc".to_owned(), "svc".to_owned())];
+        assert_eq!(here.unsaved_stops(), unsaved);
+
+        std::fs::remove_dir(&in_the_way).unwrap();
+        // The view of another engine saves it as well: the guard has any of them.
+        there.save_stop("svc");
+        assert!(here.unsaved_stops().is_empty());
+        assert!(stopped(&here) && !stopped(&there));
+
+        // Both have one, and a note that is saved ends only its own.
+        for (notes, engine) in [(&here, "id-here"), (&there, "id-there")] {
+            notes.write("svc", &ran).unwrap();
+            let in_the_way = tmp.path().join(engine).join("svc+new");
+            std::fs::create_dir(&in_the_way).unwrap();
+            notes.stop_wanted("svc", ran.clone()).unwrap_err();
+            std::fs::remove_dir(&in_the_way).unwrap();
+        }
+        assert_eq!(here.unsaved_stops(), unsaved, "each service once");
+        here.write("svc", &newer).unwrap();
+        assert!(!stopped(&here) && stopped(&there));
     }
 
     /// Everything that keeps a container from its start, and that the proof ends with the lock.
@@ -841,11 +1326,13 @@ mod tests {
         let locker = SlugLocker::new();
         let (held, guard) = locker.try_lock("pawns").unwrap();
         let notes = OpenDeploys::default();
-        let why = |id: &str, all: &[Listed]| Settled::of(&held, id, all.iter().copied(), &notes);
+        let why = |id: &str, all: &[Listed]| {
+            Settled::of(&held, id, all.iter().copied(), &notes, StartedBy::App)
+        };
         let one = ("id-1", name, &pawns);
         for (id, all, says) in [
-            ("id-2", vec![one], "Docker does not list it"),
-            ("id-1", vec![], "Docker does not list it"),
+            ("id-2", vec![one], "Docker does not list this container"),
+            ("id-1", vec![], "Docker does not list this container"),
             ("id-1", vec![("id-1", "/", &pawns)], "did not say its name"),
             (
                 "id-1",
@@ -872,6 +1359,90 @@ mod tests {
         why("id-1", &[one]).unwrap_err();
     }
 
+    /// Before an engine was asked, a note in a folder counts only for the containers that it is
+    /// about: another engine can have a container of the same name.
+    #[test]
+    fn at_a_cold_start_the_containers_say_whose_a_note_is() {
+        let (first, tmp) = notes();
+        let mut note = open();
+        note.service = "pawns".into();
+        first.write("cashpilot-pawns", &note).unwrap();
+        let cold = OpenDeploys::default();
+        cold.set_root(tmp.path().to_owned());
+        let of = [
+            ("cashpilot.managed", "true"),
+            ("cashpilot.runtime", "existing-docker"),
+            ("cashpilot.service", "pawns"),
+        ];
+        let labels = BTreeMap::from(of.map(|(k, v)| (k.to_owned(), v.to_owned())));
+        for (id, waits) in [("old-1", true), ("of another engine", false)] {
+            let all = [(id, "/cashpilot-pawns", &labels)].into_iter();
+            let why = unsettled(id, all, &cold, StartedBy::App);
+            assert_eq!(why.is_some(), waits, "{id}: {why:?}");
+        }
+        assert!(cold.all().notes.iter().all(|n| !n.own));
+    }
+
+    /// Labels can be copied, to another engine and to another service. A label proves only what
+    /// a container of this app for the same service can have from the deploy.
+    #[test]
+    fn a_copied_label_does_not_make_a_note_ours() {
+        let mut note = open();
+        note.service = "pawns".into();
+        note.old_attempt = "attempt-0".into();
+        let (name, aside) = ("/cashpilot-pawns", "/cashpilot-pawns-replaced");
+        for (id, name, service, managed, attempt, ours) in [
+            ("old-1", "/any", "other", "", "", true),
+            ("x", name, "pawns", "true", "attempt-1", true),
+            ("x", "/renamed", "pawns", "true", "attempt-1", true),
+            ("x", aside, "pawns", "true", "attempt-0", true),
+            // The service itself on an engine to which it was copied before the deploy.
+            ("x", name, "pawns", "true", "attempt-0", false),
+            (
+                "x",
+                "/cashpilot-pawns-2-replaced",
+                "pawns",
+                "true",
+                "attempt-0",
+                false,
+            ),
+            ("x", name, "other", "true", "attempt-1", false),
+            ("x", aside, "other", "true", "attempt-0", false),
+            ("x", name, "pawns", "", "attempt-1", false),
+            ("x", name, "pawns", "true", "", false),
+        ] {
+            let labels = BTreeMap::from(
+                [
+                    ("cashpilot.managed", managed),
+                    ("cashpilot.runtime", "existing-docker"),
+                    ("cashpilot.service", service),
+                    (LABEL_ATTEMPT, attempt),
+                ]
+                .map(|(k, v)| (k.to_owned(), v.to_owned())),
+            );
+            let said = note.names("cashpilot-pawns", (id, name, &labels));
+            assert_eq!(said, ours, "{id} {name} {service} {managed} {attempt}");
+        }
+    }
+
+    /// Somebody reads a note while it is saved again. That must not stop the save, on Windows
+    /// too, and the reader has the whole old text.
+    #[test]
+    fn a_note_is_saved_while_somebody_reads_it() {
+        use std::io::Read;
+        let dir = tempfile::tempdir().unwrap();
+        write_note(dir.path(), "c", "first").unwrap();
+        let mut reader = std::fs::File::open(dir.path().join("c")).unwrap();
+        write_note(dir.path(), "c", "second").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("c")).unwrap(),
+            "second"
+        );
+        let mut had = String::new();
+        reader.read_to_string(&mut had).unwrap();
+        assert_eq!(had, "first");
+    }
+
     /// The order in which the disk lists the notes does not matter.
     #[test]
     fn notes_come_in_the_order_of_their_names() {
@@ -894,7 +1465,8 @@ mod tests {
         };
         let (held, _guard) = SlugLocker::new().try_lock("pawns").unwrap();
         let why = |name: &str, labels: &BTreeMap<_, _>, notes: &OpenDeploys| {
-            Settled::of(&held, "id", [("id", name, labels)].into_iter(), notes).map(drop)
+            let all = [("id", name, labels)].into_iter();
+            Settled::of(&held, "id", all, notes, StartedBy::User).map(drop)
         };
         let (instance, proxy, role) = ("cashpilot.instance", "cashpilot.proxy", "cashpilot.role");
         for (more, name) in [
@@ -967,7 +1539,7 @@ mod tests {
         let (kept, tmp) = notes();
         for (notes, on_disk) in [(kept, true), (OpenDeploys::default(), false)] {
             assert_eq!(notes.unfinished("c"), Unfinished::No);
-            assert_eq!(notes.all().unwrap(), []);
+            assert_eq!(notes.all(), AllDeploys::default());
             notes.write("c", &open()).unwrap();
             assert_eq!(notes.unfinished("c"), Unfinished::Open(open()));
             let mut done = open();
@@ -977,12 +1549,17 @@ mod tests {
             assert_eq!(notes.unfinished("c"), Unfinished::Done(done.clone()));
             if on_disk {
                 let again = OpenDeploys::default();
-                again.set_dir(tmp.path().to_owned(), "here");
-                assert_eq!(again.unfinished("c"), Unfinished::Done(done.clone()));
-                again.set_dir(tmp.path().to_owned(), "elsewhere");
-                assert_eq!(again.unfinished("c"), Unfinished::No);
+                again.set_root(tmp.path().to_owned());
+                let here = again.on("id-here");
+                assert_eq!(here.unfinished("c"), Unfinished::Done(done.clone()));
+                assert_eq!(again.on("id-other").unfinished("c"), Unfinished::No);
             }
-            assert_eq!(notes.all().unwrap(), [("c".into(), Unfinished::Done(done))]);
+            let all = notes.all().notes;
+            assert_eq!(all.len(), 1);
+            assert_eq!(
+                (all[0].name.as_str(), &all[0].note),
+                ("c", &Unfinished::Done(done))
+            );
             assert!(notes.pending("c") && !notes.pending("d"));
             notes.over("c", false).unwrap();
             notes.over("c", false).unwrap();
@@ -995,7 +1572,7 @@ mod tests {
     #[test]
     fn a_note_that_cannot_be_read_is_not_passed_over() {
         let (notes, tmp) = notes();
-        let dir = tmp.path().join("here");
+        let dir = tmp.path().join("id-here");
         std::fs::create_dir(&dir).unwrap();
         for (name, text) in [
             ("half", "{\"service\":"),
@@ -1027,7 +1604,7 @@ mod tests {
         let empty = Unfinished::Empty { shared: false };
         assert_eq!(notes.unfinished("empty"), empty);
         assert!(notes.pending("empty"));
-        assert_eq!(notes.all().unwrap().len(), 6);
+        assert_eq!(notes.all().notes.len(), 6);
     }
 
     /// "Not found" means no note only when the nearest thing above it that exists is a folder.
@@ -1098,8 +1675,8 @@ mod tests {
         let (notes, tmp) = notes();
         notes.over("c", true).unwrap();
         assert_eq!(notes.unfinished("c"), Unfinished::No);
-        assert_eq!(notes.all().unwrap(), []);
-        std::fs::write(tmp.path().join("here"), "").unwrap();
+        assert_eq!(notes.all(), AllDeploys::default());
+        std::fs::write(tmp.path().join("id-here"), "").unwrap();
         assert!(notes.over("c", false).unwrap_err().contains("remove"));
         assert!(notes.pending("c"));
     }
@@ -1109,10 +1686,10 @@ mod tests {
     #[test]
     fn a_folder_that_leads_nowhere_is_not_no_note() {
         let (notes, tmp) = notes();
-        let here = tmp.path().join("here");
+        let here = tmp.path().join("id-here");
         std::os::unix::fs::symlink(tmp.path().join("gone"), &here).unwrap();
         assert!(notes.pending("c"));
-        assert!(notes.all().unwrap_err().contains("here"));
+        assert!(notes.all().unread[0].contains("here"));
         assert!(remove_note(&here, "c").is_err());
     }
 
@@ -1120,8 +1697,8 @@ mod tests {
     #[test]
     fn a_folder_that_cannot_be_listed_is_an_error() {
         let (notes, tmp) = notes();
-        std::fs::write(tmp.path().join("here"), "").unwrap();
-        assert!(notes.all().unwrap_err().contains("here"));
+        std::fs::write(tmp.path().join("id-here"), "").unwrap();
+        assert!(notes.all().unread[0].contains("here"));
         assert!(notes.pending("c"));
     }
 
@@ -1137,7 +1714,7 @@ mod tests {
         let text = notes.unfinished("text");
         assert!(matches!(text, Unfinished::Unreadable { shared: true, .. }));
         assert!(!notes.pending("empty") && !notes.pending("text"));
-        assert_eq!(notes.all().unwrap(), []);
+        assert_eq!(notes.all(), AllDeploys::default());
         for name in ["empty", "text"] {
             notes.write(name, &open()).unwrap();
             assert_eq!(notes.unfinished(name), Unfinished::Open(open()));

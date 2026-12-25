@@ -966,6 +966,58 @@ async fn a_copy_whose_last_deploy_is_not_over_is_not_restarted() {
     handle.abort();
 }
 
+/// A deploy or a start had the service while the restart waited for it. What runs since then was
+/// never looked at, so it is left alone. Without a wait, a run that is newer than the look is one of
+/// Docker's own tries, and the restart is for that.
+#[tokio::test]
+async fn a_run_that_began_during_the_wait_is_not_restarted() {
+    let (engine, state, handle) = start_mock_docker().await;
+    let listed_at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_797_789_600);
+    let locker = Arc::new(SlugLocker::new());
+    let adapter = DockerHealthAdapter::new(engine, Arc::clone(&locker), None, None)
+        .with_policy(Arc::new(TestRestartPolicy::allow_all()) as Arc<dyn RestartPolicy>);
+    let at = |seconds: i64| {
+        let at = chrono::DateTime::from_timestamp(1_797_789_600 + seconds, 0).unwrap();
+        at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+    };
+    for (instance, proxy) in [(1, 0), (2, 0), (0, 7)] {
+        for (waits, began, restarts) in [
+            (false, -60, 1),
+            (false, 60, 1),
+            (true, -60, 1),
+            (true, 60, 0),
+        ] {
+            state.lock().unwrap().started_at = at(began);
+            let held = waits.then(|| locker.try_lock("proxybase").unwrap());
+            let cancel = CancellationToken::new();
+            let restart = async {
+                if instance == 1 {
+                    let done = adapter.restart_stuck("proxybase", listed_at, "stuck", cancel);
+                    done.await.unwrap();
+                } else {
+                    let done = adapter.restart_stuck_copy(
+                        "proxybase",
+                        instance,
+                        proxy,
+                        listed_at,
+                        "stuck",
+                        cancel,
+                    );
+                    done.await.unwrap();
+                }
+            };
+            let let_go = async {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                drop(held);
+            };
+            tokio::join!(restart, let_go);
+            let done = std::mem::take(&mut state.lock().unwrap().restarted).len();
+            assert_eq!(done, restarts, "{instance} {proxy} {waits} {began}");
+        }
+    }
+    handle.abort();
+}
+
 /// The owner's stopped service is left alone, and no failed restart is told about it.
 #[tokio::test]
 async fn a_stopped_earner_is_left_alone_before_the_policy_is_asked() {

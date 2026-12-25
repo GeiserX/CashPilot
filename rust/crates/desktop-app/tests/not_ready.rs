@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use cashpilot_desktop_app::not_ready::{
-    ACCEPTED, Code, Engine, NEVER_ACCEPTED, NOT_READY, NotReady, Place, blocks_release, not_ready,
+    ACCEPTED, COMMANDS, Code, Engine, NEVER_ACCEPTED, NOT_READY, NotReady, Place, STAND_INS,
+    blocks_release, not_ready,
 };
 use cashpilot_desktop_app::*;
 use serde_json::{Value, json};
@@ -72,7 +73,7 @@ fn is_empty(value: &Value) -> bool {
 }
 
 fn entry(name: &str) -> Option<&'static NotReady> {
-    NOT_READY.iter().find(|e| e.name == name)
+    STAND_INS.iter().chain(NOT_READY).find(|e| e.name == name)
 }
 
 /// A started app with the shipped engines, a fake keychain and one row in every table
@@ -197,7 +198,7 @@ async fn the_filled_parts_of_a_named_field_are_filled() {
 #[tokio::test]
 async fn each_name_is_where_the_table_says() {
     let state = json!(product_state(false).await);
-    for e in NOT_READY {
+    for e in STAND_INS.iter().chain(NOT_READY) {
         let mut at = &state;
         let mut found = true;
         for part in e.name.split('.') {
@@ -211,7 +212,8 @@ async fn each_name_is_where_the_table_says() {
             "{}",
             e.name
         );
-        let again = NOT_READY.iter().filter(|o| o.name == e.name).count();
+        let all = STAND_INS.iter().chain(NOT_READY);
+        let again = all.filter(|o| o.name == e.name).count();
         assert_eq!(again, 1, "{} is there twice", e.name);
     }
 }
@@ -220,13 +222,14 @@ async fn each_name_is_where_the_table_says() {
 fn each_stand_in_of_the_product_has_its_entry_and_no_entry_outlives_its_engine() {
     let product = Engines::product();
     for engine in Engine::ALL {
-        let entries = NOT_READY.iter().filter(|e| e.engines.contains(&engine));
+        let all = STAND_INS.iter().chain(NOT_READY);
+        let entries = all.filter(|e| e.engines.contains(&engine));
         assert!(
             !engine.is_stand_in(&product) || entries.count() > 0,
             "{engine:?} is a stand-in and no entry names it"
         );
     }
-    for e in NOT_READY {
+    for e in STAND_INS.iter().chain(NOT_READY) {
         assert!(e.holds(&product), "{} is ready: take it out", e.name);
     }
 }
@@ -256,6 +259,18 @@ fn a_real_engine_ends_only_the_entries_whose_code_exists() {
             "retryingDevices"
         ]
     );
+}
+
+#[test]
+fn each_command_waits_for_one_entry() {
+    let mut seen = std::collections::BTreeSet::new();
+    for (name, commands) in COMMANDS {
+        assert!(NOT_READY.iter().any(|e| e.name == *name), "{name}");
+        assert!(!commands.is_empty(), "{name}");
+        for command in *commands {
+            assert!(seen.insert(command), "{command} is there twice");
+        }
+    }
 }
 
 #[test]

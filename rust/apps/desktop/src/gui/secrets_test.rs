@@ -11,10 +11,11 @@
 
 use super::*;
 use cashpilot_desktop_app::{
-    AppEvent, CatalogEntryMeta, ClipboardFailed, Copied, DeviceLinkMeta, FakeCatalogProvider,
-    FakeContainerRuntime, FakeFirewall, FakeKeychain, FakeLanFence, FakePairingEnroller,
-    FakeSchedulerProvider, FakeServiceRegistrar, FakeUpstreamProvider, Keychain, KeychainError,
-    NotCopied, RecordingEventSink, SecretClipboard, SecretName, check_link,
+    AppEvent, CatalogEntryMeta, ClipboardFailed, Copied, DeviceLinkMeta, Engines,
+    FakeCatalogProvider, FakeContainerRuntime, FakeFirewall, FakeKeychain, FakeLanFence,
+    FakePairingEnroller, FakeSchedulerProvider, FakeServiceRegistrar, FakeUpstreamProvider,
+    Keychain, KeychainError, NotCopied, RecordingEventSink, SecretClipboard, SecretName,
+    check_link,
 };
 use cashpilot_desktop_runtime::client_id::ClientIdentity;
 use cashpilot_desktop_runtime::config::{

@@ -37,12 +37,14 @@ pub use preflight::{
 };
 
 use cashpilot_catalog::Catalog;
+use cashpilot_desktop_app::i18n::{join, say};
 use cashpilot_desktop_app::{
-    Back, ContainerError, DeploySpec, DeploymentRecord, DesktopApp, DirectHold, DirectSettled,
-    FenceNetwork, HoldStep, MountSpec, NOT_ON_NETWORK, RemovalPlan, RemoveOptions, SlugLocker,
-    StartGate, StopNote,
+    Back, ContainerError, ContainerRuntime, DeploySpec, DeploymentRecord, DesktopApp, DirectHold,
+    DirectSettled, FenceNetwork, HeldSlug, HoldStep, MountSpec, NOT_ON_NETWORK, RemovalPlan,
+    RemoveOptions, SlugLocker, SlugReleaseGuard, StartGate, StopNote, Work,
 };
 use cashpilot_desktop_runtime::config::{ImageUpdates, load_config};
+use cashpilot_desktop_runtime::service_lock::USER_WAIT;
 use cashpilot_docker_engine::{
     ContainerShape, DEFAULT_STOP_TIMEOUT_SECS, HostGpus, LABEL_CPU_SHARES_HINT, LABEL_CUSTOM,
     LABEL_DISABLE_INIT_HINT, LABEL_ENTRYPOINT_HINT, LABEL_FENCE_GATED, LABEL_MEM_LIMIT_HINT,
@@ -81,7 +83,7 @@ impl From<String> for DeployFailure {
 }
 
 /// The detail of an undone image update, read from the error's variant and inner text, not
-/// its `Display`, which adds "container operation failed: " (Go `ImageUpdateUndone`,
+/// its `Display`, which is for the user (Go `ImageUpdateUndone`,
 /// runtime/imageupdate.go:171-176, matched with `errors.As`).
 fn image_update_undone_detail(err: &cashpilot_desktop_app::ContainerError) -> Option<&str> {
     match err {
@@ -90,6 +92,32 @@ fn image_update_undone_detail(err: &cashpilot_desktop_app::ContainerError) -> Op
         }
         _ => None,
     }
+}
+
+/// What the user waits at least on top of the stop timeout, and what the app's own work may take
+/// or wait on top of it.
+const USER_ROOM: Duration = Duration::from_secs(180);
+const OWN_ROOM: Duration = Duration::from_secs(120);
+/// How long [`ServiceManager::refresh_deployments`] may hold the services.
+const REFRESH_LIMIT: Duration = Duration::from_secs(30);
+/// After this time a person who waits for another change reads that.
+const SAY_WAITING: Duration = Duration::from_secs(1);
+
+/// A change that has the lock of its service. When the app closes, it waits for the end of this:
+/// an undo starts the version from before, and the store records what happened.
+struct Alone {
+    _guard: SlugReleaseGuard,
+    _work: Work,
+}
+
+/// What a pass of [`ServiceManager::hold_direct_on`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Held {
+    /// What it could not settle, for the user. A later pass tries again.
+    pub left: Vec<String>,
+    /// Nothing that may not run is unknown: Docker said which containers there are, or was not
+    /// asked, because everything may run.
+    pub listed: bool,
 }
 
 /// High-level service manager coordinating `DesktopApp`, catalog overlay, `SlugLocker`,
@@ -133,27 +161,26 @@ struct FirstTry {
 
 /// The user started `name`, whose last deploy did not finish.
 fn runs_again(name: &str) -> String {
-    format!(
-        "The last deploy of {name} did not finish, so it was undone, and the previous version runs again. Deploy it again to get the new one"
-    )
+    say("go.runtime.start.undone", &[("name", name)])
 }
 
 /// The same, but what the user asked for was not done with the previous version, and `why`.
 /// `back` says what it is now.
 fn is_back(name: &str, back: &Back, why: &str) -> String {
-    let now = if *back == Back::Runs {
-        "still runs, but it was not started again"
+    let key = if *back == Back::Runs {
+        "go.runtime.start.backRuns"
     } else {
-        "was not started"
+        "go.runtime.start.backNot"
     };
-    format!(
-        "The last deploy of {name} did not finish, so it was undone. The previous version is back and {now}: {why}"
-    )
+    say(key, &[("name", name), ("why", why)])
 }
 
 /// Go go.runtime.deploy.checkBeforeStart.
 fn check_failed(name: &str, e: &ContainerError) -> String {
-    format!("could not check {name} before starting it: {e}")
+    format!(
+        "{}: {e}",
+        say("go.runtime.deploy.checkBeforeStart", &[("name", name)])
+    )
 }
 
 /// Shows what the runtime could not do when this ends, however it ends.
@@ -168,10 +195,11 @@ impl Drop for Warnings<'_> {
 impl ServiceManager {
     /// Create a new `ServiceManager` backed by `app` and a loaded `Catalog`.
     pub fn new(app: Arc<DesktopApp>, catalog: Arc<Catalog>) -> Self {
+        let locker = app.slug_locker().clone();
         Self {
             app,
             catalog: Arc::new(DesktopCatalogProvider::new(catalog)),
-            locker: SlugLocker::new(),
+            locker,
             update_guard: ImageUpdateGuard::new(),
             hold_lock: tokio::sync::Mutex::new(()),
             fence_lock: tokio::sync::Mutex::new(()),
@@ -192,10 +220,11 @@ impl ServiceManager {
         app: Arc<DesktopApp>,
         catalog: Arc<DesktopCatalogProvider>,
     ) -> Self {
+        let locker = app.slug_locker().clone();
         Self {
             app,
             catalog,
-            locker: SlugLocker::new(),
+            locker,
             update_guard: ImageUpdateGuard::new(),
             hold_lock: tokio::sync::Mutex::new(()),
             fence_lock: tokio::sync::Mutex::new(()),
@@ -223,6 +252,33 @@ impl ServiceManager {
 
     pub fn locker(&self) -> &SlugLocker {
         &self.locker
+    }
+
+    /// The lock of `slug` for a change that a person asked for. It waits for the change before
+    /// it, and when that lasts too long, nothing was changed.
+    async fn lock_for_user(&self, slug: &str) -> Result<(HeldSlug, Alone), String> {
+        let stop = Duration::from_secs(u64::from(self.stop_timeout_for(slug)));
+        let lock = self.lock_within(slug, USER_WAIT.max(stop + USER_ROOM));
+        tokio::pin!(lock);
+        if let Ok(lock) = tokio::time::timeout(SAY_WAITING, &mut lock).await {
+            return lock;
+        }
+        let waiting = say("go.runtime.lock.waiting", &[("name", slug)]);
+        self.app.emit_notice("containers", &waiting);
+        lock.await
+    }
+
+    async fn lock_within(&self, slug: &str, limit: Duration) -> Result<(HeldSlug, Alone), String> {
+        // Before the lock, so that the user reads that the app closes, and not that it is busy.
+        let work = self.app.running().begin()?;
+        let cancel = self.app.cancellation_token();
+        let lock = self.locker.lock(slug, limit, &cancel).await;
+        let (held, guard) = lock.map_err(|e| e.to_string())?;
+        let alone = Alone {
+            _guard: guard,
+            _work: work,
+        };
+        Ok((held, alone))
     }
 
     /// Reload stored custom services from SQLite into the masked catalog overlay.
@@ -331,7 +387,13 @@ impl ServiceManager {
         opts: DeployOptions,
     ) -> Result<DeploymentRecord, DeployFailure> {
         self.app.ready()?;
-        let (held, _guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
+        // An image update is the app's own, and another run follows.
+        let (held, _guard) = if opts.expect_image.is_some() {
+            let stop = Duration::from_secs(u64::from(self.stop_timeout_for(slug)));
+            self.lock_within(slug, OWN_ROOM + stop).await?
+        } else {
+            self.lock_for_user(slug).await?
+        };
         // What another action changed until it let go of the service counts.
         self.reload_custom_overlay()?;
 
@@ -525,9 +587,7 @@ impl ServiceManager {
             runtime
                 .prepare_image(&spec.image, cancel.clone())
                 .await
-                .map_err(|e| {
-                    format!("{e}. The copy that runs through the proxy was not touched")
-                })?;
+                .map_err(|e| join(&e.to_string(), &say("go.runtime.route.kept", &[])))?;
             // S05: Remove routed/proxied copy first via a bound session before direct deploy.
             let session = runtime
                 .open_session(cancel.clone())
@@ -535,8 +595,12 @@ impl ServiceManager {
                 .map_err(|e| e.to_string())?;
             let removed = session.remove_all_proxied(&held, slug, cancel.clone());
             if let Err(e) = removed.await {
-                return Err(format!(
-                    "{e}. The copy of {slug} that runs through its proxy was not taken down completely: it may still run, or be stopped. Nothing was started directly, and {slug} keeps its route. Deploy it again, directly or through the proxy"
+                return Err(join(
+                    &join(
+                        &e.to_string(),
+                        &say("go.runtime.route.halfDown", &[("name", slug)]),
+                    ),
+                    &say("go.runtime.route.hint", &[("name", slug)]),
                 )
                 .into());
             }
@@ -599,18 +663,17 @@ impl ServiceManager {
                     {
                         Ok(()) => {
                             let _ = lifecycle::update_deployment_status(&self.app, slug, "exited");
-                            "so its new container was stopped again, and it does not run now"
-                                .to_owned()
+                            say(
+                                "go.runtime.route.stayedStopped",
+                                &[("name", &svc.name), ("error", &e)],
+                            )
                         }
-                        Err(stop) => format!(
-                            "and its new container could not be stopped ({stop}), so it may run from this computer's own IP now"
+                        Err(stop) => say(
+                            "go.runtime.route.stayedRuns",
+                            &[("name", &svc.name), ("error", &e), ("stop", &stop)],
                         ),
                     };
-                    return Err(format!(
-                        "{} did not leave its route through proxy {proxy} ({e}), {now}.",
-                        svc.name
-                    )
-                    .into());
+                    return Err(now.into());
                 }
             }
         }
@@ -745,13 +808,15 @@ impl ServiceManager {
         let direct = runtime.inspect(slug, 1, CancellationToken::new()).await;
         let now = match direct {
             Ok(c) if ["running", "restarting", "paused"].contains(&c.status.as_str()) => {
-                format!("Its direct container is {}", c.status)
+                say("go.runtime.route.directRuns", &[])
             }
-            Ok(_) | Err(ContainerError::NotFound(_)) => "Nothing of it runs now".to_owned(),
-            Err(_) => "It is not known whether a container of it runs now".to_owned(),
+            Ok(_) | Err(ContainerError::NotFound(_)) => say("go.runtime.route.noneRuns", &[]),
+            Err(_) => say("go.runtime.route.unknown", &[]),
         };
-        format!(
-            "{why}. The copy of {slug} that ran through its proxy was already taken down. {now}. Deploy it again, directly or through the proxy"
+        let gone = say("go.runtime.route.takenDown", &[("name", slug)]);
+        join(
+            &join(why, &gone),
+            &join(&now, &say("go.runtime.route.hint", &[("name", slug)])),
         )
     }
 
@@ -777,7 +842,7 @@ impl ServiceManager {
     /// S11: Stop the primary container for `slug` using its catalog stop timeout (Storj 300s, default 30s).
     pub async fn stop_service(&self, slug: &str) -> Result<(), String> {
         self.app.ready()?;
-        let (held, _guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
+        let (held, _guard) = self.lock_for_user(slug).await?;
         self.stop_by_user(&held, slug, 1, None).await?;
         let _ = lifecycle::update_deployment_status(&self.app, slug, "exited");
         lifecycle::record_runtime_event(&self.app, slug, "stopped", "");
@@ -921,8 +986,9 @@ impl ServiceManager {
         if let Err(e) = self.note_stopped(&name, false) {
             self.app.emit_error(
                 "containers",
-                &format!(
-                    "{name} runs, but the note of an earlier stop could not be removed ({e}), so it stays down after a crash. CashPilot Desktop tries again"
+                &say(
+                    "go.runtime.recover.startNoteStays",
+                    &[("name", &name), ("error", &e)],
                 ),
             );
             self.lock_still_noted().insert(name, slug.to_owned());
@@ -942,26 +1008,36 @@ impl ServiceManager {
     /// it is allowed again, Docker may, and nothing is started. A second call waits, so the
     /// last one goes by the newest setting and says what is left, which the bell shows.
     pub async fn hold_direct(&self) -> Vec<String> {
+        let runtime = Arc::clone(&self.app.engines().runtime);
+        self.hold_direct_on(runtime.as_ref()).await.left
+    }
+
+    /// [`Self::hold_direct`] on `runtime`, which can be one that answers for a single engine only.
+    pub async fn hold_direct_on(&self, runtime: &dyn ContainerRuntime) -> Held {
         let _pass = self.hold_lock.lock().await;
         self.clear_still_noted();
-        let left = self.hold_direct_pass().await;
+        let held = self.hold_direct_pass(runtime).await;
         self.show_warnings();
-        let _ = self.app.set_unsettled(left.clone());
-        left
+        let _ = self.app.set_unsettled(held.left.clone());
+        held
     }
 
     /// The restart policies of all services first, then the stops, at most four services at a
     /// time: a slow one holds up only the stops behind it.
-    async fn hold_direct_pass(&self) -> Vec<String> {
+    async fn hold_direct_pass(&self, runtime: &dyn ContainerRuntime) -> Held {
         // One that cannot be read counts as one that may refuse.
         let any = !matches!(self.app.proxied_only(), Ok(false));
         let routed = self.app.routed_services();
         let all = any || !matches!(&routed, Ok(slugs) if slugs.is_empty());
-        let runtime = &self.app.engines().runtime;
         let cancel = self.app.cancellation_token();
-        let found = match runtime.direct_slugs(all, cancel).await {
+        let found = match runtime.direct_slugs(all, cancel.clone()).await {
             Ok(found) => found,
-            Err(e) => return vec![format!("Docker ({e})")],
+            Err(e) => {
+                return Held {
+                    left: vec![format!("Docker ({e})")],
+                    listed: false,
+                };
+            }
         };
         let left = std::sync::Mutex::new(found.left);
         let mut up = Vec::new();
@@ -969,7 +1045,12 @@ impl ServiceManager {
             if !any && !marked && matches!(&routed, Ok(slugs) if !slugs.contains(&slug)) {
                 continue;
             }
-            if self.hold_step(&slug, HoldStep::Policy, &left).await {
+            // The next start of the app goes on with it.
+            if cancel.is_cancelled() {
+                left.lock().unwrap_or_else(|e| e.into_inner()).push(slug);
+                continue;
+            }
+            if (self.hold_step(runtime, &slug, HoldStep::Policy, &left)).await {
                 up.push(slug);
             }
         }
@@ -977,11 +1058,18 @@ impl ServiceManager {
         let next = || up.lock().ok()?.next();
         let stops = async || {
             while let Some(slug) = next() {
-                self.hold_step(&slug, HoldStep::Stop, &left).await;
+                if cancel.is_cancelled() {
+                    left.lock().unwrap_or_else(|e| e.into_inner()).push(slug);
+                    continue;
+                }
+                self.hold_step(runtime, &slug, HoldStep::Stop, &left).await;
             }
         };
         tokio::join!(stops(), stops(), stops(), stops());
-        left.into_inner().unwrap_or_default()
+        Held {
+            left: left.into_inner().unwrap_or_default(),
+            listed: true,
+        }
     }
 
     /// One step of a pass for `slug`, under its lock: a pass that waited goes by the newest
@@ -989,11 +1077,11 @@ impl ServiceManager {
     /// into `left`. Answers whether something has to be stopped.
     async fn hold_step(
         &self,
+        runtime: &dyn ContainerRuntime,
         slug: &str,
         step: HoldStep,
         left: &std::sync::Mutex<Vec<String>>,
     ) -> bool {
-        let engines = self.app.engines();
         let mark_stopped = |name: &str, stopped: bool| self.note_stopped(name, stopped);
         // Until what was done is recorded, or an older "stopped" could follow a newer start.
         let lock = self.locker.try_lock(slug);
@@ -1006,11 +1094,20 @@ impl ServiceManager {
                     mark_stopped: &mark_stopped,
                     step,
                 };
-                let cancel = self.app.cancellation_token();
-                engines
-                    .runtime
-                    .settle_direct(held, slug, hold, cancel)
-                    .await
+                let room = OWN_ROOM + Duration::from_secs(u64::from(hold.stop_timeout_secs));
+                // Not the one of the app: Docker carries out a stop that was sent, so its end is
+                // waited for and recorded. The app waits for that when it closes.
+                let cancel = CancellationToken::new();
+                let done = runtime.settle_direct(held, slug, hold, cancel.clone());
+                tokio::pin!(done);
+                // The lock stays held until the work has ended, so it is told to end, never dropped.
+                match tokio::time::timeout(room, &mut done).await {
+                    Ok(done) => done,
+                    Err(_) => {
+                        cancel.cancel();
+                        done.await
+                    }
+                }
             }
             Err(e) => Err(e.clone()),
         };
@@ -1051,7 +1148,7 @@ impl ServiceManager {
         slug: &str,
         instance: u32,
         restart: bool,
-    ) -> Result<cashpilot_desktop_app::SlugReleaseGuard, String> {
+    ) -> Result<Alone, String> {
         let name = container_name(slug, instance);
         let stops = || self.user_stops_of(slug, instance);
         // The container of the first try, and how often the user had stopped it by then.
@@ -1060,11 +1157,17 @@ impl ServiceManager {
         // was to replace.
         let mut undone: Option<Back> = None;
         let _warnings = Warnings(self);
+        // The app waits for the whole of it when it closes, also while the fence checks.
+        let _work = self.app.running().begin()?;
         loop {
-            let (held, guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
+            let (held, guard) = self.lock_for_user(slug).await?;
             if first.as_ref().is_some_and(|(_, then)| *then != stops()) {
-                return Err(format!(
-                    "{name} was stopped meanwhile, so it was not started"
+                return Err(say(
+                    "go.runtime.recover.notStarted",
+                    &[
+                        ("name", &name),
+                        ("why", &say("go.runtime.start.stopped", &[])),
+                    ],
                 ));
             }
             lifecycle::check_direct_allowed(&self.app, slug, None).map_err(|e| e.message)?;
@@ -1107,7 +1210,10 @@ impl ServiceManager {
                     return Ok(guard);
                 }
                 Err((_, why)) if first.is_some() => {
-                    return Err(not_started(format!("{name} was not started: {why}")));
+                    return Err(not_started(say(
+                        "go.runtime.recover.notStarted",
+                        &[("name", &name), ("why", &why)],
+                    )));
                 }
                 Err((seen, _)) => first = Some((seen, stops())),
             }
@@ -1156,9 +1262,7 @@ impl ServiceManager {
         let got = got.map_err(|e| check_failed(&name, &e))?;
         let service = got.labels.get(LABEL_SERVICE).filter(|s| !s.is_empty());
         if service.is_some_and(|s| s != slug) || first.is_some_and(|c| c.id != got.container_id) {
-            return Err(format!(
-                "{name} was not started: it was replaced, try again"
-            ));
+            return Err(say("go.runtime.recover.replaced", &[("name", &name)]));
         }
         Ok(got)
     }
@@ -1187,16 +1291,18 @@ impl ServiceManager {
         if let Some(seen) = first {
             // Without both of its starts, nothing says whether the wish is already done.
             if seen.started_at.is_empty() || got.started_at.is_empty() {
-                return Err(format!(
-                    "{name} was not started: Docker did not say when it was started last. Try again"
+                return Err(say(
+                    "go.runtime.recover.notStarted",
+                    &[
+                        ("name", &name),
+                        ("why", &say("go.runtime.start.noTime", &[])),
+                    ],
                 ));
             }
             if seen.started_at != got.started_at {
                 return match got.status.as_str() {
                     "running" | "restarting" | "paused" => Ok(Ok(())),
-                    now => Err(format!(
-                        "{name} was started, and is {now} again. Look at its log"
-                    )),
+                    _ => Err(say("go.runtime.start.ended", &[("name", &name)])),
                 };
             }
         }
@@ -1215,8 +1321,9 @@ impl ServiceManager {
                 if fence_id.is_none() {
                     let mode = fence.status(cancel.clone()).await.mode;
                     // Go go.runtime.fence.gatedModeOff.
-                    return Err(format!(
-                        "{name} runs only behind the LAN fence, and LAN isolation is {mode} here. Set it to auto or on in Settings first"
+                    return Err(say(
+                        "go.runtime.fence.gatedModeOff",
+                        &[("name", &name), ("mode", &mode.to_string())],
                     ));
                 }
                 if let Some(problem) = only_on_fence(
@@ -1227,8 +1334,9 @@ impl ServiceManager {
                     &again.networks,
                 ) {
                     // Go go.runtime.fence.gatedOffFence.
-                    return Err(format!(
-                        "{name} runs only behind the LAN fence, but {problem}. Redeploy it from the dashboard, which puts it back on the fence"
+                    return Err(say(
+                        "go.runtime.fence.gatedOffFence",
+                        &[("name", &name), ("problem", &problem)],
                     ));
                 }
             }
@@ -1282,7 +1390,7 @@ impl ServiceManager {
             return Err("copy index must be 2 or greater".to_owned());
         }
         self.app.ready()?;
-        let (held, _guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
+        let (held, _guard) = self.lock_for_user(slug).await?;
         self.stop_by_user(&held, slug, n, None).await?;
         lifecycle::record_runtime_event(&self.app, slug, "copy_stopped", &format!("copy {n}"));
         Ok(())
@@ -1321,7 +1429,7 @@ impl ServiceManager {
         allow_critical: bool,
     ) -> Result<(), String> {
         self.app.ready()?;
-        let (held, _guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
+        let (held, _guard) = self.lock_for_user(slug).await?;
         let cancel = self.app.cancellation_token();
         let critical = self.critical_volumes_for(slug);
         let plan = self
@@ -1479,8 +1587,21 @@ impl ServiceManager {
     /// It writes a service only under that service's lock, tried without waiting, so a
     /// removal or deploy that holds the lock is never overwritten by an older read; a busy
     /// service keeps its row and the next refresh records it (Go manager.go:1320-1456).
+    ///
+    /// It holds many services at once, so it ends after [`REFRESH_LIMIT`], and then each row
+    /// stays as it is. That limit is for Docker and the database together.
     pub async fn refresh_deployments(&self) -> Result<Vec<DeploymentRecord>, String> {
         self.app.ready()?;
+        let until = tokio::time::Instant::now() + REFRESH_LIMIT;
+        tokio::time::timeout_at(until, self.refresh_held(until))
+            .await
+            .map_err(|_| "Docker did not list the containers in time".to_owned())?
+    }
+
+    async fn refresh_held(
+        &self,
+        until: tokio::time::Instant,
+    ) -> Result<Vec<DeploymentRecord>, String> {
         let mut guards: BTreeMap<String, cashpilot_desktop_app::SlugReleaseGuard> = BTreeMap::new();
         let mut busy: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
         let mut hold = |slug: &str| -> bool {
@@ -1540,33 +1661,32 @@ impl ServiceManager {
         }
 
         let existing = lifecycle::list_deployments(&self.app)?;
-        for dep in &existing {
-            if guards.contains_key(&dep.slug) && !by_slug.contains_key(&dep.slug) {
-                let _ = lifecycle::update_deployment_status(&self.app, &dep.slug, "missing");
-            }
-        }
+        // Go manager.go:1416-1424: only a service whose lock this refresh holds.
+        let gone = existing.iter().map(|dep| &dep.slug);
+        let gone = gone.filter(|s| guards.contains_key(*s) && !by_slug.contains_key(*s));
+        let missing: Vec<String> = gone.cloned().collect();
+        by_slug.retain(|slug, _| guards.contains_key(slug));
+        let mut rows = Vec::new();
         for (slug, (primary, instances)) in by_slug {
-            // Go manager.go:1416-1424: only a service whose lock this refresh holds.
-            if !guards.contains_key(&slug) {
-                continue;
-            }
             let custom_img = existing
                 .iter()
                 .find(|d| d.slug == slug)
                 .map(|d| d.custom_image.clone())
                 .unwrap_or_default();
-            let _ = lifecycle::upsert_deployment(
-                &self.app,
-                &slug,
-                &primary.container_id,
-                &primary.name,
-                &primary.image,
-                &primary.status,
-                "docker",
-                &custom_img,
+            rows.push(lifecycle::LiveRow {
+                slug,
+                container_id: primary.container_id,
+                name: primary.name,
+                image: primary.image,
+                status: primary.status,
+                runtime: "docker".to_owned(),
+                custom_image: custom_img,
                 instances,
-            );
+            });
         }
+        // No wait of the runtime comes after this, so the locks stay until the write has ended.
+        // What it could not save, a later refresh does.
+        let _ = lifecycle::save_listed(&self.app, until, &missing, &rows);
         lifecycle::list_deployments(&self.app)
     }
 
@@ -1600,10 +1720,12 @@ impl ServiceManager {
         if !is_custom_slug(slug) {
             return Err(format!("{slug} is not a custom service"));
         }
-        let (_held, _guard) = self
-            .locker
-            .try_lock(slug)
-            .map_err(|_| format!("{slug} is currently busy; wait for the active operation"))?;
+        let (_held, _guard) = self.locker.try_lock(slug).map_err(|e| match e {
+            ContainerError::Busy(_) => {
+                format!("{slug} is currently busy; wait for the active operation")
+            }
+            e => e.to_string(),
+        })?;
 
         if lifecycle::get_deployment(&self.app, slug)?.is_some() {
             return Err(format!(
@@ -2423,7 +2545,6 @@ mod tests {
     fn argv_probe() -> String {
         ["pa ss", "'quote'", "-device evil"].join(" ")
     }
-    use cashpilot_desktop_app::ContainerRuntime;
     use cashpilot_desktop_app::traits::BoxFuture;
     use cashpilot_desktop_app::traits::container as ct;
     use cashpilot_desktop_app::{
@@ -2698,6 +2819,70 @@ requirements:
             .await
             .unwrap();
         assert!(yaml.contains("- driver: nvidia"), "{yaml}");
+    }
+
+    /// Another process writes for a long time. The refresh ends in its own time, holds the services
+    /// until its write has ended, and changes all rows or none.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_refresh_ends_in_its_time_with_all_rows_or_none() {
+        let h = setup_harness();
+        let vals = BTreeMap::from([("PAWNS_EMAIL".to_owned(), "user@example.com".to_owned())]);
+        h.mgr
+            .deploy_service("pawns", &vals, DeployOptions::default())
+            .await
+            .unwrap();
+        lifecycle::update_deployment_status(&h.app, "pawns", "old").unwrap();
+        lifecycle::upsert_deployment(&h.app, "gone", "id", "n", "i", "old", "docker", "", 1)
+            .unwrap();
+        let rows = || {
+            let all = lifecycle::list_deployments(&h.app).unwrap();
+            let all = all.into_iter().map(|d| (d.slug, d.status));
+            all.collect::<BTreeMap<_, _>>()
+        };
+        let before = rows();
+        let file = h
+            .app
+            .with_store(|s| s.connection().path().unwrap().to_owned());
+        let other = rusqlite::Connection::open(file.unwrap()).unwrap();
+        let refresh = async |millis| {
+            let began = std::time::Instant::now();
+            let until = tokio::time::Instant::now() + Duration::from_millis(millis);
+            h.mgr.refresh_held(until).await.unwrap();
+            began.elapsed()
+        };
+
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let (mgr, held) = (
+            Arc::clone(&h.mgr),
+            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        );
+        let now = std::sync::atomic::Ordering::SeqCst;
+        let seen = Arc::clone(&held);
+        let look = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(500));
+            seen.store(mgr.locker().try_lock("pawns").is_err(), now);
+        });
+        let took = refresh(1500).await;
+        look.join().unwrap();
+        assert!(took < Duration::from_secs(10), "{took:?}");
+        assert!(held.load(now), "free while it still wrote");
+        assert_eq!(rows(), before);
+        other.execute_batch("ROLLBACK").unwrap();
+
+        // One row of two cannot be saved.
+        let refuse = "CREATE TRIGGER t BEFORE UPDATE ON deployments WHEN new.slug = 'pawns'
+                      BEGIN SELECT RAISE(ABORT, 'refused by the test'); END";
+        other.execute_batch(refuse).unwrap();
+        refresh(30_000).await;
+        assert_eq!(rows(), before);
+        other.execute_batch("DROP TRIGGER t").unwrap();
+
+        // No time is left.
+        refresh(0).await;
+        assert_eq!(rows(), before);
+        refresh(30_000).await;
+        assert_eq!(rows()["gone"], "missing");
+        assert_ne!(rows()["pawns"], "old");
     }
 
     /// A refresh never writes over a removal that holds the service's lock, and still
@@ -3829,7 +4014,7 @@ requirements:
         h.fence.set_status(active_fence_status());
         let err = h.mgr.start_service("mysterium").await.unwrap_err();
         assert!(
-            err.contains("runs only behind the LAN fence, but its network mode is \"\""),
+            err.contains("runs only behind the LAN fence, but Docker did not say which networks it is attached to"),
             "{err}"
         );
         let err = h.mgr.restart_service("mysterium").await.unwrap_err();
@@ -3922,10 +4107,40 @@ requirements:
         h.runtime.set_off_network(2);
         let err = h.mgr.restart_service("mysterium").await.unwrap_err();
         assert!(
-            err.contains("cashpilot-mysterium was not started: not on the filtered network"),
+            err.contains("cashpilot-mysterium was not started. not on the filtered network"),
             "{err}"
         );
         assert_eq!(free.lock().unwrap().len(), 6);
+    }
+
+    /// While the fence checks, the start has let go of the service. It is one step of the app all
+    /// the same, and the app does not close before its end.
+    #[tokio::test]
+    async fn closing_waits_for_a_start_that_waits_for_the_fence() {
+        let h = setup_real_catalog_harness();
+        h.fence.set_status(active_fence_status());
+        h.mgr
+            .deploy_service("mysterium", &BTreeMap::new(), DeployOptions::default())
+            .await
+            .unwrap();
+        let closed = Arc::new(std::sync::Mutex::new(None));
+        let (out, locker) = (Arc::clone(&closed), h.mgr.locker.clone());
+        let app = Arc::clone(&h.app);
+        h.fence.set_before_reconcile(move || {
+            // Only the check between the two tries.
+            if locker.try_lock("mysterium").is_err() || out.lock().unwrap().is_some() {
+                return;
+            }
+            let app = Arc::clone(&app);
+            let closing = std::thread::spawn(move || app.shutdown());
+            std::thread::sleep(Duration::from_millis(500));
+            *out.lock().unwrap() = Some((closing.is_finished(), closing));
+        });
+        h.runtime.set_off_network(1);
+        h.mgr.start_service("mysterium").await.unwrap_err();
+        let (early, closing) = closed.lock().unwrap().take().expect("no repair");
+        assert!(!early, "the app closed during the start");
+        closing.join().unwrap().unwrap();
     }
 
     /// S30 (Go imageupdates.UpdateService, imageupdates.go:193-273; imageUpdateBlocker
@@ -4721,6 +4936,27 @@ requirements:
         }
     }
 
+    /// Another change has the service. Who waits for it reads that, and the wait goes on.
+    #[tokio::test(start_paused = true)]
+    async fn a_user_who_waits_for_another_change_reads_that() {
+        let h = hold_harness().await;
+        let waits = || {
+            h.shown.events().iter().any(|e| {
+                matches!(e, AppEvent::Notice { scope, message }
+                    if scope == "containers" && message.contains("honeygain"))
+            })
+        };
+        let other = h.mgr.locker().try_lock("honeygain").unwrap();
+        let ends = async {
+            while !waits() {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            drop(other);
+        };
+        let (stopped, ()) = tokio::join!(h.mgr.stop_service("honeygain"), ends);
+        stopped.unwrap();
+    }
+
     /// The app ends while the stops run: so does the pass, and every stop that it did not see
     /// through is named.
     #[tokio::test]
@@ -4930,7 +5166,7 @@ requirements:
             h.runtime.set_before_start(|| Ok(Some(Back::Guard)));
             let err = user(&h, "mysterium").await.unwrap_err();
             assert!(
-                err.contains("The previous version is back and was not started:"),
+                err.contains("The previous version is back, but it was not started:"),
                 "{err}"
             );
             assert_eq!(begun(&h, "mysterium"), 0);
@@ -4938,7 +5174,10 @@ requirements:
             // One that runs is not called down.
             h.runtime.set_before_start(|| Ok(Some(Back::Runs)));
             let err = user(&h, "mysterium").await.unwrap_err();
-            assert!(err.contains("is back and still runs"), "{err}");
+            assert!(
+                err.contains("The previous version still runs, but it was not started again:"),
+                "{err}"
+            );
 
             // The undo did not finish, so this request starts nothing.
             let h = hold_harness().await;
@@ -4967,7 +5206,7 @@ requirements:
                 h.mgr.start_service("mysterium").await
             };
             let err = done.unwrap_err();
-            assert!(err.contains("it was replaced, try again"), "{err}");
+            assert!(err.contains("was replaced meanwhile. Try again"), "{err}");
         }
         let calls = h.runtime.calls();
         let started = |c: &&String| c.ends_with("start:mysterium:1");
@@ -4979,9 +5218,9 @@ requirements:
     #[tokio::test]
     async fn a_second_try_is_for_the_same_container_and_yields_to_a_stop() {
         for (meanwhile, says) in [
-            ("replaced", "it was replaced, try again"),
-            ("replaced and started", "it was replaced, try again"),
-            ("stopped", "was stopped meanwhile"),
+            ("replaced", "was replaced meanwhile. Try again"),
+            ("replaced and started", "was replaced meanwhile. Try again"),
+            ("stopped", "It was stopped meanwhile"),
         ] {
             let h = hold_harness().await;
             let (locker, runtime) = (h.mgr.locker.clone(), Arc::clone(&h.runtime));
@@ -5018,7 +5257,7 @@ requirements:
             Box::pin(async {})
         });
         let err = h.mgr.start_service("honeygain").await.unwrap_err();
-        assert!(err.contains("it was replaced, try again"), "{err}");
+        assert!(err.contains("was replaced meanwhile. Try again"), "{err}");
 
         // A stop by the user is what counts there.
         let h = hold_harness().await;
@@ -5036,6 +5275,10 @@ requirements:
         let mgr = Arc::downgrade(&h.mgr);
         h.fence.set_before_reconcile(move || {
             let mgr = mgr.upgrade().unwrap();
+            // Between the two tries, not during the first one.
+            if mgr.locker.try_lock("mysterium").is_err() {
+                return;
+            }
             let remove = async { mgr.remove_service("mysterium", false, false).await };
             tokio::task::block_in_place(|| {
                 let done = tokio::runtime::Handle::current().block_on(remove);
@@ -5045,7 +5288,7 @@ requirements:
         h.runtime.set_fail_step("remove");
         h.runtime.set_off_network(1);
         let err = h.mgr.start_service("mysterium").await.unwrap_err();
-        assert!(err.contains("was stopped meanwhile"), "{err}");
+        assert!(err.contains("It was stopped meanwhile"), "{err}");
         assert!(!h.runtime.calls().contains(&"start:mysterium:1".to_owned()));
         assert_eq!(h.fence.stopped(), ["cashpilot-mysterium"]);
     }
@@ -5162,7 +5405,7 @@ requirements:
             assert!(started, "{case}: {calls:?}");
         } else {
             let err = done.expect_err(&case);
-            assert!(err.contains("was stopped meanwhile"), "{case}: {err}");
+            assert!(err.contains("It was stopped meanwhile"), "{case}: {err}");
             assert!(!started, "{case}: {calls:?}");
         }
     }
@@ -5204,7 +5447,7 @@ requirements:
                 h.mgr.start_service("mysterium").await
             };
             let err = done.unwrap_err();
-            assert!(err.contains("it was replaced, try again"), "{err}");
+            assert!(err.contains("was replaced meanwhile. Try again"), "{err}");
         }
     }
 
@@ -5394,7 +5637,7 @@ requirements:
                 assert!(at("pull:") < at(removal), "{calls:?}");
                 assert!(err.contains("already taken down"), "{err}");
                 assert!(err.contains("Nothing of it runs now"), "{err}");
-                assert!(err.contains("Deploy it again"), "{err}");
+                assert!(err.contains("Deploy honeygain again"), "{err}");
             } else {
                 assert!(err.contains("no such tag"), "{err}");
                 assert!(err.contains("was not touched"), "{err}");
@@ -5414,9 +5657,9 @@ requirements:
         let one = DeployOptions::default();
         h.mgr.deploy_service("honeygain", &vals, one).await.unwrap();
         for (status, says) in [
-            ("running", "Its direct container is running."),
-            ("restarting", "Its direct container is restarting."),
-            ("paused", "Its direct container is paused."),
+            ("running", "Its direct container runs."),
+            ("restarting", "Its direct container runs."),
+            ("paused", "Its direct container runs."),
             ("exited", "Nothing of it runs now."),
             ("created", "Nothing of it runs now."),
         ] {
@@ -5673,8 +5916,8 @@ requirements:
     /// R4-2 (Go app_image_updates.go:291-293 `errors.As(err, &undone)` and
     /// imageupdates.go:241-262): the engine undid the update, so `update_service`, through
     /// the real `deploy_service` error path, records `rolled_back`, holds the build, and
-    /// the next run leaves it alone. Reading the `Display` text ("container operation
-    /// failed: image update undone: ...") recorded `failed` and redeployed every run.
+    /// the next run leaves it alone. Reading another text of the error recorded
+    /// `failed` and redeployed every run.
     #[tokio::test]
     async fn r4_2_real_catalog_undone_update_is_rolled_back_and_held() {
         let undoing = std::sync::Mutex::new(None::<Arc<UndoingRuntime>>);
@@ -5826,7 +6069,7 @@ requirements:
         lifecycle::update_deployment_status(&h.app, "mysterium", "stopped").unwrap();
         h.runtime.set_off_network(1);
         let err = h.mgr.restart_service("mysterium").await.unwrap_err();
-        assert!(err.contains("is exited again"), "{err}");
+        assert!(err.contains("does not run any more"), "{err}");
         let row = lifecycle::get_deployment(&h.app, "mysterium").unwrap();
         assert_eq!(row.unwrap().status, "stopped");
     }
@@ -5848,7 +6091,9 @@ requirements:
             h.mgr.deploy_service(&slug, &none, opts).await
         };
         let busy = h.mgr.locker.try_lock(&slug).unwrap();
+        tokio::time::pause();
         deploy().await.unwrap_err();
+        tokio::time::resume();
         assert!(h.mgr.get_service(&slug).is_err(), "read too early");
         drop(busy);
         deploy().await.unwrap();
@@ -5952,7 +6197,7 @@ requirements:
             h.fence.set_failure(None);
             if held {
                 proxied_only(&h, true).await;
-                h.mgr.hold_direct_pass().await;
+                h.mgr.hold_direct_pass(h.runtime.as_ref()).await;
                 assert_eq!(h.fence.stopped(), ["cashpilot-mysterium"]);
             } else {
                 h.mgr.wanted_by_user("mysterium", 1);
@@ -5999,5 +6244,197 @@ requirements:
         let shown = shown(&h);
         assert_eq!(shown.len(), 1, "{shown:?}");
         assert!(shown[0].contains("stays down after a crash"), "{shown:?}");
+    }
+
+    /// Another process changes a service. The user waits for that, and the app's own passes leave
+    /// the service alone.
+    #[tokio::test]
+    async fn a_change_of_another_process_is_waited_for() {
+        let h = hold_harness().await;
+        let theirs = SlugLocker::in_folder(&h._tmp.path().join("app"));
+        let long = CancellationToken::new();
+        let before = h.runtime.calls().len();
+        // By name: a stop is refused while the other one works, and a pass does not touch it.
+        tokio::time::pause();
+        let held = theirs.try_lock("honeygain").unwrap();
+        for done in [
+            h.mgr.stop_service("honeygain").await,
+            h.mgr.start_service("honeygain").await,
+            h.mgr.restart_service("honeygain").await,
+            h.mgr.stop_service_copy("honeygain", 2).await,
+            h.mgr.remove_service("honeygain", false, false).await,
+        ] {
+            assert!(
+                done.unwrap_err()
+                    .contains("is still running. Nothing was changed")
+            );
+        }
+        let form = BTreeMap::new();
+        let again = h
+            .mgr
+            .deploy_service("honeygain", &form, DeployOptions::default());
+        assert!(
+            again
+                .await
+                .unwrap_err()
+                .contains("is still running. Nothing was changed")
+        );
+        h.mgr.hold_direct().await;
+        let calls = h.runtime.calls().split_off(before);
+        assert!(!calls.iter().any(|c| c.contains("honeygain")), "{calls:?}");
+        // It ends in time, and the change that waited is made.
+        let (done, ()) = tokio::join!(h.mgr.stop_service("honeygain"), async {
+            tokio::time::sleep(USER_WAIT - Duration::from_secs(10)).await;
+            drop(held);
+        });
+        done.unwrap();
+        // The app closes: the wait ends at once.
+        let _held = theirs.lock("honeygain", USER_WAIT, &long).await.unwrap();
+        let started = tokio::time::Instant::now();
+        h.app.cancel();
+        h.mgr.stop_service("honeygain").await.unwrap_err();
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    /// A stop that never ends does not keep the service for ever, and is not cut off either: it is
+    /// told to end.
+    #[tokio::test]
+    async fn a_hold_that_hangs_gives_the_service_back() {
+        let h = hold_harness().await;
+        proxied_only(&h, true).await;
+        h.runtime.set_before_gate(|call| {
+            Box::pin(async move {
+                if call == "stop_direct:honeygain" {
+                    std::future::pending::<()>().await;
+                }
+            })
+        });
+        tokio::time::pause();
+        let done = tokio::time::timeout(Duration::from_secs(3600), h.mgr.hold_direct()).await;
+        let left = done.expect("the hold hangs");
+        assert!(left.iter().any(|s| s.contains("honeygain")), "{left:?}");
+        assert!(h.mgr.locker.try_lock("honeygain").is_ok());
+    }
+
+    /// Every change of the database waits while another process has it for longer than SQLite's own
+    /// wait, and so none is lost.
+    #[tokio::test]
+    async fn every_write_waits_for_another_process() {
+        let h = setup_harness();
+        let app = Arc::clone(&h.app);
+        let update = ImageUpdateRecord {
+            slug: "pawns".to_owned(),
+            result: RESULT_UPDATED.to_owned(),
+            ..ImageUpdateRecord::default()
+        };
+        let custom = CustomDefinition {
+            name: "Mine".to_owned(),
+            image: "example/mine:1".to_owned(),
+            ..CustomDefinition::default()
+        };
+        let made = std::cell::RefCell::new(String::new());
+        let db = h
+            .app
+            .with_store(|store| store.connection().path().unwrap().to_owned())
+            .unwrap();
+        let rows = |sql: &str| -> i64 {
+            h.app
+                .with_store(|s| s.connection().query_row(sql, [], |r| r.get(0)).unwrap())
+                .unwrap()
+        };
+        type Write<'a> = Box<dyn Fn() -> Result<(), String> + 'a>;
+        let writes: Vec<(&str, Write<'_>)> = vec![
+            (
+                "SELECT count(*) FROM deployments WHERE slug = 'pawns'",
+                Box::new(|| {
+                    lifecycle::upsert_deployment(
+                        &app, "pawns", "id", "n", "i", "running", "docker", "", 1,
+                    )
+                    .map(drop)
+                }),
+            ),
+            (
+                "SELECT count(*) FROM deployments WHERE status = 'exited'",
+                Box::new(|| lifecycle::update_deployment_status(&app, "pawns", "exited")),
+            ),
+            (
+                "SELECT count(*) FROM runtime_events WHERE event = 'stopped'",
+                Box::new(|| {
+                    lifecycle::record_runtime_event(&app, "pawns", "stopped", "");
+                    Ok(())
+                }),
+            ),
+            (
+                "SELECT count(*) FROM removed_services WHERE slug = 'pawns'",
+                Box::new(|| lifecycle::delete_deployment_record(&app, "pawns")),
+            ),
+            (
+                "SELECT count(*) = 0 FROM routes",
+                Box::new(|| lifecycle::clear_route(&app, "pawns", 1).map(drop)),
+            ),
+            (
+                "SELECT count(*) FROM image_updates WHERE cleared = 0",
+                Box::new(|| image_updates::record(&app, &update)),
+            ),
+            (
+                "SELECT count(*) FROM image_updates WHERE cleared = 1",
+                Box::new(|| image_updates::clear_image_updates(&app, "pawns")),
+            ),
+            (
+                "SELECT count(*) FROM custom_services WHERE deleted = 0",
+                Box::new(|| {
+                    let saved = catalog_ops::save_custom_definition(&app, "", &custom)?;
+                    *made.borrow_mut() = saved.0;
+                    Ok(())
+                }),
+            ),
+            (
+                "SELECT count(*) FROM runtime_events WHERE event = 'custom_updated'",
+                Box::new(|| {
+                    catalog_ops::save_custom_definition(&app, &made.borrow(), &custom).map(drop)
+                }),
+            ),
+            (
+                "SELECT count(*) FROM custom_services WHERE deleted = 1",
+                Box::new(|| catalog_ops::soft_delete_custom_definition(&app, &made.borrow())),
+            ),
+        ];
+        for (sql, write) in writes {
+            // The other process: it has the database before this write begins.
+            let other = rusqlite::Connection::open(&db).unwrap();
+            other.busy_timeout(Duration::from_secs(5)).unwrap();
+            other.execute_batch("BEGIN IMMEDIATE").unwrap();
+            std::thread::scope(|all| {
+                all.spawn(move || {
+                    std::thread::sleep(Duration::from_millis(600));
+                    other.execute_batch("ROLLBACK").unwrap();
+                });
+                write().unwrap_or_else(|e| panic!("{sql}: {e}"));
+            });
+            assert_eq!(rows(sql), 1, "{sql}");
+        }
+    }
+
+    /// A row and what belongs to it are saved together or not at all.
+    #[tokio::test]
+    async fn a_removal_that_cannot_be_noted_keeps_the_row() {
+        let h = setup_harness();
+        lifecycle::upsert_deployment(&h.app, "pawns", "id", "n", "i", "running", "docker", "", 1)
+            .unwrap();
+        h.app
+            .with_store(|store| {
+                store.connection().execute_batch(
+                    "CREATE TRIGGER full BEFORE INSERT ON removed_services
+                     BEGIN SELECT RAISE(ABORT, 'full'); END",
+                )
+            })
+            .unwrap()
+            .unwrap();
+        lifecycle::delete_deployment_record(&h.app, "pawns").unwrap_err();
+        assert!(
+            lifecycle::get_deployment(&h.app, "pawns")
+                .unwrap()
+                .is_some()
+        );
     }
 }
