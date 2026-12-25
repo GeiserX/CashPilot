@@ -204,7 +204,7 @@ docker() {{
 #: like the UI's copy does. ``docker inspect`` of the worker's environment
 #: prints $FAKE_WORKER_ENV, and of its mounts $FAKE_WORKER_MOUNTS (default
 #: /data). ``docker ps --filter name=^<name>$`` lists only that copy.
-#: ``compose stop <service>`` also logs "stopped <service>", and ``compose up``
+#: ``compose up``
 #: logs "up-saw-worker-id <id>": the identity in place when it ran, in
 #: $FAKE_WORKER_DATA/$FAKE_WORKER_READS (the folder the worker reads).
 #: ``docker cp SRC cashpilot-worker:/data/...`` copies into $FAKE_WORKER_DATA
@@ -289,7 +289,6 @@ $script";;
     exit 0;;
   compose)
     if [ -n "$CALLS" ]; then echo "$2" >> "$CALLS"; fi
-    if [ "$2" = stop ]; then log "stopped $3"; fi
     if [ "$2" = up ] && [ -n "$FAKE_WORKER_DATA" ]; then
       log "up-saw-worker-id $(cat "$FAKE_WORKER_DATA/${FAKE_WORKER_READS:-.}/.worker_id" 2>/dev/null || echo none)"
     fi
@@ -305,6 +304,9 @@ $script";;
     mkdir -p "$dest" && command cp -R "$2" "$dest";;
   stop|start)
     log "docker $1 $2"
+    if [ "$PAUSE_AT" = "before-$1" ]; then pause; fi
+    if [ "$FAIL_AT" = "$1" ]; then echo "docker $1 failed" >&2; exit 1; fi
+    if [ "$PAUSE_AT" = "after-$1" ]; then pause; fi
     exit 0;;
   *) exit 0;;
 esac
@@ -448,8 +450,10 @@ def test_a_second_restore_while_one_runs_changes_nothing(tmp_path, first_waits):
         before = _volume(data)
         b = _run_restore(tmp_path, backups["b"], data, CALLS=str(calls_b))
         assert "Another restore is running" in b.stderr, b.stderr
-        b_steps = calls_b.read_text().split() if calls_b.exists() else []
-        assert "stop" not in b_steps and "up" not in b_steps, f"the refused restore ran compose {b_steps}"
+        b_steps = calls_b.read_text().splitlines() if calls_b.exists() else []
+        assert "docker stop cashpilot-ui" not in b_steps and "up" not in b_steps, (
+            f"the refused restore went on: {b_steps}"
+        )
         assert _volume(data) == before, "the refused restore changed the volume"
         assert (data / ".restore.lock").is_dir(), "the refused restore let go of the first one's lock"
         (pause / "go").touch()
@@ -606,14 +610,14 @@ def test_a_failed_restore_releases_its_lock_and_its_copies(tmp_path):
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 @pytest.mark.parametrize("step", ["stop", "up"])
-def test_a_restore_whose_compose_step_fails_releases_its_lock(tmp_path, step):
-    """The lock is held across the compose steps too, so their failure must let it go."""
+def test_a_restore_whose_stop_or_start_step_fails_releases_its_lock(tmp_path, step):
+    """The lock is held across the stop and start steps too, so their failure must let it go."""
     backup = _backup_without_fleet_key(tmp_path)
     data = tmp_path / "vol"
     data.mkdir()
     (data / "cashpilot.db").write_text("old db")
     result = _run_restore(tmp_path, backup, data, FAIL_AT=step)
-    assert f"compose {step} failed" in result.stderr, result.stderr
+    assert f"{'docker' if step == 'stop' else 'compose'} {step} failed" in result.stderr, result.stderr
     assert "compose up ran" not in result.stdout
     assert not (data / ".restore.lock").exists(), "a failed restore kept the lock"
     if step == "stop":
@@ -692,8 +696,8 @@ def test_a_fresh_restore_puts_the_worker_identity_back_before_the_stack_starts(t
     assert "Worker identity and key restored" in result.stdout, result.stdout
     # One start, after the worker is stopped and its data is back.
     assert steps.count("up") == 1, steps
-    assert "stopped cashpilot-worker" in steps, steps
-    assert steps.index("stopped cashpilot-worker") < steps.index("stopped cashpilot-ui"), steps
+    assert "docker stop cashpilot-worker" in steps, steps
+    assert steps.index("docker stop cashpilot-worker") < steps.index("docker stop cashpilot-ui"), steps
     assert steps.index("worker-copy") < steps.index("up"), steps
     assert "up-saw-worker-id saved-id" in steps, steps
     assert not (data / ".restore.lock").exists(), "the lock outlived the restore"
@@ -709,7 +713,7 @@ def test_a_worker_backup_without_its_identity_changes_nothing(tmp_path, missing)
     result, data, steps = _run_full_restore(tmp_path, saved, worker)
     assert ".worker_id or .worker_key is missing from the worker backup" in result.stderr, result.stderr
     assert "compose up ran" not in result.stdout
-    assert not [s for s in steps if s.startswith(("stop", "up"))], steps
+    assert not [s for s in steps if s.startswith(("docker stop", "up"))], steps
     assert (data / "cashpilot.db").read_text() == "old db"
     assert _volume(worker) == before
 
@@ -963,7 +967,7 @@ def test_a_worker_data_dir_the_restore_cannot_reach_changes_nothing(tmp_path, en
     result, data, steps = _run_full_restore(tmp_path, saved, worker, FAKE_WORKER_ENV=env)
     assert "CASHPILOT_DATA_DIR" in result.stderr, result.stderr
     assert "nothing changed" in result.stderr, result.stderr
-    assert not [s for s in steps if s.startswith(("stop", "up", "worker-copy"))], steps
+    assert not [s for s in steps if s.startswith(("docker stop", "up", "worker-copy"))], steps
     assert (data / "cashpilot.db").read_text() == "old db"
     assert _volume(worker) == before
     assert not (data / ".restore.lock").exists()
@@ -1088,7 +1092,8 @@ def test_nothing_in_the_restore_starts_the_stack_before_the_worker_data_is_back(
     block = _restore_block()
     assert len(re.findall(r"docker compose up -d", block)) == 1
     assert block.index("--volumes-from cashpilot-worker") < block.index("docker compose up -d")
-    assert block.index("docker compose stop cashpilot-worker") < block.index("docker compose stop cashpilot-ui")
+    assert block.index("docker stop cashpilot-worker") < block.index("docker stop cashpilot-ui")
+    assert "docker compose stop" not in block, "Ctrl-C during docker compose stop can leave the block waiting"
 
 
 # ---------------------------------------------------------------------------
@@ -1262,6 +1267,6 @@ def test_a_lock_that_cannot_be_taken_says_why(tmp_path):
     assert "Another restore is running" not in result.stderr, result.stderr
     assert "Could not take the restore lock" in result.stderr, result.stderr
     assert "ermission denied" in result.stderr, result.stderr
-    steps = calls.read_text().split() if calls.exists() else []
-    assert "stop" not in steps and "up" not in steps, f"the restore went on: {steps}"
+    steps = calls.read_text().splitlines() if calls.exists() else []
+    assert "docker stop cashpilot-ui" not in steps and "up" not in steps, f"the restore went on: {steps}"
     assert (data / "cashpilot.db").read_text() == "old db"

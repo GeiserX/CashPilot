@@ -337,7 +337,8 @@ key](#host-settings-and-the-shared-enrollment-key) first. The block below
 restores the UI's data and, with `WORKER_OUT`, the local worker's data. If the
 fresh UI has already started and made its own keys, the restore replaces the
 fresh install's keys. After an interrupted restore, run the restore block again
-before you start the UI.
+before you start the UI. If it then names a `.restore-previous` folder, follow
+the steps for that folder after the block first.
 
 Compose names the volume after your project (for example
 `cashpilot_cashpilot_data`), not plain `cashpilot_data`. So the restore never
@@ -487,8 +488,8 @@ docker compose create
     echo "Could not remove the copy container cashpilot-restore-copy, so /data/.restore.lock stays. Remove the container (docker rm -f cashpilot-restore-copy), then that folder, then restore again." >&2
     exit 1
   fi' EXIT
-  if [ "$WORKER_BACKUP" != none ]; then docker compose stop cashpilot-worker; fi
-  docker compose stop cashpilot-ui
+  if [ "$WORKER_BACKUP" != none ]; then docker stop cashpilot-worker; fi
+  docker stop cashpilot-ui
   if [ "$WORKER_BACKUP" != none ]; then
     docker run --rm --name cashpilot-restore-copy --volumes-from cashpilot-worker -v "$WORKER_BACKUP":/saved:ro \
       -e DATA="$WORKER_DATA" --user 0 --entrypoint sh "$WORKER_IMAGE" -c '
