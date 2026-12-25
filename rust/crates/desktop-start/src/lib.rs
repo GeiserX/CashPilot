@@ -8,6 +8,7 @@
 mod docker;
 pub mod earnings;
 mod fence;
+pub mod fleet;
 mod jobs;
 
 use cashpilot_desktop_app::i18n::say;
@@ -24,6 +25,7 @@ use docker::LiveDocker;
 use earnings::Providers;
 pub use fence::EgressLookup;
 use fence::{LiveFence, public_ip_now};
+use fleet::{Fleet, FleetParts};
 use jobs::LiveJobs;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -46,6 +48,7 @@ pub struct Parts {
     pub others: Engines,
     pub lookup: EgressLookup,
     pub providers: Providers,
+    pub fleet: FleetParts,
     /// How long a round of the hold, the recovery and a new engine takes. Only a test has
     /// another one than [`FENCE_GUARD`].
     pub round: Duration,
@@ -63,6 +66,7 @@ impl Parts {
             others: Engines::product(),
             lookup: public_ip_now,
             providers: Providers::product(),
+            fleet: FleetParts::product(),
             round: FENCE_GUARD,
             each_round: |_, _| {},
         }
@@ -77,6 +81,7 @@ pub struct Desktop {
     pub earnings: Arc<EarningsApp>,
     /// The catalog that `earnings` was made with.
     pub earnings_catalog: Arc<LiveEarningsCatalog>,
+    pub fleet: Arc<Fleet>,
     parts: Arc<Loops>,
 }
 
@@ -99,15 +104,22 @@ impl Desktop {
             others,
             lookup,
             providers,
+            fleet,
             round,
             each_round,
         } = parts;
+        let devices = Arc::clone(providers.balances.devices());
         let link = EarningsLink::default();
         // From the first moment, so that no command can be faster than the start.
         engine.need_first_pass();
         let settling = engine.open_deploys();
-        let made: OnceLock<(LiveDocker, Arc<Reconciler<LiveDocker>>, Arc<FenceLock>)> =
-            OnceLock::new();
+        type Made = (
+            LiveDocker,
+            Arc<Reconciler<LiveDocker>>,
+            Arc<FenceLock>,
+            Arc<Fleet>,
+        );
+        let made: OnceLock<Made> = OnceLock::new();
         let app = DesktopApp::with_engines(events, |app, slugs| {
             let docker = LiveDocker {
                 app: app.clone(),
@@ -117,21 +129,28 @@ impl Desktop {
             let lock = Arc::new(FenceLock::new(slugs.clone()));
             let mut gated = GatedStarts::new(docker.clone(), slugs.clone(), gated_in(&docker));
             gated.settling = Arc::clone(&settling);
-            let io = Arc::new(LiveFence::new(docker.clone(), lookup));
+            let (keys, wall) = (Arc::clone(&others.keychain), Arc::clone(&others.firewall));
+            let fleet = Fleet::new(app, keys, wall, Arc::clone(&catalog), devices, fleet);
+            let fleet = Arc::new(fleet);
+            let io = LiveFence::new(docker.clone(), lookup, Arc::clone(&fleet));
+            let io = Arc::new(io);
             let fence = Arc::new(Reconciler::new(gated, io, Arc::clone(&lock)));
-            let (docker, fence, _) = made.get_or_init(|| (docker, fence, lock));
+            let (docker, fence, _, fleet) = made.get_or_init(|| (docker, fence, lock, fleet));
             Engines {
                 runtime: Arc::new(docker.engine.clone()),
                 lan_fence: Arc::clone(fence) as _,
                 catalog: Arc::clone(&catalog) as Arc<dyn CatalogProvider>,
                 scheduler: Arc::new(link.clone()),
+                pairing: Arc::clone(fleet) as _,
+                upstream: Arc::clone(fleet) as _,
+                firewall: fleet.firewall(),
                 ..others
             }
         });
-        let (docker, fence, lock) = made.into_inner().expect("the engines were made");
+        let (docker, fence, lock, fleet) = made.into_inner().expect("the engines were made");
         let slugs = app.slug_locker().clone();
         let (earnings, earnings_catalog) =
-            earnings::put_together(&app, catalog.shared_catalog(), &link, providers);
+            earnings::put_together(&app, catalog.shared_catalog(), &link, providers, &fleet);
         let services = ServiceManager::with_catalog_provider(Arc::clone(&app), catalog);
         let set_aside = SetAsides::new(
             Arc::new(FenceLocks::new(slugs.clone(), lock)),
@@ -148,6 +167,7 @@ impl Desktop {
             services: Arc::new(services),
             earnings,
             earnings_catalog,
+            fleet,
             parts: Arc::new(Loops {
                 docker,
                 fence,
@@ -170,6 +190,7 @@ impl Desktop {
         engine.set_holds_dir(&data.join(HOLDS_DIR));
         let stopped = &self.parts.fence.gated.stopped;
         stopped.set_file(data.join(STOPPED_FILE));
+        self.fleet.open(&opts.app_dir, &opts.hostname);
 
         self.app.startup(opts)?;
         // The services of the user are in the store, which is open only now.
@@ -191,9 +212,16 @@ impl Desktop {
         self.keep(on, |this, _| {
             earnings::keep_the_rates(this.app, this.earnings)
         });
+        if let Some(port) = self.fleet.listen(&self.earnings) {
+            let port = Arc::new(port);
+            self.keep(on, move |this, _| this.fleet.serve(Arc::clone(&port)));
+        }
         // It reads the balances now, and then in the interval of the settings.
         let _in = on.enter();
         self.earnings.start_scheduler();
+        self.keep(on, |this, _| this.fleet.keep_the_links());
+        self.keep(on, |this, _| this.fleet.keep_the_miners());
+        self.keep(on, |this, _| this.fleet.keep_the_link());
         Ok(())
     }
 

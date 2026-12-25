@@ -185,7 +185,7 @@ async fn concurrent_restarts_leave_no_loop_behind_a_stop() {
 }
 
 /// Go `withLiveUnits` (heartbeat_traffic.go:50-70) reads the counters only once it
-/// holds `heartbeat.lock`.
+/// holds `data/heartbeat.lock`.
 #[tokio::test]
 async fn traffic_counters_are_read_under_the_heartbeat_lock() {
     let dir = TempDir::new().unwrap();
@@ -194,7 +194,7 @@ async fn traffic_counters_are_read_under_the_heartbeat_lock() {
         .publish_pairing("", SERVER, false, cred("wk-1"))
         .unwrap();
     let transport = Arc::new(FakeUpstreamTransport::default());
-    let lock_path = dir.path().join("heartbeat.lock");
+    let lock_path = dir.path().join("data").join("heartbeat.lock");
     let readings = Arc::new(AtomicUsize::new(0));
     let unlocked = Arc::new(AtomicBool::new(false));
     let (count, open) = (Arc::clone(&readings), Arc::clone(&unlocked));
@@ -577,7 +577,7 @@ fn open_test_db() -> (TempDir, Connection) {
 async fn the_hub_without_a_key_answers_before_reading_the_body() {
     let (_dir, conn) = open_test_db();
     let state = Arc::new(
-        HubState::new(conn, [7u8; 32], true, false, None)
+        HubState::new(Arc::new(Mutex::new(conn)), [7u8; 32], true, false, None)
             .with_test_remote_addr("192.168.1.50:51000".parse().unwrap()),
     );
     let app = hub_router(state);
@@ -881,7 +881,7 @@ async fn a_refused_revision_sends_no_more_heartbeats() {
     }));
     let mgr = DesktopUpstreamManager::new(dir.path(), "my-pc", kc.clone(), transport.clone());
     // Warm the lock files while the folder is writable.
-    std::fs::write(dir.path().join("heartbeat.lock"), b"").unwrap();
+    std::fs::write(dir.path().join("data").join("heartbeat.lock"), b"").unwrap();
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
     if std::fs::write(dir.path().join("probe"), b"").is_ok() {
         std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -998,8 +998,8 @@ fn the_heartbeat_turn_waits_without_blocking_the_executor() {
                     Duration::from_secs(2),
                     &cancel,
                     &mut payload,
-                    || Ok(Vec::new()),
-                    || Ok(Vec::new()),
+                    async { Ok(Vec::new()) },
+                    async { Ok(Vec::new()) },
                 )
                 .await
                 .acquired()
@@ -1859,7 +1859,7 @@ async fn a_refused_revision_is_suspended_after_its_key_is_gone() {
         is_json: false,
     }));
     let mgr = DesktopUpstreamManager::new(dir.path(), "my-pc", kc.clone(), transport.clone());
-    std::fs::write(dir.path().join("heartbeat.lock"), b"").unwrap();
+    std::fs::write(dir.path().join("data").join("heartbeat.lock"), b"").unwrap();
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
     if std::fs::write(dir.path().join("probe"), b"").is_ok() {
         std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();

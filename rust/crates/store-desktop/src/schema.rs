@@ -99,7 +99,6 @@ fn upgrade_baseline(tx: &Transaction<'_>, seed: &str) -> rusqlite::Result<()> {
         |row| row.get(0),
     )?;
     tx.execute_batch(include_str!("schema.sql"))?;
-    tx.execute_batch(include_str!("fleet.sql"))?;
     let mut exists =
         tx.prepare("SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name=?2)")?;
     for &(table, name, definition) in ADDITIONS.iter().chain(RUST_ADDITIONS) {
@@ -110,6 +109,8 @@ fn upgrade_baseline(tx: &Transaction<'_>, seed: &str) -> rusqlite::Result<()> {
             ))?;
         }
     }
+    // After the additions: it reads the key column, which a very old table does not have.
+    tx.execute_batch(include_str!("fleet.sql"))?;
     tx.execute(
         "UPDATE deployments SET generation = lower(hex(randomblob(8))) WHERE generation = ''",
         [],

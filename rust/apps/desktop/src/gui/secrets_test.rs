@@ -23,8 +23,8 @@ use cashpilot_desktop_backup::host::{Dialogs, OpenDialog, SaveDialog};
 use cashpilot_desktop_backup::importers::{self, ImportApplyRequest, ImportFile, ImportRequest};
 use cashpilot_desktop_backup::income;
 use cashpilot_desktop_earnings::{
-    Collected, CollectorRegistry, EarningsApp, EarningsDeps, EarningsEvents, EarningsLink,
-    Exchange, LiveCollectorRegistry, LiveEarningsCatalog, ProviderError, RateSource, SystemClock,
+    Collected, CollectorRegistry, EarningsApp, EarningsDeps, EarningsEvents, Exchange,
+    LiveCollectorRegistry, LiveEarningsCatalog, ProviderError, RateSource, SystemClock,
 };
 use cashpilot_desktop_runtime::client_id::ClientIdentity;
 use cashpilot_desktop_runtime::config::{
@@ -35,7 +35,6 @@ use cashpilot_desktop_runtime::crypto::MasterKey;
 use cashpilot_desktop_runtime::helper::{HelperManager, HelperStatus};
 use cashpilot_desktop_runtime::keychain as kc;
 use cashpilot_desktop_shell::{helper, release};
-use cashpilot_desktop_start::earnings::{self, Providers};
 use cashpilot_desktop_winsetup::{
     FakeHostProbes, FakeRunOnceStore, FakeSetupRunner, HostFactsCache, MemoryJournalStore,
     PROBE_TIMEOUT, snapshot,
@@ -258,7 +257,7 @@ fn setup_service() -> WinSetupService {
 }
 
 /// The test asks nobody for a rate.
-pub(super) struct NoRates;
+struct NoRates;
 
 impl RateSource for NoRates {
     fn get(&self, _: String) -> BoxFuture<'_, Result<(u16, Vec<u8>), String>> {
@@ -636,16 +635,11 @@ fn every_command_without_a_secret(master: &str) {
     );
 
     let clip = Arc::new(Clip::default());
-    let providers = Providers {
-        balances: LiveCollectorRegistry::default(),
-        rates: Arc::new(NoRates),
-    };
-    let link = EarningsLink::default();
-    let (earnings, catalog) = earnings::put_together(&app, shipped().catalog(), &link, providers);
+    let money = money_of(&app, EndpointOverrides::new());
     let about_money = Told::default();
-    earnings.set_events(Arc::new(about_money.clone()));
+    money.earnings.set_events(Arc::new(about_money.clone()));
     let desk = Desk {
-        money: Money::new(earnings, catalog),
+        money,
         copier: Arc::new(SecretCopier::new(app.clone(), clip.clone())),
         app,
         events,
@@ -752,7 +746,13 @@ fn lead(dir: &Path, at: EndpointOverrides, events: Arc<RecordingEventSink>) -> M
         events,
     ));
     ClientIdentity::load_or_init(dir, None).unwrap();
-    app.startup(StartupOptions::new(dir)).unwrap();
+    let mut opts = StartupOptions::new(dir);
+    opts.discontinued = shipped().discontinued();
+    app.startup(opts).unwrap();
+    money_of(&app, at)
+}
+
+fn money_of(app: &Arc<DesktopApp>, at: EndpointOverrides) -> Money {
     let catalog = Arc::new(LiveEarningsCatalog::new(shipped().catalog(), None));
     let clock = Arc::new(SystemClock);
     let deps = EarningsDeps {
@@ -765,7 +765,7 @@ fn lead(dir: &Path, at: EndpointOverrides, events: Arc<RecordingEventSink>) -> M
         ))),
         clock,
     };
-    Money::new(EarningsApp::new(app, deps), catalog)
+    Money::new(EarningsApp::new(Arc::clone(app), deps), catalog)
 }
 
 /// The provider says the login back, when it is checked and when the balance is read.

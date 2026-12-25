@@ -2,6 +2,7 @@
 //! public addresses of the user.
 
 use crate::docker::{LiveDocker, ours, summaries};
+use crate::fleet::Fleet;
 use cashpilot_desktop_app::{BoxFuture, ContainerError, ContainerRuntime, DesktopApp};
 use cashpilot_desktop_fence::docker::{FENCE_NETWORK, LABEL_ROLE, Summary, is_desktop_container};
 use cashpilot_desktop_fence::lanfence::{
@@ -30,6 +31,7 @@ pub type EgressLookup = fn() -> BoxFuture<'static, String>;
 pub(crate) struct LiveFence {
     docker: LiveDocker,
     lookup: EgressLookup,
+    fleet: Arc<Fleet>,
     /// The engine that the network of the fence was seen on. The filter is for that one.
     on: Mutex<String>,
     memory: Arc<Memory>,
@@ -45,10 +47,11 @@ struct Memory {
 }
 
 impl LiveFence {
-    pub fn new(docker: LiveDocker, lookup: EgressLookup) -> Self {
+    pub fn new(docker: LiveDocker, lookup: EgressLookup, fleet: Arc<Fleet>) -> Self {
         Self {
             docker,
             lookup,
+            fleet,
             on: Mutex::default(),
             memory: Arc::default(),
         }
@@ -320,23 +323,30 @@ impl FenceIo for LiveFence {
         (self.lookup)()
     }
 
-    /// The lines of the other computers of the user. A phone reports the address of its carrier.
+    /// The lines of the other computers of the user: those that report here, and those that the
+    /// server knows while this computer is joined to it (Go `fenceOtherExits`). A phone reports
+    /// the address of its carrier.
     fn other_exits(&self) -> (Vec<String>, bool) {
         let Ok(app) = self.app() else {
             return (Vec::new(), false);
         };
-        // The server knows more of them, and nothing asks it yet. So the filter keeps what it has.
-        let alone = app.live_config();
-        let alone = alone.is_ok_and(|c| c.upstream_url.trim().is_empty());
+        let (mut ips, complete) = match app.live_config() {
+            Ok(c) if c.upstream_url.trim().is_empty() => (Vec::new(), true),
+            Ok(_) => self.fleet.server_exits(),
+            Err(_) => (Vec::new(), false),
+        };
         let read = app.with_store(|store| -> rusqlite::Result<Vec<String>> {
             let sql = "SELECT egress_ip FROM fleet_devices WHERE kind <> 'mobile'";
             let mut devices = store.connection().prepare(sql)?;
             devices.query_map([], |row| row.get(0))?.collect()
         });
         match read {
-            Ok(Ok(ips)) => (ips, alone),
+            Ok(Ok(devices)) => {
+                ips.extend(devices);
+                (ips, complete)
+            }
             // Not "no others".
-            _ => (Vec::new(), false),
+            _ => (ips, false),
         }
     }
 

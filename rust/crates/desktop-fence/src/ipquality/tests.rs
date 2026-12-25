@@ -224,3 +224,43 @@ async fn go_refresh_isolates_failed_lists_and_retries_them() {
     );
     assert_eq!(engine.status()[3].rows, Some(5));
 }
+
+/// The proxy screens read these names, and a list that was not downloaded is null, never
+/// false. The setting counts from the next read on.
+#[test]
+fn the_exit_scorer_gives_what_the_proxy_screens_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::new(dir.path().into(), |ips| {
+        let asn = Asn {
+            number: 64500,
+            name: "Home".into(),
+            country: "DE".into(),
+        };
+        BTreeMap::from([(ips[0].clone(), asn)])
+    });
+    let mut tor = *LISTS.iter().find(|s| s.id == "tor").unwrap();
+    tor.min = 1;
+    tor.build(&engine.path(tor), &["203.0.113.7".into()])
+        .unwrap();
+    let setting = Arc::new(std::sync::Mutex::new("local".to_owned()));
+    let read = Arc::clone(&setting);
+    let score = exit_scorer(Arc::new(engine), move || read.lock().unwrap().clone());
+    let ips = ["203.0.113.7".to_owned()];
+    let got = score(&ips);
+    assert_eq!(
+        got["203.0.113.7"],
+        json!({
+            "ip": "203.0.113.7",
+            "verdict": "poor",
+            "score": 23,
+            "ipType": "hosting",
+            "flags": {"hosting": null, "vpn": null, "proxy": null, "tor": true, "abuse": null},
+            "asn": {"number": 64500, "name": "Home", "country": "DE"},
+            "reasons": ["tor_exit"],
+            "mode": "local",
+            "state": "local_only",
+        })
+    );
+    *setting.lock().unwrap() = "off".into();
+    assert_eq!(score(&ips)["203.0.113.7"]["state"], "off");
+}

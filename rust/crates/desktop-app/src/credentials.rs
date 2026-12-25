@@ -129,8 +129,16 @@ pub fn get_credentials(
     key: &MasterKey,
     slug: &str,
 ) -> Result<BTreeMap<String, String>, CredentialError> {
-    let stored: Option<Result<String, CredentialError>> = store
-        .connection()
+    credentials_on(store.connection(), key, slug)
+}
+
+/// [`get_credentials`] on a connection, for a step that is in a transaction already.
+pub fn credentials_on(
+    conn: &rusqlite::Connection,
+    key: &MasterKey,
+    slug: &str,
+) -> Result<BTreeMap<String, String>, CredentialError> {
+    let stored: Option<Result<String, CredentialError>> = conn
         .query_row(
             "SELECT value FROM credentials WHERE slug = ?1",
             [slug],
