@@ -101,21 +101,23 @@ pins() {
 	for f in docker-compose.yml docker-compose.worker.yml SHA256SUMS; do
 		[[ -s "$dir/$f" ]] || { echo "::error::$tag has no $f"; return 1; }
 	done
-	(cd "$dir" && sha256sum --ignore-missing -c SHA256SUMS) || { echo "::error::SHA256SUMS of $tag does not match its files"; return 1; }
 	for f in "$dir"/docker-compose*.yml; do
 		f=${f##*/}
-		if ! awk '{ sub(/^\*/, "", $2); print $2 }' "$dir/SHA256SUMS" | grep -qxF "$f"; then
-			echo "::error::SHA256SUMS of $tag does not list $f"; bad=1
+		# The line with this file's own hash, so a malformed one cannot count.
+		if ! grep -qxF -e "$(sha256sum < "$dir/$f" | cut -d' ' -f1)  $f" "$dir/SHA256SUMS"; then
+			echo "::error::SHA256SUMS of $tag has no matching line for $f"; bad=1
 		fi
 		found=0
-		# Commented image lines count too: they are templates people uncomment.
+		# Every mention on an image line: with a registry in front, inside a
+		# ${VAR:-default}, and commented out, because people uncomment those.
+		# A digest is refused, because Docker pulls it and ignores the tag.
 		while read -r image; do
 			found=1
-			case "${image%%@*}" in
-			*:"$series" | *:"$version") ;;
+			case "${image#drumsergio/cashpilot}" in
+			:"$series" | :"$version" | -*:"$series" | -*:"$version") ;;
 			*) echo "::error::$f of $tag names $image, not $series"; bad=1 ;;
 			esac
-		done < <(sed -nE "s#.*image:[[:space:]]*[\"']?(drumsergio/cashpilot(-[a-z-]+)?([:@][^[:space:]\"']*)?)([[:space:]\"'].*)?\$#\1#p" "$dir/$f")
+		done < <(grep 'image:' "$dir/$f" | grep -oE "drumsergio/cashpilot(-[a-z-]+)?([:@][^][:space:]\"'}]*)?")
 		[[ "$found" == 1 ]] || { echo "::error::$f of $tag names no CashPilot image"; bad=1; }
 	done
 	[[ "$bad" == 0 ]] || return 1

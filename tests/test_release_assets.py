@@ -691,11 +691,20 @@ def test_one_wrong_image_is_refused_though_the_checksums_match(rendered, name, i
     assert f"{name} of v99.1.0 names drumsergio/{image}, not 99.1" in result.stdout
 
 
-def test_a_pinned_digest_keeps_its_tag(rendered):
+@pytest.mark.parametrize(
+    "line",
+    [
+        "image: docker.io/drumsergio/cashpilot:98.0",
+        "image: ${CASHPILOT_IMAGE:-drumsergio/cashpilot:98.0}",
+        'image: "drumsergio/cashpilot:99.1@sha256:' + "a" * 64 + '"',
+    ],
+)
+def test_other_spellings_of_a_wrong_image_are_refused(rendered, line):
     path = rendered / "docker-compose.yml"
-    path.write_text(path.read_text() + '\n    image: "drumsergio/cashpilot:99.1.0@sha256:' + "a" * 64 + '"\n')
+    path.write_text(path.read_text() + f"\n    {line}\n")
     _resum(rendered)
-    assert _assets("pins", "v99.1.0", str(rendered)).returncode == 0
+    result = _assets("pins", "v99.1.0", str(rendered))
+    assert result.returncode != 0 and "docker-compose.yml of v99.1.0 names drumsergio/cashpilot" in result.stdout
 
 
 @pytest.mark.parametrize("missing", ["docker-compose.yml", "docker-compose.worker.yml", "SHA256SUMS"])
@@ -705,10 +714,13 @@ def test_a_release_without_its_install_files_is_refused(rendered, missing):
     assert result.returncode != 0 and f"has no {missing}" in result.stdout
 
 
-def test_an_install_file_outside_the_manifest_is_refused(rendered):
+@pytest.mark.parametrize("line", ["", "not-a-hash  docker-compose.fleet.yml\n"])
+def test_an_install_file_without_a_valid_checksum_is_refused(rendered, line):
     (rendered / "docker-compose.fleet.yml").write_text((rendered / "docker-compose.yml").read_text())
+    with (rendered / "SHA256SUMS").open("a") as sums:
+        sums.write(line)
     result = _assets("pins", "v99.1.0", str(rendered))
-    assert result.returncode != 0 and "does not list docker-compose.fleet.yml" in result.stdout
+    assert result.returncode != 0 and "no matching line for docker-compose.fleet.yml" in result.stdout
 
 
 def test_every_published_or_edited_release_is_checked():
