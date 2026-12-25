@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction};
 
 use crate::status::Volume;
 
@@ -24,10 +24,19 @@ pub trait AppContext {
     fn now(&self) -> i64;
     /// Go `runtime.DeviceHostname()`.
     fn hostname(&self) -> String;
-    /// Run `f` on the Desktop database.
+    /// Read the Desktop database. A change goes through [`Self::write`].
     fn with_conn<T>(&self, f: impl FnOnce(&Connection) -> T) -> Result<T, String>;
+    /// Change the Desktop database in one transaction of the store's writer. `op` can run
+    /// more than once when another writer is busy, so it only touches the database.
+    fn write<T>(
+        &self,
+        op: impl FnMut(&Transaction<'_>) -> rusqlite::Result<T>,
+    ) -> Result<T, String>;
     /// `slug`'s saved credentials, decrypted (Go `store.GetCredentials`).
     fn credentials(&self, slug: &str) -> Result<BTreeMap<String, String>, String>;
+    /// Run a step that changes something and that no command around it counts: closing the app
+    /// waits for it, and an app that closes does not begin it.
+    fn change<T>(&self, step: impl FnOnce() -> T) -> Result<T, String>;
     /// Go `a.emitError(scope, err)`: an `app:error` event for the window.
     fn emit_error(&self, scope: &str, err: &str);
     /// Run `f` with the shared explicit-save map locked, so no other credential save lands
@@ -136,10 +145,23 @@ impl AppContext for cashpilot_desktop_app::DesktopApp {
         self.with_store(|store| f(store.connection()))
     }
 
+    fn write<T>(
+        &self,
+        mut op: impl FnMut(&Transaction<'_>) -> rusqlite::Result<T>,
+    ) -> Result<T, String> {
+        self.with_store_mut(|store| store.write(|tx| op(tx).map_err(Into::into)))?
+            .map_err(|e| e.to_string())
+    }
+
     fn credentials(&self, slug: &str) -> Result<BTreeMap<String, String>, String> {
         self.with_store_and_key(|store, key| {
             cashpilot_desktop_app::get_credentials(store, key, slug).map_err(|e| e.to_string())
         })?
+    }
+
+    fn change<T>(&self, step: impl FnOnce() -> T) -> Result<T, String> {
+        let _work = self.running().begin()?;
+        Ok(step())
     }
 
     fn emit_error(&self, scope: &str, err: &str) {

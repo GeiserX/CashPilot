@@ -26,11 +26,7 @@ pub const CUSTOM_PREFIX: &str = "custom-";
 
 /// Go `EarnerSecretsMode` (secretenv.go:70-75) for a given value of the setting.
 pub fn earner_secrets_mode_of(value: Option<&str>) -> &'static str {
-    if value.is_some_and(|v| v.trim().eq_ignore_ascii_case("file")) {
-        "file"
-    } else {
-        "env"
-    }
+    cashpilot_desktop_runtime::config::earner_secrets_mode(value)
 }
 
 /// Go `EarnerSecretsMode`, reading this process's environment.

@@ -10,6 +10,8 @@ mod gui;
 #[cfg(feature = "headless")]
 mod headless;
 #[cfg(feature = "gui")]
+mod money;
+#[cfg(feature = "gui")]
 mod shell;
 #[cfg(feature = "gui")]
 mod system;

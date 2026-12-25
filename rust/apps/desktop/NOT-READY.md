@@ -12,12 +12,14 @@ connected to Docker: with only proxies allowed it stops services, it undoes depl
 not finish, and it writes the LAN fence. It has no button yet to start or remove a service.
 Nothing enforces the data limit of a proxied copy of an earlier version either.
 
+It also reads the balances of the services with a saved login, at the start and in the interval
+of the settings. Nothing deletes old readings yet, whatever the setting for the history says: other
+parts of the app still write to the database in a way that a deletion would disturb.
+
 ## Not ready
 
 | Part | Today | Filled by | Filled already |
 |---|---|---|---|
-| `collectorFields` | always empty | credential commands |  |
-| `credentialChecks` | always empty | credential commands |  |
 | `scaling` | always empty | dashboard data |  |
 | `copies` | always empty | dashboard data |  |
 | `drift` | always empty | dashboard data |  |
@@ -31,11 +33,8 @@ Nothing enforces the data limit of a proxied copy of an earlier version either.
 | `pairing` | always null | fleet API |  |
 | `serverCommands` | always null | worker API |  |
 | `workerTargets` | always empty | fleet API |  |
-| `summary` | every number is zero and none was computed; `accounts` and `fiatCurrencies` are not sent | dashboard data | displayCurrency |
 | `route` | no proxy is read, and no data limit of a proxy is enforced; `proxied` is not sent | usage and proxy loops | proxiedOnly |
-| `reminders` | nothing computes the reminders in the window | dashboard data | joined, serverUrl |
-| `notifications` | only the alerts whose source is real are in the list | dashboard data | * |
-| `balanceReaders` | not sent | live collectors |  |
+| `notifications` | no alert comes for a service that stopped sending, or for a device that is not in its account; the other alerts are real | dashboard data | * |
 | `serviceActions` | no service can be started, stopped or looked at from here | service actions |  |
 | `imageUpdates` | no new build of an image is looked for | service actions |  |
 | `deploy` | no service can be deployed | deploy from the window |  |
@@ -43,13 +42,10 @@ Nothing enforces the data limit of a proxied copy of an earlier version either.
 | `customServices` | no service of your own can be added | deploy from the window |  |
 | `composeExport` | no Compose file can be saved | deploy from the window |  |
 | `sessionConsent` | the risk notice of an app that you run yourself cannot be accepted | credential commands |  |
-| `payouts` | no payout can be recorded or saved to a file | dashboard data |  |
-| `importers` | nothing can be imported | import and export |  |
 | `stateRestore` | no backup of a service can be put back | service data backup |  |
 | `usage` | no processor, memory or traffic is measured | usage and proxy loops |  |
 | `activity` | nothing records what a service talks to | usage and proxy loops |  |
 | `secureVm` | the Secure VM cannot be installed, used or removed | Secure VM |  |
-| `collection` | no balance is collected, and the saved interval has no effect | live collectors |  |
 | `removal` | no service can be removed, so the notice of a discontinued service has no Remove button | service actions |  |
 | `backgroundHelper` | it starts and does no work, also where it replaced a working one of an earlier version | helper shell |  |
 | `helperUpdate` | after an update a running 4.x helper stays until the next sign-in; only the Windows setup program restarts it | helper shell |  |

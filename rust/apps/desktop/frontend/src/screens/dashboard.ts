@@ -28,7 +28,7 @@ import { wireServerCommandsFirewall } from "../render/server_commands_wire";
 import { renderServicesTable } from "../render/services";
 import { stallItems } from "../render/stall";
 import { renderStallServerNote } from "../render/stall_server";
-import { allTimeNote, totalCaption, totalText, UNKNOWN_TOTAL } from "../render/total";
+import { allTimeNote, gainText, totalCaption, totalIsKnown, totalText, UNKNOWN_TOTAL } from "../render/total";
 import { renderUsagePanel } from "../render/usage";
 import { phraseWords, renderRevealPanel, type RevealView } from "../render/wallet";
 import type { AppState, PointsBalance, RemovalPlan, UsageView } from "../wails";
@@ -141,13 +141,13 @@ export function renderDashboard(current: AppState) {
           </div>
           <div class="stat-card">
             <div class="stat-label">${ht("main.dashboard.today")}</div>
-            ${card(money, escapeHtml(formatBalance(summary?.today ?? 0, disp)), `
-            <div class="stat-change">${escapeHtml(changeCaption(summary?.todayChange ?? 0, "day"))}</div>`)}
+            ${card(money, escapeHtml(gainText(summary, summary?.today, disp)), `
+            <div class="stat-change">${escapeHtml(totalIsKnown(summary) ? changeCaption(summary?.todayChange ?? 0, "day") : totalCaption(summary))}</div>`)}
           </div>
           <div class="stat-card">
             <div class="stat-label">${ht("main.dashboard.month")}</div>
-            ${card(money, escapeHtml(formatBalance(summary?.month ?? 0, disp)), `
-            <div class="stat-change">${escapeHtml(summary?.monthChange ? changeCaption(summary.monthChange, "month") : t("main.dashboard.soFarThisMonth"))}</div>`)}
+            ${card(money, escapeHtml(gainText(summary, summary?.month, disp)), `
+            <div class="stat-change">${escapeHtml(!totalIsKnown(summary) ? totalCaption(summary) : summary?.monthChange ? changeCaption(summary.monthChange, "month") : t("main.dashboard.soFarThisMonth"))}</div>`)}
           </div>
           <div class="stat-card stat-card-ops">
             <div class="stat-label">${ht("main.dashboard.containersUp")}</div>

@@ -5,11 +5,11 @@ use cashpilot_desktop_earnings::store::{self, StoredEarnings};
 use cashpilot_desktop_earnings::summary::{DISCONTINUED_COUNTS_IN_TOTAL, with_ended_balances};
 use cashpilot_desktop_earnings::testing::{Harness, started};
 use cashpilot_desktop_earnings::{
-    Cashout, Collected, EarningsCatalog, EarningsSummary, LiveEarningsCatalog, ServiceMeta,
-    account_selector, reader_slugs,
+    Cashout, Clock, Collected, EarningsApp, EarningsCatalog, EarningsDeps, EarningsSummary,
+    LiveEarningsCatalog, ServiceMeta, account_selector, reader_slugs,
 };
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
 
 /// 2026-11-02T12:00:00Z.
@@ -693,8 +693,92 @@ async fn the_dashboard_shows_the_balance_of_an_ended_service_that_the_summary_co
     }
 }
 
+/// A service that ended, with a balance above its payout minimum: the list has it once, the
+/// total counts it, and nobody says that a payout is ready, because the balance is old.
+#[tokio::test]
+async fn an_ended_service_above_its_minimum_is_there_once_and_not_ready_for_a_payout() {
+    for status in ["active", "dead"] {
+        let dir = TempDir::new().unwrap();
+        let service = ServiceMeta {
+            status: status.into(),
+            cashout: Cashout {
+                min_amount: 20.0,
+                currency: "USD".into(),
+                ..Default::default()
+            },
+            ..svc("honeygain", "Honeygain")
+        };
+        let h = started(dir.path(), vec![service], NOW_MS, &[], &[]);
+        login(&h, "honeygain", &[("HONEYGAIN_EMAIL", A)]);
+        seed(&h, &[("honeygain", A, 25.0, "USD", "", TODAY)]);
+
+        let state = h.earnings.get_app_state().await.unwrap();
+        let rows: Vec<_> = state.earnings.iter().map(|e| e.balance).collect();
+        assert_eq!(rows, [25.0], "{status}");
+        assert_eq!(state.summary.total, 25.0, "{status}");
+        let summary = h.earnings.get_earnings_summary().unwrap();
+        let [row] = &summary.breakdown[..] else {
+            panic!("{status}: {:?}", summary.breakdown);
+        };
+        assert_eq!(row.cashout.eligible, status == "active", "{status}");
+        assert_eq!(row.as_of.is_empty(), status == "active", "{status}");
+    }
+}
+
 fn old_balance_of(h: &Harness, slug: &str) -> Option<(f64, String)> {
     let sum = h.earnings.get_earnings_summary().unwrap();
     let row = sum.breakdown.iter().find(|s| s.platform == slug)?;
     Some((row.balance, row.as_of.clone()))
+}
+
+/// Saves a balance when it is asked for the time, which is between the rows and the history.
+struct SavesMeanwhile(
+    std::sync::Weak<cashpilot_desktop_app::DesktopApp>,
+    Mutex<Vec<f64>>,
+);
+
+impl Clock for SavesMeanwhile {
+    fn now_ms(&self) -> i64 {
+        if let Some(balance) = self.1.lock().unwrap().pop() {
+            let app = self.0.upgrade().unwrap();
+            let save = |s: &mut cashpilot_store_desktop::Store| {
+                s.write(|tx| {
+                    let mut row = StoredEarnings {
+                        platform: "honeygain".into(),
+                        balance,
+                        currency: "USD".into(),
+                        created_at: "2026-11-02T11:00:00Z".into(),
+                        ..Default::default()
+                    };
+                    Ok(store::insert_earnings(tx, &mut row)?)
+                })
+            };
+            app.with_store_mut(save).unwrap().unwrap();
+        }
+        NOW_MS
+    }
+}
+
+#[tokio::test]
+async fn the_rows_and_the_total_are_of_the_same_readings() {
+    let dir = TempDir::new().unwrap();
+    let seed = [("honeygain", 5.0, "USD", "2026-11-02T10:00:00Z")];
+    let (h, _) = summary_for(&dir, "USD", &[], &seed).await;
+    let clock = SavesMeanwhile(Arc::downgrade(&h.desktop), Mutex::new(vec![7.0]));
+    let clock = Arc::new(clock);
+    let deps = EarningsDeps {
+        catalog: Arc::clone(&h.catalog) as Arc<_>,
+        exchange: Arc::clone(h.earnings.exchange()),
+        collectors: Arc::clone(&h.collectors) as Arc<_>,
+        checker: None,
+        clock: Arc::clone(&clock) as Arc<_>,
+    };
+    let earnings = EarningsApp::new(Arc::clone(&h.desktop), deps);
+    let summary = earnings.get_earnings_summary().unwrap();
+    assert!(
+        clock.1.lock().unwrap().is_empty(),
+        "nothing was saved meanwhile"
+    );
+    assert_eq!(summary.breakdown[0].balance, 7.0);
+    assert_eq!(summary.total, 7.0);
 }

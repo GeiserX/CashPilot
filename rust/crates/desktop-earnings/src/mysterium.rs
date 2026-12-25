@@ -6,9 +6,8 @@
 //!   unsettled MYST readings, rounded to 6 decimals. Zero readable nodes returns
 //!   `KIND_UNREAD` and never falls back to cloud `earningsTotal`.
 //! - Best-effort `GET /api/v2/node?page=1&itemsPerPage=100` merges cloud node
-//!   metadata with `with_node_readings` and persists the JSON array to
-//!   `service_details["mysterium"]` (still saving local readings if the cloud
-//!   list call fails).
+//!   metadata with `with_node_readings` into the JSON array of the answer (still the
+//!   local readings if the cloud list call fails). It is saved with the balance.
 
 use crate::collect::{Collected, KIND_UNREAD, ProviderError, scrub_credentials};
 use crate::{fields, noderead};
@@ -24,9 +23,6 @@ pub const DEFAULT_BASE: &str = "https://my.mystnodes.com";
 /// Async node-reader callback (wired to `EarningsApp::read_nodes`).
 pub type NodeReaderFn =
     Arc<dyn Fn(String) -> BoxFuture<'static, Result<Vec<noderead::Reading>, String>> + Send + Sync>;
-
-/// Callback persisting per-service detail JSON to `service_details`.
-pub type DetailSaverFn = Arc<dyn Fn(String, String) -> Result<(), String> + Send + Sync>;
 
 /// Node identity, status and earnings saved in the service details.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -84,7 +80,6 @@ pub fn with_node_readings(mut nodes: Vec<MystNode>, read: &[noderead::Reading]) 
 pub async fn collect_mysterium(
     creds: &BTreeMap<String, String>,
     node_reader: Option<&NodeReaderFn>,
-    detail_saver: Option<&DetailSaverFn>,
     client: &HttpClient,
     overrides: &EndpointOverrides,
 ) -> Result<Collected, ProviderError> {
@@ -148,7 +143,7 @@ pub async fn collect_mysterium(
         match reader("mysterium".to_owned()).await {
             Err(err) if err == noderead::ERR_NOT_DECLARED => {}
             other => {
-                return myst_from_nodes(base, &auth_header, other, detail_saver, client).await;
+                return myst_from_nodes(base, &auth_header, other, client).await;
             }
         }
     }
@@ -185,7 +180,7 @@ pub async fn collect_mysterium(
         })?;
 
     // Best-effort per-node breakdown.
-    let _ = collect_myst_per_node(base, &auth_header, None, detail_saver, client).await;
+    let detail = collect_myst_per_node(base, &auth_header, None, client).await;
 
     Ok(Collected {
         platform: "mysterium".to_owned(),
@@ -193,6 +188,7 @@ pub async fn collect_mysterium(
         currency: "MYST".to_owned(),
         pool_address_hash: String::new(),
         withdrawable_only: false,
+        detail,
     })
 }
 
@@ -200,7 +196,6 @@ async fn myst_from_nodes(
     base: &str,
     auth_header: &str,
     read_result: Result<Vec<noderead::Reading>, String>,
-    detail_saver: Option<&DetailSaverFn>,
     client: &HttpClient,
 ) -> Result<Collected, ProviderError> {
     let (readings, read_err) = match read_result {
@@ -236,7 +231,7 @@ async fn myst_from_nodes(
     }
 
     // Best-effort per-node breakdown merged with local readings.
-    let _ = collect_myst_per_node(base, auth_header, Some(&nodes), detail_saver, client).await;
+    let detail = collect_myst_per_node(base, auth_header, Some(&nodes), client).await;
 
     let balance: f64 = nodes.iter().map(|n| n.balance).sum();
     Ok(Collected {
@@ -245,6 +240,7 @@ async fn myst_from_nodes(
         currency: "MYST".to_owned(),
         pool_address_hash: String::new(),
         withdrawable_only: false,
+        detail,
     })
 }
 
@@ -252,35 +248,18 @@ async fn collect_myst_per_node(
     base: &str,
     auth_header: &str,
     read: Option<&[noderead::Reading]>,
-    detail_saver: Option<&DetailSaverFn>,
     client: &HttpClient,
-) -> Result<(), String> {
-    let Some(saver) = detail_saver else {
-        return Err("no detail store configured".to_owned());
-    };
+) -> Option<String> {
     let read_slice = read.unwrap_or(&[]);
     let url = format!("{base}/api/v2/node?page=1&itemsPerPage=100");
-    let resp = match client
+    let answer = client
         .get(&url, &[("Authorization", auth_header)], None, false)
-        .await
-    {
-        Ok(r) if (200..=299).contains(&r.status) => r,
-        Ok(r) => {
-            if !read_slice.is_empty()
-                && let Ok(detail) = serde_json::to_string(&with_node_readings(vec![], read_slice))
-            {
-                let _ = saver("mysterium".to_owned(), detail);
-            }
-            return Err(format!("HTTP {}", r.status));
-        }
-        Err(e) => {
-            if !read_slice.is_empty()
-                && let Ok(detail) = serde_json::to_string(&with_node_readings(vec![], read_slice))
-            {
-                let _ = saver("mysterium".to_owned(), detail);
-            }
-            return Err(e.to_string());
-        }
+        .await;
+    let Some(resp) = answer.ok().filter(|r| (200..=299).contains(&r.status)) else {
+        // Without the list of the account, the nodes that were read here are still known.
+        let local = with_node_readings(vec![], read_slice);
+        let known = (!local.is_empty()).then(|| serde_json::to_string(&local).ok());
+        return known.flatten();
     };
 
     let body = resp.json();
@@ -345,6 +324,5 @@ async fn collect_myst_per_node(
     }
 
     let merged = with_node_readings(nodes, read_slice);
-    let detail = serde_json::to_string(&merged).map_err(|e| e.to_string())?;
-    saver("mysterium".to_owned(), detail)
+    serde_json::to_string(&merged).ok()
 }

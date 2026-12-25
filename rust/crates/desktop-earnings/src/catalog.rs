@@ -4,6 +4,7 @@
 //! crate asks for the credential, seed and cash-out fields through its own trait.
 //! B19b supplies the live catalog; tests use [`FakeEarningsCatalog`].
 
+use crate::stall::TrafficStall;
 use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock};
 
@@ -82,8 +83,10 @@ pub struct ServiceMeta {
     pub referral_account_group: String,
     /// Computed provider rating from `services/_ratings.yml` (grade, label, etc.).
     pub rating: serde_json::Value,
-    /// `obligations:` in the window's language (Go `Catalog.Localized`).
+    /// `obligations:`, in the window's language from [`EarningsCatalog::list_in`] only.
     pub obligations: Vec<cashpilot_desktop_obligations::Rule>,
+    /// `docker.traffic_stall`: when a quiet copy is told to the user.
+    pub traffic_stall: Option<TrafficStall>,
 }
 
 impl Default for ServiceMeta {
@@ -105,6 +108,7 @@ impl Default for ServiceMeta {
             referral_account_group: String::new(),
             rating: serde_json::Value::Null,
             obligations: Vec::new(),
+            traffic_stall: None,
         }
     }
 }
@@ -144,6 +148,12 @@ pub trait EarningsCatalog: Send + Sync {
 
     /// Go `Catalog.List`, in catalog order.
     fn list(&self) -> Vec<ServiceMeta>;
+
+    /// [`Self::list`] with the texts of the reminders in `locale` (Go `Catalog.Localized`).
+    /// What a reminder is known by stays the same.
+    fn list_in(&self, _locale: &str) -> Vec<ServiceMeta> {
+        self.list()
+    }
 
     /// Go `services.Manager.RequiredCredentialsMet` (`services/manager.go:1624`,
     /// `validateRequired:1517`). The default checks the required fields and

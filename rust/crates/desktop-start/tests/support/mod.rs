@@ -2,12 +2,16 @@
 
 pub mod docker;
 
+use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
 use cashpilot_desktop_app::{
     AppEvent, BoxFuture, DesktopApp, Engines, EventSink, FakeKeychain, FakePairingEnroller,
     FakeSchedulerProvider, FakeServiceRegistrar, FakeUpstreamProvider, Keychain, StartupOptions,
 };
+use cashpilot_desktop_earnings::testing::NoRates;
+use cashpilot_desktop_earnings::{LiveCollectorRegistry, reader_slugs};
 use cashpilot_desktop_runtime::keychain::Secret;
 use cashpilot_desktop_services::DesktopCatalogProvider;
+use cashpilot_desktop_start::earnings::Providers;
 use cashpilot_desktop_start::{Desktop, Parts};
 use cashpilot_docker_engine::{DockerEngine, EndpointTarget, ResolveEnv, ResolvedEndpoint};
 use docker::{FakeDocker, LONG};
@@ -129,8 +133,19 @@ pub fn parts(port: u16, keychain: Arc<dyn Keychain>) -> Parts {
         catalog: Arc::new(DesktopCatalogProvider::new(Arc::new(catalog))),
         others,
         lookup: nowhere,
+        providers: asked_at("http://127.0.0.1:9"),
         round: Duration::from_secs(30),
         each_round: |_, _| {},
+    }
+}
+
+/// Each provider of a balance is asked at `base`, and nobody for a rate.
+pub fn asked_at(base: &str) -> Providers {
+    let all = reader_slugs().into_iter();
+    let all = all.fold(EndpointOverrides::new(), |o, slug| o.with_base(slug, base));
+    Providers {
+        balances: LiveCollectorRegistry::new(HttpClient::default(), all),
+        rates: Arc::new(NoRates),
     }
 }
 

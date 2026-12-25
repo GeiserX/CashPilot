@@ -118,14 +118,12 @@ const FLEET: &str = "fleet API";
 
 use Code::{Missing, Written};
 use Engine::{Catalog, Firewall, LanFence, Pairing, Registrar, Runtime, Scheduler, Upstream};
-use Place::{Field, NotSent, Work};
+use Place::{Field, Work};
 
 /// The table. Every name is here once.
 #[rustfmt::skip]
 pub const NOT_READY: &[NotReady] = &[
     // Fields that are always empty.
-    entry("collectorFields", Field, Missing, &[Catalog], "always empty", CREDENTIALS),
-    entry("credentialChecks", Field, Missing, &[Catalog], "always empty", CREDENTIALS),
     entry("scaling", Field, Missing, &[Runtime, Catalog], "always empty", DATA),
     entry("copies", Field, Missing, &[Runtime], "always empty", DATA),
     entry("drift", Field, Missing, &[Runtime, Catalog], "always empty", DATA),
@@ -140,17 +138,11 @@ pub const NOT_READY: &[NotReady] = &[
     entry("serverCommands", Field, Missing, &[Firewall], "always null", "worker API"),
     entry("workerTargets", Field, Missing, &[], "always empty", FLEET),
     // Fields that are filled in part.
-    partly(entry("summary", Field, Missing, &[], "every number is zero and none was computed; `accounts` and `fiatCurrencies` are not sent", DATA),
-        &["displayCurrency"]),
     partly(entry("route", Field, Missing, &[Runtime], "no proxy is read, and no data limit of a proxy is enforced; `proxied` is not sent", LOOPS),
         &["proxiedOnly"]),
-    partly(entry("reminders", Field, Missing, &[], "nothing computes the reminders in the window", DATA),
-        &["joined", "serverUrl"]),
     partly(entry("notifications", Field, Missing, &[Runtime, Catalog],
-        "only the alerts whose source is real are in the list", DATA),
+        "no alert comes for a service that stopped sending, or for a device that is not in its account; the other alerts are real", DATA),
         &["*"]),
-    // Fields that the screens read and Rust does not send.
-    entry("balanceReaders", NotSent, Missing, &[Catalog], "not sent", COLLECTORS),
     // Work that this build does not do.
     entry("serviceActions", Work, Missing, &[Runtime], "no service can be started, stopped or looked at from here", ACTIONS),
     entry("imageUpdates", Work, Missing, &[Runtime], "no new build of an image is looked for", ACTIONS),
@@ -159,13 +151,10 @@ pub const NOT_READY: &[NotReady] = &[
     entry("customServices", Work, Missing, &[], "no service of your own can be added", DEPLOY),
     entry("composeExport", Work, Missing, &[], "no Compose file can be saved", DEPLOY),
     entry("sessionConsent", Work, Missing, &[], "the risk notice of an app that you run yourself cannot be accepted", CREDENTIALS),
-    entry("payouts", Work, Missing, &[], "no payout can be recorded or saved to a file", DATA),
-    entry("importers", Work, Missing, &[], "nothing can be imported", "import and export"),
     entry("stateRestore", Work, Missing, &[Runtime], "no backup of a service can be put back", "service data backup"),
     entry("usage", Work, Missing, &[Runtime], "no processor, memory or traffic is measured", LOOPS),
     entry("activity", Work, Missing, &[Runtime], "nothing records what a service talks to", LOOPS),
     entry("secureVm", Work, Missing, &[], "the Secure VM cannot be installed, used or removed", "Secure VM"),
-    entry("collection", Work, Missing, &[Scheduler], "no balance is collected, and the saved interval has no effect", COLLECTORS),
     entry("removal", Work, Missing, &[Runtime], "no service can be removed, so the notice of a discontinued service has no Remove button", ACTIONS),
     entry("backgroundHelper", Work, Missing, &[Registrar], "it starts and does no work, also where it replaced a working one of an earlier version", "helper shell"),
     entry("helperUpdate", Work, Missing, &[], "after an update a running 4.x helper stays until the next sign-in; only the Windows setup program restarts it", "helper shell"),
@@ -179,6 +168,7 @@ pub const STAND_INS: &[NotReady] = &[
     entry("isolation", Field, Written, &[LanFence], "the LAN fence is a stand-in", START),
     entry("outdatedServices", Field, Written, &[Catalog], "compared with an empty catalog", START),
     entry("retryingDevices", Field, Written, &[Catalog], "looked up in an empty catalog", START),
+    entry("collection", Work, Written, &[Scheduler], "nothing reads the balances", START),
 ];
 
 /// The calls of the screens that no command answers, each with the one entry that waits for it.
@@ -192,25 +182,18 @@ pub const COMMANDS: &[(&str, &[&str])] = &[
     ("customServices", &["list_custom_services", "save_custom_service", "delete_custom_service"]),
     ("composeExport", &["export_compose"]),
     ("sessionConsent", &["accept_session_risk", "revoke_session_risk"]),
-    ("payouts", &["list_payouts", "record_payout", "remove_payout", "export_income_csv"]),
-    ("importers", &["preview_import", "apply_import"]),
     ("stateRestore", &["choose_restore_file", "restore_state_backup", "unfinished_restores", "discard_partial_restore"]),
     ("usage", &["get_usage"]),
     ("activity", &["get_activity", "get_activity_detail", "set_activity_enabled", "delete_activity_data", "refresh_activity_networks"]),
     ("secureVm", &["secure_vm_status", "secure_vm_install", "secure_vm_pick_iso", "secure_vm_set_media", "secure_vm_verify", "secure_vm_undo", "secure_vm_place", "secure_vm_undo_plan", "secure_vm_open_screen", "secure_vm_start", "secure_vm_stop", "secure_vm_remove_host_copies"]),
     ("backgroundHelper", &["install_background_helper"]),
-    ("collection", &["collect_service"]),
-    ("collectorFields", &["save_credentials", "get_credentials"]),
-    ("credentialChecks", &["test_service_credentials"]),
     ("drift", &["ignore_drift"]),
     ("fleet", &["get_fleet_state", "add_fleet_device", "remove_fleet_device"]),
     ("pairing", &["get_mode_state", "start_as_lead", "switch_to_lead", "join_cash_pilot"]),
-    ("reminders", &["reminder_action"]),
     ("removal", &["plan_service_removal", "remove_service_report"]),
     ("route", &["get_proxies_state", "save_proxy", "delete_proxy", "check_proxy_list", "add_proxy_list", "test_proxy", "deploy_proxied_copy", "stop_proxied_copy", "start_proxied_copy", "remove_proxied_copy", "reset_proxy_usage", "deploy_service_routed"]),
     ("serverCommands", &["set_server_commands", "allow_server_commands_through_firewall", "retry_server_commands_firewall_removal"]),
     ("stateBackups", &["confirm_state_backup", "undo_state_backup", "export_state_backup"]),
-    ("summary", &["get_earnings_summary"]),
     ("workerTargets", &["deploy_to_worker", "command_worker_copy"]),
 ];
 

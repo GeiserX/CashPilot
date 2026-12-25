@@ -157,6 +157,9 @@ pub struct RemindersView {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EarningsSummary {
+    /// Each account's balance, when a service has more than one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub accounts: Vec<serde_json::Value>,
     pub display_currency: String,
     pub total: f64,
     pub total_known: bool,
@@ -174,7 +177,9 @@ pub struct EarningsSummary {
     pub rates_updated: String,
     pub paid_out: Option<f64>,
     pub earned_all_time: Option<f64>,
-    pub unpriced_payouts: i32,
+    pub unpriced_payouts: i64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fiat_currencies: Vec<String>,
 }
 
 /// Route box slice in `AppState` (matches Go `RouteState`).
@@ -234,6 +239,8 @@ pub struct AppState {
     pub hostname: String,
     pub collector_fields: BTreeMap<String, Vec<serde_json::Value>>,
     pub credential_checks: Vec<String>,
+    /// The services whose balance this computer can read.
+    pub balance_readers: Vec<String>,
     pub scaling: BTreeMap<String, serde_json::Value>,
     pub copies: BTreeMap<String, Vec<ContainerInfo>>,
     pub added_devices: BTreeMap<String, String>,

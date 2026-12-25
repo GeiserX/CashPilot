@@ -2112,6 +2112,7 @@ impl DesktopApp {
             hostname,
             collector_fields: BTreeMap::new(),
             credential_checks: Vec::new(),
+            balance_readers: Vec::new(),
             scaling: BTreeMap::new(),
             copies: BTreeMap::new(),
             added_devices: BTreeMap::new(),

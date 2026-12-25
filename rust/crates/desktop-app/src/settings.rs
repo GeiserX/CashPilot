@@ -10,7 +10,9 @@
 
 use crate::i18n;
 use crate::links::shown_address;
-use cashpilot_desktop_runtime::config::{DesktopConfig, ENV_PROXIED_ONLY, ImageUpdates};
+use cashpilot_desktop_runtime::config::{
+    DesktopConfig, ENV_EARNER_SECRETS, ENV_PROXIED_ONLY, ImageUpdates, earner_secrets_mode,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -1005,10 +1007,7 @@ pub fn build_env_settings(
         EnvSetting {
             key: "earnerSecrets".to_owned(),
             label: i18n::t(locale, "go.app.settings.earnerSecrets.label", &[]),
-            value: cfg
-                .earner_secrets
-                .clone()
-                .unwrap_or_else(|| "file".to_owned()),
+            value: earner_secrets_mode(cfg.earner_secrets.as_deref()).to_owned(),
             source: src_cfg.clone(),
             secret: false,
             read_only: false,
@@ -1075,6 +1074,38 @@ fn proxied_only_locked(locale: &str) -> String {
         "go.app.settings.proxiedOnly.locked",
         &[("var", ENV_PROXIED_ONLY)],
     )
+}
+
+/// "Earner secrets delivery: file. Not available in this version yet. Nothing was changed."
+fn secret_files_not_built(locale: &str) -> String {
+    format!(
+        "{}: file. {}",
+        i18n::t(locale, "go.app.settings.earnerSecrets.label", &[]),
+        i18n::t(locale, "bridge.notReady", &[])
+    )
+}
+
+/// Whether the user chose secrets as a file, in the settings or in the environment. Either
+/// one counts, so neither can switch off the choice made in the other.
+fn secret_files_chosen(saved: Option<&str>, env: Option<&str>) -> bool {
+    [saved, env].map(earner_secrets_mode).contains(&"file")
+}
+
+impl crate::DesktopApp {
+    /// Refuses while secrets as a file is chosen, because this version cannot do it: the
+    /// secrets would be in the container's settings, where the user does not want them.
+    /// Ask before creating the container of a catalog service that has a secret value, and
+    /// read the settings again first ([`Self::reload_config_off_worker`]): this answers from
+    /// memory, and another process may have saved the choice.
+    pub fn refuse_unbuilt_secret_files(&self) -> Result<(), String> {
+        let saved = self.live_config()?.earner_secrets;
+        let env = std::env::var(ENV_EARNER_SECRETS).ok();
+        if secret_files_chosen(saved.as_deref(), env.as_deref()) {
+            let locale = self.active_locale().unwrap_or_else(|| "en".to_owned());
+            return Err(secret_files_not_built(&locale));
+        }
+        Ok(())
+    }
 }
 
 /// Validate and apply a `SaveSettings` payload onto `cfg` (matches Go `app.go:1455-1595`).
@@ -1223,6 +1254,12 @@ pub fn apply_settings(
     if let Some(raw) = values.get("earnerSecrets") {
         let norm = raw.trim().to_ascii_lowercase();
         match norm.as_str() {
+            // Nothing delivers secrets as a file yet, so choosing it now would promise a
+            // protection that is not there. A choice made earlier is sent back with every
+            // save and stays; `DesktopApp::refuse_unbuilt_secret_files` answers for it.
+            "file" if earner_secrets_mode(cfg.earner_secrets.as_deref()) != "file" => {
+                return Err(secret_files_not_built(locale));
+            }
             "env" | "file" => next.earner_secrets = Some(norm),
             "" => next.earner_secrets = None,
             _ => return Err(format!("invalid earnerSecrets mode: {raw:?}")),
@@ -1347,5 +1384,81 @@ mod tests {
             },
         ];
         assert_eq!(select_lan_ipv4(&none_eligible), None);
+    }
+
+    fn choose(cfg: &mut DesktopConfig, value: &str) -> Result<(), String> {
+        let values = BTreeMap::from([("earnerSecrets".to_owned(), value.to_owned())]);
+        apply_settings("en", cfg, false, &values).map(|_| ())
+    }
+
+    #[test]
+    fn secrets_as_a_file_cannot_be_chosen_before_it_is_built() {
+        let mut cfg = DesktopConfig::default();
+        let err = choose(&mut cfg, " FILE ").unwrap_err();
+        assert!(
+            err.contains("file") && err.contains("Not available"),
+            "{err}"
+        );
+        assert_eq!(cfg.earner_secrets, None);
+        choose(&mut cfg, "env").unwrap();
+        assert!(choose(&mut cfg, "file").is_err());
+
+        // A choice made earlier comes back with every save. It stays and stops none.
+        cfg.earner_secrets = Some("file".to_owned());
+        choose(&mut cfg, "file").unwrap();
+        assert_eq!(cfg.earner_secrets.as_deref(), Some("file"));
+        choose(&mut cfg, "env").unwrap();
+        assert_eq!(cfg.earner_secrets.as_deref(), Some("env"));
+    }
+
+    /// The save, the screen and the deploy agree on what a stored value means.
+    #[test]
+    fn a_stored_choice_counts_however_it_is_written() {
+        for (stored, mode) in [
+            ("FILE", "file"),
+            (" file ", "file"),
+            ("Env", "env"),
+            ("?", "env"),
+        ] {
+            let mut cfg = DesktopConfig {
+                earner_secrets: Some(stored.to_owned()),
+                ..DesktopConfig::default()
+            };
+            assert_eq!(secret_files_chosen(Some(stored), None), mode == "file");
+            let rows = build_env_settings("en", &cfg, false, Path::new("."), None, "", None);
+            let shown = rows.iter().find(|r| r.key == "earnerSecrets").unwrap();
+            assert_eq!(shown.value, mode, "{stored:?}");
+
+            // The screen sends every row back when the user changes another one.
+            for sent in [mode, stored] {
+                if sent == "?" {
+                    continue;
+                }
+                let values = BTreeMap::from([
+                    ("earnerSecrets".to_owned(), sent.to_owned()),
+                    ("displayCurrency".to_owned(), "EUR".to_owned()),
+                ]);
+                apply_settings("en", &mut cfg, false, &values).unwrap();
+                assert_eq!(cfg.display_currency, "EUR");
+                assert_eq!(cfg.earner_secrets.as_deref(), Some(mode), "{stored:?}");
+                cfg.earner_secrets = Some(stored.to_owned());
+            }
+        }
+    }
+
+    #[test]
+    fn either_place_can_choose_secrets_as_a_file() {
+        for (saved, env, chosen) in [
+            (None, None, false),
+            (Some("env"), None, false),
+            (Some("env"), Some("env"), false),
+            (None, Some("yes"), false),
+            (Some("file"), None, true),
+            (Some("file"), Some("env"), true),
+            (None, Some(" File "), true),
+            (Some("env"), Some("file"), true),
+        ] {
+            assert_eq!(secret_files_chosen(saved, env), chosen, "{saved:?} {env:?}");
+        }
     }
 }

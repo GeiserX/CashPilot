@@ -6,7 +6,8 @@ use cashpilot_desktop_earnings::credentials::{
 };
 use cashpilot_desktop_earnings::testing::{Harness, started_with_checker};
 use cashpilot_desktop_earnings::{
-    CheckResult, EnvField, FakeCredentialChecker, ServiceMeta, store,
+    CheckResult, EarningsCatalog, EnvField, FakeCredentialChecker, LiveEarningsCatalog,
+    ServiceMeta, store,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -342,4 +343,71 @@ async fn credential_check_sends_nothing_for_a_service_that_ended() {
         assert_eq!(got.await.unwrap().outcome, outcome, "{status}");
         assert_eq!(checker.calls.lock().unwrap().len(), sent, "{status}");
     }
+}
+
+/// Nobody can say which value of an unknown service is a wallet seed.
+#[test]
+fn a_service_the_catalog_does_not_know_is_never_saved() {
+    let dir = TempDir::new().unwrap();
+    let (h, _) = app(&dir);
+    let seed = invented("seed");
+    let err = h
+        .earnings
+        .save_credentials("sia-hostd", &map(&[("HOSTD_WALLET_SEED", &seed)]))
+        .unwrap_err();
+    assert!(err.contains("sia-hostd") && !err.contains(&seed), "{err}");
+    assert!(stored(&h, "sia-hostd").is_empty());
+}
+
+fn shipped_catalog() -> LiveEarningsCatalog {
+    let services = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../services");
+    let catalog = cashpilot_catalog::Catalog::load(services).unwrap();
+    LiveEarningsCatalog::new(Arc::new(catalog), None)
+}
+
+/// Every field of every service in the real catalog is saved with a value of its own. The
+/// answer for the window has the value of a field only when the form shows it as text.
+#[test]
+fn no_secret_of_the_real_catalog_reaches_the_window() {
+    let dir = TempDir::new().unwrap();
+    let services = shipped_catalog().list();
+    let h = started_with_checker(dir.path(), services.clone(), NOW_MS, &[], &[], None);
+    let words = [
+        "TOKEN", "PASS", "SECRET", "SEED", "KEY", "COOKIE", "SESSION", "MNEMONIC", "PRIVATE",
+    ];
+    let mut secrets = 0;
+    for svc in &services {
+        let fields = h.earnings.credential_fields(&svc.slug);
+        let own = |key: &str| invented(&format!("{}-{key}-end", svc.slug));
+        let mut typed: BTreeMap<_, _> = fields.keys().map(|k| (k.clone(), own(k))).collect();
+        // A wallet seed must be in the container's fields, where the save looks for it.
+        let mut env = svc.docker_env.iter().chain(&svc.native_env);
+        let seeds: Vec<_> = env.by_ref().filter(|f| f.seed_file).collect();
+        assert_eq!(
+            seeds.len(),
+            usize::from(svc.seed_key().is_some()),
+            "{}",
+            svc.slug
+        );
+        for seed in seeds {
+            typed.insert(seed.key.clone(), own(&seed.key));
+        }
+        h.earnings.save_credentials(&svc.slug, &typed).unwrap();
+        let shown = h.earnings.get_credentials(&svc.slug).unwrap();
+        let answer = serde_json::to_string(&shown).unwrap();
+        for (key, value) in &typed {
+            let text = fields.get(key) == Some(&false);
+            assert_eq!(answer.contains(value), text, "{}: {key}", svc.slug);
+            if text {
+                let named = words.iter().any(|w| key.contains(w));
+                assert!(!named, "{}: {key} is shown as text", svc.slug);
+            } else {
+                secrets += 1;
+            }
+        }
+        if let Some(seed) = svc.seed_key() {
+            assert!(!stored(&h, &svc.slug).contains_key(seed), "{}", svc.slug);
+        }
+    }
+    assert!(secrets > 20, "only {secrets} secrets were checked");
 }

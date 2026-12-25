@@ -17,7 +17,7 @@
 //
 //   node scripts/total_render_check.mjs      # against ./.harness-build
 
-import { allTimeNote, totalText, totalCaption, totalIsKnown, UNKNOWN_TOTAL } from "../.harness-build/render/total.js";
+import { allTimeNote, gainText, totalText, totalCaption, totalIsKnown, UNKNOWN_TOTAL } from "../.harness-build/render/total.js";
 
 let failures = 0;
 let checks = 0;
@@ -45,12 +45,23 @@ check(
   `got: ${JSON.stringify(totalText(unpriceable, "JPY"))}`
 );
 
+check(
+  "today and this month are as unknown as the total they are priced with",
+  gainText(unpriceable, 0, "JPY") === UNKNOWN_TOTAL && gainText(null, undefined, "USD") === UNKNOWN_TOTAL,
+  `got: ${JSON.stringify(gainText(unpriceable, 0, "JPY"))}`
+);
+check(
+  "a day with nothing earned is still a number",
+  gainText({ total: 5, totalKnown: true }, 0, "USD") === "$0.00",
+  `got: ${JSON.stringify(gainText({ total: 5, totalKnown: true }, 0, "USD"))}`
+);
+
 // A genuine zero is a real measurement and must still be shown as one --
 // otherwise every brand new user is told their total is unavailable.
 const genuineZero = { total: 0, totalKnown: true, ratesStale: false };
 check(
   "a GENUINE zero still renders as a number, not the em dash",
-  totalText(genuineZero, "USD") !== UNKNOWN_TOTAL && /0/.test(totalText(genuineZero, "USD")),
+  totalText(genuineZero, "USD") === "$0.00",
   `got: ${JSON.stringify(totalText(genuineZero, "USD"))}`
 );
 

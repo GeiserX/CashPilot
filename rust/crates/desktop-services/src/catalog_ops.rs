@@ -604,6 +604,11 @@ impl DesktopCatalogProvider {
         }
     }
 
+    /// The services that come with the app, without those of the user.
+    pub fn shared_catalog(&self) -> Arc<Catalog> {
+        Arc::clone(&self.catalog)
+    }
+
     pub fn set_custom(&self, services: Vec<ServiceRecord>) {
         if let Ok(mut g) = self.custom.write() {
             *g = services;

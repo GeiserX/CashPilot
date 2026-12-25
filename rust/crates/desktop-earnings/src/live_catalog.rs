@@ -16,13 +16,14 @@
 //!   Secure VM (fail-closed).
 
 use crate::catalog::{Cashout, EarningsCatalog, EnvField, NodeReadSpec, ServiceMeta};
-use cashpilot_catalog::Catalog;
+use crate::stall::TrafficStall;
+use cashpilot_catalog::{Catalog, Overlay};
 use regex::Regex;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 /// Only these top-level fields may be added by a desktop overlay.
 pub const OVERLAY_ALLOWED_FIELDS: &[&str] = &["native", "guest"];
@@ -288,9 +289,18 @@ fn collect_yaml_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), OverlayE
     Ok(())
 }
 
+/// The field that stops a service, by the name that the form shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WrongField<'a> {
+    Missing(&'a str),
+    Invalid(&'a str),
+}
+
 #[derive(Debug, Clone)]
 struct EnvRule {
     field: EnvField,
+    /// What the form calls the field.
+    label: String,
     pattern: Option<Result<Regex, regex::Error>>,
     port_range: bool,
     is_port: bool,
@@ -372,7 +382,12 @@ fn parse_env_rules(arr: Option<&Value>) -> Vec<EnvRule> {
             .get("type")
             .and_then(|v| v.as_str())
             .is_some_and(|t| t == "port");
+        let label = obj.get("label").and_then(|v| v.as_str());
         out.push(EnvRule {
+            label: label
+                .filter(|l| !l.is_empty())
+                .unwrap_or(&field.key)
+                .to_owned(),
             field,
             pattern,
             is_port,
@@ -465,6 +480,16 @@ fn parse_node_read(val: Option<&Value>) -> Option<NodeReadSpec> {
     })
 }
 
+fn parse_traffic_stall(val: Option<&Value>) -> Option<TrafficStall> {
+    let obj = val?.as_object()?;
+    let number = |k: &str| obj.get(k).and_then(Value::as_f64).unwrap_or_default();
+    Some(TrafficStall {
+        share: number("share"),
+        peer_min_mb_per_hour: number("peer_min_mb_per_hour"),
+        hours: obj.get("hours").and_then(Value::as_i64).unwrap_or_default(),
+    })
+}
+
 /// A rule that cannot be read is a reminder the user never gets, so it is reported.
 fn parse_obligations(slug: &str, val: Option<&Value>) -> Vec<cashpilot_desktop_obligations::Rule> {
     let Some(arr) = val.and_then(|v| v.as_array()) else {
@@ -488,6 +513,8 @@ pub struct LiveEarningsCatalog {
     by_slug: BTreeMap<String, usize>,
     env_rules: BTreeMap<String, Vec<EnvRule>>,
     custom: RwLock<Vec<ServiceMeta>>,
+    /// The last language that was asked for, and `metas` with the reminders in it.
+    translated: Mutex<Option<(&'static str, Vec<ServiceMeta>)>>,
 }
 
 impl LiveEarningsCatalog {
@@ -588,6 +615,7 @@ impl LiveEarningsCatalog {
                 referral_account_group,
                 rating: svc.rating().clone(),
                 obligations: parse_obligations(&slug, d.get("obligations")),
+                traffic_stall: parse_traffic_stall(d.pointer("/docker/traffic_stall")),
             };
 
             let idx = metas.len();
@@ -602,11 +630,58 @@ impl LiveEarningsCatalog {
             by_slug,
             env_rules,
             custom: RwLock::new(Vec::new()),
+            translated: Mutex::new(None),
         }
+    }
+
+    fn metas_in(&self, locale: &str) -> Vec<ServiceMeta> {
+        let locale = cashpilot_catalog::match_locale(locale);
+        if locale == "en" {
+            return self.metas.clone();
+        }
+        let mut translated = self
+            .translated
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some((known, metas)) = translated.as_ref()
+            && *known == locale
+        {
+            return metas.clone();
+        }
+        let texts = cashpilot_bundled_assets::catalog_overlay_yml(locale);
+        let overlay = Overlay::from_bytes(locale, texts);
+        let mut metas = self.metas.clone();
+        for (meta, service) in metas.iter_mut().zip(self.catalog.services()) {
+            let data = overlay.localized(service);
+            meta.obligations = parse_obligations(&meta.slug, data.get("obligations"));
+            meta.cashout.notes = parse_cashout(data.get("cashout")).notes;
+        }
+        *translated = Some((locale, metas.clone()));
+        metas
     }
 
     pub fn shared_catalog(&self) -> &Arc<Catalog> {
         &self.catalog
+    }
+
+    /// Go `validateRequired`: the first field that is missing or that the service would not
+    /// accept. A wallet seed is never one of them.
+    pub fn wrong_field(
+        &self,
+        slug: &str,
+        creds: &BTreeMap<String, String>,
+    ) -> Option<WrongField<'_>> {
+        let rules = self.env_rules.get(slug)?.iter();
+        rules.filter(|r| !r.field.seed_file).find_map(|r| {
+            let value = creds.get(&r.field.key).map_or("", String::as_str);
+            if r.accepts(value) {
+                None
+            } else if value.trim().is_empty() {
+                Some(WrongField::Missing(&r.label))
+            } else {
+                Some(WrongField::Invalid(&r.label))
+            }
+        })
     }
 
     pub fn overlay(&self) -> Result<&DesktopOverlay, &OverlayError> {
@@ -665,7 +740,11 @@ impl EarningsCatalog for LiveEarningsCatalog {
     }
 
     fn list(&self) -> Vec<ServiceMeta> {
-        let mut out = self.metas.clone();
+        self.list_in("en")
+    }
+
+    fn list_in(&self, locale: &str) -> Vec<ServiceMeta> {
+        let mut out = self.metas_in(locale);
         if let Ok(custom) = self.custom.read() {
             out.extend(custom.iter().cloned());
         }
@@ -673,11 +752,8 @@ impl EarningsCatalog for LiveEarningsCatalog {
     }
 
     fn required_credentials_met(&self, slug: &str, creds: &BTreeMap<String, String>) -> bool {
-        if let Some(rules) = self.env_rules.get(slug) {
-            return rules.iter().filter(|r| !r.field.seed_file).all(|r| {
-                let val = creds.get(&r.field.key).map(String::as_str).unwrap_or("");
-                r.accepts(val)
-            });
+        if self.env_rules.contains_key(slug) {
+            return self.wrong_field(slug, creds).is_none();
         }
         // Fallback for custom services.
         let Some(svc) = self.get(slug) else {

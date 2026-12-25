@@ -79,8 +79,43 @@ pub fn server_link(locale: &str, saved: &str) -> Result<String, String> {
 }
 
 /// A saved address as the window may see it: without the user name and password an older
-/// version accepted. An address without them comes back letter by letter.
+/// version accepted, also when the address is broken or has the `@` in code. When it is not
+/// clear, less is shown. An address without them comes back letter by letter.
+///
+/// The screen sends this text back with every save, so an address that works is never shown
+/// as nothing: that would mean that the user removed it.
 pub fn shown_address(saved: &str) -> String {
+    let address = address_without_login(saved);
+    let text = address.trim();
+    match Url::parse(text) {
+        Ok(url) if url.has_host() => match url.host_str() {
+            _ if !may_have_at_sign(text) => address,
+            // `https://name:12/34@host` is a server "name" to the parser, and the rest of
+            // the password is its path.
+            Some(host) if !host.contains('%') => format!("{}://{host}", url.scheme()),
+            _ => String::new(),
+        },
+        // Only a name, as in `host` or `host:8080/path`.
+        _ if !text.contains("//")
+            && !may_have_at_sign(text)
+            && Url::parse(&format!("https://{text}")).is_ok() =>
+        {
+            address
+        }
+        _ => String::new(),
+    }
+}
+
+/// Whether there is an `@` in `text`, also in code: `%40`, `%2540` when coded twice, and one
+/// more `25` for each time after that. Every character is looked at once.
+fn may_have_at_sign(text: &str) -> bool {
+    let coded = |code: &str| code.trim_start_matches("25").starts_with("40");
+    text.contains('@') || text.split('%').skip(1).any(coded)
+}
+
+/// A saved address to connect to, without its user name and password. The rest stays as it
+/// is, so only [`shown_address`] is for the user.
+pub fn address_without_login(saved: &str) -> String {
     match Url::parse(saved.trim()) {
         Ok(url) if url.has_host() && url.username().is_empty() && url.password().is_none() => {
             saved.to_owned()
