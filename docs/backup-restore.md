@@ -125,13 +125,13 @@ BACKUP="cashpilot-worker-backup-$(date +%Y%m%d-%H%M%S)"
   umask 077
   trap '' INT HUP TERM
   copied=no
-  if { docker stop cashpilot-worker || { docker stop cashpilot-worker; false; }; } &&
+  if { docker stop cashpilot-worker || { for i in 1 2 3 4 5; do docker stop cashpilot-worker && break; done; false; }; } &&
      mkdir "$BACKUP.part" &&
      docker cp "cashpilot-worker:$DATA/." "$BACKUP.part/" &&
      test -s "$BACKUP.part/.worker_id" && test -s "$BACKUP.part/.worker_key"; then
     copied=yes
   fi
-  docker start cashpilot-worker || exit 1
+  for i in 1 2 3 4 5; do docker start cashpilot-worker && break; done || { echo "cashpilot-worker may be stopped; docker start cashpilot-worker failed, start it manually" >&2; exit 1; }
   if [ "$copied" != yes ] || [ -e "$BACKUP" ] || ! mv -f "$BACKUP.part" "$BACKUP"; then
     echo "Worker backup incomplete. Check the copy and enrollment." >&2
     exit 1
@@ -207,7 +207,9 @@ The block below puts everything that matters into one dated directory:
   only when every step worked. A failed run leaves that backup as it was.
 - `trap '' INT HUP TERM` keeps Ctrl-C or a closed terminal from leaving
   `cashpilot-ui` stopped mid-copy; the subshell restarts `cashpilot-ui` before
-  returning.
+  returning. After Ctrl-C during the stop, the block waits until the container
+  has stopped, which can take 10 seconds, and starts it again. No new backup is
+  made then, so run the block again.
 - `cashpilot.db` is copied from the stopped container, alongside
   `cashpilot.db-wal` if an uncheckpointed WAL file is present.
 - Then THE key (`.fernet_key`): without it the database is half a backup.
@@ -247,7 +249,7 @@ cp_opt() {
 } &&
 rm -rf "$OUT.part" && mkdir -p "$OUT.part" &&
 trap '' INT HUP TERM &&
-{ { docker stop cashpilot-ui >/dev/null || { docker stop cashpilot-ui >/dev/null; false; }; } &&
+{ { docker stop cashpilot-ui >/dev/null || { for i in 1 2 3 4 5; do docker stop cashpilot-ui >/dev/null && break; done; false; }; } &&
   ( docker cp cashpilot-ui:/data/cashpilot.db "$OUT.part/cashpilot.db" &&
     cp_opt cashpilot-ui:/data/cashpilot.db-wal "$OUT.part/cashpilot.db-wal" \
       "no cashpilot.db-wal (WAL was checkpointed on stop), fine" &&
@@ -258,7 +260,7 @@ trap '' INT HUP TERM &&
       "no .identity_key (the fleet port was always off), fine" );
   rc=$?
   start_rc=0
-  docker start cashpilot-ui >/dev/null || { echo "cashpilot-ui may be stopped; docker start cashpilot-ui failed, start it manually" >&2; start_rc=1; }
+  for i in 1 2 3 4 5; do docker start cashpilot-ui >/dev/null && break; done || { echo "cashpilot-ui may be stopped; docker start cashpilot-ui failed, start it manually" >&2; start_rc=1; }
   [ "$rc" -eq 0 ]; } &&
 rm -rf "$OUT" && mv "$OUT.part" "$OUT" &&
 find "$OUT" -type f -exec chmod 600 {} + &&

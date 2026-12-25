@@ -106,7 +106,7 @@ enum Subcommand {
 }
 
 fn usage_text() -> &'static str {
-    "usage: cashpilot-server users <list|reset-password [USERNAME]|rename OLD NEW|rotate-session-key>"
+    "usage: cashpilot users <list|reset-password [USERNAME]|rename OLD NEW|rotate-session-key>"
 }
 
 fn parse_args(args: &[String]) -> Result<Subcommand, String> {
@@ -159,7 +159,7 @@ fn parse_args(args: &[String]) -> Result<Subcommand, String> {
                     new: new.clone(),
                 }),
                 _ => Err(format!(
-                    "usage: cashpilot-server users rename OLD NEW\n{}",
+                    "usage: cashpilot users rename OLD NEW\n{}",
                     usage_text()
                 )),
             }

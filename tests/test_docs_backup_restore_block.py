@@ -349,11 +349,12 @@ def test_lost_docker_connection_is_not_treated_as_missing_file(tmp_path: Path, s
     assert any(line.startswith("start cashpilot-ui") for line in log_file.read_text(encoding="utf-8").splitlines())
 
 
-def _make_async_stop_fake_docker(bin_dir: Path, state_file: Path, stop_count_file: Path) -> Path:
-    """Stand-in docker where the first `stop` fails (simulating Ctrl-C on the client)
-    while the daemon finishes stopping the container 0.25 s later. A second `stop`
+def _make_async_stop_fake_docker(bin_dir: Path, state_file: Path, stop_count_file: Path, interrupted: int) -> Path:
+    """Stand-in docker where the first `interrupted` stops fail (simulating Ctrl-C on the
+    client) while the daemon finishes stopping the container 0.25 s later. The next `stop`
     waits for that in-flight stop to finish; a `start` arriving while still `stopping`
-    is a no-op (matching Docker daemon behaviour).
+    is a no-op (matching Docker daemon behaviour). The first `start` is interrupted
+    too and changes nothing, so the blocks must repeat it.
     """
     script = bin_dir / "docker"
     script.write_text(
@@ -375,17 +376,18 @@ def _make_async_stop_fake_docker(bin_dir: Path, state_file: Path, stop_count_fil
                 if [ "$n" -eq 1 ]; then
                   printf 'stopping' > "$state_file"
                   ( sleep 0.25; printf 'stopped' > "$state_file" ) </dev/null >/dev/null 2>&1 &
-                  exit 130
                 fi
-                i=0
-                while [ "$(cat "$state_file" 2>/dev/null)" = "stopping" ] && [ "$i" -lt 40 ]; do
+                [ "$n" -gt {interrupted} ] || exit 130
+                while [ "$(cat "$state_file" 2>/dev/null)" != "stopped" ]; do
                   sleep 0.05
-                  i=$((i + 1))
                 done
-                printf 'stopped' > "$state_file"
                 exit 0
                 ;;
               start)
+                if [ ! -f "$state_file.start-interrupted" ]; then
+                  : > "$state_file.start-interrupted"
+                  exit 1
+                fi
                 if [ "$(cat "$state_file" 2>/dev/null)" = "stopped" ]; then
                   printf 'running' > "$state_file"
                 fi
@@ -410,7 +412,10 @@ def _make_async_stop_fake_docker(bin_dir: Path, state_file: Path, stop_count_fil
 
 @pytest.mark.parametrize("shell", _shells())
 @pytest.mark.parametrize("kind", ["ui", "worker"])
-def test_interrupted_docker_stop_waits_and_restarts_container(tmp_path: Path, shell: str, kind: str) -> None:
+@pytest.mark.parametrize("interrupted", [1, 2, 3])
+def test_interrupted_docker_stop_waits_and_restarts_container(
+    tmp_path: Path, shell: str, kind: str, interrupted: int
+) -> None:
     """When Ctrl-C interrupts `docker stop`, the daemon still finishes stopping the
     container. Both backup blocks must wait for the stop and restart the container,
     returning non-zero and leaving any prior backup untouched.
@@ -422,7 +427,7 @@ def test_interrupted_docker_stop_waits_and_restarts_container(tmp_path: Path, sh
     state_file = tmp_path / "container.state"
     stop_count_file = tmp_path / "stop.count"
     state_file.write_text("running", encoding="utf-8")
-    _make_async_stop_fake_docker(bin_dir, state_file, stop_count_file)
+    _make_async_stop_fake_docker(bin_dir, state_file, stop_count_file, interrupted)
 
     work_dir = tmp_path / "work"
     work_dir.mkdir()
@@ -448,8 +453,8 @@ def test_interrupted_docker_stop_waits_and_restarts_container(tmp_path: Path, sh
         f"log={log_file.read_text(encoding='utf-8')!r}"
     )
     lines = log_file.read_text(encoding="utf-8").splitlines()
-    assert lines.count(f"stop {container}") >= 2, f"expected second stop to wait for daemon: {lines}"
-    assert f"start {container}" in lines, f"expected start after interrupted stop: {lines}"
+    assert lines.count(f"stop {container}") == interrupted + 1, f"expected a stop that waits for the daemon: {lines}"
+    assert lines.count(f"start {container}") == 2, f"expected the interrupted start to be repeated: {lines}"
     if kind == "ui":
         assert (out_dir / "cashpilot.db").read_text(encoding="utf-8") == "db-old"
 

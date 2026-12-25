@@ -14,12 +14,12 @@ refuse() {
   cat >&2 <<'EOF'
 CashPilotClub 4.0 images do not include Python.
 Supported compatibility invocations:
-  python -m app.users [...]          -> cashpilot-server users [...]
+  python -m app.users [...]          -> cashpilot users [...]
   python -m app.state_backup [...]   -> cashpilot backup [...]
-  python -m app.worker_retire [...]  -> cashpilot-worker retire [...]
-  python -m app.owner_migrate [...]  -> cashpilot-worker migrate-owners [...]
-  python -m app.socket_policy [...]  -> cashpilot-worker policy compose-patch [...]
-  python -c "<3.7 Unraid policy>"    -> cashpilot-worker policy render --unraid-stderr
+  python -m app.worker_retire [...]  -> cashpilot retire [...]
+  python -m app.owner_migrate [...]  -> cashpilot migrate-owners [...]
+  python -m app.socket_policy [...]  -> cashpilot policy compose-patch [...]
+  python -c "<3.7 Unraid policy>"    -> cashpilot policy render --unraid-stderr
 EOF
   exit 1
 }
@@ -32,7 +32,7 @@ if [ "${1:-}" = "-m" ] && [ "$#" -ge 2 ]; then
       if [ -x "$SERVER_BIN" ]; then
         exec "$SERVER_BIN" users "$@"
       fi
-      echo "python -m app.users must be run in the CashPilotClub UI container (cashpilot-server users)." >&2
+      echo "python -m app.users must be run in the CashPilotClub UI container (cashpilot users)." >&2
       exit 1
       ;;
     app.state_backup)
@@ -49,21 +49,21 @@ if [ "${1:-}" = "-m" ] && [ "$#" -ge 2 ]; then
       if [ -x "$WORKER_BIN" ]; then
         exec "$WORKER_BIN" retire "$@"
       fi
-      echo "python -m app.worker_retire must be run in the CashPilotClub worker container (cashpilot-worker retire)." >&2
+      echo "python -m app.worker_retire must be run in the CashPilotClub worker container (cashpilot retire)." >&2
       exit 1
       ;;
     app.owner_migrate)
       if [ -x "$WORKER_BIN" ]; then
         exec "$WORKER_BIN" migrate-owners "$@"
       fi
-      echo "python -m app.owner_migrate must be run in the CashPilotClub worker container (cashpilot-worker migrate-owners)." >&2
+      echo "python -m app.owner_migrate must be run in the CashPilotClub worker container (cashpilot migrate-owners)." >&2
       exit 1
       ;;
     app.socket_policy)
       if [ -x "$WORKER_BIN" ]; then
         exec "$WORKER_BIN" policy compose-patch "$@"
       fi
-      echo "python -m app.socket_policy must be run in the CashPilotClub worker container (cashpilot-worker policy compose-patch)." >&2
+      echo "python -m app.socket_policy must be run in the CashPilotClub worker container (cashpilot policy compose-patch)." >&2
       exit 1
       ;;
     *)
@@ -76,7 +76,7 @@ if [ "${1:-}" = "-c" ] && [ "$#" -eq 2 ] && [ "$2" = "$UNRAID_POLICY_CMD" ]; the
   if [ -x "$WORKER_BIN" ]; then
     exec "$WORKER_BIN" policy render --unraid-stderr
   fi
-  echo "The Unraid policy command must be run in the CashPilotClub worker container (cashpilot-worker policy render --unraid-stderr)." >&2
+  echo "The Unraid policy command must be run in the CashPilotClub worker container (cashpilot policy render --unraid-stderr)." >&2
   exit 1
 fi
 
