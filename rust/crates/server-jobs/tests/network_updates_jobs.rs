@@ -203,22 +203,22 @@ async fn update_checks_tls_pagination_security_and_failure_preserves_cache() {
                     body: serde_json::to_vec(&json!({"tag_name": "v01.2.3"})).unwrap(),
                 };
             }
-            if path_q == "/repos/GeiserX/CashPilot/releases/latest" {
+            if path_q == "/repositories/1191597368/releases/latest" {
                 return TlsRouteReply {
                     status: StatusCode::OK,
                     headers: vec![("content-type".into(), "application/json".into())],
                     body: serde_json::to_vec(&json!({"tag_name": "v4.1.0"})).unwrap(),
                 };
             }
-            if path_q == "/repos/GeiserX/CashPilot-android/releases/latest" {
+            if path_q == "/repositories/1197141839/releases/latest" {
                 return TlsRouteReply {
                     status: StatusCode::OK,
                     headers: vec![("content-type".into(), "application/json".into())],
                     body: serde_json::to_vec(&json!({"tag_name": "v0.5.0"})).unwrap(),
                 };
             }
-            if path_q.starts_with("/repos/GeiserX/CashPilot/releases?per_page=100") {
-                let next_url = format!("{base}/repos/GeiserX/CashPilot/releases?page=2");
+            if path_q.starts_with("/repositories/1191597368/releases?per_page=100") {
+                let next_url = format!("{base}/repositories/1191597368/releases?page=2");
                 return TlsRouteReply {
                     status: StatusCode::OK,
                     headers: vec![
@@ -233,7 +233,7 @@ async fn update_checks_tls_pagination_security_and_failure_preserves_cache() {
                     .unwrap(),
                 };
             }
-            if path_q == "/repos/GeiserX/CashPilot/releases?page=2" {
+            if path_q == "/repositories/1191597368/releases?page=2" {
                 // Page 2 reaches running version v4.0.0 and contains a security fix v4.0.2!
                 // Also includes an off-origin Link header that must never be followed.
                 return TlsRouteReply {
@@ -1248,7 +1248,7 @@ async fn update_checks_refuse_redirects_send_neutral_ua_handle_android_failure_f
     let foreign_for_mock = foreign_url.clone();
     let sec_mock = spawn_tls_mock(
         move |_m, path| {
-            if path.starts_with("/repos/GeiserX/CashPilot/releases") {
+            if path.starts_with("/repositories/1191597368/releases") {
                 // Running version is 4.0.0; page 1 only has v4.5.0 (prerelease) and v4.4.0 (plain),
                 // so pagination DOES want to follow rel="next", which points to a foreign host!
                 TlsRouteReply {
@@ -1302,7 +1302,7 @@ async fn update_checks_refuse_redirects_send_neutral_ua_handle_android_failure_f
     let sec_p2_base_handler = sec_p2_base.clone();
     let sec_mock_p2 = spawn_tls_mock(
         move |_m, path| {
-            if path.starts_with("/repos/GeiserX/CashPilot/releases") {
+            if path.starts_with("/repositories/1191597368/releases") {
                 let base = sec_p2_base_handler.lock().unwrap().clone();
                 TlsRouteReply {
                     status: StatusCode::OK,
