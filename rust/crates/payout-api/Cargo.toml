@@ -11,6 +11,7 @@ cashpilot-account-history = { path = "../account-history" }
 cashpilot-payout-store = { path = "../payout-store" }
 cashpilot-payouts = { path = "../payouts" }
 cashpilot-pricing = { path = "../pricing" }
+cashpilot-server-auth = { path = "../server-auth" }
 cashpilot-store-server = { path = "../store-server" }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 form_urlencoded = "1"

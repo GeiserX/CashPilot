@@ -528,12 +528,14 @@ pub async fn run_obligations_at(jobs: &ServerJobs, now: DateTime<Utc>) -> Outcom
         Ok(items) => items,
         Err(err) => {
             eprintln!("Obligations: evaluation failed: {err}");
+            jobs.mark_job_error_logged(cashpilot_scheduler::Job::Obligations);
             return Outcome::Failed;
         }
     };
 
     if prefs.decision("obligation", local_time, None) != PushDecision::Send {
         return if had_error {
+            jobs.mark_job_error_logged(cashpilot_scheduler::Job::Obligations);
             Outcome::Failed
         } else {
             Outcome::Success
@@ -639,6 +641,7 @@ pub async fn run_obligations_at(jobs: &ServerJobs, now: DateTime<Utc>) -> Outcom
             }
         }
         return if had_error {
+            jobs.mark_job_error_logged(cashpilot_scheduler::Job::Obligations);
             Outcome::Failed
         } else {
             Outcome::Success
@@ -659,6 +662,7 @@ pub async fn run_obligations_at(jobs: &ServerJobs, now: DateTime<Utc>) -> Outcom
         .await;
     }
     if had_error {
+        jobs.mark_job_error_logged(cashpilot_scheduler::Job::Obligations);
         Outcome::Failed
     } else {
         Outcome::Success

@@ -13,6 +13,7 @@ use std::{
 };
 
 pub mod fix_owner;
+pub mod priv_drop;
 
 include!(concat!(env!("OUT_DIR"), "/embedded_catalog.rs"));
 

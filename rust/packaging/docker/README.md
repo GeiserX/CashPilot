@@ -48,6 +48,7 @@ context before `docker build`.
     install -m 0644 packaging/docker/probe.sh "$stage/$role/"
     install -m 0755 packaging/docker/entrypoint.sh "$stage/$role/"
     install -m 0755 packaging/docker/cashpilot-cli.sh "$stage/$role/"
+    install -m 0755 packaging/docker/compat-python.sh "$stage/$role/"
     if [ "$role" = server ]; then
       cp -R ../services "$stage/$role/services"
       mkdir -p "$stage/$role/app/i18n" "$stage/$role/web"
@@ -58,7 +59,6 @@ context before `docker build`.
       cp -R apps/web/dist-hydrate "$stage/$role/web/dist-hydrate"
     fi
     if [ "$role" = worker ]; then
-      install -m 0755 packaging/docker/compat-python.sh "$stage/$role/"
       gcc -static -Os -s -Wall -Werror -o "$stage/$role/cashpilot-env" ../app/shim/cashpilot-env.c
     fi
     install -m 0755 "target/release/cashpilot-$role" "$stage/$role/"

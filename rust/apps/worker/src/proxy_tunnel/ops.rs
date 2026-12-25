@@ -7,7 +7,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     io::Write,
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 use axum::http::StatusCode;
@@ -62,7 +62,14 @@ pub async fn test_proxy(
         None,
         false,
     )
-    .await?;
+    .await
+    .map_err(|err| match err {
+        ProxyError::WorkerShuttingDown => ProxyError::tunnel_status(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Proxy test was not started: worker is shutting down.",
+        ),
+        other => other,
+    })?;
     let ms = began.elapsed().as_millis() as u64;
     // As in 3.x, a test tunnel that Docker does not remove is an error, not a passed test.
     remove_quietly(state, &sidecar, SIDECAR_STOP_SECONDS, true, true)
@@ -280,13 +287,14 @@ pub fn own_egress_ip(state: &WorkerState) -> Option<String> {
         .clone()
 }
 
-fn refuse_past(deadline: Instant, image: &str) -> Result<(), ProxyError> {
+fn refuse_past(deadline: Instant, image: &str, state: &WorkerState) -> Result<(), ProxyError> {
     if Instant::now() >= deadline {
+        let minutes = (state.deploy_deadline.as_secs() / 60).max(1);
         return Err(ProxyError::tunnel_status(
-            StatusCode::GATEWAY_TIMEOUT,
+            StatusCode::CONFLICT,
             t(
-                "err.orchestrator.deploy_timed_out_pulling_image",
-                json!({"image": image}),
+                "err.orchestrator.deploy_past_deadline",
+                json!({"image": image, "minutes": minutes}),
             ),
         ));
     }
@@ -349,7 +357,7 @@ pub async fn deploy_routed(
     let rlock = route_lock(state, slug);
     let _rguard = rlock.lock().await;
     let image = earner.get("image").and_then(Value::as_str).unwrap_or(slug);
-    refuse_past(deadline, image)?;
+    refuse_past(deadline, image, state)?;
 
     let marked = routed(&state.data_dir)
         .map_err(|exc| {
@@ -418,7 +426,7 @@ pub async fn deploy_routed(
 
     let plock = state.proxied.proxy_lock(proxy_id);
     let _pguard = plock.lock().await;
-    if let Err(err) = refuse_past(deadline, image) {
+    if let Err(err) = refuse_past(deadline, image, state) {
         route_release_restore(&state.data_dir, slug, before);
         return Err(err);
     }
@@ -438,7 +446,8 @@ pub async fn deploy_routed(
         expected_container,
         deadline,
     )
-    .await;
+    .await
+    .map_err(|err| map_deploy_shutdown(slug, err));
 
     match res {
         Ok(out) => Ok(out),
@@ -488,6 +497,13 @@ pub async fn deploy_routed(
     }
 }
 
+pub fn format_pull_warning(image: &str, err: &DockerError) -> String {
+    format!(
+        "WARNING: Failed to pull image {image}: {} (trying local)",
+        crate::deploy::redact_urls(&err.to_string())
+    )
+}
+
 /// Non-routed deploy entrypoint (`proxy_tunnel.deploy`).
 /// Lock order: `route_lock(slug)` -> `proxied.proxy_lock(proxy_id)` -> `claim_slug(slug)` (inside `deploy_raw_proxied`).
 #[allow(clippy::too_many_arguments)]
@@ -507,7 +523,7 @@ pub async fn deploy(
     let plock = state.proxied.proxy_lock(proxy_id);
     let _pguard = plock.lock().await;
     let image = earner.get("image").and_then(Value::as_str).unwrap_or(slug);
-    refuse_past(deadline, image)?;
+    refuse_past(deadline, image, state)?;
     if only_if_running {
         require_running(state, slug, proxy_id).await?;
     }
@@ -524,6 +540,20 @@ pub async fn deploy(
         deadline,
     )
     .await
+    .map_err(|err| map_deploy_shutdown(slug, err))
+}
+
+fn map_deploy_shutdown(slug: &str, err: ProxyError) -> ProxyError {
+    match err {
+        ProxyError::WorkerShuttingDown => ProxyError::tunnel_status(
+            StatusCode::SERVICE_UNAVAILABLE,
+            t(
+                "err.orchestrator.not_deployed_running_container_not",
+                json!({"slug": slug, "problem": "worker is shutting down."}),
+            ),
+        ),
+        other => other,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -575,7 +605,7 @@ async fn deploy_inner(
         }
         if has_half {
             let _swap = state.proxied.swap_lock.lock().await;
-            refuse_past(deadline, slug)?;
+            refuse_past(deadline, slug, state)?;
             let _ = super::recovery::settle_move(state, &name, 0.0).await;
         }
     }
@@ -609,15 +639,33 @@ async fn deploy_inner(
     let pull_res = if pull_rem.is_zero() {
         Err(DockerError::Timeout)
     } else {
-        state
-            .docker
-            .pull_image_with_deadline(&image, pull_rem)
-            .await
+        state.pull_image_shared(&image, pull_rem).await
     };
+    if state.is_shutting_down() {
+        return Err(ProxyError::tunnel_status(
+            StatusCode::SERVICE_UNAVAILABLE,
+            t(
+                "err.orchestrator.not_deployed_running_container_not",
+                json!({"slug": slug, "problem": "worker is shutting down."}),
+            ),
+        ));
+    }
+    if matches!(pull_res, Err(DockerError::Timeout)) {
+        refuse_past(deadline, &image, state)?;
+        let minutes = (state.deploy_deadline.as_secs() / 60).max(1);
+        return Err(ProxyError::tunnel_status(
+            StatusCode::CONFLICT,
+            t(
+                "err.orchestrator.deploy_past_deadline",
+                json!({"image": image, "minutes": minutes}),
+            ),
+        ));
+    }
     if let Err(refused) = pull_res {
         let _ = writeln!(
             std::io::stderr(),
-            "WARNING: Failed to pull image {image}: {refused} (trying local)"
+            "{}",
+            format_pull_warning(&image, &refused)
         );
         if state.docker.inspect_image(&image).await.is_err() {
             return Err(ProxyError::tunnel_status(
@@ -723,7 +771,7 @@ async fn deploy_inner(
         }
     };
 
-    if let Err(err) = refuse_past(deadline, &image) {
+    if let Err(err) = refuse_past(deadline, &image, state) {
         cleanup_tunnel_if_empty(true).await;
         return Err(err);
     }
@@ -1666,7 +1714,7 @@ pub async fn start(
     let plock = state.proxied.proxy_lock(proxy_id);
     let _pguard = plock.lock().await;
 
-    start_unlocked(
+    match start_unlocked(
         state,
         slug,
         proxy_id,
@@ -1677,6 +1725,26 @@ pub async fn start(
         unless_tripped,
     )
     .await
+    {
+        Err(ProxyError::TunnelPullTimeout { .. }) => Err(ProxyError::tunnel_status(
+            StatusCode::SERVICE_UNAVAILABLE,
+            t(
+                "err.proxy_tunnel.not_started_tunnel_image_took",
+                json!({
+                    "slug": earner_name(slug, proxy_id),
+                    "replace_pull_seconds": super::REPLACE_PULL_SECONDS,
+                }),
+            ),
+        )),
+        Err(ProxyError::WorkerShuttingDown) => Err(ProxyError::tunnel_status(
+            StatusCode::SERVICE_UNAVAILABLE,
+            format!(
+                "{} was not started: worker is shutting down.",
+                earner_name(slug, proxy_id)
+            ),
+        )),
+        other => other,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1904,7 +1972,7 @@ async fn start_unlocked(
                 own_ip,
                 files,
                 all_secrets,
-                Some(Instant::now() + Duration::from_secs(super::REPLACE_PULL_SECONDS)),
+                Some(Instant::now() + state.proxied.replace_pull_timeout),
                 chosen,
                 cap_copy,
             )
@@ -1989,7 +2057,7 @@ async fn start_unlocked(
                     own_ip,
                     files,
                     all_secrets,
-                    Some(Instant::now() + Duration::from_secs(super::REPLACE_PULL_SECONDS)),
+                    Some(Instant::now() + state.proxied.replace_pull_timeout),
                     chosen,
                     cap_copy,
                 )
@@ -2020,9 +2088,7 @@ async fn start_unlocked(
                         files: None,
                         upgrade: false,
                         slug: key,
-                        deadline: Some(
-                            Instant::now() + Duration::from_secs(super::REPLACE_PULL_SECONDS),
-                        ),
+                        deadline: Some(Instant::now() + state.proxied.replace_pull_timeout),
                         keep: None,
                         expected_container: None,
                         move_target: Some(&target),
@@ -2053,7 +2119,7 @@ async fn start_unlocked(
                     == super::tunnel_mgr::replacement_backup_name(&final_name, &cur_tunnel)
                 || markers::promotion_pending(&state.data_dir, &final_name));
         if needs_replace {
-            let pull_deadline = Instant::now() + Duration::from_secs(super::REPLACE_PULL_SECONDS);
+            let pull_deadline = Instant::now() + state.proxied.replace_pull_timeout;
             let (replaced_tunnel, info) = super::status::replace_restarting(
                 state,
                 &cur_tunnel,

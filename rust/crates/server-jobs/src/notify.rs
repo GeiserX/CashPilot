@@ -480,6 +480,19 @@ pub async fn push_alert(
     } else {
         deliver_payloads(&jobs.client, &jobs.notify, plan.payloads()).await
     };
+    if channels.is_enabled() && !plan.payloads().is_empty() {
+        let now_secs = now.timestamp_millis() as f64 / 1000.0;
+        let ok = delivered > 0;
+        cashpilot_metrics_api::live::inc(
+            "notify_delivery_total",
+            &[if ok { "success" } else { "error" }],
+            1.0,
+            now_secs,
+        );
+        if ok {
+            cashpilot_metrics_api::live::set("notify_last_success_timestamp", now_secs);
+        }
+    }
 
     let settlement = {
         let store = jobs.store.clone();

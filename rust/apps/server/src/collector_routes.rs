@@ -642,6 +642,34 @@ async fn get_collector_alerts(
     let mut seen_payout_platforms: std::collections::BTreeSet<String> =
         std::collections::BTreeSet::new();
 
+    let m = messages_for(locale);
+    let offline_workers: std::collections::BTreeMap<String, (String, String)> = state
+        .store
+        .with_connection(
+            |conn| -> rusqlite::Result<Vec<(String, String, String)>> {
+                let mut stmt = conn.prepare(
+                    "SELECT name, COALESCE(client_id, ''), last_heartbeat FROM workers \
+                     WHERE status = 'offline' AND last_heartbeat IS NOT NULL AND last_heartbeat != '' \
+                     ORDER BY id",
+                )?;
+                stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                    .collect::<rusqlite::Result<Vec<_>>>()
+            },
+        )
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(name, client_id, last_heartbeat)| {
+            let cid = if client_id.is_empty() {
+                name.clone()
+            } else {
+                client_id
+            };
+            (cid, (name, last_heartbeat))
+        })
+        .collect();
+    let mut emitted_offline_cids: std::collections::BTreeSet<String> =
+        std::collections::BTreeSet::new();
+
     for entry in &bell.alerts {
         if use_live
             && matches!(entry.kind.as_str(), "collector" | "notice" | "flatline")
@@ -673,10 +701,19 @@ async fn get_collector_alerts(
         {
             continue;
         }
+        let error_text = if entry.kind == "worker"
+            && let Some(target) = &entry.focus_target
+            && let Some((_, since)) = offline_workers.get(target)
+        {
+            emitted_offline_cids.insert(target.clone());
+            m.t("alert.worker.offline_since", &json!({ "since": since }))
+        } else {
+            entry.error.clone()
+        };
         let mut row = json!({
             "kind": entry.kind,
             "platform": entry.platform,
-            "error": entry.error,
+            "error": error_text,
         });
         if let Some(target) = &entry.focus_target {
             row["focus_id"] = json!(focus_id(&entry.kind, target));
@@ -723,7 +760,17 @@ async fn get_collector_alerts(
         alerts.push(row);
     }
 
-    let m = messages_for(locale);
+    for (cid, (name, last_heartbeat)) in offline_workers {
+        if emitted_offline_cids.contains(&cid) {
+            continue;
+        }
+        alerts.push(json!({
+            "kind": "worker",
+            "platform": name,
+            "error": m.t("alert.worker.offline_since", &json!({ "since": last_heartbeat })),
+            "focus_id": focus_id("worker", &cid),
+        }));
+    }
     let fiat_snapshot: Vec<(String, f64)> = state
         .rates
         .as_ref()

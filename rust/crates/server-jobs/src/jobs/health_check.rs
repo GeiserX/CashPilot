@@ -2162,6 +2162,7 @@ pub async fn run_health_check_at(jobs: &ServerJobs, now: DateTime<Utc>) -> Outco
         tokio::task::spawn_blocking(move || {
             let Ok(raw_workers) = jobs.store.list_workers_full() else {
                 eprintln!("Health check skipped: workers read failed");
+                jobs.mark_job_error_logged(cashpilot_scheduler::Job::HealthCheck);
                 return None;
             };
             let parsed: Vec<ParsedWorker> = raw_workers
@@ -2292,6 +2293,7 @@ fn run_health_check_phase2(
     worker_docker_check(jobs, &workers, now);
 
     if had_error {
+        jobs.mark_job_error_logged(cashpilot_scheduler::Job::HealthCheck);
         Outcome::Failed
     } else {
         Outcome::Success

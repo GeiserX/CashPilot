@@ -920,6 +920,7 @@ pub async fn run_collect(jobs: &ServerJobs, gather: Option<Gather>) -> Outcome {
         Err((configured, cause)) => {
             let masks = device_masks(&jobs.catalog, None);
             eprintln!("Collection run failed: {}", masks.redact(&cause));
+            jobs.mark_job_error_logged(cashpilot_scheduler::Job::Collect);
             jobs.fleet
                 .set_collection_bell_alert("Collection run failed — see server logs");
             (Outcome::Failed, false, 0, configured)

@@ -94,11 +94,17 @@ impl Rounds {
         self.fixed_now.unwrap_or_else(Utc::now).timestamp()
     }
 
+    pub(crate) fn now_f64(&self) -> f64 {
+        let dt = self.fixed_now.unwrap_or_else(Utc::now);
+        dt.timestamp() as f64 + f64::from(dt.timestamp_subsec_nanos()) / 1_000_000_000.0
+    }
+
     pub(crate) fn receive(
         &self,
-        store: &ServerStore,
+        store: &Arc<ServerStore>,
         wid: i64,
         cid: &str,
+        worker_name: &str,
         window: &Value,
         reply: &mut Map<String, Value>,
     ) {
@@ -107,6 +113,7 @@ impl Rounds {
             return;
         };
         let mut setting = json!({"enabled":enabled});
+        let mut written_samples = Vec::new();
         if enabled && window.is_object() {
             let now = self.now();
             let stored = if let Some(round) = sanitise(window, now) {
@@ -114,11 +121,12 @@ impl Rounds {
                 // A window the owner cleared meanwhile is dropped, and answered as stored so
                 // the worker does not send it again.
                 let current = || self.generation(wid) == gen_before;
-                let ok =
-                    window::record(store, wid, cid, now, end, &window["samples"], current).is_ok();
+                let res = window::record(store, wid, cid, now, end, &window["samples"], current);
+                let ok = res.is_ok();
                 let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 if state.generation.get(&wid).copied().unwrap_or(0) == gen_before {
                     state.last.insert(wid, round);
+                    written_samples = res.unwrap_or_default();
                 }
                 ok
             } else {
@@ -127,9 +135,14 @@ impl Rounds {
             setting["stored"] = json!(stored);
         }
         reply.insert("activity".into(), setting);
+        if !written_samples.is_empty() {
+            let now_dt = self.fixed_now.unwrap_or_else(Utc::now);
+            alerts::raise_for_window(store, cid, worker_name, &written_samples, now_dt, None);
+        }
     }
 }
 
+mod alerts;
 mod window;
 fn clip(v: &Value, n: usize) -> String {
     if v.is_null() {
@@ -365,7 +378,7 @@ mod tests {
         let s_recv = store.clone();
         let recv_handle = std::thread::spawn(move || {
             let mut reply = Map::new();
-            r_recv.receive(&s_recv, wid, "cid-7", &window, &mut reply);
+            r_recv.receive(&s_recv, wid, "cid-7", "box-7", &window, &mut reply);
             reply
         });
 
