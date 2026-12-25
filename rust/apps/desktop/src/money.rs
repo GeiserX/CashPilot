@@ -305,13 +305,18 @@ mod dialog {
         // GTK does not keep a native dialog, so this does until there is an answer.
         let kept = Rc::new(Cell::new(Some((dialog.clone(), answer))));
         let gone = Rc::clone(&kept);
-        parent.connect_destroy(move |_| {
+        let ends = Cell::new(Some(parent.connect_destroy(move |_| {
             if let Some((dialog, _)) = gone.take() {
                 dialog.hide();
             }
-        });
+        })));
+        let parent = parent.downgrade();
         dialog.connect_response(move |dialog, response| {
+            // Nothing is kept when the window ended first, and its handler ended with it.
             if let Some((_, answer)) = kept.take() {
+                if let (Some(parent), Some(ends)) = (parent.upgrade(), ends.take()) {
+                    parent.disconnect(ends);
+                }
                 let file = (response == ResponseType::Accept).then(|| dialog.filename());
                 let _ = answer.try_send(file.flatten());
             }
