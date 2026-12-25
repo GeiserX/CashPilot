@@ -498,6 +498,15 @@ impl Checks {
         let Ok(_permit) = self.custom_sem.acquire().await else {
             return;
         };
+        if self
+            .queue
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .custom_paused_until
+            > self.now()
+        {
+            return;
+        }
         let Ok(config) = self.store.get_all_config() else {
             eprintln!("IP checks: configuration read failed");
             return;
@@ -1054,5 +1063,98 @@ mod tests {
             "second queue_background for the same in-flight address must not spawn a duplicate task"
         );
         release.notify_waiters();
+    }
+
+    #[tokio::test]
+    async fn refresh_custom_skips_lookup_when_paused_while_waiting_for_permit() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct CountingClient {
+            custom_calls: Arc<AtomicUsize>,
+        }
+        #[async_trait::async_trait]
+        impl Client for CountingClient {
+            async fn download(&self, _: &str) -> Result<Vec<u8>, Failure> {
+                Err(Failure::Unavailable)
+            }
+            async fn lookup(&self, source: &str, _: &str, _: &str) -> Result<Value, Failure> {
+                if source == "custom_url" {
+                    self.custom_calls.fetch_add(1, Ordering::SeqCst);
+                }
+                Err(Failure::Unavailable)
+            }
+            async fn nodes(
+                &self,
+                _: &str,
+                _: &BTreeMap<String, String>,
+            ) -> Result<Vec<Value>, Failure> {
+                Ok(Vec::new())
+            }
+            async fn reward(
+                &self,
+                _: &str,
+                _: &BTreeMap<String, String>,
+                _: bool,
+            ) -> Result<cashpilot_collectors_live::providers::mysterium::ClaimOutcome, Failure>
+            {
+                Err(Failure::Unavailable)
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(
+            dir.path(),
+            cashpilot_store_server::OpenOptions {
+                allow_ephemeral_key: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let store = Arc::new(store);
+        store.set_config("ip_checks", "online").unwrap();
+
+        let custom_calls = Arc::new(AtomicUsize::new(0));
+        let fixed_now = chrono::TimeZone::with_ymd_and_hms(&Utc, 2026, 6, 1, 12, 0, 0).unwrap();
+        let checks = Arc::new(Checks::new(
+            store,
+            Some(fixed_now),
+            Arc::new(CountingClient {
+                custom_calls: Arc::clone(&custom_calls),
+            }),
+            Settings {
+                mode: String::new(),
+                asn_url: String::new(),
+                reputation_url: "https://reputation.example/{ip}".into(),
+            },
+        ));
+
+        // Hold all semaphore permits so the queued custom lookup blocks waiting for a permit.
+        let permits = checks.custom_sem.available_permits() as u32;
+        let held = checks.custom_sem.acquire_many(permits).await.unwrap();
+
+        checks.queue_background("8.8.8.8");
+        assert!(
+            checks.queue.lock().unwrap().custom_busy.contains("8.8.8.8"),
+            "queued address must be marked busy"
+        );
+        tokio::task::yield_now().await;
+
+        // Simulate a 429 pause recorded while the task was waiting for a semaphore permit.
+        checks.queue.lock().unwrap().custom_paused_until = checks.now() + 3600;
+        drop(held);
+
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while checks.queue.lock().unwrap().custom_busy.contains("8.8.8.8") {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("custom_busy must be released after refresh_custom exits");
+
+        assert_eq!(
+            custom_calls.load(Ordering::SeqCst),
+            0,
+            "paused custom lookup must not call the remote endpoint after acquiring a permit"
+        );
     }
 }

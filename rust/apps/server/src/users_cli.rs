@@ -243,11 +243,17 @@ fn load_users(conn: &Connection) -> Result<Vec<UserRow>, rusqlite::Error> {
     Ok(rows)
 }
 
-fn print_users(rows: &[UserRow], stdout: &mut dyn Write) {
-    let _ = writeln!(stdout, "{:>4}  {:<32}  ROLE", "ID", "USERNAME");
+fn print_users(rows: &[UserRow], stdout: &mut dyn Write) -> Result<(), String> {
+    writeln!(stdout, "{:>4}  {:<32}  ROLE", "ID", "USERNAME")
+        .map_err(|e| format!("failed to write user list: {e}"))?;
     for r in rows {
-        let _ = writeln!(stdout, "{:>4}  {:<32}  {}", r.id, r.username, r.role);
+        writeln!(stdout, "{:>4}  {:<32}  {}", r.id, r.username, r.role)
+            .map_err(|e| format!("failed to write user list: {e}"))?;
     }
+    stdout
+        .flush()
+        .map_err(|e| format!("failed to write user list: {e}"))?;
+    Ok(())
 }
 
 fn py_repr_str(s: &str) -> String {
@@ -276,7 +282,7 @@ fn cmd_reset_password(
         None => {
             let owners: Vec<&UserRow> = rows.iter().filter(|r| r.role == "owner").collect();
             if owners.len() != 1 {
-                print_users(rows, stdout);
+                let _ = print_users(rows, stdout);
                 return Err(
                     "Name the user to reset: cashpilot users reset-password USERNAME".to_owned(),
                 );
@@ -286,7 +292,7 @@ fn cmd_reset_password(
         Some(wanted) => match rows.iter().find(|r| r.username == wanted) {
             Some(found) => found,
             None => {
-                print_users(rows, stdout);
+                let _ = print_users(rows, stdout);
                 return Err(format!(
                     "No user named {}. Usernames are case-sensitive.",
                     py_repr_str(wanted)
@@ -535,10 +541,7 @@ pub fn run_with_io(
     }
 
     let result = match cmd {
-        Subcommand::List => {
-            print_users(&rows, stdout);
-            Ok(())
-        }
+        Subcommand::List => print_users(&rows, stdout),
         Subcommand::ResetPassword { username } => {
             cmd_reset_password(&mut conn, &rows, username.as_deref(), stdout)
         }

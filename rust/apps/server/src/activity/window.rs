@@ -145,6 +145,17 @@ fn write_sample(
     let truncated = crate::placement::truthy(s.get("truncated")) || dest.len() > *budget;
     dest.truncate(*budget);
     *budget -= dest.len();
+    let n = |k: &str| number(&s[k]);
+    let inserted=db.execute("INSERT OR IGNORE INTO activity_samples
+        (worker_id,container,window_end,status,reason,members,network_mode,opens,passive_opens,attempt_fails,
+        resets,udp_in,udp_out,est_max,syn_sent_max,udp_bound,listen_ports,remotes_total,truncated)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        params![wid,name,end,status,clip(&s["reason"],32),json!(members).to_string(),clip(&s["network_mode"],160),
+        n("opens"),n("passive_opens"),n("attempt_fails"),n("resets"),n("udp_in"),n("udp_out"),n("est_max"),
+        n("syn_sent_max"),n("udp_bound"),json!(ports).to_string(),n("remotes_total"),truncated])?;
+    if inserted == 0 {
+        return Ok((false, None));
+    }
     let out_summary: Vec<super::alerts::OutboundDest> = dest
         .iter()
         .filter(|d| d.dir == "out")
@@ -159,17 +170,6 @@ fn write_sample(
         container: name.clone(),
         out: out_summary,
     };
-    let n = |k: &str| number(&s[k]);
-    let inserted=db.execute("INSERT OR IGNORE INTO activity_samples
-        (worker_id,container,window_end,status,reason,members,network_mode,opens,passive_opens,attempt_fails,
-        resets,udp_in,udp_out,est_max,syn_sent_max,udp_bound,listen_ports,remotes_total,truncated)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        params![wid,name,end,status,clip(&s["reason"],32),json!(members).to_string(),clip(&s["network_mode"],160),
-        n("opens"),n("passive_opens"),n("attempt_fails"),n("resets"),n("udp_in"),n("udp_out"),n("est_max"),
-        n("syn_sent_max"),n("udp_bound"),json!(ports).to_string(),n("remotes_total"),truncated])?;
-    if inserted == 0 {
-        return Ok((false, Some(summary)));
-    }
     let mut dims = BTreeMap::<(&str, String), i64>::new();
     for d in dest {
         let (asn, cc) = if d.class == "public" {
@@ -269,4 +269,74 @@ pub(super) fn record(
         tx.commit()?;
         Ok(if written > 0 { summaries } else { Vec::new() })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn duplicate_sample_returns_no_summary_even_when_sibling_inserted() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(
+            dir.path(),
+            cashpilot_store_server::OpenOptions {
+                allow_ephemeral_key: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        store
+            .with_connection(|c| {
+                c.execute(
+                    "INSERT INTO workers (id, client_id, name) VALUES (1, 'cid-1', 'box-1')",
+                    [],
+                )
+            })
+            .unwrap();
+        store.set_config("worker_cid-1_activity", "true").unwrap();
+
+        let window_end = 1_700_000_300_i64;
+        let sample_a = json!({
+            "container": "earner-a",
+            "status": "ok",
+            "out": [["tcp", "203.0.113.10", 25, "public", 1, {"est": 1}]],
+        });
+        let sample_b = json!({
+            "container": "earner-b",
+            "status": "ok",
+            "out": [["tcp", "203.0.113.11", 443, "public", 1, {"est": 1}]],
+        });
+
+        let first = record(
+            &store,
+            1,
+            "cid-1",
+            window_end,
+            window_end,
+            &json!([sample_a]),
+            || true,
+        )
+        .unwrap();
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].container, "earner-a");
+
+        // Re-sending earner-a alongside a new earner-b for the same window must only return earner-b.
+        let second = record(
+            &store,
+            1,
+            "cid-1",
+            window_end,
+            window_end,
+            &json!([sample_a, sample_b]),
+            || true,
+        )
+        .unwrap();
+        let names: Vec<&str> = second.iter().map(|s| s.container.as_str()).collect();
+        assert_eq!(
+            names,
+            vec!["earner-b"],
+            "duplicate sample must not produce a summary when a sibling sample is inserted"
+        );
+    }
 }

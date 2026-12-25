@@ -709,7 +709,7 @@ pub async fn pull_tunnel_image_best_effort(
         None => {
             let mut sd = state.shutdown_rx();
             tokio::select! {
-                res = state.docker.pull_image_stream(image) => res,
+                res = state.docker.pull_image(image) => res,
                 _ = sd.wait_for(|&v| v) => {
                     Err(DockerError::Connect("worker is shutting down".to_owned()))
                 }

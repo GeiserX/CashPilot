@@ -68,6 +68,8 @@ struct FakeDockerState {
     ready_never: bool,
     pull_delay: Option<Duration>,
     tunnel_pull_delay: Option<Duration>,
+    pull_progress_interval: Option<Duration>,
+    pull_stall_after_first_chunk: Option<Duration>,
     pull_fail_message: Option<String>,
     start_delay: Option<Duration>,
     tunnel_logs: String,
@@ -141,8 +143,8 @@ impl FakeDockerState {
 
 type SharedDocker = Arc<Mutex<FakeDockerState>>;
 
-async fn spawn_fake_docker(state: SharedDocker) -> String {
-    let app = Router::new()
+fn fake_docker_router(state: SharedDocker) -> Router {
+    Router::new()
         .route("/_ping", get(|| async { "OK" }))
         .route(
             "/version",
@@ -190,14 +192,155 @@ async fn spawn_fake_docker(state: SharedDocker) -> String {
             get(|Path(id): Path<String>| async move { Json(json!({"Name": id})).into_response() })
                 .delete(|| async { StatusCode::NO_CONTENT }),
         )
-        .with_state(state);
+        .with_state(state)
+}
 
+async fn spawn_fake_docker(state: SharedDocker) -> String {
+    let app = fake_docker_router(state);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
     format!("tcp://{addr}")
+}
+
+async fn spawn_fake_docker_streaming(state: SharedDocker) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let app = fake_docker_router(state.clone()).layer(axum::middleware::map_response(
+        |mut resp: Response| async move {
+            resp.headers_mut().insert(
+                header::CONNECTION,
+                header::HeaderValue::from_static("close"),
+            );
+            resp
+        },
+    ));
+    let inner_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let inner_addr = inner_listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(inner_listener, app).await;
+    });
+
+    let outer_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let outer_addr = outer_listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut client, _)) = outer_listener.accept().await {
+            let st = state.clone();
+            tokio::spawn(async move {
+                let mut buf = Vec::with_capacity(1024);
+                let mut tmp = [0u8; 1024];
+                loop {
+                    let n = match client.read(&mut tmp).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => n,
+                    };
+                    buf.extend_from_slice(&tmp[..n]);
+                    if buf.windows(4).any(|w| w == b"\r\n\r\n") || buf.len() >= 16384 {
+                        break;
+                    }
+                }
+                let head = String::from_utf8_lossy(&buf);
+                let first_line = head.lines().next().unwrap_or("");
+                let mut parts = first_line.split_whitespace();
+                let method = parts.next().unwrap_or("");
+                let target = parts.next().unwrap_or("");
+
+                let stream_cfg = if method == "POST" && target.starts_with("/images/create") {
+                    let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+                    let mut img = String::new();
+                    let mut tag = String::new();
+                    for (k, v) in url::form_urlencoded::parse(q.as_bytes()) {
+                        if k == "fromImage" {
+                            img = v.into_owned();
+                        } else if k == "tag" {
+                            tag = v.into_owned();
+                        }
+                    }
+                    let full = if !tag.is_empty() && !img.contains(':') {
+                        format!("{img}:{tag}")
+                    } else {
+                        img.clone()
+                    };
+                    let mut s = st.lock().unwrap();
+                    let interval = s.pull_progress_interval;
+                    let stall = s.pull_stall_after_first_chunk;
+                    if interval.is_some() || stall.is_some() {
+                        s.call_log.push(format!("POST /images/create {full}"));
+                        let delay = if full.contains("cashpilot-tunnel") {
+                            s.tunnel_pull_delay.or(s.pull_delay)
+                        } else {
+                            s.pull_delay
+                        };
+                        Some((img, full, delay, interval, stall))
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+
+                if let Some((img, full, delay, interval, stall)) = stream_cfg {
+                    let hdr = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
+                    if client.write_all(hdr).await.is_err() || client.flush().await.is_err() {
+                        return;
+                    }
+                    let write_chunk = |line: &str| format!("{:x}\r\n{line}\r\n", line.len());
+                    if let Some(stall_dur) = stall {
+                        let first = write_chunk("{\"status\":\"Pulling\"}\n");
+                        if client.write_all(first.as_bytes()).await.is_err()
+                            || client.flush().await.is_err()
+                        {
+                            return;
+                        }
+                        tokio::time::sleep(stall_dur).await;
+                        let done = write_chunk("{\"status\":\"Pull complete\"}\n");
+                        let _ = client.write_all(done.as_bytes()).await;
+                        let _ = client.write_all(b"0\r\n\r\n").await;
+                        let _ = client.flush().await;
+                        return;
+                    }
+                    if let Some(step) = interval {
+                        let total = delay.unwrap_or(Duration::ZERO);
+                        let started = std::time::Instant::now();
+                        loop {
+                            let prog = write_chunk("{\"status\":\"Downloading\"}\n");
+                            if client.write_all(prog.as_bytes()).await.is_err()
+                                || client.flush().await.is_err()
+                            {
+                                return;
+                            }
+                            let elapsed = started.elapsed();
+                            if elapsed >= total {
+                                break;
+                            }
+                            tokio::time::sleep(step.min(total - elapsed)).await;
+                        }
+                        {
+                            let mut s = st.lock().unwrap();
+                            s.images
+                                .insert(full, json!({"Id": "sha256:1111", "Config": {}}));
+                            s.images
+                                .insert(img, json!({"Id": "sha256:1111", "Config": {}}));
+                        }
+                        let done = write_chunk("{\"status\":\"Pull complete\"}\n");
+                        let _ = client.write_all(done.as_bytes()).await;
+                        let _ = client.write_all(b"0\r\n\r\n").await;
+                        let _ = client.flush().await;
+                        return;
+                    }
+                }
+
+                if let Ok(mut upstream) = tokio::net::TcpStream::connect(inner_addr).await
+                    && upstream.write_all(&buf).await.is_ok()
+                {
+                    let _ = tokio::io::copy_bidirectional(&mut client, &mut upstream).await;
+                }
+            });
+        }
+    });
+    format!("tcp://{outer_addr}")
 }
 
 async fn fake_pull_image(
@@ -1453,9 +1596,9 @@ async fn proxied_deploy_past_deadline_returns_409_and_touches_nothing() {
 }
 
 #[tokio::test]
-async fn proxy_test_slow_pull_has_no_read_timeout() {
+async fn proxy_test_slow_pull_with_progress_is_not_cut() {
     let docker = Arc::new(Mutex::new(FakeDockerState::new()));
-    let host = spawn_fake_docker(docker.clone()).await;
+    let host = spawn_fake_docker_streaming(docker.clone()).await;
     let dir = TempDir::new().unwrap();
     let (state, r) = make_worker(&host, &dir).await;
     drop(r);
@@ -1464,12 +1607,13 @@ async fn proxy_test_slow_pull_has_no_read_timeout() {
     };
     raw.docker = DockerClient::from_host(&host)
         .unwrap()
-        .with_timeout(Duration::from_millis(250));
+        .with_timeout(Duration::from_secs(1));
     let router = build_worker_router_with_state(Arc::new(raw));
     {
         let mut s = docker.lock().unwrap();
         s.images.clear();
-        s.pull_delay = Some(Duration::from_millis(700));
+        s.pull_delay = Some(Duration::from_millis(1500));
+        s.pull_progress_interval = Some(Duration::from_millis(100));
     }
     let t0 = std::time::Instant::now();
     let (status, body) = send_json(
@@ -1482,8 +1626,8 @@ async fn proxy_test_slow_pull_has_no_read_timeout() {
     .await;
     assert_eq!(status, StatusCode::OK, "body={body}");
     assert!(
-        t0.elapsed() >= Duration::from_millis(650),
-        "proxy-test pull must wait for full stream instead of hitting the 250ms client timeout, elapsed={:?}",
+        t0.elapsed() >= Duration::from_millis(1450),
+        "proxy-test pull must wait for a slow pull that keeps making progress, elapsed={:?}",
         t0.elapsed()
     );
     assert!(
@@ -1495,6 +1639,90 @@ async fn proxy_test_slow_pull_has_no_read_timeout() {
             .any(|k| k.contains("cashpilot-tunnel")),
         "proxy-test pull must complete and populate the tunnel image"
     );
+}
+
+#[tokio::test]
+async fn proxy_test_stalled_pull_hits_idle_timeout_and_uses_local_image() {
+    // 1. A pull that stops making progress hits the client's idle read timeout and falls back
+    //    to the local tunnel image instead of blocking until shutdown.
+    {
+        let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+        let host = spawn_fake_docker_streaming(docker.clone()).await;
+        let dir = TempDir::new().unwrap();
+        let (state, r) = make_worker(&host, &dir).await;
+        drop(r);
+        let Ok(mut raw) = Arc::try_unwrap(state) else {
+            panic!("state shared");
+        };
+        raw.docker = DockerClient::from_host(&host)
+            .unwrap()
+            .with_timeout(Duration::from_millis(250));
+        let router = build_worker_router_with_state(Arc::new(raw));
+        {
+            let mut s = docker.lock().unwrap();
+            s.images.insert(
+                TUNNEL_IMG.to_owned(),
+                json!({"Id": "sha256:local-tunnel", "Config": {}}),
+            );
+            s.pull_stall_after_first_chunk = Some(Duration::from_secs(10));
+        }
+        let t0 = std::time::Instant::now();
+        let (status, body) = tokio::time::timeout(
+            Duration::from_secs(3),
+            send_json(
+                &router,
+                Method::POST,
+                "/api/proxy-test",
+                Some(json!({"proxy": {"kind": "socks5", "host": "proxy.example.test", "port": 1080}})),
+                Some("en"),
+            ),
+        )
+        .await
+        .expect("stalled proxy-test pull must hit the idle read timeout instead of hanging");
+        assert_eq!(status, StatusCode::OK, "body={body}");
+        assert!(
+            t0.elapsed() >= Duration::from_millis(200) && t0.elapsed() < Duration::from_secs(3),
+            "expected idle timeout followed by local-image start, elapsed={:?}",
+            t0.elapsed()
+        );
+    }
+
+    // 2. Worker shutdown still cancels an in-flight proxy-test pull without waiting for the
+    //    idle read timeout.
+    {
+        let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+        let host = spawn_fake_docker_streaming(docker.clone()).await;
+        let dir = TempDir::new().unwrap();
+        let (state, r) = make_worker(&host, &dir).await;
+        drop(r);
+        let Ok(mut raw) = Arc::try_unwrap(state) else {
+            panic!("state shared");
+        };
+        raw.docker = DockerClient::from_host(&host)
+            .unwrap()
+            .with_timeout(Duration::from_secs(30));
+        let state = Arc::new(raw);
+        let router = build_worker_router_with_state(state.clone());
+        docker.lock().unwrap().pull_stall_after_first_chunk = Some(Duration::from_secs(30));
+        let shutdown_state = state.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            shutdown_state.request_shutdown();
+        });
+        let (status, body) = tokio::time::timeout(
+            Duration::from_secs(3),
+            send_json(
+                &router,
+                Method::POST,
+                "/api/proxy-test",
+                Some(json!({"proxy": {"kind": "socks5", "host": "proxy.example.test", "port": 1080}})),
+                Some("en"),
+            ),
+        )
+        .await
+        .expect("worker shutdown must cancel an in-flight proxy-test pull promptly");
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "body={body}");
+    }
 }
 
 #[tokio::test]

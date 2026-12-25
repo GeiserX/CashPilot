@@ -507,6 +507,43 @@ fn reset_password_random_differs_and_closed_stdout_returns_error() {
 }
 
 #[test]
+fn list_closed_stdout_returns_error() {
+    use cashpilot_config::Env;
+    use cashpilot_server::users_cli;
+    use std::io;
+    use std::time::Duration;
+
+    struct FailingWriter;
+    impl io::Write for FailingWriter {
+        fn write(&mut self, _buf: &[u8]) -> io::Result<usize> {
+            Err(io::Error::new(io::ErrorKind::BrokenPipe, "stdout closed"))
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Err(io::Error::new(io::ErrorKind::BrokenPipe, "stdout closed"))
+        }
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    make_db(tmp.path(), &[("alice", "owner")]);
+
+    let env = Env::from_pairs([("CASHPILOT_DATA_DIR", tmp.path().to_str().unwrap())]);
+    let mut err_buf = Vec::new();
+    let code = users_cli::run_with_io(
+        &env,
+        &["list".to_owned()],
+        Duration::from_secs(5),
+        &mut FailingWriter,
+        &mut err_buf,
+    );
+    assert_eq!(code, 1, "list must return exit 1 when stdout fails");
+    let err_str = String::from_utf8_lossy(&err_buf);
+    assert!(
+        err_str.contains("stdout closed"),
+        "expected write error on stderr, got: {err_str}"
+    );
+}
+
+#[test]
 fn rename_dash_prefixed_target_requires_double_dash() {
     let tmp = tempfile::tempdir().unwrap();
     make_db(tmp.path(), &[("alice", "owner")]);
@@ -738,12 +775,17 @@ fn root_drops_privileges_to_db_owner_or_skips_when_non_root() {
         );
         return;
     }
-    use std::os::unix::fs::MetadataExt;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let tmp = tempfile::tempdir().unwrap();
     make_db(tmp.path(), &[("alice", "owner")]);
     let db = tmp.path().join("cashpilot.db");
+    fs::set_permissions(tmp.path(), fs::Permissions::from_mode(0o700)).unwrap();
     let st = Command::new("chown")
-        .args(["65534:65534", db.to_str().unwrap()])
+        .args([
+            "65534:65534",
+            tmp.path().to_str().unwrap(),
+            db.to_str().unwrap(),
+        ])
         .status()
         .unwrap();
     assert!(st.success());

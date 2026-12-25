@@ -130,6 +130,8 @@ const KEEP_PENDING_ON_FAILURE: &[&str] = &[
     "stall",
     "proxied",
     "missing",
+    "activity_mail",
+    "activity_lan",
 ];
 
 impl Plan<'_> {

@@ -12,7 +12,6 @@ use std::{
 use cashpilot_notification_store::{Alert as StoreAlert, Store as NotificationStore};
 use cashpilot_notifications::{
     Alert as NotifyAlert, CONFIG_KEY, Channels, DeviceMasks, LocalTime, Payload, Preferences,
-    RowAction,
 };
 use cashpilot_store_server::ServerStore;
 use chrono::{DateTime, Utc};
@@ -204,6 +203,7 @@ impl PushTargets {
                 }
             };
             if let Ok(resp) = request.send().await
+                && resp.status().is_success()
                 && resp.bytes().await.is_ok()
             {
                 delivered += 1;
@@ -318,10 +318,13 @@ pub(crate) fn raise_for_window(
             if channels.is_enabled() && !plan.payloads().is_empty() {
                 crate::metrics_bridge::record_notify_delivery(delivered > 0);
             }
-            if plan.row_action(delivered) == RowAction::Release {
-                let _ = store
-                    .with_connection(|c| c.execute("DELETE FROM alerts WHERE id=?", [alert_id]));
-            }
+            // A failed push keeps the row, so the bell still shows the alert, and
+            // marks it, so the next matching window pushes it again.
+            let _ = store.with_connection_mut(|conn| {
+                NotificationStore::new(conn, &masks)?
+                    .settle(alert_id, &plan, delivered)
+                    .map(drop)
+            });
         });
     }
 }
@@ -401,7 +404,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn raise_for_window_releases_alert_row_when_push_fails() {
+    async fn raise_for_window_keeps_the_alert_when_the_target_refuses_the_connection() {
         let dir = tempfile::tempdir().unwrap();
         let (store, _) = ServerStore::open(
             dir.path(),
@@ -440,25 +443,27 @@ mod tests {
             Some(targets),
         );
 
-        let mut remaining = 1i64;
+        let mut row = (0i64, false);
         for _ in 0..100 {
-            remaining = store
+            row = store
                 .with_connection(|c| {
                     c.query_row(
-                        "SELECT COUNT(*) FROM alerts WHERE kind = 'activity_mail' AND subject = 'cid-dead:cashpilot-honeygain'",
+                        "SELECT COUNT(*), COALESCE(MAX(push_pending), 0) FROM alerts \
+                         WHERE kind = 'activity_mail' AND subject = 'cid-dead:cashpilot-honeygain'",
                         [],
-                        |r| r.get(0),
+                        |r| Ok((r.get(0)?, r.get(1)?)),
                     )
                 })
                 .unwrap();
-            if remaining == 0 {
+            if row.1 {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         assert_eq!(
-            remaining, 0,
-            "alert row must be released after failed push delivery"
+            row,
+            (1, true),
+            "a failed push must keep the alert for the bell and mark it for another push"
         );
     }
 
@@ -583,6 +588,127 @@ mod tests {
             observed_peak <= 4,
             "concurrent alert pushes must stay at or below 4, got {observed_peak}"
         );
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn raise_for_window_keeps_the_alert_and_pushes_again_after_an_http_error() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(
+            dir.path(),
+            OpenOptions {
+                allow_ephemeral_key: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let store = Arc::new(store);
+
+        let ok_hits = Arc::new(AtomicUsize::new(0));
+        let ok_hits_c = Arc::clone(&ok_hits);
+        let app = Router::new()
+            .route(
+                "/rate-limited",
+                post(|| async { axum::http::StatusCode::TOO_MANY_REQUESTS }),
+            )
+            .route(
+                "/server-error",
+                post(|| async { axum::http::StatusCode::INTERNAL_SERVER_ERROR }),
+            )
+            .route(
+                "/ok-body-error",
+                post(move || {
+                    let ok_hits = Arc::clone(&ok_hits_c);
+                    async move {
+                        ok_hits.fetch_add(1, Ordering::SeqCst);
+                        (
+                            axum::http::StatusCode::OK,
+                            r#"{"ok":false,"description":"rejected"}"#,
+                        )
+                    }
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let samples = vec![SampleSummary {
+            container: "cashpilot-honeygain".into(),
+            out: vec![OutboundDest {
+                proto: "tcp".into(),
+                port: 25,
+                class: "public".into(),
+                syn_sent: 0,
+            }],
+        }];
+
+        // How many alert rows the subject has, and whether one waits for a push.
+        let rows_for = |subject: &str| -> (i64, bool) {
+            store
+                .with_connection(|c| {
+                    c.query_row(
+                        "SELECT COUNT(*), COALESCE(MAX(push_pending), 0) FROM alerts \
+                         WHERE kind = 'activity_mail' AND subject = ?1",
+                        [subject],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                })
+                .unwrap()
+        };
+
+        let refused = [
+            PushTargets {
+                webhook: format!("http://{addr}/rate-limited"),
+                ..Default::default()
+            },
+            PushTargets {
+                ntfy: format!("http://{addr}/server-error"),
+                ..Default::default()
+            },
+        ];
+        for (n, targets) in refused.into_iter().enumerate() {
+            let cid = format!("cid-{n}");
+            let subject = format!("{cid}:cashpilot-honeygain");
+            raise_for_window(&store, &cid, "box", &samples, Utc::now(), Some(targets));
+            for _ in 0..100 {
+                if rows_for(&subject).1 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            assert_eq!(
+                rows_for(&subject),
+                (1, true),
+                "a refused push must keep the alert for the bell and mark it for another push"
+            );
+
+            // The next matching window pushes the same alert again, and an accepted
+            // push settles it, also when the answer's body reports an error.
+            raise_for_window(
+                &store,
+                &cid,
+                "box",
+                &samples,
+                Utc::now(),
+                Some(PushTargets {
+                    ntfy: format!("http://{addr}/ok-body-error"),
+                    ..Default::default()
+                }),
+            );
+            for _ in 0..100 {
+                if !rows_for(&subject).1 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            assert_eq!(rows_for(&subject), (1, false));
+            assert_eq!(ok_hits.load(Ordering::SeqCst), n + 1);
+        }
+
         server.abort();
     }
 }
