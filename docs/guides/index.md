@@ -78,7 +78,7 @@ Setup and configuration for every service CashPilotClub supports.
 | [Koii Network](koii.md) | — | App only | — | dead |
 | [Network3](network3.md) | — | App only | — | dead |
 | [Nodepay](nodepay.md) | — | App only | — | beta |
-| [Noderr Micronodes](noderr.md) | — | App only | — | beta |
+| [Noderr Micronodes](noderr.md) | — | App only | — | dropped |
 | [Nodle](nodle.md) | — | App only | — | active |
 | [PassiveApp](passiveapp.md) | Residential IP | App only | $5 | active |
 | [Presearch](presearch.md) | — | Docker | — | dead |

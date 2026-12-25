@@ -112,7 +112,6 @@ What evidence a con or pro can use:
 | <a href="#anyone-protocol">Anyone Protocol</a> | D | 8 of 20 | 3 | <span class="ratings-con" title="A relay earns nothing unless 100 ANYONE is locked for it for at least 180 days, and each reward claim is signed in your wallet.">A relay earns nothing unless 100 ANYONE is locked for it for at least 180 days, and each reward claim is signed in your wallet.</span> | 2026-12-03 |
 | <a href="#bitping">Bitping</a> | D | 8 of 20 | 4 | <span class="ratings-con" title="Withdrawals are paid in Solana (SOL), to an address you type into each request.">Withdrawals are paid in Solana (SOL), to an address you type into each request.</span> | 2026-12-03 |
 | <a href="#grass">Grass</a> | D | 8 of 20 | 2 | <span class="ratings-con" title="Rewards come only through airdrop seasons. Long-running node operators reported small season 2 estimates.">Rewards come only through airdrop seasons. Long-running node operators reported small season 2 estimates.</span> | 2026-12-03 |
-| <a href="#noderr">Noderr Micronodes</a> | D | 8 of 20 | 3 | <span class="ratings-con" title="Rewards are testnet NODR with no market value. The published cap is 0.1 NODR an hour and 2.4 NODR a day per wallet, paid in batches.">Rewards are testnet NODR with no market value. The published cap is 0.1 NODR an hour and 2.4 NODR a day per wallet, paid in batches.</span> | 2026-12-03 |
 | <a href="#nosana">Nosana</a> | D | 8 of 20 | 4 | <span class="ratings-con" title="Each host must lock a NOS stake sized to its GPU&#x27;s hourly price.">Each host must lock a NOS stake sized to its GPU's hourly price.</span> | 2026-12-04 |
 | <a href="#proxybase-xyz">ProxyBase Markets</a> | D | 8 of 20 | 5 | <span class="ratings-con" title="Payouts are USDC on Tempo Chain, to any EVM address whose key you hold.">Payouts are USDC on Tempo Chain, to any EVM address whose key you hold.</span> | 2026-12-03 |
 | <a href="#proxyrack">ProxyRack</a> | D | 8 of 20 | 4 | <span class="ratings-con" title="ProxyRack can withhold accrued Peer Program earnings if you break its device-limit or single-account rules.">ProxyRack can withhold accrued Peer Program earnings if you break its device-limit or single-account rules.</span> | 2026-12-03 |
@@ -1518,38 +1517,6 @@ What evidence a con or pro can use:
 - Grass verifies business customers and reviews their proposed uses before granting access. [Source](https://www.grass.io/network-use-policy/), checked 2026-12-03.
 - Grass's network policy limits traffic to approved uses and bans unlawful activity. [Source](https://www.grass.io/network-use-policy/), checked 2026-12-03.
 - Grass OpCo Ltd. is the app's named legal entity. [Source](https://www.grass.io/learn/is-grass-safe-what-the-app-accesses-and-what-it-never-touches/), checked 2026-12-03.
-
-<a id="noderr"></a>
-
-### Noderr Micronodes
-
-**Grade D**, 8 of 20 points, 3 of 10 criteria unchecked, reviewed 2026-12-03. Setup guide: [Noderr Micronodes](guides/noderr.md).
-
-| Criterion | Verdict | Note |
-|---|---|---|
-| Payout record | Unknown | Testnet beta: the provider says rewards are paid in batches; we have no payout reports yet. |
-| Payout terms | Fair | Crypto only (testnet NODR on Base Sepolia), sent to the node wallet in batches designed to run weekly; no minimum published |
-| Account safety | Unknown | There is no account in the usual sense; the identity is a wallet. |
-| Fit with how CashPilotClub runs it | Good | CashPilotClub does not run Noderr; you use its own app, extension or Linux installer. Noderr says the Linux node runs on servers, headless. |
-| Traffic transparency | Fair | Says others' web traffic exits through your IP when sharing is on, not who sends it or how they are checked |
-| Privacy | Fair | Wallet keys stay local; wallet address and score are public on-chain; setup counts on by default |
-| Identity checks | Good | No account, the app generates a wallet |
-| Support | Unknown | No reports found. |
-| Earnings realism | Poor | Testnet NODR with no market value, up to 2.4 a day |
-| Longevity | Fair | Noderr Foundation is named in the terms; its governance timelock on Base Sepolia dates from 13 Nov 2025; still a testnet, mainnet planned for Q4 2027 |
-
-**Cons**
-
-- Rewards are testnet NODR with no market value. The published cap is 0.1 NODR an hour and 2.4 NODR a day per wallet, paid in batches. [Source](https://docs.noderr.xyz/node-operators/micro-nodes/), checked 2026-12-02.
-- With sharing on, other people's web traffic exits through your IP address. Noderr does not say who sends that traffic or how it checks them. [Source](https://docs.noderr.xyz/node-operators/micro-nodes/setup-and-installation), checked 2026-12-02.
-- Wallet keys stay on the device, but wallet addresses and TrustFingerprint scores are public on-chain, and the app sends anonymous setup counts unless you turn them off. [Source](https://noderr.xyz/privacy), checked 2026-12-02.
-- Still a testnet beta on Base Sepolia. [Source](https://docs.noderr.xyz/introduction/testnet-status), checked 2026-12-02.
-- Rewards are paid only in testnet NODR, sent directly to the node wallet on Base Sepolia in batches. [Source](https://docs.noderr.xyz/introduction/testnet-status), checked 2026-12-02.
-
-**Pros**
-
-- No account: the app generates a wallet on first launch. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/depin/noderr.yml), checked 2026-11-04.
-- Noderr's Linux micronode is built for PCs and servers and runs headless. [Source](https://micronodes.noderr.xyz/), checked 2026-12-03.
 
 <a id="nosana"></a>
 
