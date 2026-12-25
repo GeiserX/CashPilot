@@ -2515,11 +2515,14 @@ async fn failed_start_cleans_up_check_and_helper_and_unknown_start_keeps_hold() 
     let (status, _) = post_update_self(&app3, Some("fixture-worker-key")).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     {
-        let g = mock3.lock().unwrap();
+        let mut g = mock3.lock().unwrap();
         assert!(
             !g.removes.iter().any(|(id, _)| id.starts_with("uuuu")),
             "unknown-outcome helper must not be removed"
         );
+        // Remove the fake helper from Docker so downgrade_running can only
+        // return Some(true) from the in-memory hold.
+        g.containers.remove(UPDATER_NAME);
     }
     assert_eq!(downgrade_running(&state3).await, Some(true));
 }

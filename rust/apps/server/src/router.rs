@@ -223,16 +223,15 @@ fn catalog_payout_services() -> BTreeMap<String, cashpilot_payout_api::Service> 
                         notes = Box::leak(n.to_owned().into_boxed_str());
                     }
                 }
-                let node_lifetime = svc
-                    .data()
-                    .get("payout_node_lifetime")
-                    .and_then(Value::as_f64);
+                let per_node_earnings = svc.data()["collector"]["per_node_earnings"] == true;
                 map.insert(
                     svc.slug().to_owned(),
                     cashpilot_payout_api::Service {
                         cashout,
                         notes,
-                        node_lifetime,
+                        node_lifetime: None,
+                        discontinued: svc.is_discontinued(),
+                        per_node_earnings,
                     },
                 );
             }
@@ -503,7 +502,11 @@ fn build_routers_inner(
             cfg.store.clone(),
             fixed_now,
         ))
-        .merge(live_routes::routes(cfg.store.clone(), fixed_now))
+        .merge(live_routes::routes(
+            cfg.store.clone(),
+            shared_rates.clone(),
+            fixed_now,
+        ))
         .merge(collector_routes::routes(collector_routes::CollectorState {
             store: cfg.store.clone(),
             scheduler: cfg.scheduler.clone(),

@@ -1035,6 +1035,10 @@
     "text": "Hindi pa tapos sumali sa fleet mo ang Desktop na ito, kaya wala pa itong sariling key. Hintayin ang susunod nitong heartbeat at subukang muli.",
     "source": "e4b2bb915c95"
   },
+  "api.desktop_key_unreadable": {
+    "text": "Hindi na mabasa ng server na ito ang key ng Desktop na ito. Alisin ang row nito sa Fleet at isali itong muli mula sa CashPilotClub Desktop.",
+    "source": "22bf93d59b22"
+  },
   "api.device_ids_deploy_sends_could": {
     "text": "Hindi maitala ang mga device id na ipinapadala ng deploy na ito, kaya {copy, select, none {walang na-deploy} other {hindi na-deploy ang kopyang {copy} at ang mga kopyang kasunod nito}}.",
     "source": "580d5cb2d339"
@@ -1850,6 +1854,10 @@
   "api.worker_id_required_multiple_workers": {
     "text": "kailangan ang worker_id (maraming worker ang online)",
     "source": "275086697ec3"
+  },
+  "api.worker_key_unreadable": {
+    "text": "Hindi na mabasa ng server na ito ang key ng worker na ito. Kusang sasali ulit pagkalipas ng humigit-kumulang 11 minuto ang worker na gumagamit ng shared fleet key. Kung idinagdag ito gamit ang one-time token, alisin ang row nito sa Fleet at idagdag ulit gamit ang bagong token.",
+    "source": "1dc206e4fb67"
   },
   "api.worker_name_client_id_required": {
     "text": "Kailangan ang pangalan ng worker o ang client_id",

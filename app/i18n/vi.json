@@ -1035,6 +1035,10 @@
     "text": "Desktop này chưa tham gia xong đội máy của bạn, nên nó chưa có khóa riêng. Hãy chờ tín hiệu hoạt động tiếp theo của nó rồi thử lại.",
     "source": "e4b2bb915c95"
   },
+  "api.desktop_key_unreadable": {
+    "text": "Máy chủ này không còn đọc được khóa của Desktop này nữa. Hãy xóa hàng của nó trên trang Đội máy rồi tham gia lại từ CashPilotClub Desktop.",
+    "source": "22bf93d59b22"
+  },
   "api.device_ids_deploy_sends_could": {
     "text": "Không thể ghi lại các ID thiết bị mà lần triển khai này gửi đi, nên {copy, select, none {không có gì được triển khai} other {bản sao {copy} và các bản sao sau nó chưa được triển khai}}.",
     "source": "580d5cb2d339"
@@ -1850,6 +1854,10 @@
   "api.worker_id_required_multiple_workers": {
     "text": "Cần có worker_id (có nhiều worker đang trực tuyến)",
     "source": "275086697ec3"
+  },
+  "api.worker_key_unreadable": {
+    "text": "Máy chủ này không còn đọc được khóa của worker này nữa. Worker dùng khóa đội máy dùng chung sẽ tự tham gia lại sau khoảng 11 phút. Nếu được thêm bằng mã một lần, hãy xóa hàng của nó trên trang Đội máy rồi thêm lại bằng mã mới.",
+    "source": "1dc206e4fb67"
   },
   "api.worker_name_client_id_required": {
     "text": "Cần có tên worker hoặc client_id",

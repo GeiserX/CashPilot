@@ -172,6 +172,11 @@ async fn lifecycle_and_notify_metrics_record_exact_labels_and_reject_untrusted_c
         .fernet()
         .encrypt_value(r#"{"kind":"socks5","host":"10.0.0.9","port":1080,"label":"p1"}"#)
         .unwrap();
+    // A worker takes commands only with its own confirmed key.
+    let worker_key_enc = store
+        .fernet()
+        .encrypt_value("fixture-worker-key-metrics")
+        .unwrap();
     let (worker_id, proxy_id): (i64, i64) = store
         .with_connection_mut(|conn| -> rusqlite::Result<(i64, i64)> {
             conn.execute(
@@ -179,10 +184,10 @@ async fn lifecycle_and_notify_metrics_record_exact_labels_and_reject_untrusted_c
                 [],
             )?;
             conn.execute(
-                "INSERT INTO workers (name, url, client_id, status, last_heartbeat, system_info, containers) \
+                "INSERT INTO workers (name, url, client_id, status, last_heartbeat, system_info, containers, api_key_enc, key_confirmed) \
                  VALUES ('box-m', ?1, 'box-m-cid', 'online', '2026-12-25T10:00:00Z', \
-                 '{\"docker_available\":true,\"features\":[\"route_at_deploy\",\"proxied_isolation\"]}', '[]')",
-                [&worker_url],
+                 '{\"docker_available\":true,\"features\":[\"route_at_deploy\",\"proxied_isolation\"]}', '[]', ?2, 1)",
+                [&worker_url, &worker_key_enc],
             )?;
             let wid = conn.last_insert_rowid();
             conn.execute(

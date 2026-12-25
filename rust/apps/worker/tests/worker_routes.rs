@@ -82,12 +82,11 @@ fn is_public(method: &Method, path: &str) -> bool {
 }
 
 #[tokio::test]
-async fn worker_refuses_fleet_key_after_enrollment_unless_pending_and_returns_503_when_unconfigured()
- {
+async fn worker_accepts_shared_fleet_key_for_enrollment_only_and_returns_503_when_unconfigured() {
     let fixture = Fixture::new().await;
     let own = uuid::Uuid::new_v4().to_string();
     let fleet = uuid::Uuid::new_v4().to_string();
-    // 1. No key configured -> 503 Service Unavailable (Blocker 5).
+    // 1. No key configured (including a token-only worker before enrollment) -> 503.
     let unconfigured = fixture.router(WorkerAuthConfig {
         worker_key: None,
         fleet_key: None,
@@ -108,7 +107,7 @@ async fn worker_refuses_fleet_key_after_enrollment_unless_pending_and_returns_50
         .unwrap();
     assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
 
-    // 2. Enrolled & confirmed (worker_key set, key_pending = false): fleet key MUST be 401!
+    // 2. Enrolled & confirmed (worker_key set, key_pending = false): fleet key MUST be 401.
     let confirmed = fixture.router(WorkerAuthConfig {
         worker_key: Some(Secret::new(own.clone())),
         fleet_key: Some(Secret::new(fleet.clone())),
@@ -134,7 +133,7 @@ async fn worker_refuses_fleet_key_after_enrollment_unless_pending_and_returns_50
         "confirmed worker must reject shared fleet key"
     );
 
-    // Own key succeeds past auth (does not return 401 or 501).
+    // Own key succeeds past auth.
     let own_resp = confirmed
         .oneshot(
             Request::builder()
@@ -146,10 +145,9 @@ async fn worker_refuses_fleet_key_after_enrollment_unless_pending_and_returns_50
         )
         .await
         .unwrap();
-    // Past auth. With no containers the route answers 200 with no addresses, as 3.x does.
     assert_eq!(own_resp.status(), StatusCode::OK);
 
-    // 3. Enrolled & pending (key_pending = true): fleet key IS accepted during cutover window.
+    // 3. Enrolled & pending (key_pending = true): fleet key is 401; own key is accepted.
     let pending = fixture.router(WorkerAuthConfig {
         worker_key: Some(Secret::new(own.clone())),
         fleet_key: Some(Secret::new(fleet.clone())),
@@ -157,7 +155,8 @@ async fn worker_refuses_fleet_key_after_enrollment_unless_pending_and_returns_50
         worker_name: "box-pending".to_owned(),
         worker_url: "http://127.0.0.1:8081".to_owned(),
     });
-    let pending_resp = pending
+    let pending_fleet = pending
+        .clone()
         .oneshot(
             Request::builder()
                 .method(Method::GET)
@@ -168,10 +167,21 @@ async fn worker_refuses_fleet_key_after_enrollment_unless_pending_and_returns_50
         )
         .await
         .unwrap();
-    // Past auth. With no containers the route answers 200 with no addresses, as 3.x does.
-    assert_eq!(pending_resp.status(), StatusCode::OK);
+    assert_eq!(pending_fleet.status(), StatusCode::UNAUTHORIZED);
+    let pending_own = pending
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/payout-addresses")
+                .header(header::AUTHORIZATION, format!("Bearer {own}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(pending_own.status(), StatusCode::OK);
 
-    // 4. Pre-enrollment (worker_key = None, fleet_key = Some): fleet key IS accepted.
+    // 4. Pre-enrollment (worker_key = None, fleet_key = Some): fleet key is 401.
     let pre_enroll = fixture.router(WorkerAuthConfig {
         worker_key: None,
         fleet_key: Some(Secret::new(fleet.clone())),
@@ -179,19 +189,36 @@ async fn worker_refuses_fleet_key_after_enrollment_unless_pending_and_returns_50
         worker_name: "box-pre".to_owned(),
         worker_url: "http://127.0.0.1:8081".to_owned(),
     });
-    let pre_resp = pre_enroll
+    for path in ["/", "/api/status", "/api/payout-addresses"] {
+        let pre_resp = pre_enroll
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::GET)
+                    .uri(path)
+                    .header(header::AUTHORIZATION, format!("Bearer {fleet}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            pre_resp.status(),
+            StatusCode::UNAUTHORIZED,
+            "pre-enrollment worker must refuse shared fleet key on {path}"
+        );
+    }
+    let health_resp = pre_enroll
         .oneshot(
             Request::builder()
                 .method(Method::GET)
-                .uri("/api/payout-addresses")
-                .header(header::AUTHORIZATION, format!("Bearer {fleet}"))
+                .uri("/api/health")
                 .body(Body::empty())
                 .unwrap(),
         )
         .await
         .unwrap();
-    // Past auth. With no containers the route answers 200 with no addresses, as 3.x does.
-    assert_eq!(pre_resp.status(), StatusCode::OK);
+    assert_eq!(health_resp.status(), StatusCode::OK);
 }
 
 #[tokio::test]
