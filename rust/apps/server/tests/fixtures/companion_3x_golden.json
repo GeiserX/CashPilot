@@ -1278,7 +1278,8 @@
           "platforms": [
             "docker",
             "windows",
-            "macos"
+            "macos",
+            "android"
           ],
           "collector": {
             "type": "api",
@@ -14777,7 +14778,8 @@
           "platforms": [
             "docker",
             "windows",
-            "macos"
+            "macos",
+            "android"
           ],
           "collector": {
             "type": "api",
@@ -29186,7 +29188,8 @@
           "platforms": [
             "docker",
             "windows",
-            "macos"
+            "macos",
+            "android"
           ],
           "collector": {
             "type": "api",
