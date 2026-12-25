@@ -770,6 +770,7 @@ async fn row7_wallet_seed_reveal_collects_query_and_body_errors_together() {
 
 #[tokio::test]
 async fn row9_forget_accepts_nan_in_worker_system_info() {
+    // No other test here deploys EarnApp: deploy locks are shared by the whole test process.
     let env = setup_server();
 
     let spec_enc = env.store.fernet().encrypt_value("{}").unwrap();
@@ -784,13 +785,13 @@ async fn row9_forget_accepts_nan_in_worker_system_info() {
         let wid = conn.last_insert_rowid();
         conn.execute(
             "INSERT INTO deployments (slug, container_id, deployed_at, status)
-             VALUES ('honeygain', 'oldcid', datetime('now', '-2 hours'), 'running')",
+             VALUES ('earnapp', 'oldcid', datetime('now', '-2 hours'), 'running')",
             [],
         )
         .unwrap();
         conn.execute(
             "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted, deployed_at)
-             VALUES ('honeygain', ?1, ?2, datetime('now', '-2 hours'))",
+             VALUES ('earnapp', ?1, ?2, datetime('now', '-2 hours'))",
             rusqlite::params![wid, spec_enc],
         )
         .unwrap();
@@ -802,7 +803,7 @@ async fn row9_forget_accepts_nan_in_worker_system_info() {
         .app
         .clone()
         .oneshot(
-            Request::delete(format!("/api/deployments/honeygain?worker_id={wid}"))
+            Request::delete(format!("/api/deployments/earnapp?worker_id={wid}"))
                 .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
                 .body(Body::empty())
                 .unwrap(),
@@ -817,13 +818,13 @@ async fn row9_forget_accepts_nan_in_worker_system_info() {
     env.store.with_connection(|conn| {
         conn.execute(
             "INSERT INTO deployments (slug, container_id, deployed_at, status)
-             VALUES ('honeygain', 'oldcid', datetime('now', '-2 hours'), 'running')",
+             VALUES ('earnapp', 'oldcid', datetime('now', '-2 hours'), 'running')",
             [],
         )
         .unwrap();
         conn.execute(
             "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted, deployed_at)
-             VALUES ('honeygain', ?1, ?2, datetime('now', '-2 hours'))",
+             VALUES ('earnapp', ?1, ?2, datetime('now', '-2 hours'))",
             rusqlite::params![wid, spec_enc],
         )
         .unwrap();
@@ -832,7 +833,7 @@ async fn row9_forget_accepts_nan_in_worker_system_info() {
         .app
         .clone()
         .oneshot(
-            Request::delete("/api/deployments/honeygain")
+            Request::delete("/api/deployments/earnapp")
                 .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
                 .body(Body::empty())
                 .unwrap(),
@@ -1488,5 +1489,170 @@ fn a_number_as_proxied_name_keeps_the_report_partial() {
             !heartbeat_partial(&decode_info(Some(fine)).unwrap()),
             "{fine}"
         );
+    }
+}
+
+#[tokio::test]
+async fn raw_command_spec_env_rejects_non_string_values() {
+    let env = setup_server();
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (id, name, client_id, url, status, key_confirmed, containers, system_info) \
+             VALUES (1, 'box-a', 'cid-a', 'http://10.0.0.5:8080', 'online', 1, '[]', '{}')",
+            [],
+        )
+        .unwrap();
+    });
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/1/command")
+                .header(header::COOKIE, &env.owner_cookie)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    r#"{"command":"deploy","spec":{"env":{"BIG":99999999999999999999,"NUM":42,"FLAG":true}}}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let (status, body) = read_json(resp).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let details = body["detail"].as_array().expect("422 detail array");
+    for key in ["BIG", "NUM", "FLAG"] {
+        assert!(
+            details.iter().any(|e| {
+                e["type"] == "string_type" && e["loc"] == json!(["body", "spec", "env", key])
+            }),
+            "missing string_type for spec.env.{key}: {body}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn nan_in_system_info_preserves_phone_and_worker_metadata_in_answers() {
+    let env = setup_server();
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (id, name, client_id, url, status, key_confirmed, containers, apps, system_info) \
+             VALUES (1, 'phone-a', 'cid-phone', 'http://10.0.0.5:8080', 'offline', 1, '[]', '[]', \
+                     '{\"device_type\":\"android\",\"temp\":NaN,\"egress_ip\":\"8.8.4.4\"}')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO workers (id, name, client_id, url, status, key_confirmed, containers, apps, system_info) \
+             VALUES (2, 'box-a', 'cid-box', 'http://10.0.0.6:8080', 'online', 1, '[]', '[]', \
+                     '{\"docker_available\":true,\"temp\":NaN,\"egress_ip\":\"8.8.8.8\"}')",
+            [],
+        )
+        .unwrap();
+    });
+
+    // 1. /api/usage must not list the offline phone as a server.
+    let usage_resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/usage?days=1")
+                .header(header::COOKIE, &env.owner_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let (st, usage) = read_json(usage_resp).await;
+    assert_eq!(st, StatusCode::OK, "{usage}");
+    let servers = usage["servers"].as_array().expect("usage servers array");
+    assert!(
+        !servers.iter().any(|w| w["name"] == "phone-a"),
+        "offline phone with NaN must not appear as a server in /api/usage: {usage}"
+    );
+    assert!(
+        servers.iter().any(|w| w["name"] == "box-a"),
+        "online docker worker must appear in /api/usage: {usage}"
+    );
+
+    // 2. /api/workers must preserve system_info fields when NaN is present.
+    let workers_resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/workers")
+                .header(header::COOKIE, &env.owner_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let (st, body) = read_json(workers_resp).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let list = body.as_array().expect("workers array");
+    let phone = list
+        .iter()
+        .find(|w| w["name"] == "phone-a")
+        .expect("phone-a in /api/workers");
+    assert_eq!(phone["system_info"]["device_type"], "android", "{phone}");
+
+    // 3. known_egress_ips must read Docker worker egress_ip despite NaN and skip phone.
+    let ips = env.store.known_egress_ips().unwrap();
+    assert!(
+        ips.contains(&"8.8.8.8".to_owned()),
+        "docker worker egress_ip must be kept despite NaN: {ips:?}"
+    );
+    assert!(
+        !ips.contains(&"8.8.4.4".to_owned()),
+        "phone egress_ip must be excluded: {ips:?}"
+    );
+}
+
+#[tokio::test]
+async fn bool_field_float_errors_match_pydantic() {
+    let env = setup_server();
+    for (raw_val, expected_type, expected_msg) in [
+        ("0.5", "bool_type", "Input should be a valid boolean"),
+        ("Infinity", "bool_type", "Input should be a valid boolean"),
+        ("-Infinity", "bool_type", "Input should be a valid boolean"),
+        ("1e300", "bool_type", "Input should be a valid boolean"),
+        (
+            "9223372036854775808.0",
+            "bool_type",
+            "Input should be a valid boolean",
+        ),
+        (
+            "-9223372036854775808.0",
+            "bool_type",
+            "Input should be a valid boolean",
+        ),
+        (
+            "2.0",
+            "bool_parsing",
+            "Input should be a valid boolean, unable to interpret input",
+        ),
+        (
+            "-1.0",
+            "bool_parsing",
+            "Input should be a valid boolean, unable to interpret input",
+        ),
+    ] {
+        let payload = format!(r#"{{"command":"deploy","allow_shared_identity":{raw_val}}}"#);
+        let resp = env
+            .app
+            .clone()
+            .oneshot(
+                Request::post("/api/workers/1/command")
+                    .header(header::COOKIE, &env.owner_cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(payload))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let (st, body) = read_json(resp).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{raw_val}: {body}");
+        let err = &body["detail"][0];
+        assert_eq!(err["type"], expected_type, "{raw_val}: {body}");
+        assert_eq!(err["msg"], expected_msg, "{raw_val}: {body}");
     }
 }

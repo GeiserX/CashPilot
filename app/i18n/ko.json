@@ -1035,6 +1035,10 @@
     "text": "이 Desktop은 아직 플릿 참여를 마치지 않아 자체 키가 없습니다. 다음 하트비트를 기다린 후 다시 시도하십시오.",
     "source": "e4b2bb915c95"
   },
+  "api.desktop_key_unreadable": {
+    "text": "이 서버는 더 이상 이 데스크톱의 키를 읽을 수 없습니다. 플릿에서 해당 행을 삭제한 뒤 CashPilotClub Desktop에서 다시 합류하세요.",
+    "source": "22bf93d59b22"
+  },
   "api.device_ids_deploy_sends_could": {
     "text": "이 배포가 보내는 기기 ID를 기록할 수 없으므로 {copy, select, none {아무것도 배포하지 않았습니다} other {사본 {copy}과(와) 그 이후의 사본을 배포하지 않았습니다}}.",
     "source": "580d5cb2d339"
@@ -1850,6 +1854,10 @@
   "api.worker_id_required_multiple_workers": {
     "text": "worker_id가 필요합니다(여러 워커가 온라인 상태)",
     "source": "275086697ec3"
+  },
+  "api.worker_key_unreadable": {
+    "text": "이 서버는 더 이상 이 워커의 키를 읽을 수 없습니다. 공유 플릿 키를 사용하는 워커는 약 11분 후 자동으로 다시 합류합니다. 일회용 토큰으로 추가한 경우에는 플릿에서 해당 행을 삭제한 뒤 새 토큰으로 다시 추가하세요.",
+    "source": "1dc206e4fb67"
   },
   "api.worker_name_client_id_required": {
     "text": "워커 이름 또는 client_id가 필요합니다",

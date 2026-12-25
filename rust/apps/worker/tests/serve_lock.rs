@@ -822,6 +822,9 @@ mod unix_serve_tests {
         api_key: &str,
         docker_addr: &str,
     ) -> (ChildGuard, u16, Arc<std::sync::Mutex<String>>) {
+        // A worker accepts the shared fleet key for enrollment only; write `.worker_key`
+        // so the spawned worker is enrolled for these serve/shutdown tests.
+        std::fs::write(data_dir.join(".worker_key"), api_key).unwrap();
         let deadline = Instant::now() + Duration::from_secs(60);
         for _ in 0..5 {
             let port = next_port();

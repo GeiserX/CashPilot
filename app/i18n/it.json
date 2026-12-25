@@ -1035,6 +1035,10 @@
     "text": "Questo Desktop non ha finito di unirsi alla tua flotta, quindi non ha ancora una chiave propria. Attendi il suo prossimo segnale di vita e riprova.",
     "source": "e4b2bb915c95"
   },
+  "api.desktop_key_unreadable": {
+    "text": "Questo server non riesce più a leggere la chiave di questo Desktop. Rimuovi la sua riga in Flotta e uniscilo di nuovo da CashPilotClub Desktop.",
+    "source": "22bf93d59b22"
+  },
   "api.device_ids_deploy_sends_could": {
     "text": "Non è stato possibile registrare gli id dei dispositivi che questa distribuzione invia, quindi {copy, select, none {non è stato distribuito nulla} other {la copia {copy} e le copie successive non sono state distribuite}}.",
     "source": "580d5cb2d339"
@@ -1850,6 +1854,10 @@
   "api.worker_id_required_multiple_workers": {
     "text": "worker_id è obbligatorio (più worker online)",
     "source": "275086697ec3"
+  },
+  "api.worker_key_unreadable": {
+    "text": "Questo server non riesce più a leggere la chiave di questo worker. Un worker che usa la chiave condivisa della flotta si riunisce da solo dopo circa 11 minuti. Se è stato aggiunto con un token monouso, rimuovi la sua riga in Flotta e aggiungilo di nuovo con un nuovo token.",
+    "source": "1dc206e4fb67"
   },
   "api.worker_name_client_id_required": {
     "text": "Nome del worker o client_id obbligatorio",

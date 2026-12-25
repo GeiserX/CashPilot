@@ -398,7 +398,7 @@ async fn build_node_context(jobs: &ServerJobs, slug: &str, ctx: &mut Context) {
         if w.status != "online" {
             continue;
         }
-        let info: Value = serde_json::from_str(&w.system_info_json).unwrap_or(Value::Null);
+        let info = cashpilot_store_server::parse_json_object_lossy(&w.system_info_json);
         if is_android_info(&info) {
             continue;
         }

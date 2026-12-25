@@ -206,20 +206,32 @@ async fn real_rust_server_enrol_confirm_and_401_after_removal() {
         assert_eq!(mode, 0o600, ".worker_key must be mode 0600");
     }
 
-    // During key_pending handover, worker accepts BOTH own key and shared fleet key.
-    for tok in [issued_key.expose(), TEST_FLEET_KEY] {
-        let resp = worker_router
-            .clone()
-            .oneshot(
-                Request::get("/api/status")
-                    .header(header::AUTHORIZATION, format!("Bearer {tok}"))
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(resp.status(), StatusCode::OK);
-    }
+    // During key_pending handover, worker accepts its own key and refuses the shared fleet key.
+    let pending_own = worker_router
+        .clone()
+        .oneshot(
+            Request::get("/api/status")
+                .header(
+                    header::AUTHORIZATION,
+                    format!("Bearer {}", issued_key.expose()),
+                )
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(pending_own.status(), StatusCode::OK);
+    let pending_fleet = worker_router
+        .clone()
+        .oneshot(
+            Request::get("/api/status")
+                .header(header::AUTHORIZATION, format!("Bearer {TEST_FLEET_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(pending_fleet.status(), StatusCode::UNAUTHORIZED);
 
     // Round 2: Confirm with new per-worker key.
     let r2 = heartbeat::send_heartbeat(&state).await;

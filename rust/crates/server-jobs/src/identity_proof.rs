@@ -366,7 +366,8 @@ pub fn extract_copy_digests(containers_raw: &str, slug: &str) -> BTreeMap<i64, S
 }
 
 pub fn extract_proxied_digests(system_info_raw: &str, slug: &str) -> BTreeMap<i64, String> {
-    let Ok(Value::Object(info)) = serde_json::from_str::<Value>(system_info_raw) else {
+    let Value::Object(info) = cashpilot_store_server::parse_json_object_lossy(system_info_raw)
+    else {
         return BTreeMap::new();
     };
     let mut digests = BTreeMap::new();

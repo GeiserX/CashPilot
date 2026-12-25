@@ -63,8 +63,8 @@ impl ProbeTarget {
             return Err(msg("api.worker_offline"));
         }
         let (url, ip) = validated_ip(&self.url, headers).await?;
-        // This lookup always has a bound enrollment token. shared_key_may_sign
-        // (app/database.py:5196) forbids a fleet-key fallback for these workers.
+        // A worker accepts the shared fleet key for enrollment only, so probes
+        // always use the worker's own key.
         let key = self
             .encrypted_key
             .as_deref()
@@ -73,9 +73,9 @@ impl ProbeTarget {
             .ok_or_else(|| {
                 let info = placement::decode_info(self.info.as_deref()).unwrap_or_default();
                 msg(if placement::is_desktop(&info) {
-                    "api.desktop_has_not_finished_joining"
+                    "api.desktop_key_unreadable"
                 } else {
-                    "api.worker_still_joining"
+                    "api.worker_key_unreadable"
                 })
             })?;
         let endpoint = status_endpoint(&url);

@@ -8,7 +8,10 @@ pub mod manual;
 mod projection;
 
 pub use detection::{Probable, balance_change, detect, looks_like_payout};
-pub use lifetime::{Lifetime, Payout, Totals, lifetime_earned, server_totals};
+pub use lifetime::{
+    CashoutEntry, Holding, Lifetime, Payout, Totals, balance_usd_rate, discontinued_balance,
+    discontinued_balances, lifetime_earned, server_totals, utc_day,
+};
 pub use projection::{
     MAX_PROJECTION_DAYS, MIN_DAYS_FOR_PROJECTION, Point, Progress, Projection, SeriesPoint, State,
     daily_rate, daily_rate_series, project, project_report,

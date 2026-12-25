@@ -128,10 +128,31 @@ async fn send_heartbeat(
     routers: &cashpilot_server::router::ServerRouters,
     payload: Value,
 ) -> (StatusCode, Value) {
+    send_heartbeat_with_key(routers, FLEET_KEY, payload).await
+}
+
+/// Join with the shared key, then confirm the worker's own key, as a worker does.
+async fn join_fleet(
+    routers: &cashpilot_server::router::ServerRouters,
+    payload: Value,
+) -> (i64, String) {
+    let (st, body) = send_heartbeat(routers, payload.clone()).await;
+    assert_eq!(st, StatusCode::OK);
+    let own_key = body["worker_key"].as_str().unwrap().to_owned();
+    let (st, _) = send_heartbeat_with_key(routers, &own_key, payload).await;
+    assert_eq!(st, StatusCode::OK);
+    (body["worker_id"].as_i64().unwrap(), own_key)
+}
+
+async fn send_heartbeat_with_key(
+    routers: &cashpilot_server::router::ServerRouters,
+    key: &str,
+    payload: Value,
+) -> (StatusCode, Value) {
     let req = Request::builder()
         .method("POST")
         .uri("/api/workers/heartbeat")
-        .header(header::AUTHORIZATION, format!("Bearer {FLEET_KEY}"))
+        .header(header::AUTHORIZATION, format!("Bearer {key}"))
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(payload.to_string()))
         .unwrap();
@@ -340,8 +361,8 @@ async fn heartbeat_and_proxy_test_queue_ip_quality_only_when_online_and_deduplic
         let _ = axum::serve(listener, mock_worker).await;
     });
 
-    // Update worker url and proxy_tunnel feature via heartbeat
-    let (st, _) = send_heartbeat(
+    // Update worker url and proxy_tunnel feature via heartbeat, and confirm its own key
+    join_fleet(
         &routers,
         json!({
             "name": "ipq-box",
@@ -357,7 +378,6 @@ async fn heartbeat_and_proxy_test_queue_ip_quality_only_when_online_and_deduplic
         }),
     )
     .await;
-    assert_eq!(st, StatusCode::OK);
 
     let req = Request::builder()
         .method("POST")

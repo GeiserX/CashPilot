@@ -15,7 +15,7 @@ use cashpilot_notification_store::{Alert as StoreAlert, Store as NotificationSto
 use cashpilot_scheduler::Outcome;
 use cashpilot_store_server::WorkerFullRow;
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::ServerJobs;
 use crate::jobs::ip_checks::refresh_ipgeo_if_due;
@@ -267,7 +267,7 @@ pub async fn run_activity_hourly_at(
     let opted: Vec<WorkerFullRow> = workers
         .into_iter()
         .filter(|w| {
-            let info: Value = serde_json::from_str(&w.system_info_json).unwrap_or(Value::Null);
+            let info = cashpilot_store_server::parse_json_object_lossy(&w.system_info_json);
             !is_android_info(&info) && activity_enabled(&config, w)
         })
         .collect();
