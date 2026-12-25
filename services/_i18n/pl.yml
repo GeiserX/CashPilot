@@ -1054,6 +1054,60 @@ herominers-kas.rating.pros.1.text:
 herominers-kas.rating.pros.2.text:
   text: "Do kopania i otrzymywania płatności wystarczy adres wypłat. HeroMiners nie wymaga konta ani weryfikacji tożsamości."
   source: "d50b2748e2ed"
+herominers-prl.description:
+  text: "Śledź niewypłacone saldo Pearl, które HeroMiners przechowuje dla Twojego publicznego adresu wypłat. Uruchom własnego minera Pearl i skieruj go na pulę. CashPilotClub odczytuje saldo puli i prosi Cię o potwierdzenie wypłat, gdy saldo spada.\n"
+  source: "21ca86c6838a"
+herominers-prl.short_description:
+  text: "Pula kopania Pearl, śledzona po adresie wypłat"
+  source: "75360f7fdbb3"
+herominers-prl.payment.minimum_payout:
+  text: "1 PRL (do ustawienia)"
+  source: "20ee92e98bcc"
+herominers-prl.payment.frequency:
+  text: "Pula sprawdza Twój próg wypłaty co godzinę"
+  source: "eb78dff751e8"
+herominers-prl.cashout.notes:
+  text: "HeroMiners automatycznie wysyła środki na Twój adres, gdy osiągniesz wybrany próg. Najniższy próg to 1 PRL.\n"
+  source: "586764fbd75d"
+herominers-prl.payout.notes:
+  text: "Saldo narasta w HeroMiners. Zanim potwierdzisz wypłatę w CashPilotClub, sprawdź w portfelu otrzymaną kwotę.\n"
+  source: "ce27915cf157"
+herominers-prl.collector.credential_hint:
+  text: "Wpisz pełny publiczny adres wypłat Pearl, którego Twój miner używa w HeroMiners. Dołącz prefiks <b>prl1</b> i pomiń nazwę workera.\n"
+  source: "f52c0e917509"
+herominers-prl.requirements.note:
+  text: "Wymaga minera Pearl skierowanego na HeroMiners"
+  source: "8e1b45060291"
+herominers-prl.disclosure.sells:
+  text: "moc obliczeniowa"
+  source: "b04a12f6483e"
+herominers-prl.disclosure.third_party_traffic:
+  text: "Nie. Twój miner wysyła do puli wyniki kopania."
+  source: "2e13888ee2d6"
+herominers-prl.disclosure.data_collected:
+  text: "Publiczne statystyki puli pokazują każdy adres wypłat i jego aktywność kopania."
+  source: "672cec455360"
+herominers-prl.disclosure.account_rules:
+  text: "Pula używa Twojego adresu wypłat zamiast konta."
+  source: "93ed10865cd2"
+herominers-prl.rating.cons.0.text:
+  text: "Pula pobiera prowizję 1% i wstrzymuje wypłaty do osiągnięcia Twojego progu."
+  source: "b47e2ed1a2ed"
+herominers-prl.rating.cons.1.text:
+  text: "Jeśli HeroMiners podejrzewa nadużycie, może wstrzymać niewypłacone nagrody. Poza opisanymi procedurami dotyczącymi pool-hoppingu i botnetów pula sama decyduje, czy i kiedy zapłacić."
+  source: "b956642404c5"
+herominers-prl.rating.cons.2.text:
+  text: "HeroMiners może wstrzymać wypłaty, gdy duże grupy wynajętych minerów łączą się bezpośrednio. W dokumentacji opisuje użycie proxy do kopania dla takich grup."
+  source: "069653a1c471"
+herominers-prl.rating.pros.0.text:
+  text: "Pula łączy Twoją pracę z pracą innych minerów, aby znajdować bloki, i sprawdza każdy przesłany udział."
+  source: "7dd181b34ca3"
+herominers-prl.rating.pros.1.text:
+  text: "Polityka wymienia techniczne dane o kopaniu, których potrzebuje pula. Opisuje alerty jako opcjonalne i mówi, że pula nie sprzedaje ani nie wynajmuje danych użytkowników."
+  source: "647fa476ec21"
+herominers-prl.rating.pros.2.text:
+  text: "Do kopania i otrzymywania płatności wystarczy adres wypłat. HeroMiners nie wymaga konta ani weryfikacji tożsamości."
+  source: "d50b2748e2ed"
 honeygain.description:
   text: "Udostępniaj nieużywaną przepustowość internetu i zarabiaj dochód pasywny. Honeygain kieruje przez Twoje łącze ruch związany z web intelligence, dostarczaniem treści i badaniami rynku. To jedna z najbardziej uznanych platform udostępniania przepustowości, z ponad 12 mln użytkowników i ponad 1 mln zrealizowanych wypłat.\n"
   source: "b219f969ba34"

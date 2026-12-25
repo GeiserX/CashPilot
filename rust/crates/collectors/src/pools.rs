@@ -12,7 +12,8 @@ pub fn parse(slug: &str, input: &Input) -> Output {
         .trim();
     match slug {
         "2miners-etc" => two_miners(input, address),
-        "herominers-kas" => hero_miners(input, address),
+        "herominers-kas" => hero_miners(input, "KAS", 8, hero_address(slug, address)),
+        "herominers-prl" => hero_miners(input, "PRL", 8, hero_address(slug, address)),
         "ocean" => ocean(input, address),
         "supportxmr" => support_xmr(input, address),
         "unmineable" => unmineable(input, address),
@@ -133,13 +134,39 @@ fn hero_units(value: &Value) -> Option<u128> {
     digits.parse().ok()
 }
 
-fn hero_miners(input: &Input, address: &str) -> Output {
-    const INVALID: &str = "Enter the full KAS payout address your miner uses on HeroMiners.";
-    if !address
+fn kaspa_address(address: &str) -> bool {
+    address
         .strip_prefix("kaspa:")
         .is_some_and(|s| matches!(s.len(), 61 | 63) && bech32(s))
-    {
-        return failure(ErrorKind::Auth, INVALID);
+}
+
+// Pearl mainnet is bech32m: witness version 1 or 2 with a 32-byte program. No version 0.
+fn pearl_address(address: &str) -> bool {
+    address
+        .strip_prefix("prl1")
+        .and_then(|s| s.strip_prefix(['p', 'z']))
+        .is_some_and(|s| s.len() == 58 && bech32(s))
+}
+
+/// Whether this is a payout address of that HeroMiners pool's coin.
+pub fn hero_address(slug: &str, address: &str) -> bool {
+    match slug {
+        "herominers-kas" => kaspa_address(address),
+        "herominers-prl" => pearl_address(address),
+        _ => false,
+    }
+}
+
+/// One reader for every HeroMiners pool. They differ in coin, units and address format.
+fn hero_miners(input: &Input, currency: &str, places: u8, valid_address: bool) -> Output {
+    let invalid = || {
+        failure(
+            ErrorKind::Auth,
+            format!("Enter the full {currency} payout address your miner uses on HeroMiners."),
+        )
+    };
+    if !valid_address {
+        return invalid();
     }
     let response = input.get("/api/stats_address");
     if let Some(error) = pool_http_error("HeroMiners", response.status, ErrorKind::Transient) {
@@ -153,7 +180,7 @@ fn hero_miners(input: &Input, address: &str) -> Output {
             Some("Not found") => Output::unknown_with(
                 "HeroMiners has no record of this address yet. Check your payout address and wait for your first shares.",
             ),
-            Some("Invalid address") => failure(ErrorKind::Auth, INVALID),
+            Some("Invalid address") => invalid(),
             _ => failure(
                 ErrorKind::Shape,
                 "HeroMiners did not return a valid unpaid balance.",
@@ -173,7 +200,7 @@ fn hero_miners(input: &Input, address: &str) -> Output {
     Output {
         warning: warning_message.is_some(),
         warning_message,
-        ..Output::reading(from_units(balance, 8))
+        ..Output::reading(from_units(balance, places))
     }
 }
 

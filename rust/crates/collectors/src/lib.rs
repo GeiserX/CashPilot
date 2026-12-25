@@ -13,6 +13,7 @@ mod pools;
 pub use bandwidth::proxyrack_amount;
 pub use devices::grass_settled_points;
 pub use nodes::storj_payout_cents;
+pub use pools::hero_address;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -250,6 +251,7 @@ pub const PROVIDERS: &[Provider] = &[
     provider("earnfm", Fixed("USD"), bandwidth::parse),
     provider("grass", Fixed("GRASS"), devices::parse),
     provider("herominers-kas", Fixed("KAS"), pools::parse),
+    provider("herominers-prl", Fixed("PRL"), pools::parse),
     provider("honeygain", Fixed("USD"), devices::parse),
     provider("idlepay", Fixed("USD"), devices::parse),
     provider("iproyal", Fixed("USD"), bandwidth::parse),

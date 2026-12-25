@@ -4,7 +4,7 @@
 
 Setup and configuration for every service CashPilotClub supports.
 
-**78 services** across 6 categories. The table is sortable — click a heading to reorder it.
+**79 services** across 6 categories. The table is sortable — click a heading to reorder it.
 
 !!! tip "Choosing what to run"
 
@@ -116,6 +116,7 @@ Setup and configuration for every service CashPilotClub supports.
 |---|---|---|---|---|
 | [2Miners ETC](2miners-etc.md) | — | Tracked pool | 0.1 ETC (adjustable) | active |
 | [HeroMiners Kaspa](herominers-kas.md) | — | Tracked pool | 1 KAS (adjustable) | active |
+| [HeroMiners Pearl](herominers-prl.md) | — | Tracked pool | 1 PRL (adjustable) | beta |
 | [Kryptex Pool (Conflux)](kryptex-conflux.md) | GPU | External miner | 0.00001 BTC via Lightning (other methods vary) | active |
 | [Kryptex Pool (Ergo)](kryptex-ergo.md) | GPU | Docker | 0.00001 BTC via Lightning (other methods vary) | active |
 | [Kryptex Pool (Ethereum Classic)](kryptex-etc.md) | GPU | Docker | 0.00001 BTC via Lightning (other methods vary) | active |

@@ -1054,6 +1054,60 @@ herominers-kas.rating.pros.1.text:
 herominers-kas.rating.pros.2.text:
   text: "Eine Auszahlungsadresse genügt, um zu minen und Zahlungen zu erhalten. HeroMiners verlangt weder ein Konto noch eine Identitätsprüfung."
   source: "d50b2748e2ed"
+herominers-prl.description:
+  text: "Verfolge das noch nicht ausgezahlte Pearl-Guthaben, das HeroMiners für deine öffentliche Auszahlungsadresse hält. Betreibe deinen eigenen Pearl-Miner und richte ihn auf den Pool aus. CashPilotClub liest das Pool-Guthaben aus und bittet dich, Auszahlungen zu bestätigen, wenn das Guthaben sinkt.\n"
+  source: "21ca86c6838a"
+herominers-prl.short_description:
+  text: "Pearl-Mining-Pool, verfolgt über deine Auszahlungsadresse"
+  source: "75360f7fdbb3"
+herominers-prl.payment.minimum_payout:
+  text: "1 PRL (einstellbar)"
+  source: "20ee92e98bcc"
+herominers-prl.payment.frequency:
+  text: "Der Pool prüft deine Auszahlungsschwelle stündlich"
+  source: "eb78dff751e8"
+herominers-prl.cashout.notes:
+  text: "HeroMiners zahlt automatisch an deine Adresse aus, sobald du deine gewählte Schwelle erreichst. Die niedrigste Schwelle ist 1 PRL.\n"
+  source: "586764fbd75d"
+herominers-prl.payout.notes:
+  text: "Das Guthaben sammelt sich bei HeroMiners an. Prüfe in deiner Wallet den erhaltenen Betrag, bevor du eine Auszahlung in CashPilotClub bestätigst.\n"
+  source: "ce27915cf157"
+herominers-prl.collector.credential_hint:
+  text: "Gib die vollständige öffentliche Pearl-Auszahlungsadresse ein, die dein Miner bei HeroMiners verwendet. Gib das Präfix <b>prl1</b> mit an und lass den Worker-Namen weg.\n"
+  source: "f52c0e917509"
+herominers-prl.requirements.note:
+  text: "Benötigt einen Pearl-Miner, der auf HeroMiners ausgerichtet ist"
+  source: "8e1b45060291"
+herominers-prl.disclosure.sells:
+  text: "Rechenleistung"
+  source: "b04a12f6483e"
+herominers-prl.disclosure.third_party_traffic:
+  text: "Nein. Dein Miner sendet Mining-Arbeit an den Pool."
+  source: "2e13888ee2d6"
+herominers-prl.disclosure.data_collected:
+  text: "Die öffentlichen Statistiken des Pools zeigen jede Auszahlungsadresse und ihre Mining-Aktivität."
+  source: "672cec455360"
+herominers-prl.disclosure.account_rules:
+  text: "Der Pool verwendet deine Auszahlungsadresse anstelle eines Kontos."
+  source: "93ed10865cd2"
+herominers-prl.rating.cons.0.text:
+  text: "Der Pool berechnet eine Gebühr von 1% und hält Auszahlungen zurück, bis deine Schwelle erreicht ist."
+  source: "b47e2ed1a2ed"
+herominers-prl.rating.cons.1.text:
+  text: "Wenn HeroMiners Missbrauch vermutet, kann es nicht ausgezahlte Belohnungen zurückhalten. Außerhalb seiner angegebenen Verfahren für Pool-Hopping und Botnetze entscheidet der Pool, ob und wann er auszahlt."
+  source: "b956642404c5"
+herominers-prl.rating.cons.2.text:
+  text: "HeroMiners kann Auszahlungen zurückhalten, wenn sich große Gruppen gemieteter Miner direkt verbinden. Für solche Gruppen dokumentiert es die Nutzung eines Mining-Proxys."
+  source: "069653a1c471"
+herominers-prl.rating.pros.0.text:
+  text: "Der Pool bündelt deine Arbeit mit der anderer Miner, um Blöcke zu finden, und prüft jeden eingereichten Share."
+  source: "7dd181b34ca3"
+herominers-prl.rating.pros.1.text:
+  text: "Die Richtlinie listet die technischen Mining-Daten auf, die der Pool benötigt. Sie bezeichnet Warnungen als optional und sagt, dass keine Nutzerdaten verkauft oder vermietet werden."
+  source: "647fa476ec21"
+herominers-prl.rating.pros.2.text:
+  text: "Eine Auszahlungsadresse genügt, um zu minen und Zahlungen zu erhalten. HeroMiners verlangt weder ein Konto noch eine Identitätsprüfung."
+  source: "d50b2748e2ed"
 honeygain.description:
   text: "Teile deine ungenutzte Internet-Bandbreite und verdiene passives Einkommen. Honeygain leitet Datenverkehr für Web Intelligence, Content Delivery und Marktforschung über deinen Anschluss. Eine der etabliertesten Plattformen zum Teilen von Bandbreite mit 12M+ Nutzern und über 1M abgeschlossenen Auszahlungen.\n"
   source: "b219f969ba34"

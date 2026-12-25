@@ -1,15 +1,33 @@
-//! Live collector for HeroMiners Kaspa (`app/collectors/herominers.py`).
+//! Live collectors for the HeroMiners pools (`app/collectors/herominers.py`).
 
 use std::collections::BTreeMap;
 
-use cashpilot_collectors::{Context, ErrorKind, Input, Output, parse};
+use cashpilot_collectors::{Context, ErrorKind, Input, Output, hero_address, parse};
 use serde_json::json;
 
 use crate::transport::{EndpointOverrides, HttpClient};
 
-pub const DEFAULT_BASE: &str = "https://kaspa.herominers.com";
+/// One HeroMiners pool. Every pool answers the same API on its own host.
+pub struct Pool {
+    slug: &'static str,
+    base: &'static str,
+    currency: &'static str,
+}
+
+pub const KASPA: Pool = Pool {
+    slug: "herominers-kas",
+    base: "https://kaspa.herominers.com",
+    currency: "KAS",
+};
+
+pub const PEARL: Pool = Pool {
+    slug: "herominers-prl",
+    base: "https://pearl.herominers.com",
+    currency: "PRL",
+};
 
 pub async fn collect(
+    pool: &Pool,
     kwargs: &BTreeMap<String, String>,
     context: Context,
     now_unix: Option<i64>,
@@ -17,13 +35,17 @@ pub async fn collect(
     overrides: &EndpointOverrides,
 ) -> Output {
     let address = kwargs.get("address").map(|s| s.trim()).unwrap_or_default();
-    if address.is_empty() {
+    // The pool is asked only about an address it can know.
+    if !hero_address(pool.slug, address) {
         return Output::with_error(
             ErrorKind::Auth,
-            "Enter the full KAS payout address your miner uses on HeroMiners.",
+            format!(
+                "Enter the full {} payout address your miner uses on HeroMiners.",
+                pool.currency
+            ),
         );
     }
-    let base = overrides.resolve("herominers-kas", DEFAULT_BASE);
+    let base = overrides.resolve(pool.slug, pool.base);
     let encoded: String = url::form_urlencoded::Serializer::new(String::new())
         .append_pair("address", address)
         .append_pair("recentBlocksAmount", "0")
@@ -40,5 +62,5 @@ pub async fn collect(
         context,
         vec![resp.into_collector_response()],
     );
-    parse("herominers-kas", input).unwrap_or_else(Output::unclassified)
+    parse(pool.slug, input).unwrap_or_else(Output::unclassified)
 }

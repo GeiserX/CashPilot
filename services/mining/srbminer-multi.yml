@@ -112,8 +112,8 @@ payout:
 collector:
   type: manual
   notes: >-
-    Check your balance on your pool's website. CashPilotClub does not read Pearl
-    pool balances yet.
+    Check your balance on your pool's website. For Pearl on HeroMiners, the
+    herominers-prl entry reads it.
 
 disclosure:
   sells: compute

@@ -37,4 +37,6 @@ The web reference is CashPilot `c3c833f4`. The checker verifies the entire `COLL
 
 The optional CashPilot-Desktop `26eaf87a` check compares all 22 dispatch keys and extracts eight literal cases from `internal/collectors/collectors_http_test.go` and `collectors_test.go`. Five success cases overlap web replay (EarnFM, Honeygain, IPRoyal, Repocket and Traffmonetizer). The three desktop-only Vast.ai cases cover machine earnings, empty earnings and malformed JSON. This is a static comparison. It does not execute Go or establish desktop parity for the other cases.
 
-All 132 distinct cases use synthetic inputs. Scope excludes real authentication, token refresh, device registration, persistence, live provider drift, and elapsed retry timing. The fixtures can be consumed directly by Rust tests without Python or Git.
+`ADDED_LATER` in the checker names the collectors 3.x gained after these references: `herominers-prl`. A reference without one of them skips its cases. The Rust tests replay all of them.
+
+All 139 distinct cases use synthetic inputs. Scope excludes real authentication, token refresh, device registration, persistence, live provider drift, and elapsed retry timing. The fixtures can be consumed directly by Rust tests without Python or Git.

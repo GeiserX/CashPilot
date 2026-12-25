@@ -1,4 +1,4 @@
-//! Dispatch table for all 21 live server collectors.
+//! Dispatch table for all 22 live server collectors.
 
 pub mod anyone;
 pub mod bitping;
@@ -93,7 +93,28 @@ pub async fn collect(
         "earnapp" => earnapp::collect(kwargs, context, now_unix, client, overrides).await,
         "earnfm" => earnfm::collect(kwargs, context, now_unix, client, overrides).await,
         "grass" => grass::collect(kwargs, context, now_unix, client, overrides).await,
-        "herominers-kas" => herominers::collect(kwargs, context, now_unix, client, overrides).await,
+        "herominers-kas" => {
+            herominers::collect(
+                &herominers::KASPA,
+                kwargs,
+                context,
+                now_unix,
+                client,
+                overrides,
+            )
+            .await
+        }
+        "herominers-prl" => {
+            herominers::collect(
+                &herominers::PEARL,
+                kwargs,
+                context,
+                now_unix,
+                client,
+                overrides,
+            )
+            .await
+        }
         "honeygain" => honeygain::collect(kwargs, context, now_unix, client, overrides).await,
         "idlepay" => idlepay::collect(kwargs, context, now_unix, client, overrides).await,
         "iproyal" => iproyal::collect(kwargs, context, now_unix, client, overrides).await,

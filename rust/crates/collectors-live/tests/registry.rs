@@ -6,8 +6,8 @@ use cashpilot_collectors_live::{
 };
 
 #[test]
-fn registry_has_all_21_server_collectors_and_matches_python_rules() {
-    assert_eq!(COLLECTOR_SLUGS.len(), 21);
+fn registry_has_all_22_server_collectors_and_matches_python_rules() {
+    assert_eq!(COLLECTOR_SLUGS.len(), 22);
     for &slug in COLLECTOR_SLUGS {
         assert!(collector_args(slug).is_some(), "missing args for {slug}");
     }

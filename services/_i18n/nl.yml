@@ -1054,6 +1054,60 @@ herominers-kas.rating.pros.1.text:
 herominers-kas.rating.pros.2.text:
   text: "Een uitbetalingsadres is genoeg om te minen en betalingen te ontvangen. HeroMiners vereist geen account of identiteitscontrole."
   source: "d50b2748e2ed"
+herominers-prl.description:
+  text: "Volg het onbetaalde Pearl-saldo dat HeroMiners aanhoudt voor je openbare uitbetalingsadres. Draai je eigen Pearl-miner en laat die naar de pool wijzen. CashPilotClub leest het poolsaldo uit en vraagt je uitbetalingen te bevestigen wanneer het saldo daalt.\n"
+  source: "21ca86c6838a"
+herominers-prl.short_description:
+  text: "Pearl-miningpool, gevolgd via je uitbetalingsadres"
+  source: "75360f7fdbb3"
+herominers-prl.payment.minimum_payout:
+  text: "1 PRL (aanpasbaar)"
+  source: "20ee92e98bcc"
+herominers-prl.payment.frequency:
+  text: "De pool controleert je uitbetalingsdrempel elk uur"
+  source: "eb78dff751e8"
+herominers-prl.cashout.notes:
+  text: "HeroMiners betaalt automatisch uit naar je adres zodra je je gekozen drempel bereikt. De laagste drempel is 1 PRL.\n"
+  source: "586764fbd75d"
+herominers-prl.payout.notes:
+  text: "Het saldo wordt bij HeroMiners opgebouwd. Controleer in je wallet welk bedrag je hebt ontvangen voordat je een uitbetaling in CashPilotClub bevestigt.\n"
+  source: "ce27915cf157"
+herominers-prl.collector.credential_hint:
+  text: "Vul het volledige openbare Pearl-uitbetalingsadres in dat je miner op HeroMiners gebruikt. Neem het voorvoegsel <b>prl1</b> mee en laat de workernaam weg.\n"
+  source: "f52c0e917509"
+herominers-prl.requirements.note:
+  text: "Vereist een Pearl-miner die naar HeroMiners wijst"
+  source: "8e1b45060291"
+herominers-prl.disclosure.sells:
+  text: "rekenkracht"
+  source: "b04a12f6483e"
+herominers-prl.disclosure.third_party_traffic:
+  text: "Nee. Je miner stuurt miningwerk naar de pool."
+  source: "2e13888ee2d6"
+herominers-prl.disclosure.data_collected:
+  text: "De openbare statistieken van de pool tonen elk uitbetalingsadres en de bijbehorende miningactiviteit."
+  source: "672cec455360"
+herominers-prl.disclosure.account_rules:
+  text: "De pool gebruikt je uitbetalingsadres in plaats van een account."
+  source: "93ed10865cd2"
+herominers-prl.rating.cons.0.text:
+  text: "De pool rekent 1% kosten en houdt uitbetalingen vast tot je drempel is bereikt."
+  source: "b47e2ed1a2ed"
+herominers-prl.rating.cons.1.text:
+  text: "Als HeroMiners misbruik vermoedt, kan het onbetaalde beloningen vasthouden. Buiten de vermelde procedures voor pool-hopping en botnets beslist de pool of en wanneer er wordt betaald."
+  source: "b956642404c5"
+herominers-prl.rating.cons.2.text:
+  text: "HeroMiners kan uitbetalingen vasthouden wanneer grote groepen gehuurde miners rechtstreeks verbinding maken. Het documenteert het gebruik van een mining-proxy voor die groepen."
+  source: "069653a1c471"
+herominers-prl.rating.pros.0.text:
+  text: "De pool combineert je werk met dat van andere miners om blocks te vinden en controleert elke ingediende share."
+  source: "7dd181b34ca3"
+herominers-prl.rating.pros.1.text:
+  text: "Het beleid somt de technische miningdata op die de pool nodig heeft. Het beschrijft meldingen als optioneel en zegt gebruikersdata niet te verkopen of te verhuren."
+  source: "647fa476ec21"
+herominers-prl.rating.pros.2.text:
+  text: "Een uitbetalingsadres is genoeg om te minen en betalingen te ontvangen. HeroMiners vereist geen account of identiteitscontrole."
+  source: "d50b2748e2ed"
 honeygain.description:
   text: "Deel je ongebruikte internetbandbreedte en verdien passief inkomen. Honeygain stuurt verkeer voor web intelligence, contentlevering en marktonderzoek via je verbinding. Een van de meest gevestigde platforms voor het delen van bandbreedte, met 12M+ gebruikers en meer dan 1M voltooide uitbetalingen.\n"
   source: "b219f969ba34"

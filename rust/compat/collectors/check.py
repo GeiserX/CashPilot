@@ -26,6 +26,9 @@ DEFAULT_ROOT = Path(__file__).resolve().parents[3]
 # old answer for this one case.
 IDLEPAY_REFUSED = "IdlePay refused the balance request"
 BEFORE_1440 = {("idlepay", "denied"): {"error_kind": "auth"}}
+# Collectors 3.x gained after the pinned references. A source without one has
+# nothing to replay, so its cases are skipped there. Any other mismatch still fails.
+ADDED_LATER = {"herominers-prl"}
 
 
 def require(ok, message):
@@ -207,7 +210,8 @@ def check_desktop(files, fixtures):
     go = files["internal/collectors/collectors.go"]
     dispatch = go.split("var collectorDispatch = map[string]collectorFunc{", 1)[1].split("\n}", 1)[0]
     slugs = set(re.findall(r'"([^"]+)":\s*\(\*Registry\)\.', dispatch))
-    require(slugs == fixtures.keys(), f"desktop dispatch mismatch: {slugs ^ fixtures.keys()}")
+    expected = fixtures.keys() - (ADDED_LATER - slugs)
+    require(slugs == expected, f"desktop dispatch mismatch: {slugs ^ expected}")
     tests = files["internal/collectors/collectors_http_test.go"]
     blocks = re.split(r'\n\s*name:\s*"', tests)[1:]
     successes = set()
@@ -299,7 +303,7 @@ async def main():
     require("vast-ai" in fixtures, "missing desktop fixture")
     require(
         {slug for slug, doc in fixtures.items() if any(c["expected"]["state"] == "unknown" for c in doc["cases"])}
-        == {"ocean", "supportxmr", "herominers-kas", "2miners-etc", "unmineable"},
+        == {"ocean", "supportxmr", "herominers-kas", "herominers-prl", "2miners-etc", "unmineable"},
         "pool unknown-address coverage changed",
     )
     if args.desktop:
@@ -321,6 +325,7 @@ async def main():
     files = read_source(args.source, args.revision, "app/collectors", "app/onchain.py")
     registry = load_web(files)
     web = {slug for slug, doc in fixtures.items() if doc["source"] == "web"}
+    web -= ADDED_LATER - registry.COLLECTOR_MAP.keys()
     require(web == registry.COLLECTOR_MAP.keys(), f"web dispatch mismatch: {web ^ registry.COLLECTOR_MAP.keys()}")
     older = {} if IDLEPAY_REFUSED in files["app/collectors/idlepay.py"] else BEFORE_1440
     count = 0

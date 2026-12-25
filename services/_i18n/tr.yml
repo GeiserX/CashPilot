@@ -1054,6 +1054,60 @@ herominers-kas.rating.pros.1.text:
 herominers-kas.rating.pros.2.text:
   text: "Madencilik yapmak ve ödeme almak için bir ödeme adresi yeterlidir. HeroMiners hesap veya kimlik doğrulaması gerektirmez."
   source: "d50b2748e2ed"
+herominers-prl.description:
+  text: "HeroMiners'ın herkese açık ödeme adresiniz için tuttuğu ödenmemiş Pearl bakiyesini takip edin. Kendi Pearl madencinizi çalıştırın ve havuza yönlendirin. CashPilotClub havuz bakiyesini okur ve bakiye düştüğünde ödemeleri onaylamanızı ister.\n"
+  source: "21ca86c6838a"
+herominers-prl.short_description:
+  text: "Pearl madencilik havuzu, ödeme adresinizle takip edilir"
+  source: "75360f7fdbb3"
+herominers-prl.payment.minimum_payout:
+  text: "1 PRL (ayarlanabilir)"
+  source: "20ee92e98bcc"
+herominers-prl.payment.frequency:
+  text: "Havuz ödeme eşiğinizi saatte bir kontrol eder"
+  source: "eb78dff751e8"
+herominers-prl.cashout.notes:
+  text: "HeroMiners, seçtiğiniz eşiğe ulaştığınızda adresinize otomatik olarak ödeme yapar. En düşük eşik 1 PRL'dir.\n"
+  source: "586764fbd75d"
+herominers-prl.payout.notes:
+  text: "Bakiye HeroMiners'ta birikir. CashPilotClub'ta bir ödemeyi onaylamadan önce cüzdanınızda gelen tutarı kontrol edin.\n"
+  source: "ce27915cf157"
+herominers-prl.collector.credential_hint:
+  text: "Madencinizin HeroMiners'ta kullandığı herkese açık Pearl ödeme adresinin tamamını girin. <b>prl1</b> önekini ekleyin ve worker adını yazmayın.\n"
+  source: "f52c0e917509"
+herominers-prl.requirements.note:
+  text: "HeroMiners'a yönlendirilmiş bir Pearl madencisi gerekir"
+  source: "8e1b45060291"
+herominers-prl.disclosure.sells:
+  text: "işlem gücü"
+  source: "b04a12f6483e"
+herominers-prl.disclosure.third_party_traffic:
+  text: "Hayır. Madenciniz madencilik işini havuza gönderir."
+  source: "2e13888ee2d6"
+herominers-prl.disclosure.data_collected:
+  text: "Havuzun herkese açık istatistikleri her ödeme adresini ve madencilik etkinliğini gösterir."
+  source: "672cec455360"
+herominers-prl.disclosure.account_rules:
+  text: "Havuz, hesap yerine ödeme adresinizi kullanır."
+  source: "93ed10865cd2"
+herominers-prl.rating.cons.0.text:
+  text: "Havuz %1 ücret alır ve eşiğinize ulaşılana kadar ödemeleri bekletir."
+  source: "b47e2ed1a2ed"
+herominers-prl.rating.cons.1.text:
+  text: "HeroMiners kötüye kullanımdan şüphelenirse ödenmemiş ödülleri bekletebilir. Belirttiği havuz atlama (pool-hopping) ve botnet prosedürleri dışında, ödeme yapılıp yapılmayacağına ve ne zaman yapılacağına havuz karar verir."
+  source: "b956642404c5"
+herominers-prl.rating.cons.2.text:
+  text: "HeroMiners, büyük kiralık madenci grupları doğrudan bağlandığında ödemeleri bekletebilir. Bu gruplar için bir madencilik proxy'si kullanılmasını belgeler."
+  source: "069653a1c471"
+herominers-prl.rating.pros.0.text:
+  text: "Havuz, blok bulmak için sizin işinizi diğer madencilerin işiyle birleştirir ve gönderilen her payı (share) kontrol eder."
+  source: "7dd181b34ca3"
+herominers-prl.rating.pros.1.text:
+  text: "Politika, havuzun ihtiyaç duyduğu teknik madencilik verilerini listeler. Uyarıları isteğe bağlı olarak tanımlar ve kullanıcı verilerini satmadığını veya kiralamadığını belirtir."
+  source: "647fa476ec21"
+herominers-prl.rating.pros.2.text:
+  text: "Madencilik yapmak ve ödeme almak için bir ödeme adresi yeterlidir. HeroMiners hesap veya kimlik doğrulaması gerektirmez."
+  source: "d50b2748e2ed"
 honeygain.description:
   text: "Kullanılmayan internet bant genişliğinizi paylaşın ve pasif gelir elde edin. Honeygain, web istihbaratı, içerik dağıtımı ve pazar araştırması trafiğini sizin bağlantınız üzerinden yönlendirir. 12M+ kullanıcısı ve 1M'den fazla tamamlanmış ödemesiyle en köklü bant genişliği paylaşım platformlarından biridir.\n"
   source: "b219f969ba34"
