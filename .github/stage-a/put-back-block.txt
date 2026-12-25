@@ -1,9 +1,0 @@
-DATA=/data
-docker run --rm --volumes-from cashpilot-worker --user 0 -e DATA="$DATA" --entrypoint sh \
-  "$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)" -c '
-    cd "$DATA/.restore-previous" || exit 1
-    for f in * .[!.]* ..?*; do
-      if [ ! -e "$f" ] && [ ! -L "$f" ]; then continue; fi
-      rm -rf "../$f" && mv "./$f" ../ || exit 1
-    done
-    cd .. && rmdir .restore-previous && echo "The old worker data is back"'
