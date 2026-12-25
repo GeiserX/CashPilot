@@ -57,3 +57,19 @@ class Terminal:
             self.read(0.2)
         self.read(0.3)
         return self.proc.returncode
+
+    def programs(self) -> str:
+        """Every program of this terminal and its children: state, what it waits on, its place in the terminal."""
+        rows = [line.split(None, 8) for line in subprocess.run(["ps", "-eo", "pid,ppid,sid,pgid,tpgid,stat,wchan:22,etimes,args"], text=True, capture_output=True).stdout.splitlines()[1:]]
+        ours = {r[0] for r in rows if r[2] == str(self.proc.pid)}
+        for _ in range(5):
+            ours |= {r[0] for r in rows if r[1] in ours}
+        return "\n".join("    " + " ".join(r)[:200] for r in rows if r[0] in ours)
+
+    def kill(self) -> None:
+        for line in self.programs().splitlines():
+            try:
+                os.kill(int(line.split()[0]), signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        self.proc.wait(10)

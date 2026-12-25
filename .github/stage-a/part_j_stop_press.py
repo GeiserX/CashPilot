@@ -43,15 +43,6 @@ def restore_block(page: str) -> str:
     return hits[0].replace("docker logs -f cashpilot-ui\n", "")
 
 
-def programs(session: int) -> str:
-    """Every program of the terminal, and each one's children: state, what it waits on, its place in the terminal."""
-    rows = [line.split(None, 8) for line in subprocess.run(["ps", "-eo", "pid,ppid,sid,pgid,tpgid,stat,wchan:22,etimes,args"], text=True, capture_output=True).stdout.splitlines()[1:]]
-    ours = {r[0] for r in rows if r[2] == str(session)}
-    for _ in range(5):
-        ours |= {r[0] for r in rows if r[1] in ours}
-    return "\n".join("    " + " ".join(r)[:200] for r in rows if r[0] in ours)
-
-
 def services() -> str:
     text = ", ".join(f"{name} {(inspect(name) or {'State': {'Status': 'missing'}})['State']['Status']}" for name in (UI, WORKER))
     left = subprocess.run(["docker", "run", "--rm", "--volumes-from", UI, ALPINE, "sh", "-c", "ls -d /data/.restore.lock 2>/dev/null"], text=True, capture_output=True).stdout.strip()
@@ -87,13 +78,13 @@ def press(home: Path, work: Path, block: str, delay: float, limit: int, env: dic
             return True, f"prompt after {time.monotonic() - began:.1f} s"
         except TimeoutError:
             pass
-        out = [f"NO PROMPT after {SOON} s; calls: {' '.join(calls.read_text().split())}; {services()}", programs(term.proc.pid)]
+        out = [f"NO PROMPT after {SOON} s; calls: {' '.join(calls.read_text().split())}; {services()}", term.programs()]
         try:
             term.expect(ENDED, limit - SOON)
             out.append(f"it ended by itself after {time.monotonic() - began:.0f} s")
             return False, "\n".join(out)
         except TimeoutError:
-            out.append(f"still no prompt after {limit} s:\n" + programs(term.proc.pid))
+            out.append(f"still no prompt after {limit} s:\n" + term.programs())
         again = time.monotonic()
         term.type("\x03")
         try:
@@ -103,7 +94,7 @@ def press(home: Path, work: Path, block: str, delay: float, limit: int, env: dic
         except TimeoutError:
             out.append(f"a second press did not end it in {SECOND} s; {services()}")
         # Go programs print what each of their threads waits on when they get this signal.
-        for line in programs(term.proc.pid).splitlines():
+        for line in term.programs().splitlines():
             if "docker-compose" in line and "bash" not in line:
                 os.kill(int(line.split()[0]), signal.SIGCONT)
                 before = len(term.read(0.5))
@@ -113,11 +104,7 @@ def press(home: Path, work: Path, block: str, delay: float, limit: int, env: dic
                 break
         return False, "\n".join(out)
     finally:
-        for line in programs(term.proc.pid).splitlines():
-            try:
-                os.kill(int(line.split()[0]), signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+        term.kill()
 
 
 def body(run: Run) -> None:

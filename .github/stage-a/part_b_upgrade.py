@@ -20,7 +20,7 @@ ALWAYS = {"collection_status": {"succeeded"}}  # the time of the last collection
 AFTER_REPORTS = ALWAYS | {"workers": {"containers", "system_info", "last_heartbeat"}, "usage_hourly": {"beats", "no_counters"}}
 
 run = Run(
-    "b", __doc__, {"lose-row": "every 3.x row is still there", "wrong-key": "4.0 starts on the 3.x data"},
+    "b", __doc__, {"lose-row": "every 3.x row is still there", "wrong-key": "4.0 starts on the 3.x data", "other-box": "4.0 forgets the last placement as 3.7.3 does"},
     lambda p: p.add_argument("--snapshot", metavar="DIR", help="use a copy of real data (cashpilot.db, .fernet_key, ...) instead of made-up data"),
 )
 
@@ -85,12 +85,20 @@ SEED = r'''
 import asyncio, json, sys
 from app import database
 async def main():
-    rows = json.load(open("/data/.seed.json"))
-    print(await database.upsert_earnings_many(rows))
+    seed = json.load(open("/data/.seed.json"))
+    print(await database.upsert_earnings_many(seed["rows"]))
+    await database.save_deployment(seed["placed"], "0" * 64, spec={"image": "example/earner:1.0", "env": {"NAME": "box"}}, worker_id=seed["worker"])
     # The shared connection runs in a thread that keeps Python alive until it is closed.
     await database.close_shared()
 asyncio.run(main())
+import sqlite3
+with sqlite3.connect("/data/cashpilot.db", timeout=20) as db:  # a placement younger than 30 minutes cannot be forgotten
+    db.execute("UPDATE deployments SET deployed_at = datetime('now', '-3 hours')")
+    db.execute("UPDATE deployment_specs SET deployed_at = datetime('now', '-3 hours')")
 '''
+#: A service the catalog calls dead: one last reading, then a cash-out. From 4.0 on the cash-out is taken off its balance.
+DEAD, LAST_READING, CASHED_OUT = "peer2profit", 20.0, 5.0
+PLACED = "earnapp"
 
 
 def lost(before: dict, after: dict, may_change: dict[str, set[str]] | None = None) -> dict[str, str]:
@@ -143,11 +151,13 @@ def seed(srv: Server) -> dict:
     today = datetime.now(UTC).date()
     rows = [{"platform": slug, "balance": round((120 - day) * rate, 4), "currency": "USD", "date": (today - timedelta(days=day)).isoformat(), "fx_rate_usd": 1.0}
             for slug, rate in (("honeygain", 0.11), ("earnapp", 0.07), ("packetstream", 0.02), ("traffmonetizer", 0.031)) for day in range(120, -1, -1)]
-    sh("docker", "exec", "-i", srv.name, "sh", "-c", "cat > /data/.seed.json", stdin=json.dumps(rows))
+    rows.append({"platform": DEAD, "balance": LAST_READING, "currency": "USD", "date": (today - timedelta(days=10)).isoformat(), "fx_rate_usd": 1.0})
+    sh("docker", "exec", "-i", srv.name, "sh", "-c", "cat > /data/.seed.json", stdin=json.dumps({"rows": rows, "placed": PLACED, "worker": workers[0]["id"]}))
     wrote = docker("exec", "-w", "/app", srv.name, "python", "-c", SEED)
     docker("exec", srv.name, "rm", "/data/.seed.json")
     for i in range(3):
         http.ok("POST", "/api/earnings/payouts", {"platform": "honeygain", "amount": 20 + i, "currency": "USD", "method": "test", "date": (today - timedelta(days=30 * i + 1)).isoformat()})
+    http.ok("POST", "/api/earnings/payouts", {"platform": DEAD, "amount": CASHED_OUT, "currency": "USD", "method": "test", "date": (today - timedelta(days=2)).isoformat()})
     return {"users": users, "workers": workers, "custom": custom, "note": secret_note, "readings": wrote}
 
 
@@ -165,6 +175,26 @@ def views(http: Http) -> dict:
     }
 
 
+def after_cash_out(seen: dict) -> dict:
+    """What 4.0 has to show for the made-up data: all as in 3.x, less the cash-out of the dead service."""
+    return seen | {"total": round(seen["total"] - CASHED_OUT, 2), "breakdown": sorted((slug, round(value - CASHED_OUT, 2) if slug == DEAD else value) for slug, value in seen["breakdown"])}
+
+
+def forget(srv: Server, image: str, box: dict, elsewhere: bool = False) -> dict:
+    """The owner forgets the last placement of a service whose container is gone, while the other boxes are offline."""
+    srv.stop()
+    other = json.dumps([{"slug": PLACED, "name": f"cashpilot-{PLACED}", "status": "running"}])
+    srv.tool(OLD_IMAGE, "-c", "import sqlite3, sys; d = sqlite3.connect('/data/cashpilot.db', timeout=20); d.execute(\"UPDATE workers SET status='offline', last_heartbeat=datetime('now', '-2 days') WHERE id != ?\", (int(sys.argv[1]),)); sys.argv[2] and d.execute('UPDATE workers SET containers=? WHERE id != ?', (sys.argv[2], int(sys.argv[1]))); d.commit()",
+             str(box["id"]), other if elsewhere else "", entry="python")
+    srv.start(image)
+    info = box["beat"]["system_info"] | {"docker_available": True, "containers_listed": True, "proxied": [], "proxied_listed": True, "routes_read": True}
+    Http(srv.http.base, box["key"]).ok("POST", "/api/workers/heartbeat", box["beat"] | {"containers": [], "system_info": info})
+    status, reply = Http(srv.http.base, srv.admin_key).call("DELETE", f"/api/deployments/{PLACED}?worker_id={box['id']}")
+    srv.stop()
+    left = srv.tool(OLD_IMAGE, "-c", "import json, sqlite3, sys; d = sqlite3.connect('/data/cashpilot.db', timeout=20); print(json.dumps([d.execute(f'SELECT count(*) FROM {t} WHERE slug = ?', (sys.argv[1],)).fetchone()[0] for t in ('deployments', 'deployment_specs')]))", PLACED, entry="python")
+    return {"answer": status, "reply": reply, "records left": json.loads(left.stdout)}
+
+
 def sign_in(srv: Server, who: tuple[str, str]) -> None:
     srv.http.jar.clear()
     status, _ = srv.http.call("POST", "/login", form={"username": who[0], "password": who[1]})
@@ -176,7 +206,7 @@ def body(run: Run) -> None:
     real = run.args.snapshot
     run.begin([
         f"start {OLD_IMAGE} on an --internal network (no internet, no published port)",
-        f"use the copy in {real}" if real else "make two users, 12 logins, 3 proxies, 3 workers, a custom service, 484 readings, 3 payouts through it",
+        f"use the copy in {real}" if real else "make two users, 12 logins, 3 proxies, 3 workers, a custom service, 485 readings, 4 payouts, a placement through it",
         f"stop it, start {NEW_IMAGE} on the same volume, compare every row, decrypted values included",
         "check /data/backups/pre-4.0.0, sign in, worker keys, dashboard numbers, cashpilot check",
         "write one payout under 4.0, restore the backup, start 3.x again, compare again, then upgrade once more",
@@ -193,7 +223,7 @@ def body(run: Run) -> None:
         made = run.attempt("made-up data entered through 3.x", lambda: seed(srv))
         if not made:
             return
-        run.check("readings written", made["readings"] == "484", made["readings"])
+        run.check("readings written", made["readings"] == "485", made["readings"])
     seen = views(admin)
     run.note(f"3.x shows: total {'(hidden)' if real else seen['total']}, {sum(seen['payouts'].values())} payouts, {seen['proxies']} proxies, {len(seen['workers'])} workers, {len(seen['users'])} users, {seen['stored logins']} stored logins")
     srv.stop()
@@ -217,7 +247,10 @@ def body(run: Run) -> None:
     changed = lost(before, first, ALWAYS)
     run.check("the start of 4.0 changes no 3.x row", not changed, f"{sum(rows.values())} rows compared" if not changed else f"changed or lost: {changed}")
     run.check("4.0 starts a second time", srv.start(NEW_IMAGE) == NEW)
-    for key, value in seen.items():
+    want = after_cash_out(seen) if made else seen
+    if made:
+        run.check("the cash-out of a dead service comes off its balance and the total", (now["total"], now["breakdown"]) == (want["total"], want["breakdown"]) and now["total"] != seen["total"], f"total {seen['total']} -> {now['total']}")
+    for key, value in want.items():
         run.check(f"dashboard: same {key}", now[key] == value, "" if real else f"{value}" if now[key] == value else f"{value} -> {now[key]}")
     res = sh("docker", "exec", srv.name, "cashpilot", "check", check=False)
     run.check("cashpilot check", res.returncode == 0, (res.stdout + res.stderr).strip()[-200:])
@@ -257,7 +290,13 @@ def body(run: Run) -> None:
         run.attempt("owner signs in on 3.x again", lambda: sign_in(srv, made["users"]["owner"]))
     srv.stop()
     run.check("a second upgrade works after the rollback", srv.start(NEW_IMAGE) == NEW)
-    run.check("and shows the same", views(Http(srv.http.base, srv.admin_key)) == seen)
+    run.check("and shows the same", views(Http(srv.http.base, srv.admin_key)) == want)
+    if made:
+        new = forget(srv, NEW_IMAGE, made["workers"][0], run.args.broken == "other-box")
+        srv.tool(NEW_IMAGE, "restore-backup", "pre-4.0.0", entry="cashpilot")
+        old = forget(srv, OLD_IMAGE, made["workers"][0])
+        run.check("3.7.3 forgets the last placement", old["answer"] == 200 and old["records left"] == [0, 0], str(old))
+        run.check("4.0 forgets the last placement as 3.7.3 does", new == old, str(new))
 
 
 if __name__ == "__main__":
