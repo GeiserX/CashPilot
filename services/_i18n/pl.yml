@@ -1054,6 +1054,60 @@ herominers-kas.rating.pros.1.text:
 herominers-kas.rating.pros.2.text:
   text: "Do kopania i otrzymywania płatności wystarczy adres wypłat. HeroMiners nie wymaga konta ani weryfikacji tożsamości."
   source: "d50b2748e2ed"
+herominers-quantus.description:
+  text: "Śledź niewypłacone saldo Quantus, które HeroMiners przechowuje dla Twojego publicznego adresu wypłat. Uruchom własnego minera Quantus i skieruj go na pulę. CashPilotClub odczytuje saldo puli i prosi Cię o potwierdzenie wypłat, gdy saldo spada.\n"
+  source: "81091a6433f6"
+herominers-quantus.short_description:
+  text: "Pula kopania Quantus, śledzona po adresie wypłat"
+  source: "2f483f34c467"
+herominers-quantus.payment.minimum_payout:
+  text: "0.11 QTC (do ustawienia)"
+  source: "15b6f8cc4bda"
+herominers-quantus.payment.frequency:
+  text: "Pula sprawdza Twój próg wypłaty co godzinę"
+  source: "eb78dff751e8"
+herominers-quantus.cashout.notes:
+  text: "HeroMiners automatycznie wysyła środki na Twój adres, gdy osiągniesz wybrany próg. Najniższy próg to 0.11 QTC.\n"
+  source: "e27070aeed1f"
+herominers-quantus.payout.notes:
+  text: "Saldo narasta w HeroMiners. Zanim potwierdzisz wypłatę w CashPilotClub, sprawdź w portfelu otrzymaną kwotę.\n"
+  source: "ce27915cf157"
+herominers-quantus.collector.credential_hint:
+  text: "Wpisz pełny publiczny adres wypłat Quantus, którego Twój miner używa w HeroMiners. Dołącz prefiks <b>qz</b> i pomiń nazwę workera.\n"
+  source: "6e7eff199e70"
+herominers-quantus.requirements.note:
+  text: "Wymaga minera Quantus skierowanego na HeroMiners"
+  source: "5fb8c3d3bb09"
+herominers-quantus.disclosure.sells:
+  text: "moc obliczeniowa"
+  source: "b04a12f6483e"
+herominers-quantus.disclosure.third_party_traffic:
+  text: "Nie. Twój miner wysyła do puli wyniki kopania."
+  source: "2e13888ee2d6"
+herominers-quantus.disclosure.data_collected:
+  text: "Publiczne statystyki puli pokazują każdy adres wypłat i jego aktywność kopania."
+  source: "672cec455360"
+herominers-quantus.disclosure.account_rules:
+  text: "Pula używa Twojego adresu wypłat zamiast konta."
+  source: "93ed10865cd2"
+herominers-quantus.rating.cons.0.text:
+  text: "Pula pobiera prowizję 1% i wstrzymuje wypłaty do osiągnięcia Twojego progu."
+  source: "b47e2ed1a2ed"
+herominers-quantus.rating.cons.1.text:
+  text: "Jeśli HeroMiners podejrzewa nadużycie, może wstrzymać niewypłacone nagrody. Poza opisanymi procedurami dotyczącymi pool-hoppingu i botnetów pula sama decyduje, czy i kiedy zapłacić."
+  source: "b956642404c5"
+herominers-quantus.rating.cons.2.text:
+  text: "HeroMiners może wstrzymać wypłaty, gdy duże grupy wynajętych minerów łączą się bezpośrednio. W dokumentacji opisuje użycie proxy do kopania dla takich grup."
+  source: "069653a1c471"
+herominers-quantus.rating.pros.0.text:
+  text: "Pula łączy Twoją pracę z pracą innych minerów, aby znajdować bloki, i sprawdza każdy przesłany udział."
+  source: "7dd181b34ca3"
+herominers-quantus.rating.pros.1.text:
+  text: "Polityka wymienia techniczne dane o kopaniu, których potrzebuje pula. Opisuje alerty jako opcjonalne i mówi, że pula nie sprzedaje ani nie wynajmuje danych użytkowników."
+  source: "647fa476ec21"
+herominers-quantus.rating.pros.2.text:
+  text: "Do kopania i otrzymywania płatności wystarczy adres wypłat. HeroMiners nie wymaga konta ani weryfikacji tożsamości."
+  source: "d50b2748e2ed"
 honeygain.description:
   text: "Udostępniaj nieużywaną przepustowość internetu i zarabiaj dochód pasywny. Honeygain kieruje przez Twoje łącze ruch związany z web intelligence, dostarczaniem treści i badaniami rynku. To jedna z najbardziej uznanych platform udostępniania przepustowości, z ponad 12 mln użytkowników i ponad 1 mln zrealizowanych wypłat.\n"
   source: "b219f969ba34"

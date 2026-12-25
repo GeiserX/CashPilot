@@ -1054,6 +1054,60 @@ herominers-kas.rating.pros.1.text:
 herominers-kas.rating.pros.2.text:
   text: "Sapat na ang isang payout address para mag-mine at tumanggap ng bayad. Walang hinihinging account o identity check ang HeroMiners."
   source: "d50b2748e2ed"
+herominers-quantus.description:
+  text: "Subaybayan ang hindi pa nababayarang Quantus na balanse na hawak ng HeroMiners para sa iyong public na payout address. Patakbuhin ang sarili mong Quantus miner at ituro ito sa pool. Binabasa ng CashPilotClub ang balanse sa pool at hihilingin nitong kumpirmahin mo ang mga payout kapag bumaba ang balanse.\n"
+  source: "81091a6433f6"
+herominers-quantus.short_description:
+  text: "Quantus mining pool, sinusubaybayan gamit ang iyong payout address"
+  source: "2f483f34c467"
+herominers-quantus.payment.minimum_payout:
+  text: "0.11 QTC (nababago)"
+  source: "15b6f8cc4bda"
+herominers-quantus.payment.frequency:
+  text: "Tinitingnan ng pool ang iyong payout threshold kada oras"
+  source: "eb78dff751e8"
+herominers-quantus.cashout.notes:
+  text: "Awtomatikong nagbabayad ang HeroMiners sa iyong address kapag naabot mo na ang threshold na pinili mo. Ang pinakamababang threshold ay 0.11 QTC.\n"
+  source: "e27070aeed1f"
+herominers-quantus.payout.notes:
+  text: "Sa HeroMiners naiipon ang balanse. Tingnan sa iyong wallet ang halagang natanggap mo bago kumpirmahin ang isang payout sa CashPilotClub.\n"
+  source: "ce27915cf157"
+herominers-quantus.collector.credential_hint:
+  text: "Ilagay ang buong public na Quantus payout address na ginagamit ng iyong miner sa HeroMiners. Isama ang prefix na <b>qz</b> at huwag isama ang pangalan ng worker.\n"
+  source: "6e7eff199e70"
+herominers-quantus.requirements.note:
+  text: "Kailangan ng Quantus miner na nakaturo sa HeroMiners"
+  source: "5fb8c3d3bb09"
+herominers-quantus.disclosure.sells:
+  text: "compute"
+  source: "b04a12f6483e"
+herominers-quantus.disclosure.third_party_traffic:
+  text: "Hindi. Ang miner mo ang nagpapadala ng mining work sa pool."
+  source: "2e13888ee2d6"
+herominers-quantus.disclosure.data_collected:
+  text: "Ipinapakita ng public stats ng pool ang bawat payout address at ang mining activity nito."
+  source: "672cec455360"
+herominers-quantus.disclosure.account_rules:
+  text: "Ginagamit ng pool ang iyong payout address bilang kapalit ng account."
+  source: "93ed10865cd2"
+herominers-quantus.rating.cons.0.text:
+  text: "Naniningil ang pool ng 1% na fee at hindi nagbabayad hangga't hindi naaabot ang iyong threshold."
+  source: "b47e2ed1a2ed"
+herominers-quantus.rating.cons.1.text:
+  text: "Kapag may hinala ang HeroMiners na may pang-aabuso, puwede nitong pigilan ang mga hindi pa nababayarang reward. Labas sa mga nakasaad nitong pamamaraan para sa pool-hopping at botnet, ang pool ang nagpapasya kung magbabayad ito at kung kailan."
+  source: "b956642404c5"
+herominers-quantus.rating.cons.2.text:
+  text: "Puwedeng pigilan ng HeroMiners ang mga payout kapag direktang kumonekta ang malalaking grupo ng mga nirentahang miner. Idinodokumento nito ang paggamit ng mining proxy para sa mga grupong iyon."
+  source: "069653a1c471"
+herominers-quantus.rating.pros.0.text:
+  text: "Pinagsasama ng pool ang work mo at ng ibang miner para makahanap ng mga block, at sinusuri nito ang bawat isinumiteng share."
+  source: "7dd181b34ca3"
+herominers-quantus.rating.pros.1.text:
+  text: "Inililista ng policy ang teknikal na mining data na kailangan ng pool. Inilalarawan nitong opsyonal ang mga alerto at sinasabi nitong hindi nito ibinebenta o pinauupahan ang data ng user."
+  source: "647fa476ec21"
+herominers-quantus.rating.pros.2.text:
+  text: "Sapat na ang isang payout address para mag-mine at tumanggap ng bayad. Walang hinihinging account o identity check ang HeroMiners."
+  source: "d50b2748e2ed"
 honeygain.description:
   text: "I-share ang hindi mo nagagamit na internet bandwidth at kumita ng passive income. Idinadaan ng Honeygain sa koneksyon mo ang traffic para sa web intelligence, content delivery at market research. Isa ito sa pinakamatatag na bandwidth-sharing platform, na may 12M+ user at mahigit 1M na natapos na payout.\n"
   source: "b219f969ba34"

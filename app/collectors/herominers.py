@@ -109,3 +109,12 @@ class HeroMinersKaspaCollector(_HeroMinersCollector):
     address_pattern = re.compile(
         r"kaspa:[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{61}(?:[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{2})?"
     )
+
+
+class HeroMinersQuantusCollector(_HeroMinersCollector):
+    platform = "herominers-quantus"
+    coin = "quantus"
+    currency = "QTC"
+    units = 1_000_000_000_000
+    # Quantus mainnet is SS58 with prefix 189, so an address is 49 base58 characters from "qz".
+    address_pattern = re.compile(r"qz[1-9A-HJ-NP-Za-km-z]{47}")

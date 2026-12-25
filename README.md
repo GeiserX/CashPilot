@@ -10,7 +10,7 @@
   <a href="https://hub.docker.com/r/drumsergio/cashpilot"><img alt="Docker Pulls" src="https://img.shields.io/docker/pulls/drumsergio/cashpilot?style=flat-square&logo=docker"></a>
   <a href="https://github.com/GeiserX/CashPilot/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/GeiserX/CashPilot?style=flat-square&logo=github"></a>
 <!-- BEGIN GENERATED: earners-badge -->
-<a href="#supported-services"><img alt="65 earners" src="https://img.shields.io/badge/earners-65-2ea44f?style=flat-square"></a>
+<a href="#supported-services"><img alt="66 earners" src="https://img.shields.io/badge/earners-66-2ea44f?style=flat-square"></a>
 <!-- END GENERATED: earners-badge -->
   <a href="https://owndata.club/projects/cashpilot/"><img alt="Member of OwnDataClub" src="https://owndata.club/assets/badge/member.svg"></a>
 </p>
@@ -19,7 +19,7 @@
 
 <p align="center"><em>CashPilot is now CashPilotClub. Same project, same images and settings, new name.</em></p><!-- rename-notice -->
 
-**Run passive-income apps on your own hardware without opening your home network.** CashPilotClub tracks <!-- n:live -->65<!-- /n --> bandwidth-sharing, DePIN, GPU, mining, storage and sensor earners, and starts <!-- n:docker -->31<!-- /n --> of them in Docker on your servers, NAS and desktops. New Docker installs fence every earner CashPilotClub starts off your LAN. CashPilotClub reads your balances from <!-- n:collectors_live -->19<!-- /n --> providers, and the Android companion watches the earning apps on your phone, so one dashboard shows what each box really earns.
+**Run passive-income apps on your own hardware without opening your home network.** CashPilotClub tracks <!-- n:live -->66<!-- /n --> bandwidth-sharing, DePIN, GPU, mining, storage and sensor earners, and starts <!-- n:docker -->31<!-- /n --> of them in Docker on your servers, NAS and desktops. New Docker installs fence every earner CashPilotClub starts off your LAN. CashPilotClub reads your balances from <!-- n:collectors_live -->20<!-- /n --> providers, and the Android companion watches the earning apps on your phone, so one dashboard shows what each box really earns.
 
 <p align="center">
   <a href="https://cashpilot.club/download/"><b>Desktop app</b></a> (Windows, macOS, Linux) ·
@@ -28,7 +28,7 @@
   <a href="https://github.com/GeiserX/CashPilot-android/releases/latest">Android</a>
 </p>
 
-| <!-- n:live -->65<!-- /n --> earners in <!-- n:groups -->6<!-- /n --> groups | <!-- n:docker -->31<!-- /n --> start with one click | <!-- n:collectors_live -->19<!-- /n --> balances read for you | 0 telemetry, 0 fees |
+| <!-- n:live -->66<!-- /n --> earners in <!-- n:groups -->6<!-- /n --> groups | <!-- n:docker -->31<!-- /n --> start with one click | <!-- n:collectors_live -->20<!-- /n --> balances read for you | 0 telemetry, 0 fees |
 |---|---|---|---|
 
 ![The CashPilotClub dashboard with sample data: the balance first, money waiting to be claimed or cashed out, what needs attention (an outdated app image, a payout to confirm), which earner runs on which of three fenced boxes across bandwidth, storage, mining, sensor and compute apps, earnings per day, resource use, and the services table](https://raw.githubusercontent.com/GeiserX/CashPilot/main/docs/images/screenshots/dashboard.png)
@@ -137,7 +137,7 @@ After creating your owner account, open `/import` on your local CashPilotClub da
 
 ## Supported Services
 
-CashPilotClub supports <!-- n:active -->57<!-- /n --> active services and <!-- n:beta -->8<!-- /n --> in beta, <!-- n:catalogued -->78<!-- /n --> catalogued. Each has a [guide](https://geiserx.github.io/CashPilot/guides/) with what it needs, whether it runs in Docker, the payout method and the minimum payout. Each guide also says whether the service needs a residential IP, runs on a VPS or needs your own hardware, such as onocoy's GNSS receiver. Where the provider documents neither, the guide says so.
+CashPilotClub supports <!-- n:active -->57<!-- /n --> active services and <!-- n:beta -->9<!-- /n --> in beta, <!-- n:catalogued -->79<!-- /n --> catalogued. Each has a [guide](https://geiserx.github.io/CashPilot/guides/) with what it needs, whether it runs in Docker, the payout method and the minimum payout. Each guide also says whether the service needs a residential IP, runs on a VPS or needs your own hardware, such as onocoy's GNSS receiver. Where the provider documents neither, the guide says so.
 
 <sub>Most signup links below, and the Sign Up buttons in CashPilotClub, are referral links: the maintainer may earn a commission, at no extra cost to you.</sub>
 
@@ -154,7 +154,7 @@ CashPilotClub supports <!-- n:active -->57<!-- /n --> active services and <!-- n
 <!-- END GENERATED: gpu-services -->
 
 <!-- BEGIN GENERATED: mining-services -->
-**Crypto mining (19):** [2Miners ETC](https://etc.2miners.com/help), [HeroMiners Kaspa](https://kaspa.herominers.com/?lang=en), [Kryptex Pool (Conflux)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Ergo)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Ethereum Classic)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Monero)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Nexa)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Pearl)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Quai)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Quantus)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Ravencoin)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Tari Cuckaroo29)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Tari RandomX)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Xelis)](https://pool.kryptex.com/?ref=2444cca8), [OCEAN](https://ocean.xyz/getstarted), [SRBMiner-Multi (GPU mining)](https://github.com/doktor83/SRBMiner-Multi/releases), [SupportXMR](https://supportxmr.com), [unMineable (CPU mining, paid in your coin)](https://unmineable.com/?ref=cashpilot-club), [XMRig (Monero CPU mining)](https://xmrig.com)
+**Crypto mining (20):** [2Miners ETC](https://etc.2miners.com/help), [HeroMiners Kaspa](https://kaspa.herominers.com/?lang=en), [HeroMiners Quantus](https://quantus.herominers.com/), [Kryptex Pool (Conflux)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Ergo)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Ethereum Classic)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Monero)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Nexa)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Pearl)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Quai)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Quantus)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Ravencoin)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Tari Cuckaroo29)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Tari RandomX)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Xelis)](https://pool.kryptex.com/?ref=2444cca8), [OCEAN](https://ocean.xyz/getstarted), [SRBMiner-Multi (GPU mining)](https://github.com/doktor83/SRBMiner-Multi/releases), [SupportXMR](https://supportxmr.com), [unMineable (CPU mining, paid in your coin)](https://unmineable.com/?ref=cashpilot-club), [XMRig (Monero CPU mining)](https://xmrig.com)
 <!-- END GENERATED: mining-services -->
 
 > Dawn Internet's link does not pass the code on. Create the account in the DAWN Validator extension and enter referral code `2QLQV97F` when it asks.

@@ -1054,6 +1054,60 @@ herominers-kas.rating.pros.1.text:
 herominers-kas.rating.pros.2.text:
   text: "Для майнінгу й отримання платежів достатньо адреси виплат. HeroMiners не вимагає ні акаунта, ні перевірки особи."
   source: "d50b2748e2ed"
+herominers-quantus.description:
+  text: "Відстежуйте невиплачений баланс Quantus, який HeroMiners зберігає для вашої публічної адреси виплат. Запустіть власний майнер Quantus і направте його на пул. CashPilotClub зчитує баланс пулу і просить вас підтвердити виплати, коли баланс зменшується.\n"
+  source: "81091a6433f6"
+herominers-quantus.short_description:
+  text: "Пул для майнінгу Quantus, відстеження за адресою виплат"
+  source: "2f483f34c467"
+herominers-quantus.payment.minimum_payout:
+  text: "0.11 QTC (можна змінити)"
+  source: "15b6f8cc4bda"
+herominers-quantus.payment.frequency:
+  text: "Пул перевіряє ваш поріг виплати щогодини"
+  source: "eb78dff751e8"
+herominers-quantus.cashout.notes:
+  text: "HeroMiners автоматично платить на вашу адресу, щойно ви досягнете обраного порогу. Найнижчий поріг — 0.11 QTC.\n"
+  source: "e27070aeed1f"
+herominers-quantus.payout.notes:
+  text: "Баланс накопичується на HeroMiners. Перш ніж підтвердити виплату в CashPilotClub, перевірте в гаманці, яку суму ви отримали.\n"
+  source: "ce27915cf157"
+herominers-quantus.collector.credential_hint:
+  text: "Введіть повну публічну адресу виплат Quantus, яку ваш майнер використовує на HeroMiners. Додайте префікс <b>qz</b> і не вказуйте назву воркера.\n"
+  source: "6e7eff199e70"
+herominers-quantus.requirements.note:
+  text: "Потрібен майнер Quantus, направлений на HeroMiners"
+  source: "5fb8c3d3bb09"
+herominers-quantus.disclosure.sells:
+  text: "обчислення"
+  source: "b04a12f6483e"
+herominers-quantus.disclosure.third_party_traffic:
+  text: "Ні. Ваш майнер надсилає пулу результати майнінгу."
+  source: "2e13888ee2d6"
+herominers-quantus.disclosure.data_collected:
+  text: "Публічна статистика пулу показує кожну адресу виплат і її майнінгову активність."
+  source: "672cec455360"
+herominers-quantus.disclosure.account_rules:
+  text: "Замість акаунта пул використовує вашу адресу виплат."
+  source: "93ed10865cd2"
+herominers-quantus.rating.cons.0.text:
+  text: "Пул бере комісію 1% і затримує виплати, доки не буде досягнуто вашого порогу."
+  source: "b47e2ed1a2ed"
+herominers-quantus.rating.cons.1.text:
+  text: "Якщо HeroMiners підозрює зловживання, він може затримати невиплачені винагороди. Поза межами заявлених процедур щодо pool-hopping і ботнетів пул сам вирішує, чи платити і коли."
+  source: "b956642404c5"
+herominers-quantus.rating.cons.2.text:
+  text: "HeroMiners може затримувати виплати, коли великі групи орендованих майнерів підключаються напряму. Для таких груп він документує використання майнінг-проксі."
+  source: "069653a1c471"
+herominers-quantus.rating.pros.0.text:
+  text: "Пул поєднує вашу роботу з роботою інших майнерів, щоб знаходити блоки, і перевіряє кожен надісланий шер."
+  source: "7dd181b34ca3"
+herominers-quantus.rating.pros.1.text:
+  text: "Політика перелічує технічні дані майнінгу, потрібні пулу. Вона описує сповіщення як необов'язкові й каже, що пул не продає і не здає в оренду дані користувачів."
+  source: "647fa476ec21"
+herominers-quantus.rating.pros.2.text:
+  text: "Для майнінгу й отримання платежів достатньо адреси виплат. HeroMiners не вимагає ні акаунта, ні перевірки особи."
+  source: "d50b2748e2ed"
 honeygain.description:
   text: "Діліться невикористаним інтернет-трафіком і отримуйте пасивний дохід. Honeygain пропускає через ваше підключення трафік веброзвідки, доставки контенту та маркетингових досліджень. Одна з найбільш усталених платформ обміну трафіком: понад 12M користувачів і понад 1M здійснених виплат.\n"
   source: "b219f969ba34"

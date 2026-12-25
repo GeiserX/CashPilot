@@ -75,9 +75,15 @@ def _send_alert(caplog, **env) -> str:
 
 
 @pytest.mark.asyncio
-async def test_herominers_request_logs_omit_the_payout_address(redacting, caplog):
-    address = "kaspa:qp5y3dq23g8nts03peqhvlq9xx4asd2mr84r22zqxqglkle7jf5qvrjsw5lkd"
-    endpoint = "https://kaspa.herominers.com/api/stats_address"
+@pytest.mark.parametrize(
+    ("coin", "address"),
+    [
+        ("kaspa", "kaspa:qp5y3dq23g8nts03peqhvlq9xx4asd2mr84r22zqxqglkle7jf5qvrjsw5lkd"),
+        ("quantus", "qzjmcQVrYPcP4dUSCJuB7ASpoMbTqnphm2a9VwTbi45v1A3i6"),
+    ],
+)
+async def test_herominers_request_logs_omit_the_payout_address(redacting, caplog, coin, address):
+    endpoint = f"https://{coin}.herominers.com/api/stats_address"
     with caplog.at_level(logging.INFO, logger="httpx"):
         async with _MockedClient() as client:
             await client.get(endpoint, params={"address": address, "longpoll": "false"})

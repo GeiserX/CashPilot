@@ -1054,6 +1054,60 @@ herominers-kas.rating.pros.1.text:
 herominers-kas.rating.pros.2.text:
   text: "Een uitbetalingsadres is genoeg om te minen en betalingen te ontvangen. HeroMiners vereist geen account of identiteitscontrole."
   source: "d50b2748e2ed"
+herominers-quantus.description:
+  text: "Volg het onbetaalde Quantus-saldo dat HeroMiners aanhoudt voor je openbare uitbetalingsadres. Draai je eigen Quantus-miner en laat die naar de pool wijzen. CashPilotClub leest het poolsaldo uit en vraagt je uitbetalingen te bevestigen wanneer het saldo daalt.\n"
+  source: "81091a6433f6"
+herominers-quantus.short_description:
+  text: "Quantus-miningpool, gevolgd via je uitbetalingsadres"
+  source: "2f483f34c467"
+herominers-quantus.payment.minimum_payout:
+  text: "0.11 QTC (aanpasbaar)"
+  source: "15b6f8cc4bda"
+herominers-quantus.payment.frequency:
+  text: "De pool controleert je uitbetalingsdrempel elk uur"
+  source: "eb78dff751e8"
+herominers-quantus.cashout.notes:
+  text: "HeroMiners betaalt automatisch uit naar je adres zodra je je gekozen drempel bereikt. De laagste drempel is 0.11 QTC.\n"
+  source: "e27070aeed1f"
+herominers-quantus.payout.notes:
+  text: "Het saldo wordt bij HeroMiners opgebouwd. Controleer in je wallet welk bedrag je hebt ontvangen voordat je een uitbetaling in CashPilotClub bevestigt.\n"
+  source: "ce27915cf157"
+herominers-quantus.collector.credential_hint:
+  text: "Vul het volledige openbare Quantus-uitbetalingsadres in dat je miner op HeroMiners gebruikt. Neem het voorvoegsel <b>qz</b> mee en laat de workernaam weg.\n"
+  source: "6e7eff199e70"
+herominers-quantus.requirements.note:
+  text: "Vereist een Quantus-miner die naar HeroMiners wijst"
+  source: "5fb8c3d3bb09"
+herominers-quantus.disclosure.sells:
+  text: "rekenkracht"
+  source: "b04a12f6483e"
+herominers-quantus.disclosure.third_party_traffic:
+  text: "Nee. Je miner stuurt miningwerk naar de pool."
+  source: "2e13888ee2d6"
+herominers-quantus.disclosure.data_collected:
+  text: "De openbare statistieken van de pool tonen elk uitbetalingsadres en de bijbehorende miningactiviteit."
+  source: "672cec455360"
+herominers-quantus.disclosure.account_rules:
+  text: "De pool gebruikt je uitbetalingsadres in plaats van een account."
+  source: "93ed10865cd2"
+herominers-quantus.rating.cons.0.text:
+  text: "De pool rekent 1% kosten en houdt uitbetalingen vast tot je drempel is bereikt."
+  source: "b47e2ed1a2ed"
+herominers-quantus.rating.cons.1.text:
+  text: "Als HeroMiners misbruik vermoedt, kan het onbetaalde beloningen vasthouden. Buiten de vermelde procedures voor pool-hopping en botnets beslist de pool of en wanneer er wordt betaald."
+  source: "b956642404c5"
+herominers-quantus.rating.cons.2.text:
+  text: "HeroMiners kan uitbetalingen vasthouden wanneer grote groepen gehuurde miners rechtstreeks verbinding maken. Het documenteert het gebruik van een mining-proxy voor die groepen."
+  source: "069653a1c471"
+herominers-quantus.rating.pros.0.text:
+  text: "De pool combineert je werk met dat van andere miners om blocks te vinden en controleert elke ingediende share."
+  source: "7dd181b34ca3"
+herominers-quantus.rating.pros.1.text:
+  text: "Het beleid somt de technische miningdata op die de pool nodig heeft. Het beschrijft meldingen als optioneel en zegt gebruikersdata niet te verkopen of te verhuren."
+  source: "647fa476ec21"
+herominers-quantus.rating.pros.2.text:
+  text: "Een uitbetalingsadres is genoeg om te minen en betalingen te ontvangen. HeroMiners vereist geen account of identiteitscontrole."
+  source: "d50b2748e2ed"
 honeygain.description:
   text: "Deel je ongebruikte internetbandbreedte en verdien passief inkomen. Honeygain stuurt verkeer voor web intelligence, contentlevering en marktonderzoek via je verbinding. Een van de meest gevestigde platforms voor het delen van bandbreedte, met 12M+ gebruikers en meer dan 1M voltooide uitbetalingen.\n"
   source: "b219f969ba34"
