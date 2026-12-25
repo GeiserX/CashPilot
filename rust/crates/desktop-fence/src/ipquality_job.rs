@@ -5,6 +5,7 @@
 //! list engine itself (Go `internal/ipquality`) is the [`IpqEngine`] seam.
 
 use cashpilot_desktop_app::BoxFuture;
+use cashpilot_desktop_runtime::lock_wait::HeldLock;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -43,7 +44,7 @@ pub trait NetworkTable: Send + Sync {
 static IPQ_RUN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Go `filelock.Acquire(ctx, path, 0)`: one try, never a wait.
-pub fn try_file_lock(path: &Path) -> Option<std::fs::File> {
+pub fn try_file_lock(path: &Path) -> Option<HeldLock> {
     let f = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -51,7 +52,7 @@ pub fn try_file_lock(path: &Path) -> Option<std::fs::File> {
         .open(path)
         .ok()?;
     f.try_lock().ok()?;
-    Some(f)
+    Some(HeldLock::of(f))
 }
 
 /// One loop of the job.

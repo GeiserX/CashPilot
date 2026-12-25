@@ -7,6 +7,7 @@
 //! - Linux systemd user unit: `cashpilot-helper.service`
 
 use crate::crypto::write_private_atomic;
+use crate::lock_wait::HeldLock;
 use crate::paths::TargetOs;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -94,7 +95,7 @@ pub enum RegistrationBinding {
 /// never wait on each other in opposite order. The lock is released when this drops.
 #[derive(Debug)]
 pub struct RegistrationLock {
-    _file: Option<fs::File>,
+    _file: Option<HeldLock>,
 }
 
 impl RegistrationLock {
@@ -114,7 +115,9 @@ pub fn try_lock_registration_at(path: &Path) -> Result<Option<RegistrationLock>,
     let file = crate::crypto::open_regular_lock_file(path, true)
         .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
     match file.try_lock() {
-        Ok(()) => Ok(Some(RegistrationLock { _file: Some(file) })),
+        Ok(()) => Ok(Some(RegistrationLock {
+            _file: Some(HeldLock::of(file)),
+        })),
         Err(fs::TryLockError::WouldBlock) => Ok(None),
         Err(fs::TryLockError::Error(e)) => Err(format!("cannot lock {}: {e}", path.display())),
     }
@@ -2551,6 +2554,20 @@ mod tests {
             .split(|c: char| !c.is_alphanumeric() && c != '-')
             .find(|word| word.trim_matches('-').contains('-'));
         assert_eq!(command, None);
+    }
+
+    /// A child process has a copy of every open handle for a moment. The second handle here
+    /// is such a copy, and it must not keep the registration locked.
+    #[test]
+    fn a_released_registration_is_free_while_a_copy_of_its_handle_is_open() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("registration.lock");
+        let held = try_lock_registration_at(&path).unwrap().unwrap();
+        let copy = held._file.as_ref().unwrap().file.try_clone().unwrap();
+        assert!(try_lock_registration_at(&path).unwrap().is_none());
+        drop(held);
+        assert!(try_lock_registration_at(&path).unwrap().is_some());
+        drop(copy);
     }
 
     /// CodeRabbit #1446 4949085539: a command that writes more than one pipe buffer

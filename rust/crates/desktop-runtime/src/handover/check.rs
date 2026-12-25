@@ -7,6 +7,7 @@ use super::preflight::{self, Preflight};
 use super::start::DataState;
 use super::{Stop, old_vm, texts, work};
 use crate::takeover::{TakeoverContext, available_disk_space, read_takeover_record};
+use crate::task_read::Step;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -33,6 +34,8 @@ pub struct CheckReport {
 
 /// Look at the folder the way the next start will.
 pub fn run_check(ctx: &TakeoverContext<'_>) -> CheckReport {
+    // One read of the task for the whole report, only because nothing here writes.
+    let _step = Step::open();
     let mut steps = Vec::new();
     let mut findings = Vec::new();
     let mut backup_needed = false;

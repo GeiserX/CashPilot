@@ -21,6 +21,7 @@ import { gradeBadge, gradeLegend } from "./rating.js";
 import { codeEntryCopy, hasAccount } from "./details.js";
 import { type InUse, signupLink, type UseSnapshot, useStateOf } from "./domain.js";
 import { thirdPartyBadge } from "./third_party.js";
+import { thisComputerMarks } from "./this_computer.js";
 
 /** A deployed service's square: green only when it is actually running. */
 function statusDot(status: string): string {
@@ -97,13 +98,15 @@ export function outdatedBadge(service: Pick<Service, "custom"> | undefined): str
 }
 
 // With no in-use state the row is unknown, like dailyRewardBlock and serviceFacts:
-// no referral signup and no code.
-export function catalogRow(service: Service, deployment: Deployment | undefined, outdated: boolean, inUse: InUse = null): string {
+// no referral signup and no code. canAdd false: this version cannot add a service, so the
+// row has no Add. Its name still opens the card, which says why.
+export function catalogRow(service: Service, deployment: Deployment | undefined, outdated: boolean, inUse: InUse = null, canAdd = true): string {
   const deployed = Boolean(deployment);
   // In use, a referral provider's row offers no signup (signupLink).
   const signupUrl = signupLink(service, inUse);
   const main = service.manualOnly
     ? signupUrl ? `<button class="btn btn-ghost btn-sm" data-url="${escapeHtml(signupUrl)}">${ht("catalog.visit")}</button>` : ""
+    : !deployed && !canAdd ? ""
     : `<button class="btn ${deployed ? "btn-ghost" : "btn-primary"} btn-sm" data-service="${escapeHtml(service.slug)}">${deployed ? ht("catalog.manage") : ht("catalog.add")}</button>`;
   // No account to sign up for (referral.account: false): the link is the provider's site.
   const signup = signupUrl && !service.manualOnly
@@ -119,6 +122,7 @@ export function catalogRow(service: Service, deployment: Deployment | undefined,
     customBadge(service),
     customImageBadge(deployment?.customImage),
     outdated ? outdatedBadge(service) : "",
+    thisComputerMarks(service),
   ].filter(Boolean).join(" ");
   // The whole row opens the service's setup card (render/catalog_open.ts). Its
   // name is a real button, so Tab reaches it and Enter or Space opens it too.
@@ -137,14 +141,14 @@ export function catalogRow(service: Service, deployment: Deployment | undefined,
   `;
 }
 
-export function renderCatalogTable(services: Service[], deployments: Deployment[], outdated: string[] | null | undefined, inUse?: UseSnapshot | string[] | null): string {
+export function renderCatalogTable(services: Service[], deployments: Deployment[], outdated: string[] | null | undefined, inUse?: UseSnapshot | string[] | null, canAdd = true): string {
   const deployedBy = new Map(deployments.map((dep) => [dep.slug, dep]));
   const outdatedSet = new Set(outdated || []);
   const here = services.filter((svc) => deployedBy.has(svc.slug));
   const rest = services.filter((svc) => !deployedBy.has(svc.slug));
   const group = (title: string, list: Service[]) => list.length
     ? `<tr class="group-row"><th colspan="5">${escapeHtml(title)} <span class="count">${list.length}</span></th></tr>
-       ${list.map((svc) => catalogRow(svc, deployedBy.get(svc.slug), outdatedSet.has(svc.slug), useStateOf(inUse, svc.slug))).join("")}`
+       ${list.map((svc) => catalogRow(svc, deployedBy.get(svc.slug), outdatedSet.has(svc.slug), useStateOf(inUse, svc.slug), canAdd)).join("")}`
     : "";
   if (!services.length) return `<p class="block-empty">${ht("catalog.noMatch")}</p>`;
   return `

@@ -117,8 +117,8 @@ pub fn elevated_launcher(enc: &str) -> String {
     [
         "$ErrorActionPreference = 'Stop'",
         "$ProgressPreference = 'SilentlyContinue'",
-        "$si = New-Object System.Diagnostics.ProcessStartInfo",
-        "$si.FileName = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\\v1.0\\powershell.exe'",
+        "$si = [System.Diagnostics.ProcessStartInfo]::new()",
+        "$si.FileName = [Environment]::SystemDirectory + '\\WindowsPowerShell\\v1.0\\powershell.exe'",
         &format!("$si.Arguments = '-NoProfile -NonInteractive -EncodedCommand {enc}'"),
         "$si.Verb = 'runas'",
         "$si.UseShellExecute = $true",

@@ -548,6 +548,11 @@ impl LiveEarningsCatalog {
                 .and_then(|r| r.get("account"))
                 .and_then(|v| v.as_bool())
                 .unwrap_or(true);
+            let referral_account_group = referral
+                .and_then(|r| r.get("account_group"))
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_owned();
             let referral_account_fields = referral
                 .and_then(|r| r.get("account_fields"))
                 .and_then(|v| v.as_array())
@@ -580,6 +585,7 @@ impl LiveEarningsCatalog {
                 referral_code,
                 referral_account,
                 referral_account_fields,
+                referral_account_group,
                 rating: svc.rating().clone(),
                 obligations: parse_obligations(&slug, d.get("obligations")),
             };
@@ -642,46 +648,6 @@ impl LiveEarningsCatalog {
             }
             GuestPolicy::NotDeclared => Err(format!("{slug} is not declared for Secure VM")),
         }
-    }
-
-    /// Whether the referral signup link should stay visible on the card for
-    /// `slug`, given `is_running` and `saved_creds`.
-    ///
-    /// When `referral.account_fields` is non-empty (e.g. Mysterium:
-    /// `["email", "password"]`), a running node without those sign-in fields
-    /// saved still shows the signup link.
-    pub fn signup_link_visible(
-        &self,
-        slug: &str,
-        is_running: impl Into<Option<bool>>,
-        saved_creds: &BTreeMap<String, String>,
-    ) -> bool {
-        let Some(meta) = self.get(slug) else {
-            return false;
-        };
-        if meta.signup_url.trim().is_empty() {
-            return !meta.website.trim().is_empty();
-        }
-        if meta.referral_code.trim().is_empty() {
-            return true;
-        }
-        let Some(is_running) = is_running.into() else {
-            return false;
-        };
-        if !meta.referral_account_fields.is_empty() {
-            // Stay visible until all declared sign-in fields are saved.
-            let fields = crate::fields::field_flags(slug);
-            let all_saved = meta.referral_account_fields.iter().all(|name| {
-                let suffix = format!("_{}", name.trim().to_ascii_uppercase());
-                fields
-                    .iter()
-                    .find(|(key, _, required)| *required && key.ends_with(&suffix))
-                    .and_then(|(key, _, _)| saved_creds.get(*key))
-                    .is_some_and(|v| !v.trim().is_empty())
-            });
-            return !all_saved;
-        }
-        !is_running
     }
 }
 

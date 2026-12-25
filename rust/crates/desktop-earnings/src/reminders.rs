@@ -1,7 +1,8 @@
 //! E07 `GetReminders` and E08 `ReminderAction` (Go `reminders_app.go` at
 //! `9aeb83bc`), on the `desktop-obligations` engine.
 
-use crate::{EarningsApp, ServiceMeta, fields, store};
+use crate::in_use::{self, InUse};
+use crate::{EarningsApp, ServiceMeta, store};
 use cashpilot_desktop_app::ReminderItem;
 use cashpilot_desktop_obligations::{self as ob, Facts, Key, State};
 use chrono::NaiveDate;
@@ -64,11 +65,6 @@ fn has_clock(svc: &ServiceMeta) -> bool {
     svc.obligations.iter().any(|r| !r.when.since.is_empty())
 }
 
-/// Go `hasCredentialValue` (`runtime_gate.go:106-113`).
-fn has_credential_value(values: &BTreeMap<String, String>) -> bool {
-    values.values().any(|v| !v.trim().is_empty())
-}
-
 fn today(now_ms: i64) -> NaiveDate {
     chrono::DateTime::from_timestamp_millis(now_ms)
         .map(|t| t.with_timezone(&chrono::Local).date_naive())
@@ -98,19 +94,6 @@ impl EarningsApp {
         )
     }
 
-    /// Go `credsConfigured` (`app.go:2631-2644`).
-    pub fn creds_configured(&self, slug: &str, creds: &BTreeMap<String, String>) -> bool {
-        if !has_credential_value(creds) {
-            return false;
-        }
-        for (key, _, required) in fields::field_flags(slug) {
-            if required && creds.get(key).is_none_or(|v| v.trim().is_empty()) {
-                return false;
-            }
-        }
-        self.catalog.required_credentials_met(slug, creds)
-    }
-
     /// Go `toUSD`.
     fn to_usd(&self, amount: f64, currency: &str) -> Option<f64> {
         if currency == "USD" {
@@ -132,72 +115,35 @@ impl EarningsApp {
         self.exchange.to_display(minimum, &declared, currency)
     }
 
-    /// Go `reminderFacts` (`reminders_app.go:246-352`).
+    /// Go `reminderFacts`: what the engine needs for every service that is used here
+    /// or holds a balance (`money`). After a failed read nothing is sure.
     #[allow(clippy::type_complexity)]
     fn reminder_facts(
         &self,
-        now_ms: i64,
+        used: &InUse,
     ) -> Result<(BTreeMap<String, Facts>, BTreeMap<String, String>), String> {
-        let days = i64::from(self.retention_days()) + 1;
-        let (deployments, devices, balances, with_credentials, removed) =
-            self.app.with_store(|s| -> Result<_, String> {
-                let c = s.connection();
-                Ok((
-                    store::deployment_slugs(c).map_err(|e| e.to_string())?,
-                    store::fleet_devices(c)?,
-                    store::daily_balances(c, days, now_ms).map_err(|e| e.to_string())?,
-                    cashpilot_desktop_app::list_credential_slugs(s).map_err(|e| e.to_string())?,
-                    store::removed_slugs(c).map_err(|e| e.to_string())?,
-                ))
-            })??;
-
-        let mut in_use: BTreeSet<String> = deployments.into_iter().collect();
-        for slug in with_credentials {
-            if removed.contains(&slug) {
-                continue;
-            }
-            let creds = self.app.get_credentials(&slug).map_err(|e| e.to_string())?;
-            if self.creds_configured(&slug, &creds) {
-                in_use.insert(slug);
-            }
+        if let Some(why) = &used.error {
+            return Err(why.clone());
         }
-        for d in devices {
-            if effective_fleet_status(
-                &d.status,
-                &d.last_seen,
-                fleet_offline_after_secs(&d.kind),
-                now_ms,
-            ) != "online"
-            {
-                continue;
-            }
-            in_use.extend(d.services);
-        }
-
-        let mut by_platform: BTreeMap<String, Vec<store::DailyBalance>> = BTreeMap::new();
-        for b in balances {
-            by_platform.entry(b.platform.clone()).or_default().push(b);
-        }
-        for (slug, days) in &by_platform {
-            if days.last().is_some_and(|d| d.balance > 0.0) {
-                in_use.insert(slug.clone());
-            }
+        let mut by_platform: BTreeMap<&str, Vec<&store::DailyBalance>> = BTreeMap::new();
+        for b in &used.balances {
+            by_platform.entry(&b.platform).or_default().push(b);
         }
 
         let mut out = BTreeMap::new();
         let mut accounts = BTreeMap::new();
-        for slug in in_use {
-            let Some(svc) = self.catalog.get(&slug) else {
+        for slug in &used.money {
+            let Some(svc) = self.catalog.get(slug) else {
                 continue;
             };
             if !ob::in_use(&obligation_service(&svc)) {
                 continue;
             }
             let mut f = Facts {
-                collected: self.collectors.supports(&slug),
+                collected: self.collectors.supports(slug),
                 ..Default::default()
             };
-            if let Some(days) = by_platform.get(&slug)
+            if let Some(days) = by_platform.get(slug.as_str())
                 && let Some(latest) = days.last()
             {
                 accounts.insert(slug.clone(), latest.account_id.clone());
@@ -223,7 +169,7 @@ impl EarningsApp {
                 if has_clock(&svc) {
                     let payouts = self
                         .app
-                        .with_store(|s| store::list_payouts(s.connection(), &slug))?
+                        .with_store(|s| store::list_payouts(s.connection(), slug))?
                         .map_err(|e| e.to_string())?;
                     for p in payouts {
                         if let Some(day) = ob::parse_day(&p.paid_on) {
@@ -232,7 +178,7 @@ impl EarningsApp {
                     }
                 }
             }
-            out.insert(slug, f);
+            out.insert(slug.clone(), f);
         }
         Ok((out, accounts))
     }
@@ -241,6 +187,7 @@ impl EarningsApp {
     fn evaluate_reminders(
         &self,
         now_ms: i64,
+        used: &InUse,
     ) -> Result<(ob::Evaluation, BTreeMap<Key, State>), String> {
         let (rows, anchors) = self.app.with_store(|s| -> Result<_, String> {
             let c = s.connection();
@@ -253,7 +200,7 @@ impl EarningsApp {
             .into_iter()
             .map(|r| ((r.slug, r.rule), r.state))
             .collect();
-        let (facts, accounts) = self.reminder_facts(now_ms)?;
+        let (facts, accounts) = self.reminder_facts(used)?;
         let scoped: BTreeSet<Key> = anchors
             .iter()
             .map(|a| (a.slug.clone(), a.rule.clone()))
@@ -273,7 +220,15 @@ impl EarningsApp {
         }
         let services: Vec<ob::Service> =
             self.catalog.list().iter().map(obligation_service).collect();
-        let ev = ob::evaluate(&services, &facts, &state, today(now_ms), &self.locale());
+        let mut ev = ob::evaluate(&services, &facts, &state, today(now_ms), &self.locale());
+        // The reminder of a provider that is removed or not sure keeps its text and
+        // loses its link.
+        for item in &mut ev.items {
+            let service = self.catalog.get(&item.slug);
+            if service.is_some_and(|s| !used.link_shown(&s)) {
+                item.url.clear();
+            }
+        }
         for anchor in &ev.anchors {
             let account = accounts.get(&anchor.slug).cloned().unwrap_or_default();
             self.app
@@ -297,11 +252,16 @@ impl EarningsApp {
     /// Go `remindersView`.
     fn reminders_view(&self) -> Result<RemindersView, String> {
         let _ = self.app.reload_config();
-        self.reminders_view_loaded()
+        self.reminders_view_loaded(&self.in_use())
+    }
+
+    /// Go `eligibility`: one read for the links and the reminders.
+    fn in_use(&self) -> InUse {
+        in_use::read(&self.app, self.catalog.as_ref(), self.clock.now_ms())
     }
 
     /// Go `remindersView` on the config already reloaded.
-    fn reminders_view_loaded(&self) -> Result<RemindersView, String> {
+    fn reminders_view_loaded(&self, used: &InUse) -> Result<RemindersView, String> {
         let mut view = RemindersView::default();
         let (joined, server) = self.joined_server();
         if joined {
@@ -309,7 +269,7 @@ impl EarningsApp {
             view.server_url = server;
             return Ok(view);
         }
-        match self.evaluate_reminders(self.clock.now_ms()) {
+        match self.evaluate_reminders(self.clock.now_ms(), used) {
             Ok((ev, _)) => {
                 view.items = ev.items;
                 view.muted = ev.muted;
@@ -326,12 +286,12 @@ impl EarningsApp {
     /// Go `reminders`: the panel for `GetAppState`; a failure is `unknown`.
     pub fn reminders(&self) -> RemindersView {
         let _ = self.app.reload_config();
-        self.reminders_loaded()
+        self.reminders_loaded(&self.in_use())
     }
 
     /// [`Self::reminders`] on the config already reloaded.
-    fn reminders_loaded(&self) -> RemindersView {
-        match self.reminders_view_loaded() {
+    fn reminders_loaded(&self, used: &InUse) -> RemindersView {
+        match self.reminders_view_loaded(used) {
             Ok(v) => v,
             Err(_) => RemindersView {
                 unknown: true,
@@ -351,7 +311,8 @@ impl EarningsApp {
             Err(error) if error == cashpilot_desktop_app::ERR_SETTINGS_LOCKED => return Err(error),
             _ => {}
         }
-        let view = self.reminders_loaded();
+        let used = self.in_use();
+        let view = self.reminders_loaded(&used);
         let _ = self.app.set_reminders(if view.joined {
             Vec::new()
         } else {
@@ -361,6 +322,9 @@ impl EarningsApp {
         state.reminders = serde_json::to_value(&view)
             .and_then(serde_json::from_value)
             .map_err(|e| e.to_string())?;
+        state.in_use = used.in_use.into_iter().collect();
+        state.in_use_unknown = used.unknown.into_iter().collect();
+        state.in_use_all_unknown = used.all_unknown;
         Ok(state)
     }
 
@@ -393,7 +357,7 @@ impl EarningsApp {
             .lock()
             .unwrap_or_else(|p| p.into_inner());
         let now = self.clock.now_ms();
-        let (ev, state) = self.evaluate_reminders(now)?;
+        let (ev, state) = self.evaluate_reminders(now, &self.in_use())?;
         let row = state
             .get(&(slug.to_owned(), rule.to_owned()))
             .cloned()
@@ -412,6 +376,8 @@ impl EarningsApp {
         self.app
             .with_store_mut(|s| s.write(|tx| Ok(ob::store::set_action(tx, slug, rule, &change)?)))?
             .map_err(|e| e.to_string())?;
-        self.reminders_view()
+        // The action is saved. Go returns the error of this new read, which looks like an
+        // action that failed; here the panel says "could not check" instead.
+        Ok(self.reminders())
     }
 }

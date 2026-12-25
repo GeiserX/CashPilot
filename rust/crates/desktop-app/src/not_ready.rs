@@ -109,11 +109,10 @@ const fn partly(entry: NotReady, filled: &'static [&'static str]) -> NotReady {
 
 const START: &str = "shared start";
 const DATA: &str = "dashboard data";
-const CATALOG: &str = "catalog record";
+const CREDENTIALS: &str = "credential commands";
 const COLLECTORS: &str = "live collectors";
 const LOOPS: &str = "usage and proxy loops";
 const FLEET: &str = "fleet API";
-const IN_USE: &str = "in-use list";
 
 use Code::{Missing, Written};
 use Engine::{Catalog, Firewall, LanFence, Pairing, Registrar, Runtime, Scheduler, Upstream};
@@ -128,9 +127,8 @@ pub const NOT_READY: &[NotReady] = &[
     entry("outdatedServices", Field, Written, &[Catalog], "compared with an empty catalog", START),
     entry("retryingDevices", Field, Written, &[Catalog], "looked up in an empty catalog", START),
     // Fields that are always empty.
-    entry("services", Field, Missing, &[Catalog], "always empty", CATALOG),
-    entry("collectorFields", Field, Missing, &[Catalog], "always empty", CATALOG),
-    entry("credentialChecks", Field, Missing, &[Catalog], "always empty", CATALOG),
+    entry("collectorFields", Field, Missing, &[Catalog], "always empty", CREDENTIALS),
+    entry("credentialChecks", Field, Missing, &[Catalog], "always empty", CREDENTIALS),
     entry("scaling", Field, Missing, &[Runtime, Catalog], "always empty", DATA),
     entry("copies", Field, Missing, &[Runtime], "always empty", DATA),
     entry("drift", Field, Missing, &[Runtime, Catalog], "always empty", DATA),
@@ -156,9 +154,6 @@ pub const NOT_READY: &[NotReady] = &[
         &["*"]),
     // Fields that the screens read and Rust does not send.
     entry("balanceReaders", NotSent, Missing, &[Catalog], "not sent", COLLECTORS),
-    entry("inUse", NotSent, Missing, &[Runtime], "not sent", IN_USE),
-    entry("inUseUnknown", NotSent, Missing, &[Runtime], "not sent", IN_USE),
-    entry("inUseAllUnknown", NotSent, Missing, &[Runtime], "not sent", IN_USE),
     // Work that this build does not do.
     entry("collection", Work, Missing, &[Scheduler], "no balance is collected, and the saved interval has no effect", COLLECTORS),
     entry("holdDirect", Work, Missing, &[Runtime], "a proxy-only setting, saved or from CASHPILOT_PROXIED_ONLY, does not reach Docker yet, so a service that runs already keeps this computer's own IP", START),

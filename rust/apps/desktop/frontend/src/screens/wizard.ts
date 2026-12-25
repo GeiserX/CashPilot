@@ -1,6 +1,6 @@
 // The setup wizard: pick categories and services, fill each service's form, and
 // deploy it here or on a worker. Also the new wallet it can create, and payouts.
-import { NotReady, CollectService, DeployAdminStep, DeployService, DeployServiceLeavingRoute, DeployServiceRouted, DeployServiceWallet, DeployServiceWithAdminApproval, DeployToWorker, ExportCompose, GetCredentials, ListPayouts, PreflightService, RecordPayout, RemovePayout, SaveCredentials, TestServiceCredentials } from "../bridge/app";
+import { NotReady, lacks, CollectService, DeployAdminStep, DeployService, DeployServiceLeavingRoute, DeployServiceRouted, DeployServiceWallet, DeployServiceWithAdminApproval, DeployToWorker, ExportCompose, GetCredentials, ListPayouts, PreflightService, RecordPayout, RemovePayout, SaveCredentials, TestServiceCredentials } from "../bridge/app";
 import { ask } from "../app/ask";
 import { wireSessionConsent } from "../app/consent";
 import { askDeployConsent, isConsentPanelActive } from "../app/deploy_consent";
@@ -48,6 +48,10 @@ let wizardWhereDrafts: Record<string, number | null> = {};
 
 export const wizardPreflightDraws = new Map<string, () => void>();
 
+/** Why this version cannot set a service up, or "". The Setup step then shows what is known
+ *  about a service, asks for nothing, and there is no summary after it. */
+const closed = () => lacks(SaveCredentials) || lacks(DeployService);
+
 const wizardDeployFeedback: Record<string, DeployFeedback> = {};
 
 // The device step after a local deploy: the values it reads, and whether a state
@@ -91,7 +95,7 @@ function wizardFeedback(slug: string): DeployFeedback | undefined {
 }
 
 function wizardCard(service: Service): string {
-  return renderWizardServiceSetup(service, state?.collectorFields, state?.hostname, state?.summary?.breakdown, deploymentOf(service.slug)?.customImage, state?.scaling?.[service.slug], deploymentOf(service.slug)?.instances, state?.route, wizardRouteDrafts[service.slug], state?.config?.sessionConsent, Boolean(deploymentOf(service.slug)), state?.workerTargets, wizardWhereDrafts[service.slug], wizardFeedback(service.slug), state?.credentialChecks, useStateOf(state, service.slug), state?.balanceReaders, Boolean(state?.pairing));
+  return renderWizardServiceSetup(service, state?.collectorFields, state?.hostname, state?.summary?.breakdown, deploymentOf(service.slug)?.customImage, state?.scaling?.[service.slug], deploymentOf(service.slug)?.instances, state?.route, wizardRouteDrafts[service.slug], state?.config?.sessionConsent, Boolean(deploymentOf(service.slug)), state?.workerTargets, wizardWhereDrafts[service.slug], wizardFeedback(service.slug), state?.credentialChecks, useStateOf(state, service.slug), state?.balanceReaders, Boolean(state?.pairing), closed());
 }
 
 /**
@@ -188,7 +192,7 @@ export function renderSetupWizard(current: AppState) {
         ${topbar("wizard", current)}
       <main class="page-content setup-content">
         ${pageHead(t("main.wizard.title"), `<button class="btn btn-ghost btn-sm" id="close-wizard">${ht("main.wizard.backToDashboard")}</button>`)}
-        <p class="page-lede">${ht("main.wizard.lede")}</p>
+        ${closed() ? "" : `<p class="page-lede">${ht("main.wizard.lede")}</p>`}
         ${notReady(current, "services") ? notReadyLine() : `${renderWizardProgress()}
         <section class="panel wizard-panel active">
           ${wizardStep === 1 ? renderWizardCategories(categories) : ""}
@@ -197,14 +201,15 @@ export function renderSetupWizard(current: AppState) {
           ${wizardStep === 4 ? renderWizardSummary(selectedServices) : ""}
         </section>
         <div class="wizard-footer">
-          <button class="secondary" id="wizard-prev" ${wizardStep === 1 ? "disabled" : ""}>${ht("main.wizard.back")}</button>
-          <button class="primary" id="wizard-next" ${(wizardStep === 1 && !wizardCategories.length) || (wizardStep === 2 && !wizardSelected.length) ? "disabled" : ""}>${wizardStep === 4 ? ht("main.wizard.goToDashboard") : wizardStep === 3 ? ht("main.wizard.toSummary") : ht("main.wizard.next")}</button>
+          ${wizardStep === 1 ? "<span></span>" : `<button class="secondary" id="wizard-prev">${ht("main.wizard.back")}</button>`}
+          ${wizardStep === 3 && closed() ? "" : `<button class="primary" id="wizard-next" aria-describedby="wizard-choose" ${(wizardStep === 1 && !wizardCategories.length) || (wizardStep === 2 && !wizardSelected.length) ? "disabled" : ""}>${wizardStep === 4 ? ht("main.wizard.goToDashboard") : wizardStep === 3 ? ht("main.wizard.toSummary") : ht("main.wizard.next")}</button>`}
         </div>`}
       </main>
         ${pageFoot()}
       </div>
     </div>
   `, (page) => wireWizard(page, services, selectedServices), wizardStep === 3 ? `3 ${wizardSelected.join(" ")}` : String(wizardStep));
+  if (closed()) return;
   for (const service of selectedServices) {
     drawWizardCheck(service.slug);
     void hydrateWizardForm(service);
@@ -382,7 +387,7 @@ async function afterPayoutChange(service: Service, payouts: Payout[]) {
 }
 
 function renderWizardProgress() {
-  const labels = [ht("main.wizard.step.categories"), ht("main.wizard.step.services"), ht("main.wizard.step.setup"), ht("main.wizard.step.summary")];
+  const labels = [ht("main.wizard.step.categories"), ht("main.wizard.step.services"), ht("main.wizard.step.setup"), ...(closed() ? [] : [ht("main.wizard.step.summary")])];
   return `
     <div class="wizard-progress">
       ${labels.map((label, index) => {
@@ -402,7 +407,7 @@ function renderWizardProgress() {
 function renderWizardCategories(categories: string[]) {
   return `
     <h2>${ht("main.wizard.categories.title")}</h2>
-    <p class="muted">${ht("main.wizard.categories.lede")}</p>
+    <p class="muted" id="wizard-choose">${ht("main.wizard.categories.lede")}</p>
     <div class="wizard-category-grid">
       ${categories.map((category) => categoryTile(
         wizardCategoryName(category), wizardCategoryCopy(category), category, wizardCategories.includes(category),
@@ -420,7 +425,7 @@ function wizardCategoryName(category: string) {
 function renderWizardServices(services: Service[]) {
   return `
     <h2>${ht("main.wizard.services.title")}</h2>
-    <p class="muted">${ht("main.wizard.services.lede")}</p>
+    <p class="muted" id="wizard-choose">${ht("main.wizard.services.lede")}</p>
     <div class="wizard-service-grid">
       ${services.map((service) => serviceTile(service, wizardSelected.includes(service.slug), wizardServiceDeployedMark(service.slug, state))).join("") || `<p class="muted">${ht("main.wizard.services.none")}</p>`}
     </div>
@@ -432,9 +437,9 @@ function renderWizardSetup(services: Service[]) {
     return `<p class="muted">${ht("main.wizard.setup.none")}</p>`;
   }
   return `
-    <h2>${ht("main.wizard.setup.title")}</h2>
-    <p class="muted">${ht("main.wizard.setup.lede")}</p>
-    ${composeSelectionExport(services)}
+    <h2>${ht(closed() ? "main.wizard.step.setup" : "main.wizard.setup.title")}</h2>
+    ${closed() ? "" : `<p class="muted">${ht("main.wizard.setup.lede")}</p>
+    ${composeSelectionExport(services)}`}
     <div class="wizard-setup-list">
       ${services.map(wizardCard).join("")}
     </div>

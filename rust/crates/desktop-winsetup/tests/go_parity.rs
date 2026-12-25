@@ -968,6 +968,11 @@ fn r26_elevated_encoding_sid_and_args_match_go() {
     assert_eq!(args_uac[0], "-Command");
     assert!(args_uac[1].contains("$si.Verb = 'runas'"));
     assert!(args_uac[1].contains("exit $e.NativeErrorCode"));
+    // A command (`Verb-Noun`) makes PowerShell look through its modules before the prompt.
+    let command = args_uac[1]
+        .split(|c: char| !c.is_alphanumeric() && c != '-')
+        .find(|word| word.trim_matches('-').contains('-'));
+    assert_eq!(command, None);
 
     assert_eq!(
         elevated_outcome(Err(CommandError::ExitCode(EXIT_REBOOT_REQUIRED))).unwrap(),
