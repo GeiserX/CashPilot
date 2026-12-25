@@ -372,6 +372,16 @@ class Stack:
 
         return wait_for("worker online", online, seconds, 2)
 
+    def address_known(self, seconds: float = 90) -> None:
+        """Wait until the server has the address of the worker that runs now. Only a heartbeat tells it,
+        so after a worker was made again the old address can stay for up to a minute, shown as online."""
+        def known() -> bool:
+            nets = (inspect("cashpilot-worker") or {}).get("NetworkSettings", {}).get("Networks", {}).values()
+            mine = {net["IPAddress"] for net in nets if net.get("IPAddress")}
+            return any(urllib.parse.urlsplit(w.get("url") or "").hostname in mine for w in self.admin.ok("GET", "/api/workers"))
+
+        wait_for("the server has the worker's new address", known, seconds)
+
     def add_custom(self, name: str, image: str, command: str = "") -> str:
         return self.http.ok("POST", "/api/custom-services", {"name": name, "image": image, "command": command, "mem_limit": "64m"})["slug"]
 

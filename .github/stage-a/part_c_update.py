@@ -167,6 +167,7 @@ def body(run: Run) -> None:
     run.check("the socket proxy is the 4.0 one", "cashpilot-socket-proxy" in proxy.get("Config", {}).get("Image", ""), proxy.get("Config", {}).get("Image", ""))
     now = inspect(earner["Name"].lstrip("/")) or {}
     run.check("earner of 3.x still the same container", now.get("Id") == earner["Id"] and now["State"]["Running"])
+    run.attempt("the server has the worker's new address", old.address_known)
     run.attempt("4.0 stops and starts the earner 3.x made", lambda: (old.service("POST", earner["slug"], "stop"), old.service("POST", earner["slug"], "start")) and None)
 
 

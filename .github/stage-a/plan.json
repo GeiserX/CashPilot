@@ -5,8 +5,7 @@
     "arm64"
   ],
   "part": [
-    "part_b_upgrade",
-    "part_e_mixed",
-    "part_h_backup"
+    "part_c_update",
+    "part_i_recreate"
   ]
 }
