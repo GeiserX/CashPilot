@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Part A: a new user installs 4.0 from the shipped compose file and runs one harmless service."""
 
+import json
+
 from stagea import HARMLESS, NEW, Run, Stack, close_stack, docker, guard, inspect, lifecycle, sh
 
 run = Run("a", __doc__, {"no-proxy": "deploy", "no-image": "deploy"})
@@ -35,9 +37,13 @@ def body(run: Run) -> None:
     run.check("wrong password is refused", status == 401, f"HTTP {status}")
     run.attempt("sign in", stack.login)
     run.attempt("worker comes online", lambda: f"{stack.worker()['name']}")
-    for name, tool in (("cashpilot-ui", "server"), ("cashpilot-worker", "worker")):
-        res = sh("docker", "exec", name, "cashpilot", "check", check=False)
-        run.check(f"cashpilot check ({tool})", res.returncode == 0, (res.stdout + res.stderr).strip()[-250:])
+    # Behind the socket proxy the worker cannot see containers from before 3.0. Its check says so in
+    # one warning and exits 2, on a fresh install too. Any other finding is a failure.
+    for name, tool, allowed in (("cashpilot-ui", "server", []), ("cashpilot-worker", "worker", ["docker"])):
+        res = sh("docker", "exec", name, "cashpilot", "check", "--json", check=False)
+        report = json.loads(res.stdout)
+        keys = [w["key"] for w in report["warnings"]]
+        run.check(f"cashpilot check ({tool})", not report["refusals"] and keys == allowed and res.returncode == (2 if allowed else 0), f"exit {res.returncode}, warnings: {keys}, refusals: {[r['key'] for r in report['refusals']]}")
     if run.args.broken == "no-proxy":
         docker("stop", "cashpilot-socket-proxy")
     run.check("test image was not here before the deploy", not pulled_before)

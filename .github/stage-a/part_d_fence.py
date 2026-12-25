@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -39,7 +40,7 @@ def fake_lan(run: Run) -> None:
     folder.mkdir()
     (folder / "index.html").write_text("reached\n")
     for prefix, port in ((["ip", "netns", "exec", ns], LAN_PORT), ([], HOST_PORT)):
-        proc = subprocess.Popen([*prefix, sys.executable, "-m", "http.server", str(port), "--directory", str(folder)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        proc = subprocess.Popen([*prefix, sys.executable, "-m", "http.server", str(port), "--bind", "::", "--directory", str(folder)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         run.on_cleanup("listener", lambda proc=proc: (proc.terminate(), proc.wait(10)))
     wait_for("LAN listener", lambda: sh("curl", "-fsS", "-m", "2", f"http://{LAN4}:{LAN_PORT}/", check=False).returncode == 0, 15)
 
@@ -90,9 +91,11 @@ def body(run: Run) -> None:
     run.check("control: an ordinary container reaches all of them", all(seen.values()), "not reached: " + ", ".join(k for k, v in seen.items() if not v) if not all(seen.values()) else f"{len(seen)} targets")
 
     if run.args.broken:
-        # The worker would put the rules back, so it stops first.
+        # The worker would put the rules back, so it stops first. The table also gives the earner its
+        # internet, so only the two chains that block are emptied.
         docker("stop", "cashpilot-worker")
-        sh("nft", "delete", "table", "ip6" if run.args.broken == "no-fence-v6" else "ip", "cashpilot")
+        for chain in ("forward", "input"):
+            sh("nft", "flush", "chain", "ip6" if run.args.broken == "no-fence-v6" else "ip", "cashpilot", chain)
     inside = f"container:{name}"
     got = probe(inside, {**lan, **own, **install, **net})
     for target in (*lan, *own, *install):
@@ -108,6 +111,10 @@ def body(run: Run) -> None:
     inner("sysctl", "-qw", f"net.ipv6.conf.{device}.disable_ipv6=0")
     inner("ip", "addr", "add", "fd99::2/64", "dev", device, "nodad")
     inner("ip", "-6", "route", "add", "default", "via", "fd99::1")
+    # The fence drops the question for the gateway's hardware address as well. Give the answer, so
+    # that packets for the LAN get as far as the rule for forwarded traffic.
+    mac = json.loads(sh("ip", "-j", "link", "show", "cp-isolated").stdout)[0]["address"]
+    inner("ip", "-6", "neigh", "replace", "fd99::1", "lladdr", mac, "dev", device, "nud", "permanent")
     # Let Docker's own rules pass this traffic, so that a block can only come from the fence.
     sh("sysctl", "-qw", "net.ipv6.conf.all.forwarding=1")
     rule = ("FORWARD", "-i", "cp-isolated", "-j", "ACCEPT")
@@ -117,7 +124,8 @@ def body(run: Run) -> None:
     run.check("IPv6 forced on: LAN blocked", not six["LAN"])
     run.check("IPv6 forced on: host blocked", not six["host"])
     counters = sh("nft", "list", "table", "ip6", "cashpilot", check=False).stdout
-    run.check("IPv6 drops were counted", "packets 0 " not in counters and "ipv6-forward" in counters, " ".join(counters.split())[-220:])
+    dropped = {name: int(n) for n, name in re.findall(r'counter packets (\d+) bytes \d+ drop comment "(ipv6-\w+)"', counters)}
+    run.check("IPv6: both rules counted drops", len(dropped) == 2 and all(dropped.values()), str(dropped))
     if sh("curl", "-6", "-fsS", "-m", "4", "-o", "/dev/null", "https://ipv6.google.com/", check=False).returncode:
         run.not_tested("IPv6 internet from an earner", "this host has no IPv6 internet; the fence blocks all IPv6 by design")
     if run.args.broken:

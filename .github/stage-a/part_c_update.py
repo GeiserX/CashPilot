@@ -11,7 +11,7 @@ REGISTRY = os.environ.get("STAGE_A_REGISTRY", "127.0.0.1:5000")
 SERIES = ".".join(NEW.split(".")[:2])
 OLD_SERIES = ".".join(OLD.split(".")[:2])
 BOTH = ("cashpilot-ui", "cashpilot-worker")
-run = Run("c", __doc__, {"good-tag": "missing tag: the old containers keep running", "no-new-image": "4.0 update: new containers"})
+run = Run("c", __doc__, {"good-tag": "missing tag: the old containers keep running", "no-new-image": "4.0 update: new worker"})
 
 
 def ids() -> dict[str, str]:
@@ -50,18 +50,27 @@ def helper_done() -> bool:
 
 
 def updated(run: Run, stack: Stack, label: str, earner: dict, version: str = NEW) -> bool:
-    old = ids()
-    status, text = press(stack, allow_updates(stack))
-    if not run.check(f"{label}: the dashboard starts it", status == 200, f"HTTP {status} {text if status != 200 else ''}"):
+    old, worker_id = ids(), allow_updates(stack)
+    # Behind the socket proxy the worker cannot see the server's container. The button then updates
+    # the worker, and the page says how to update the server by hand.
+    info = stack.http.ok("GET", f"/api/update-info?worker_id={worker_id}")
+    run.check(f"{label}: the page says the server is updated by hand", info.get("ui_by_hand") is True, f"ui_by_hand={info.get('ui_by_hand')}")
+    status, text = press(stack, worker_id)
+    if not run.check(f"{label}: the dashboard starts it", status == 200, f"HTTP {status} {text}"):
         return False
     try:
-        wait_for("both containers replaced", lambda: helper_done() and all(v and v != old[k] for k, v in ids().items()), 180, 2)
+        wait_for("worker replaced", lambda: helper_done() and ids()["cashpilot-worker"] not in ("", old["cashpilot-worker"]), 90, 2)
         fresh = True
     except TimeoutError as exc:
         fresh = False
         run.note(str(exc))
-    if not run.check(f"{label}: new containers", fresh):
+    if not run.check(f"{label}: new worker", fresh):
         return False
+    run.check(f"{label}: the button leaves the server alone", ids()["cashpilot-ui"] == old["cashpilot-ui"])
+    run.attempt(f"{label}: new worker online beside the old server", lambda: wait_for("version", lambda: stack.worker().get("system_info", {}).get("version") == version, 150, 3) and version)
+    stack.compose("pull")
+    res = stack.compose("up", "-d", check=False)
+    run.check(f"{label}: docker compose pull and up update the server", res.returncode == 0 and ids()["cashpilot-ui"] not in ("", old["cashpilot-ui"]), res.stderr.strip()[-250:] if res.returncode else "")
     run.attempt(f"{label}: server healthy again", lambda: "version " + stack.wait_healthy())
     run.attempt(f"{label}: sign in", stack.login)
     run.attempt(f"{label}: worker online with the new version", lambda: wait_for("version", lambda: stack.worker().get("system_info", {}).get("version") == version, 150, 3) and version)

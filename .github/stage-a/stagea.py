@@ -49,6 +49,11 @@ def secret(prefix: str = "", size: int = 24) -> str:
     return value
 
 
+def hide(*values: str) -> None:
+    """Keep values that the program under test made up out of our lines too."""
+    _hidden.update(v for v in values if len(v) >= 8)
+
+
 def redact(text: str) -> str:
     """Logs can be public, so no login, key or token goes into them, made-up ones included."""
     for value in sorted(_hidden, key=len, reverse=True):
@@ -131,6 +136,15 @@ class Http:
 
 class DryRun(Exception):
     """The plan was shown; there is nothing to run and nothing to clean up."""
+
+
+def server_version(http: Http, container: str) -> str:
+    """The release a server says it is. 3.x has no route for it, only the value its image was built with."""
+    status, value = http.call("GET", "/api/version")
+    if status == 200:
+        return str(value["version"])
+    env = dict(e.split("=", 1) for e in (inspect(container) or {})["Config"]["Env"])
+    return env.get("CASHPILOT_VERSION", "")
 
 
 class Run:
@@ -331,7 +345,7 @@ class Stack:
 
     def wait_healthy(self, seconds: float = 90) -> str:
         wait_for("/api/health of the server", lambda: self.http.call("GET", "/api/health")[0] == 200, seconds)
-        return str(self.http.ok("GET", "/api/version").get("version"))
+        return server_version(self.http, "cashpilot-ui")
 
     def setup_token(self) -> str:
         logs = sh("docker", "logs", "cashpilot-ui")

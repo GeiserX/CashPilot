@@ -10,7 +10,7 @@ from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from stagea import ALPINE, HERE, NEW, OLD, RUN_LABEL, Http, Run, docker, guard, sh, wait_for, secret
+from stagea import ALPINE, HERE, NEW, OLD, RUN_LABEL, Http, Run, docker, guard, secret, server_version, sh, wait_for
 
 OLD_IMAGE = f"drumsergio/cashpilot:{OLD}"
 NEW_IMAGE = f"drumsergio/cashpilot:{NEW}"
@@ -56,7 +56,7 @@ class Server:
             if not c["State"]["Running"]:
                 raise RuntimeError("the server stopped: " + self.logs()[-400:])
             self.http = Http(f"http://{c['NetworkSettings']['Networks'][self.net]['IPAddress']}:8080")
-            return self.http.call("GET", "/api/health", timeout=3)[0] == 200 and str(self.http.ok("GET", "/api/version")["version"])
+            return self.http.call("GET", "/api/health", timeout=3)[0] == 200 and server_version(self.http, self.name)
 
         return wait_for(f"{image} healthy", ready, 60)
 
