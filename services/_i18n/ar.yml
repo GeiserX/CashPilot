@@ -1054,6 +1054,60 @@ herominers-kas.rating.pros.1.text:
 herominers-kas.rating.pros.2.text:
   text: "يكفي عنوان الدفع للتعدين وتلقي المدفوعات. لا يتطلب HeroMiners حسابًا ولا تحققًا من الهوية."
   source: "d50b2748e2ed"
+herominers-prl.description:
+  text: "تتبّع رصيد Pearl غير المدفوع الذي يحتفظ به HeroMiners لعنوان الدفع العام الخاص بك. شغّل برنامج تعدين Pearl الخاص بك ووجّهه إلى المجمّع. يقرأ CashPilotClub رصيد المجمّع ويطلب منك تأكيد الدفعات عندما ينخفض الرصيد.\n"
+  source: "21ca86c6838a"
+herominers-prl.short_description:
+  text: "مجمّع تعدين Pearl، يُتتبَّع عبر عنوان الدفع الخاص بك"
+  source: "75360f7fdbb3"
+herominers-prl.payment.minimum_payout:
+  text: "1 PRL (قابل للتعديل)"
+  source: "20ee92e98bcc"
+herominers-prl.payment.frequency:
+  text: "يتحقق المجمّع من حدّ الدفع الخاص بك كل ساعة"
+  source: "eb78dff751e8"
+herominers-prl.cashout.notes:
+  text: "يدفع HeroMiners إلى عنوانك تلقائيًا بمجرد وصولك إلى الحد الذي اخترته. أدنى حد هو 1 PRL.\n"
+  source: "586764fbd75d"
+herominers-prl.payout.notes:
+  text: "يتراكم الرصيد لدى HeroMiners. تحقّق من المبلغ الذي وصل إلى محفظتك قبل تأكيد أي دفعة في CashPilotClub.\n"
+  source: "ce27915cf157"
+herominers-prl.collector.credential_hint:
+  text: "أدخل عنوان الدفع العام الكامل لـ Pearl الذي يستخدمه برنامج التعدين على HeroMiners. ضمّن البادئة <b>prl1</b> ولا تضف اسم العامل.\n"
+  source: "f52c0e917509"
+herominers-prl.requirements.note:
+  text: "يحتاج إلى برنامج تعدين Pearl موجَّه إلى HeroMiners"
+  source: "8e1b45060291"
+herominers-prl.disclosure.sells:
+  text: "الحوسبة"
+  source: "b04a12f6483e"
+herominers-prl.disclosure.third_party_traffic:
+  text: "لا. يرسل برنامج التعدين أعمال التعدين إلى المجمّع."
+  source: "2e13888ee2d6"
+herominers-prl.disclosure.data_collected:
+  text: "تعرض الإحصاءات العامة للمجمّع كل عنوان دفع ونشاط التعدين الخاص به."
+  source: "672cec455360"
+herominers-prl.disclosure.account_rules:
+  text: "يستخدم المجمّع عنوان الدفع الخاص بك بدلًا من الحساب."
+  source: "93ed10865cd2"
+herominers-prl.rating.cons.0.text:
+  text: "يفرض المجمّع رسومًا بنسبة 1% ويحتجز الدفعات حتى تصل إلى الحد الذي اخترته."
+  source: "b47e2ed1a2ed"
+herominers-prl.rating.cons.1.text:
+  text: "إذا اشتبه HeroMiners في إساءة الاستخدام، يمكنه احتجاز المكافآت غير المدفوعة. وخارج إجراءاته المعلنة بشأن التنقل بين المجمّعات (pool-hopping) وشبكات البوت، يقرر المجمّع ما إذا كان سيدفع ومتى."
+  source: "b956642404c5"
+herominers-prl.rating.cons.2.text:
+  text: "يمكن لـ HeroMiners احتجاز الدفعات عندما تتصل مجموعات كبيرة من أجهزة التعدين المستأجرة مباشرة. ويوثّق استخدام بروكسي تعدين لتلك المجموعات."
+  source: "069653a1c471"
+herominers-prl.rating.pros.0.text:
+  text: "يجمع المجمّع عملك مع عمل المعدّنين الآخرين للعثور على الكتل، ويتحقق من كل حصة (share) مُرسَلة."
+  source: "7dd181b34ca3"
+herominers-prl.rating.pros.1.text:
+  text: "تسرد السياسة بيانات التعدين التقنية التي يحتاجها المجمّع. وتصف التنبيهات بأنها اختيارية، وتقول إنه لا يبيع بيانات المستخدمين ولا يؤجرها."
+  source: "647fa476ec21"
+herominers-prl.rating.pros.2.text:
+  text: "يكفي عنوان الدفع للتعدين وتلقي المدفوعات. لا يتطلب HeroMiners حسابًا ولا تحققًا من الهوية."
+  source: "d50b2748e2ed"
 honeygain.description:
   text: "شارك عرض النطاق غير المستخدم في اتصالك بالإنترنت واكسب دخلًا سلبيًا. يوجّه Honeygain حركة مرور استخبارات الويب وتوصيل المحتوى وأبحاث السوق عبر اتصالك. من أكثر منصات مشاركة عرض النطاق رسوخًا، بأكثر من 12M مستخدم وأكثر من مليون دفعة مكتملة.\n"
   source: "b219f969ba34"

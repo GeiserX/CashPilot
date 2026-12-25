@@ -59,7 +59,7 @@ fn a_broken_entry_is_named_and_the_others_stay() {
 fn every_referral_link_and_code_is_the_one_of_the_older_app() {
     let frozen = frozen();
     let codes = frozen.values().filter(|f| f.contains_key("code")).count();
-    assert_eq!((frozen.len(), codes), (78, 48));
+    assert_eq!((frozen.len(), codes), (79, 48));
     for locale in LOCALES {
         for service in shipped().services(locale).iter() {
             let slug = text(&service["slug"]);

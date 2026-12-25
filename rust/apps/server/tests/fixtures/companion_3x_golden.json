@@ -9411,6 +9411,148 @@
           }
         },
         {
+          "name": "HeroMiners Pearl",
+          "slug": "herominers-prl",
+          "category": "mining",
+          "status": "beta",
+          "website": "https://pearl.herominers.com/",
+          "description": "Track the unpaid Pearl balance HeroMiners holds for your public payout address. Run your own Pearl miner and point it at the pool. CashPilotClub reads the pool balance and asks you to confirm payouts when the balance drops.\n",
+          "short_description": "Pearl mining pool, tracked by your payout address",
+          "referral": {
+            "account": false,
+            "program": false,
+            "signup_url": "https://pearl.herominers.com/"
+          },
+          "terms": {
+            "url": "https://herominers.com/terms/",
+            "checked": "2026-12-25",
+            "vm": "allowed"
+          },
+          "docker": {
+            "image": "",
+            "platforms": [],
+            "env": [],
+            "ports": [],
+            "volumes": [],
+            "command": "",
+            "network_mode": ""
+          },
+          "requirements": {
+            "note": "Needs a Pearl miner pointed at HeroMiners"
+          },
+          "payment": {
+            "methods": [
+              "crypto"
+            ],
+            "minimum_payout": "1 PRL (adjustable)",
+            "currency": "PRL",
+            "frequency": "The pool checks your payout threshold hourly"
+          },
+          "cashout": {
+            "method": "auto",
+            "dashboard_url": "https://pearl.herominers.com/",
+            "min_amount": 1,
+            "currency": "PRL",
+            "notes": "HeroMiners pays your address automatically once you reach your chosen threshold. The lowest threshold is 1 PRL.\n"
+          },
+          "platforms": [
+            "linux",
+            "windows"
+          ],
+          "collector": {
+            "type": "api",
+            "quiet_days": 2,
+            "accrual": "pool",
+            "notes": "Reads stats.balance from the public Pearl stats API, in atomic units (100 million per PRL). HeroMiners reports an unknown or invalid address as an error.\n",
+            "credential_hint": "Enter the full public Pearl payout address your miner uses on HeroMiners. Include the <b>prl1</b> prefix and omit the worker name.\n"
+          },
+          "payout": {
+            "model": "external",
+            "chain": "pearl",
+            "address_source": "collector",
+            "notes": "The balance is accrued at HeroMiners. Check your wallet for the amount you received before confirming a payout in CashPilotClub.\n"
+          },
+          "disclosure": {
+            "sells": "compute",
+            "third_party_traffic": "No. Your miner sends mining work to the pool.",
+            "data_collected": "The pool's public stats show each payout address and its mining activity.",
+            "account_rules": "The pool uses your payout address in place of an account."
+          },
+          "rating": {
+            "reviewed_on": "2026-12-25",
+            "verdicts": {
+              "payout_record": "unknown",
+              "payout_terms": "fair",
+              "account_safety": "fair",
+              "terms_fit": "fair",
+              "traffic_transparency": "good",
+              "privacy": "good",
+              "identity_checks": "good",
+              "support": "unknown",
+              "earnings_realism": "unknown",
+              "longevity": "unknown"
+            },
+            "notes": {
+              "payout_record": "The pool publishes a payout schedule. CashPilotClub has not yet confirmed a Pearl payout from this pool.",
+              "payout_terms": "HeroMiners lists a 1% pool fee, an hourly payment interval, and a minimum threshold of 1 PRL.",
+              "account_safety": "The terms define ways to release pool-hopping and botnet holds. For other abuse, release is at the pool\u2019s discretion.",
+              "terms_fit": "You run the miner and CashPilotClub tracks it. The pool documents conditions for using rented GPU fleets.",
+              "traffic_transparency": "HeroMiners describes how its mining pool uses and verifies work. Its terms set rules against pool hopping and botnet mining.",
+              "privacy": "The published policy identifies mining and browser data and optional alert identifiers. It requires no personal identity information.",
+              "identity_checks": "The pool sends mining rewards directly to the configured payout address.",
+              "support": "HeroMiners documents Discord, Telegram, and a ticket workflow. We found no reliable recent record of how quickly it answers tickets.",
+              "earnings_realism": "The pool documents its rewards and estimator. We found no reliable measured comparison at a stated hashrate and power cost.",
+              "longevity": "The project site dates back several years. Its public terms and About page do not name the legal entity operating the pool."
+            },
+            "cons": [
+              {
+                "text": "The pool charges a 1% fee and holds payouts until your threshold is reached.",
+                "criterion": "payout_terms",
+                "kind": "terms",
+                "source": "https://pearl.herominers.com/api/stats",
+                "checked_on": "2026-12-25"
+              },
+              {
+                "text": "If HeroMiners suspects abuse, it can hold unpaid rewards. Outside its stated pool-hopping and botnet procedures, the pool decides whether and when to pay.",
+                "criterion": "account_safety",
+                "kind": "terms",
+                "source": "https://herominers.com/terms/",
+                "checked_on": "2026-12-03"
+              },
+              {
+                "text": "HeroMiners can hold payouts when large groups of rented miners connect directly. It documents using a mining proxy for those groups.",
+                "criterion": "terms_fit",
+                "kind": "terms",
+                "source": "https://herominers.com/terms/",
+                "checked_on": "2026-12-03"
+              }
+            ],
+            "pros": [
+              {
+                "text": "The pool combines your work with other miners\u2019 to find blocks and checks every submitted share.",
+                "criterion": "traffic_transparency",
+                "kind": "terms",
+                "source": "https://herominers.com/about/",
+                "checked_on": "2026-12-03"
+              },
+              {
+                "text": "The policy lists the technical mining data the pool needs. It describes alerts as optional and says it does not sell or rent user data.",
+                "criterion": "privacy",
+                "kind": "terms",
+                "source": "https://herominers.com/privacy/",
+                "checked_on": "2026-12-03"
+              },
+              {
+                "text": "A payout address is enough to mine and receive payments. HeroMiners requires no account or identity check.",
+                "criterion": "identity_checks",
+                "kind": "terms",
+                "source": "https://herominers.com/about/",
+                "checked_on": "2026-12-03"
+              }
+            ]
+          }
+        },
+        {
           "name": "Kryptex Pool (Conflux)",
           "slug": "kryptex-conflux",
           "category": "mining",
@@ -12080,7 +12222,7 @@
           },
           "collector": {
             "type": "manual",
-            "notes": "Check your balance on your pool's website. CashPilotClub does not read Pearl pool balances yet."
+            "notes": "Check your balance on your pool's website. For Pearl on HeroMiners, the herominers-prl entry reads it."
           },
           "disclosure": {
             "sells": "compute",
@@ -22911,6 +23053,148 @@
           }
         },
         {
+          "name": "HeroMiners Pearl",
+          "slug": "herominers-prl",
+          "category": "mining",
+          "status": "beta",
+          "website": "https://pearl.herominers.com/",
+          "description": "Sigue el saldo pendiente de Pearl que HeroMiners guarda para tu direcci\u00f3n p\u00fablica de pago. Ejecuta tu propio minero de Pearl y ap\u00fantalo al pool. CashPilotClub lee el saldo del pool y te pide que confirmes los pagos cuando el saldo baja.\n",
+          "short_description": "Pool de miner\u00eda de Pearl, seguido por tu direcci\u00f3n de pago",
+          "referral": {
+            "account": false,
+            "program": false,
+            "signup_url": "https://pearl.herominers.com/"
+          },
+          "terms": {
+            "url": "https://herominers.com/terms/",
+            "checked": "2026-12-25",
+            "vm": "allowed"
+          },
+          "docker": {
+            "image": "",
+            "platforms": [],
+            "env": [],
+            "ports": [],
+            "volumes": [],
+            "command": "",
+            "network_mode": ""
+          },
+          "requirements": {
+            "note": "Necesita un minero de Pearl apuntado a HeroMiners"
+          },
+          "payment": {
+            "methods": [
+              "crypto"
+            ],
+            "minimum_payout": "1 PRL (ajustable)",
+            "currency": "PRL",
+            "frequency": "El pool comprueba tu umbral de pago cada hora"
+          },
+          "cashout": {
+            "method": "auto",
+            "dashboard_url": "https://pearl.herominers.com/",
+            "min_amount": 1,
+            "currency": "PRL",
+            "notes": "HeroMiners paga a tu direcci\u00f3n autom\u00e1ticamente cuando alcanzas el umbral que elegiste. El umbral m\u00e1s bajo es 1 PRL.\n"
+          },
+          "platforms": [
+            "linux",
+            "windows"
+          ],
+          "collector": {
+            "type": "api",
+            "quiet_days": 2,
+            "accrual": "pool",
+            "notes": "Reads stats.balance from the public Pearl stats API, in atomic units (100 million per PRL). HeroMiners reports an unknown or invalid address as an error.\n",
+            "credential_hint": "Introduce la direcci\u00f3n p\u00fablica de pago de Pearl completa que usa tu minero en HeroMiners. Incluye el prefijo <b>prl1</b> y omite el nombre del worker.\n"
+          },
+          "payout": {
+            "model": "external",
+            "chain": "pearl",
+            "address_source": "collector",
+            "notes": "El saldo se acumula en HeroMiners. Comprueba en tu billetera la cantidad que recibiste antes de confirmar un pago en CashPilotClub.\n"
+          },
+          "disclosure": {
+            "sells": "c\u00f3mputo",
+            "third_party_traffic": "No. Tu minero env\u00eda trabajo de miner\u00eda al pool.",
+            "data_collected": "Las estad\u00edsticas p\u00fablicas del pool muestran cada direcci\u00f3n de pago y su actividad de miner\u00eda.",
+            "account_rules": "El pool usa tu direcci\u00f3n de pago en lugar de una cuenta."
+          },
+          "rating": {
+            "reviewed_on": "2026-12-25",
+            "verdicts": {
+              "payout_record": "unknown",
+              "payout_terms": "fair",
+              "account_safety": "fair",
+              "terms_fit": "fair",
+              "traffic_transparency": "good",
+              "privacy": "good",
+              "identity_checks": "good",
+              "support": "unknown",
+              "earnings_realism": "unknown",
+              "longevity": "unknown"
+            },
+            "notes": {
+              "payout_record": "The pool publishes a payout schedule. CashPilotClub has not yet confirmed a Pearl payout from this pool.",
+              "payout_terms": "HeroMiners lists a 1% pool fee, an hourly payment interval, and a minimum threshold of 1 PRL.",
+              "account_safety": "The terms define ways to release pool-hopping and botnet holds. For other abuse, release is at the pool\u2019s discretion.",
+              "terms_fit": "You run the miner and CashPilotClub tracks it. The pool documents conditions for using rented GPU fleets.",
+              "traffic_transparency": "HeroMiners describes how its mining pool uses and verifies work. Its terms set rules against pool hopping and botnet mining.",
+              "privacy": "The published policy identifies mining and browser data and optional alert identifiers. It requires no personal identity information.",
+              "identity_checks": "The pool sends mining rewards directly to the configured payout address.",
+              "support": "HeroMiners documents Discord, Telegram, and a ticket workflow. We found no reliable recent record of how quickly it answers tickets.",
+              "earnings_realism": "The pool documents its rewards and estimator. We found no reliable measured comparison at a stated hashrate and power cost.",
+              "longevity": "The project site dates back several years. Its public terms and About page do not name the legal entity operating the pool."
+            },
+            "cons": [
+              {
+                "text": "El pool cobra una comisi\u00f3n del 1% y retiene los pagos hasta que alcanzas tu umbral.",
+                "criterion": "payout_terms",
+                "kind": "terms",
+                "source": "https://pearl.herominers.com/api/stats",
+                "checked_on": "2026-12-25"
+              },
+              {
+                "text": "Si HeroMiners sospecha de un abuso, puede retener las recompensas pendientes de pago. Fuera de sus procedimientos declarados para pool-hopping y botnets, el pool decide si paga y cu\u00e1ndo.",
+                "criterion": "account_safety",
+                "kind": "terms",
+                "source": "https://herominers.com/terms/",
+                "checked_on": "2026-12-03"
+              },
+              {
+                "text": "HeroMiners puede retener los pagos cuando grandes grupos de mineros alquilados se conectan directamente. Documenta el uso de un proxy de miner\u00eda para esos grupos.",
+                "criterion": "terms_fit",
+                "kind": "terms",
+                "source": "https://herominers.com/terms/",
+                "checked_on": "2026-12-03"
+              }
+            ],
+            "pros": [
+              {
+                "text": "El pool combina tu trabajo con el de otros mineros para encontrar bloques y comprueba cada share enviado.",
+                "criterion": "traffic_transparency",
+                "kind": "terms",
+                "source": "https://herominers.com/about/",
+                "checked_on": "2026-12-03"
+              },
+              {
+                "text": "La pol\u00edtica enumera los datos t\u00e9cnicos de miner\u00eda que necesita el pool. Describe las alertas como opcionales y dice que no vende ni alquila los datos de los usuarios.",
+                "criterion": "privacy",
+                "kind": "terms",
+                "source": "https://herominers.com/privacy/",
+                "checked_on": "2026-12-03"
+              },
+              {
+                "text": "Basta con una direcci\u00f3n de pago para minar y recibir pagos. HeroMiners no exige cuenta ni verificaci\u00f3n de identidad.",
+                "criterion": "identity_checks",
+                "kind": "terms",
+                "source": "https://herominers.com/about/",
+                "checked_on": "2026-12-03"
+              }
+            ]
+          }
+        },
+        {
           "name": "Kryptex Pool (Conflux)",
           "slug": "kryptex-conflux",
           "category": "mining",
@@ -25580,7 +25864,7 @@
           },
           "collector": {
             "type": "manual",
-            "notes": "Check your balance on your pool's website. CashPilotClub does not read Pearl pool balances yet."
+            "notes": "Check your balance on your pool's website. For Pearl on HeroMiners, the herominers-prl entry reads it."
           },
           "disclosure": {
             "sells": "c\u00f3mputo",
@@ -42842,6 +43126,306 @@
           "route_acks_missing": {}
         },
         {
+          "name": "HeroMiners Pearl",
+          "slug": "herominers-prl",
+          "category": "mining",
+          "status": "beta",
+          "website": "https://pearl.herominers.com/",
+          "description": "Track the unpaid Pearl balance HeroMiners holds for your public payout address. Run your own Pearl miner and point it at the pool. CashPilotClub reads the pool balance and asks you to confirm payouts when the balance drops.\n",
+          "short_description": "Pearl mining pool, tracked by your payout address",
+          "referral": {
+            "account": false,
+            "program": false,
+            "signup_url": "https://pearl.herominers.com/"
+          },
+          "terms": {
+            "url": "https://herominers.com/terms/",
+            "checked": "2026-12-25",
+            "vm": "allowed"
+          },
+          "docker": {
+            "image": "",
+            "platforms": [],
+            "env": [],
+            "ports": [],
+            "volumes": [],
+            "command": "",
+            "network_mode": ""
+          },
+          "requirements": {
+            "note": "Needs a Pearl miner pointed at HeroMiners"
+          },
+          "payment": {
+            "methods": [
+              "crypto"
+            ],
+            "minimum_payout": "1 PRL (adjustable)",
+            "currency": "PRL",
+            "frequency": "The pool checks your payout threshold hourly"
+          },
+          "cashout": {
+            "method": "auto",
+            "dashboard_url": "https://pearl.herominers.com/",
+            "min_amount": 1,
+            "currency": "PRL",
+            "notes": "HeroMiners pays your address automatically once you reach your chosen threshold. The lowest threshold is 1 PRL.\n"
+          },
+          "platforms": [
+            "linux",
+            "windows"
+          ],
+          "collector": {
+            "type": "api",
+            "quiet_days": 2,
+            "accrual": "pool",
+            "notes": "Reads stats.balance from the public Pearl stats API, in atomic units (100 million per PRL). HeroMiners reports an unknown or invalid address as an error.\n",
+            "credential_hint": "Enter the full public Pearl payout address your miner uses on HeroMiners. Include the <b>prl1</b> prefix and omit the worker name.\n"
+          },
+          "payout": {
+            "model": "external",
+            "chain": "pearl",
+            "address_source": "collector",
+            "notes": "The balance is accrued at HeroMiners. Check your wallet for the amount you received before confirming a payout in CashPilotClub.\n"
+          },
+          "disclosure": {
+            "sells": "compute",
+            "third_party_traffic": "No. Your miner sends mining work to the pool.",
+            "data_collected": "The pool's public stats show each payout address and its mining activity.",
+            "account_rules": "The pool uses your payout address in place of an account."
+          },
+          "rating": {
+            "reviewed_on": "2026-12-25",
+            "verdicts": {
+              "payout_record": "unknown",
+              "payout_terms": "fair",
+              "account_safety": "fair",
+              "terms_fit": "fair",
+              "traffic_transparency": "good",
+              "privacy": "good",
+              "identity_checks": "good",
+              "support": "unknown",
+              "earnings_realism": "unknown",
+              "longevity": "unknown"
+            },
+            "notes": {
+              "payout_record": "The pool publishes a payout schedule. CashPilotClub has not yet confirmed a Pearl payout from this pool.",
+              "payout_terms": "HeroMiners lists a 1% pool fee, an hourly payment interval, and a minimum threshold of 1 PRL.",
+              "account_safety": "The terms define ways to release pool-hopping and botnet holds. For other abuse, release is at the pool\u2019s discretion.",
+              "terms_fit": "You run the miner and CashPilotClub tracks it. The pool documents conditions for using rented GPU fleets.",
+              "traffic_transparency": "HeroMiners describes how its mining pool uses and verifies work. Its terms set rules against pool hopping and botnet mining.",
+              "privacy": "The published policy identifies mining and browser data and optional alert identifiers. It requires no personal identity information.",
+              "identity_checks": "The pool sends mining rewards directly to the configured payout address.",
+              "support": "HeroMiners documents Discord, Telegram, and a ticket workflow. We found no reliable recent record of how quickly it answers tickets.",
+              "earnings_realism": "The pool documents its rewards and estimator. We found no reliable measured comparison at a stated hashrate and power cost.",
+              "longevity": "The project site dates back several years. Its public terms and About page do not name the legal entity operating the pool."
+            },
+            "cons": [
+              {
+                "text": "The pool charges a 1% fee and holds payouts until your threshold is reached.",
+                "criterion": "payout_terms",
+                "kind": "terms",
+                "source": "https://pearl.herominers.com/api/stats",
+                "checked_on": "2026-12-25"
+              },
+              {
+                "text": "If HeroMiners suspects abuse, it can hold unpaid rewards. Outside its stated pool-hopping and botnet procedures, the pool decides whether and when to pay.",
+                "criterion": "account_safety",
+                "kind": "terms",
+                "source": "https://herominers.com/terms/",
+                "checked_on": "2026-12-03"
+              },
+              {
+                "text": "HeroMiners can hold payouts when large groups of rented miners connect directly. It documents using a mining proxy for those groups.",
+                "criterion": "terms_fit",
+                "kind": "terms",
+                "source": "https://herominers.com/terms/",
+                "checked_on": "2026-12-03"
+              }
+            ],
+            "pros": [
+              {
+                "text": "The pool combines your work with other miners\u2019 to find blocks and checks every submitted share.",
+                "criterion": "traffic_transparency",
+                "kind": "terms",
+                "source": "https://herominers.com/about/",
+                "checked_on": "2026-12-03"
+              },
+              {
+                "text": "The policy lists the technical mining data the pool needs. It describes alerts as optional and says it does not sell or rent user data.",
+                "criterion": "privacy",
+                "kind": "terms",
+                "source": "https://herominers.com/privacy/",
+                "checked_on": "2026-12-03"
+              },
+              {
+                "text": "A payout address is enough to mine and receive payments. HeroMiners requires no account or identity check.",
+                "criterion": "identity_checks",
+                "kind": "terms",
+                "source": "https://herominers.com/about/",
+                "checked_on": "2026-12-03"
+              }
+            ]
+          },
+          "deployed": false,
+          "in_use": false,
+          "manual_only": true,
+          "third_party_image": false,
+          "requires_third_party_secret_ack": false,
+          "node_count": 0,
+          "has_collector": true,
+          "rating_result": {
+            "rated": true,
+            "grade": "D",
+            "band_grade": "D",
+            "score": 9,
+            "max": 20,
+            "percent": 45.0,
+            "caps": [],
+            "unknown_count": 4,
+            "thin_evidence": true,
+            "reviewed_on": "2026-12-25",
+            "verdicts": [
+              {
+                "key": "payout_record",
+                "title": "Payout record",
+                "verdict": "unknown"
+              },
+              {
+                "key": "payout_terms",
+                "title": "Payout terms",
+                "verdict": "fair"
+              },
+              {
+                "key": "account_safety",
+                "title": "Account safety",
+                "verdict": "fair"
+              },
+              {
+                "key": "terms_fit",
+                "title": "Fit with how CashPilotClub runs it",
+                "verdict": "fair"
+              },
+              {
+                "key": "traffic_transparency",
+                "title": "Traffic transparency",
+                "verdict": "good"
+              },
+              {
+                "key": "privacy",
+                "title": "Privacy",
+                "verdict": "good"
+              },
+              {
+                "key": "identity_checks",
+                "title": "Identity checks",
+                "verdict": "good"
+              },
+              {
+                "key": "support",
+                "title": "Support",
+                "verdict": "unknown"
+              },
+              {
+                "key": "earnings_realism",
+                "title": "Earnings realism",
+                "verdict": "unknown"
+              },
+              {
+                "key": "longevity",
+                "title": "Longevity",
+                "verdict": "unknown"
+              }
+            ],
+            "notes": {
+              "payout_record": "The pool publishes a payout schedule. CashPilotClub has not yet confirmed a Pearl payout from this pool.",
+              "payout_terms": "HeroMiners lists a 1% pool fee, an hourly payment interval, and a minimum threshold of 1 PRL.",
+              "account_safety": "The terms define ways to release pool-hopping and botnet holds. For other abuse, release is at the pool\u2019s discretion.",
+              "terms_fit": "You run the miner and CashPilotClub tracks it. The pool documents conditions for using rented GPU fleets.",
+              "traffic_transparency": "HeroMiners describes how its mining pool uses and verifies work. Its terms set rules against pool hopping and botnet mining.",
+              "privacy": "The published policy identifies mining and browser data and optional alert identifiers. It requires no personal identity information.",
+              "identity_checks": "The pool sends mining rewards directly to the configured payout address.",
+              "support": "HeroMiners documents Discord, Telegram, and a ticket workflow. We found no reliable recent record of how quickly it answers tickets.",
+              "earnings_realism": "The pool documents its rewards and estimator. We found no reliable measured comparison at a stated hashrate and power cost.",
+              "longevity": "The project site dates back several years. Its public terms and About page do not name the legal entity operating the pool."
+            },
+            "cons": [
+              {
+                "text": "The pool charges a 1% fee and holds payouts until your threshold is reached.",
+                "criterion": "payout_terms",
+                "kind": "terms",
+                "source": "https://pearl.herominers.com/api/stats",
+                "checked_on": "2026-12-25"
+              },
+              {
+                "text": "If HeroMiners suspects abuse, it can hold unpaid rewards. Outside its stated pool-hopping and botnet procedures, the pool decides whether and when to pay.",
+                "criterion": "account_safety",
+                "kind": "terms",
+                "source": "https://herominers.com/terms/",
+                "checked_on": "2026-12-03"
+              },
+              {
+                "text": "HeroMiners can hold payouts when large groups of rented miners connect directly. It documents using a mining proxy for those groups.",
+                "criterion": "terms_fit",
+                "kind": "terms",
+                "source": "https://herominers.com/terms/",
+                "checked_on": "2026-12-03"
+              }
+            ],
+            "pros": [
+              {
+                "text": "The pool combines your work with other miners\u2019 to find blocks and checks every submitted share.",
+                "criterion": "traffic_transparency",
+                "kind": "terms",
+                "source": "https://herominers.com/about/",
+                "checked_on": "2026-12-03"
+              },
+              {
+                "text": "The policy lists the technical mining data the pool needs. It describes alerts as optional and says it does not sell or rent user data.",
+                "criterion": "privacy",
+                "kind": "terms",
+                "source": "https://herominers.com/privacy/",
+                "checked_on": "2026-12-03"
+              },
+              {
+                "text": "A payout address is enough to mine and receive payments. HeroMiners requires no account or identity check.",
+                "criterion": "identity_checks",
+                "kind": "terms",
+                "source": "https://herominers.com/about/",
+                "checked_on": "2026-12-03"
+              }
+            ],
+            "top_cons": [
+              {
+                "text": "The pool charges a 1% fee and holds payouts until your threshold is reached.",
+                "criterion": "payout_terms",
+                "kind": "terms",
+                "source": "https://pearl.herominers.com/api/stats",
+                "checked_on": "2026-12-25"
+              },
+              {
+                "text": "If HeroMiners suspects abuse, it can hold unpaid rewards. Outside its stated pool-hopping and botnet procedures, the pool decides whether and when to pay.",
+                "criterion": "account_safety",
+                "kind": "terms",
+                "source": "https://herominers.com/terms/",
+                "checked_on": "2026-12-03"
+              },
+              {
+                "text": "HeroMiners can hold payouts when large groups of rented miners connect directly. It documents using a mining proxy for those groups.",
+                "criterion": "terms_fit",
+                "kind": "terms",
+                "source": "https://herominers.com/terms/",
+                "checked_on": "2026-12-03"
+              }
+            ],
+            "summary": "D, 9 of 20, thin evidence: 4 of 10 criteria unchecked"
+          },
+          "route_refusal": null,
+          "route_needs": [],
+          "route_udp": false,
+          "routes": {},
+          "route_acks_missing": {}
+        },
+        {
           "name": "Kryptex Pool (Conflux)",
           "slug": "kryptex-conflux",
           "category": "mining",
@@ -48071,7 +48655,7 @@
           },
           "collector": {
             "type": "manual",
-            "notes": "Check your balance on your pool's website. CashPilotClub does not read Pearl pool balances yet."
+            "notes": "Check your balance on your pool's website. For Pearl on HeroMiners, the herominers-prl entry reads it."
           },
           "disclosure": {
             "sells": "compute",

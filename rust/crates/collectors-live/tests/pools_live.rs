@@ -141,6 +141,7 @@ async fn live_pool_collectors_match_python_parity() {
         .with_base("ocean", &base)
         .with_base("supportxmr", &base)
         .with_base("herominers-kas", &base)
+        .with_base("herominers-prl", &base)
         .with_base("2miners-etc", &base)
         .with_base("unmineable", &base);
 
@@ -189,6 +190,24 @@ async fn live_pool_collectors_match_python_parity() {
     assert_eq!(out.state, State::Reading, "{out:?}");
     assert_eq!(out.balance, Some(15.0));
     assert_eq!(out.currency.as_deref(), Some("KAS"));
+
+    // herominers-prl
+    let cfg = BTreeMap::from([(
+        "herominers-prl_address".into(),
+        "prl1ppcpm8s8f78yt90tupdfhmtmefncaru4sl07qp8d5c5wwehe82yjqg9v5gu".into(),
+    )]);
+    let out = collect_one(
+        "herominers-prl",
+        &cfg,
+        Context::default(),
+        now,
+        &client,
+        &overrides,
+    )
+    .await;
+    assert_eq!(out.state, State::Reading, "{out:?}");
+    assert_eq!(out.balance, Some(15.0));
+    assert_eq!(out.currency.as_deref(), Some("PRL"));
 
     // 4. 2miners-etc
     let cfg = BTreeMap::from([(

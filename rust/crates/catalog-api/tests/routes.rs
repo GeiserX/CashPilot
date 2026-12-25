@@ -260,7 +260,7 @@ async fn recorded_routes_and_distinct_hosts_agree_on_detail_and_wizard() {
 async fn collector_registry_is_sorted_and_includes_optional_fields_and_original_hints() {
     let meta = get(META, "owner", json!({"locale":"es"})).await;
     let rows = meta.as_array().unwrap();
-    assert_eq!(rows.len(), 19);
+    assert_eq!(rows.len(), 20);
     assert!(
         rows.iter()
             .all(|row| row["slug"] != "iproyal" && row["slug"] != "repocket")

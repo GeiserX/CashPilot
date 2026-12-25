@@ -1054,6 +1054,60 @@ herominers-kas.rating.pros.1.text:
 herominers-kas.rating.pros.2.text:
   text: "Для майнінгу й отримання платежів достатньо адреси виплат. HeroMiners не вимагає ні акаунта, ні перевірки особи."
   source: "d50b2748e2ed"
+herominers-prl.description:
+  text: "Відстежуйте невиплачений баланс Pearl, який HeroMiners зберігає для вашої публічної адреси виплат. Запустіть власний майнер Pearl і направте його на пул. CashPilotClub зчитує баланс пулу і просить вас підтвердити виплати, коли баланс зменшується.\n"
+  source: "21ca86c6838a"
+herominers-prl.short_description:
+  text: "Пул для майнінгу Pearl, відстеження за адресою виплат"
+  source: "75360f7fdbb3"
+herominers-prl.payment.minimum_payout:
+  text: "1 PRL (можна змінити)"
+  source: "20ee92e98bcc"
+herominers-prl.payment.frequency:
+  text: "Пул перевіряє ваш поріг виплати щогодини"
+  source: "eb78dff751e8"
+herominers-prl.cashout.notes:
+  text: "HeroMiners автоматично платить на вашу адресу, щойно ви досягнете обраного порогу. Найнижчий поріг — 1 PRL.\n"
+  source: "586764fbd75d"
+herominers-prl.payout.notes:
+  text: "Баланс накопичується на HeroMiners. Перш ніж підтвердити виплату в CashPilotClub, перевірте в гаманці, яку суму ви отримали.\n"
+  source: "ce27915cf157"
+herominers-prl.collector.credential_hint:
+  text: "Введіть повну публічну адресу виплат Pearl, яку ваш майнер використовує на HeroMiners. Додайте префікс <b>prl1</b> і не вказуйте назву воркера.\n"
+  source: "f52c0e917509"
+herominers-prl.requirements.note:
+  text: "Потрібен майнер Pearl, направлений на HeroMiners"
+  source: "8e1b45060291"
+herominers-prl.disclosure.sells:
+  text: "обчислення"
+  source: "b04a12f6483e"
+herominers-prl.disclosure.third_party_traffic:
+  text: "Ні. Ваш майнер надсилає пулу результати майнінгу."
+  source: "2e13888ee2d6"
+herominers-prl.disclosure.data_collected:
+  text: "Публічна статистика пулу показує кожну адресу виплат і її майнінгову активність."
+  source: "672cec455360"
+herominers-prl.disclosure.account_rules:
+  text: "Замість акаунта пул використовує вашу адресу виплат."
+  source: "93ed10865cd2"
+herominers-prl.rating.cons.0.text:
+  text: "Пул бере комісію 1% і затримує виплати, доки не буде досягнуто вашого порогу."
+  source: "b47e2ed1a2ed"
+herominers-prl.rating.cons.1.text:
+  text: "Якщо HeroMiners підозрює зловживання, він може затримати невиплачені винагороди. Поза межами заявлених процедур щодо pool-hopping і ботнетів пул сам вирішує, чи платити і коли."
+  source: "b956642404c5"
+herominers-prl.rating.cons.2.text:
+  text: "HeroMiners може затримувати виплати, коли великі групи орендованих майнерів підключаються напряму. Для таких груп він документує використання майнінг-проксі."
+  source: "069653a1c471"
+herominers-prl.rating.pros.0.text:
+  text: "Пул поєднує вашу роботу з роботою інших майнерів, щоб знаходити блоки, і перевіряє кожен надісланий шер."
+  source: "7dd181b34ca3"
+herominers-prl.rating.pros.1.text:
+  text: "Політика перелічує технічні дані майнінгу, потрібні пулу. Вона описує сповіщення як необов'язкові й каже, що пул не продає і не здає в оренду дані користувачів."
+  source: "647fa476ec21"
+herominers-prl.rating.pros.2.text:
+  text: "Для майнінгу й отримання платежів достатньо адреси виплат. HeroMiners не вимагає ні акаунта, ні перевірки особи."
+  source: "d50b2748e2ed"
 honeygain.description:
   text: "Діліться невикористаним інтернет-трафіком і отримуйте пасивний дохід. Honeygain пропускає через ваше підключення трафік веброзвідки, доставки контенту та маркетингових досліджень. Одна з найбільш усталених платформ обміну трафіком: понад 12M користувачів і понад 1M здійснених виплат.\n"
   source: "b219f969ba34"

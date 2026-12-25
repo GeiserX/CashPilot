@@ -13,7 +13,7 @@
 
 The established CashPilotClub product line is complete. It includes the following capabilities.
 
-- YAML-driven catalog with 66 earners, with mining promoted out of beta. Collector and catalog totals remain generated from the catalog (`<!-- n:collectors -->21<!-- /n -->`, `<!-- n:catalogued -->78<!-- /n -->`).
+- YAML-driven catalog with 66 earners, with mining promoted out of beta. Collector and catalog totals remain generated from the catalog (`<!-- n:collectors -->22<!-- /n -->`, `<!-- n:catalogued -->79<!-- /n -->`).
 - Earnings intelligence, balance collection, payout tracking, service health, and per-worker fleet keys.
 - Socket proxy (`sockguard`), LAN/Tailscale fence, isolation check, least-privilege containers and encrypted credentials.
 - Multi-currency earnings, Home Assistant integration and add-on, MCP server, and n8n nodes.

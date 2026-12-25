@@ -101,6 +101,7 @@ What evidence a con or pro can use:
 | <a href="#ebesucher">Ebesucher</a> | D | 9 of 20 | 2 | <span class="ratings-con" title="The terms let eBesucher freeze earnings or reclaim paid credits if it finds a rule violation.">The terms let eBesucher freeze earnings or reclaim paid credits if it finds a rule violation.</span> | 2026-12-03 |
 | <a href="#golem">Golem Network</a> | D | 9 of 20 | 4 | <span class="ratings-con" title="Golem pays only in GLM. It documents payments on Polygon and Ethereum.">Golem pays only in GLM. It documents payments on Polygon and Ethereum.</span> | 2026-12-03 |
 | <a href="#herominers-kas">HeroMiners Kaspa</a> | D | 9 of 20 | 4 | <span class="ratings-con" title="The pool charges a 0.9% fee and holds payouts until your threshold is reached.">The pool charges a 0.9% fee and holds payouts until your threshold is reached.</span> | 2026-12-03 |
+| <a href="#herominers-prl">HeroMiners Pearl</a> | D | 9 of 20 | 4 | <span class="ratings-con" title="The pool charges a 1% fee and holds payouts until your threshold is reached.">The pool charges a 1% fee and holds payouts until your threshold is reached.</span> | 2026-12-25 |
 | <a href="#kryptex-conflux">Kryptex Pool (Conflux)</a> | D | 9 of 20 | 3 | <span class="ratings-con" title="Kryptex can delete accounts after a year without login or mining. Its terms warn that funds can be lost.">Kryptex can delete accounts after a year without login or mining. Its terms warn that funds can be lost.</span> | 2026-12-04 |
 | <a href="#kryptex-nexa">Kryptex Pool (Nexa)</a> | D | 9 of 20 | 3 | <span class="ratings-con" title="Kryptex can delete accounts after a year without login or mining. Its terms warn that funds can be lost.">Kryptex can delete accounts after a year without login or mining. Its terms warn that funds can be lost.</span> | 2026-12-04 |
 | <a href="#onocoy">onocoy</a> | D | 9 of 20 | 3 | <span class="ratings-con" title="Station rewards are claimed as ONO through a connected Solana wallet.">Station rewards are claimed as ONO through a connected Solana wallet.</span> | 2026-12-03 |
@@ -1136,6 +1137,37 @@ What evidence a con or pro can use:
 **Cons**
 
 - The pool charges a 0.9% fee and holds payouts until your threshold is reached. [Source](https://kaspa.herominers.com/api/stats), checked 2026-11-25.
+- If HeroMiners suspects abuse, it can hold unpaid rewards. Outside its stated pool-hopping and botnet procedures, the pool decides whether and when to pay. [Source](https://herominers.com/terms/), checked 2026-12-03.
+- HeroMiners can hold payouts when large groups of rented miners connect directly. It documents using a mining proxy for those groups. [Source](https://herominers.com/terms/), checked 2026-12-03.
+
+**Pros**
+
+- The pool combines your work with other miners’ to find blocks and checks every submitted share. [Source](https://herominers.com/about/), checked 2026-12-03.
+- The policy lists the technical mining data the pool needs. It describes alerts as optional and says it does not sell or rent user data. [Source](https://herominers.com/privacy/), checked 2026-12-03.
+- A payout address is enough to mine and receive payments. HeroMiners requires no account or identity check. [Source](https://herominers.com/about/), checked 2026-12-03.
+
+<a id="herominers-prl"></a>
+
+### HeroMiners Pearl
+
+**Grade D**, 9 of 20 points, 4 of 10 criteria unchecked, reviewed 2026-12-25. Setup guide: [HeroMiners Pearl](guides/herominers-prl.md).
+
+| Criterion | Verdict | Note |
+|---|---|---|
+| Payout record | Unknown | The pool publishes a payout schedule. CashPilotClub has not yet confirmed a Pearl payout from this pool. |
+| Payout terms | Fair | HeroMiners lists a 1% pool fee, an hourly payment interval, and a minimum threshold of 1 PRL. |
+| Account safety | Fair | The terms define ways to release pool-hopping and botnet holds. For other abuse, release is at the pool’s discretion. |
+| Fit with how CashPilotClub runs it | Fair | You run the miner and CashPilotClub tracks it. The pool documents conditions for using rented GPU fleets. |
+| Traffic transparency | Good | HeroMiners describes how its mining pool uses and verifies work. Its terms set rules against pool hopping and botnet mining. |
+| Privacy | Good | The published policy identifies mining and browser data and optional alert identifiers. It requires no personal identity information. |
+| Identity checks | Good | The pool sends mining rewards directly to the configured payout address. |
+| Support | Unknown | HeroMiners documents Discord, Telegram, and a ticket workflow. We found no reliable recent record of how quickly it answers tickets. |
+| Earnings realism | Unknown | The pool documents its rewards and estimator. We found no reliable measured comparison at a stated hashrate and power cost. |
+| Longevity | Unknown | The project site dates back several years. Its public terms and About page do not name the legal entity operating the pool. |
+
+**Cons**
+
+- The pool charges a 1% fee and holds payouts until your threshold is reached. [Source](https://pearl.herominers.com/api/stats), checked 2026-12-25.
 - If HeroMiners suspects abuse, it can hold unpaid rewards. Outside its stated pool-hopping and botnet procedures, the pool decides whether and when to pay. [Source](https://herominers.com/terms/), checked 2026-12-03.
 - HeroMiners can hold payouts when large groups of rented miners connect directly. It documents using a mining proxy for those groups. [Source](https://herominers.com/terms/), checked 2026-12-03.
 

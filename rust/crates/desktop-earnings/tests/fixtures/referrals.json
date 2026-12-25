@@ -87,6 +87,10 @@
     "signup_url": "https://kaspa.herominers.com/?lang=en",
     "code": ""
   },
+  "herominers-prl": {
+    "signup_url": "https://pearl.herominers.com/",
+    "code": ""
+  },
   "honeygain": {
     "signup_url": "https://dashboard.honeygain.com/ref/SERGIB4014",
     "code": "SERGIB4014"

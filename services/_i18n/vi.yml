@@ -1054,6 +1054,60 @@ herominers-kas.rating.pros.1.text:
 herominers-kas.rating.pros.2.text:
   text: "Chỉ cần địa chỉ nhận thanh toán là đủ để đào và nhận thanh toán. HeroMiners không yêu cầu tài khoản hay kiểm tra danh tính."
   source: "d50b2748e2ed"
+herominers-prl.description:
+  text: "Theo dõi số dư Pearl chưa thanh toán mà HeroMiners đang giữ cho địa chỉ nhận thanh toán công khai của bạn. Hãy tự chạy máy đào Pearl và trỏ nó tới pool. CashPilotClub đọc số dư của pool và yêu cầu bạn xác nhận khoản thanh toán khi số dư giảm.\n"
+  source: "21ca86c6838a"
+herominers-prl.short_description:
+  text: "Pool đào Pearl, theo dõi qua địa chỉ nhận thanh toán của bạn"
+  source: "75360f7fdbb3"
+herominers-prl.payment.minimum_payout:
+  text: "1 PRL (có thể điều chỉnh)"
+  source: "20ee92e98bcc"
+herominers-prl.payment.frequency:
+  text: "Pool kiểm tra ngưỡng thanh toán của bạn mỗi giờ"
+  source: "eb78dff751e8"
+herominers-prl.cashout.notes:
+  text: "HeroMiners tự động thanh toán vào địa chỉ của bạn khi bạn đạt ngưỡng đã chọn. Ngưỡng thấp nhất là 1 PRL.\n"
+  source: "586764fbd75d"
+herominers-prl.payout.notes:
+  text: "Số dư được tích lũy tại HeroMiners. Hãy kiểm tra số tiền đã nhận trong ví trước khi xác nhận khoản thanh toán trong CashPilotClub.\n"
+  source: "ce27915cf157"
+herominers-prl.collector.credential_hint:
+  text: "Nhập đầy đủ địa chỉ nhận thanh toán Pearl công khai mà máy đào của bạn dùng trên HeroMiners. Bao gồm tiền tố <b>prl1</b> và bỏ tên worker.\n"
+  source: "f52c0e917509"
+herominers-prl.requirements.note:
+  text: "Cần một máy đào Pearl trỏ tới HeroMiners"
+  source: "8e1b45060291"
+herominers-prl.disclosure.sells:
+  text: "điện toán"
+  source: "b04a12f6483e"
+herominers-prl.disclosure.third_party_traffic:
+  text: "Không. Máy đào của bạn gửi công việc đào tới pool."
+  source: "2e13888ee2d6"
+herominers-prl.disclosure.data_collected:
+  text: "Thống kê công khai của pool hiển thị từng địa chỉ nhận thanh toán và hoạt động đào của nó."
+  source: "672cec455360"
+herominers-prl.disclosure.account_rules:
+  text: "Pool dùng địa chỉ nhận thanh toán của bạn thay cho tài khoản."
+  source: "93ed10865cd2"
+herominers-prl.rating.cons.0.text:
+  text: "Pool thu phí 1% và giữ khoản thanh toán cho đến khi bạn đạt ngưỡng."
+  source: "b47e2ed1a2ed"
+herominers-prl.rating.cons.1.text:
+  text: "Nếu HeroMiners nghi ngờ lạm dụng, họ có thể giữ lại phần thưởng chưa thanh toán. Ngoài các quy trình đã nêu về pool-hopping và botnet, pool tự quyết định có trả hay không và khi nào trả."
+  source: "b956642404c5"
+herominers-prl.rating.cons.2.text:
+  text: "HeroMiners có thể giữ khoản thanh toán khi các nhóm lớn máy đào thuê kết nối trực tiếp. Họ có tài liệu hướng dẫn dùng proxy đào cho các nhóm đó."
+  source: "069653a1c471"
+herominers-prl.rating.pros.0.text:
+  text: "Pool kết hợp công việc của bạn với công việc của các thợ đào khác để tìm block và kiểm tra mọi share được gửi."
+  source: "7dd181b34ca3"
+herominers-prl.rating.pros.1.text:
+  text: "Chính sách liệt kê các dữ liệu đào kỹ thuật mà pool cần. Chính sách mô tả cảnh báo là tùy chọn và nói rằng pool không bán hay cho thuê dữ liệu người dùng."
+  source: "647fa476ec21"
+herominers-prl.rating.pros.2.text:
+  text: "Chỉ cần địa chỉ nhận thanh toán là đủ để đào và nhận thanh toán. HeroMiners không yêu cầu tài khoản hay kiểm tra danh tính."
+  source: "d50b2748e2ed"
 honeygain.description:
   text: "Chia sẻ băng thông internet chưa dùng và kiếm thu nhập thụ động. Honeygain định tuyến lưu lượng thu thập dữ liệu web, phân phối nội dung và nghiên cứu thị trường qua kết nối của bạn. Một trong những nền tảng chia sẻ băng thông lâu đời nhất với hơn 12M người dùng và hơn 1M khoản thanh toán đã hoàn tất.\n"
   source: "b219f969ba34"

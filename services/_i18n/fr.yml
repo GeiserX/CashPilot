@@ -1054,6 +1054,60 @@ herominers-kas.rating.pros.1.text:
 herominers-kas.rating.pros.2.text:
   text: "Une adresse de paiement suffit pour miner et recevoir des paiements. HeroMiners n'exige ni compte ni vérification d'identité."
   source: "d50b2748e2ed"
+herominers-prl.description:
+  text: "Suivez le solde Pearl non payé que HeroMiners conserve pour votre adresse de paiement publique. Faites tourner votre propre mineur Pearl et dirigez-le vers le pool. CashPilotClub lit le solde du pool et vous demande de confirmer les paiements quand le solde baisse.\n"
+  source: "21ca86c6838a"
+herominers-prl.short_description:
+  text: "Pool de minage Pearl, suivi par votre adresse de paiement"
+  source: "75360f7fdbb3"
+herominers-prl.payment.minimum_payout:
+  text: "1 PRL (réglable)"
+  source: "20ee92e98bcc"
+herominers-prl.payment.frequency:
+  text: "Le pool vérifie votre seuil de paiement toutes les heures"
+  source: "eb78dff751e8"
+herominers-prl.cashout.notes:
+  text: "HeroMiners paie automatiquement votre adresse dès que vous atteignez le seuil choisi. Le seuil le plus bas est de 1 PRL.\n"
+  source: "586764fbd75d"
+herominers-prl.payout.notes:
+  text: "Le solde s'accumule chez HeroMiners. Vérifiez dans votre portefeuille le montant reçu avant de confirmer un paiement dans CashPilotClub.\n"
+  source: "ce27915cf157"
+herominers-prl.collector.credential_hint:
+  text: "Saisissez l'adresse de paiement Pearl publique complète que votre mineur utilise sur HeroMiners. Incluez le préfixe <b>prl1</b> et omettez le nom du worker.\n"
+  source: "f52c0e917509"
+herominers-prl.requirements.note:
+  text: "Nécessite un mineur Pearl dirigé vers HeroMiners"
+  source: "8e1b45060291"
+herominers-prl.disclosure.sells:
+  text: "calcul"
+  source: "b04a12f6483e"
+herominers-prl.disclosure.third_party_traffic:
+  text: "Non. Votre mineur envoie du travail de minage au pool."
+  source: "2e13888ee2d6"
+herominers-prl.disclosure.data_collected:
+  text: "Les statistiques publiques du pool affichent chaque adresse de paiement et son activité de minage."
+  source: "672cec455360"
+herominers-prl.disclosure.account_rules:
+  text: "Le pool utilise votre adresse de paiement à la place d'un compte."
+  source: "93ed10865cd2"
+herominers-prl.rating.cons.0.text:
+  text: "Le pool prélève 1 % de frais et retient les paiements jusqu'à ce que votre seuil soit atteint."
+  source: "b47e2ed1a2ed"
+herominers-prl.rating.cons.1.text:
+  text: "Si HeroMiners soupçonne un abus, il peut retenir les récompenses non payées. En dehors de ses procédures déclarées concernant le pool-hopping et les botnets, le pool décide si et quand il paie."
+  source: "b956642404c5"
+herominers-prl.rating.cons.2.text:
+  text: "HeroMiners peut retenir les paiements lorsque de grands groupes de mineurs loués se connectent directement. Il documente l'utilisation d'un proxy de minage pour ces groupes."
+  source: "069653a1c471"
+herominers-prl.rating.pros.0.text:
+  text: "Le pool combine votre travail avec celui d'autres mineurs pour trouver des blocs et vérifie chaque share soumise."
+  source: "7dd181b34ca3"
+herominers-prl.rating.pros.1.text:
+  text: "La politique liste les données techniques de minage dont le pool a besoin. Elle présente les alertes comme facultatives et indique ne pas vendre ni louer les données des utilisateurs."
+  source: "647fa476ec21"
+herominers-prl.rating.pros.2.text:
+  text: "Une adresse de paiement suffit pour miner et recevoir des paiements. HeroMiners n'exige ni compte ni vérification d'identité."
+  source: "d50b2748e2ed"
 honeygain.description:
   text: "Partagez votre bande passante Internet inutilisée et gagnez des revenus passifs. Honeygain fait passer par votre connexion du trafic de veille web, de diffusion de contenu et d'études de marché. L'une des plateformes de partage de bande passante les plus établies, avec plus de 12M d'utilisateurs et plus de 1M de paiements effectués.\n"
   source: "b219f969ba34"

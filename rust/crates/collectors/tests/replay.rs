@@ -198,7 +198,12 @@ fn replay_all_collectors() {
                 .any(|case| case.expected.state == State::Unknown),
             matches!(
                 slug,
-                "2miners-etc" | "herominers-kas" | "ocean" | "supportxmr" | "unmineable"
+                "2miners-etc"
+                    | "herominers-kas"
+                    | "herominers-prl"
+                    | "ocean"
+                    | "supportxmr"
+                    | "unmineable"
             ),
             "{slug}: unseen address coverage"
         );

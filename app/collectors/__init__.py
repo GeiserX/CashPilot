@@ -18,7 +18,7 @@ from app.collectors.bytelixir import BytelixirCollector
 from app.collectors.earnapp import EarnAppCollector
 from app.collectors.earnfm import EarnFMCollector
 from app.collectors.grass import GrassCollector
-from app.collectors.herominers import HeroMinersKaspaCollector
+from app.collectors.herominers import HeroMinersKaspaCollector, HeroMinersPearlCollector
 from app.collectors.honeygain import HoneygainCollector
 from app.collectors.idlepay import IdlePayCollector
 from app.collectors.iproyal import IPRoyalCollector
@@ -57,6 +57,7 @@ COLLECTOR_MAP: dict[str, type[BaseCollector]] = {
     "ocean": OceanCollector,
     "supportxmr": SupportXMRCollector,
     "herominers-kas": HeroMinersKaspaCollector,
+    "herominers-prl": HeroMinersPearlCollector,
     "2miners-etc": TwoMinersETCCollector,
     "unmineable": UnMineableCollector,
     "idlepay": IdlePayCollector,
@@ -90,6 +91,7 @@ _COLLECTOR_ARGS: dict[str, list[str]] = {
     "ocean": ["address"],
     "supportxmr": ["address"],
     "herominers-kas": ["address"],
+    "herominers-prl": ["address"],
     "2miners-etc": ["address"],
     # unMineable pays in the coin you pick, so its stats need the coin too.
     "unmineable": ["address", "coin"],

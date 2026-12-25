@@ -1054,6 +1054,60 @@ herominers-kas.rating.pros.1.text:
 herominers-kas.rating.pros.2.text:
   text: "支払いアドレスだけでマイニングと支払いの受け取りができます。HeroMiners はアカウントも本人確認も必要としません。"
   source: "d50b2748e2ed"
+herominers-prl.description:
+  text: "公開支払いアドレスに対して HeroMiners が保有している未払いの Pearl 残高を追跡します。ご自身の Pearl マイナーを動かし、このプールに接続してください。CashPilotClub はプールの残高を読み取り、残高が減ったときに支払いの確認をお願いします。\n"
+  source: "21ca86c6838a"
+herominers-prl.short_description:
+  text: "Pearl マイニングプール、支払いアドレスで追跡"
+  source: "75360f7fdbb3"
+herominers-prl.payment.minimum_payout:
+  text: "1 PRL(変更可能)"
+  source: "20ee92e98bcc"
+herominers-prl.payment.frequency:
+  text: "プールは 1 時間ごとに支払いしきい値を確認します"
+  source: "eb78dff751e8"
+herominers-prl.cashout.notes:
+  text: "選んだしきい値に達すると、HeroMiners が自動的にアドレスへ支払います。しきい値の最低値は 1 PRL です。\n"
+  source: "586764fbd75d"
+herominers-prl.payout.notes:
+  text: "残高は HeroMiners に蓄積されます。CashPilotClub で支払いを確認する前に、受け取った金額をウォレットで確認してください。\n"
+  source: "ce27915cf157"
+herominers-prl.collector.credential_hint:
+  text: "マイナーが HeroMiners で使っている公開 Pearl 支払いアドレスを完全な形で入力してください。<b>prl1</b> の接頭辞を含め、ワーカー名は省いてください。\n"
+  source: "f52c0e917509"
+herominers-prl.requirements.note:
+  text: "HeroMiners に接続した Pearl マイナーが必要です"
+  source: "8e1b45060291"
+herominers-prl.disclosure.sells:
+  text: "コンピュート"
+  source: "b04a12f6483e"
+herominers-prl.disclosure.third_party_traffic:
+  text: "いいえ。マイナーはマイニング作業をプールに送信します。"
+  source: "2e13888ee2d6"
+herominers-prl.disclosure.data_collected:
+  text: "プールの公開統計には、各支払いアドレスとそのマイニング活動が表示されます。"
+  source: "672cec455360"
+herominers-prl.disclosure.account_rules:
+  text: "プールはアカウントの代わりに支払いアドレスを使います。"
+  source: "93ed10865cd2"
+herominers-prl.rating.cons.0.text:
+  text: "プールは 1% の手数料を取り、しきい値に達するまで支払いを保留します。"
+  source: "b47e2ed1a2ed"
+herominers-prl.rating.cons.1.text:
+  text: "HeroMiners は不正を疑った場合、未払いの報酬を保留できます。明示されているプールホッピングとボットネットの手続き以外では、支払うかどうか、いつ支払うかはプールが判断します。"
+  source: "b956642404c5"
+herominers-prl.rating.cons.2.text:
+  text: "HeroMiners は、レンタルしたマイナーの大規模なグループが直接接続した場合に支払いを保留できます。そうしたグループにはマイニングプロキシを使う方法を文書化しています。"
+  source: "069653a1c471"
+herominers-prl.rating.pros.0.text:
+  text: "プールはあなたの作業を他のマイナーの作業と組み合わせてブロックを見つけ、提出されたすべてのシェアを検証します。"
+  source: "7dd181b34ca3"
+herominers-prl.rating.pros.1.text:
+  text: "ポリシーには、プールが必要とする技術的なマイニングデータが記載されています。アラートは任意とされ、ユーザーデータを販売・貸与しないと明記されています。"
+  source: "647fa476ec21"
+herominers-prl.rating.pros.2.text:
+  text: "支払いアドレスだけでマイニングと支払いの受け取りができます。HeroMiners はアカウントも本人確認も必要としません。"
+  source: "d50b2748e2ed"
 honeygain.description:
   text: "使っていないインターネット帯域を共有して不労所得を得られます。Honeygain は、ウェブインテリジェンス、コンテンツ配信、市場調査のトラフィックをあなたの回線経由で送ります。12M+ のユーザーと 1M を超える支払い実績を持つ、最も定評のある帯域共有プラットフォームの 1 つです。\n"
   source: "b219f969ba34"
