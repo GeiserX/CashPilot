@@ -28,3 +28,21 @@ Services explicitly refused by CashPilotClub's security and monetization policy 
 | Service | Status | Reason | Last checked |
 |---------|--------|--------|:------------:|
 | Cash Raven (Rayobyte) | Refused | SDK-only monetization model, which CashPilotClub refuses by design | Nov 2026 |
+
+## Left out on one platform
+
+Services that stay in the catalog, but not on every platform the provider names.
+
+### Titan Network on Android
+
+Titan stays in the catalog for its browser extension ([guide](guides/titan.md)). We do not offer its Android app, because Titan's own pages open it only for China. We found no evidence that it pays elsewhere. Checked on 25 December 2026. We read the app's code and did not run it.
+
+- **Region:** the [Android guide](https://titannet.gitbook.io/titan-network-en/galileo-testnet/titan-agent-installation-guide/android/install-titan-agent-on-android-phone) says "Currently only open for China Region". The [participation guide](https://help.titanapp.info/titan-network-en/galileo-testnet/participation-guide) opens mainland China and marks Vietnam, Japan, Thailand and Brazil as suspended. The [Q3 2026 review](https://www.titannet.io/learn/resources/titan-network-q3-2026-in-review) says "Testnet 4 resource requirements outside Mainland China have concluded".
+- **Referral link:** our link and `edge.titannet.io` open the browser extension's console. It has no page to link a phone.
+- **Linking a phone:** this happens in the app: Tasks, switch the node on, Binding, then an email address and a 6-digit code. App 2.0.0 also accepts a key or binding code from the dashboard at `test4.titannet.io`.
+- **What the phone needs:** 64 GB of free space, Wi-Fi only, the app in the foreground with the screen on, and 1 to 2 TB of traffic a month.
+- **Rewards:** TNT4, a testnet token.
+- **App versions:** Google Play has an old build, updated in July 2025. Titan's site offers 2.0.0, from September 2026.
+- **Not known:** whether the "IP service rewards" that app 2.0.0 names work outside China, and whether our referral counts for native apps.
+
+**When to look again:** only if Titan officially opens the Android app to countries outside China, documents rewards there, and our referral link works for it.
