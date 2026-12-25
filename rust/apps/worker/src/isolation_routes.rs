@@ -75,7 +75,11 @@ async fn api_isolation(State(state): State<Arc<WorkerState>>, body: Bytes) -> Re
             Json(json!({ "detail": err.to_string() })),
         )
             .into_response(),
-        Ok(Err(crate::lan_fence::FenceError::Docker(_))) | Err(_) => (
+        Ok(Err(
+            crate::lan_fence::FenceError::Docker(_)
+            | crate::lan_fence::FenceError::StartWaitTimeout,
+        ))
+        | Err(_) => (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(json!({ "detail": t("worker.worker_s_docker_daemon_did_2", json!({})) })),
         )

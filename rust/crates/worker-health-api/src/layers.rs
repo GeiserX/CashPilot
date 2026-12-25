@@ -368,5 +368,15 @@ fn check_view(check: &Value) -> Value {
         }
         out["runtimes"] = Value::Array(results);
     }
+    if let Some(leftovers) = check["removable_leftovers"].as_array() {
+        let probes: Vec<Value> = leftovers
+            .iter()
+            .filter(|p| p["name"].is_string() && p["id"].is_string())
+            .map(|p| json!({"name": p["name"], "id": p["id"]}))
+            .collect();
+        if !probes.is_empty() {
+            out["removable_leftovers"] = Value::Array(probes);
+        }
+    }
     out
 }

@@ -412,9 +412,16 @@ pub async fn start_failed_starts_with_log(
             retries.insert(cid.clone(), Instant::now());
         }
         let instance = guards::instance_of(&rechecked);
-        let resp =
-            lifecycle::start_under_route_lock(state, &slug, instance, Some(&cid), &route_guard)
-                .await;
+        let deadline = tokio::time::Instant::now() + state.start_wait;
+        let resp = lifecycle::start_under_route_lock(
+            state,
+            &slug,
+            instance,
+            Some(&cid),
+            Some(deadline),
+            &route_guard,
+        )
+        .await;
         if resp.status().is_success() {
             started.push(name.clone());
             let truncated: String = recheck_error.chars().take(300).collect();
@@ -797,7 +804,7 @@ pub async fn run_docker_guard_loop(
         let state_bg = state.clone();
         let mut guard = AbortOnDrop(tokio::spawn(async move {
             let ping = state_bg.docker.ping().await;
-            state_bg.record_docker_result(&ping);
+            state_bg.record_ping_result(&ping);
             ping.is_ok()
         }));
         docker_ready = (&mut guard.0).await.unwrap_or(false);
@@ -826,7 +833,7 @@ pub async fn run_docker_guard_loop(
             let state_bg = state.clone();
             let mut guard = AbortOnDrop(tokio::spawn(async move {
                 let ping = state_bg.docker.ping().await;
-                state_bg.record_docker_result(&ping);
+                state_bg.record_ping_result(&ping);
                 ping.is_ok()
             }));
             let came_back = (&mut guard.0).await.unwrap_or(false);

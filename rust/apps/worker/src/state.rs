@@ -52,6 +52,9 @@ pub struct HealthTracker {
     /// A container listing failed (`orchestrator._docker_listing_failed`): only a listing of
     /// the same or wider scope that works ends the outage, never a ping or narrower listing.
     pub docker_listing_failed: Option<ListingOutageScope>,
+    /// The last `/_ping` failed: only a ping that works ends the outage, never another answer
+    /// or a listing. 3.x pings before every Docker call, so there a failed ping stops them all.
+    pub docker_ping_failed: bool,
     /// Since when the fence guard cannot read at least one gated node. A ping or a listing says
     /// nothing about that node, so only a guard pass that read every node ends it.
     pub guard_unread_since: Option<Instant>,
@@ -68,6 +71,7 @@ impl Default for HealthTracker {
         Self {
             docker_unreachable_since: None,
             docker_listing_failed: None,
+            docker_ping_failed: false,
             guard_unread_since: None,
             ui_connected: false,
             last_heartbeat: "never".to_owned(),
@@ -758,8 +762,8 @@ impl WorkerState {
                 | DockerError::Api { .. }
                 | DockerError::ResponseTooLarge { .. },
             ) => {
-                // `_mark_docker_available`: an answer does not end a listing outage.
-                if tracker.docker_listing_failed.is_none() {
+                // `_mark_docker_available`: an answer does not end a listing or ping outage.
+                if tracker.docker_listing_failed.is_none() && !tracker.docker_ping_failed {
                     tracker.docker_unreachable_since = None;
                 }
             }
@@ -791,7 +795,9 @@ impl WorkerState {
                 return;
             }
             tracker.docker_listing_failed = None;
-            tracker.docker_unreachable_since = None;
+            if !tracker.docker_ping_failed {
+                tracker.docker_unreachable_since = None;
+            }
         } else {
             if tracker.docker_listing_failed != Some(ListingOutageScope::Status) {
                 tracker.docker_listing_failed = Some(scope);
@@ -807,13 +813,32 @@ impl WorkerState {
         self.record_listing_result_scoped(res, ListingOutageScope::Status);
     }
 
+    /// Outcome of a `/_ping` call (`app/orchestrator.py:224-246`): any failure — including
+    /// HTTP 500 (`DockerError::Api`) — counts as a Docker outage in `/api/health` until a ping works.
+    pub fn record_ping_result<T>(&self, res: &Result<T, DockerError>) {
+        let mut tracker = self.health.lock().unwrap_or_else(|e| e.into_inner());
+        tracker.docker_ping_failed = res.is_err();
+        match res {
+            Ok(_) => {
+                if tracker.docker_listing_failed.is_none() {
+                    tracker.docker_unreachable_since = None;
+                }
+            }
+            Err(_) => {
+                tracker
+                    .docker_unreachable_since
+                    .get_or_insert_with(Instant::now);
+            }
+        }
+    }
+
     /// One look at Docker, as 3.x's start, wait-for-Docker, guard and fence loops take it, so
     /// `/api/health` sees an outage even when nothing else calls Docker: a ping, then, while a
     /// listing outage is open, the light full status read again (`_recheck_status_listing`,
     /// which never populates the status cache).
     pub async fn observe_docker(self: &Arc<Self>) {
         let ping = self.docker.ping().await;
-        self.record_docker_result(&ping);
+        self.record_ping_result(&ping);
         let listing_failed = self
             .health
             .lock()
