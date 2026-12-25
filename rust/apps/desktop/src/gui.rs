@@ -950,10 +950,8 @@ mod tests {
         use cashpilot_desktop_app::{FakeKeychain, RecordingEventSink};
         let ended = shipped().discontinued();
         let slug = ended.first().expect("the catalog has an ended service");
-        let engines = Engines {
-            keychain: Arc::new(FakeKeychain::default()),
-            ..Engines::product()
-        };
+        let mut engines = Engines::product();
+        engines.keychain = Arc::new(FakeKeychain::default());
         let app = DesktopApp::new(engines, Arc::new(RecordingEventSink::new()));
         let dir = tempfile::TempDir::new().unwrap();
         let mut opts = StartupOptions::new(dir.path());
