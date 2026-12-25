@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
-"""Part M: the block "To put the old data back" of docs/backup-restore.md, for both moments an interrupted restore can leave, and with one Ctrl+C in it."""
+"""Part M: the block "To put the old data back" of docs/backup-restore.md, for each state an interrupted restore can leave, and with one Ctrl+C in it."""
 
 from __future__ import annotations
 
 import os
-import re
 import shutil
 import subprocess
 import time
-from pathlib import Path
 
-from stagea import ALPINE, HERE, NEW, Run, close_stack, docker, open_stack
+from stagea import ALPINE, NEW, Run, close_stack, docker, open_stack, put_back_block
 from terminal import Terminal
 
 UI, WORKER = "cashpilot-ui", "cashpilot-worker"
@@ -24,23 +22,13 @@ i=0; while [ $i -lt {FILES} ]; do echo old$i > n-$i; i=$((i+1)); done"""
 HALF = """set -e; cd /data; mkdir .restore-previous; mkdir .restore-incoming; echo new > .restore-incoming/old-note
 mv both old-note .worker_key .restore-previous/; for f in n-1*; do mv "$f" .restore-previous/; done"""
 #: The second moment: all the old data is set aside, and the backup, with other contents, is in its place.
-FULL = """set -e; cd /data; mkdir .restore-previous
+#: OLDER: as the restore block of an earlier page left it. MARKED: with the empty folder that says the old data is complete.
+OLDER = """set -e; cd /data; mkdir .restore-previous
 for f in * .[!.]*; do case "$f" in .restore-previous) ;; *) mv "$f" .restore-previous/ ;; esac; done
 echo new > .worker_id; echo new > .worker_key; echo new > old-note; mkdir both; echo new > both/new; echo new > n-1; echo new > only-backup"""
+MARKED = OLDER + "; mkdir .restore-previous/.restore-incoming"
 LIST = "cd /data; find . -type f ! -path './.restore-*' -exec sha256sum {} +"
 run = Run("m", __doc__, {"not-run": "half set aside: all the old data is in place"})
-
-
-def put_back_block() -> str:
-    """A block put beside this script goes first: a change of the page that is not in the commit under test."""
-    beside = HERE / "put-back-block.txt"
-    if beside.exists():
-        return beside.read_text()
-    page = (Path(os.environ.get("STAGE_A_ASSETS", HERE / "assets")) / "new" / "backup-restore.md").read_text()
-    hits = re.findall(r"To put the old data back(?:(?!```)[\s\S])*```bash\n([\s\S]*?)^```", page, re.M)
-    if len(hits) != 1:
-        raise RuntimeError(f"{len(hits)} blocks to put the old data back on the page")
-    return hits[0]
 
 
 def inside(command: str) -> str:
@@ -55,8 +43,8 @@ def body(run: Run) -> None:
     run.begin([
         f"install {NEW}, stop both services, give the worker's folder {FILES} more files and two folders",
         "half set aside: some of the old data in .restore-previous, the rest in place. Run the block: every old file is back with its contents",
-        "backup in place: all the old data in .restore-previous, other files with the same names in place. The same",
-        f"both moments again, with one Ctrl+C {', '.join(f'{d:.2f}' for d in DELAYS)} s after the block starts its container, then the block once more: the same",
+        "backup in place: all the old data in .restore-previous, other files with the same names in place, with and without the marker of a complete set. The same; with the marker no file of the backup is left",
+        f"each state again, with one Ctrl+C {', '.join(f'{d:.2f}' for d in DELAYS)} s after the block starts its container, then the block once more: the same",
         "start both services: the worker is the same box",
     ])
     text = put_back_block()
@@ -86,7 +74,11 @@ def body(run: Run) -> None:
         run.check(f"{label}: all the old data is in place", not wrong and not left, note + (f"; {len(wrong)} of {len(want)} files missing or changed: {', '.join(wrong[:5])}" if wrong else "") + (f"; {left} is left" if left else ""))
         have = set(inside(owners).splitlines())
         run.check(f"{label}: owners and modes are as before", not [x for x in owned.splitlines() if x not in have and not x.endswith(" .")])
-        run.note(f"{label}: files that only the backup had, still there: {', '.join(sorted(set(got) - set(want))) or 'none'}")
+        extra = ", ".join(sorted(set(got) - set(want))) or "none"
+        if "marker" in label:
+            run.check(f"{label}: no file of the backup is left", extra == "none", extra if extra != "none" else "")
+        else:
+            run.note(f"{label}: files that only the backup had, still there: {extra}")
         inside("cd /data; rm -rf .restore-incoming both/new only-backup")
 
     def press(delay: float) -> str:
@@ -108,7 +100,7 @@ def body(run: Run) -> None:
         finally:
             term.kill()
 
-    for label, state in (("half set aside", HALF), ("backup in place", FULL)):
+    for label, state in (("half set aside", HALF), ("backup in place, older block", OLDER), ("backup in place, with the marker", MARKED)):
         inside(state)
         judge(label, "" if run.args.broken else block())
         if run.args.broken:
@@ -120,6 +112,11 @@ def body(run: Run) -> None:
             left = int(inside("ls -A /data/.restore-previous 2>/dev/null | wc -l"))
             again = block()
             judge(f"{label}, press after {delay:.2f} s", f"{took}; {left} of {before} entries were still set aside; run again: {again}")
+    # A link in place of the folder would lead the command out of the volume.
+    inside("mkdir /data/elsewhere && echo far > /data/elsewhere/far && ln -s /data/elsewhere /data/.restore-previous")
+    answer = block()
+    run.check("a link instead of the folder: refused, nothing changed", "exit code 0" not in answer and inside("cat /data/elsewhere/far") == "far" and files().keys() - want.keys() == {"./elsewhere/far"}, answer)
+    inside("rm -rf /data/.restore-previous /data/elsewhere")
     stack.compose("up", "-d")
     stack.wait_healthy()
     stack.address_known()

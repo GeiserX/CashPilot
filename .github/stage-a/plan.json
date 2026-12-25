@@ -1,10 +1,22 @@
 {
-  "commit": "35108dfcae2ad6c38ba683c480c3871e51fdf830",
+  "commit": "f318bbefeb049c10f38bc66b6d8c6101b856a658",
   "arch": [
     "amd64",
     "arm64"
   ],
   "part": [
-    "part_h_backup"
+    "part_h_backup",
+    "part_l_restore_press",
+    "part_m_put_back",
+    "part_n_late_lock",
+    "part_a_fresh",
+    "part_b_upgrade",
+    "part_c_update",
+    "part_d_fence",
+    "part_e_mixed",
+    "part_f_hardware",
+    "part_g_console",
+    "part_i_recreate",
+    "part_k_keys"
   ]
 }

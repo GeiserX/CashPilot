@@ -298,6 +298,24 @@ def shipped_compose(version: str, name: str = "docker-compose.yml") -> str:
     return re.sub(r"(image: drumsergio/cashpilot[a-z-]*):[0-9][0-9.]*", rf"\g<1>:{series}", text)
 
 
+def page_block(mark: str) -> str:
+    """The one shell block of docs/backup-restore.md with this text in it."""
+    page = (Path(os.environ.get("STAGE_A_ASSETS", HERE / "assets")) / "new" / "backup-restore.md").read_text()
+    hits = [b for b in re.findall(r"^```bash\n(.*?)^```", page, re.M | re.S) if mark in b]
+    if len(hits) != 1:
+        raise RuntimeError(f"{len(hits)} blocks on the page with {mark}")
+    return hits[0]
+
+
+def put_back_block() -> str:
+    """The block "To put the old data back" of docs/backup-restore.md."""
+    page = (Path(os.environ.get("STAGE_A_ASSETS", HERE / "assets")) / "new" / "backup-restore.md").read_text()
+    hits = re.findall(r"To put the old data back(?:(?!```)[\s\S])*```bash\n([\s\S]*?)^```", page, re.M)
+    if len(hits) != 1:
+        raise RuntimeError(f"{len(hits)} blocks to put the old data back on the page")
+    return hits[0]
+
+
 class Stack:
     """One install from a shipped compose file, under its own project name, folder and host ports."""
 

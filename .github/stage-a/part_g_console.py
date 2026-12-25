@@ -72,6 +72,10 @@ def body(run: Run) -> None:
 
     # --- users
     run.check("users list shows the owner", stack.user in users("list"))
+    native = docker("exec", UI, "cashpilot", "users", "list")
+    run.check("`cashpilot users list` says the same as `python -m app.users list`", native == users("list"))
+    away = docker("run", "--rm", "--volumes-from", UI, "--entrypoint", "cashpilot", (inspect(UI) or {})["Config"]["Image"], "users", "list")
+    run.check("and in a container of its own", stack.user in away)
     old_password = stack.password
     out = users("reset-password", stack.user)
     words = [w.strip(".,'\"") for w in out.split()]
@@ -93,7 +97,7 @@ def body(run: Run) -> None:
     run.check("reset-password: the old password does not", status == 401, f"HTTP {status}")
     stack.password = new_password
     old_name, stack.user = stack.user, secret("renamed-", 6)
-    users("rename", old_name, stack.user)
+    docker("exec", UI, "cashpilot", "users", "rename", old_name, stack.user)
     run.attempt("rename: the new name signs in", stack.login)
     run.attempt("the server can write after reset and rename", write)
     key_before = docker("exec", UI, "sh", "-c", "sha256sum < /data/.secret_key")

@@ -50,6 +50,7 @@ for f in Dockerfile Dockerfile.worker; do
     fi
     grep -q '^ENTRYPOINT.*"serve"' "$d/$f" || { echo "$f does not start 'serve'" >&2; exit 1; }
 done
+[ -n "$switched" ] || echo "START LINE: the images of this commit start 'serve' themselves; nothing was changed for the test"
 [ -z "$switched" ] || echo "NOTE: this commit still ships '--disposable' in$switched. Changed to 'serve' for the test: the start line of the real images is NOT tested."
 
 for part in cashpilot:Dockerfile cashpilot-worker:Dockerfile.worker cashpilot-socket-proxy:Dockerfile.socket-proxy; do

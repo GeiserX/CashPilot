@@ -11,11 +11,14 @@ import subprocess
 import time
 from pathlib import Path
 
-from stagea import ALPINE, HERE, NEW, Run, close_stack, docker, inspect, open_stack, wait_for
+from stagea import ALPINE, HERE, NEW, OLD, Run, Stack, docker, inspect, open_stack, wait_for
 from terminal import Terminal
 
 UI, WORKER = "cashpilot-ui", "cashpilot-worker"
-run = Run("h", __doc__, {"no-start": "UI backup, one press in the stop: the server runs again", "no-restore": "restore: the data is what the backup held"})
+#: A lock that another run holds: a folder with the folder of that run in it. The second command is true only if both are there.
+THEIRS = "mkdir -p /data/.restore.lock/of-another-run"
+STILL_THEIRS = "rmdir /data/.restore.lock/of-another-run && rmdir /data/.restore.lock"
+run = Run("h", __doc__, {"no-start": "UI backup, one press in the stop: the server runs again", "no-lock": "a backup while the lock is held: refused", "no-restore": "restore: the data is what the backup held"})
 
 
 def blocks() -> dict[str, str]:
@@ -39,6 +42,10 @@ def body(run: Run) -> None:
         "one more payout, then the full restore: the third payout is gone, the first two and the login are there, the worker keeps its id",
         "the worker-only restore",
         "the UI backup, the worker backup and the restore again, with Ctrl+C in the terminal during the stop, the copy and the start, and once in each of the two stops",
+        "one Ctrl+C while the backup takes its lock and while it lets it go: the lock is gone and the server runs",
+        "a backup while a restore runs, and a restore while a backup runs: the second one refuses and changes nothing",
+        "one Ctrl+C while a backup or a restore asks for a lock that somebody else holds: that lock stays",
+        f"the UI backup and the restore of the same page on a {OLD} install",
     ])
     text = blocks()
     stack = open_stack(run)
@@ -103,7 +110,7 @@ def body(run: Run) -> None:
             run.check("restore", res.returncode == 0 and "Worker identity and key restored" in res.stdout, (res.stdout + res.stderr).strip()[-300:])
         run.attempt("restore: the server is healthy", stack.wait_healthy)
         run.check("restore: the data is what the backup held", payouts() == [11, 12], str(payouts()))
-        if run.args.broken:
+        if run.args.broken == "no-restore":
             return
         run.attempt("restore: sign in", stack.login)
         run.attempt("restore: the server can write", lambda: pay(14))
@@ -111,6 +118,88 @@ def body(run: Run) -> None:
         res = shell(text["worker restore"].replace("cashpilot-worker-backup-YYYYMMDD-HHMMSS", worker_out))
         run.check("worker-only restore", res.returncode == 0, res.stderr.strip()[-250:])
         run.check("worker-only restore: same box, online", running(WORKER) and stack.worker()["client_id"] == worker_before)
+
+        # A restore that ended while it removed the old data can leave this folder.
+        subprocess.run(["docker", "run", "--rm", "--volumes-from", WORKER, "--user", "0", ALPINE, "sh", "-c", "mkdir /data/.restore-incoming && echo old > /data/.restore-incoming/old-note"], check=True, capture_output=True, timeout=60)
+        res = shell(text["worker restore"].replace("cashpilot-worker-backup-YYYYMMDD-HHMMSS", worker_out))
+        clean = subprocess.run(["docker", "run", "--rm", "--volumes-from", WORKER, "--user", "0", ALPINE, "sh", "-c", "test ! -e /data/.restore-incoming && test ! -e /data/old-note"], capture_output=True, timeout=60).returncode == 0
+        run.check("worker-only restore: a rest of old data does not come back", res.returncode == 0 and clean and running(WORKER), res.stderr.strip()[-250:])
+
+    # --- the lock that a backup and a restore share
+    def on_volume(command: str) -> bool:
+        return subprocess.run(["docker", "run", "--rm", "--volumes-from", UI, "--user", "0", ALPINE, "sh", "-c", command], capture_output=True, timeout=60).returncode == 0
+
+    def unlocked(label: str) -> None:
+        run.check(f"{label}: the lock is gone", on_volume("test ! -e /data/.restore.lock"))
+        on_volume("rm -rf /data/.restore.lock")  # so a lock that is left makes one check red, not all that follow
+
+    def started() -> str:
+        return inspect(UI)["State"]["StartedAt"]
+
+    def freeze() -> None:
+        """The server does not react to the stop, so the stop takes Docker's full 10 seconds."""
+        for line in docker("top", UI, "-eo", "pid,comm").splitlines()[1:]:
+            if "cashpilot-" in line:
+                os.kill(int(line.split()[0]), signal.SIGSTOP)
+
+    def content(prefix: str = "cashpilot-backup") -> dict[str, float]:
+        return {str(p.relative_to(work)): p.stat().st_mtime for d in work.glob(prefix + "-*") for p in d.rglob("*") if p.is_file()}
+
+    locks = "/data/.restore.lock" in text["ui backup"]
+    if not locks:
+        run.note("the backup block of this page takes no lock: the cases with the lock are left out")
+    if locks and run.args.broken in (None, "", "no-lock"):
+        before, files_before = started(), content()
+        if run.args.broken != "no-lock":
+            on_volume(THEIRS)
+        res = shell(text["ui backup"])
+        answer = (res.stdout + res.stderr).strip()[-200:]
+        run.check("a backup while the lock is held: refused", res.returncode != 0, answer)
+        if run.args.broken:
+            return
+        run.check("a backup while the lock is held: the server was not stopped, the old backup is as it was", started() == before and content() == files_before)
+        run.check("a backup while the lock is held: the lock is still there", on_volume(STILL_THEIRS))
+        # A lock without an id in it, as the block of an earlier page makes it.
+        on_volume("mkdir /data/.restore.lock")
+        for what, res in (("backup", shell(text["ui backup"])), ("restore", shell(restore, OUT=out, WORKER_OUT=worker_out))):
+            run.check(f"a {what} while a lock without an id is held: refused, the server was not stopped", res.returncode != 0 and started() == before, (res.stdout + res.stderr).strip()[-200:])
+        run.check("a lock without an id: still there", on_volume("rmdir /data/.restore.lock"))
+
+        def beside(first: str, second: str, first_env: dict[str, str], second_env: dict[str, str]) -> tuple[subprocess.CompletedProcess[str], int, str]:
+            """Start the first block, and the second one while the first waits for the server to stop."""
+            freeze()
+            with open(run.dir / "first.log", "w+") as log:
+                one = subprocess.Popen(["bash", "-c", first], cwd=work, env={**os.environ, **env, **first_env}, stdout=log, stderr=subprocess.STDOUT)
+                wait_for("the first block holds the lock", lambda: on_volume("test -e /data/.restore.lock"), 30, 0.2)
+                time.sleep(1)
+                two = shell(second, **second_env)
+                still = one.poll() is None
+                code = one.wait(120)
+                log.seek(0)
+                run.check("the second block ran while the first was at work", still)
+                return two, code, log.read().strip()[-250:]
+
+        pay(15)
+        files_before = content()
+        two, code, said = beside(restore, text["ui backup"], {"OUT": out, "WORKER_OUT": worker_out}, {})
+        run.check("a backup while a restore runs: refused", two.returncode != 0, (two.stdout + two.stderr).strip()[-200:])
+        run.check("a backup while a restore runs: the old backup is as it was", content() == files_before)
+        run.check("a backup while a restore runs: the restore ends well", code == 0, said if code else "")
+        run.attempt("a backup while a restore runs: the server is healthy", stack.wait_healthy)
+        run.check("a backup while a restore runs: the data is what the backup held", payouts() == [11, 12], str(payouts()))
+        unlocked("a backup while a restore runs")
+        stack.login()
+        pay(16)
+        held = payouts()
+        worker_started = inspect(WORKER)["State"]["StartedAt"]
+        two, code, said = beside(text["ui backup"], restore, {}, {"OUT": out, "WORKER_OUT": worker_out})
+        run.check("a restore while a backup runs: refused", two.returncode != 0 and "/data/.restore.lock" in two.stderr, (two.stdout + two.stderr).strip()[-300:])
+        run.check("a restore while a backup runs: the backup ends well", code == 0, said if code else "")
+        run.attempt("a restore while a backup runs: the server is healthy", stack.wait_healthy)
+        run.check("a restore while a backup runs: nothing was restored, the worker was not stopped", payouts() == held and inspect(WORKER)["State"]["StartedAt"] == worker_started, str(payouts()))
+        unlocked("a restore while a backup runs")
+    if run.args.broken == "no-lock":
+        raise RuntimeError("this page has no lock to leave out")
 
     # --- Ctrl+C. This `docker` notes each call and becomes the real one, so the test knows when to press.
     calls, shim = run.dir / "calls", run.dir / "bin"
@@ -191,6 +280,8 @@ def body(run: Run) -> None:
     # The start is over in a moment. Three presses meet a busy Docker, three come at a natural moment.
     aimed = {f"one press in the start, Docker busy, {n}": 0.25 for n in (1, 2, 3)}
     free = {f"one press {ms} ms into the start": ms / 1000 for ms in (10, 20, 35)}
+    # `docker run` of the backup: the first takes the lock, the second lets it go.
+    lock_cases = {f"one press {ms} ms into {what}": ([("run", n, ms / 1000)], False) for n, what in ((1, "taking the lock"), (2, "letting the lock go")) for ms in (0, 50, 100, 200, 300, 400)} if locks else {}
     seen = payouts()
     if run.args.broken == "no-start":
         broken = text["ui backup"].replace("docker start cashpilot-ui >/dev/null", "true")
@@ -201,6 +292,8 @@ def body(run: Run) -> None:
         prefix = "cashpilot-backup" if container == UI else "cashpilot-worker-backup"
         todo = {case: (presses, slow, False) for case, (presses, slow) in cases.items()}
         todo |= {case: ([("start", 1, delay)], False, case in aimed) for case, delay in (aimed | free).items()}
+        if container == UI:
+            todo |= {case: (presses, slow, False) for case, (presses, slow) in lock_cases.items()}
         hits = 0
         for case, (presses, slow, busy) in todo.items():
             old = backups(prefix)
@@ -220,6 +313,8 @@ def body(run: Run) -> None:
             if container == UI:
                 stack.wait_healthy()
                 run.check(f"{label}, {case}: no data lost", payouts() == seen, str(payouts()))
+                if locks:
+                    unlocked(f"{label}, {case}")
         run.note(f"{label}: {hits} of {len(aimed) + len(free)} presses interrupted the start")
     run.check("worker backup: after all of it the same box, online", stack.worker()["client_id"] == worker_before)
 
@@ -244,7 +339,51 @@ def body(run: Run) -> None:
         run.check(f"restore, {case}: the data is what the backup held", payouts() == [11, 12], str(payouts()))
     stack.login()
     run.check("restore again: the worker is the same box", stack.worker()["client_id"] == worker_before and len(stack.http.ok("GET", "/api/workers")) == 1)
-    close_stack(run, stack)
+    if locks:
+        # Somebody else holds the lock, and the press comes while the block asks for it: that lock must stay.
+        for what, block, given in (("backup", text["ui backup"], {}), ("restore", restore, {"OUT": out, "WORKER_OUT": worker_out})):
+            for ms in (0, 100, 200, 350):
+                label = f"{what}, one press {ms} ms into asking for a lock that somebody else holds"
+                on_volume(THEIRS)
+                before, held = started(), payouts()
+                _, said = interrupted(block, [("run", 1, ms / 1000)], UI, **given)
+                run.check(f"{label}: that lock is still there", on_volume(STILL_THEIRS), said)
+                run.check(f"{label}: the server was not stopped, no data changed", started() == before and payouts() == held)
+        res = shell(text["ui backup"])
+        run.check("after all of it a normal backup works", res.returncode == 0, res.stderr.strip()[-250:] if res.returncode else "")
+        unlocked("after all of it")
+
+    # --- the same page on a 3.x install, as somebody does before the upgrade
+    stack.remove()
+    stack = Stack(run, OLD, folder=run.dir / "install-old")
+    stack.up()
+    stack.wait_healthy()
+    stack.register_owner()
+    old_box, admin = stack.worker()["client_id"], stack.admin
+    work = run.dir / "home-old"
+    work.mkdir()
+    for name in ("docker-compose.yml", ".env"):
+        os.symlink(stack.dir / name, work / name)
+    env |= {"COMPOSE_PROJECT_NAME": stack.project, "HOME": str(work)}
+    pay(11)
+    before = started()
+    res = shell(text["ui backup"])
+    run.check(f"{OLD}: the UI backup of the page", res.returncode == 0, (res.stdout + res.stderr).strip()[-250:])
+    made = backups("cashpilot-backup")
+    files = {p.name: oct(p.stat().st_mode & 0o777) for p in (work / made[0]).iterdir()} if made else {}
+    run.check(f"{OLD}: files are there and private", {"cashpilot.db", ".fernet_key"} <= set(files) and set(files.values()) == {"0o600"}, str(files))
+    run.check(f"{OLD}: the server was stopped for it and runs again", running(UI) and started() != before)
+    unlocked(f"{OLD}")
+    stack.wait_healthy()
+    pay(12)
+    res = shell(text["restore"].replace("docker logs -f cashpilot-ui\n", ""), OUT=made[0], WORKER_OUT="none")
+    run.check(f"{OLD}: the restore of the page", res.returncode == 0, (res.stdout + res.stderr).strip()[-250:] if res.returncode else "")
+    run.attempt(f"{OLD}: the server is healthy", stack.wait_healthy)
+    run.check(f"{OLD}: the data is what the backup held", payouts() == [11], str(payouts()))
+    stack.login()
+    run.check(f"{OLD}: the worker is the same box", stack.worker()["client_id"] == old_box)
+    unlocked(f"{OLD}, restore")
+    stack.remove()
 
 
 if __name__ == "__main__":
