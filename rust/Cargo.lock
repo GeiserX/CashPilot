@@ -2207,6 +2207,7 @@ dependencies = [
  "cashpilot-payout-store",
  "cashpilot-payouts",
  "cashpilot-pricing",
+ "cashpilot-server-auth",
  "cashpilot-store-server",
  "chrono",
  "form_urlencoded",

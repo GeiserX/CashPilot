@@ -354,7 +354,16 @@ async fn add(State(app): State<Arc<App>>, caller: Role, headers: HeaderMap, body
     if entry.paid_on == now.date_naive() && entry.currency != "USD" {
         entry.fx_rate_usd = (app.rates)().server_to_usd(1.0, &entry.currency);
     }
-    let id = server::add_manual(&mut db, platform, &entry, now)?;
+    let id = server::add_manual(&mut db, platform, &entry, now).map_err(|error| match error {
+        StoreError::Pending(_) => Failure(
+            StatusCode::CONFLICT,
+            json!(
+                cashpilot_server_auth::request_messages(&headers)
+                    .t("api.cashpilot_detected_cash_out_service", &json!({}))
+            ),
+        ),
+        other => Failure::from(other),
+    })?;
     Ok(Json(
         json!({"ok":true,"id":id,"currency":entry.currency,"priced":entry.fx_rate_usd.is_some()}),
     ))

@@ -683,29 +683,44 @@ pub async fn ready_with_gate(state: &WorkerState, container: &Value) -> Result<V
     }
 }
 
+pub fn format_pull_warning(image: &str, err: &DockerError) -> String {
+    format!(
+        "WARNING: Could not pull {image}: {} (trying the local copy)",
+        crate::deploy::redact_urls(&err.to_string())
+    )
+}
+
 /// Pull an image up to `deadline` (best-effort for tunnel image; local copy used on failure).
+/// Returns `true` when the caller's deadline elapsed while the shared background pull continues.
 pub async fn pull_tunnel_image_best_effort(
     state: &WorkerState,
     image: &str,
     deadline: Option<Instant>,
-) {
+) -> bool {
     let res = match deadline {
         Some(dl) => {
             let rem = dl.saturating_duration_since(Instant::now());
             if rem.is_zero() {
                 Err(DockerError::Timeout)
             } else {
-                state.docker.pull_image_with_deadline(image, rem).await
+                state.pull_image_shared(image, rem).await
             }
         }
-        None => state.docker.pull_image(image).await,
+        None => {
+            let mut sd = state.shutdown_rx();
+            tokio::select! {
+                res = state.docker.pull_image_stream(image) => res,
+                _ = sd.wait_for(|&v| v) => {
+                    Err(DockerError::Connect("worker is shutting down".to_owned()))
+                }
+            }
+        }
     };
+    let timed_out = deadline.is_some() && matches!(res, Err(DockerError::Timeout));
     if let Err(err) = res {
-        let _ = writeln!(
-            std::io::stderr(),
-            "WARNING: Could not pull {image}: {err} (trying the local copy)"
-        );
+        let _ = writeln!(std::io::stderr(), "{}", format_pull_warning(image, &err));
     }
+    timed_out
 }
 
 /// Create, provision, and start a tunnel sidecar, then wait for its exit (`proxy_tunnel.start_sidecar`).
@@ -745,7 +760,14 @@ pub async fn start_sidecar(
     secrets.extend(redact::file_secrets(&files));
 
     let image = resolve_tunnel_image(state)?;
-    pull_tunnel_image_best_effort(state, &image, deadline).await;
+    let pull_timed_out = pull_tunnel_image_best_effort(state, &image, deadline).await;
+    if state.is_shutting_down() {
+        return Err(ProxyError::WorkerShuttingDown);
+    }
+    if pull_timed_out {
+        let minutes = (state.deploy_deadline.as_secs() / 60).max(1);
+        return Err(ProxyError::TunnelPullTimeout { image, minutes });
+    }
 
     let host = hostname
         .map(str::to_owned)

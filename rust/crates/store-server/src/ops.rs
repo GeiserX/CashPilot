@@ -27,6 +27,30 @@ pub const PREFIX_IMPORT_WAITING: &str = "_import_waiting:";
 /// Retention window for IP-check cache answers (`app/ip_quality.py:KEEP_SECONDS = 30 * 86400`).
 pub const IP_CHECK_KEEP_SECONDS: f64 = 30.0 * 86_400.0;
 
+/// Read an optional SQLite integer column, saturating legacy `REAL` values into `i64`.
+pub fn opt_i64_from_sql(row: &rusqlite::Row<'_>, idx: usize) -> rusqlite::Result<Option<i64>> {
+    match row.get_ref(idx)? {
+        rusqlite::types::ValueRef::Null => Ok(None),
+        rusqlite::types::ValueRef::Integer(i) => Ok(Some(i)),
+        rusqlite::types::ValueRef::Real(f) => {
+            if !f.is_finite() {
+                Ok(None)
+            } else if f >= 9_223_372_036_854_775_808.0 {
+                Ok(Some(i64::MAX))
+            } else if f <= i64::MIN as f64 {
+                Ok(Some(i64::MIN))
+            } else {
+                Ok(Some(f as i64))
+            }
+        }
+        other => Err(rusqlite::Error::InvalidColumnType(
+            idx,
+            format!("{idx}"),
+            other.data_type(),
+        )),
+    }
+}
+
 /// Total of the latest readings for active account series in one currency.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CurrentBalance {
@@ -1736,7 +1760,7 @@ impl ServerStore {
                 container: row.get(1)?,
                 hour: row.get(2)?,
                 slug: row.get(3)?,
-                tx_bytes: row.get(4)?,
+                tx_bytes: opt_i64_from_sql(row, 4)?,
                 net_seconds: row.get(5)?,
             })
         })?;
@@ -1762,8 +1786,8 @@ impl ServerStore {
             Ok(UsageHourlyBytesRow {
                 container: row.get(0)?,
                 hour: row.get(1)?,
-                rx_bytes: row.get(2)?,
-                tx_bytes: row.get(3)?,
+                rx_bytes: opt_i64_from_sql(row, 2)?,
+                tx_bytes: opt_i64_from_sql(row, 3)?,
             })
         })?;
         let mut out = Vec::new();

@@ -86,8 +86,28 @@ pub(super) async fn send(
     title: &str,
     message: &str,
 ) -> Result<(), ApiError> {
+    send_with_targets(
+        state,
+        Targets::configured(),
+        key,
+        row_id,
+        alert_id,
+        title,
+        message,
+    )
+    .await
+}
+
+async fn send_with_targets(
+    state: &ActionState,
+    targets: Targets,
+    key: &str,
+    row_id: i64,
+    alert_id: i64,
+    title: &str,
+    message: &str,
+) -> Result<(), ApiError> {
     let store = &state.store;
-    let targets = Targets::configured();
     let channels = Channels {
         ntfy: !targets.ntfy.is_empty(),
         webhook: !targets.webhook.is_empty(),
@@ -111,6 +131,9 @@ pub(super) async fn send(
     };
     let plan = prefs.plan(alert, local_time(state), None, channels, &masks);
     let delivered = targets.deliver(plan.payloads()).await;
+    if channels.is_enabled() && !plan.payloads().is_empty() {
+        crate::metrics_bridge::record_notify_delivery(delivered > 0);
+    }
 
     let mut bell = state.images.bell_update.lock().unwrap();
     if plan.row_action(delivered) == RowAction::Release {
@@ -215,6 +238,107 @@ mod proxy_tests {
             *proxy_hits.lock().unwrap(),
             1,
             "image pushes must hit the configured proxy"
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{Router, http::StatusCode, routing::post};
+    use cashpilot_store_server::{OpenOptions, ServerStore};
+    use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn image_update_push_records_notify_delivery_metric_only_when_channel_configured() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(
+            dir.path(),
+            OpenOptions {
+                allow_ephemeral_key: true,
+                ..OpenOptions::default()
+            },
+        )
+        .unwrap();
+        let store = Arc::new(store);
+        let auth = Arc::new(
+            cashpilot_server_auth::AuthState::new(
+                Arc::clone(&store),
+                cashpilot_config::secrets::Secret::new("fixture-secret-key-img-push"),
+                cashpilot_server_auth::BearerKeys {
+                    readonly: None,
+                    admin: None,
+                    fleet: None,
+                    metrics: None,
+                },
+                0.0,
+                cashpilot_server_auth::SecureCookiePolicy::Never,
+                false,
+            )
+            .unwrap(),
+        );
+        let state = ActionState::new(auth, None);
+
+        let read_metric = |prefix: &str| {
+            cashpilot_metrics_api::live::exposition(&json!({}))
+                .lines()
+                .find_map(|l| {
+                    l.strip_prefix(prefix)
+                        .and_then(|v| v.trim().parse::<f64>().ok())
+                })
+                .unwrap_or(0.0)
+        };
+
+        // 1. No channel configured -> notify_delivery_total must not increment.
+        let alert_none: i64 = store
+            .with_connection_mut(|c| -> rusqlite::Result<i64> {
+                c.execute(
+                    "INSERT INTO alerts (kind, subject, message) VALUES ('image_update', 'k1', 'm1')",
+                    [],
+                )?;
+                Ok(c.last_insert_rowid())
+            })
+            .unwrap();
+        let before_succ = read_metric("cashpilot_notify_delivery_total{result=\"success\"}");
+        let before_err = read_metric("cashpilot_notify_delivery_total{result=\"error\"}");
+        send_with_targets(&state, Targets::default(), "k1", 1, alert_none, "t", "m")
+            .await
+            .unwrap();
+        assert_eq!(
+            read_metric("cashpilot_notify_delivery_total{result=\"success\"}"),
+            before_succ
+        );
+        assert_eq!(
+            read_metric("cashpilot_notify_delivery_total{result=\"error\"}"),
+            before_err
+        );
+
+        // 2. Configured ntfy channel -> records delivery success.
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let app = Router::new().route("/topic", post(|| async { StatusCode::OK }));
+            let _ = axum::serve(listener, app).await;
+        });
+        let alert_ok: i64 = store
+            .with_connection_mut(|c| -> rusqlite::Result<i64> {
+                c.execute(
+                    "INSERT INTO alerts (kind, subject, message) VALUES ('image_update', 'k2', 'm2')",
+                    [],
+                )?;
+                Ok(c.last_insert_rowid())
+            })
+            .unwrap();
+        let targets = Targets {
+            ntfy: format!("http://{addr}/topic"),
+            ..Targets::default()
+        };
+        send_with_targets(&state, targets, "k2", 2, alert_ok, "Update", "Body")
+            .await
+            .unwrap();
+        assert!(
+            read_metric("cashpilot_notify_delivery_total{result=\"success\"}") >= before_succ + 1.0,
+            "image-update push must increment notify_delivery_total{{result=\"success\"}}"
         );
     }
 }

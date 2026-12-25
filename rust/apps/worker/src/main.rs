@@ -56,13 +56,22 @@ fn main() -> ExitCode {
     if let Some(code) = migrate_owners_command() {
         return code;
     }
+    if let Some(code) = backup_command() {
+        return code;
+    }
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "retire")
+    {
+        return cashpilot_worker::retire::run_cli(&env, &hostname);
+    }
     let raw_args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     let is_serve = raw_args.first().and_then(|a| a.to_str()) == Some("serve");
     let is_disposable = !is_serve && raw_args.iter().any(|a| a == "--disposable");
 
     if !is_disposable && !is_serve {
         eprintln!(
-            "usage: cashpilot-worker <serve|check|restore-backup|migrate-owners|policy|--disposable>"
+            "usage: cashpilot-worker <serve|check|restore-backup|migrate-owners|policy|backup|retire|--disposable>"
         );
         return ExitCode::from(64);
     }
@@ -102,7 +111,10 @@ fn main() -> ExitCode {
             .enable_all()
             .build()
             .expect("start the runtime");
-        return match runtime.block_on(run_disposable::<Worker>(std::convert::identity)) {
+        return match runtime.block_on(async {
+            install_sighup_ignore();
+            run_disposable::<Worker>(std::convert::identity).await
+        }) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("{error}");
@@ -137,6 +149,33 @@ fn main() -> ExitCode {
         proxy_digest_override.as_deref(),
         cashpilot_worker::bind(&env, http_settings, bind_ip, port),
     ))
+}
+
+/// Ignore SIGHUP on Unix so `kill -HUP` does not terminate the worker under `init: true`.
+fn install_sighup_ignore() {
+    #[cfg(unix)]
+    if let Ok(mut sighup) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup()) {
+        tokio::spawn(async move { while sighup.recv().await.is_some() {} });
+    }
+}
+
+fn backup_command() -> Option<ExitCode> {
+    let mut args = std::env::args_os().skip(1);
+    if args.next()? != "backup" {
+        return None;
+    }
+    let rest: Vec<String> = match args.map(|a| a.into_string()).collect() {
+        Ok(v) => v,
+        Err(_) => {
+            eprintln!("usage: cashpilot-worker backup <keygen | decrypt BUNDLE --out DIR>");
+            return Some(ExitCode::from(2));
+        }
+    };
+    let mut stdout = io::stdout().lock();
+    let mut stderr = io::stderr().lock();
+    let mut reader = cashpilot_socket_policy::priv_drop::read_secret_line;
+    let code = cashpilot_backup::cli::run(&rest, &mut stdout, &mut stderr, &mut reader);
+    Some(ExitCode::from(code))
 }
 
 fn parse_serve_args(args: &[String]) -> Result<(std::net::IpAddr, u16), String> {
@@ -448,8 +487,9 @@ where
     F: FnOnce() -> Result<WorkerRuntime, WorkerRuntimeError>,
     B: std::future::Future<Output = Result<cashpilot_worker::BoundWorker, String>>,
 {
-    // Install the SIGTERM handler before `WorkerRuntime::start` so `docker stop` is caught
-    // cleanly even if it arrives during store open or startup checks.
+    // Install SIGHUP ignore (3.x handled SIGHUP harmlessly; under `init: true` an unhandled
+    // SIGHUP would terminate the worker) and SIGTERM before `WorkerRuntime::start`.
+    install_sighup_ignore();
     #[cfg(unix)]
     let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
         .expect("install SIGTERM handler");

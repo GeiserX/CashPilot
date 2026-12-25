@@ -123,9 +123,10 @@ DATA=/data
 BACKUP="cashpilot-worker-backup-$(date +%Y%m%d-%H%M%S)"
 (
   umask 077
-  docker stop cashpilot-worker || exit 1
+  trap '' INT HUP TERM
   copied=no
-  if mkdir "$BACKUP.part" &&
+  if { docker stop cashpilot-worker || { docker stop cashpilot-worker; false; }; } &&
+     mkdir "$BACKUP.part" &&
      docker cp "cashpilot-worker:$DATA/." "$BACKUP.part/" &&
      test -s "$BACKUP.part/.worker_id" && test -s "$BACKUP.part/.worker_key"; then
     copied=yes
@@ -194,27 +195,30 @@ is root, in the [app-store listings](app-stores.md); it has no business being ab
 
 ## Backup
 
-Stop nothing. SQLite is in WAL mode, but a plain file copy of a live database
-can still catch a torn write, so use SQLite's own backup command for the
-database and copy the keys alongside it.
+A plain file copy of a live SQLite database can catch a torn write. The block
+below stops `cashpilot-ui` briefly so SQLite flushes its journal, copies the
+database and keys into a staging folder, starts `cashpilot-ui` again (even if a
+copy fails), and replaces `$OUT` only when every copy succeeds. It works on
+both 3.x and 4.0+ images without requiring Python in the container.
 
 The block below puts everything that matters into one dated directory:
 
 - It builds the set in a `.part` directory, which replaces the last good backup
   only when every step worked. A failed run leaves that backup as it was.
-- The database comes out on stdout, because `/tmp` in the container is a tmpfs
-  and `docker cp` cannot read it. SQLite copies it consistently, without
-  stopping the container.
-- Then THE key: without it the database is half a backup.
-- The session key is there only if `CASHPILOT_SECRET_KEY` is unset, so its
-  absence is fine.
-- The fleet key keeps the id of the UI for the boxes that check it. It is
-  absent only if the fleet port was off from the first start. The container
-  answers yes or no. Any other answer means `docker exec` failed: that, or a
-  key that is there but cannot be copied, stops the backup, and the old one
-  stays.
+- `trap '' INT HUP TERM` keeps Ctrl-C or a closed terminal from leaving
+  `cashpilot-ui` stopped mid-copy; the subshell restarts `cashpilot-ui` before
+  returning.
+- `cashpilot.db` is copied from the stopped container, alongside
+  `cashpilot.db-wal` if an uncheckpointed WAL file is present.
+- Then THE key (`.fernet_key`): without it the database is half a backup.
+- `.secret_key` is absent when `CASHPILOT_SECRET_KEY` (or
+  `CASHPILOT_SECRET_KEY_FILE`) is set in the environment, and `.identity_key`
+  is absent if the fleet port was off from the first start. For those optional
+  files and `cashpilot.db-wal`, only Docker's missing-file message for that
+  exact path is accepted; any other error (such as a lost Docker connection,
+  permission error, or full disk) stops the backup and keeps the old one.
 - `umask 077` makes the directory and every file private to you from the
-  start. The parentheses keep that umask out of your shell.
+  start. The parentheses keep that umask and signal trap out of your shell.
 
 The blocks on this page hold no comments for your own shell, so you can paste
 them into zsh, the macOS shell: it runs a pasted comment line as a command
@@ -232,23 +236,34 @@ named `#`. The only comments sit inside the scripts that run in the container.
 ```bash
 OUT="cashpilot-backup-$(date +%Y%m%d)"
 ( umask 077 &&
+cp_opt() {
+  err=$(docker cp "$1" "$2" 2>&1) && return 0
+  case "$err" in
+    *"Could not find the file /data/${1##*/} in container"*)
+      echo "$3"; return 0 ;;
+  esac
+  printf '%s\n' "$err" >&2
+  return 1
+} &&
 rm -rf "$OUT.part" && mkdir -p "$OUT.part" &&
-docker exec cashpilot-ui python -c \
-  'import sqlite3,sys; s=sqlite3.connect("/data/cashpilot.db"); d=sqlite3.connect(":memory:"); s.backup(d); sys.stdout.buffer.write(d.serialize())' \
-  > "$OUT.part/cashpilot.db" &&
-docker cp cashpilot-ui:/data/.fernet_key "$OUT.part/.fernet_key" &&
-{ docker cp cashpilot-ui:/data/.secret_key "$OUT.part/.secret_key" 2>/dev/null \
-  || echo "no .secret_key (CASHPILOT_SECRET_KEY is set in the environment), fine"; } &&
-{ FLEET_KEY="$(docker exec cashpilot-ui sh -c \
-    'if [ -e /data/.identity_key ]; then echo yes; else echo no; fi')" &&
-  case "$FLEET_KEY" in
-    yes) docker cp cashpilot-ui:/data/.identity_key "$OUT.part/.identity_key" ;;
-    no) echo "no .identity_key (the fleet port was always off), fine" ;;
-    *) echo "could not check the container for .identity_key; the last backup is kept" >&2; false ;;
-  esac; } &&
-rm -rf "$OUT" && mv "$OUT.part" "$OUT" ) &&
+trap '' INT HUP TERM &&
+{ { docker stop cashpilot-ui >/dev/null || { docker stop cashpilot-ui >/dev/null; false; }; } &&
+  ( docker cp cashpilot-ui:/data/cashpilot.db "$OUT.part/cashpilot.db" &&
+    cp_opt cashpilot-ui:/data/cashpilot.db-wal "$OUT.part/cashpilot.db-wal" \
+      "no cashpilot.db-wal (WAL was checkpointed on stop), fine" &&
+    docker cp cashpilot-ui:/data/.fernet_key "$OUT.part/.fernet_key" &&
+    cp_opt cashpilot-ui:/data/.secret_key "$OUT.part/.secret_key" \
+      "no .secret_key (CASHPILOT_SECRET_KEY is set in the environment), fine" &&
+    cp_opt cashpilot-ui:/data/.identity_key "$OUT.part/.identity_key" \
+      "no .identity_key (the fleet port was always off), fine" );
+  rc=$?
+  start_rc=0
+  docker start cashpilot-ui >/dev/null || { echo "cashpilot-ui may be stopped; docker start cashpilot-ui failed, start it manually" >&2; start_rc=1; }
+  [ "$rc" -eq 0 ]; } &&
+rm -rf "$OUT" && mv "$OUT.part" "$OUT" &&
 find "$OUT" -type f -exec chmod 600 {} + &&
-ls -la "$OUT"
+ls -la "$OUT" &&
+[ "$start_rc" -eq 0 ] )
 ```
 
 !!! warning "The backup is now as sensitive as the server"
@@ -265,11 +280,13 @@ the saved key alone, outside the backup folder. If you wrote
 `CASHPILOT_ENCRYPTION_KEY` to a temporary file, delete that file after
 the check, even if it fails. Keep the original in your secret store.
 
-Use the **3.7.0 UI image** or a newer compatible release for this check.
+Use the **3.7.0 UI image** (or another 3.x release >= 3.7.0) for this check.
+On 4.0+, the UI image has no Python interpreter, so set
+`IMAGE=drumsergio/cashpilot:3.7.0` instead of inspecting `cashpilot-ui`.
 2.10.0 lacks `_stored_ciphertexts`, so an `AttributeError` there tells you
 the image is too old. If the installed UI is older, replace the `IMAGE=`
 line with `IMAGE=drumsergio/cashpilot:3.7.0`. The block uses that tag
-automatically if the UI container is gone. For a newer backup, change the
+automatically if the UI container is gone. For a newer 3.x backup, change the
 fallback tag to the release that made it. The check mounts both files
 read-only and uses Python and SQLite on a temporary copy.
 
@@ -278,7 +295,7 @@ KEY="$OUT/.fernet_key"
 IMAGE=$(docker inspect -f '{{.Image}}' cashpilot-ui 2>/dev/null) || IMAGE=drumsergio/cashpilot:3.7.0
 test -s "$KEY" && test -s "$OUT/cashpilot.db" &&
 docker run --rm --network none --entrypoint python \
-  -v "$(cd "$OUT" && pwd)/cashpilot.db:/saved.db:ro" \
+  -v "$(cd "$OUT" && pwd):/saved:ro" \
   -v "$(cd "$(dirname "$KEY")" && pwd)/$(basename "$KEY"):/key:ro" \
   -e CASHPILOT_ENCRYPTION_KEY_FILE=/key \
   "$IMAGE" -c '
@@ -287,7 +304,9 @@ from pathlib import Path
 from app import database as db
 db.verify_encryption_key_persisted()
 copy = Path("/tmp/check.db")
-shutil.copyfile("/saved.db", copy)
+shutil.copyfile("/saved/cashpilot.db", copy)
+if Path("/saved/cashpilot.db-wal").is_file():
+    shutil.copyfile("/saved/cashpilot.db-wal", Path("/tmp/check.db-wal"))
 with sqlite3.connect(copy) as conn:
     if conn.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
         raise SystemExit("Database integrity check failed")
@@ -315,7 +334,8 @@ On a fresh install, restore the [host settings and shared enrollment
 key](#host-settings-and-the-shared-enrollment-key) first. The block below
 restores the UI's data and, with `WORKER_OUT`, the local worker's data. If the
 fresh UI has already started and made its own keys, the restore replaces the
-fresh install's keys.
+fresh install's keys. After an interrupted restore, run the restore block again
+before you start the UI.
 
 Compose names the volume after your project (for example
 `cashpilot_cashpilot_data`), not plain `cashpilot_data`. So the restore never
@@ -533,6 +553,8 @@ docker compose create
   # Copy into a folder of this run first. A failed copy leaves the volume as it was.
   stage="$(mktemp -d /data/.restore-staging.XXXXXX)"
   cp /backup/cashpilot.db "$stage/cashpilot.db"
+  # Optional: present when a backup was taken with an uncheckpointed WAL.
+  if [ -f /backup/cashpilot.db-wal ]; then cp /backup/cashpilot.db-wal "$stage/cashpilot.db-wal"; fi
   cp /backup/.fernet_key  "$stage/.fernet_key"
   # Optional: absent whenever CASHPILOT_SECRET_KEY is set.
   if [ -f /backup/.secret_key ]; then cp /backup/.secret_key "$stage/.secret_key"; fi
@@ -541,6 +563,7 @@ docker compose create
   # A database log left by the install you replace would be replayed over the backup.
   rm -f /data/cashpilot.db-wal /data/cashpilot.db-shm
   mv "$stage/cashpilot.db" /data/cashpilot.db
+  if [ -f "$stage/cashpilot.db-wal" ]; then mv "$stage/cashpilot.db-wal" /data/cashpilot.db-wal; fi
   mv "$stage/.fernet_key" /data/.fernet_key
   # The folder holds only what this run copied.
   if [ -f "$stage/.secret_key" ]; then mv "$stage/.secret_key" /data/.secret_key; fi
@@ -555,6 +578,7 @@ docker compose create
   owner="$(stat -c %u:%g /data)"
   case "$owner" in 0:*) owner=1000:0 ;; esac
   chown "$owner" /data/cashpilot.db
+  if [ -f /data/cashpilot.db-wal ]; then chown "$owner" /data/cashpilot.db-wal; fi
   for key in /data/.*_key; do
     if [ -f "$key" ]; then
       chmod 600 "$key"
@@ -572,7 +596,9 @@ docker compose create
 docker logs -f cashpilot-ui
 ```
 
-If the UI already runs with the old key, replace the key and restart:
+If the UI already runs with the old key, replace the key and restart (on 4.0+,
+`cashpilot users rotate-session-key` is the native form; `python -m app.users`
+works on both 3.x and 4.0+):
 
 ```bash
 docker exec cashpilot-ui python -m app.users rotate-session-key && docker restart cashpilot-ui

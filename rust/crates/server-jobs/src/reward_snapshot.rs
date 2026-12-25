@@ -496,6 +496,9 @@ pub fn build_reward_snapshot(
         }
         scene.unknown.retain(|slug| !scene.facts.contains_key(slug));
     }
+    let rate_snap = rates.snapshot();
+    scene.fiat_per_usd = rate_snap.fiat;
+    scene.usd_per_token = rate_snap.crypto_usd;
     reload_seed(db, &mut scene, &mut accounts, reminders)?;
     Ok((scene, accounts))
 }

@@ -6,7 +6,6 @@
 //! `_proxy_cap_message`, unstopped tracking, and in-flight stop/start guards).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::net::{IpAddr, Ipv6Addr};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -20,6 +19,7 @@ use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde_json::{Map, Value, json};
 
 use crate::action_routes::routed::Proxy;
+use crate::ip_checks::public_exit_ip;
 use crate::live_routes::load_catalog;
 use crate::worker_proxy::{ApiError, load_worker, proxy_to_worker, tr};
 
@@ -319,73 +319,6 @@ fn utc_from_unix(now: f64) -> DateTime<Utc> {
 
 fn iso_utc_secs(now: f64) -> String {
     utc_from_unix(now).to_rfc3339_opts(SecondsFormat::Secs, false)
-}
-
-fn is_public_ipv6(v6: Ipv6Addr) -> bool {
-    let segs = v6.segments();
-    // Multicast (ff00::/8) and 3.x egress._TRANSLATION_PREFIXES:
-    // 64:ff9b::/96, 64:ff9b:1::/48, 2002::/16, fec0::/10.
-    if v6.is_multicast()
-        || segs[0] == 0x2002
-        || (segs[0] & 0xffc0) == 0xfec0
-        || (segs[0] == 0x0064
-            && segs[1] == 0xff9b
-            && ((segs[2] == 0 && segs[3] == 0 && segs[4] == 0 && segs[5] == 0) || segs[2] == 1))
-    {
-        return false;
-    }
-    // Python 3.15 ipaddress._IPv6Constants._private_networks_exceptions (all inside 2001::/23):
-    // 2001:1::1/128, 2001:1::2/128, 2001:3::/32, 2001:4:112::/48, 2001:20::/28, 2001:30::/28.
-    let is_exception = segs[0] == 0x2001
-        && ((segs[1] == 1
-            && segs[2] == 0
-            && segs[3] == 0
-            && segs[4] == 0
-            && segs[5] == 0
-            && segs[6] == 0
-            && matches!(segs[7], 1 | 2))
-            || segs[1] == 3
-            || (segs[1] == 4 && segs[2] == 0x0112)
-            || (segs[1] & 0xfff0) == 0x0020
-            || (segs[1] & 0xfff0) == 0x0030);
-    if is_exception {
-        return true;
-    }
-    // Python 3.15 ipaddress._IPv6Constants._private_networks:
-    // ::1/128, ::/128, ::ffff:0.0.0.0/96, 64:ff9b:1::/48, 100::/64,
-    // 2001::/23, 2001:db8::/32, 2002::/16, 3fff::/20, fc00::/7, fe80::/10.
-    let is_private = v6.is_loopback()
-        || v6.is_unspecified()
-        || v6.to_ipv4_mapped().is_some()
-        || (segs[0] == 0x0100 && segs[1] == 0 && segs[2] == 0 && segs[3] == 0)
-        || (segs[0] == 0x2001 && (segs[1] & 0xfe00) == 0)
-        || (segs[0] == 0x2001 && segs[1] == 0x0db8)
-        || (segs[0] == 0x3fff && (segs[1] & 0xf000) == 0)
-        || (segs[0] & 0xfe00) == 0xfc00
-        || (segs[0] & 0xffc0) == 0xfe80;
-    !is_private
-}
-
-/// Public exit IP matching `app/egress.py:public_ip`.
-fn public_exit_ip(value: Option<&Value>) -> Option<String> {
-    if let Some(v4) = crate::fleet_bridge::public_ipv4(value) {
-        return Some(v4);
-    }
-    let text = value
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())?;
-    let IpAddr::V6(v6) = text.parse::<IpAddr>().ok()? else {
-        return None;
-    };
-    if v6.to_ipv4_mapped().is_some() {
-        return None;
-    }
-    let bits = u128::from(v6);
-    if bits >> 32 == 0 && bits > 1 {
-        return None;
-    }
-    is_public_ipv6(v6).then(|| v6.to_string())
 }
 
 fn json_int_nonneg(value: Option<&Value>) -> Option<i64> {
@@ -1337,6 +1270,7 @@ async fn push_cap_alert(
                 eprintln!("Proxy cap alert delivery to {target} failed for proxy {subject}");
             }
         }
+        crate::metrics_bridge::record_notify_delivery(count > 0);
         count
     };
 

@@ -42,6 +42,11 @@ pub fn init() {
     process_start();
 }
 
+/// Record one accepted worker heartbeat (`app/metrics.py:record_heartbeat`).
+pub fn record_heartbeat(worker: &str) {
+    cashpilot_metrics_api::live::inc("heartbeats_total", &[worker], 1.0, unix_now());
+}
+
 /// One row as a JSON object, like 3.x `dict(row)`.
 fn row_object(row: &rusqlite::Row<'_>, names: &[String]) -> rusqlite::Result<Value> {
     let mut map = Map::new();
@@ -301,6 +306,57 @@ pub fn record_rate_limit() {
 /// `cashpilot_login_captcha_failed_total{reason}`, reason `missing`, `rejected` or `unavailable`.
 pub fn record_captcha_failure(reason: &str) {
     cashpilot_metrics_api::live::inc("login_captcha_failed_total", &[reason], 1.0, unix_now());
+}
+
+/// Resolve a canonical service label from the catalog or `custom_services` table so
+/// raw untrusted client text never becomes a Prometheus label.
+fn canonical_service_label(store: &ServerStore, slug: &str) -> String {
+    if let Some(svc) = crate::live_routes::load_catalog().get(slug) {
+        return svc.slug().to_owned();
+    }
+    if let Ok(Some(saved)) = store.with_connection(|conn| {
+        use rusqlite::OptionalExtension as _;
+        conn.query_row(
+            "SELECT slug FROM custom_services WHERE slug = ?1",
+            [slug],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
+    }) {
+        return saved;
+    }
+    "unknown".to_owned()
+}
+
+/// 3.x `record_container_lifecycle` (app/metrics.py:559-564):
+/// `cashpilot_container_lifecycle_total{action, service}`.
+pub fn record_container_lifecycle(store: &ServerStore, action: &str, slug: &str) {
+    let canonical_action = match action {
+        "deploy" => "deploy",
+        "stop" => "stop",
+        "restart" => "restart",
+        "start" => "start",
+        "remove" => "remove",
+        _ => return,
+    };
+    let service = canonical_service_label(store, slug);
+    cashpilot_metrics_api::live::inc(
+        "container_lifecycle_total",
+        &[canonical_action, &service],
+        1.0,
+        unix_now(),
+    );
+}
+
+/// 3.x `record_notify_delivery` (app/metrics.py:550-557):
+/// `cashpilot_notify_delivery_total{result}` and `cashpilot_notify_last_success_timestamp`.
+pub fn record_notify_delivery(delivered: bool) {
+    let now = unix_now();
+    let result = if delivered { "success" } else { "error" };
+    cashpilot_metrics_api::live::inc("notify_delivery_total", &[result], 1.0, now);
+    if delivered {
+        cashpilot_metrics_api::live::set("notify_last_success_timestamp", now);
+    }
 }
 
 #[cfg(test)]

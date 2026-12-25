@@ -799,6 +799,7 @@ pub async fn run_ip_checks_hourly_at(
         Ok(m) => m,
         Err(err) => {
             eprintln!("IpChecksHourly: failed to read IP checks config: {err}");
+            jobs.mark_job_error_logged(cashpilot_scheduler::Job::IpChecksHourly);
             return Outcome::Failed;
         }
     };
@@ -816,6 +817,7 @@ pub async fn run_ip_checks_hourly_at(
     };
     if let Err(err) = purge_res {
         eprintln!("IpChecksHourly: cache purge failed: {err}");
+        jobs.mark_job_error_logged(cashpilot_scheduler::Job::IpChecksHourly);
         return Outcome::Failed;
     }
     Outcome::Success

@@ -569,3 +569,32 @@ async fn a_failed_write_is_never_reported_as_an_answer_or_exposed_as_sql() {
     assert_eq!(error, json!({"detail":"Payout ledger unavailable"}));
     assert_eq!(get(&app, BASE).await["probable"][0]["id"], 1);
 }
+
+#[tokio::test]
+async fn pending_payout_refusal_uses_request_language() {
+    let app = fixture(pending);
+    for (lang, expected_fragment) in [
+        ("es", "detectó para este servicio una retirada"),
+        ("de", "hat für diesen Dienst eine Auszahlung erkannt"),
+    ] {
+        let req = Request::builder()
+            .method("POST")
+            .uri(BASE)
+            .header("content-type", "application/json")
+            .header("accept-language", lang)
+            .extension(Caller::Writer)
+            .body(Body::from(
+                json!({"platform": "alias", "amount": 2}).to_string(),
+            ))
+            .unwrap();
+        let resp = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp.status().as_u16(), 409);
+        let bytes = to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        let detail = body["detail"].as_str().unwrap_or("");
+        assert!(
+            detail.contains(expected_fragment),
+            "lang={lang} expected localized refusal containing {expected_fragment:?}, got {detail:?}"
+        );
+    }
+}

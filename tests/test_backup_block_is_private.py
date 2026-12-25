@@ -25,9 +25,19 @@ PAGE = ROOT / "docs" / "backup-restore.md"
 
 FAKE_DOCKER = """
 docker() {
-  if [ "$1" = exec ]; then
-    case "$*" in *"/data/.identity_key"*) echo yes;; *) printf 'db';; esac
-  else printf 'key' > "$3"; chmod 644 "$3"; fi
+  case "$1" in
+    stop|start) return 0 ;;
+    cp)
+      case "$2" in
+        *cashpilot.db) printf 'db' > "$3"; chmod 644 "$3" ;;
+        *cashpilot.db-wal)
+          echo "Error response from daemon: Could not find the file /data/cashpilot.db-wal in container cashpilot-ui" >&2
+          return 1 ;;
+        *) printf 'key' > "$3"; chmod 644 "$3" ;;
+      esac
+      ;;
+    *) return 99 ;;
+  esac
 }
 """
 
@@ -72,13 +82,20 @@ def test_a_fleet_key_that_is_there_but_cannot_be_copied_keeps_the_last_backup(tm
     """A failed copy is not "the fleet port is off": the backup stops and the old one stays."""
     fake = """
 docker() {
-  if [ "$1" = exec ]; then
-    case "$*" in *"/data/.identity_key"*) echo yes; return 0;; esac
-    printf 'db'
-  else
-    case "$2" in *identity_key) echo "copy failed" >&2; return 1;; esac
-    printf 'key' > "$3"
-  fi
+  case "$1" in
+    stop|start) return 0 ;;
+    cp)
+      case "$2" in
+        *cashpilot.db) printf 'db' > "$3" ;;
+        *cashpilot.db-wal)
+          echo "Error response from daemon: Could not find the file /data/cashpilot.db-wal in container cashpilot-ui" >&2
+          return 1 ;;
+        *identity_key) echo "copy failed" >&2; return 1 ;;
+        *) printf 'key' > "$3" ;;
+      esac
+      ;;
+    *) return 99 ;;
+  esac
 }
 """
     old = _last_backup(tmp_path)
@@ -92,13 +109,22 @@ docker() {
 def test_a_ui_that_never_had_a_fleet_key_still_backs_up(tmp_path):
     fake = """
 docker() {
-  if [ "$1" = exec ]; then
-    case "$*" in *"/data/.identity_key"*) echo no; return 0;; esac
-    printf 'db'
-  else
-    case "$2" in *identity_key) echo "must not be copied" >&2; return 1;; esac
-    printf 'key' > "$3"
-  fi
+  case "$1" in
+    stop|start) return 0 ;;
+    cp)
+      case "$2" in
+        *cashpilot.db) printf 'db' > "$3" ;;
+        *cashpilot.db-wal)
+          echo "Error response from daemon: Could not find the file /data/cashpilot.db-wal in container cashpilot-ui" >&2
+          return 1 ;;
+        *identity_key)
+          echo "Error response from daemon: Could not find the file /data/.identity_key in container cashpilot-ui" >&2
+          return 1 ;;
+        *) printf 'key' > "$3" ;;
+      esac
+      ;;
+    *) return 99 ;;
+  esac
 }
 """
     result = _run_block(tmp_path, fake)
@@ -112,24 +138,35 @@ docker() {
 @pytest.mark.parametrize(
     ("code", "said"),
     [
-        (125, "Error response from daemon: container is not running"),
-        (126, "OCI runtime exec failed: permission denied"),
-        (0, "maybe"),
+        (1, "Error response from daemon: container is not running"),
+        (1, "permission denied"),
+        (
+            1,
+            "failed to connect to the docker API at unix:///var/run/docker.sock: dial unix /var/run/docker.sock: connect: no such file or directory",
+        ),
     ],
 )
 def test_a_fleet_key_check_that_fails_keeps_the_last_backup(tmp_path, code, said):
-    """docker exec exits 125 or 126 when it could not run the check at all.
+    """Any docker cp error other than Docker's missing-file message stops the backup.
 
     That is not "no key": a backup without the key would replace the one that has it.
     """
     fake = f"""
 docker() {{
-  if [ "$1" = exec ]; then
-    case "$*" in *"/data/.identity_key"*) echo "{said}" >&{2 if code else 1}; return {code};; esac
-    printf 'db'
-  else
-    printf 'key' > "$3"
-  fi
+  case "$1" in
+    stop|start) return 0 ;;
+    cp)
+      case "$2" in
+        *cashpilot.db) printf 'db' > "$3" ;;
+        *cashpilot.db-wal)
+          echo "Error response from daemon: Could not find the file /data/cashpilot.db-wal in container cashpilot-ui" >&2
+          return 1 ;;
+        *identity_key) echo "{said}" >&2; return {code} ;;
+        *) printf 'key' > "$3" ;;
+      esac
+      ;;
+    *) return 99 ;;
+  esac
 }}
 """
     old = _last_backup(tmp_path)
