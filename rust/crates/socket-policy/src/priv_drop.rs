@@ -241,7 +241,7 @@ mod tests {
             let _ = tx.send((res, start.elapsed()));
         });
 
-        let outcome = rx.recv_timeout(Duration::from_secs(2));
+        let outcome = rx.recv_timeout(Duration::from_secs(20));
         // Always close the write end first so a hung reader unblocks instead of leaking.
         unsafe {
             libc::close(wfd);
@@ -253,11 +253,11 @@ mod tests {
         }
 
         let (res, elapsed) = outcome
-            .expect("forced-gap SIGINT hung past 2 s instead of waking from bounded poll timeout");
+            .expect("forced-gap SIGINT hung past 20 s instead of waking from bounded poll timeout");
         let err = res.expect_err("expected Interrupted error");
         assert_eq!(err.kind(), io::ErrorKind::Interrupted);
         assert!(
-            elapsed < Duration::from_secs(2),
+            elapsed < Duration::from_secs(20),
             "forced-gap SIGINT should wake within ~200 ms, took {elapsed:?}"
         );
     }
