@@ -33,11 +33,19 @@ impl std::fmt::Display for LockWaitError {
 /// A held lock file. It is unlocked when this is dropped.
 #[derive(Debug)]
 pub struct HeldLock {
-    file: fs::File,
+    pub(crate) file: fs::File,
+}
+
+impl HeldLock {
+    /// For a `file` whose lock was just taken.
+    pub fn of(file: fs::File) -> Self {
+        Self { file }
+    }
 }
 
 impl Drop for HeldLock {
     fn drop(&mut self) {
+        // Closing is not enough: the lock lives on while a child process has the handle.
         let _ = self.file.unlock();
     }
 }
@@ -112,7 +120,7 @@ impl<'a> LockDeadline<'a> {
         let file = crate::crypto::open_regular_lock_file(path, true)
             .map_err(|e| LockWaitError::Failed(format!("cannot open {name}: {e}")))?;
         self.lock_file(&file, &name)?;
-        Ok(HeldLock { file })
+        Ok(HeldLock::of(file))
     }
 }
 
@@ -173,8 +181,12 @@ mod tests {
         // The first holder lets go after 7 seconds.
         let held = hold(&first);
         let waited = deadline.take("a", &mut || {
-            if clock.now_ms() >= 7_000 {
-                held.borrow_mut().take();
+            // Closing the file is not enough: a process that another test starts at this
+            // moment has a copy of the handle, and the lock lives on until that one is gone.
+            if clock.now_ms() >= 7_000
+                && let Some(file) = held.borrow_mut().take()
+            {
+                file.unlock().unwrap();
             }
             let file = crate::crypto::open_regular_lock_file(&first, true).unwrap();
             Ok(file.try_lock().is_ok().then_some(file))

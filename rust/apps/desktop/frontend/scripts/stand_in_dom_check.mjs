@@ -222,7 +222,7 @@ await checkPages("stand-in DOM, an open setup", { "the shipped window": NAMES },
 });
 // Nobody read the catalog: "nothing matches" and an empty choice would be claims.
 await checkPages("stand-in DOM, the catalog", { "the catalog": "catalog", "adding a service": "wizard" }, async (_, view) => {
-  const { toasts, page: shown, forms, next } = await openPage(page, { view, notReady: NAMES, helper: null });
+  const { toasts, page: shown, forms, next } = await openPage(page, { view, notReady: ["services"], helper: null });
   assert.deepEqual({ toasts, forms, next }, { toasts: [], forms: 0, next: false }, shown);
   assert.ok(shown.endsWith(YET), shown);
   const ready = await openPage(page, { view, notReady: [], docker: true, helper: null });

@@ -8,7 +8,7 @@ use cashpilot_desktop_runtime::fault::set_hook;
 use cashpilot_desktop_runtime::handover::flow::earning_note;
 use cashpilot_desktop_runtime::handover::start::{DataState, data_state, ready_to_open};
 use cashpilot_desktop_runtime::handover::texts::earning_uses_another_copy;
-use cashpilot_desktop_runtime::helper::RegistrationBinding;
+use cashpilot_desktop_runtime::helper::{RegistrationBinding, RegistrationLock};
 use cashpilot_desktop_runtime::paths::TargetOs;
 use cashpilot_desktop_runtime::takeover::{
     CallerRole, CheckReport, Clock, HelperRegistrar, IsOurs, LoadedJob, ObservedProcessRole,
@@ -16,6 +16,7 @@ use cashpilot_desktop_runtime::takeover::{
     TakeoverContext, TakeoverOutcome, TakeoverState, enter_folder, is_done_since, judge_loaded_job,
     read_takeover_record, run, run_check, run_daemon_with_backoff,
 };
+use cashpilot_desktop_runtime::task_read;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -90,6 +91,12 @@ struct Computer {
     restarts_at_fence: bool,
     /// The record that the holder of the takeover lock writes while this start waits.
     holder_record: Option<String>,
+    /// The app is started with `--data-dir`.
+    names_its_folder: bool,
+    /// How often the setup was read.
+    reads: usize,
+    /// Somebody puts this setup there just before the lock for it is taken.
+    changed_before_the_lock: Option<Job>,
     /// What happened, in order.
     events: Vec<String>,
 }
@@ -136,7 +143,7 @@ impl World {
             role,
             self.get(|is| is.os).unwrap_or(TargetOs::MacOs),
             &self.app,
-            None,
+            self.get(|is| is.names_its_folder).then_some(&*self.app),
             &self.env,
             10,
             Some(11),
@@ -164,6 +171,21 @@ impl World {
 
     fn check(&self) -> CheckReport {
         self.with(CallerRole::Window, run_check)
+    }
+
+    /// The program and the arguments of the setup, read as the scheduled task on Windows is.
+    fn setup(&self) -> Result<Option<(String, Vec<String>)>, String> {
+        let text = task_read::read(|| {
+            self.set(|is| {
+                is.reads += 1;
+                if is.registration_unreadable {
+                    return Err("access denied".to_owned());
+                }
+                let job = is.registration.as_ref();
+                Ok(job.map(|job| serde_json::to_string(&(&job.exe, &job.args)).unwrap()))
+            })
+        })?;
+        Ok(text.map(|text| serde_json::from_str(&text).unwrap()))
     }
 
     fn events(&self) -> Vec<String> {
@@ -308,18 +330,24 @@ impl ProcessTable for World {
 
 impl HelperRegistrar for World {
     fn registered_exe(&self) -> Result<Option<String>, String> {
-        if self.get(|is| is.registration_unreadable) {
-            return Err("access denied".to_owned());
-        }
-        Ok(self.get(|is| is.registration.as_ref().map(|job| job.exe.clone())))
+        Ok(self.setup()?.map(|(exe, _)| exe))
     }
     fn registered_args_match(&self, args: &[String]) -> Result<bool, String> {
-        Ok(self.get(|is| is.registration.as_ref().is_some_and(|job| job.args == args)))
+        Ok(self.setup()?.is_some_and(|(_, own)| own == args))
     }
     fn registered_args(&self) -> Result<Option<Vec<String>>, String> {
-        Ok(self.get(|is| is.registration.as_ref().map(|job| job.args.clone())))
+        Ok(self.setup()?.map(|(_, args)| args))
+    }
+    fn try_lock_registration(&self) -> Result<Option<RegistrationLock>, String> {
+        self.set(|is| {
+            if let Some(job) = is.changed_before_the_lock.take() {
+                is.registration = Some(job);
+            }
+        });
+        Ok(Some(RegistrationLock::unmodelled()))
     }
     fn unknown_setting(&self) -> Result<Option<String>, String> {
+        self.setup()?;
         Ok(self.get(|is| is.odd_setting).then(|| "Nice=5".to_owned()))
     }
     fn registration_changed_by(&self) -> Option<PathBuf> {
@@ -427,6 +455,7 @@ impl HelperRegistrar for World {
         args: &[String],
         _: bool,
     ) -> Result<RewriteResult, String> {
+        self.setup()?;
         self.set(|is| {
             is.events.push("install".to_owned());
             if is.install_fails {
@@ -2562,6 +2591,69 @@ fn an_update_of_the_data_leaves_the_setup_of_another_copy() {
         is.registration.as_mut().unwrap().exe = OTHER.to_owned();
     });
     assert_eq!(world.refused().reason, "registration_failed");
+}
+
+/// On Windows each read of the setup starts a PowerShell. A start with nothing to take over
+/// reads it once per step, and again where it may have changed: after the look at all the
+/// programs, after the lock, before the write and after it.
+#[test]
+fn a_start_reads_the_setup_only_once_per_step() {
+    let tmp = old_folder();
+    let world = World::old(tmp.path());
+    world.done();
+    let named = ["--data-dir".to_owned(), tmp.path().display().to_string()];
+    for (what, args, names_its_folder, window, check, daemon) in [
+        ("not set up", None, false, 4, 1, 3),
+        ("plain", Some(&[][..]), false, 6, 1, 5),
+        ("names the folder", Some(&named[..]), false, 6, 1, 5),
+        ("both name the folder", Some(&named[..]), true, 6, 1, 5),
+    ] {
+        world.set(|is| {
+            is.names_its_folder = names_its_folder;
+            is.registration = args.map(|args| Job {
+                exe: OWN.to_owned(),
+                args: [&["--daemon".to_owned()], args].concat(),
+                folder: None,
+            });
+        });
+        let reads = |act: &dyn Fn()| {
+            world.set(|is| is.reads = 0);
+            act();
+            world.get(|is| is.reads)
+        };
+        let start = |role| assert_eq!(world.with(role, run).unwrap().state, TakeoverState::Done);
+        let counted = (
+            reads(&|| {
+                start(CallerRole::Window);
+                assert_eq!(world.with(CallerRole::Window, earning_note), None);
+            }),
+            reads(&|| assert_eq!(world.check().exit_code, 0)),
+            reads(&|| start(CallerRole::Daemon)),
+        );
+        assert_eq!(counted, (window, check, daemon), "{what}");
+    }
+}
+
+/// The start has read its own setup. What stands there once it has the lock counts.
+#[test]
+fn a_setup_changed_before_the_lock_is_left_alone() {
+    let tmp = old_folder();
+    let world = World::old(tmp.path());
+    world.done();
+    let others = Some(Job {
+        exe: OLD.to_owned(),
+        args: ["--daemon", "--data-dir", "/another/folder"]
+            .map(str::to_owned)
+            .into(),
+        folder: None,
+    });
+    world.set(|is| {
+        is.events.clear();
+        is.changed_before_the_lock = others.clone();
+    });
+    world.done();
+    assert_eq!(world.get(|is| is.registration.clone()), others);
+    assert_eq!(world.events(), [""; 0]);
 }
 
 /// The steps of the note replace a program, so the setup must surely serve this folder.

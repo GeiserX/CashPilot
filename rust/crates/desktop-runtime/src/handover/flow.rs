@@ -25,6 +25,7 @@ use crate::takeover::{
     record_self_process, registration_folder_match, registration_snapshot, replacement_helper_args,
     same_path, write_takeover_record,
 };
+use crate::task_read::Step;
 use cashpilot_backup::{MigrateLock, PreUpgradeError};
 use std::cell::RefCell;
 use std::fs;
@@ -176,6 +177,7 @@ impl Registration {
 /// an earlier version's: that is an update, and the takeover does it. The steps replace a
 /// program, so the setup must surely serve this folder. It only reads.
 pub fn earning_note(ctx: &TakeoverContext<'_>) -> Option<String> {
+    let _step = Step::open();
     let registration = Registration::read(ctx).ok()?;
     if !registration.is_of_this_folder() || !registration.is_another_copy(ctx) {
         return None;
@@ -274,6 +276,8 @@ pub fn plan(ctx: &TakeoverContext<'_>, recorded_id: Option<&str>) -> Result<Plan
     let data = data_state(ctx.app_dir, ctx.env, recorded_id)?;
     let unfinished = unfinished_takeover(ctx.app_dir)?;
     let helpers = old_helpers(ctx)?;
+    // Only now: the look at all the programs can take seconds.
+    let _step = Step::open();
     let registration = Registration::read(ctx)?;
     let mut old_registration = None;
     if !registration.ours && registration.may_be_replaced(ctx)? {
@@ -714,6 +718,7 @@ fn keep_registration(
         return Ok((RegistrationStatus::Unchanged, false));
     }
     let _lock = lock_registration(ctx, deadline)?;
+    let step = Step::open();
     let now = Registration::read(ctx)?;
     // What launchd has loaded may still be another job: then the replacement stays owed.
     let may_load = owed
@@ -731,6 +736,8 @@ fn keep_registration(
     } else {
         return Ok((RegistrationStatus::Unchanged, false));
     };
+    // The write looks at the task again.
+    drop(step);
     let written = ctx
         .registrar
         .rewrite_in_place(ctx.own_exe, &args, may_load)

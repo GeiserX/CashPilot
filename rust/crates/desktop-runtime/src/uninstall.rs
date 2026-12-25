@@ -21,6 +21,7 @@ use crate::crypto::{
 };
 use crate::helper::{HelperManager, RegistrationBinding};
 use crate::keychain::{KeychainBackend, delete_all_keychain_secrets};
+use crate::lock_wait::HeldLock;
 use crate::native_registry::{self, LIST_WAIT};
 use crate::paths::{ERASE_MARKER_FILE, TargetOs, safe_data_dir, safe_data_dir_for_delete};
 use crate::process_probe::{LiveProcessProbe, PidLiveness};
@@ -158,6 +159,28 @@ pub enum FirewallRemoval {
     Removed(String),
     NotFound(String),
 }
+
+/// Write `{"found":true}` when Windows Firewall has the rule `$env:CP_FW_RULE`. It uses no
+/// PowerShell command such as `New-Object`: for the first one PowerShell may look through every
+/// installed module, which can take half a minute.
+#[cfg(any(windows, test))]
+const FIREWALL_RULE_LOOKUP: &str = "\
+    $ErrorActionPreference = 'Stop'\n\
+    $ProgressPreference = 'SilentlyContinue'\n\
+    [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)\n\
+    $fw = [Activator]::CreateInstance([type]::GetTypeFromProgID('HNetCfg.FwPolicy2'))\n\
+    $r = $null\n\
+    try {\n\
+      $r = $fw.Rules.Item($env:CP_FW_RULE)\n\
+    } catch {\n\
+      $notFound = $false\n\
+      for ($e = $_.Exception; $e; $e = $e.InnerException) {\n\
+        if ($e.HResult -eq -2147024894) { $notFound = $true; break }\n\
+      }\n\
+      if (-not $notFound) { throw }\n\
+    }\n\
+    $json = if ($null -ne $r) { '{\"found\":true}' } else { '{\"found\":false}' }\n\
+    [Console]::Out.Write($json)\n";
 
 /// Structured, locale-independent Windows Firewall removal seam (Finding 6).
 /// Queries rule presence via structured JSON (`{"found": true|false}`, matching Go's
@@ -661,22 +684,7 @@ impl UninstallHooks for LiveUninstallHooks {
                 |name| {
                     // Addendum #5 & #6: pass rule name via `$env:CP_FW_RULE` (no quoting breakout),
                     // treat ONLY HRESULT 0x80070002 (-2147024894) as NotFound, and rethrow all other errors.
-                    let script = "$ErrorActionPreference = 'Stop'\n\
-                         $ProgressPreference = 'SilentlyContinue'\n\
-                         [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false\n\
-                         $fw = New-Object -ComObject HNetCfg.FwPolicy2\n\
-                         $r = $null\n\
-                         try {\n\
-                           $r = $fw.Rules.Item($env:CP_FW_RULE)\n\
-                         } catch {\n\
-                           $notFound = $false\n\
-                           for ($e = $_.Exception; $e; $e = $e.InnerException) {\n\
-                             if ($e.HResult -eq -2147024894) { $notFound = $true; break }\n\
-                           }\n\
-                           if (-not $notFound) { throw }\n\
-                         }\n\
-                         @{ found = ($null -ne $r) } | ConvertTo-Json -Compress\n";
-                    run_powershell_utf8(script, &[("CP_FW_RULE", name)])
+                    run_powershell_utf8(FIREWALL_RULE_LOOKUP, &[("CP_FW_RULE", name)])
                 },
                 |name| {
                     // Exact `-eq $env:CP_FW_RULE` filter avoids PowerShell wildcard expansion in `-DisplayName`.
@@ -1569,7 +1577,7 @@ fn erase_shared_keychain_then_folder(
     app_dir: &Path,
     keychain: &dyn KeychainBackend,
     hooks: &dyn UninstallHooks,
-    installation_lock: &mut Option<fs::File>,
+    installation_lock: &mut Option<HeldLock>,
     report: &mut UninstallReport,
 ) {
     if installation_lock.is_none() {
@@ -1657,12 +1665,12 @@ fn write_erase_marker(app_dir: &Path, hooks: &dyn UninstallHooks) -> Result<(), 
 /// nothing may act on it. `None` (no lock) is decided by the callers.
 fn installation_lock_still_current(
     app_dir: &Path,
-    installation_lock: Option<&fs::File>,
+    installation_lock: Option<&HeldLock>,
 ) -> Result<(), LockCheck> {
     let Some(lock) = installation_lock else {
         return Ok(());
     };
-    match lock_file_still_linked(lock, &app_dir.join(TAKEOVER_LOCK_FILE)) {
+    match lock_file_still_linked(&lock.file, &app_dir.join(TAKEOVER_LOCK_FILE)) {
         Ok(true) => Ok(()),
         Ok(false) => Err(LockCheck::Replaced),
         Err(err) => Err(LockCheck::Error(err)),
@@ -1820,7 +1828,7 @@ fn replacement_still_present(app_dir: &Path) -> Option<String> {
 fn lock_installation(
     app_dir: &Path,
     wait: std::time::Duration,
-) -> Result<Option<fs::File>, String> {
+) -> Result<Option<HeldLock>, String> {
     match fs::symlink_metadata(app_dir) {
         Ok(meta) if meta.is_dir() => {}
         Ok(_) => return Ok(None),
@@ -1853,19 +1861,20 @@ fn lock_installation(
             }
         }
     }
-    if !lock_file_still_linked(&file, &lock_path)? {
+    let lock = HeldLock::of(file);
+    if !lock_file_still_linked(&lock.file, &lock_path)? {
         return Err(format!(
             "{} was replaced while cleanup waited for it; nothing was changed",
             lock_path.display()
         ));
     }
-    Ok(Some(file))
+    Ok(Some(lock))
 }
 
 fn delete_data_folder(
     app_dir: &Path,
     hooks: &dyn UninstallHooks,
-    installation_lock: &mut Option<fs::File>,
+    installation_lock: &mut Option<HeldLock>,
     report: &mut UninstallReport,
 ) {
     match erase_data_folder(app_dir, hooks, installation_lock) {
@@ -1966,7 +1975,7 @@ fn is_windows_directory_symlink(ft: &fs::FileType, path: &Path) -> bool {
 fn erase_data_folder(
     app_dir: &Path,
     hooks: &dyn UninstallHooks,
-    installation_lock: &mut Option<fs::File>,
+    installation_lock: &mut Option<HeldLock>,
 ) -> Result<(), EraseError> {
     match fs::symlink_metadata(app_dir) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -2010,7 +2019,7 @@ fn erase_data_folder(
 fn clear_and_rename_to_tombstone(
     app_dir: &Path,
     hooks: &dyn UninstallHooks,
-    installation_lock: &mut Option<fs::File>,
+    installation_lock: &mut Option<HeldLock>,
 ) -> Result<PathBuf, EraseError> {
     let Some(lock) = installation_lock.take() else {
         // The folder existed when cleanup began only if it was locked then. One that
@@ -2029,7 +2038,7 @@ fn clear_and_rename_to_tombstone(
 fn clear_and_rename_locked(
     app_dir: &Path,
     hooks: &dyn UninstallHooks,
-    lock: fs::File,
+    lock: HeldLock,
 ) -> Result<PathBuf, String> {
     write_erase_marker(app_dir, hooks)?;
     let entries = fs::read_dir(app_dir).map_err(|e| e.to_string())?;
@@ -2144,6 +2153,15 @@ fn run_powershell_status(script: &str, envs: &[(&str, &str)]) -> Result<bool, St
 mod tests {
     use super::*;
 
+    /// A command (`Verb-Noun`) makes PowerShell look for its module first.
+    #[test]
+    fn the_firewall_rule_is_looked_up_without_a_powershell_command() {
+        let command = FIREWALL_RULE_LOOKUP
+            .split(|c: char| !c.is_alphanumeric() && c != '-')
+            .find(|word| word.trim_matches('-').contains('-'));
+        assert_eq!(command, None);
+    }
+
     #[test]
     fn a_windows_path_is_compared_as_windows_reads_it() {
         let same = r"c:/programdata/cashpilot";
@@ -2233,6 +2251,19 @@ mod tests {
             b"{\"new\":true}"
         );
         assert!(!app.join(ERASE_MARKER_FILE).exists());
+    }
+
+    /// The second handle stands for the copy a child process has for a moment.
+    #[test]
+    fn a_finished_cleanup_frees_the_folder_while_a_copy_of_its_handle_is_open() {
+        let tmp = tempfile::tempdir().unwrap();
+        let lock = || lock_installation(tmp.path(), std::time::Duration::ZERO);
+        let held = lock().unwrap().unwrap();
+        let copy = held.file.try_clone().unwrap();
+        assert!(lock().is_err());
+        drop(held);
+        assert!(lock().unwrap().is_some());
+        drop(copy);
     }
 
     /// CodeRabbit #1434 uninstall.rs:1503: the tombstone name does not grow with the
