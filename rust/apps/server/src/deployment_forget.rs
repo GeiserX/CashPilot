@@ -583,7 +583,11 @@ pub(crate) fn forget_records(
 }
 
 /// 3.x `database._deployed_on_another_worker`.
-fn deployed_on_another_worker(conn: &Connection, slug: &str, wid: i64) -> rusqlite::Result<bool> {
+pub(crate) fn deployed_on_another_worker(
+    conn: &Connection,
+    slug: &str,
+    wid: i64,
+) -> rusqlite::Result<bool> {
     let other_spec: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM deployment_specs WHERE slug = ?1 AND worker_id != ?2)",
         params![slug, wid],

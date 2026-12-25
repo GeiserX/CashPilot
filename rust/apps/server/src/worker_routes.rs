@@ -250,6 +250,36 @@ fn py_error_input(v: &crate::pycompat::PyVal) -> Value {
     }
 }
 
+/// Validate `spec.env` values from the raw JSON body before `to_serde` converts
+/// oversized integers to strings. Used for `deploy` commands after the role check.
+pub(crate) fn spec_env_errors(bytes: &Bytes) -> Vec<Value> {
+    use crate::pycompat::{PyVal, dict_get, py_decode_json_bytes, py_json_loads};
+    let Some(text) = py_decode_json_bytes(bytes) else {
+        return Vec::new();
+    };
+    let Ok(PyVal::Dict(raw_dict)) = py_json_loads(&text) else {
+        return Vec::new();
+    };
+    let Some(PyVal::Dict(spec_pairs)) = dict_get(&raw_dict, "spec") else {
+        return Vec::new();
+    };
+    let Some(PyVal::Dict(env_pairs)) = dict_get(spec_pairs, "env") else {
+        return Vec::new();
+    };
+    let mut errors = Vec::new();
+    for (env_k, env_v) in env_pairs {
+        if !matches!(env_v, PyVal::Str(_)) {
+            errors.push(json!({
+                "type": "string_type",
+                "loc": ["body", "spec", "env", env_k],
+                "msg": "Input should be a valid string",
+                "input": py_error_input(env_v),
+            }));
+        }
+    }
+    errors
+}
+
 // Pydantic collects all field errors in declaration order. Unknown properties
 // (notably env supplied to the draft route) never become deploy inputs.
 pub(crate) fn model(
@@ -593,28 +623,15 @@ pub(crate) fn model(
                 }
             }
             Field::Object(k) => {
-                if let Some(raw) = dict_get(&raw_dict, k) {
-                    if let PyVal::Dict(pairs) = raw {
-                        if let Some(PyVal::Dict(env_pairs)) = dict_get(pairs, "env") {
-                            for (env_k, env_v) in env_pairs {
-                                if !matches!(env_v, PyVal::Str(_)) {
-                                    push(
-                                        "string_type",
-                                        json!(["body", k, "env", env_k]),
-                                        "Input should be a valid string",
-                                        &py_error_input(env_v),
-                                    );
-                                }
-                            }
-                        }
-                    } else {
-                        push(
-                            "dict_type",
-                            json!(["body", k]),
-                            "Input should be a valid dictionary",
-                            &py_error_input(raw),
-                        );
-                    }
+                if let Some(raw) = dict_get(&raw_dict, k)
+                    && !matches!(raw, PyVal::Dict(_))
+                {
+                    push(
+                        "dict_type",
+                        json!(["body", k]),
+                        "Input should be a valid dictionary",
+                        &py_error_input(raw),
+                    );
                 }
             }
             Field::StringMap(k) | Field::NonNullStringMap(k) => {

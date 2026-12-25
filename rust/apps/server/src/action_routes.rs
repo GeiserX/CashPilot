@@ -3434,6 +3434,11 @@ async fn api_worker_command(
             .and_then(Value::as_bool)
             .unwrap_or(false),
     };
+    let spec_env_errs = if body.command == "deploy" {
+        crate::worker_routes::spec_env_errors(&bytes)
+    } else {
+        Vec::new()
+    };
     crate::detached::spawn(api_worker_command_inner(
         ip,
         state,
@@ -3442,6 +3447,7 @@ async fn api_worker_command(
         headers,
         principal,
         Json(body),
+        spec_env_errs,
     ))
     .await
     .unwrap_or_else(|_| crate::pycompat::internal_server_error())
@@ -3456,6 +3462,7 @@ fn is_valid_worker_service_name(name: &str) -> bool {
         && bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn api_worker_command_inner(
     Extension(ClientIp(ip)): Extension<ClientIp>,
     State(state): State<ActionState>,
@@ -3464,6 +3471,7 @@ async fn api_worker_command_inner(
     headers: HeaderMap,
     principal: Option<Extension<Principal>>,
     Json(body): Json<WorkerCommandBody>,
+    spec_env_errs: Vec<Value>,
 ) -> Response {
     let locale = resolve_locale(&headers);
     let cmd = body.command.as_str();
@@ -3482,6 +3490,9 @@ async fn api_worker_command_inner(
             tr(locale, "api.insufficient_permissions", Value::Null),
         )
         .into_response();
+    }
+    if cmd == "deploy" && !spec_env_errs.is_empty() {
+        return crate::s6a_support::validation(spec_env_errs);
     }
     if !matches!(cmd, "deploy" | "stop" | "restart" | "start" | "remove") {
         return ApiError::new(
