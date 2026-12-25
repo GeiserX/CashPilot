@@ -11,6 +11,7 @@ use std::path::Path;
 
 use cashpilot_backup::{MIN_PASSPHRASE_LENGTH, SealTarget};
 use cashpilot_desktop_app::i18n::t;
+use cashpilot_desktop_runtime::crypto::create_private_file;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
@@ -210,6 +211,17 @@ pub(crate) fn write_state_backup_file_with(
     bundle: &[u8],
     sync: impl Fn(&Path) -> std::io::Result<()>,
 ) -> Result<(), WriteStateBackupError> {
+    write_beside(path, bundle, create_private_file, sync)
+}
+
+/// `create` makes the new file for the user only, before a byte is in it. The rename keeps
+/// that access, whatever the folder hands down and whoever could read the earlier file.
+fn write_beside(
+    path: &Path,
+    bundle: &[u8],
+    create: impl FnOnce(&Path) -> std::io::Result<fs::File>,
+    sync: impl Fn(&Path) -> std::io::Result<()>,
+) -> Result<(), WriteStateBackupError> {
     let dir = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -222,11 +234,7 @@ pub(crate) fn write_state_backup_file_with(
     let tmp = dir.join(format!(".cashpilot-backup-{}", hex(&suffix)));
     let mut committed = false;
     let result = (|| -> std::io::Result<()> {
-        let mut options = fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let mut f = options.open(&tmp)?;
+        let mut f = create(&tmp)?;
         f.write_all(bundle)?;
         sync_whole(&f)?;
         drop(f);
@@ -451,6 +459,22 @@ mod tests {
         let err = result.unwrap_err();
         assert!(err.committed);
         assert_eq!(std::fs::read(&path).unwrap(), b"bundle");
+    }
+
+    /// The disk is full, or the drive is gone: neither the earlier file nor the folder shows it.
+    #[test]
+    fn a_write_that_fails_half_way_keeps_the_earlier_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("backup.cpbackup");
+        std::fs::write(&path, "earlier").unwrap();
+        let refuses_bytes = |new: &std::path::Path| {
+            super::create_private_file(new)?;
+            std::fs::File::open(new)
+        };
+        let error = super::write_beside(&path, b"bundle", refuses_bytes, |_| Ok(())).unwrap_err();
+        assert!(!error.committed);
+        assert_eq!(std::fs::read(&path).unwrap(), b"earlier");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[cfg(unix)]

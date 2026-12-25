@@ -720,6 +720,86 @@ fn create_private_windows_file(path: &Path) -> std::io::Result<fs::File> {
     })
 }
 
+/// Create the new file `path` for the current user only, from its first moment. For a file
+/// that the user puts where he likes, so also on a drive that keeps no permissions (FAT,
+/// some network shares): there it is a plain file. An existing path is an error.
+pub fn create_private_file(path: &Path) -> std::io::Result<fs::File> {
+    #[cfg(windows)]
+    {
+        // Such a drive mostly ignores the access rules. Some refuse the file because of them.
+        private_or_plain(
+            || create_private_windows_file(path),
+            || windows_drive_keeps_permissions(path),
+            || {
+                fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(path)
+            },
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        options.open(path)
+    }
+}
+
+/// A plain file only where the drive says that it keeps no permissions. When it keeps them,
+/// or does not answer, the refusal stands.
+#[cfg(any(windows, test))]
+fn private_or_plain<T>(
+    private: impl FnOnce() -> std::io::Result<T>,
+    keeps_permissions: impl FnOnce() -> std::io::Result<bool>,
+    plain: impl FnOnce() -> std::io::Result<T>,
+) -> std::io::Result<T> {
+    private().or_else(|refused| match keeps_permissions() {
+        Ok(false) => plain(),
+        _ => Err(refused),
+    })
+}
+
+/// Whether the drive or share that `path` is on stores access rules.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn windows_drive_keeps_permissions(path: &Path) -> std::io::Result<bool> {
+    use std::os::windows::ffi::OsStrExt;
+    use std::ptr::null_mut;
+    use windows_sys::Win32::Storage::FileSystem::{GetVolumeInformationW, GetVolumePathNameW};
+    /// winnt.h, kept here so the crate needs no SystemServices.
+    const FILE_PERSISTENT_ACLS: u32 = 0x8;
+
+    let long_path = windows_long_path(path)?;
+    let wide: Vec<u16> = long_path.encode_wide().chain(Some(0)).collect();
+    // The root is never longer than the path and its closing backslash.
+    let mut root = vec![0u16; wide.len().max(260) + 1];
+    // SAFETY: `wide` ends with a NUL, and `root` has the length that is given.
+    if unsafe { GetVolumePathNameW(wide.as_ptr(), root.as_mut_ptr(), root.len() as u32) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let mut flags = 0;
+    // SAFETY: `root` ends with a NUL, and what is not asked for is null.
+    let ok = unsafe {
+        GetVolumeInformationW(
+            root.as_ptr(),
+            null_mut(),
+            0,
+            null_mut(),
+            null_mut(),
+            &mut flags,
+            null_mut(),
+            0,
+        )
+    };
+    if ok == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(flags & FILE_PERSISTENT_ACLS != 0)
+}
+
 /// Create the new folder `path` for the current user only. What is created in it gets the
 /// same access: on Windows by inheritance, on Unix because nobody else can enter it.
 /// An existing path is an error, never reused.
@@ -1116,6 +1196,38 @@ mod tests {
             !sddl.contains("BU"),
             "must not grant access to Builtin Users"
         );
+    }
+
+    #[test]
+    fn only_a_drive_without_permissions_gets_a_plain_file() {
+        use std::io::{Error, ErrorKind};
+        let refused = || Err(Error::from(ErrorKind::PermissionDenied));
+        let made = |private: Result<&'static str, Error>, keeps: Result<bool, Error>| {
+            private_or_plain(|| private, || keeps, || Ok("plain"))
+        };
+        assert_eq!(made(refused(), Ok(false)).unwrap(), "plain");
+        for keeps in [Ok(true), Err(Error::other("no answer"))] {
+            let error = made(refused(), keeps).unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+        }
+        assert_eq!(made(Ok("private"), Ok(false)).unwrap(), "private");
+    }
+
+    #[test]
+    fn a_new_private_file_never_replaces_another() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = tmp.path().join("new");
+        create_private_file(&path).unwrap();
+        fs::write(&path, "first").unwrap();
+        let error = create_private_file(&path).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "first");
+        #[cfg(windows)]
+        {
+            assert!(windows_drive_keeps_permissions(&path).unwrap());
+            let sddl = windows_sddl_of(&path);
+            assert!(is_protected_owner_only_sddl(&sddl).is_ok(), "{sddl}");
+        }
     }
 
     #[cfg(windows)]

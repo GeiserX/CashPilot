@@ -1359,6 +1359,7 @@ dependencies = [
  "cashpilot-catalog",
  "cashpilot-desktop-app",
  "cashpilot-desktop-earnings",
+ "cashpilot-desktop-runtime",
  "cashpilot-desktop-services",
  "cashpilot-earnings",
  "cashpilot-income-export",
