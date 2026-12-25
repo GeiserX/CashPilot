@@ -27,6 +27,8 @@ struct State {
     holds: Vec<(String, Hold)>,
     /// Requests that are answered with an error.
     refused: Vec<String>,
+    /// The next request with this in it is, and only that one.
+    refused_once: Option<String>,
     made: usize,
 }
 
@@ -129,7 +131,8 @@ impl FakeDocker {
                 return Err(std::io::Error::other("this Docker does not answer"));
             }
             s.requests.push(line.clone());
-            if s.refused.iter().any(|r| line.contains(r)) {
+            let once = s.refused_once.take_if(|r| line.contains(r.as_str()));
+            if once.is_some() || s.refused.iter().any(|r| line.contains(r)) {
                 return Ok(answer(500, json!({"message": "refused by the test"})));
             }
             let held = (s.holds.iter_mut()).find(|(what, how)| {
@@ -194,6 +197,10 @@ impl FakeDocker {
 
     pub fn refuse(&self, what: &str) {
         self.lock().refused.push(what.to_owned());
+    }
+
+    pub fn refuse_next(&self, what: &str) {
+        self.lock().refused_once = Some(what.to_owned());
     }
 
     pub fn refuse_nothing(&self) {

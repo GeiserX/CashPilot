@@ -172,9 +172,10 @@ mod tests {
         }
         let spec = final_snapshot_spec_for(dir.path(), "check", None);
         cashpilot_backup::check_source_readable(&spec).unwrap();
-        // The same check does find a file that nobody can read.
+        // The same check does find a file that nobody can read. Root can read each file.
         #[cfg(unix)]
-        {
+        #[allow(unsafe_code)]
+        if unsafe { libc::geteuid() } != 0 {
             use std::os::unix::fs::PermissionsExt;
             let none = fs::Permissions::from_mode(0o000);
             fs::set_permissions(dir.path().join("config.json"), none).unwrap();

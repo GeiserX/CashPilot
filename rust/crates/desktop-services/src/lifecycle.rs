@@ -120,8 +120,44 @@ pub fn upsert_deployment(
     custom_image: &str,
     instances: u32,
 ) -> Result<cashpilot_desktop_app::DeploymentRecord, String> {
-    let now = Utc::now().to_rfc3339();
+    let row = LiveRow {
+        slug: slug.to_owned(),
+        container_id: container_id.to_owned(),
+        name: name.to_owned(),
+        image: image.to_owned(),
+        status: status.to_owned(),
+        runtime: runtime_kind.to_owned(),
+        custom_image: custom_image.to_owned(),
+        instances,
+    };
     write(app, &format!("upsert deployment {slug}"), |tx| {
+        row.save(tx)?;
+        read_deployment_conn(tx, slug)
+    })?
+    .ok_or_else(|| format!("deployment {slug} missing after upsert"))
+}
+
+/// Update only the `status` column of a deployment row.
+pub fn update_deployment_status(app: &DesktopApp, slug: &str, status: &str) -> Result<(), String> {
+    write(app, &format!("update deployment status {slug}"), |tx| {
+        set_status(tx, slug, status)
+    })
+}
+
+/// The row of a service that has a container.
+pub(crate) struct LiveRow {
+    pub slug: String,
+    pub container_id: String,
+    pub name: String,
+    pub image: String,
+    pub status: String,
+    pub runtime: String,
+    pub custom_image: String,
+    pub instances: u32,
+}
+
+impl LiveRow {
+    fn save(&self, tx: &Transaction<'_>) -> rusqlite::Result<()> {
         tx.execute(
             "INSERT INTO deployments (slug, container_id, name, image, status, runtime, custom_image, instances, created_at, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)
@@ -135,33 +171,59 @@ pub fn upsert_deployment(
                instances = excluded.instances,
                updated_at = excluded.updated_at",
             params![
-                slug,
-                container_id,
-                name,
-                image,
-                status,
-                runtime_kind,
-                custom_image,
-                instances as i64,
-                now
+                self.slug,
+                self.container_id,
+                self.name,
+                self.image,
+                self.status,
+                self.runtime,
+                self.custom_image,
+                self.instances as i64,
+                Utc::now().to_rfc3339()
             ],
         )?;
-        tx.execute("DELETE FROM removed_services WHERE slug = ?1", [slug])?;
-        read_deployment_conn(tx, slug)
-    })?
-    .ok_or_else(|| format!("deployment {slug} missing after upsert"))
+        tx.execute("DELETE FROM removed_services WHERE slug = ?1", [&self.slug])?;
+        Ok(())
+    }
 }
 
-/// Update only the `status` column of a deployment row.
-pub fn update_deployment_status(app: &DesktopApp, slug: &str, status: &str) -> Result<(), String> {
-    let now = Utc::now().to_rfc3339();
-    write(app, &format!("update deployment status {slug}"), |tx| {
-        tx.execute(
-            "UPDATE deployments SET status = ?1, updated_at = ?2 WHERE slug = ?3",
-            params![status, now, slug],
-        )?;
-        Ok(())
-    })
+/// Save what Docker listed: the services in `missing` have no container, and those in `live` have
+/// these. One change, all or nothing, and before `until`. An error: every row stays as it was.
+pub(crate) fn save_listed(
+    app: &DesktopApp,
+    until: tokio::time::Instant,
+    missing: &[String],
+    live: &[LiveRow],
+) -> Result<(), String> {
+    if missing.is_empty() && live.is_empty() {
+        return Ok(());
+    }
+    app.with_store_mut(|store| {
+        // Another change of this process can have been waited for until here.
+        let left = until.saturating_duration_since(tokio::time::Instant::now());
+        if left.is_zero() {
+            return Err("save the listed services: no time was left".to_owned());
+        }
+        let save = |tx: &Transaction<'_>| {
+            for slug in missing {
+                set_status(tx, slug, "missing")?;
+            }
+            live.iter().try_for_each(|row| row.save(tx))
+        };
+        store
+            .write_within(left, |tx| {
+                save(tx).map_err(cashpilot_store_desktop::Error::Sqlite)
+            })
+            .map_err(|e| format!("save the listed services: {e}"))
+    })?
+}
+
+fn set_status(tx: &Transaction<'_>, slug: &str, status: &str) -> rusqlite::Result<()> {
+    tx.execute(
+        "UPDATE deployments SET status = ?1, updated_at = ?2 WHERE slug = ?3",
+        params![status, Utc::now().to_rfc3339(), slug],
+    )
+    .map(drop)
 }
 
 /// Delete a deployment row and record a tombstone in `removed_services`.

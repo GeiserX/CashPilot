@@ -14,10 +14,10 @@ use cashpilot_desktop_app::{CatalogProvider, DesktopApp, Engines, EventSink, Sta
 use cashpilot_desktop_fence::failed_starts::FailedStartRetrier;
 use cashpilot_desktop_fence::gated::{FENCE_GUARD, GatedStarts};
 use cashpilot_desktop_fence::reconcile::{Reconciler, run_fence};
-use cashpilot_desktop_fence::setaside::{FenceLock, FenceLocks, SetAside};
+use cashpilot_desktop_fence::setaside::{FenceLock, FenceLocks, SetAside, SetAsides};
 use cashpilot_desktop_services::catalog_view::shipped;
 use cashpilot_desktop_services::{DesktopCatalogProvider, ServiceManager};
-use cashpilot_docker_engine::DockerEngine;
+use cashpilot_docker_engine::{DockerEngine, OneEngine};
 use docker::LiveDocker;
 pub use fence::EgressLookup;
 use fence::{LiveFence, public_ip_now};
@@ -75,7 +75,7 @@ pub struct Desktop {
 struct Loops {
     docker: LiveDocker,
     fence: Arc<Reconciler<LiveDocker>>,
-    set_aside: SetAside<LiveDocker>,
+    set_aside: SetAsides,
     jobs: Arc<LiveJobs>,
     round: Duration,
     each_round: fn(&Arc<DesktopApp>, &'static str),
@@ -120,9 +120,7 @@ impl Desktop {
         let (docker, fence, lock) = made.into_inner().expect("the engines were made");
         let slugs = app.slug_locker().clone();
         let services = ServiceManager::with_catalog_provider(Arc::clone(&app), catalog);
-        let set_aside = SetAside::new(
-            docker.clone(),
-            Arc::clone(&app.engines().runtime),
+        let set_aside = SetAsides::new(
             Arc::new(FenceLocks::new(slugs.clone(), lock)),
             Arc::clone(&settling),
             gated_in(&docker),
@@ -258,29 +256,51 @@ impl Desktop {
         }
     }
 
-    /// Whether the engine was new, and is in order now.
+    /// Whether the engine was new, and is in order now. Until then nothing starts there, and the
+    /// next round tries again.
+    ///
+    /// Where something may not run directly, nobody knows without a list of the containers whether
+    /// it does, so the engine is not in order. One container that cannot be stopped, or one deploy that cannot be settled, does
+    /// not keep the other services down for ever: the user reads about it, the rounds of the hold
+    /// and of the deploys try again, and a start of that service is refused by its own checks.
     async fn put_in_order(&self) -> bool {
         let engine = &self.parts.docker.engine;
-        let now = engine.engine_now().await;
-        if matches!(now, Ok((_, false))) {
+        let new = match engine.engine_now().await {
+            Ok((_, false)) => return false,
+            Ok((new, true)) => new,
+            Err(_) => {
+                // The user reads that Docker does not answer.
+                self.services.hold_direct().await;
+                return false;
+            }
+        };
+        // Another one can come meanwhile. That one is not touched: it gets a hold of its own first.
+        let on = engine.only_on(&new);
+        // First: with only proxies allowed, each second of a direct container is traffic from this
+        // computer's own IP.
+        if !self.services.hold_direct_on(on.engine()).await.listed {
             return false;
         }
-        // First: with only proxies allowed, each second of a direct container is traffic from this
-        // computer's own IP. One that does not answer is told.
-        self.services.hold_direct().await;
-        let Ok((new, _)) = now else {
-            return false;
-        };
         let cancel = self.app.cancellation_token();
-        for text in self.parts.set_aside.recover_all(&cancel).await {
+        for text in self.set_aside_on(&on).recover_all(&cancel).await {
             self.app.tell(&text);
         }
-        // Another one can have come meanwhile, and that was not put in order.
         let still = matches!(engine.engine_now().await, Ok((now, _)) if now == new);
         if still && !cancel.is_cancelled() {
             engine.first_pass_done(&new);
         }
         still
+    }
+
+    /// The deploys that are not finished, on `one` only.
+    fn set_aside_on(&self, one: &OneEngine) -> SetAside<LiveDocker> {
+        let engine = one.engine().clone();
+        let docker = LiveDocker {
+            engine: engine.clone(),
+            ..self.parts.docker.clone()
+        };
+        let set_aside = &self.parts.set_aside;
+        set_aside.on(one.name(), docker, Arc::new(engine))
     }
 
     /// Settle what a deploy left behind, also one of the other process. This is a task of its own:
@@ -301,11 +321,17 @@ impl Desktop {
                 return;
             };
             (self.parts.each_round)(&self.app, "deploys");
-            // On a new engine the hold comes first. One that does not answer is told.
-            if let Ok((_, true)) = self.parts.docker.engine.engine_now().await {
-                continue;
-            }
-            let said = self.parts.set_aside.guard_pass(&cancel).await;
+            let engine = &self.parts.docker.engine;
+            let said = match engine.engine_now().await {
+                // The hold comes first there.
+                Ok((_, true)) => continue,
+                Ok((on, false)) => {
+                    let on = engine.only_on(&on);
+                    self.set_aside_on(&on).guard_pass(&cancel).await
+                }
+                // One that answers in a moment can be a new one, so nothing is changed.
+                Err(e) => self.parts.set_aside.without_engine(&e.to_string()),
+            };
             for text in &said {
                 self.app.tell(text);
             }

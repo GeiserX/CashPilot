@@ -39,9 +39,9 @@ pub use preflight::{
 use cashpilot_catalog::Catalog;
 use cashpilot_desktop_app::i18n::{join, say};
 use cashpilot_desktop_app::{
-    Back, ContainerError, DeploySpec, DeploymentRecord, DesktopApp, DirectHold, DirectSettled,
-    FenceNetwork, HeldSlug, HoldStep, MountSpec, NOT_ON_NETWORK, RemovalPlan, RemoveOptions,
-    SlugLocker, SlugReleaseGuard, StartGate, StopNote, Work,
+    Back, ContainerError, ContainerRuntime, DeploySpec, DeploymentRecord, DesktopApp, DirectHold,
+    DirectSettled, FenceNetwork, HeldSlug, HoldStep, MountSpec, NOT_ON_NETWORK, RemovalPlan,
+    RemoveOptions, SlugLocker, SlugReleaseGuard, StartGate, StopNote, Work,
 };
 use cashpilot_desktop_runtime::config::{ImageUpdates, load_config};
 use cashpilot_desktop_runtime::service_lock::USER_WAIT;
@@ -108,6 +108,16 @@ const SAY_WAITING: Duration = Duration::from_secs(1);
 struct Alone {
     _guard: SlugReleaseGuard,
     _work: Work,
+}
+
+/// What a pass of [`ServiceManager::hold_direct_on`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Held {
+    /// What it could not settle, for the user. A later pass tries again.
+    pub left: Vec<String>,
+    /// Nothing that may not run is unknown: Docker said which containers there are, or was not
+    /// asked, because everything may run.
+    pub listed: bool,
 }
 
 /// High-level service manager coordinating `DesktopApp`, catalog overlay, `SlugLocker`,
@@ -998,26 +1008,36 @@ impl ServiceManager {
     /// it is allowed again, Docker may, and nothing is started. A second call waits, so the
     /// last one goes by the newest setting and says what is left, which the bell shows.
     pub async fn hold_direct(&self) -> Vec<String> {
+        let runtime = Arc::clone(&self.app.engines().runtime);
+        self.hold_direct_on(runtime.as_ref()).await.left
+    }
+
+    /// [`Self::hold_direct`] on `runtime`, which can be one that answers for a single engine only.
+    pub async fn hold_direct_on(&self, runtime: &dyn ContainerRuntime) -> Held {
         let _pass = self.hold_lock.lock().await;
         self.clear_still_noted();
-        let left = self.hold_direct_pass().await;
+        let held = self.hold_direct_pass(runtime).await;
         self.show_warnings();
-        let _ = self.app.set_unsettled(left.clone());
-        left
+        let _ = self.app.set_unsettled(held.left.clone());
+        held
     }
 
     /// The restart policies of all services first, then the stops, at most four services at a
     /// time: a slow one holds up only the stops behind it.
-    async fn hold_direct_pass(&self) -> Vec<String> {
+    async fn hold_direct_pass(&self, runtime: &dyn ContainerRuntime) -> Held {
         // One that cannot be read counts as one that may refuse.
         let any = !matches!(self.app.proxied_only(), Ok(false));
         let routed = self.app.routed_services();
         let all = any || !matches!(&routed, Ok(slugs) if slugs.is_empty());
-        let runtime = &self.app.engines().runtime;
         let cancel = self.app.cancellation_token();
         let found = match runtime.direct_slugs(all, cancel.clone()).await {
             Ok(found) => found,
-            Err(e) => return vec![format!("Docker ({e})")],
+            Err(e) => {
+                return Held {
+                    left: vec![format!("Docker ({e})")],
+                    listed: false,
+                };
+            }
         };
         let left = std::sync::Mutex::new(found.left);
         let mut up = Vec::new();
@@ -1030,7 +1050,7 @@ impl ServiceManager {
                 left.lock().unwrap_or_else(|e| e.into_inner()).push(slug);
                 continue;
             }
-            if self.hold_step(&slug, HoldStep::Policy, &left).await {
+            if (self.hold_step(runtime, &slug, HoldStep::Policy, &left)).await {
                 up.push(slug);
             }
         }
@@ -1042,11 +1062,14 @@ impl ServiceManager {
                     left.lock().unwrap_or_else(|e| e.into_inner()).push(slug);
                     continue;
                 }
-                self.hold_step(&slug, HoldStep::Stop, &left).await;
+                self.hold_step(runtime, &slug, HoldStep::Stop, &left).await;
             }
         };
         tokio::join!(stops(), stops(), stops(), stops());
-        left.into_inner().unwrap_or_default()
+        Held {
+            left: left.into_inner().unwrap_or_default(),
+            listed: true,
+        }
     }
 
     /// One step of a pass for `slug`, under its lock: a pass that waited goes by the newest
@@ -1054,11 +1077,11 @@ impl ServiceManager {
     /// into `left`. Answers whether something has to be stopped.
     async fn hold_step(
         &self,
+        runtime: &dyn ContainerRuntime,
         slug: &str,
         step: HoldStep,
         left: &std::sync::Mutex<Vec<String>>,
     ) -> bool {
-        let engines = self.app.engines();
         let mark_stopped = |name: &str, stopped: bool| self.note_stopped(name, stopped);
         // Until what was done is recorded, or an older "stopped" could follow a newer start.
         let lock = self.locker.try_lock(slug);
@@ -1075,9 +1098,7 @@ impl ServiceManager {
                 // Not the one of the app: Docker carries out a stop that was sent, so its end is
                 // waited for and recorded. The app waits for that when it closes.
                 let cancel = CancellationToken::new();
-                let done = engines
-                    .runtime
-                    .settle_direct(held, slug, hold, cancel.clone());
+                let done = runtime.settle_direct(held, slug, hold, cancel.clone());
                 tokio::pin!(done);
                 // The lock stays held until the work has ended, so it is told to end, never dropped.
                 match tokio::time::timeout(room, &mut done).await {
@@ -1136,6 +1157,8 @@ impl ServiceManager {
         // was to replace.
         let mut undone: Option<Back> = None;
         let _warnings = Warnings(self);
+        // The app waits for the whole of it when it closes, also while the fence checks.
+        let _work = self.app.running().begin()?;
         loop {
             let (held, guard) = self.lock_for_user(slug).await?;
             if first.as_ref().is_some_and(|(_, then)| *then != stops()) {
@@ -1566,15 +1589,19 @@ impl ServiceManager {
     /// service keeps its row and the next refresh records it (Go manager.go:1320-1456).
     ///
     /// It holds many services at once, so it ends after [`REFRESH_LIMIT`], and then each row
-    /// stays as it is.
+    /// stays as it is. That limit is for Docker and the database together.
     pub async fn refresh_deployments(&self) -> Result<Vec<DeploymentRecord>, String> {
         self.app.ready()?;
-        tokio::time::timeout(REFRESH_LIMIT, self.refresh_held())
+        let until = tokio::time::Instant::now() + REFRESH_LIMIT;
+        tokio::time::timeout_at(until, self.refresh_held(until))
             .await
             .map_err(|_| "Docker did not list the containers in time".to_owned())?
     }
 
-    async fn refresh_held(&self) -> Result<Vec<DeploymentRecord>, String> {
+    async fn refresh_held(
+        &self,
+        until: tokio::time::Instant,
+    ) -> Result<Vec<DeploymentRecord>, String> {
         let mut guards: BTreeMap<String, cashpilot_desktop_app::SlugReleaseGuard> = BTreeMap::new();
         let mut busy: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
         let mut hold = |slug: &str| -> bool {
@@ -1634,33 +1661,32 @@ impl ServiceManager {
         }
 
         let existing = lifecycle::list_deployments(&self.app)?;
-        for dep in &existing {
-            if guards.contains_key(&dep.slug) && !by_slug.contains_key(&dep.slug) {
-                let _ = lifecycle::update_deployment_status(&self.app, &dep.slug, "missing");
-            }
-        }
+        // Go manager.go:1416-1424: only a service whose lock this refresh holds.
+        let gone = existing.iter().map(|dep| &dep.slug);
+        let gone = gone.filter(|s| guards.contains_key(*s) && !by_slug.contains_key(*s));
+        let missing: Vec<String> = gone.cloned().collect();
+        by_slug.retain(|slug, _| guards.contains_key(slug));
+        let mut rows = Vec::new();
         for (slug, (primary, instances)) in by_slug {
-            // Go manager.go:1416-1424: only a service whose lock this refresh holds.
-            if !guards.contains_key(&slug) {
-                continue;
-            }
             let custom_img = existing
                 .iter()
                 .find(|d| d.slug == slug)
                 .map(|d| d.custom_image.clone())
                 .unwrap_or_default();
-            let _ = lifecycle::upsert_deployment(
-                &self.app,
-                &slug,
-                &primary.container_id,
-                &primary.name,
-                &primary.image,
-                &primary.status,
-                "docker",
-                &custom_img,
+            rows.push(lifecycle::LiveRow {
+                slug,
+                container_id: primary.container_id,
+                name: primary.name,
+                image: primary.image,
+                status: primary.status,
+                runtime: "docker".to_owned(),
+                custom_image: custom_img,
                 instances,
-            );
+            });
         }
+        // No wait of the runtime comes after this, so the locks stay until the write has ended.
+        // What it could not save, a later refresh does.
+        let _ = lifecycle::save_listed(&self.app, until, &missing, &rows);
         lifecycle::list_deployments(&self.app)
     }
 
@@ -2519,7 +2545,6 @@ mod tests {
     fn argv_probe() -> String {
         ["pa ss", "'quote'", "-device evil"].join(" ")
     }
-    use cashpilot_desktop_app::ContainerRuntime;
     use cashpilot_desktop_app::traits::BoxFuture;
     use cashpilot_desktop_app::traits::container as ct;
     use cashpilot_desktop_app::{
@@ -2794,6 +2819,70 @@ requirements:
             .await
             .unwrap();
         assert!(yaml.contains("- driver: nvidia"), "{yaml}");
+    }
+
+    /// Another process writes for a long time. The refresh ends in its own time, holds the services
+    /// until its write has ended, and changes all rows or none.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_refresh_ends_in_its_time_with_all_rows_or_none() {
+        let h = setup_harness();
+        let vals = BTreeMap::from([("PAWNS_EMAIL".to_owned(), "user@example.com".to_owned())]);
+        h.mgr
+            .deploy_service("pawns", &vals, DeployOptions::default())
+            .await
+            .unwrap();
+        lifecycle::update_deployment_status(&h.app, "pawns", "old").unwrap();
+        lifecycle::upsert_deployment(&h.app, "gone", "id", "n", "i", "old", "docker", "", 1)
+            .unwrap();
+        let rows = || {
+            let all = lifecycle::list_deployments(&h.app).unwrap();
+            let all = all.into_iter().map(|d| (d.slug, d.status));
+            all.collect::<BTreeMap<_, _>>()
+        };
+        let before = rows();
+        let file = h
+            .app
+            .with_store(|s| s.connection().path().unwrap().to_owned());
+        let other = rusqlite::Connection::open(file.unwrap()).unwrap();
+        let refresh = async |millis| {
+            let began = std::time::Instant::now();
+            let until = tokio::time::Instant::now() + Duration::from_millis(millis);
+            h.mgr.refresh_held(until).await.unwrap();
+            began.elapsed()
+        };
+
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let (mgr, held) = (
+            Arc::clone(&h.mgr),
+            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        );
+        let now = std::sync::atomic::Ordering::SeqCst;
+        let seen = Arc::clone(&held);
+        let look = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(500));
+            seen.store(mgr.locker().try_lock("pawns").is_err(), now);
+        });
+        let took = refresh(1500).await;
+        look.join().unwrap();
+        assert!(took < Duration::from_secs(10), "{took:?}");
+        assert!(held.load(now), "free while it still wrote");
+        assert_eq!(rows(), before);
+        other.execute_batch("ROLLBACK").unwrap();
+
+        // One row of two cannot be saved.
+        let refuse = "CREATE TRIGGER t BEFORE UPDATE ON deployments WHEN new.slug = 'pawns'
+                      BEGIN SELECT RAISE(ABORT, 'refused by the test'); END";
+        other.execute_batch(refuse).unwrap();
+        refresh(30_000).await;
+        assert_eq!(rows(), before);
+        other.execute_batch("DROP TRIGGER t").unwrap();
+
+        // No time is left.
+        refresh(0).await;
+        assert_eq!(rows(), before);
+        refresh(30_000).await;
+        assert_eq!(rows()["gone"], "missing");
+        assert_ne!(rows()["pawns"], "old");
     }
 
     /// A refresh never writes over a removal that holds the service's lock, and still
@@ -4022,6 +4111,36 @@ requirements:
             "{err}"
         );
         assert_eq!(free.lock().unwrap().len(), 6);
+    }
+
+    /// While the fence checks, the start has let go of the service. It is one step of the app all
+    /// the same, and the app does not close before its end.
+    #[tokio::test]
+    async fn closing_waits_for_a_start_that_waits_for_the_fence() {
+        let h = setup_real_catalog_harness();
+        h.fence.set_status(active_fence_status());
+        h.mgr
+            .deploy_service("mysterium", &BTreeMap::new(), DeployOptions::default())
+            .await
+            .unwrap();
+        let closed = Arc::new(std::sync::Mutex::new(None));
+        let (out, locker) = (Arc::clone(&closed), h.mgr.locker.clone());
+        let app = Arc::clone(&h.app);
+        h.fence.set_before_reconcile(move || {
+            // Only the check between the two tries.
+            if locker.try_lock("mysterium").is_err() || out.lock().unwrap().is_some() {
+                return;
+            }
+            let app = Arc::clone(&app);
+            let closing = std::thread::spawn(move || app.shutdown());
+            std::thread::sleep(Duration::from_millis(500));
+            *out.lock().unwrap() = Some((closing.is_finished(), closing));
+        });
+        h.runtime.set_off_network(1);
+        h.mgr.start_service("mysterium").await.unwrap_err();
+        let (early, closing) = closed.lock().unwrap().take().expect("no repair");
+        assert!(!early, "the app closed during the start");
+        closing.join().unwrap().unwrap();
     }
 
     /// S30 (Go imageupdates.UpdateService, imageupdates.go:193-273; imageUpdateBlocker
@@ -6078,7 +6197,7 @@ requirements:
             h.fence.set_failure(None);
             if held {
                 proxied_only(&h, true).await;
-                h.mgr.hold_direct_pass().await;
+                h.mgr.hold_direct_pass(h.runtime.as_ref()).await;
                 assert_eq!(h.fence.stopped(), ["cashpilot-mysterium"]);
             } else {
                 h.mgr.wanted_by_user("mysterium", 1);

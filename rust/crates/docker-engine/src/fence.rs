@@ -279,11 +279,13 @@ impl DockerEngine {
         if crate::folder(&session) != on {
             return Err(starting());
         }
-        let made = cancel.run_until_cancelled(make(&session, one)).await;
-        // A create that was cut off can have made it: the next one finds it by its name.
-        let id = made.ok_or_else(cancelled)??;
-        let ran = cancel.run_until_cancelled(run(&session, &id, one.limit));
-        let ran = ran.await.ok_or_else(cancelled).and_then(|ran| ran);
+        let id = make(&session, one, cancel).await?;
+        let ran = if cancel.is_cancelled() {
+            Err(cancelled())
+        } else {
+            let ran = cancel.run_until_cancelled(run(&session, &id, one.limit));
+            ran.await.ok_or_else(cancelled).and_then(|ran| ran)
+        };
         // By its ID, so that it can never be another one.
         if remove_container_by_name(&session, &id, true, true)
             .await
@@ -302,28 +304,37 @@ pub(crate) fn starting() -> ContainerError {
     ContainerError::Unavailable(say("go.runtime.lock.starting", &[]))
 }
 
-/// Create the container of `one`. Its ID.
-async fn make(session: &EngineSession, one: &OneShot) -> Result<String, ContainerError> {
+/// Create the container of `one`. Its ID. `cancel` ends what comes before the create. The create
+/// itself is waited for: Docker can have made the container, and only the answer says which one it
+/// is, so that it can be removed.
+async fn make(
+    session: &EngineSession,
+    one: &OneShot,
+    cancel: &CancellationToken,
+) -> Result<String, ContainerError> {
+    let cancelled = || ContainerError::Cancelled;
     let image = one.body["Image"].as_str().unwrap_or_default();
     let limit = DEFAULT_REQUEST_TIMEOUT;
     let path = format!("/images/{}/json", encode_seg(image));
-    let known = call(
-        session,
-        Method::GET,
-        &path,
-        None,
-        "inspect the image",
-        limit,
-    )
-    .await;
-    if known.is_err() {
-        pull_image(session, image).await?;
-    }
+    let what = "inspect the image";
+    let image = async {
+        let known = call(session, Method::GET, &path, None, what, limit).await;
+        match known {
+            Ok(_) => Ok(()),
+            Err(_) => pull_image(session, image).await.map(drop),
+        }
+    };
+    let image = cancel.run_until_cancelled(image).await;
+    image.ok_or_else(cancelled)??;
     let path = format!("/containers/create?name={}", encode_seg(one.name));
     let what = format!("create {}", one.name);
     let mut again = true;
     loop {
-        make_room(session, one).await?;
+        let room = cancel.run_until_cancelled(make_room(session, one)).await;
+        room.ok_or_else(cancelled)??;
+        if cancel.is_cancelled() {
+            return Err(cancelled());
+        }
         let body = Some(one.body.clone());
         match call(session, Method::POST, &path, body, &what, limit).await {
             // Another process was faster.
@@ -365,17 +376,29 @@ async fn make_room(session: &EngineSession, one: &OneShot) -> Result<(), Contain
     }
 }
 
-/// Start the container `id`, wait for its end, and return what it printed.
+/// Start the container `id`, wait for its end, and return what it printed. `limit` is for the
+/// start and the wait together: it can run before Docker answers the start. What it printed is
+/// read after its end, so that takes nothing from its time.
 async fn run(session: &EngineSession, id: &str, limit: Duration) -> Result<String, ContainerError> {
     let id = encode_seg(id);
     let start = format!("/containers/{id}/start");
     let what = "start the helper";
     let request = DEFAULT_REQUEST_TIMEOUT;
-    call(session, Method::POST, &start, None, what, request).await?;
+    let until = Instant::now() + limit;
+    call(
+        session,
+        Method::POST,
+        &start,
+        None,
+        what,
+        request.min(limit),
+    )
+    .await?;
     // It has started, so "not running" is its end, also when that was before this request.
     let wait = format!("/containers/{id}/wait?condition=not-running");
     let what = "wait for the helper";
-    let ended = call(session, Method::POST, &wait, None, what, limit).await?;
+    let left = until.saturating_duration_since(Instant::now());
+    let ended = call(session, Method::POST, &wait, None, what, left).await?;
     let printed = async |stream: &str| {
         let path = format!("/containers/{id}/logs?{stream}=1");
         let read = session.request_bounded(Method::GET, &path, request, MAX_HELPER_LOG);

@@ -158,21 +158,33 @@ async fn within<T>(
     }
 }
 
-/// The deploys that are not finished, on one Docker.
+/// The deploys that are not finished, on every engine. Something is done with them only
+/// [`Self::on`] one engine.
+pub struct SetAsides {
+    pub locks: Arc<FenceLocks>,
+    /// The same notes that the Docker engine crate writes.
+    pub settling: Arc<OpenDeploys>,
+    /// Go `f.gated(slug)`: the catalog marks the service fence-gated.
+    gated_slug: Arc<dyn Fn(&str) -> bool + Send + Sync>,
+    running: Arc<tokio::sync::Mutex<()>>,
+    /// The engine of the last pass, and what its passes left. Another one begins with nothing.
+    last: Mutex<(String, Arc<Mutex<Passes>>)>,
+}
+
+/// The deploys that are not finished, on one engine.
 pub struct SetAside<D: Docker> {
     pub docker: D,
     pub runtime: Arc<dyn ContainerRuntime>,
     pub locks: Arc<FenceLocks>,
-    /// The same notes that the Docker engine crate writes.
-    pub settling: Arc<OpenDeploys>,
+    /// The notes for a session with this engine.
+    pub settling: OpenDeploys,
     pub budget: Duration,
-    /// Go `f.gated(slug)`: the catalog marks the service fence-gated.
-    gated_slug: Box<dyn Fn(&str) -> bool + Send + Sync>,
-    running: tokio::sync::Mutex<()>,
-    passes: Mutex<Passes>,
+    gated_slug: Arc<dyn Fn(&str) -> bool + Send + Sync>,
+    running: Arc<tokio::sync::Mutex<()>>,
+    passes: Arc<Mutex<Passes>>,
 }
 
-/// What earlier passes of the guard leave for the next one.
+/// What earlier passes over one engine leave for the next one.
 #[derive(Default)]
 struct Passes {
     /// The notes with a step that failed, and when it is tried again.
@@ -184,52 +196,111 @@ struct Passes {
     next: Option<String>,
 }
 
-impl<D: Docker> SetAside<D> {
+impl SetAsides {
     pub fn new(
-        docker: D,
-        runtime: Arc<dyn ContainerRuntime>,
         locks: Arc<FenceLocks>,
         settling: Arc<OpenDeploys>,
         gated_slug: impl Fn(&str) -> bool + Send + Sync + 'static,
     ) -> Self {
         Self {
-            gated_slug: Box::new(gated_slug),
-            docker,
-            runtime,
+            gated_slug: Arc::new(gated_slug),
             locks,
             settling,
-            budget: SET_ASIDE_BUDGET,
-            running: tokio::sync::Mutex::default(),
-            passes: Mutex::default(),
+            running: Arc::default(),
+            last: Mutex::default(),
         }
     }
 
-    /// The service and the name of each container that has a note or a set-aside container of ours,
-    /// and what could not be read.
-    async fn left(&self, deadline: Instant) -> (Vec<(String, String)>, Vec<String>) {
-        let mut said = Vec::new();
-        let AllDeploys { mut notes, unread } = self.settling.all();
-        for e in unread {
-            said.push(say("go.runtime.guard.notesUnread", &[("why", &e)]));
+    /// The ones on the engine with the folder `engine`. `docker` and `runtime` answer for that
+    /// engine only.
+    pub fn on<D: Docker>(
+        &self,
+        engine: &str,
+        docker: D,
+        runtime: Arc<dyn ContainerRuntime>,
+    ) -> SetAside<D> {
+        let mut last = self.last();
+        if last.0 != engine {
+            // A pass that still runs over the other one keeps what it has.
+            *last = (engine.to_owned(), Arc::default());
         }
+        SetAside {
+            docker,
+            runtime,
+            locks: Arc::clone(&self.locks),
+            settling: self.settling.on(engine),
+            budget: SET_ASIDE_BUDGET,
+            gated_slug: Arc::clone(&self.gated_slug),
+            running: Arc::clone(&self.running),
+            passes: Arc::clone(&last.1),
+        }
+    }
+
+    /// A round in which no engine answers, and why: what needs none is done. Returns what the user
+    /// was not told yet.
+    pub fn without_engine(&self, why: &str) -> Vec<String> {
+        save_stops(&self.settling, &self.locks.slugs);
+        let mut said = not_listed(&self.settling, why);
+        let passes = Arc::clone(&self.last().1);
+        said.retain(|s| lock_passes(&passes).told.insert(s.clone()));
+        said
+    }
+
+    fn last(&self) -> std::sync::MutexGuard<'_, (String, Arc<Mutex<Passes>>)> {
+        self.last.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+fn lock_passes(passes: &Mutex<Passes>) -> std::sync::MutexGuard<'_, Passes> {
+    passes.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Save the stops that are not in their notes yet. One that is busy is saved by a later round.
+fn save_stops(settling: &OpenDeploys, slugs: &SlugLocker) {
+    for (slug, name) in settling.unsaved_stops() {
+        if let Ok((_held, _guard)) = slugs.try_lock(slug) {
+            settling.save_stop(&name);
+        }
+    }
+}
+
+fn notes_unread(unread: &[String]) -> Vec<String> {
+    let one = |e: &String| say("go.runtime.guard.notesUnread", &[("why", e)]);
+    unread.iter().map(one).collect()
+}
+
+/// What the user reads about the notes when Docker does not list its containers. Before an engine
+/// was asked, nobody knows whose they are.
+fn not_listed(settling: &OpenDeploys, why: &str) -> Vec<String> {
+    let AllDeploys { notes, unread } = settling.all();
+    let mut said = notes_unread(&unread);
+    let asked = settling.engine().name().is_some();
+    let own = notes.iter().filter(|n| n.own || !asked);
+    let names: Vec<&str> = own.map(|n| n.name.as_str()).collect();
+    if !names.is_empty() {
+        said.push(say(
+            "go.runtime.guard.notListed",
+            &[("names", &names.join(", ")), ("error", why)],
+        ));
+    }
+    said
+}
+
+impl<D: Docker> SetAside<D> {
+    /// The notes of this engine, the service and the name of each container that has one or a
+    /// set-aside container of ours, and what could not be read.
+    async fn left(&self, deadline: Instant) -> (OpenDeploys, Vec<(String, String)>, Vec<String>) {
+        let mut settling = self.settling.clone();
         let items = match within(deadline, self.docker.list_desktop(false)).await {
             Ok(items) => items,
             Err(e) => {
-                // Before an engine was asked, nobody knows whose they are. This question can have
-                // been the first one that it answered, so they are read again.
-                let asked = self.settling.engine().name().is_some();
-                let notes = self.settling.all().notes;
-                let own = notes.iter().filter(|n| n.own || !asked);
-                let names: Vec<&str> = own.map(|n| n.name.as_str()).collect();
-                if !names.is_empty() {
-                    said.push(say(
-                        "go.runtime.guard.notListed",
-                        &[("names", &names.join(", ")), ("error", &e.to_string())],
-                    ));
-                }
-                return (Vec::new(), said);
+                let said = not_listed(&settling, &e.to_string());
+                return (settling, Vec::new(), said);
             }
         };
+        settling.find(listed(&items));
+        let AllDeploys { mut notes, unread } = settling.all();
+        let mut said = notes_unread(&unread);
         // The others are about another Docker.
         notes.retain(|n| n.is_about(listed(&items)));
         said.extend(self.renamed(&items, &notes));
@@ -258,7 +329,7 @@ impl<D: Docker> SetAside<D> {
                 Unfinished::Empty { .. } | Unfinished::No => {}
             }
         }
-        (left, said)
+        (settling, left, said)
     }
 
     /// The stopped containers that the guard of the LAN fence would start, if they still had the
@@ -309,7 +380,8 @@ impl<D: Docker> SetAside<D> {
     /// between two services: one that began is seen through.
     pub async fn recover_all(&self, cancel: &CancellationToken) -> Vec<String> {
         let deadline = Instant::now() + self.budget;
-        let Some((left, mut said)) = cancel.run_until_cancelled(self.left(deadline)).await else {
+        let left = cancel.run_until_cancelled(self.left(deadline)).await;
+        let Some((_, left, mut said)) = left else {
             return Vec::new();
         };
         for (slug, name) in left {
@@ -340,19 +412,14 @@ impl<D: Docker> SetAside<D> {
         let Ok(_running) = self.running.try_lock() else {
             return Vec::new();
         };
-        // One that is busy is saved by a later pass.
-        for (slug, name) in self.settling.unsaved_stops() {
-            if let Ok((_held, _guard)) = self.locks.slugs.try_lock(slug) {
-                self.settling.save_stop(&name);
-            }
-        }
+        save_stops(&self.settling, &self.locks.slugs);
         if self.settling.all() == AllDeploys::default() {
             self.lock_passes().waits.clear();
             return Vec::new();
         }
         let deadline = Instant::now() + self.budget;
         let left = cancel.run_until_cancelled(self.left(deadline)).await;
-        let Some((mut left, mut said)) = left else {
+        let Some((settling, mut left, mut said)) = left else {
             return Vec::new();
         };
         said.retain(|s| self.lock_passes().told.insert(s.clone()));
@@ -368,7 +435,7 @@ impl<D: Docker> SetAside<D> {
             let Ok((held, guard)) = self.locks.slugs.try_lock(slug.clone()) else {
                 continue;
             };
-            let note = self.settling.unfinished(&name);
+            let note = settling.unfinished(&name);
             let waits = self.lock_passes().waits.remove(&name);
             if let Some((of, until)) = waits
                 && of == note
@@ -392,7 +459,7 @@ impl<D: Docker> SetAside<D> {
             };
             if failed {
                 let until = Instant::now() + START_RETRY;
-                let note = self.settling.unfinished(&name);
+                let note = settling.unfinished(&name);
                 self.lock_passes().waits.insert(name.clone(), (note, until));
             }
             // After the wait is there, so that what the user does next ends it.
@@ -418,7 +485,7 @@ impl<D: Docker> SetAside<D> {
     }
 
     fn lock_passes(&self) -> std::sync::MutexGuard<'_, Passes> {
-        self.passes.lock().unwrap_or_else(PoisonError::into_inner)
+        lock_passes(&self.passes)
     }
 
     /// Go `settleSetAside` (setaside.go:89-101). `cancel` ends the waits, never the change itself.
@@ -483,6 +550,8 @@ mod tests {
     use cashpilot_desktop_app::{FakeContainerRuntime, OpenDeploy};
 
     const PAWNS: &str = "cashpilot-pawns";
+    /// The folder of the engine that a test is about.
+    const HERE: &str = "id-here";
 
     /// The app does not close.
     fn never() -> CancellationToken {
@@ -533,8 +602,8 @@ mod tests {
         }
         let runtime = Arc::new(FakeContainerRuntime::default());
         let locks = locks(SlugLocker::new());
-        let s = SetAside::new(d, runtime.clone(), locks, Arc::default(), |s| s == "node");
-        (s, runtime)
+        let all = SetAsides::new(locks, Arc::default(), |s| s == "node");
+        (all.on(HERE, d, runtime.clone()), runtime)
     }
 
     fn recovered(runtime: &FakeContainerRuntime) -> Vec<String> {
@@ -792,7 +861,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("id-here"), "not a folder").unwrap();
         s.settling.set_root(dir.path().to_owned());
-        s.settling.engine().asked("id-here");
         s.docker.fail.lock().unwrap().clear();
         let said = s.recover_all(&never()).await;
         assert!(said[0].contains("cannot be read"), "{said:?}");
@@ -806,7 +874,6 @@ mod tests {
         let (s, _) = fence(&["pawns"]);
         let dir = tempfile::tempdir().unwrap();
         s.settling.set_root(dir.path().to_owned());
-        s.settling.engine().asked("id-here");
         s.docker.fail_call("GET /containers/json", "daemon down");
         let mut open = note("a");
         open.started_at = "then".into();
@@ -842,7 +909,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         s.settling.set_root(dir.path().to_owned());
         let old = s.settling.on("id-old");
-        s.settling.engine().asked("id-here");
         let mut ours = note("a");
         ours.old = "id-old-pawns".into();
         old.write(PAWNS, &ours).unwrap();
@@ -864,30 +930,84 @@ mod tests {
         );
     }
 
-    /// The app has just started, so no engine was asked yet. A note of another one is not
-    /// settled here, and one of this one is. While Docker does not list the containers, nobody
-    /// knows, and the user is told of both.
+    /// The app has just started, and no engine answered yet: nobody knows whose the notes are, and
+    /// the user is told of all, once. When one answers, a note of another one is not settled there,
+    /// and one of this one is.
     #[tokio::test]
     async fn at_a_cold_start_only_our_notes_are_settled() {
-        let (s, runtime) = fence(&["pawns"]);
+        let locks = locks(SlugLocker::new());
+        let all = SetAsides::new(locks, Arc::default(), |_| false);
         let dir = tempfile::tempdir().unwrap();
-        s.settling.set_root(dir.path().to_owned());
+        all.settling.set_root(dir.path().to_owned());
         let mut other = note("b");
         (other.service, other.old) = ("other".into(), "not here".into());
-        // Not from `s.settling`: that would count as an engine that was asked.
+        // Not from `all.settling`: that would count as an engine that was asked.
         let first = OpenDeploys::default();
         first.set_root(dir.path().to_owned());
         let first = first.on("id-first");
         first.write("cashpilot-other", &other).unwrap();
         first.write(PAWNS, &note("a")).unwrap();
+        let said = all.without_engine("daemon down").concat();
+        for part in ["cashpilot-other", PAWNS, "daemon down"] {
+            assert!(said.contains(part), "{said}");
+        }
+        assert!(all.without_engine("daemon down").is_empty());
+        let d = FakeDocker::default();
+        d.add(aside("pawns"));
+        let runtime = Arc::new(FakeContainerRuntime::default());
+        let s = all.on(HERE, d, runtime.clone());
         s.recover_all(&never()).await;
         assert_eq!(recovered(&runtime), [PAWNS]);
-        s.docker.fail_call("GET /containers/json", "daemon down");
-        let said = s.recover_all(&never()).await.concat();
-        assert!(
-            said.contains("cashpilot-other") && said.contains(PAWNS),
-            "{said}"
-        );
+    }
+
+    /// Two engines have the same service, and the same goes wrong on both. What the one waits for
+    /// and what was told about it say nothing about the other one. The same one again goes on with
+    /// what it had.
+    #[tokio::test(start_paused = true)]
+    async fn each_engine_has_its_own_waits_and_messages() {
+        let all = SetAsides::new(locks(SlugLocker::new()), Arc::default(), |_| false);
+        let dir = tempfile::tempdir().unwrap();
+        all.settling.set_root(dir.path().to_owned());
+        let runtime = Arc::new(FakeContainerRuntime::default());
+        runtime.set_recover(|_, _| {
+            Box::pin(async { Err(ContainerError::Failed("could not stop it".into())) })
+        });
+        let on = |engine: &str| {
+            let d = FakeDocker::default();
+            d.add(aside("pawns"));
+            all.on(engine, d, runtime.clone())
+        };
+        for engine in ["id-one", "id-two"] {
+            on(engine).settling.write(PAWNS, &note("a")).unwrap();
+        }
+        for (engine, tries, told) in [("id-one", 1, 1), ("id-one", 1, 0), ("id-two", 2, 1)] {
+            let said = on(engine).guard_pass(&never()).await;
+            assert_eq!(said.len(), told, "{engine}: {said:?}");
+            assert_eq!(recovered(&runtime).len(), tries, "{engine}");
+        }
+    }
+
+    /// The engine that was asked before has notes too. The user reads only of those of this one.
+    #[tokio::test]
+    async fn the_notes_of_a_pass_are_those_of_its_engine() {
+        for listed in [true, false] {
+            let all = SetAsides::new(locks(SlugLocker::new()), Arc::default(), |_| false);
+            let dir = tempfile::tempdir().unwrap();
+            all.settling.set_root(dir.path().to_owned());
+            for (engine, name) in [("id-before", "cashpilot-before"), (HERE, PAWNS)] {
+                std::fs::create_dir(dir.path().join(engine)).unwrap();
+                std::fs::write(dir.path().join(engine).join(name), "half a rec").unwrap();
+            }
+            all.settling.engine().asked("id-before");
+            let d = FakeDocker::default();
+            if !listed {
+                d.fail_call("GET /containers/json", "daemon down");
+            }
+            let s = all.on(HERE, d, Arc::new(FakeContainerRuntime::default()));
+            let said = s.recover_all(&never()).await.concat();
+            assert!(said.contains(PAWNS), "{listed}: {said}");
+            assert!(!said.contains("cashpilot-before"), "{listed}: {said}");
+        }
     }
 
     /// A note that cannot be read names no service. The user is told which file it is, and an empty
@@ -901,7 +1021,6 @@ mod tests {
         std::fs::write(folder.join(PAWNS), "half a rec").unwrap();
         std::fs::write(folder.join("cashpilot-empty"), "").unwrap();
         s.settling.set_root(dir.path().to_owned());
-        s.settling.engine().asked("id-here");
         let said = s.recover_all(&never()).await;
         assert_eq!(said.len(), 1, "{said:?}");
         assert!(said[0].contains(&folder.join(PAWNS).display().to_string()));
@@ -1129,7 +1248,8 @@ mod tests {
             d.add(aside("pawns"));
             let runtime = Arc::new(FakeContainerRuntime::default());
             let locks = locks(SlugLocker::in_folder(dir.path()));
-            let s = SetAside::new(d, runtime.clone(), locks, Arc::default(), |_| false);
+            let all = SetAsides::new(locks, Arc::default(), |_| false);
+            let s = all.on(HERE, d, runtime.clone());
             let theirs = FenceLock::new(SlugLocker::in_folder(dir.path()));
             let (mut service, mut fence) = (None, None);
             match case {

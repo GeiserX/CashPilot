@@ -190,11 +190,10 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
                     &clock,
                 );
                 ctx.published_last_time = published_last_time;
-                record();
                 takeover::run(&ctx)
             };
             run_daemon_attempt(
-                || in_helper_turn(&app_dir, &mut turn, attempt),
+                || in_helper_turn(&app_dir, &mut turn, &record, attempt),
                 |msg| eprintln!("{msg}"),
             )
         },
@@ -207,19 +206,26 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
 }
 
 /// Run one takeover as the one helper of the folder. It is done only for a helper that has its
-/// turn: a folder that was refused at first can be repaired while the takeover begins.
+/// turn: a folder that was refused at first can be repaired while the takeover begins. `record`
+/// notes who the helper is, also when the takeover is refused then. One without its turn would
+/// write over the record of the helper that has it.
 fn in_helper_turn(
     app_dir: &Path,
     turn: &mut Option<HelperLock>,
+    record: &dyn Fn(),
     takeover: impl FnOnce() -> Result<TakeoverOutcome, String>,
 ) -> Result<TakeoverOutcome, String> {
     take_helper_turn(app_dir, turn)?;
+    if turn.is_some() {
+        record();
+    }
     let out = takeover()?;
     if out.state == TakeoverState::Done {
         take_helper_turn(app_dir, turn)?;
         if turn.is_none() {
             return Err("the data folder is refused again".to_owned());
         }
+        record();
     }
     Ok(out)
 }
@@ -676,16 +682,34 @@ mod tests {
             Ok(done())
         };
         let (mut one, mut two) = (None, None);
+        let written = std::cell::Cell::new(0);
+        let record = || written.set(written.get() + 1);
         refused();
-        in_helper_turn(tmp.path(), &mut one, repaired).unwrap();
+        let early = || {
+            assert_eq!(written.get(), 0, "a record without the turn");
+            repaired()
+        };
+        in_helper_turn(tmp.path(), &mut one, &record, early).unwrap();
         assert!(one.is_some());
+        assert_eq!(written.get(), 1);
+        // With its turn it writes before the takeover, which can be refused.
+        let late = || {
+            assert_eq!(written.get(), 2);
+            Err("refused".to_owned())
+        };
+        in_helper_turn(tmp.path(), &mut one, &record, late).unwrap_err();
         // Now `one` has it, and only the takeover of `two` sees the folder without a fault.
         refused();
-        let why = in_helper_turn(tmp.path(), &mut two, repaired).unwrap_err();
+        let why = in_helper_turn(tmp.path(), &mut two, &record, repaired).unwrap_err();
         assert!(why.contains("another background helper"), "{why}");
         refused();
-        let why = in_helper_turn(tmp.path(), &mut two, || Ok(done())).unwrap_err();
+        let why = in_helper_turn(tmp.path(), &mut two, &record, || Ok(done())).unwrap_err();
         assert!(why.contains("refused again") && two.is_none(), "{why}");
+        assert_eq!(
+            written.get(),
+            2,
+            "a record over the one of the first helper"
+        );
     }
 
     #[test]

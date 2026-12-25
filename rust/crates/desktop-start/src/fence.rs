@@ -243,7 +243,6 @@ impl FenceIo for LiveFence {
 
     fn create_network(&self, config: NetworkCreate) -> BoxFuture<'_, Result<Network, String>> {
         Box::pin(async move {
-            self.app()?;
             let body = json!({
                 "Name": FENCE_NETWORK,
                 // Before API 1.44 Docker takes a second network of one name without this.
@@ -253,8 +252,8 @@ impl FenceIo for LiveFence {
                 "Labels": config.labels,
                 "EnableIPv6": config.enable_ipv6,
             });
-            let made = self.docker.engine.new_network(body).await;
-            let (engine, n) = made.map_err(|e| e.to_string())?;
+            let made = (self.docker).change(|engine| async move { engine.new_network(body).await });
+            let (engine, n) = made.await.map_err(|e| e.to_string())?;
             *self.on() = engine;
             Ok(network(&n))
         })
@@ -274,26 +273,28 @@ impl FenceIo for LiveFence {
         id: &'a str,
     ) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
-            self.app()?;
-            let done = self.docker.engine.disconnect(network, id).await;
-            done.map_err(|e| e.to_string())
+            let (network, id) = (network.to_owned(), id.to_owned());
+            let done = (self.docker)
+                .change(|engine| async move { engine.disconnect(&network, &id).await });
+            done.await.map_err(|e| e.to_string())
         })
     }
 
     fn connect<'a>(&'a self, network: &'a str, id: &'a str) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
-            self.app()?;
+            let (network, id) = (network.to_owned(), id.to_owned());
             let never = CancellationToken::new();
-            let done = self.docker.engine.connect_network(network, id, never).await;
-            done.map_err(|e| e.to_string())
+            let done = (self.docker)
+                .change(|engine| async move { engine.connect_network(&network, &id, never).await });
+            done.await.map_err(|e| e.to_string())
         })
     }
 
     fn stop<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
-            self.app()?;
-            let done = self.docker.engine.stop_by_id(id).await;
-            done.map_err(|e| e.to_string())
+            let id = id.to_owned();
+            let done = (self.docker).change(|engine| async move { engine.stop_by_id(&id).await });
+            done.await.map_err(|e| e.to_string())
         })
     }
 

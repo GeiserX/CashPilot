@@ -595,6 +595,24 @@ pub async fn notes_on(
     Ok(own)
 }
 
+/// [`notes_on`] for a stop of the user, which is sent whatever the notes are. When nobody knows
+/// whether one of another engine is about a container here, the stop says so.
+pub async fn notes_for_stop(
+    session: &EngineSession,
+    engine: &str,
+    notes: &OpenDeploys,
+    cancel: &CancellationToken,
+) -> Result<OpenDeploys, ContainerError> {
+    match notes_on(session, engine, notes, cancel).await {
+        Err(e) if e != ContainerError::Cancelled => {
+            let mut own = notes.on(engine);
+            own.not_found(&reason_of(&e));
+            Ok(own)
+        }
+        found => found,
+    }
+}
+
 /// Every direct container of this app, stopped and set-aside ones included.
 async fn list_direct(session: &EngineSession) -> Result<Vec<ApiContainerSummary>, ContainerError> {
     Ok(list_direct_checked(session).await?.0)
@@ -3924,8 +3942,13 @@ impl<'a> Notes<'a> {
             Unfinished::Empty { shared: false } | Unfinished::Unreadable { shared: false, .. } => {
                 Err(say("go.runtime.recover.recordUnread", &[]))
             }
-            // It can be about another Docker. What has the set-aside name here says whether it
-            // is about this one, and which container an undo would start.
+            // One in the folder of another engine can name a container that still has its own name,
+            // and an undo finds that one by its ID.
+            Unfinished::Unreadable { why, .. } if self.settling.elsewhere(name).is_some() => {
+                Err(why)
+            }
+            // One of 2.x names no container. It can be about another Docker. What has the set-aside
+            // name here says whether it is about this one, and which container an undo would start.
             note @ (Unfinished::Empty { shared: true }
             | Unfinished::Unreadable { shared: true, .. }) => {
                 match (set_aside_of(session, slug, name).await, note) {

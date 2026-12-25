@@ -396,7 +396,7 @@ impl Store {
     }
 
     /// [`Store::write`] that waits for another writer no longer than `budget`.
-    fn write_within<T>(
+    pub fn write_within<T>(
         &mut self,
         budget: Duration,
         mut op: impl FnMut(&Transaction<'_>) -> Result<T>,

@@ -26,7 +26,7 @@ pub mod traits;
 pub mod window_fit;
 
 use crate::i18n::{join, say};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::path::Path;
 
@@ -517,13 +517,15 @@ struct Kept {
     root: std::sync::OnceLock<std::path::PathBuf>,
     mem: std::sync::Mutex<BTreeMap<String, OpenDeploy>>,
     /// The deploys whose service the user stopped, when that could not be saved in the note.
-    stopped: std::sync::Mutex<BTreeMap<String, UnsavedStop>>,
+    stopped: std::sync::Mutex<UnsavedStops>,
 }
 
-/// What [`OpenDeploys::stop_wanted`] could not write into `folder`.
+/// By the folder of the note and the container name: two engines can have one of the same name.
+type UnsavedStops = BTreeMap<(std::path::PathBuf, String), UnsavedStop>;
+
+/// What [`OpenDeploys::stop_wanted`] could not write.
 #[derive(Debug, Clone)]
 struct UnsavedStop {
-    folder: std::path::PathBuf,
     open: OpenDeploy,
 }
 
@@ -588,6 +590,20 @@ impl OpenDeploys {
         }
     }
 
+    /// Nobody can look for the notes of this engine in the folders of other ones, and why. Each
+    /// one there can be about it.
+    pub fn not_found(&mut self, why: &str) {
+        let AllDeploys { notes, unread } = self.all();
+        self.unread = unread;
+        let others = notes.into_iter().filter(|n| !n.own);
+        self.unclear = others.map(|n| (n.name, why.to_owned())).collect();
+    }
+
+    /// Why nobody knows whether the folder of another engine has a note about `name` here.
+    pub fn elsewhere(&self, name: &str) -> Option<&String> {
+        self.unclear.get(name).or_else(|| self.unread.first())
+    }
+
     /// The notes about containers of the engine of this session, wherever they are.
     pub fn here(&self) -> Vec<Noted> {
         let mut notes = self.all().notes;
@@ -614,7 +630,7 @@ impl OpenDeploys {
         })
     }
 
-    fn stopped(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, UnsavedStop>> {
+    fn stopped(&self) -> std::sync::MutexGuard<'_, UnsavedStops> {
         let stopped = self.kept.stopped.lock();
         stopped.unwrap_or_else(std::sync::PoisonError::into_inner)
     }
@@ -629,59 +645,63 @@ impl OpenDeploys {
             && let Some(root) = self.kept.root.get()
             && let Ok(folder) = self.place(root, name)
         {
-            let unsaved = UnsavedStop { folder, open };
-            self.stopped().insert(name.to_owned(), unsaved);
+            let unsaved = UnsavedStop { open };
+            self.stopped().insert((folder, name.to_owned()), unsaved);
         }
         saved
     }
 
-    /// The service and the container of each stop that is not in its note yet.
+    /// The service and the container of each stop that is not in its note yet, on every engine.
     pub fn unsaved_stops(&self) -> Vec<(String, String)> {
         let stopped = self.stopped();
-        let named =
-            |(name, stop): (&String, &UnsavedStop)| (stop.open.service.clone(), name.clone());
-        stopped.iter().map(named).collect()
+        let named = stopped
+            .iter()
+            .map(|((_, name), stop)| (stop.open.service.clone(), name.clone()));
+        let each_once: BTreeSet<_> = named.collect();
+        each_once.into_iter().collect()
     }
 
-    /// Try once more to save the stop of `name`, so that it still counts after the next start of
+    /// Try once more to save the stops of `name`, so that they still count after the next start of
     /// the app. The caller has the lock of the service: no process writes a newer note meanwhile.
     pub fn save_stop(&self, name: &str) {
         let _one_at_a_time = self.lock();
-        let stop = self.stopped().get(name).cloned();
-        let (Some(root), Some(stop)) = (self.kept.root.get(), stop) else {
+        let Some(root) = self.kept.root.get() else {
             return;
         };
-        let note = match read_open(&stop.folder.join(name), false) {
-            Unfinished::No => read_open(&root.join(name), true),
-            note => note,
-        };
-        let saved = match note {
-            Unfinished::Unreadable { .. } => false,
-            // The deploy is over, or a newer one took its place.
-            note if !stop.is_of(&note) => true,
-            _ => serde_json::to_string(&stop.open)
-                .map_err(std::io::Error::from)
-                .and_then(|text| write_note(&stop.folder, name, &text))
-                .is_ok(),
-        };
-        if saved {
-            self.stopped().remove(name);
+        let mut stops = self.stopped().clone();
+        stops.retain(|(_, of), _| of == name);
+        for (at, stop) in stops {
+            let folder = &at.0;
+            let note = match read_open(&folder.join(name), false) {
+                Unfinished::No => read_open(&root.join(name), true),
+                note => note,
+            };
+            let saved = match note {
+                Unfinished::Unreadable { .. } => false,
+                // The deploy is over, or a newer one took its place.
+                note if !stop.is_of(&note) => true,
+                _ => serde_json::to_string(&stop.open)
+                    .map_err(std::io::Error::from)
+                    .and_then(|text| write_note(folder, name, &text))
+                    .is_ok(),
+            };
+            if saved {
+                self.stopped().remove(&at);
+            }
         }
     }
 
-    /// `note` about `name`, with a stop since then that could not be saved in it.
-    fn with_stop(&self, root: &Path, name: &str, mut note: Unfinished) -> Unfinished {
+    /// `note` about `name`, which is in `folder`, with a stop since then that could not be saved
+    /// in it. For a note that says nothing about its engine, `folder` is the one of this engine.
+    fn with_stop(&self, folder: &Path, name: &str, mut note: Unfinished) -> Unfinished {
         let stopped = self.stopped();
-        let Some(stop) = stopped.get(name).filter(|stop| stop.is_of(&note)) else {
+        let stop = stopped.get(&(folder.to_owned(), name.to_owned()));
+        let Some(stop) = stop.filter(|stop| stop.is_of(&note)) else {
             return note;
         };
         match &mut note {
             Unfinished::Open(open) => open.started_at.clear(),
-            // It says nothing about its engine, and the stop was on this one.
-            _ if self.engine.name().map(|e| root.join(e)).as_ref() == Some(&stop.folder) => {
-                return Unfinished::Open(stop.open.clone());
-            }
-            _ => {}
+            _ => return Unfinished::Open(stop.open.clone()),
         }
         note
     }
@@ -689,8 +709,6 @@ impl OpenDeploys {
     /// Record `open` as the deploy of `name`, in place of an earlier one.
     pub fn write(&self, name: &str, open: &OpenDeploy) -> Result<(), String> {
         let mut mem = self.lock();
-        // What this one says is newer.
-        self.stopped().remove(name);
         let Some(root) = self.kept.root.get() else {
             mem.insert(name.to_owned(), open.clone());
             return Ok(());
@@ -717,7 +735,10 @@ impl OpenDeploys {
                         ("error", &e.to_string()),
                     ],
                 )
-            })
+            })?;
+        // What this one says is newer.
+        self.stopped().remove(&(dir, name.to_owned()));
+        Ok(())
     }
 
     /// What the notes say about `name`. One in the folder of this engine wins over one of it
@@ -745,14 +766,18 @@ impl OpenDeploys {
         for dir in dirs {
             let note = read_open(&dir.join(name), false);
             if note != Unfinished::No {
-                return self.with_stop(root, name, note);
+                return self.with_stop(&dir, name, note);
             }
         }
         // It can say something else than one without an engine.
-        if let Some(why) = self.unclear.get(name).or_else(|| self.unread.first()) {
+        if let Some(why) = self.elsewhere(name) {
             return unclear(why, true);
         }
-        self.with_stop(root, name, read_open(&root.join(name), true))
+        let note = read_open(&root.join(name), true);
+        match own {
+            Some(engine) => self.with_stop(&root.join(engine), name, note),
+            None => note,
+        }
     }
 
     /// Whether this engine has a note about `name`. One that can be about another Docker does not
@@ -775,8 +800,7 @@ impl OpenDeploys {
         by: StartedBy,
     ) -> Option<String> {
         let (open, unread) = if self.engine.session.is_some() || self.kept.root.get().is_none() {
-            let unread = self.unclear.get(name).or_else(|| self.unread.first());
-            (self.pending(name), unread.cloned())
+            (self.pending(name), self.elsewhere(name).cloned())
         } else {
             let AllDeploys { notes, unread } = self.all();
             let mut of_name = notes.iter().filter(|n| n.name == name);
@@ -1232,6 +1256,58 @@ mod tests {
             attempt: "attempt-1".into(),
             ..OpenDeploy::default()
         }
+    }
+
+    /// Two engines have a container of the same name. A stop that could not be saved belongs to one
+    /// of them, and it is kept until something newer about that one is saved.
+    #[test]
+    fn a_stop_that_was_not_saved_is_kept_for_its_engine() {
+        let (here, tmp) = notes();
+        let there = here.on("id-there");
+        let ran = OpenDeploy {
+            started_at: "then".into(),
+            ..open()
+        };
+        here.write("svc", &ran).unwrap();
+        let in_the_way = tmp.path().join("id-here/svc+new");
+        std::fs::create_dir(&in_the_way).unwrap();
+        here.stop_wanted("svc", ran.clone()).unwrap_err();
+        let stopped = |notes: &OpenDeploys| match notes.unfinished("svc") {
+            Unfinished::Open(open) => open.started_at.is_empty(),
+            other => panic!("{other:?}"),
+        };
+        assert!(stopped(&here));
+
+        there.write("svc", &ran).unwrap();
+        assert!(stopped(&here), "another engine took it away");
+        assert!(!stopped(&there), "it is about another engine");
+
+        let newer = OpenDeploy {
+            attempt: "attempt-2".into(),
+            ..ran.clone()
+        };
+        here.write("svc", &newer).unwrap_err();
+        assert!(stopped(&here), "a note that was not saved took it away");
+        let unsaved = [("svc".to_owned(), "svc".to_owned())];
+        assert_eq!(here.unsaved_stops(), unsaved);
+
+        std::fs::remove_dir(&in_the_way).unwrap();
+        // The view of another engine saves it as well: the guard has any of them.
+        there.save_stop("svc");
+        assert!(here.unsaved_stops().is_empty());
+        assert!(stopped(&here) && !stopped(&there));
+
+        // Both have one, and a note that is saved ends only its own.
+        for (notes, engine) in [(&here, "id-here"), (&there, "id-there")] {
+            notes.write("svc", &ran).unwrap();
+            let in_the_way = tmp.path().join(engine).join("svc+new");
+            std::fs::create_dir(&in_the_way).unwrap();
+            notes.stop_wanted("svc", ran.clone()).unwrap_err();
+            std::fs::remove_dir(&in_the_way).unwrap();
+        }
+        assert_eq!(here.unsaved_stops(), unsaved, "each service once");
+        here.write("svc", &newer).unwrap();
+        assert!(!stopped(&here) && stopped(&there));
     }
 
     /// Everything that keeps a container from its start, and that the proof ends with the lock.

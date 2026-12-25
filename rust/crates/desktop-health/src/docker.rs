@@ -15,7 +15,7 @@ use crate::windowed::{
 };
 use cashpilot_catalog::Catalog;
 use cashpilot_desktop_app::{
-    BoxFuture, DesktopApp, DirectStart, HeldSlug, RouteError, Settled, SlugLocker,
+    BoxFuture, DesktopApp, DirectStart, HeldSlug, RouteError, Settled, SlugLocker, SlugReleaseGuard,
 };
 use cashpilot_docker_engine::{
     DockerEngine, EndpointTarget, EngineSession, LABEL_INSTANCE, LABEL_PROXY, LABEL_ROLE,
@@ -221,6 +221,24 @@ struct InspectState {
     started_at: String,
     #[serde(rename = "FinishedAt", default)]
     finished_at: String,
+}
+
+/// The look at a service that asked for its restart.
+#[derive(Clone, Copy)]
+struct Seen {
+    listed_at: SystemTime,
+    /// Something else had the service since, as a deploy or a start.
+    waited: bool,
+}
+
+impl Seen {
+    /// Whether the run of `c` began after the look, so that nobody saw a fault in it. Without a
+    /// wait that is Docker's own new try of a container that fails, and the restart is for that.
+    fn before(self, c: &InspectContainerResp) -> bool {
+        let began = c.state.as_ref();
+        let began = began.and_then(|s| parse_docker_time(&s.started_at));
+        self.waited && began.is_some_and(|at| at > self.listed_at)
+    }
 }
 
 impl InspectContainerResp {
@@ -531,6 +549,23 @@ impl DockerHealthAdapter {
         }
     }
 
+    /// Take the service for a restart that a look from `listed_at` asked for.
+    async fn lock_after(
+        &self,
+        slug: &str,
+        listed_at: SystemTime,
+        cancel: &CancellationToken,
+    ) -> Result<(HeldSlug, SlugReleaseGuard, Seen), String> {
+        if let Ok((held, guard)) = self.locker.try_lock(slug) {
+            let waited = false;
+            return Ok((held, guard, Seen { listed_at, waited }));
+        }
+        let lock = self.locker.lock(slug, RESTART_TIMEOUT, cancel).await;
+        let (held, guard) = lock.map_err(|e| e.to_string())?;
+        let waited = true;
+        Ok((held, guard, Seen { listed_at, waited }))
+    }
+
     fn stopped_since(&self, key: &str, listed_at: SystemTime) -> bool {
         self.stops
             .lock()
@@ -675,7 +710,7 @@ impl DockerHealthAdapter {
         &self,
         held: &HeldSlug,
         instance: u32,
-        listed_at: SystemTime,
+        seen: Seen,
         cancel: &CancellationToken,
     ) -> Result<bool, String> {
         // No restart on a guess: a Docker that cannot be read has nothing to restart.
@@ -684,7 +719,7 @@ impl DockerHealthAdapter {
         };
         let session = session.without_reconnect();
         let res = self
-            .restart_direct_on(&session, held, instance, listed_at, cancel)
+            .restart_direct_on(&session, held, instance, seen, cancel)
             .await;
         session.close().await;
         res
@@ -695,7 +730,7 @@ impl DockerHealthAdapter {
         session: &EngineSession,
         held: &HeldSlug,
         instance: u32,
-        listed_at: SystemTime,
+        seen: Seen,
         cancel: &CancellationToken,
     ) -> Result<bool, String> {
         let slug = held.slug();
@@ -721,7 +756,9 @@ impl DockerHealthAdapter {
         let grace = self.stop_timeout(slug, &now);
         let networks = now.networks();
         let labels = now.config.as_ref().and_then(|c| c.labels.clone());
-        if self.stopped_since(&copy_stop_key(slug, instance, 0), listed_at) {
+        if self.stopped_since(&copy_stop_key(slug, instance, 0), seen.listed_at)
+            || seen.before(&now)
+        {
             return Ok(false);
         }
         let labels = labels.unwrap_or_default();
@@ -868,7 +905,7 @@ impl DockerHealthAdapter {
         &self,
         held: &HeldSlug,
         proxy_id: i64,
-        listed_at: SystemTime,
+        seen: Seen,
         cancel: &CancellationToken,
     ) -> Result<bool, String> {
         let session = self
@@ -878,7 +915,7 @@ impl DockerHealthAdapter {
             .map_err(|e| e.to_string())?
             .without_reconnect();
         let res = self
-            .restart_proxied_on(&session, held, proxy_id, listed_at, cancel)
+            .restart_proxied_on(&session, held, proxy_id, seen, cancel)
             .await;
         session.close().await;
         res
@@ -889,7 +926,7 @@ impl DockerHealthAdapter {
         session: &EngineSession,
         held: &HeldSlug,
         proxy_id: i64,
-        listed_at: SystemTime,
+        seen: Seen,
         cancel: &CancellationToken,
     ) -> Result<bool, String> {
         let slug = held.slug();
@@ -919,7 +956,9 @@ impl DockerHealthAdapter {
             return Ok(false);
         };
         let grace = self.stop_timeout(slug, &earner);
-        if self.stopped_since(&copy_stop_key(slug, 0, proxy_id), listed_at) {
+        if self.stopped_since(&copy_stop_key(slug, 0, proxy_id), seen.listed_at)
+            || seen.before(&earner)
+        {
             return Ok(false);
         }
         let allowed = || self.policy.proxied_restart_allowed(slug, proxy_id);
@@ -1061,12 +1100,11 @@ impl Restarter for DockerHealthAdapter {
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
-            let lock = self.locker.lock(slug, RESTART_TIMEOUT, &cancel).await;
-            let (held, _guard) = lock.map_err(|e| e.to_string())?;
+            let (held, _guard, seen) = self.lock_after(slug, listed_at, &cancel).await?;
             if self.stopped_since(slug, listed_at) {
                 return Ok(());
             }
-            match self.restart_direct(&held, 1, listed_at, &cancel).await {
+            match self.restart_direct(&held, 1, seen, &cancel).await {
                 Ok(true) => {
                     self.record_event(slug, EVENT_AUTO_RESTARTED, reason);
                     Ok(())
@@ -1125,22 +1163,20 @@ impl CopyRestarter for DockerHealthAdapter {
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
-            let lock = self.locker.lock(slug, RESTART_TIMEOUT, &cancel).await;
-            let (held, _guard) = lock.map_err(|e| e.to_string())?;
+            let (held, _guard, seen) = self.lock_after(slug, listed_at, &cancel).await?;
             let key = copy_stop_key(slug, instance, proxy_id);
             if self.stopped_since(&key, listed_at) {
                 return Ok(());
             }
             let (done, which) = if proxy_id > 0 {
                 (
-                    self.restart_proxied_if_eligible(&held, proxy_id, listed_at, &cancel)
+                    self.restart_proxied_if_eligible(&held, proxy_id, seen, &cancel)
                         .await,
                     format!("copy through proxy {proxy_id}"),
                 )
             } else {
                 (
-                    self.restart_direct(&held, instance, listed_at, &cancel)
-                        .await,
+                    self.restart_direct(&held, instance, seen, &cancel).await,
                     format!("copy {instance}"),
                 )
             };

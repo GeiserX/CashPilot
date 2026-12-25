@@ -1,5 +1,61 @@
 use serde_json::{Value, json};
-use std::process::Command;
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
+
+/// Longer than any command here takes, also on a computer that is busy.
+const LIMIT: Duration = Duration::from_secs(60);
+
+/// Run the program with what `with` gives it. It has an empty home and data folder and no Docker,
+/// and it is ended after [`LIMIT`].
+///
+/// A build of the window can replace the plain program in the same target folder. That one would
+/// open the app of whoever runs the tests, and the keychain and the jobs of the system do not
+/// follow `HOME`. So the program is looked at before it starts.
+fn run(with: impl FnOnce(&mut Command) -> &mut Command) -> Output {
+    let program = env!("CARGO_BIN_EXE_cashpilot-desktop");
+    if cfg!(not(feature = "gui")) {
+        let plain = b"requires the gui feature";
+        let bytes = std::fs::read(program).unwrap();
+        assert!(
+            bytes.windows(plain.len()).any(|at| at == plain),
+            "{program} is a build with the window, so it was not started. Build the tests again \
+             without the gui feature"
+        );
+    }
+    let home = tempfile::tempdir().unwrap();
+    let mut command = Command::new(program);
+    for name in ["HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"] {
+        command.env(name, home.path());
+    }
+    for (name, folder) in [
+        ("XDG_DATA_HOME", "data"),
+        ("XDG_CONFIG_HOME", "config"),
+        ("XDG_STATE_HOME", "state"),
+        ("XDG_CACHE_HOME", "cache"),
+        ("CASHPILOT_DESKTOP_DATA_DIR", "app"),
+    ] {
+        command.env(name, home.path().join(folder));
+    }
+    command
+        .env("DOCKER_HOST", "tcp://127.0.0.1:9")
+        .env_remove("DOCKER_CONTEXT");
+    with(&mut command)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().unwrap();
+    let began = Instant::now();
+    // What it prints here fits in the pipes.
+    while child.try_wait().unwrap().is_none() {
+        if began.elapsed() > LIMIT {
+            let _ = child.kill();
+            let output = child.wait_with_output().unwrap();
+            panic!("{command:?} did not end: {output:?}");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    child.wait_with_output().unwrap()
+}
 
 /// What every command of a Secure VM prints on Windows. The text also says what this computer
 /// has of the Secure VM of an earlier version, and a test computer can have one.
@@ -22,10 +78,7 @@ fn check(output: &std::process::Output) {
 
 #[test]
 fn unsupported_mode_exits_before_initializing_the_webview() {
-    let output = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
-        .args(["--vm-inspect", "private-input.json", "--resume-setup"])
-        .output()
-        .unwrap();
+    let output = run(|c| c.args(["--vm-inspect", "private-input.json", "--resume-setup"]));
     assert_eq!(output.status.code(), Some(2));
     assert!(output.stdout.is_empty());
     let error = String::from_utf8(output.stderr).unwrap();
@@ -41,10 +94,7 @@ fn unsupported_mode_exits_before_initializing_the_webview() {
 #[cfg(not(feature = "gui"))]
 #[test]
 fn default_build_explains_the_missing_gui() {
-    let output = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
-        .arg("-psn_0_123")
-        .output()
-        .unwrap();
+    let output = run(|c| c.arg("-psn_0_123"));
     assert_eq!(output.status.code(), Some(1));
     assert!(
         String::from_utf8(output.stderr)
@@ -197,11 +247,10 @@ fn check_flag_handles_custom_data_dir_with_spaces_and_refuses_1x() {
     std::fs::create_dir_all(&spaced).unwrap();
 
     // Clean folder -> --check --json exits 0
-    let ok = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
-        .args(["--check", "--upgrade", "--json", "--data-dir"])
-        .arg(&spaced)
-        .output()
-        .unwrap();
+    let ok = run(|c| {
+        c.args(["--check", "--upgrade", "--json", "--data-dir"])
+            .arg(&spaced)
+    });
     check(&ok);
     let parsed: Value = serde_json::from_slice(&ok.stdout).unwrap();
     assert_eq!(parsed["exitCode"], 0);
@@ -218,11 +267,10 @@ fn check_flag_handles_custom_data_dir_with_spaces_and_refuses_1x() {
         serde_json::to_vec(&legacy_cfg).unwrap(),
     )
     .unwrap();
-    let refused = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
-        .args(["--check", "--upgrade", "--json", "--data-dir"])
-        .arg(&spaced)
-        .output()
-        .unwrap();
+    let refused = run(|c| {
+        c.args(["--check", "--upgrade", "--json", "--data-dir"])
+            .arg(&spaced)
+    });
     assert_eq!(refused.status.code(), Some(1));
     let parsed_refused: Value = serde_json::from_slice(&refused.stdout).unwrap();
     assert_eq!(parsed_refused["exitCode"], 1);
@@ -230,10 +278,7 @@ fn check_flag_handles_custom_data_dir_with_spaces_and_refuses_1x() {
 
 #[test]
 fn macvm_and_vm_guard_flags_are_dispatched_before_gui_and_fail_closed() {
-    let macvm = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
-        .args(["--macvm", "daemon"])
-        .output()
-        .unwrap();
+    let macvm = run(|c| c.args(["--macvm", "daemon"]));
     assert_eq!(macvm.status.code(), Some(2));
     assert!(macvm.stdout.is_empty());
     // Go's runMacVMMain: the root check on macOS, the platform refusal elsewhere.
@@ -247,11 +292,10 @@ fn macvm_and_vm_guard_flags_are_dispatched_before_gui_and_fail_closed() {
     // Single-dash `-data-dir` must register the process in that custom directory,
     // using the exact same CLI parser as command dispatch.
     let single_dash_dir = tempfile::tempdir().unwrap();
-    let check_single = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
-        .args(["--check", "--json", "-data-dir"])
-        .arg(single_dash_dir.path())
-        .output()
-        .unwrap();
+    let check_single = run(|c| {
+        c.args(["--check", "--json", "-data-dir"])
+            .arg(single_dash_dir.path())
+    });
     check(&check_single);
     assert!(
         single_dash_dir
@@ -262,10 +306,7 @@ fn macvm_and_vm_guard_flags_are_dispatched_before_gui_and_fail_closed() {
         "-data-dir must register 3x-processes.json in the custom directory"
     );
 
-    let guard = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
-        .args(["--vm-guard", r"C:\ProgramData\CashPilot", "--once", "boot"])
-        .output()
-        .unwrap();
+    let guard = run(|c| c.args(["--vm-guard", r"C:\ProgramData\CashPilot", "--once", "boot"]));
     assert_eq!(guard.status.code(), Some(2));
     assert!(guard.stdout.is_empty());
     let gerr = String::from_utf8(guard.stderr).unwrap();
@@ -276,10 +317,7 @@ fn macvm_and_vm_guard_flags_are_dispatched_before_gui_and_fail_closed() {
     }
 
     // Invalid boolean value on --delete-data exits 2 (Minor 7)
-    let bad_bool = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
-        .args(["--uninstall-cleanup", "--delete-data=bogus"])
-        .output()
-        .unwrap();
+    let bad_bool = run(|c| c.args(["--uninstall-cleanup", "--delete-data=bogus"]));
     assert_eq!(bad_bool.status.code(), Some(2));
 }
 
@@ -292,11 +330,10 @@ fn r16_vm_role_stubs_write_nothing_in_the_desktop_folder() {
         vec!["--macvm", "daemon"],
         vec!["--vm-guard", r"C:\ProgramData\CashPilot", "--once", "boot"],
     ] {
-        let out = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
-            .args(&args)
-            .env("CASHPILOT_DESKTOP_DATA_DIR", folder.path())
-            .output()
-            .unwrap();
+        let out = run(|c| {
+            c.args(&args)
+                .env("CASHPILOT_DESKTOP_DATA_DIR", folder.path())
+        });
         assert_eq!(out.status.code(), Some(2), "{args:?}");
         assert!(
             !folder.path().join(".takeover.run").exists(),
@@ -332,11 +369,7 @@ fn r16_check_json_reports_setup_errors() {
         ),
     ];
     for (var, args, code) in cases {
-        let out = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
-            .args(&args)
-            .env(var, bad)
-            .output()
-            .unwrap();
+        let out = run(|c| c.args(&args).env(var, bad));
         assert_eq!(out.status.code(), Some(1), "{code}");
         let report: Value = serde_json::from_slice(&out.stdout)
             .unwrap_or_else(|e| panic!("{code}: no JSON report ({e}): {out:?}"));
@@ -345,11 +378,7 @@ fn r16_check_json_reports_setup_errors() {
         assert_eq!(report["findings"][0]["code"], code, "{report}");
 
         let text_args: Vec<_> = args.iter().filter(|a| *a != "--json").collect();
-        let text = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
-            .args(&text_args)
-            .env(var, bad)
-            .output()
-            .unwrap();
+        let text = run(|c| c.args(&text_args).env(var, bad));
         assert_eq!(text.status.code(), Some(1), "{code}");
         assert!(text.stdout.is_empty(), "{code}");
         assert!(

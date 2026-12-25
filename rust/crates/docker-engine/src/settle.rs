@@ -81,7 +81,8 @@ pub struct SettlingMarks {
 #[derive(Debug, Default)]
 struct Kept {
     root: OnceLock<PathBuf>,
-    mem: Mutex<BTreeSet<String>>,
+    /// The engine, as [`EngineOf::name`] has it, and the ID.
+    mem: Mutex<BTreeSet<(Option<String>, String)>>,
 }
 
 /// The marks, and the folders that cannot be read, with the reason. One can have any mark.
@@ -106,7 +107,7 @@ impl SettlingMarks {
         let _ = self.kept.root.set(root);
     }
 
-    fn mem(&self) -> std::sync::MutexGuard<'_, BTreeSet<String>> {
+    fn mem(&self) -> std::sync::MutexGuard<'_, BTreeSet<(Option<String>, String)>> {
         self.kept.mem.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -125,7 +126,7 @@ impl SettlingMarks {
     pub fn mark(&self, id: &str) -> Result<(), String> {
         let mut mem = self.mem();
         let Some(dir) = self.own()? else {
-            mem.insert(id.to_owned());
+            mem.insert((self.engine.name(), id.to_owned()));
             return Ok(());
         };
         write_note(&dir, id, "").map_err(|e| {
@@ -141,7 +142,7 @@ impl SettlingMarks {
     pub fn clear(&self, id: &str) -> Result<(), String> {
         let mut mem = self.mem();
         let (Some(own), Some(root)) = (self.own()?, self.kept.root.get()) else {
-            mem.remove(id);
+            mem.retain(|(_, marked)| marked != id);
             return Ok(());
         };
         let mut dirs = vec![own];
@@ -169,7 +170,8 @@ impl SettlingMarks {
     pub fn all(&self) -> Marked {
         let mem = self.mem();
         let Some(root) = self.kept.root.get() else {
-            return (mem.clone(), Vec::new());
+            let ids = mem.iter().map(|(_, id)| id.clone()).collect();
+            return (ids, Vec::new());
         };
         let mut all = Marked::default();
         match engine_folders(root) {
@@ -186,12 +188,16 @@ impl SettlingMarks {
         all
     }
 
-    /// The IDs that are marked in the folder of this engine. Only there a mark can go because
+    /// The IDs that are marked for this engine. Only there a mark can go because
     /// Docker does not have its container.
     fn of_this_engine(&self) -> BTreeSet<String> {
         let mem = self.mem();
         match self.own() {
-            Ok(None) => mem.clone(),
+            Ok(None) => {
+                let engine = self.engine.name();
+                let own = mem.iter().filter(|(of, _)| *of == engine);
+                own.map(|(_, id)| id.clone()).collect()
+            }
             Ok(Some(own)) => noted_in(&own).unwrap_or_default().into_iter().collect(),
             Err(_) => BTreeSet::new(),
         }
@@ -733,5 +739,22 @@ mod tests {
         renamed.clear("container-2").unwrap();
         assert_eq!(marks.all(), Marked::default());
         assert!(!tmp.path().join("policy/id-2").exists());
+    }
+
+    /// Marks that are only in memory belong to an engine too. Another one, which does not have the
+    /// container, must not take them for its own.
+    #[test]
+    fn marks_in_memory_are_of_one_engine() {
+        let marks = HoldMarks::of(&EngineOf::default());
+        let (one, two) = (marks.on("id-1"), marks.on("id-2"));
+        for mark in [&one.policy, &one.untold, &one.unsaved] {
+            mark.mark("container-1").unwrap();
+        }
+        assert_eq!(two.of_this_engine(), BTreeSet::new());
+        assert_eq!(one.of_this_engine(), BTreeSet::from(["container-1".into()]));
+        // It counts on every engine all the same, and goes from any.
+        assert_eq!(two.is_untold("container-1"), Some(true));
+        two.forget("container-1").unwrap();
+        assert!(one.is_empty());
     }
 }

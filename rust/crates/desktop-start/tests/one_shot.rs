@@ -8,7 +8,7 @@ use cashpilot_docker_engine::{DockerEngine, ResolveEnv};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
-use support::docker::{FakeDocker, LONG};
+use support::docker::{AFTER, FakeDocker, LONG};
 use support::*;
 
 const NAME: &str = "cashpilot-fence";
@@ -65,6 +65,66 @@ async fn a_helper_that_nobody_waits_for_is_removed() {
     docker.let_go("DELETE");
     until("the end of the work", || Arc::strong_count(&work) == 1).await;
     assert_eq!(docker.id(NAME), None);
+}
+
+/// Who asked for it gave up while Docker made it. It never runs, and it is gone before the work
+/// ends.
+#[tokio::test]
+async fn a_helper_that_was_being_made_is_removed_too() {
+    let docker = FakeDocker::new("ENGINE-1");
+    let (engine, on) = engine(&docker).await;
+    let create = format!("{AFTER}/containers/create");
+    docker.hold(&create);
+    let work = Arc::new(());
+    let asked = {
+        let (engine, on, work) = (engine.clone(), on.clone(), Arc::clone(&work));
+        tokio::spawn(async move { engine.run_one_shot(helper(), &on, work).await })
+    };
+    docker.arrived(&create).await;
+    asked.abort();
+    assert!(asked.await.is_err());
+    // Time in which it could end without its helper.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(
+        Arc::strong_count(&work),
+        2,
+        "it did not wait for its helper"
+    );
+    docker.let_go(&create);
+    until("the end of the work", || Arc::strong_count(&work) == 1).await;
+    assert_eq!(docker.id(NAME), None);
+    assert!(!docker.asked("/start"));
+}
+
+/// Its time begins with the request that starts it: it can run before Docker answers that.
+#[tokio::test]
+async fn the_start_of_a_helper_takes_from_its_time() {
+    let docker = FakeDocker::new("ENGINE-1");
+    let (engine, on) = engine(&docker).await;
+    let short = |seconds| OneShot {
+        limit: Duration::from_secs(seconds),
+        ..helper()
+    };
+    let start = format!("{AFTER}/start");
+    docker.hold(&start);
+    docker.hold("/wait");
+    let began = std::time::Instant::now();
+    let late = async {
+        docker.arrived(&start).await;
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        docker.let_go(&start);
+    };
+    let (ran, ()) = tokio::join!(engine.run_one_shot(short(5), &on, ()), late);
+    assert!(ran.is_err());
+    let took = began.elapsed();
+    assert!(took < Duration::from_secs(8), "{took:?}");
+    assert_eq!(docker.id(NAME), None);
+
+    docker.hold("/start");
+    let began = std::time::Instant::now();
+    assert!(engine.run_one_shot(short(1), &on, ()).await.is_err());
+    let took = began.elapsed();
+    assert!(took < Duration::from_secs(8), "{took:?}");
 }
 
 /// Docker does not say which container has the name, so nothing is removed by that name.

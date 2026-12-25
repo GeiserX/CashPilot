@@ -76,11 +76,32 @@ pub struct DockerEngine {
     /// Where it is. `None`: that is looked up in `env` for each session.
     endpoint: Option<ResolvedEndpoint>,
     env: ResolveEnv,
+    /// The only engine that a session may be with. See [`Self::only_on`].
+    only: Option<String>,
     first: Arc<FirstPass>,
     settling: Arc<OpenDeploys>,
     warnings: Arc<Warnings>,
     holds: HoldMarks,
     timing: SettleTiming,
+}
+
+/// A [`DockerEngine`] that changes something on one engine only, made by [`DockerEngine::only_on`].
+/// What works on notes or on many containers takes this, so that it always says whose they are.
+#[derive(Debug, Clone)]
+pub struct OneEngine {
+    engine: DockerEngine,
+    name: String,
+}
+
+impl OneEngine {
+    pub fn engine(&self) -> &DockerEngine {
+        &self.engine
+    }
+
+    /// The folder of its notes.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
 }
 
 /// Which engine was put in order since the app started, or since another one is at the address:
@@ -136,12 +157,38 @@ impl DockerEngine {
         Self {
             endpoint,
             env,
+            only: None,
             first: Arc::default(),
             holds: HoldMarks::of(settling.engine()),
             settling,
             warnings: Arc::new(Warnings::default()),
             timing: SettleTiming::default(),
         }
+    }
+
+    /// The same Docker, but only while it is `engine`, the name that [`Self::engine_now`] gave.
+    /// When another one answers at the address, each call is an error and changes nothing there.
+    pub fn only_on(&self, engine: &str) -> OneEngine {
+        OneEngine {
+            engine: Self {
+                only: Some(engine.to_owned()),
+                ..self.clone()
+            },
+            name: engine.to_owned(),
+        }
+    }
+
+    /// `session`, unless another engine answers than the one of [`Self::only_on`].
+    async fn wanted(&self, session: EngineSession) -> Result<EngineSession, ContainerError> {
+        if self
+            .only
+            .as_ref()
+            .is_some_and(|only| *only != folder(&session))
+        {
+            session.close().await;
+            return Err(fence::starting());
+        }
+        Ok(session)
     }
 
     /// Keep the deploys that are not finished in `dir`, so that one the app did not see through
@@ -164,12 +211,16 @@ impl DockerEngine {
         session: &EngineSession,
         cancel: &CancellationToken,
     ) -> Result<SessionNotes, ContainerError> {
-        let engine = folder(session);
-        Ok(SessionNotes {
-            settling: api::notes_on(session, &engine, &self.settling, cancel).await?,
-            holds: self.holds.on(&engine),
+        let settling = api::notes_on(session, &folder(session), &self.settling, cancel).await?;
+        Ok(self.notes_with(session, settling))
+    }
+
+    fn notes_with(&self, session: &EngineSession, settling: OpenDeploys) -> SessionNotes {
+        SessionNotes {
+            settling,
+            holds: self.holds.on(&folder(session)),
             warnings: Arc::clone(&self.warnings),
-        })
+        }
     }
 
     /// Keep in `dir` which containers got the restart policy `no` from
@@ -268,9 +319,10 @@ impl DockerEngine {
     /// Open a checked single-connection [`EngineSession`].
     pub async fn open_engine_session(&self) -> Result<EngineSession, ContainerError> {
         let at = self.place()?;
-        EngineSession::open(&at.target, &at.api_version, &self.env)
+        let session = EngineSession::open(&at.target, &at.api_version, &self.env)
             .await
-            .map_err(api::map_session_err)
+            .map_err(api::map_session_err)?;
+        self.wanted(session).await
     }
 
     /// Inspect all Desktop-managed containers into [`ContainerShape`] values (R41).
@@ -697,7 +749,9 @@ impl ContainerRuntime for DockerEngine {
             check_cancel(&cancel)?;
             held.verify(slug)?;
             let session = self.open_engine_session().await?;
-            let notes = self.notes(&session, &cancel).await?;
+            let engine = folder(&session);
+            let settling = api::notes_for_stop(&session, &engine, &self.settling, &cancel).await?;
+            let notes = self.notes_with(&session, settling);
             // Go passes ctx into each engine call of Stop (runtime.go:794-830).
             let res = api::cancellable(
                 &cancel,
@@ -848,6 +902,7 @@ impl ContainerRuntime for DockerEngine {
             let session =
                 EngineSession::open_cancellable(&at.target, &at.api_version, &self.env, &cancel)
                     .await?;
+            let session = self.wanted(session).await?;
             let notes = self.notes(&session, &cancel).await?;
             let notes = notes.all();
             let res =

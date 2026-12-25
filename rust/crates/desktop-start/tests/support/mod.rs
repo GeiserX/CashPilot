@@ -65,6 +65,16 @@ impl Events {
         all.iter().any(|e| matches!(e, AppEvent::Changed))
     }
 
+    /// The texts of the errors that were told.
+    pub fn errors(&self) -> Vec<String> {
+        let all = self.0.lock().unwrap();
+        let texts = all.iter().filter_map(|e| match e {
+            AppEvent::Error { error, .. } => Some(error.clone()),
+            _ => None,
+        });
+        texts.collect()
+    }
+
     pub fn said(&self) -> String {
         format!("{:?}", self.0.lock().unwrap())
     }

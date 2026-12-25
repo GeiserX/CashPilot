@@ -47,6 +47,28 @@ impl LiveDocker {
         service.is_some_and(|s| s.docker.fence_gated)
     }
 
+    /// Do one change of a container or a network to its end, also when nobody waits for it any
+    /// more, as when the app closes. The shutdown waits for it.
+    pub async fn change<T, F>(
+        &self,
+        change: impl FnOnce(DockerEngine) -> F,
+    ) -> Result<T, ContainerError>
+    where
+        F: Future<Output = Result<T, ContainerError>> + Send + 'static,
+        T: Send + 'static,
+    {
+        let app = self.app().map_err(ContainerError::Unavailable)?;
+        let work = app.running().begin();
+        let work = work.map_err(ContainerError::Unavailable)?;
+        let change = change(self.engine.clone());
+        let done = tokio::spawn(async move {
+            let _work = work;
+            change.await
+        });
+        done.await
+            .unwrap_or_else(|e| Err(ContainerError::Failed(e.to_string())))
+    }
+
     /// The containers that match `filters`.
     pub async fn list(&self, filters: Value) -> Result<Vec<Value>, DockerError> {
         self.ready()?;
@@ -203,8 +225,9 @@ impl Docker for LiveDocker {
 
     fn disable_restart<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<(), DockerError>> {
         Box::pin(async move {
-            self.ready()?;
-            self.engine.never_restart(id).await.map_err(docker_error)
+            let id = id.to_owned();
+            let done = self.change(|engine| async move { engine.never_restart(&id).await });
+            done.await.map_err(docker_error)
         })
     }
 

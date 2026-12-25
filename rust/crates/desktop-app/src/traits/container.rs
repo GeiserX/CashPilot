@@ -559,7 +559,8 @@ fn opened(folder: &OnceLock<ServiceLocks>) -> Result<&ServiceLocks, ContainerErr
 }
 
 /// Ask `poll` again and again, never blocking the thread, until it has something, `limit` is
-/// over (`None`) or `cancel` ends the wait.
+/// over (`None`) or `cancel` ends the wait. It is asked once in any case, and never after `limit`:
+/// who waited has told the user by then that nothing was changed.
 pub async fn wait_for_lock<T>(
     mut poll: impl FnMut() -> Result<Option<T>, LockError>,
     limit: Duration,
@@ -576,12 +577,12 @@ pub async fn wait_for_lock<T>(
             return Ok(Some(got));
         }
         let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Ok(None);
-        }
         tokio::select! {
             () = cancel.cancelled() => {}
             () = tokio::time::sleep(left.min(POLL_INTERVAL)) => {}
+        }
+        if Instant::now() >= deadline {
+            return Ok(None);
         }
     }
 }
@@ -2527,5 +2528,25 @@ mod locker_tests {
         );
         let refused = locker.lock("demo", LONG, &CancellationToken::new()).await;
         assert!(matches!(refused, Err(ContainerError::Failed(_))));
+    }
+}
+
+#[cfg(test)]
+mod wait_tests {
+    use super::*;
+
+    /// What waits is asked at once, also without any time, and not again after its time.
+    #[tokio::test(start_paused = true)]
+    async fn nothing_is_taken_after_the_limit() {
+        let cancel = CancellationToken::new();
+        for (free_at, limit, taken) in [(1, 0, true), (2, 50, false), (2, 250, true)] {
+            let mut asked = 0;
+            let poll = || {
+                asked += 1;
+                Ok((asked >= free_at).then_some(()))
+            };
+            let got = wait_for_lock(poll, Duration::from_millis(limit), &cancel).await;
+            assert_eq!(got.unwrap().is_some(), taken, "{free_at} {limit}");
+        }
     }
 }

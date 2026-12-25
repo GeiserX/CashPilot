@@ -2,6 +2,7 @@
 
 mod support;
 
+use cashpilot_desktop_app::notifications::Notification;
 use cashpilot_desktop_app::{DesktopApp, FakeKeychain, Keychain, KeychainError};
 use cashpilot_desktop_runtime::keychain::Secret;
 use cashpilot_desktop_services::lifecycle::DeployOptions;
@@ -26,6 +27,10 @@ fn left_by_a_deploy(docker: &FakeDocker, dir: &std::path::Path) {
 }
 
 fn left_by_a_deploy_of(slug: &str, docker: &FakeDocker, dir: &std::path::Path) {
+    left_by_a_deploy_on(ENGINE, slug, docker, dir);
+}
+
+fn left_by_a_deploy_on(engine: &str, slug: &str, docker: &FakeDocker, dir: &std::path::Path) {
     let name = format!("cashpilot-{slug}");
     let aside = format!("{name}-replaced");
     docker.add(&aside, slug, "exited", made_by("attempt-0"));
@@ -33,7 +38,7 @@ fn left_by_a_deploy_of(slug: &str, docker: &FakeDocker, dir: &std::path::Path) {
         "service": slug, "old": format!("id-{aside}"), "oldAttempt": "attempt-0",
         "startedAt": "2026-12-25T00:00:00Z", "attempt": "attempt-1",
     });
-    write_note(dir, ENGINE, &name, note);
+    write_note(dir, engine, &name, note);
 }
 
 fn place(all: &[String], what: &str) -> usize {
@@ -379,6 +384,233 @@ async fn another_docker_at_the_address_is_put_in_order_first() {
     app.close().await;
 }
 
+/// Docker does not list its containers, so nobody knows what runs there that may not. Nothing
+/// starts until it does, the user reads why, and a stop still goes through.
+#[tokio::test]
+async fn nothing_starts_until_the_containers_were_listed() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new(ENGINE);
+    docker.add(EARNER, "earner", "exited", json!({}));
+    docker.add(OTHER, "other", "running", json!({}));
+    let first = start(&FakeDocker::new("ANOTHER"), dir.path(), false);
+    first.in_order().await;
+    first.close().await;
+    // Something may not run directly, so the list is needed.
+    let route = "INSERT INTO routes (slug, proxy_id, created_at) VALUES ('gated', 1, '')";
+    db(dir.path()).execute(route, []).unwrap();
+    docker.refuse("GET /containers/json");
+    let app = start_quick(&docker, dir.path(), false);
+    let services = &app.desktop.services;
+    app.bell_with("Docker (").await;
+    // More than one round.
+    let lists = || {
+        let all = docker.requests();
+        all.iter()
+            .filter(|r| r.contains("GET /containers/json"))
+            .count()
+    };
+    let from = lists();
+    until("two more rounds", || lists() > from + 4).await;
+    let refused = services.start_service("earner").await.unwrap_err();
+    assert!(refused.contains("still starting"), "{refused}");
+    assert!(!app.events.changed(), "it was said to be in order");
+    services.stop_service("other").await.unwrap();
+    assert_eq!(docker.status(OTHER).unwrap(), "exited");
+
+    docker.refuse_nothing();
+    app.in_order().await;
+    services.start_service("earner").await.unwrap();
+    app.close().await;
+}
+
+/// One container that may not run cannot be stopped. It does not keep the others down: its own
+/// start is refused, the user reads which one it is, and it is stopped as soon as that works.
+#[tokio::test]
+async fn one_that_cannot_be_stopped_keeps_only_itself_down() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new(ENGINE);
+    let first = start(&docker, dir.path(), false);
+    first.in_order().await;
+    first.close().await;
+    // The user routed this one, and only that.
+    let route = "INSERT INTO routes (slug, proxy_id, created_at) VALUES ('earner', 1, '')";
+    db(dir.path()).execute(route, []).unwrap();
+    docker.add(EARNER, "earner", "running", json!({}));
+    docker.add(OTHER, "other", "exited", json!({}));
+    let stop = format!("/containers/id-{EARNER}/stop");
+    docker.refuse(&stop);
+    let app = start_quick(&docker, dir.path(), false);
+    app.in_order().await;
+    app.bell_with("Could not finish changing: ").await;
+    let bell = app.notifications().await.unwrap();
+    let open = |n: &&Notification| n.message.starts_with("Could not finish changing: ");
+    let named = bell.iter().find(open).unwrap().message.to_lowercase();
+    assert!(
+        named.contains("earner") && !named.contains("other"),
+        "{named}"
+    );
+    let services = &app.desktop.services;
+    services.start_service("other").await.unwrap();
+    assert_eq!(docker.status(OTHER).unwrap(), "running");
+    services.start_service("earner").await.unwrap_err();
+    services.restart_service("earner").await.unwrap_err();
+    assert!(!docker.asked(&format!("/containers/id-{EARNER}/start")));
+    assert!(!docker.asked(&format!("/containers/id-{EARNER}/restart")));
+    // The stop of the user is sent as well, and says what Docker said.
+    let from = docker.requests().len();
+    services.stop_service("earner").await.unwrap_err();
+    assert!(docker.changes(from).iter().any(|r| r.contains(&stop)));
+
+    docker.refuse_nothing();
+    docker.wait_status(EARNER, "exited").await;
+    assert_eq!(docker.status(OTHER).unwrap(), "running");
+    app.close().await;
+}
+
+/// Another Docker comes to the address while the first one is put in order. What belongs to the
+/// first one is not done there, and it gets its own hold before anything else.
+#[tokio::test]
+async fn an_engine_that_changes_during_its_order_is_not_touched() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new(ENGINE);
+    left_by_a_deploy(&docker, dir.path());
+    docker.add(EARNER, "earner", "running", json!({}));
+    // The hold has seen the list, and its first change waits.
+    let first = format!("/containers/id-{EARNER}/update");
+    docker.hold(&first);
+    let mut parts = parts(docker.port, Arc::new(keychain()));
+    // Long enough for the work of the first round, so that no loop comes to help.
+    parts.round = Duration::from_secs(2);
+    let app = with_parts(parts);
+    app.desktop
+        .start(options(dir.path(), true), &Handle::current())
+        .unwrap();
+    docker.arrived(&first).await;
+    docker.set_id("ENGINE-2");
+    // Only a list of this engine has it.
+    docker.add(GATED, "gated", "running", json!({}));
+    let from = docker.requests().len();
+    docker.let_go(&first);
+    app.in_order().await;
+    docker.wait_status(GATED, "exited").await;
+    docker.wait_for("/rename").await;
+    let all = docker.changes(from);
+    let stop = place(&all, &format!("/containers/id-{GATED}/stop"));
+    assert!(stop < place(&all, "/rename"), "{all:#?}");
+    app.close().await;
+}
+
+/// The apps, by data folder, whose rounds of the order and of the hold do not come, and whose
+/// Docker does not answer the first question of each round of the deploys.
+static LATE: Mutex<BTreeMap<PathBuf, FakeDocker>> = Mutex::new(BTreeMap::new());
+
+/// Another Docker comes to the address, and it does not answer yet when a round of the deploys
+/// asks which one is there. It answers a moment later, and that round changes nothing on it: its
+/// hold comes first.
+#[tokio::test]
+async fn an_engine_that_answers_late_is_not_touched_before_its_hold() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new(ENGINE);
+    let mut parts = parts(docker.port, Arc::new(keychain()));
+    parts.round = Duration::from_millis(50);
+    parts.each_round = |app, name| {
+        let logs = app.logs_dir().unwrap();
+        let late = LATE.lock().unwrap().get(logs.parent().unwrap()).cloned();
+        match late {
+            Some(docker) if name == "deploys" => docker.refuse_next("GET /info"),
+            Some(_) => panic!("a fault in the test"),
+            None => {}
+        }
+    };
+    let app = with_parts(parts);
+    app.desktop
+        .start(options(dir.path(), true), &Handle::current())
+        .unwrap();
+    app.in_order().await;
+    LATE.lock()
+        .unwrap()
+        .insert(dir.path().into(), docker.clone());
+    // A round that began before is over then.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    docker.add(EARNER, "earner", "running", json!({}));
+    left_by_a_deploy_on("ENGINE-2", "other", &docker, dir.path());
+    let from = docker.requests().len();
+    docker.set_id("ENGINE-2");
+    let asked = || {
+        let all = docker.requests();
+        all[from..].iter().filter(|r| *r == "GET /info").count()
+    };
+    until("some rounds", || asked() > 5).await;
+    assert_eq!(docker.changes(from), Vec::<String>::new());
+
+    LATE.lock().unwrap().remove(dir.path());
+    docker.wait_for("/rename").await;
+    let all = docker.changes(from);
+    let stop = place(&all, &format!("/containers/id-{EARNER}/stop"));
+    assert!(stop < place(&all, "/rename"), "{all:#?}");
+    app.close().await;
+}
+
+/// There is a note about another Docker, and this one does not list its containers, so nobody
+/// knows whether the note is about one of them. The stop of the user is sent all the same, and the
+/// user is told. The deploy ended before it renamed the previous container: an undo finds that one
+/// by its ID.
+#[tokio::test]
+async fn a_stop_is_sent_whatever_the_notes_are() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new(ENGINE);
+    docker.add(EARNER, "earner", "exited", json!({}));
+    docker.add(OTHER, "other", "running", json!({}));
+    let app = start(&docker, dir.path(), false);
+    app.in_order().await;
+    let services = &app.desktop.services;
+    services.start_service("earner").await.unwrap();
+    let note = json!({
+        "service": "earner", "old": format!("id-{EARNER}"),
+        "startedAt": "2026-12-25T00:00:00Z", "attempt": "attempt-1",
+    });
+    write_note(dir.path(), "ANOTHER", EARNER, note);
+    docker.refuse("GET /containers/json");
+    // No note anywhere is about this one, so there is nothing to tell.
+    services.stop_service("other").await.unwrap();
+    assert_eq!(docker.status(OTHER).unwrap(), "exited");
+    let said = app.events.errors().join("\n");
+    assert!(!said.contains("could not be noted there"), "{said}");
+    services.stop_service("earner").await.unwrap();
+    assert_eq!(docker.status(EARNER).unwrap(), "exited");
+    let said = app.events.errors().join("\n");
+    assert!(said.contains("the stop could not be noted there"), "{said}");
+    // A start does not go by what it cannot know.
+    services.start_service("earner").await.unwrap_err();
+    assert_eq!(docker.status(EARNER).unwrap(), "exited");
+    app.close().await;
+}
+
+/// A change that the fence asked Docker for goes to its end, and the app closes after it.
+#[tokio::test]
+async fn closing_waits_for_a_change_of_the_fence() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new(ENGINE);
+    docker.add(GATED, "gated", "exited", gated(json!({})));
+    let create = format!("{AFTER}/networks/create");
+    docker.hold(&create);
+    let app = start(&docker, dir.path(), false);
+    docker.arrived(&create).await;
+    let closing = async {
+        let early = tokio::time::timeout(Duration::from_millis(700), async {
+            app.cancellation_token().cancelled().await;
+            std::future::pending::<()>().await;
+        });
+        assert!(early.await.is_err());
+        assert!(
+            app.with_store(|_| ()).is_ok(),
+            "closed before the change ended"
+        );
+        docker.let_go(&create);
+    };
+    tokio::join!(app.close(), closing);
+}
+
 /// Data that the app may not open: no question of the window changes anything in Docker, and
 /// nothing is written beside that data.
 #[tokio::test]
@@ -499,10 +731,11 @@ async fn a_folder_of_notes_that_cannot_be_read_is_told_in_the_bell() {
     let app = start(&docker, dir.path(), false);
     app.in_order().await;
     let folder = notes.display().to_string();
-    let bell = app.bell().await;
-    let shown = |text: &str| text.contains(&folder) || text.contains(&format!("{folder:?}"));
-    assert!(shown(&bell), "{bell}");
-    assert!(shown(&app.events.said()));
+    // Not in the debug text, which writes each `\` of a Windows path twice.
+    let bell = app.notifications().await.unwrap();
+    assert!(bell.iter().any(|n| n.message.contains(&folder)), "{bell:?}");
+    let said = app.events.errors();
+    assert!(said.iter().any(|e| e.contains(&folder)), "{said:?}");
     app.close().await;
 }
 
