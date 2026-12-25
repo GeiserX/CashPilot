@@ -504,6 +504,8 @@
   "catalog.here.gpu": "memerlukan kartu grafis",
   "catalog.here.unknown": "tidak diketahui apakah berjalan di sini",
   "catalog.here.unknownWhy": "CashPilotClub tidak dapat memeriksa apakah {name} berjalan di komputer ini.",
+  "catalog.here.otherSystem": "tidak berjalan di komputer ini",
+  "catalog.here.otherSystemWhy": "{name} tidak berjalan di komputer ini. Layanan ini berjalan di {systems}.",
   "route.ownIp": "Rute: IP milik komputer ini.",
   "route.direct": "Langsung: IP milik komputer ini",
   "route.proxyN": "proxy {id}",

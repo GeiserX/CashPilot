@@ -504,6 +504,8 @@
   "catalog.here.gpu": "يحتاج إلى بطاقة رسومات",
   "catalog.here.unknown": "غير معروف إن كان يعمل هنا",
   "catalog.here.unknownWhy": "تعذّر على CashPilotClub التحقق مما إذا كان {name} يعمل على هذا الكمبيوتر.",
+  "catalog.here.otherSystem": "لا يعمل على هذا الكمبيوتر",
+  "catalog.here.otherSystemWhy": "لا يعمل {name} على هذا الكمبيوتر. يعمل على {systems}.",
   "route.ownIp": "المسار: عنوان IP الخاص بهذا الكمبيوتر.",
   "route.direct": "مباشر: عنوان IP الخاص بهذا الكمبيوتر",
   "route.proxyN": "البروكسي {id}",

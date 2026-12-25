@@ -225,7 +225,8 @@ pub struct Evidence {
     pub checked_on: String,
 }
 
-/// Whether the provider publishes a build for the processor of this computer.
+/// Whether a service can run on this computer. With an image, its builds and the processor
+/// decide. Without one, the systems its own app is for decide.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Build {
@@ -234,8 +235,6 @@ pub enum Build {
     /// The entry or this computer does not say enough. Never shown as `Yes`.
     #[default]
     Unknown,
-    /// There is no image, so nothing would run here.
-    NoImage,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -243,7 +242,7 @@ pub struct ThisComputer {
     pub build: Build,
     /// The processor of this computer: `amd64`, `arm64`, `arm`, or empty when not known.
     pub arch: String,
-    /// The processors there is a build for.
+    /// The processors there is a build for, or the systems of a service without an image.
     pub builds: Vec<String>,
 }
 
@@ -268,8 +267,39 @@ fn without_nulls(value: &mut Value) {
     }
 }
 
-/// The builds of an entry against the processor `arch` (a family, or empty).
-fn this_computer(docker: &Value, arch: &str) -> ThisComputer {
+/// The values of `platforms` that name a system. Another one, like a browser extension, does
+/// not say on which computers the service runs.
+const SYSTEMS: [&str; 5] = ["windows", "macos", "linux", "android", "ios"];
+
+/// The systems of a service without an image against `system`, a name of
+/// `std::env::consts::OS`.
+fn own_app(platforms: &Value, arch: &str, system: &str) -> ThisComputer {
+    let listed: BTreeSet<&str> = platforms
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|platform| platform.as_str().unwrap_or_default())
+        .collect();
+    let decided = !listed.is_empty() && listed.iter().all(|one| SYSTEMS.contains(one));
+    let build = if !SYSTEMS.contains(&system) {
+        Build::Unknown
+    } else if listed.contains(system) {
+        Build::Yes
+    } else if decided {
+        Build::No
+    } else {
+        Build::Unknown
+    };
+    let systems = SYSTEMS.iter().filter(|one| listed.contains(*one));
+    ThisComputer {
+        build,
+        arch: arch.to_owned(),
+        builds: systems.map(|one| (*one).to_owned()).collect(),
+    }
+}
+
+/// The builds of an image against the processor `arch` (a family, or empty).
+fn image_builds(docker: &Value, arch: &str) -> ThisComputer {
     let family = |platform: &Value| {
         let platform = platform.as_str().unwrap_or_default();
         // `linux/arm/v7`: the processor is the second part. A bare name is the processor.
@@ -282,14 +312,7 @@ fn this_computer(docker: &Value, arch: &str) -> ThisComputer {
         .chain(own.map(|(arch, _)| normalize_arch_family(arch).to_owned()))
         .filter(|family| !family.is_empty())
         .collect();
-    let build = if docker["image"]
-        .as_str()
-        .unwrap_or_default()
-        .trim()
-        .is_empty()
-    {
-        Build::NoImage
-    } else if arch.is_empty() || builds.is_empty() {
+    let build = if arch.is_empty() || builds.is_empty() {
         Build::Unknown
     } else if builds.contains(arch) {
         Build::Yes
@@ -303,8 +326,14 @@ fn this_computer(docker: &Value, arch: &str) -> ThisComputer {
     }
 }
 
-/// One entry as the screens read it. `arch` is the processor family of this computer.
-pub fn view(service: &Service, overlay: &Overlay, arch: &str) -> Result<ServiceView, String> {
+/// One entry as the screens read it. `arch` is the processor family of this computer, and
+/// `system` its operating system (`std::env::consts::OS`).
+pub fn view(
+    service: &Service,
+    overlay: &Overlay,
+    arch: &str,
+    system: &str,
+) -> Result<ServiceView, String> {
     let mut data = overlay.localized(service);
     without_nulls(&mut data);
     let mut rating = service.rating().clone();
@@ -320,8 +349,13 @@ pub fn view(service: &Service, overlay: &Overlay, arch: &str) -> Result<ServiceV
     let mut view: ServiceView = serde_json::from_value(data).map_err(read)?;
     view.rating_result = serde_json::from_value(rating).map_err(read)?;
     let english = service.data();
-    view.this_computer = this_computer(&english["docker"], arch);
-    view.manual_only = view.this_computer.build == Build::NoImage;
+    let image = english["docker"]["image"].as_str().unwrap_or_default();
+    view.manual_only = image.trim().is_empty();
+    view.this_computer = if view.manual_only {
+        own_app(&english["platforms"], arch, system)
+    } else {
+        image_builds(&english["docker"], arch)
+    };
     // A pool that pays to an address needs no account with the provider.
     if view.collector.accrual == "pool"
         && view.payout.address_source == "collector"
@@ -366,7 +400,7 @@ impl Shipped {
         let english = Overlay::from_bytes("en", None);
         let mut links = BTreeSet::new();
         for service in catalog.visible() {
-            match view(service, &english, "") {
+            match view(service, &english, "", "") {
                 Ok(view) => links.extend(view.links().map(str::to_owned)),
                 Err(e) => skipped.push((service.path().to_owned(), e)),
             }
@@ -447,7 +481,7 @@ impl Shipped {
             });
             let views = services
                 .into_iter()
-                .filter_map(|s| view(s, &overlay, host_arch_family()).ok())
+                .filter_map(|s| view(s, &overlay, host_arch_family(), std::env::consts::OS).ok())
                 .filter_map(|v| serde_json::to_value(v).ok());
             Arc::new(views.collect())
         });

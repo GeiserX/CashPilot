@@ -1,6 +1,9 @@
 //! The service list of the window, over the catalog that ships.
 
-use cashpilot_desktop_services::catalog_view::{EnvVar, LOCALES, ServiceView, Shipped, shipped};
+use cashpilot_catalog::Overlay;
+use cashpilot_desktop_services::catalog_view::{
+    Build, EnvVar, LOCALES, ServiceView, Shipped, shipped, view,
+};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -195,6 +198,56 @@ fn keys(value: &Value, at: &str, out: &mut BTreeSet<String>) {
         Value::Array(items) => items.iter().for_each(|v| keys(v, at, out)),
         _ => {}
     }
+}
+
+/// A service without an image runs its own app: the systems it lists decide, and a list that
+/// names something else, or nothing, is never an answer.
+#[test]
+fn a_service_without_an_image_is_judged_by_its_systems() {
+    use Build::{No, Unknown, Yes};
+    let cases: [(&str, [Build; 3], &[&str]); 8] = [
+        ("platforms: [windows]", [No, Yes, No], &["windows"]),
+        ("platforms: [linux]", [No, No, Yes], &["linux"]),
+        ("platforms: [ios, android]", [No; 3], &["android", "ios"]),
+        (
+            "platforms: [browser-extension, windows]",
+            [Unknown, Yes, Unknown],
+            &["windows"],
+        ),
+        (
+            "platforms: [docker, linux]",
+            [Unknown, Unknown, Yes],
+            &["linux"],
+        ),
+        ("platforms: [web]", [Unknown; 3], &[]),
+        ("platforms: []", [Unknown; 3], &[]),
+        ("payout: {}", [Unknown; 3], &[]),
+    ];
+    let english = Overlay::from_bytes("en", None);
+    for (list, wanted, systems) in cases {
+        let entry = format!(
+            "name: Made Up\nslug: made-up\ncategory: bandwidth\nstatus: active\n\
+             website: https://made-up.example\ndescription: A test\n\
+             referral:\n  signup_url: \"\"\ndocker:\n  image: \"\"\n{list}\n"
+        );
+        let path = PathBuf::from("bandwidth/made-up.yml");
+        let made = Shipped::from_entries([(path, entry.as_bytes())].into_iter(), None);
+        assert_eq!(made.skipped(), [], "{list}");
+        let catalog = made.catalog();
+        let service = catalog.visible().next().unwrap();
+        let on = |system: &str| view(service, &english, "arm64", system).unwrap();
+        let got = ["macos", "windows", "linux"].map(|system| on(system).this_computer.build);
+        assert_eq!(got, wanted, "{list}");
+        assert!(on("macos").manual_only && on("macos").this_computer.builds == systems);
+        // A system the catalog has no word for is not known, whatever the list says.
+        assert_eq!(on("").this_computer.build, Unknown, "{list}");
+    }
+
+    // The shipped record is about the computer the test runs on.
+    let sent = shipped().services("en");
+    let app = sent.iter().find(|s| s["slug"] == "passiveapp").unwrap();
+    let wanted = if cfg!(windows) { "yes" } else { "no" };
+    assert_eq!(text(&app["thisComputer"]["build"]), wanted);
 }
 
 /// The screens read what Rust sends: the same names, at the same place.

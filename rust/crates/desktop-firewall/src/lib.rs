@@ -27,6 +27,7 @@ use cashpilot_desktop_runtime::config::{CONFIG_FILE, CONFIG_LOCK_FILE, PAIRING_F
 use fs_atomic::write_private_atomic;
 use std::fs::{self, OpenOptions};
 use std::path::PathBuf;
+use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 /// Legacy prompt-state file retired whenever a new pairing revision is published
@@ -38,6 +39,12 @@ pub const SERVER_COMMANDS_RULE_ID: &str = "CashPilot.Desktop.ServerCommands";
 
 /// TCP port used by the server-commands worker API (matches Go `workerAPIPort`).
 pub const WORKER_API_PORT: u16 = 8086;
+
+/// How long to wait for `pairing.json.lock`. A probe holds it for one whole read of the
+/// firewall rule and then waits for the config lock, so a shorter wait would report a
+/// failure while nothing is wrong.
+pub const PAIRING_LOCK_WAIT: Duration =
+    Duration::from_secs(windows::READ_RULE_TIMEOUT.as_secs() + 2 * file_lock::LOCK_WAIT.as_secs());
 
 /// Private LAN and Tailscale subnets allowed to reach the server-commands API.
 pub const PRIVATE_SUBNETS: &[&str] = &[
@@ -311,7 +318,7 @@ impl<'a> ServerCommandsFirewall<'a> {
     ) -> Result<(fs::File, fs::File), String> {
         let pairing = file_lock::acquire(
             &self.app_dir.join(format!("{PAIRING_FILE}.lock")),
-            file_lock::LOCK_WAIT,
+            PAIRING_LOCK_WAIT,
             cancel,
         )
         .await
@@ -515,7 +522,7 @@ impl<'a> ServerCommandsFirewall<'a> {
         // The lock is held across the firewall read below: wait for it with the async
         // timer, so a second probe on the same runtime cannot block the thread this
         // holder needs to finish its read.
-        let lock_file = file_lock::acquire(&lock_path, file_lock::LOCK_WAIT, &cancel)
+        let lock_file = file_lock::acquire(&lock_path, PAIRING_LOCK_WAIT, &cancel)
             .await
             .map_err(|e| format!("could not lock pairing: {e}"))?;
 

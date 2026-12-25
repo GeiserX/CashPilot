@@ -504,6 +504,8 @@
   "catalog.here.gpu": "ekran kartı gerekir",
   "catalog.here.unknown": "burada çalışıp çalışmadığı bilinmiyor",
   "catalog.here.unknownWhy": "CashPilotClub, {name} hizmetinin bu bilgisayarda çalışıp çalışmadığını kontrol edemedi.",
+  "catalog.here.otherSystem": "bu bilgisayarda çalışmaz",
+  "catalog.here.otherSystemWhy": "{name} bu bilgisayarda çalışmaz. Çalıştığı sistemler: {systems}.",
   "route.ownIp": "Yönlendirme: bu bilgisayarın kendi IP'si.",
   "route.direct": "Doğrudan: bu bilgisayarın kendi IP'si",
   "route.proxyN": "proxy {id}",

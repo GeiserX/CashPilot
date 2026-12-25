@@ -504,6 +504,8 @@
   "catalog.here.gpu": "necesita una tarjeta gráfica",
   "catalog.here.unknown": "no se sabe si funciona aquí",
   "catalog.here.unknownWhy": "CashPilotClub no pudo comprobar si {name} funciona en este ordenador.",
+  "catalog.here.otherSystem": "no funciona en este ordenador",
+  "catalog.here.otherSystemWhy": "{name} no funciona en este ordenador. Funciona en {systems}.",
   "route.ownIp": "Ruta: la propia IP de este ordenador.",
   "route.direct": "Directa: la propia IP de este ordenador",
   "route.proxyN": "proxy {id}",

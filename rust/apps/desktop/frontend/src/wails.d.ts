@@ -1319,9 +1319,10 @@ export interface Service {
   // service the user added, which nobody has reviewed.
   ratingResult?: RatingResult | null;
   manualOnly: boolean;
-  // Whether there is a build for the processor of this computer. "unknown" is never
-  // shown as "yes". Processors are amd64, arm64 or arm; arch is "" when not known.
-  thisComputer: { build: "yes" | "no" | "unknown" | "noImage"; arch: string; builds: string[] };
+  // Whether the service can run on this computer. "unknown" is never shown as "yes".
+  // builds are processors (amd64, arm64 or arm), and for a manualOnly service the systems
+  // of its own app (windows, macos, linux, android or ios). arch is "" when not known.
+  thisComputer: { build: "yes" | "no" | "unknown"; arch: string; builds: string[] };
   // Not sent yet: a service the user added from an image reference, not a reviewed
   // catalog entry.
   custom?: boolean;

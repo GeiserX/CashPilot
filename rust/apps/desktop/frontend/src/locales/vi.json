@@ -504,6 +504,8 @@
   "catalog.here.gpu": "cần card đồ họa",
   "catalog.here.unknown": "không rõ có chạy ở đây không",
   "catalog.here.unknownWhy": "CashPilotClub không thể kiểm tra xem {name} có chạy trên máy tính này không.",
+  "catalog.here.otherSystem": "không chạy trên máy tính này",
+  "catalog.here.otherSystemWhy": "{name} không chạy trên máy tính này. Dịch vụ này chạy trên {systems}.",
   "route.ownIp": "Định tuyến: IP riêng của máy tính này.",
   "route.direct": "Trực tiếp: IP riêng của máy tính này",
   "route.proxyN": "proxy {id}",

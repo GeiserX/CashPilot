@@ -504,6 +504,8 @@
   "catalog.here.gpu": "needs a graphics card",
   "catalog.here.unknown": "not known if it runs here",
   "catalog.here.unknownWhy": "CashPilotClub could not check whether {name} runs on this computer.",
+  "catalog.here.otherSystem": "does not run on this computer",
+  "catalog.here.otherSystemWhy": "{name} does not run on this computer. It runs on {systems}.",
   "route.ownIp": "Route: this computer's own IP.",
   "route.direct": "Direct: this computer's own IP",
   "route.proxyN": "proxy {id}",

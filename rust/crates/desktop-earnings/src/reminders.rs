@@ -377,6 +377,8 @@ impl EarningsApp {
         self.app
             .with_store_mut(|s| s.write(|tx| Ok(ob::store::set_action(tx, slug, rule, &change)?)))?
             .map_err(|e| e.to_string())?;
-        self.reminders_view()
+        // The action is saved. Go returns the error of this new read, which looks like an
+        // action that failed; here the panel says "could not check" instead.
+        Ok(self.reminders())
     }
 }

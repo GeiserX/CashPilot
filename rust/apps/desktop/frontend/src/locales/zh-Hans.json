@@ -504,6 +504,8 @@
   "catalog.here.gpu": "需要显卡",
   "catalog.here.unknown": "不确定能否在这里运行",
   "catalog.here.unknownWhy": "CashPilotClub 无法检查 {name} 能否在这台电脑上运行。",
+  "catalog.here.otherSystem": "无法在这台电脑上运行",
+  "catalog.here.otherSystemWhy": "{name} 无法在这台电脑上运行。支持的系统：{systems}。",
   "route.ownIp": "路由：这台电脑自己的 IP。",
   "route.direct": "直连：这台电脑自己的 IP",
   "route.proxyN": "代理 {id}",

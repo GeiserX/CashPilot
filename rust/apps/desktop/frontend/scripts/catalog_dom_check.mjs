@@ -81,8 +81,7 @@ const open = async (options) => {
   assert.equal(page.error, undefined);
   return page;
 };
-const built = (build, arch = "arm64") => ({ build, arch, builds: ["amd64"] });
-const withBuild = (services, build) => services.map((one) => ({ ...one, thisComputer: built(one.manualOnly ? "noImage" : build) }));
+const withBuild = (services, build) => services.map((one) => ({ ...one, thisComputer: { build, arch: "arm64", builds: one.manualOnly ? ["windows", "ios"] : ["amd64"] } }));
 const LATER = "Not available in this version yet. Nothing was changed.";
 
 await checkPages("catalog DOM, the codes", { "the services on offer": offered, "the ones that are not": every.filter((one) => !offered.includes(one)) }, async (_, services) => {
@@ -108,15 +107,15 @@ await checkPages("catalog DOM, the use", { "in use": { inUse: slugs }, "not know
   }
 });
 
-const MARK = { no: "no build for this computer", unknown: "not known if it runs here", gpu: "needs a graphics card" };
+const MARK = { no: "no build for this computer", other: "does not run on this computer", unknown: "not known if it runs here", gpu: "needs a graphics card" };
 await checkPages("catalog DOM, this computer", { yes: "yes", no: "no", unknown: "unknown", "no answer": undefined }, async (_, build) => {
   const { rows, cards } = await open({ services: build ? withBuild(offered, build) : offered });
   for (const { slug, manualOnly, requirements, name } of offered) {
-    const own = manualOnly && build ? [] : [MARK[build ?? "unknown"]].filter(Boolean);
+    const own = [MARK[build === "no" && manualOnly ? "other" : build ?? "unknown"]].filter(Boolean);
     assert.deepEqual(rows[slug].here, [...own, ...(requirements.gpu ? [MARK.gpu] : [])], slug);
     assert.equal(cards[slug].here.length, rows[slug].here.length, slug);
     if (own.length === 0) continue;
-    const why = build === "no" ? `This machine is 64-bit ARM (arm64) and ${name} publishes no build for it, only x86-64.` : `CashPilotClub could not check whether ${name} runs on this computer.`;
+    const why = build === "no" && manualOnly ? `${name} does not run on this computer. It runs on Windows, iOS.` : build === "no" ? `This machine is 64-bit ARM (arm64) and ${name} publishes no build for it, only x86-64.` : `CashPilotClub could not check whether ${name} runs on this computer.`;
     assert.ok(cards[slug].here[0].startsWith(why), cards[slug].here[0]);
   }
   for (const slug of GPU) assert.ok(rows[slug]?.here.includes(MARK.gpu), slug);

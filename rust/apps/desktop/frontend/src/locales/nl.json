@@ -504,6 +504,8 @@
   "catalog.here.gpu": "heeft een videokaart nodig",
   "catalog.here.unknown": "niet bekend of het hier draait",
   "catalog.here.unknownWhy": "CashPilotClub kon niet controleren of {name} op deze computer draait.",
+  "catalog.here.otherSystem": "draait niet op deze computer",
+  "catalog.here.otherSystemWhy": "{name} draait niet op deze computer. Het draait op {systems}.",
   "route.ownIp": "Route: het eigen IP van deze computer.",
   "route.direct": "Direct: het eigen IP van deze computer",
   "route.proxyN": "proxy {id}",

@@ -504,6 +504,8 @@
   "catalog.here.gpu": "グラフィックス カードが必要",
   "catalog.here.unknown": "ここで動作するか不明",
   "catalog.here.unknownWhy": "CashPilotClub は、{name} がこのコンピューターで動作するかどうかを確認できませんでした。",
+  "catalog.here.otherSystem": "このコンピューターでは動作しません",
+  "catalog.here.otherSystemWhy": "{name} はこのコンピューターでは動作しません。対応環境: {systems}。",
   "route.ownIp": "ルート: このコンピューター自身の IP。",
   "route.direct": "直接: このコンピューター自身の IP",
   "route.proxyN": "プロキシ {id}",
