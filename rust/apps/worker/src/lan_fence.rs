@@ -109,6 +109,8 @@ pub enum FenceError {
     Runtime(String),
     /// Docker daemon transport/availability error (HTTP 503).
     Docker(DockerError),
+    /// A fence-gated start ran out of its shared start-wait budget before the helper finished.
+    StartWaitTimeout,
 }
 
 impl std::fmt::Display for FenceError {
@@ -116,8 +118,18 @@ impl std::fmt::Display for FenceError {
         match self {
             Self::Conflict(m) | Self::Runtime(m) => f.write_str(m),
             Self::Docker(e) => write!(f, "{e}"),
+            Self::StartWaitTimeout => f.write_str("start wait deadline elapsed"),
         }
     }
+}
+
+/// Why a fence-gated container could not be started (`require_startable_with_deadline`).
+#[derive(Debug)]
+pub enum StartableError {
+    /// The fence, spec, or identity check refused the start (HTTP 503).
+    Refused(String),
+    /// The shared start-wait deadline elapsed waiting for the fence helper (HTTP 409).
+    TimedOut,
 }
 
 fn unix_now() -> f64 {
@@ -850,6 +862,16 @@ pub async fn run_helper(
     subnet: &str,
     filtered: bool,
 ) -> Result<FenceResult, FenceError> {
+    run_helper_with_deadline(state, action, subnet, filtered, None).await
+}
+
+async fn run_helper_with_deadline(
+    state: &WorkerState,
+    action: &str,
+    subnet: &str,
+    filtered: bool,
+    deadline: Option<tokio::time::Instant>,
+) -> Result<FenceResult, FenceError> {
     let mut exits = if filtered {
         exit_env(state).await
     } else {
@@ -868,7 +890,18 @@ pub async fn run_helper(
         exits.tunnels = tunnel_env(state).await;
     }
 
-    let _guard = state.fence.helper_lock.lock().await;
+    let _guard = match deadline {
+        Some(dl) => {
+            if tokio::time::Instant::now() >= dl {
+                return Err(FenceError::StartWaitTimeout);
+            }
+            match tokio::time::timeout_at(dl, state.fence.helper_lock.lock()).await {
+                Ok(g) => g,
+                Err(_) => return Err(FenceError::StartWaitTimeout),
+            }
+        }
+        None => state.fence.helper_lock.lock().await,
+    };
     let mut container_id: Option<String> = None;
     let outcome = async {
         for attempt in 0..2 {
@@ -1035,12 +1068,21 @@ pub async fn apply_fence(state: &WorkerState) -> Result<FenceResult, FenceError>
 }
 
 pub async fn read_fence(state: &WorkerState) -> Result<Option<FenceResult>, FenceError> {
+    read_fence_with_deadline(state, None).await
+}
+
+async fn read_fence_with_deadline(
+    state: &WorkerState,
+    deadline: Option<tokio::time::Instant>,
+) -> Result<Option<FenceResult>, FenceError> {
     let Some(net) = managed_network(state).await.map_err(FenceError::Docker)? else {
         return Ok(None);
     };
     check_managed_value(&net)?;
     let subnet = network_subnet(&net)?;
-    run_helper(state, "read", &subnet, true).await.map(Some)
+    run_helper_with_deadline(state, "read", &subnet, true, deadline)
+        .await
+        .map(Some)
 }
 
 pub async fn reduce_fence(state: &WorkerState) -> Result<Option<FenceResult>, FenceError> {
@@ -1202,37 +1244,51 @@ pub fn mode_problem(mode: &str, service: &str) -> Option<String> {
 
 /// Why a fence-gated container must not start now, or `None` (`app/lan_fence.py:fence_problem`).
 pub async fn fence_problem_reason(state: &WorkerState, service: &str) -> Option<HeldReason> {
+    fence_problem_reason_with_deadline(state, service, None)
+        .await
+        .unwrap_or_default()
+}
+
+async fn fence_problem_reason_with_deadline(
+    state: &WorkerState,
+    service: &str,
+    deadline: Option<tokio::time::Instant>,
+) -> Result<Option<HeldReason>, ()> {
     let mode = match resolve_mode(state).await {
         Ok(m) => m,
         Err(exc) => {
-            return Some(HeldReason::coded(
+            return Ok(Some(HeldReason::coded(
                 "reason.fence.mode_unread",
                 json!({"error": exc}),
-            ));
+            )));
         }
     };
     if mode != MODE_ON {
-        return mode_problem_reason(mode, service);
+        return Ok(mode_problem_reason(mode, service));
     }
-    let result = match read_fence(state).await {
+    let result = match read_fence_with_deadline(state, deadline).await {
         Ok(r) => r,
+        Err(FenceError::StartWaitTimeout) => return Err(()),
         Err(exc) => {
-            return Some(HeldReason::coded(
+            return Ok(Some(HeldReason::coded(
                 "reason.fence.unread",
                 json!({"error": exc.to_string()}),
-            ));
+            )));
         }
     };
     let Some(res) = result else {
-        return Some(HeldReason::coded(
+        return Ok(Some(HeldReason::coded(
             "reason.fence.network_missing",
             json!({"network": NETWORK_NAME}),
-        ));
+        )));
     };
     if !res.present || !res.matches {
-        return Some(HeldReason::coded("reason.fence.incomplete", json!({})));
+        return Ok(Some(HeldReason::coded(
+            "reason.fence.incomplete",
+            json!({}),
+        )));
     }
-    None
+    Ok(None)
 }
 
 /// Why a fence-gated container must not start now, or `None` (`app/lan_fence.py:fence_problem`).
@@ -1789,13 +1845,29 @@ pub fn gated_spec_problem(
 
 /// `orchestrator._require_fence`.
 pub async fn require_fence(state: &WorkerState, slug: &str) -> Result<(), String> {
-    if let Some(problem) = fence_problem(state, &service_name(state, slug)).await {
-        return Err(t(
-            "err.orchestrator.not_started",
-            json!({"slug": slug, "problem": problem}),
-        ));
+    match require_fence_with_deadline(state, slug, None).await {
+        Ok(()) => Ok(()),
+        Err(StartableError::Refused(msg)) => Err(msg),
+        Err(StartableError::TimedOut) => Err(t(
+            "err.orchestrator.restart_waits_for_deploy",
+            json!({"slug": slug}),
+        )),
     }
-    Ok(())
+}
+
+async fn require_fence_with_deadline(
+    state: &WorkerState,
+    slug: &str,
+    deadline: Option<tokio::time::Instant>,
+) -> Result<(), StartableError> {
+    match fence_problem_reason_with_deadline(state, &service_name(state, slug), deadline).await {
+        Ok(Some(problem)) => Err(StartableError::Refused(t(
+            "err.orchestrator.not_started",
+            json!({"slug": slug, "problem": problem.text}),
+        ))),
+        Ok(None) => Ok(()),
+        Err(()) => Err(StartableError::TimedOut),
+    }
 }
 
 /// `orchestrator._require_startable`: checks fence, failed marks, container spec, and identity.
@@ -1804,16 +1876,34 @@ pub async fn require_startable(
     container: &Value,
     slug: &str,
 ) -> Result<(), String> {
-    require_fence(state, slug).await?;
+    match require_startable_with_deadline(state, container, slug, None).await {
+        Ok(()) => Ok(()),
+        Err(StartableError::Refused(msg)) => Err(msg),
+        Err(StartableError::TimedOut) => Err(t(
+            "err.orchestrator.restart_waits_for_deploy",
+            json!({"slug": slug}),
+        )),
+    }
+}
+
+/// Same as [`require_startable`], bounded by `deadline` across the fence helper wait.
+pub async fn require_startable_with_deadline(
+    state: &WorkerState,
+    container: &Value,
+    slug: &str,
+    deadline: Option<tokio::time::Instant>,
+) -> Result<(), StartableError> {
+    require_fence_with_deadline(state, slug, deadline).await?;
     let mode = resolve_mode(state).await.map_err(|exc| {
-        t(
+        StartableError::Refused(t(
             "err.orchestrator.not_started_isolation_mode_could",
             json!({"slug": slug, "exc": exc}),
-        )
+        ))
     })?;
     let cname = name_of(container);
-    let failed = deploy_failed(state)
-        .map_err(|_| t("err.orchestrator.failed_marks_unreadable", json!({})))?;
+    let failed = deploy_failed(state).map_err(|_| {
+        StartableError::Refused(t("err.orchestrator.failed_marks_unreadable", json!({})))
+    })?;
     let problem = if failed.contains(&cname) {
         Some(t("reason.held.failed_deploy", json!({})))
     } else if let Some(p) = gated_spec_problem(state, container, Some(mode)) {
@@ -1822,10 +1912,10 @@ pub async fn require_startable(
         identity_problem(state, container).await
     };
     if let Some(problem) = problem {
-        return Err(t(
+        return Err(StartableError::Refused(t(
             "err.orchestrator.not_started",
             json!({"slug": slug, "problem": problem}),
-        ));
+        )));
     }
     Ok(())
 }
@@ -1944,7 +2034,7 @@ pub fn guard_stopped_since(state: &WorkerState, container_id: &str, since: f64) 
 pub async fn guard(state: &WorkerState) -> BTreeMap<String, String> {
     let mut held = BTreeMap::new();
     let ping = state.docker.ping().await;
-    state.record_docker_result(&ping);
+    state.record_ping_result(&ping);
     if ping.is_err() {
         let mut iso = state.isolation.lock().unwrap_or_else(|e| e.into_inner());
         iso.unfenced.clear();
@@ -2279,7 +2369,7 @@ async fn needs_reduced(state: &WorkerState, mode: &str) -> Result<bool, DockerEr
 /// Startup and every `RECHECK_SECONDS`: put the fence back if it went, refresh status.
 pub async fn reconcile(state: &WorkerState) -> Value {
     let ping = state.docker.ping().await;
-    state.record_docker_result(&ping);
+    state.record_ping_result(&ping);
     if ping.is_err() {
         {
             let mut iso = state.isolation.lock().unwrap_or_else(|e| e.into_inner());

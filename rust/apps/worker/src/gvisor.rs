@@ -85,10 +85,9 @@ impl Runtime {
 }
 
 async fn targets(state: &WorkerState) -> Result<(bool, Vec<String>)> {
-    let ping = request(state, Method::GET, "/_ping", None, 200).await?;
-    if ping.body.as_ref() != b"OK" {
-        return Err(invalid());
-    }
+    let ping = state.docker.ping().await;
+    state.record_ping_result(&ping);
+    ping.map_err(|_| invalid())?;
     let reply = request(state, Method::GET, "/info", None, 200).await?;
     let info: Info = serde_json::from_slice(&reply.body).map_err(|_| invalid())?;
     let mut installed = false;

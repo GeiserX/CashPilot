@@ -201,6 +201,26 @@ fn incomplete_reports_and_vm_age_do_not_imply_success() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn gvisor_check_view_preserves_leftovers() {
+    let router = routes();
+    let mut f = input();
+    f["workers"][0]["system_info"]["layers"]["gvisor_check"]["leftovers"] = json!([
+        "cashpilot-gvisor-probe-12345678",
+        42,
+        "cashpilot-gvisor-probe-87654321"
+    ]);
+    let body = send(&router, "owner", "/api/layers", &f, json!({}), 200).await;
+    assert_eq!(
+        body["workers"]["7"]["check"]["leftovers"],
+        json!([
+            "cashpilot-gvisor-probe-12345678",
+            "cashpilot-gvisor-probe-87654321"
+        ]),
+        "{body}"
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn explicit_resets_survive_default_changes_across_clones() {
     let router = routes();
     let mut f = input();

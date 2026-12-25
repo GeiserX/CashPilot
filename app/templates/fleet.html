@@ -1256,7 +1256,10 @@ CASHPILOT_WORKER_NAME=server-name</code>
       : check.state === 'red' ? t('layers.check.red') : t('layers.check.not_installed');
     const lines = (check.runtimes || []).map(r => `<li>${esc(r.name)}: ${esc(r.error || `${r.kernel_why}; ${r.dns_why}`)}</li>`).join('');
     const when = check.checked_at ? ` <span class="muted">${esc(CP.fmtTimestamp(check.checked_at).text)}</span>` : '';
-    return `<div class="iso-line ${tone}">${esc(head)} ${esc(check.message || '')}${when}</div>${lines ? `<ul class="layer-check">${lines}</ul>` : ''}`;
+    const leftovers = Array.isArray(check.leftovers) && check.leftovers.length
+      ? `<div class="iso-line text-warn">${t('fleet.iso.leftover_html', { n: check.leftovers.length, list: esc(check.leftovers.join(', ')), names: esc(check.leftovers.join(' ')) })}</div>`
+      : '';
+    return `<div class="iso-line ${tone}">${esc(head)} ${esc(check.message || '')}${when}</div>${lines ? `<ul class="layer-check">${lines}</ul>` : ''}${leftovers}`;
   }
 
   function commandBox(cmd, label) {

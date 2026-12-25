@@ -283,7 +283,7 @@ pub async fn list_managed_containers(state: &WorkerState) -> Result<Vec<Value>, 
 
 async fn docker_available(state: &WorkerState) -> bool {
     let res = state.docker.ping().await;
-    state.record_docker_result(&res);
+    state.record_ping_result(&res);
     res.is_ok()
 }
 
@@ -753,17 +753,17 @@ fn is_release_digits(part: &str) -> bool {
     !part.is_empty() && part.len() <= 9 && part.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// `version.display()`: `v<X.Y...>` for a release, the raw value otherwise.
-fn release_display() -> String {
-    let value = release_current();
-    let text = value.trim();
-    let text = text.strip_prefix('v').unwrap_or(text);
+/// `version.display(value)`: `v<X.Y...>` for a release, the raw value (or `dev`) otherwise.
+pub(crate) fn release_display_of(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let value = if trimmed.is_empty() { "dev" } else { trimmed };
+    let text = value.strip_prefix('v').unwrap_or(value);
     let release = !matches!(text, "" | "dev" | "latest");
     let parts: Vec<&str> = text.split('.').collect();
     if release && parts.len() >= 2 && parts[..2].iter().all(|p| is_release_digits(p)) {
         format!("v{text}")
     } else {
-        value
+        value.to_owned()
     }
 }
 
@@ -874,29 +874,31 @@ fn proxy_policy_fix(state: &WorkerState, compose_managed: bool) -> Value {
     if proxy_policy_current(state) != Some(false) {
         return Value::Null;
     }
-    let current = release_current();
+    let trimmed = state.version.trim();
+    let current = if trimmed.is_empty() { "dev" } else { trimmed };
     let parts: Vec<&str> = current.split('.').collect();
     let release = parts.len() == 3
         && parts
             .iter()
             .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
-    let tag = if release { current.as_str() } else { "latest" };
+    let tag = if release { current } else { "latest" };
     let reference = if release {
         format!("v{current}")
     } else {
         "main".to_owned()
     };
+    let display = release_display_of(current);
     if !compose_managed {
         return json!({
             "kind": "unraid",
-            "release": release_display(),
+            "release": display,
             "command": format!("drumsergio/cashpilot-socket-proxy:{tag}"),
             "url": format!("https://github.com/GeiserX/CashPilot/blob/{reference}/docs/app-stores.md#unraid-community-applications"),
         });
     }
     json!({
         "kind": "compose",
-        "release": release_display(),
+        "release": display,
         "command": "docker compose pull cashpilot-socket-proxy cashpilot-worker",
         "url": format!("https://github.com/GeiserX/CashPilot/blob/{reference}/docker-compose.yml"),
         "recreate": "docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker",
@@ -926,7 +928,7 @@ pub(crate) fn upgrade_locked(state: &WorkerState) -> bool {
 async fn api_update_info(State(state): State<Arc<WorkerState>>) -> Response {
     // `_get_client` pings first: an unreachable daemon is the route's 503.
     let ping = state.docker.ping().await;
-    state.record_docker_result(&ping);
+    state.record_ping_result(&ping);
     if ping.is_err() {
         return detail(
             StatusCode::SERVICE_UNAVAILABLE,

@@ -782,13 +782,7 @@ async fn proxy_policy_outdated_fix_text(state: &WorkerState) -> Option<String> {
     } else {
         "main".to_owned()
     };
-    let display = if release {
-        format!("v{ver}")
-    } else if ver.is_empty() {
-        "dev".to_owned()
-    } else {
-        ver.to_owned()
-    };
+    let display = crate::read_routes::release_display_of(ver);
     let compose_managed = {
         let mut candidates: Vec<&str> = Vec::new();
         let host = state.hostname.trim();

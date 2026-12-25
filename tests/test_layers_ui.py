@@ -11,6 +11,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shutil
+import subprocess
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -19,6 +22,7 @@ from fastapi.testclient import TestClient
 
 from app import database, layer_scripts, layers_ui, main
 from app.routers import layers as layers_router
+from tests.i18n_source import NODE_T
 
 GVISOR_RUNTIMES = [
     {"name": "runc", "gvisor": False, "hostnet": False, "net_raw": False},
@@ -873,3 +877,89 @@ class TestTheSecureVm:
         # A worker that is not in a VM shows no VM fence per earner.
         plain = layers_ui.worker_view(_worker(_layers(), [{"slug": "honeygain", "runtime": "runc"}]), NONE)
         assert plain["secure_vm"] is None and plain["earners"][0]["vm"] is None
+
+
+GVISOR_CHECK_HARNESS = r"""
+import {readFileSync} from 'node:fs';
+const html = readFileSync('app/templates/fleet.html', 'utf8');
+function extract(name) {
+  const start = html.indexOf(`function ${name}(`);
+  if (start < 0) throw new Error(`fleet.html no longer defines ${name}()`);
+  let depth = 0;
+  for (let j = html.indexOf('{', start); j < html.length; j++) {
+    if (html[j] === '{') depth++;
+    else if (html[j] === '}' && --depth === 0) return html.slice(start, j + 1);
+  }
+  throw new Error(`unbalanced braces reading ${name}()`);
+}
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const CP = {fmtTimestamp: ts => ({text: String(ts)})};
+const renderCheck = eval('(' + extract('renderCheck') + ')');
+const out = {};
+for (const [k, check] of Object.entries(JSON.parse(process.argv[process.argv.length - 1]))) {
+  out[k] = renderCheck(check);
+}
+console.log(JSON.stringify(out));
+"""
+
+
+class TestGvisorCheckLeftoversFleetCard:
+    """The real renderCheck from fleet.html shows leftover probe containers as a warning."""
+
+    def _render(self, checks):
+        node = shutil.which("node")
+        if node is None:
+            pytest.skip("node is not installed")
+        root = Path(__file__).resolve().parents[1]
+        out = subprocess.run(
+            [node, *NODE_T, "--input-type=module", "-e", GVISOR_CHECK_HARNESS, json.dumps(checks)],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert out.returncode == 0, out.stderr
+        return json.loads(out.stdout)
+
+    def test_leftovers_render_warning_and_rm_command(self):
+        html = self._render(
+            {
+                "clean": {
+                    "state": "green",
+                    "message": "Every earner works.",
+                    "checked_at": "2026-10-28T10:15:00Z",
+                    "runtimes": [{"name": "runsc-hostnet", "kernel_why": "gVisor", "dns_why": "resolved"}],
+                },
+                "one": {
+                    "state": "green",
+                    "message": "Every earner works.",
+                    "checked_at": "2026-10-28T10:15:00Z",
+                    "runtimes": [{"name": "runsc-hostnet", "kernel_why": "gVisor", "dns_why": "resolved"}],
+                    "leftovers": ["cashpilot-gvisor-probe-12345678"],
+                },
+                "escaped": {
+                    "state": "red",
+                    "message": "Failed.",
+                    "leftovers": ["probe-<bad>", "probe-2"],
+                },
+                "not_list": {
+                    "state": "green",
+                    "message": "Every earner works.",
+                    "leftovers": "not-a-list",
+                },
+            }
+        )
+        assert "text-warn" not in html["clean"]
+        assert "docker rm -fv" not in html["clean"]
+
+        assert "text-warn" in html["one"]
+        assert "cashpilot-gvisor-probe-12345678" in html["one"]
+        assert "<code>docker rm -fv cashpilot-gvisor-probe-12345678</code>" in html["one"]
+
+        assert "text-warn" in html["escaped"]
+        assert "probe-&lt;bad&gt;, probe-2" in html["escaped"]
+        assert "<code>docker rm -fv probe-&lt;bad&gt; probe-2</code>" in html["escaped"]
+        assert "<bad>" not in html["escaped"]
+
+        assert "text-warn" not in html["not_list"]
+        assert "docker rm -fv" not in html["not_list"]

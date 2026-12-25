@@ -807,13 +807,31 @@ impl WorkerState {
         self.record_listing_result_scoped(res, ListingOutageScope::Status);
     }
 
+    /// Outcome of a `/_ping` call (`app/orchestrator.py:224-246`): any failure — including
+    /// HTTP 500 (`DockerError::Api`) — counts as a Docker outage in `/api/health`.
+    pub fn record_ping_result<T>(&self, res: &Result<T, DockerError>) {
+        let mut tracker = self.health.lock().unwrap_or_else(|e| e.into_inner());
+        match res {
+            Ok(_) => {
+                if tracker.docker_listing_failed.is_none() {
+                    tracker.docker_unreachable_since = None;
+                }
+            }
+            Err(_) => {
+                tracker
+                    .docker_unreachable_since
+                    .get_or_insert_with(Instant::now);
+            }
+        }
+    }
+
     /// One look at Docker, as 3.x's start, wait-for-Docker, guard and fence loops take it, so
     /// `/api/health` sees an outage even when nothing else calls Docker: a ping, then, while a
     /// listing outage is open, the light full status read again (`_recheck_status_listing`,
     /// which never populates the status cache).
     pub async fn observe_docker(self: &Arc<Self>) {
         let ping = self.docker.ping().await;
-        self.record_docker_result(&ping);
+        self.record_ping_result(&ping);
         let listing_failed = self
             .health
             .lock()

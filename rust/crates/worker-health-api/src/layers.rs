@@ -368,5 +368,15 @@ fn check_view(check: &Value) -> Value {
         }
         out["runtimes"] = Value::Array(results);
     }
+    if let Some(leftovers) = check["leftovers"].as_array() {
+        let names: Vec<Value> = leftovers
+            .iter()
+            .filter(|v| v.is_string())
+            .cloned()
+            .collect();
+        if !names.is_empty() {
+            out["leftovers"] = Value::Array(names);
+        }
+    }
     out
 }

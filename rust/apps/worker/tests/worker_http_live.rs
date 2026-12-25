@@ -4757,3 +4757,214 @@ async fn backup_and_verify_reject_null_and_empty_bodies_like_3x() {
     .await
     .expect("test timed out");
 }
+
+#[tokio::test]
+async fn ping_http_500_counts_as_docker_outage_in_health() {
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        let h = harness(FakeDockerState::default(), |ws| {
+            ws.ui_url = String::new();
+        })
+        .await;
+
+        // 1. Healthy baseline: /_ping returns 200 OK.
+        h.state.observe_docker().await;
+        assert!(matches!(
+            h.state.health_snapshot().docker,
+            cashpilot_health::Docker::Reachable
+        ));
+        let (st, body) = send(&h.app, Method::GET, "/api/health", None, None).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+
+        // 2. /_ping returns HTTP 500: real route GET /api/update/info fails with 503
+        //    and MUST start a Docker outage in health_snapshot().
+        h.fake.lock().unwrap().down = true;
+        let (st, _) = send(&h.app, Method::GET, "/api/update/info", TOK, None).await;
+        assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(
+            matches!(
+                h.state.health_snapshot().docker,
+                cashpilot_health::Docker::Unreachable { .. }
+            ),
+            "HTTP 500 on /_ping must record a Docker outage in health_snapshot()"
+        );
+
+        // 3. An aged outage (>10 min) must NOT be cleared by a 500 ping on observe_docker,
+        //    and /api/health must report 503 degraded with docker_unreachable_for.
+        h.state
+            .set_docker_unreachable_for(Duration::from_secs(11 * 60));
+        h.state.observe_docker().await;
+        let (st, body) = send(&h.app, Method::GET, "/api/health", None, None).await;
+        assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+        assert_eq!(body["status"], "degraded", "{body}");
+        assert_eq!(body["reason"], "cannot reach Docker", "{body}");
+        assert!(body.get("docker_unreachable_for").is_some(), "{body}");
+
+        // 4. Recovery once /_ping returns 200 OK again.
+        h.fake.lock().unwrap().down = false;
+        h.state.observe_docker().await;
+        assert!(matches!(
+            h.state.health_snapshot().docker,
+            cashpilot_health::Docker::Reachable
+        ));
+        let (st, body) = send(&h.app, Method::GET, "/api/health", None, None).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert!(body.get("docker_unreachable_for").is_none(), "{body}");
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn proxy_policy_fix_uses_state_version_and_dev_fallback() {
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        // 1. Packaged release version ("4.0.0") on Compose and Unraid.
+        let mut fake = FakeDockerState::default();
+        fake.containers.insert(
+            "cashpilot-worker".into(),
+            json!({
+                "Id": "w1",
+                "Name": "/cashpilot-worker",
+                "Config": {
+                    "Image": "drumsergio/cashpilot-worker:4.0.0",
+                    "Labels": {"com.docker.compose.project": "cashpilot"}
+                }
+            }),
+        );
+        let h = harness(fake, |ws| {
+            ws.docker_proxied = true;
+            ws.version = "4.0.0".to_owned();
+            ws.proxy_digest_path = ws.data_dir.join("missing-digest");
+        })
+        .await;
+        let (st, body) = send(&h.app, Method::GET, "/api/update/info", TOK, None).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert_eq!(body["proxy_policy_current"], json!(false), "{body}");
+        assert_eq!(body["proxy_policy_fix"]["kind"], "compose", "{body}");
+        assert_eq!(body["proxy_policy_fix"]["release"], "v4.0.0", "{body}");
+        assert!(
+            body["proxy_policy_fix"]["url"]
+                .as_str()
+                .unwrap()
+                .contains("/blob/v4.0.0/docker-compose.yml"),
+            "{body}"
+        );
+
+        // Unraid (no compose label) with packaged version.
+        h.fake
+            .lock()
+            .unwrap()
+            .containers
+            .get_mut("cashpilot-worker")
+            .unwrap()["Config"]["Labels"] = json!({});
+        let (st, body) = send(&h.app, Method::GET, "/api/update/info", TOK, None).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert_eq!(body["proxy_policy_fix"]["kind"], "unraid", "{body}");
+        assert_eq!(body["proxy_policy_fix"]["release"], "v4.0.0", "{body}");
+        assert_eq!(
+            body["proxy_policy_fix"]["command"], "drumsergio/cashpilot-socket-proxy:4.0.0",
+            "{body}"
+        );
+
+        // 2. Pre-release version ("4.0.0-rc1") shows its `v` prefix, linking main / latest.
+        let h_rc = harness(FakeDockerState::default(), |ws| {
+            ws.docker_proxied = true;
+            ws.version = "4.0.0-rc1".to_owned();
+            ws.proxy_digest_path = ws.data_dir.join("missing-digest");
+        })
+        .await;
+        let (st, body) = send(&h_rc.app, Method::GET, "/api/update/info", TOK, None).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert_eq!(body["proxy_policy_fix"]["release"], "v4.0.0-rc1", "{body}");
+        assert!(
+            body["proxy_policy_fix"]["url"]
+                .as_str()
+                .unwrap()
+                .contains("/blob/main/docker-compose.yml"),
+            "{body}"
+        );
+
+        // 3. Fallback ("dev") uses main / latest.
+        let h_dev = harness(FakeDockerState::default(), |ws| {
+            ws.docker_proxied = true;
+            ws.version = "dev".to_owned();
+            ws.proxy_digest_path = ws.data_dir.join("missing-digest");
+        })
+        .await;
+        let (st, body) = send(&h_dev.app, Method::GET, "/api/update/info", TOK, None).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert_eq!(body["proxy_policy_fix"]["release"], "dev", "{body}");
+        assert!(
+            body["proxy_policy_fix"]["url"]
+                .as_str()
+                .unwrap()
+                .contains("/blob/main/docker-compose.yml"),
+            "{body}"
+        );
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[cfg(not(windows))]
+#[tokio::test]
+async fn gvisor_check_ping_500_preserves_outage_clock() {
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        let fake = FakeDockerState {
+            down: true,
+            ..Default::default()
+        };
+        let h = harness(fake, |ws| {
+            ws.ui_url = String::new();
+        })
+        .await;
+        h.state
+            .set_docker_unreachable_for(Duration::from_secs(11 * 60));
+
+        let (st, _) = send(&h.app, Method::POST, "/api/layers/gvisor-check", TOK, None).await;
+        assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE);
+
+        let (st, body) = send(&h.app, Method::GET, "/api/health", None, None).await;
+        assert_eq!(
+            st,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "gVisor check during outage must not reset outage clock: {body}"
+        );
+        assert_eq!(body["status"], "degraded", "{body}");
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn gvisor_check_publishes_to_heartbeat_and_isolation_on_survives_restart() {
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        // Fresh WorkerState simulating a restart with isolation_env="auto" and persisted
+        // .isolation_on marker in data_dir: gvisor-check must probe on cashpilot-isolated
+        // and publish its result into system_info.layers.gvisor_check.
+        let fake = FakeDockerState {
+            runtimes: vec!["runc".into()],
+            ..Default::default()
+        };
+        let h = harness(fake, |ws| {
+            ws.isolation_env = "auto".to_owned();
+        })
+        .await;
+        std::fs::write(h.state.data_dir.join(".isolation_on"), "on\n").unwrap();
+
+        let (st, body) = send(&h.app, Method::POST, "/api/layers/gvisor-check", TOK, None).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert_eq!(body["state"], "not_installed", "{body}");
+        assert_eq!(
+            body["network"], "cashpilot-isolated",
+            "persisted .isolation_on must survive restart and select cashpilot-isolated: {body}"
+        );
+
+        let report = h.state.layers.report(&h.state).await;
+        assert_eq!(
+            report["gvisor_check"], body,
+            "POST /api/layers/gvisor-check must publish its result to layers.report(): {report}"
+        );
+    })
+    .await
+    .expect("test timed out");
+}

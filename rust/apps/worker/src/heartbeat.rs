@@ -1071,10 +1071,13 @@ fn transport_error_cause(err: &reqwest::Error) -> String {
 
 /// Send a single heartbeat to `CASHPILOT_UI_URL/api/workers/heartbeat` (`app/worker_api.py:_send_heartbeat`).
 pub async fn send_heartbeat(state: &Arc<WorkerState>) -> HeartbeatOutcome {
-    let (containers, containers_listed) = status::collect_heartbeat_containers(state).await;
-
     let ping = state.docker.ping().await;
-    state.record_docker_result(&ping);
+    state.record_ping_result(&ping);
+    let (containers, containers_listed) = if ping.is_ok() {
+        status::collect_heartbeat_containers(state).await
+    } else {
+        (Vec::new(), false)
+    };
     let docker_down_secs = state
         .health
         .lock()

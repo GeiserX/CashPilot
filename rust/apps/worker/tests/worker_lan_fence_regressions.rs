@@ -1634,3 +1634,248 @@ async fn fence_managed_listing_outage_shows_in_health_and_clears_on_recovery() {
         "Managed listing must not clear an open Status outage: {still_down}"
     );
 }
+
+#[tokio::test]
+async fn gated_start_times_out_when_gated_lock_held_past_start_wait() {
+    let mut m = base_mock();
+    m.containers.push(old_mysterium(false));
+    let h = Harness::new(m, |s| {
+        s.isolation_env = "on".into();
+        s.start_wait = Duration::from_millis(120);
+    })
+    .await;
+    let _held = h.state.gated_lock.lock().await;
+    let (status, val) = tokio::time::timeout(
+        Duration::from_secs(2),
+        post_api(&h.state, "/api/containers/mysterium/start", json!({})),
+    )
+    .await
+    .expect("start must time out on gated_lock within start_wait");
+    assert_eq!(status, StatusCode::CONFLICT, "{val}");
+    assert_eq!(
+        val["detail"], "mysterium was not started: the LAN fence could not be read (timed out)",
+        "{val}"
+    );
+    assert!(
+        !h.log()
+            .iter()
+            .any(|l| l.starts_with("start cashpilot-mysterium")),
+        "timed-out start must never start earner: {:?}",
+        h.log()
+    );
+}
+
+#[tokio::test]
+async fn gated_start_times_out_when_fence_helper_lock_held_past_start_wait() {
+    let mut m = base_mock();
+    m.containers.push(old_mysterium(false));
+    let h = Harness::new(m, |s| {
+        s.isolation_env = "on".into();
+        s.start_wait = Duration::from_millis(120);
+    })
+    .await;
+    let _held = h.state.fence.helper_lock.lock().await;
+    let (status, val) = tokio::time::timeout(
+        Duration::from_secs(2),
+        post_api(&h.state, "/api/containers/mysterium/start", json!({})),
+    )
+    .await
+    .expect("start must time out on fence.helper_lock within start_wait");
+    assert_eq!(status, StatusCode::CONFLICT, "{val}");
+    assert_eq!(
+        val["detail"], "mysterium was not started: the LAN fence could not be read (timed out)",
+        "{val}"
+    );
+    assert!(
+        !h.log()
+            .iter()
+            .any(|l| l.starts_with("start cashpilot-mysterium")),
+        "timed-out start must never start earner: {:?}",
+        h.log()
+    );
+}
+
+#[tokio::test]
+async fn gated_start_times_out_when_fence_helper_stalls_and_cleans_up_without_starting() {
+    let mut m = base_mock();
+    m.containers.push(old_mysterium(false));
+    m.wait_delay_ms = 2_000;
+    let h = Harness::new(m, |s| {
+        s.isolation_env = "on".into();
+        s.start_wait = Duration::from_secs(1);
+        s.fence.helper_timeout = Duration::from_millis(150);
+    })
+    .await;
+    std::fs::write(
+        h.dir.path().join(".fence_gated_stopped"),
+        "cashpilot-mysterium\n",
+    )
+    .unwrap();
+    let (status, val) = tokio::time::timeout(
+        Duration::from_secs(2),
+        post_api(&h.state, "/api/containers/mysterium/start", json!({})),
+    )
+    .await
+    .expect("start must time out on slow fence helper within helper_timeout");
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{val}");
+    assert!(
+        !h.log()
+            .iter()
+            .any(|l| l.starts_with("start cashpilot-mysterium")),
+        "timed-out start must never start earner without its fence: {:?}",
+        h.log()
+    );
+    assert!(
+        !h.mock
+            .lock()
+            .unwrap()
+            .containers
+            .iter()
+            .any(|c| cname(c) == "cashpilot-fence"),
+        "timed-out start must clean up fence helper container"
+    );
+    assert!(
+        lan_fence::user_stopped(h.dir.path()).contains("cashpilot-mysterium"),
+        "timed-out start must not clear .fence_gated_stopped"
+    );
+}
+
+#[tokio::test]
+async fn gated_start_succeeds_on_slow_box_after_owner_stop() {
+    // 20 s scaled to 1 s: create 0.6 s + run 0.6 s = 1.2 s > 1 s lock-wait limit,
+    // while each helper phase stays within helper_timeout (2 s).
+    let mut m = base_mock();
+    m.containers.push(old_mysterium(false));
+    m.create_slow_name = "cashpilot-fence".into();
+    m.create_delay_ms = 600;
+    m.wait_delay_ms = 600;
+    let h = Harness::new(m, |s| {
+        s.isolation_env = "on".into();
+        s.start_wait = Duration::from_secs(1);
+        s.fence.helper_timeout = Duration::from_secs(2);
+    })
+    .await;
+    std::fs::write(
+        h.dir.path().join(".fence_gated_stopped"),
+        "cashpilot-mysterium\n",
+    )
+    .unwrap();
+    let (status, val) = tokio::time::timeout(
+        Duration::from_secs(5),
+        post_api(&h.state, "/api/containers/mysterium/start", json!({})),
+    )
+    .await
+    .expect("slow-box start must complete");
+    assert_eq!(status, StatusCode::OK, "{val}");
+    assert_eq!(val["status"], "started", "{val}");
+    assert!(
+        h.log()
+            .iter()
+            .any(|l| l.starts_with("start cashpilot-mysterium")),
+        "slow-box start after owner stop must start earner: {:?}",
+        h.log()
+    );
+    assert!(
+        !lan_fence::user_stopped(h.dir.path()).contains("cashpilot-mysterium"),
+        "successful start must clear .fence_gated_stopped"
+    );
+}
+
+#[tokio::test]
+async fn gated_start_shares_one_wait_budget_across_service_and_gated_locks() {
+    let mut m = base_mock();
+    m.containers.push(old_mysterium(false));
+    let h = Harness::new(m, |s| {
+        s.isolation_env = "on".into();
+        s.start_wait = Duration::from_millis(200);
+    })
+    .await;
+    let route = cashpilot_worker::guards::route_lock(&h.state, "mysterium");
+    let route_guard = route.lock_owned().await;
+    let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
+    let st_bg = h.state.clone();
+    // Hold route_lock for 130 ms, then gated_lock for another 150 ms (280 ms total > 200 ms,
+    // while each individual wait is < 200 ms).
+    tokio::spawn(async move {
+        let gated_guard = st_bg.gated_lock.lock().await;
+        let _ = ready_tx.send(());
+        tokio::time::sleep(Duration::from_millis(130)).await;
+        drop(route_guard);
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        drop(gated_guard);
+    });
+    ready_rx.await.unwrap();
+    let (status, val) = tokio::time::timeout(
+        Duration::from_secs(2),
+        post_api(&h.state, "/api/containers/mysterium/start", json!({})),
+    )
+    .await
+    .expect("start must honor one shared start_wait budget");
+    assert_eq!(status, StatusCode::CONFLICT, "{val}");
+    assert_eq!(
+        val["detail"], "mysterium was not started: the LAN fence could not be read (timed out)",
+        "{val}"
+    );
+    assert!(
+        !h.log()
+            .iter()
+            .any(|l| l.starts_with("start cashpilot-mysterium")),
+        "timed-out start must never start earner: {:?}",
+        h.log()
+    );
+}
+
+#[cfg(not(windows))]
+#[tokio::test]
+async fn guard_ping_500_preserves_outage_in_health() {
+    let mut m = base_mock();
+    m.ping_500 = true;
+    let h = Harness::new(m, |s| {
+        s.isolation_env = "on".into();
+        s.ui_url = String::new();
+    })
+    .await;
+    h.state
+        .set_docker_unreachable_for(Duration::from_secs(11 * 60));
+    let _ = lan_fence::guard(&h.state).await;
+    let resp = build_worker_router_with_state(h.state.clone())
+        .oneshot(
+            axum::http::Request::get("/api/health")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::SERVICE_UNAVAILABLE,
+        "guard ping 500 must preserve aged outage in /api/health"
+    );
+}
+
+#[tokio::test]
+async fn failed_start_retry_respects_start_wait_when_gated_lock_held() {
+    let mut m = base_mock();
+    let mut myst = old_mysterium(false);
+    myst["State"]["Status"] = json!("exited");
+    myst["State"]["Error"] = json!("port already allocated");
+    myst["HostConfig"]["RestartPolicy"] = json!({"Name": "unless-stopped"});
+    m.containers.push(myst);
+    let h = Harness::new(m, |s| {
+        s.isolation_env = "on".into();
+        s.start_wait = Duration::from_millis(120);
+    })
+    .await;
+    let _held = h.state.gated_lock.lock().await;
+    let started =
+        tokio::time::timeout(Duration::from_secs(2), loops::start_failed_starts(&h.state))
+            .await
+            .expect("start_failed_starts must time out on gated_lock within start_wait");
+    assert!(started.is_empty(), "must not start while gated_lock held");
+    assert!(
+        !h.log()
+            .iter()
+            .any(|l| l.starts_with("start cashpilot-mysterium")),
+        "timed-out retry must not start earner"
+    );
+}
