@@ -463,6 +463,7 @@ fn build_routers_inner(
         settings,
     ));
     let actions = crate::action_routes::ActionState::new(auth.clone(), fixed_now)
+        .with_rates(shared_rates.clone())
         .with_scheduler(cfg.scheduler.clone());
     let proxies = actions.proxies.clone();
     let image_updates = actions.images.clone();

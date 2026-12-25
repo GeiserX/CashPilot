@@ -541,26 +541,18 @@ async fn get_collector_alerts(
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
 
-    let Ok(mut balances) = state
-        .store
-        .current_balances(None, Some(&now.date_naive().to_string()))
-    else {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-    };
     let live_rates = state
         .rates
         .as_ref()
         .map(cashpilot_server_jobs::LiveRates::snapshot);
-    if crate::store_bridge::adjust_current_balances(
+    let Ok(balances) = crate::store_bridge::current_balances(
         &state.store,
         cat,
         live_rates.as_ref(),
-        &mut balances,
-    )
-    .is_err()
-    {
+        &now.date_naive().to_string(),
+    ) else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-    }
+    };
     let in_use = compute_eligibility(&state.store, cat, None, None, None, &balances);
 
     let live_entries = state

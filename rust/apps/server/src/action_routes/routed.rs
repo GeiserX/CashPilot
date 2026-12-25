@@ -406,7 +406,7 @@ pub(super) async fn deploy(
     }
     crate::metrics_bridge::record_container_lifecycle(&state.store, "deploy", slug);
     super::spawn_collection(&state.scheduler);
-    let in_use = deploy_in_use(&state.store, slug);
+    let in_use = deploy_in_use(state, slug);
     let mut out = json!({"status":"deployed","container_id":cid,"route":{"proxy_id":pid,"name":text(&p.definition["name"]),"exit_ip":crate::fleet_bridge::public_ipv4(result["exit"].get("ip")),"country":result["exit"]["country"].as_str().filter(|s|!s.is_empty())},"in_use":in_use});
     if !divergence.is_empty() {
         out["kept_from_previous_deployment"] = json!(divergence);

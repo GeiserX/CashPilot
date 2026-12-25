@@ -125,7 +125,7 @@ pub(crate) fn load_discontinued_context(
     {
         let mut stmt = conn.prepare(
             "SELECT platform, amount, currency, fx_rate_usd, COALESCE(detected_at, '')
-             FROM payouts WHERE confirmed = 1",
+             FROM payouts WHERE confirmed = 1 ORDER BY detected_at, id",
         )?;
         let rows = stmt.query_map([], |r| {
             Ok((
@@ -162,9 +162,23 @@ pub(crate) fn load_discontinued_context(
     })
 }
 
-/// Apply `discontinued_balances` once per service across `CurrentBalance` rows.
-pub(crate) fn adjust_current_balances(
+/// Read holdings, latest reading days and cash-outs at the same SQLite revision.
+pub(crate) fn current_balances(
     store: &ServerStore,
+    catalog: &cashpilot_catalog::Catalog,
+    rates: Option<&cashpilot_pricing::Rates>,
+    today: &str,
+) -> rusqlite::Result<Vec<cashpilot_store_server::ops::CurrentBalance>> {
+    let db = store.connection_lock();
+    let snapshot = db.unchecked_transaction()?;
+    let mut rows = ServerStore::current_balances_on(&snapshot, None, Some(today))?;
+    adjust_current_balances(&snapshot, catalog, rates, &mut rows)?;
+    snapshot.commit()?;
+    Ok(rows)
+}
+
+fn adjust_current_balances(
+    db: &rusqlite::Connection,
     catalog: &cashpilot_catalog::Catalog,
     rates: Option<&cashpilot_pricing::Rates>,
     balances: &mut [cashpilot_store_server::ops::CurrentBalance],
@@ -175,7 +189,7 @@ pub(crate) fn adjust_current_balances(
     {
         return Ok(());
     }
-    let ctx = store.with_connection(load_discontinued_context)?;
+    let ctx = load_discontinued_context(db)?;
     let mut by_platform: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (idx, row) in balances.iter().enumerate() {
         if is_discontinued_non_node(catalog, &ctx.node_platforms, &row.platform) {
@@ -518,8 +532,7 @@ pub(crate) fn load_earnings_snapshot_at_locale(
     }
 
     let overlay = crate::live_routes::catalog_overlay(catalog_source.as_deref(), locale);
-    let eligibility =
-        crate::eligibility::compute_eligibility_from_store_with_rates(store, catalog, Some(&rates));
+    let eligibility = crate::eligibility::compute_eligibility_from_store(store, catalog, &rates);
 
     let mut slugs: BTreeSet<String> = platforms.iter().cloned().collect();
     slugs.extend(bonuses.keys().cloned());
@@ -2117,6 +2130,27 @@ mod tests {
         let fernet = FernetKey::generate().unwrap();
         let store = ServerStore::from_connection(conn, fernet, KeySource::Generated, true).unwrap();
         (dir, Arc::new(store))
+    }
+
+    #[test]
+    fn discontinued_cashouts_follow_payment_time_then_id() {
+        let (_dir, store) = make_ephemeral_store();
+        store.with_connection(|db| {
+            db.execute_batch(
+                "INSERT INTO payouts (platform, amount, currency, confirmed, method, detected_at)
+                 VALUES ('repocket', 3, 'USD', 1, '', '2026-06-12'),
+                        ('repocket', 1, 'USD', 1, '', '2026-06-11'),
+                        ('repocket', 2, 'USD', 1, '', '2026-06-11')",
+            )
+            .unwrap();
+            for reverse in [false, true] {
+                db.pragma_update(None, "reverse_unordered_selects", reverse)
+                    .unwrap();
+                let rows = load_discontinued_context(db).unwrap();
+                let amounts: Vec<_> = rows.cashouts["repocket"].iter().map(|r| r.amount).collect();
+                assert_eq!(amounts, [1.0, 2.0, 3.0]);
+            }
+        });
     }
 
     fn synth_secret(prefix: &str) -> String {

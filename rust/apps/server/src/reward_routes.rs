@@ -474,7 +474,11 @@ async fn handle(
         };
         if matches!(op, Op::Reminders) {
             let (catalog, _) = loaded_catalog();
-            let elig = crate::eligibility::compute_eligibility_from_store(store, catalog);
+            let elig = crate::eligibility::compute_eligibility_from_store(
+                store,
+                catalog,
+                &ctx.rates.snapshot(),
+            );
             for svc in catalog.services() {
                 if !elig.link_shown(svc.slug(), catalog) {
                     scene.no_account_link.insert(svc.slug().to_owned());
