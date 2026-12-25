@@ -339,7 +339,7 @@ CashPilotClub obsługuje **<!-- n:live -->66<!-- /n --> usług**, aktywnych lub 
 - **Kopanie** (<!-- n:mining -->20<!-- /n -->): wdróż koparkę albo śledź pulę po adresie wypłat ([Kopanie](mining.md))
 - **Czujniki**: przesyłaj dane korekcyjne GNSS ze [stacji onocoy](guides/onocoy.md)
 
-Spośród nich **<!-- n:docker -->31<!-- /n -->** można wdrażać i zarządzać nimi automatycznie przez Dockera. Katalog śledzi też <!-- n:tracked -->32<!-- /n --> (<!-- n:extension -->20<!-- /n --> rozszerzeń przeglądarki, aplikacji lub samodzielnie zarządzanych węzłów, <!-- n:gpu -->7<!-- /n --> węzłów GPU, <!-- n:mining_pools -->5<!-- /n --> pule wydobywcze). CashPilotClub odczytuje ich salda tam, gdzie istnieje kolektor. Kolejne <!-- n:manual_miners -->3<!-- /n --> pozycje dotyczące wydobycia zawierają linki do instrukcji zewnętrznej konfiguracji i paneli dostawców.
+Spośród nich **<!-- n:docker -->31<!-- /n -->** można wdrażać i zarządzać nimi automatycznie przez Dockera. Katalog śledzi też <!-- n:tracked -->32<!-- /n --> (<!-- n:extension -->20<!-- /n --> rozszerzeń przeglądarki, aplikacji lub samodzielnie zarządzanych węzłów, <!-- n:gpu -->7<!-- /n --> węzłów GPU, <!-- n:mining_pools -->5<!-- /n --> pul wydobywczych). CashPilotClub odczytuje ich salda tam, gdzie istnieje kolektor. Kolejne <!-- n:manual_miners -->3<!-- /n --> pozycje dotyczące wydobycia zawierają linki do instrukcji zewnętrznej konfiguracji i paneli dostawców.
 
 Pełny katalog przejrzysz w sekcji [Przewodniki po usługach](guides/index.md).
 

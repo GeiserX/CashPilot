@@ -31,7 +31,7 @@ mining servers.
    in the setup wizard.
 3. Paste your public address into **Address**. A Pearl address starts with
    `prl1` and has 63 characters. Leave out any worker name.
-4. Click **Save credentials**. Click **Collect now** to read the balance
+4. Click **Save HeroMiners Pearl**. Click **Collect now** to read the balance
    immediately, or wait for the next hourly run.
 
 CashPilotClub stores this address in plain text. Anyone with the address can look

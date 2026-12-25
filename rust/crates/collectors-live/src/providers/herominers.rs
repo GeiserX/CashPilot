@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use cashpilot_collectors::{Context, ErrorKind, Input, Output, parse};
+use cashpilot_collectors::{Context, ErrorKind, Input, Output, hero_address, parse};
 use serde_json::json;
 
 use crate::transport::{EndpointOverrides, HttpClient};
@@ -35,7 +35,8 @@ pub async fn collect(
     overrides: &EndpointOverrides,
 ) -> Output {
     let address = kwargs.get("address").map(|s| s.trim()).unwrap_or_default();
-    if address.is_empty() {
+    // The pool is asked only about an address it can know.
+    if !hero_address(pool.slug, address) {
         return Output::with_error(
             ErrorKind::Auth,
             format!(

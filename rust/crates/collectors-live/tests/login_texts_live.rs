@@ -83,6 +83,19 @@ async fn live_missing_credentials_texts_match_3x() {
             Some(ErrorKind::Auth),
             "Enter the full PRL payout address your miner uses on HeroMiners.",
         ),
+        // A mistyped address or one of another coin is refused before any request.
+        (
+            "herominers-kas",
+            &[("herominers-kas_address", "kaspa:short")],
+            Some(ErrorKind::Auth),
+            "Enter the full KAS payout address your miner uses on HeroMiners.",
+        ),
+        (
+            "herominers-prl",
+            &[("herominers-prl_address", "bad")],
+            Some(ErrorKind::Auth),
+            "Enter the full PRL payout address your miner uses on HeroMiners.",
+        ),
         (
             "idlepay",
             &[("idlepay_email", " "), ("idlepay_password", "pw")],
