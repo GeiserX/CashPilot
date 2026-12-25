@@ -11,7 +11,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from stagea import ALPINE, HERE, NEW, Run, close_stack, docker, inspect, open_stack, put_back_block
+from stagea import ALPINE, HERE, NEW, Run, Stack, close_stack, docker, inspect, open_stack, put_back_block
 from terminal import Terminal
 
 UI, WORKER = "cashpilot-ui", "cashpilot-worker"
@@ -56,6 +56,7 @@ def body(run: Run) -> None:
         f"install {NEW}, two payouts, copy the data of both services, a third payout",
         "the restore block without a press: the third payout is gone, the worker is the same box",
         f"{len(PRESSES)} times one Ctrl+C: in each stop, in a slow stop, in both copies, while the lock is taken and let go, and while the old data is removed. Each time: the prompt comes back, the lock is free, the old worker data is not lost, and the restore works when run again as the page says",
+        "the container that removes the old data is killed halfway: nothing to put back, and the next restore clears the rest",
         "one Ctrl+C in the last step, `docker compose up`: only noted",
     ])
     text = restore_block().replace("docker logs -f cashpilot-ui\n", "")
@@ -99,6 +100,8 @@ def body(run: Run) -> None:
         run.check(f"{label}: the worker is the same box", stack.worker()["client_id"] == box)
         pay(13)
 
+    pressed = [0.0]
+
     def press(call: str, nth: int, delay: float, slow: bool, block: str = text) -> tuple[bool, str]:
         (work / "block.sh").write_text(block)
         calls.write_text("")
@@ -117,6 +120,7 @@ def body(run: Run) -> None:
                 time.sleep(0.002)
             time.sleep(delay)
             began = time.monotonic()
+            pressed[0] = time.time()
             term.type("\x03")
             try:
                 term.expect(ENDED, 25)
@@ -135,6 +139,46 @@ def body(run: Run) -> None:
         finally:
             term.kill()
 
+    def many() -> None:
+        docker("run", "--rm", "--volumes-from", WORKER, "--user", "0", ALPINE, "sh", "-c", f"mkdir -p /data/many && cd /data/many && i=0 && while [ $i -lt {MANY} ]; do : > $i; i=$((i+1)); done && [ $(ls | wc -l) = {MANY} ]")
+
+    def killed(stack: Stack) -> None:
+        """Ctrl+C does not stop the deletion halfway, so kill its container: part of the old data is then left."""
+        for delay in (0.0, 0.03, 0.06, 0.1, 0.15, 0.2, 0.3):
+            look(WORKER, "echo old > /data/old-note && echo old > /data/.old-note")
+            many()
+            calls.write_text("")
+            block = subprocess.Popen(["bash", "-c", text], cwd=work, env={**os.environ, **env, "PATH": f"{work / 'bin'}:{os.environ['PATH']}"}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            end = time.monotonic() + 60
+            while calls.read_text().split().count("run") < 4 and time.monotonic() < end:
+                time.sleep(0.002)
+            while time.monotonic() < end and block.poll() is None and not (inspect("cashpilot-restore-copy") or {"State": {"Running": False}})["State"]["Running"]:
+                pass
+            time.sleep(delay)
+            docker("kill", "cashpilot-restore-copy", check=False)
+            code = block.wait(60)
+            left = int(docker("run", "--rm", "--volumes-from", WORKER, "--user", "0", ALPINE, "sh", "-c", "ls /data/.restore-incoming/many 2>/dev/null | wc -l"))
+            aside = look(WORKER, "test -e /data/.restore-previous")
+            run.note(f"deletion killed after {delay * 1000:.0f} ms: exit code {code}, {left} of {MANY} old files left, .restore-previous {'there' if aside else 'gone'}")
+            if 0 < left < MANY:
+                break
+            if aside:
+                subprocess.run(["bash", "-c", put_back], cwd=work, env={**os.environ, **env}, capture_output=True, timeout=120)
+            restore()
+            stack.wait_healthy()
+        else:
+            run.check("deletion killed: part of the old data is left", False)
+            return
+        run.check("deletion killed: part of the old data is left", True, f"{left} of {MANY}")
+        run.check("deletion killed: the block says so, the lock is free", code != 0 and look(UI, "test ! -e /data/.restore.lock"), f"exit code {code}")
+        run.check("deletion killed: that part is not taken for data to put back", not aside)
+        res = subprocess.run(["bash", "-c", put_back], cwd=work, env={**os.environ, **env}, text=True, capture_output=True, timeout=120)
+        run.check("deletion killed: nothing to put back, and the block says so", res.returncode != 0 and "nothing to put back" in res.stderr, res.stderr.strip()[-200:])
+        res = restore()
+        run.check("deletion killed: the restore works when run again", res.returncode == 0, (res.stdout + res.stderr).strip()[-300:] if res.returncode else "")
+        run.check("deletion killed: no rest of the old data is left", look(WORKER, "test ! -e /data/.restore-previous && test ! -e /data/.restore-incoming && test ! -e /data/old-note && test ! -e /data/many"))
+        whole("deletion killed")
+
     if not run.args.broken:
         pay(13)
         res = restore()
@@ -145,13 +189,18 @@ def body(run: Run) -> None:
         label = f"{call} {nth}, {'slow stop' if slow else f'{delay * 1000:.0f} ms'}"
         look(WORKER, "echo old > /data/old-note && echo old > /data/.old-note")
         if (call, nth) == ("run", 4):
-            look(WORKER, f"mkdir -p /data/many && cd /data/many && i=0 && while [ $i -lt {MANY} ]; do : > $i; i=$((i+1)); done")
+            many()
         back, what = press(call, nth, delay, slow, "( trap '' INT; docker stop cashpilot-worker; sleep 90 )\n" if run.args.broken == "stuck" else text)
         run.note(f"{label}: {what}")
         if (call, nth) == ("run", 4):
             rest = docker("run", "--rm", "--volumes-from", WORKER, "--user", "0", ALPINE, "sh", "-c", "ls /data/.restore-incoming/many 2>/dev/null | wc -l")
             run.note(f"{label}: {rest} of {MANY} old files wait for deletion")
-            hits += 0 < int(rest) < MANY
+            seen = [(int(t) / 1e9, action) for t, action in (line.split() for line in docker("events", "--since", str(pressed[0] - 5), "--until", str(time.time()), "--filter", "container=cashpilot-restore-copy", "--format", "{{.TimeNano}} {{.Action}}").splitlines() if line.count(" ") == 1)]
+            start = max((t for t, action in seen if action == "start"), default=0)
+            die = max((t for t, action in seen if action == "die"), default=0)
+            during = start < pressed[0] < die
+            hits += during
+            run.note(f"{label}: the deletion ran from {(start - pressed[0]) * 1000:+.0f} to {(die - pressed[0]) * 1000:+.0f} ms after the press")
         if not back and "compose-up" in what:
             run.note(f"{label}: the press came in the last step, `docker compose up`: only noted")
         else:
@@ -192,7 +241,8 @@ def body(run: Run) -> None:
         run.check(f"{label}: no rest of the old data is left", look(WORKER, "test ! -e /data/.restore-previous && test ! -e /data/.restore-incoming && test ! -e /data/old-note"))
         whole(label)
     if not run.args.broken:
-        run.check("at least one press came in the middle of the deletion", hits, f"{hits} presses")
+        run.check("at least one press came while the old data was being removed", hits, f"{hits} presses")
+        killed(stack)
         for delay in (0.05, 0.3):
             run.note(f"compose up, {delay * 1000:.0f} ms (only noted): {press('compose-up', 1, delay, False)[1]}")
             stack.compose("up", "-d")
