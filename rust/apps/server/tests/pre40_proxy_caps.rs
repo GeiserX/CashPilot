@@ -1569,37 +1569,55 @@ async fn finding1_heartbeat_does_not_block_while_routed_deploy_waits() {
 
 #[tokio::test]
 async fn finding2_ntfy_push_encodes_non_ascii_title() {
-    let pushed = Arc::new(Mutex::new(Vec::<(String, String)>::new()));
-    let pushed_c = pushed.clone();
+    const CHILD: &str = "_CAPS_NTFY_CHILD";
+    if let Some(receipts) = std::env::var_os(CHILD) {
+        check_ntfy_push(&std::path::PathBuf::from(receipts)).await;
+        return;
+    }
+
+    // Only the child sending these two alerts should see the fake endpoint.
+    // The parent keeps the listening socket and records each request before replying.
+    let receipts = tempfile::tempdir().unwrap();
+    let dir = receipts.path().to_owned();
     let ntfy_addr = spawn_mock(Router::new().fallback(
         move |headers: axum::http::HeaderMap, body: String| {
-            let pushed_c = pushed_c.clone();
+            let dir = dir.clone();
             async move {
-                let title = headers
-                    .get("title")
-                    .map(|v| String::from_utf8_lossy(v.as_bytes()).into_owned())
-                    .unwrap_or_default();
-                let refused = body.contains("Refused push");
-                pushed_c.lock().unwrap().push((title, body));
-                if refused {
-                    StatusCode::INTERNAL_SERVER_ERROR
-                } else {
-                    StatusCode::OK
+                if body.contains("Refused push") {
+                    std::fs::write(dir.join("refused"), []).unwrap();
+                    return StatusCode::INTERNAL_SERVER_ERROR;
                 }
+                if body.contains("Salón 日本") {
+                    std::fs::write(dir.join("title"), headers["title"].as_bytes()).unwrap();
+                }
+                StatusCode::OK
             }
         },
     ))
     .await;
+    let dir = receipts.path().to_owned();
+    let child = tokio::task::spawn_blocking(move || {
+        std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "finding2_ntfy_push_encodes_non_ascii_title"])
+            .env("CASHPILOT_NTFY_URL", format!("http://{ntfy_addr}/cap"))
+            .env(CHILD, dir)
+            .status()
+            .unwrap()
+    })
+    .await
+    .unwrap();
+    assert!(child.success(), "ntfy push child failed");
+    let title = std::fs::read_to_string(receipts.path().join("title")).unwrap();
+    assert!(title.starts_with("=?utf-8?B?"), "unexpected title: {title}");
+}
+
+async fn check_ntfy_push(receipts: &std::path::Path) {
     let worker_addr = spawn_mock(Router::new().route(
         "/api/proxied/{slug}/{pid}/stop",
         post(|| async { Json(json!({ "status": "stopped", "was_running": true })) }),
     ))
     .await;
     let worker_url = format!("http://{worker_addr}");
-
-    // SAFETY: test-only env var for ntfy push endpoint; restored before return.
-    let prev = std::env::var("CASHPILOT_NTFY_URL").ok();
-    unsafe { std::env::set_var("CASHPILOT_NTFY_URL", format!("http://{ntfy_addr}/cap")) };
 
     let env = setup_server();
     let pid = 202;
@@ -1632,20 +1650,13 @@ async fn finding2_ntfy_push_encodes_non_ascii_title() {
     .await;
     assert_eq!(status, StatusCode::OK);
 
-    let got_push = tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            if pushed
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|(_, b)| b.contains("Salón 日本"))
-            {
-                break;
-            }
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !receipts.join("title").exists() {
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
     })
-    .await;
+    .await
+    .expect("non-ASCII ntfy push title must be delivered");
 
     // A push the service answers with an error did not arrive: its alert is freed again.
     seed_proxy(
@@ -1676,11 +1687,7 @@ async fn finding2_ntfy_push_encodes_non_ascii_title() {
     assert_eq!(status, StatusCode::OK);
     let freed = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let sent = pushed
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|(_, b)| b.contains("Refused push"));
+            let sent = receipts.join("refused").exists();
             let rows: i64 = env.store.with_connection(|c| {
                 c.query_row(
                     "SELECT COUNT(*) FROM alerts WHERE kind = 'proxy_cap' AND subject = '203'",
@@ -1697,22 +1704,7 @@ async fn finding2_ntfy_push_encodes_non_ascii_title() {
     })
     .await;
 
-    unsafe {
-        match prev {
-            Some(v) => std::env::set_var("CASHPILOT_NTFY_URL", v),
-            None => std::env::remove_var("CASHPILOT_NTFY_URL"),
-        }
-    }
-
-    got_push.expect("non-ASCII ntfy push title must be delivered");
     freed.expect("a push answered with an error must not count as delivered");
-    let items = pushed.lock().unwrap();
-    assert!(
-        items
-            .iter()
-            .any(|(t, b)| t.starts_with("=?utf-8?B?") && b.contains("Salón 日本")),
-        "expected RFC 2047 encoded Title header and body mentioning proxy, got: {items:?}"
-    );
 }
 
 #[tokio::test]

@@ -201,6 +201,55 @@ class TestPayoutActionsRespectTheRoleLadder:
         assert "Writer access required" in js_function("loadPayoutQueue")
 
 
+@pytest.mark.skipif(not shutil.which("node"), reason="needs Node")
+def test_cashout_changes_refresh_the_service_table():
+    script = js_function("wirePayoutForm") + "\nasync " + js_function("confirmPayout")
+    script += """
+const assert = require('node:assert/strict');
+const handlers = {};
+const item = { dataset: {removePayout: '1'}, addEventListener: (event, fn) => {handlers[event] = fn;} };
+const FormData = class { get() { return '1'; } };
+const api = async () => ({});
+const askConfirm = async () => true;
+const toast = (text, kind) => {if (kind === 'error') throw Error(text);};
+const noop = () => {};
+const showStarPrompt = noop, loadDashboardStats = noop, loadPayoutProgress = noop;
+const loadPayoutQueue = noop, loadCollectorAlerts = noop;
+let reloads = 0;
+const loadServicesTable = () => {reloads++;};
+wirePayoutForm({querySelector: () => item, querySelectorAll: () => [item]}, 'repocket');
+(async () => {
+    await handlers.submit({preventDefault: noop});
+    assert.equal(reloads, 1, 'record');
+    await handlers.click();
+    assert.equal(reloads, 2, 'remove');
+    await confirmPayout('1', 'repocket');
+    assert.equal(reloads, 3, 'confirm');
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+    subprocess.run(["node", "-e", script], check=True, timeout=10)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs Node")
+def test_discontinued_notice_keeps_known_negative_balances():
+    script = (
+        js_function("discontinuedItem")
+        + """
+const assert = require('node:assert/strict');
+const _canWrite = false, escapeHtml = String;
+const removableBoxes = () => [], unreachableBoxes = () => [];
+const formatCurrency = (amount, unit) => amount + ' ' + unit;
+const notice = (balance, balance_known) =>
+    discontinuedItem({name: 'Repocket', balance, balance_known}, []).why;
+assert.match(notice(-2, true), /-2 USD/);
+assert.match(notice(2), /Balance now.*2 USD/);
+assert.doesNotMatch(notice(2), /last recorded balance/);
+for (const hidden of [notice(0), notice(null), notice(-2, false)]) assert.doesNotMatch(hidden, /USD/);
+"""
+    )
+    subprocess.run(["node", "-e", script], check=True, timeout=10)
+
+
 class TestRejectionAsksFirst:
     def test_rejecting_requires_a_confirmation(self):
         """Reject is a hard DELETE with no undo."""

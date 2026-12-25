@@ -94,6 +94,7 @@ const ACK_KEYS: &[&str] = &[
 #[derive(Clone)]
 pub(crate) struct ActionState {
     pub store: Arc<ServerStore>,
+    rates: cashpilot_server_jobs::LiveRates,
     pub fleet_key: Option<Secret>,
     auth: Arc<AuthState>,
     pub(crate) images: Arc<images::Job>,
@@ -124,6 +125,7 @@ impl ActionState {
     ) -> Self {
         Self {
             store: auth.store.clone(),
+            rates: Default::default(),
             fleet_key: auth.bearer.fleet.clone(),
             auth,
             images: Arc::new(images::Job::new(fixed_now)),
@@ -131,6 +133,19 @@ impl ActionState {
             proxies: Default::default(),
             scheduler: None,
         }
+    }
+
+    pub(crate) fn with_rates(mut self, rates: cashpilot_server_jobs::LiveRates) -> Self {
+        self.rates = rates;
+        self
+    }
+
+    fn eligibility(&self, catalog: &cashpilot_catalog::Catalog) -> crate::eligibility::Eligibility {
+        crate::eligibility::compute_eligibility_from_store(
+            &self.store,
+            catalog,
+            &self.rates.snapshot(),
+        )
     }
 
     pub(crate) fn with_scheduler(
@@ -602,7 +617,7 @@ async fn api_services_available(State(state): State<ActionState>, headers: Heade
     let specs = list_worker_specs(&state.store, None);
     let recorded_routes = recorded_routes_map(&specs);
     let deployed_slugs = list_deployed_slugs(&state.store);
-    let eligibility = crate::eligibility::compute_eligibility_from_store(&state.store, cat);
+    let eligibility = state.eligibility(cat);
 
     let mut available = Vec::new();
     for svc in cat.services() {
@@ -703,7 +718,7 @@ async fn api_get_service(
     let routes = recorded_routes.get(&slug).cloned().unwrap_or_default();
     let acks_missing = route_acks_missing_map(&obj, &slug, &specs);
 
-    let eligibility = crate::eligibility::compute_eligibility_from_store(&state.store, cat);
+    let eligibility = state.eligibility(cat);
     let in_use = eligibility.state(&slug);
 
     if let Some(map) = obj.as_object_mut() {
@@ -2133,8 +2148,8 @@ async fn probe_target(
     Ok((current, checked))
 }
 
-pub(super) fn deploy_in_use(store: &ServerStore, slug: &str) -> Value {
-    let snap = crate::eligibility::compute_eligibility_from_store(store, load_catalog());
+pub(super) fn deploy_in_use(state: &ActionState, slug: &str) -> Value {
+    let snap = state.eligibility(load_catalog());
     match snap.state(slug) {
         Some(b) => Value::Bool(b),
         None => Value::Null,
@@ -3308,7 +3323,7 @@ async fn deploy_locked(
     let mut response = json!({
         "status": "deployed",
         "container_id": container_id,
-        "in_use": deploy_in_use(&state.store, &slug),
+        "in_use": deploy_in_use(&state, &slug),
     });
     if let Some(kept) = result.get("kept_mounts").and_then(Value::as_array) {
         for k in kept.iter().filter_map(Value::as_object) {

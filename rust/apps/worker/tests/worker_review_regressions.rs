@@ -415,6 +415,8 @@ async fn activity_major2_switchoff_stops_new_probes_and_drops_spanning_round() {
     );
 
     // Break A2: a round that spans off -> on (enabled again before cycle ends) MUST still be dropped.
+    // The fake Docker must not switch it off again when the fourth create arrives late.
+    *state_slot.lock().unwrap() = None;
     created.store(0, Ordering::SeqCst);
     hold_wait.store(true, Ordering::SeqCst);
     activity::apply_activity_reply(&state, &json!({"activity": {"enabled": true}}), None);

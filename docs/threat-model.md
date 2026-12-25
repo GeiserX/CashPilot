@@ -69,7 +69,7 @@ flowchart LR
 
 | Threat | Control | Enforced in |
 |---|---|---|
-| Anyone with the shared key commands every worker | A worker accepts the shared fleet key for enrollment only. The UI gives each worker its own key and uses that key for every command | [app/worker_api.py][worker-key] |
+| Anyone with the shared key commands every worker | A worker accepts the shared fleet key for enrollment only. The UI gives each worker its own key and uses that key for every command | [Worker authentication][worker-key] and [server key check][server-key] |
 | A setup command with a one-time token is copied somewhere it should not be | Only the token's SHA-256 is stored. A token enrols one new client id, once, within an hour, and never an id that already has a worker. The owner can revoke an unused token. The dashboard never sends the shared key to a server a token enrolled, and the shared key cannot fetch that server's key | [app/enrollment.py][enroll], [app/database.py][enroll-claim] |
 | The worker's API is reachable from the network | The default compose file does not publish the worker's port. The fleet and worker files publish it on `127.0.0.1` only | [docker-compose.yml][compose-expose], [docker-compose.worker.yml][worker-bind] |
 | A worker URL makes the UI call cloud metadata or a loopback service (SSRF) | The UI blocks metadata, loopback and link-local addresses. It resolves the name once, checks the address, and connects to that address | [app/worker_proxy.py][ssrf] |
@@ -158,7 +158,8 @@ To report a gap, see [SECURITY.md](https://github.com/GeiserX/CashPilot/blob/mai
 [step-up]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/app/deps.py#L198-L215
 [mask]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/app/notify.py#L67-L95
 [metrics]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/app/metrics.py#L280-L286
-[worker-key]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/app/worker_api.py#L374-L390
+[worker-key]: https://github.com/GeiserX/CashPilot/blob/98d95d1092b4fe3f3743f0327e7e90f1997f39fe/rust/apps/worker/src/lib.rs#L115-L138
+[server-key]: https://github.com/GeiserX/CashPilot/blob/98d95d1092b4fe3f3743f0327e7e90f1997f39fe/rust/apps/server/src/worker_proxy.rs#L305-L316
 [enroll]: https://github.com/GeiserX/CashPilot/blob/main/app/enrollment.py
 [enroll-claim]: https://github.com/GeiserX/CashPilot/blob/main/app/database.py
 [ssrf]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/app/worker_proxy.py#L42-L43
