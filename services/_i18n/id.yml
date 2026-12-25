@@ -1145,8 +1145,8 @@ honeygain.rating.cons.1.text:
   text: "Pusat bantuan menyatakan bahwa sistem otomatis menangguhkan akun, bahwa Honeygain tidak akan memberi tahu aktivitas penyebabnya, dan bahwa kredit yang diperoleh hingga saat itu dihapus."
   source: "a007df4d49c0"
 honeygain.rating.cons.2.text:
-  text: "Honeygain menangguhkan akun kami pada 22 Desember 2026. Jawaban pertama atas banding kami tidak menyebut aturan yang dilanggar dan tidak menjanjikan peninjauan oleh manusia. Dua perangkat kami terkadang berbagi satu alamat IP, yang tidak diizinkan aturan. Banding masih terbuka pada 25 Desember."
-  source: "a197dde77936"
+  text: "Honeygain memblokir akun kami tanpa peringatan pada 22 Desember 2026. Jawaban pertama atas banding kami tidak menyebut aturan yang dilanggar dan tidak menjanjikan peninjauan oleh manusia. Dua perangkat kami terkadang berbagi satu alamat IP, yang tidak diizinkan aturan. Banding masih terbuka pada 25 Desember."
+  source: "efb576ae88e0"
 honeygain.rating.cons.3.text:
   text: "Ketentuan mengizinkan Honeygain menghapus penghasilan yang mencapai ambang $20 dan tidak dibayarkan dalam 24 bulan, serta menganggap penghasilan kedaluwarsa setelah enam bulan tidak digunakan."
   source: "de362cb2d239"

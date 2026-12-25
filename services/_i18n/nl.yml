@@ -1145,8 +1145,8 @@ honeygain.rating.cons.1.text:
   text: "Het helpcentrum zegt dat een automatisch systeem accounts opschort, dat Honeygain niet vertelt welke activiteit de oorzaak was en dat de tot dan toe verdiende credits worden verwijderd."
   source: "a007df4d49c0"
 honeygain.rating.cons.2.text:
-  text: "Honeygain schortte ons account op 22 december 2026 op. Het eerste antwoord op ons bezwaar noemde geen overtreden regel en beloofde geen beoordeling door een mens. Twee van onze apparaten hadden soms een IP-adres gedeeld, wat de regels niet toestaan. Op 25 december was het bezwaar nog open."
-  source: "a197dde77936"
+  text: "Honeygain blokkeerde ons account op 22 december 2026 zonder waarschuwing. Het eerste antwoord op ons bezwaar noemde geen overtreden regel en beloofde geen beoordeling door een mens. Twee van onze apparaten hadden soms een IP-adres gedeeld, wat de regels niet toestaan. Op 25 december was het bezwaar nog open."
+  source: "efb576ae88e0"
 honeygain.rating.cons.3.text:
   text: "Volgens de voorwaarden mag Honeygain inkomsten afboeken die de drempel van $20 hebben bereikt en niet binnen 24 maanden zijn uitbetaald, en inkomsten na zes maanden zonder gebruik als verlopen beschouwen."
   source: "de362cb2d239"

@@ -1145,8 +1145,8 @@ honeygain.rating.cons.1.text:
   text: "Das Hilfecenter sagt, dass ein automatisches System Konten sperrt, dass Honeygain nicht mitteilt, welche Aktivität der Grund war, und dass die bis dahin verdienten Credits entfernt werden."
   source: "a007df4d49c0"
 honeygain.rating.cons.2.text:
-  text: "Honeygain hat unser Konto am 22. Dezember 2026 gesperrt. Die erste Antwort auf unseren Einspruch nannte keine verletzte Regel und versprach keine Prüfung durch einen Menschen. Zwei unserer Geräte hatten sich zeitweise eine IP-Adresse geteilt, was die Regeln nicht erlauben. Am 25. Dezember war der Einspruch noch offen."
-  source: "a197dde77936"
+  text: "Honeygain hat unser Konto am 22. Dezember 2026 ohne Vorwarnung gesperrt. Die erste Antwort auf unseren Einspruch nannte keine verletzte Regel und versprach keine Prüfung durch einen Menschen. Zwei unserer Geräte hatten sich zeitweise eine IP-Adresse geteilt, was die Regeln nicht erlauben. Am 25. Dezember war der Einspruch noch offen."
+  source: "efb576ae88e0"
 honeygain.rating.cons.3.text:
   text: "Die Nutzungsbedingungen erlauben Honeygain, Einnahmen abzuschreiben, die die Schwelle von $20 erreicht haben und nicht innerhalb von 24 Monaten ausgezahlt wurden, und Einnahmen nach sechs Monaten ohne Nutzung als verfallen zu betrachten."
   source: "de362cb2d239"

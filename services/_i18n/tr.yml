@@ -1145,8 +1145,8 @@ honeygain.rating.cons.1.text:
   text: "Yardım merkezi, hesapları otomatik bir sistemin askıya aldığını, Honeygain'in buna hangi etkinliğin yol açtığını söylemeyeceğini ve o ana kadar kazanılan kredilerin silindiğini belirtiyor."
   source: "a007df4d49c0"
 honeygain.rating.cons.2.text:
-  text: "Honeygain hesabımızı 22 Aralık 2026'da askıya aldı. İtirazımıza gelen ilk yanıt ihlal edilen bir kural belirtmedi ve bir insanın inceleyeceğine söz vermedi. İki cihazımız zaman zaman aynı IP adresini paylaşmıştı; kurallar buna izin vermiyor. İtiraz 25 Aralık'ta hâlâ açıktı."
-  source: "a197dde77936"
+  text: "Honeygain hesabımızı 22 Aralık 2026'da uyarı yapmadan engelledi. İtirazımıza gelen ilk yanıt ihlal edilen bir kural belirtmedi ve bir insanın inceleyeceğine söz vermedi. İki cihazımız zaman zaman aynı IP adresini paylaşmıştı; kurallar buna izin vermiyor. İtiraz 25 Aralık'ta hâlâ açıktı."
+  source: "efb576ae88e0"
 honeygain.rating.cons.3.text:
   text: "Koşullar, Honeygain'in $20 eşiğine ulaşıp 24 ay içinde ödenmeyen kazançları silmesine ve altı ay kullanılmayan kazançları süresi dolmuş saymasına izin verir."
   source: "de362cb2d239"

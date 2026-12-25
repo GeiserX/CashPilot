@@ -215,7 +215,7 @@ rating:
     kind: terms
     source: https://support.honeygain.com/hc/en-us/articles/30688493199516-Why-was-my-account-suspended
     checked_on: "2026-12-25"
-  - text: Honeygain suspended our account on 22 December 2026. The first answer to our appeal
+  - text: Honeygain blocked our account without warning on 22 December 2026. The first answer to our appeal
       named no rule we broke and did not promise a human review. Two of our devices had at times shared
       an IP address, which the rules do not allow. The appeal was still open on 25 December.
     criterion: account_safety

@@ -1145,8 +1145,8 @@ honeygain.rating.cons.1.text:
   text: "Trung tâm trợ giúp cho biết một hệ thống tự động đình chỉ tài khoản, Honeygain sẽ không nói hoạt động nào là nguyên nhân, và số tín dụng kiếm được đến lúc đó bị xóa."
   source: "a007df4d49c0"
 honeygain.rating.cons.2.text:
-  text: "Honeygain đã đình chỉ tài khoản của chúng tôi ngày 22 tháng 12 năm 2026. Câu trả lời đầu tiên cho khiếu nại của chúng tôi không nêu quy tắc nào bị vi phạm và không hứa sẽ có người xem xét. Hai thiết bị của chúng tôi đôi khi dùng chung một địa chỉ IP, điều mà quy tắc không cho phép. Khiếu nại vẫn còn mở vào ngày 25 tháng 12."
-  source: "a197dde77936"
+  text: "Honeygain đã chặn tài khoản của chúng tôi mà không báo trước vào ngày 22 tháng 12 năm 2026. Câu trả lời đầu tiên cho khiếu nại của chúng tôi không nêu quy tắc nào bị vi phạm và không hứa sẽ có người xem xét. Hai thiết bị của chúng tôi đôi khi dùng chung một địa chỉ IP, điều mà quy tắc không cho phép. Khiếu nại vẫn còn mở vào ngày 25 tháng 12."
+  source: "efb576ae88e0"
 honeygain.rating.cons.3.text:
   text: "Điều khoản cho phép Honeygain xóa thu nhập đã đạt ngưỡng $20 mà không được thanh toán trong vòng 24 tháng, và coi thu nhập là hết hạn sau sáu tháng không sử dụng."
   source: "de362cb2d239"

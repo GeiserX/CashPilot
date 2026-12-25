@@ -1145,8 +1145,8 @@ honeygain.rating.cons.1.text:
   text: "A central de ajuda diz que um sistema automático suspende contas, que o Honeygain não informa qual atividade causou isso e que os créditos ganhos até a suspensão são removidos."
   source: "a007df4d49c0"
 honeygain.rating.cons.2.text:
-  text: "O Honeygain suspendeu nossa conta em 22 de dezembro de 2026. A primeira resposta ao nosso recurso não apontou nenhuma regra violada nem prometeu uma análise humana. Dois dos nossos dispositivos tinham, às vezes, compartilhado um endereço IP, o que as regras não permitem. O recurso ainda estava aberto em 25 de dezembro."
-  source: "a197dde77936"
+  text: "O Honeygain bloqueou nossa conta sem aviso em 22 de dezembro de 2026. A primeira resposta ao nosso recurso não apontou nenhuma regra violada nem prometeu uma análise humana. Dois dos nossos dispositivos tinham, às vezes, compartilhado um endereço IP, o que as regras não permitem. O recurso ainda estava aberto em 25 de dezembro."
+  source: "efb576ae88e0"
 honeygain.rating.cons.3.text:
   text: "Os termos permitem que o Honeygain cancele ganhos que atingiram o limite de $20 e não foram pagos em 24 meses, e que considere os ganhos expirados após seis meses sem uso."
   source: "de362cb2d239"

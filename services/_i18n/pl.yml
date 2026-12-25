@@ -1145,8 +1145,8 @@ honeygain.rating.cons.1.text:
   text: "Centrum pomocy podaje, że konta zawiesza automatyczny system, że Honeygain nie ujawnia, jaka aktywność była przyczyną, i że kredyty zarobione do tego czasu są usuwane."
   source: "a007df4d49c0"
 honeygain.rating.cons.2.text:
-  text: "Honeygain zawiesił nasze konto 22 grudnia 2026. Pierwsza odpowiedź na nasze odwołanie nie wskazała złamanej zasady i nie obiecała sprawdzenia przez człowieka. Dwa z naszych urządzeń czasem korzystały z tego samego adresu IP, na co zasady nie pozwalają. 25 grudnia odwołanie było nadal otwarte."
-  source: "a197dde77936"
+  text: "Honeygain zablokował nasze konto bez ostrzeżenia 22 grudnia 2026. Pierwsza odpowiedź na nasze odwołanie nie wskazała złamanej zasady i nie obiecała sprawdzenia przez człowieka. Dwa z naszych urządzeń czasem korzystały z tego samego adresu IP, na co zasady nie pozwalają. 25 grudnia odwołanie było nadal otwarte."
+  source: "efb576ae88e0"
 honeygain.rating.cons.3.text:
   text: "Regulamin pozwala Honeygain umorzyć zarobki, które osiągnęły próg $20 i nie zostały wypłacone w ciągu 24 miesięcy, oraz uznać zarobki za wygasłe po sześciu miesiącach nieużywania."
   source: "de362cb2d239"
