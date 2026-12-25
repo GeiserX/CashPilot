@@ -73,7 +73,7 @@ fn bad() -> OsString {
 fn check_with_an_argument_that_is_not_utf8_is_a_usage_error() {
     let (code, text) = run(&["check".into(), bad()]);
     assert_eq!(code, Some(64), "{text}");
-    assert!(text.contains("usage: cashpilot-server check"), "{text}");
+    assert!(text.contains("usage: cashpilot check"), "{text}");
 }
 
 // The CAPTCHA is ported (app/captcha.py), so a working setting passes check.
@@ -151,7 +151,7 @@ fn bare_start_prints_usage_and_leaves_data_dir_byte_equal() {
 
     assert!(!out.status.success());
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("usage: cashpilot-server"), "{stderr}");
+    assert!(stderr.contains("usage: cashpilot "), "{stderr}");
     let mut names: Vec<String> = std::fs::read_dir(&data_dir)
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())

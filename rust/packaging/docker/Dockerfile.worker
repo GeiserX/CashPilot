@@ -33,4 +33,4 @@ VOLUME ["/data"]
 EXPOSE 8081
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD ["timeout", "3s", "/bin/bash", "/app/probe.sh", "8081"]
-ENTRYPOINT ["/app/entrypoint.sh", "/app/cashpilot-worker", "--disposable", "--port", "8081"]
+ENTRYPOINT ["/app/entrypoint.sh", "/app/cashpilot-worker", "serve", "--port", "8081"]

@@ -1,13 +1,12 @@
-"""B18 default-flip prep invariants.
-
-Proves the Rust server and worker Dockerfiles and `.github/workflows/build.yml`
-are wired behind the opt-in `use_rust_images` switch (defaulting to `false`) so
-the final B18 default flip is a one-line change, while confirming that no
-default has been flipped and `--disposable` has not been removed prematurely.
-"""
+"""Release builds run the Rust services on both supported architectures."""
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
+import re
+import subprocess
 import tomllib
 from pathlib import Path
 
@@ -23,26 +22,34 @@ def _workflow(name: str) -> dict:
     return yaml.safe_load((WORKFLOWS / f"{name}.yml").read_text(encoding="utf-8"))
 
 
-def test_build_yml_use_rust_images_defaults_to_false():
+def test_build_yml_use_rust_images_defaults_to_true():
     doc = _workflow("build")
     triggers = doc.get("on") or doc[True]
     for trigger in ("workflow_call", "workflow_dispatch"):
         inp = triggers[trigger]["inputs"]["use_rust_images"]
         assert inp["type"] == "boolean"
-        assert inp["default"] is False, f"{trigger}.use_rust_images must stay false until B18"
+        assert inp["default"] is True, trigger
 
 
-def test_release_yml_still_holds_releases_and_does_not_enable_rust_images():
-    doc = _workflow("release")
-    pending_steps = doc["jobs"]["pending"]["steps"]
-    hold = next(
-        (step for step in pending_steps if "Hold releases until 4.0.0 is approved" in step.get("name", "")),
-        None,
-    )
-    assert hold is not None, "release.yml hold step must remain until B18 + explicit approval"
-    assert "exit 1" in hold["run"]
-    build_with = doc["jobs"]["build"].get("with") or {}
-    assert build_with.get("use_rust_images") is not True
+def test_release_calls_the_rust_build_for_all_three_images():
+    build = _workflow("release")["jobs"]["build"]
+    assert build["uses"] == "./.github/workflows/build.yml"
+    inputs = build["with"]
+    assert inputs["release_build"] is inputs["build_ui"] is inputs["build_worker"] is True
+    assert "use_rust_images" not in inputs  # inherit the tested workflow_call default
+    assert inputs["version"] == "${{ needs.release.outputs.new_tag }}"
+    jobs = _workflow("build")["jobs"]
+    for name, condition in (
+        ("build-ui", "inputs.build_ui"),
+        ("build-worker", "inputs.build_worker"),
+        ("build-socket-proxy", "inputs.build_worker && inputs.release_build"),
+    ):
+        assert jobs[name]["if"] == condition
+        recipe = next(s for s in jobs[name]["steps"] if s.get("id") == "build")["with"]
+        assert recipe["platforms"] == "linux/amd64,linux/arm64"
+        if name == "build-socket-proxy":
+            assert recipe["file"] == "rust/packaging/docker/Dockerfile.socket-proxy"
+            assert "BIN_LAYOUT=multiarch" in recipe["build-args"]
 
 
 @pytest.mark.parametrize(
@@ -52,7 +59,7 @@ def test_release_yml_still_holds_releases_and_does_not_enable_rust_images():
         ("Dockerfile.worker", "cashpilot-worker", "8081"),
     ],
 )
-def test_rust_dockerfiles_support_multiarch_and_version_env_while_keeping_disposable(
+def test_rust_dockerfiles_serve_with_multiarch_and_version_env(
     dockerfile_name: str,
     binary_name: str,
     port: str,
@@ -62,7 +69,7 @@ def test_rust_dockerfiles_support_multiarch_and_version_env_while_keeping_dispos
     assert f"COPY {binary_name} /{binary_name}" in text
     assert f"COPY bin/${{TARGETARCH}}/{binary_name} /{binary_name}" in text
     # The multi-arch stage must declare TARGETARCH itself, and the selected stage
-    # must follow BIN_LAYOUT; no CI job builds this layout before the B18 flip.
+    # must follow BIN_LAYOUT.
     multiarch = text.split("FROM scratch AS bin-multiarch", 1)[1].split("FROM ", 1)[0]
     assert "ARG TARGETARCH" in multiarch
     assert "FROM bin-${BIN_LAYOUT} AS bin-selected" in text
@@ -70,7 +77,7 @@ def test_rust_dockerfiles_support_multiarch_and_version_env_while_keeping_dispos
     assert "ARG CASHPILOT_VERSION=dev" in text
     assert "ENV CASHPILOT_VERSION=${CASHPILOT_VERSION}" in text
     assert 'LABEL org.opencontainers.image.version="${CASHPILOT_VERSION}"' in text
-    assert f'ENTRYPOINT ["/app/entrypoint.sh", "/app/{binary_name}", "--disposable", "--port", "{port}"]' in text
+    assert f'ENTRYPOINT ["/app/entrypoint.sh", "/app/{binary_name}", "serve", "--port", "{port}"]' in text
 
 
 @pytest.mark.parametrize(
@@ -117,12 +124,94 @@ def test_build_yml_stages_and_builds_rust_images_behind_flag(
     assert "CASHPILOT_VERSION=${{ needs.resolve-tags.outputs.version }}" in build["with"]["build-args"]
 
 
-def test_workspace_version_and_upgrading_draft_are_not_flipped_yet():
-    cargo = tomllib.loads((ROOT / "rust" / "Cargo.toml").read_text(encoding="utf-8"))
-    assert cargo["workspace"]["package"]["version"] == "0.1.0"
-    upgrading = (ROOT / "UPGRADING.md").read_text(encoding="utf-8")
-    assert "## What changed in 4.0" in upgrading
-    assert "**Draft. 4.0.0 is not released yet.**" in upgrading
+def test_workspace_and_package_versions_match_their_locks():
+    def read_toml(name):
+        return tomllib.loads((ROOT / name).read_text(encoding="utf-8"))
+
+    version = read_toml("rust/Cargo.toml")["workspace"]["package"]["version"]
+    assert version == "4.0.0"
+    packages = read_toml("rust/Cargo.lock")["package"]
+    local = {p["name"]: p["version"] for p in packages if "source" not in p}
+    assert {"cashpilot-server", "cashpilot-worker", "cashpilot-socket-proxy", "cashpilot-desktop"} <= local.keys()
+    assert set(local.values()) == {version}
+    assert read_toml("pyproject.toml")["project"]["version"] == version
+    assert [p["version"] for p in read_toml("uv.lock")["package"] if p["name"] == "cashpilot"] == [version]
+    frontend = ROOT / "rust/apps/desktop/frontend"
+    package = json.loads((frontend / "package.json").read_text())
+    lock = json.loads((frontend / "package-lock.json").read_text())
+    assert package["version"] == lock["version"] == lock["packages"][""]["version"] == version
+
+
+def test_installer_and_store_templates_follow_the_same_release():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    pin = re.search(r"^release=v(\d+\.\d+\.\d+)\nchecksum=([0-9a-f]{64})$", readme, re.M)
+    assert pin
+    version, checksum = pin.groups()
+    # The installer names a released asset. Later edits to main need not
+    # match it. Before the first tag exists the working file is the candidate.
+    tagged = subprocess.run(["git", "show", f"refs/tags/v{version}:docker-compose.yml"], cwd=ROOT, capture_output=True)
+    if tagged.returncode:
+        assert version == "4.0.0", tagged.stderr
+    compose = tagged.stdout if not tagged.returncode else (ROOT / "docker-compose.yml").read_bytes()
+    assert checksum == hashlib.sha256(compose).hexdigest()
+    stores = ROOT / "contrib/app-stores"
+    casa = yaml.safe_load((stores / "casaos/CashPilot/docker-compose.yml").read_text())
+    tipi = stores / "runtipi/cashpilot"
+    assert casa["x-casaos"]["version"] == json.loads((tipi / "config.json").read_text())["version"] == version
+    images = {f"drumsergio/cashpilot{suffix}:{version}" for suffix in ("", "-worker", "-socket-proxy")}
+    for doc in (casa, yaml.safe_load((tipi / "docker-compose.yml").read_text())):
+        assert {s["image"] for s in doc["services"].values()} == images
+    for image in images:
+        template = image.split("/")[1].split(":")[0] + ".xml"
+        assert f"<Repository>{image}</Repository>" in (ROOT / "unraid" / template).read_text()
+
+
+@pytest.mark.parametrize(
+    ("subject", "occupied", "success"),
+    [
+        ("feat!: switch images", False, True),
+        ("feat: switch images", False, False),
+        ("feat!: switch images", True, False),
+    ],
+)
+def test_first_rust_release_requires_the_major_bump_and_free_tags(tmp_path, subject, occupied, success):
+    steps = _workflow("release")["jobs"]["release"]["steps"]
+    allocate = next(step["run"] for step in steps if step.get("id") == "version")
+    # No git mutations or registry access. Use a log longer than a pipe buffer
+    # so an early grep match cannot hide a broken pipe under pipefail.
+    mock_git = """
+git() {
+    case "$*" in
+        *--contains*) return 0 ;;
+        tag*) echo v3.7.0 ;;
+        log*) echo "$SUBJECT"; printf '%200000s' x ;;
+        *) return 1 ;;
+    esac
+}
+"""
+    read_tag = tmp_path / ".github/trivy/read-tag.sh"
+    read_tag.parent.mkdir(parents=True)
+    read_tag.write_text("#!/bin/sh\n" + ("echo occupied" if occupied else "exit 0"))
+    read_tag.chmod(0o755)
+    output = tmp_path / "output"
+    result = subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", mock_git + allocate],
+        cwd=tmp_path,
+        env={**os.environ, "GITHUB_OUTPUT": str(output), "SUBJECT": subject},
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    if success:
+        assert result.returncode == 0, result.stderr
+        assert "new_tag=v4.0.0" in output.read_text().splitlines()
+    else:
+        assert result.returncode != 0 and "Expected v4.0.0" in result.stdout
+        assert "new_tag=" not in output.read_text()
+        if occupied:
+            assert "Re-run failed jobs" in result.stdout
+            assert "30 days" in result.stdout
+            assert "next patch" not in result.stdout
 
 
 def _stage_prefix(job_id: str) -> tuple[str, dict]:
@@ -142,8 +231,6 @@ def test_rust_staging_builds_a_release_with_its_own_version(
     """A Rust binary takes its release from the workspace version, and a 0.x build is a
     development build with no default tunnel image (rust/crates/config/src/containers.rs).
     So a release build must stamp its version, and update the lockfile, before cargo builds."""
-    import os
-    import subprocess
     import sys
 
     script, env = _stage_prefix(job_id)

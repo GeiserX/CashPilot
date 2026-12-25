@@ -43,7 +43,9 @@ Community Applications never changes an installed container. To move it:
 2. Label what the old worker made, so the worker can still manage it behind
    the proxy. This runs once with the raw socket and exits:
 
-   This step runs the 3.x migrator, so it uses the `3` worker tag (the latest 3.x release). 4.x worker images do not contain it.
+   This example uses the 3.x worker for the migration before the upgrade.
+   The 4.0 worker also runs this migration. Its `python -m app.owner_migrate`
+   command calls `cashpilot migrate-owners`.
 
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
@@ -80,9 +82,9 @@ Community Applications never changes an installed container. To move it:
 The templates at https://github.com/GeiserX/CashPilot/tree/main/unraid pin the dashboard, socket proxy, and worker to an exact release. Installed containers keep their saved image tags. To upgrade:
 
 1. Stop `cashpilot-worker`.
-2. Edit `cashpilot-socket-proxy` and set **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) to the target version, then click **Apply**. (If upgrading from 3.x, also clear **Post Arguments** `serve --config /config/sockguard.yaml` and remove the unused `/config` **Policy** path; see `UPGRADING.md`.)
-3. Edit `cashpilot-worker` and set **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) to the same version, then click **Apply**.
-4. Set the dashboard's **Repository** (`drumsergio/cashpilot:X.Y.Z`) to the same version and click **Apply**.
+2. Set the dashboard's **Repository** (`drumsergio/cashpilot:X.Y.Z`) to the target version and click **Apply**.
+3. Edit `cashpilot-socket-proxy` and set **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) to the target version, then click **Apply**. (If upgrading from 3.x, also clear **Post Arguments** `serve --config /config/sockguard.yaml` and remove the unused `/config` **Policy** path; see `UPGRADING.md`.)
+4. Edit `cashpilot-worker` and set **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) to the same version, then click **Apply**.
 
 ### TrueNAS SCALE
 
@@ -126,15 +128,11 @@ Until it is merged, install it as a custom app: in CasaOS choose App Store,
 then Custom Install, then Import, and paste the contents of
 https://github.com/GeiserX/CashPilot/blob/main/contrib/app-stores/casaos/CashPilot/docker-compose.yml
 
-It needs CasaOS 0.4.5 or newer: from that release its app manager is built on
-Docker Compose 2.23, which reads the socket proxy's policy from the file.
-Older ones drop it, and the worker then cannot reach Docker.
+Use CasaOS 0.4.5 or newer.
 
-That file pins an exact release. Before you import it, set both image tags
-(`drumsergio/cashpilot` and `drumsergio/cashpilot-worker`) to the newest
-release from https://github.com/GeiserX/CashPilot/releases. The proxy policy
-in the file follows `main`; if the worker's status page says its policy is
-out of date, import the file again.
+The file pins the dashboard, socket proxy and worker to the same exact
+release. Keep all three tags together. The proxy image includes the policy
+for that worker.
 
 ## Prepared, not yet submitted
 

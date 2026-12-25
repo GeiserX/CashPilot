@@ -41,10 +41,11 @@ def test_a_4x_release_never_moves_latest(tmp_path, version):
     ver = version[1:]
     major_minor, major = ver.rsplit(".", 1)[0], ver.split(".")[0]
     assert not [t for t in tags if t.endswith(":latest")]
-    for repo in ("drumsergio/cashpilot", "drumsergio/cashpilot-worker"):
+    for repo in ("drumsergio/cashpilot", "drumsergio/cashpilot-worker", "drumsergio/cashpilot-socket-proxy"):
         assert f"{repo}:{ver}" in tags
         assert f"{repo}:{major_minor}" in tags
         assert f"{repo}:{major}" in tags
+    assert [t for t in tags if "cashpilot-tunnel:" in t] == [f"tunnel_tags=drumsergio/cashpilot-tunnel:{ver}"]
 
 
 def test_a_3x_release_still_moves_latest(tmp_path):

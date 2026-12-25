@@ -46,14 +46,14 @@ fn bad() -> OsString {
 fn check_with_an_argument_that_is_not_utf8_is_a_usage_error() {
     let (code, text) = run(&["check".into(), bad()]);
     assert_eq!(code, Some(64), "{text}");
-    assert!(text.contains("usage: cashpilot-worker check"), "{text}");
+    assert!(text.contains("usage: cashpilot check"), "{text}");
 }
 
 #[test]
 fn serve_with_non_unicode_argument_returns_usage_error() {
     let (code, text) = run(&["serve".into(), bad()]);
     assert_eq!(code, Some(64), "{text}");
-    assert!(text.contains("usage: cashpilot-worker"), "{text}");
+    assert!(text.contains("usage: cashpilot "), "{text}");
 }
 
 #[test]
@@ -258,7 +258,7 @@ fn bare_start_prints_usage_and_leaves_data_dir_byte_equal() {
 
     assert!(!out.status.success());
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("usage: cashpilot-worker"), "{stderr}");
+    assert!(stderr.contains("usage: cashpilot "), "{stderr}");
     // Directory entries and contents are byte-equal (no backups/, no .migrate.lock, no .worker_id)
     let mut names: Vec<String> = fs::read_dir(&data_dir)
         .unwrap()
@@ -725,8 +725,8 @@ fn warnings_with_key<'a>(report: &'a serde_json::Value, key: &str) -> Vec<&'a st
         .collect()
 }
 
-const VOLUME_WARNING: &str = "1 pre-3.0 Docker volume needs relabelling with cashpilot.deployed-by=worker; follow \"Moving an existing install\" in docs/security-defaults.md (`cashpilot-worker migrate-owners`, after a backup) to relabel it.";
-const DIRECT_WARNING: &str = "1 container deployed before 3.0 carries cashpilot.deployed-by=direct and needs recreating with cashpilot.deployed-by=worker; follow \"Moving an existing install\" in docs/security-defaults.md (`cashpilot-worker migrate-owners`, after a backup) to recreate it.";
+const VOLUME_WARNING: &str = "1 pre-3.0 Docker volume needs relabelling with cashpilot.deployed-by=worker; follow \"Moving an existing install\" in docs/security-defaults.md (`cashpilot migrate-owners`, after a backup) to relabel it.";
+const DIRECT_WARNING: &str = "1 container deployed before 3.0 carries cashpilot.deployed-by=direct and needs recreating with cashpilot.deployed-by=worker; follow \"Moving an existing install\" in docs/security-defaults.md (`cashpilot migrate-owners`, after a backup) to recreate it.";
 
 #[test]
 fn check_warns_and_names_migrate_owners_when_pre_3_0_volume_lacks_owner_label() {

@@ -15,6 +15,7 @@ pub(crate) mod deployment;
 pub(crate) mod images;
 mod merge;
 pub use images::Job as ImageUpdateJob;
+pub(crate) use merge::shlex_quote;
 mod removal;
 pub(crate) mod restore;
 pub(crate) mod routed;

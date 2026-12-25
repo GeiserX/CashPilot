@@ -71,7 +71,7 @@ fn main() -> ExitCode {
 
     if !is_disposable && !is_serve {
         eprintln!(
-            "usage: cashpilot-worker <serve|check|restore-backup|migrate-owners|policy|backup|retire|--disposable>"
+            "usage: cashpilot <serve|check|restore-backup|migrate-owners|policy|backup|retire|--disposable>"
         );
         return ExitCode::from(64);
     }
@@ -81,7 +81,7 @@ fn main() -> ExitCode {
             Ok(v) => v,
             Err(_) => {
                 eprintln!(
-                    "usage: cashpilot-worker <serve|check|restore-backup|migrate-owners|policy|--disposable>"
+                    "usage: cashpilot <serve|check|restore-backup|migrate-owners|policy|--disposable>"
                 );
                 return ExitCode::from(64);
             }
@@ -167,7 +167,7 @@ fn backup_command() -> Option<ExitCode> {
     let rest: Vec<String> = match args.map(|a| a.into_string()).collect() {
         Ok(v) => v,
         Err(_) => {
-            eprintln!("usage: cashpilot-worker backup <keygen | decrypt BUNDLE --out DIR>");
+            eprintln!("usage: cashpilot backup <keygen | decrypt BUNDLE --out DIR>");
             return Some(ExitCode::from(2));
         }
     };
@@ -189,7 +189,7 @@ fn parse_serve_args(args: &[String]) -> Result<(std::net::IpAddr, u16), String> 
         match args[i].as_str() {
             "--host" => {
                 let raw = args.get(i + 1).ok_or_else(|| {
-                    "usage: cashpilot-worker [serve] [--host IP] [--port PORT]".to_owned()
+                    "usage: cashpilot [serve] [--host IP] [--port PORT]".to_owned()
                 })?;
                 bind_ip = raw
                     .parse()
@@ -198,7 +198,7 @@ fn parse_serve_args(args: &[String]) -> Result<(std::net::IpAddr, u16), String> 
             }
             "--port" => {
                 let raw = args.get(i + 1).ok_or_else(|| {
-                    "usage: cashpilot-worker [serve] [--host IP] [--port PORT]".to_owned()
+                    "usage: cashpilot [serve] [--host IP] [--port PORT]".to_owned()
                 })?;
                 port = raw
                     .parse()
@@ -207,7 +207,7 @@ fn parse_serve_args(args: &[String]) -> Result<(std::net::IpAddr, u16), String> 
             }
             other => {
                 return Err(format!(
-                    "unknown argument {other:?}; usage: cashpilot-worker <serve|check|restore-backup|migrate-owners|policy|--disposable>"
+                    "unknown argument {other:?}; usage: cashpilot <serve|check|restore-backup|migrate-owners|policy|--disposable>"
                 ));
             }
         }
@@ -223,11 +223,11 @@ fn restore_backup_command(env: &Env, hostname: &str) -> Option<ExitCode> {
         return None;
     }
     let Some(name) = args.next().and_then(|s| s.into_string().ok()) else {
-        eprintln!("usage: cashpilot-worker restore-backup <backup-name>");
+        eprintln!("usage: cashpilot restore-backup <backup-name>");
         return Some(ExitCode::from(64));
     };
     if args.next().is_some() {
-        eprintln!("usage: cashpilot-worker restore-backup <backup-name>");
+        eprintln!("usage: cashpilot restore-backup <backup-name>");
         return Some(ExitCode::from(64));
     }
     let data_dir = WorkerSettings::read(env, hostname).data_dir;
@@ -288,14 +288,14 @@ fn policy_command() -> Option<ExitCode> {
         Ok(v) => v,
         Err(_) => {
             eprintln!(
-                "usage: cashpilot-worker policy <render [--profile default|ha] [--out DIR] [--unraid-stderr] | digest | compose-patch [--passes 1|2]>"
+                "usage: cashpilot policy <render [--profile default|ha] [--out DIR] [--unraid-stderr] | digest | compose-patch [--passes 1|2]>"
             );
             return Some(ExitCode::from(64));
         }
     };
     let Some(sub) = rest.first().map(String::as_str) else {
         eprintln!(
-            "usage: cashpilot-worker policy <render [--profile default|ha] [--out DIR] [--unraid-stderr] | digest | compose-patch [--passes 1|2]>"
+            "usage: cashpilot policy <render [--profile default|ha] [--out DIR] [--unraid-stderr] | digest | compose-patch [--passes 1|2]>"
         );
         return Some(ExitCode::from(64));
     };
@@ -303,7 +303,7 @@ fn policy_command() -> Option<ExitCode> {
     let code = match sub {
         "digest" => {
             if rest.len() != 1 {
-                eprintln!("usage: cashpilot-worker policy digest");
+                eprintln!("usage: cashpilot policy digest");
                 64
             } else {
                 match digest() {
@@ -667,7 +667,7 @@ fn check_command(env: &Env, hostname: &str) -> Option<ExitCode> {
                     "--json" => json = true,
                     "--upgrade" => upgrade = true,
                     _ => {
-                        println!("usage: cashpilot-worker check [--upgrade] [--json]");
+                        println!("usage: cashpilot check [--upgrade] [--json]");
                         return Some(ExitCode::from(64));
                     }
                 }
@@ -724,7 +724,7 @@ fn check_command(env: &Env, hostname: &str) -> Option<ExitCode> {
             report.exit_code()
         }
         Err(_) => {
-            eprintln!("usage: cashpilot-worker check [--upgrade] [--json]");
+            eprintln!("usage: cashpilot check [--upgrade] [--json]");
             64
         }
     };
@@ -781,7 +781,7 @@ fn uncertain_visibility_finding() -> cashpilot_config::Finding {
 }
 
 /// The `check` warnings that send the operator to the documented owner migration
-/// (docs/security-defaults.md, "Moving an existing install"), which runs `cashpilot-worker
+/// (docs/security-defaults.md, "Moving an existing install"), which runs `cashpilot
 /// migrate-owners` after a backup.
 fn owner_migration_findings(
     pending: &cashpilot_worker_runtime::PendingOwnerMigration,
@@ -791,11 +791,11 @@ fn owner_migration_findings(
     if volumes > 0 {
         let message = if volumes == 1 {
             cashpilot_config::shown!(
-                "1 pre-3.0 Docker volume needs relabelling with cashpilot.deployed-by=worker; follow \"Moving an existing install\" in docs/security-defaults.md (`cashpilot-worker migrate-owners`, after a backup) to relabel it."
+                "1 pre-3.0 Docker volume needs relabelling with cashpilot.deployed-by=worker; follow \"Moving an existing install\" in docs/security-defaults.md (`cashpilot migrate-owners`, after a backup) to relabel it."
             )
         } else {
             cashpilot_config::shown!(
-                "{} pre-3.0 Docker volumes need relabelling with cashpilot.deployed-by=worker; follow \"Moving an existing install\" in docs/security-defaults.md (`cashpilot-worker migrate-owners`, after a backup) to relabel them.",
+                "{} pre-3.0 Docker volumes need relabelling with cashpilot.deployed-by=worker; follow \"Moving an existing install\" in docs/security-defaults.md (`cashpilot migrate-owners`, after a backup) to relabel them.",
                 volumes
             )
         };
@@ -809,11 +809,11 @@ fn owner_migration_findings(
     if direct > 0 {
         let message = if direct == 1 {
             cashpilot_config::shown!(
-                "1 container deployed before 3.0 carries cashpilot.deployed-by=direct and needs recreating with cashpilot.deployed-by=worker; follow \"Moving an existing install\" in docs/security-defaults.md (`cashpilot-worker migrate-owners`, after a backup) to recreate it."
+                "1 container deployed before 3.0 carries cashpilot.deployed-by=direct and needs recreating with cashpilot.deployed-by=worker; follow \"Moving an existing install\" in docs/security-defaults.md (`cashpilot migrate-owners`, after a backup) to recreate it."
             )
         } else {
             cashpilot_config::shown!(
-                "{} containers deployed before 3.0 carry cashpilot.deployed-by=direct and need recreating with cashpilot.deployed-by=worker; follow \"Moving an existing install\" in docs/security-defaults.md (`cashpilot-worker migrate-owners`, after a backup) to recreate them.",
+                "{} containers deployed before 3.0 carry cashpilot.deployed-by=direct and need recreating with cashpilot.deployed-by=worker; follow \"Moving an existing install\" in docs/security-defaults.md (`cashpilot migrate-owners`, after a backup) to recreate them.",
                 direct
             )
         };

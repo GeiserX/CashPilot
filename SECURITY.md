@@ -135,11 +135,19 @@ worker's key. Keep the shared enrollment credential (`CASHPILOT_API_KEY`)
 separate from the admin key. Prefer [one-time enrollment](docs/fleet.md#add-a-server-with-a-one-time-token).
 
 No in-app password recovery; a reset requires access to the server, by design.
-On 3.x the owner runs `python -m app.users reset-password` in the UI
-container ([FAQ](docs/faq.md#forgot-password)). A password reset alone
-leaves existing cookies valid. On 3.x, `python -m app.users rotate-session-key`
-replaces the signing key and invalidates old cookies after restart.
-The Rust 4.0 UI image does not include Python.
+Run the [recovery commands](docs/faq.md#forgot-password) in the UI container.
+
+| Task | 4.0 | 3.x |
+|---|---|---|
+| Reset a password | `cashpilot users reset-password` | `python -m app.users reset-password` |
+| Rotate the session key | `cashpilot users rotate-session-key` | `python -m app.users rotate-session-key` |
+
+The 4.0 image has no Python interpreter. It also accepts both 3.x commands
+and runs their Rust equivalents. Add the username after `reset-password`
+to choose an account. To invalidate all existing cookies, rotate the
+session key and restart the UI. If you supply the key through
+`CASHPILOT_SECRET_KEY` or `CASHPILOT_SECRET_KEY_FILE`, change it at the
+source and recreate the UI container instead.
 
 An unclaimed EarnApp or ProxyRack device ID lets its holder add that device
 to an account. Logs and notifications mask all but the last four characters
@@ -275,11 +283,13 @@ cosign verify "drumsergio/cashpilot@$digest" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-Check the provenance with the [GitHub CLI](https://cli.github.com/). It reads the image from Docker Hub, so sign in there first (`docker login`):
+Sign in to Docker Hub with `docker login`. This [GitHub CLI command](https://cli.github.com/manual/gh_attestation_verify)
+reads the attestation from Docker Hub and checks the repository and
+workflow names recorded when the image was signed.
 
 ```sh
 gh attestation verify "oci://index.docker.io/drumsergio/cashpilot@$digest" -R GeiserX/CashPilot \
-  --signer-workflow GeiserX/CashPilot/.github/workflows/build.yml
+  --bundle-from-oci --signer-workflow GeiserX/CashPilot/.github/workflows/build.yml
 ```
 
 Stop if either command fails. Pin the verified digest in Compose

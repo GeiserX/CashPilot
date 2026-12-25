@@ -73,7 +73,7 @@ observe() {
         --tmpfs /data:rw,noexec,nosuid,nodev,size=16m,uid=1000,gid=0,mode=0700 \
         --tmpfs /fleet:rw,noexec,nosuid,nodev,size=1m,uid=1000,gid=0,mode=0700 \
         --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777 \
-        "$image" "$@")
+        --entrypoint /app/entrypoint.sh "$image" "/app/cashpilot-$role" --disposable --port "$port" "$@")
     start=$(uptime_ms)
     docker_local start "$id" >/dev/null
     for ((attempt = 1; attempt <= 10; attempt++)); do

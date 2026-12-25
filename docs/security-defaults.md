@@ -268,7 +268,7 @@ recreate the proxy and worker. On the main server, run
 On a worker-only host, run
 `docker compose -f docker-compose.worker.yml up -d --force-recreate cashpilot-socket-proxy cashpilot-worker`.
 
-`cashpilot-worker policy render` generates the policy from the catalog.
+In the worker container, `cashpilot policy render` generates the policy from the catalog.
 Tests in `rust/crates/socket-policy` check policy drift and reader coverage.
 `scripts/socket_proxy_live_test.sh` compares the same calls against the
 proxy and the raw Docker API to check which requests the proxy rejects.
@@ -355,9 +355,9 @@ worker with the enrollment key cannot use it as an owner credential.
 
 Use [one-time enrollment](fleet.md#add-a-server-with-a-one-time-token)
 without `CASHPILOT_API_KEY` to keep the shared key off the worker.
-Setting both retains the shared key. A worker configured with that key
-can accept it before confirmation or after losing its own key. Protect
-both heartbeats and commands with TLS or a private VPN. See the
+Setting both retains the shared key.
+A worker accepts the shared fleet key for enrollment only.
+Protect both heartbeats and commands with TLS or a private VPN. See the
 [plain HTTP rules](fleet.md#plain-http-only-on-your-own-network).
 
 The in-app update can recreate the worker, but the UI belongs to a
@@ -369,14 +369,12 @@ Compose file, so they stay outside the dashboard.
 volume or network. 4.0 compose files no longer run the one-shot
 `cashpilot-migrate` service: installs that upgraded through 3.x already use the
 labelled `cashpilot_worker_data_owned` and `cashpilot_fleet_owned` volumes. The
-4.0 worker image carries the same migration as `cashpilot-worker
-migrate-owners`, and its `python -m app.owner_migrate` entry runs it. It reads
+4.0 worker image carries the same migration as `cashpilot migrate-owners`, and its `python -m app.owner_migrate` entry runs it. It reads
 and finishes the state a 3.x run left in `cashpilot-migrate-state`. An older
 pre-isolation install that runs the 3.7 compose file can therefore use the 4.0
-image for the migration step only. First do
-[Before you start](upgrading.md#before-you-start) in UPGRADING.md: check that
-you run 3.0.0 or later, back up your data and compose files, and stop the old
-containers. Also stop every other container that mounts an earner's volume, such
+image for the migration step only. First follow the
+[backup steps](upgrading.md#back-up-before-changing-anything) for the 3.7
+install and stop the old containers. Also stop every other container that mounts an earner's volume, such
 as a backup job: Docker cannot lock a volume, so the migrator checks for other
 users right before each copy or removal, and a container that starts writing
 after that check is not seen. The migrator stops, with everything kept, when it
@@ -394,7 +392,7 @@ remove. Then:
    were* also exits 0: it names what it left, which you move yourself first.
    *Migration incomplete* exits 1: fix what it names and run step 2 again.
 4. Then move to the 4.0 compose file with the 4.0 steps in
-   [UPGRADING.md](upgrading.md#upgrade-step-by-step).
+   [UPGRADING.md](upgrading.md#upgrade-the-server).
 
 This shortcut is for that compose install only. The Unraid command in
 [App stores](app-stores.md) and the CasaOS steps in [UPGRADING.md](upgrading.md) still go

@@ -432,9 +432,13 @@ internal names to your home resolver.
    **public resolver IPs**. The fence blocks private resolvers even when the
    router permits them. If you manage the bridge yourself, use a
    [narrow DNS exception](#name-lookups-need-a-resolver-the-rules-allow).
-2. Confirm a lookup from a direct earner appears in the selected resolver's
-   log. Then block other outbound TCP and UDP port 53 traffic from the VLAN.
-3. Enable malware and command-and-control blocklists. Review the
+2. Check which DNS servers each running earner uses. Changing
+   `CASHPILOT_CONTAINER_DNS` takes effect on the next deploy. Redeploy
+   each affected earner before you change the router rules.
+3. Confirm that lookups from each direct earner reach the chosen resolver.
+   Check its query log. Only then block other outbound TCP and UDP port 53
+   traffic from the VLAN.
+4. Enable malware and command-and-control blocklists. Review the
    [query log](https://docs.pi-hole.net/main/pihole-command/) for repeated
    blocks and verify that each service can still connect.
 
