@@ -35,7 +35,7 @@ _SECRET_PARAM_RE = re.compile(
     re.IGNORECASE,
 )
 # The public payout address in a HeroMiners request identifies this installation's wallet.
-_KASPA_ADDRESS_PARAM_RE = re.compile(r"(\baddress=)kaspa(?::|%3a)[a-z0-9]+", re.IGNORECASE)
+_HEROMINERS_ADDRESS_PARAM_RE = re.compile(r"(\baddress=)(?:kaspa(?::|%3a)|prl1)[a-z0-9]+", re.IGNORECASE)
 _ONCHAIN_ADDRESS_RE = re.compile(
     r"(/address/)(bc1[a-z0-9]{11,87}|[13][a-z0-9]{13,34})(?=[^a-z0-9]|$)"
     r"|(/addresses/)kaspa(?::|%3a)([a-z0-9]{61,63})(?=/balance)",
@@ -117,7 +117,7 @@ def redact(text: str) -> str:
         text = text.replace(secret, replacement)
     text = _USERINFO_RE.sub(rf"\1{_REDACTED}@", text)
     text = _TELEGRAM_TOKEN_RE.sub(_REDACTED, text)
-    text = _KASPA_ADDRESS_PARAM_RE.sub(rf"\1{_REDACTED}", text)
+    text = _HEROMINERS_ADDRESS_PARAM_RE.sub(rf"\1{_REDACTED}", text)
     # The reason phrase on the same line can repeat an address from the path,
     # in any case, and a Kaspa address as ``kaspa:`` or ``kaspa%3a``.
     onchain = {address for match in _ONCHAIN_ADDRESS_RE.finditer(text) for address in match.group(2, 4) if address}

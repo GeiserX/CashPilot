@@ -169,6 +169,18 @@ fn readers() -> Vec<Reader> {
             &[],
         ),
         reader(
+            "herominers-prl",
+            &[(
+                "address",
+                "prl1ppcpm8s8f78yt90tupdfhmtmefncaru4sl07qp8d5c5wwehe82yjqg9v5gu",
+            )],
+            vec![(
+                "/api/stats_address",
+                json!({"stats":{"balance":"250000000"}}),
+            )],
+            &[],
+        ),
+        reader(
             "honeygain",
             EMAIL,
             vec![

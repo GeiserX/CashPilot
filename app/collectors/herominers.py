@@ -109,3 +109,12 @@ class HeroMinersKaspaCollector(_HeroMinersCollector):
     address_pattern = re.compile(
         r"kaspa:[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{61}(?:[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{2})?"
     )
+
+
+class HeroMinersPearlCollector(_HeroMinersCollector):
+    platform = "herominers-prl"
+    coin = "pearl"
+    currency = "PRL"
+    units = 100_000_000
+    # Pearl mainnet is bech32m: witness version 1 or 2 with a 32-byte program. No version 0.
+    address_pattern = re.compile(r"prl1[pz][qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}")

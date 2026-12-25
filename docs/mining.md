@@ -7,6 +7,7 @@ Use the catalog's **Mining** section to deploy [XMRig](guides/xmrig.md) or [unMi
 | OCEAN | Bitcoin | [OCEAN](guides/ocean.md) |
 | SupportXMR | Monero | [SupportXMR](guides/supportxmr.md) |
 | HeroMiners Kaspa | Kaspa | [HeroMiners Kaspa](guides/herominers-kas.md) |
+| HeroMiners Pearl | Pearl | [HeroMiners Pearl](guides/herominers-prl.md) |
 | 2Miners ETC | Ethereum Classic | [2Miners ETC](guides/2miners-etc.md) |
 | unMineable | The coin you choose | [unMineable](guides/unmineable.md) |
 

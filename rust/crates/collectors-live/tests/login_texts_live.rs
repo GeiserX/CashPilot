@@ -78,6 +78,12 @@ async fn live_missing_credentials_texts_match_3x() {
             "Enter the full KAS payout address your miner uses on HeroMiners.",
         ),
         (
+            "herominers-prl",
+            &[("herominers-prl_address", " ")],
+            Some(ErrorKind::Auth),
+            "Enter the full PRL payout address your miner uses on HeroMiners.",
+        ),
+        (
             "idlepay",
             &[("idlepay_email", " "), ("idlepay_password", "pw")],
             None,
