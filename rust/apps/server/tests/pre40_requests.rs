@@ -1531,6 +1531,119 @@ async fn raw_command_spec_env_rejects_non_string_values() {
 }
 
 #[tokio::test]
+async fn raw_command_stop_ignores_spec_env_numbers_and_writer_deploy_gets_403() {
+    let env = setup_server();
+    // 1. stop ignores spec.env numbers (reaches worker lookup -> 404, not 422).
+    let stop_resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/999/command")
+                .header(header::COOKIE, &env.owner_cookie)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    r#"{"command":"stop","slug":"honeygain","spec":{"env":{"N":1,"BIG":99999999999999999999}}}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let (st, body) = read_json(stop_resp).await;
+    assert_eq!(
+        st,
+        StatusCode::NOT_FOUND,
+        "stop must ignore spec.env: {body}"
+    );
+
+    // 2. Unknown command gets 400, not 422.
+    let unknown_resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/999/command")
+                .header(header::COOKIE, &env.owner_cookie)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    r#"{"command":"bogus","slug":"honeygain","spec":{"env":{"N":1}}}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let (st, body) = read_json(unknown_resp).await;
+    assert_eq!(
+        st,
+        StatusCode::BAD_REQUEST,
+        "unknown command must return 400, not 422: {body}"
+    );
+
+    // 3. Writer sending deploy with non-string spec.env gets 403 (role check precedes spec.env).
+    let writer_id: i64 = env.store.with_connection(|conn| {
+        let hash = hash_password("FixturePass123!").unwrap();
+        conn.execute(
+            "INSERT INTO users (username, password, role) VALUES ('writer', ?1, 'writer')",
+            rusqlite::params![hash],
+        )
+        .unwrap();
+        conn.last_insert_rowid()
+    });
+    let writer_tok = cashpilot_server_auth::SessionManager::new(
+        &Secret::new("fixture-secret-key"),
+        0.0,
+        SecureCookiePolicy::Never,
+    )
+    .create_token(writer_id, "writer", Role::Writer);
+    let writer_cookie = format!("cashpilot_session={writer_tok}");
+    let writer_resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/999/command")
+                .header(header::COOKIE, &writer_cookie)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    r#"{"command":"deploy","slug":"honeygain","spec":{"env":{"N":1}}}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let (st, body) = read_json(writer_resp).await;
+    assert_eq!(
+        st,
+        StatusCode::FORBIDDEN,
+        "writer deploy must be refused with 403 before spec.env check: {body}"
+    );
+
+    // 4. Owner deploy with non-string spec.env still gets 422 string_type.
+    let deploy_resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/999/command")
+                .header(header::COOKIE, &env.owner_cookie)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    r#"{"command":"deploy","slug":"honeygain","spec":{"env":{"BIG":99999999999999999999,"N":1}}}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let (st, body) = read_json(deploy_resp).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let details = body["detail"].as_array().expect("422 detail array");
+    for key in ["BIG", "N"] {
+        assert!(
+            details.iter().any(|e| {
+                e["type"] == "string_type" && e["loc"] == json!(["body", "spec", "env", key])
+            }),
+            "missing string_type for spec.env.{key}: {body}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn nan_in_system_info_preserves_phone_and_worker_metadata_in_answers() {
     let env = setup_server();
     env.store.with_connection(|conn| {
