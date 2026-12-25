@@ -37,6 +37,8 @@ const miningCurrencies = new Map([
   ["LTC", 8],
   ["SHIB", 8],
   ["TRX", 8],
+  // Nano (XNO): unMineable still takes the old ticker NANO (exchange_rates.py).
+  ["NANO", 8],
 ]);
 
 export function miningBalancePrecision(currency: string): number | undefined {
