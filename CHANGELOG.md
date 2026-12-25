@@ -10,6 +10,17 @@ Every release, grouped by what changed. Generated from commit history.
 Releases before `1.0.0` were recorded by hand and are kept verbatim in
 [docs/changelog-0.x-handwritten.md](docs/changelog-0.x-handwritten.md).
 
+## [3.7.4] - 2026-12-25
+
+### Catalog
+
+- Stop offering Noderr. Its Android app has functions that its website does not explain. Existing records and history stay. The [Noderr guide](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/noderr.md) says what we found and how to stop using the app.
+
+### Install files
+
+- The compose files of this release install the 3.7 images. The files first attached to 3.7.3 installed 3.6. If you downloaded them before 25 December 2026, 13:58 UTC, download the compose file again.
+- Check the install files of a release each time it is published or edited.
+
 ## [3.6.0] - 2026-12-08
 
 ### CI
