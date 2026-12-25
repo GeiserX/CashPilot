@@ -5447,6 +5447,10 @@
     "text": "{name} verwijderen op {n, plural, one {# systeem} other {# systemen}}? Containers worden gestopt en verwijderd; datavolumes en inkomstengeschiedenis blijven behouden.",
     "source": "3ef9a33693c4"
   },
+  "app.svc.remove_all_confirm_unreachable": {
+    "text": "{name} verwijderen op {n, plural, one {# bereikbaar systeem} other {# bereikbare systemen}}? Niet bereikbaar en niet verwijderd: {where}. Verwijder het daar zodra bereikbaar. Containers worden gestopt en verwijderd; datavolumes en inkomstengeschiedenis blijven behouden.",
+    "source": "e48e04ebfdf0"
+  },
   "app.svc.remove_confirm": {
     "text": "{slug} verwijderen? Hiermee wordt de container gestopt en verwijderd.",
     "source": "8ea53180df79"
@@ -5467,6 +5471,10 @@
     "text": "Het verwijderen van {slug} op {where} is nog bezig",
     "source": "7e2e835bfb4f"
   },
+  "app.svc.remove_unreachable_only": {
+    "text": "Kon {where} niet bereiken om {name} te verwijderen. Verwijder het daar zodra bereikbaar.",
+    "source": "b18ddbcc4642"
+  },
   "app.svc.removed": {
     "text": "{slug} verwijderd",
     "source": "5b0173e1b62a"
@@ -5474,6 +5482,10 @@
   "app.svc.removed_boxes": {
     "text": "{name} verwijderd op {n, plural, one {# systeem} other {# systemen}}",
     "source": "7c73124faa7d"
+  },
+  "app.svc.removed_boxes_unreachable": {
+    "text": "{name} verwijderd op {n, plural, one {# systeem} other {# systemen}}. Niet bereikbaar en nog aanwezig: {where}. Verwijder het daar zodra bereikbaar.",
+    "source": "4c4c2a386ada"
   },
   "app.svc.removed_from": {
     "text": "{slug} verwijderd van {box}",

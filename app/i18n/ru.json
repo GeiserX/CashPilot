@@ -5447,6 +5447,10 @@
     "text": "Удалить {name} на {n, plural, one {# сервере} few {# серверах} many {# серверах} other {# сервера}}? Контейнеры будут остановлены и удалены; тома данных и история доходов сохранятся.",
     "source": "3ef9a33693c4"
   },
+  "app.svc.remove_all_confirm_unreachable": {
+    "text": "Удалить {name} на {n, plural, one {# доступном сервере} few {# доступных серверах} many {# доступных серверах} other {# доступного сервера}}? Недоступно и не удалено: {where}. Удалите там, когда снова появится связь. Контейнеры будут остановлены и удалены; тома данных и история доходов сохранятся.",
+    "source": "e48e04ebfdf0"
+  },
   "app.svc.remove_confirm": {
     "text": "Удалить {slug}? Контейнер будет остановлен и удалён.",
     "source": "8ea53180df79"
@@ -5467,6 +5471,10 @@
     "text": "Удаление {slug} на {where} ещё выполняется",
     "source": "7e2e835bfb4f"
   },
+  "app.svc.remove_unreachable_only": {
+    "text": "Не удалось связаться с {where}, чтобы удалить {name}. Удалите там, когда снова появится связь.",
+    "source": "b18ddbcc4642"
+  },
   "app.svc.removed": {
     "text": "{slug} удалён",
     "source": "5b0173e1b62a"
@@ -5474,6 +5482,10 @@
   "app.svc.removed_boxes": {
     "text": "{name} удалён на {n, plural, one {# сервере} few {# серверах} many {# серверах} other {# сервера}}",
     "source": "7c73124faa7d"
+  },
+  "app.svc.removed_boxes_unreachable": {
+    "text": "{name} удалён на {n, plural, one {# сервере} few {# серверах} many {# серверах} other {# сервера}}. Недоступно и всё ещё там: {where}. Удалите там, когда снова появится связь.",
+    "source": "4c4c2a386ada"
   },
   "app.svc.removed_from": {
     "text": "{slug} удалён с {box}",

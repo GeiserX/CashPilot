@@ -5447,6 +5447,10 @@
     "text": "Gỡ {name} trên {n, plural, other {# máy}}? Các container sẽ được dừng và gỡ; các volume dữ liệu và lịch sử thu nhập vẫn được giữ.",
     "source": "3ef9a33693c4"
   },
+  "app.svc.remove_all_confirm_unreachable": {
+    "text": "Gỡ {name} trên {n, plural, other {# máy có thể kết nối}}? Không thể kết nối và chưa gỡ: {where}. Hãy gỡ tại đó khi kết nối được trở lại. Các container sẽ được dừng và gỡ; các volume dữ liệu và lịch sử thu nhập vẫn được giữ.",
+    "source": "e48e04ebfdf0"
+  },
   "app.svc.remove_confirm": {
     "text": "Gỡ {slug}? Container sẽ bị dừng và xóa.",
     "source": "8ea53180df79"
@@ -5467,6 +5471,10 @@
     "text": "Quá trình gỡ {slug} trên {where} vẫn đang tiếp diễn",
     "source": "7e2e835bfb4f"
   },
+  "app.svc.remove_unreachable_only": {
+    "text": "Không thể kết nối tới {where} để gỡ {name}. Hãy gỡ tại đó khi kết nối được trở lại.",
+    "source": "b18ddbcc4642"
+  },
   "app.svc.removed": {
     "text": "Đã gỡ {slug}",
     "source": "5b0173e1b62a"
@@ -5474,6 +5482,10 @@
   "app.svc.removed_boxes": {
     "text": "Đã gỡ {name} trên {n, plural, other {# máy}}",
     "source": "7c73124faa7d"
+  },
+  "app.svc.removed_boxes_unreachable": {
+    "text": "Đã gỡ {name} trên {n, plural, other {# máy}}. Không thể kết nối và vẫn còn ở đó: {where}. Hãy gỡ tại đó khi kết nối được trở lại.",
+    "source": "4c4c2a386ada"
   },
   "app.svc.removed_from": {
     "text": "Đã gỡ {slug} khỏi {box}",

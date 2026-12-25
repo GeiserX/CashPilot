@@ -5447,6 +5447,10 @@
     "text": "¿Eliminar {name} en {n, plural, one {# equipo} other {# equipos}}? Los contenedores se detendrán y eliminarán; los volúmenes de datos y el historial de ganancias se conservan.",
     "source": "3ef9a33693c4"
   },
+  "app.svc.remove_all_confirm_unreachable": {
+    "text": "¿Eliminar {name} en {n, plural, one {# equipo accesible} other {# equipos accesibles}}? No accesible y sin eliminar: {where}. Elimínalo allí cuando haya conexión de nuevo. Los contenedores se detendrán y eliminarán; los volúmenes de datos y el historial de ganancias se conservan.",
+    "source": "e48e04ebfdf0"
+  },
   "app.svc.remove_confirm": {
     "text": "¿Eliminar {slug}? Esto detendrá y borrará el contenedor.",
     "source": "8ea53180df79"
@@ -5467,6 +5471,10 @@
     "text": "La eliminación de {slug} en {where} sigue en curso",
     "source": "7e2e835bfb4f"
   },
+  "app.svc.remove_unreachable_only": {
+    "text": "No se pudo contactar con {where} para eliminar {name}. Elimínalo allí cuando haya conexión de nuevo.",
+    "source": "b18ddbcc4642"
+  },
   "app.svc.removed": {
     "text": "{slug} eliminado",
     "source": "5b0173e1b62a"
@@ -5474,6 +5482,10 @@
   "app.svc.removed_boxes": {
     "text": "{name} eliminado en {n, plural, one {# equipo} other {# equipos}}",
     "source": "7c73124faa7d"
+  },
+  "app.svc.removed_boxes_unreachable": {
+    "text": "Se eliminó {name} en {n, plural, one {# equipo} other {# equipos}}. No accesible y aún presente: {where}. Elimínalo allí cuando haya conexión de nuevo.",
+    "source": "4c4c2a386ada"
   },
   "app.svc.removed_from": {
     "text": "{slug} eliminado de {box}",

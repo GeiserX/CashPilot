@@ -57,6 +57,61 @@ pub(crate) fn routes(state: CollectorState) -> Router {
         .with_state(state)
 }
 
+fn strip_proxied_suffix(s: &str) -> Option<&str> {
+    let (prefix, digits) = s.rsplit_once("-p")?;
+    if !prefix.is_empty() && !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
+        Some(prefix)
+    } else {
+        None
+    }
+}
+
+fn strip_copy_suffix(s: &str) -> Option<&str> {
+    if let Some(prefix) = strip_proxied_suffix(s) {
+        return Some(prefix);
+    }
+    let (prefix, digits) = s.rsplit_once('-')?;
+    if !prefix.is_empty() && !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
+        Some(prefix)
+    } else {
+        None
+    }
+}
+
+/// Resolve the exact catalog slug an alert subject names, never by prefix.
+fn alert_service_slug(kind: &str, raw: &str, cat: &cashpilot_catalog::Catalog) -> Option<String> {
+    let base = raw.rsplit_once('@').map_or(raw, |(left, _)| left);
+    if base.is_empty() {
+        return None;
+    }
+    match kind {
+        "proxied" => {
+            if let Some(rest) = base.strip_prefix("cashpilot-tunnel-") {
+                strip_proxied_suffix(rest).map(str::to_owned)
+            } else if let Some(rest) = base.strip_prefix("cashpilot-") {
+                strip_proxied_suffix(rest).map(str::to_owned)
+            } else if cat.get(base).is_some() {
+                Some(base.to_owned())
+            } else {
+                None
+            }
+        }
+        "container" | "stall" => {
+            let stem = base.strip_prefix("cashpilot-").unwrap_or(base);
+            if cat.get(stem).is_some() {
+                return Some(stem.to_owned());
+            }
+            if let Some(trimmed) = strip_copy_suffix(stem)
+                && cat.get(trimmed).is_some()
+            {
+                return Some(trimmed.to_owned());
+            }
+            None
+        }
+        _ => Some(base.to_owned()),
+    }
+}
+
 pub(crate) fn catalog_device_masks() -> &'static DeviceMasks {
     static MASKS: OnceLock<DeviceMasks> = OnceLock::new();
     MASKS.get_or_init(|| {
@@ -605,8 +660,16 @@ async fn get_collector_alerts(
         }
         if matches!(
             entry.kind.as_str(),
-            "" | "collector" | "account_disabled" | "notice" | "flatline"
-        ) && cat.is_discontinued(&entry.platform)
+            "" | "collector"
+                | "account_disabled"
+                | "notice"
+                | "flatline"
+                | "container"
+                | "missing"
+                | "proxied"
+                | "stall"
+        ) && alert_service_slug(&entry.kind, &entry.platform, cat)
+            .is_some_and(|slug| cat.is_discontinued(&slug))
         {
             continue;
         }

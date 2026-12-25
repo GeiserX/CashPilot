@@ -1670,6 +1670,30 @@ async fn svc_remove_validated(
                     "DELETE FROM proxied_copies WHERE slug=? AND worker_id=?",
                     args,
                 )?;
+                if let Some(info_raw) = tx
+                    .query_row(
+                        "SELECT COALESCE(system_info,'{}') FROM workers WHERE id=?",
+                        [worker_id],
+                        |r| r.get::<_, String>(0),
+                    )
+                    .optional()?
+                    && let Ok(mut info) = serde_json::from_str::<Value>(&info_raw)
+                    && let Some(entries) = info["proxied"].as_array_mut()
+                {
+                    let before = entries.len();
+                    entries.retain(|e| {
+                        e.as_object()
+                            .map(crate::placement::container_slug)
+                            .as_deref()
+                            != Some(slug)
+                    });
+                    if entries.len() != before {
+                        tx.execute(
+                            "UPDATE workers SET system_info=? WHERE id=? AND system_info=?",
+                            rusqlite::params![info.to_string(), worker_id, info_raw],
+                        )?;
+                    }
+                }
             }
             tx.commit()
         })

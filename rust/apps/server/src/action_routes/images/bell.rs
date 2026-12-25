@@ -134,7 +134,10 @@ pub(super) fn rebuild(state: &ActionState, outcomes: &Outcomes) -> Result<Vec<Va
         let Some(name) = workers.get(&row.wid) else {
             continue;
         };
-        if row.result == "updated" || settings.effective_mode(row.wid, &row.slug) == Mode::Off {
+        if row.result == "updated"
+            || settings.effective_mode(row.wid, &row.slug) == Mode::Off
+            || crate::live_routes::load_catalog().is_discontinued(&row.slug)
+        {
             continue;
         }
         let platform = image_service_name(&custom, &row.slug);

@@ -77,6 +77,9 @@ pub(crate) fn device_still_deployed(
     let Some(svc) = jobs.catalog.get(slug) else {
         return Ok(false);
     };
+    if svc.is_discontinued() {
+        return Ok(false);
+    }
     let Some(id_env) = svc
         .data()
         .get("device_link")

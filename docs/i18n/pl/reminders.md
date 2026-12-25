@@ -26,7 +26,6 @@ w menu **More** (Więcej) danego wiersza.
 | MystNodes | Odbierz nagrody z ostatniego miesiąca | W ciągu 30 dni od każdej miesięcznej dystrybucji |
 | Honeygain | Wypłać saldo | 24 miesiące po tym, jak pierwszy raz osiągnęło $20 |
 | Honeygain | Utrzymuj udostępnianie na urządzeniu albo zrób wypłatę | 6 miesięcy po ostatniej aktywności lub wypłacie |
-| Repocket | Utrzymuj udostępnianie na urządzeniu albo wypłać | 12 miesięcy po ostatniej aktywności lub wypłacie |
 | Bitping | Wypłać saldo | 12 miesięcy po ostatniej wypłacie |
 | Salad | Zdobądź trochę Reward Points albo wydaj saldo | 12 miesięcy po tym, jak saldo ostatnio wzrosło. Wydanie jego części tego nie resetuje. |
 

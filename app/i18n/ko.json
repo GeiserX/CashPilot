@@ -5447,6 +5447,10 @@
     "text": "{n, plural, other {#대 머신}}에서 {name}을(를) 제거할까요? 컨테이너가 중지 및 제거되며 데이터 볼륨과 이전 수익 기록은 유지됩니다.",
     "source": "3ef9a33693c4"
   },
+  "app.svc.remove_all_confirm_unreachable": {
+    "text": "연결 가능한 {n, plural, other {#대 머신}}에서 {name}을(를) 제거할까요? 연결할 수 없어 제거되지 않음: {where}. 다시 연결할 수 있을 때 그쪽에서 제거하세요. 컨테이너가 중지 및 제거되며 데이터 볼륨과 이전 수익 기록은 유지됩니다.",
+    "source": "e48e04ebfdf0"
+  },
   "app.svc.remove_confirm": {
     "text": "{slug}을(를) 제거하시겠습니까? 컨테이너가 중지되고 삭제됩니다.",
     "source": "8ea53180df79"
@@ -5467,6 +5471,10 @@
     "text": "{where}에서 {slug} 제거가 아직 진행 중입니다",
     "source": "7e2e835bfb4f"
   },
+  "app.svc.remove_unreachable_only": {
+    "text": "{name}을(를) 제거하기 위해 {where}에 연결할 수 없습니다. 다시 연결할 수 있을 때 그쪽에서 제거하세요.",
+    "source": "b18ddbcc4642"
+  },
   "app.svc.removed": {
     "text": "{slug}을(를) 제거했습니다",
     "source": "5b0173e1b62a"
@@ -5474,6 +5482,10 @@
   "app.svc.removed_boxes": {
     "text": "{n, plural, other {#대 머신}}에서 {name}을(를) 제거했습니다",
     "source": "7c73124faa7d"
+  },
+  "app.svc.removed_boxes_unreachable": {
+    "text": "{n, plural, other {#대 머신}}에서 {name}을(를) 제거했습니다. 연결할 수 없어 남아 있음: {where}. 다시 연결할 수 있을 때 그쪽에서 제거하세요.",
+    "source": "4c4c2a386ada"
   },
   "app.svc.removed_from": {
     "text": "{box}에서 {slug}을(를) 제거했습니다",

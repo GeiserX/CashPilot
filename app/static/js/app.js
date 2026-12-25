@@ -2121,7 +2121,8 @@ const CP = (() => {
     // Before the first reading there is no month to show, not a month of $0.
     return {
       monthUsd: summary && summary.has_readings ? Number(summary.month) || 0 : null,
-      earners: rows.length,
+      // A discontinued service keeps its row for the notice, but it earns nothing.
+      earners: rows.filter((row) => row && !row.discontinued).length,
       boxes: Number(fleet && fleet.total_workers) || 0,
       byCategory,
     };
@@ -3014,7 +3015,7 @@ const CP = (() => {
       if (svc.discontinued) {
         // The provider ended this service: show one prominent red notice with
         // an explicit Remove button, never deleting containers unasked.
-        items.push(discontinuedItem(svc));
+        items.push(discontinuedItem(svc, workers));
         continue;
       }
       if (svc.account_disabled) {
@@ -3210,27 +3211,109 @@ const CP = (() => {
       && inst.worker_id != null && !['exited', 'stopped', 'dead'].includes(String(inst.status || '').toLowerCase()));
   }
 
+  function proxiedEntrySlug(e) {
+    if (!e || typeof e !== 'object') return '';
+    if (e.slug) return String(e.slug);
+    const m = /^cashpilot-(.+)-p\d+$/.exec(String(e.name || ''));
+    return m ? m[1] : '';
+  }
+
+  function workerIsAndroid(w) {
+    const info = (w && w.system_info) || {};
+    return info.device_type === 'android' || String(info.os || '').trim().toLowerCase() === 'android';
+  }
+
+  function workerCanCommand(w) {
+    if (!w || w.status !== 'online' || workerIsAndroid(w)) return false;
+    const info = w.system_info || {};
+    if (isDesktopWorker(w)) return Boolean(w.url);
+    return info.docker_available !== false;
+  }
+
+  function workerHasProxied(w, slug) {
+    const proxied = (w && w.system_info && w.system_info.proxied) || [];
+    return Array.isArray(proxied) && proxied.some((e) => {
+      if (!e || proxiedEntrySlug(e) !== slug) return false;
+      if (String(e.status || '').toLowerCase() !== 'missing') return true;
+      // Legacy per-service tunnels are cleaned by worker remove_all even when
+      // the earner is already gone; shared tunnels are not.
+      return e.tunnel_shared === false
+        && Boolean(e.tunnel_status)
+        && String(e.tunnel_status).toLowerCase() !== 'missing';
+    });
+  }
+
+  function workerListIncomplete(w) {
+    if (!w || w.status !== 'online') return true;
+    const info = w.system_info || {};
+    return info.docker_available === false || info.containers_listed === false || info.proxied_listed === false;
+  }
+
+  function workerHoldsService(w, slug, useRecorded) {
+    if (!w || !slug) return false;
+    const containers = Array.isArray(w.containers) ? w.containers : [];
+    if (containers.some(
+      c => c && c.slug === slug && c.deployed_by !== 'external' && String(c.status || '').toLowerCase() !== 'missing',
+    )) return true;
+    if (workerHasProxied(w, slug)) return true;
+    return Boolean(useRecorded && Array.isArray(w.deployed_slugs) && w.deployed_slugs.includes(slug));
+  }
+
   // The boxes "Remove everywhere" would act on: unique managed Docker boxes
-  // running or holding CashPilot's own containers for this service.
-  function removableBoxes(svc) {
+  // running or holding CashPilot's own containers or proxied copies for this service.
+  function removableBoxes(svc, workers, slug) {
     const seen = new Set();
     const out = [];
-    for (const inst of (svc.instance_details || [])) {
+    for (const inst of ((svc && svc.instance_details) || [])) {
       if (!inst.can_command || inst.unmanaged || inst.is_android || inst.worker_id == null) continue;
       const key = String(inst.worker_id);
       if (seen.has(key)) continue;
       seen.add(key);
       out.push({ worker_id: inst.worker_id, node: inst.node });
     }
+    const targetSlug = slug || (svc && svc.slug) || '';
+    if (targetSlug && Array.isArray(workers)) {
+      for (const w of workers) {
+        if (!w || w.id == null || !workerCanCommand(w) || !workerHasProxied(w, targetSlug)) continue;
+        const key = String(w.id);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ worker_id: w.id, node: w.name || key });
+      }
+    }
     return out;
   }
 
-  function discontinuedItem(svc) {
+  // Managed servers that cannot be commanded or have an incomplete inventory
+  // and still hold this service (by last report, or recorded deployment when
+  // offline / incomplete).
+  function unreachableBoxes(slug, workers, removable) {
+    if (!slug || !Array.isArray(workers)) return [];
+    const already = new Set((removable || []).map(b => String(b.worker_id)));
+    const seen = new Set();
+    const out = [];
+    for (const w of workers) {
+      if (!w || workerIsAndroid(w)) continue;
+      const key = w.id != null ? String(w.id) : String(w.name || '');
+      if (already.has(key) || seen.has(key)) continue;
+      const offline = w.status !== 'online';
+      const incomplete = workerListIncomplete(w);
+      const cantCommand = !workerCanCommand(w);
+      if (!offline && !cantCommand && !incomplete) continue;
+      if (!workerHoldsService(w, slug, offline || incomplete)) continue;
+      seen.add(key);
+      out.push({ worker_id: w.id, node: w.name || key });
+    }
+    return out;
+  }
+
+  function discontinuedItem(svc, workers) {
     const name = escapeHtml(svc.name);
-    const boxes = removableBoxes(svc);
+    const boxes = removableBoxes(svc, workers);
+    const unreachable = unreachableBoxes(svc.slug, workers, boxes);
     let actions = '';
-    if (_canWrite && boxes.length) {
-      const label = boxes.length > 1 ? t('app.attn.remove_everywhere') : t('app.attn.remove');
+    if (_canWrite && (boxes.length || unreachable.length)) {
+      const label = (boxes.length + unreachable.length) > 1 ? t('app.attn.remove_everywhere') : t('app.attn.remove');
       actions += `<button class="btn btn-danger btn-sm" data-action="removeEverywhere" data-a1="${escapeHtml(svc.slug)}">${label}</button>`;
     } else if (_canWrite && (svc.container_status === 'external' || svc.container_status === 'missing')) {
       actions += `<button class="btn btn-danger btn-sm" data-action="forgetDeployment" data-a1="${escapeHtml(svc.slug)}">${t('app.attn.forget')}</button>`;
@@ -4625,36 +4708,62 @@ const CP = (() => {
     loadServicesTable();
   }
 
+  const _removingSlugs = new Set();
+
   // Only ever on the user's click: CashPilot never removes a discontinued
-  // service's containers on its own. Removes containers on every managed box
-  // without deleting volumes and keeps past earnings history intact.
+  // service's containers on its own. Removes containers on every reachable
+  // managed box without deleting volumes and keeps past earnings history intact.
   async function removeEverywhere(slug) {
-    let svc;
+    if (_removingSlugs.has(slug)) return;
+    _removingSlugs.add(slug);
     try {
-      svc = (await api('/api/services/deployed')).find(s => s.slug === slug);
-    } catch (err) {
-      toast(err.message, 'error');
-      return;
-    }
-    const boxes = svc ? removableBoxes(svc) : [];
-    if (!boxes.length) { toast(t('app.svc.not_deployed', { slug }), 'success'); return; }
-    if (!await askConfirm({ text: t('app.svc.remove_all_confirm', { name: svc.name, n: boxes.length }), ok: t('app.attn.remove'), danger: true })) return;
-    const failed = [];
-    const pending = [];
-    for (const box of boxes) {
+      let services, workers;
       try {
-        const res = await api(`/api/services/${encodeURIComponent(slug)}?worker_id=${encodeURIComponent(box.worker_id)}`, { method: 'DELETE' });
-        if (res && res.proxied_error) failed.push(`${box.node}: ${res.proxied_error}`);
-        else if (res && res.status === 'removing') pending.push(box.node);
+        [services, workers] = await Promise.all([
+          api('/api/services/deployed'),
+          api('/api/workers'),
+        ]);
       } catch (err) {
-        failed.push(`${box.node}: ${err.message}`);
+        toast(err.message, 'error');
+        return;
       }
+      const svc = (services || []).find(s => s.slug === slug);
+      const name = (svc && svc.name) || slug;
+      const boxes = removableBoxes(svc, workers, slug);
+      const unreachable = unreachableBoxes(slug, workers, boxes);
+      const unreachableNames = unreachable.map(b => b.node).join(', ');
+      if (!boxes.length && !unreachable.length) { toast(t('app.svc.not_deployed', { slug }), 'success'); return; }
+      if (!boxes.length) { toast(t('app.svc.remove_unreachable_only', { name, where: unreachableNames }), 'warning'); return; }
+      const confirmText = unreachable.length
+        ? t('app.svc.remove_all_confirm_unreachable', { name, n: boxes.length, where: unreachableNames })
+        : t('app.svc.remove_all_confirm', { name, n: boxes.length });
+      if (!await askConfirm({ text: confirmText, ok: t('app.attn.remove'), danger: true })) return;
+      const failed = [];
+      const pending = [];
+      let removed = 0;
+      for (const box of boxes) {
+        try {
+          const res = await api(`/api/services/${encodeURIComponent(slug)}?worker_id=${encodeURIComponent(box.worker_id)}`, { method: 'DELETE' });
+          if (res && res.proxied_error) failed.push(`${box.node}: ${res.proxied_error}`);
+          else if (res && res.status === 'removing') pending.push(box.node);
+          else removed++;
+        } catch (err) {
+          failed.push(`${box.node}: ${err.message}`);
+        }
+      }
+      if (failed.length) toast(t('app.svc.remove_failed', { slug, where: failed.join('; ') }), 'error');
+      if (pending.length) toast(t('app.svc.remove_pending', { slug, where: pending.join(', ') }), 'warning');
+      if (unreachable.length) {
+        if (removed > 0) toast(t('app.svc.removed_boxes_unreachable', { name, n: removed, where: unreachableNames }), 'warning');
+        else toast(t('app.svc.remove_unreachable_only', { name, where: unreachableNames }), 'warning');
+      } else if (!failed.length && !pending.length) {
+        toast(t('app.svc.removed_boxes', { name, n: boxes.length }), 'success');
+      }
+      loadServicesTable();
+      loadCollectorAlerts();
+    } finally {
+      _removingSlugs.delete(slug);
     }
-    if (failed.length) toast(t('app.svc.remove_failed', { slug, where: failed.join('; ') }), 'error');
-    if (pending.length) toast(t('app.svc.remove_pending', { slug, where: pending.join(', ') }), 'warning');
-    if (!failed.length && !pending.length) toast(t('app.svc.removed_boxes', { name: svc.name, n: boxes.length }), 'success');
-    loadServicesTable();
-    loadCollectorAlerts();
   }
 
   async function startService(slug, workerId, instance) {

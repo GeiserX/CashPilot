@@ -26,7 +26,6 @@ menu **More** (Thêm) của hàng sẽ mở trang đó.
 | MystNodes | Nhận phần thưởng của tháng trước | Trong vòng 30 ngày sau mỗi đợt phân phối hằng tháng |
 | Honeygain | Rút số dư của bạn | 24 tháng sau khi nó lần đầu đạt $20 |
 | Honeygain | Giữ một thiết bị đang chia sẻ, hoặc thực hiện một khoản thanh toán | 6 tháng sau lần hoạt động hoặc thanh toán gần nhất |
-| Repocket | Giữ một thiết bị đang chia sẻ, hoặc rút tiền | 12 tháng sau lần hoạt động hoặc thanh toán gần nhất |
 | Bitping | Rút số dư của bạn | 12 tháng sau lần rút tiền gần nhất |
 | Salad | Kiếm thêm một ít Reward Points, hoặc tiêu số dư của bạn | 12 tháng sau lần gần nhất số dư tăng. Tiêu một phần số dư không đặt lại mốc này. |
 

@@ -1167,7 +1167,7 @@ curl -s -H @"$AUTH" -X POST "$UI/api/proxies/$PROXY/test?worker_id=$WORKER"
 
 # 3. Run copies of services already deployed on that box. The first starts the
 #    tunnel; the others join it.
-for slug in repocket earnfm traffmonetizer; do
+for slug in earnfm packetstream proxyrack; do
   curl -s -H @"$AUTH" -H 'Content-Type: application/json' -X POST "$UI/api/proxies/$PROXY/copies" \
     -d "{\"worker_id\": $WORKER, \"slug\": \"$slug\"}"
 done

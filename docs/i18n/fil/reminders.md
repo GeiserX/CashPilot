@@ -26,7 +26,6 @@ menu na **More** (Iba pa) ng row.
 | MystNodes | I-claim ang rewards ng nakaraang buwan | Sa loob ng 30 araw ng bawat buwanang distribusyon |
 | Honeygain | I-withdraw ang iyong balanse | 24 na buwan pagkatapos itong unang umabot sa $20 |
 | Honeygain | Panatilihing nagsi-share ang isang device, o mag-payout | 6 na buwan pagkatapos ng huling aktibidad o payout |
-| Repocket | Panatilihing nagsi-share ang isang device, o mag-withdraw | 12 buwan pagkatapos ng huling aktibidad o payout |
 | Bitping | I-withdraw ang iyong balanse | 12 buwan pagkatapos ng huling withdrawal |
 | Salad | Kumita ng ilang Reward Points, o gastusin ang iyong balanse | 12 buwan pagkatapos huling lumaki ang balanse. Hindi ito nire-reset ng paggastos ng bahagi nito. |
 

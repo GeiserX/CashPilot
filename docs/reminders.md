@@ -27,7 +27,6 @@ row's **More** menu opens it.
 | MystNodes | Claim last month's rewards | Within 30 days of each monthly distribution |
 | Honeygain | Withdraw your balance | 24 months after it first reached $20 |
 | Honeygain | Keep a device sharing, or make a payout | 6 months after the last activity or payout |
-| Repocket | Keep a device sharing, or withdraw | 12 months after the last activity or payout |
 | Bitping | Withdraw your balance | 12 months after the last withdrawal |
 | Salad | Earn some Reward Points, or spend your balance | 12 months after the balance last grew. Spending part of it does not reset this. |
 

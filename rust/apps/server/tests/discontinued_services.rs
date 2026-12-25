@@ -27,9 +27,10 @@ use rusqlite::params;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
-fn build_live_app(
+fn build_live_app_with_loopback(
     dir: &std::path::Path,
     fixed_now: Option<chrono::DateTime<Utc>>,
+    allow_loopback: bool,
 ) -> (Arc<ServerStore>, ServerJobs, Router, String) {
     let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.to_str().unwrap())]);
     let settings = ServerSettings::read(&env).into_result().unwrap();
@@ -63,12 +64,19 @@ fn build_live_app(
             rates: Some(jobs.rates.clone()),
             fixed_now,
         },
-        false,
+        allow_loopback,
         Some(jobs.fleet.clone()),
         Some(jobs.network_stats.clone()),
     )
     .unwrap();
     (store, jobs, routers.ui, owner_token.to_owned())
+}
+
+fn build_live_app(
+    dir: &std::path::Path,
+    fixed_now: Option<chrono::DateTime<Utc>>,
+) -> (Arc<ServerStore>, ServerJobs, Router, String) {
+    build_live_app_with_loopback(dir, fixed_now, false)
 }
 
 async fn send_json(
@@ -351,5 +359,338 @@ async fn api_collector_alerts_hides_dead_errors_but_keeps_payout() {
             .iter()
             .any(|a| a["platform"] == "honeygain" && a["kind"] == "collector"),
         "active service collector alert must stay visible"
+    );
+}
+
+#[tokio::test]
+async fn api_collector_alerts_filters_stored_container_proxied_stall_and_missing_for_dead() {
+    let dir = tempfile::tempdir().unwrap();
+    let now = Utc.with_ymd_and_hms(2026, 12, 24, 12, 0, 0).unwrap();
+    let (store, _jobs, app, token) = build_live_app(dir.path(), Some(now));
+
+    let empty_masks = DeviceMasks::from_catalog(std::iter::empty(), None);
+    store
+        .with_connection_mut(|conn| {
+            let mut ns = NotificationStore::new(conn, &empty_masks)?;
+            for (kind, subj) in [
+                ("container", "repocket"),
+                ("proxied", "cashpilot-repocket-p3@1"),
+                ("proxied", "cashpilot-tunnel-repocket-p3@1"),
+                ("stall", "cashpilot-repocket@1"),
+                ("stall", "cashpilot-repocket-2@1"),
+                ("stall", "cashpilot-repocket-p3@1"),
+                ("missing", "repocket"),
+                ("container", "honeygain"),
+                ("proxied", "cashpilot-honeygain-p3@1"),
+                ("proxied", "cashpilot-tunnel-p3@1"),
+                ("stall", "cashpilot-honeygain@1"),
+            ] {
+                ns.record_alert(&StoreAlert::new(kind, subj, "fixture alert"), now)?;
+            }
+            conn.execute(
+                "INSERT INTO payouts (platform, amount, currency, detected_at, confirmed) \
+                 VALUES ('repocket', 5.0, 'USD', '2026-12-20 00:00:00', 0)",
+                [],
+            )
+            .unwrap();
+            Ok::<_, cashpilot_notification_store::Error>(())
+        })
+        .unwrap();
+
+    let (status, body) = send_json(app, Method::GET, "/api/collector-alerts", &token, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let alerts = body["alerts"].as_array().expect("alerts must be an array");
+    let pairs: std::collections::BTreeSet<(&str, &str)> = alerts
+        .iter()
+        .filter_map(|a| Some((a["kind"].as_str()?, a["platform"].as_str()?)))
+        .collect();
+
+    for hidden in [
+        ("container", "repocket"),
+        ("proxied", "cashpilot-repocket-p3"),
+        ("proxied", "cashpilot-tunnel-repocket-p3"),
+        ("stall", "cashpilot-repocket"),
+        ("stall", "cashpilot-repocket-2"),
+        ("stall", "cashpilot-repocket-p3"),
+        ("missing", "repocket"),
+    ] {
+        assert!(
+            !pairs.contains(&hidden),
+            "dead service stored alert {hidden:?} must be hidden; got {pairs:?}"
+        );
+    }
+    for shown in [
+        ("payout", "repocket"),
+        ("container", "honeygain"),
+        ("proxied", "cashpilot-honeygain-p3"),
+        ("proxied", "cashpilot-tunnel-p3"),
+        ("stall", "cashpilot-honeygain"),
+    ] {
+        assert!(
+            pairs.contains(&shown),
+            "active/shared/payout alert {shown:?} must stay visible; got {pairs:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn api_workers_includes_deployed_slugs_for_offline_detection() {
+    let dir = tempfile::tempdir().unwrap();
+    let now = Utc.with_ymd_and_hms(2026, 12, 24, 12, 0, 0).unwrap();
+    let (store, _jobs, app, token) = build_live_app(dir.path(), Some(now));
+
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (id, name, url, status, client_id, last_heartbeat, system_info, containers) \
+             VALUES (7, 'offline-box', 'http://127.0.0.1:18087', 'offline', 'cid-7', '2026-12-20 00:00:00', '{}', '[]')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted, deployed_at) \
+             VALUES ('repocket', 7, '', '2026-12-20 00:00:00'), ('honeygain', 7, '', '2026-12-20 00:00:00')",
+            [],
+        )
+        .unwrap();
+        // iproyal has no deployment record left, only its copy behind a proxy.
+        conn.execute(
+            "INSERT INTO proxied_copies (proxy_id, worker_id, slug) VALUES (4, 7, 'iproyal'), (4, 7, 'repocket')",
+            [],
+        )
+        .unwrap();
+    });
+
+    let (status, body) = send_json(app, Method::GET, "/api/workers", &token, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let workers = body.as_array().expect("workers must be an array");
+    let w = workers
+        .iter()
+        .find(|w| w["id"] == 7)
+        .expect("offline worker must be listed");
+    assert_eq!(
+        w["deployed_slugs"],
+        json!(["honeygain", "iproyal", "repocket"])
+    );
+}
+
+#[tokio::test]
+async fn api_services_deployed_keeps_discontinued_row_when_only_proxied_copy_remains() {
+    let dir = tempfile::tempdir().unwrap();
+    let now = Utc.with_ymd_and_hms(2026, 12, 24, 12, 0, 0).unwrap();
+    let (store, _jobs, app, token) = build_live_app(dir.path(), Some(now));
+
+    let info = json!({
+        "docker_available": true,
+        "containers_listed": true,
+        "proxied_listed": true,
+        "proxied": [
+            {"proxy_id": 7, "slug": "repocket", "name": "cashpilot-repocket-p7", "status": "running"},
+            {"proxy_id": 8, "slug": "iproyal", "name": "cashpilot-iproyal-p8", "status": "missing", "tunnel_shared": false, "tunnel_status": "running"},
+            // None of these may add a row: an active service, a copy that is gone,
+            // and a service that already has the row of its container.
+            {"proxy_id": 9, "slug": "honeygain", "name": "cashpilot-honeygain-p9", "status": "running"},
+            {"proxy_id": 9, "slug": "packetshare", "name": "cashpilot-packetshare-p9", "status": "missing", "tunnel_shared": true, "tunnel_status": "running"},
+            {"proxy_id": 9, "slug": "speedshare", "name": "cashpilot-speedshare-p9", "status": "running"}
+        ]
+    });
+    let containers = json!([
+        {"slug": "speedshare", "name": "cashpilot-speedshare", "status": "running", "deployed_by": "worker", "instance": 1}
+    ]);
+    let offline_info =
+        json!({"proxied": [{"proxy_id": 9, "slug": "gaganode", "status": "running"}]});
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (id, name, url, status, client_id, last_heartbeat, system_info, containers) \
+             VALUES (3, 'box-offline', 'http://127.0.0.1:18083', 'offline', 'cid-3', '2026-12-20 11:59:30', ?1, '[]')",
+            params![offline_info.to_string()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO workers (id, name, url, status, client_id, last_heartbeat, system_info, containers) \
+             VALUES (2, 'box-proxied', 'http://127.0.0.1:18082', 'online', 'cid-2', '2026-12-24 11:59:30', ?1, ?2)",
+            params![info.to_string(), containers.to_string()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, balance, currency, date, source, account_id, created_at) \
+             VALUES ('repocket', 1.25, 'USD', '2026-12-01', 'server', '', '2026-12-01 00:00:00')",
+            [],
+        )
+        .unwrap();
+    });
+
+    let (status, body) = send_json(app, Method::GET, "/api/services/deployed", &token, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let rows = body.as_array().expect("deployed list must be an array");
+    let rp = rows
+        .iter()
+        .find(|r| r["slug"] == "repocket")
+        .unwrap_or_else(|| panic!("missing proxied-only repocket row: {rows:?}"));
+    assert_eq!(rp["discontinued"], true);
+    assert_eq!(rp["container_status"], "stopped");
+    assert_eq!(rp["instances"], 0);
+    assert_eq!(rp["instance_details"], json!([]));
+    assert_eq!(rp["balance"], 1.25);
+    assert_eq!(rp["balance_known"], true);
+    assert_eq!(rp["collector_disconnected"], false);
+    assert!(
+        rows.iter()
+            .any(|r| r["slug"] == "iproyal" && r["discontinued"] == true),
+        "legacy per-service tunnel must keep iproyal row: {rows:?}"
+    );
+    let mut slugs: Vec<&str> = rows.iter().filter_map(|r| r["slug"].as_str()).collect();
+    slugs.sort_unstable();
+    assert_eq!(slugs, ["iproyal", "repocket", "speedshare"]);
+}
+
+#[tokio::test]
+async fn svc_remove_clears_reported_proxied_copy_when_no_proxied_error() {
+    let left = proxied_slugs_after_remove(json!({"status": "removed"})).await;
+    assert_eq!(left, ["honeygain"]);
+}
+
+#[tokio::test]
+async fn svc_remove_keeps_reported_proxied_copy_when_the_worker_could_not_remove_it() {
+    let left = proxied_slugs_after_remove(
+        json!({"status": "removed", "proxied_error": "a proxied copy is still there"}),
+    )
+    .await;
+    assert_eq!(left, ["repocket", "honeygain"]);
+}
+
+/// Removes `repocket` on a worker that gives `answer`, and returns the proxied
+/// copies the stored report of that worker still lists.
+async fn proxied_slugs_after_remove(answer: Value) -> Vec<String> {
+    let dir = tempfile::tempdir().unwrap();
+    let now = Utc.with_ymd_and_hms(2026, 12, 24, 12, 0, 0).unwrap();
+    let (store, _jobs, app, token) = build_live_app(dir.path(), Some(now));
+
+    let sock = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+    sock.connect("192.0.2.1:9").unwrap();
+    let ip = sock.local_addr().unwrap().ip();
+    let listener = tokio::net::TcpListener::bind((ip, 0)).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let worker = Router::new().route(
+            "/api/containers/repocket",
+            axum::routing::delete(move || async move { axum::Json(answer) }),
+        );
+        axum::serve(listener, worker).await.unwrap();
+    });
+    let worker_url = format!("http://{addr}");
+    let info = json!({
+        "docker_available": true,
+        "proxied": [
+            {"proxy_id": 7, "slug": "repocket", "name": "cashpilot-repocket-p7", "status": "running"},
+            {"proxy_id": 7, "slug": "honeygain", "name": "cashpilot-honeygain-p7", "status": "running"}
+        ]
+    });
+    let enc_key = store.fernet().encrypt_value("worker-fixture-key").unwrap();
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (id, name, url, status, client_id, last_heartbeat, system_info, containers, api_key_enc, key_confirmed) \
+             VALUES (1, 'box-a', ?1, 'online', 'cid-1', '2026-12-24 11:59:30', ?2, '[]', ?3, 1)",
+            params![worker_url, info.to_string(), enc_key],
+        )
+        .unwrap();
+    });
+
+    let (status, body) = send_json(
+        app,
+        Method::DELETE,
+        "/api/services/repocket?worker_id=1",
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "remove body: {body}");
+
+    let updated_raw: String = store.with_connection(|conn| {
+        conn.query_row("SELECT system_info FROM workers WHERE id = 1", [], |r| {
+            r.get(0)
+        })
+        .unwrap()
+    });
+    let updated: Value = serde_json::from_str(&updated_raw).unwrap();
+    updated["proxied"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|e| e["slug"].as_str().map(str::to_owned))
+        .collect()
+}
+
+#[tokio::test]
+async fn image_updates_skip_dead_services_in_targets_and_bell() {
+    let dir = tempfile::tempdir().unwrap();
+    let now = Utc.with_ymd_and_hms(2026, 12, 24, 12, 0, 0).unwrap();
+    let (store, _jobs, app, token) = build_live_app(dir.path(), Some(now));
+
+    let info = json!({"docker_available": true, "features": ["image_updates"]});
+    let containers = json!([
+        {"slug": "repocket", "deployed_by": "worker", "status": "running"},
+        {"slug": "honeygain", "deployed_by": "worker", "status": "running"}
+    ]);
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (id, name, url, status, client_id, last_heartbeat, system_info, containers) \
+             VALUES (1, 'box-a', 'http://127.0.0.1:18081', 'online', 'cid-1', '2026-12-24 11:59:30', ?1, ?2)",
+            params![info.to_string(), containers.to_string()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO image_updates (worker_id, slug, result, old_image, new_image, old_digest, new_digest, detail) VALUES \
+             (1, 'repocket', 'available', 'repocket:old', 'repocket:new', '', '', ''), \
+             (1, 'honeygain', 'available', 'honeygain:old', 'honeygain:new', '', '', '')",
+            [],
+        )
+        .unwrap();
+    });
+    store
+        .set_config(
+            "image_updates",
+            r#"{"mode":"notify","workers":{},"services":{}}"#,
+        )
+        .unwrap();
+
+    let (status, body) =
+        send_json(app.clone(), Method::GET, "/api/image-updates", &token, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let targets: Vec<&str> = body["services"]
+        .as_array()
+        .expect("services array")
+        .iter()
+        .filter_map(|s| s["slug"].as_str())
+        .collect();
+    assert_eq!(targets, vec!["honeygain"]);
+
+    // Trigger a bell refresh by saving settings (PUT /api/image-updates) then read /api/collector-alerts.
+    let (put_status, put_body) = send_json(
+        app.clone(),
+        Method::PUT,
+        "/api/image-updates",
+        &token,
+        Some(json!({"mode": "notify", "hour": 3, "workers": {}, "services": {}})),
+    )
+    .await;
+    assert_eq!(put_status, StatusCode::OK, "put body: {put_body}");
+
+    let (alert_status, alert_body) =
+        send_json(app, Method::GET, "/api/collector-alerts", &token, None).await;
+    assert_eq!(alert_status, StatusCode::OK);
+    let img_platforms: Vec<&str> = alert_body["alerts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|a| a["kind"] == "image_update")
+        .filter_map(|a| a["platform"].as_str())
+        .collect();
+    assert!(
+        img_platforms.iter().all(|p| *p != "Repocket"),
+        "dead service must not appear in image_update bell: {img_platforms:?}"
+    );
+    assert!(
+        img_platforms.contains(&"Honeygain"),
+        "active service must appear in image_update bell: {img_platforms:?}"
     );
 }

@@ -5447,6 +5447,10 @@
     "text": "Usunąć {name} na {n, plural, one {# maszynie} few {# maszynach} many {# maszynach} other {# maszyny}}? Kontenery zostaną zatrzymane i usunięte; wolumeny danych i historia zarobków pozostaną.",
     "source": "3ef9a33693c4"
   },
+  "app.svc.remove_all_confirm_unreachable": {
+    "text": "Usunąć {name} na {n, plural, one {# dostępnej maszynie} few {# dostępnych maszynach} many {# dostępnych maszynach} other {# dostępnej maszyny}}? Niedostępne i nieusunięte: {where}. Usuń tam, gdy połączenie wróci. Kontenery zostaną zatrzymane i usunięte; wolumeny danych i historia zarobków pozostaną.",
+    "source": "e48e04ebfdf0"
+  },
   "app.svc.remove_confirm": {
     "text": "Usunąć {slug}? Kontener zostanie zatrzymany i usunięty.",
     "source": "8ea53180df79"
@@ -5467,6 +5471,10 @@
     "text": "Usuwanie {slug} na {where} wciąż trwa",
     "source": "7e2e835bfb4f"
   },
+  "app.svc.remove_unreachable_only": {
+    "text": "Nie można połączyć się z {where}, aby usunąć {name}. Usuń tam, gdy połączenie wróci.",
+    "source": "b18ddbcc4642"
+  },
   "app.svc.removed": {
     "text": "{slug} usunięta",
     "source": "5b0173e1b62a"
@@ -5474,6 +5482,10 @@
   "app.svc.removed_boxes": {
     "text": "Usunięto {name} na {n, plural, one {# maszynie} few {# maszynach} many {# maszynach} other {# maszyny}}",
     "source": "7c73124faa7d"
+  },
+  "app.svc.removed_boxes_unreachable": {
+    "text": "Usunięto {name} na {n, plural, one {# maszynie} few {# maszynach} many {# maszynach} other {# maszyny}}. Niedostępne i nadal obecne: {where}. Usuń tam, gdy połączenie wróci.",
+    "source": "4c4c2a386ada"
   },
   "app.svc.removed_from": {
     "text": "{slug} usunięta z {box}",

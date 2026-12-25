@@ -26,7 +26,6 @@ menu **More** (Meer) van de rij opent die.
 | MystNodes | Claim de beloningen van vorige maand | Binnen 30 dagen na elke maandelijkse verdeling |
 | Honeygain | Neem je saldo op | 24 maanden nadat het voor het eerst $20 bereikte |
 | Honeygain | Houd een apparaat aan het delen, of laat een uitbetaling doen | 6 maanden na de laatste activiteit of uitbetaling |
-| Repocket | Houd een apparaat aan het delen, of neem op | 12 maanden na de laatste activiteit of uitbetaling |
 | Bitping | Neem je saldo op | 12 maanden na de laatste opname |
 | Salad | Verdien wat Reward Points, of besteed je saldo | 12 maanden nadat het saldo voor het laatst groeide. Een deel ervan uitgeven zet dit niet terug. |
 
