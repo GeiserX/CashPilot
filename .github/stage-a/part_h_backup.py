@@ -157,7 +157,20 @@ def body(run: Run) -> None:
                     if busy:
                         docker_busy(False)
         # Only what comes after the command line counts, not the prompt it was typed at.
-        term.expect(r"block\.sh[\s\S]*(BLOCKEND|ready> $)", 90)
+        ended = r"block\.sh[\s\S]*(BLOCKEND|ready> $)"
+        try:
+            term.expect(ended, 40)
+        except TimeoutError:
+            who = subprocess.run(["ps", "-o", "pid,ppid,pgid,tpgid,stat,wchan:20,etime,args", "--forest", "-s", str(term.proc.pid)], text=True, capture_output=True).stdout
+            run.note(f"no prompt 40 s after the press; calls: {calls.read_text().split()}; programs in the terminal:\n" + "\n".join(line[:170] for line in who.splitlines()))
+            began = time.monotonic()
+            term.type("\x03")
+            try:
+                term.expect(ended, 30)
+                run.note(f"a second press ended it after {time.monotonic() - began:.1f} s")
+            except TimeoutError:
+                run.note("a second press did not end it in 30 s")
+            raise RuntimeError("the block did not come back to the prompt within 40 s after one press") from None
         term.type("\rexit\r")
         term.finish(15)
         time.sleep(14 if slow else 5)  # a slow stop can still end the container up to 10 seconds later
@@ -217,7 +230,7 @@ def body(run: Run) -> None:
     def in_worker(command: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(["docker", "run", "--rm", "--volumes-from", WORKER, "--user", "0", ALPINE, "sh", "-c", command], text=True, capture_output=True, timeout=60)
 
-    for case, press in {"one press in the stop": ("compose-stop", 1, 0.05), "one press in the copy of the server's files": ("run", 3, 0.0)}.items():
+    for case, press in {**{f"one press {ms} ms into the stop": ("compose-stop", 1, ms / 1000) for ms in (50, 120, 300)}, "one press in the copy of the server's files": ("run", 3, 0.0)}.items():
         up, what = interrupted(restore, [press], UI, OUT=out, WORKER_OUT=worker_out)
         run.note(f"restore, {case}: server {'runs' if up else 'is stopped'}; {what}")
         res = shell(restore, OUT=out, WORKER_OUT=worker_out)
