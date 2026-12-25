@@ -2338,63 +2338,6 @@ nodepay.rating.cons.4.text:
 nodepay.rating.cons.5.text:
   text: "サーバーやコンテナについて定めた規約は見つかりませんでした。"
   source: "13a8bac3d69f"
-noderr.description:
-  text: "Noderr Micronodes は、Base 上の Noderr Protocol の入門ティアです。使っていない Android スマートフォン、Windows PC、Mac や Linux マシン、またはブラウザをマイクロノードにできます。マイクロノードは、インターネット接続の一部をネットワークと共有して NODR を獲得できます。共有は自分でオンにしない限りオフです。これを経由して他の人が訪問するサイトには、あなたの IP アドレスが表示されます。\n"
-  source: "dde38cd9de8a"
-noderr.short_description:
-  text: "Noderr マイクロノード: Android、Windows、Mac、Linux(Raspberry Pi を含む)、Chrome 拡張機能"
-  source: "4af1f130546f"
-noderr.earnings.notes:
-  text: "ノードのウォレットが Utility NFT を保有している場合、ノードがオンラインで少なくとも 45 分間共有している 1 時間ごとに最大 0.1 NODR を獲得できます。1 ウォレットにつき 1 日最大 2.4 NODR です。報酬はバッチで支払われ、新しいウォレットは初回の支払いまで 7 日間待ちます。予算に達したバッチは、支払額が少なくなる場合があります。"
-  source: "ca8b99f6f51a"
-noderr.payment.frequency:
-  text: "バッチ払い"
-  source: "12beff868e58"
-noderr.cashout.notes:
-  text: "Noderr は、Base Sepolia 上のノードのウォレットにテストネット NODR を直接送信します。支払いは毎週実行される設計で、新しいウォレットは初回の支払いまで 7 日間待ちます。テストネット NODR に市場価値はありません。"
-  source: "e126bd251f34"
-noderr.payout.notes:
-  text: "クライアントで許可されている方法で、ノードのウォレットを作成またはインポートします。Noderr は無料の Utility NFT を自動的に請求します。復元可能なバックアップを保管してください。報酬は Base Sepolia 上のノードのウォレットに送られます。"
-  source: "9451d530feb6"
-noderr.requirements.note:
-  text: "Android は Wi-Fi またはモバイルデータで接続します。通信事業者の回線を共有するには、モバイルデータ付きの SIM が必要です。その他のクライアントでは IP の要件は公開されていません。"
-  source: "d4ead1aff2c7"
-noderr.disclosure.sells:
-  text: "デバイスのインターネット接続の一部です。共有がオンの場合、他の人のウェブトラフィックがノードを経由し、訪問先のサイトにはその IP アドレスが表示されます。Android では、モバイルデータ経由で共有したトラフィックがデータプランの容量にカウントされます。フルノードとして設定した Android スマートフォンは、プロバイダーの自動化タスクも実行します。これにはユーザー補助機能とワイヤレスデバッグが必要です。"
-  source: "c14333a5dbf9"
-noderr.disclosure.third_party_traffic:
-  text: "はい、共有がオンの場合です。他の人のウェブトラフィックがノードを経由し、訪問先のサイトにはあなたの IP アドレスが表示されます。Android ではアプリが事前に同意を求め、モバイルデータ経由で共有したトラフィックはデータプランの容量を使用します。"
-  source: "0f2f5f370988"
-noderr.disclosure.data_collected:
-  text: "プロバイダーは「ウォレットのキーはデバイスに残り、ネットワークに送信されることはありません」と述べています。ウォレットアドレスと TrustFingerprint スコアはオンチェーンで公開されます。Noderr の設計では、稼働時間、成功率、ステークからスコアを算出しますが、ドキュメントにはオンチェーンのスコアがまだ初期値であると記載されています。「Send anonymous setup counts」をオフにしない限り、アプリはランダムなインストール ID、プラットフォーム、アプリのバージョンを送信します。また、共有に同意した場合はその同意と、最初のノード登録が成功したか失敗したかも報告されます。"
-  source: "b970b1b9ab58"
-noderr.disclosure.isp_risk:
-  text: "Android で共有する回線は通信事業者のモバイルプランです。プロバイダー自身のドキュメントでも、一部の通信事業者の利用規定では共有が認められていない場合があると警告しており、共有したトラフィックはプランの容量を消費します。デスクトップとブラウザのクライアントについて、プロバイダーは ISP の規約に何も触れていません。"
-  source: "9b1b4ea7d939"
-noderr.disclosure.account_rules:
-  text: "1 デバイスにつき 1 ノードで、それぞれに専用の Utility NFT があります。複数のデバイスを動かすことは認められており、推奨もされています。IP ごとの上限は公開されていません。通常の意味でのアカウントはなく、識別情報はアプリが初回起動時に生成するウォレットです。"
-  source: "3180116d68ce"
-noderr.rating.cons.0.text:
-  text: "報酬は市場価値のないテストネットの NODR です。公開されている上限は 1 時間あたり 0.1 NODR、1 ウォレットにつき 1 日 2.4 NODR で、バッチで支払われます。"
-  source: "2a77b9773f4f"
-noderr.rating.cons.1.text:
-  text: "共有をオンにすると、他の人のウェブトラフィックがあなたの IP アドレスから出ていきます。Noderr は、そのトラフィックを誰が送信するのか、送信者をどう確認するのかを説明していません。"
-  source: "240074368a59"
-noderr.rating.cons.2.text:
-  text: "ウォレットのキーはデバイスに残りますが、ウォレットアドレスと TrustFingerprint スコアはオンチェーンで公開され、オフにしない限りアプリは匿名のセットアップ統計を送信します。"
-  source: "10a36d6f7704"
-noderr.rating.cons.3.text:
-  text: "まだ Base Sepolia 上のテストネットのベータです。"
-  source: "72109abffaf2"
-noderr.rating.cons.4.text:
-  text: "報酬は testnet NODR のみで支払われ、Base Sepolia 上のノードのウォレットにバッチで直接送信されます。"
-  source: "46885abb6180"
-noderr.rating.pros.0.text:
-  text: "アカウントは不要です。アプリが初回起動時にウォレットを生成します。"
-  source: "bf85f2f80b20"
-noderr.rating.pros.1.text:
-  text: "Noderr の Linux マイクロノードは PC やサーバー向けに作られており、ヘッドレスで動作します。"
-  source: "f2ee8a4fd0f0"
 nodle.description:
   text: "Nodle はスマートフォンの Bluetooth を使って IoT インフラを構築します。アプリは近くの IoT デバイスを受動的に検出してそのデータを中継し、NODL トークンを獲得します。Forbes で紹介され、Vivendi や Hayden AI と企業提携しています。モバイルのみです(iOS と Android)。\n"
   source: "1bdb28d21b76"

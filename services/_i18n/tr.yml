@@ -2338,63 +2338,6 @@ nodepay.rating.cons.4.text:
 nodepay.rating.cons.5.text:
   text: "Sunucuları veya konteynerleri ele alan şartlar bulamadık."
   source: "13a8bac3d69f"
-noderr.description:
-  text: "Noderr Micronodes, Base üzerindeki Noderr Protocol'ün giriş seviyesidir. Yedek bir Android telefonu, Windows PC'nizi, Mac'inizi veya Linux bilgisayarınızı ya da tarayıcınızı bir micronode'a dönüştürün. Bir micronode, internet bağlantınızın bir bölümünü ağla paylaşarak NODR kazanabilir. Siz açmadıkça paylaşım kapalıdır. Başkalarının onun üzerinden ziyaret ettiği siteler IP adresinizi görür.\n"
-  source: "dde38cd9de8a"
-noderr.short_description:
-  text: "Noderr micronode: Android, Windows, Mac, Linux (Raspberry Pi dahil), Chrome eklentisi"
-  source: "4af1f130546f"
-noderr.earnings.notes:
-  text: "Düğümünüzün cüzdanında Utility NFT varsa, çevrimiçi olduğu ve en az 45 dakika paylaşım yaptığı her saat için 0.1 NODR'a kadar kazanır. Cüzdan başına günde 2.4 NODR'a kadar. Ödüller partiler hâlinde ödenir ve yeni bir cüzdan ilk ödeme için 7 gün bekler. Bütçesine ulaşılan bir partinin tutarı daha düşük olabilir."
-  source: "ca8b99f6f51a"
-noderr.payment.frequency:
-  text: "Partiler hâlinde"
-  source: "12beff868e58"
-noderr.cashout.notes:
-  text: "Noderr, testnet NODR'ı doğrudan Base Sepolia'daki düğüm cüzdanına gönderir. Ödemeler haftalık yapılacak şekilde tasarlanmıştır ve yeni bir cüzdan ilk ödeme için 7 gün bekler. Testnet NODR'ın piyasa değeri yoktur."
-  source: "e126bd251f34"
-noderr.payout.notes:
-  text: "İstemcinizin izin verdiği şekilde düğüm cüzdanını oluşturun veya içe aktarın. Noderr, ücretsiz Utility NFT'yi otomatik olarak talep eder. Kurtarılabilir bir yedek saklayın. Ödüller, Base Sepolia'daki düğüm cüzdanına gider."
-  source: "9451d530feb6"
-noderr.requirements.note:
-  text: "Android, Wi-Fi veya mobil veriyle bağlanır; operatör bağlantısını paylaşmak için mobil verisi olan bir SIM kart gerekir. Diğer istemciler herhangi bir IP gereksinimi yayımlamaz."
-  source: "d4ead1aff2c7"
-noderr.disclosure.sells:
-  text: "Cihazın internet bağlantısının bir bölümü. Paylaşım açıkken başkalarının web trafiği düğümden geçer ve ziyaret ettikleri siteler onun IP adresini görür. Android'de mobil veri üzerinden paylaşılan trafik veri paketinden düşer. Tam düğüm olarak ayarlanmış bir Android telefon ayrıca sağlayıcının otomasyon görevlerini çalıştırır; bunlar Erişilebilirlik ve kablosuz hata ayıklama gerektirir."
-  source: "c14333a5dbf9"
-noderr.disclosure.third_party_traffic:
-  text: "Evet, paylaşım açıkken. Başkalarının web trafiği düğümden geçer ve ziyaret ettikleri siteler IP adresinizi görür. Android'de uygulama önce onay ister ve mobil veri üzerinden paylaşılan trafik veri paketini kullanır."
-  source: "0f2f5f370988"
-noderr.disclosure.data_collected:
-  text: "Sağlayıcı şunu söylüyor: \"Cüzdan anahtarlarınız cihazınızda kalır ve asla ağa gönderilmez.\" Cüzdan adresleri ve TrustFingerprint puanları zincir üzerinde herkese açıktır. Noderr'ın tasarımı puanı çalışma süresi, başarı oranı ve stake'ten oluşturur; belgeleri zincir üzerindeki puanların hâlâ başlangıç değerleri olduğunu söyler. \"Send anonymous setup counts\" seçeneğini kapatmadığınız sürece uygulama rastgele bir kurulum kimliği, platform ve uygulama sürümü gönderir. Ayrıca paylaşım onayını verirseniz bunu ve ilk düğüm kaydının başarılı veya başarısız olduğunu bildirir."
-  source: "b970b1b9ab58"
-noderr.disclosure.isp_risk:
-  text: "Android'de paylaşılan bağlantı bir mobil operatör paketidir: sağlayıcının kendi belgeleri, bazı operatörlerin kabul edilebilir kullanım politikalarına göre paylaşıma izin verilmeyebileceği konusunda uyarır ve paylaşılan trafik paketin kotasından düşer. Masaüstü ve tarayıcı istemcileri için sağlayıcı İSS koşulları hakkında hiçbir şey söylemez."
-  source: "9b1b4ea7d939"
-noderr.disclosure.account_rules:
-  text: "Cihaz başına bir düğüm, her birinin kendi Utility NFT'si vardır; birden fazla cihaz çalıştırmaya izin verilir ve teşvik edilir. Yayımlanmış bir IP başına sınır yoktur. Alışılmış anlamda bir hesap yoktur: kimlik, uygulamanın ilk açılışta oluşturduğu bir cüzdandır."
-  source: "3180116d68ce"
-noderr.rating.cons.0.text:
-  text: "Ödüller, piyasa değeri olmayan testnet NODR'dır. Yayımlanan üst sınır saatte 0.1 NODR ve cüzdan başına günde 2.4 NODR'dır; partiler hâlinde ödenir."
-  source: "2a77b9773f4f"
-noderr.rating.cons.1.text:
-  text: "Paylaşım açıkken başkalarının web trafiği sizin IP adresiniz üzerinden çıkar. Noderr, bu trafiği kimin gönderdiğini veya bu kişileri nasıl kontrol ettiğini belirtmez."
-  source: "240074368a59"
-noderr.rating.cons.2.text:
-  text: "Cüzdan anahtarları cihazda kalır, ancak cüzdan adresleri ve TrustFingerprint puanları zincir üzerinde herkese açıktır ve kapatmadığınız sürece uygulama anonim kurulum sayımları gönderir."
-  source: "10a36d6f7704"
-noderr.rating.cons.3.text:
-  text: "Hâlâ Base Sepolia üzerinde bir testnet betası."
-  source: "72109abffaf2"
-noderr.rating.cons.4.text:
-  text: "Ödüller yalnızca testnet NODR ile ödenir ve partiler hâlinde doğrudan Base Sepolia'daki düğüm cüzdanına gönderilir."
-  source: "46885abb6180"
-noderr.rating.pros.0.text:
-  text: "Hesap yok: uygulama ilk açılışta bir cüzdan oluşturur."
-  source: "bf85f2f80b20"
-noderr.rating.pros.1.text:
-  text: "Noderr'ın Linux micronode'u PC'ler ve sunucular için tasarlanmıştır ve arayüzsüz (headless) çalışır."
-  source: "f2ee8a4fd0f0"
 nodle.description:
   text: "Nodle, IoT altyapısı oluşturmak için akıllı telefonların Bluetooth'unu kullanır. Uygulama yakındaki IoT cihazlarını pasif olarak algılar ve onlardan gelen verileri aktararak NODL token kazanır. Forbes'ta yer aldı; Vivendi ve Hayden AI ile kurumsal ortaklıkları var. Yalnızca mobil (iOS ve Android).\n"
   source: "1bdb28d21b76"
