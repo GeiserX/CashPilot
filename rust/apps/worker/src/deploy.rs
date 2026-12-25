@@ -832,7 +832,11 @@ async fn validate_gpu(
             ),
         });
     }
-    let host = gpu::host_gpus(Path::new("/sys"), &state.docker_host);
+    let host = gpu::host_gpus_with_osrelease(
+        &state.gpu_sysfs_root,
+        &state.docker_host,
+        &state.gpu_osrelease_path,
+    );
     if let Some(problem) = gpu::missing(&grant, &host) {
         return Err(DeployError::Runtime {
             status: StatusCode::CONFLICT,
@@ -3096,7 +3100,11 @@ async fn deploy_raw_inner(
     } else {
         gpu_grant_for_deploy(state, slug, &spec.image, spec.instance)?
     };
-    let host_gpus = gpu::host_gpus(Path::new("/sys"), &state.docker_host);
+    let host_gpus = gpu::host_gpus_with_osrelease(
+        &state.gpu_sysfs_root,
+        &state.docker_host,
+        &state.gpu_osrelease_path,
+    );
     let gpu_kwargs =
         gpu::docker_kwargs(gpu_grant.as_ref(), &host_gpus).map_err(|exc| DeployError::Runtime {
             status: StatusCode::CONFLICT,

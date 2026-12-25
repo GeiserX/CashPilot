@@ -75,6 +75,8 @@ pub struct ProxyEnv {
     pub https_proxy: Option<String>,
     pub all_proxy: Option<String>,
     pub no_proxy: Option<String>,
+    #[doc(hidden)]
+    pub invalid_utf8: bool,
 }
 
 fn redact_proxy_url(raw: &str) -> String {
@@ -111,26 +113,53 @@ impl ProxyEnv {
     where
         F: Fn(&str) -> Option<String>,
     {
-        let get = |lower: &str, upper: &str| match lookup(lower) {
-            Some(v) => {
-                let t = v.trim().to_owned();
-                (!t.is_empty()).then_some(t)
-            }
-            None => lookup(upper)
-                .map(|v| v.trim().to_owned())
-                .filter(|v| !v.is_empty()),
+        Self::from_os_lookup(|k| lookup(k).map(std::ffi::OsString::from))
+    }
+
+    /// Read standard proxy variables from raw OS strings, flagging any non-UTF-8
+    /// value so callers fail closed instead of treating it as unset.
+    pub fn from_os_lookup<F>(lookup: F) -> Self
+    where
+        F: Fn(&str) -> Option<std::ffi::OsString>,
+    {
+        let mut invalid_utf8 = false;
+        let mut get = |lower: &str, upper: &str| match lookup(lower) {
+            Some(os) => match os.into_string() {
+                Ok(v) => {
+                    let t = v.trim().to_owned();
+                    (!t.is_empty()).then_some(t)
+                }
+                Err(_) => {
+                    invalid_utf8 = true;
+                    None
+                }
+            },
+            None => match lookup(upper) {
+                Some(os) => match os.into_string() {
+                    Ok(v) => {
+                        let t = v.trim().to_owned();
+                        (!t.is_empty()).then_some(t)
+                    }
+                    Err(_) => {
+                        invalid_utf8 = true;
+                        None
+                    }
+                },
+                None => None,
+            },
         };
         Self {
             http_proxy: get("http_proxy", "HTTP_PROXY"),
             https_proxy: get("https_proxy", "HTTPS_PROXY"),
             all_proxy: get("all_proxy", "ALL_PROXY"),
             no_proxy: get("no_proxy", "NO_PROXY"),
+            invalid_utf8,
         }
     }
 
     /// Read standard proxy variables from the process environment (`httpx` rules).
     pub fn from_process_env() -> Self {
-        Self::from_lookup(|k| std::env::var(k).ok())
+        Self::from_os_lookup(|k| std::env::var_os(k))
     }
 
     /// Resolve the proxy URL string for `target`, or `None` if direct.
@@ -190,6 +219,131 @@ impl ProxyEnv {
         }
         None
     }
+
+    /// Validate every configured proxy URL up front so unreadable or unsupported
+    /// proxy settings fail closed instead of falling back to direct connections.
+    pub fn validate(&self) -> Result<(), HttpError> {
+        if self.invalid_utf8 {
+            return Err(HttpError::InvalidUrl("invalid proxy URL".into()));
+        }
+        if self
+            .no_proxy
+            .as_deref()
+            .is_some_and(|s| s.split(',').any(|e| e.trim() == "*"))
+        {
+            return Ok(());
+        }
+        for raw in [&self.http_proxy, &self.https_proxy, &self.all_proxy]
+            .into_iter()
+            .flatten()
+        {
+            let _ = parse_reqwest_proxy_url(raw)?;
+        }
+        Ok(())
+    }
+}
+
+fn percent_encode_raw_userinfo(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'%'
+            && i + 2 < bytes.len()
+            && hex_val(bytes[i + 1]).is_some()
+            && hex_val(bytes[i + 2]).is_some()
+        {
+            out.push('%');
+            out.push(bytes[i + 1] as char);
+            out.push(bytes[i + 2] as char);
+            i += 3;
+            continue;
+        }
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+        i += 1;
+    }
+    out
+}
+
+fn percent_encode_decoded_userinfo(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for &b in input.as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// Normalize raw special characters (`@`, `#`, `/`, `?`, space) in proxy userinfo before `Url::parse`
+/// so passwords containing them work the same way as in `httpx` / 3.x, without misreading `@`
+/// in a URL path after `host:port/`.
+fn normalize_proxy_userinfo(normalized: &str) -> String {
+    let Some((scheme, rest)) = normalized.split_once("://") else {
+        return normalized.to_owned();
+    };
+    let Some(at_idx) = rest.rfind('@') else {
+        return normalized.to_owned();
+    };
+    if let Some(slash_idx) = rest.find('/')
+        && slash_idx < at_idx
+    {
+        let head = &rest[..slash_idx];
+        let tail = &rest[at_idx + 1..];
+        if !head.contains('@')
+            && !tail.contains(':')
+            && Url::parse(&format!("{scheme}://{head}"))
+                .is_ok_and(|u| u.username().is_empty() && u.password().is_none())
+        {
+            return normalized.to_owned();
+        }
+    }
+    let userinfo = &rest[..at_idx];
+    let authority_tail = &rest[at_idx + 1..];
+    let encoded_userinfo = match userinfo.split_once(':') {
+        Some((user, pass)) => format!(
+            "{}:{}",
+            percent_encode_raw_userinfo(user),
+            percent_encode_raw_userinfo(pass)
+        ),
+        None => percent_encode_raw_userinfo(userinfo),
+    };
+    format!("{scheme}://{encoded_userinfo}@{authority_tail}")
+}
+
+/// Parse and validate a proxy URL for `reqwest::Proxy`, rewriting `socks5://` to `socks5h://`
+/// so DNS lookups stay at the proxy for both `socks5://` and `socks5h://` (`docs/configuration.md`).
+pub fn parse_reqwest_proxy_url(raw: &str) -> Result<Url, HttpError> {
+    let parsed = ParsedProxy::parse(raw)?;
+    let scheme = match parsed.scheme {
+        ProxyScheme::Http => "http",
+        ProxyScheme::Https => "https",
+        ProxyScheme::Socks5 | ProxyScheme::Socks5h => "socks5h",
+    };
+    let host = if parsed.host.contains(':') && !parsed.host.starts_with('[') {
+        format!("[{}]", parsed.host)
+    } else {
+        parsed.host.clone()
+    };
+    let auth = match (parsed.username.as_deref(), parsed.password.as_deref()) {
+        (Some(u), Some(p)) => format!(
+            "{}:{}@",
+            percent_encode_decoded_userinfo(u),
+            percent_encode_decoded_userinfo(p)
+        ),
+        (Some(u), None) => format!("{}@", percent_encode_decoded_userinfo(u)),
+        (None, Some(p)) => format!(":{}@", percent_encode_decoded_userinfo(p)),
+        (None, None) => String::new(),
+    };
+    Url::parse(&format!("{scheme}://{auth}{host}:{}", parsed.port))
+        .map_err(|_| HttpError::InvalidUrl("invalid proxy URL".into()))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -225,6 +379,9 @@ impl ParsedProxy {
     /// Prepends `http://` when no `://` scheme is present, matching `httpx`.
     pub fn parse(raw: &str) -> Result<Self, HttpError> {
         let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.contains(['\r', '\n']) {
+            return Err(HttpError::InvalidUrl("invalid proxy URL".into()));
+        }
         let normalized = if trimmed.contains("://") {
             trimmed.to_owned()
         } else if trimmed.parse::<Ipv6Addr>().is_ok() {
@@ -232,6 +389,7 @@ impl ParsedProxy {
         } else {
             format!("http://{trimmed}")
         };
+        let normalized = normalize_proxy_userinfo(&normalized);
         let url = Url::parse(&normalized)
             .map_err(|_| HttpError::InvalidUrl("invalid proxy URL".into()))?;
         let scheme = match url.scheme().to_ascii_lowercase().as_str() {

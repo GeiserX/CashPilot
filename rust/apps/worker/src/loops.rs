@@ -104,7 +104,23 @@ pub fn spawn_background_loops(state: Arc<WorkerState>, config: LoopConfig) -> Lo
         config.fence_interval,
     )));
 
-    // 3. Heartbeat loop (only when CASHPILOT_UI_URL is configured).
+    // 3. LAN miner reader loop (only when CASHPILOT_MINERS has targets or rejected entries).
+    if state.has_miners_configured() {
+        if !state.miner_errors_logged.swap(true, Ordering::AcqRel) {
+            for error in &state.miner_errors {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "WARNING: CASHPILOT_MINERS rejected an entry ({error})"
+                );
+            }
+        }
+        tasks.push(tokio::spawn(run_miner_loop(
+            state.clone(),
+            state.miner_interval,
+        )));
+    }
+
+    // 4. Heartbeat loop (only when CASHPILOT_UI_URL is configured).
     if !state.ui_url.trim().is_empty() {
         let host = heartbeat::ui_host(&state.ui_url);
         let _ = writeln!(
@@ -122,6 +138,7 @@ pub fn spawn_background_loops(state: Arc<WorkerState>, config: LoopConfig) -> Lo
             state.clone(),
             config.heartbeat_interval,
         )));
+        tasks.push(tokio::spawn(run_activity_loop(state.clone())));
     } else {
         let _ = writeln!(
             std::io::stderr(),
@@ -187,6 +204,94 @@ where
             None
         }
     }
+}
+
+/// LAN miner reader loop (`app/worker_api.py:_miner_loop`): reads every configured miner
+/// concurrently out of band from the heartbeat, isolates panics/errors, and stops cleanly on shutdown.
+pub async fn run_miner_loop(state: Arc<WorkerState>, interval: Duration) {
+    let mut shutdown_rx = state.shutdown_rx();
+    loop {
+        if *shutdown_rx.borrow() {
+            break;
+        }
+        let state_inner = state.clone();
+        let rx_inner = shutdown_rx.clone();
+        let mut guard = AbortOnDrop(tokio::spawn(async move {
+            let mut snapshot = state_inner
+                .miner_reader
+                .read_all(&state_inner.miner_targets, rx_inner)
+                .await;
+            if let Some(obj) = snapshot.as_object_mut() {
+                obj.insert("errors".into(), json!(state_inner.miner_errors));
+            }
+            if !state_inner.is_shutting_down() {
+                *state_inner
+                    .miner_snapshot
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()) = Some(snapshot);
+            }
+        }));
+        if let Err(join_err) = (&mut guard.0).await
+            && join_err.is_panic()
+        {
+            let _ = writeln!(
+                std::io::stderr(),
+                "ERROR: Miner read cycle panicked — continuing"
+            );
+        }
+        if sleep_or_shutdown(&mut shutdown_rx, interval).await {
+            break;
+        }
+    }
+}
+
+/// Activity sampling loop (`app/worker_api.py:_activity_loop`): sweeps leftover probes at
+/// startup, samples on every 5-minute wall-clock boundary (or test override), isolates errors
+/// and panics so heartbeat/guard/fence are never affected, and sweeps probes on shutdown.
+pub async fn run_activity_loop(state: Arc<WorkerState>) {
+    let mut shutdown_rx = state.shutdown_rx();
+    if !*shutdown_rx.borrow() && state.docker.ping().await.is_ok() {
+        let _ = crate::activity::sweep(&state.docker, &state.client_id).await;
+    }
+    loop {
+        let wait = state.activity.interval_override.unwrap_or_else(|| {
+            let now_secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs_f64();
+            crate::activity::seconds_to_next_window(now_secs)
+        });
+        if sleep_or_shutdown(&mut shutdown_rx, wait).await {
+            break;
+        }
+        let state_inner = state.clone();
+        let mut guard = AbortOnDrop(tokio::spawn(async move {
+            crate::activity::activity_cycle(&state_inner).await;
+        }));
+        let res = tokio::select! {
+            biased;
+            () = async { let _ = shutdown_rx.wait_for(|stop| *stop).await; } => {
+                guard.0.abort();
+                let _ = (&mut guard.0).await;
+                break;
+            }
+            r = &mut guard.0 => r,
+        };
+        if let Err(join_err) = res
+            && join_err.is_panic()
+        {
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: Activity round panicked — continuing"
+            );
+        }
+    }
+    // Never leave an activity probe behind at shutdown.
+    let _ = tokio::time::timeout(
+        Duration::from_secs(2),
+        crate::activity::sweep(&state.docker, &state.client_id),
+    )
+    .await;
 }
 
 /// Heartbeat loop (`app/worker_api.py:_heartbeat_loop`): sends immediately, confirms new

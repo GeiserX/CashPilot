@@ -332,6 +332,7 @@ async fn edit_inner(
         tx.commit().map_err(internal)?;
         Ok(release)
     })?;
+    drop(_guard);
     if release {
         super::proxy::release(&api, id, lang, fleet.as_ref()).await?;
     }

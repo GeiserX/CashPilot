@@ -296,6 +296,18 @@ pub fn build_routers_with_live_state(
     fleet: Option<cashpilot_server_jobs::FleetHealthState>,
     network_stats: Option<cashpilot_server_jobs::NetworkStatsState>,
 ) -> Result<ServerRouters, String> {
+    build_routers_with_jobs_health(cfg, arm_setup_token, fleet, network_stats, None)
+}
+
+/// Build routers wired to live `ServerJobs` state including `RuntimeHealth` (for
+/// owner-page updates to the shared `background_locale`).
+pub fn build_routers_with_jobs_health(
+    cfg: ServerRouterConfig,
+    arm_setup_token: bool,
+    fleet: Option<cashpilot_server_jobs::FleetHealthState>,
+    network_stats: Option<cashpilot_server_jobs::NetworkStatsState>,
+    health: Option<Arc<std::sync::Mutex<cashpilot_server_jobs::RuntimeHealth>>>,
+) -> Result<ServerRouters, String> {
     build_routers_inner(
         cfg,
         arm_setup_token,
@@ -303,6 +315,7 @@ pub fn build_routers_with_live_state(
         crate::ip_checks::Settings::from_env(),
         fleet,
         network_stats,
+        health,
     )
 }
 
@@ -313,7 +326,7 @@ pub fn build_routers_with_clients(
     client: Arc<dyn crate::outside::Client>,
     settings: crate::outside::Settings,
 ) -> Result<ServerRouters, String> {
-    build_routers_inner(cfg, arm_setup_token, client, settings, None, None)
+    build_routers_inner(cfg, arm_setup_token, client, settings, None, None, None)
 }
 
 fn build_routers_inner(
@@ -323,6 +336,7 @@ fn build_routers_inner(
     settings: crate::outside::Settings,
     fleet: Option<cashpilot_server_jobs::FleetHealthState>,
     network_stats: Option<cashpilot_server_jobs::NetworkStatsState>,
+    health: Option<Arc<std::sync::Mutex<cashpilot_server_jobs::RuntimeHealth>>>,
 ) -> Result<ServerRouters, String> {
     let auth = Arc::new(
         AuthState::new(
@@ -461,7 +475,11 @@ fn build_routers_inner(
     };
     let mut primary = Router::new()
         .merge(auth_routes::routes(auth.clone()))
-        .merge(ui_routes::routes(cfg.store.clone(), cfg.trusted_proxy))
+        .merge(ui_routes::routes(
+            cfg.store.clone(),
+            cfg.trusted_proxy,
+            health,
+        ))
         .merge(
             fleet_bridge::ui_worker_ingest_routes(auth.clone())
                 .layer(axum::Extension(activity.clone())),
@@ -488,7 +506,7 @@ fn build_routers_inner(
         .merge(action_routes::routes(actions.clone()))
         .merge(crate::worker_routes::routes(
             auth.clone(),
-            proxies,
+            proxies.clone(),
             fixed_now,
             Arc::clone(&restore_uploads),
         ))
@@ -520,7 +538,11 @@ fn build_routers_inner(
         ))
         .merge(custom_services_routes::routes(cfg.store.clone()))
         .merge(status_routes::routes(cfg.store.clone()))
-        .merge(proxy_routes::routes(cfg.store.clone(), fixed_now))
+        .merge(proxy_routes::routes_with_locks(
+            cfg.store.clone(),
+            fixed_now,
+            proxies,
+        ))
         .merge(fleet_insights_routes::routes_with_network_stats(
             cfg.store.clone(),
             shared_rates.clone(),

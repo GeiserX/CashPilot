@@ -1102,6 +1102,37 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
         persisted.0,
     );
     let is_phone = is_phone_system_info(obj.get("system_info"));
+    if !is_phone {
+        if let Some(proxied) = obj
+            .get("system_info")
+            .and_then(|s| s.get("proxied"))
+            .and_then(Value::as_array)
+        {
+            crate::proxy_caps::account_heartbeat(
+                auth.store.clone(),
+                auth.bearer.fleet.clone(),
+                fleet.clone(),
+                persisted.0,
+                proxied,
+            )
+            .await;
+            crate::worker_routes::proxy::queue_cap_release_retries(
+                auth.store.clone(),
+                auth.bearer.fleet.clone(),
+                fleet.clone(),
+                persisted.0,
+                proxied,
+            );
+        }
+        if let Some(containers) = obj.get("containers").and_then(Value::as_array) {
+            crate::worker_routes::secrets::settle_pending_backup_rows(
+                &auth.store,
+                persisted.0,
+                obj.get("system_info"),
+                containers,
+            );
+        }
+    }
     let fleet_exits = if is_phone {
         None
     } else {

@@ -25,7 +25,7 @@ pub(crate) mod chains;
 pub(crate) mod proxy;
 mod proxy_edit;
 mod readings;
-mod secrets;
+pub(crate) mod secrets;
 mod wireguard;
 
 type Shared = Arc<WorkerApi>;

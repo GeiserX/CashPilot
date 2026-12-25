@@ -29,12 +29,21 @@ pub fn parse(slug: &str, input: &Input) -> Output {
     let Some(body) = json_body(response) else {
         return Output::unclassified("invalid JSON response");
     };
-    let missing_msg = match slug {
-        "earnfm" => "totalBalance field missing — API shape may have changed",
-        "repocket" => "centsCredited field missing — API shape may have changed",
-        _ => "balance field missing — API shape may have changed",
+    let (missing_msg, invalid_msg) = match slug {
+        "earnfm" => (
+            "totalBalance field missing — API shape may have changed",
+            "totalBalance field invalid — API shape may have changed",
+        ),
+        "repocket" => (
+            "centsCredited field missing — API shape may have changed",
+            "centsCredited field invalid — API shape may have changed",
+        ),
+        _ => (
+            "balance field missing — API shape may have changed",
+            "balance field invalid — API shape may have changed",
+        ),
     };
-    let Some(raw) = body.pointer(field) else {
+    let Some(raw) = body.pointer(field).filter(|v| !v.is_null()) else {
         return Output::with_error(ErrorKind::Shape, missing_msg);
     };
     let amount = match (slug, raw) {
@@ -43,7 +52,7 @@ pub fn parse(slug: &str, input: &Input) -> Output {
         _ => number(raw),
     };
     let Some(amount) = amount else {
-        return Output::with_error(ErrorKind::Shape, missing_msg);
+        return Output::with_error(ErrorKind::Shape, invalid_msg);
     };
     let mut output = Output::reading(round_usd(amount));
     if slug == "proxyrack" {
