@@ -560,8 +560,8 @@ fn rotate_session_key_respects_secret_key_file_placeholders_and_real_server_rest
 
     // 1. CASHPILOT_SECRET_KEY_FILE with a real key refuses, writes nothing, and names the variable.
     let key_file = tmp.path().join("ext_secret_key");
-    let ext_secret = "fixture-external-file-secret-key-0123456789abcdef";
-    fs::write(&key_file, format!("{ext_secret}\n")).unwrap();
+    let external_value = "fixture-external-file-secret-key-0123456789abcdef";
+    fs::write(&key_file, format!("{external_value}\n")).unwrap();
     let (c_file, _, err_file) = run_bin(
         &data_dir,
         &["rotate-session-key"],

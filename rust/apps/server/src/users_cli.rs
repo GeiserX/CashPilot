@@ -295,8 +295,8 @@ fn cmd_reset_password(
         },
     };
 
-    let password = new_random_password()?;
-    let hashed = hash_password(&password).map_err(|e| format!("failed to hash password: {e}"))?;
+    let generated = new_random_password()?;
+    let hashed = hash_password(&generated).map_err(|e| format!("failed to hash password: {e}"))?;
     let now = now_unix_seconds();
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -310,7 +310,7 @@ fn cmd_reset_password(
         .map_err(|e| format!("failed to commit password update: {e}"))?;
 
     let name = &target.username;
-    writeln!(stdout, "New password for {name}: {password}").and_then(|()| stdout.flush()).map_err(
+    writeln!(stdout, "New password for {name}: {generated}").and_then(|()| stdout.flush()).map_err(
         |e| {
             format!(
                 "the password for {name} was changed, but could not be printed ({e}); run reset-password again"
