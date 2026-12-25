@@ -84,6 +84,8 @@ pub struct Scene {
     pub no_account_link: std::collections::BTreeSet<String>,
     pub busy: bool,
     pub unavailable: bool,
+    pub fiat_per_usd: BTreeMap<String, f64>,
+    pub usd_per_token: BTreeMap<String, f64>,
     pub seed: Memory,
 }
 
@@ -119,6 +121,20 @@ impl Scene {
                 self.facts.entry(slug.clone()).or_default();
             }
         }
+        let fiat_rates: Vec<(&str, f64)> = self
+            .fiat_per_usd
+            .iter()
+            .map(|(k, &v)| (k.as_str(), v))
+            .collect();
+        let token_rates: Vec<(&str, f64)> = self
+            .usd_per_token
+            .iter()
+            .map(|(k, &v)| (k.as_str(), v))
+            .collect();
+        let payout_rates = Rates {
+            fiat_per_usd: &fiat_rates,
+            usd_per_token: &token_rates,
+        };
         for service in &self.services {
             let Some(f) = self.facts.get_mut(s(&service["slug"])) else {
                 continue;
@@ -137,7 +153,7 @@ impl Scene {
                     currency: s(&c["currency"]),
                     ..Default::default()
                 };
-                f.minimum = policy.min_payout_in(currency, Tier::FirstOrUnknown, Rates::default());
+                f.minimum = policy.min_payout_in(currency, Tier::FirstOrUnknown, payout_rates);
             }
         }
         Ok(())

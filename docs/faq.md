@@ -44,7 +44,7 @@ If CashPilotClub cannot write the key to disk at all, because `/data` is unwrita
 
 CashPilotClub has no e-mail reset. Whoever runs the server resets the password from the console of the CashPilotClub UI container. Your services, earnings and saved credentials are not affected: they are encrypted with `/data/.fernet_key`, not with your password.
 
-The `python -m app.users` command needs CashPilotClub 2.3 or newer. On 2.2 or earlier it fails with `No module named app.users`. Update first: with Docker Compose, change the `drumsergio/cashpilot` and `drumsergio/cashpilot-worker` tags to `2.3` or newer (a pin such as `2.2` or `2.2.9` stays on that release), then run `docker compose up -d` ([Updating CashPilotClub](getting-started.md#updating-cashpilot)). On Unraid, update the container.
+The `python -m app.users` command needs CashPilotClub 2.3 or newer (on 4.0+, `cashpilot users` is the native command and `python -m app.users` still works as a compatibility alias). On 2.2 or earlier it fails with `No module named app.users`. Update first: with Docker Compose, change the `drumsergio/cashpilot` and `drumsergio/cashpilot-worker` tags to `2.3` or newer (a pin such as `2.2` or `2.2.9` stays on that release), then run `docker compose up -d` ([Updating CashPilotClub](getting-started.md#updating-cashpilot)). On Unraid, update the container.
 
 1. List the accounts. This also shows a username you forgot. Usernames are case-sensitive.
 
@@ -89,7 +89,7 @@ The new name follows the registration rule: 3 to 32 letters, digits, `_` or `-`.
 docker exec cashpilot-ui python -m app.users rotate-session-key && docker restart cashpilot-ui
 ```
 
-After the restart every browser is signed out, and everyone signs in again with their password. Saved credentials are not affected. If you set `CASHPILOT_SECRET_KEY` yourself, the command refuses: put a new random value in that variable and recreate the container instead. A `docker run` from the image does not see that variable and cannot refuse, so use `docker exec` on the UI container.
+After the restart every browser is signed out, and everyone signs in again with their password. Saved credentials are not affected. If you set `CASHPILOT_SECRET_KEY` or `CASHPILOT_SECRET_KEY_FILE` yourself, the command refuses and writes nothing: put a new random value there and recreate the container instead. A `docker run` from the image does not see those variables and cannot refuse, so use `docker exec` on the UI container.
 
 A new key ends forged cookies, but not what the attacker did while they were in. Two more steps:
 

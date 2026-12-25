@@ -98,6 +98,18 @@ pub(crate) struct ActionState {
     pub(crate) images: Arc<images::Job>,
     deployments: Arc<DeploymentLocks>,
     pub(crate) proxies: Arc<crate::worker_routes::proxy::Locks>,
+    pub(crate) scheduler: Option<cashpilot_scheduler_runtime::Handle>,
+}
+
+/// Spawn a non-blocking earnings collection (`app/main.py:_spawn(_run_collection())`).
+/// The scheduler enforces a single active collection at a time, so concurrent triggers
+/// never start two collections at once, and the caller's HTTP response never waits.
+pub(crate) fn spawn_collection(scheduler: &Option<cashpilot_scheduler_runtime::Handle>) {
+    if let Some(handle) = scheduler.clone() {
+        tokio::spawn(async move {
+            let _ = handle.collect_now().await;
+        });
+    }
 }
 
 // The device-id claim and the worker's legacy target probe must cover the
@@ -116,7 +128,16 @@ impl ActionState {
             images: Arc::new(images::Job::new(fixed_now)),
             deployments: Default::default(),
             proxies: Default::default(),
+            scheduler: None,
         }
+    }
+
+    pub(crate) fn with_scheduler(
+        mut self,
+        scheduler: Option<cashpilot_scheduler_runtime::Handle>,
+    ) -> Self {
+        self.scheduler = scheduler;
+        self
     }
     /// Canonical global lock order across all server deploy, remove, proxy, and copy paths:
     /// 1. Service claim (`ActionState::claim(slug)`)
@@ -1209,6 +1230,7 @@ async fn run_lifecycle_command_validated(
                 f.record_owner_stop(slug, worker_id, copy, now_unix);
             }
             record_health_event_best_effort(&state.store, slug, command, "", worker_id, copy);
+            crate::metrics_bridge::record_container_lifecycle(&state.store, command, slug);
             (StatusCode::OK, Json(v)).into_response()
         }
         Err(err) => {
@@ -1590,6 +1612,7 @@ async fn svc_remove_validated(
             match routed::remove_all(state, pid, worker_id, slug, locale).await {
                 Ok(v) if v["status"] == "removing" => {
                     record_health_event_best_effort(&state.store, slug, "remove", "", worker_id, 1);
+                    crate::metrics_bridge::record_container_lifecycle(&state.store, "remove", slug);
                     return Json(v).into_response();
                 }
                 Ok(v) => v,
@@ -1701,6 +1724,7 @@ async fn svc_remove_validated(
         return internal(e).into_response();
     }
     record_health_event_best_effort(&state.store, slug, "remove", "", worker_id, 1);
+    crate::metrics_bridge::record_container_lifecycle(&state.store, "remove", slug);
     (StatusCode::OK, Json(result)).into_response()
 }
 
@@ -3278,6 +3302,8 @@ async fn deploy_locked(
             .await,
         );
     }
+    crate::metrics_bridge::record_container_lifecycle(&state.store, "deploy", &slug);
+    spawn_collection(&state.scheduler);
     let mut response = json!({
         "status": "deployed",
         "container_id": container_id,
@@ -3639,6 +3665,8 @@ async fn api_worker_command_inner(
             worker_id,
             copy,
         );
+        crate::metrics_bridge::record_container_lifecycle(&state.store, "deploy", slug);
+        spawn_collection(&state.scheduler);
         return Json(result).into_response();
     }
 

@@ -30,6 +30,7 @@ pub mod proxied_routes;
 pub mod proxy_tunnel;
 pub mod read_routes;
 pub mod restore;
+pub mod retire;
 pub mod secret_env;
 pub mod self_update;
 pub mod state;
@@ -357,7 +358,7 @@ async fn authenticate_worker(
 /// read that blocks startup. A missing file is the normal pre-enrolment state. Any other read
 /// failure is reported and the worker runs as not enrolled, as 3.x logged
 /// "Could not read per-worker key" and returned `None`. The shared reader also caps the size.
-fn load_worker_key(data_dir: &Path) -> Option<Secret> {
+pub(crate) fn load_worker_key(data_dir: &Path) -> Option<Secret> {
     match read_key_file(&data_dir.join(".worker_key")) {
         Ok(text) => {
             let text = text.trim();

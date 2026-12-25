@@ -209,14 +209,20 @@ export cap: restore those with the command line steps.
 You need the `.cpbackup` file and its passphrase or private key.
 
 **1. Open the file** on a machine you trust. The tool asks for the passphrase or
-private key at the prompt; it never takes it on the command line. Either:
+private key at the prompt; it never takes it on the command line. On 4.0+,
+`cashpilot backup decrypt` is the native command; the `python -m app.state_backup`
+form works on both 3.x and 4.0+. Pass `--user "$(id -u):$(id -g)"` so the private
+output folder (`0700`) and `.tar` files (`0600`) belong to your host user:
 
 ```bash
-# With the CashPilot image, and no network:
-docker run --rm -it --network none -v "$PWD:/work" --entrypoint python \
+docker run --rm -it --network none --user "$(id -u):$(id -g)" \
+  -v "$PWD:/work" --entrypoint python \
   drumsergio/cashpilot:<version> -m app.state_backup decrypt /work/<file>.cpbackup --out /work/restored
+```
 
-# Or with Python and the cryptography package, from a copy of app/state_backup.py:
+Or with Python and the `cryptography` package, from a copy of `app/state_backup.py`:
+
+```bash
 python3 state_backup.py decrypt <file>.cpbackup --out restored
 ```
 

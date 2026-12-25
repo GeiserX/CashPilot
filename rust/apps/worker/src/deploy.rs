@@ -1250,6 +1250,16 @@ fn catalog_init(state: &WorkerState, slug: &str) -> bool {
         != Some(false)
 }
 
+fn service_name<'a>(state: &'a WorkerState, slug: &'a str) -> &'a str {
+    state
+        .catalog
+        .get(slug)
+        .and_then(|svc| svc.data().get("name"))
+        .and_then(Value::as_str)
+        .filter(|name| !name.is_empty())
+        .unwrap_or(slug)
+}
+
 fn catalog_caps(state: &WorkerState, slug: &str) -> BTreeSet<String> {
     guards::docker_conf(state, slug)
         .and_then(|d| d.get("cap_add"))
@@ -1309,6 +1319,33 @@ fn parse_runtime_overrides(raw: &str) -> Result<BTreeMap<String, String>, Deploy
     Ok(out)
 }
 
+fn check_choice(
+    state: &WorkerState,
+    slug: &str,
+    choice: Option<&str>,
+    runtime: &str,
+    why: &str,
+    facts: Option<&[Value]>,
+) -> Result<(), DeployError> {
+    if let Some(c) = choice
+        && layers::kind(runtime, facts) != c
+    {
+        let choice_name = match c {
+            "runc" => "the standard runtime (runc)",
+            "gvisor" => "gVisor",
+            other => other,
+        };
+        let svc = service_name(state, slug);
+        return Err(DeployError::Runtime {
+            status: StatusCode::CONFLICT,
+            message: format!(
+                "{svc} cannot run under {choice_name} here: {why} The running container was not touched."
+            ),
+        });
+    }
+    Ok(())
+}
+
 async fn resolve_container_runtime(
     state: &WorkerState,
     slug: &str,
@@ -1327,33 +1364,38 @@ async fn resolve_container_runtime(
             ),
         });
     }
+    let facts = if choice.is_some() {
+        let info = state.layers.docker_info(&state.docker, true).await;
+        info.as_ref()
+            .and_then(|i| i.get("Runtimes"))
+            .and_then(layers::runtime_facts)
+    } else {
+        None
+    };
     if let Some(required) = catalog_runtime(state, slug) {
-        if let Some(c) = choice
-            && ((c == "gvisor" && !required.starts_with("runsc"))
-                || (c == "runc" && required.starts_with("runsc")))
-        {
-            return Err(DeployError::Runtime {
-                status: StatusCode::CONFLICT,
-                message: format!(
-                    "Cannot use runtime choice {c} for {slug}: its catalog entry requires the {required:?} runtime."
-                ),
-            });
-        }
+        check_choice(
+            state,
+            slug,
+            choice,
+            &required,
+            &format!(
+                "its catalog entry requires the {} runtime.",
+                py_repr(&required)
+            ),
+            facts.as_deref(),
+        )?;
         proxy_allows_runtime(state, slug, &required)?;
         return Ok(Some(required));
     }
     if let Some(req) = requested.filter(|s| !s.is_empty()) {
-        if let Some(c) = choice
-            && ((c == "gvisor" && !req.starts_with("runsc"))
-                || (c == "runc" && req.starts_with("runsc")))
-        {
-            return Err(DeployError::Runtime {
-                status: StatusCode::CONFLICT,
-                message: format!(
-                    "Cannot use runtime choice {c} for {slug}: the deploy names the {req:?} runtime."
-                ),
-            });
-        }
+        check_choice(
+            state,
+            slug,
+            choice,
+            req,
+            &format!("the deploy names the {} runtime.", py_repr(req)),
+            facts.as_deref(),
+        )?;
         proxy_allows_runtime(state, slug, req)?;
         return Ok(Some(req.to_owned()));
     }
@@ -1361,32 +1403,41 @@ async fn resolve_container_runtime(
         network_mode.filter(|m| !m.is_empty()).unwrap_or("bridge"),
         "bridge" | "default"
     );
-    let env_runtime = if bridge {
+    let env_runtime: Option<(String, String)> = if bridge {
         let parsed_overrides = if !state.container_runtime_overrides_raw.trim().is_empty() {
             parse_runtime_overrides(&state.container_runtime_overrides_raw)?
         } else {
             BTreeMap::new()
         };
-        parsed_overrides
+        if let Some(rt) = parsed_overrides
             .get(slug)
             .cloned()
             .or_else(|| state.container_runtime_overrides.get(slug).cloned())
-            .or_else(|| state.container_runtime.clone())
+            .filter(|s| !s.is_empty())
+        {
+            Some((
+                rt.clone(),
+                format!(
+                    "CASHPILOT_CONTAINER_RUNTIME_OVERRIDES on this worker sets {slug}={rt}. Change or remove it to choose here."
+                ),
+            ))
+        } else {
+            state
+                .container_runtime
+                .clone()
+                .filter(|s| !s.is_empty())
+                .map(|rt| {
+                    let why = format!(
+                        "CASHPILOT_CONTAINER_RUNTIME on this worker is {rt}. Change or remove it to choose here."
+                    );
+                    (rt, why)
+                })
+        }
     } else {
         None
     };
-    if let Some(rt) = env_runtime.filter(|s| !s.is_empty()) {
-        if let Some(c) = choice
-            && ((c == "gvisor" && !rt.starts_with("runsc"))
-                || (c == "runc" && rt.starts_with("runsc")))
-        {
-            return Err(DeployError::Runtime {
-                status: StatusCode::CONFLICT,
-                message: format!(
-                    "Cannot use runtime choice {c} for {slug}: worker runtime setting pins {rt}."
-                ),
-            });
-        }
+    if let Some((rt, why)) = env_runtime {
+        check_choice(state, slug, choice, &rt, &why, facts.as_deref())?;
         proxy_allows_runtime(state, slug, &rt)?;
         let info = state
             .docker
@@ -1405,6 +1456,18 @@ async fn resolve_container_runtime(
             .map(|m| m.keys().cloned().collect())
             .unwrap_or_default();
         if !available.contains(&rt) {
+            let listed = if available.is_empty() {
+                t("worker.none_reported", json!({}))
+            } else {
+                format!(
+                    "[{}]",
+                    available
+                        .iter()
+                        .map(|r| py_repr(r))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            };
             return Err(DeployError::Runtime {
                 status: StatusCode::CONFLICT,
                 message: t(
@@ -1412,7 +1475,7 @@ async fn resolve_container_runtime(
                     json!({
                         "slug": slug,
                         "runtime": py_repr(&rt),
-                        "available": format!("{available:?}"),
+                        "available": listed,
                     }),
                 ),
             });
@@ -1422,37 +1485,57 @@ async fn resolve_container_runtime(
     let Some(c) = choice else {
         return Ok(None);
     };
-    let info = state.layers.docker_info(&state.docker, true).await;
-    let facts = info
-        .as_ref()
-        .and_then(|i| i.get("Runtimes"))
-        .and_then(layers::runtime_facts)
-        .unwrap_or_default();
     if c == "runc" {
         return Ok(Some("runc".to_owned()));
     }
-    let needs_raw = catalog_caps(state, slug).contains("NET_RAW");
-    let picked = facts.iter().find_map(|f| {
-        let name = f.get("name").and_then(Value::as_str)?;
-        let is_gvisor = f.get("gvisor").and_then(Value::as_bool) == Some(true);
-        let has_raw = f.get("net_raw").and_then(Value::as_bool) == Some(true);
-        if !is_gvisor || (needs_raw && !has_raw) {
-            return None;
-        }
-        if state.docker_proxied && !layers::PROXY_ALLOWED_RUNTIMES.contains(&name) {
-            return None;
-        }
-        Some(name.to_owned())
-    });
-    match picked {
-        Some(rt) => Ok(Some(rt)),
-        None => Err(DeployError::Runtime {
+    let Some(facts) = facts else {
+        return Err(DeployError::Runtime {
             status: StatusCode::CONFLICT,
             message: t(
                 "err.layers.not_touched",
-                json!({"reason": format!("No suitable gVisor runtime is registered for {slug}.")}),
+                json!({"reason": t("err.layers.no_daemon", json!({}))}),
             ),
-        }),
+        });
+    };
+    let needs_raw = catalog_caps(state, slug).contains("NET_RAW");
+    let mut usable: Vec<(&str, bool)> = facts
+        .iter()
+        .filter_map(|f| {
+            let name = f.get("name").and_then(Value::as_str)?;
+            let is_gvisor = f.get("gvisor").and_then(Value::as_bool) == Some(true);
+            let has_hostnet = f.get("hostnet").and_then(Value::as_bool) == Some(true);
+            let has_raw = f.get("net_raw").and_then(Value::as_bool) == Some(true);
+            if !is_gvisor || !has_hostnet {
+                return None;
+            }
+            if state.docker_proxied && !layers::PROXY_ALLOWED_RUNTIMES.contains(&name) {
+                return None;
+            }
+            if needs_raw && !has_raw {
+                return None;
+            }
+            Some((name, has_raw))
+        })
+        .collect();
+    if !needs_raw {
+        // A runtime without --net-raw first: an earner that never asked for raw
+        // sockets does not get them back (`app/layers.py:pick`).
+        usable.sort_by_key(|&(_, has_raw)| has_raw);
+    }
+    match usable.first() {
+        Some(&(rt, _)) => Ok(Some(rt.to_owned())),
+        None => {
+            let key = if needs_raw {
+                "err.layers.no_gvisor_raw"
+            } else {
+                "err.layers.no_gvisor"
+            };
+            let reason = t(key, json!({"service": service_name(state, slug)}));
+            Err(DeployError::Runtime {
+                status: StatusCode::CONFLICT,
+                message: t("err.layers.not_touched", json!({"reason": reason})),
+            })
+        }
     }
 }
 
@@ -3146,11 +3229,7 @@ async fn deploy_raw_inner(
             past_deadline(deadline, &spec.image, state)?;
             None
         } else {
-            match state
-                .docker
-                .pull_image_with_deadline(&spec.image, remaining)
-                .await
-            {
+            match state.pull_image_shared(&spec.image, remaining).await {
                 Ok(()) => None,
                 Err(DockerError::Timeout) => {
                     past_deadline(deadline, &spec.image, state)?;
@@ -3160,6 +3239,15 @@ async fn deploy_raw_inner(
             }
         }
     };
+    if state.is_shutting_down() {
+        return Err(DeployError::Runtime {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            message: t(
+                "err.orchestrator.not_deployed_running_container_not",
+                json!({"slug": slug, "problem": "worker is shutting down."}),
+            ),
+        });
+    }
     let inspect_img = state.docker.inspect_image(&spec.image).await;
     state.record_docker_result(&inspect_img);
     let pulled_image = match inspect_img {
