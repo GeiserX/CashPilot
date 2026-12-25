@@ -4938,10 +4938,9 @@ async fn expired_deadline_refuses_before_creating_tunnel() {
     .await
     .expect_err("already-expired deadline must refuse");
     assert!(
-        err.message().to_lowercase().contains("too long")
-            || err.message().to_lowercase().contains("deadline")
-            || err.message().to_lowercase().contains("timed_out")
-            || err.message().to_lowercase().contains("did not finish"),
+        err.message().to_lowercase().contains("ran past its")
+            && err.message().to_lowercase().contains("limit")
+            && !err.message().contains("err.orchestrator."),
         "expected past-deadline error, got: {}",
         err.message()
     );

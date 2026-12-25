@@ -25,9 +25,19 @@ PAGE = ROOT / "docs" / "backup-restore.md"
 
 FAKE_DOCKER = """
 docker() {
-  if [ "$1" = exec ]; then
-    case "$*" in *"/data/.identity_key"*) echo yes;; *) printf 'db';; esac
-  else printf 'key' > "$3"; chmod 644 "$3"; fi
+  case "$1" in
+    stop|start) return 0 ;;
+    cp)
+      case "$2" in
+        *cashpilot.db) printf 'db' > "$3"; chmod 644 "$3" ;;
+        *cashpilot.db-wal)
+          echo "Error response from daemon: Could not find the file /data/cashpilot.db-wal in container cashpilot-ui" >&2
+          return 1 ;;
+        *) printf 'key' > "$3"; chmod 644 "$3" ;;
+      esac
+      ;;
+    *) return 99 ;;
+  esac
 }
 """
 
@@ -72,13 +82,20 @@ def test_a_fleet_key_that_is_there_but_cannot_be_copied_keeps_the_last_backup(tm
     """A failed copy is not "the fleet port is off": the backup stops and the old one stays."""
     fake = """
 docker() {
-  if [ "$1" = exec ]; then
-    case "$*" in *"/data/.identity_key"*) echo yes; return 0;; esac
-    printf 'db'
-  else
-    case "$2" in *identity_key) echo "copy failed" >&2; return 1;; esac
-    printf 'key' > "$3"
-  fi
+  case "$1" in
+    stop|start) return 0 ;;
+    cp)
+      case "$2" in
+        *cashpilot.db) printf 'db' > "$3" ;;
+        *cashpilot.db-wal)
+          echo "Error response from daemon: Could not find the file /data/cashpilot.db-wal in container cashpilot-ui" >&2
+          return 1 ;;
+        *identity_key) echo "copy failed" >&2; return 1 ;;
+        *) printf 'key' > "$3" ;;
+      esac
+      ;;
+    *) return 99 ;;
+  esac
 }
 """
     old = _last_backup(tmp_path)
@@ -92,13 +109,22 @@ docker() {
 def test_a_ui_that_never_had_a_fleet_key_still_backs_up(tmp_path):
     fake = """
 docker() {
-  if [ "$1" = exec ]; then
-    case "$*" in *"/data/.identity_key"*) echo no; return 0;; esac
-    printf 'db'
-  else
-    case "$2" in *identity_key) echo "must not be copied" >&2; return 1;; esac
-    printf 'key' > "$3"
-  fi
+  case "$1" in
+    stop|start) return 0 ;;
+    cp)
+      case "$2" in
+        *cashpilot.db) printf 'db' > "$3" ;;
+        *cashpilot.db-wal)
+          echo "Error response from daemon: Could not find the file /data/cashpilot.db-wal in container cashpilot-ui" >&2
+          return 1 ;;
+        *identity_key)
+          echo "Error response from daemon: Could not find the file /data/.identity_key in container cashpilot-ui" >&2
+          return 1 ;;
+        *) printf 'key' > "$3" ;;
+      esac
+      ;;
+    *) return 99 ;;
+  esac
 }
 """
     result = _run_block(tmp_path, fake)
@@ -112,24 +138,35 @@ docker() {
 @pytest.mark.parametrize(
     ("code", "said"),
     [
-        (125, "Error response from daemon: container is not running"),
-        (126, "OCI runtime exec failed: permission denied"),
-        (0, "maybe"),
+        (1, "Error response from daemon: container is not running"),
+        (1, "permission denied"),
+        (
+            1,
+            "failed to connect to the docker API at unix:///var/run/docker.sock: dial unix /var/run/docker.sock: connect: no such file or directory",
+        ),
     ],
 )
 def test_a_fleet_key_check_that_fails_keeps_the_last_backup(tmp_path, code, said):
-    """docker exec exits 125 or 126 when it could not run the check at all.
+    """Any docker cp error other than Docker's missing-file message stops the backup.
 
     That is not "no key": a backup without the key would replace the one that has it.
     """
     fake = f"""
 docker() {{
-  if [ "$1" = exec ]; then
-    case "$*" in *"/data/.identity_key"*) echo "{said}" >&{2 if code else 1}; return {code};; esac
-    printf 'db'
-  else
-    printf 'key' > "$3"
-  fi
+  case "$1" in
+    stop|start) return 0 ;;
+    cp)
+      case "$2" in
+        *cashpilot.db) printf 'db' > "$3" ;;
+        *cashpilot.db-wal)
+          echo "Error response from daemon: Could not find the file /data/cashpilot.db-wal in container cashpilot-ui" >&2
+          return 1 ;;
+        *identity_key) echo "{said}" >&2; return {code} ;;
+        *) printf 'key' > "$3" ;;
+      esac
+      ;;
+    *) return 99 ;;
+  esac
 }}
 """
     old = _last_backup(tmp_path)
@@ -149,9 +186,9 @@ docker() {{
 #: ``chown`` are stubbed because the container's GNU stat and root chown are not.
 #: With PAUSE_AFTER set, the script stops after it copies that file from the
 #: backup, writes $PAUSE_DIR/reached, and goes on once $PAUSE_DIR/go exists.
-#: PAUSE_AT=after-stop or before-up stops the same way around those compose
-#: steps, FAIL_AT=stop or up makes that step fail, and every compose step is
-#: written to $CALLS, with "rm <name>" for each ``docker rm`` and
+#: PAUSE_AT=after-stop or before-up stops the same way around the UI's stop and
+#: the last ``up``, FAIL_AT=stop or up makes that step fail, and every compose
+#: step and ``docker stop`` is written to $CALLS, with "rm <name>" for each ``docker rm`` and
 #: "release-lock" for the run that lets the lock go.
 #: With FAKE_STATE set, the copy (the run that mounts the backup) runs as a
 #: child of this client, the way the container outlives a killed ``docker
@@ -167,7 +204,7 @@ docker() {{
 #: like the UI's copy does. ``docker inspect`` of the worker's environment
 #: prints $FAKE_WORKER_ENV, and of its mounts $FAKE_WORKER_MOUNTS (default
 #: /data). ``docker ps --filter name=^<name>$`` lists only that copy.
-#: ``compose stop <service>`` also logs "stopped <service>", and ``compose up``
+#: ``compose up``
 #: logs "up-saw-worker-id <id>": the identity in place when it ran, in
 #: $FAKE_WORKER_DATA/$FAKE_WORKER_READS (the folder the worker reads).
 #: ``docker cp SRC cashpilot-worker:/data/...`` copies into $FAKE_WORKER_DATA
@@ -252,7 +289,6 @@ $script";;
     exit 0;;
   compose)
     if [ -n "$CALLS" ]; then echo "$2" >> "$CALLS"; fi
-    if [ "$2" = stop ]; then log "stopped $3"; fi
     if [ "$2" = up ] && [ -n "$FAKE_WORKER_DATA" ]; then
       log "up-saw-worker-id $(cat "$FAKE_WORKER_DATA/${FAKE_WORKER_READS:-.}/.worker_id" 2>/dev/null || echo none)"
     fi
@@ -268,6 +304,9 @@ $script";;
     mkdir -p "$dest" && command cp -R "$2" "$dest";;
   stop|start)
     log "docker $1 $2"
+    if [ "$PAUSE_AT" = "before-$1" ]; then pause; fi
+    if [ "$FAIL_AT" = "$1" ]; then echo "docker $1 failed" >&2; exit 1; fi
+    if [ "$PAUSE_AT" = "after-$1" ]; then pause; fi
     exit 0;;
   *) exit 0;;
 esac
@@ -411,8 +450,10 @@ def test_a_second_restore_while_one_runs_changes_nothing(tmp_path, first_waits):
         before = _volume(data)
         b = _run_restore(tmp_path, backups["b"], data, CALLS=str(calls_b))
         assert "Another restore is running" in b.stderr, b.stderr
-        b_steps = calls_b.read_text().split() if calls_b.exists() else []
-        assert "stop" not in b_steps and "up" not in b_steps, f"the refused restore ran compose {b_steps}"
+        b_steps = calls_b.read_text().splitlines() if calls_b.exists() else []
+        assert not any(s.startswith(("docker stop", "stop")) for s in b_steps) and "up" not in b_steps, (
+            f"the refused restore went on: {b_steps}"
+        )
         assert _volume(data) == before, "the refused restore changed the volume"
         assert (data / ".restore.lock").is_dir(), "the refused restore let go of the first one's lock"
         (pause / "go").touch()
@@ -569,14 +610,14 @@ def test_a_failed_restore_releases_its_lock_and_its_copies(tmp_path):
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 @pytest.mark.parametrize("step", ["stop", "up"])
-def test_a_restore_whose_compose_step_fails_releases_its_lock(tmp_path, step):
-    """The lock is held across the compose steps too, so their failure must let it go."""
+def test_a_restore_whose_stop_or_start_step_fails_releases_its_lock(tmp_path, step):
+    """The lock is held across the stop and start steps too, so their failure must let it go."""
     backup = _backup_without_fleet_key(tmp_path)
     data = tmp_path / "vol"
     data.mkdir()
     (data / "cashpilot.db").write_text("old db")
     result = _run_restore(tmp_path, backup, data, FAIL_AT=step)
-    assert f"compose {step} failed" in result.stderr, result.stderr
+    assert f"{'docker' if step == 'stop' else 'compose'} {step} failed" in result.stderr, result.stderr
     assert "compose up ran" not in result.stdout
     assert not (data / ".restore.lock").exists(), "a failed restore kept the lock"
     if step == "stop":
@@ -655,8 +696,8 @@ def test_a_fresh_restore_puts_the_worker_identity_back_before_the_stack_starts(t
     assert "Worker identity and key restored" in result.stdout, result.stdout
     # One start, after the worker is stopped and its data is back.
     assert steps.count("up") == 1, steps
-    assert "stopped cashpilot-worker" in steps, steps
-    assert steps.index("stopped cashpilot-worker") < steps.index("stopped cashpilot-ui"), steps
+    assert "docker stop cashpilot-worker" in steps, steps
+    assert steps.index("docker stop cashpilot-worker") < steps.index("docker stop cashpilot-ui"), steps
     assert steps.index("worker-copy") < steps.index("up"), steps
     assert "up-saw-worker-id saved-id" in steps, steps
     assert not (data / ".restore.lock").exists(), "the lock outlived the restore"
@@ -672,7 +713,7 @@ def test_a_worker_backup_without_its_identity_changes_nothing(tmp_path, missing)
     result, data, steps = _run_full_restore(tmp_path, saved, worker)
     assert ".worker_id or .worker_key is missing from the worker backup" in result.stderr, result.stderr
     assert "compose up ran" not in result.stdout
-    assert not [s for s in steps if s.startswith(("stop", "up"))], steps
+    assert not [s for s in steps if s.startswith(("docker stop", "up"))], steps
     assert (data / "cashpilot.db").read_text() == "old db"
     assert _volume(worker) == before
 
@@ -926,7 +967,7 @@ def test_a_worker_data_dir_the_restore_cannot_reach_changes_nothing(tmp_path, en
     result, data, steps = _run_full_restore(tmp_path, saved, worker, FAKE_WORKER_ENV=env)
     assert "CASHPILOT_DATA_DIR" in result.stderr, result.stderr
     assert "nothing changed" in result.stderr, result.stderr
-    assert not [s for s in steps if s.startswith(("stop", "up", "worker-copy"))], steps
+    assert not [s for s in steps if s.startswith(("docker stop", "up", "worker-copy"))], steps
     assert (data / "cashpilot.db").read_text() == "old db"
     assert _volume(worker) == before
     assert not (data / ".restore.lock").exists()
@@ -1033,6 +1074,48 @@ def test_the_worker_only_restore_keeps_what_a_failed_full_restore_set_aside(tmp_
     assert not [s for s in steps if s.startswith(("docker stop", "docker start", "cp-into-worker"))], steps
 
 
+def _put_back_block() -> str:
+    text = PAGE.read_text(encoding="utf-8")
+    (block,) = [b for b in re.findall(r"```bash\n(.*?)```", text, re.S) if "The old worker data is back" in b]
+    return block
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+@pytest.mark.parametrize("backup_in_place", [False, True], ids=["half-set-aside", "backup-already-in-place"])
+def test_the_old_worker_data_can_be_put_back_after_an_interrupted_move(tmp_path, backup_in_place):
+    """A press during the moves leaves each old entry in one of the two folders.
+
+    With the backup already in place, both folders hold a folder of one name, and
+    a plain ``mv`` refuses that.
+    """
+    data = tmp_path / "worker-volume"
+    old = data / ".restore-previous"
+    (old / ".kept").mkdir(parents=True)
+    (old / ".kept" / "a").write_text("old a")
+    (old / ".worker_id").write_text("old id")
+    (old / "..odd").write_text("old odd")
+    (old / "-dash").write_text("old dash")
+    (old / "gone").symlink_to("nowhere")
+    if backup_in_place:
+        (data / ".kept").mkdir()
+        (data / ".kept" / "b").write_text("backup b")
+        (data / ".worker_id").write_text("backup id")
+    else:
+        (data / "zz-not-moved-yet").write_text("old z")
+    env = _restore_env(tmp_path, tmp_path / "no-backup", tmp_path / "ui-volume", FAKE_WORKER_DATA=str(data))
+    result = subprocess.run(["bash", "-c", _put_back_block()], env=env, capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    assert "The old worker data is back" in result.stdout
+    assert not old.exists()
+    assert (data / ".worker_id").read_text() == "old id"
+    assert sorted(p.name for p in (data / ".kept").iterdir()) == ["a"]
+    assert (data / "..odd").read_text() == "old odd"
+    assert (data / "-dash").read_text() == "old dash"
+    assert (data / "gone").is_symlink()
+    if not backup_in_place:
+        assert (data / "zz-not-moved-yet").read_text() == "old z"
+
+
 def test_the_worker_only_restore_never_deletes_the_restore_folders():
     """Its cleanup leaves both restore folders alone, as the full restore does."""
     block = _worker_only_block()
@@ -1051,7 +1134,8 @@ def test_nothing_in_the_restore_starts_the_stack_before_the_worker_data_is_back(
     block = _restore_block()
     assert len(re.findall(r"docker compose up -d", block)) == 1
     assert block.index("--volumes-from cashpilot-worker") < block.index("docker compose up -d")
-    assert block.index("docker compose stop cashpilot-worker") < block.index("docker compose stop cashpilot-ui")
+    assert block.index("docker stop cashpilot-worker") < block.index("docker stop cashpilot-ui")
+    assert "docker compose stop" not in block, "Ctrl-C during docker compose stop can leave the block waiting"
 
 
 # ---------------------------------------------------------------------------
@@ -1225,6 +1309,6 @@ def test_a_lock_that_cannot_be_taken_says_why(tmp_path):
     assert "Another restore is running" not in result.stderr, result.stderr
     assert "Could not take the restore lock" in result.stderr, result.stderr
     assert "ermission denied" in result.stderr, result.stderr
-    steps = calls.read_text().split() if calls.exists() else []
-    assert "stop" not in steps and "up" not in steps, f"the restore went on: {steps}"
+    steps = calls.read_text().splitlines() if calls.exists() else []
+    assert not any(s.startswith(("docker stop", "stop", "up")) for s in steps), f"the restore went on: {steps}"
     assert (data / "cashpilot.db").read_text() == "old db"

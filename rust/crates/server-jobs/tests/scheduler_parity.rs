@@ -764,15 +764,15 @@ async fn track_configured_services_skips_import_waiting_and_unknown_slugs_and_su
         "slug absent from catalog must be skipped"
     );
 
-    // Store error must NOT be swallowed.
+    // Store error is logged and never blocks startup (`app/main.py:_track_fully_configured_services`).
     store2.with_connection(|conn| {
         conn.execute("DROP TABLE config", []).unwrap();
     });
     assert!(
         srv2.step(Step::Startup(StartupStep::TrackConfiguredServices))
             .await
-            .is_err(),
-        "TrackConfiguredServices must propagate store errors"
+            .is_ok(),
+        "TrackConfiguredServices must log store errors and allow startup to continue"
     );
 }
 

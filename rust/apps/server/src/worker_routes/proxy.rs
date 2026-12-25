@@ -82,14 +82,21 @@ fn change_state(
 async fn test(
     State(api): State<Shared>,
     Path(raw): Path<String>,
+    checks: Option<axum::Extension<Arc<crate::ip_checks::Checks>>>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Reply {
-    crate::detached::spawn(test_inner(api, raw, headers, uri))
+    crate::detached::spawn(test_inner(api, raw, checks.map(|e| e.0), headers, uri))
         .await
         .map_err(internal)?
 }
-async fn test_inner(api: Shared, raw: String, headers: HeaderMap, uri: Uri) -> Reply {
+async fn test_inner(
+    api: Shared,
+    raw: String,
+    checks: Option<Arc<crate::ip_checks::Checks>>,
+    headers: HeaderMap,
+    uri: Uri,
+) -> Reply {
     let lang = resolve_locale(&headers);
     let mut errs = Vec::new();
     let id = collect_422(parse(&raw), &mut errs)?;
@@ -192,6 +199,7 @@ async fn test_inner(api: Shared, raw: String, headers: HeaderMap, uri: Uri) -> R
         s["last_checked_at"] = json!(now);
         s["last_test"] = json!({"ok":true,"at":now,"worker":name,"error":""});
     })?;
+    crate::ip_quality_queue::queue_proxy_test(checks.as_ref(), ip.as_deref());
     Ok(Json(
         json!({"exit_ip":ip,"country":country,"ms":result["ms"],"worker":name}),
     ))
