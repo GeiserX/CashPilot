@@ -15,7 +15,7 @@ from terminal import Terminal
 
 UI, WORKER = "cashpilot-ui", "cashpilot-worker"
 FILES = 300  # enough entries for a press to land in the middle
-DELAYS = (0.2, 0.3, 0.4, 0.5, 0.7)
+DELAYS = (0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.7)
 #: Old data: files, hidden files, a name with a space, a folder that the backup has too, and one that it has not.
 OLD_DATA = f"""set -e; cd /data
 echo old > old-note; echo old > .old-note; echo old > 'old note'; mkdir -p both/deep .only-old; echo old > both/deep/file; echo old > both/old; echo old > .only-old/file
@@ -56,7 +56,7 @@ def body(run: Run) -> None:
         f"install {NEW}, stop both services, give the worker's folder {FILES} more files and two folders",
         "half set aside: some of the old data in .restore-previous, the rest in place. Run the block: every old file is back with its contents",
         "backup in place: all the old data in .restore-previous, other files with the same names in place. The same",
-        f"both moments again, with one Ctrl+C {', '.join(f'{d:.1f}' for d in DELAYS)} s after the block starts its container, then the block once more: the same",
+        f"both moments again, with one Ctrl+C {', '.join(f'{d:.2f}' for d in DELAYS)} s after the block starts its container, then the block once more: the same",
         "start both services: the worker is the same box",
     ])
     text = put_back_block()
@@ -119,7 +119,7 @@ def body(run: Run) -> None:
             took = press(delay)
             left = int(inside("ls -A /data/.restore-previous 2>/dev/null | wc -l"))
             again = block()
-            judge(f"{label}, press after {delay:.1f} s", f"{took}; {left} of {before} entries were still set aside; run again: {again}")
+            judge(f"{label}, press after {delay:.2f} s", f"{took}; {left} of {before} entries were still set aside; run again: {again}")
     stack.compose("up", "-d")
     stack.wait_healthy()
     stack.address_known()

@@ -3,11 +3,13 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import time
+from pathlib import Path
 
-from stagea import NEW, OLD, Http, Run, close_stack, docker, hide, inspect, open_stack, secret, sh, wait_for
+from stagea import HERE, NEW, OLD, Http, Run, close_stack, docker, hide, inspect, open_stack, secret, sh, wait_for
 from terminal import Terminal
 
 UI = "cashpilot-ui"
@@ -23,6 +25,25 @@ def owners() -> tuple[str, dict[str, str]]:
     lines = docker("exec", UI, "find", "/data", "-type", "f", "-printf", "%U:%G %m %P\n").splitlines()
     files = {line.split(" ", 2)[2]: line.split(" ", 2)[0] for line in lines}
     return files["cashpilot.db"], {f: o for f, o in files.items() if o != files["cashpilot.db"]}
+
+
+def decrypt_from_page(run: Run, bundle: Path, phrase: str) -> None:
+    """The container command of docs/backup.md, word for word, with the image of each release."""
+    page = (Path(os.environ.get("STAGE_A_ASSETS", HERE / "assets")) / "new" / "backup.md").read_text()
+    hits = [b for b in re.findall(r"^```bash\n(.*?)^```", page, re.M | re.S) if b.startswith("docker run") and "app.state_backup" in b]
+    if len(hits) != 1:
+        raise RuntimeError(f"{len(hits)} decrypt commands for a container on the page")
+    for version in (OLD, NEW):
+        work = run.dir / f"decrypt-{version}"
+        work.mkdir()
+        (work / "test.cpbackup").write_bytes(bundle.read_bytes())
+        term = Terminal("bash", "-c", hits[0].replace("<version>", version).replace("<file>", "test"), cwd=str(work))
+        term.expect("(?i)passphrase[^\\n]*: ?", 60)
+        term.type(phrase + "\r")
+        code = term.finish(60)
+        out = work / "restored"
+        modes = {p.name: f"{p.stat().st_mode & 0o777:o}" for p in (out, *sorted(out.glob("*")))} if out.exists() else {}
+        run.check(f"decrypt command of the page, {version}: folder 700 and files 600", code == 0 and len(modes) > 1 and modes.pop("restored") == "700" and set(modes.values()) == {"600"}, f"exit code {code}, {modes or term.text[-200:]}")
 
 
 def body(run: Run) -> None:
@@ -127,6 +148,8 @@ sys.stdout.buffer.write(s.seal(buf.getvalue(), passphrase=sys.stdin.readline().s
         raise RuntimeError("3.x could not make the bundle: " + res.stderr.decode()[-300:])
     path.write_bytes(res.stdout)
     sh("sh", "-c", f"docker exec -i {UI} sh -c 'cat > /dev/shm/test.cpbackup' < {path}")
+    if not run.args.broken:
+        decrypt_from_page(run, path, phrase)
     tool = "cashpilot backup decrypt /dev/shm/test.cpbackup --out /dev/shm/out"
     if run.args.broken == "plain-prompt":
         tool = "read -p Passphrase: x"

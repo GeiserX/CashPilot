@@ -155,7 +155,7 @@ cp ../app/themes.json "$stage/app/"
 cp -R ../app/static "$stage/app/static"
 cp ../app/shim/cashpilot-env.c "$stage/"
 cp -R packaging/docker "$stage/docker"
-cp ../docker-compose.yml ../docker-compose.worker.yml ../docs/backup-restore.md "$stage/"
+cp ../docker-compose.yml ../docker-compose.worker.yml ../docs/backup-restore.md ../docs/backup.md "$stage/"
 printf 'commit=%s\nversion=%s\narch=%s\nbuilt=%s\nnative=%s\n' "$commit" "$version" "$arch" "$(date -u +%Y-%m-%dT%H:%MZ)" "$native" > "$stage/BUILD"
 COPYFILE_DISABLE=1 tar -czf "$out" -C "$stage" .
 say "done: $out ($(du -h "$out" | cut -f1))"

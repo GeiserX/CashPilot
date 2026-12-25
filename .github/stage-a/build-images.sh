@@ -64,5 +64,5 @@ for part in cashpilot:Dockerfile cashpilot-worker:Dockerfile.worker cashpilot-so
     done
 done
 mkdir -p "$here/assets/new"
-cp "$work/docker-compose.yml" "$work/docker-compose.worker.yml" "$work/backup-restore.md" "$work/BUILD" "$here/assets/new/"
+cp "$work/docker-compose.yml" "$work/docker-compose.worker.yml" "$work/backup-restore.md" "$work/backup.md" "$work/BUILD" "$here/assets/new/"
 echo "ready: $version from $commit"
