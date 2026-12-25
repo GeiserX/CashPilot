@@ -1,0 +1,39 @@
+name: Release install files
+
+# Checks the install files of every release, also one that was not made by
+# release.yml: each CashPilot image must be from the release's own version.
+# A release event runs the workflow file of the released tag, so a release from
+# a side line is checked only when its tag has this file. The rule itself always
+# comes from main. Replacing a file on a release starts no event: run this by
+# hand with the tag afterwards.
+on:
+  release:
+    types: [published, edited]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to check, for example v3.7.4"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.repository == 'GeiserX/CashPilot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Download the release's install files and check their images
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D "$RUNNER_TEMP/release" \
+            -p 'docker-compose*.yml' -p SHA256SUMS
+          .github/scripts/release-assets.sh pins "$TAG" "$RUNNER_TEMP/release"
