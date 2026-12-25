@@ -114,11 +114,34 @@ impl LayersCache {
 }
 
 fn spec_args(spec: &Value) -> Vec<&str> {
-    spec.get("runtimeArgs")
-        .or_else(|| spec.get("args"))
-        .and_then(Value::as_array)
-        .map(|arr| arr.iter().filter_map(Value::as_str).collect())
+    let from_key = |key: &str| -> Option<Vec<&str>> {
+        let arr = spec.get(key)?.as_array()?;
+        let items: Vec<&str> = arr.iter().filter_map(Value::as_str).collect();
+        (!items.is_empty()).then_some(items)
+    };
+    from_key("runtimeArgs")
+        .or_else(|| from_key("args"))
         .unwrap_or_default()
+}
+
+/// `"gvisor"` or `"runc"` for a runtime name, judged from what the daemon registered (`app/layers.py:kind`).
+pub fn kind(runtime: &str, facts: Option<&[Value]>) -> &'static str {
+    if let Some(list) = facts {
+        for f in list {
+            if f.get("name").and_then(Value::as_str) == Some(runtime) {
+                return if f.get("gvisor").and_then(Value::as_bool) == Some(true) {
+                    "gvisor"
+                } else {
+                    "runc"
+                };
+            }
+        }
+    }
+    if runtime.starts_with("runsc") {
+        "gvisor"
+    } else {
+        "runc"
+    }
 }
 
 fn has_flag(args: &[&str], flag: &str, value: Option<&str>) -> bool {

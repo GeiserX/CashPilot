@@ -583,6 +583,17 @@ async fn auto_restart(
     match result {
         Ok(()) => {
             eprintln!("Auto-restarted {slug} on worker {wid} copy {instance}");
+            let label = jobs
+                .catalog
+                .get(slug)
+                .map(|s| s.slug().to_owned())
+                .unwrap_or_else(|| "unknown".to_owned());
+            cashpilot_metrics_api::live::inc(
+                "container_lifecycle_total",
+                &["restart", &label],
+                1.0,
+                now,
+            );
             if *instance < PROXIED_COPY_KEY {
                 let store = jobs.store.clone();
                 let slug = slug.clone();
@@ -695,6 +706,7 @@ async fn run_windowed_signals_inner(jobs: &ServerJobs, fixed_now: Option<f64>) -
     let clock = || fixed_now.unwrap_or_else(now_unix_f64);
     if jobs.worker_caller.get().is_none() {
         eprintln!("WindowedSignals skipped: worker_caller is not bound");
+        jobs.mark_job_error_logged(cashpilot_scheduler::Job::WindowedSignals);
         return Outcome::Failed;
     }
     let _guard = jobs.fleet.windowed_lock.lock().await;
@@ -944,4 +956,89 @@ async fn run_windowed_signals_inner(jobs: &ServerJobs, fixed_now: Option<f64>) -
     }
 
     Outcome::Success
+}
+
+#[cfg(test)]
+mod metric_tests {
+    use super::*;
+    use crate::{WorkerCaller, WorkerJsonFuture, WorkerRestartFuture};
+    use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
+    use cashpilot_config::{Env, ServerSettings};
+    use cashpilot_store_server::{OpenOptions, ServerStore};
+    use std::sync::Arc;
+
+    struct OkRestartCaller;
+    impl WorkerCaller for OkRestartCaller {
+        fn get_json(
+            &self,
+            _worker_id: i64,
+            _path: String,
+            _query: Vec<(String, String)>,
+            _timeout: std::time::Duration,
+        ) -> WorkerJsonFuture {
+            Box::pin(async { Err("unused".to_owned()) })
+        }
+        fn restart_copy(
+            &self,
+            _worker_id: i64,
+            _slug: String,
+            _instance: i64,
+            _proxy_id: Option<i64>,
+        ) -> WorkerRestartFuture {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    #[tokio::test]
+    async fn auto_restart_increments_container_lifecycle_metric() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(
+            dir.path(),
+            OpenOptions {
+                allow_ephemeral_key: true,
+                ..OpenOptions::default()
+            },
+        )
+        .unwrap();
+        let settings = ServerSettings::read(&Env::from_pairs([(
+            "CASHPILOT_DATA_DIR",
+            dir.path().to_str().unwrap(),
+        )]))
+        .settings
+        .unwrap();
+        let jobs = ServerJobs::new(
+            store,
+            settings,
+            HttpClient::default(),
+            EndpointOverrides::new(),
+        );
+        let _ = jobs.worker_caller.set(Arc::new(OkRestartCaller));
+
+        let before = cashpilot_metrics_api::live::exposition(&serde_json::json!({}))
+            .lines()
+            .find_map(|l| {
+                l.strip_prefix(
+                    "cashpilot_container_lifecycle_total{action=\"restart\",service=\"honeygain\"}",
+                )
+                .and_then(|v| v.trim().parse::<f64>().ok())
+            })
+            .unwrap_or(0.0);
+
+        let key = ("honeygain".to_owned(), 1, 1);
+        auto_restart(&jobs, &key, 100.0, None, 200.0).await;
+
+        let after = cashpilot_metrics_api::live::exposition(&serde_json::json!({}))
+            .lines()
+            .find_map(|l| {
+                l.strip_prefix(
+                    "cashpilot_container_lifecycle_total{action=\"restart\",service=\"honeygain\"}",
+                )
+                .and_then(|v| v.trim().parse::<f64>().ok())
+            })
+            .unwrap_or(0.0);
+        assert!(
+            after >= before + 1.0,
+            "auto_restart must increment container_lifecycle_total{{action=\"restart\",service=\"honeygain\"}}: before={before} after={after}"
+        );
+    }
 }

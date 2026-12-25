@@ -1,0 +1,506 @@
+"""End-to-end shell tests for the UI backup block in docs/backup-restore.md."""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import stat
+import subprocess
+import textwrap
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+BACKUP_RESTORE_DOC = REPO_ROOT / "docs" / "backup-restore.md"
+
+
+def extract_ui_backup_block() -> str:
+    """Extract the fenced bash block that begins with OUT="cashpilot-backup-..."."""
+    text = BACKUP_RESTORE_DOC.read_text(encoding="utf-8")
+    matches = re.findall(r"```bash\n(.*?)```", text, flags=re.DOTALL)
+    for block in matches:
+        if 'OUT="cashpilot-backup-$(date +%Y%m%d)"' in block:
+            return block
+    raise AssertionError("UI backup bash block not found in docs/backup-restore.md")
+
+
+def extract_worker_backup_block() -> str:
+    """Extract the fenced bash block that begins with DATA=/data and BACKUP="cashpilot-worker-backup-..."."""
+    text = BACKUP_RESTORE_DOC.read_text(encoding="utf-8")
+    matches = re.findall(r"```bash\n(.*?)```", text, flags=re.DOTALL)
+    for block in matches:
+        if 'BACKUP="cashpilot-worker-backup-$(date +%Y%m%d-%H%M%S)"' in block:
+            return block
+    raise AssertionError("Worker backup bash block not found in docs/backup-restore.md")
+
+
+def _shells() -> list[str]:
+    shells = ["bash"]
+    if shutil.which("zsh"):
+        shells.append("zsh")
+    return shells
+
+
+def _make_fake_docker(bin_dir: Path) -> Path:
+    """Create a stand-in `docker` script controlled via FAKE_DOCKER_* env vars."""
+    script = bin_dir / "docker"
+    script.write_text(
+        textwrap.dedent(
+            """\
+            #!/bin/sh
+            set -u
+            cmd="$1"
+            shift
+            printf '%s %s\\n' "$cmd" "$*" >> "$FAKE_DOCKER_LOG"
+            case "$cmd" in
+              stop)
+                if [ "${FAKE_DOCKER_FAIL_STOP:-0}" = "1" ]; then
+                  echo "Error response from daemon: cannot stop container" >&2
+                  exit 1
+                fi
+                exit 0
+                ;;
+              start)
+                if [ "${FAKE_DOCKER_FAIL_START:-0}" = "1" ]; then
+                  echo "Error response from daemon: cannot start container" >&2
+                  exit 1
+                fi
+                exit 0
+                ;;
+              cp)
+                src="$1"
+                dst="$2"
+                rel="${src#cashpilot-ui:/data/}"
+                if [ "${FAKE_DOCKER_FAIL_FILE:-}" = "$rel" ]; then
+                  echo "${FAKE_DOCKER_FAIL_MSG:-Error response from daemon: no space left on device ($rel)}" >&2
+                  exit 1
+                fi
+                src_path="$FAKE_DOCKER_DATA/$rel"
+                if [ ! -f "$src_path" ]; then
+                  echo "Error response from daemon: Could not find the file /data/$rel in container cashpilot-ui" >&2
+                  exit 1
+                fi
+                cp "$src_path" "$dst"
+                exit $?
+                ;;
+              *)
+                echo "unexpected docker command: $cmd" >&2
+                exit 99
+                ;;
+            esac
+            """
+        ),
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    return script
+
+
+def _run_block(
+    shell: str,
+    work_dir: Path,
+    bin_dir: Path,
+    data_dir: Path,
+    log_file: Path,
+    extra_env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    block = extract_ui_backup_block()
+    env = os.environ.copy()
+    env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+    env["FAKE_DOCKER_DATA"] = str(data_dir)
+    env["FAKE_DOCKER_LOG"] = str(log_file)
+    if extra_env:
+        env.update(extra_env)
+    cmd = [shell, "-f", "-c", block] if shell == "zsh" else [shell, "-c", block]
+    return subprocess.run(
+        cmd,
+        cwd=work_dir,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+
+def _seed_container_data(
+    data_dir: Path,
+    *,
+    tag: str,
+    include_wal: bool = True,
+    include_secret_key: bool = True,
+    include_identity_key: bool = True,
+) -> None:
+    if data_dir.exists():
+        shutil.rmtree(data_dir)
+    data_dir.mkdir(parents=True)
+    (data_dir / "cashpilot.db").write_text(f"db-{tag}", encoding="utf-8")
+    (data_dir / ".fernet_key").write_text(f"fernet-{tag}", encoding="utf-8")
+    if include_wal:
+        (data_dir / "cashpilot.db-wal").write_text(f"wal-{tag}", encoding="utf-8")
+    if include_secret_key:
+        (data_dir / ".secret_key").write_text(f"secret-{tag}", encoding="utf-8")
+    if include_identity_key:
+        (data_dir / ".identity_key").write_text(f"identity-{tag}", encoding="utf-8")
+
+
+@pytest.mark.parametrize("shell", _shells())
+def test_first_run_and_same_day_replacement(tmp_path: Path, shell: str) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _make_fake_docker(bin_dir)
+    data_dir = tmp_path / "container_data"
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    log_file = tmp_path / "docker.log"
+    out_dir = work_dir / f"cashpilot-backup-{date.today().strftime('%Y%m%d')}"
+
+    # First run: installs $OUT with all files and 0600 permissions.
+    _seed_container_data(data_dir, tag="v1")
+    res1 = _run_block(shell, work_dir, bin_dir, data_dir, log_file)
+    assert res1.returncode == 0, f"stdout={res1.stdout}\nstderr={res1.stderr}"
+    assert out_dir.is_dir()
+    assert not (work_dir / f"{out_dir.name}.part").exists()
+    for name, expected in [
+        ("cashpilot.db", "db-v1"),
+        ("cashpilot.db-wal", "wal-v1"),
+        (".fernet_key", "fernet-v1"),
+        (".secret_key", "secret-v1"),
+        (".identity_key", "identity-v1"),
+    ]:
+        p = out_dir / name
+        assert p.read_text(encoding="utf-8") == expected
+        assert stat.S_IMODE(p.stat().st_mode) == 0o600
+    log_lines = log_file.read_text(encoding="utf-8").splitlines()
+    assert any(line.startswith("stop cashpilot-ui") for line in log_lines)
+    assert any(line.startswith("start cashpilot-ui") for line in log_lines)
+
+    # Second run the same day: replaces $OUT with new files.
+    _seed_container_data(data_dir, tag="v2")
+    res2 = _run_block(shell, work_dir, bin_dir, data_dir, log_file)
+    assert res2.returncode == 0, f"stdout={res2.stdout}\nstderr={res2.stderr}"
+    assert (out_dir / "cashpilot.db").read_text(encoding="utf-8") == "db-v2"
+    assert (out_dir / ".fernet_key").read_text(encoding="utf-8") == "fernet-v2"
+    assert (out_dir / ".secret_key").read_text(encoding="utf-8") == "secret-v2"
+    assert (out_dir / ".identity_key").read_text(encoding="utf-8") == "identity-v2"
+    assert (out_dir / "cashpilot.db-wal").read_text(encoding="utf-8") == "wal-v2"
+
+
+@pytest.mark.parametrize("shell", _shells())
+@pytest.mark.parametrize("missing", ["cashpilot.db-wal", ".secret_key", ".identity_key"])
+def test_optional_file_absent_succeeds(tmp_path: Path, shell: str, missing: str) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _make_fake_docker(bin_dir)
+    data_dir = tmp_path / "container_data"
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    log_file = tmp_path / "docker.log"
+    out_dir = work_dir / f"cashpilot-backup-{date.today().strftime('%Y%m%d')}"
+
+    _seed_container_data(
+        data_dir,
+        tag="opt",
+        include_wal=(missing != "cashpilot.db-wal"),
+        include_secret_key=(missing != ".secret_key"),
+        include_identity_key=(missing != ".identity_key"),
+    )
+    res = _run_block(shell, work_dir, bin_dir, data_dir, log_file)
+    assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
+    assert (out_dir / "cashpilot.db").read_text(encoding="utf-8") == "db-opt"
+    assert not (out_dir / missing).exists()
+
+
+@pytest.mark.parametrize("shell", _shells())
+@pytest.mark.parametrize(
+    "failing_file",
+    ["cashpilot.db", ".fernet_key", ".secret_key", ".identity_key", "cashpilot.db-wal"],
+)
+def test_copy_error_keeps_old_backup_and_always_restarts_ui(tmp_path: Path, shell: str, failing_file: str) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _make_fake_docker(bin_dir)
+    data_dir = tmp_path / "container_data"
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    log_file = tmp_path / "docker.log"
+    out_dir = work_dir / f"cashpilot-backup-{date.today().strftime('%Y%m%d')}"
+
+    # Establish an older good backup.
+    _seed_container_data(data_dir, tag="old")
+    res_old = _run_block(shell, work_dir, bin_dir, data_dir, log_file)
+    assert res_old.returncode == 0, f"setup failed: {res_old.stderr}"
+
+    # Now fail on `failing_file` with a non-missing error.
+    log_file.write_text("", encoding="utf-8")
+    _seed_container_data(data_dir, tag="new")
+    res_fail = _run_block(
+        shell,
+        work_dir,
+        bin_dir,
+        data_dir,
+        log_file,
+        extra_env={"FAKE_DOCKER_FAIL_FILE": failing_file},
+    )
+    assert res_fail.returncode != 0, f"expected failure for {failing_file}, got 0"
+    assert (out_dir / "cashpilot.db").read_text(encoding="utf-8") == "db-old"
+    assert (out_dir / ".fernet_key").read_text(encoding="utf-8") == "fernet-old"
+    assert (out_dir / ".identity_key").read_text(encoding="utf-8") == "identity-old"
+    log_lines = log_file.read_text(encoding="utf-8").splitlines()
+    assert any(line.startswith("start cashpilot-ui") for line in log_lines), (
+        f"docker start was not called after {failing_file} failure: {log_lines}"
+    )
+
+
+@pytest.mark.parametrize("shell", _shells())
+def test_docker_stop_failure_keeps_old_backup(tmp_path: Path, shell: str) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _make_fake_docker(bin_dir)
+    data_dir = tmp_path / "container_data"
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    log_file = tmp_path / "docker.log"
+    out_dir = work_dir / f"cashpilot-backup-{date.today().strftime('%Y%m%d')}"
+
+    _seed_container_data(data_dir, tag="old")
+    assert _run_block(shell, work_dir, bin_dir, data_dir, log_file).returncode == 0
+
+    _seed_container_data(data_dir, tag="new")
+    res = _run_block(
+        shell,
+        work_dir,
+        bin_dir,
+        data_dir,
+        log_file,
+        extra_env={"FAKE_DOCKER_FAIL_STOP": "1"},
+    )
+    assert res.returncode != 0
+    assert (out_dir / "cashpilot.db").read_text(encoding="utf-8") == "db-old"
+
+
+@pytest.mark.parametrize("shell", _shells())
+def test_docker_start_failure_returns_nonzero_but_keeps_complete_backup(tmp_path: Path, shell: str) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _make_fake_docker(bin_dir)
+    data_dir = tmp_path / "container_data"
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    log_file = tmp_path / "docker.log"
+    out_dir = work_dir / f"cashpilot-backup-{date.today().strftime('%Y%m%d')}"
+
+    _seed_container_data(data_dir, tag="complete")
+    res = _run_block(
+        shell,
+        work_dir,
+        bin_dir,
+        data_dir,
+        log_file,
+        extra_env={"FAKE_DOCKER_FAIL_START": "1"},
+    )
+    assert res.returncode != 0
+    assert "cashpilot-ui may be stopped; docker start cashpilot-ui failed, start it manually" in (
+        res.stdout + res.stderr
+    )
+    assert (out_dir / "cashpilot.db").read_text(encoding="utf-8") == "db-complete"
+    assert (out_dir / ".fernet_key").read_text(encoding="utf-8") == "fernet-complete"
+
+
+@pytest.mark.parametrize("shell", _shells())
+@pytest.mark.parametrize("optional_file", ["cashpilot.db-wal", ".secret_key", ".identity_key"])
+def test_lost_docker_connection_is_not_treated_as_missing_file(tmp_path: Path, shell: str, optional_file: str) -> None:
+    """Docker socket 'no such file or directory' must fail and keep the older backup."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _make_fake_docker(bin_dir)
+    data_dir = tmp_path / "container_data"
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    log_file = tmp_path / "docker.log"
+    out_dir = work_dir / f"cashpilot-backup-{date.today().strftime('%Y%m%d')}"
+
+    _seed_container_data(data_dir, tag="old")
+    assert _run_block(shell, work_dir, bin_dir, data_dir, log_file).returncode == 0
+
+    log_file.write_text("", encoding="utf-8")
+    _seed_container_data(data_dir, tag="new")
+    conn_err = (
+        "failed to connect to the docker API at unix:///var/run/docker.sock; "
+        "check if the server supports the requested API version: "
+        "dial unix /var/run/docker.sock: connect: no such file or directory"
+    )
+    res = _run_block(
+        shell,
+        work_dir,
+        bin_dir,
+        data_dir,
+        log_file,
+        extra_env={
+            "FAKE_DOCKER_FAIL_FILE": optional_file,
+            "FAKE_DOCKER_FAIL_MSG": conn_err,
+        },
+    )
+    assert res.returncode != 0, f"expected failure on connection error for {optional_file}"
+    assert (out_dir / "cashpilot.db").read_text(encoding="utf-8") == "db-old"
+    assert (out_dir / optional_file).read_text(encoding="utf-8") != ""
+    assert any(line.startswith("start cashpilot-ui") for line in log_file.read_text(encoding="utf-8").splitlines())
+
+
+def _make_async_stop_fake_docker(bin_dir: Path, state_file: Path, stop_count_file: Path) -> Path:
+    """Stand-in docker where the first `stop` fails (simulating Ctrl-C on the client)
+    while the daemon finishes stopping the container 0.25 s later. A second `stop`
+    waits for that in-flight stop to finish; a `start` arriving while still `stopping`
+    is a no-op (matching Docker daemon behaviour).
+    """
+    script = bin_dir / "docker"
+    script.write_text(
+        textwrap.dedent(
+            f"""\
+            #!/bin/sh
+            set -u
+            cmd="$1"
+            shift
+            printf '%s %s\\n' "$cmd" "$*" >> "$FAKE_DOCKER_LOG"
+            state_file="{state_file}"
+            count_file="{stop_count_file}"
+            case "$cmd" in
+              stop)
+                n=0
+                [ -f "$count_file" ] && n=$(cat "$count_file")
+                n=$((n + 1))
+                printf '%s' "$n" > "$count_file"
+                if [ "$n" -eq 1 ]; then
+                  printf 'stopping' > "$state_file"
+                  ( sleep 0.25; printf 'stopped' > "$state_file" ) </dev/null >/dev/null 2>&1 &
+                  exit 130
+                fi
+                i=0
+                while [ "$(cat "$state_file" 2>/dev/null)" = "stopping" ] && [ "$i" -lt 40 ]; do
+                  sleep 0.05
+                  i=$((i + 1))
+                done
+                printf 'stopped' > "$state_file"
+                exit 0
+                ;;
+              start)
+                if [ "$(cat "$state_file" 2>/dev/null)" = "stopped" ]; then
+                  printf 'running' > "$state_file"
+                fi
+                exit 0
+                ;;
+              cp)
+                echo "unexpected cp after interrupted stop" >&2
+                exit 1
+                ;;
+              *)
+                echo "unexpected docker command: $cmd" >&2
+                exit 99
+                ;;
+            esac
+            """
+        ),
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    return script
+
+
+@pytest.mark.parametrize("shell", _shells())
+@pytest.mark.parametrize("kind", ["ui", "worker"])
+def test_interrupted_docker_stop_waits_and_restarts_container(tmp_path: Path, shell: str, kind: str) -> None:
+    """When Ctrl-C interrupts `docker stop`, the daemon still finishes stopping the
+    container. Both backup blocks must wait for the stop and restart the container,
+    returning non-zero and leaving any prior backup untouched.
+    """
+    import time
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    state_file = tmp_path / "container.state"
+    stop_count_file = tmp_path / "stop.count"
+    state_file.write_text("running", encoding="utf-8")
+    _make_async_stop_fake_docker(bin_dir, state_file, stop_count_file)
+
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    log_file = tmp_path / "docker.log"
+    out_dir = work_dir / f"cashpilot-backup-{date.today().strftime('%Y%m%d')}"
+    if kind == "ui":
+        out_dir.mkdir()
+        (out_dir / "cashpilot.db").write_text("db-old", encoding="utf-8")
+
+    block = extract_ui_backup_block() if kind == "ui" else extract_worker_backup_block()
+    container = "cashpilot-ui" if kind == "ui" else "cashpilot-worker"
+    env = os.environ.copy()
+    env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+    env["FAKE_DOCKER_LOG"] = str(log_file)
+    cmd = [shell, "-f", "-c", block] if shell == "zsh" else [shell, "-c", block]
+    res = subprocess.run(cmd, cwd=work_dir, env=env, capture_output=True, text=True, timeout=60)
+
+    # Give any background daemon stop time to settle if the block failed to wait.
+    time.sleep(0.4)
+    assert res.returncode != 0, f"{kind}/{shell}: interrupted stop must return non-zero"
+    assert state_file.read_text(encoding="utf-8") == "running", (
+        f"{kind}/{shell}: container ended {state_file.read_text(encoding='utf-8')!r} instead of 'running'; "
+        f"log={log_file.read_text(encoding='utf-8')!r}"
+    )
+    lines = log_file.read_text(encoding="utf-8").splitlines()
+    assert lines.count(f"stop {container}") >= 2, f"expected second stop to wait for daemon: {lines}"
+    assert f"start {container}" in lines, f"expected start after interrupted stop: {lines}"
+    if kind == "ui":
+        assert (out_dir / "cashpilot.db").read_text(encoding="utf-8") == "db-old"
+
+
+@pytest.mark.parametrize("shell", _shells())
+@pytest.mark.parametrize("kind", ["ui", "worker"])
+def test_backup_blocks_trap_signals_and_restart_on_mid_copy_sigterm(tmp_path: Path, shell: str, kind: str) -> None:
+    """Both backup blocks trap INT/HUP/TERM before stopping so a signal delivered
+    to the shell mid-copy cannot skip `docker start`.
+    """
+    block = extract_ui_backup_block() if kind == "ui" else extract_worker_backup_block()
+    trap_pos = block.find("trap '' INT HUP TERM")
+    stop_pos = block.find("docker stop")
+    assert trap_pos != -1, f"{kind} backup block is missing `trap '' INT HUP TERM`"
+    assert trap_pos < stop_pos, f"{kind} backup block must install trap before `docker stop`"
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log_file = tmp_path / "docker.log"
+    script = bin_dir / "docker"
+    script.write_text(
+        textwrap.dedent(
+            """\
+            #!/bin/sh
+            set -u
+            cmd="$1"
+            shift
+            printf '%s %s\\n' "$cmd" "$*" >> "$FAKE_DOCKER_LOG"
+            case "$cmd" in
+              stop|start)
+                exit 0
+                ;;
+              cp)
+                kill -TERM "$PPID" 2>/dev/null || true
+                kill -HUP "$PPID" 2>/dev/null || true
+                exit 1
+                ;;
+            esac
+            """
+        ),
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    container = "cashpilot-ui" if kind == "ui" else "cashpilot-worker"
+    env = os.environ.copy()
+    env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+    env["FAKE_DOCKER_LOG"] = str(log_file)
+    cmd = [shell, "-f", "-c", block] if shell == "zsh" else [shell, "-c", block]
+    res = subprocess.run(cmd, cwd=work_dir, env=env, capture_output=True, text=True, timeout=60)
+    assert res.returncode != 0
+    lines = log_file.read_text(encoding="utf-8").splitlines()
+    assert f"start {container}" in lines, f"{kind}/{shell}: shell died before restarting container: {lines}"

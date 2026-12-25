@@ -246,8 +246,8 @@ pub async fn run_retry_device_links_at(jobs: &ServerJobs, now: DateTime<Utc>) ->
                 .map_err(|e| e.to_string())
                 .and_then(|r| r)
         };
-        match still_deployed {
-            Ok(true) => {}
+        let skip_register = match still_deployed {
+            Ok(true) => false,
             Ok(false) => {
                 let store = jobs.store.clone();
                 let slug = row.slug.clone();
@@ -260,28 +260,35 @@ pub async fn run_retry_device_links_at(jobs: &ServerJobs, now: DateTime<Utc>) ->
             }
             Err(err) => {
                 // Failed DB read or unreadable deployment spec must never count as
-                // "no longer deployed"; keep the pending row and report the error.
+                // "no longer deployed"; keep the pending row before 24 h, report the
+                // error, and still apply the 24 h give-up so it never retries forever.
                 eprintln!(
                     "RetryDeviceLinks could not verify deployment for {}: {err}",
                     row.slug
                 );
                 had_error = true;
+                let first = parse_timestamp(Some(&row.first_at)).unwrap_or(now);
+                if (now - first).num_seconds() < DEVICE_LINK_GIVE_UP_SECS {
+                    continue;
+                }
+                true
+            }
+        };
+
+        if !skip_register {
+            let outcome = try_register(jobs, &row.slug, &row.device_id, &row.name).await;
+            if outcome == DeviceRegisterOutcome::Registered {
+                let store = jobs.store.clone();
+                let slug = row.slug.clone();
+                let device_id = row.device_id.clone();
+                let detail = format!("{} added to the account", row.device_id);
+                let _ = tokio::task::spawn_blocking(move || {
+                    let _ = store.delete_pending_device_link(&slug, &device_id);
+                    let _ = store.record_health_event(&slug, "device_linked", &detail, None, None);
+                })
+                .await;
                 continue;
             }
-        }
-
-        let outcome = try_register(jobs, &row.slug, &row.device_id, &row.name).await;
-        if outcome == DeviceRegisterOutcome::Registered {
-            let store = jobs.store.clone();
-            let slug = row.slug.clone();
-            let device_id = row.device_id.clone();
-            let detail = format!("{} added to the account", row.device_id);
-            let _ = tokio::task::spawn_blocking(move || {
-                let _ = store.delete_pending_device_link(&slug, &device_id);
-                let _ = store.record_health_event(&slug, "device_linked", &detail, None, None);
-            })
-            .await;
-            continue;
         }
 
         let attempts = row.attempts + 1;
@@ -362,6 +369,7 @@ pub async fn run_retry_device_links_at(jobs: &ServerJobs, now: DateTime<Utc>) ->
     }
 
     if had_error {
+        jobs.mark_job_error_logged(cashpilot_scheduler::Job::RetryDeviceLinks);
         Outcome::Failed
     } else {
         Outcome::Success

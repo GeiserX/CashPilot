@@ -456,7 +456,15 @@ fn build_routers_inner(
     .map_err(|e| format!("reading-health router: {e}"))?;
 
     let activity = crate::activity::Rounds::new(fixed_now);
-    let actions = crate::action_routes::ActionState::new(auth.clone(), fixed_now);
+    let identity_reconciler = crate::identity_reconcile::Reconciler::new();
+    let ip_checks = Arc::new(crate::ip_checks::Checks::new(
+        cfg.store.clone(),
+        fixed_now,
+        client.clone(),
+        settings,
+    ));
+    let actions = crate::action_routes::ActionState::new(auth.clone(), fixed_now)
+        .with_scheduler(cfg.scheduler.clone());
     let proxies = actions.proxies.clone();
     let image_updates = actions.images.clone();
     let image_tick = crate::action_routes::images::scheduler(actions.clone());
@@ -482,7 +490,9 @@ fn build_routers_inner(
         ))
         .merge(
             fleet_bridge::ui_worker_ingest_routes(auth.clone())
-                .layer(axum::Extension(activity.clone())),
+                .layer(axum::Extension(activity.clone()))
+                .layer(axum::Extension(identity_reconciler.clone()))
+                .layer(axum::Extension(ip_checks.clone())),
         )
         .merge(store_bridge::config_routes_with_state(
             cfg.store.clone(),
@@ -504,12 +514,15 @@ fn build_routers_inner(
             rates: Some(shared_rates.clone()),
         }))
         .merge(action_routes::routes(actions.clone()))
-        .merge(crate::worker_routes::routes(
-            auth.clone(),
-            proxies.clone(),
-            fixed_now,
-            Arc::clone(&restore_uploads),
-        ))
+        .merge(
+            crate::worker_routes::routes(
+                auth.clone(),
+                proxies.clone(),
+                fixed_now,
+                Arc::clone(&restore_uploads),
+            )
+            .layer(axum::Extension(ip_checks.clone())),
+        )
         .merge(compose::routes(cfg.store.clone()))
         .merge(cashpilot_earning_accounts_api::routes(
             cfg.store.clone(),
@@ -564,16 +577,29 @@ fn build_routers_inner(
             client.clone(),
             shared_rates.clone(),
         ))
-        .merge(crate::network_routes::routes(
-            cfg.store.clone(),
-            fixed_now,
-            client,
-            settings,
-        ))
+        .merge(crate::network_routes::routes_with_checks(ip_checks.clone()))
         .merge(earnings_router)
         .merge(payout_router.reset_fallback())
         .merge(reading_health_router)
-        .merge(cashpilot_preferences_api::routes(prefs_conn))
+        .merge(
+            cashpilot_preferences_api::routes(prefs_conn).layer(axum::middleware::from_fn({
+                let sched = cfg.scheduler.clone();
+                move |req: axum::extract::Request, next: axum::middleware::Next| {
+                    let sched = sched.clone();
+                    async move {
+                        let response = next.run(req).await;
+                        if response
+                            .extensions()
+                            .get::<cashpilot_preferences_api::CollectionIntent>()
+                            .is_some()
+                        {
+                            crate::action_routes::spawn_collection(&sched);
+                        }
+                        response
+                    }
+                }
+            })),
+        )
         .merge(health_router.reset_fallback())
         .merge(version)
         .route(
@@ -640,7 +666,10 @@ fn build_routers_inner(
         ui
     };
 
-    let fleet = fleet_bridge::fleet_tls_router(auth.clone()).layer(axum::Extension(activity));
+    let fleet = fleet_bridge::fleet_tls_router(auth.clone())
+        .layer(axum::Extension(activity))
+        .layer(axum::Extension(identity_reconciler))
+        .layer(axum::Extension(ip_checks));
 
     Ok(ServerRouters {
         ui,

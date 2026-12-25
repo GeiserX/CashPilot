@@ -94,12 +94,28 @@ def test_compat_python_forwards_socket_policy_and_users(tmp_path: Path) -> None:
         text=True,
         check=False,
     )
-    # No 4.0 binary implements `users` yet, so the shim must refuse with a
-    # pointer to the 3.x image rather than exec a command that rejects it.
-    assert res_users.returncode == 1
-    assert res_users.stdout == ""
-    assert "not implemented in 4.0 builds yet" in res_users.stderr
-    assert "3.x cashpilot-ui image" in res_users.stderr
+    assert res_users.returncode == 0, res_users.stderr
+    assert res_users.stdout.strip() == "server:users list"
+
+    res_backup = subprocess.run(
+        ["/bin/sh", str(shim), "-m", "app.state_backup", "keygen"],
+        env={"PATH": os.environ["PATH"]},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_backup.returncode == 0, res_backup.stderr
+    assert res_backup.stdout.strip() == "server:backup keygen"
+
+    res_retire = subprocess.run(
+        ["/bin/sh", str(shim), "-m", "app.worker_retire"],
+        env={"PATH": os.environ["PATH"]},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_retire.returncode == 0, res_retire.stderr
+    assert res_retire.stdout.strip() == "worker:retire"
 
 
 def test_compat_python_exact_unraid_c_and_refuses_variants_and_extra_args(tmp_path: Path) -> None:

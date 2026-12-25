@@ -326,8 +326,10 @@ pub struct WorkerState {
     pub pids_limit: i64,
     /// Raw `CASHPILOT_CONTAINER_RUNTIME_OVERRIDES` value, validated at deploy time.
     pub container_runtime_overrides_raw: String,
-    /// `constants.DEPLOY_DEADLINE_SECONDS` (900 s).
+    /// `constants.DEPLOY_DEADLINE_SECONDS` (3600 s).
     pub deploy_deadline: Duration,
+    /// Window during which a second caller joins an in-flight shared image pull (3600 s).
+    pub pull_join_window: Duration,
     /// `constants.START_SETTLE_SECONDS` (120 s).
     pub start_settle_timeout: Duration,
     /// Poll interval during `_settle` (5 s).
@@ -533,7 +535,8 @@ impl WorkerState {
             shim_binary: crate::secret_env::default_shim_path(),
             pids_limit: 512,
             container_runtime_overrides_raw: String::new(),
-            deploy_deadline: Duration::from_secs(900),
+            deploy_deadline: Duration::from_secs(3600),
+            pull_join_window: Duration::from_secs(3600),
             start_settle_timeout: Duration::from_secs(120),
             settle_poll_interval: Duration::from_secs(5),
             settle_grace: Duration::from_secs(30),
@@ -548,11 +551,10 @@ impl WorkerState {
     /// The pull continues past a caller's deadline or disconnect, the next check within one hour
     /// joins it rather than pulling twice, and worker shutdown cancels it cleanly.
     pub async fn pull_image_shared(
-        self: &Arc<Self>,
+        &self,
         image_ref: &str,
         deadline: Duration,
     ) -> Result<(), DockerError> {
-        const PULL_JOIN_WINDOW: Duration = Duration::from_secs(3600);
         if self.is_shutting_down() {
             return Err(DockerError::Connect("worker is shutting down".into()));
         }
@@ -560,12 +562,12 @@ impl WorkerState {
             let mut pulls = self.image_pulls.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(existing) = pulls.get(image_ref)
                 && existing.done.borrow().is_none()
-                && existing.started_at.elapsed() < PULL_JOIN_WINDOW
+                && existing.started_at.elapsed() < self.pull_join_window
             {
                 existing.done.clone()
             } else {
                 let (tx, rx) = tokio::sync::watch::channel(None);
-                let state_bg = self.clone();
+                let docker_bg = self.docker.clone();
                 let image_bg = image_ref.to_owned();
                 let mut shutdown_rx = self.shutdown_rx();
                 let handle = tokio::spawn(async move {
@@ -574,7 +576,7 @@ impl WorkerState {
                         _ = shutdown_rx.wait_for(|stop| *stop) => {
                             Err(DockerError::Connect("worker is shutting down".into()))
                         }
-                        res = state_bg.docker.pull_image_stream(&image_bg) => res,
+                        res = docker_bg.pull_image_stream(&image_bg) => res,
                     };
                     let _ = tx.send_replace(Some(res));
                 });

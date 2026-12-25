@@ -31,6 +31,12 @@ fn main() -> ExitCode {
     if let Some(code) = restore_backup_command(&env) {
         return code;
     }
+    if let Some(code) = cashpilot_server::users_cli::maybe_run_cli(&env) {
+        return code;
+    }
+    if let Some(code) = backup_command() {
+        return code;
+    }
     let raw_args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let is_serve = raw_args.first().and_then(|a| a.to_str()) == Some("serve");
     let is_disposable = !is_serve && raw_args.iter().any(|a| a == "--disposable");
@@ -38,7 +44,7 @@ fn main() -> ExitCode {
     // Bare start without a subcommand stays gated so data_dir stays untouched until B18 default switch.
     if !is_disposable && !is_serve {
         eprintln!(
-            "usage: cashpilot-server <serve [--host IP] [--port PORT]|check|restore-backup|--disposable>"
+            "usage: cashpilot-server <serve [--host IP] [--port PORT]|check|restore-backup|users|backup|--disposable>"
         );
         return ExitCode::from(64);
     }
@@ -82,9 +88,10 @@ fn main() -> ExitCode {
             .expect("start the runtime");
         let proxies = settings.base_path_proxies;
         let metrics = settings.metrics_enabled;
-        return match runtime
-            .block_on(async { run_disposable::<Server>(configure(proxies, metrics).await).await })
-        {
+        return match runtime.block_on(async {
+            install_sighup_ignore();
+            run_disposable::<Server>(configure(proxies, metrics).await).await
+        }) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("{error}");
@@ -95,6 +102,25 @@ fn main() -> ExitCode {
 
     let (bind_ip, ui_port) = serve_bind.expect("serve arguments parsed");
     run_serve(env, settings, bind_ip, ui_port)
+}
+
+fn backup_command() -> Option<ExitCode> {
+    let mut args = std::env::args_os().skip(1);
+    if args.next()? != "backup" {
+        return None;
+    }
+    let rest: Vec<String> = match args.map(|a| a.into_string()).collect() {
+        Ok(v) => v,
+        Err(_) => {
+            eprintln!("usage: cashpilot-server backup <keygen | decrypt BUNDLE --out DIR>");
+            return Some(ExitCode::from(2));
+        }
+    };
+    let mut stdout = std::io::stdout().lock();
+    let mut stderr = std::io::stderr().lock();
+    let mut reader = cashpilot_socket_policy::priv_drop::read_secret_line;
+    let code = cashpilot_backup::cli::run(&rest, &mut stdout, &mut stderr, &mut reader);
+    Some(ExitCode::from(code))
 }
 
 fn parse_serve_args(raw_args: &[OsString]) -> Result<(IpAddr, u16), String> {
@@ -140,9 +166,19 @@ struct ShutdownSignals {
     sigint: Option<tokio::signal::unix::Signal>,
 }
 
+/// Ignore SIGHUP on Unix so `kill -HUP` does not terminate the server under `init: true`
+/// (in 3.x SIGHUP was harmless; in 4.0 the catalog is compiled in).
+fn install_sighup_ignore() {
+    #[cfg(unix)]
+    if let Ok(mut sighup) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup()) {
+        tokio::spawn(async move { while sighup.recv().await.is_some() {} });
+    }
+}
+
 #[cfg(unix)]
 impl ShutdownSignals {
     fn install() -> Self {
+        install_sighup_ignore();
         Self {
             sigterm: tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok(),
             sigint: tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt()).ok(),

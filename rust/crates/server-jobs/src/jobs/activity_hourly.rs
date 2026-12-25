@@ -240,6 +240,7 @@ pub async fn run_activity_hourly_at(
     };
     if let Err(err) = purge_res {
         eprintln!("Activity raw address purge failed: {err}");
+        jobs.mark_job_error_logged(cashpilot_scheduler::Job::ActivityHourly);
         had_error = true;
     }
 
@@ -259,6 +260,7 @@ pub async fn run_activity_hourly_at(
         Ok(pair) => pair,
         Err(err) => {
             eprintln!("ActivityHourly: failed to load config/workers: {err}");
+            jobs.mark_job_error_logged(cashpilot_scheduler::Job::ActivityHourly);
             return Outcome::Failed;
         }
     };

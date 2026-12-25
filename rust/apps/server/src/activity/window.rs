@@ -21,12 +21,23 @@ struct Destination<'a> {
     port: u16,
     class: &'a str,
     seen: i64,
+    syn_sent: i64,
+}
+
+fn syn_sent_count(states: &Value) -> i64 {
+    states
+        .as_object()
+        .and_then(|m| m.get("syn_sent"))
+        .and_then(|v| v.as_i64().filter(|n| (0..=10_000).contains(n)))
+        .unwrap_or(0)
 }
 
 fn destination<'a>(dir: &'static str, v: &'a Value) -> Option<Destination<'a>> {
-    let (proto, ip, p, class, seen) = match (dir, list(v)) {
-        ("out", [proto, ip, p, class, seen, _]) => (proto.as_str()?, ip, p, class, seen),
-        ("in", [ip, p, class, seen]) => ("tcp", ip, p, class, seen),
+    let (proto, ip, p, class, seen, syn_sent) = match (dir, list(v)) {
+        ("out", [proto, ip, p, class, seen, states]) => {
+            (proto.as_str()?, ip, p, class, seen, syn_sent_count(states))
+        }
+        ("in", [ip, p, class, seen]) => ("tcp", ip, p, class, seen, 0),
         _ => return None,
     };
     let class = class.as_str()?;
@@ -56,6 +67,7 @@ fn destination<'a>(dir: &'static str, v: &'a Value) -> Option<Destination<'a>> {
         port: port(p)?,
         class,
         seen,
+        syn_sent,
     })
 }
 
@@ -92,10 +104,10 @@ fn write_sample(
     end: i64,
     s: &Value,
     budget: &mut usize,
-) -> rusqlite::Result<()> {
+) -> rusqlite::Result<(bool, Option<super::alerts::SampleSummary>)> {
     let name = clip(&s["container"], 128);
     if name.is_empty() {
-        return Ok(());
+        return Ok((false, None));
     }
     let status = s["status"]
         .as_str()
@@ -133,6 +145,20 @@ fn write_sample(
     let truncated = crate::placement::truthy(s.get("truncated")) || dest.len() > *budget;
     dest.truncate(*budget);
     *budget -= dest.len();
+    let out_summary: Vec<super::alerts::OutboundDest> = dest
+        .iter()
+        .filter(|d| d.dir == "out")
+        .map(|d| super::alerts::OutboundDest {
+            proto: d.proto.to_owned(),
+            port: d.port,
+            class: d.class.to_owned(),
+            syn_sent: d.syn_sent,
+        })
+        .collect();
+    let summary = super::alerts::SampleSummary {
+        container: name.clone(),
+        out: out_summary,
+    };
     let n = |k: &str| number(&s[k]);
     let inserted=db.execute("INSERT OR IGNORE INTO activity_samples
         (worker_id,container,window_end,status,reason,members,network_mode,opens,passive_opens,attempt_fails,
@@ -142,7 +168,7 @@ fn write_sample(
         n("opens"),n("passive_opens"),n("attempt_fails"),n("resets"),n("udp_in"),n("udp_out"),n("est_max"),
         n("syn_sent_max"),n("udp_bound"),json!(ports).to_string(),n("remotes_total"),truncated])?;
     if inserted == 0 {
-        return Ok(());
+        return Ok((false, Some(summary)));
     }
     let mut dims = BTreeMap::<(&str, String), i64>::new();
     for d in dest {
@@ -173,7 +199,7 @@ fn write_sample(
           ON CONFLICT(worker_id,container,hour,dim,value) DO UPDATE SET sightings=sightings+excluded.sightings",
           params![wid,name,(end-1).div_euclid(3600)*3600,dim,value,count])?;
     }
-    Ok(())
+    Ok((true, Some(summary)))
 }
 
 pub(super) fn enabled(db: &Connection, wid: i64, cid: &str) -> rusqlite::Result<bool> {
@@ -204,7 +230,7 @@ pub(super) fn record(
     end: i64,
     samples: &Value,
     current: impl Fn() -> bool,
-) -> rusqlite::Result<()> {
+) -> rusqlite::Result<Vec<super::alerts::SampleSummary>> {
     let geo_db = store.db_path().and_then(|path| {
         Connection::open_with_flags(
             path.with_file_name("ipgeo.sqlite"),
@@ -222,16 +248,25 @@ pub(super) fn record(
         )? || !enabled(&tx, wid, cid)?
             || !current()
         {
-            return Ok(());
+            return Ok(Vec::new());
         }
         let mut budget = 400;
+        let mut written = 0usize;
+        let mut summaries = Vec::new();
         for sample in list(samples).iter().take(64).filter(|s| s.is_object()) {
-            write_sample(&tx, geo_db.as_ref(), wid, end, sample, &mut budget)?;
+            let (ins, summary) = write_sample(&tx, geo_db.as_ref(), wid, end, sample, &mut budget)?;
+            if ins {
+                written += 1;
+            }
+            if let Some(summary) = summary {
+                summaries.push(summary);
+            }
         }
         tx.execute(
             "DELETE FROM activity_dest_raw WHERE window_end<?",
             [now - 86400],
         )?;
-        tx.commit()
+        tx.commit()?;
+        Ok(if written > 0 { summaries } else { Vec::new() })
     })
 }

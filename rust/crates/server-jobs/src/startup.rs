@@ -342,24 +342,33 @@ fn run_step_sync(jobs: &ServerJobs, step: Step) -> Result<(), Failed> {
             // Port of `app/main.py:_track_fully_configured_services`:
             // Backfill external deployment rows for any fully-configured service that is
             // in the catalog, not tombstoned by `_removed_deployment:*`, and not waiting
-            // on an import (`_import_waiting:*`). Propagate store errors instead of swallowing them.
-            let cfg = jobs.store.get_all_config().map_err(|_| Failed)?;
-            let waiting = jobs.store.import_waiting_slugs().map_err(|_| Failed)?;
-            let configured = fully_configured_slugs(&cfg);
-            let slugs: Vec<&str> = configured
-                .iter()
-                .map(String::as_str)
-                .filter(|slug| {
-                    !waiting.contains(*slug)
-                        && jobs
-                            .catalog
-                            .get(slug)
-                            .is_some_and(|svc| !svc.is_discontinued())
-                })
-                .collect();
-            jobs.store
-                .sync_discovered_deployments(&slugs)
-                .map_err(|_| Failed)?;
+            // on an import (`_import_waiting:*`). Bookkeeping must never block startup.
+            let res: Result<(), String> = (|| {
+                let cfg = jobs.store.get_all_config().map_err(|e| e.to_string())?;
+                let waiting = jobs
+                    .store
+                    .import_waiting_slugs()
+                    .map_err(|e| e.to_string())?;
+                let configured = fully_configured_slugs(&cfg);
+                let slugs: Vec<&str> = configured
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|slug| {
+                        !waiting.contains(*slug)
+                            && jobs
+                                .catalog
+                                .get(slug)
+                                .is_some_and(|svc| !svc.is_discontinued())
+                    })
+                    .collect();
+                jobs.store
+                    .sync_discovered_deployments(&slugs)
+                    .map_err(|e| e.to_string())?;
+                Ok(())
+            })();
+            if let Err(err) = res {
+                eprintln!("Could not backfill tracking for stored credentials: {err}");
+            }
             Ok(())
         }
         Step::Startup(StartupStep::SetupIfNoUsers) => {

@@ -1,10 +1,5 @@
 //! Fleet and proxy egress visibility, IP scoring, network table and node earnings.
-use crate::{
-    ip_checks::{Checks, Settings},
-    live_routes::load_catalog,
-    outside::Client,
-    stored_json,
-};
+use crate::{ip_checks::Checks, live_routes::load_catalog, stored_json};
 use axum::{
     Extension, Json, Router,
     extract::{Path, Query, Request, State},
@@ -14,8 +9,6 @@ use axum::{
 };
 use cashpilot_fleet_summary_api::egress::quality;
 use cashpilot_server_auth::{GuardDeferred, Principal, Role, request_messages};
-use cashpilot_store_server::ServerStore;
-use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use std::{
     cmp::Reverse,
@@ -611,12 +604,7 @@ async fn nodes(State(ctx): State<Ctx>, Path(slug): Path<String>) -> Answer {
     }
     Ok(Json(json!([])))
 }
-pub fn routes(
-    store: Arc<ServerStore>,
-    fixed: Option<DateTime<Utc>>,
-    client: Arc<dyn Client>,
-    settings: Settings,
-) -> Router {
+pub fn routes_with_checks(checks_state: Arc<Checks>) -> Router {
     Router::new()
         .route("/api/proxies", get(inventory))
         .route("/api/fleet/egress-groups", get(groups))
@@ -625,5 +613,5 @@ pub fn routes(
         .route("/api/ip-checks", get(checks))
         .route("/api/ip-scores", get(scores))
         .route("/api/ip-scores/refresh", post(scores))
-        .with_state(Arc::new(Checks::new(store, fixed, client, settings)))
+        .with_state(checks_state)
 }
