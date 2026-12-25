@@ -204,6 +204,7 @@ impl PushTargets {
                 }
             };
             if let Ok(resp) = request.send().await
+                && resp.status().is_success()
                 && resp.bytes().await.is_ok()
             {
                 delivered += 1;
@@ -583,6 +584,149 @@ mod tests {
             observed_peak <= 4,
             "concurrent alert pushes must stay at or below 4, got {observed_peak}"
         );
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn raise_for_window_releases_alert_row_on_http_error_status_and_keeps_on_2xx_body() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(
+            dir.path(),
+            OpenOptions {
+                allow_ephemeral_key: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let store = Arc::new(store);
+
+        let ok_hits = Arc::new(AtomicUsize::new(0));
+        let ok_hits_c = Arc::clone(&ok_hits);
+        let app = Router::new()
+            .route(
+                "/rate-limited",
+                post(|| async { axum::http::StatusCode::TOO_MANY_REQUESTS }),
+            )
+            .route(
+                "/server-error",
+                post(|| async { axum::http::StatusCode::INTERNAL_SERVER_ERROR }),
+            )
+            .route(
+                "/ok-body-error",
+                post(move || {
+                    let ok_hits = Arc::clone(&ok_hits_c);
+                    async move {
+                        ok_hits.fetch_add(1, Ordering::SeqCst);
+                        (
+                            axum::http::StatusCode::OK,
+                            r#"{"ok":false,"description":"rejected"}"#,
+                        )
+                    }
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let samples = vec![SampleSummary {
+            container: "cashpilot-honeygain".into(),
+            out: vec![OutboundDest {
+                proto: "tcp".into(),
+                port: 25,
+                class: "public".into(),
+                syn_sent: 0,
+            }],
+        }];
+
+        let count_for = |subject: &str| -> i64 {
+            store
+                .with_connection(|c| {
+                    c.query_row(
+                        "SELECT COUNT(*) FROM alerts WHERE kind = 'activity_mail' AND subject = ?1",
+                        [subject],
+                        |r| r.get(0),
+                    )
+                })
+                .unwrap()
+        };
+
+        raise_for_window(
+            &store,
+            "cid-429",
+            "box-429",
+            &samples,
+            Utc::now(),
+            Some(PushTargets {
+                webhook: format!("http://{addr}/rate-limited"),
+                ..Default::default()
+            }),
+        );
+        let mut remaining_429 = 1i64;
+        for _ in 0..60 {
+            remaining_429 = count_for("cid-429:cashpilot-honeygain");
+            if remaining_429 == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(
+            remaining_429, 0,
+            "HTTP 429 must not count as delivered and must release the alert row"
+        );
+
+        raise_for_window(
+            &store,
+            "cid-500",
+            "box-500",
+            &samples,
+            Utc::now(),
+            Some(PushTargets {
+                ntfy: format!("http://{addr}/server-error"),
+                ..Default::default()
+            }),
+        );
+        let mut remaining_500 = 1i64;
+        for _ in 0..60 {
+            remaining_500 = count_for("cid-500:cashpilot-honeygain");
+            if remaining_500 == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(
+            remaining_500, 0,
+            "HTTP 500 must not count as delivered and must release the alert row"
+        );
+
+        raise_for_window(
+            &store,
+            "cid-200",
+            "box-200",
+            &samples,
+            Utc::now(),
+            Some(PushTargets {
+                ntfy: format!("http://{addr}/ok-body-error"),
+                ..Default::default()
+            }),
+        );
+        for _ in 0..60 {
+            if ok_hits.load(Ordering::SeqCst) >= 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(ok_hits.load(Ordering::SeqCst), 1);
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert_eq!(
+            count_for("cid-200:cashpilot-honeygain"),
+            1,
+            "2xx response with error body must keep today's delivered behaviour"
+        );
+
         server.abort();
     }
 }

@@ -67,8 +67,8 @@ impl Targets {
                         .json(&data)
                 }
             };
-            // notify.send counts completed responses, including non-2xx.
             if let Ok(response) = request.send().await
+                && response.status().is_success()
                 && response.bytes().await.is_ok()
             {
                 delivered += 1;
@@ -340,5 +340,150 @@ mod tests {
             read_metric("cashpilot_notify_delivery_total{result=\"success\"}") >= before_succ + 1.0,
             "image-update push must increment notify_delivery_total{{result=\"success\"}}"
         );
+    }
+
+    #[tokio::test]
+    async fn image_update_push_counts_non_2xx_as_error_and_releases_alert_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(
+            dir.path(),
+            OpenOptions {
+                allow_ephemeral_key: true,
+                ..OpenOptions::default()
+            },
+        )
+        .unwrap();
+        let store = Arc::new(store);
+        let auth = Arc::new(
+            cashpilot_server_auth::AuthState::new(
+                Arc::clone(&store),
+                cashpilot_config::secrets::Secret::new("fixture-key-img-push-non2xx"),
+                cashpilot_server_auth::BearerKeys {
+                    readonly: None,
+                    admin: None,
+                    fleet: None,
+                    metrics: None,
+                },
+                0.0,
+                cashpilot_server_auth::SecureCookiePolicy::Never,
+                false,
+            )
+            .unwrap(),
+        );
+        let state = ActionState::new(auth, None);
+
+        let read_metric = |prefix: &str| {
+            cashpilot_metrics_api::live::exposition(&json!({}))
+                .lines()
+                .find_map(|l| {
+                    l.strip_prefix(prefix)
+                        .and_then(|v| v.trim().parse::<f64>().ok())
+                })
+                .unwrap_or(0.0)
+        };
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let app = Router::new()
+                .route(
+                    "/server-error",
+                    post(|| async { StatusCode::INTERNAL_SERVER_ERROR }),
+                )
+                .route(
+                    "/rate-limited",
+                    post(|| async { StatusCode::TOO_MANY_REQUESTS }),
+                );
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let alert_500: i64 = store
+            .with_connection_mut(|c| -> rusqlite::Result<i64> {
+                c.execute(
+                    "INSERT INTO alerts (kind, subject, message) VALUES ('image_update', 'k500', 'm500')",
+                    [],
+                )?;
+                Ok(c.last_insert_rowid())
+            })
+            .unwrap();
+        let before_err = read_metric("cashpilot_notify_delivery_total{result=\"error\"}");
+
+        send_with_targets(
+            &state,
+            Targets {
+                ntfy: format!("http://{addr}/server-error"),
+                ..Targets::default()
+            },
+            "k500",
+            10,
+            alert_500,
+            "Update",
+            "Body",
+        )
+        .await
+        .unwrap();
+
+        assert!(
+            read_metric("cashpilot_notify_delivery_total{result=\"error\"}") >= before_err + 1.0,
+            "HTTP 500 must increment notify_delivery_total{{result=\"error\"}}"
+        );
+        let remaining_500: i64 = store
+            .with_connection(|c| {
+                c.query_row(
+                    "SELECT COUNT(*) FROM alerts WHERE id = ?1",
+                    [alert_500],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap();
+        assert_eq!(remaining_500, 0, "HTTP 500 must release the alert row");
+        assert!(
+            bell::marks(&store, "image_updates_pushed")
+                .unwrap()
+                .get("k500")
+                .is_none(),
+            "HTTP 500 must not mark image_updates_pushed"
+        );
+
+        let alert_429: i64 = store
+            .with_connection_mut(|c| -> rusqlite::Result<i64> {
+                c.execute(
+                    "INSERT INTO alerts (kind, subject, message) VALUES ('image_update', 'k429', 'm429')",
+                    [],
+                )?;
+                Ok(c.last_insert_rowid())
+            })
+            .unwrap();
+        let before_err_2 = read_metric("cashpilot_notify_delivery_total{result=\"error\"}");
+        send_with_targets(
+            &state,
+            Targets {
+                webhook: format!("http://{addr}/rate-limited"),
+                ..Targets::default()
+            },
+            "k429",
+            11,
+            alert_429,
+            "Update",
+            "Body",
+        )
+        .await
+        .unwrap();
+        assert!(
+            read_metric("cashpilot_notify_delivery_total{result=\"error\"}") >= before_err_2 + 1.0,
+            "HTTP 429 must increment notify_delivery_total{{result=\"error\"}}"
+        );
+        let remaining_429: i64 = store
+            .with_connection(|c| {
+                c.query_row(
+                    "SELECT COUNT(*) FROM alerts WHERE id = ?1",
+                    [alert_429],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap();
+        assert_eq!(remaining_429, 0, "HTTP 429 must release the alert row");
+
+        server.abort();
     }
 }

@@ -217,29 +217,117 @@ async fn retire_timeout_and_unreachable_ui_messages() {
 }
 
 #[cfg(unix)]
+struct ChildGuard(std::process::Child);
+
+#[cfg(unix)]
+impl std::ops::Deref for ChildGuard {
+    type Target = std::process::Child;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+#[cfg(unix)]
+impl std::ops::DerefMut for ChildGuard {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+#[cfg(unix)]
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        if self.0.try_wait().ok().flatten().is_none() {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+}
+
+#[cfg(unix)]
+fn wait_for_ready_line<R: std::io::Read + Send + 'static>(
+    child: &mut std::process::Child,
+    pipe: R,
+    needle: &str,
+    timeout: std::time::Duration,
+    label: &str,
+) -> String {
+    use std::io::{BufRead, BufReader};
+    use std::sync::mpsc::{self, RecvTimeoutError};
+    use std::time::Instant;
+
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(pipe);
+        loop {
+            let mut line = String::new();
+            match reader.read_line(&mut line) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {
+                    if tx.send(line).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+
+    let mut collected = String::new();
+    let deadline = Instant::now() + timeout;
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("timed out waiting for {label}; output:\n{collected}");
+        }
+        match rx.recv_timeout(remaining) {
+            Ok(line) => {
+                collected.push_str(&line);
+                if line.contains(needle) {
+                    return collected;
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("timed out waiting for {label}; output:\n{collected}");
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("{label} exited before ready; output:\n{collected}");
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
 #[test]
 fn worker_ignores_sighup_and_exits_cleanly_on_sigterm() {
-    use std::io::{BufRead, BufReader};
     use std::process::Stdio;
     use std::time::{Duration, Instant};
 
     let tmp = tempfile::tempdir().unwrap();
-    let mut child = Command::new(worker_bin())
-        .args(["--disposable", "--port", "0"])
-        .env("CASHPILOT_DATA_DIR", tmp.path())
-        .env("CASHPILOT_WORKER_NAME", "sighup-worker")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn cashpilot-worker --disposable");
+    let mut child = ChildGuard(
+        Command::new(worker_bin())
+            .args(["--disposable", "--port", "0"])
+            .env("CASHPILOT_DATA_DIR", tmp.path())
+            .env("CASHPILOT_WORKER_NAME", "sighup-worker")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn cashpilot-worker --disposable"),
+    );
 
     let stdout = child.stdout.take().unwrap();
-    let mut reader = BufReader::new(stdout);
-    let mut line = String::new();
-    let n = reader.read_line(&mut line).unwrap_or(0);
-    assert!(
-        n > 0 && line.contains("http://"),
-        "worker never announced readiness; stdout: {line:?}"
+    let _ = wait_for_ready_line(
+        &mut child,
+        stdout,
+        "http://",
+        Duration::from_secs(20),
+        "worker --disposable ready",
     );
     assert!(
         child.try_wait().unwrap().is_none(),
@@ -275,7 +363,7 @@ fn worker_ignores_sighup_and_exits_cleanly_on_sigterm() {
 #[cfg(unix)]
 #[test]
 fn worker_serve_ignores_sighup_and_exits_cleanly_on_sigterm() {
-    use std::io::{BufRead, BufReader, Read, Write};
+    use std::io::{Read, Write};
     use std::os::unix::net::UnixListener;
     use std::process::Stdio;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -318,36 +406,25 @@ fn worker_serve_ignores_sighup_and_exits_cleanly_on_sigterm() {
         }
     });
 
-    let mut child = Command::new(worker_bin())
-        .args(["serve", "--host", "127.0.0.1", "--port", "0"])
-        .env("CASHPILOT_DATA_DIR", tmp.path())
-        .env("CASHPILOT_WORKER_NAME", "sighup-serve-worker")
-        .env("DOCKER_HOST", format!("unix://{}", sock_path.display()))
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn cashpilot-worker serve");
+    let mut child = ChildGuard(
+        Command::new(worker_bin())
+            .args(["serve", "--host", "127.0.0.1", "--port", "0"])
+            .env("CASHPILOT_DATA_DIR", tmp.path())
+            .env("CASHPILOT_WORKER_NAME", "sighup-serve-worker")
+            .env("DOCKER_HOST", format!("unix://{}", sock_path.display()))
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn cashpilot-worker serve"),
+    );
 
     let stderr = child.stderr.take().unwrap();
-    let mut reader = BufReader::new(stderr);
-    let mut line = String::new();
-    let mut collected = String::new();
-    let mut ready = false;
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while Instant::now() < deadline {
-        line.clear();
-        if reader.read_line(&mut line).unwrap_or(0) == 0 {
-            break;
-        }
-        collected.push_str(&line);
-        if line.contains("cashpilot-worker ready") {
-            ready = true;
-            break;
-        }
-    }
-    assert!(
-        ready,
-        "worker serve never announced readiness; stderr:\n{collected}"
+    let _ = wait_for_ready_line(
+        &mut child,
+        stderr,
+        "cashpilot-worker ready",
+        Duration::from_secs(20),
+        "worker serve ready",
     );
 
     let pid = child.id().to_string();
