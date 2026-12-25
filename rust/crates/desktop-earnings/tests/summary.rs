@@ -2,7 +2,7 @@
 //! `9aeb83bc`: MYST at 0.25 USD, the clock at 2026-11-02 12:00 UTC.
 
 use cashpilot_desktop_earnings::store::{self, StoredEarnings};
-use cashpilot_desktop_earnings::summary::DISCONTINUED_COUNTS_IN_TOTAL;
+use cashpilot_desktop_earnings::summary::{DISCONTINUED_COUNTS_IN_TOTAL, with_ended_balances};
 use cashpilot_desktop_earnings::testing::{Harness, started};
 use cashpilot_desktop_earnings::{
     Cashout, Collected, EarningsCatalog, EarningsSummary, LiveEarningsCatalog, ServiceMeta,
@@ -638,4 +638,63 @@ async fn the_last_balance_of_an_ended_service_never_drops_out() {
     seed(&h, &[("honeygain", "", 10.0, "USD", "", LONG_AGO)]);
     let sum = h.earnings.get_earnings_summary().unwrap();
     assert_eq!((sum.total, sum.earned_all_time), (0.0, Some(0.0)));
+}
+
+/// The list of services and the summary name the same balance of a service that ended, also
+/// after a change of the account: never the one of an account that was left.
+#[tokio::test]
+async fn the_dashboard_shows_the_balance_of_an_ended_service_that_the_summary_counts() {
+    const C: &str = "c@example.com";
+    let of_a = ("honeygain", A, 12.0, "USD", "", YESTERDAY);
+    let of_b = ("honeygain", B, 3.0, "USD", "", "2026-10-20T10:00:00Z");
+    let failed = ("honeygain", "", 0.0, "USD", "HTTP 403", TODAY);
+    for rows in [&[of_b, of_a][..], &[of_b, of_a, failed]] {
+        for (email, expected) in [
+            (A, Some((12.0, YESTERDAY.to_owned()))),
+            (B, Some((3.0, of_b.5.to_owned()))),
+            (C, None),
+        ] {
+            let dir = TempDir::new().unwrap();
+            let ended = ServiceMeta {
+                status: "dead".into(),
+                ..svc("honeygain", "Honeygain")
+            };
+            let services = vec![ended, svc("grass", "Grass"), svc("nosana", "Nosana")];
+            let h = started(dir.path(), services, NOW_MS, &[], &[]);
+            login(&h, "honeygain", &[("HONEYGAIN_EMAIL", email)]);
+            seed(&h, rows);
+            seed(
+                &h,
+                &[
+                    ("nosana", "", 1.0, "USD", "", TODAY),
+                    ("grass", "", 2.0, "USD", "HTTP 500", TODAY),
+                ],
+            );
+            assert_eq!(
+                old_balance_of(&h, "honeygain"),
+                expected,
+                "{email}: summary"
+            );
+
+            let sent = h.desktop.get_app_state().await.unwrap().earnings;
+            let complete = with_ended_balances(&h.desktop, sent).unwrap();
+            let window = h.earnings.get_app_state().await.unwrap().earnings;
+            assert_eq!(complete, window);
+            let shown = window.iter().find(|e| e.platform == "honeygain");
+            assert!(shown.is_none_or(|e| e.error.is_empty()));
+            let shown = shown.map(|e| (e.balance, e.created_at.clone()));
+            assert_eq!(shown, expected, "{email}: dashboard");
+
+            let mut names: Vec<_> = window.iter().map(|e| &*e.platform).collect();
+            names.retain(|name| *name != "honeygain");
+            assert_eq!(names, ["grass", "nosana"]);
+            assert!(window.is_sorted_by_key(|e| &e.platform));
+        }
+    }
+}
+
+fn old_balance_of(h: &Harness, slug: &str) -> Option<(f64, String)> {
+    let sum = h.earnings.get_earnings_summary().unwrap();
+    let row = sum.breakdown.iter().find(|s| s.platform == slug)?;
+    Some((row.balance, row.as_of.clone()))
 }

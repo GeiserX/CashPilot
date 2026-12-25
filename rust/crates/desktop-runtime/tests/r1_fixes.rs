@@ -6523,6 +6523,60 @@ fn a_file_over_the_limit_is_an_error_and_never_a_shortened_text() {
     assert!(record.is_err(), "it counted as a missing record");
 }
 
+/// What could not be read again is not saved, and the old file stays as it was.
+#[test]
+fn settings_and_the_native_list_are_never_saved_over_the_limit() {
+    use cashpilot_desktop_runtime::config::{
+        DesktopConfig, load_config, save_config, update_config,
+    };
+    use cashpilot_desktop_runtime::crypto::{REGULAR_FILE_LIMIT, write_private_atomic};
+    use cashpilot_desktop_runtime::{native_registry, service_lock::ServiceLocks};
+    let dir = tempfile::tempdir().unwrap();
+    let too_long = "x".repeat(REGULAR_FILE_LIMIT as usize);
+    let named = |name: &str| DesktopConfig {
+        hostname_prefix: name.to_owned(),
+        ..Default::default()
+    };
+
+    save_config(dir.path(), &named("attic")).unwrap();
+    let config = dir.path().join("config.json");
+    let before = fs::read(&config).unwrap();
+    let saved = save_config(dir.path(), &named(&too_long));
+    let updated = update_config(dir.path(), &|_| Ok(true), |cfg, _| {
+        cfg.hostname_prefix.clone_from(&too_long);
+        true
+    });
+    for why in [saved.unwrap_err(), updated.unwrap_err()] {
+        let expected = "failed to write config.json: larger than 16 MiB, so nothing was written";
+        assert_eq!(why, expected);
+    }
+    assert!(fs::read(&config).unwrap() == before);
+    assert_eq!(load_config(dir.path()).unwrap().0.hostname_prefix, "attic");
+
+    let locks = ServiceLocks::new(dir.path());
+    let held = locks.try_lock("demo").unwrap();
+    let set = |url: &str| {
+        native_registry::update_entry(&held, |entry| {
+            entry.get_or_insert_default().url = url.to_owned();
+        })
+    };
+    set("https://x/v1").unwrap();
+    let why = set(&too_long).unwrap_err().to_string();
+    let expected =
+        "native/state.json cannot be written: larger than 16 MiB, so nothing was written";
+    assert_eq!(why, expected);
+    let list = native_registry::read(dir.path()).unwrap();
+    assert_eq!(list.entries["demo"].url, "https://x/v1");
+
+    // The limit itself can be read, so it is saved.
+    let file = dir.path().join("own/largest");
+    write_private_atomic(&file, too_long.as_bytes()).unwrap();
+    assert_eq!(fs::metadata(&file).unwrap().len(), REGULAR_FILE_LIMIT);
+    let new = dir.path().join("not-made/file");
+    write_private_atomic(&new, format!("{too_long}x").as_bytes()).unwrap_err();
+    assert!(!new.parent().unwrap().exists());
+}
+
 /// The same for the list of native services and for the registration that an install replaces.
 #[test]
 fn the_native_list_and_an_installed_plist_have_the_limit_too() {

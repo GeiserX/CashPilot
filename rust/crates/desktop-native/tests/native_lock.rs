@@ -215,37 +215,47 @@ const SHELL: &str = if cfg!(target_os = "macos") {
 };
 
 /// An earner that notes each start and end in its folder. It crashes once `crash` is
-/// there. The version `stubborn` ignores SIGTERM. Two at once leave `overlap`: each one leaves
-/// `running-<its number>` and then looks at the ones of the others. A file whose process is gone
-/// says nothing, because a killed shell cannot remove its own. It ends by itself after a while,
-/// so a failed test leaves no process behind.
+/// there. The version `stubborn` ignores SIGTERM. It ends by itself after a while, so a failed
+/// test leaves no process behind.
 ///
-/// The shell makes every file itself. A helper like `mkdir` outlives a kill of the shell for a
-/// moment, and would write into the folder while a removal deletes it.
+/// Two at once leave `overlap`. Each one keeps the pipe `alive` of the app folder open for its
+/// whole life, and the system empties that pipe when the last one that has it open ends, also
+/// after a kill. Each one writes its number twice, in one write, and then reads one line: that
+/// is its own number, unless another one still runs. Its second line stays for the next one.
+/// No helper gets the pipe, because it can outlive its shell for a moment.
+///
+/// `running-<its number>` is for [`App::runs`]. A killed shell cannot remove its own, so the
+/// next one that is alone does.
+///
+/// The shell makes every file of the service folder itself. A helper like `mkdir` would write
+/// into the folder while a removal deletes it.
 fn earner(version: &str) -> Vec<u8> {
     let on_term = match version {
         "stubborn" => "",
-        _ => r#"rm "$d/running-$$"; exit 0"#,
+        _ => r#"rm "$d/running-$$" 9>&-; exit 0"#,
     };
     format!(
         r#"#!{SHELL}
 d="${{0%/*}}"
 app="${{d%/native/*}}"
 trap '{on_term}' TERM
+if [ ! -p "$app/alive" ]; then mkfifo "$app/alive" 2>/dev/null; fi
+exec 9<> "$app/alive"
+printf '%s\n%s\n' $$ $$ >&9
+read -r first <&9
 echo > "$d/running-$$"
-for file in "$d"/running-*; do
-  pid="${{file##*-}}"
-  if [ "$pid" = $$ ]; then continue; fi
-  case "$(ps -ww -o command= -p "$pid" 2>/dev/null)" in
-    *"${{app##*/}}/native/${{d##*/}}/"*) echo >> "$d/overlap" ;;
-    *) rm -f "$file" ;;
-  esac
-done
+if [ "$first" = $$ ]; then
+  for file in "$d"/running-*; do
+    if [ "${{file##*-}}" != $$ ]; then rm -f "$file" 9>&-; fi
+  done
+else
+  echo >> "$d/overlap"
+fi
 echo {version} >> "$d/starts"
 i=0
 while [ $i -lt 1200 ]; do
-  if [ -e "$d/crash" ]; then rm "$d/crash"; rm "$d/running-$$"; exit 3; fi
-  sleep 0.05; i=$((i+1))
+  if [ -e "$d/crash" ]; then rm "$d/crash" "$d/running-$$" 9>&-; exit 3; fi
+  sleep 0.05 9>&-; i=$((i+1))
 done
 "#
     )
@@ -567,11 +577,19 @@ async fn only_two_programs_that_run_leave_an_overlap() {
     assert!(!overlap.exists(), "a program that is gone counts");
     assert!(!left.exists() && !reused.exists());
 
-    let third = start().await;
-    let seen = overlap.exists();
+    // The second one ends as soon as the third one is there, so nobody finds it afterwards.
+    let before = starts().len();
+    let third = Command::new(SHELL).arg(folder.join("earner")).spawn();
+    let third = third.unwrap();
+    let running = folder.join(format!("running-{}", third.id()));
+    let started = Instant::now();
+    while !running.exists() && started.elapsed() < LONG {
+        std::hint::spin_loop();
+    }
     kill(second);
+    until(|| starts().len() > before).await;
     kill(third);
-    assert!(seen, "two at once were not seen");
+    assert!(overlap.exists(), "two at once were not seen");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

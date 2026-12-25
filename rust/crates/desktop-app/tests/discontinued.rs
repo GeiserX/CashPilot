@@ -55,7 +55,7 @@ fn stored(app: &DesktopApp) -> Vec<(i64, String, f64, String, String)> {
 }
 
 #[tokio::test]
-async fn only_an_ended_service_shows_its_last_good_reading_after_an_error() {
+async fn no_reading_of_an_ended_service_is_sent_before_its_account_was_checked() {
     let dir = TempDir::new().unwrap();
     let app = app(&dir);
     let before = stored(&app);
@@ -67,12 +67,8 @@ async fn only_an_ended_service_shows_its_last_good_reading_after_an_error() {
         .iter()
         .map(|e| (&*e.platform, e.balance, &*e.error, &*e.created_at))
         .collect();
-    // `ended-never` is not there: no reading is not a balance of zero.
-    let expected = [
-        ("ended-good", 4.5, "", GOOD),
-        ("lives", 0.0, "HTTP 500", LATER),
-    ];
-    assert_eq!(sent, expected);
+    // `desktop-earnings` adds the balance of `ended-good`, by the rule of the summary.
+    assert_eq!(sent, [("lives", 0.0, "HTTP 500", LATER)]);
     assert_eq!(stored(&app), before, "the history stays as it is");
 }
 

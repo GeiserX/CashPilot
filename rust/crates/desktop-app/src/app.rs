@@ -163,8 +163,9 @@ pub struct StartupOptions {
     pub hostname: String,
     pub allow_mint_master_key: bool,
     pub catalog_meta: Vec<CatalogEntryMeta>,
-    /// The services that their provider ended (`dead` in the catalog). Their last good
-    /// reading stands in for a later failed one, which nothing can repair.
+    /// The services that their provider ended (`dead` in the catalog). Which balance of one
+    /// still counts depends on the account, so `get_app_state` leaves it to
+    /// `desktop-earnings::summary::with_ended_balances`.
     pub discontinued: BTreeSet<String>,
     /// Optional per-locale translation overrides; when empty, embedded Desktop
     /// translations from `9aeb83bc` are used automatically.
@@ -5630,8 +5631,7 @@ fn query_deployments(store: &Store) -> Result<Vec<DeploymentRecord>, String> {
     Ok(out)
 }
 
-/// The latest reading of each platform. For a service that `ended` it is the last good
-/// one, and none when there never was a good one. The stored rows stay as they are.
+/// The latest reading of each platform that did not end (`StartupOptions::discontinued`).
 fn query_latest_earnings(
     store: &Store,
     ended: &BTreeSet<String>,
@@ -5644,7 +5644,7 @@ fn query_latest_earnings(
              FROM earnings e
              INNER JOIN (
                  SELECT platform, MAX(id) AS max_id FROM earnings
-                 WHERE error = '' OR platform NOT IN (SELECT value FROM json_each(?1))
+                 WHERE platform NOT IN (SELECT value FROM json_each(?1))
                  GROUP BY platform
              ) latest ON e.id = latest.max_id
              ORDER BY e.platform ASC",

@@ -7,7 +7,7 @@ use cashpilot_desktop_app::{
     AppEvent, AppState, DesktopApp, Engines, EventSink, LanguageState, SecretCopier, SettingsState,
     StartupOptions, i18n,
 };
-use cashpilot_desktop_services::catalog_view::shipped;
+use cashpilot_desktop_services::catalog_view::{shipped, with_ended_balances};
 use cashpilot_desktop_winsetup::{
     EngineStatusFn, FirmwareRestart, HostCheckResult, SetupResumeView, SetupStepResult,
     WinSetupService,
@@ -307,16 +307,18 @@ async fn get_app_state(
     let locale = app_state.0.active_locale().unwrap_or_else(i18n::current);
     let app = Arc::clone(&app_state.0);
     // The first call in a language reads its texts, and the other part reads the store.
-    let read = tauri::async_runtime::spawn_blocking(move || {
-        let now_ms = chrono::Utc::now().timestamp_millis();
-        let used = shipped().in_use(&app, now_ms);
-        (shipped().services(&locale), used)
-    });
-    let (services, used) = read.await.map_err(|e| e.to_string())?;
-    state.services = services.to_vec();
+    let read = tauri::async_runtime::spawn_blocking(move || with_catalog(&app, state, &locale));
+    read.await.map_err(|e| e.to_string())?
+}
+
+/// What the state says about the services of the catalog. It waits on the disk.
+fn with_catalog(app: &DesktopApp, mut state: AppState, locale: &str) -> Result<AppState, String> {
+    let used = shipped().in_use(app, chrono::Utc::now().timestamp_millis());
+    state.services = shipped().services(locale).to_vec();
     state.in_use = used.in_use.into_iter().collect();
     state.in_use_unknown = used.unknown.into_iter().collect();
     state.in_use_all_unknown = used.all_unknown;
+    state.earnings = with_ended_balances(app, state.earnings)?;
     let deployed = state.deployments.iter().map(|d| d.slug.as_str());
     let earned = state.earnings.iter().map(|e| e.platform.as_str());
     state.not_offered = shipped().not_offered(deployed.chain(earned));
@@ -939,6 +941,52 @@ mod tests {
         assert_eq!(status.state, "refused");
         assert_eq!(status.reason, "startup_failed");
         assert_eq!(status.detail, "config corrupt");
+    }
+
+    /// The window gets the last balance of a service that its provider ended, and the notice
+    /// about it, although nothing of it is deployed.
+    #[test]
+    fn the_window_gets_the_last_balance_of_an_ended_service() {
+        use cashpilot_desktop_app::{FakeKeychain, RecordingEventSink};
+        let ended = shipped().discontinued();
+        let slug = ended.first().expect("the catalog has an ended service");
+        let engines = Engines {
+            keychain: Arc::new(FakeKeychain::default()),
+            ..Engines::product()
+        };
+        let app = DesktopApp::new(engines, Arc::new(RecordingEventSink::new()));
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut opts = StartupOptions::new(dir.path());
+        opts.discontinued = ended.clone();
+        app.startup(opts).unwrap();
+        app.with_store_mut(|store| {
+            store.write(|tx| {
+                for (balance, error) in [(4.5, ""), (0.0, "HTTP 403")] {
+                    tx.execute(
+                        "INSERT INTO earnings(platform, balance, currency, error, created_at)
+                         VALUES (?1, ?2, 'USD', ?3, '2026-11-24T10:00:00Z')",
+                        (slug, balance, error),
+                    )?;
+                }
+                Ok(())
+            })
+        })
+        .unwrap()
+        .unwrap();
+        let state = tauri::async_runtime::block_on(app.get_app_state()).unwrap();
+        let state = with_catalog(&app, state, "en").unwrap();
+        let sent: Vec<_> = state
+            .earnings
+            .iter()
+            .map(|e| (&e.platform, e.balance))
+            .collect();
+        assert_eq!(sent, [(slug, 4.5)]);
+        let notices: Vec<_> = state
+            .not_offered
+            .iter()
+            .map(|n| (&n.slug, n.discontinued))
+            .collect();
+        assert_eq!(notices, [(slug, true)]);
     }
 
     #[test]

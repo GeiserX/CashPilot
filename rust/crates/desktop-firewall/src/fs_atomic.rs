@@ -1,6 +1,7 @@
 //! Hardened atomic private-file writer shared by `desktop-firewall` and `desktop-fleet`.
 //!
 //! Matches `cashpilot_desktop_runtime::crypto::write_private_atomic` (which is `pub(crate)`):
+//! - Refuses a text that is too large to be read again before it touches anything.
 //! - Uses a unique per-write temp filename (pid + sequence + random bytes) so concurrent
 //!   writers in the same process never collide.
 //! - Creates the temp file with `create_new(true)` (`O_EXCL`) and mode `0o600` on Unix
@@ -157,6 +158,7 @@ fn create_private_windows_file(path: &Path) -> std::io::Result<fs::File> {
 /// Atomically write a private 0600 (Unix) / owner-only DACL (Windows) file.
 pub fn write_private_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
     static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+    cashpilot_desktop_runtime::crypto::check_can_be_read_again(data)?;
 
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;

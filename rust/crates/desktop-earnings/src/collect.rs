@@ -7,7 +7,7 @@
 //! account id and the "saved account changed" check) happens here.
 
 use crate::{EarningsApp, fields, payouts, store};
-use cashpilot_desktop_app::BoxFuture;
+use cashpilot_desktop_app::{BoxFuture, DesktopApp};
 use regex::Regex;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -315,34 +315,31 @@ impl SignedIn {
     }
 }
 
-impl EarningsApp {
-    /// The account that is signed in to `slug` now. A login that cannot be read says nothing.
-    pub(crate) fn signed_in(&self, slug: &str) -> SignedIn {
-        let Ok(creds) = self.app.get_credentials(slug) else {
-            return SignedIn::default();
-        };
-        let name = account_name(slug, &creds);
-        let named = !name.is_empty();
-        let selector = if named {
-            name
-        } else {
-            account_selector(slug, &creds)
-        };
-        let id = self
-            .app
-            .with_store_and_key(|s, key| {
-                store::known_account_id(s.connection(), key, slug, &selector)
-            })
-            .and_then(|id| id.map_err(|e| e.to_string()));
-        match id {
-            Ok(id) => SignedIn {
-                named,
-                id: id.unwrap_or_default(),
-            },
-            Err(_) => SignedIn::default(),
-        }
+/// The account that is signed in to `slug` now. A login that cannot be read says nothing.
+pub(crate) fn signed_in_to(app: &DesktopApp, slug: &str) -> SignedIn {
+    let Ok(creds) = app.get_credentials(slug) else {
+        return SignedIn::default();
+    };
+    let name = account_name(slug, &creds);
+    let named = !name.is_empty();
+    let selector = if named {
+        name
+    } else {
+        account_selector(slug, &creds)
+    };
+    let id = app
+        .with_store_and_key(|s, key| store::known_account_id(s.connection(), key, slug, &selector))
+        .and_then(|id| id.map_err(|e| e.to_string()));
+    match id {
+        Ok(id) => SignedIn {
+            named,
+            id: id.unwrap_or_default(),
+        },
+        Err(_) => SignedIn::default(),
     }
+}
 
+impl EarningsApp {
     /// Where `earnings:changed` goes.
     pub fn set_events(&self, events: Arc<dyn EarningsEvents>) {
         if let Ok(mut e) = self.sched.events.lock() {

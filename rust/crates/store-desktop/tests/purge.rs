@@ -122,6 +122,42 @@ fn active_platform_keeps_all_rows_and_expired_keeps_latest_per_account() {
     assert!(!kept_ids.contains(&exp_b_old));
 }
 
+/// The last good balance of each account stays behind the failed reads after it, and so does
+/// the newest failed read. An account that never had a good one keeps only its newest row.
+#[test]
+fn the_last_good_row_of_a_silent_platform_outlives_later_failed_reads() {
+    let (_dir, mut store) = open_accounts_store();
+    store.set_purge_now(Some(Box::new(fixed_now_jan31_2025)));
+    let mut insert = |account: &str, error: &str| {
+        let id = insert_earning(&mut store, "silent", account, 1.0, "2024-06-01T00:00:00Z");
+        let set = "UPDATE earnings SET error = ?1 WHERE id = ?2";
+        store
+            .write(|tx| Ok(tx.execute(set, params![error, id])?))
+            .unwrap();
+        id
+    };
+    insert("a", "");
+    let good = insert("a", "");
+    insert("a", "HTTP 403");
+    let failed = insert("a", "HTTP 403");
+    insert("b", "HTTP 403");
+    let only_failed = insert("b", "HTTP 403");
+    insert("c", "HTTP 403");
+    let recovered = insert("c", "");
+
+    assert_eq!(store.purge_old_data(30).unwrap(), 4);
+    let sql = "SELECT id FROM earnings ORDER BY id";
+    let kept = |store: &Store| -> Vec<i64> {
+        let mut read = store.connection().prepare(sql).unwrap();
+        let rows = read.query_map([], |r| r.get(0)).unwrap();
+        rows.map(Result::unwrap).collect()
+    };
+    let expected = [good, failed, only_failed, recovered];
+    assert_eq!(kept(&store), expected);
+    assert_eq!(store.purge_old_data(30).unwrap(), 0, "the next one");
+    assert_eq!(kept(&store), expected);
+}
+
 /// RFC3339Nano fractional seconds and timezone offsets compare chronologically in UTC.
 #[test]
 fn fractional_second_and_offset_timestamp_order() {

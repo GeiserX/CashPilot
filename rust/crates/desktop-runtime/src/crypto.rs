@@ -321,10 +321,7 @@ fn read_regular_file(file: fs::File) -> std::io::Result<String> {
     let mut bytes = Vec::new();
     file.take(REGULAR_FILE_LIMIT + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > REGULAR_FILE_LIMIT {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::FileTooLarge,
-            format!("larger than {} MiB", REGULAR_FILE_LIMIT >> 20),
-        ));
+        return Err(too_large(""));
     }
     String::from_utf8(bytes).map_err(|_| {
         std::io::Error::new(
@@ -332,6 +329,21 @@ fn read_regular_file(file: fs::File) -> std::io::Result<String> {
             "stream did not contain valid UTF-8",
         )
     })
+}
+
+fn too_large(so: &str) -> std::io::Error {
+    let limit = REGULAR_FILE_LIMIT >> 20;
+    let text = format!("larger than {limit} MiB{so}");
+    std::io::Error::new(std::io::ErrorKind::FileTooLarge, text)
+}
+
+/// Refuse to save what [`read_regular_file_nonblocking`] would refuse to read again. A
+/// writer asks before it touches the file, so the old one stays.
+pub fn check_can_be_read_again(data: &[u8]) -> std::io::Result<()> {
+    if data.len() as u64 > REGULAR_FILE_LIMIT {
+        return Err(too_large(", so nothing was written"));
+    }
+    Ok(())
 }
 
 /// Open a lock file for advisory locking without blocking on Unix non-regular files
@@ -849,6 +861,7 @@ pub fn sync_folder(dir: &Path) -> std::io::Result<()> {
 }
 
 /// Atomically write a private 0600 file:
+/// - refuses more than [`REGULAR_FILE_LIMIT`] before it touches anything;
 /// - uses a unique per-write temp filename (pid + counter) so concurrent writers never collide;
 /// - explicitly sets 0600 on Unix and a protected owner-only DACL on Windows;
 /// - removes the staging file on any write, sync, or rename error;
@@ -867,6 +880,7 @@ pub(crate) fn write_private_atomic_report_published(
 ) -> Result<(), (bool, std::io::Error)> {
     use crate::fault::reached;
     use std::sync::atomic::{AtomicU64, Ordering};
+    check_can_be_read_again(data).map_err(|e| (false, e))?;
     reached("write", path).map_err(|e| (false, e))?;
 
     static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
