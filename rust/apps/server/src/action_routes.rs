@@ -1864,6 +1864,20 @@ fn save_deployment_records(
     container_id: &str,
     spec: &Value,
 ) -> Result<(), ApiError> {
+    save_records(store, slug, worker_id, container_id, spec, false)
+}
+
+/// `renamed`: the new record names the devices differently, so every proxied copy
+/// is marked for its rebuild in the same transaction. A deploy that stops before
+/// the rebuild then leaves copies that a retry still finds.
+fn save_records(
+    store: &ServerStore,
+    slug: &str,
+    worker_id: i64,
+    container_id: &str,
+    spec: &Value,
+    renamed: bool,
+) -> Result<(), ApiError> {
     let spec_enc = store
         .fernet()
         .encrypt_value(&spec.to_string())
@@ -1924,6 +1938,14 @@ fn save_deployment_records(
              VALUES (?1, ?2, ?3, datetime('now'), ?4)",
                 rusqlite::params![slug, worker_id, spec_enc, prior_enc],
             )?;
+            if renamed {
+                // The routed copy is the service itself, never a copy to rebuild.
+                tx.execute(
+                    "UPDATE proxied_copies SET rename_pending = 1 \
+                     WHERE slug = ?1 AND worker_id = ?2 AND proxy_id IS NOT ?3",
+                    rusqlite::params![slug, worker_id, route_of_spec(spec)],
+                )?;
+            }
             tx.commit()
         })
         .map_err(internal)
@@ -3117,9 +3139,15 @@ async fn deploy_locked(
         }
     }
 
-    if let Err(e) =
-        save_deployment_records(&state.store, &slug, worker_id, &container_id, &stored_spec)
-            .and_then(|_| hold.finish(true))
+    if let Err(e) = save_records(
+        &state.store,
+        &slug,
+        worker_id,
+        &container_id,
+        &stored_spec,
+        rename_copies,
+    )
+    .and_then(|_| hold.finish(true))
     {
         return e.into_response();
     }

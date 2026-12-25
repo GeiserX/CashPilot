@@ -183,6 +183,7 @@ struct MockDocker {
     updater_created_status: String,
     updater_inspect_error: Option<(StatusCode, Value)>,
     inspect_delays: BTreeMap<String, Duration>,
+    inspect_errors: BTreeMap<String, StatusCode>,
     inspect_hook: Option<InspectHook>,
     // Recorded calls:
     events: Vec<String>,
@@ -227,6 +228,7 @@ impl Default for MockDocker {
             updater_created_status: "running".to_owned(),
             updater_inspect_error: None,
             inspect_delays: BTreeMap::new(),
+            inspect_errors: BTreeMap::new(),
             inspect_hook: None,
             events: Vec::new(),
             creates: Vec::new(),
@@ -326,6 +328,9 @@ async fn mock_inspect_container(
         && let Some((status, ref body)) = guard.updater_inspect_error
     {
         return (status, Json(body.clone())).into_response();
+    }
+    if let Some(status) = guard.inspect_errors.get(&id) {
+        return (*status, Json(json!({"message": "fixture error"}))).into_response();
     }
     if let Some(c) = guard.containers.get(&id) {
         return Json(c.clone()).into_response();
@@ -2517,4 +2522,118 @@ async fn failed_start_cleans_up_check_and_helper_and_unknown_start_keeps_hold() 
         );
     }
     assert_eq!(downgrade_running(&state3).await, Some(true));
+}
+
+#[tokio::test]
+async fn a_docker_error_while_looking_up_a_container_creates_nothing() {
+    // (container, answer, whether the update goes on)
+    for (name, status, goes_on) in [
+        ("worker-host", StatusCode::INTERNAL_SERVER_ERROR, false),
+        ("cashpilot-ui", StatusCode::INTERNAL_SERVER_ERROR, false),
+        ("cashpilot-ui", StatusCode::BAD_GATEWAY, false),
+        // The socket proxy hides containers that are not CashPilot's.
+        ("cashpilot-ui", StatusCode::FORBIDDEN, true),
+    ] {
+        let mut m = MockDocker::default();
+        m.inspect_errors.insert(name.to_owned(), status);
+        let mock = Arc::new(Mutex::new(m));
+        let (_state, app) = build_worker(mock.clone(), |_| {}).await;
+        let (code, body) = post_update_self(&app, Some("fixture-worker-key")).await;
+        if goes_on {
+            assert_eq!(code, StatusCode::OK, "{name} {status}: {body}");
+            assert_eq!(body["services"], json!(["cashpilot-worker"]));
+        } else {
+            assert_eq!(
+                code,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "{name} {status}: {body}"
+            );
+            assert!(mock.lock().unwrap().creates.is_empty(), "{name} {status}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_helper_gets_the_docker_socket_that_the_worker_uses() {
+    let rootless = "/run/user/1000/docker.sock";
+    let usual = "/var/run/docker.sock";
+    for (docker_host, host_config, mounts, expected) in [
+        // Rootless Docker, mounted at the usual path (short and long Compose syntax).
+        (
+            "",
+            json!({"Binds": [format!("{rootless}:{usual}:rw")]}),
+            json!([]),
+            rootless,
+        ),
+        (
+            "unix:///var/run/docker.sock",
+            json!({"Mounts": [{"Type": "bind", "Source": rootless, "Target": "/run/docker.sock"}]}),
+            json!([]),
+            rootless,
+        ),
+        // Mounted at its own path, with DOCKER_HOST pointing there.
+        (
+            "unix:///run/user/1000/docker.sock",
+            json!({"Binds": [format!("{rootless}:{rootless}")]}),
+            json!([]),
+            rootless,
+        ),
+        // Only the folder is mounted, and the deepest mount wins.
+        (
+            "unix:///sockets/docker.sock",
+            json!({"Binds": ["/srv:/", "/run/user/1000:/sockets/", "/data:/data"]}),
+            json!([]),
+            rootless,
+        ),
+        // Seen only in the resolved mounts.
+        (
+            "",
+            json!({}),
+            json!([{"Type": "bind", "Source": rootless, "Destination": usual}]),
+            rootless,
+        ),
+        // A TCP address, no mount, a volume or a similar name: the usual path.
+        ("tcp://socket-proxy:2375", json!({}), json!([]), usual),
+        // A TCP address with a socket mount that the worker does not use.
+        (
+            "tcp://socket-proxy:2375",
+            json!({"Binds": [format!("{rootless}:{usual}"), "/host/run:/run".to_owned()]}),
+            json!([]),
+            usual,
+        ),
+        (
+            "",
+            json!({"Binds": ["/x/docker.sock:/var/run/docker.sock.old"]}),
+            json!([]),
+            usual,
+        ),
+        (
+            "",
+            json!({"Binds": ["docker-socket:/var/run"]}),
+            json!([]),
+            usual,
+        ),
+    ] {
+        let mut me = worker_container(compose_labels());
+        for (key, value) in host_config.as_object().unwrap() {
+            me["HostConfig"][key] = value.clone();
+        }
+        me["Mounts"] = mounts;
+        let mut m = MockDocker::default();
+        m.containers.insert("cashpilot-worker".to_owned(), me);
+        let mock = Arc::new(Mutex::new(m));
+        let (_state, app) = build_worker(mock.clone(), |ws| {
+            ws.docker_host = docker_host.to_owned();
+        })
+        .await;
+        let (code, body) = post_update_self(&app, Some("fixture-worker-key")).await;
+        assert_eq!(code, StatusCode::OK, "{docker_host} {host_config}: {body}");
+        let guard = mock.lock().unwrap();
+        let helper = guard.updater_create().expect("updater created");
+        assert_eq!(
+            binds_of(helper)[0],
+            format!("{expected}:/var/run/docker.sock:rw"),
+            "{docker_host} {host_config}"
+        );
+    }
 }

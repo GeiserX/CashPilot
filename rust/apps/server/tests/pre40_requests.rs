@@ -1290,3 +1290,203 @@ async fn review_wallet_seed_reveal_refuses_bearer_api_key_without_session() {
         "wallet-seed/reveal must refuse Bearer API key without owner session, got {st} {body}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// A confirmed rename that stops right after the new record is saved (here: the next
+// database write fails) must leave the proxied copies marked, so a retry finds them.
+// ---------------------------------------------------------------------------
+
+async fn rename_that_stops_after_the_record(routed: bool) {
+    let (addr, log) = start_fake_worker().await;
+    let env = setup_server();
+    let seal = |text: String| env.store.fernet().encrypt_value(&text).unwrap();
+    let sys_info = json!({
+        "docker_available": true,
+        "containers_listed": true,
+        "proxied_listed": true,
+        "routes_read": true,
+        "features": ["proxy_tunnel", "proxied_if_running", "deploy_checked", "route_at_deploy"],
+        "proxied": [
+            {"proxy_id": 1, "slug": "honeygain", "status": "running", "held": false, "routed": routed},
+            {"proxy_id": 2, "slug": "honeygain", "status": "running", "held": false, "routed": false}
+        ]
+    });
+    let containers = if routed {
+        json!([])
+    } else {
+        json!([{"slug": "honeygain", "status": "running"}])
+    };
+    let mut record = json!({
+        "image": "honeygain/honeygain:0.9.0@sha256:159d120caac9f482074d3e8d82d4cc247cd07e65af37bcc8e6b89c60674d5ed4",
+        "env": {
+            "HONEYGAIN_EMAIL": "a@example.com",
+            "HONEYGAIN_PASSWORD": "typed-by-the-caller",
+            "HONEYGAIN_DEVICE_NAME": "cashpilot-cashpilot"
+        }
+    });
+    if routed {
+        record["route"] = json!({"proxy_id": 1, "acknowledged": ["account_risk"]});
+    }
+    let wid: i64 = env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (name, url, client_id, api_key_enc, key_confirmed, status, containers, system_info)
+             VALUES ('box', ?1, 'cid-rename-stops', ?2, 1, 'online', ?3, ?4)",
+            rusqlite::params![
+                format!("http://{addr}"),
+                seal("fixture-worker-key".into()),
+                containers.to_string(),
+                sys_info.to_string()
+            ],
+        )
+        .unwrap();
+        let wid = conn.last_insert_rowid();
+        for pid in [1, 2] {
+            let host = format!("192.0.2.{pid}");
+            let definition = json!({"name": format!("p{pid}"), "kind": "socks5", "host": host, "port": 1080});
+            conn.execute(
+                "INSERT INTO proxies (id, definition_encrypted, state) VALUES (?1, ?2, '{}')",
+                rusqlite::params![pid, seal(definition.to_string())],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO proxied_copies (proxy_id, worker_id, slug, acknowledged, runs_alone)
+                 VALUES (?1, ?2, 'honeygain', '[\"account_risk\"]', 0)",
+                rusqlite::params![pid, wid],
+            )
+            .unwrap();
+        }
+        conn.execute(
+            "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted) VALUES ('honeygain', ?1, ?2)",
+            rusqlite::params![wid, seal(record.to_string())],
+        )
+        .unwrap();
+        wid
+    });
+
+    let mut request = json!({"env": {}, "replace_existing": true, "rename_devices": true});
+    if routed {
+        request["route"] = json!(1);
+        request["route_acknowledged"] = json!(["account_risk"]);
+    }
+    let deploy = |body: Value| {
+        env.app.clone().oneshot(
+            Request::post(format!("/api/deploy/honeygain?worker_id={wid}"))
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+    };
+    let (status, asked) = read_json(deploy(request.clone()).await.unwrap()).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{asked}");
+    request["expected_containers"] = asked["detail"]["expected_containers"].clone();
+    env.store.with_connection(|conn| {
+        conn.execute_batch(
+            "CREATE TABLE fixture_saved (slug TEXT);
+             CREATE TRIGGER fixture_save AFTER INSERT ON deployment_specs
+               BEGIN INSERT INTO fixture_saved VALUES (NEW.slug); END;
+             CREATE TRIGGER fixture_stop_insert BEFORE INSERT ON device_identities
+               WHEN EXISTS (SELECT 1 FROM fixture_saved)
+               BEGIN SELECT RAISE(ABORT, 'fixture stop'); END;
+             CREATE TRIGGER fixture_stop_delete BEFORE DELETE ON device_identities
+               WHEN EXISTS (SELECT 1 FROM fixture_saved)
+               BEGIN SELECT RAISE(ABORT, 'fixture stop'); END;",
+        )
+        .unwrap();
+    });
+    let (status, body) = read_json(deploy(request).await.unwrap()).await;
+    assert!(
+        status.is_server_error(),
+        "the deploy had to stop: {status} {body}"
+    );
+    let sent = log.deploys.lock().unwrap().clone();
+    assert!(
+        !sent
+            .iter()
+            .any(|(target, _)| target == "proxied:2:honeygain"),
+        "the copy must not be rebuilt yet: {sent:?}"
+    );
+
+    let marks: Vec<(i64, i64)> = env.store.with_connection(|conn| {
+        conn.prepare("SELECT proxy_id, rename_pending FROM proxied_copies ORDER BY proxy_id")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    });
+    // A routed copy is the service itself: it has the new name already.
+    let first = i64::from(!routed);
+    assert_eq!(marks, [(1, first), (2, 1)]);
+}
+
+#[tokio::test]
+async fn rename_that_stops_early_leaves_the_copies_marked() {
+    rename_that_stops_after_the_record(false).await;
+}
+
+#[tokio::test]
+async fn routed_rename_that_stops_early_leaves_the_other_copies_marked() {
+    rename_that_stops_after_the_record(true).await;
+}
+
+// ---------------------------------------------------------------------------
+// Of several cookies with one name, 3.x (Starlette) uses the last one.
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn the_last_session_cookie_counts() {
+    let env = setup_server();
+    let good = &env.owner_cookie;
+    let other = "cashpilot_session=not-a-session";
+    for (cookies, expected) in [
+        (vec![format!("{other}; {good}")], StatusCode::OK),
+        (vec![format!("{good}; {other}")], StatusCode::UNAUTHORIZED),
+        (vec![other.to_owned(), good.clone()], StatusCode::OK),
+    ] {
+        let mut request = Request::get("/api/services").header(header::HOST, "localhost:8080");
+        for cookie in &cookies {
+            request = request.header(header::COOKIE, cookie);
+        }
+        let response = env
+            .app
+            .clone()
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected, "{cookies:?}");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// A number where a proxied entry's name belongs makes the report malformed (3.x),
+// also after the conversion that turns NaN into null and a huge integer into text.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_number_as_proxied_name_keeps_the_report_partial() {
+    use cashpilot_server::placement::{decode_info, heartbeat_partial};
+    for name in [
+        "NaN",
+        "-Infinity",
+        "7",
+        "1.5",
+        "123456789012345678901234567890",
+    ] {
+        for key in ["slug", "service"] {
+            let raw = format!(r#"{{"proxied": [{{"slug": "a"}}, {{"{key}": {name}}}]}}"#);
+            let info = decode_info(Some(&raw)).unwrap();
+            assert!(heartbeat_partial(&info), "{raw}");
+        }
+    }
+    for fine in [
+        r#"{"proxied": [{"slug": "a", "service": null, "cpu": NaN}], "temp": NaN}"#,
+        r#"{"proxied": []}"#,
+        "{}",
+    ] {
+        assert!(
+            !heartbeat_partial(&decode_info(Some(fine)).unwrap()),
+            "{fine}"
+        );
+    }
+}

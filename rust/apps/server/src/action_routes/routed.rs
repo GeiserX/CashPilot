@@ -360,7 +360,7 @@ pub(super) async fn deploy(
         Err(e) => {
             if e.outcome_unknown || e.error_code() == Some("routed_copy_may_exist") {
                 if !route.redeploy {
-                    save_deployment_records(&state.store, slug, wid, "remote", &spec)?;
+                    super::save_records(&state.store, slug, wid, "remote", &spec, rename_copies)?;
                 }
             } else {
                 hold.finish(false)?;
@@ -373,7 +373,7 @@ pub(super) async fn deploy(
         .as_str()
         .filter(|v| !v.is_empty())
         .unwrap_or("remote");
-    save_deployment_records(&state.store, slug, wid, cid, &spec)?;
+    super::save_records(&state.store, slug, wid, cid, &spec, rename_copies)?;
     state.store.with_connection(|c|c.execute("UPDATE proxied_copies SET rename_pending=0 WHERE proxy_id=? AND worker_id=? AND slug=?",params![pid,wid,slug])).map_err(internal)?;
     hold.finish(true)?;
     record_health_event_best_effort(

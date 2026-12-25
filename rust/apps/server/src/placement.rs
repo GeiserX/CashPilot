@@ -6,6 +6,8 @@ use chrono::{DateTime, NaiveDateTime, Utc};
 use rusqlite::Connection;
 use serde_json::Value;
 
+use crate::pycompat::PyVal;
+
 /// How long a deployment may be missing before it counts (3.x `MISSING_GRACE`).
 pub const MISSING_GRACE_SECONDS: i64 = 30 * 60;
 /// A Docker worker is offline after three missed heartbeats (3.x constants.py:97).
@@ -125,10 +127,36 @@ pub fn decode_list(raw: Option<&str>) -> rusqlite::Result<Vec<Value>> {
     }
 }
 
+/// `to_serde` turns `NaN` into null and a huge integer into text, and both are valid
+/// for a proxied entry's name. 3.x sees a number there, so the report is malformed:
+/// keep it malformed, or a service that still runs could count as gone.
+fn keep_number_names_malformed(parsed: &PyVal, info: &mut Value) {
+    let PyVal::Dict(top) = parsed else { return };
+    let Some((_, PyVal::List(entries))) = top.iter().find(|(key, _)| key == "proxied") else {
+        return;
+    };
+    for (index, entry) in entries.iter().enumerate() {
+        let PyVal::Dict(fields) = entry else { continue };
+        for (key, value) in fields {
+            if matches!(key.as_str(), "slug" | "service")
+                && matches!(value, PyVal::Int(_) | PyVal::Float(_) | PyVal::TooDeep)
+            {
+                info["proxied"][index][key.as_str()] = Value::Bool(false);
+            }
+        }
+    }
+}
+
 pub fn decode_info(raw: Option<&str>) -> rusqlite::Result<Value> {
-    let info = decode_py_json(raw.unwrap_or("{}")).map_err(|e| {
-        rusqlite::Error::FromSqlConversionFailure(7, rusqlite::types::Type::Text, e.into())
+    let parsed = crate::pycompat::py_json_loads(raw.unwrap_or("{}")).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(
+            7,
+            rusqlite::types::Type::Text,
+            format!("{e:?}").into(),
+        )
     })?;
+    let mut info = crate::pycompat::to_serde(&parsed);
+    keep_number_names_malformed(&parsed, &mut info);
     if !info.is_object() {
         return Err(rusqlite::Error::FromSqlConversionFailure(
             7,

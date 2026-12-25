@@ -64,6 +64,9 @@ const LAST_RELEASE_WITHOUT_CHANGE_RECORDS: &[u32] = &[3, 4, 0];
 /// Upper bound when copying `/tmp/cashpilot-compose-config.json` out of the preflight container.
 const MAX_PREFLIGHT_ARCHIVE_BYTES: usize = 32 * 1024 * 1024;
 
+/// Where the helper's `docker` command looks for the socket.
+const DOCKER_SOCKET: &str = "/var/run/docker.sock";
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct SelfUpdateResult {
     pub updater_id: String,
@@ -297,6 +300,27 @@ pub fn port_drift(pairs: &[(String, BTreeSet<Binding>)], cfg: &Value) -> Vec<Str
     lines
 }
 
+/// No such container for this worker: absent, or refused by the socket proxy.
+/// A server error (5xx) says nothing about the container, so it is not in here.
+fn not_there(err: &DockerError) -> bool {
+    match err {
+        DockerError::NotFound(_) => true,
+        DockerError::Api { status, .. } => *status < 500,
+        _ => false,
+    }
+}
+
+fn lookup_failed(state: &WorkerState, err: &DockerError) -> SelfUpdateError {
+    log_warn(&format!("Self-update could not look up a container: {err}"));
+    SelfUpdateError::Outage(match err {
+        DockerError::Api { .. } => t(
+            "err.orchestrator.docker_refused_start_update_helper",
+            json!({}),
+        ),
+        _ => guards::docker_unreachable_text(state),
+    })
+}
+
 async fn self_container(state: &WorkerState) -> Result<Option<Value>, SelfUpdateError> {
     for candidate in [state.hostname.as_str(), "cashpilot-worker"] {
         if candidate.is_empty() {
@@ -306,12 +330,8 @@ async fn self_container(state: &WorkerState) -> Result<Option<Value>, SelfUpdate
         state.record_docker_result(&res);
         match res {
             Ok(c) => return Ok(Some(c)),
-            Err(DockerError::NotFound(_) | DockerError::Api { .. }) => continue,
-            Err(_) => {
-                return Err(SelfUpdateError::Outage(guards::docker_unreachable_text(
-                    state,
-                )));
-            }
+            Err(err) if not_there(&err) => continue,
+            Err(err) => return Err(lookup_failed(state, &err)),
         }
     }
     Ok(None)
@@ -446,6 +466,65 @@ fn proxy_volume(me: &Value) -> String {
         }
     }
     PROXY_VOLUME.to_owned()
+}
+
+/// The host path of the Docker socket this worker uses, read from its own mounts, so
+/// that the helper talks to the same Docker (a rootless Docker has its socket
+/// elsewhere). With a `tcp://` address the worker uses no mount, and the daemon that
+/// creates the helper resolves the path on its own host: the usual path is right.
+fn docker_socket_source(me: &Value, docker_host: &str) -> String {
+    fn canonical(path: &str) -> String {
+        if path == "/run" || path.starts_with("/run/") {
+            format!("/var{path}")
+        } else {
+            path.to_owned()
+        }
+    }
+    let docker_host = docker_host.trim();
+    if docker_host.contains("://") && !docker_host.starts_with("unix://") {
+        return DOCKER_SOCKET.to_owned();
+    }
+    let socket = canonical(
+        docker_host
+            .strip_prefix("unix://")
+            .filter(|p| p.starts_with('/'))
+            .unwrap_or(DOCKER_SOCKET),
+    );
+    let mut mounts: Vec<(&str, &str)> = Vec::new();
+    let list = |path: &str| me.pointer(path).and_then(Value::as_array);
+    for bind in list("/HostConfig/Binds").into_iter().flatten() {
+        let mut parts = bind.as_str().unwrap_or_default().split(':');
+        if let (Some(source), Some(target)) = (parts.next(), parts.next()) {
+            mounts.push((source, target));
+        }
+    }
+    for (path, target_key) in [("/HostConfig/Mounts", "Target"), ("/Mounts", "Destination")] {
+        for mount in list(path).into_iter().flatten() {
+            if mount["Type"] == "bind"
+                && let (Some(source), Some(target)) =
+                    (mount["Source"].as_str(), mount[target_key].as_str())
+            {
+                mounts.push((source, target));
+            }
+        }
+    }
+    // The socket itself, or the folder it is in. The deepest mount is the one in use.
+    let mut found: Option<(usize, String)> = None;
+    for (source, target) in mounts {
+        let target = canonical(target);
+        let target = target.trim_end_matches('/');
+        let Some(rest) = socket.strip_prefix(target) else {
+            continue;
+        };
+        if source.starts_with('/')
+            && (rest.is_empty() || rest.starts_with('/'))
+            && found.as_ref().is_none_or(|(len, _)| target.len() > *len)
+        {
+            let path = format!("{}{rest}", source.trim_end_matches('/'));
+            found = Some((target.len(), path));
+        }
+    }
+    found.map_or_else(|| DOCKER_SOCKET.to_owned(), |(_, path)| path)
 }
 
 fn is_truthy(val: Option<&Value>) -> bool {
@@ -954,12 +1033,8 @@ async fn spawn_self_update_locked(
                 live.push((ui_service.to_owned(), published_from_container(&ui)));
             }
         }
-        Err(DockerError::NotFound(_) | DockerError::Api { .. }) => {}
-        Err(_) => {
-            return Err(SelfUpdateError::Outage(guards::docker_unreachable_text(
-                state,
-            )));
-        }
+        Err(err) if not_there(&err) => {}
+        Err(err) => return Err(lookup_failed(state, &err)),
     }
     if services.is_empty() {
         return Err(SelfUpdateError::Unavailable(t(
@@ -1099,7 +1174,8 @@ async fn spawn_self_update_locked(
             state.docker_host.trim().to_owned(),
         );
     } else {
-        binds.push("/var/run/docker.sock:/var/run/docker.sock:rw".to_owned());
+        let source = docker_socket_source(&me, &state.docker_host);
+        binds.push(format!("{source}:{DOCKER_SOCKET}:rw"));
     }
     binds.push(format!("{working_dir}:{working_dir}:rw"));
     for mount in &env_mounts {

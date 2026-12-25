@@ -192,13 +192,19 @@ async fn handle(
             }
         }
     }
-    let cookie = headers.get_all(header::COOKIE).iter().find_map(|h| {
-        let decoded = decode_latin1(h);
-        decoded
-            .split(';')
-            .filter_map(|pair| pair.trim().split_once('='))
-            .find_map(|(key, value)| (key.trim() == COOKIE).then(|| value.trim().to_owned()))
-    });
+    // Of several cookies with this name the last one counts, as in Starlette.
+    let cookie = headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|h| {
+            let decoded = decode_latin1(h);
+            decoded
+                .split(';')
+                .filter_map(|pair| pair.trim().split_once('='))
+                .rfind(|(key, _)| key.trim() == COOKIE)
+                .map(|(_, value)| value.trim().to_owned())
+        })
+        .next_back();
     let language = headers.get(header::ACCEPT_LANGUAGE).map(decode_latin1);
     let locale = resolve_available(
         fixture["locale"].as_str(),
