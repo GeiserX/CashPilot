@@ -84,7 +84,9 @@ def body(run: Run) -> None:
         res = shell(text["worker backup"])
         run.check("worker backup", res.returncode == 0 and "Worker identity and key present" in res.stdout, (res.stdout + res.stderr).strip()[-250:])
         run.check("worker backup: the worker runs again", running(WORKER))
-        out, worker_out = made[0], backups("cashpilot-worker-backup")[0]
+        # The page keeps one UI backup a day and replaces it, so this test keeps the first under another name.
+        out, worker_out = "first-backup", backups("cashpilot-worker-backup")[0]
+        shutil.copytree(work / made[0], work / out)
         # From 4.0 on the page says to name a 3.x image here.
         check = re.sub(r"^IMAGE=.*$", "IMAGE=drumsergio/cashpilot:3.7.0", text["verify"], count=1, flags=re.M)
         stack.wait_healthy()
@@ -158,12 +160,14 @@ def body(run: Run) -> None:
         "one press in a slow stop": ([("stop", 1, 1.0)], True),
         "one press in the copy": ([("cp", 1, 0.03)], False),
         "one press in the start": ([("start", 1, 0.03)], False),
+        "one press early in the start": ([("start", 1, 0.0)], False),
+        "one press a little later in the start": ([("start", 1, 0.012)], False),
         "a press in each stop": ([("stop", 1, 1.0), ("stop", 2, 1.0)], True),
     }
     seen = payouts()
     if run.args.broken == "no-start":
         broken = text["ui backup"].replace("docker start cashpilot-ui >/dev/null", "true")
-        up, what = interrupted(broken, *cases["one press in the stop"])
+        up, what = interrupted(broken, cases["one press in the stop"][0])
         run.check("UI backup, one press in the stop: the server runs again", up, what)
         return
     for label, container, name in (("UI backup", UI, "ui backup"), ("worker backup", WORKER, "worker backup")):

@@ -14,8 +14,10 @@ from stagea import ALPINE, HERE, NEW, OLD, RUN_LABEL, Http, Run, docker, guard, 
 
 OLD_IMAGE = f"drumsergio/cashpilot:{OLD}"
 NEW_IMAGE = f"drumsergio/cashpilot:{NEW}"
-#: Rows 4.0 may rewrite at its start, with the reason. Everything else must be byte for byte the same.
-MAY_CHANGE: dict[str, str] = {}
+#: Columns a running server rewrites, 3.x the same. Everything else must be byte for byte the same.
+ALWAYS = {"collection_status": {"succeeded"}}  # the time of the last collection
+#: The made-up workers report to 4.0 during the test. Used only after they did.
+AFTER_REPORTS = ALWAYS | {"workers": {"containers", "system_info", "last_heartbeat"}, "usage_hourly": {"beats", "no_counters"}}
 
 run = Run(
     "b", __doc__, {"lose-row": "every 3.x row is still there", "wrong-key": "4.0 starts on the 3.x data"},
@@ -91,12 +93,10 @@ asyncio.run(main())
 '''
 
 
-def lost(before: dict, after: dict) -> dict[str, str]:
+def lost(before: dict, after: dict, may_change: dict[str, set[str]] | None = None) -> dict[str, str]:
     """Tables with rows that changed or went away: how many, and in which columns."""
     out = {}
     for name, table in before["tables"].items():
-        if name in MAY_CHANGE:
-            continue
         now = after["tables"].get(name)
         if now is None or now["missing"]:
             out[name] = "the table or a column is missing"
@@ -105,7 +105,10 @@ def lost(before: dict, after: dict) -> dict[str, str]:
         want = Counter(h for own, h in table["rows"] if not own)
         gone = want - Counter(h for _, h in now["rows"])
         if gone:
+            # A row that went away also changes the columns that name it, so it is never let through here.
             names = [c for c, old, new in zip(table["columns"], table["cells"], now["cells"], strict=True) if Counter(old) - Counter(new)]
+            if set(names) <= (may_change or {}).get(name, set()) and names and len(now["rows"]) >= len(table["rows"]):
+                continue
             out[name] = f"{sum(gone.values())} of {len(table['rows'])} rows, columns {', '.join(names)}"
     return out
 
@@ -208,8 +211,12 @@ def body(run: Run) -> None:
     except (RuntimeError, TimeoutError) as exc:
         run.check("4.0 starts on the 3.x data", False, str(exc)[-400:])
         return
-    admin = Http(srv.http.base, srv.admin_key)
-    now = views(admin)
+    now = views(Http(srv.http.base, srv.admin_key))
+    srv.stop()
+    first = srv.facts(columns=columns)
+    changed = lost(before, first, ALWAYS)
+    run.check("the start of 4.0 changes no 3.x row", not changed, f"{sum(rows.values())} rows compared" if not changed else f"changed or lost: {changed}")
+    run.check("4.0 starts a second time", srv.start(NEW_IMAGE) == NEW)
     for key, value in seen.items():
         run.check(f"dashboard: same {key}", now[key] == value, "" if real else f"{value}" if now[key] == value else f"{value} -> {now[key]}")
     res = sh("docker", "exec", srv.name, "cashpilot", "check", check=False)
@@ -231,7 +238,7 @@ def body(run: Run) -> None:
     srv.stop()
     run.check("no panic in the 4.0 log", "panicked" not in srv.logs())
     after = srv.facts(columns=columns)
-    gone = lost(before, after)
+    gone = lost(before, after, AFTER_REPORTS if made else ALWAYS)
     run.check("every 3.x row is still there", not gone, f"{sum(rows.values())} rows compared" if not gone else f"changed or lost: {gone}")
     run.check("stored logins still decrypt", after["unreadable"] == 0 and after["encrypted"] >= before["encrypted"], f"{after['encrypted']} encrypted values, {after['unreadable']} unreadable")
     saved = srv.facts("/data/backups/pre-4.0.0")
