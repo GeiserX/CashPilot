@@ -237,6 +237,11 @@ jobs:
           # to each platform. The only build arg is the version.
           sbom: true
           provenance: mode=max
+      - name: Check the Rust server image starts on every platform
+        if: inputs.use_rust_images
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: .github/scripts/check-rust-image-start.sh server "drumsergio/cashpilot@$DIGEST" linux/amd64 linux/arm64
       - name: Scan the pushed index by digest
         id: scan
         env:
@@ -335,6 +340,11 @@ jobs:
           # to each platform. The only build arg is the version.
           sbom: true
           provenance: mode=max
+      - name: Check the Rust worker image starts on every platform
+        if: inputs.use_rust_images
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: .github/scripts/check-rust-image-start.sh worker "drumsergio/cashpilot-worker@$DIGEST" linux/amd64 linux/arm64
       - name: Scan the pushed index by digest
         id: scan
         env:
@@ -462,6 +472,10 @@ jobs:
           cache-to: type=gha,mode=max,scope=socket-proxy
           sbom: true
           provenance: mode=max
+      - name: Check the socket-proxy image starts on every platform
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: .github/scripts/check-rust-image-start.sh socket-proxy "drumsergio/cashpilot-socket-proxy@$DIGEST" linux/amd64 linux/arm64
       - name: Scan the pushed index by digest
         id: scan
         env:
