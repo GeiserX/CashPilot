@@ -57,7 +57,9 @@ logger = logging.getLogger(__name__)
 #: The public releases endpoint. Unauthenticated, and deliberately the "latest"
 #: single-object form rather than a paginated list: it is one small response and
 #: it cannot be made expensive by a repository with a long release history.
-LATEST_URL = "https://api.github.com/repos/GeiserX/CashPilot/releases/latest"
+#: By repository ID: after a rename GitHub answers the old name with a 301, which
+#: this client does not follow, so the check would fail without a sign.
+LATEST_URL = "https://api.github.com/repositories/1191597368/releases/latest"
 
 #: The releases, newest first. Read only for which of them carry a Security
 #: section; the newest tag still comes from LATEST_URL, so a failure here cannot
@@ -65,7 +67,7 @@ LATEST_URL = "https://api.github.com/repos/GeiserX/CashPilot/releases/latest"
 #: follows GitHub's ``Link: rel="next"`` until a page reaches the running
 #: version, so an install many plain releases behind a security fix still
 #: learns of it. An install on the newest releases reads one page.
-RELEASES_URL = "https://api.github.com/repos/GeiserX/CashPilot/releases?per_page=100"
+RELEASES_URL = "https://api.github.com/repositories/1191597368/releases?per_page=100"
 
 #: The most pages one check reads, 1,000 releases. A bound on the requests a
 #: check can make against the shared unauthenticated limit, never reached by an
@@ -87,7 +89,7 @@ _SECURITY_HEADING = re.compile(r"^#{2,3}[ \t]+security[ \t]*#*[ \t\r]*$", re.IGN
 #: match the server's. Comparing a phone running 0.3.0 against a UI running
 #: 1.24.1 flagged EVERY Android device as skewed, permanently, which is noise
 #: that teaches the operator to ignore the one warning that matters.
-ANDROID_LATEST_URL = "https://api.github.com/repos/GeiserX/CashPilot-android/releases/latest"
+ANDROID_LATEST_URL = "https://api.github.com/repositories/1197141839/releases/latest"
 
 #: Once a day. A release is not urgent, and a self-hosted app polling a third
 #: party more often than that is rude.

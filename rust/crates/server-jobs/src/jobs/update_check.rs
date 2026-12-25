@@ -15,11 +15,13 @@ use serde_json::Value;
 use crate::ServerJobs;
 use crate::network_state::{is_newer, parse_release};
 
-pub const LATEST_URL: &str = "https://api.github.com/repos/GeiserX/CashPilot/releases/latest";
+// By repository ID: after a rename GitHub answers the old name with a 301, which
+// these jobs do not follow, so the check would fail without a sign.
+pub const LATEST_URL: &str = "https://api.github.com/repositories/1191597368/releases/latest";
 pub const ANDROID_LATEST_URL: &str =
-    "https://api.github.com/repos/GeiserX/CashPilot-android/releases/latest";
+    "https://api.github.com/repositories/1197141839/releases/latest";
 pub const RELEASES_URL: &str =
-    "https://api.github.com/repos/GeiserX/CashPilot/releases?per_page=100";
+    "https://api.github.com/repositories/1191597368/releases?per_page=100";
 pub const RELEASES_NEXT_PREFIX: &str = "https://api.github.com/";
 pub const RELEASES_MAX_PAGES: usize = 10;
 
@@ -153,7 +155,7 @@ pub async fn run_update_check(jobs: &ServerJobs) -> Outcome {
         return Outcome::Success;
     }
     let url = match jobs.overrides.get(OVERRIDE_LATEST_KEY) {
-        Some(base) => format!("{base}/repos/GeiserX/CashPilot/releases/latest"),
+        Some(base) => format!("{base}/repositories/1191597368/releases/latest"),
         None => LATEST_URL.to_owned(),
     };
     match fetch_latest_tag(jobs, &url).await {
@@ -171,7 +173,7 @@ pub async fn run_update_check_android(jobs: &ServerJobs) -> Outcome {
         return Outcome::Success;
     }
     let url = match jobs.overrides.get(OVERRIDE_ANDROID_KEY) {
-        Some(base) => format!("{base}/repos/GeiserX/CashPilot-android/releases/latest"),
+        Some(base) => format!("{base}/repositories/1197141839/releases/latest"),
         None => ANDROID_LATEST_URL.to_owned(),
     };
     match fetch_latest_tag(jobs, &url).await {
@@ -190,7 +192,7 @@ pub async fn run_update_check_security(jobs: &ServerJobs) -> Outcome {
     }
     let (mut url, allowed_prefix) = match jobs.overrides.get(OVERRIDE_SECURITY_KEY) {
         Some(base) => (
-            format!("{base}/repos/GeiserX/CashPilot/releases?per_page=100"),
+            format!("{base}/repositories/1191597368/releases?per_page=100"),
             format!("{base}/"),
         ),
         None => (RELEASES_URL.to_owned(), RELEASES_NEXT_PREFIX.to_owned()),

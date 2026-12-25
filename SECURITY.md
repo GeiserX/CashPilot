@@ -1,6 +1,8 @@
 # Security Policy
 
-CashPilotClub takes security seriously. This document describes how to report vulnerabilities, what versions are supported, and the security assumptions of the project.
+[Report a vulnerability privately](#reporting-a-vulnerability). To secure a
+deployment, review the [defaults](docs/security-defaults.md), [verify the
+release image](#verify-an-image) and [test network isolation](docs/isolation.md#check-it-from-the-dashboard).
 
 ## Supported Versions
 
@@ -11,16 +13,17 @@ CashPilotClub takes security seriously. This document describes how to report vu
 
 Only the most recent release line receives security patches. There are no LTS branches.
 
-The example compose files pin the **major.minor** tag (e.g. `drumsergio/cashpilot:1.57`), so a `docker compose pull` picks up patch fixes automatically but never moves you to a new minor or major without an explicit edit. `:latest` is published but deliberately not used in the quickstart: it makes what you are running unknowable and can carry a breaking change into a routine pull.
+The shipped Compose files pin a `major.minor` release series. Run
+`docker compose pull && docker compose up -d` to apply patch updates in
+that series. Read [UPGRADING.md](UPGRADING.md) before changing series.
+The `:latest` tag stays on 3.x. It will not take an installation to 4.0.
 
 ## Reporting a Vulnerability
 
-**Do NOT open a public GitHub issue for security vulnerabilities.**
-
-Instead, use one of these channels:
-
-1. **GitHub Security Advisories** (preferred): Go to [Security > Advisories](https://github.com/GeiserX/CashPilot/security/advisories) and click "Report a vulnerability".
-2. **Email**: Write to [info@cashpilot.club](mailto:info@cashpilot.club).
+Use [GitHub Security Advisories](https://github.com/GeiserX/CashPilot/security/advisories)
+and select **Report a vulnerability**. You can also email
+[info@cashpilot.club](mailto:info@cashpilot.club). Keep vulnerability details
+out of public issues. Remove credentials and personal data from reports.
 
 ### What to Include
 
@@ -44,14 +47,16 @@ If you do not receive acknowledgment within 72 hours, please follow up.
 
 ## Vulnerability Lifecycle
 
-1. **Report** received via Security Advisory or email
-2. **Acknowledge** within 72 hours
-3. **Triage**: assess severity using CVSS, identify affected components
-4. **Fix**: develop and test a patch, and type its commit `security:` (or `security(scope):`). The release notes then get a "Security" section, and every dashboard on an older version shows that release's update banner at once
-5. **Release**: publish patched Docker images
-6. **Disclose**: publish advisory with credit to reporter (if desired)
+1. Send a private report by advisory or email.
+2. We acknowledge it within 72 hours.
+3. We assess severity with CVSS and identify the affected components.
+4. We develop and test a patch. The commit type `security:` or
+   `security(scope):` puts the fix in the Security release notes and
+   triggers the update banner on older dashboards.
+5. We publish patched Docker images.
+6. After the embargo we publish an advisory and credit you if you wish.
 
-An embargo period applies between fix and disclosure. The reporter will be notified before any public disclosure.
+We notify you before public disclosure.
 
 ## Scope
 
@@ -77,82 +82,157 @@ An embargo period applies between fix and disclosure. The reporter will be notif
 
 ## Security Architecture
 
+The [Quick Start](docs/getting-started.md) keeps the control plane private.
+New Docker installs apply a [LAN fence](docs/isolation.md#lan-isolation-by-default)
+with nftables or legacy iptables. It blocks connections from earners to
+the host, RFC 1918 networks, CGNAT and tailnet addresses, and cloud metadata.
+
+The worker sets `cap_drop: ALL`, restores only approved capabilities for each
+service, applies `no-new-privileges` and limits processes. Active and beta
+catalog images use SHA-256 digests. Review custom image overrides separately.
+[Verify the release images](#verify-an-image) before use.
+
 ### Docker Socket Access
 
-The CashPilotClub worker (`drumsergio/cashpilot-worker`) creates and manages containers, so it needs the Docker API. Raw access to the Docker socket (`/var/run/docker.sock`) is root on the host. The UI never touches Docker; it commands workers over their authenticated API.
+The UI sends authenticated commands to the worker. In the shipped Compose
+files, only `cashpilot-socket-proxy` mounts `/var/run/docker.sock`. Direct
+access to that socket grants root control of the host.
 
-**The shipped compose files do not give the worker the socket.** A Docker socket proxy, [sockguard](https://github.com/CodesWhat/sockguard) `codeswhat/sockguard:3.0.0` pinned by digest, holds it and serves the worker a filtered socket. It refuses every Docker API call the worker does not make, and it reads request bodies, so it refuses privileged containers, binds of `/` or of the socket, capabilities and devices outside the catalog's, host PID, IPC and user namespaces (it allows host networking, which the LAN fence helper and the isolation check's probe need), a container without `no-new-privileges`, and exec of anything but the catalog's reader commands. [Security defaults: Docker socket proxy](docs/security-defaults.md#docker-socket-proxy) has the full policy, how it is tested, and what a compromised worker can still do through it. Since sockguard 2.4.10 the proxy binds a host path only when it equals a listed one exactly, so a symlink planted inside a listed folder no longer reaches the host ([GHSA-mf7f-7vq6-9w8f](https://github.com/CodesWhat/sockguard/security/advisories/GHSA-mf7f-7vq6-9w8f)). It is not yet a full root boundary in every setup: when one listed host path sits inside another, counting your compose folder as listed (a path inside it, or a path that holds it), a compromised worker can still reach root in two steps, by replacing the inner path with a symlink through a container that binds the outer one. Keep the listed paths apart and that way is closed too.
+In 4.0 the Rust socket proxy launcher verifies the policy packaged with
+the image. [sockguard](https://github.com/CodesWhat/sockguard) 3.0.0, pinned
+by digest, filters API calls and their request bodies. The
+[policy and tests](docs/security-defaults.md#docker-socket-proxy) cover
+ownership checks, permitted devices and capabilities, and command execution.
+The proxy rejects privileged containers and mounts of the Docker socket.
+Host networking remains available to the firewall helper and control probe.
 
-Other mitigations:
+Keep allowed host directories separate. The proxy requires exact paths
+since [sockguard 2.4.10](https://github.com/CodesWhat/sockguard/security/advisories/GHSA-mf7f-7vq6-9w8f).
+If one allowed path contains another, a compromised worker can still use
+a symlink to reach host files. Include the Compose directory in this check.
+Leave `CASHPILOT_COMPOSE_DIR` and `CASHPILOT_PROXY_BIND_MOUNTS` unset
+unless you need them.
 
-- The worker runs as a non-root user (`cashpilot`, UID 1000) inside the container
-- The entrypoint grants only the minimum group membership needed for socket access, when a socket is mounted
-- `--security-opt no-new-privileges:true` prevents privilege escalation inside the container
-- Container management is gated behind authenticated API endpoints (writer or owner role; deploying needs owner)
-- The shipped compose files do not publish the worker's port (`docker-compose.yml`) or publish it on loopback only (`docker-compose.fleet.yml`, `docker-compose.worker.yml`)
-
-A worker started from an older compose file, from an Unraid template older than the proxy template, from the TrueNAS app or with `docker run` still mounts the raw socket; its status page says *Docker access: direct socket (root on this host)*. [UPGRADING.md](UPGRADING.md) says how to move it behind the proxy, and an Unraid worker moves with the steps in [App stores](docs/app-stores.md#unraid-community-applications).
-
-**User responsibility**: Do not expose the Docker socket or the worker's API to untrusted networks. CashPilotClub is designed for trusted, private networks.
+The worker runs as `cashpilot` (UID 1000) with `no-new-privileges`.
+The entrypoint grants the group access needed for the socket.
+Keep both Docker and the worker API private. If the worker status shows
+*Docker access: direct socket (root on this host)*, review the
+[upgrade steps](UPGRADING.md) or [app-store instructions](docs/app-stores.md#unraid-community-applications).
+Check older Compose or Unraid installs, TrueNAS and manual `docker run` setups.
 
 ### Authentication
 
-- **UI users**: Session-based authentication with bcrypt-hashed passwords. Sessions are signed tokens stored in HTTP-only cookies.
-- **Worker-to-UI**: Per-worker fleet keys (since v1.0.0). `CASHPILOT_API_KEY` is only a shared enrollment/bootstrap credential -- on a worker's first heartbeat the UI issues it a unique key (stored encrypted, returned once), and every subsequent request in *either* direction (worker heartbeat, UI command) authenticates with that worker's own key. The shared key is rejected once a worker is enrolled, so a leaked worker key only affects that one worker.
-- **Password recovery**: No in-app password recovery; a reset requires access to the server, by design. The owner runs `python -m app.users reset-password` in the UI container ([FAQ](docs/faq.md#forgot-password)). After a suspected compromise, `python -m app.users rotate-session-key` replaces the session signing key, so every cookie signed with the old key fails after the UI restarts. A password reset alone does not end such cookies.
-- **Role-based access**: Three roles (viewer, writer, owner) with escalating permissions, plus an implicit `fleet` role for authenticated worker requests. `CASHPILOT_ADMIN_API_KEY` grants owner access, and `CASHPILOT_READONLY_API_KEY` a read-only role limited to reporting GETs. Container management requires writer or owner role.
-- **Device IDs in alerts**: An EarnApp or ProxyRack device that is not on your account can be added by anyone who has its ID. So alert text names such a device only by its last four characters, with no link, in the log, the alerts table, every role's bell and the ntfy, Telegram and webhook pushes. Container logs served to anyone but the owner mask the same IDs and links. Only the owner's bell shows the full ID and the link that adds it. A writer who deploys such a service still gets the new device's link step in that response, so they can add the device they made. Per-node earnings (node identities and LAN addresses) are owner only.
+The UI hashes passwords with bcrypt and stores signed session tokens in
+HTTP-only cookies. The viewer, writer and owner roles grant increasing
+permissions. Container management requires a writer or owner.
+`CASHPILOT_ADMIN_API_KEY` grants owner API access.
+`CASHPILOT_READONLY_API_KEY` permits reporting GET requests only.
+
+Authenticated workers have the `fleet` role. Since 1.0.0 the UI issues each
+worker a separate key at enrollment. It stores the key encrypted and
+returns it once. After confirmation, heartbeats and commands use that
+worker's key. Keep the shared enrollment credential (`CASHPILOT_API_KEY`)
+separate from the admin key. Prefer [one-time enrollment](docs/fleet.md#add-a-server-with-a-one-time-token).
+
+No in-app password recovery; a reset requires access to the server, by design.
+On 3.x the owner runs `python -m app.users reset-password` in the UI
+container ([FAQ](docs/faq.md#forgot-password)). A password reset alone
+leaves existing cookies valid. On 3.x, `python -m app.users rotate-session-key`
+replaces the signing key and invalidates old cookies after restart.
+The Rust 4.0 UI image does not include Python.
+
+An unclaimed EarnApp or ProxyRack device ID lets its holder add that device
+to an account. Logs and notifications mask all but the last four characters
+and omit the claim link. The owner's notification bell shows the full ID
+and link. Container logs mask them for everyone except the owner. A writer
+who deploys a device receives its claim step in the deploy response.
+Only owners can see per-node earnings, identities and LAN addresses.
 
 ### Data Storage
 
-- SQLite database stored in a Docker volume (`/data/cashpilot.db`)
-- Service credentials are encrypted at rest using Fernet symmetric encryption. The key is generated on first run and stored at `/data/.fernet_key`; it can be kept outside the data folder with `CASHPILOT_ENCRYPTION_KEY_FILE` (a Docker secret or a file a secret manager writes, which wins over the data folder's file) or supplied via `CASHPILOT_ENCRYPTION_KEY` to restore a backup. A key that decrypts none of the stored credentials stops the start. Earner credentials can be kept out of Docker's container config with `CASHPILOT_EARNER_SECRETS=file` on the worker; root on the host can still read them from the running process (`/proc/<pid>/environ`). This is **not** `CASHPILOT_SECRET_KEY`, which signs login sessions and lives at `/data/.secret_key`. These are two separate keys with separate jobs
-- If the encryption key cannot be persisted, CashPilotClub refuses to start rather than continuing with a key that dies with the process (override with `CASHPILOT_ALLOW_EPHEMERAL_KEY`)
-- Database is not network-accessible (local file only)
-- 400-day data retention with automatic purging
-- Device ids (Settings, Device ids): CashPilotClub keeps the device names and ids it deployed each service with, and keeps them after the service is removed, until the owner forgets one. Only the values the catalog marks `per_device` or `identifier` are kept, never a password, key, token or wallet seed, and only from what CashPilotClub itself sent to the worker, never from a container's logs or files. A node identity a worker reads from its node is kept as "reported by the node" and is never offered for reuse. The list is for a signed-in owner only: no other role and no API key reads it, and the admin API key cannot make an account an owner or set an owner's password, so it cannot turn itself into an owner session either. The deploy answer's link step, the bell's unlinked devices and the container logs give an API key only the masked id, and a redeploy that would send a recorded device id to an image other than the catalog's or the one the deployment already runs needs the owner's password, which an API key cannot give. A node identity is kept once per copy, and a node that keeps changing it leaves at most a few old ones. Deleting a worker retires its ids, so the replacement box can reuse them. Each value is masked until the owner shows or copies it, and every show writes an audit row first. The values are Fernet-encrypted like credentials, which protects a leaked database file but not a compromised UI, because the key sits in the same `/data` volume
-- A deploy that would run an EarnApp-style device id (`per_device`) that already runs on another box asks the owner first: the provider sees one device on two connections, and may merge or ban it
+The UI stores `/data/cashpilot.db` in a Docker volume. SQLite serves no
+network listener. The default retention period is 400 days, with automatic
+purging.
+
+- The UI encrypts service credentials with Fernet. On first start it generates `/data/.fernet_key` unless you supply a key. Keep [the key outside the data folder](docs/encryption-key.md) with `CASHPILOT_ENCRYPTION_KEY_FILE`. This file takes priority over `/data/.fernet_key` and the restore variable `CASHPILOT_ENCRYPTION_KEY`.
+- A key that decrypts none of the stored credentials stops startup. Failure to persist a new key also stops startup unless you set `CASHPILOT_ALLOW_EPHEMERAL_KEY`. The separate `CASHPILOT_SECRET_KEY` signs sessions.
+- On the worker, [`CASHPILOT_EARNER_SECRETS=file`](docs/earner-secrets.md) keeps supported catalog secrets out of `docker inspect`. Check worker logs for fallback warnings. Host root can still read the running process and secret volume.
+
+#### Device IDs
+
+**Settings > Device ids** retains deployment names and IDs after removal
+until the owner forgets them. The UI records only `per_device` and
+`identifier` values it sent to the worker. It excludes passwords, tokens,
+keys and wallet seeds. It never collects these values from logs or files.
+Identities reported by nodes are labeled separately and cannot be reused.
+Each copy has one current identity and a limited history of changes.
+Deleting a worker retires its IDs so a replacement can reuse them.
+
+Only a signed-in owner can list or reveal these encrypted values. Every
+reveal writes an audit entry first. Encryption protects the database file
+alone. The running UI can decrypt the values.
+
+API keys receive masked IDs. An admin API key cannot promote an owner,
+change an owner's password or authorize a different image to receive a
+recorded ID. Using an image outside the catalog and current deployment
+requires the owner's password. Reusing an active device ID on another
+machine also prompts the owner because a provider may merge or ban it.
 
 ### Network Assumptions
 
-CashPilotClub is designed to run on **private, trusted networks** (home lab, VPN, LAN). It does not implement TLS natively. If exposing CashPilotClub to the internet:
+Keep the dashboard on loopback (`127.0.0.1:8080`). The combined Compose
+file keeps the worker API internal. The worker-only file binds `8081` to
+loopback by default. The [fleet port](docs/fleet.md#the-fleet-port) on
+`8443` accepts TLS heartbeats and earnings imports only. Its port mapping
+is disabled by default. Never forward these ports from the public internet.
 
-- Place it behind a reverse proxy with TLS termination (e.g., Caddy, Traefik, nginx)
-- Restrict access via firewall rules or VPN
-- Optionally, add a CAPTCHA to the sign-in page with `CASHPILOT_CAPTCHA_PROVIDER` (Cloudflare Turnstile, hCaptcha or reCAPTCHA v2). See [Protect the sign-in page with a CAPTCHA](docs/security-defaults.md#protect-the-sign-in-page-with-a-captcha)
-- Use a strong `CASHPILOT_SECRET_KEY` and `CASHPILOT_API_KEY`, and back up `/data/.fernet_key`
-- Set the reverse-proxy-aware environment variables below so cookies, client-IP logging, and session invalidation behave correctly behind TLS termination
+Use a [private VPN or SSH tunnel](docs/home-network-security.md)
+for remote access. Protect both directions of worker traffic. For a
+reverse proxy, terminate dashboard TLS there and restrict incoming clients.
+Use TCP passthrough for the separate fleet port. You can also
+[protect sign-in with a CAPTCHA](docs/security-defaults.md#protect-the-sign-in-page-with-a-captcha).
 
-These variables only matter when CashPilotClub sits behind a reverse proxy; a direct/private-network deployment can leave them unset:
+Review these settings when you put a reverse proxy in front of the dashboard.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `CASHPILOT_TRUSTED_PROXY` | unset (off) | Opt-in. When set (`1`/`true`/`yes`/`on`), trusts the right-most `X-Forwarded-For` entry as the real client IP. Only enable this behind exactly one reverse proxy you control -- the header is otherwise attacker-controlled |
+| `CASHPILOT_TRUSTED_PROXY` | unset (off) | Opt-in. When set (`1`/`true`/`yes`/`on`), trusts the right-most `X-Forwarded-For` entry as the real client IP. Only enable this behind exactly one reverse proxy you control. Otherwise clients can forge the header. |
 | `CASHPILOT_BASE_URL` | -- | The externally-visible base URL (e.g. `https://cashpilot.example.com`). Used by `CASHPILOT_SECURE_COOKIE=auto` to detect HTTPS |
-| `CASHPILOT_SECURE_COOKIE` | `auto` | Controls the session cookie's `Secure` flag. `auto` sets it when `CASHPILOT_BASE_URL` starts with `https`; override with a truthy (`true`/`1`/`yes`/`on`) or falsy (`false`/`0`/`no`/`off`) value |
-| `CASHPILOT_SESSION_EPOCH` | `0` | Unix timestamp. Bump it to mass-invalidate every existing session (e.g. after a credential leak) -- any session token issued before this timestamp is rejected |
+| `CASHPILOT_SECURE_COOKIE` | `auto` | Controls the session cookie's `Secure` flag. `auto` sets it when `CASHPILOT_BASE_URL` starts with `https`. Override with a truthy (`true`/`1`/`yes`/`on`) or falsy (`false`/`0`/`no`/`off`) value |
+| `CASHPILOT_SESSION_EPOCH` | `0` | Unix timestamp. Bump it to mass-invalidate every existing session (e.g. after a credential leak). The UI rejects older tokens. |
 
 ### Worker URL Validation (SSRF)
 
-Worker URLs arrive in the fleet-key-authenticated heartbeat and are later fetched with the fleet bearer token attached, so the UI validates every worker URL before contacting it:
+A heartbeat supplies the worker URL. The UI validates it before sending a
+command because the request includes the worker's bearer token.
 
-- **Cloud-metadata addresses** (IPv4 `169.254.169.254`, IPv6 `fd00:ec2::254`) and loopback/link-local ranges are **always blocked**, regardless of policy.
-- **DNS-rebinding guard**: hostnames are resolved and the resolved IP is re-validated before each request, so a name that points at a metadata or loopback address is rejected. The request then goes to that checked IP, so the name is not resolved a second time. A name that does not resolve gets no request at all, in every policy. IPv4-mapped IPv6 bypasses are normalized and caught.
-- **Default policy is permissive**: LAN (RFC1918) and Tailscale (CGNAT `100.64.0.0/10`) workers keep working out of the box with no configuration.
-- **No key over plain HTTP to a public host**: the UI sends no command to a worker URL that is `http://` to a host that is not private, and the worker sends no heartbeat to such a `CASHPILOT_UI_URL`. The private hosts are the same as in CashPilotClub Desktop and the Android app: loopback, RFC1918, link-local, Tailscale `100.64.0.0/10`, IPv6 ULA and link-local, single-label names, and names under `.local`, `.lan`, `.home.arpa`, `.internal` and `.ts.net`. `https://` works with any host. See [Plain HTTP only on your own network](docs/fleet.md#plain-http-only-on-your-own-network).
-- **Opt-in `strict` mode** restricts workers to an explicit allowlist of CIDRs and hostname suffixes. See [Fleet Management](docs/fleet.md) for `CASHPILOT_WORKER_URL_POLICY`, `CASHPILOT_WORKER_ALLOWED_HOSTS`, and `CASHPILOT_WORKER_ALLOW_METADATA`.
+- By default, LAN and Tailscale workers are allowed. Checks block loopback,
+  link-local and cloud metadata addresses, including `169.254.169.254` and
+  `fd00:ec2::254`. Leave `CASHPILOT_WORKER_ALLOW_METADATA` off.
+- The UI resolves hostnames before each request, checks the result and uses
+  that address without a second lookup. It normalizes IPv4-mapped IPv6
+  addresses and refuses unresolved names.
+- [Plain HTTP](docs/fleet.md#plain-http-only-on-your-own-network) is limited
+  to private destinations for both commands and heartbeats. Use HTTPS for
+  other destinations. URL validation still applies to HTTPS.
+- Use [Fleet Management](docs/fleet.md) to restrict worker addresses to
+  specific CIDRs and hostname suffixes with `CASHPILOT_WORKER_URL_POLICY`
+  and `CASHPILOT_WORKER_ALLOWED_HOSTS`.
 
 <a id="what-cashpilot-will-never-do"></a>
 
 ## What CashPilotClub will never do
 
-Three constraints are deliberate design decisions, not gaps waiting to be filled. They are recorded here because this is the file someone reads just before proposing to cross one of them.
+**We will never hold your keys on a server we control.** You keep your
+credentials and wallet material on your own systems.
 
-**We will never hold your keys on a server we control.** Software that runs on your own machine, where key material never leaves it and the maintainers cannot read it, is a fundamentally different thing from a service that holds other people's secrets. The second is a regulated activity carrying licensing, capital and anti-money-laundering obligations. Staying on the self-hosted side of that line is a constraint we design around, not an oversight.
+**We will never offer key recovery.** We cannot decrypt your data. Back up
+`/data/.fernet_key` or your external key separately. Keep any backup
+passphrase in a safe place.
 
-**We will never offer key recovery.** If you lose your encryption key or your passphrase, the data encrypted under it is gone. There is no reset link and no support route, because a recovery path we could operate would mean we could decrypt your data, which is the thing we just said we will not do. Saying this plainly is more honest than implying a safety net that does not exist. Back up `/data/.fernet_key`.
-
-**We will never ship tooling that eases multi-account evasion.** Several providers forbid more than one account per household. Making evasion easy would put users at risk of forfeited balances for the sake of a feature we cannot make safe.
+**We will never ship tooling that eases multi-account evasion.** Providers
+can limit accounts per household. Breaking those terms can cost you your
+balance.
 
 ### For contributors
 
@@ -163,20 +243,28 @@ A pull request that adds any of the following will be declined with a link to th
 - an automatic off-machine backup timer
 - anything whose purpose is to make one household look like several accounts
 
-The tempting version of the first one is real and will come up: once encrypted backup and restore exists, "just let the server remember the passphrase so restore is easier" is the obvious next request. The answer is no, for the reason above. Convenience that requires us to be able to decrypt your data is the exact thing this boundary exists to prevent.
+This includes storing backup passphrases on a project server for recovery.
 
 The reasoning in full is in [Direction and Roadmap](https://geiserx.github.io/CashPilot/roadmap/).
 
 ## Verify an image
 
-The images in the table below are signed with Sigstore. No key exists: a short-lived certificate names the GitHub workflow that built the image. Each signed image also carries a build provenance attestation, and the CashPilotClub images also carry an SBOM (a list of the packages in the image). Check an image before you run it.
+CashPilotClub signs the release images listed below with Cosign. A
+short-lived Sigstore certificate identifies the GitHub workflow. Check
+both the signature and the build provenance attestation. The main project
+images also include a software bill of materials (SBOM). These checks
+identify the build and its contents. Third-party catalog images have
+separate publishers.
 
-Signing starts with the first CashPilotClub release after v3.3.0 for `drumsergio/cashpilot`, `drumsergio/cashpilot-worker` and `drumsergio/cashpilot-tunnel`. The other images in the table are signed from their first revision tag (`<version>-r<N>`) published after that. A tag published before signing started has no signature or attestation. `drumsergio/cashpilot-teneo-beacon` is not signed yet.
+Signing starts after v3.3.0 for `drumsergio/cashpilot`, `drumsergio/cashpilot-worker` and `drumsergio/cashpilot-tunnel`. The dedicated socket proxy joins the signed builds in 4.0. The other images in the table are signed from their first revision tag (`<version>-r<N>`) published after that. A tag published before signing started has no signature or attestation. `drumsergio/cashpilot-teneo-beacon` is not signed yet.
 
-Resolve the tag to its digest once, then check that one digest with both tools. A tag can move between two commands; a digest cannot.
+Use the release tag from your Compose file. Resolve it once so both
+checks use the same digest even if the tag moves. This example reads the
+dashboard image from the shipped Compose configuration.
 
 ```sh
-digest=$(docker buildx imagetools inspect drumsergio/cashpilot:3 --format '{{.Manifest.Digest}}')
+image=$(docker compose config --images cashpilot-ui)
+digest=$(docker buildx imagetools inspect "$image" --format '{{.Manifest.Digest}}')
 ```
 
 Check the signature with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/):
@@ -194,36 +282,45 @@ gh attestation verify "oci://index.docker.io/drumsergio/cashpilot@$digest" -R Ge
   --signer-workflow GeiserX/CashPilot/.github/workflows/build.yml
 ```
 
-Both commands exit with an error when the image was not built by this repository's workflow, and also when the tag was published before signing started. Pin the digest that passed in your compose file (`drumsergio/cashpilot@sha256:...`), so the image you run is the image you checked.
+Stop if either command fails. Pin the verified digest in Compose
+(`drumsergio/cashpilot@sha256:...`) to run the exact image you checked.
 
-The same commands work for every image in the table. Use a tag that the image publishes: only `drumsergio/cashpilot` and `drumsergio/cashpilot-worker` have the `:3` tag, and the others have exact version tags (the image's Docker Hub page lists them). Use the workflow file that builds the image in both `--certificate-identity` and `--signer-workflow`:
+For other images, use the published repository name and tag, then change
+the repository in both verification commands. Use the matching workflow
+below in `--certificate-identity` and `--signer-workflow`.
 
 | Image | Workflow in `--certificate-identity` and `--signer-workflow` |
 |---|---|
-| `drumsergio/cashpilot`, `drumsergio/cashpilot-worker`, `drumsergio/cashpilot-tunnel` | `build.yml` |
+| `drumsergio/cashpilot`, `drumsergio/cashpilot-worker`, `drumsergio/cashpilot-tunnel`, `drumsergio/cashpilot-socket-proxy` | `build.yml` |
 | `drumsergio/cashpilot-xmrig` | `xmrig-image.yml` |
 | `drumsergio/cashpilot-earnapp` | `earnapp-image.yml` |
 | `drumsergio/cashpilot-anyone` | `anyone-image.yml` |
 | `drumsergio/cashpilot-krig` | `krig-image.yml` |
 | `drumsergio/cashpilot-srbminer-multi` | `srbminer-multi-image.yml` |
 
-To read the SBOM of the CashPilotClub images:
+Read the SBOM for the same dashboard digest on Linux amd64.
 
 ```sh
-docker buildx imagetools inspect drumsergio/cashpilot:3 --format '{{ json (index .SBOM "linux/amd64").SPDX }}'
+docker buildx imagetools inspect "drumsergio/cashpilot@$digest" --format '{{ json (index .SBOM "linux/amd64").SPDX }}'
 ```
 
 ## Hardening Recommendations
 
-1. **Use a reverse proxy with TLS** if accessible beyond localhost
-2. **Set strong, unique values** for `CASHPILOT_SECRET_KEY` and `CASHPILOT_API_KEY`, and **back up `/data/.fernet_key`**: without it, stored credentials cannot be decrypted
-3. **Do not use `--privileged`** for the CashPilotClub container itself
-4. **Keep Docker Engine updated** on all hosts
-5. **Use `--network host` only when necessary** (e.g., cross-subnet worker communication)
-6. **Restrict Docker socket access**: do not mount it in containers that don't need it, and run the worker behind the shipped Docker socket proxy
-7. **Review deployed service configurations**: CashPilotClub deploys third-party containers; review their security posture independently
-8. **Back up your SQLite database** regularly (`/data/cashpilot.db`)
-9. **Enable strict worker-URL mode** (`CASHPILOT_WORKER_URL_POLICY=strict`) for internet-exposed deployments, with `CASHPILOT_WORKER_ALLOWED_HOSTS` set to your worker subnets
+1. Use a [dedicated machine or VM](docs/home-network-security.md#4-dont-run-it-next-to-what-you-cannot-lose).
+   Keep Docker updated. Use the supplied socket proxy and avoid privileged
+   containers and host networking for earners.
+2. [Set up an earner VLAN](docs/home-network-security.md#1-give-it-its-own-network-segment)
+   and [test the router](docs/home-network-security.md#test-the-vlan).
+   Run [Check isolation](docs/isolation.md#check-it-from-the-dashboard)
+   after network or firewall changes.
+3. Keep admin, session and enrollment secrets distinct. Back up
+   [the database](docs/backup-restore.md) and [node identities](docs/backup.md).
+   Store the encryption key separately.
+4. For a fixed fleet, set `CASHPILOT_WORKER_URL_POLICY=strict` and restrict
+   `CASHPILOT_WORKER_ALLOWED_HOSTS` to your workers.
+5. Review each provider's terms and image. A VLAN cannot change your public
+   IP. Where permitted, [route traffic through a dedicated proxy and cap
+   usage](docs/home-network-security.md#choose-an-exit-ip-and-traffic-cap).
 
 ## Responsible Disclosure
 

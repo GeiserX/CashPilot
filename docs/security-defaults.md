@@ -1,51 +1,63 @@
 # Security defaults
 
-CashPilotClub runs unattended, holds credentials for services that pay you real money, and talks to a worker that drives Docker on that host. The shipped compose files put a [Docker socket proxy](#docker-socket-proxy) between the worker and the socket; without it the worker holds the socket itself, which is equivalent to root on that host. So it needs a stated position on what you may switch off, what you may not, and above all **what happens when you just follow the quickstart**.
+The Quick Start keeps the dashboard on loopback and the worker API inside
+Docker. The [socket proxy](#docker-socket-proxy) filters Docker requests.
+On a new Docker install, the worker also [fences earners off the LAN](isolation.md#lan-isolation-by-default).
 
-The governing principle:
-
-> You may choose to weaken your own installation, but never by accident and never by default.
-
-If you genuinely want an open bind address, that is your call. It has to be an explicit, documented decision, not the consequence of not knowing there was a decision to make.
-
-A fresh install with no configuration at all is secure. You should not have to read this page to be safe; you should only need it to deliberately change something.
-
----
+Open **Fleet** to check each worker and run [Check isolation](isolation.md#check-it-from-the-dashboard).
+On an existing install, review the [isolation mode](isolation.md#modes) before
+changing any settings.
 
 ## Tier 1: always on, not configurable
 
-These have no off switch. If you need one of them disabled, CashPilotClub is the wrong tool for that job, and we would rather say so than ship a flag that quietly makes everyone less safe.
+The worker enforces the container rules when it creates an earner. An image
+update alone leaves existing container settings unchanged.
 
-| Behaviour | Why there is no toggle |
+| Protection | How it works |
 |---|---|
-| **Credentials encrypted at rest** | The database holds the keys to accounts with money in them. There is no plaintext mode. See [the encryption key](#backing-up-the-encryption-key) below. |
-| **Deployed containers drop all capabilities**, get `no-new-privileges`, and a PID limit | These images are third-party and closed-source. They get the minimum kernel surface. Capabilities are granted per-service from the catalog, never globally. |
+| **Credentials encrypted at rest** | The UI encrypts service credentials with Fernet. Back up [the encryption key](#backing-up-the-encryption-key) separately. |
+| **Container permissions and process limits** | The worker sets `cap_drop: ALL` and restores only capabilities the catalog approves for that service. It sets `no-new-privileges` and a positive PID limit. |
 | **Privileged containers are refused** | A privileged container is not isolated in any meaningful sense. No service in the catalog needs one. |
 | **System volume roots are blocked** | A container that can mount `/etc` or `/var/run` owns the host. Specific paths can be opted in (tier 2), but the blanket block cannot be removed. |
-| **Host devices are allowlisted, and per-service** | Passing a host device into a container widens what that container can touch, so it is not something to enable casually. A deploy may request a device only if **its own** catalog entry declares it *and* the device is on a fixed ceiling. Today that ceiling is `/dev/net/tun`, for [Mysterium](guides/mysterium.md). A sensor service whose entry sets `docker.serial_devices`, today [onocoy](guides/onocoy.md), may also map one USB receiver: an exact `/dev/ttyUSB<0-9>` or `/dev/ttyACM<0-9>`, at the same path inside, with explicit `r`/`w` permissions and never `mknod`. One service declaring a device does not let any other request it, and anything outside the ceiling is refused rather than quietly dropped. A GPU comes only through the [GPU grant](gpu.md): the worker gives it to a catalog service whose entry declares `docker.gpu`, never to a custom service or a proxied copy, and never on a request's say-so. Every other container gets `NVIDIA_VISIBLE_DEVICES=void`, so a CUDA image cannot take the GPU through a host whose default runtime is `nvidia`. |
+| **Host devices require a catalog grant** | [Mysterium](guides/mysterium.md) can use `/dev/net/tun`. A service with `docker.serial_devices`, such as [onocoy](guides/onocoy.md), can map one USB receiver. The worker checks the exact `/dev/ttyUSB<0-9>` or `/dev/ttyACM<0-9>` path on both sides. It permits read and write access only, never `mknod`. |
+| **GPU access requires a separate grant** | Only a catalog service with `docker.gpu` can get a [GPU grant](gpu.md). Custom services and proxied copies cannot. Other containers get `NVIDIA_VISIBLE_DEVICES=void` even when the host defaults to the `nvidia` runtime. |
 | **No usage telemetry** | CashPilotClub sends no usage reports to its maintainers. The daily release check, a worker's public-IP lookup and exchange rate requests carry no identifier. You can switch off release checks and IP lookups (tier 2). A worker reads only the miners listed in `CASHPILOT_MINERS` and sends the readings to its own UI. See [LAN miner readings](mining-devices.md). |
-| **Custom services get the catalog hardening and nothing a catalog entry can grant** | An image you add yourself has not been reviewed. It runs with every rule above, no published ports, no host directories and a memory limit, and the worker refuses it any capability, device or host networking. See [custom services](custom-services.md#what-it-is-allowed-to-do). |
+| **Custom services get the catalog hardening** | The worker sets a memory limit and refuses published ports, host directories, extra capabilities, devices and host networking. See [custom services](custom-services.md#what-it-is-allowed-to-do). |
 | **Volumes holding irreplaceable state are protected from deletion** | Node identities and generated wallets have no server-side copy. See [what counts as irreplaceable](#irreplaceable-state). |
 
 ## Tier 2: configurable, secure by default
 
-You can change all of these. None of them require changing for a normal install.
+The shipped Compose files use these settings. Check app-store templates
+and older installs separately.
 
-| Setting | Default | What changing it costs you |
+| Setting | Default | When to change it |
 |---|---|---|
-| `CASHPILOT_BIND_ADDR` | `127.0.0.1` | The dashboard can command a Docker-socket worker. Exposing it publicly exposes the host. Prefer a VPN or an authenticating reverse proxy. |
-| `CASHPILOT_WORKER_BIND_ADDR` | `127.0.0.1` | The worker API is equivalent to root on that machine. Never publish port 8081. |
+| `CASHPILOT_BIND_ADDR` | `127.0.0.1` | Keep the dashboard on loopback for [SSH access](home-network-security.md#3-keep-cashpilots-control-plane-private). To serve trusted VPN peers, bind only the VPN address. |
+| `CASHPILOT_WORKER_BIND_ADDR` | Worker-only file uses `127.0.0.1`. Quick Start does not publish the API. | Never publish port 8081 to the internet. For a remote UI, limit the worker listener to a private address and allow only the UI. |
+| `CASHPILOT_FLEET_PORT` | `8443`, unpublished | The [TLS fleet port](fleet.md#the-fleet-port) accepts heartbeats and earnings imports. Publish it only for clients that need it on a private network. |
+| `CASHPILOT_ISOLATION` | `auto` | New Docker installs enable the fence. Check [legacy installs and Podman](isolation.md#modes). Setting `CASHPILOT_CONTAINER_NETWORK` replaces the managed drops with your rules. |
+| `CASHPILOT_PIDS_LIMIT` | `512` | Size this for each worker's workload. Review [memory, CPU and log limits](home-network-security.md#limit-resource-use-and-disk-writes) too. |
 | `CASHPILOT_METRICS_ENABLED` | off | `/metrics` exposes balances and hostnames. If you enable it, set `CASHPILOT_METRICS_TOKEN` too. |
-| `CASHPILOT_PROXY_BIND_MOUNTS` | empty | Host paths the [Docker socket proxy](#docker-socket-proxy) lets containers bind, comma-separated. The worker binds only a path listed here exactly, never a folder under one, so list each path a service binds (for Storj, both `/mnt/user/storj/identity` and `/mnt/user/storj/data`, and not `/mnt/user/storj` beside them: two entries where one is inside the other bind neither). Each entry also counts as a `CASHPILOT_ALLOWED_VOLUME_ROOTS` entry and must pass the same checks (a service folder, never a whole root). Any container the worker creates may then mount it. |
-| `CASHPILOT_COMPOSE_DIR` | empty | Your compose folder, which the proxy then lets the in-app update bind. Opt-in: it also lets containers bind that folder, which weakens the proxy (see below). Unset, update with `docker compose pull && docker compose up -d`; the **Update** button tells you the line to add if you want it. |
-| `CASHPILOT_ALLOWED_VOLUME_ROOTS` | empty | Opts specific host paths past the volume block. Each entry is a deliberate widening; system paths are still refused. |
-| `CASHPILOT_ALLOW_EPHEMERAL_KEY` | off | Lets CashPilotClub start when the encryption key cannot be persisted. Every credential then dies on the next restart. |
+| `CASHPILOT_PROXY_BIND_MOUNTS` | empty | List exact host paths separated by commas. The [Docker socket proxy](#docker-socket-proxy) lets worker containers bind those paths. For Storj, list `/mnt/user/storj/identity` and `/mnt/user/storj/data` separately. Never include their parent. The worker applies `CASHPILOT_ALLOWED_VOLUME_ROOTS` checks to each entry. |
+| `CASHPILOT_COMPOSE_DIR` | empty | Enables the in-app update to mount the Compose folder. This exposes the folder to worker containers. Leave it unset if you use `docker compose pull && docker compose up -d`. |
+| `CASHPILOT_ALLOWED_VOLUME_ROOTS` | empty | Allows specific service folders past the volume block. System paths stay blocked. |
+| `CASHPILOT_ALLOW_EPHEMERAL_KEY` | off | Allows startup without persisting the encryption key. Credentials encrypted with that temporary key become unreadable on restart. |
 | `CASHPILOT_CAPTCHA_PROVIDER` | off | Adds a CAPTCHA to the sign-in page. Sign-in then needs JavaScript, and both the browser and the server must reach the provider. See [Protect the sign-in page with a CAPTCHA](#protect-the-sign-in-page-with-a-captcha). |
-| `allow_delete_critical` (per request) | refuses | Permits deleting a volume that holds irreplaceable state. There is no undo. It needs the owner's password, and the worker deletes only with the approval the UI signs after that check, so the fleet API key alone cannot do it. The approval names the critical volumes the owner reviewed in the worker's refusal, each with the time Docker made it. The worker deletes nothing when the critical volumes at the delete differ, when Docker does not say when it made one or made one in the last 2 seconds (it gives the time only to the second, so a volume made again in that second reads the same), or when the approval names no set. Right before each delete it reads the volume again and keeps one whose time (or restore label) changed. Docker deletes a volume by name with no compare-and-delete, so another client with Docker socket access that replaces the volume in the instant between that read and the delete loses its volume; keeping every volume instead would make every approved delete impossible. |
+| `allow_delete_critical` (per request) | refuses | Requires the owner's password and signed approval for the exact [critical volumes](#irreplaceable-state). Deletion is permanent. |
 | Alert delivery (ntfy / webhook / Telegram) | inert | Nothing is sent anywhere until you configure a target. |
 | `CASHPILOT_UPDATE_CHECK` | on | A few unauthenticated requests a day to GitHub's public releases endpoints, to tell you a newer CashPilotClub exists and whether one fixes a security problem. `off` stops it and the banner never appears. |
-| `CASHPILOT_EGRESS_DETECT` (worker) | on | One request an hour to a public IP-echo service, so the fleet can warn when two workers share an IP. `off` stops it; `CASHPILOT_EGRESS_IP` states the address instead. See [Egress IP](fleet.md#egress-ip-and-per-ip-limits). |
-| Image tags | mostly unpinned | Only some service images in this catalog carry a version tag; the rest follow the image's default tag, so an upstream push changes what runs on your next deploy. The desktop app pins every service image by digest. In the web app you can pin one yourself under the service's **Advanced** box ([Configuration](configuration.md#a-services-image)). CashPilotClub's own images are pinned to a release series in both compose files. |
+| `CASHPILOT_EGRESS_DETECT` (worker) | on | One request an hour to a public IP-echo service, so the fleet can warn when two workers share an IP. With `off`, the worker cannot refresh its own [public IP firewall rule](isolation.md#lan-isolation-by-default), even with `CASHPILOT_EGRESS_IP` set. See [Egress IP](fleet.md#egress-ip-and-per-ip-limits). |
+| Image selection | Digest pins for active and beta catalog images | A custom image can follow a moving tag. Pin its digest in [Advanced](configuration.md#a-services-image). The shipped Compose files use release series tags for CashPilotClub itself. |
+
+### Additional operator controls
+
+| Boundary | Add this protection |
+|---|---|
+| The container firewall covers the managed bridge. Other programs on the host have their own routes. | [Set up an earner VLAN](home-network-security.md#1-give-it-its-own-network-segment), [test the router](home-network-security.md#test-the-vlan) and [filter DNS](home-network-security.md#filter-dns). |
+| Standard containers share the host kernel. | Choose [gVisor](#container-runtimes-gvisor-where-it-works) for compatible earners or put the worker in a [Secure VM](secure-vm.md). |
+| Bandwidth sharing uses the connection's public IP. | Where the provider permits it, [route the service through a separate proxy and set a monthly cap](home-network-security.md#choose-an-exit-ip-and-traffic-cap). |
+| A database backup can include the decryption key. Docker can also retain credentials in container settings. | Move the key with [`CASHPILOT_ENCRYPTION_KEY_FILE`](encryption-key.md). Set [`CASHPILOT_EARNER_SECRETS=file`](earner-secrets.md) on the worker for supported services. |
+| A digest identifies image contents. | For CashPilotClub releases, [verify the Cosign signature and build provenance](https://github.com/GeiserX/CashPilot/blob/main/SECURITY.md#verify-an-image) and inspect the software bill of materials (SBOM). |
 
 ## Tier 3: preference, no security dimension
 
@@ -55,48 +67,92 @@ Display currency, collection interval, retention window, theme. Set them to what
 
 ## Irreplaceable state
 
-Some services keep state that cannot be recovered if it is destroyed: there is no server-side copy and no reset link:
+Back up [node identities](backup.md) before changing storage or recreating
+a node. Providers cannot restore this state.
 
-- **Storj**: the node identity is proof-of-work bound, takes hours to regenerate, and carries the held payout balance.
-- **Mysterium**: the keystore *is* the node identity.
-- **Anyone Protocol**: the relay identity key carries the relay's earning history.
-- **ProxyBase Markets**: the wallet is generated inside the volume. That volume is the money.
-- **Sia (hostd)**: the wallet database and contract state, plus the stored renter data whose loss forfeits the locked collateral.
+| Service | State at risk |
+|---|---|
+| Storj | The proof-of-work identity takes hours to generate and carries the held balance. |
+| Mysterium | The keystore holds the node identity. |
+| Anyone Protocol | The relay identity key carries the earning history. |
+| ProxyBase Markets | The volume contains the generated wallet. |
+| Sia (hostd) | Losing the wallet database, contract state or renter data can cost the locked collateral. |
 
-These are declared as `critical_volumes` in the service catalog. CashPilotClub refuses to delete them, and tells you what would have been lost rather than just saying no.
+The UI signs a deletion approval only after the owner confirms the password.
+A fleet API key alone cannot authorize deletion. The approval lists each
+reviewed volume and its Docker creation time. The worker refuses an empty
+or changed set, a missing timestamp or a volume created within two seconds.
+Docker timestamps have one-second resolution.
 
-The same declaration keeps each of them with its own service. The worker checks every deploy, whichever way it arrives (the dashboard, the raw `/api/workers/{id}/command` route, a redeploy that keeps the old container's mounts):
+The worker checks the creation time and restore label again immediately
+before deletion. Keep other Docker clients from replacing volumes during
+this operation. Docker deletes by name, so it cannot detect a replacement
+between the final check and deletion.
 
-- **Only the owning service mounts it.** Any other container that names the volume (`proxybase-data`, `mysterium-data`, ...) or a host folder a critical service has mounted at a critical path, a folder inside it or a folder above it, is refused with `critical_volume_mount`.
-- **Only as the catalog runs it.** The image is the catalog's: the same repository, and the same tag and digest wherever the catalog pins one. The command is the catalog's, filled from the env, and a value cannot add arguments to it. The env sets only keys the catalog declares, so nothing like `LD_PRELOAD` or a wallet-import variable gets in. Each mount lands only where the catalog mounts something, so no volume covers the image's own programs. The catalog's own image with a shell as its command could read the wallet as easily as another image, which is why all four count.
-- **Anything else needs the owner's password**, typed again at the deploy. The UI then sends the worker a signed approval for that exact container: the service, the image, and a hash of the command, the env and the mounts. It is valid for five minutes, the worker takes it once, and it is keyed with that worker's own fleet key. So a stolen session, the admin API key or the shared fleet key cannot produce one, and the raw command route drops any approval it is given. A worker that has not finished enrolling accepts none.
-- **A UI and a worker on different releases** can disagree on the pinned image or the command after a catalog update. The worker then asks for the password and says to update the worker; confirming the password deploys the UI's version anyway.
+The catalog declares these volumes as `critical_volumes`. By default, CashPilotClub refuses deletion and lists the data at risk.
 
-Each confirmation counts against two sign-in limits, then answers 429. One is per user: 5 wrong passwords in 5 minutes. The other is per address and shared with sign-in: 30 tries in 5 minutes, and a right password counts here too. Each deploy to a worker asks once, so confirming a custom image on more than about 25 workers in 5 minutes runs into the second limit.
+The worker checks deployments from the dashboard and the raw
+`/api/workers/{id}/command` route. It also checks redeploys that keep
+existing mounts.
 
-Two limits. A host folder is known to be critical only while a container of its service exists, and only by the path Docker reports: a symlink to it, or a folder left behind by a removed container, is not seen. Proxied copies cannot mount volumes at all, so they never reach the wallet.
+- Only the owning service can mount a protected volume. The worker refuses
+  other services with `critical_volume_mount`. The check covers known host
+  folders at protected mount points, their parents and their subfolders.
+- The worker checks the catalog image repository and any pinned tag or
+  digest. It checks the command after substitution, refuses extra arguments
+  and accepts only declared environment variables and mount destinations.
+- An override requires the owner's password at deploy time. The UI signs
+  the service and image plus a hash of the command, environment and mounts.
+  The approval uses the worker's own fleet key, expires after five minutes
+  and works once. The raw command route discards approvals. Workers still
+  enrolling accept none.
+- If the UI and worker have different catalogs, update the worker first.
+  Confirming the override with your password deploys the UI's version.
+
+Each confirmation counts toward the sign-in limits. The per-user limit
+is five incorrect passwords in five minutes. The per-address limit includes
+successful attempts and allows 30 tries in five minutes. Each worker
+requires a separate confirmation. HTTP 429 means you reached a limit.
+
+The worker recognizes a critical host directory only while the service
+container exists. Docker reports a path, so a symlink to that directory
+can escape this check. Proxied copies can use [their own volumes](proxies.md#volumes-of-its-own).
+They cannot mount another service's wallet.
 
 ### Audit log
 
-Each password confirmation (confirmed, wrong password, or refused because an API key asked), each deploy a worker refused under these rules, each reveal of the fleet key, and each deletion of a critical volume writes one row to the `audit_events` table. `GET /api/audit?limit=100` lists the newest rows, owner only. Rows are kept as long as earnings (400 days). They never hold a secret or an environment value.
+Owners can review recent events with `GET /api/audit?limit=100`. The
+`audit_events` table records password confirmations, including failed
+attempts and refused API keys. It also records refused deploys under
+these rules, fleet key reveals and critical volume deletions.
+Entries follow the earnings retention period (400 days by default).
+They contain no secrets or environment values.
 
 ## Backing up the encryption key
 
-Your credentials are only as recoverable as `/data/.fernet_key`. Lose it and you re-enter everything, because there is no way to decrypt the stored values without it.
+Back up the credential encryption key separately from the database.
+CashPilotClub cannot recover lost keys. The default file is `/data/.fernet_key`.
+To save a copy on a trusted machine, use a private directory outside the
+data folder. The following command refuses to overwrite an existing backup.
 
 ```bash
-docker exec cashpilot-ui cat /data/.fernet_key
+(umask 077 && set -C && docker exec cashpilot-ui cat /data/.fernet_key > cashpilot-key.backup)
 ```
 
-Restoring onto a fresh volume: pass the saved value as `CASHPILOT_ENCRYPTION_KEY`. An existing key file always wins over the environment variable, so setting it on a running instance is safe and changes nothing. A key that decrypts none of the stored credentials stops the start.
+Check that the command succeeded and the file is nonempty. Store the copy
+in a secret manager. If you already use an external key, back it up at its
+source. Protect [pre-4.0.0 snapshots](encryption-key.md) too. They can hold
+old keys or plaintext credentials.
 
-The key file sits in the same volume as the database, so a copy of `/data` decrypts everything. To keep the key outside it (a Docker secret, Infisical, Vault, 1Password, Bitwarden), see [Encryption key outside the data folder](encryption-key.md). To keep earner passwords out of `docker inspect`, see [Earner credentials outside Docker](earner-secrets.md).
-
-Note this is a **different key** from `CASHPILOT_SECRET_KEY`, which only signs login sessions.
+On restore, `CASHPILOT_ENCRYPTION_KEY_FILE` takes precedence over
+`/data/.fernet_key`, then `CASHPILOT_ENCRYPTION_KEY`. A key that decrypts
+none of the stored credentials stops startup. `CASHPILOT_SECRET_KEY` signs
+login sessions and cannot decrypt credentials. See [Encryption key outside
+the data folder](encryption-key.md) and [Earner credentials outside Docker](earner-secrets.md).
 
 ## Protect the sign-in page with a CAPTCHA
 
-The sign-in page can show a CAPTCHA. It stops bots that guess passwords. It is off by default.
+A CAPTCHA adds a challenge to automated sign-in attempts. It is off by default.
 
 Turn it on when people on the internet can reach your CashPilotClub UI, for example through a reverse proxy or a tunnel. A UI that only your LAN or your VPN can reach does not need it. The rate limit on sign-in is always on, with or without a CAPTCHA.
 
@@ -156,9 +212,14 @@ To turn the CAPTCHA off, remove the three variables and recreate the UI containe
 
 ## How this is kept honest
 
-A stated posture that nobody checks is just prose. `tests/test_secure_defaults.py` asserts the machine-checkable parts of this page: that every collector credential is either encrypted or explicitly listed as public with a reason, that metrics are off until enabled, that alerting is inert until configured, that the volume allowlist starts empty, that the dashboard binds to loopback in every compose file, and that no telemetry-shaped code exists.
+`tests/test_secure_defaults.py` checks the credential fields, loopback
+binding and volume permissions. It also checks that metrics and alerts
+require configuration and guards against usage telemetry.
 
-That last mechanism matters more than it looks. The at-rest encryption boundary is a **naming convention**: a config key is encrypted when it matches a known secret suffix. An audit of this page found that a collector argument named `cookie`, `seed`, `mnemonic` or `private_key` would have been stored in plaintext, purely because nothing enforced the convention. The suffix list was widened and the test now fails if a new collector adds a credential field that would not be encrypted.
+The tests require each collector credential to match a secret suffix or
+have an explicit public exception. This catches fields such as `cookie`,
+`seed`, `mnemonic` and `private_key` before they reach a release.
+`tests/test_catalog_image_pins.py` checks the active and beta image digests.
 
 ## What is deliberately not encrypted
 
@@ -170,72 +231,47 @@ See [SECURITY.md](https://github.com/GeiserX/CashPilot/blob/main/SECURITY.md). P
 
 ## Docker socket proxy
 
-The worker creates and runs containers, so something on the host has to hold
-the Docker socket. Whoever holds it is root on the host: one
-`POST /containers/create` with `"Privileged": true` and a bind of `/` takes the
-machine. In the shipped compose files that holder is a proxy, not the worker.
+The shipped Compose files run `drumsergio/cashpilot-socket-proxy` between
+the worker and Docker. In 4.0 the Rust proxy launcher checks its built-in
+policy and starts [sockguard](https://github.com/CodesWhat/sockguard) 3.0.0,
+pinned by digest in `rust/packaging/docker/Dockerfile.socket-proxy`.
 
-The shipped compose files (`docker-compose.yml`,
-`docker-compose.worker.yml`, `docker-compose.build.yml`) run
-`drumsergio/cashpilot-socket-proxy` as `cashpilot-socket-proxy`, built on
-[sockguard](https://github.com/CodesWhat/sockguard) 3.0.0 pinned by digest
-(`rust/packaging/docker/Dockerfile.socket-proxy`).
-It holds the socket, runs as root with every capability dropped and no network,
-and serves a filtered socket in the `cashpilot-docker-api-owned` volume. Its
-filtering is the control. The socket is mounted `:ro`, but a read-only bind of a
-Unix socket still allows the full Docker API. The worker mounts that volume and
-sets `DOCKER_HOST` to it. It has no Docker socket of its own. Its healthcheck
-runs `sockguard verify` every 60 s, which asks the host's Docker through the
-socket the proxy holds, so a stale or missing host socket shows as an unhealthy `cashpilot-socket-proxy` in `docker ps`.
+Only the proxy mounts the host socket. A read-only socket mount still
+permits Docker API calls, so the proxy checks each request. The proxy runs
+as root without networking. Compose drops all capabilities and adds back
+`WAKE_ALARM`. The worker uses `DOCKER_HOST` to reach the filtered socket in
+the shared volume. Every 60 seconds the health check tests access to Docker.
+Check `docker ps` for an unhealthy `cashpilot-socket-proxy`.
 
-The proxy reads each request, including its JSON body, so it refuses
-dangerous containers, not only dangerous URLs:
+The policy checks the API endpoint and JSON request body. The allowlist
+covers calls from the worker, its update helper and Compose.
 
-- **Only the calls the worker makes.** Every other Docker API call is refused:
-  swarm, services, secrets, plugins, builds, commit, export, events, attach,
-  container update, prune, image push or load. The allow list is the set of
-  calls the live test recorded from the worker, its update helper and Compose.
-- **Containers.** No privileged mode, no host PID, IPC or user namespace
-  (host networking is allowed, see *What a compromised worker can still do*
-  below; the host cgroup namespace is not), `no-new-privileges` required, no unconfined seccomp, AppArmor or
-  system paths, and no list of masked or read-only paths at all, since a list
-  replaces Docker's own and leaves out the paths it omits. Added capabilities only from `NET_ADMIN`, `NET_RAW`, `SETUID`,
-  `SETGID` (what the catalog declares), devices only `/dev/net/tun` and, for
-  the [GPU grant](gpu.md), the render nodes `/dev/dri/renderD128` to
-  `renderD135` and `/dev/kfd` (exact paths, so never a `card*` display node),
-  and the `/dev/ttyUSB` and `/dev/ttyACM` prefixes for a sensor service's USB
-  receiver (the worker narrows these to one exact device), device requests only `nvidia` with the `gpu` capability, runtimes
-  only `runc` and the gVisor ones (the worker refuses any other runtime itself,
-  before the running container is touched). Host folders only from
-  `CASHPILOT_PROXY_BIND_MOUNTS` and `CASHPILOT_COMPOSE_DIR`, so a bind of `/`
-  or of the socket is refused as long as neither variable lists `/`, the
-  socket or a folder above it: the proxy takes both as given. The body is parsed the way Docker parses it, so
-  `"privileged": true` in lowercase is refused too.
-- **Exec.** Only the exact commands the catalog's readers run (Mysterium's node
-  and wallet reads, Anyone Protocol's `anonrc`, the isolation check's firewall
-  read, the tunnel sidecar's readiness file). No environment variables at all,
-  so `PATH` or `LD_PRELOAD` cannot change what such a command runs.
-- **Files into a container** only under `/run/cashpilot-secret` (the tunnel
-  sidecar's proxy settings), with no setuid files, device nodes or escaping
-  links.
+| Request | Limits |
+|---|---|
+| Docker API | Blocks swarm, services, secrets, plugins, builds, commit, export, events, attach, container updates, prune, image pushes and loads. |
+| Container creation | Requires `no-new-privileges`. Rejects privileged mode, host PID, IPC, user and cgroup namespaces, unconfined security profiles and replacement lists of masked or read-only paths. Host networking remains available to the firewall helper and control probe. |
+| Capabilities and runtimes | Allows only `NET_ADMIN`, `NET_RAW`, `SETUID` and `SETGID` additions, and only `runc` or the supported gVisor runtimes. The worker checks each service's grants before deployment. |
+| Devices | Allows `/dev/net/tun`, `/dev/ttyUSB0` through `/dev/ttyUSB9` and `/dev/ttyACM0` through `/dev/ttyACM9`. The worker restricts serial access to one exact device. The [GPU grant](gpu.md) covers `/dev/dri/renderD128` through `renderD135` and `/dev/kfd`. GPU device requests require `nvidia` and `gpu`. |
+| Host mounts | Accepts only explicitly listed paths. Never allow the root directory, the socket or a directory containing it. |
+| Command execution | Allows exact reader commands only, with no environment overrides. Examples include Mysterium wallet reads, Anyone Protocol's `anonrc`, firewall checks and tunnel readiness. |
+| File uploads | Restricts writes to `/run/cashpilot-secret`. Rejects setuid files, device nodes and links outside that path. |
 
-In 4.0, the policy is baked into the dedicated `drumsergio/cashpilot-socket-proxy`
-image (separate from the worker image so the worker cannot widen its own policy).
-At startup, the proxy verifies that `/etc/sockguard/sockguard.yaml` is byte-equal
-to its baked policy, refuses any policy-overriding `SOCKGUARD_*` environment
-variable or extra CLI arguments, and writes the 16-hex policy digest to
-`/run/cashpilot-docker/policy.digest` in the shared socket volume. The worker
-reads that digest file and compares it against the policy its catalog expects;
-when they differ, its log, status page, and the dashboard's update card instruct
-you to update `cashpilot-socket-proxy` to the matching release tag and recreate
-both containers (`docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker`, or with `-f docker-compose.worker.yml` on a worker-only host).
-`cashpilot-worker policy render` generates the policy from the catalog, and
-`rust/crates/socket-policy` tests fail whenever the catalog and policy drift,
-a catalog change adds a reader the policy lacks, or anyone loosens the policy.
-`scripts/socket_proxy_live_test.sh` runs the real proxy against a real daemon:
-every call the worker makes passes, every refusal above is refused, and the
-same refused requests sent to the raw socket succeed, which proves each refusal
-is the proxy's.
+The 4.0 proxy compares `/etc/sockguard/sockguard.yaml` with the embedded
+policy and refuses policy overrides through `SOCKGUARD_*` or unexpected command arguments.
+It writes a 16-character hexadecimal digest to `/run/cashpilot-docker/policy.digest`.
+The worker compares that digest with its catalog's expected policy.
+A mismatch appears in the log, status page and dashboard update card.
+
+If the policies differ, select the matching socket proxy release and
+recreate the proxy and worker. On the main server, run
+`docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker`.
+On a worker-only host, run
+`docker compose -f docker-compose.worker.yml up -d --force-recreate cashpilot-socket-proxy cashpilot-worker`.
+
+`cashpilot-worker policy render` generates the policy from the catalog.
+Tests in `rust/crates/socket-policy` check policy drift and reader coverage.
+`scripts/socket_proxy_live_test.sh` compares the same calls against the
+proxy and the raw Docker API to check which requests the proxy rejects.
 
 When the proxy refuses a deploy, the dashboard shows its reason, for example
 *The Docker socket proxy refused this: container create denied: bind mount
@@ -256,129 +292,78 @@ the worker an image delete and gives it no list of the host's images, so
 CashPilotClub cannot remove old images for you
 ([cleaning up old images](getting-started.md#cleaning-up-old-images)).
 
-**Not yet a root boundary.** The proxy closes the one-call ways to root: a
-privileged container, a bind of `/` or of the socket, an added capability.
-Owner isolation closes joining another container's process namespace, which
-read a root container's files through `/proc/1/root`. Since sockguard 2.4.10
-the proxy binds a host path only when it equals an entry of
-`CASHPILOT_COMPOSE_DIR` or `CASHPILOT_PROXY_BIND_MOUNTS` exactly
-([GHSA-mf7f-7vq6-9w8f](https://github.com/CodesWhat/sockguard/security/advisories/GHSA-mf7f-7vq6-9w8f)).
-Docker follows symlinks when it mounts, so before 2.4.10 a container that
-binds an allowed folder could plant `evil -> /` in it, and a second container
-that binds `<folder>/evil` got the host's `/` and its socket. Now the proxy
-refuses `<folder>/evil`, a folder under an entry, and any spelling with a
-trailing slash, `//`, `.` or `..`. It refuses to start when an entry is spelled
-that way. One two-step way is left, and only when you list nested paths:
+**Keep allowed host paths separate.** The proxy refuses privileged containers,
+mounts of `/` or the socket and capabilities outside the allowlist.
+Owner labels prevent the worker from joining an unrelated container's
+process namespace. Since [sockguard 2.4.10](https://github.com/CodesWhat/sockguard/security/advisories/GHSA-mf7f-7vq6-9w8f),
+the proxy requires an exact path match for `CASHPILOT_COMPOSE_DIR` and
+`CASHPILOT_PROXY_BIND_MOUNTS`. It refuses unlisted subdirectories and
+paths containing `//`, `.`, `..` or a trailing slash. Invalid entries
+prevent startup.
 
-- **A listed path inside another.** If one entry sits inside another, with
-  your compose folder counted as an entry (a path inside it, or a path that
-  holds it), a container that binds the outer one can
-  replace the inner one with `evil -> /`, and a second container that binds
-  the inner one gets the host's `/`. Keep every entry apart from the others
-  and from your compose folder. With both variables unset, no host folder is
-  bindable at all: the stand-ins the compose file uses for them are paths
-  under the null device, where Docker cannot create a folder, so nothing can
-  be planted there.
+Docker follows symlinks when mounting a path. If an allowed folder contains
+another allowed folder, a container with write access to the parent can
+redirect the child to host files. Never nest entries, including the
+Compose folder. Leave both variables unset to prevent host folder mounts.
 
-What the worker itself enforces on top, for deploys sent through its API:
+The worker applies additional checks to deploy requests. It refuses the
+Compose directory, its parents and its descendants. Only the separate
+in-app update needs that directory. The proxy still accepts the directory
+if you opt in, so the restriction depends on the worker.
 
-- It refuses any bind of the compose folder, anything under it, or a folder
-  above it (which would reach the compose file and its `.env` too). Only the
-  in-app update needs that folder, and the update does not go through a
-  deploy. The proxy still allows the folder, so this stops a deploy sent with
-  a worker key, not a compromised worker.
-- It lets a deploy bind a path only when the path equals an entry of
-  `CASHPILOT_PROXY_BIND_MOUNTS` exactly (a trailing slash aside), never a
-  folder under one. A deploy that binds `<folder>/evil` is refused with the
-  exact line to add, so anyone holding a worker key (the UI, or whoever reads
-  the plain-HTTP traffic between the UI and the worker) cannot take the
-  symlink route above through a deploy. A path written with `//`, `.` or `..`
-  is refused too: the kernel resolves `link/..` through the link, so
-  `<folder>/link/..` is not `<folder>`. Two listed paths where one is inside
-  the other bind neither, since a container that binds the outer one could put
-  a link where the inner one is. A listed path may sit under a blocked
-  system folder (`/mnt`, `/home` and the rest), as long as it passes the
-  `CASHPILOT_ALLOWED_VOLUME_ROOTS` checks.
+For service data, the worker accepts only exact listed paths, ignoring a
+trailing slash. It refuses both paths in a nested pair and rejects `//`,
+`.` and `..`. Service folders under `/mnt` or `/home` must pass
+`CASHPILOT_ALLOWED_VOLUME_ROOTS` checks. The worker has required exact
+matches since the release after 3.0.1.
 
-CashPilotClub's own rule is exact since the release after 3.0.1. An install that
-keeps both variables unset is the one where the proxy stands between the
-worker and root. That is the default: the in-app update is opt-in for this
-reason.
+### What a compromised worker can still do
 
-**What a compromised worker can still do** even once those are closed:
+The proxy limits the Docker API. The worker still manages the earners on
+its host. Protect the remaining access separately.
 
-- Stop, remove, inspect and read the logs, files and environment variables of
-  the containers it started: every earner on its host.
-- Run the allowed reader commands in those containers.
-- Delete or mount the volumes it created. The worker refuses to delete the ones
-  the catalog marks critical (Mysterium's keystore, Storj's identity), but the
-  proxy does not know about them, so a compromised worker can delete them
-  directly.
-- Start a container on host networking with `NET_ADMIN`, `NET_RAW` and
-  `/dev/net/tun`, which can reconfigure the host's network but not reach its
-  files.
-- Write into your compose folder, through a container that binds it. A change
-  there takes effect the next time you run `docker compose up` yourself, which
-  uses the raw socket, and the folder's `.env` holds whatever keys you put
-  there. Leave `CASHPILOT_COMPOSE_DIR` unset if you update by hand, and the
-  folder is not bindable at all.
-- Create Docker networks, and attach, detach and delete the ones that carry
-  its owner label: the ones it made through the proxy, and the ones
-  `app/owner_migrate.py` labelled.
-  The LAN fence needs this to build `cashpilot-isolated` and move earners onto
-  it, and an isolated proxied copy needs an internal macvlan network with no
-  parent between its tunnel and its gate
-  ([proxied copies](proxies.md#copies-that-need-net_admin-or-net_raw)).
-  sockguard 3.0.0 cannot limit it to those networks. The proxy lets bridge driver options and
-  a forced disconnect through, because the fence uses both; custom drivers,
-  swarm scope, custom address plans and endpoint settings stay refused, except
-  network aliases, which sockguard always lets through. It adds little reach, since the worker
-  can already start a container on host networking, but a compromised worker
-  can take an earner off the fence.
-- Start a container on host networking. The LAN fence's helper and the
-  isolation check's control probe need it. The worker itself refuses host
-  networking to every earner, and the catalog refuses it to any service with
-  `NET_ADMIN`, so only those two use it. The proxy no longer allows the host's
-  cgroup namespace: only the Activity reader of a host-network earner needed
-  it, and no earner shares the host's network since Mysterium moved onto the
-  fenced bridge.
-- Pull images from any registry (custom services need it) and set namespaced
-  sysctls on its own containers (the tunnel sidecar needs it).
+| Worker access | Operator control |
+|---|---|
+| Read earner environments, files and logs, run approved readers, stop or remove earners, mount or delete owned volumes | Keep [independent backups](backup.md). The worker checks critical volumes, but the proxy cannot enforce those checks if the worker itself is compromised. |
+| Launch helpers with host networking, `NET_ADMIN`, `NET_RAW` and `/dev/net/tun` | A helper can change host routing. Use [a router firewall](home-network-security.md#router-firewall-rules) to enforce the LAN boundary outside the host. |
+| Create networks and change membership on networks with its owner label | A compromised worker can move an earner off the fence. [Test the VLAN](home-network-security.md#test-the-vlan) separately and check each earner in Fleet. |
+| Read and edit a mounted Compose directory, including `.env` | Leave `CASHPILOT_COMPOSE_DIR` unset for manual updates. A modified Compose file takes effect on your next `docker compose up`. |
+| Pull images from any registry and set namespaced sysctls on owned containers | Custom services need image pulls. The tunnel needs namespace settings. Review image overrides and limit access to deployment credentials. |
 
-**What that means for the default install.** `docker-compose.yml` runs the UI
-and a worker on the same host. Owner isolation keeps a compromised worker out
-of the UI: it cannot read the UI's `/data` (`.fernet_key`, the key that
-decrypts every service login CashPilotClub stores), mount `cashpilot_data` into a
-container, or read `CASHPILOT_SECRET_KEY`, `CASHPILOT_API_KEY` and
-`CASHPILOT_ADMIN_API_KEY` from the UI container's environment. Two ways in are
-left. With `CASHPILOT_COMPOSE_DIR` set, it can read the `.env` in your compose
-folder and change the compose file, which takes effect at your next
-`docker compose up`. And the symlink gap above, with either bind variable set,
-reaches the host's root. For a boundary that holds without those conditions,
-run the UI on a host with no worker and put the earners behind
-`docker-compose.worker.yml` on other hosts, as [Fleet](fleet.md) describes.
-A worker still receives the logins of the services you deploy to it, so a
-compromised worker leaks those, but not the rest. That holds only while
-`CASHPILOT_ADMIN_API_KEY` differs from `CASHPILOT_API_KEY`: every worker host
-set up with the shared key holds it, and the same value would give it the
-owner role. A server added with a one-time token and no `CASHPILOT_API_KEY`
-never holds the shared key ([how](fleet.md#add-a-server-with-a-one-time-token)).
-Set both, and the server keeps the shared key too. A worker
-that has not enrolled yet, that has just enrolled and waits for the UI to
-confirm its own key, or that lost its own key, still accepts the shared key,
-so until then a compromised worker that can reach it can stop or remove its
-services. A worker set up with only a token never accepts the shared key. Commands and heartbeats both travel over plain HTTP unless you give
-them `https://` addresses, carrying the worker's key and those logins, so keep
-both directions on a LAN you trust or inside a VPN such as Tailscale. Neither
-side sends the key over plain HTTP to a public address
-([the rule](fleet.md#plain-http-only-on-your-own-network)).
+The firewall helper and control probe need host networking. The worker
+refuses it for earners. The proxy blocks the host cgroup namespace.
+Network permissions cover the bridge settings and forced disconnects
+needed to move earners, including networks labeled during migration.
+[Proxied copies](proxies.md#copies-that-need-net_admin-or-net_raw) also use
+a private macvlan network without a parent. Sockguard 3.0.0 cannot restrict
+network creation to these cases. It permits aliases but blocks custom
+drivers, swarm scope, custom address plans and other endpoint settings.
 
-**What owner isolation costs.** On the UI's host, the in-app update updates
-the worker only: the UI is not the worker's to recreate, so the dashboard is
-updated with `docker compose pull && docker compose up -d`, and the update card
-says so. And an earner you started by hand, or from a compose file CashPilotClub
-exported, is invisible to the worker, so the dashboard no longer shows it as an
-external service.
+### Separate the dashboard from the worker
+
+On the default host, owner isolation prevents direct access through the
+proxy to the UI's `cashpilot_data` volume and environment. That protects
+`/data/.fernet_key` and UI secrets such as `CASHPILOT_SECRET_KEY` and
+`CASHPILOT_ADMIN_API_KEY`. A mounted Compose folder or nested allowed
+paths weaken that boundary.
+
+For stronger separation, run the UI on a machine without a worker.
+Use [Fleet](fleet.md) and `docker-compose.worker.yml` on the earner machines.
+Each worker receives the logins for the services you deploy to it.
+Keep `CASHPILOT_ADMIN_API_KEY` different from `CASHPILOT_API_KEY` so a
+worker with the enrollment key cannot use it as an owner credential.
+
+Use [one-time enrollment](fleet.md#add-a-server-with-a-one-time-token)
+without `CASHPILOT_API_KEY` to keep the shared key off the worker.
+Setting both retains the shared key. A worker configured with that key
+can accept it before confirmation or after losing its own key. Protect
+both heartbeats and commands with TLS or a private VPN. See the
+[plain HTTP rules](fleet.md#plain-http-only-on-your-own-network).
+
+The in-app update can recreate the worker, but the UI belongs to a
+different owner. Update the dashboard with `docker compose pull && docker compose up -d`.
+The worker cannot list earners you started by hand or from an exported
+Compose file, so they stay outside the dashboard.
 
 **Moving an existing install.** Docker cannot add a label to an existing
 volume or network. 4.0 compose files no longer run the one-shot
@@ -437,12 +422,10 @@ You choose, per worker and per earner, whether an earner runs under Docker's
 own runtime (Standard, `runc`) or under gVisor. The Fleet page shows the runtime
 each earner really got. Nothing selects gVisor for you.
 
-gVisor's `runsc` runtime puts a user-space kernel between a container and
-yours. That is a real extra layer against a container escaping through a kernel
-bug. It does
-not address the two risks that actually occur in this category: attribution of
-other people's traffic to your IP address, and containers reaching your LAN.
-[Protecting your home network](home-network-security.md) covers those first.
+gVisor's `runsc` runtime handles system calls in a user-space kernel.
+It reduces direct access to the host kernel. Keep [network isolation and
+exit IP controls](home-network-security.md) in place for LAN access and
+traffic attribution.
 
 Measured on a standard Linux host, it cost about a fifth of peak throughput and
 six to nine times the CPU per byte moved. That is minutes of CPU a month for a
