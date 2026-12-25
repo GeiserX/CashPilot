@@ -781,12 +781,23 @@ pub(crate) async fn get_services_deployed(
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
     let present_slugs: BTreeSet<String> = statuses.iter().map(|s| s.slug.clone()).collect();
-    let Ok(balances) = state
+    let Ok(mut balances) = state
         .store
         .current_balances(None, Some(&now.date_naive().to_string()))
     else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
+    let live_rates = state.rates.snapshot();
+    if crate::store_bridge::adjust_current_balances(
+        &state.store,
+        cat,
+        Some(&live_rates),
+        &mut balances,
+    )
+    .is_err()
+    {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
     let in_use = compute_eligibility(
         &state.store,
         cat,
@@ -1347,9 +1358,7 @@ pub(crate) async fn get_services_deployed(
         if w.status != "online" {
             continue;
         }
-        let Ok(info) = serde_json::from_str::<Value>(&w.system_info_raw) else {
-            continue;
-        };
+        let info = crate::placement::decode_info_lossy(Some(&w.system_info_raw));
         let Some(arr) = info.get("proxied").and_then(Value::as_array) else {
             continue;
         };

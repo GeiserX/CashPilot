@@ -800,7 +800,7 @@ async fn get_usage(
     };
     let mut workers: BTreeMap<i64, (String, String)> = BTreeMap::new();
     for w in workers_all {
-        let info: Value = serde_json::from_str(&w.system_info_json).unwrap_or_else(|_| json!({}));
+        let info = crate::placement::decode_info_lossy(Some(&w.system_info_json));
         if !is_phone_system_info(Some(&info)) {
             workers.insert(w.id, (w.name, w.status));
         }

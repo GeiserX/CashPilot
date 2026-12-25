@@ -660,8 +660,23 @@ pub(crate) fn compute_eligibility_from_store(
     store: &ServerStore,
     catalog: &Catalog,
 ) -> Eligibility {
+    compute_eligibility_from_store_with_rates(store, catalog, None)
+}
+
+pub(crate) fn compute_eligibility_from_store_with_rates(
+    store: &ServerStore,
+    catalog: &Catalog,
+    rates: Option<&cashpilot_pricing::Rates>,
+) -> Eligibility {
     let today = chrono::Utc::now().date_naive().to_string();
-    let balances = store.current_balances(None, Some(&today)).ok();
+    let balances = store
+        .current_balances(None, Some(&today))
+        .ok()
+        .and_then(|mut rows| {
+            crate::store_bridge::adjust_current_balances(store, catalog, rates, &mut rows)
+                .ok()
+                .map(|()| rows)
+        });
     compute_eligibility_inner(store, catalog, None, None, None, balances.as_deref())
 }
 

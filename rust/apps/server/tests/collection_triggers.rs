@@ -183,6 +183,12 @@ async fn deploy_routed_deploy_worker_command_and_setup_trigger_collection_nonblo
         )
         .unwrap();
 
+    // A worker takes commands only with its own confirmed key.
+    let worker_key_enc = store
+        .fernet()
+        .encrypt_value("fixture-worker-key-collection-triggers")
+        .unwrap();
+
     // Seed an owner, an online worker pointing at our mock worker, and a proxy.
     let worker_id: i64 = store
         .with_connection_mut(|conn| -> rusqlite::Result<i64> {
@@ -191,9 +197,9 @@ async fn deploy_routed_deploy_worker_command_and_setup_trigger_collection_nonblo
                 [],
             )?;
             conn.execute(
-                "INSERT INTO workers (name, url, client_id, status, last_heartbeat, system_info, containers) \
-                 VALUES ('box-a', ?1, 'box-a-cid', 'online', '2026-12-25T10:00:00Z', '{\"docker_available\":true,\"features\":[\"route_at_deploy\",\"proxied_isolation\",\"proxy_tunnel\",\"proxied_copies\",\"proxy_http\"]}', '[]')",
-                [&worker_url],
+                "INSERT INTO workers (name, url, client_id, status, last_heartbeat, system_info, containers, api_key_enc, key_confirmed) \
+                 VALUES ('box-a', ?1, 'box-a-cid', 'online', '2026-12-25T10:00:00Z', '{\"docker_available\":true,\"features\":[\"route_at_deploy\",\"proxied_isolation\",\"proxy_tunnel\",\"proxied_copies\",\"proxy_http\"]}', '[]', ?2, 1)",
+                [&worker_url, &worker_key_enc],
             )?;
             let wid = conn.last_insert_rowid();
             conn.execute(
@@ -365,9 +371,9 @@ async fn deploy_routed_deploy_worker_command_and_setup_trigger_collection_nonblo
     let worker_id_2: i64 = store
         .with_connection_mut(|conn| -> rusqlite::Result<i64> {
             conn.execute(
-                "INSERT INTO workers (name, url, client_id, status, last_heartbeat, system_info, containers) \
-                 VALUES ('box-b', ?1, 'box-b-cid', 'online', '2026-12-25T10:00:00Z', '{\"docker_available\":true,\"features\":[\"route_at_deploy\",\"proxied_isolation\",\"proxy_tunnel\",\"proxied_copies\",\"proxy_http\"]}', '[]')",
-                [&worker_url],
+                "INSERT INTO workers (name, url, client_id, status, last_heartbeat, system_info, containers, api_key_enc, key_confirmed) \
+                 VALUES ('box-b', ?1, 'box-b-cid', 'online', '2026-12-25T10:00:00Z', '{\"docker_available\":true,\"features\":[\"route_at_deploy\",\"proxied_isolation\",\"proxy_tunnel\",\"proxied_copies\",\"proxy_http\"]}', '[]', ?2, 1)",
+                [&worker_url, &worker_key_enc],
             )?;
             Ok(conn.last_insert_rowid())
         })

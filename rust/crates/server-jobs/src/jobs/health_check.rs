@@ -70,10 +70,7 @@ struct ParsedWorker {
 
 impl ParsedWorker {
     fn from_row(row: WorkerFullRow) -> Self {
-        let info = serde_json::from_str::<Value>(&row.system_info_json)
-            .ok()
-            .filter(Value::is_object)
-            .unwrap_or_else(|| json!({}));
+        let info = cashpilot_store_server::parse_json_object_lossy(&row.system_info_json);
         let containers =
             serde_json::from_str::<Vec<Value>>(&row.containers_json).unwrap_or_default();
         let apps = serde_json::from_str::<Vec<Value>>(&row.apps_json).unwrap_or_default();

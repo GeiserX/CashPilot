@@ -1035,6 +1035,10 @@
     "text": "此 Desktop 尚未完成加入你的机群，因此还没有自己的密钥。请等待它的下一次心跳后重试。",
     "source": "e4b2bb915c95"
   },
+  "api.desktop_key_unreadable": {
+    "text": "此服务器已无法读取该 Desktop 的密钥。请在“机群”页面删除该行，然后从 CashPilotClub Desktop 重新加入。",
+    "source": "22bf93d59b22"
+  },
   "api.device_ids_deploy_sends_could": {
     "text": "无法记录此次部署发送的设备 ID，因此{copy, select, none {未部署任何内容} other {副本 {copy} 及其后的副本均未部署}}。",
     "source": "580d5cb2d339"
@@ -1850,6 +1854,10 @@
   "api.worker_id_required_multiple_workers": {
     "text": "需要 worker_id（有多个工作节点在线）",
     "source": "275086697ec3"
+  },
+  "api.worker_key_unreadable": {
+    "text": "此服务器已无法读取该工作节点的密钥。使用共享机群密钥的工作节点会在约 11 分钟后自行重新加入。如果它是通过一次性令牌添加的，请在“机群”页面删除该行，然后使用新令牌重新添加。",
+    "source": "1dc206e4fb67"
   },
   "api.worker_name_client_id_required": {
     "text": "需要工作节点名称或 client_id",

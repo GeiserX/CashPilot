@@ -103,8 +103,9 @@ WITH rules AS (SELECT stream,effective,canonical FROM account_rules), intervals 
 ) \
 SELECT * FROM ranked WHERE rn=1";
 
-/// 3.x `get_earnings_summary` (app/database.py:2467-2485).
-fn earnings_summary(conn: &Connection) -> Vec<Value> {
+/// 3.x `get_earnings_summary` (app/database.py:2467-2485), adjusted for
+/// confirmed cash-outs of discontinued services.
+fn earnings_summary(conn: &Connection, rates: &Rates) -> Vec<Value> {
     let sql = format!(
         "SELECT platform, SUM(balance) AS balance, currency, MAX(date) AS date, \
            SUM(CASE WHEN fx_rate_usd>0 THEN balance*fx_rate_usd END) AS priced_usd, \
@@ -112,7 +113,15 @@ fn earnings_summary(conn: &Connection) -> Vec<Value> {
              COALESCE(SUM(balance*fx_rate_usd)/NULLIF(SUM(balance),0),MAX(fx_rate_usd)) END AS fx_rate_usd \
          FROM ({CURRENT_READINGS}) GROUP BY platform, currency ORDER BY platform"
     );
-    query(conn, &sql)
+    let mut rows = query(conn, &sql);
+    let cat = live_routes::load_catalog();
+    if let Err(err) =
+        crate::store_bridge::adjust_earnings_summary_rows(conn, cat, Some(rates), &mut rows)
+    {
+        eprintln!("Could not adjust discontinued balances for metrics: {err}");
+        return Vec::new();
+    }
+    rows
 }
 
 /// Python `round(x, 1)`: correctly rounded, ties to even on the exact value.
@@ -183,7 +192,7 @@ pub fn snapshot(conn: &Connection, now: f64, rates: &Rates) -> Value {
         "version": crate::store_bridge::release().current.as_str(),
         "now": now,
         "workers": query(conn, "SELECT * FROM workers ORDER BY name"),
-        "earnings_summary": earnings_summary(conn),
+        "earnings_summary": earnings_summary(conn, rates),
         "fiat": finite_quotes(&rates.fiat),
         "crypto_usd": finite_quotes(&rates.crypto_usd),
         "deployments": deployments,

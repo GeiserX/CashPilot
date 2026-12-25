@@ -527,18 +527,24 @@ pub(crate) fn model(
                                 &json!(i.text),
                             ),
                         },
-                        PyVal::Float(f) if f.is_nan() => push(
+                        PyVal::Float(f) if *f == 0.0 => body[k] = json!(false),
+                        PyVal::Float(f) if *f == 1.0 => body[k] = json!(true),
+                        PyVal::Float(f)
+                            if f.is_finite()
+                                && f.fract() == 0.0
+                                && f.abs() < 9_223_372_036_854_775_808.0 =>
+                        {
+                            push(
+                                "bool_parsing",
+                                json!(["body", k]),
+                                "Input should be a valid boolean, unable to interpret input",
+                                &py_error_input(raw),
+                            )
+                        }
+                        PyVal::Float(_) => push(
                             "bool_type",
                             json!(["body", k]),
                             "Input should be a valid boolean",
-                            &py_error_input(raw),
-                        ),
-                        PyVal::Float(f) if *f == 0.0 => body[k] = json!(false),
-                        PyVal::Float(f) if *f == 1.0 => body[k] = json!(true),
-                        PyVal::Float(_) => push(
-                            "bool_parsing",
-                            json!(["body", k]),
-                            "Input should be a valid boolean, unable to interpret input",
                             &py_error_input(raw),
                         ),
                         PyVal::Str(s) => {
@@ -587,15 +593,28 @@ pub(crate) fn model(
                 }
             }
             Field::Object(k) => {
-                if let Some(raw) = dict_get(&raw_dict, k)
-                    && !matches!(raw, PyVal::Dict(_))
-                {
-                    push(
-                        "dict_type",
-                        json!(["body", k]),
-                        "Input should be a valid dictionary",
-                        &py_error_input(raw),
-                    );
+                if let Some(raw) = dict_get(&raw_dict, k) {
+                    if let PyVal::Dict(pairs) = raw {
+                        if let Some(PyVal::Dict(env_pairs)) = dict_get(pairs, "env") {
+                            for (env_k, env_v) in env_pairs {
+                                if !matches!(env_v, PyVal::Str(_)) {
+                                    push(
+                                        "string_type",
+                                        json!(["body", k, "env", env_k]),
+                                        "Input should be a valid string",
+                                        &py_error_input(env_v),
+                                    );
+                                }
+                            }
+                        }
+                    } else {
+                        push(
+                            "dict_type",
+                            json!(["body", k]),
+                            "Input should be a valid dictionary",
+                            &py_error_input(raw),
+                        );
+                    }
                 }
             }
             Field::StringMap(k) | Field::NonNullStringMap(k) => {
