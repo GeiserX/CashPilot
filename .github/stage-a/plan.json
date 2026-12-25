@@ -1,10 +1,14 @@
 {
-  "commit": "522c8d514d3c70e071c155a27508afbb01c493f0",
+  "commit": "d24844f1042995571bb84e5e5743dce9a96e1cb0",
   "arch": [
     "amd64",
     "arm64"
   ],
   "part": [
+    "part_a_fresh",
+    "part_b_upgrade",
+    "part_e_mixed",
+    "part_k_keys",
     "part_l_restore_press"
   ]
 }

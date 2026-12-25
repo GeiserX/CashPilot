@@ -21,7 +21,7 @@ KEPT = "holds the worker data an interrupted restore set aside. Check it, remove
 PRESSES = [("stop", 1, d, False) for d in (0.02, 0.05, 0.1, 0.2)] + [("stop", 1, 1.0, True)]
 PRESSES += [("stop", 2, d, False) for d in (0.02, 0.05, 0.1, 0.2)] + [("stop", 2, 1.0, True)]
 PRESSES += [("run", 2, 0.1, False), ("run", 2, 0.4, False), ("run", 3, 0.1, False), ("run", 3, 0.4, False)]
-run = Run("l", __doc__, {"stuck": "stop 1, 20 ms: the prompt comes back"})
+run = Run("l", __doc__, {"stuck": "stop 1, 20 ms: the prompt comes back", "lost": "stop 1, 20 ms: the old worker data is not lost"})
 
 
 def restore_block() -> str:
@@ -34,6 +34,17 @@ def restore_block() -> str:
     if len(hits) != 1:
         raise RuntimeError(f"{len(hits)} restore blocks on the page")
     return hits[0]
+
+
+#: What the worker's folder holds before a press. The two notes are not in the backup, so they can only come from the old data.
+OLD = (".worker_id", ".worker_key", "old-note", ".old-note")
+
+
+def places() -> dict[str, str]:
+    """Where each old file is now: a press can end the move halfway, so some may be in each folder."""
+    script = "; ".join(f"if test -s /data/{f}; then echo {f} data; elif test -s /data/.restore-previous/{f}; then echo {f} aside; else echo {f} nowhere; fi" for f in OLD)
+    out = docker("run", "--rm", "--volumes-from", WORKER, "--user", "0", ALPINE, "sh", "-c", script)
+    return dict(line.split() for line in out.splitlines())
 
 
 def look(name: str, command: str) -> bool:
@@ -128,21 +139,35 @@ def body(run: Run) -> None:
         res = restore()
         run.check("without a press: the restore works", res.returncode == 0 and "Worker identity and key restored" in res.stdout, (res.stdout + res.stderr).strip()[-300:] if res.returncode else "")
         whole("without a press")
+    asides = 0
     for call, nth, delay, slow in PRESSES[:1] if run.args.broken else PRESSES:
         label = f"{call} {nth}, {'slow stop' if slow else f'{delay * 1000:.0f} ms'}"
-        back, what = press(call, nth, delay, slow, "( trap '' INT; docker stop cashpilot-worker; sleep 90 )\n" if run.args.broken else text)
+        look(WORKER, "echo old > /data/old-note && echo old > /data/.old-note")
+        back, what = press(call, nth, delay, slow, "( trap '' INT; docker stop cashpilot-worker; sleep 90 )\n" if run.args.broken == "stuck" else text)
         run.note(f"{label}: {what}")
         run.check(f"{label}: the prompt comes back", back)
-        if run.args.broken:
+        if run.args.broken == "stuck":
             return
+        if run.args.broken == "lost":
+            look(WORKER, "rm /data/.old-note")
         run.check(f"{label}: the restore lock is free", look(UI, "test ! -e /data/.restore.lock"))
         aside = look(WORKER, "test -e /data/.restore-previous")
-        here = "/data/.restore-previous" if aside else "/data"
-        run.check(f"{label}: the old worker data is not lost", look(WORKER, f"test -s {here}/.worker_id && test -s {here}/.worker_key"), "set aside in .restore-previous" if aside else "in place")
+        found = places()
+        # After the last step before `compose up` the backup is in place, and the old data is gone on purpose.
+        ended = what.split("calls: ")[1].split(" stop ")[-1].split(" rm ")[0].split().count("run") >= 3 and not aside
+        run.check(f"{label}: the old worker data is not lost", ended or "nowhere" not in found.values(), ("the restore had ended; " if ended else "") + ", ".join(f"{f} {where}" for f, where in found.items()))
+        if run.args.broken:
+            return
         res = restore()
         if aside:
             run.check(f"{label}: the block names the folder and changes nothing", res.returncode != 0 and KEPT in res.stderr)
-            look(WORKER, "rm -rf /data/.restore-previous")
+            # The page gives two ways out: move the old data back, or delete it. Take them in turn.
+            asides += 1
+            if asides % 2:
+                moved = look(WORKER, "cd /data && for f in .restore-previous/* .restore-previous/.[!.]*; do [ ! -e $f ] || mv -f $f . || exit 1; done; rmdir .restore-previous")
+                run.check(f"{label}: moving the folder's contents back, as the page says, gives all the old data", moved and set(places().values()) == {"data"}, str(places()))
+            else:
+                look(WORKER, "rm -rf /data/.restore-previous")
             res = restore()
         run.check(f"{label}: the restore works when run again", res.returncode == 0, (res.stdout + res.stderr).strip()[-300:] if res.returncode else "")
         whole(label)
