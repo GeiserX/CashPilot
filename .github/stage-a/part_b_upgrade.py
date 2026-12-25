@@ -85,6 +85,8 @@ from app import database
 async def main():
     rows = json.load(open("/data/.seed.json"))
     print(await database.upsert_earnings_many(rows))
+    # The shared connection runs in a thread that keeps Python alive until it is closed.
+    await database.close_shared()
 asyncio.run(main())
 '''
 
