@@ -577,3 +577,10 @@ def test_backup_blocks_trap_signals_and_restart_on_mid_copy_sigterm(tmp_path: Pa
     assert res.returncode != 0
     lines = log_file.read_text(encoding="utf-8").splitlines()
     assert f"start {container}" in lines, f"{kind}/{shell}: shell died before restarting container: {lines}"
+
+
+def test_the_worker_volume_check_parses_in_the_bash_of_macos() -> None:
+    """bash 3.2 ends `$( )` at the `)` of a case pattern that has no opening parenthesis."""
+    text = BACKUP_RESTORE_DOC.read_text(encoding="utf-8")
+    check = text.split('ON_VOLUME="$(', 1)[1].split("done)", 1)[0]
+    assert re.findall(r"\bcase .*? in (\S)", check) == ["("]

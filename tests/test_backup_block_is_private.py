@@ -388,6 +388,11 @@ def _run_restore(tmp_path: Path, backup: Path, data: Path, **extra: str) -> subp
     )
 
 
+def _clear_lock_block() -> str:
+    text = PAGE.read_text(encoding="utf-8")
+    return text.split("### Clear a leftover lock", 1)[1].split("```bash\n", 1)[1].split("```", 1)[0]
+
+
 def _backup_without_fleet_key(tmp_path: Path) -> Path:
     backup = tmp_path / "bk"
     backup.mkdir()
@@ -433,13 +438,9 @@ def test_ui_lock_interruption(tmp_path, kind, fault, shell):
         assert result.returncode != 0
         if fault == "stuck":
             assert steps.count("release-lock") == 5
-        manual = next(
-            line
-            for line in result.stderr.splitlines()
-            if line.startswith("docker run --rm --volumes-from cashpilot-ui")
-        )
+        assert 'follow "Clear a leftover lock" on the backup and restore page' in result.stderr
         del env["LOCK_FAULT"]
-        subprocess.run([*command, "-c", manual], cwd=tmp_path, env=env, check=True, timeout=30)
+        subprocess.run([*command, "-c", _clear_lock_block()], cwd=tmp_path, env=env, check=True, timeout=30)
         assert not lock.exists()
     else:
         assert not lock.exists(), (steps, result.stderr)
@@ -450,9 +451,8 @@ def test_ui_lock_interruption(tmp_path, kind, fault, shell):
 @pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 @pytest.mark.parametrize("state", ["empty", "marked", "copy-running"])
 def test_clear_leftover_lock(tmp_path, state):
-    text = PAGE.read_text(encoding="utf-8")
-    assert "(#clear-a-leftover-lock)" in text.split("## Restore")[0]
-    block = text.split("### Clear a leftover lock", 1)[1].split("```bash\n", 1)[1].split("```", 1)[0]
+    assert "(#clear-a-leftover-lock)" in PAGE.read_text(encoding="utf-8").split("## Restore")[0]
+    block = _clear_lock_block()
     data = tmp_path / "vol"
     lock = data / ".restore.lock"
     lock.mkdir(parents=True)

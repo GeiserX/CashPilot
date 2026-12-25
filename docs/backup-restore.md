@@ -266,8 +266,7 @@ ui_lock() {
     -e LOCK_ID="$lock_id" --entrypoint sh "$image" -c "$1"
 } &&
 lock_help() {
-  echo "If no backup, restore or copy is running, clear a leftover lock with:" >&2
-  echo "docker run --rm --volumes-from cashpilot-ui --user 0 --entrypoint sh $image -c 'rmdir /data/.restore.lock/$lock_id 2>/dev/null; rmdir /data/.restore.lock'" >&2
+  echo "If no backup or restore is running, follow \"Clear a leftover lock\" on the backup and restore page." >&2
 } &&
 unlock() {
   for i in 1 2 3 4 5; do
@@ -466,8 +465,10 @@ docker run --rm --volumes-from cashpilot-worker --user 0 -e DATA="$DATA" --entry
 The command removes files from the backup only after the restore has set
 all the old data aside. If the command stops halfway, run it again. If you
 used an older restore script, files found only in the backup may remain
-until the next restore. To keep the backup instead, delete
-`.restore-previous` and restore again.
+until the next restore. If that script had already finished the UI copy,
+`.restore-previous` can hold only part of the old data: delete it and do
+not put it back. To keep the backup instead, delete `.restore-previous`
+and restore again.
 
 If the UI copy fails, both services stay stopped and you can still put back
 the old worker data. Once both copies succeed, the restore renames
@@ -543,7 +544,7 @@ docker compose create
     WORKER_DATA="${WORKER_DATA#=}"
     WORKER_MOUNTS="$(docker inspect -f '{{range .Mounts}}{{println .Destination}}{{end}}' cashpilot-worker)"
     ON_VOLUME="$(printf '%s\n' "$WORKER_MOUNTS" | while IFS= read -r m; do
-      if [ -n "$m" ]; then case "$WORKER_DATA/" in "$m"/*) echo yes ;; esac; fi; done)"
+      if [ -n "$m" ]; then case "$WORKER_DATA/" in ("$m"/*) echo yes ;; esac; fi; done)"
     case "/$WORKER_DATA/" in *"/../"*) ON_VOLUME= ;; esac
     test -n "$ON_VOLUME" ||
       { echo "The worker reads CASHPILOT_DATA_DIR=$WORKER_DATA, which is not a folder on one of its volumes; nothing changed" >&2; exit 1; }
@@ -557,8 +558,7 @@ docker compose create
       -e LOCK_ID="$lock_id" --entrypoint sh "$image" -c "$1"
   }
   lock_help() {
-    echo "If no backup, restore or copy is running, clear a leftover lock with:" >&2
-    echo "docker run --rm --volumes-from cashpilot-ui --user 0 --entrypoint sh $image -c 'rmdir /data/.restore.lock/$lock_id 2>/dev/null; rmdir /data/.restore.lock'" >&2
+    echo "If no backup or restore is running, follow \"Clear a leftover lock\" on the backup and restore page." >&2
   }
   unlock() {
     for i in 1 2 3 4 5; do
@@ -590,7 +590,8 @@ docker compose create
   if docker rm -f cashpilot-restore-copy >/dev/null 2>&1 || { left="$(docker ps -aq --filter "name=^cashpilot-restore-copy$")" && [ -z "$left" ]; }; then
     unlock || exit 1
   else
-    echo "Could not remove the copy container cashpilot-restore-copy, so /data/.restore.lock stays. Remove the container (docker rm -f cashpilot-restore-copy), then that folder, then restore again." >&2
+    echo "Could not remove the copy container cashpilot-restore-copy, so /data/.restore.lock stays." >&2
+    lock_help
     exit 1
   fi' EXIT
   trap 'exit 1' INT HUP TERM
