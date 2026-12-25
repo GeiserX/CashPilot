@@ -2,8 +2,8 @@
 //! 3.x `_refresh_gauges` (app/metrics.py:388-486) and the HTTP middleware
 //! (app/metrics.py:309-340).
 use std::{
-    collections::BTreeMap,
-    sync::{Arc, Mutex, OnceLock},
+    collections::{BTreeMap, HashSet},
+    sync::{Arc, LazyLock, Mutex, OnceLock},
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -42,9 +42,39 @@ pub fn init() {
     process_start();
 }
 
+const MAX_HEARTBEAT_WORKER_LABELS: usize = 256;
+const MAX_HEARTBEAT_WORKER_LABEL_LEN: usize = 128;
+const OVERFLOW_HEARTBEAT_WORKER_LABEL: &str = "other";
+
+#[derive(Default)]
+struct HeartbeatWorkerLabels {
+    seen: HashSet<String>,
+}
+
+impl HeartbeatWorkerLabels {
+    fn resolve<'a>(&mut self, worker: &'a str) -> &'a str {
+        if worker.len() > MAX_HEARTBEAT_WORKER_LABEL_LEN {
+            return OVERFLOW_HEARTBEAT_WORKER_LABEL;
+        }
+        if self.seen.contains(worker) {
+            return worker;
+        }
+        if self.seen.len() < MAX_HEARTBEAT_WORKER_LABELS {
+            self.seen.insert(worker.to_owned());
+            return worker;
+        }
+        OVERFLOW_HEARTBEAT_WORKER_LABEL
+    }
+}
+
 /// Record one accepted worker heartbeat (`app/metrics.py:record_heartbeat`).
 pub fn record_heartbeat(worker: &str) {
-    cashpilot_metrics_api::live::inc("heartbeats_total", &[worker], 1.0, unix_now());
+    static LABELS: LazyLock<Mutex<HeartbeatWorkerLabels>> = LazyLock::new(Mutex::default);
+    let label = {
+        let mut labels = LABELS.lock().unwrap_or_else(|e| e.into_inner());
+        labels.resolve(worker)
+    };
+    cashpilot_metrics_api::live::inc("heartbeats_total", &[label], 1.0, unix_now());
 }
 
 /// One row as a JSON object, like 3.x `dict(row)`.
@@ -423,5 +453,41 @@ mod tests {
         ] {
             assert!(text.contains(line), "missing {line:?} in\n{text}");
         }
+    }
+
+    #[test]
+    fn record_heartbeat_bounds_worker_label_cardinality_and_length() {
+        let mut table = super::HeartbeatWorkerLabels::default();
+        let long_name = "w".repeat(200);
+        assert_eq!(table.resolve(&long_name), "other");
+        assert_eq!(table.seen.len(), 0);
+
+        for i in 0..super::MAX_HEARTBEAT_WORKER_LABELS {
+            let name = format!("fleet-worker-{i}");
+            assert_eq!(table.resolve(&name), name.as_str());
+        }
+        assert_eq!(table.seen.len(), super::MAX_HEARTBEAT_WORKER_LABELS);
+        assert_eq!(table.resolve("fleet-worker-0"), "fleet-worker-0");
+        assert_eq!(table.resolve("excess-worker-a"), "other");
+        assert_eq!(table.resolve("excess-worker-b"), "other");
+        assert_eq!(table.seen.len(), super::MAX_HEARTBEAT_WORKER_LABELS);
+
+        // Exercise the global hook with one normal worker and one overlong name so the
+        // process-wide table stays clean for other tests in this binary.
+        super::record_heartbeat("normal-fleet-box");
+        super::record_heartbeat(&long_name);
+        let text = cashpilot_metrics_api::live::exposition(&serde_json::json!({}));
+        assert!(
+            text.contains("cashpilot_heartbeats_total{worker=\"normal-fleet-box\"} 1.0\n"),
+            "normal worker name must keep its exact label in:\n{text}"
+        );
+        assert!(
+            !text.contains(&long_name),
+            "overlong worker name must not enter the registry"
+        );
+        assert!(
+            text.contains("cashpilot_heartbeats_total{worker=\"other\"}"),
+            "overflow worker heartbeats must be counted under worker=\"other\""
+        );
     }
 }
