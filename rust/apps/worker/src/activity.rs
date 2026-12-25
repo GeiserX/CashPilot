@@ -300,6 +300,9 @@ async fn remove_probe_by_id(docker: &DockerClient, id: &str, display_name: &str)
     }
 }
 
+/// Name of the shutdown sweep in the cleanup drain.
+pub const PROBE_CLEANUP: &str = "activity probes";
+
 /// Remove this worker's (and stale / legacy 3.x) activity probes (`app/activity.py:sweep`).
 pub async fn sweep(docker: &DockerClient, client_id: &str) -> Vec<String> {
     let mut left = Vec::new();
@@ -363,6 +366,10 @@ async fn remove_stale_probe_by_name(docker: &DockerClient, name: &str, client_id
     remove_probe_by_id(docker, key, name).await
 }
 
+/// `run_probe` outcome when Activity was switched off, or the worker stops, before its start.
+const SWITCHED_OFF: &str = "switched_off";
+
+#[allow(clippy::too_many_arguments)]
 async fn run_probe(
     docker: &DockerClient,
     image: &str,
@@ -370,9 +377,13 @@ async fn run_probe(
     client_id: &str,
     host_mode: bool,
     leftovers: &Arc<Mutex<Vec<String>>>,
+    wanted: &(dyn Fn() -> bool + Send + Sync),
 ) -> Result<Value, &'static str> {
     let name = probe_name(client_id, owner_id);
     let _ = remove_stale_probe_by_name(docker, &name, client_id).await;
+    if !wanted() {
+        return Err(SWITCHED_OFF);
+    }
     let body = probe_create_body(image, owner_id, client_id, host_mode);
     let cid = match docker.create_container(&name, &body).await {
         Ok(id) => id,
@@ -388,6 +399,10 @@ async fn run_probe(
     };
 
     let outcome: Result<Value, &'static str> = async {
+        // Switched off while it was created: never started, removed below.
+        if !wanted() {
+            return Err(SWITCHED_OFF);
+        }
         docker
             .start_container(&cid)
             .await
@@ -1156,8 +1171,8 @@ pub async fn run_round(state: &Arc<WorkerState>, now_secs: i64) -> Option<Value>
             };
             let mut members = group.members.clone();
             members.sort();
-            if Instant::now() > deadline || state.is_shutting_down() || !state.activity.is_enabled()
-            {
+            let wanted = || !state.is_shutting_down() && state.activity.is_enabled();
+            if Instant::now() > deadline || !wanted() {
                 return sample_base(&name, &members, &group.mode, "skipped_budget", "");
             }
             match run_probe(
@@ -1167,9 +1182,13 @@ pub async fn run_round(state: &Arc<WorkerState>, now_secs: i64) -> Option<Value>
                 &state.client_id,
                 group.host_mode,
                 &leftovers,
+                &wanted,
             )
             .await
             {
+                Err(SWITCHED_OFF) => {
+                    sample_base(&name, &members, &group.mode, "skipped_budget", "")
+                }
                 Err(reason) => {
                     state
                         .activity

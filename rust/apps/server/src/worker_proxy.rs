@@ -44,6 +44,7 @@ const SIDECAR_STOP_SECONDS: u64 = 10;
 pub(crate) enum ApiErrorKind {
     WorkerRefusedKey,
     MalformedWorkerJson,
+    WorkerFailed,
 }
 
 /// Structured HTTP error produced by server -> worker proxy operations.
@@ -122,6 +123,11 @@ impl ApiError {
 
     pub(crate) fn is_malformed_worker_json(&self) -> bool {
         self.kind == Some(ApiErrorKind::MalformedWorkerJson)
+    }
+
+    /// The worker answered with a 5xx: it may have failed halfway.
+    pub(crate) fn worker_failed(&self) -> bool {
+        self.kind == Some(ApiErrorKind::WorkerFailed)
     }
 
     fn with_kind(mut self, kind: ApiErrorKind) -> Self {
@@ -1363,7 +1369,7 @@ pub async fn proxy_to_worker_with_options(
             worker_text,
             plain_text: false,
             body_parse_reject: false,
-            kind: None,
+            kind: (status_u16 >= 500).then_some(ApiErrorKind::WorkerFailed),
         });
     }
 

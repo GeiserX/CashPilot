@@ -399,6 +399,11 @@ pub fn format_shutdown_timeout(name: &str, bound: Duration) -> String {
             "ERROR: shutdown timed out after {:.1}s waiting for {name} to finish",
             bound.as_secs_f64()
         )
+    } else if name == crate::activity::PROBE_CLEANUP {
+        format!(
+            "ERROR: shutdown timed out after {:.1}s removing {name}; containers named cashpilot-activity-probe-* may be left behind",
+            bound.as_secs_f64()
+        )
     } else {
         format!(
             "ERROR: shutdown timed out after {:.1}s waiting for backup cleanup of {name}; container may still be PAUSED",

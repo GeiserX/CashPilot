@@ -36,7 +36,27 @@ impl Rounds {
             state: Default::default(),
         }
     }
+    /// Runs in its own task, so a client that disconnects cannot skip the second half.
     pub(crate) async fn purge<T, E>(
+        &self,
+        wid: i64,
+        always_clear: bool,
+        delete: impl FnOnce() -> Result<T, E> + Send + 'static,
+    ) -> Result<T, E>
+    where
+        T: Send + 'static,
+        E: Send + 'static,
+    {
+        let rounds = self.clone();
+        let purge = async move { rounds.purge_inner(wid, always_clear, delete).await };
+        match crate::detached::spawn(purge).await {
+            Ok(res) => res,
+            Err(err) => std::panic::resume_unwind(err.into_panic()),
+        }
+    }
+    /// `generation` moves on before the delete starts. `receive` compares it inside its
+    /// own write transaction, so a round read before the delete never lands after it.
+    async fn purge_inner<T, E>(
         &self,
         wid: i64,
         always_clear: bool,
@@ -66,6 +86,10 @@ impl Rounds {
         }
         res
     }
+    fn generation(&self, wid: i64) -> u64 {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.generation.get(&wid).copied().unwrap_or(0)
+    }
     fn now(&self) -> i64 {
         self.fixed_now.unwrap_or_else(Utc::now).timestamp()
     }
@@ -78,10 +102,7 @@ impl Rounds {
         window: &Value,
         reply: &mut Map<String, Value>,
     ) {
-        let gen_before = {
-            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            state.generation.get(&wid).copied().unwrap_or(0)
-        };
+        let gen_before = self.generation(wid);
         let Ok(enabled) = store.with_connection(|db| window::enabled(db, wid, cid)) else {
             return;
         };
@@ -90,7 +111,11 @@ impl Rounds {
             let now = self.now();
             let stored = if let Some(round) = sanitise(window, now) {
                 let end = round["window_end"].as_i64().unwrap();
-                let ok = window::record(store, wid, cid, now, end, &window["samples"]).is_ok();
+                // A window the owner cleared meanwhile is dropped, and answered as stored so
+                // the worker does not send it again.
+                let current = || self.generation(wid) == gen_before;
+                let ok =
+                    window::record(store, wid, cid, now, end, &window["samples"], current).is_ok();
                 let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 if state.generation.get(&wid).copied().unwrap_or(0) == gen_before {
                     state.last.insert(wid, round);
@@ -328,7 +353,7 @@ mod tests {
         let window = json!({
             "v": 1,
             "window_end": now.timestamp(),
-            "samples": []
+            "samples": [{"container": "cashpilot-honeygain", "status": "ok"}]
         });
 
         // Hold a SQLite write lock on a second connection so `receive()` reads `gen_before` and
@@ -363,5 +388,51 @@ mod tests {
             !rounds.state.lock().unwrap().last.contains_key(&wid),
             "receive() must not re-insert a round into state.last after a concurrent purge"
         );
+        let samples: i64 = store
+            .with_connection(|c| {
+                c.query_row("SELECT count(*) FROM activity_samples", [], |r| r.get(0))
+            })
+            .unwrap();
+        assert_eq!(
+            samples, 0,
+            "a round read before the purge must not be stored after it"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn purge_finishes_after_its_client_disconnects() {
+        let rounds = Rounds::new(None);
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let r_purge = rounds.clone();
+        let request = tokio::spawn(async move {
+            r_purge
+                .purge(1, false, move || {
+                    let _ = entered_tx.send(());
+                    let _ = release_rx.recv_timeout(Duration::from_secs(5));
+                    Ok::<usize, ()>(1)
+                })
+                .await
+        });
+        tokio::task::spawn_blocking(move || entered_rx.recv_timeout(Duration::from_secs(5)))
+            .await
+            .unwrap()
+            .expect("delete closure should enter");
+        rounds
+            .state
+            .lock()
+            .unwrap()
+            .last
+            .insert(1, json!({"window_end": 300}));
+        request.abort();
+        let _ = request.await;
+        let _ = release_tx.send(());
+        for _ in 0..200 {
+            if !rounds.state.lock().unwrap().last.contains_key(&1) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("the purge must clear the cached round after the client left");
     }
 }

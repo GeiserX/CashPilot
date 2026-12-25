@@ -224,6 +224,33 @@ fn read_copy_stopped_by_cap(store: &ServerStore, pid: i64, wid: i64, slug: &str)
     })
 }
 
+/// Takes the mark away that the server saves before a stop, so that a later wait for the mark
+/// shows that the server handled the answer.
+fn forget_early_mark(store: &ServerStore, pid: i64, wid: i64, slug: &str) {
+    store.with_connection(|c| {
+        c.execute(
+            "UPDATE proxied_copies SET stopped_by_cap = 0 WHERE proxy_id = ?1 AND worker_id = ?2 AND slug = ?3",
+            rusqlite::params![pid, wid, slug],
+        )
+        .unwrap();
+    });
+}
+
+/// The cap alert is saved after every stop of its round was answered.
+async fn wait_for_cap_round(store: &ServerStore, pid: i64) {
+    wait_until(|| {
+        store.with_connection(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM alerts WHERE kind = 'proxy_cap' AND subject = ?1",
+                [pid.to_string()],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap()
+        }) > 0
+    })
+    .await;
+}
+
 async fn wait_until(mut cond: impl FnMut() -> bool) {
     for _ in 0..400 {
         if cond() {
@@ -750,13 +777,10 @@ async fn crossing_stops_all_workers_marks_only_running_and_reset_starts_only_cap
     .await;
     assert_eq!(status, StatusCode::OK);
 
-    // Wait for both workers to receive stop calls.
-    wait_until(|| {
-        !w1_calls.lock().unwrap().is_empty()
-            && !w2_calls.lock().unwrap().is_empty()
-            && read_copy_stopped_by_cap(&env.store, pid, 11, "earnfm")
-    })
-    .await;
+    // Both workers got a stop call, and the server handled both answers.
+    wait_for_cap_round(&env.store, pid).await;
+    assert!(!w1_calls.lock().unwrap().is_empty());
+    assert!(!w2_calls.lock().unwrap().is_empty());
 
     // Worker 1's running copy was marked stopped_by_cap=1; worker 2's owner-stopped copy stays 0.
     assert!(read_copy_stopped_by_cap(&env.store, pid, 11, "earnfm"));
@@ -786,19 +810,6 @@ async fn crossing_stops_all_workers_marks_only_running_and_reset_starts_only_cap
             .unwrap()
             .contains("stopped every copy")
     );
-
-    // Wait for alert row to be persisted in SQLite (no timing dependence).
-    wait_until(|| {
-        env.store.with_connection(|c| {
-            c.query_row(
-                "SELECT COUNT(*) FROM alerts WHERE kind = 'proxy_cap' AND subject = ?1",
-                [pid.to_string()],
-                |r| r.get::<_, i64>(0),
-            )
-            .unwrap()
-        }) == 1
-    })
-    .await;
 
     // Reset usage: starts ONLY worker 1's earnfm (not worker 2's owner-stopped pawns, not removing traffmonetizer).
     let (rst_status, rst) = req_json(
@@ -1064,8 +1075,10 @@ async fn proxy_lock_not_held_during_worker_stop_and_lift_restarts_copy() {
 
     // Release /stop: server sees cap was lifted while stop ran -> restarts copy with unless_tripped: true.
     allow_stop_finish.notify_one();
-    wait_until(|| restarted.load(Ordering::SeqCst)).await;
-    assert!(!read_copy_stopped_by_cap(&env.store, pid, 14, "earnfm"));
+    wait_until(|| {
+        restarted.load(Ordering::SeqCst) && !read_copy_stopped_by_cap(&env.store, pid, 14, "earnfm")
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -1133,7 +1146,8 @@ async fn concurrent_heartbeats_count_once_and_send_one_stop() {
     assert_eq!(state["used_bytes"], 950_000_000);
 
     // Only one stop sent despite two concurrent heartbeats.
-    wait_until(|| read_copy_stopped_by_cap(&env.store, pid, 15, "earnfm")).await;
+    wait_for_cap_round(&env.store, pid).await;
+    assert!(read_copy_stopped_by_cap(&env.store, pid, 15, "earnfm"));
     tokio::time::sleep(Duration::from_millis(120)).await;
     assert_eq!(stop_count.load(Ordering::SeqCst), 1);
 }
@@ -1416,8 +1430,8 @@ async fn durable_false_still_marks_and_404_gone_clears_unstopped() {
     .await;
     assert_eq!(status, StatusCode::OK);
 
-    wait_until(|| read_copy_stopped_by_cap(&env.store, pid, 19, "earnfm")).await;
-    tokio::time::sleep(Duration::from_millis(80)).await;
+    wait_for_cap_round(&env.store, pid).await;
+    assert!(read_copy_stopped_by_cap(&env.store, pid, 19, "earnfm"));
     assert!(
         proxy_caps::unstopped_copies(&env.store, pid).is_empty(),
         "404 gone copy must not stay in unstopped list"
@@ -1565,8 +1579,13 @@ async fn finding2_ntfy_push_encodes_non_ascii_title() {
                     .get("title")
                     .map(|v| String::from_utf8_lossy(v.as_bytes()).into_owned())
                     .unwrap_or_default();
+                let refused = body.contains("Refused push");
                 pushed_c.lock().unwrap().push((title, body));
-                "ok"
+                if refused {
+                    StatusCode::INTERNAL_SERVER_ERROR
+                } else {
+                    StatusCode::OK
+                }
             }
         },
     ))
@@ -1628,6 +1647,56 @@ async fn finding2_ntfy_push_encodes_non_ascii_title() {
     })
     .await;
 
+    // A push the service answers with an error did not arrive: its alert is freed again.
+    seed_proxy(
+        &env.store,
+        203,
+        capped_def("Refused push", 1.0, 90, Some(5)),
+        json!({}),
+    );
+    seed_copy(&env.store, 203, 23, "earnfm", false, None);
+    let (status, _) = send_heartbeat(
+        &env.app,
+        "w23",
+        "box23",
+        &worker_url,
+        "fixture-wk-23",
+        json!([entry(
+            203,
+            "earnfm",
+            "t203",
+            950_000_000,
+            0,
+            "2026-11-01T00:00:00Z",
+            "running",
+            "running"
+        )]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let freed = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let sent = pushed
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|(_, b)| b.contains("Refused push"));
+            let rows: i64 = env.store.with_connection(|c| {
+                c.query_row(
+                    "SELECT COUNT(*) FROM alerts WHERE kind = 'proxy_cap' AND subject = '203'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap()
+            });
+            if sent && rows == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await;
+
     unsafe {
         match prev {
             Some(v) => std::env::set_var("CASHPILOT_NTFY_URL", v),
@@ -1636,6 +1705,7 @@ async fn finding2_ntfy_push_encodes_non_ascii_title() {
     }
 
     got_push.expect("non-ASCII ntfy push title must be delivered");
+    freed.expect("a push answered with an error must not count as delivered");
     let items = pushed.lock().unwrap();
     assert!(
         items
@@ -1881,10 +1951,20 @@ async fn finding5_removing_copy_not_restarted_when_cap_lifts_during_stop() {
 
 #[tokio::test]
 async fn break_tunnel_tripped_and_failed_start_after_lift() {
-    for (pid, wid, code, body, expect_marked) in [
+    for (pid, wid, marked_before, code, body, expect_marked) in [
+        // An earlier stop without an answer left its mark; the copy runs again after this one.
+        (
+            208,
+            28,
+            true,
+            StatusCode::OK,
+            json!({ "status": "started" }),
+            false,
+        ),
         (
             206,
             26,
+            false,
             StatusCode::CONFLICT,
             json!({ "detail": { "error": "tunnel_tripped", "message": "watchdog held" } }),
             false,
@@ -1892,6 +1972,7 @@ async fn break_tunnel_tripped_and_failed_start_after_lift() {
         (
             207,
             27,
+            false,
             StatusCode::INTERNAL_SERVER_ERROR,
             json!({ "detail": "worker boom" }),
             true,
@@ -1947,7 +2028,7 @@ async fn break_tunnel_tripped_and_failed_start_after_lift() {
             capped_def("LiftErr", 1.0, 90, None),
             json!({}),
         );
-        seed_copy(&env.store, pid, wid, "earnfm", false, None);
+        seed_copy(&env.store, pid, wid, "earnfm", marked_before, None);
 
         send_heartbeat(
             &env.app,
@@ -1978,6 +2059,9 @@ async fn break_tunnel_tripped_and_failed_start_after_lift() {
             None,
         )
         .await;
+        if expect_marked {
+            forget_early_mark(&env.store, pid, wid, "earnfm");
+        }
         allow_stop.notify_one();
         wait_until(|| starts.load(Ordering::SeqCst) == 1).await;
         wait_until(|| read_copy_stopped_by_cap(&env.store, pid, wid, "earnfm") == expect_marked)
@@ -2033,10 +2117,9 @@ async fn break_omitted_was_running_and_restarting_status_count_as_running() {
         )]),
     )
     .await;
-    wait_until(|| {
-        stops.load(Ordering::SeqCst) == 1 && read_copy_stopped_by_cap(&env.store, pid, 28, "earnfm")
-    })
-    .await;
+    wait_for_cap_round(&env.store, pid).await;
+    assert_eq!(stops.load(Ordering::SeqCst), 1);
+    assert!(read_copy_stopped_by_cap(&env.store, pid, 28, "earnfm"));
 
     // Later heartbeat with status = "restarting" while already capped -> must stop again!
     send_heartbeat(
@@ -2221,6 +2304,7 @@ async fn break_legacy_start_fallback_and_wireguard_old_worker_guard() {
         None,
     )
     .await;
+    forget_early_mark(&env2.store, pid2, 30, "earnfm");
     allow_stop2.notify_one();
     wait_until(|| read_copy_stopped_by_cap(&env2.store, pid2, 30, "earnfm")).await;
     assert_eq!(
@@ -2585,6 +2669,7 @@ async fn break_proxy_login_never_reaches_log() {
         None,
     )
     .await;
+    forget_early_mark(&env2.store, pid2, 37, "earnfm");
     allow_stop.notify_one();
     wait_until(|| read_copy_stopped_by_cap(&env2.store, pid2, 37, "earnfm")).await;
     // Allow the eprintln! right after the DB update to flush before child exits.
@@ -2948,6 +3033,7 @@ async fn recheck_refused_removal_after_lift_restarts_copy() {
 
     // Let /stop finish: must NOT start while removing_since is set,
     // MUST mark stopped_by_cap = 1 so a refused removal can recover.
+    forget_early_mark(&env.store, pid, 42, "earnfm");
     allow_stop.notify_one();
     wait_until(|| read_copy_stopped_by_cap(&env.store, pid, 42, "earnfm")).await;
     assert_eq!(start_calls.load(Ordering::SeqCst), 0);
@@ -2983,4 +3069,208 @@ async fn recheck_refused_removal_after_lift_restarts_copy() {
     assert_eq!(s2, StatusCode::OK);
     wait_until(|| start_calls.load(Ordering::SeqCst) == 1).await;
     wait_until(|| !read_copy_stopped_by_cap(&env.store, pid, 42, "earnfm")).await;
+}
+
+/// A stop whose answer is lost, or that fails halfway, may have stopped the copy: it stays the
+/// limit's, and a reset starts it again. A stop that was refused or never sent changes nothing.
+#[tokio::test]
+async fn cap_stop_without_an_answer_keeps_the_copy_for_the_next_reset() {
+    let lost = || axum::response::IntoResponse::into_response((StatusCode::OK, "{\"status\":"));
+    let failed = || {
+        axum::response::IntoResponse::into_response((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "detail": "worker boom" })),
+        ))
+    };
+    let refused = || {
+        axum::response::IntoResponse::into_response((
+            StatusCode::CONFLICT,
+            Json(json!({ "detail": "not now" })),
+        ))
+    };
+    type Answer = fn() -> axum::response::Response;
+    for (pid, answer, kept) in [
+        (240i64, Some(lost as Answer), true),
+        (241, Some(failed as Answer), true),
+        (242, Some(refused as Answer), false),
+        (243, None, false), // nobody listens
+    ] {
+        let env = setup_server();
+        let starts = Arc::new(AtomicUsize::new(0));
+        let starts_c = starts.clone();
+        let url = match answer {
+            Some(answer) => {
+                let addr = spawn_mock(
+                    Router::new()
+                        .route(
+                            "/api/proxied/{slug}/{pid}/stop",
+                            post(move || async move { answer() }),
+                        )
+                        .route(
+                            "/api/proxied/{slug}/{pid}/start-checked",
+                            post(move || {
+                                let starts_c = starts_c.clone();
+                                async move {
+                                    starts_c.fetch_add(1, Ordering::SeqCst);
+                                    Json(json!({ "status": "started" }))
+                                }
+                            }),
+                        ),
+                )
+                .await;
+                format!("http://{addr}")
+            }
+            None => {
+                let addr = spawn_mock(Router::new()).await;
+                let free = tokio::net::TcpListener::bind((addr.ip(), 0)).await.unwrap();
+                format!("http://{}", free.local_addr().unwrap())
+            }
+        };
+        seed_worker(&env.store, 40, "w40", "box40", &url, "fixture-wk-40");
+        seed_proxy(
+            &env.store,
+            pid,
+            capped_def("Lost", 1.0, 90, None),
+            json!({}),
+        );
+        seed_copy(&env.store, pid, 40, "earnfm", false, None);
+        for (bytes, status) in [(950_000_000, "running"), (950_000_001, "exited")] {
+            let (code, _) = send_heartbeat(
+                &env.app,
+                "w40",
+                "box40",
+                &url,
+                "fixture-wk-40",
+                json!([entry(
+                    pid,
+                    "earnfm",
+                    "t40",
+                    bytes,
+                    0,
+                    "2026-11-01T00:00:00Z",
+                    status,
+                    status
+                )]),
+            )
+            .await;
+            assert_eq!(code, StatusCode::OK);
+            // Only the first report starts a stop; its round must be over before the reset.
+            wait_for_cap_round(&env.store, pid).await;
+            assert!(!proxy_caps::unstopped_copies(&env.store, pid).is_empty());
+        }
+        assert_eq!(
+            read_copy_stopped_by_cap(&env.store, pid, 40, "earnfm"),
+            kept,
+            "proxy {pid}"
+        );
+        let (code, reset) = req_json(
+            &env.app,
+            &env.owner_cookie,
+            Method::POST,
+            &format!("/api/proxies/{pid}/reset-usage"),
+            None,
+        )
+        .await;
+        assert_eq!(code, StatusCode::OK);
+        let expected = if kept {
+            json!(["earnfm on worker 40"])
+        } else {
+            json!([])
+        };
+        assert_eq!(reset["started"], expected, "proxy {pid}");
+        assert_eq!(starts.load(Ordering::SeqCst), usize::from(kept));
+        assert!(!read_copy_stopped_by_cap(&env.store, pid, 40, "earnfm"));
+    }
+}
+
+/// The limit is lifted while a stop runs, and the answer to that stop is lost: the reset left
+/// the copy to the stop, so the stop starts it again. The same holds for a second stop of a
+/// copy that an earlier stop took down.
+#[tokio::test]
+async fn cap_lifted_during_a_stop_without_an_answer_starts_the_copy_again() {
+    lift_during_a_stop(false, "{\"status\":").await;
+    lift_during_a_stop(true, r#"{"status": "stopped", "was_running": false}"#).await;
+}
+
+async fn lift_during_a_stop(marked: bool, answer: &'static str) {
+    let env = setup_server();
+    let (entered, finish) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    let starts = Arc::new(AtomicUsize::new(0));
+    let (entered_c, finish_c, starts_c) = (entered.clone(), finish.clone(), starts.clone());
+    let addr = spawn_mock(
+        Router::new()
+            .route(
+                "/api/proxied/{slug}/{pid}/stop",
+                post(move || {
+                    let (entered_c, finish_c) = (entered_c.clone(), finish_c.clone());
+                    async move {
+                        entered_c.notify_one();
+                        finish_c.notified().await;
+                        ([(header::CONTENT_TYPE, "application/json")], answer)
+                    }
+                }),
+            )
+            .route(
+                "/api/proxied/{slug}/{pid}/start-checked",
+                post(move || {
+                    let starts_c = starts_c.clone();
+                    async move {
+                        starts_c.fetch_add(1, Ordering::SeqCst);
+                        Json(json!({ "status": "started" }))
+                    }
+                }),
+            ),
+    )
+    .await;
+    let url = format!("http://{addr}");
+    let pid = 244;
+    seed_worker(&env.store, 41, "w41", "box41", &url, "fixture-wk-41");
+    seed_proxy(
+        &env.store,
+        pid,
+        capped_def("Lost", 1.0, 90, None),
+        json!({}),
+    );
+    seed_copy(&env.store, pid, 41, "earnfm", marked, None);
+    send_heartbeat(
+        &env.app,
+        "w41",
+        "box41",
+        &url,
+        "fixture-wk-41",
+        json!([entry(
+            pid,
+            "earnfm",
+            "t41",
+            950_000_000,
+            0,
+            "2026-11-01T00:00:00Z",
+            "running",
+            "running"
+        )]),
+    )
+    .await;
+    tokio::time::timeout(Duration::from_secs(10), entered.notified())
+        .await
+        .expect("the stop reaches the worker");
+    let (code, reset) = tokio::time::timeout(
+        Duration::from_secs(10),
+        req_json(
+            &env.app,
+            &env.owner_cookie,
+            Method::POST,
+            &format!("/api/proxies/{pid}/reset-usage"),
+            None,
+        ),
+    )
+    .await
+    .expect("a reset does not wait for a running stop");
+    assert_eq!((code, &reset["started"]), (StatusCode::OK, &json!([])));
+    finish.notify_one();
+    wait_until(|| {
+        starts.load(Ordering::SeqCst) == 1
+            && !read_copy_stopped_by_cap(&env.store, pid, 41, "earnfm")
+    })
+    .await;
+    wait_until(|| proxy_caps::unstopped_copies(&env.store, pid).is_empty()).await;
 }

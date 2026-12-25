@@ -286,12 +286,21 @@ pub async fn run_activity_loop(state: Arc<WorkerState>) {
             );
         }
     }
-    // Never leave an activity probe behind at shutdown.
-    let _ = tokio::time::timeout(
-        Duration::from_secs(2),
-        crate::activity::sweep(&state.docker, &state.client_id),
-    )
-    .await;
+    // Never leave an activity probe behind at shutdown. The removal runs in its own tracked
+    // task: a slow one goes on through the cleanup drain, which names it if time runs out.
+    let cleanup = state.register_cleanup_task(crate::activity::PROBE_CLEANUP);
+    let sweep = tokio::spawn(async move {
+        let left = crate::activity::sweep(&state.docker, &state.client_id).await;
+        if !left.is_empty() {
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: Activity probes left behind at shutdown: {}",
+                left.join(", ")
+            );
+        }
+        drop(cleanup);
+    });
+    let _ = tokio::time::timeout(Duration::from_secs(2), sweep).await;
 }
 
 /// Heartbeat loop (`app/worker_api.py:_heartbeat_loop`): sends immediately, confirms new

@@ -1145,8 +1145,14 @@ fn activity_procnet_parse_summarise_classify_and_diag_match_3x() {
     let cid = "a".repeat(64);
     fs::create_dir_all(tmp.path().join(format!("system.slice/docker-{cid}.scope"))).unwrap();
     let (ids, reason_ok) = procnet::cgroup_ids(&cid, tmp.path(), 6, 5000);
-    assert_eq!(reason_ok, "");
-    assert_eq!(ids.len(), 1);
+    // A cgroup is found by its inode, which only Unix has.
+    if cfg!(unix) {
+        assert_eq!(reason_ok, "");
+        assert_eq!(ids.len(), 1);
+    } else {
+        assert_eq!(reason_ok, "cgroup_missing");
+        assert!(ids.is_empty());
+    }
 }
 
 #[test]

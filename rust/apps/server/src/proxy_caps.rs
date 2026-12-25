@@ -68,6 +68,42 @@ impl Drop for CapStopGuard {
     }
 }
 
+/// Copies whose cap stop waits for its worker right now. That stop starts the copy again
+/// itself when the limit is lifted meanwhile, so a release must not wait for it.
+fn cap_stop_sent() -> &'static Mutex<HashSet<InflightKey>> {
+    static SET: OnceLock<Mutex<HashSet<InflightKey>>> = OnceLock::new();
+    SET.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+struct CapStopSent(InflightKey);
+
+impl CapStopSent {
+    fn new(store: &ServerStore, proxy_id: i64, worker_id: i64, slug: &str) -> Self {
+        let key = (store_key(store), proxy_id, worker_id, slug.to_owned());
+        let mut set = cap_stop_sent().lock().unwrap_or_else(|e| e.into_inner());
+        set.insert(key.clone());
+        Self(key)
+    }
+}
+
+impl Drop for CapStopSent {
+    fn drop(&mut self) {
+        let mut set = cap_stop_sent().lock().unwrap_or_else(|e| e.into_inner());
+        set.remove(&self.0);
+    }
+}
+
+pub(crate) fn cap_stop_in_flight(
+    store: &ServerStore,
+    proxy_id: i64,
+    worker_id: i64,
+    slug: &str,
+) -> bool {
+    let key = (store_key(store), proxy_id, worker_id, slug.to_owned());
+    let set = cap_stop_sent().lock().unwrap_or_else(|e| e.into_inner());
+    set.contains(&key)
+}
+
 /// RAII guard for `_proxy_cap_starting` entries (`app/main.py:10820`).
 pub(crate) struct CapStartGuard(InflightKey);
 
@@ -453,14 +489,20 @@ pub fn account(
     (Value::Object(out), crossed)
 }
 
-fn entry_running(entry: &Value) -> bool {
+/// Whether the copy itself runs, whatever its tunnel does.
+pub(crate) fn earner_running(entry: &Value) -> bool {
     matches!(
         entry.get("status").and_then(Value::as_str),
         Some("running" | "restarting")
-    ) || matches!(
-        entry.get("tunnel_status").and_then(Value::as_str),
-        Some("running" | "restarting")
     )
+}
+
+fn entry_running(entry: &Value) -> bool {
+    earner_running(entry)
+        || matches!(
+            entry.get("tunnel_status").and_then(Value::as_str),
+            Some("running" | "restarting")
+        )
 }
 
 // ---------------------------------------------------------------------------
@@ -845,6 +887,208 @@ async fn restart_copy_after_lift(
     }
 }
 
+fn set_cap_mark(
+    store: &ServerStore,
+    pid: i64,
+    wid: i64,
+    slug: &str,
+    stopped: bool,
+) -> rusqlite::Result<()> {
+    store.with_connection(|c| {
+        c.execute(
+            "UPDATE proxied_copies SET stopped_by_cap = ?4
+             WHERE proxy_id = ?1 AND worker_id = ?2 AND slug = ?3",
+            params![pid, wid, slug, stopped],
+        )
+        .map(|_| ())
+    })
+}
+
+/// Whether a copy counts as stopped by the cap before its worker is asked to stop it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CapMark {
+    /// Set by this stop.
+    New,
+    /// Left by an earlier stop.
+    Earlier,
+    None,
+}
+
+/// Before a cap stop: mark a copy its worker last reported running as stopped by the cap, so
+/// a lost answer or a restart of the server cannot leave it stopped with no reason on record.
+/// The caller takes a `New` mark back when this stop did not stop the copy. A copy the owner
+/// stopped after that report is not marked.
+fn mark_before_stop(
+    store: &ServerStore,
+    fleet: Option<&cashpilot_server_jobs::FleetHealthState>,
+    pid: i64,
+    wid: i64,
+    slug: &str,
+) -> rusqlite::Result<CapMark> {
+    store.with_connection_mut(|c| {
+        let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let row: Option<(String, Option<f64>, bool)> = tx
+            .query_row(
+                "SELECT COALESCE(w.system_info, '{}'),
+                        CAST(strftime('%s', w.last_heartbeat) AS REAL), pc.stopped_by_cap
+                 FROM proxied_copies pc JOIN workers w ON w.id = pc.worker_id
+                 WHERE pc.proxy_id = ?1 AND pc.worker_id = ?2 AND pc.slug = ?3",
+                params![pid, wid, slug],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        let Some((info, reported_at, marked)) = row else {
+            return Ok(CapMark::None);
+        };
+        if marked {
+            return Ok(CapMark::Earlier);
+        }
+        let info = crate::placement::decode_info_lossy(Some(&info));
+        let reported_running = info["proxied"].as_array().is_some_and(|entries| {
+            entries.iter().any(|e| {
+                e["proxy_id"].as_i64() == Some(pid)
+                    && crate::s6a_support::container_slug(e) == slug
+                    && earner_running(e)
+            })
+        });
+        // An owner Stop is recorded under the copy's own key, or 1 for a routed service.
+        let owner_stopped = fleet.is_some_and(|f| {
+            [
+                1,
+                cashpilot_server_jobs::jobs::windowed_signals::PROXIED_COPY_KEY + pid,
+            ]
+            .into_iter()
+            .filter_map(|instance| f.owner_stopped_at(slug, wid, instance))
+            .any(|at| reported_at.is_none_or(|reported| at >= reported))
+        });
+        if !reported_running || owner_stopped {
+            return Ok(CapMark::None);
+        }
+        tx.execute(
+            "UPDATE proxied_copies SET stopped_by_cap = 1
+             WHERE proxy_id = ?1 AND worker_id = ?2 AND slug = ?3",
+            params![pid, wid, slug],
+        )?;
+        tx.commit()?;
+        Ok(CapMark::New)
+    })
+}
+
+/// After a cap stop that stopped the copy, or may have: keep it marked while the limit holds,
+/// or start it again when the limit was lifted meanwhile. Returns whether it was lifted.
+async fn settle_stopped_copy(
+    store: &ServerStore,
+    fleet_key: Option<&cashpilot_config::secrets::Secret>,
+    fleet: Option<&cashpilot_server_jobs::FleetHealthState>,
+    pid: i64,
+    wid: i64,
+    slug: &str,
+) -> bool {
+    // Re-check `capped_at` and `removing_since` and mark `stopped_by_cap = 1`
+    // atomically inside one `BEGIN IMMEDIATE` transaction (preserving lock order #2 -> #5).
+    let fresh_if_lifted: Option<Proxy> =
+        match store.with_connection_mut(|c| -> rusqlite::Result<Option<Proxy>> {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let row: Option<(String, String)> = tx
+                .query_row(
+                    "SELECT definition_encrypted, COALESCE(state, '{}') FROM proxies WHERE id = ?1",
+                    [pid],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            let Some((def_enc, state_raw)) = row else {
+                tx.commit()?;
+                return Ok(None);
+            };
+            let fresh_state = serde_json::from_str::<Value>(&state_raw)
+                .ok()
+                .filter(Value::is_object)
+                .unwrap_or_else(|| json!({}));
+            if is_capped(&fresh_state) {
+                tx.execute(
+                    "UPDATE proxied_copies SET stopped_by_cap = 1
+                                 WHERE proxy_id = ?1 AND worker_id = ?2 AND slug = ?3",
+                    params![pid, wid, slug],
+                )?;
+                tx.commit()?;
+                return Ok(None);
+            }
+            let removing: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM proxied_copies
+                             WHERE proxy_id = ?1 AND worker_id = ?2 AND slug = ?3
+                               AND removing_since IS NOT NULL)",
+                params![pid, wid, slug],
+                |r| r.get(0),
+            )?;
+            if removing {
+                // Keep stopped_by_cap = 1 so if the worker refuses the removal
+                // and clears removing_since, the next heartbeat restarts it.
+                // While removing_since is set, every restart path skips it.
+                tx.execute(
+                    "UPDATE proxied_copies SET stopped_by_cap = 1
+                                 WHERE proxy_id = ?1 AND worker_id = ?2 AND slug = ?3",
+                    params![pid, wid, slug],
+                )?;
+                tx.commit()?;
+                return Ok(None);
+            }
+            tx.commit()?;
+            let fresh_def = store
+                .fernet()
+                .decrypt_value(&def_enc)
+                .ok()
+                .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                .filter(Value::is_object);
+            Ok(fresh_def.map(|d| Proxy {
+                id: pid,
+                definition: d,
+                state: fresh_state,
+            }))
+        }) {
+            Ok(v) => v,
+            Err(err) => {
+                eprintln!("Could not update cap state for {slug} on proxy {pid}: {err}");
+                None
+            }
+        };
+
+    let lifted = fresh_if_lifted.is_some();
+    if let Some(fresh) = fresh_if_lifted {
+        match restart_copy_after_lift(store, fleet_key, fleet, &fresh, wid, slug).await {
+            Ok(()) => {
+                // It runs again, whichever stop left the mark.
+                if let Err(err) = set_cap_mark(store, pid, wid, slug, false) {
+                    eprintln!("Could not clear the cap mark of {slug} on proxy {pid}: {err}");
+                }
+            }
+            Err(e)
+                if e.status == StatusCode::CONFLICT && e.error_code() == Some("tunnel_tripped") =>
+            {
+                if let Err(err) = set_cap_mark(store, pid, wid, slug, false) {
+                    eprintln!(
+                        "Could not clear cap mark after tunnel trip for {slug} on proxy {pid}: {err}"
+                    );
+                }
+                eprintln!(
+                    "Left {slug} through proxy {pid} stopped after the cap: its tunnel watchdog stopped it, so it waits for Start"
+                );
+            }
+            Err(e) => {
+                if let Err(err) = set_cap_mark(store, pid, wid, slug, true) {
+                    eprintln!(
+                        "Could not keep cap mark after failed restart for {slug} on proxy {pid}: {err}"
+                    );
+                }
+                eprintln!(
+                    "Could not start {slug} again through proxy {pid}: {}",
+                    error_detail_text(&e)
+                );
+            }
+        }
+    }
+    lifted
+}
+
 async fn stop_capped_proxy(
     store: Arc<ServerStore>,
     fleet_key: Option<cashpilot_config::secrets::Secret>,
@@ -875,8 +1119,25 @@ async fn stop_capped_proxy(
         }
         // Per-copy lock (#5): never acquire proxy lock (#2) inside this scope.
         let _copy_lock = crate::action_routes::routed::copy_lock(pid, wid, &slug).await;
+        let sent = CapStopSent::new(&store, pid, wid, &slug);
+        let mark = match mark_before_stop(&store, fleet.as_ref(), pid, wid, &slug) {
+            Ok(mark) => mark,
+            Err(err) => {
+                // Not stopped without its reason on record; the next report tries again.
+                record_unstopped(&store, pid, wid, &slug, "Internal Server Error");
+                eprintln!("Could not save the cap stop of {slug} on proxy {pid}: {err}");
+                continue;
+            }
+        };
+        let unmark = || {
+            if mark == CapMark::New
+                && let Err(err) = set_cap_mark(&store, pid, wid, &slug, false)
+            {
+                eprintln!("Could not clear the cap mark of {slug} on proxy {pid}: {err}");
+            }
+        };
         let stop_path = format!("/api/proxied/{slug}/{pid}/stop");
-        match proxy_to_worker(
+        let result = proxy_to_worker(
             &store,
             fleet_key.as_ref(),
             wid,
@@ -888,8 +1149,11 @@ async fn stop_capped_proxy(
             lang,
             Duration::from_secs(60),
         )
-        .await
-        {
+        .await;
+        // From here a release waits for the copy lock instead of leaving the copy to us, so a
+        // limit lifted before this line is seen below and one lifted after it by the release.
+        drop(sent);
+        match result {
             Ok(answer) => {
                 remove_unstopped(&store, pid, wid, &slug);
                 if answer.get("durable") == Some(&Value::Bool(false)) {
@@ -897,142 +1161,47 @@ async fn stop_capped_proxy(
                     eprintln!("Stopped {slug} at proxy {pid}'s cap: {warn}");
                 }
                 // An older worker does not say `was_running`; treat absent as running.
-                if answer.get("was_running") == Some(&Value::Bool(false)) {
+                // A copy marked earlier is down because of the limit, so it goes on below.
+                if answer.get("was_running") == Some(&Value::Bool(false))
+                    && mark != CapMark::Earlier
+                {
+                    unmark();
                     continue;
                 }
-                // Re-check `capped_at` and `removing_since` and mark `stopped_by_cap = 1`
-                // atomically inside one `BEGIN IMMEDIATE` transaction (preserving lock order #2 -> #5).
-                let fresh_if_lifted: Option<Proxy> = match store.with_connection_mut(
-                    |c| -> rusqlite::Result<Option<Proxy>> {
-                        let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                        let row: Option<(String, String)> = tx
-                            .query_row(
-                                "SELECT definition_encrypted, COALESCE(state, '{}') FROM proxies WHERE id = ?1",
-                                [pid],
-                                |r| Ok((r.get(0)?, r.get(1)?)),
-                            )
-                            .optional()?;
-                        let Some((def_enc, state_raw)) = row else {
-                            tx.commit()?;
-                            return Ok(None);
-                        };
-                        let fresh_state = serde_json::from_str::<Value>(&state_raw)
-                            .ok()
-                            .filter(Value::is_object)
-                            .unwrap_or_else(|| json!({}));
-                        if is_capped(&fresh_state) {
-                            tx.execute(
-                                "UPDATE proxied_copies SET stopped_by_cap = 1
-                                 WHERE proxy_id = ?1 AND worker_id = ?2 AND slug = ?3",
-                                params![pid, wid, &slug],
-                            )?;
-                            tx.commit()?;
-                            return Ok(None);
-                        }
-                        let removing: bool = tx.query_row(
-                            "SELECT EXISTS(SELECT 1 FROM proxied_copies
-                             WHERE proxy_id = ?1 AND worker_id = ?2 AND slug = ?3
-                               AND removing_since IS NOT NULL)",
-                            params![pid, wid, &slug],
-                            |r| r.get(0),
-                        )?;
-                        if removing {
-                            // Keep stopped_by_cap = 1 so if the worker refuses the removal
-                            // and clears removing_since, the next heartbeat restarts it.
-                            // While removing_since is set, every restart path skips it.
-                            tx.execute(
-                                "UPDATE proxied_copies SET stopped_by_cap = 1
-                                 WHERE proxy_id = ?1 AND worker_id = ?2 AND slug = ?3",
-                                params![pid, wid, &slug],
-                            )?;
-                            tx.commit()?;
-                            return Ok(None);
-                        }
-                        tx.commit()?;
-                        let fresh_def = store
-                            .fernet()
-                            .decrypt_value(&def_enc)
-                            .ok()
-                            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-                            .filter(Value::is_object);
-                        Ok(fresh_def.map(|d| Proxy {
-                            id: pid,
-                            definition: d,
-                            state: fresh_state,
-                        }))
-                    },
-                ) {
-                    Ok(v) => v,
-                    Err(err) => {
-                        eprintln!(
-                            "Could not update cap state for {slug} on proxy {pid}: {err}"
-                        );
-                        None
-                    }
-                };
-
-                if let Some(fresh) = fresh_if_lifted {
-                    match restart_copy_after_lift(
-                        &store,
-                        fleet_key.as_ref(),
-                        fleet.as_ref(),
-                        &fresh,
-                        wid,
-                        &slug,
-                    )
-                    .await
-                    {
-                        Ok(()) => {}
-                        Err(e)
-                            if e.status == StatusCode::CONFLICT
-                                && e.error_code() == Some("tunnel_tripped") =>
-                        {
-                            if let Err(err) = store.with_connection(|c| {
-                                c.execute(
-                                    "UPDATE proxied_copies SET stopped_by_cap = 0
-                                     WHERE proxy_id = ?1 AND worker_id = ?2 AND slug = ?3",
-                                    params![pid, wid, &slug],
-                                )
-                            }) {
-                                eprintln!(
-                                    "Could not clear cap mark after tunnel trip for {slug} on proxy {pid}: {err}"
-                                );
-                            }
-                            eprintln!(
-                                "Left {slug} through proxy {pid} stopped after the cap: its tunnel watchdog stopped it, so it waits for Start"
-                            );
-                        }
-                        Err(e) => {
-                            if let Err(err) = store.with_connection(|c| {
-                                c.execute(
-                                    "UPDATE proxied_copies SET stopped_by_cap = 1
-                                     WHERE proxy_id = ?1 AND worker_id = ?2 AND slug = ?3",
-                                    params![pid, wid, &slug],
-                                )
-                            }) {
-                                eprintln!(
-                                    "Could not keep cap mark after failed restart for {slug} on proxy {pid}: {err}"
-                                );
-                            }
-                            eprintln!(
-                                "Could not start {slug} again through proxy {pid}: {}",
-                                error_detail_text(&e)
-                            );
-                        }
-                    }
-                }
+                settle_stopped_copy(&store, fleet_key.as_ref(), fleet.as_ref(), pid, wid, &slug)
+                    .await;
             }
             Err(raw_err) => {
                 // Check for 404 gone BEFORE masking secrets, so a login word like "proxy"
                 // cannot rewrite the gone text and falsely mark the copy as unstopped.
                 if is_gone_404(&raw_err, &slug, pid, lang) {
+                    unmark();
                     remove_unstopped(&store, pid, wid, &slug);
                     continue;
+                }
+                // Never sent or refused: nothing was stopped. Without an answer, or after an
+                // error halfway, the copy may be down because of the cap, so its mark stays.
+                let maybe_stopped = raw_err.outcome_unknown || raw_err.worker_failed();
+                if !maybe_stopped {
+                    unmark();
                 }
                 let err = proxy_masker.mask(raw_err);
                 let detail = error_detail_text(&err);
                 record_unstopped(&store, pid, wid, &slug, &detail);
                 eprintln!("Could not stop {slug} at proxy {pid}'s cap: {detail}");
+                if (mark == CapMark::Earlier || (maybe_stopped && mark == CapMark::New))
+                    && settle_stopped_copy(
+                        &store,
+                        fleet_key.as_ref(),
+                        fleet.as_ref(),
+                        pid,
+                        wid,
+                        &slug,
+                    )
+                    .await
+                {
+                    remove_unstopped(&store, pid, wid, &slug);
+                }
             }
         }
     }
@@ -1160,6 +1329,7 @@ async fn push_cap_alert(
                 }
             };
             if let Ok(resp) = req.send().await
+                && resp.status().is_success()
                 && resp.bytes().await.is_ok()
             {
                 count += 1;
@@ -1173,5 +1343,61 @@ async fn push_cap_alert(
     if plan.row_action(delivered) == RowAction::Release {
         let _ =
             store.with_connection(|c| c.execute("DELETE FROM alerts WHERE id = ?1", [alert_id]));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_copy_reported_running_and_not_stopped_by_the_owner_is_marked_before_a_stop() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) =
+            ServerStore::open(dir.path(), cashpilot_store_server::OpenOptions::default()).unwrap();
+        let info = json!({"proxied": [
+            {"proxy_id": 5, "slug": "earnfm", "status": "running", "tunnel_status": "running"},
+            {"proxy_id": 5, "slug": "pawns", "status": "exited", "tunnel_status": "running"},
+        ]});
+        store
+            .with_connection(|c| -> rusqlite::Result<()> {
+                c.execute(
+                    "INSERT INTO workers (id, name, url, client_id, status, last_heartbeat, system_info)
+                     VALUES (3, 'box', 'http://192.0.2.1:1', 'cid', 'online', '2026-01-02 03:04:05', ?1)",
+                    [info.to_string()],
+                )?;
+                c.execute(
+                    "INSERT INTO proxies (id, definition_encrypted, state) VALUES (5, 'x', '{}')",
+                    [],
+                )?;
+                for slug in ["earnfm", "pawns"] {
+                    c.execute(
+                        "INSERT INTO proxied_copies (proxy_id, worker_id, slug, acknowledged)
+                         VALUES (5, 3, ?1, '[]')",
+                        [slug],
+                    )?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        let reported = 1_767_323_045.0; // 2026-01-02 03:04:05 UTC
+        let fleet = cashpilot_server_jobs::FleetHealthState::default();
+        let copy = cashpilot_server_jobs::jobs::windowed_signals::PROXIED_COPY_KEY + 5;
+        let mark = |slug: &str| mark_before_stop(&store, Some(&fleet), 5, 3, slug).unwrap();
+
+        assert_eq!(mark("pawns"), CapMark::None, "its own status is exited");
+        fleet.record_owner_stop("earnfm", 3, copy, reported + 1.0);
+        assert_eq!(
+            mark("earnfm"),
+            CapMark::None,
+            "the owner stopped it after the report"
+        );
+        fleet.record_owner_stop("earnfm", 3, copy, reported - 1.0);
+        assert_eq!(
+            mark("earnfm"),
+            CapMark::New,
+            "the report is newer than the owner's stop"
+        );
+        assert_eq!(mark("earnfm"), CapMark::Earlier);
     }
 }

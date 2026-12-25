@@ -295,10 +295,9 @@ fn normalize_proxy_userinfo(normalized: &str) -> String {
     if let Some(slash_idx) = rest.find('/')
         && slash_idx < at_idx
     {
+        // As in `httpx`, a readable `host:port` before the first `/` is the proxy itself.
         let head = &rest[..slash_idx];
-        let tail = &rest[at_idx + 1..];
         if !head.contains('@')
-            && !tail.contains(':')
             && Url::parse(&format!("{scheme}://{head}"))
                 .is_ok_and(|u| u.username().is_empty() && u.password().is_none())
         {

@@ -1580,6 +1580,12 @@ async fn miners_minor1_and_all_16_green_breaks() {
         })
     });
 
+    // Default limits: Windows needs about 2 s to refuse a closed port, longer than the short
+    // budget below.
+    let default_reader = MinerReader::new()
+        .unwrap()
+        .with_connect_override(connect_override.clone())
+        .with_resolver(resolver.clone());
     let reader = Arc::new(
         MinerReader::new()
             .unwrap()
@@ -1592,7 +1598,7 @@ async fn miners_minor1_and_all_16_green_breaks() {
         "axeos://fallback.local,axeos://10.0.1.3,cgminer://10.0.1.4,cgminer://10.0.1.5",
     );
     let (_tx, rx) = tokio::sync::watch::channel(false);
-    let snap = reader.read_all(&targets, rx.clone()).await;
+    let snap = default_reader.read_all(&targets, rx.clone()).await;
     let devs = snap["devices"].as_array().unwrap();
     assert_eq!(
         devs[0]["ok"],
@@ -1887,6 +1893,8 @@ async fn miners_m13_rejected_entry_logged_once_child() {
     dh.abort();
 }
 
+// Unix only, like its child: a cgroup is found by its inode.
+#[cfg(unix)]
 #[test]
 fn activity_break26_probe_mode_cgroup_marks_truncated() {
     // Break 26: cut netlink dump in cgroup probe mode must set summary.truncated = true.
@@ -1912,6 +1920,7 @@ fn activity_break26_probe_mode_cgroup_marks_truncated() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 #[ignore = "invoked by activity_break26_probe_mode_cgroup_marks_truncated with PROBE_MODE=cgroup"]
 fn activity_break26_probe_mode_cgroup_marks_truncated_child() {
@@ -2111,4 +2120,163 @@ fn gpu_nvidia_smi_new_session_grandchild_does_not_hang() {
         elapsed < Duration::from_secs(2),
         "run_nvidia_smi_cmd must return within timeout even when grandchild left the process group, took {elapsed:?}"
     );
+}
+
+/// A made-up Docker with one earner. `on_create` runs while a probe is created. The list of
+/// leftover probes waits while `lists.1` is closed, and is counted after that.
+async fn probe_docker(
+    on_create: Arc<dyn Fn() + Send + Sync>,
+    lists: (Arc<AtomicUsize>, tokio::sync::watch::Receiver<bool>),
+    leftover: Arc<Mutex<bool>>,
+    calls: Arc<Mutex<Vec<String>>>,
+) -> SocketAddr {
+    let probe = || {
+        json!({
+            "Id": "p".repeat(64),
+            "Name": "/cashpilot-activity-probe-x-1",
+            "Names": ["/cashpilot-activity-probe-x-1"],
+            "Labels": {"cashpilot.probe": "activity", "cashpilot.probe.worker": "cid-rev-box"},
+            "Config": {"Labels": {"cashpilot.probe": "activity", "cashpilot.probe.worker": "cid-rev-box"}},
+            "State": {"Status": "running"}
+        })
+    };
+    let (c_create, c_start, c_delete) = (calls.clone(), calls.clone(), calls);
+    let app = Router::new()
+        .route("/_ping", get(|| async { "OK" }))
+        .route(
+            "/info",
+            get(|| async { Json(json!({"DefaultRuntime": "runc", "Runtimes": {"runc": {"path": "runc"}}})) }),
+        )
+        .route(
+            "/containers/json",
+            get(move || {
+                let mut open = lists.1.clone();
+                let count = lists.0.clone();
+                let list = if *leftover.lock().unwrap() { vec![probe()] } else { vec![] };
+                async move {
+                    let _ = open.wait_for(|open| *open).await;
+                    count.fetch_add(1, Ordering::SeqCst);
+                    Json(list)
+                }
+            }),
+        )
+        .route(
+            "/containers/{id}/json",
+            get(move |AxPath(id): AxPath<String>| async move {
+                let found = match id.as_str() {
+                    "cashpilot-worker" => json!({
+                        "Id": "9".repeat(64), "Name": "/cashpilot-worker", "Image": "sha256:worker",
+                        "Config": {"Labels": {}}, "HostConfig": {"NetworkMode": "bridge", "Runtime": "runc"}
+                    }),
+                    "cashpilot-honeygain" => json!({
+                        "Id": "e".repeat(64), "Name": "/cashpilot-honeygain", "State": {"Status": "running"},
+                        "Config": {"Labels": {"cashpilot.managed": "true"}},
+                        "HostConfig": {"NetworkMode": "bridge", "Runtime": "runc"},
+                        "NetworkSettings": {"Networks": {}}
+                    }),
+                    s if s == "p".repeat(64) => probe(),
+                    _ => return (StatusCode::NOT_FOUND, Json(json!({"message": "not found"}))),
+                };
+                (StatusCode::OK, Json(found))
+            }),
+        )
+        .route(
+            "/containers/create",
+            post(move || {
+                c_create.lock().unwrap().push("create".to_owned());
+                on_create();
+                async { (StatusCode::CREATED, Json(json!({"Id": "new-probe"}))) }
+            }),
+        )
+        .route(
+            "/containers/{id}/start",
+            post(move || {
+                c_start.lock().unwrap().push("start".to_owned());
+                async { StatusCode::NO_CONTENT }
+            }),
+        )
+        .route(
+            "/containers/{id}",
+            delete(move |AxPath(id): AxPath<String>| {
+                c_delete.lock().unwrap().push(format!("delete {}", &id[..9]));
+                async { StatusCode::NO_CONTENT }
+            }),
+        );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    addr
+}
+
+#[tokio::test]
+async fn activity_probe_created_while_switched_off_is_removed_without_a_start() {
+    let slot: Arc<Mutex<Option<Arc<WorkerState>>>> = Default::default();
+    let calls: Arc<Mutex<Vec<String>>> = Default::default();
+    let (_open, lists_open) = tokio::sync::watch::channel(true);
+    let on_create = {
+        let slot = slot.clone();
+        Arc::new(move || {
+            let state = slot.lock().unwrap().clone().unwrap();
+            activity::apply_activity_reply(&state, &json!({"activity": {"enabled": false}}), None);
+        })
+    };
+    let addr = probe_docker(
+        on_create,
+        (Default::default(), lists_open),
+        Default::default(),
+        calls.clone(),
+    )
+    .await;
+    let tmp = tempfile::tempdir().unwrap();
+    let state = Arc::new(make_state(tmp.path(), addr, ""));
+    *state.status_cache.lock().unwrap() = Some((
+        Instant::now(),
+        vec![json!({"name": "cashpilot-honeygain", "status": "running"})],
+    ));
+    *slot.lock().unwrap() = Some(state.clone());
+    activity::apply_activity_reply(&state, &json!({"activity": {"enabled": true}}), None);
+    let round = activity::run_round(&state, 1_700_000_000).await.unwrap();
+    assert_eq!(*calls.lock().unwrap(), ["create", "delete new-probe"]);
+    assert_eq!(round["samples"][0]["status"], json!("skipped_budget"));
+}
+
+#[tokio::test]
+async fn slow_probe_cleanup_at_shutdown_finishes_in_the_cleanup_drain() {
+    let calls: Arc<Mutex<Vec<String>>> = Default::default();
+    let leftover: Arc<Mutex<bool>> = Default::default();
+    let listed = Arc::new(AtomicUsize::new(0));
+    let (open, lists_open) = tokio::sync::watch::channel(true);
+    let addr = probe_docker(
+        Arc::new(|| ()),
+        (listed.clone(), lists_open),
+        leftover.clone(),
+        calls.clone(),
+    )
+    .await;
+    let tmp = tempfile::tempdir().unwrap();
+    let state = Arc::new(make_state(tmp.path(), addr, ""));
+    let running = tokio::spawn(loops::run_activity_loop(state.clone()));
+    // The sweep at the start has read its empty list.
+    for _ in 0..400 {
+        if listed.load(Ordering::SeqCst) > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(listed.load(Ordering::SeqCst), 1);
+    open.send_replace(false);
+    *leftover.lock().unwrap() = true;
+    state.request_shutdown();
+    running.await.unwrap();
+    assert!(calls.lock().unwrap().is_empty(), "the sweep still waits");
+    open.send_replace(true);
+    assert!(
+        state
+            .drain_cleanup_tasks(Duration::from_secs(20))
+            .await
+            .is_empty()
+    );
+    assert_eq!(*calls.lock().unwrap(), ["delete ppppppppp"]);
 }

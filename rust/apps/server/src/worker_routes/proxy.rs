@@ -547,6 +547,9 @@ pub(super) async fn release(
     }).map_err(internal)?;
     let mut started = Vec::new();
     for (wid, slug) in copies {
+        if crate::proxy_caps::cap_stop_in_flight(store, id, wid, &slug) {
+            continue;
+        }
         let Some(_start_guard) = crate::proxy_caps::try_begin_cap_start(store, id, wid, &slug)
         else {
             continue;
@@ -616,16 +619,6 @@ pub(super) async fn release(
     Ok(started)
 }
 
-fn proxied_entry_running(entry: &Value) -> bool {
-    matches!(
-        entry.get("status").and_then(Value::as_str),
-        Some("running" | "restarting")
-    ) || matches!(
-        entry.get("tunnel_status").and_then(Value::as_str),
-        Some("running" | "restarting")
-    )
-}
-
 /// On a worker heartbeat: retry copies left `stopped_by_cap = 1` (and not being removed)
 /// while their proxy is uncapped (`app/main.py:11201-11214, 11227-11258`).
 /// Never blocks or rejects the heartbeat.
@@ -645,7 +638,8 @@ pub(crate) fn queue_cap_release_retries(
         let Some(pid) = entry.get("proxy_id").and_then(Value::as_i64) else {
             continue;
         };
-        if proxied_entry_running(entry) {
+        // Its own status: a tunnel shared with another copy can still run.
+        if crate::proxy_caps::earner_running(entry) {
             continue;
         }
         let slug = crate::s6a_support::container_slug(entry);

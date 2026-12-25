@@ -26,7 +26,22 @@ pub(crate) enum BackgroundLocale {
     Local(Arc<Mutex<String>>),
 }
 
+/// Held over the change in memory, the write and its rollback, so two owner pages in
+/// different languages cannot leave the memory and the database apart.
+static LOCALE_WRITE: Mutex<()> = Mutex::new(());
+
 impl BackgroundLocale {
+    fn keep(&self, locale: &str, write: impl FnOnce(&str) -> bool) {
+        let _write = LOCALE_WRITE.lock().unwrap_or_else(|e| e.into_inner());
+        let (previous, changed) = self.set(locale);
+        if changed && !write(locale) {
+            // Roll back in-memory locale so the next owner page retries the write
+            // (`app/routers/pages.py:55-59`).
+            self.set(&previous);
+            eprintln!("Could not keep the owner's language for alerts");
+        }
+    }
+
     pub(crate) fn from_health(
         store: &ServerStore,
         health: Option<Arc<Mutex<cashpilot_server_jobs::RuntimeHealth>>>,
@@ -276,13 +291,49 @@ async fn inject_pages_context(
     if response.status() == StatusCode::OK
         && let Some(locale) = owner_locale
     {
-        let (previous, changed) = bg_locale.set(locale);
-        if changed && store.set_background_locale(locale).is_err() {
-            // Roll back in-memory locale so the next owner page retries the write
-            // (`app/routers/pages.py:55-59`).
-            bg_locale.set(&previous);
-            eprintln!("Could not keep the owner's language for alerts");
-        }
+        bg_locale.keep(locale, |code| store.set_background_locale(code).is_ok());
     }
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_locale_write_never_undoes_a_later_one() {
+        let locale = BackgroundLocale::Local(Arc::new(Mutex::new("en".to_owned())));
+        let saved = Arc::new(Mutex::new("en".to_owned()));
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let first = std::thread::spawn({
+            let locale = locale.clone();
+            move || {
+                locale.keep("es", |_| {
+                    entered_tx.send(()).unwrap();
+                    let _ = release_rx.recv();
+                    false
+                });
+            }
+        });
+        entered_rx.recv().unwrap();
+        let second = std::thread::spawn({
+            let (locale, saved) = (locale.clone(), saved.clone());
+            move || {
+                locale.keep("de", |code| {
+                    *saved.lock().unwrap() = code.to_owned();
+                    true
+                });
+            }
+        });
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        release_tx.send(()).unwrap();
+        first.join().unwrap();
+        second.join().unwrap();
+        let BackgroundLocale::Local(memory) = &locale else {
+            unreachable!()
+        };
+        assert_eq!(*memory.lock().unwrap(), "de");
+        assert_eq!(*saved.lock().unwrap(), "de");
+    }
 }

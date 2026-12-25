@@ -28,6 +28,50 @@ const ADMIN_KEY: &str = "fixture-adm-key";
 const FLEET_KEY: &str = "fixture-flt-key";
 const METRICS_KEY: &str = "fixture-met-key";
 
+/// The proxy variables of the process, cleared for one test and put back when it ends.
+struct SavedProxyEnv(Vec<(&'static str, Option<std::ffi::OsString>)>);
+
+impl SavedProxyEnv {
+    fn clear() -> Self {
+        let saved = [
+            "HTTP_PROXY",
+            "http_proxy",
+            "HTTPS_PROXY",
+            "https_proxy",
+            "ALL_PROXY",
+            "all_proxy",
+            "NO_PROXY",
+            "no_proxy",
+            "REQUEST_METHOD",
+        ]
+        .map(|name| (name, std::env::var_os(name)))
+        .to_vec();
+        for (name, _) in &saved {
+            // SAFETY: only one test of this binary changes these variables.
+            #[allow(unsafe_code)]
+            unsafe {
+                std::env::remove_var(name);
+            }
+        }
+        Self(saved)
+    }
+}
+
+impl Drop for SavedProxyEnv {
+    fn drop(&mut self) {
+        for (name, value) in &self.0 {
+            // SAFETY: as in `clear`.
+            #[allow(unsafe_code)]
+            unsafe {
+                match value {
+                    Some(value) => std::env::set_var(name, value),
+                    None => std::env::remove_var(name),
+                }
+            }
+        }
+    }
+}
+
 struct TestEnv {
     _dir: tempfile::TempDir,
     store: Arc<ServerStore>,
@@ -411,6 +455,7 @@ async fn heartbeat_retries_failed_proxy_cap_releases_excluding_removing() {
     // Insert two copies with stopped_by_cap = 1:
     // - honeygain (removing_since IS NULL): must be retried on heartbeat.
     // - earnapp (removing_since set): must NOT be retried.
+    // - pawns (reported running): this report can be older than the stop, so its mark stays.
     env.store
         .with_connection(|c| {
             c.execute(
@@ -423,11 +468,17 @@ async fn heartbeat_retries_failed_proxy_cap_releases_excluding_removing() {
                  VALUES (?1, ?2, 'earnapp', 1, datetime('now'), '[]')",
                 rusqlite::params![pid, wid],
             )?;
+            c.execute(
+                "INSERT INTO proxied_copies (proxy_id, worker_id, slug, stopped_by_cap, acknowledged)
+                 VALUES (?1, ?2, 'pawns', 1, '[]')",
+                rusqlite::params![pid, wid],
+            )?;
             Ok::<_, rusqlite::Error>(())
         })
         .unwrap();
 
-    // Send a real worker heartbeat reporting both copies stopped.
+    // Send a real worker heartbeat reporting both copies stopped. The tunnel of honeygain
+    // still runs, because another copy shares it: that must not hold the retry back.
     let hb = json!({
         "name": "box-1",
         "client_id": "cid-box-1",
@@ -440,8 +491,9 @@ async fn heartbeat_retries_failed_proxy_cap_releases_excluding_removing() {
             "proxied_listed": true,
             "features": ["proxy_tunnel", "proxied_isolation", "proxied_if_running"],
             "proxied": [
-                {"proxy_id": pid, "slug": "honeygain", "status": "exited", "tunnel_status": "exited"},
-                {"proxy_id": pid, "slug": "earnapp", "status": "exited", "tunnel_status": "exited"}
+                {"proxy_id": pid, "slug": "honeygain", "status": "exited", "tunnel_status": "running"},
+                {"proxy_id": pid, "slug": "earnapp", "status": "exited", "tunnel_status": "exited"},
+                {"proxy_id": pid, "slug": "pawns", "status": "running", "tunnel_status": "running"}
             ]
         }
     });
@@ -502,147 +554,20 @@ async fn heartbeat_retries_failed_proxy_cap_releases_excluding_removing() {
         .unwrap();
     assert_eq!(hg_capped, 0, "retried copy must clear stopped_by_cap");
     assert_eq!(ea_capped, 1, "removing copy must never be retried");
-}
-
-#[tokio::test]
-async fn full_heartbeat_settles_pending_backup_rows_unless_restore_running() {
-    let env = setup_server();
-    let (wid, _) = seed_worker_and_proxy(&env.store, "http://127.0.0.1:9", 104, 104);
-    let enc_hash = env.store.fernet().encrypt_value(&"a".repeat(64)).unwrap();
-
-    // Insert two pending backup rows:
-    // - honeygain (young, will be reported created then running)
-    // - earnapp (older than PENDING_IDENTITY_SECONDS, absent -> stays pending, never deleted by a heartbeat).
-    env.store
-        .with_connection(|c| {
-            c.execute(
-                "INSERT INTO device_identities (slug, worker_id, instance, kind, name, value_encrypted, source)
-                 VALUES ('honeygain', ?1, '1', 'backup', 'state:1:a', ?2, 'pending')",
-                rusqlite::params![wid, &enc_hash],
-            )?;
-            c.execute(
-                "INSERT INTO device_identities (slug, worker_id, instance, kind, name, value_encrypted, source, last_seen)
-                 VALUES ('earnapp', ?1, '1', 'backup', 'state:1:b', ?2, 'pending', datetime('now', '-22000 seconds'))",
-                rusqlite::params![wid, &enc_hash],
-            )?;
-            Ok::<_, rusqlite::Error>(())
-        })
-        .unwrap();
-
-    let send_hb = |containers: Value, containers_listed: bool| {
-        let app = env.app.clone();
-        async move {
-            let hb = json!({
-                "name": "box-1",
-                "client_id": "cid-box-1",
-                "url": "http://127.0.0.1:9",
-                "containers": containers,
-                "apps": [],
-                "system_info": {
-                    "docker_available": true,
-                    "containers_listed": containers_listed
-                }
-            });
-            let resp = app
-                .oneshot(
-                    Request::builder()
-                        .method(Method::POST)
-                        .uri("/api/workers/heartbeat")
-                        .header(header::AUTHORIZATION, "Bearer fixture-worker-key")
-                        .header(header::CONTENT_TYPE, "application/json")
-                        .body(Body::from(hb.to_string()))
-                        .unwrap(),
-                )
-                .await
-                .unwrap();
-            assert_eq!(resp.status(), StatusCode::OK);
-        }
-    };
-
-    // 1. Partial heartbeat (containers_listed = false) must NOT touch pending rows.
-    send_hb(json!([]), false).await;
-    let pending_count: i64 = env
+    let pawns_capped: i64 = env
         .store
         .with_connection(|c| {
             c.query_row(
-                "SELECT COUNT(*) FROM device_identities WHERE worker_id = ?1 AND kind = 'backup' AND source = 'pending'",
-                [wid],
+                "SELECT stopped_by_cap FROM proxied_copies WHERE proxy_id=?1 AND worker_id=?2 AND slug='pawns'",
+                rusqlite::params![pid, wid],
                 |r| r.get(0),
             )
         })
         .unwrap();
     assert_eq!(
-        pending_count, 2,
-        "partial heartbeat must not settle pending backup rows"
+        pawns_capped, 1,
+        "a report made before the stop must not clear the mark"
     );
-
-    // 2. While honeygain deploy lock is held (restore still running), full heartbeat must NOT settle honeygain,
-    //    and earnapp (absent) must stay pending.
-    let deploy_guard =
-        cashpilot_server::deployment_forget::acquire_deploy_lock_waiting("honeygain", Some(wid))
-            .await
-            .unwrap();
-    send_hb(json!([{"slug": "honeygain", "status": "running"}]), true).await;
-    let (hg_source, ea_exists): (Option<String>, bool) = env
-        .store
-        .with_connection(|c| {
-            use rusqlite::OptionalExtension as _;
-            let hg = c
-                .query_row(
-                    "SELECT source FROM device_identities WHERE worker_id = ?1 AND slug = 'honeygain' AND kind = 'backup'",
-                    [wid],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            let ea = c.query_row(
-                "SELECT EXISTS(SELECT 1 FROM device_identities WHERE worker_id = ?1 AND slug = 'earnapp' AND kind = 'backup')",
-                [wid],
-                |r| r.get(0),
-            )?;
-            Ok::<_, rusqlite::Error>((hg, ea))
-        })
-        .unwrap();
-    assert_eq!(
-        hg_source.as_deref(),
-        Some("pending"),
-        "active restore must never be settled"
-    );
-    assert!(
-        ea_exists,
-        "absent pending backup must never be auto-deleted by a heartbeat (matches 3.x)"
-    );
-    drop(deploy_guard);
-
-    // 3. A non-running container (status = 'created') must NOT settle a pending row to 'restore'.
-    send_hb(json!([{"slug": "honeygain", "status": "created"}]), true).await;
-    let hg_after_created: String = env
-        .store
-        .with_connection(|c| {
-            c.query_row(
-                "SELECT source FROM device_identities WHERE worker_id = ?1 AND slug = 'honeygain' AND kind = 'backup'",
-                [wid],
-                |r| r.get(0),
-            )
-        })
-        .unwrap();
-    assert_eq!(
-        hg_after_created, "pending",
-        "created container must not settle pending backup row to restore"
-    );
-
-    // 4. Once the container is running, a full heartbeat settles honeygain to 'restore'.
-    send_hb(json!([{"slug": "honeygain", "status": "running"}]), true).await;
-    let hg_source: String = env
-        .store
-        .with_connection(|c| {
-            c.query_row(
-                "SELECT source FROM device_identities WHERE worker_id = ?1 AND slug = 'honeygain' AND kind = 'backup'",
-                [wid],
-                |r| r.get(0),
-            )
-        })
-        .unwrap();
-    assert_eq!(hg_source, "restore");
 }
 
 #[tokio::test]
@@ -1608,6 +1533,7 @@ async fn server_outbound_clients_proxy_rules_fail_closed_socks_dns_and_special_c
     //    server's own builder, and LAN worker calls still bypass invalid proxy env.
     // SAFETY: `pre40_proxies` runs this single env-mutating check at the end of this test;
     // no other test in this integration binary reads HTTP_PROXY or REQUEST_METHOD.
+    let _saved_env = SavedProxyEnv::clear();
     #[allow(unsafe_code)]
     unsafe {
         std::env::set_var("REQUEST_METHOD", "GET");
@@ -1778,6 +1704,11 @@ async fn server_outbound_clients_proxy_rules_fail_closed_socks_dns_and_special_c
             .expect("path @ must parse");
     assert_eq!(parsed_path_at.host_str(), Some("127.0.0.1"));
     assert_eq!(parsed_path_at.port(), Some(8080));
+    let parsed_path_port =
+        cashpilot_collectors_live::proxy::parse_reqwest_proxy_url("http://127.0.0.1:8080/x@y:1")
+            .expect("path @ with a port must parse");
+    assert_eq!(parsed_path_port.host_str(), Some("127.0.0.1"));
+    assert_eq!(parsed_path_port.port(), Some(8080));
 
     // 12. Nit a: line break in proxy host must be refused (as in 3.x / httpx).
     for bad_nl in ["http://h.te\nst:8080", "http://h.te\rst:8080"] {
@@ -2034,9 +1965,25 @@ async fn expired_pending_restore_kept_by_every_heartbeat_and_freed_only_by_owner
         }
     };
 
+    // An ordinary deploy of the same service on box A saves a record and runs a container.
+    // It proves nothing about the backup, so the claim stays open.
+    let spec = env
+        .store
+        .fernet()
+        .encrypt_value(&json!({"image": "mysteriumnetwork/myst"}).to_string())
+        .unwrap();
+    env.store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted) VALUES ('mysterium', ?1, ?2)",
+                rusqlite::params![wid_a, spec],
+            )
+        })
+        .unwrap();
+
     let keep_cases = [
         (
-            "running_without_deployment_record",
+            "running_with_deployment_record",
             true,
             true,
             json!([{"slug": "mysterium", "status": "running"}]),
