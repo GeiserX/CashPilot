@@ -400,6 +400,9 @@ export interface AppState {
   inUse?: string[] | null;
   inUseUnknown?: string[] | null;
   inUseAllUnknown?: boolean | null;
+  // Services that are here and that the catalog does not offer any more. They are not in
+  // `services`. discontinued: the provider ended it (render/not_offered.ts).
+  notOffered?: { slug: string; name: string; status: string; discontinued: boolean }[] | null;
   earnings: EarningsRecord[] | null;
   guides: InstallGuide[];
   notifications: NotificationItem[];

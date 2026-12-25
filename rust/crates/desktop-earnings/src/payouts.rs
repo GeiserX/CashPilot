@@ -214,8 +214,9 @@ impl EarningsApp {
             .map_err(|e| e.to_string())
     }
 
-    /// Go `addLifetime` (`payouts.go:168-193`).
-    pub(crate) fn add_lifetime(&self, summary: &mut EarningsSummary) {
+    /// Go `addLifetime` (`payouts.go:168-193`). `not_in_total` is money that was earned and
+    /// that the total leaves out.
+    pub(crate) fn add_lifetime(&self, summary: &mut EarningsSummary, not_in_total: f64) {
         let Ok(Ok(payouts)) = self
             .app
             .with_store(|s| store::list_payouts(s.connection(), ""))
@@ -243,7 +244,7 @@ impl EarningsApp {
         summary.unpriced_payouts = unpriced;
         summary.paid_out = Some(paid);
         if summary.total_known {
-            let all = summary.total + paid;
+            let all = summary.total + not_in_total + paid;
             if all.is_finite() {
                 summary.earned_all_time = Some(all);
             }

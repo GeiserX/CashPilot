@@ -357,6 +357,22 @@ fn m3_write_private_atomic_enforces_mode_and_cleans_up() {
     assert_eq!(entries, vec!["secret.json".to_owned()]);
 }
 
+/// This writer saves `config.json` too. What the app could not read again stays unsaved.
+#[test]
+fn a_file_over_the_limit_leaves_the_old_one() {
+    use cashpilot_desktop_firewall::fs_atomic::write_private_atomic;
+    use cashpilot_desktop_runtime::crypto::REGULAR_FILE_LIMIT;
+    let dir = TempDir::new().unwrap();
+    let target = dir.path().join("config.json");
+    write_private_atomic(&target, b"{}").unwrap();
+    let too_large = vec![b' '; REGULAR_FILE_LIMIT as usize + 1];
+    let why = write_private_atomic(&target, &too_large).unwrap_err();
+    assert_eq!(why.kind(), std::io::ErrorKind::FileTooLarge);
+    assert_eq!(fs::read(&target).unwrap(), b"{}");
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    write_private_atomic(&target, &too_large[1..]).unwrap();
+}
+
 /// M4: elevated_args wraps scripts in the UAC runas launcher when not elevated,
 /// passes -EncodedCommand directly when already elevated, and enforces MAX_COMMAND_LINE.
 #[test]

@@ -2912,5 +2912,12 @@
   "go.app.link.failed": "Browser tidak terbuka. Coba lagi, atau buka sendiri alamat ini: {url}",
   "go.app.link.noServer": "Tidak ada alamat server yang tersimpan, jadi tidak ada yang dibuka.",
   "go.app.link.server": "Alamat server yang tersimpan tidak dibuka. Alamat harus diawali http atau https dan tidak boleh berisi nama pengguna atau kata sandi.",
-  "go.app.link.refused": "Tautan ini tidak tersedia, jadi tidak dibuka."
+  "go.app.link.refused": "Tautan ini tidak tersedia, jadi tidak dibuka.",
+  "app.attn.discontinued_why": "{name} telah menghentikan layanan ini, sehingga tidak lagi menghasilkan pendapatan dan CashPilotClub berhenti memeriksa saldonya. Riwayat pendapatan Anda tetap tersimpan di CashPilotClub. CashPilotClub membiarkan kontainer Anda sampai Anda menghapusnya.",
+  "app.attn.discontinued_why_balance": "{name} telah menghentikan layanan ini, sehingga tidak lagi menghasilkan pendapatan dan CashPilotClub berhenti memeriksa saldonya. Saldo terakhir yang tercatat ({amount}) dan riwayat pendapatan tetap tersimpan di CashPilotClub. CashPilotClub membiarkan kontainer Anda sampai Anda menghapusnya.",
+  "app.attn.tag.discontinued": "Dihentikan",
+  "app.row.discontinued": "Dihentikan",
+  "app.row.discontinued_title": "Layanan ini telah dihentikan dan tidak lagi menghasilkan pendapatan. Hapus kapan saja; riwayat pendapatan tetap disimpan.",
+  "services.lastKnown": "terakhir diketahui, {date}",
+  "services.noneKnown": "Tidak ada saldo yang diketahui."
 }

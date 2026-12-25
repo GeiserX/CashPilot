@@ -122,6 +122,11 @@ pub struct NodeReadSpec {
 }
 
 impl ServiceMeta {
+    /// Whether the provider ended the service.
+    pub fn discontinued(&self) -> bool {
+        self.status == "dead"
+    }
+
     /// Go `Service.SeedVar` (`internal/catalog/seedfile.go:38-45`): the first
     /// `docker.env` item with a seed file and a key.
     pub fn seed_key(&self) -> Option<&str> {

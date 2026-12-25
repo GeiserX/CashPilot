@@ -648,6 +648,310 @@ fn a_hidden_program_is_also_found_by_the_start_of_its_command_line() {
     }
 }
 
+/// This very program, started again below by another name. It ends with its input.
+#[test]
+fn waits_for_the_end_of_its_input() {
+    if std::env::var_os("CASHPILOT_TEST_WAIT").is_some() {
+        println!("runs");
+        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+    }
+}
+
+/// Start a copy of this program for the data folder `app`, and wait until it runs. Its output
+/// stays open for as long as the reader is kept.
+fn start_a_copy(
+    program: &Path,
+    app: &Path,
+) -> (
+    std::process::Child,
+    std::io::BufReader<std::process::ChildStdout>,
+) {
+    use std::io::{BufRead, BufReader, Read};
+    use std::process::{Command, Stdio};
+    let mut child = Command::new(program)
+        .args(["--exact", "waits_for_the_end_of_its_input", "--nocapture"])
+        .env("CASHPILOT_TEST_WAIT", "1")
+        .env("CASHPILOT_DESKTOP_DATA_DIR", app)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut output = BufReader::new(child.stdout.take().unwrap());
+    let runs = output
+        .by_ref()
+        .lines()
+        .map_while(Result::ok)
+        .any(|line| line.contains("runs"));
+    assert!(runs, "{}", program.display());
+    (child, output)
+}
+
+const THIS_SYSTEM: TargetOs = if cfg!(windows) {
+    TargetOs::Windows
+} else if cfg!(target_os = "macos") {
+    TargetOs::MacOs
+} else {
+    TargetOs::Linux
+};
+
+/// Only this process of the computer, as the system describes it.
+fn as_the_system_says(pid: u32) -> Table {
+    use cashpilot_desktop_runtime::takeover::OsProcessTable;
+    let system = OsProcessTable::new();
+    assert!(!system.is_of_another_account(pid));
+    let mut table = Table::new([(pid, system.probe(pid))]);
+    table.called = system.called_as(pid);
+    table
+}
+
+/// An update deletes the file of a program that still runs. That blocks nothing, unless the
+/// program is an old CashPilot. It is known by the path it was started by and by the name of
+/// its file, also after a rename and through a link. It gets no signal.
+#[test]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn a_program_whose_file_was_deleted_blocks_only_when_it_is_cashpilot() {
+    const NAME: &str = "cashpilot-desktop";
+    #[derive(Clone, Copy, PartialEq)]
+    enum Named {
+        File,
+        Link,
+    }
+    struct Deleted {
+        /// The file, and the link it is started through.
+        file: &'static str,
+        link: Option<&'static str>,
+        /// What happens to the file before it is deleted.
+        moved_to: Option<&'static str>,
+        /// What the registration names.
+        registered: Option<Named>,
+        blocks: bool,
+    }
+    let plain = |file, blocks| Deleted {
+        file,
+        link: None,
+        moved_to: None,
+        registered: None,
+        blocks,
+    };
+    let mut cases = vec![
+        plain("some-tool", false),
+        plain(NAME, true),
+        plain("CashPilot Desktop", true),
+        // Longer than the names that the kernel of macOS keeps.
+        Deleted {
+            link: Some("cp"),
+            ..plain("cashpilot-desktop-darwin-universal", true)
+        },
+        Deleted {
+            link: Some("cp"),
+            ..plain(NAME, true)
+        },
+        Deleted {
+            link: Some("tool"),
+            ..plain("some-tool", false)
+        },
+    ];
+    // Linux tells the path of the file as it is now, and not the link.
+    if cfg!(target_os = "macos") {
+        cases.extend([
+            Deleted {
+                moved_to: Some("old"),
+                ..plain(NAME, true)
+            },
+            Deleted {
+                link: Some("cp"),
+                registered: Some(Named::Link),
+                ..plain("some-tool", true)
+            },
+            Deleted {
+                link: Some("cp"),
+                registered: Some(Named::File),
+                ..plain("a-tool-with-a-name-of-more-than-31-bytes", true)
+            },
+        ]);
+    }
+    for case in cases {
+        let context = format!("{} through {:?}", case.file, case.link);
+        let tmp = tempfile::tempdir().unwrap();
+        let (app, bin) = (tmp.path().join("app"), tmp.path().join("bin"));
+        fs::create_dir(&app).unwrap();
+        fs::create_dir(&bin).unwrap();
+        let mut file = bin.join(case.file);
+        fs::copy(std::env::current_exe().unwrap(), &file).unwrap();
+        let mut start = file.clone();
+        if let Some(link) = case.link {
+            start = tmp.path().join(link);
+            std::os::unix::fs::symlink(&file, &start).unwrap();
+        }
+        let (mut child, output) = start_a_copy(&start, &app);
+        if let Some(name) = case.moved_to {
+            fs::rename(&file, bin.join(name)).unwrap();
+            file = bin.join(name);
+        }
+        fs::remove_file(&file).unwrap();
+        fs::remove_dir(&bin).unwrap();
+
+        let table = as_the_system_says(child.id());
+        let result = {
+            let mut look = Case::new(&app, &table);
+            look.os = THIS_SYSTEM;
+            look.registration = Registration(case.registered.map(|named| {
+                let path = if named == Named::Link { &start } else { &file };
+                path.display().to_string()
+            }));
+            look.stop()
+        };
+        drop(child.stdin.take());
+        let _ = child.kill();
+        child.wait().unwrap();
+        drop(output);
+
+        assert_eq!(table.signals(), [], "{context}");
+        match result {
+            Ok(stopped) => assert!(!case.blocks && stopped.is_empty(), "{context}: overlooked"),
+            Err((stop, _)) => {
+                assert!(case.blocks, "{context}: {}", stop.cause);
+                assert!(
+                    stop.cause.contains("still runs") || stop.cause.contains("is open"),
+                    "{context}: {}",
+                    stop.cause
+                );
+            }
+        }
+    }
+}
+
+/// Who downloads a new version beside the old one gets a number in its name. The window of the
+/// old one still counts, and it gets no signal.
+#[test]
+fn a_second_download_of_the_program_is_known_by_its_name() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut id = daemon(tmp.path());
+    id.role = ObservedProcessRole::Window;
+    for (name, blocks) in [
+        ("CashPilot-Desktop-windows-amd64 (1).exe", true),
+        ("CashPilot-Desktop-windows-arm64(2).exe", true),
+        ("CashPilot Desktop (12).exe", true),
+        ("CashPilot Desktop (1)", true),
+        ("CashPilot-Desktop-windows-amd64-setup (1).exe", false),
+        ("CashPilot-Desktop-windows-amd64 (1)-setup.exe", false),
+        ("CashPilot-Desktop-windows-amd64 (x).exe", false),
+        ("CashPilot-Desktop-windows-amd64 ().exe", false),
+        ("CashPilot-Desktop-windows-amd64 (1) (1).exe", false),
+        ("cashpilot-desktop-exporter (1)", false),
+        ("cashpilot-desktop-2", false),
+        ("(1).exe", false),
+    ] {
+        for os in [TargetOs::Windows, TargetOs::MacOs, TargetOs::Linux] {
+            let folder = if os == TargetOs::Windows {
+                r"C:\Users\u\Downloads\"
+            } else {
+                "/home/u/Downloads/"
+            };
+            id.exe_path = format!("{folder}{name}");
+            let table = Table::new([(PID, alive(id.clone()))]);
+            let mut case = Case::new(tmp.path(), &table);
+            case.os = os;
+            case.registration = Registration::default();
+            let result = case.stop();
+            assert_eq!(result.is_err(), blocks, "{os:?} {name}: {result:?}");
+            assert_eq!(table.signals(), [], "{os:?} {name}");
+        }
+    }
+}
+
+/// The same with a program that really runs. What the system tells after its file was renamed
+/// differs, so that is only written to the log, past the capture of the test program.
+#[test]
+fn a_running_second_download_is_known_as_the_system_names_it() {
+    use std::io::Write;
+    let tmp = tempfile::tempdir().unwrap();
+    let app = tmp.path().join("app");
+    fs::create_dir(&app).unwrap();
+    for (name, blocks) in [
+        ("CashPilot-Desktop-windows-amd64 (1)", true),
+        ("some-tool (1)", false),
+    ] {
+        let named = |name: &str| {
+            tmp.path()
+                .join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
+        };
+        let file = named(name);
+        fs::copy(std::env::current_exe().unwrap(), &file).unwrap();
+        let (mut child, output) = start_a_copy(&file, &app);
+        let look = || {
+            let table = as_the_system_says(child.id());
+            let mut case = Case::new(&app, &table);
+            case.os = THIS_SYSTEM;
+            case.registration = Registration::default();
+            let result = case.stop();
+            assert_eq!(table.signals(), [], "{name}");
+            let probe = table.live.lock().unwrap().values().next().cloned();
+            (result, probe)
+        };
+        let (result, probe) = look();
+        let renamed = fs::rename(&file, named("renamed"));
+        let (_, after) = look();
+        let path = |probe: &Option<ProcProbe>| match probe {
+            Some(ProcProbe::Alive(id)) => id.exe_path.clone(),
+            other => format!("{other:?}"),
+        };
+        let _ = writeln!(
+            std::io::stderr(),
+            "{THIS_SYSTEM:?}: {} was renamed ({renamed:?}); the system now names {}",
+            path(&probe),
+            path(&after),
+        );
+        drop(child.stdin.take());
+        let _ = child.kill();
+        child.wait().unwrap();
+        drop(output);
+        assert_eq!(result.is_err(), blocks, "{name}: {result:?}, {probe:?}");
+    }
+}
+
+/// macOS does not tell the case of a file name apart, and its kernel cuts the name.
+#[test]
+fn the_cut_name_of_a_registered_program_counts_in_any_case() {
+    let tmp = tempfile::tempdir().unwrap();
+    for (name, blocks) in [
+        ("a-tool-with-a-name-of-more-than", true),
+        ("a-tool-with-a-name-of-more-thaN", true),
+        ("a-tool-with-a-name-of-more-tha", false),
+    ] {
+        let mut table = Table::new([(PID, hidden("/opt/bin/cp"))]);
+        table.called = Some(name.to_owned());
+        let mut case = Case::new(tmp.path(), &table);
+        case.registration = Registration(Some(
+            "/opt/tools/A-Tool-with-a-name-of-more-than-31-bytes".to_owned(),
+        ));
+        let result = case.stop();
+        assert_eq!(result.is_err(), blocks, "{name}: {result:?}");
+        assert_eq!(table.signals(), []);
+    }
+}
+
+/// The note of this version finds its helper also when it was started through a link.
+#[test]
+fn a_helper_of_this_version_started_through_a_link_does_not_block_after_its_update() {
+    let tmp = tempfile::tempdir().unwrap();
+    note_ours(tmp.path(), 1_000);
+    for (name, blocks) in [("cashpilot-desktop", false), ("CashPilot Desktop", true)] {
+        let mut table = Table::new([(
+            PID,
+            ProcProbe::Unreadable {
+                exe_path: Some("/usr/local/bin/cp".to_owned()),
+                start_time_ms: Some(1_000),
+                reason: "no such file".to_owned(),
+            },
+        )]);
+        table.called = Some(name.to_owned());
+        let result = Case::new(tmp.path(), &table).stop();
+        assert_eq!(result.is_err(), blocks, "{name}: {result:?}");
+        assert_eq!(table.signals(), []);
+    }
+}
+
 /// Anybody's program can have the name of a release. It gets no signal, and the user reads
 /// which one it is and how to end it. A path that CashPilot noted proves it.
 #[test]

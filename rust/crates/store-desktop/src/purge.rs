@@ -4,13 +4,14 @@
 //! - In-process purge gate (`hold_for_purge` / `wait_purge`) shared between the
 //!   purge's own connection and every `Store::write` in the process.
 //! - One `BEGIN IMMEDIATE` transaction that snapshots expired platforms,
-//!   computes `expected_delete` keeping `MAX(id)` per `(platform, account_id)`,
+//!   computes `expected_delete` keeping `MAX(id)` and the `MAX(id)` without an error
+//!   per `(platform, account_id)`,
 //!   executes `DELETE ... RETURNING id`, and proves exact ID equality before
 //!   pruning `runtime_events` and committing outside the budget.
 
 use crate::{BUSY_TIMEOUT, Error, RETRY_PAUSE_NS, Store};
 use rusqlite::{Connection, ErrorCode, OpenFlags, params};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -356,6 +357,7 @@ struct EarningsKey {
     id: i64,
     platform: String,
     account_id: String,
+    good: bool,
 }
 
 fn deferred_err(budget: Duration) -> PurgeError {
@@ -464,7 +466,7 @@ fn snapshot_expired_earnings_keys(
 ) -> Result<Vec<EarningsKey>, PurgeError> {
     // A platform with any unreadable `created_at` (strftime IS NULL) counts as
     // active so malformed timestamps can never cause history loss.
-    const SQL: &str = "SELECT id, platform, account_id \
+    const SQL: &str = "SELECT id, platform, account_id, error = '' \
          FROM earnings \
          WHERE platform NOT IN ( \
              SELECT DISTINCT platform FROM earnings \
@@ -487,11 +489,16 @@ fn snapshot_expired_earnings_keys(
             id: row.get(0).map_err(|e| map_sql_err(e, budget, watchdog))?,
             platform: row.get(1).map_err(|e| map_sql_err(e, budget, watchdog))?,
             account_id: row.get(2).map_err(|e| map_sql_err(e, budget, watchdog))?,
+            good: row.get(3).map_err(|e| map_sql_err(e, budget, watchdog))?,
         });
     }
     Ok(out)
 }
 
+/// Of each account of a silent platform its newest row stays, and its newest one without an
+/// error. An earlier Desktop version kept only the newest, which can be a failed read. The
+/// last good balance of a service that its provider ended counts whatever its age, so it
+/// must outlive the failed reads after it.
 fn delete_expired_earnings(
     conn: &Connection,
     cutoff: &str,
@@ -506,6 +513,7 @@ fn delete_expired_earnings(
                 OR strftime('%Y-%m-%dT%H:%M:%f', created_at) >= strftime('%Y-%m-%dT%H:%M:%f', ?1) \
          ) \
            AND id NOT IN (SELECT MAX(id) FROM earnings GROUP BY platform, account_id) \
+           AND id NOT IN (SELECT MAX(id) FROM earnings WHERE error = '' GROUP BY platform, account_id) \
          RETURNING id";
     let mut stmt = conn
         .prepare(SQL)
@@ -550,7 +558,8 @@ impl PurgeHandle {
     ///
     /// Platform is the retention unit: any platform with at least one `earnings`
     /// row inside the window (or with an unreadable timestamp) keeps all of its
-    /// rows; a silent platform keeps its latest row per `(platform, account_id)`.
+    /// rows; a silent platform keeps its latest row and its latest one
+    /// without an error per `(platform, account_id)`.
     /// Account registry and all other tables are never touched.
     ///
     /// Do not call it inside `with_store_mut` or `with_store_and_key_mut`: the purge
@@ -658,16 +667,22 @@ impl PurgeHandle {
 
         let keys =
             snapshot_expired_earnings_keys(ptx.tx.conn, &cutoff, budget, deadline, &ptx.watchdog)?;
-        let mut latest_by_account: BTreeMap<(String, String), i64> = BTreeMap::new();
+        // The rows come in the order of their ids, so the last one of each kind stays.
+        let mut latest: BTreeMap<(&str, &str), i64> = BTreeMap::new();
+        let mut latest_good = latest.clone();
         for k in &keys {
-            latest_by_account.insert((k.platform.clone(), k.account_id.clone()), k.id);
-        }
-        let mut expected_delete = Vec::new();
-        for k in &keys {
-            if latest_by_account.get(&(k.platform.clone(), k.account_id.clone())) != Some(&k.id) {
-                expected_delete.push(k.id);
+            let account = (k.platform.as_str(), k.account_id.as_str());
+            latest.insert(account, k.id);
+            if k.good {
+                latest_good.insert(account, k.id);
             }
         }
+        let kept: BTreeSet<i64> = latest
+            .into_values()
+            .chain(latest_good.into_values())
+            .collect();
+        let ids = keys.iter().map(|k| k.id);
+        let expected_delete: Vec<i64> = ids.filter(|id| !kept.contains(id)).collect();
 
         let mut deleted_ids =
             delete_expired_earnings(ptx.tx.conn, &cutoff, budget, deadline, &ptx.watchdog)?;

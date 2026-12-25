@@ -319,6 +319,7 @@ impl EarningsApp {
             view.items.clone()
         });
         let mut state = self.app.get_app_state().await?;
+        state.earnings = crate::summary::with_ended_balances(&self.app, state.earnings)?;
         state.reminders = serde_json::to_value(&view)
             .and_then(serde_json::from_value)
             .map_err(|e| e.to_string())?;

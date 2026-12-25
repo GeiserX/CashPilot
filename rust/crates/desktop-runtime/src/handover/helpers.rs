@@ -11,7 +11,7 @@ use super::old_vm::{self, GuardState};
 use super::texts;
 use crate::helper::read_helper_record_strict;
 use crate::paths::TargetOs;
-use crate::process_probe::{LINUX_NAME_BYTES, strip_linux_deleted_suffix};
+use crate::process_probe::{LINUX_NAME_BYTES, MACOS_NAME_BYTES, strip_linux_deleted_suffix};
 use crate::takeover::{
     FolderComparison, ObservedProcessRole, ProcIdentity, ProcProbe, ProcessTable, RecordedProcess,
     StopSignal, TakeoverContext, compare_folders, is_recorded_3x, is_unclassifiable_deleted_exe,
@@ -191,10 +191,19 @@ fn judge(
         // It is not this account's to use this folder, and not ours to look into.
         return Answer::LeaveAlone;
     }
-    // Ours, by its own note: process ID, exact start time and image.
+    let other_name = if id.is_none() {
+        ctx.processes.called_as(pid)
+    } else {
+        None
+    };
+    // Ours, by its own note: process ID, exact start time and image. The kernel of macOS
+    // names the image also when the program was started through a link.
     if let Some(start) = start
         && is_recorded_3x(recorded, pid, start)
-        && known.is_image_of_ours(ctx.os, exe.as_deref())
+        && (known.is_image_of_ours(ctx.os, exe.as_deref())
+            || (ctx.os == TargetOs::MacOs
+                && other_name.is_some()
+                && known.is_image_of_ours(ctx.os, other_name.as_deref())))
     {
         return Answer::LeaveAlone;
     }
@@ -223,11 +232,7 @@ fn judge(
     if !noted
         && !called(&exe)
         && !is_unclassifiable_deleted_exe(&exe, ctx.os)
-        && !(id.is_none()
-            && ctx
-                .processes
-                .called_as(pid)
-                .is_some_and(|name| called(&name)))
+        && !other_name.as_deref().is_some_and(called)
     {
         return Answer::LeaveAlone;
     }
@@ -336,15 +341,19 @@ fn judge_guard(ctx: &TakeoverContext<'_>, pid: u32, exe: &str) -> Option<Answer>
     })
 }
 
-/// Exactly a name that a release gave its program, or what Linux leaves of it.
+/// Exactly a name that a release gave its program, or what the kernel leaves of it.
 fn is_desktop_name(os: TargetOs, exe: &str) -> bool {
     const NAME: &str = "cashpilot-desktop";
     let name = path_basename(strip_linux_deleted_suffix(exe).0).to_ascii_lowercase();
-    let name = name.strip_suffix(".exe").unwrap_or(&name).replace(' ', "-");
+    let name = name.strip_suffix(".exe").unwrap_or(&name);
+    let name = without_copy_number(name).replace(' ', "-");
+    let is_cut = os == TargetOs::MacOs && !exe.contains('/') && exe.len() == MACOS_NAME_BYTES;
     let is_platform = |rest: &str| {
         rest.split_once('-').is_some_and(|(system, chip)| {
             ["darwin", "macos", "linux", "windows"].contains(&system)
-                && ["amd64", "arm64", "universal"].contains(&chip)
+                && ["amd64", "arm64", "universal"]
+                    .iter()
+                    .any(|whole| *whole == chip || (is_cut && whole.starts_with(chip)))
         })
     };
     name == NAME
@@ -355,15 +364,29 @@ fn is_desktop_name(os: TargetOs, exe: &str) -> bool {
         || (os == TargetOs::Linux && !exe.contains('/') && name == NAME[..LINUX_NAME_BYTES])
 }
 
+/// `name (1)` and `name(1)` are how browsers save a file whose name is taken.
+fn without_copy_number(name: &str) -> &str {
+    name.strip_suffix(')')
+        .and_then(|name| name.rsplit_once('('))
+        .filter(|(_, number)| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+        .map_or(name, |(name, _)| name.strip_suffix(' ').unwrap_or(name))
+}
+
 /// A process that is not ours to read has only a file name. Is it the name of one of `paths`?
-/// On Linux it may be cut.
+/// On Linux and macOS it may be cut.
 fn is_name_of(os: TargetOs, paths: &[String], exe: &str) -> bool {
+    let kept = match os {
+        TargetOs::Linux => LINUX_NAME_BYTES,
+        TargetOs::MacOs => MACOS_NAME_BYTES,
+        TargetOs::Windows => usize::MAX,
+    };
     let is_name = |path: &String| {
         let name = path_basename(path);
         name.eq_ignore_ascii_case(exe)
-            || (os == TargetOs::Linux
-                && name.len() > LINUX_NAME_BYTES
-                && String::from_utf8_lossy(&name.as_bytes()[..LINUX_NAME_BYTES]) == exe)
+            || name
+                .as_bytes()
+                .get(..kept)
+                .is_some_and(|cut| String::from_utf8_lossy(cut).eq_ignore_ascii_case(exe))
     };
     !exe.contains(['\\', '/']) && paths.iter().any(is_name)
 }

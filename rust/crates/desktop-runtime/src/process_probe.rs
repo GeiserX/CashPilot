@@ -1172,8 +1172,28 @@ fn macos_sysctl_create_time_ms(pid: i32) -> Result<Option<i64>, String> {
 /// Read macOS process `(argv, envp)` via `sysctl KERN_PROCARGS2` so takeover can tell
 /// a `--daemon` helper from a GUI window and identify its data folder.
 #[cfg(target_os = "macos")]
-#[allow(unsafe_code)]
 fn macos_proc_argv_and_env(pid: i32) -> Option<(Vec<String>, Option<FolderEnv>)> {
+    parse_macos_procargs2_argv_and_folder_env(&macos_procargs2(pid)?)
+}
+
+/// The path a program was started by, from `sysctl KERN_PROCARGS2`: a link or a relative path
+/// as it was given. macOS keeps it when the file is deleted.
+#[cfg(target_os = "macos")]
+fn macos_started_by(pid: i32) -> Option<String> {
+    macos_start_path(&macos_procargs2(pid)?)
+}
+
+/// The first text of a `KERN_PROCARGS2` buffer. Without its end there is no path.
+#[cfg(any(target_os = "macos", test))]
+fn macos_start_path(buf: &[u8]) -> Option<String> {
+    let rest = buf.get(4..)?;
+    let path = &rest[..rest.iter().position(|&b| b == 0)?];
+    (!path.is_empty()).then(|| String::from_utf8_lossy(path).into_owned())
+}
+
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+fn macos_procargs2(pid: i32) -> Option<Vec<u8>> {
     let mut mib: [libc::c_int; 3] = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
     let mut size: libc::size_t = 0;
     let rc = unsafe {
@@ -1204,15 +1224,24 @@ fn macos_proc_argv_and_env(pid: i32) -> Option<(Vec<String>, Option<FolderEnv>)>
         return None;
     }
     buf.truncate(size);
-    parse_macos_procargs2_argv_and_folder_env(&buf)
+    Some(buf)
 }
 
 /// Whether the process is ending, or has ended since the last look.
 #[cfg(target_os = "macos")]
-#[allow(unsafe_code)]
 fn macos_is_ending(pid: i32) -> bool {
     /// `PROC_FLAG_INEXIT` of `<sys/proc_info.h>`.
     const IN_EXIT: u32 = 4;
+    match macos_bsd_info(pid) {
+        Ok(info) => info.pbi_flags & IN_EXIT != 0,
+        Err(e) => e.raw_os_error() == Some(libc::ESRCH),
+    }
+}
+
+/// What the kernel notes about a process of this account.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+fn macos_bsd_info(pid: i32) -> std::io::Result<libc::proc_bsdinfo> {
     // SAFETY: the struct holds only numbers, and the call writes at most `size` bytes to it.
     let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
     let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
@@ -1226,9 +1255,9 @@ fn macos_is_ending(pid: i32) -> bool {
         )
     };
     if got <= 0 {
-        return std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
+        return Err(std::io::Error::last_os_error());
     }
-    info.pbi_flags & IN_EXIT != 0
+    Ok(info)
 }
 
 #[cfg(target_os = "macos")]
@@ -1263,8 +1292,9 @@ fn macos_probe_pid(pid: i32, ending: &mut bool) -> LiveProcessProbe {
             return LiveProcessProbe::NotFound;
         }
         *ending = macos_is_ending(pid);
+        // The file of a program that still runs can be deleted, for example by its update.
         return LiveProcessProbe::Unreadable {
-            exe_hint: None,
+            exe_hint: macos_started_by(pid).or_else(|| called_as(pid as u32)),
             create_time_ms: Some(create_time_ms),
             reason: format!("proc_pidpath(pid={pid}) failed: {err}"),
         };
@@ -1341,6 +1371,8 @@ fn linux_zombie_leader_has_exited(stat_threads: Option<u64>, status: Option<&str
 
 /// The kernel keeps only this much of a program's file name.
 pub(crate) const LINUX_NAME_BYTES: usize = 15;
+/// The same on macOS.
+pub(crate) const MACOS_NAME_BYTES: usize = 31;
 
 /// The file name of a program whose path is hidden from this account, such as `ssh-agent`:
 /// the kernel's name of the process, completed by the first argument where the kernel has cut
@@ -1372,7 +1404,9 @@ fn linux_name_of(proc_dir: &std::path::Path) -> Option<String> {
     )
 }
 
-/// The start of the command line of a process, whole. A program can change it.
+/// Another name of a program, for one whose path cannot be read. On Linux the start of its
+/// command line, whole; a program can change it. On macOS the file name that the kernel noted
+/// at the start, also when that went through a link with another name.
 pub fn called_as(pid: u32) -> Option<String> {
     #[cfg(target_os = "linux")]
     {
@@ -1380,7 +1414,14 @@ pub fn called_as(pid: u32) -> Option<String> {
         let first = line.split(|&b| b == 0).next()?;
         (!first.is_empty()).then(|| String::from_utf8_lossy(first).into_owned())
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    {
+        let info = macos_bsd_info(i32::try_from(pid).ok()?).ok()?;
+        let name: Vec<u8> = info.pbi_name.iter().map(|&c| c as u8).collect();
+        let name = name.split(|&b| b == 0).next()?;
+        (!name.is_empty()).then(|| String::from_utf8_lossy(name).into_owned())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         let _ = pid;
         None
@@ -2892,5 +2933,10 @@ mod r4_probe_unit_tests {
             None,
             "truncated last KERN_PROCARGS2 string without NUL must be rejected"
         );
+
+        assert_eq!(macos_start_path(&valid).as_deref(), Some("/bin/sh"));
+        for without_a_path in [&valid[..11], &valid[..4], &[], b"\x01\0\0\0\0/bin/sh\0"] {
+            assert_eq!(macos_start_path(without_a_path), None, "{without_a_path:?}");
+        }
     }
 }

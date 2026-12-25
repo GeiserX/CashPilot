@@ -8,9 +8,10 @@
 use crate::host_arch_family;
 pub use cashpilot_catalog::LOCALES;
 use cashpilot_catalog::{Catalog, Overlay, Service};
-use cashpilot_desktop_app::DesktopApp;
+use cashpilot_desktop_app::{DesktopApp, NotOffered};
 use cashpilot_desktop_earnings::LiveEarningsCatalog;
 use cashpilot_desktop_earnings::in_use::{self, InUse};
+pub use cashpilot_desktop_earnings::summary::with_ended_balances;
 use cashpilot_desktop_obligations::registrable_domain;
 use cashpilot_docker_engine::normalize_arch_family;
 use serde::{Deserialize, Serialize};
@@ -437,6 +438,29 @@ impl Shipped {
     /// Every address of the record that a button of the screens can open.
     pub fn links(&self) -> &[String] {
         &self.links
+    }
+
+    /// The services that their provider ended.
+    pub fn discontinued(&self) -> BTreeSet<String> {
+        let all = self.catalog.services().iter();
+        all.filter(|s| s.status() == "dead")
+            .map(|s| s.slug().to_owned())
+            .collect()
+    }
+
+    /// Those of `slugs` that the catalog knows and does not offer, once each: only the name
+    /// and the status, so no page can show an address or a code of one.
+    pub fn not_offered<'a>(&self, slugs: impl Iterator<Item = &'a str>) -> Vec<NotOffered> {
+        let here: BTreeSet<&str> = slugs.collect();
+        let all = self.catalog.services().iter();
+        all.filter(|s| !s.visible() && here.contains(s.slug()))
+            .map(|s| NotOffered {
+                slug: s.slug().to_owned(),
+                name: s.data()["name"].as_str().unwrap_or(s.slug()).to_owned(),
+                status: s.status().to_owned(),
+                discontinued: s.status() == "dead",
+            })
+            .collect()
     }
 
     /// The services on offer in the language `tag`, in the order of the Catalog page.

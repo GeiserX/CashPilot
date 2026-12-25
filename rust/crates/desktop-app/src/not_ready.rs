@@ -157,6 +157,7 @@ pub const NOT_READY: &[NotReady] = &[
     // Work that this build does not do.
     entry("collection", Work, Missing, &[Scheduler], "no balance is collected, and the saved interval has no effect", COLLECTORS),
     entry("holdDirect", Work, Missing, &[Runtime], "a proxy-only setting, saved or from CASHPILOT_PROXIED_ONLY, does not reach Docker yet, so a service that runs already keeps this computer's own IP", START),
+    entry("removal", Work, Missing, &[Runtime], "no service can be removed, so the notice of a discontinued service has no Remove button", START),
     entry("backgroundHelper", Work, Missing, &[Registrar], "it starts and does no work, also where it replaced a working one of an earlier version; it holds no lock on its data folder", "helper shell"),
     entry("helperUpdate", Work, Missing, &[], "after an update a running 4.x helper stays until the next sign-in; only the Windows setup program restarts it", "helper shell"),
 ];

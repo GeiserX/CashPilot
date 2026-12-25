@@ -481,6 +481,30 @@ impl Clock for FakeClock {
     }
 }
 
+/// Returns once the takeover on the thread `run` waits for the lock, as its clock told `entered`.
+/// It writes to the disk before that, which can take many seconds on a busy one. So the end
+/// without a wait is what fails a test here, and the time limit is only for one that hangs.
+fn until_it_waits<T: std::fmt::Debug>(
+    entered: &std::sync::mpsc::Receiver<()>,
+    run: std::thread::JoinHandle<T>,
+) -> std::thread::JoinHandle<T> {
+    let started = std::time::Instant::now();
+    loop {
+        // Looked at first: a run that has ended told before that whether it waited.
+        let ended = run.is_finished();
+        if entered.recv_timeout(Duration::from_millis(10)).is_ok() {
+            return run;
+        }
+        if ended {
+            panic!("it did not wait for the lock: {:?}", run.join());
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(300),
+            "it neither waits for the lock nor ends"
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Fixture helpers
 // ---------------------------------------------------------------------------
@@ -759,9 +783,7 @@ fn t03_lock_held_by_another_thread_runs_exactly_one_migration() {
     });
 
     // Wait until the second caller has actually hit the held lock and entered the wait loop.
-    entered_rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("second caller must enter the lock-wait loop before holder publishes Done");
+    let handle = until_it_waits(&entered_rx, handle);
     // The first holder releases its placeholder lock and runs a real takeover. Whichever
     // run gets the lock migrates; the other waits and decides the published Done record
     // under the lock, so exactly one migration and one registration rewrite happen. A
@@ -1753,9 +1775,7 @@ fn f06_waiter_ignores_a_refusal_written_before_it_waited() {
     });
 
     // Wait until the waiter has entered the wait loop after checking the stale `refused` record.
-    entered_rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("waiter must enter the lock-wait loop and ignore stale `refused`");
+    let handle = until_it_waits(&entered_rx, handle);
     assert!(
         !handle.is_finished(),
         "waiter must ignore stale `refused` written before its wait began"

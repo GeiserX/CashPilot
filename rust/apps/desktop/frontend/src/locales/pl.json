@@ -2912,5 +2912,12 @@
   "go.app.link.failed": "Przeglądarka się nie otworzyła. Spróbuj ponownie lub samodzielnie otwórz ten adres: {url}",
   "go.app.link.noServer": "Nie zapisano adresu serwera, więc nic nie otwarto.",
   "go.app.link.server": "Zapisany adres serwera nie został otwarty. Musi zaczynać się od http lub https i nie może zawierać nazwy użytkownika ani hasła.",
-  "go.app.link.refused": "Ten link nie jest dostępny, więc nie został otwarty."
+  "go.app.link.refused": "Ten link nie jest dostępny, więc nie został otwarty.",
+  "app.attn.discontinued_why": "{name} zakończył tę usługę, więc nic nie zarabia, a CashPilotClub przestał sprawdzać jej saldo. Twoja historia zarobków pozostaje w CashPilotClub. CashPilotClub zostawia kontenery bez zmian, dopóki ich nie usuniesz.",
+  "app.attn.discontinued_why_balance": "{name} zakończył tę usługę, więc nic nie zarabia, a CashPilotClub przestał sprawdzać jej saldo. Twoje ostatnie zapisane saldo ({amount}) i historia zarobków pozostają w CashPilotClub. CashPilotClub zostawia kontenery bez zmian, dopóki ich nie usuniesz.",
+  "app.attn.tag.discontinued": "Zakończono",
+  "app.row.discontinued": "Zakończono",
+  "app.row.discontinued_title": "Ta usługa została zakończona i nie zarabia. Usuń ją, gdy będziesz gotowy; historia zarobków zostanie zachowana.",
+  "services.lastKnown": "ostatnie znane, {date}",
+  "services.noneKnown": "Saldo nie jest znane."
 }

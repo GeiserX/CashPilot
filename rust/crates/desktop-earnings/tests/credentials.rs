@@ -324,3 +324,22 @@ fn checkable_services_are_gos_list() {
         ]
     );
 }
+
+/// Nobody signs in at a provider that ended its service, not even for a check.
+#[tokio::test]
+async fn credential_check_sends_nothing_for_a_service_that_ended() {
+    for (status, outcome, sent) in [("dead", CHECK_UNSUPPORTED, 0), ("broken", CHECK_OK, 1)] {
+        let dir = TempDir::new().unwrap();
+        let (h, checker) = app(&dir);
+        let mut honeygain = services().remove(0);
+        honeygain.status = status.into();
+        h.catalog.insert(honeygain);
+        let form = map(&[
+            ("HONEYGAIN_EMAIL", "a@example.com"),
+            ("HONEYGAIN_PASSWORD", &invented("pw")),
+        ]);
+        let got = h.earnings.test_service_credentials("honeygain", &form);
+        assert_eq!(got.await.unwrap().outcome, outcome, "{status}");
+        assert_eq!(checker.calls.lock().unwrap().len(), sent, "{status}");
+    }
+}

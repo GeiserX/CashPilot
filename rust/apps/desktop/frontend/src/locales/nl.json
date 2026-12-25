@@ -2912,5 +2912,12 @@
   "go.app.link.failed": "De browser is niet geopend. Probeer het nog eens of open dit adres zelf: {url}",
   "go.app.link.noServer": "Er is geen serveradres opgeslagen, dus er is niets geopend.",
   "go.app.link.server": "Het opgeslagen serveradres is niet geopend. Het moet met http of https beginnen en mag geen gebruikersnaam of wachtwoord bevatten.",
-  "go.app.link.refused": "Deze link is niet beschikbaar en is daarom niet geopend."
+  "go.app.link.refused": "Deze link is niet beschikbaar en is daarom niet geopend.",
+  "app.attn.discontinued_why": "{name} heeft deze dienst stopgezet, dus hij levert niets meer op en CashPilotClub controleert het saldo niet langer. Je eerdere inkomstengeschiedenis blijft in CashPilotClub. CashPilotClub laat je containers staan totdat je ze verwijdert.",
+  "app.attn.discontinued_why_balance": "{name} heeft deze dienst stopgezet, dus hij levert niets meer op en CashPilotClub controleert het saldo niet langer. Je laatst geregistreerde saldo ({amount}) en inkomstengeschiedenis blijven in CashPilotClub. CashPilotClub laat je containers staan totdat je ze verwijdert.",
+  "app.attn.tag.discontinued": "Stopgezet",
+  "app.row.discontinued": "Stopgezet",
+  "app.row.discontinued_title": "Deze dienst is stopgezet en levert niets meer op. Verwijder hem wanneer je wilt; de inkomstengeschiedenis blijft bewaard.",
+  "services.lastKnown": "laatst bekend, {date}",
+  "services.noneKnown": "Er is geen saldo bekend."
 }

@@ -99,18 +99,27 @@ fn each_field_the_screens_know_is_sent_or_named() {
     assert_eq!(missing, [""; 0], "neither sent nor named, or both");
 }
 
-/// The window uses the engines that the table is compared with, and fills the six
-/// fields that the state answer leaves to it.
+/// The window uses the engines that the table is compared with, fills the seven fields that
+/// the state answer leaves to it, and adds the balances of the services that ended.
 #[test]
-fn the_window_uses_the_shipped_engines_and_fills_its_six_fields() {
+fn the_window_uses_the_shipped_engines_and_fills_its_seven_fields() {
     assert!(WINDOW.contains("let engines = Engines::product();"));
     assert!(!WINDOW.contains("Engines {"));
-    let answer = WINDOW.split_once("async fn get_app_state(").unwrap().1;
-    let answer = answer.split_once("\n}").unwrap().0;
+    let body = |head: &str| {
+        let rest = WINDOW.split_once(head).unwrap().1;
+        rest.split_once("\n}").unwrap().0
+    };
+    let answer = body("async fn get_app_state(");
+    assert!(answer.contains("with_catalog(&app, state, &locale)"));
+    let answer = [answer, body("fn with_catalog(")].concat();
     assert!(answer.contains("state.guides ="));
     assert!(answer.contains("state.release_notice ="));
     assert!(answer.contains("state.services ="));
     assert!(answer.contains("state.in_use ="));
     assert!(answer.contains("state.in_use_unknown ="));
     assert!(answer.contains("state.in_use_all_unknown ="));
+    assert!(answer.contains("state.not_offered ="));
+    // The state answer leaves out the services that ended.
+    assert!(answer.contains("state.earnings = with_ended_balances("));
+    assert!(WINDOW.contains("opts.discontinued = shipped().discontinued();"));
 }

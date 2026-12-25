@@ -32,6 +32,8 @@ new - frontend/scripts/currency_check.mjs
 edited dbfed477f0edb7c8c32e94a35b66906134bf87aa19afe59c77aa6bb518d7375a frontend/scripts/custom_check.mjs
 edited 9857a54286e821c52c92483b7102373be29f1d9d7051261c4decfe2f31febd91 frontend/scripts/deploy_consent_check.mjs
 edited 4d59393c91134a5f20efb38e103b1eba2a38e7b384a00ef2e132054cb94139e0 frontend/scripts/details_check.mjs
+new - frontend/scripts/discontinued_check.mjs
+new - frontend/scripts/discontinued_dom_check.mjs
 same 2205f147ed4051f3c048ed94490d215992223c609af49c17940181bca6031abb frontend/scripts/docker_gate_check.mjs
 edited c9d4cf15e500e7384d4ad183ca055accf42c695e6bb0b096bd6985362a569bd8 frontend/scripts/docker_gate_dom_check.mjs
 edited ffcccb489e8ae1cec7c370697a417cf86d4d70a7bec3c963e591c550dde83a48 frontend/scripts/dockerguide_render_check.mjs
@@ -193,6 +195,7 @@ same c2ead75d7757c51775760e4947b4bcdb28f5a2dccb0a1b12c4c0e4e67360637e frontend/s
 edited fda60e320406659647fec9dd0c9b8b06b0f21c4ffaebca5143450fac945176a2 frontend/src/render/mode.ts
 edited 5e3c134ec83cd6934b65d9352a22946db4a30c2a11be11016528863bf81b7128 frontend/src/render/myst.ts
 new - frontend/src/render/no_secrets.ts
+new - frontend/src/render/not_offered.ts
 new - frontend/src/render/not_ready.ts
 edited 22eb8fe1741928ce38b2c5158c57c18e72ff264491d55f4025504fc9b5d9fddd frontend/src/render/onboarding.ts
 same 9605bee83f36ee3a05856f001a970f50ed44733897129d1814e96f4737c5011f frontend/src/render/open_links.ts

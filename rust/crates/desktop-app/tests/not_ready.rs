@@ -21,13 +21,14 @@ const FILLED: [&str; 7] = [
     "notReady",
 ];
 /// Filled by the window, on top of this answer (`apps/desktop/tests/not_ready.rs`).
-const FILLED_BY_WINDOW: [&str; 6] = [
+const FILLED_BY_WINDOW: [&str; 7] = [
     "guides",
     "releaseNotice",
     "services",
     "inUse",
     "inUseUnknown",
     "inUseAllUnknown",
+    "notOffered",
 ];
 
 /// Every field with its value. A field that `AppState` gets and this list lacks does
@@ -55,7 +56,7 @@ fn all_fields(state: AppState) -> Vec<(String, Value)> {
         fleet, pairing, server_commands, hostname, collector_fields, credential_checks,
         scaling, copies, added_devices, retrying_devices, state_backups, drift, isolation,
         route, reminders, stalls, stalls_server, worker_targets, release_notice, in_use, in_use_unknown,
-        in_use_all_unknown, not_ready)
+        in_use_all_unknown, not_offered, not_ready)
 }
 
 /// Nothing in it: no number but zero, no text, no true, no item.

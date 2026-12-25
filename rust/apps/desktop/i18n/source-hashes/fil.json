@@ -2912,6 +2912,13 @@
   "catalog.here.gpu": "126f99be2c2b",
   "catalog.here.unknown": "96be686bcaad",
   "catalog.here.unknownWhy": "cbd7ce3a8380",
+  "app.attn.discontinued_why": "70f25a548068",
+  "app.attn.discontinued_why_balance": "e850853b6d8e",
+  "app.attn.tag.discontinued": "c095a14ff4c5",
+  "app.row.discontinued": "c095a14ff4c5",
+  "app.row.discontinued_title": "9e54b53020d0",
+  "services.lastKnown": "04cc0c070cbf",
+  "services.noneKnown": "8d99e135829d",
   "catalog.here.otherSystem": "cffc6df6b1a2",
   "catalog.here.otherSystemWhy": "baf33cb7887a"
 }

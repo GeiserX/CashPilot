@@ -163,6 +163,10 @@ pub struct StartupOptions {
     pub hostname: String,
     pub allow_mint_master_key: bool,
     pub catalog_meta: Vec<CatalogEntryMeta>,
+    /// The services that their provider ended (`dead` in the catalog). Which balance of one
+    /// still counts depends on the account, so `get_app_state` leaves it to
+    /// `desktop-earnings::summary::with_ended_balances`.
+    pub discontinued: BTreeSet<String>,
     /// Optional per-locale translation overrides; when empty, embedded Desktop
     /// translations from `9aeb83bc` are used automatically.
     pub translations: BTreeMap<String, BTreeMap<String, String>>,
@@ -184,6 +188,7 @@ impl fmt::Debug for StartupOptions {
             .field("hostname", &self.hostname)
             .field("allow_mint_master_key", &self.allow_mint_master_key)
             .field("catalog_meta_len", &self.catalog_meta.len())
+            .field("discontinued_len", &self.discontinued.len())
             .field("translations_len", &self.translations.len())
             .finish()
     }
@@ -198,6 +203,7 @@ impl StartupOptions {
             hostname: device_hostname(),
             allow_mint_master_key: true,
             catalog_meta: Vec::new(),
+            discontinued: BTreeSet::new(),
             translations: BTreeMap::new(),
             vm_host: &OsVmHost,
             other_accounts: |app_dir| {
@@ -270,6 +276,7 @@ struct RunningCore {
     active_locale: String,
     hostname: String,
     catalog_meta: Vec<CatalogEntryMeta>,
+    discontinued: BTreeSet<String>,
     translations: BTreeMap<String, BTreeMap<String, String>>,
     unlinked_devices: BTreeMap<String, Vec<String>>,
     reminders: Vec<ReminderItem>,
@@ -710,6 +717,8 @@ impl DesktopApp {
         if catalog_meta.is_empty() {
             catalog_meta = self.engines.catalog.entries();
         }
+        // Nothing is set up, updated or linked for a service that ended.
+        catalog_meta.retain(|m| !opts.discontinued.contains(&m.slug));
         let started_fleet_bind = cfg.fleet_bind_address.clone();
         let started_fleet_port = cfg.fleet_port;
         let core = RunningCore {
@@ -726,6 +735,7 @@ impl DesktopApp {
             active_locale,
             hostname: opts.hostname,
             catalog_meta,
+            discontinued: opts.discontinued,
             translations: opts.translations,
             unlinked_devices: BTreeMap::new(),
             reminders: Vec::new(),
@@ -1726,6 +1736,13 @@ impl DesktopApp {
         Ok(())
     }
 
+    /// Whether the provider ended the service (`StartupOptions::discontinued`).
+    pub fn discontinued(&self, slug: &str) -> bool {
+        self.lock_state().is_ok_and(|guard| {
+            require_ready(&guard).is_ok_and(|core| core.discontinued.contains(slug))
+        })
+    }
+
     /// Set the traffic stall entries for the notification bell (Go `stallNotifications`).
     /// Dynamic stall entries retain their parameters and are localized again when
     /// the bell is read.
@@ -1815,7 +1832,7 @@ impl DesktopApp {
         self.ready()?;
         let runtime_status = self.engines.runtime.status(self.cancellation_token()).await;
 
-        let (locale, joined, catalog_meta, unlinked_devices, reminders, master_key) = {
+        let (locale, joined, catalog_meta, ended, unlinked_devices, reminders, master_key) = {
             let guard = self.lock_state()?;
             let core = require_ready(&guard)?;
             let joined = core.config.mode == "follower";
@@ -1828,6 +1845,7 @@ impl DesktopApp {
                 core.active_locale.clone(),
                 joined,
                 core.catalog_meta.clone(),
+                core.discontinued.clone(),
                 core.unlinked_devices.clone(),
                 reminders,
                 Arc::clone(&core.master_key),
@@ -1840,7 +1858,7 @@ impl DesktopApp {
                 .as_ref()
                 .ok_or_else(|| "desktop store is closed".to_owned())?;
             let deployments = query_deployments(store)?;
-            let earnings = query_latest_earnings(store)?;
+            let earnings = query_latest_earnings(store, &ended)?;
             let pending_links = query_pending_device_links(store)?;
             let running =
                 resolve_running_device_ids(store, &master_key, &deployments, &catalog_meta);
@@ -1893,6 +1911,7 @@ impl DesktopApp {
             env_proxied_only,
             hostname,
             catalog_meta,
+            ended,
             unlinked_devices,
             reminders,
             master_key,
@@ -1905,6 +1924,7 @@ impl DesktopApp {
                 core.env_proxied_only,
                 core.hostname.clone(),
                 core.catalog_meta.clone(),
+                core.discontinued.clone(),
                 core.unlinked_devices.clone(),
                 core.reminders.clone(),
                 Arc::clone(&core.master_key),
@@ -1917,7 +1937,7 @@ impl DesktopApp {
                 .as_ref()
                 .ok_or_else(|| "desktop store is closed".to_owned())?;
             let deployments = query_deployments(store)?;
-            let earnings = query_latest_earnings(store)?;
+            let earnings = query_latest_earnings(store, &ended)?;
             let service_details = query_service_details(store)?;
             let pending_links = query_pending_device_links(store)?;
             let running =
@@ -2028,6 +2048,7 @@ impl DesktopApp {
             in_use_unknown: Vec::new(),
             // Until they were read, no service counts as "not in use".
             in_use_all_unknown: true,
+            not_offered: Vec::new(),
             not_ready: crate::not_ready::not_ready(&self.engines),
         })
     }
@@ -5610,20 +5631,27 @@ fn query_deployments(store: &Store) -> Result<Vec<DeploymentRecord>, String> {
     Ok(out)
 }
 
-fn query_latest_earnings(store: &Store) -> Result<Vec<EarningsRecord>, String> {
+/// The latest reading of each platform that did not end (`StartupOptions::discontinued`).
+fn query_latest_earnings(
+    store: &Store,
+    ended: &BTreeSet<String>,
+) -> Result<Vec<EarningsRecord>, String> {
+    let ended = serde_json::json!(ended).to_string();
     let mut stmt = store
         .connection()
         .prepare(
             "SELECT e.platform, e.balance, e.currency, e.error, e.error_kind, e.fx_rate_usd, e.created_at
              FROM earnings e
              INNER JOIN (
-                 SELECT platform, MAX(id) AS max_id FROM earnings GROUP BY platform
+                 SELECT platform, MAX(id) AS max_id FROM earnings
+                 WHERE platform NOT IN (SELECT value FROM json_each(?1))
+                 GROUP BY platform
              ) latest ON e.id = latest.max_id
              ORDER BY e.platform ASC",
         )
         .map_err(|e| format!("failed to query latest earnings: {e}"))?;
     let rows = stmt
-        .query_map([], |row| {
+        .query_map([ended], |row| {
             Ok(EarningsRecord {
                 platform: row.get(0)?,
                 balance: row.get(1)?,

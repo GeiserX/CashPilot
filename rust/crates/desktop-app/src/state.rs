@@ -54,6 +54,17 @@ pub struct EarningsRecord {
     pub created_at: String,
 }
 
+/// A service that is here and that the catalog does not offer. It has no address and no
+/// code on purpose.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotOffered {
+    pub slug: String,
+    pub name: String,
+    pub status: String,
+    /// Its provider ended it (status `dead`). The server answers with the same name.
+    pub discontinued: bool,
+}
+
 /// One row from `pending_device_links`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -241,6 +252,10 @@ pub struct AppState {
     pub in_use: Vec<String>,
     pub in_use_unknown: Vec<String>,
     pub in_use_all_unknown: bool,
+    /// The services that are here (deployed, or with a balance) and that the catalog does
+    /// not offer any more. `services` lacks them, so no page offers to set one up. The
+    /// window fills it (`desktop-services::catalog_view`).
+    pub not_offered: Vec<NotOffered>,
     /// The parts this build does not fill, by name (`crate::not_ready`). The screens
     /// show "not available yet" there, never the empty value.
     #[serde(default)]

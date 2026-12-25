@@ -37,6 +37,7 @@ under "Accepted for a release" (`tests/release_gate.rs`).
 | `balanceReaders` | not sent | live collectors |  |
 | `collection` | no balance is collected, and the saved interval has no effect | live collectors |  |
 | `holdDirect` | a proxy-only setting, saved or from CASHPILOT_PROXIED_ONLY, does not reach Docker yet, so a service that runs already keeps this computer's own IP | shared start |  |
+| `removal` | no service can be removed, so the notice of a discontinued service has no Remove button | shared start |  |
 | `backgroundHelper` | it starts and does no work, also where it replaced a working one of an earlier version; it holds no lock on its data folder | helper shell |  |
 | `helperUpdate` | after an update a running 4.x helper stays until the next sign-in; only the Windows setup program restarts it | helper shell |  |
 

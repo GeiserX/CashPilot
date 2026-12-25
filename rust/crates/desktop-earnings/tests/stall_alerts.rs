@@ -304,3 +304,41 @@ fn a_deserialized_stall_alert_uses_its_stored_message() {
     assert!(notifications[0].title.contains("Honeygain"));
     assert!(notifications[0].title.contains("copia 2"));
 }
+
+/// A service that its provider ended is in neither the list nor the bell; one that lives is
+/// in both.
+#[tokio::test]
+async fn a_stall_of_an_ended_service_is_told_nowhere() {
+    for (status, alerts) in [("dead", 0), ("active", 1)] {
+        let mut rows = vec![];
+        sent(&mut rows, "honeygain", 1, NOW, 12, 30_000_000);
+        sent(&mut rows, "honeygain", 2, NOW, 12, 20_000);
+        let dir = tempfile::TempDir::new().unwrap();
+        let service = cashpilot_desktop_earnings::ServiceMeta {
+            slug: "honeygain".into(),
+            name: "Honeygain".into(),
+            status: status.into(),
+            ..Default::default()
+        };
+        let services = vec![service];
+        let h = cashpilot_desktop_earnings::testing::started(
+            dir.path(),
+            services,
+            NOW * 1000,
+            &[],
+            &[],
+        );
+        let s = h.earnings.stalls();
+        check(s, &listing("honeygain", 2, &[]), &rows, NOW);
+        assert_eq!(s.current().len(), alerts, "{status}");
+        for bell in [
+            h.desktop.notifications().await.unwrap(),
+            h.desktop.get_app_state().await.unwrap().notifications,
+        ] {
+            let told = bell
+                .iter()
+                .filter(|n| n.title.ends_with("almost no traffic"));
+            assert_eq!(told.count(), alerts, "{status}");
+        }
+    }
+}

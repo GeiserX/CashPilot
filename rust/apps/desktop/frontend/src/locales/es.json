@@ -2912,5 +2912,12 @@
   "go.app.link.failed": "El navegador no se ha abierto. Inténtalo de nuevo o abre tú esta dirección: {url}",
   "go.app.link.noServer": "No hay ninguna dirección de servidor guardada, así que no se ha abierto nada.",
   "go.app.link.server": "No se ha abierto la dirección de servidor guardada. Debe empezar por http o https y no contener usuario ni contraseña.",
-  "go.app.link.refused": "Este enlace no está disponible, así que no se ha abierto."
+  "go.app.link.refused": "Este enlace no está disponible, así que no se ha abierto.",
+  "app.attn.discontinued_why": "{name} ha descontinuado este servicio, por lo que no genera ingresos y CashPilotClub dejó de comprobar su saldo. Tu historial de ganancias sigue en CashPilotClub. CashPilotClub deja tus contenedores intactos hasta que los elimines.",
+  "app.attn.discontinued_why_balance": "{name} ha descontinuado este servicio, por lo que no genera ingresos y CashPilotClub dejó de comprobar su saldo. Tu último saldo registrado ({amount}) y tu historial de ganancias siguen en CashPilotClub. CashPilotClub deja tus contenedores intactos hasta que los elimines.",
+  "app.attn.tag.discontinued": "Descontinuado",
+  "app.row.discontinued": "Descontinuado",
+  "app.row.discontinued_title": "Este servicio ha sido descontinuado y ya no genera ingresos. Elimínalo cuando quieras; el historial de ganancias se conserva.",
+  "services.lastKnown": "último conocido, {date}",
+  "services.noneKnown": "No se conoce ningún saldo."
 }

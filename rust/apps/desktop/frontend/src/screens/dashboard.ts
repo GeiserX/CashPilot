@@ -19,6 +19,7 @@ import { ht, t } from "../render/i18n";
 import { renderIncomeExport } from "../render/income_export";
 import { renderLogLines } from "../render/logs";
 import { lacksLine, missingLine, notReady, notReadyLine } from "../render/not_ready";
+import { discontinuedSlugs, lastKnownDate, serviceName } from "../render/not_offered";
 import { renderJoinedBanner } from "../render/mode";
 import { renderReminders, withReminders } from "../render/reminders";
 import { deleteDataConfirmText, type RemovalChoice, removalChoice, removeConfirmText, removedText, volumesToCheck } from "../render/removal";
@@ -96,6 +97,7 @@ export function renderDashboard(current: AppState) {
   const completedDriftDeploys = Object.entries(driftDeploys)
     .filter(([slug, result]) => result.kind === "ok" && !current.drift?.[slug]?.length)
     .map(([, result]) => result);
+  const noRemove = lacks(RemoveServiceReport);
   const attention = withReminders(attentionItems({
     runtime: current.runtime,
     services,
@@ -110,6 +112,8 @@ export function renderDashboard(current: AppState) {
     balanceReaders,
     inUse: current,
     isolation: current.isolation,
+    notOffered: current.notOffered,
+    noRemove,
   }).concat(stallItems(current.stalls)), current.reminders);
 
   const noExport = lacks(ExportIncomeCSV);
@@ -213,12 +217,14 @@ export function renderDashboard(current: AppState) {
               displayCurrency: disp,
               runtime: current.runtime,
               balanceReaders,
+              notOffered: current.notOffered,
               noLogs: lacks(GetLogs),
+              noRemove,
             })}
           </div>
         </section>
 
-        ${points.length ? renderPointsSection(points) : ""}
+        ${points.length ? renderPointsSection(points, current) : ""}
 
         ${renderAccountIDs(summary?.accounts)}
         ${current.fleet ? renderFleetSection(current.fleet) : ""}
@@ -475,7 +481,12 @@ function changeCaption(pct: number, period: "day" | "month") {
   return period === "day" ? t("main.change.day", args) : t("main.change.month", args);
 }
 
-function renderPointsSection(points: PointsBalance[]) {
+function renderPointsSection(points: PointsBalance[], current: AppState) {
+  const ended = discontinuedSlugs(current);
+  const lastKnown = (slug: string) => {
+    const date = ended.has(slug) ? lastKnownDate((current.earnings || []).find((record) => record.platform === slug)) : "";
+    return date ? `<small>${ht("services.lastKnown", { date })}</small>` : "";
+  };
   return `
     <section class="card points-panel">
       <div class="card-header">
@@ -490,6 +501,7 @@ function renderPointsSection(points: PointsBalance[]) {
             <span>${escapeHtml(item.name || item.platform)}</span>
             <strong>${escapeHtml(formatBalance(item.balance, item.currency))}</strong>
             <small>${escapeHtml(item.currency)}</small>
+            ${lastKnown(item.platform)}
           </div>
         `).join("")}
       </div>
@@ -522,7 +534,7 @@ const revealSlot = (slug: string) => `[data-wallet-reveal-slot="${slug}"]`;
 
 function drawReveal(slot: HTMLElement) {
   const slug = slot.dataset.walletRevealSlot || "";
-  const name = state?.services?.find((service) => service.slug === slug)?.name || slug;
+  const name = serviceName(state, slug);
   const view: RevealView = revealed && revealed.slug === slug ? revealed.view : { kind: "idle" };
   slot.innerHTML = renderRevealPanel(slug, name, view);
   slot.querySelector("[data-wallet-reveal-start]")?.addEventListener("click", () => {
@@ -624,7 +636,7 @@ function showLogs(slug: string, copy: number) {
 }
 
 function runServiceAction(slug: string, action: string) {
-  const name = state?.services.find((svc) => svc.slug === slug)?.name || slug;
+  const name = serviceName(state, slug);
   const run = (write: () => Promise<unknown>, said: () => string) => void send(serviceArea(slug), write, async () => {
     setOutput(said());
     await refresh();
@@ -668,7 +680,7 @@ function runServiceAction(slug: string, action: string) {
 // no copy count, so the deploy keeps the saved credentials, the image in use and the
 // number of copies, and rebuilds the rest from the current catalog.
 async function runDriftAction(slug: string, action: string) {
-  const name = state?.services.find((svc) => svc.slug === slug)?.name || slug;
+  const name = serviceName(state, slug);
   if (action === "redeploy") {
     const say = (kind: DeployStatus["kind"], text: string) => {
       driftDeploys[slug] = { kind, text };

@@ -446,3 +446,56 @@ fn a_config_lock_that_stays_held_ends_the_read_of_the_state() {
     }
     assert!(rt.block_on(h.earnings.get_app_state()).is_ok());
 }
+
+/// Two readers for two services of the same shape: the provider of one ended it.
+fn with_an_ended_service(dir: &TempDir) -> Harness {
+    let ended = ServiceMeta {
+        name: "Made Up".into(),
+        status: "dead".into(),
+        ..svc("mysterium")
+    };
+    let h = started(
+        dir.path(),
+        vec![svc("honeygain"), ended],
+        NOW_MS,
+        &[("MYST", 0.25)],
+        &[],
+    );
+    for (slug, key) in [
+        ("honeygain", "HONEYGAIN_EMAIL"),
+        ("mysterium", "MYSTNODES_EMAIL"),
+    ] {
+        h.desktop
+            .save_credentials(slug, &map(&[(key, "a@example.com")]))
+            .unwrap();
+        h.collectors.answer(slug, ok(slug, 7.25, "USD"));
+    }
+    h
+}
+
+#[tokio::test]
+async fn a_service_that_ended_is_never_asked_for_a_balance() {
+    let dir = TempDir::new().unwrap();
+    let h = with_an_ended_service(&dir);
+    assert!(h.earnings.collects("honeygain") && !h.earnings.collects("mysterium"));
+
+    h.earnings.collect_all(Default::default()).await;
+    let refused = h.earnings.collect_service("mysterium").await.unwrap_err();
+    assert!(refused.starts_with("Made Up has discontinued this service"));
+    let saved = h.desktop.get_credentials("mysterium").unwrap();
+    let direct = h
+        .earnings
+        .collect_saved("mysterium", &saved, Default::default());
+    let refused = direct.await.unwrap_err().to_string();
+    assert!(refused.starts_with("Made Up has discontinued this service"));
+    h.earnings.start_post_deploy_collect("mysterium");
+    h.earnings.start_post_deploy_collect("honeygain");
+    // It waits for the reads that have started.
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    h.earnings.stop_post_deploy().await;
+
+    let asked: Vec<String> = h.collectors.calls().into_iter().map(|c| c.0).collect();
+    assert_eq!(asked, ["honeygain", "honeygain"]);
+    assert!(rows(&h).iter().all(|r| r.platform == "honeygain"));
+    assert_eq!(collector_errors(&h), [""; 0]);
+}

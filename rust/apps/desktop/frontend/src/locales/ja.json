@@ -2912,5 +2912,12 @@
   "go.app.link.failed": "ブラウザが開きませんでした。もう一度試すか、このアドレスをご自分で開いてください: {url}",
   "go.app.link.noServer": "サーバーのアドレスが保存されていないため、何も開かれませんでした。",
   "go.app.link.server": "保存されたサーバーのアドレスは開かれませんでした。アドレスは http または https で始まり、ユーザー名やパスワードを含まない必要があります。",
-  "go.app.link.refused": "このリンクは利用できないため、開かれませんでした。"
+  "go.app.link.refused": "このリンクは利用できないため、開かれませんでした。",
+  "app.attn.discontinued_why": "{name} はこのサービスを終了したため収益は発生せず、CashPilotClub も残高の確認を停止しました。これまでの収益履歴は CashPilotClub に残ります。CashPilotClub はあなたが削除するまでコンテナに手を加えません。",
+  "app.attn.discontinued_why_balance": "{name} はこのサービスを終了したため収益は発生せず、CashPilotClub も残高の確認を停止しました。最後に記録された残高（{amount}）と収益履歴は CashPilotClub に残ります。CashPilotClub はあなたが削除するまでコンテナに手を加えません。",
+  "app.attn.tag.discontinued": "終了済み",
+  "app.row.discontinued": "終了済み",
+  "app.row.discontinued_title": "このサービスは終了しており、収益は発生しません。準備ができたら削除できます。過去の収益履歴は残ります。",
+  "services.lastKnown": "最後に確認、{date}",
+  "services.noneKnown": "残高は不明です。"
 }

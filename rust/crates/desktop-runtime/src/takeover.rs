@@ -255,7 +255,8 @@ pub trait ProcessTable: Send + Sync {
     fn is_of_another_account(&self, _pid: u32) -> bool {
         false
     }
-    /// The program that the command line of this process names, for one that hides its path.
+    /// Another name of a program whose path cannot be read: what its command line says, or
+    /// what the kernel noted.
     fn called_as(&self, _pid: u32) -> Option<String> {
         None
     }

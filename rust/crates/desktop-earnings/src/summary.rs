@@ -2,12 +2,18 @@
 //! (periods and charts, `desktop-periods`) and E16 (pool holdings across
 //! address changes, `desktop-pools`) wired in.
 
-use crate::collect::Owner;
+use crate::collect::{Owner, signed_in_to};
 use crate::{EarningsApp, fields, store};
+use cashpilot_desktop_app::{DesktopApp, EarningsRecord};
 use cashpilot_earnings::{Day, Reading, Stream};
 use cashpilot_readings::PoolRow;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+
+/// Whether the last good balance of a service that its provider ended counts in the total
+/// and in the points, as it does on the server. This is the only place that decides it, and
+/// the tests follow it. "Earned all time" has that balance either way.
+pub const DISCONTINUED_COUNTS_IN_TOTAL: bool = true;
 
 /// Go `EarningsSummary` (`app.go:633-661`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -123,9 +129,61 @@ fn window_start(today: Day) -> Option<Day> {
     Some(before_previous - 7)
 }
 
+/// The balance to show for a service that is not read any more. `newest` is its newest row.
+/// The last balance of the account that is signed in, else the newest one if it does not
+/// belong to another account. Rows from before accounts were kept name none.
+fn last_balance(
+    app: &DesktopApp,
+    newest: store::StoredEarnings,
+) -> Result<Option<store::StoredEarnings>, String> {
+    let signed_in = signed_in_to(app, &newest.platform);
+    if newest.error.is_empty() && signed_in.owner(&newest.account_id) != Owner::Other {
+        return Ok(Some(newest));
+    }
+    app.with_store(|s| {
+        let last = |account: Option<&str>| {
+            store::latest_successful_earning(s.connection(), &newest.platform, account)
+        };
+        if signed_in.named && !signed_in.id.is_empty() {
+            let own = last(Some(&signed_in.id))?;
+            if own.is_some() {
+                return Ok(own);
+            }
+        }
+        Ok(last(None)?.filter(|r| signed_in.owner(&r.account_id) != Owner::Other))
+    })?
+    .map_err(|e: rusqlite::Error| e.to_string())
+}
+
+/// `earnings` of [`DesktopApp::get_app_state`], completed with the services that their
+/// provider ended: the balance that the summary counts, or no row when there is none.
+pub fn with_ended_balances(
+    app: &DesktopApp,
+    mut earnings: Vec<EarningsRecord>,
+) -> Result<Vec<EarningsRecord>, String> {
+    for newest in app.with_store(|s| store::list_latest_earnings(s.connection()))? {
+        if !app.discontinued(&newest.platform) {
+            continue;
+        }
+        if let Some(last) = last_balance(app, newest)? {
+            earnings.push(EarningsRecord {
+                platform: last.platform,
+                balance: last.balance,
+                currency: last.currency,
+                error: last.error,
+                error_kind: last.error_kind,
+                fx_rate_usd: last.fx_rate_usd,
+                created_at: last.created_at,
+            });
+        }
+    }
+    earnings.sort_by(|a, b| a.platform.cmp(&b.platform));
+    Ok(earnings)
+}
+
 impl EarningsApp {
     /// Return each platform's latest reading and update obsolete missing-key messages.
-    /// For services without a reader, show the last successful balance if one exists.
+    /// For services without a reader and for those that ended, show the last successful balance if one exists.
     /// A balance of another account than the one that is signed in is left out.
     pub fn latest_earnings(&self) -> Result<Vec<store::StoredEarnings>, String> {
         let locale = self.locale();
@@ -134,7 +192,9 @@ impl EarningsApp {
             .with_store(|s| store::list_latest_earnings(s.connection()))?;
         let mut out = Vec::with_capacity(all.len());
         for mut record in all {
-            let reader = crate::legacy_messages::has_reader(&record.platform);
+            // A service that ended is never read again, so a failed read is not its last word.
+            let reader = crate::legacy_messages::has_reader(&record.platform)
+                && !self.discontinued(&record.platform);
             if !record.error.is_empty() && reader {
                 record.error = crate::legacy_messages::current_message(
                     &record.platform,
@@ -144,36 +204,15 @@ impl EarningsApp {
                 out.push(record);
                 continue;
             }
-            let signed_in = self.signed_in(&record.platform);
-            if record.error.is_empty() && signed_in.owner(&record.account_id) != Owner::Other {
-                out.push(record);
-                continue;
-            }
             if reader {
-                // The next read brings the balance of the new account.
+                // After a change of the account, the next read brings the balance of the new one.
+                let signed_in = signed_in_to(&self.app, &record.platform);
+                if signed_in.owner(&record.account_id) != Owner::Other {
+                    out.push(record);
+                }
                 continue;
             }
-            // The last balance of this account, else the newest one if it does not belong to
-            // another account. Rows from before accounts were kept name none.
-            let earlier = self
-                .app
-                .with_store(|s| {
-                    let last = |account: Option<&str>| {
-                        store::latest_successful_earning(s.connection(), &record.platform, account)
-                    };
-                    if signed_in.named && !signed_in.id.is_empty() {
-                        let own = last(Some(&signed_in.id))?;
-                        if own.is_some() {
-                            return Ok(own);
-                        }
-                    }
-                    let newest = last(None)?;
-                    Ok(newest.filter(|r| signed_in.owner(&r.account_id) != Owner::Other))
-                })?
-                .map_err(|e: rusqlite::Error| e.to_string())?;
-            if let Some(earlier) = earlier {
-                out.push(earlier);
-            }
+            out.extend(last_balance(&self.app, record)?);
         }
         Ok(out)
     }
@@ -216,16 +255,28 @@ impl EarningsApp {
             return summary;
         };
 
-        // The daily closes and pool histories inside the window, read once.
+        // The daily closes and pool histories inside the window, read once. No new reading
+        // comes for a service that ended, so its window stands still at its last one: the
+        // balance does not drop out when it gets old.
+        let mut ended_since: BTreeMap<String, Day> = BTreeMap::new();
         let (mut closes, mut accounts, pool_rows) = self
             .app
             .with_store(|s| {
                 let closes = cashpilot_readings::load_desktop(s).unwrap_or_default();
+                for (stream, reading) in &closes {
+                    let slug = stream.platform();
+                    if self.discontinued(slug) {
+                        // The closes are in the order of their days, so the last one stays.
+                        let since = window_start(reading.day).unwrap_or(cutoff).min(cutoff);
+                        ended_since.insert(slug.to_owned(), since);
+                    }
+                }
                 let accounts = store::list_latest_account_balances(s.connection());
                 let mut pools: BTreeMap<String, Vec<PoolRow>> = BTreeMap::new();
                 for (stream, reading) in &closes {
                     let slug = stream.platform();
-                    if reading.day < cutoff
+                    let since = ended_since.get(slug).copied().unwrap_or(cutoff);
+                    if reading.day < since
                         || pools.contains_key(slug)
                         || !fields::pool_address_hash(slug, None).1
                     {
@@ -234,7 +285,7 @@ impl EarningsApp {
                     let rows = cashpilot_readings::load_pool(s, slug, i64::MAX / 86_400)
                         .unwrap_or_default()
                         .into_iter()
-                        .filter(|r| r.reading.day >= cutoff)
+                        .filter(|r| r.reading.day >= since)
                         .collect();
                     pools.insert(slug.to_owned(), rows);
                 }
@@ -242,12 +293,16 @@ impl EarningsApp {
             })
             .unwrap_or_default();
 
+        let in_window = |s: &Stream, r: &Reading| {
+            r.day >= ended_since.get(s.platform()).copied().unwrap_or(cutoff)
+        };
+
         // Per-series day -> close, and the platforms with an account in window.
         type Series = (String, String);
         let mut per_plat: BTreeMap<Series, Vec<&Reading>> = BTreeMap::new();
         let window_accounts: BTreeSet<String> = closes
             .iter()
-            .filter(|(s, r)| r.day >= cutoff && s.account_id().is_some_and(|a| !a.is_empty()))
+            .filter(|(s, r)| in_window(s, r) && s.account_id().is_some_and(|a| !a.is_empty()))
             .map(|(s, _)| s.platform().to_owned())
             .collect();
 
@@ -255,7 +310,7 @@ impl EarningsApp {
         // reads the same balance. So one account counts: the one that is signed in, or the
         // one read on the last day when the login does not name it.
         let myst = "mysterium";
-        let signed_in = self.signed_in(myst);
+        let signed_in = signed_in_to(&self.app, myst);
         let counted = if signed_in.named {
             signed_in.id
         } else {
@@ -276,7 +331,7 @@ impl EarningsApp {
         accounts.retain(|b| b.platform != myst || b.account_id == counted);
 
         for (stream, reading) in &closes {
-            if reading.day < cutoff {
+            if !in_window(stream, reading) {
                 continue;
             }
             let account = stream.account_id().unwrap_or_default().to_owned();
@@ -315,6 +370,8 @@ impl EarningsApp {
         }
 
         let mut total = 0.0;
+        // What only "Earned all time" has.
+        let mut not_in_total = 0.0;
         let (mut priced, mut unpriced) = (0, 0);
         for ((platform, account), days) in &per_plat {
             let Some(last) = days.last() else { continue };
@@ -330,7 +387,11 @@ impl EarningsApp {
                 // An unassigned close is not evidence of another current account.
                 continue;
             }
+            let counts = DISCONTINUED_COUNTS_IN_TOTAL || !ended_since.contains_key(platform);
             if self.exchange.is_points(&cur) {
+                if !counts {
+                    continue;
+                }
                 summary.points.push(PointsBalance {
                     platform: platform.clone(),
                     name: self.service_name(platform),
@@ -340,7 +401,11 @@ impl EarningsApp {
                 continue;
             }
             if let Some(conv) = self.exchange.to_display(bal, &cur, &disp) {
-                total += conv;
+                *(if counts {
+                    &mut total
+                } else {
+                    &mut not_in_total
+                }) += conv;
                 priced += 1;
                 continue;
             }
@@ -349,7 +414,7 @@ impl EarningsApp {
         }
         summary.total = total;
         summary.total_known = priced > 0 || unpriced == 0;
-        self.add_lifetime(&mut summary);
+        self.add_lifetime(&mut summary, not_in_total);
 
         // E15: today, month and the 30-day chart from desktop-periods.
         let rows: Vec<(Stream, Reading)> = closes
@@ -385,7 +450,8 @@ impl EarningsApp {
             };
             // A balance that no reader can refresh, or that may be of an earlier login.
             let current = crate::legacy_messages::has_reader(&rec.platform)
-                && self.signed_in(&rec.platform).owner(&rec.account_id) == Owner::Current;
+                && !self.discontinued(&rec.platform)
+                && signed_in_to(&self.app, &rec.platform).owner(&rec.account_id) == Owner::Current;
             if !current && rec.error.is_empty() {
                 se.as_of = rec.created_at.clone();
             }

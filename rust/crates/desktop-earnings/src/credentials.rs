@@ -272,7 +272,7 @@ impl EarningsApp {
         let Some(checker) = self.checker.clone() else {
             return Ok(CheckResult::outcome(CHECK_UNSUPPORTED));
         };
-        if !is_checkable(slug) {
+        if !is_checkable(slug) || self.discontinued(slug) {
             return Ok(CheckResult::outcome(CHECK_UNSUPPORTED));
         }
         let creds = self.with_saved_secrets(slug, values, false)?;
