@@ -10,6 +10,9 @@
 #   release-assets.sh check <dir> [desktop]
 #                                          SHA256SUMS must match every file, and a
 #                                          tampered copy must not
+#   release-assets.sh pins <tag> <dir>     the compose files a release ships must
+#                                          match its SHA256SUMS, and every CashPilot
+#                                          image in them must be from the tag's version
 #   release-assets.sh find <tag>                   find the single release for a tag
 #   release-assets.sh remote-tag <tag>             resolve the tag to a commit on origin
 #   release-assets.sh latest <tag>                 true when the tag is the highest published stable release
@@ -84,6 +87,39 @@ check() {
 	fi
 	rm -rf "$tmp"
 	echo "SHA256SUMS matches every file and refuses a tampered one"
+}
+
+# render writes the right pins, but a release made by hand can skip it: v3.7.3
+# shipped files that installed 3.6, with a SHA256SUMS that matched them. So this
+# reads the files a release really has. It takes every docker-compose*.yml it
+# finds, because older side lines also ship docker-compose.fleet.yml.
+pins() {
+	local tag=$1 dir=$2 series version f image found bad=0
+	[[ "$tag" =~ ^v([0-9]+\.[0-9]+)\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::'$tag' is not a release version"; return 1; }
+	series=${BASH_REMATCH[1]}
+	version=${tag#v}
+	for f in docker-compose.yml docker-compose.worker.yml SHA256SUMS; do
+		[[ -s "$dir/$f" ]] || { echo "::error::$tag has no $f"; return 1; }
+	done
+	(cd "$dir" && sha256sum --ignore-missing -c SHA256SUMS) || { echo "::error::SHA256SUMS of $tag does not match its files"; return 1; }
+	for f in "$dir"/docker-compose*.yml; do
+		f=${f##*/}
+		if ! awk '{ sub(/^\*/, "", $2); print $2 }' "$dir/SHA256SUMS" | grep -qxF "$f"; then
+			echo "::error::SHA256SUMS of $tag does not list $f"; bad=1
+		fi
+		found=0
+		# Commented image lines count too: they are templates people uncomment.
+		while read -r image; do
+			found=1
+			case "${image%%@*}" in
+			*:"$series" | *:"$version") ;;
+			*) echo "::error::$f of $tag names $image, not $series"; bad=1 ;;
+			esac
+		done < <(sed -nE "s#.*image:[[:space:]]*[\"']?(drumsergio/cashpilot(-[a-z-]+)?([:@][^[:space:]\"']*)?)([[:space:]\"'].*)?\$#\1#p" "$dir/$f")
+		[[ "$found" == 1 ]] || { echo "::error::$f of $tag names no CashPilot image"; bad=1; }
+	done
+	[[ "$bad" == 0 ]] || return 1
+	echo "Every CashPilot image in the install files of $tag is from $series"
 }
 
 release_list() {
@@ -173,6 +209,7 @@ ship() {
 		gh api "$api/assets/$asset_id" -H 'Accept: application/octet-stream' > "$got/$f"
 	done
 	check "$got"
+	pins "$tag" "$got"
 	local verify=(gh attestation verify)
 	local policy=(-R "$GITHUB_REPOSITORY" --bundle "$got/$bundle_name"
 		--signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
@@ -227,9 +264,10 @@ ship() {
 case "${1:-}" in
 render) render "$2" "$3" "${4:-}" ;;
 check) check "$2" "${3:-}" ;;
+pins) pins "$2" "$3" ;;
 find) release_list | matching_release "$2" ;;
 remote-tag) remote_tag_commit "$2" ;;
 latest) release_list | is_latest "$2" ;;
 ship) ship "$2" "$3" "$4" "$5" ;;
-*) echo "usage: $0 render <tag> <dir> [desktop-dir] | check <dir> [desktop] | find <tag> | remote-tag <tag> | latest <tag> | ship <tag> <id> <dir> <bundle>" >&2; exit 2 ;;
+*) echo "usage: $0 render <tag> <dir> [desktop-dir] | check <dir> [desktop] | pins <tag> <dir> | find <tag> | remote-tag <tag> | latest <tag> | ship <tag> <id> <dir> <bundle>" >&2; exit 2 ;;
 esac
