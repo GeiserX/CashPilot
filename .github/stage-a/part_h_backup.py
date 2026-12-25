@@ -11,7 +11,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from stagea import HERE, NEW, Run, close_stack, docker, inspect, open_stack, wait_for
+from stagea import ALPINE, HERE, NEW, Run, close_stack, docker, inspect, open_stack, wait_for
 from terminal import Terminal
 
 UI, WORKER = "cashpilot-ui", "cashpilot-worker"
@@ -156,7 +156,8 @@ def body(run: Run) -> None:
                 finally:
                     if busy:
                         docker_busy(False)
-        term.expect("BLOCKEND|ready> $", 90)
+        # Only what comes after the command line counts, not the prompt it was typed at.
+        term.expect(r"block\.sh[\s\S]*(BLOCKEND|ready> $)", 90)
         term.type("\rexit\r")
         term.finish(15)
         time.sleep(14 if slow else 5)  # a slow stop can still end the container up to 10 seconds later
@@ -209,13 +210,25 @@ def body(run: Run) -> None:
         run.note(f"{label}: {hits} of {len(aimed) + len(free)} presses interrupted the start")
     run.check("worker backup: after all of it the same box, online", stack.worker()["client_id"] == worker_before)
 
-    # The page: after an interrupted restore, run the block again before you start the server.
-    up, what = interrupted(restore, [("compose-stop", 1, 0.3)], UI, OUT=out, WORKER_OUT=worker_out)
-    run.note(f"restore, one press in the stop: server {'runs' if up else 'is stopped'}; {what}")
-    res = shell(restore, OUT=out, WORKER_OUT=worker_out)
-    run.check("restore, one press in the stop: the second run works", res.returncode == 0, (res.stdout + res.stderr).strip()[-300:])
-    run.attempt("restore again: the server is healthy", stack.wait_healthy)
-    run.check("restore again: the data is what the backup held", payouts() == [11, 12], str(payouts()))
+    # The page: after an interrupted restore, run the block again before you start the server. If the
+    # worker's files were already exchanged, the block keeps the old ones, changes nothing and says so.
+    kept = "holds the worker data an interrupted restore set aside. Check it, remove it, then restore again; nothing changed"
+
+    def in_worker(command: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(["docker", "run", "--rm", "--volumes-from", WORKER, "--user", "0", ALPINE, "sh", "-c", command], text=True, capture_output=True, timeout=60)
+
+    for case, press in {"one press in the stop": ("compose-stop", 1, 0.05), "one press in the copy of the server's files": ("run", 3, 0.0)}.items():
+        up, what = interrupted(restore, [press], UI, OUT=out, WORKER_OUT=worker_out)
+        run.note(f"restore, {case}: server {'runs' if up else 'is stopped'}; {what}")
+        res = shell(restore, OUT=out, WORKER_OUT=worker_out)
+        if res.returncode and kept in res.stderr:
+            old = in_worker("test -s /data/.restore-previous/.worker_id && test -s /data/.restore-previous/.worker_key")
+            run.check(f"restore, {case}: the old worker data is kept, as the block says", old.returncode == 0)
+            in_worker("rm -rf /data/.restore-previous")
+            res = shell(restore, OUT=out, WORKER_OUT=worker_out)
+        run.check(f"restore, {case}: works when run again as the page says", res.returncode == 0, (res.stdout + res.stderr).strip()[-300:])
+        run.attempt(f"restore, {case}: the server is healthy", stack.wait_healthy)
+        run.check(f"restore, {case}: the data is what the backup held", payouts() == [11, 12], str(payouts()))
     stack.login()
     run.check("restore again: the worker is the same box", stack.worker()["client_id"] == worker_before and len(stack.http.ok("GET", "/api/workers")) == 1)
     close_stack(run, stack)
