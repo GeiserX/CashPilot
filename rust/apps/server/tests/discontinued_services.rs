@@ -467,7 +467,10 @@ async fn api_workers_includes_deployed_slugs_for_offline_detection() {
         .iter()
         .find(|w| w["id"] == 7)
         .expect("offline worker must be listed");
-    assert_eq!(w["deployed_slugs"], json!(["honeygain", "iproyal", "repocket"]));
+    assert_eq!(
+        w["deployed_slugs"],
+        json!(["honeygain", "iproyal", "repocket"])
+    );
 }
 
 #[tokio::test]
