@@ -180,16 +180,9 @@ pub(crate) fn parse_json_list(raw: &str) -> Vec<Value> {
     }
 }
 
-pub(crate) fn parse_json_object(raw: &str) -> serde_json::Map<String, Value> {
-    match serde_json::from_str::<Value>(raw) {
-        Ok(Value::Object(m)) => m,
-        _ => serde_json::Map::new(),
-    }
-}
-
 /// `placement.system_info(worker)`.
 pub(crate) fn system_info(w: &WorkerRow) -> Value {
-    Value::Object(parse_json_object(&w.system_info_json))
+    crate::placement::decode_info_lossy(Some(&w.system_info_json))
 }
 
 /// `placement.is_android`.
@@ -489,18 +482,44 @@ fn python_json_error(e: &serde_json::Error) -> String {
 /// FastAPI's body read for a pydantic model: a JSON object, or the 422 it answers.
 /// `with_input` is false under the paths whose 422 drops `input` and `ctx`.
 pub(crate) fn model_body(
+    headers: &axum::http::HeaderMap,
     bytes: &[u8],
     with_input: bool,
 ) -> Result<serde_json::Map<String, Value>, Response> {
+    let mut errors = Vec::new();
+    match model_body_into(headers, bytes, with_input, &mut errors)? {
+        Some(map) => Ok(map),
+        None => Err(validation(errors)),
+    }
+}
+
+/// Like [`model_body`], but integrates with earlier path/query errors:
+/// malformed JSON (`json_invalid`) clears earlier errors and returns `Err(Response)`
+/// immediately, matching FastAPI; missing or non-JSON/non-object bodies push into
+/// `errors` and return `Ok(None)` so path/query and body errors are reported together.
+pub(crate) fn model_body_into(
+    headers: &axum::http::HeaderMap,
+    bytes: &[u8],
+    with_input: bool,
+    errors: &mut Vec<Value>,
+) -> Result<Option<serde_json::Map<String, Value>>, Response> {
     if bytes.is_empty() {
-        return Err(validation(vec![missing(
+        errors.push(missing(json!(["body"]), with_input.then_some(Value::Null)));
+        return Ok(None);
+    }
+    if !crate::pycompat::is_json_content_type(headers) {
+        errors.push(issue(
             json!(["body"]),
-            with_input.then_some(Value::Null),
-        )]));
+            "model_attributes_type",
+            "Input should be a valid dictionary or object to extract fields from",
+            with_input.then(|| Value::String(String::from_utf8_lossy(bytes).into_owned())),
+        ));
+        return Ok(None);
     }
     let input: Value = match serde_json::from_slice(bytes) {
         Ok(v) => v,
         Err(e) => {
+            errors.clear();
             let offset: usize = bytes
                 .split(|b| *b == b'\n')
                 .take(e.line().saturating_sub(1))
@@ -520,13 +539,16 @@ pub(crate) fn model_body(
         }
     };
     match input {
-        Value::Object(m) => Ok(m),
-        other => Err(validation(vec![issue(
-            json!(["body"]),
-            "model_attributes_type",
-            "Input should be a valid dictionary or object to extract fields from",
-            with_input.then_some(other),
-        )])),
+        Value::Object(m) => Ok(Some(m)),
+        other => {
+            errors.push(issue(
+                json!(["body"]),
+                "model_attributes_type",
+                "Input should be a valid dictionary or object to extract fields from",
+                with_input.then_some(other),
+            ));
+            Ok(None)
+        }
     }
 }
 

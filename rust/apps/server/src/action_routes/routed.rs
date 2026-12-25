@@ -262,11 +262,14 @@ pub(super) async fn deploy(
     route: Route,
     wid: i64,
     slug: &str,
+    svc: &Value,
     mut spec: Value,
     expected: &str,
+    expected_map: &Value,
+    rename_copies: bool,
     lang: &str,
     approve: bool,
-    divergence: Vec<String>,
+    mut divergence: Vec<String>,
 ) -> Result<Value, ApiError> {
     let pid = route.proxy.id;
     let _proxy_lock = state.proxies.lock(pid).await;
@@ -381,6 +384,23 @@ pub(super) async fn deploy(
         wid,
         1,
     );
+    drop(_copy_lock);
+    drop(_deploy_lock);
+    if rename_copies {
+        divergence.extend(
+            super::copies::refresh_proxied_copies(
+                state,
+                slug,
+                wid,
+                lang,
+                svc,
+                &spec,
+                expected_map,
+                approve,
+            )
+            .await,
+        );
+    }
     let in_use = deploy_in_use(&state.store, slug);
     let mut out = json!({"status":"deployed","container_id":cid,"route":{"proxy_id":pid,"name":text(&p.definition["name"]),"exit_ip":crate::fleet_bridge::public_ipv4(result["exit"].get("ip")),"country":result["exit"]["country"].as_str().filter(|s|!s.is_empty())},"in_use":in_use});
     if !divergence.is_empty() {

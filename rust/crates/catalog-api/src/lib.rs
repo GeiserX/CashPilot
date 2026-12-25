@@ -184,19 +184,28 @@ async fn handle(
     Path(params): Path<HashMap<String, String>>,
 ) -> Reply {
     let fixture = fixture.map(|Extension(f)| f.0).unwrap_or_default();
-    let cookie = headers
-        .get_all(header::COOKIE)
-        .iter()
-        .filter_map(|h| h.to_str().ok())
-        .flat_map(|h| h.split(';'))
-        .filter_map(|pair| pair.trim().split_once('='))
-        .find_map(|(key, value)| (key == COOKIE).then_some(value));
-    let language = headers
-        .get(header::ACCEPT_LANGUAGE)
-        .and_then(|h| h.to_str().ok());
-    let locale = resolve_available(fixture["locale"].as_str(), cookie, language, |code| {
-        snapshot.messages.contains_key(code)
+    fn decode_latin1(h: &axum::http::HeaderValue) -> std::borrow::Cow<'_, str> {
+        match h.to_str() {
+            Ok(text) => std::borrow::Cow::Borrowed(text),
+            Err(_) => {
+                std::borrow::Cow::Owned(h.as_bytes().iter().copied().map(char::from).collect())
+            }
+        }
+    }
+    let cookie = headers.get_all(header::COOKIE).iter().find_map(|h| {
+        let decoded = decode_latin1(h);
+        decoded
+            .split(';')
+            .filter_map(|pair| pair.trim().split_once('='))
+            .find_map(|(key, value)| (key.trim() == COOKIE).then(|| value.trim().to_owned()))
     });
+    let language = headers.get(header::ACCEPT_LANGUAGE).map(decode_latin1);
+    let locale = resolve_available(
+        fixture["locale"].as_str(),
+        cookie.as_deref(),
+        language.as_deref(),
+        |code| snapshot.messages.contains_key(code),
+    );
     let messages = Messages::web(
         locale,
         &snapshot.messages["en"],

@@ -102,17 +102,32 @@ pub fn list_workers_read(conn: &Connection) -> rusqlite::Result<Vec<Worker>> {
     stmt.query_map([], Worker::from_read_row)?.collect()
 }
 
+/// Decode persisted Python JSON (`NaN`, `Infinity`, `-Infinity` included).
+fn decode_py_json(raw: &str) -> Result<Value, String> {
+    crate::pycompat::py_json_loads(raw)
+        .map(|v| crate::pycompat::to_serde(&v))
+        .map_err(|e| format!("{e:?}"))
+}
+
 /// A missing legacy column can be displayed as empty. A malformed inventory
 /// must never be mistaken for a successful listing.
 pub fn decode_list(raw: Option<&str>) -> rusqlite::Result<Vec<Value>> {
-    serde_json::from_str(raw.unwrap_or("[]")).map_err(|e| {
-        rusqlite::Error::FromSqlConversionFailure(5, rusqlite::types::Type::Text, Box::new(e))
-    })
+    let val = decode_py_json(raw.unwrap_or("[]")).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(5, rusqlite::types::Type::Text, e.into())
+    })?;
+    match val {
+        Value::Array(list) => Ok(list),
+        _ => Err(rusqlite::Error::FromSqlConversionFailure(
+            5,
+            rusqlite::types::Type::Text,
+            "expected a worker list".into(),
+        )),
+    }
 }
 
 pub fn decode_info(raw: Option<&str>) -> rusqlite::Result<Value> {
-    let info = serde_json::from_str::<Value>(raw.unwrap_or("{}")).map_err(|e| {
-        rusqlite::Error::FromSqlConversionFailure(7, rusqlite::types::Type::Text, Box::new(e))
+    let info = decode_py_json(raw.unwrap_or("{}")).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(7, rusqlite::types::Type::Text, e.into())
     })?;
     if !info.is_object() {
         return Err(rusqlite::Error::FromSqlConversionFailure(
@@ -126,15 +141,12 @@ pub fn decode_info(raw: Option<&str>) -> rusqlite::Result<Value> {
 
 /// 3.x read-route fallback for malformed worker container/app JSON.
 pub fn decode_list_lossy(raw: Option<&str>) -> Vec<Value> {
-    serde_json::from_str(raw.unwrap_or("[]")).unwrap_or_default()
+    decode_list(raw).unwrap_or_default()
 }
 
 /// 3.x read-route fallback for malformed or non-object worker info JSON.
 pub fn decode_info_lossy(raw: Option<&str>) -> Value {
-    serde_json::from_str::<Value>(raw.unwrap_or("{}"))
-        .ok()
-        .filter(Value::is_object)
-        .unwrap_or_else(|| serde_json::json!({}))
+    decode_info(raw).unwrap_or_else(|_| serde_json::json!({}))
 }
 
 /// Python truthiness of a JSON value.

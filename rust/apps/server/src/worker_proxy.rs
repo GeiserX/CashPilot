@@ -55,6 +55,7 @@ pub struct ApiError {
     pub(crate) retry_after: Option<u64>,
     pub(crate) worker_text: bool,
     pub(crate) plain_text: bool,
+    pub(crate) body_parse_reject: bool,
     pub(crate) kind: Option<ApiErrorKind>,
 }
 
@@ -67,6 +68,7 @@ impl ApiError {
             retry_after: None,
             worker_text: false,
             plain_text: false,
+            body_parse_reject: false,
             kind: None,
         }
     }
@@ -79,6 +81,7 @@ impl ApiError {
             retry_after: None,
             worker_text: false,
             plain_text: false,
+            body_parse_reject: false,
             kind: None,
         }
     }
@@ -91,6 +94,20 @@ impl ApiError {
             retry_after: None,
             worker_text: false,
             plain_text: true,
+            body_parse_reject: false,
+            kind: None,
+        }
+    }
+
+    pub(crate) fn body_parse_reject() -> Self {
+        Self {
+            status: StatusCode::BAD_REQUEST,
+            detail: Value::String("There was an error parsing the body".to_owned()),
+            outcome_unknown: false,
+            retry_after: None,
+            worker_text: false,
+            plain_text: false,
+            body_parse_reject: true,
             kind: None,
         }
     }
@@ -121,6 +138,11 @@ impl IntoResponse for ApiError {
         let mut response = (self.status, Json(json!({ "detail": self.detail }))).into_response();
         if let Some(wait) = self.retry_after {
             response.headers_mut().insert("retry-after", wait.into());
+        }
+        if self.body_parse_reject {
+            response
+                .extensions_mut()
+                .insert(cashpilot_server_auth::BodyParseReject);
         }
         response
     }
@@ -189,8 +211,7 @@ pub(crate) fn try_worker(
             rusqlite::params![worker_id],
             |r| {
                 let si_raw: String = r.get(7)?;
-                let system_info: Value =
-                    serde_json::from_str(&si_raw).unwrap_or_else(|_| json!({}));
+                let system_info: Value = crate::placement::decode_info_lossy(Some(&si_raw));
                 Ok(WorkerRecord {
                     id: r.get(0)?,
                     client_id: r.get(1)?,
@@ -225,7 +246,7 @@ pub(crate) fn try_workers(store: &ServerStore) -> rusqlite::Result<Vec<WorkerRec
         )?;
         let rows = stmt.query_map([], |r| {
             let si_raw: String = r.get(7)?;
-            let system_info: Value = serde_json::from_str(&si_raw).unwrap_or_else(|_| json!({}));
+            let system_info: Value = crate::placement::decode_info_lossy(Some(&si_raw));
             Ok(WorkerRecord {
                 id: r.get(0)?,
                 client_id: r.get(1)?,
@@ -1307,6 +1328,7 @@ pub async fn proxy_to_worker_with_options(
             retry_after: None,
             worker_text,
             plain_text: false,
+            body_parse_reject: false,
             kind: None,
         });
     }

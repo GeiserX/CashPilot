@@ -395,3 +395,108 @@ async fn pass2_quoted_language_only_applies_to_rendered_page() {
     assert_eq!(res.status, 200);
     assert!(html.contains("Añadir servicios"));
 }
+
+async fn request_raw(
+    path: &str,
+    role: Option<&str>,
+    fixture: Value,
+    headers: &[(&str, axum::http::HeaderValue)],
+) -> (Parts, String) {
+    let mut builder = Request::get(path).extension(Fixture(fixture));
+    if let Some(role) = role {
+        builder = builder.extension(Caller {
+            uid: 42,
+            role: role.to_owned(),
+        });
+    }
+    for (key, value) in headers {
+        builder = builder.header(*key, value.clone());
+    }
+    let response = routes()
+        .oneshot(builder.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let (parts, body) = response.into_parts();
+    let bytes = to_bytes(body, 1024 * 1024).await.unwrap();
+    (parts, String::from_utf8(bytes.to_vec()).unwrap())
+}
+
+#[tokio::test]
+async fn latin1_cookie_and_bare_cp_lang_match_3x_middleware_and_starlette() {
+    // Latin-1 non-ASCII sibling cookie (0xE9 = é) must not cause cp-lang=es to be dropped.
+    let latin1_cookie = axum::http::HeaderValue::from_bytes(b"other=\xe9; cp-lang=es").unwrap();
+    let accept_en = axum::http::HeaderValue::from_static("en");
+    let (res, body) = request_raw(
+        "/settings",
+        Some("viewer"),
+        json!({}),
+        &[
+            ("cookie", latin1_cookie.clone()),
+            ("accept-language", accept_en.clone()),
+        ],
+    )
+    .await;
+    assert_eq!(res.status, 403);
+    assert_ne!(
+        body, r#"{"detail":"Owner access required"}"#,
+        "Latin-1 cookie header must resolve cp-lang=es on refusal, got {body}"
+    );
+    let (res, html) = request_raw(
+        "/setup",
+        Some("viewer"),
+        json!({}),
+        &[
+            ("cookie", latin1_cookie),
+            ("accept-language", accept_en.clone()),
+        ],
+    )
+    .await;
+    assert_eq!(res.status, 200);
+    assert!(
+        html.contains("Añadir servicios"),
+        "Latin-1 cookie header must resolve cp-lang=es on rendered page"
+    );
+
+    // A final bare `cp-lang` clears an earlier `cp-lang=es` in LocaleMiddleware (refusal),
+    // while Starlette's cookie_parser on rendered pages treats bare names as key="" and keeps cp-lang=es.
+    let bare = axum::http::HeaderValue::from_static("cp-lang=es; cp-lang");
+    let (res, body) = request_raw(
+        "/settings",
+        Some("viewer"),
+        json!({}),
+        &[
+            ("cookie", bare.clone()),
+            ("accept-language", accept_en.clone()),
+        ],
+    )
+    .await;
+    assert_eq!(res.status, 403);
+    assert_eq!(
+        body, r#"{"detail":"Owner access required"}"#,
+        "final bare cp-lang must clear earlier cp-lang=es on refusal"
+    );
+    let (res, html) = request_raw(
+        "/setup",
+        Some("viewer"),
+        json!({}),
+        &[("cookie", bare), ("accept-language", accept_en.clone())],
+    )
+    .await;
+    assert_eq!(res.status, 200);
+    assert!(
+        html.contains("Añadir servicios"),
+        "Starlette cookie_parser on rendered page must keep cp-lang=es across bare cp-lang"
+    );
+
+    // Quoted cookie with Latin-1 sibling still works on rendered pages.
+    let quoted_latin1 = axum::http::HeaderValue::from_bytes(b"other=\xe9; cp-lang=\"es\"").unwrap();
+    let (res, html) = request_raw(
+        "/setup",
+        Some("viewer"),
+        json!({}),
+        &[("cookie", quoted_latin1), ("accept-language", accept_en)],
+    )
+    .await;
+    assert_eq!(res.status, 200);
+    assert!(html.contains("Añadir servicios"));
+}

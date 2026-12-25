@@ -345,6 +345,11 @@ fn pin_view(pins: &Value) -> Value {
     out
 }
 
+/// A full container ID as Docker writes it: 64 lowercase hex characters.
+fn is_container_id(id: &str) -> bool {
+    id.len() == 64 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 fn check_view(check: &Value) -> Value {
     if !check.is_object() {
         return Value::Null;
@@ -371,7 +376,7 @@ fn check_view(check: &Value) -> Value {
     if let Some(leftovers) = check["removable_leftovers"].as_array() {
         let probes: Vec<Value> = leftovers
             .iter()
-            .filter(|p| p["name"].is_string() && p["id"].is_string())
+            .filter(|p| p["name"].is_string() && p["id"].as_str().is_some_and(is_container_id))
             .map(|p| json!({"name": p["name"], "id": p["id"]}))
             .collect();
         if !probes.is_empty() {

@@ -28,6 +28,7 @@ pub mod proxy_tunnel;
 pub mod read_routes;
 pub mod restore;
 pub mod secret_env;
+pub mod self_update;
 pub mod state;
 pub mod state_backup;
 pub mod status;
@@ -465,6 +466,7 @@ impl BoundWorker {
         // Do not claim Docker is reachable until the background observer completes the first ping.
         {
             let mut tracker = state.health.lock().unwrap_or_else(|e| e.into_inner());
+            tracker.docker_ping_failed = true;
             tracker
                 .docker_unreachable_since
                 .get_or_insert_with(std::time::Instant::now);
@@ -830,6 +832,8 @@ mod tests {
         .expect("GET /api/health failed");
         assert_eq!(resp.status(), StatusCode::OK);
 
+        // Another call that works must not stand in for the first ping.
+        state.record_listing_result(&Ok::<(), cashpilot_worker_runtime::DockerError>(()));
         assert!(
             matches!(
                 state.health_snapshot().docker,

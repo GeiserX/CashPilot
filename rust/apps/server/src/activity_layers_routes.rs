@@ -29,8 +29,8 @@ use crate::{
     live_routes,
     s6a_support::{
         Tr, check_field, detail, internal_error, is_android, is_desktop, issue, list_workers,
-        model_body, parse_json_list, parse_query_int, py_display, py_str, query_last, sql_value,
-        system_info, take_chars, truthy, validation,
+        parse_json_list, parse_query_int, py_display, py_str, query_last, sql_value, system_info,
+        take_chars, truthy, validation,
     },
 };
 
@@ -659,6 +659,7 @@ async fn post_runtime_choice(
     deferred: Option<Extension<GuardDeferred>>,
     Path(raw_id): Path<String>,
     tr: Tr,
+    headers: axum::http::HeaderMap,
     bytes: Bytes,
 ) -> Response {
     // FastAPI validates the path and the body together; under /api/workers/
@@ -673,20 +674,22 @@ async fn post_runtime_choice(
             None,
         ));
     }
-    let body = match model_body(&bytes, false) {
+    let body = match crate::s6a_support::model_body_into(&headers, &bytes, false, &mut errors) {
         Ok(b) => b,
-        Err(resp) if errors.is_empty() => return resp,
-        Err(_) => Map::new(),
+        Err(resp) => return resp,
     };
-    check_field(&body, "slug", "str?", false, None, &mut errors);
-    if !body.contains_key("choice") {
-        errors.push(crate::s6a_support::missing(json!(["body", "choice"]), None));
-    } else {
-        check_field(&body, "choice", "str?", false, None, &mut errors);
+    if let Some(ref body) = body {
+        check_field(body, "slug", "str?", false, None, &mut errors);
+        if !body.contains_key("choice") {
+            errors.push(crate::s6a_support::missing(json!(["body", "choice"]), None));
+        } else {
+            check_field(body, "choice", "str?", false, None, &mut errors);
+        }
     }
     if !errors.is_empty() {
         return validation(errors);
     }
+    let body = body.unwrap_or_default();
     if deferred.is_some() {
         return StatusCode::OK.into_response();
     }

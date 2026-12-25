@@ -272,14 +272,41 @@ pub fn downgrade_started(state: &WorkerState, started: Option<bool>) {
     };
 }
 
-fn downgrade_starting(hold: Option<(Instant, bool)>) -> bool {
+fn downgrade_starting(state: &WorkerState, hold: Option<(Instant, bool)>) -> bool {
     let Some((since, started)) = hold else {
         return false;
     };
     if started {
         return false;
     }
-    since.elapsed() < Duration::from_secs(DOWNGRADE_START_SECONDS)
+    state
+        .self_update_busy
+        .load(std::sync::atomic::Ordering::Acquire)
+        || since.elapsed() < Duration::from_secs(DOWNGRADE_START_SECONDS)
+}
+
+fn start_may_follow(updater: &Value) -> bool {
+    if status_of(updater) != "created" {
+        return false;
+    }
+    let Some(created) = updater.get("Created") else {
+        return false;
+    };
+    if let Some(s) = created.as_str() {
+        let Ok(ts) = chrono::DateTime::parse_from_rfc3339(s) else {
+            return false;
+        };
+        let delta = chrono::Utc::now().signed_duration_since(ts.with_timezone(&chrono::Utc));
+        return (delta.num_milliseconds() as f64 / 1000.0) < DOWNGRADE_START_SECONDS as f64;
+    }
+    if let Some(epoch) = created.as_i64() {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        return ((now - epoch) as f64) < DOWNGRADE_START_SECONDS as f64;
+    }
+    false
 }
 
 /// Whether an update to an older worker that cannot read change records is running (`_downgrade_running`).
@@ -289,15 +316,13 @@ pub async fn downgrade_running(state: &WorkerState) -> Option<bool> {
         .downgrade
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    if downgrade_starting(hold) {
+    if downgrade_starting(state, hold) {
         return Some(true);
     }
     let running = match state.docker.inspect_container(UPDATER_NAME).await {
         Ok(updater) => {
             label(&updater, DOWNGRADE_LABEL) == Some("true")
-                && (status_of(&updater) == "running"
-                    || (status_of(&updater) == "created"
-                        && age_seconds(&updater) < DOWNGRADE_START_SECONDS as f64))
+                && (status_of(&updater) == "running" || start_may_follow(&updater))
         }
         Err(DockerError::NotFound(_)) => false,
         Err(err) => {

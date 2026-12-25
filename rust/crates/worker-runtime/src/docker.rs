@@ -552,10 +552,14 @@ impl DockerClient {
     }
 
     pub async fn create_container(&self, name: &str, body: &Value) -> Result<String, DockerError> {
-        let encoded: String = url::form_urlencoded::Serializer::new(String::new())
-            .append_pair("name", name)
-            .finish();
-        let path = format!("/containers/create?{encoded}");
+        let path = if name.is_empty() {
+            "/containers/create".to_owned()
+        } else {
+            let encoded: String = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("name", name)
+                .finish();
+            format!("/containers/create?{encoded}")
+        };
         let raw_resp = self.request(Method::POST, &path, Some(body)).await?;
         if raw_resp.status == 404 {
             // Preserve Docker/proxy error text on create 404 so callers can distinguish
@@ -1222,16 +1226,7 @@ impl DockerClient {
                 status,
                 body: bytes,
             };
-            let msg = resp
-                .json()
-                .ok()
-                .and_then(|v| {
-                    v.get("message")
-                        .and_then(|m| m.as_str())
-                        .map(ToOwned::to_owned)
-                })
-                .filter(|m| !m.is_empty())
-                .unwrap_or_else(|| resp.text());
+            let msg = Self::extract_error_message(&resp);
             return Err(DockerError::Api {
                 status,
                 message: msg,
