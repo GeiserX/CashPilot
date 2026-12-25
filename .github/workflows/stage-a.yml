@@ -1,0 +1,80 @@
+# Stage A: the 4.0 host test on GitHub's own Linux machines. Each part gets a fresh VM.
+# .github/stage-a/plan.json says which commit, which processors and which parts.
+# No secret, a read-only token, nothing published. Every account in it is made up at run time.
+name: Stage A
+on:
+  push:
+    branches: ["stage-a/amd64"]
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      commit: ${{ steps.read.outputs.commit }}
+      arch: ${{ steps.read.outputs.arch }}
+      part: ${{ steps.read.outputs.part }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: read
+        run: jq -r 'to_entries[] | "\(.key)=\(.value | if type == "string" then . else tojson end)"' .github/stage-a/plan.json | tee -a "$GITHUB_OUTPUT"
+  build:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(needs.plan.outputs.arch) }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    env:
+      COMMIT: ${{ needs.plan.outputs.commit }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: cp4.tar.gz
+          key: stage-a-${{ matrix.arch }}-${{ needs.plan.outputs.commit }}-${{ hashFiles('.github/stage-a/build-binaries.sh') }}
+      - name: Build the binaries and web files of the commit under test
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          git fetch --quiet --depth 1 origin "$COMMIT"
+          .github/stage-a/build-binaries.sh --repo . --commit "$COMMIT" --arch "$ARCH" --work "$RUNNER_TEMP/work" --out cp4.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cp4-${{ matrix.arch }}
+          path: cp4.tar.gz
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+  part:
+    needs: [plan, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(needs.plan.outputs.arch) }}
+        part: ${{ fromJSON(needs.plan.outputs.part) }}
+    name: ${{ matrix.part }} (${{ matrix.arch }})
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cp4-${{ matrix.arch }}
+      - name: Prepare Docker and the test images
+        run: |
+          sudo RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" .github/stage-a/prepare-docker.sh
+          sudo .github/stage-a/build-images.sh cp4.tar.gz
+      - name: Run the part, then its deliberate faults
+        env:
+          PART: ${{ matrix.part }}
+        run: sudo .github/stage-a/run-one.sh "$PART"
