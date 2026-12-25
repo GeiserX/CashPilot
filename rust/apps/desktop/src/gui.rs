@@ -969,16 +969,11 @@ mod tests {
     /// about it, although nothing of it is deployed.
     #[test]
     fn the_window_gets_the_last_balance_of_an_ended_service() {
-        use cashpilot_desktop_app::{Engines, FakeKeychain, RecordingEventSink};
         let ended = shipped().discontinued();
         let slug = ended.first().expect("the catalog has an ended service");
-        let mut engines = Engines::product();
-        engines.keychain = Arc::new(FakeKeychain::default());
-        let app = DesktopApp::new(engines, Arc::new(RecordingEventSink::new()));
         let dir = tempfile::TempDir::new().unwrap();
-        let mut opts = StartupOptions::new(dir.path());
-        opts.discontinued = ended.clone();
-        app.startup(opts).unwrap();
+        let earnings = secrets_test::lead_with(dir.path(), Default::default()).earnings;
+        let app = earnings.app();
         app.with_store_mut(|store| {
             store.write(|tx| {
                 for (balance, error) in [(4.5, ""), (0.0, "HTTP 403")] {
@@ -993,16 +988,6 @@ mod tests {
         })
         .unwrap()
         .unwrap();
-        let app = Arc::new(app);
-        let (earnings, _) = cashpilot_desktop_start::earnings::put_together(
-            &app,
-            shipped().catalog(),
-            &Default::default(),
-            cashpilot_desktop_start::earnings::Providers {
-                balances: Default::default(),
-                rates: Arc::new(secrets_test::NoRates),
-            },
-        );
         let state = tauri::async_runtime::block_on(earnings.get_app_state()).unwrap();
         let state = with_catalog(state, "en");
         let sent: Vec<_> = state

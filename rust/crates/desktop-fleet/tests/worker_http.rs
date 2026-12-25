@@ -203,6 +203,20 @@ async fn mc_endless_reply_stops_at_the_cap() {
     );
 }
 
+/// A worker that says the whole request back does not show the user the key.
+#[tokio::test]
+async fn a_refusal_that_repeats_the_key_is_shown_without_it() {
+    need_lan!();
+    let body = br#"{"detail":"no access with Bearer a-long-worker-key"}"#.to_vec();
+    let addr = serve_once("403 Forbidden", body, Duration::ZERO).await;
+    let t = HttpWorkerCommandTransport::new().unwrap();
+    let at = format!("http://{addr}");
+    let cancel = CancellationToken::new();
+    let asked = t.deploy_state(&at, "a-long-worker-key", "svc", cancel);
+    let err = asked.await.unwrap_err();
+    assert_eq!(err.message, "no access with Bearer ***");
+}
+
 /// m-h: a structured refusal keeps its code, text and the container the worker names
 /// now (Go `refusal`, `client.go:409-445`); FastAPI's own 404 means an old worker.
 #[tokio::test]

@@ -10,11 +10,15 @@
 //! - If listing proxied copies fails, sets `proxied = None` so the server does not treat them as gone.
 
 use crate::protocol::{HeartbeatContainer, HeartbeatPayload, HeartbeatProxied};
-use cashpilot_desktop_app::ContainerInfo;
+use cashpilot_desktop_app::{
+    BoxFuture, ContainerError, ContainerInfo, ContainerRuntime, ContainerStats, add_stats,
+};
+use rusqlite::Connection;
 use std::fs::{File, OpenOptions};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tokio_util::sync::CancellationToken;
 
 /// Snapshot of a proxied copy and its tunnel's traffic counters.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -75,6 +79,26 @@ pub fn heartbeat_containers(infos: &[ContainerInfo]) -> Vec<HeartbeatContainer> 
         });
     }
     out
+}
+
+/// The stored first copies, without counters: what a heartbeat reports when no live reading
+/// could be taken (Go `upstreamPayload`).
+pub fn stored_containers(conn: &Connection) -> Result<Vec<HeartbeatContainer>, String> {
+    let read = || -> rusqlite::Result<Vec<HeartbeatContainer>> {
+        conn.prepare("SELECT slug, name, status FROM deployments ORDER BY slug")?
+            .query_map([], |row| {
+                Ok(HeartbeatContainer {
+                    slug: row.get(0)?,
+                    name: row.get(1)?,
+                    status: row.get(2)?,
+                    ..HeartbeatContainer::default()
+                })
+            })?
+            .collect()
+    };
+    let mut copies = read().map_err(|e| format!("list deployments: {e}"))?;
+    copies.retain(|c| !c.slug.trim().is_empty());
+    Ok(copies)
 }
 
 /// Convert live [`ProxiedCopyInfo`] readings into [`HeartbeatProxied`] entries.
@@ -155,7 +179,7 @@ pub fn acquire_heartbeat_turn(lock_path: &Path, wait: Duration) -> HeartbeatSend
 pub async fn acquire_heartbeat_turn_async(
     lock_path: &Path,
     wait: Duration,
-    cancel: &tokio_util::sync::CancellationToken,
+    cancel: &CancellationToken,
 ) -> HeartbeatSendTurn {
     if let Some(parent) = lock_path.parent() {
         let _ = std::fs::create_dir_all(parent);
@@ -186,18 +210,64 @@ pub async fn acquire_heartbeat_turn_async(
     }
 }
 
+/// How long a heartbeat waits for the figures of the copies. The runtime itself gives up earlier
+/// and says what it has; this is for one that does not answer at all.
+const STATS_WAIT: Duration = Duration::from_secs(20);
+
+type ReadFn<T> =
+    dyn Fn(CancellationToken) -> BoxFuture<'static, Result<Vec<T>, String>> + Send + Sync;
+
 /// A live reading taken only once the heartbeat turn is held (the `list` and `proxied`
 /// functions Go `withLiveUnits` takes).
-pub struct LiveReading<T>(Arc<dyn Fn() -> Result<Vec<T>, String> + Send + Sync>);
+pub struct LiveReading<T>(Arc<ReadFn<T>>);
 
-impl<T> LiveReading<T> {
+impl<T: Send + 'static> LiveReading<T> {
+    /// A reading that is ready at once.
     pub fn new(read: impl Fn() -> Result<Vec<T>, String> + Send + Sync + 'static) -> Self {
+        Self::from_async(move |_| {
+            let answer = read();
+            Box::pin(async move { answer })
+        })
+    }
+
+    pub fn from_async(
+        read: impl Fn(CancellationToken) -> BoxFuture<'static, Result<Vec<T>, String>>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Self {
         Self(Arc::new(read))
     }
 
-    pub fn read(&self) -> Result<Vec<T>, String> {
-        (self.0)()
+    pub async fn read(&self, cancel: CancellationToken) -> Result<Vec<T>, String> {
+        (self.0)(cancel).await
     }
+}
+
+impl LiveReading<ContainerInfo> {
+    /// Every copy that the container runtime lists, with its figures. When those cannot be read,
+    /// or not in time, the list goes out without them.
+    pub fn from_runtime(runtime: Arc<dyn ContainerRuntime>) -> Self {
+        Self::from_async(move |cancel| {
+            let runtime = Arc::clone(&runtime);
+            Box::pin(async move {
+                with_stats(runtime.list(cancel.clone()), runtime.stats(cancel)).await
+            })
+        })
+    }
+}
+
+async fn with_stats(
+    list: impl Future<Output = Result<Vec<ContainerInfo>, ContainerError>>,
+    stats: impl Future<Output = Result<Vec<ContainerStats>, ContainerError>>,
+) -> Result<Vec<ContainerInfo>, String> {
+    let mut copies = list.await.map_err(|e| e.to_string())?;
+    if !copies.is_empty()
+        && let Ok(Ok(stats)) = tokio::time::timeout(STATS_WAIT, stats).await
+    {
+        add_stats(&mut copies, &stats);
+    }
+    Ok(copies)
 }
 
 impl<T> Clone for LiveReading<T> {
@@ -235,14 +305,15 @@ pub fn apply_live_units(
     turn
 }
 
-/// [`apply_live_units`] with the turn taken by [`acquire_heartbeat_turn_async`].
+/// [`apply_live_units`] with the turn taken by [`acquire_heartbeat_turn_async`]. The
+/// readings run only once the turn is held.
 pub async fn apply_live_units_async(
     lock_path: &Path,
     wait: Duration,
-    cancel: &tokio_util::sync::CancellationToken,
+    cancel: &CancellationToken,
     payload: &mut HeartbeatPayload,
-    list: impl FnOnce() -> Result<Vec<ContainerInfo>, String>,
-    proxied: impl FnOnce() -> Result<Vec<ProxiedCopyInfo>, String>,
+    list: impl Future<Output = Result<Vec<ContainerInfo>, String>>,
+    proxied: impl Future<Output = Result<Vec<ProxiedCopyInfo>, String>>,
 ) -> HeartbeatSendTurn {
     payload.system_info.containers_listed = Some(false);
     payload.system_info.proxied = None;
@@ -250,7 +321,8 @@ pub async fn apply_live_units_async(
     if !turn.acquired() {
         return turn;
     }
-    fill_live_units(payload, list, proxied);
+    let (list, proxied) = (list.await, proxied.await);
+    fill_live_units(payload, || list, || proxied);
     turn
 }
 
@@ -267,5 +339,61 @@ fn fill_live_units(
         payload.system_info.proxied = Some(heartbeat_proxied(&copies));
     } else {
         payload.system_info.proxied = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn copy(slug: &str, id: &str) -> ContainerInfo {
+        ContainerInfo {
+            slug: slug.to_owned(),
+            container_id: id.to_owned(),
+            status: "running".to_owned(),
+            ..ContainerInfo::default()
+        }
+    }
+
+    fn figures(slug: &str, id: &str, bytes: u64) -> ContainerStats {
+        ContainerStats {
+            slug: slug.to_owned(),
+            container_id: id.to_owned(),
+            memory_mb: 5.0,
+            memory_known: true,
+            net_rx_bytes: Some(bytes),
+            net_tx_bytes: Some(bytes),
+            ..ContainerStats::default()
+        }
+    }
+
+    /// The second one was deployed again between the two questions: same service, other container.
+    #[tokio::test]
+    async fn the_counters_of_another_container_are_not_taken() {
+        let list = async { Ok(vec![copy("one", "a"), copy("two", "b")]) };
+        let stats = async { Ok(vec![figures("one", "a", 7), figures("two", "new", 9)]) };
+        let sent = heartbeat_containers(&with_stats(list, stats).await.unwrap());
+        assert_eq!(
+            (sent[0].net_rx_bytes, sent[0].net_tx_bytes),
+            (Some(7), Some(7))
+        );
+        assert_eq!(sent[0].memory_mb, Some(5.0));
+        assert_eq!((sent[1].net_rx_bytes, sent[1].net_tx_bytes), (None, None));
+        assert_eq!(sent[1].memory_mb, None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_list_goes_out_when_the_counters_fail_or_never_come() {
+        let list = || async { Ok(vec![copy("one", "a")]) };
+        let failed = async { Err(ContainerError::Failed("no answer".to_owned())) };
+        let start = tokio::time::Instant::now();
+        for sent in [
+            with_stats(list(), failed).await,
+            with_stats(list(), std::future::pending()).await,
+        ] {
+            let sent = heartbeat_containers(&sent.unwrap());
+            assert_eq!((sent.len(), sent[0].net_rx_bytes), (1, None));
+        }
+        assert!(start.elapsed() < STATS_WAIT + Duration::from_secs(1));
     }
 }

@@ -1147,6 +1147,15 @@ impl DesktopApp {
         }))
     }
 
+    /// The key of the devices that report here, for the server that checks it. No answer to the
+    /// window may hold it. Empty when none could be read or made.
+    pub fn fleet_key(&self) -> Result<cashpilot_desktop_runtime::keychain::Secret, String> {
+        let guard = self.lock_state()?;
+        Ok(cashpilot_desktop_runtime::keychain::Secret::new(
+            require_ready(&guard)?.fleet_key.clone(),
+        ))
+    }
+
     /// The saved server address, read at the click, as `open_my_server` opens it.
     pub fn my_server_link(&self) -> Result<String, String> {
         let guard = self.lock_state()?;

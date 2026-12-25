@@ -1,0 +1,863 @@
+//! The started app as a hub, and as a member of a server.
+
+mod support;
+
+use cashpilot_desktop_app::i18n::say;
+use cashpilot_desktop_app::{AppState, BoxFuture, FakeFirewall, JoinRequest, JoinResult};
+use cashpilot_desktop_earnings::RecordingEarningsEvents;
+use cashpilot_desktop_fleet::miners::{MinerProbe, MinerSnapshot, MinerTarget};
+use cashpilot_desktop_fleet::{
+    FakeUpstreamTransport, HeartbeatPayload, HeartbeatResponse, RemoteDeployAnswer,
+    RemoteDeployState, WorkerClientError, WorkerCommandTransport, WorkerDeployRequest,
+};
+use cashpilot_desktop_services::DesktopCatalogProvider;
+use cashpilot_desktop_services::catalog_view::shipped;
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use support::docker::FakeDocker;
+use support::*;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::runtime::Handle;
+use tokio_util::sync::CancellationToken;
+
+const SERVER: &str = "http://192.168.1.10:8080";
+const OWN: &str = "9.9.9.9";
+const WORKER: &str = "http://192.168.1.80:8081";
+
+/// An app that `change` was done to before its start. It looks at the settings all the time.
+fn open(
+    docker: &FakeDocker,
+    dir: &Path,
+    change: impl FnOnce(&mut cashpilot_desktop_start::Parts),
+) -> Started {
+    let mut parts = parts(docker.port, Arc::new(keychain()));
+    parts.fleet.sync = Duration::from_millis(50);
+    change(&mut parts);
+    let app = with_parts(parts);
+    let opts = options(dir, false);
+    app.desktop.start(opts, &Handle::current()).unwrap();
+    app
+}
+
+/// A server that answers each heartbeat with `answer`.
+fn server(answer: Value) -> Arc<FakeUpstreamTransport> {
+    let server = Arc::new(FakeUpstreamTransport::default());
+    answers(&server, &answer);
+    server
+}
+
+fn answers(server: &FakeUpstreamTransport, more: &Value) {
+    let mut answer = json!({"status": "ok", "worker_id": 1, "worker_key": "issued"});
+    for (k, v) in more.as_object().unwrap() {
+        answer[k] = v.clone();
+    }
+    let answer: HeartbeatResponse = serde_json::from_value(answer).unwrap();
+    server.set_default(Ok(answer));
+}
+
+fn sent(server: &FakeUpstreamTransport) -> Vec<HeartbeatPayload> {
+    let all = server.sent_payloads().into_iter();
+    all.map(|(at, payload)| {
+        assert_eq!(at, SERVER);
+        payload
+    })
+    .collect()
+}
+
+impl Started {
+    async fn save(&self, key: &str, value: &str) {
+        let values = BTreeMap::from([(key.to_owned(), value.to_owned())]);
+        self.save_settings(&values).await.unwrap();
+    }
+
+    async fn join(&self) -> JoinResult {
+        let req = JoinRequest::new(SERVER, "word");
+        let joined = self.desktop.fleet.join_cashpilot(&req).await.unwrap();
+        assert!(joined.ok, "{joined:?}");
+        joined
+    }
+
+    /// What the window shows.
+    async fn shown(&self) -> AppState {
+        let mut state = self.get_app_state().await.unwrap();
+        self.desktop.fleet.fill(&mut state).unwrap();
+        state
+    }
+
+    /// Where the devices report.
+    fn hub(&self) -> String {
+        self.engines().upstream.fleet_listen_addr().unwrap()
+    }
+
+    /// A heartbeat of the worker `name`, with the key of the user.
+    async fn beat(&self, name: &str) -> (u16, Value) {
+        let key = self.fleet_key().unwrap();
+        self.beat_with(name, WORKER, key.expose()).await
+    }
+
+    async fn beat_with(&self, name: &str, at: &str, key: &str) -> (u16, Value) {
+        let body = json!({
+            "name": name, "url": at, "client_id": format!("id-{name}"),
+            "containers": [{"slug": "other", "status": "running", "instance": 1}],
+            "system_info": {"arch": "x86_64", "os": "linux", "egress_ip": "8.8.4.4"},
+        });
+        let path = "POST /api/workers/heartbeat";
+        let (status, text) = ask(&self.hub(), path, key, &body.to_string()).await;
+        (status, serde_json::from_str(&text).unwrap())
+    }
+}
+
+/// One question over the port, as another computer asks it.
+async fn ask(at: &str, what: &str, key: &str, body: &str) -> (u16, String) {
+    let mut stream = TcpStream::connect(at).await.unwrap();
+    let request = format!(
+        "{what} HTTP/1.1\r\nHost: {at}\r\nAuthorization: Bearer {key}\r\n\
+         Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).await.unwrap();
+    let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+    let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+    (status, body.to_owned())
+}
+
+/// All of a request, or nothing when the other side ends it early.
+async fn whole_request(stream: &mut TcpStream) -> Option<String> {
+    let (mut request, mut part) = (Vec::new(), [0; 1024]);
+    loop {
+        let text = String::from_utf8_lossy(&request);
+        if let Some((head, body)) = text.split_once("\r\n\r\n") {
+            let head = head.to_ascii_lowercase();
+            let long = head.split("content-length: ").nth(1);
+            let long = long.and_then(|l| l.lines().next()?.parse().ok());
+            if body.len() >= long.unwrap_or(0) {
+                return Some(text.into_owned());
+            }
+        }
+        match stream.read(&mut part).await {
+            Ok(n) if n > 0 => request.extend_from_slice(&part[..n]),
+            _ => return None,
+        }
+    }
+}
+
+/// A provider that agrees to everything, and how often it was asked.
+async fn provider() -> (String, Arc<AtomicUsize>) {
+    let port = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", port.local_addr().unwrap());
+    let asked = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&asked);
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = port.accept().await {
+            let count = Arc::clone(&count);
+            tokio::spawn(async move {
+                if whole_request(&mut stream).await.is_none() {
+                    return;
+                }
+                count.fetch_add(1, Ordering::SeqCst);
+                let body = r#"{"status":"success"}"#;
+                let answer = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
+                     Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(answer.as_bytes()).await;
+            });
+        }
+    });
+    (base, asked)
+}
+
+fn config(dir: &Path) -> Value {
+    let raw = std::fs::read_to_string(dir.join("config.json")).unwrap();
+    serde_json::from_str(&raw).unwrap()
+}
+
+/// Another process saves this.
+fn saved_elsewhere(dir: &Path, key: &str, value: Value) {
+    let mut now = config(dir);
+    now[key] = value;
+    let new = dir.join("config.json.elsewhere");
+    std::fs::write(&new, now.to_string()).unwrap();
+    std::fs::rename(new, dir.join("config.json")).unwrap();
+}
+
+/// The switch of the settings counts at once, also one that another process saved.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_devices_report_to_the_started_app_while_it_is_a_hub() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new("ENGINE-1");
+    let app = open(&docker, dir.path(), |_| {});
+    app.in_order().await;
+    assert_eq!(app.beat("attic").await.0, 403, "it is no hub yet");
+    app.save("fleetServerEnabled", "true").await;
+    app.events.0.lock().unwrap().clear();
+    let (status, said) = app.beat("attic").await;
+    assert_eq!(status, 200, "{said}");
+    assert!(app.events.changed(), "the window did not hear of it");
+
+    let fleet = app.desktop.fleet.get_fleet_state().unwrap();
+    assert!(fleet.api_listening && fleet.api_key_saved);
+    let names = |f: &cashpilot_desktop_fleet::FleetState| -> Vec<String> {
+        let others = f.devices.iter().filter(|d| d.kind != "desktop");
+        others.map(|d| d.name.clone()).collect()
+    };
+    assert_eq!(names(&fleet), ["attic"]);
+    let shown = app.shown().await;
+    assert_eq!(shown.worker_targets[0]["name"], "attic");
+    assert_eq!(shown.worker_targets[0]["services"], json!(["other"]));
+    assert_eq!((shown.fleet, shown.pairing), (None, None));
+    assert_eq!(shown.stalls_server, "");
+
+    let garage = BTreeMap::from([("name".to_owned(), "garage".to_owned())]);
+    let added = app.desktop.fleet.add_fleet_device(&garage).unwrap();
+    assert_eq!(names(&added).len(), 2);
+    let garage = added.devices.iter().find(|d| d.name == "garage").unwrap();
+    let left = app.desktop.fleet.remove_fleet_device(garage.id).unwrap();
+    assert_eq!(names(&left), ["attic"]);
+
+    saved_elsewhere(dir.path(), "fleetServerEnabled", json!(false));
+    let late = std::time::Instant::now() + Duration::from_secs(20);
+    // Only a few heartbeats a minute are allowed from one address.
+    while app.beat("attic").await.0 != 403 {
+        assert!(std::time::Instant::now() < late, "it is still a hub");
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    assert!(app.shown().await.worker_targets.is_empty());
+    app.close().await;
+}
+
+/// A join of a hub while another process takes the settings right after the write of the join and
+/// keeps them. `broken`: that process also leaves a file that nobody can read. The join turned
+/// the hub off, and what is still in memory does not turn it on again.
+async fn a_join_that_is_not_in_memory(broken: bool) {
+    let docker = FakeDocker::new("ENGINE-1");
+    for _ in 0..5 {
+        let dir = tempfile::tempdir().unwrap();
+        let app = open(&docker, dir.path(), |parts| {
+            parts.fleet.upstream = server(json!({}));
+        });
+        app.in_order().await;
+        app.save("fleetServerEnabled", "true").await;
+        assert_eq!(app.beat("attic").await.0, 200);
+
+        let at = dir.path().to_owned();
+        let mut lock = std::fs::File::options();
+        let lock = lock.read(true).write(true);
+        let lock = lock.open(at.join("config.json.lock")).unwrap();
+        let other = std::thread::spawn(move || {
+            while config(&at)["upstreamUrl"].as_str().unwrap_or("").is_empty() {
+                std::thread::yield_now();
+            }
+            lock.lock().unwrap();
+            if broken {
+                std::fs::write(at.join("config.json"), "{").unwrap();
+            }
+            lock
+        });
+        app.join().await;
+        let kept = other.join().unwrap();
+        // The other process can come too late. Then the join is in memory, and this says nothing.
+        if app.live_config().unwrap().fleet_server_enabled {
+            assert_eq!(app.beat("attic").await.0, 403, "a member is a hub");
+            // A round of the app gives up on the settings after 15 seconds.
+            tokio::time::sleep(Duration::from_secs(17)).await;
+            assert!(app.live_config().unwrap().fleet_server_enabled);
+            assert_eq!(app.beat("attic").await.0, 403, "a member is a hub again");
+            drop(kept);
+            app.close().await;
+            return;
+        }
+        drop(kept);
+        app.close().await;
+    }
+    panic!("the other process never had the settings in time");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_join_turns_the_hub_off_while_the_settings_are_kept() {
+    a_join_that_is_not_in_memory(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_join_turns_the_hub_off_also_when_the_settings_cannot_be_read() {
+    a_join_that_is_not_in_memory(true).await;
+}
+
+/// The port is taken. The user reads that, and everything else goes on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_port_that_is_taken_does_not_stop_the_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new("ENGINE-1");
+    let server = server(json!({}));
+    let app = open(&docker, dir.path(), |parts| {
+        parts.fleet.listen = |_, _| Err(std::io::ErrorKind::AddrInUse.into());
+        parts.fleet.upstream = Arc::clone(&server) as _;
+    });
+    let errors = app.events.errors();
+    let told = |e: &&String| e.starts_with("listen tcp 127.0.0.1:");
+    assert_eq!(errors.iter().filter(told).count(), 1, "{errors:?}");
+    assert_eq!(app.engines().upstream.fleet_listen_addr(), None);
+    let fleet = app.desktop.fleet.get_fleet_state().unwrap();
+    assert!(!fleet.api_listening);
+    app.in_order().await;
+    app.join().await;
+    until("a heartbeat", || sent(&server).len() > 1).await;
+    app.close().await;
+}
+
+/// The numbers of the user are only for a program here that has the key, and there is none about
+/// the health of a service, because nothing measures that yet.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_metrics_have_the_earnings_and_no_health() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new("ENGINE-1");
+    let app = open(&docker, dir.path(), |_| {});
+    let now = chrono::Utc::now();
+    for (days, balance) in [(10, 1.0), (1, 5.0), (0, 7.25)] {
+        let at = (now - chrono::TimeDelta::days(days)).to_rfc3339();
+        let row = |tx: &rusqlite::Transaction<'_>| {
+            tx.execute(
+                "INSERT INTO earnings(platform, balance, currency, created_at)
+                 VALUES ('earner', ?1, 'USD', ?2)",
+                rusqlite::params![balance, at],
+            )
+        };
+        app.with_store_mut(|s| s.write(|tx| Ok(row(tx)?)))
+            .unwrap()
+            .unwrap();
+    }
+    let key = app.fleet_key().unwrap();
+    assert_eq!(
+        ask(&app.hub(), "GET /metrics", key.expose(), "").await.0,
+        404
+    );
+    app.close().await;
+
+    saved_elsewhere(dir.path(), "metricsEnabled", json!(true));
+    saved_elsewhere(dir.path(), "collectIntervalMinutes", json!(17));
+    let app = open(&docker, dir.path(), |_| {});
+    // The keychain of this test is a new one.
+    let key = app.fleet_key().unwrap();
+    let wrong = ask(&app.hub(), "GET /metrics", "wrong", "").await;
+    assert_eq!(wrong.0, 401);
+    let (status, text) = ask(&app.hub(), "GET /metrics", key.expose(), "").await;
+    assert_eq!(status, 200, "{text}");
+    let latest = app.desktop.earnings.latest_earnings().unwrap();
+    let now = chrono::Utc::now().timestamp_millis();
+    let sum = &app.desktop.earnings;
+    let sum = sum.compute_earnings_summary_at(&latest, now);
+    assert!(sum.today > 0.0 && sum.total > sum.today, "{sum:?}");
+    for line in [
+        "cashpilot_collect_interval_minutes 17".to_owned(),
+        "cashpilot_service_balance{platform=\"earner\",currency=\"USD\"} 7.25".to_owned(),
+        format!("cashpilot_earnings_usd_total {}", sum.total),
+        format!("cashpilot_earnings_usd_today {}", sum.today),
+        format!("cashpilot_earnings_usd_month {}", sum.month),
+    ] {
+        assert!(text.lines().any(|l| l == line), "no {line} in {text}");
+    }
+    // As in Go, the names of the series are always there. Only a value would say something.
+    for of_health in [
+        "cashpilot_service_health_score{",
+        "cashpilot_service_uptime_percent{",
+    ] {
+        assert!(!text.contains(of_health), "{text}");
+    }
+    app.close().await;
+}
+
+/// What a heartbeat says about this computer, and what the window shows of the answer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_member_says_what_runs_here_and_shows_what_the_server_said() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new("ENGINE-1");
+    docker.add("cashpilot-earner", "earner", "running", json!({}));
+    let gated = json!({
+        "HostConfig": {"NetworkMode": "cashpilot-isolated", "RestartPolicy": {"Name": "no"}},
+        "Networks": {"bridge": null, "cashpilot-isolated": {"NetworkID": "net-gone"}},
+    });
+    docker.add("cashpilot-gated", "gated", "exited", gated);
+    let server = server(json!({
+        "features": ["desktop_commands"], "fleet_exits": ["8.8.8.8", OWN],
+        "earnings": {"window_days": 30, "currency": "USD", "total_usd": 4.5, "platforms": []},
+    }));
+    let app = open(&docker, dir.path(), |parts| {
+        parts.fleet.upstream = Arc::clone(&server) as _;
+        parts.lookup = || Box::pin(async { OWN.to_owned() });
+    });
+    app.in_order().await;
+    let known = || app.engines().lan_fence.known_egress_ip().is_some();
+    until("the own address", known).await;
+    app.save("fleetServerEnabled", "true").await;
+    let joined = app.join().await;
+    // Nothing here takes a command yet, whatever is saved.
+    assert!(!joined.server_commands_on);
+    assert_ne!(config(dir.path())["serverCommandsOff"], true);
+    assert!(joined.hub_was_on);
+    assert_eq!(app.beat("attic").await.0, 403, "it is a hub and a member");
+
+    until("a heartbeat", || sent(&server).len() > 1).await;
+    let all = sent(&server);
+    let (join, beat) = (&all[0], &all[1]);
+    assert_eq!(join.client_id, beat.client_id);
+    assert_eq!(beat.url, "", "it names an address for commands");
+    let info = &beat.system_info;
+    assert_eq!(info.version, "4.0.0-test");
+    assert_eq!(info.egress_ip, OWN);
+    assert!(info.gpu_grants.is_some());
+    assert_eq!(info.proxied, None, "nothing reads those");
+    assert_eq!(info.containers_listed, Some(true), "Docker was not asked");
+    let secrets = info.earner_secrets.as_ref().unwrap();
+    assert_eq!(secrets, "env");
+    let here = |slug: &str| {
+        let all = beat.containers.iter();
+        all.filter(|c| c.slug == slug).count()
+    };
+    assert_eq!((here("earner"), here("gated")), (1, 1), "{beat:?}");
+
+    until("the answer", || {
+        let on = app.desktop.fleet.get_fleet_state();
+        on.is_ok() && docker.envs("cashpilot-fence").len() > 1
+    })
+    .await;
+    let shown = app.shown().await;
+    assert_eq!(shown.fleet.unwrap()["totalUsd"], 4.5);
+    let pairing = shown.pairing.unwrap();
+    assert_eq!(pairing["serverUrl"], SERVER);
+    assert_ne!(pairing["lastHeartbeat"], "");
+    assert_eq!(shown.stalls_server, SERVER);
+    assert!(shown.worker_targets.is_empty());
+    let mode = app.desktop.fleet.get_mode_state().await.unwrap();
+    assert_eq!((mode.mode.as_str(), mode.hub_on), ("follower", false));
+    app.close().await;
+    let after = sent(&server).len();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(sent(&server).len(), after);
+}
+
+/// The public addresses of the user's other computers: the ones that report here, and the ones
+/// that the server knows. The filter of the fence follows each change.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_fence_blocks_the_addresses_that_the_server_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new("ENGINE-1");
+    let gated = json!({
+        "HostConfig": {"NetworkMode": "cashpilot-isolated", "RestartPolicy": {"Name": "no"}},
+        "Networks": {"bridge": null, "cashpilot-isolated": {"NetworkID": "net-gone"}},
+    });
+    docker.add("cashpilot-gated", "gated", "exited", gated);
+    let server = server(json!({"fleet_exits": null}));
+    let app = open(&docker, dir.path(), |parts| {
+        parts.fleet.upstream = Arc::clone(&server) as _;
+        parts.lookup = || Box::pin(async { OWN.to_owned() });
+    });
+    app.in_order().await;
+    let last = || docker.envs("cashpilot-fence").pop().unwrap_or_default();
+    let says = |exits: &str, complete: &str| {
+        let env = last();
+        env.contains(&format!("FENCE_EXITS={exits}"))
+            && env.contains(&format!("FENCE_EXITS_COMPLETE={complete}"))
+    };
+    until("the filter", || says("", "1")).await;
+    app.save("fleetServerEnabled", "true").await;
+    assert_eq!(app.beat("attic").await.0, 200);
+    app.join().await;
+    // The server could not read its list, so nobody knows whether there are others.
+    let cancel = CancellationToken::new();
+    let fence = &app.engines().lan_fence;
+    fence.reconcile(cancel.clone()).await.unwrap();
+    assert!(says("8.8.4.4", "0"), "{:?}", last());
+
+    // Nobody asks for a check here: the answer does.
+    answers(&server, &json!({"fleet_exits": ["8.8.8.8", OWN]}));
+    app.save("miners", "").await;
+    until("the new filter", || says("8.8.4.4,8.8.8.8", "1")).await;
+    app.desktop.fleet.switch_to_lead().await.unwrap();
+    fence.reconcile(cancel).await.unwrap();
+    assert!(says("8.8.4.4", "1"), "{:?}", last());
+    app.close().await;
+}
+
+/// A leave: the balances are read here again, at once, and the note about the history that was
+/// sent to the server survives.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn after_a_leave_the_balances_are_read_here_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new("ENGINE-1");
+    let first = open(&docker, dir.path(), |_| {});
+    let address = format!("4{}", "A".repeat(94));
+    let login = BTreeMap::from([("SUPPORTXMR_ADDRESS".to_owned(), address)]);
+    first.save_credentials("supportxmr", &login).unwrap();
+    first.close().await;
+    let pushed = "upstreamHistoryPushedTo";
+    saved_elsewhere(dir.path(), pushed, json!(SERVER));
+
+    let (base, asked) = provider().await;
+    let server = server(json!({}));
+    let app = open(&docker, dir.path(), |parts| {
+        parts.fleet.upstream = Arc::clone(&server) as _;
+        parts.providers = asked_at(&base);
+    });
+    until("the first balance", || asked.load(Ordering::SeqCst) > 0).await;
+    app.join().await;
+    app.save("collectIntervalMinutes", "17").await;
+    assert_eq!(config(dir.path())[pushed], SERVER);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let before = asked.load(Ordering::SeqCst);
+    let left = app.desktop.fleet.switch_to_lead().await.unwrap();
+    assert_eq!(left.server_url, SERVER);
+    assert_eq!(left.firewall_error, "");
+    until("a new balance", || asked.load(Ordering::SeqCst) > before).await;
+    let now = config(dir.path());
+    assert_eq!(
+        (&now[pushed], &now["mode"]),
+        (&json!(SERVER), &json!("lead"))
+    );
+    let shown = app.shown().await;
+    assert_eq!((shown.fleet, shown.pairing), (None, None));
+    let sent_before = sent(&server).len();
+    app.save("collectIntervalMinutes", "18").await;
+    assert_eq!(sent(&server).len(), sent_before, "it still reports");
+    app.close().await;
+}
+
+/// A provider that refuses everything and says the whole request back.
+async fn a_provider_that_repeats() -> (String, Arc<Mutex<String>>) {
+    let port = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("127.0.0.1:{}", port.local_addr().unwrap().port());
+    let asked = Arc::new(Mutex::new(String::new()));
+    let all = Arc::clone(&asked);
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = port.accept().await {
+            let all = Arc::clone(&all);
+            tokio::spawn(async move {
+                let Some(request) = whole_request(&mut stream).await else {
+                    return;
+                };
+                all.lock().unwrap().push_str(&request);
+                let body = json!({"error": request, "message": request, "detail": request});
+                let body = body.to_string();
+                let answer = format!(
+                    "HTTP/1.1 418 No\r\nContent-Type: application/json\r\n\
+                     Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(answer.as_bytes()).await;
+            });
+        }
+    });
+    (base, asked)
+}
+
+/// The started app as a hub, with a worker, while two providers refuse a login. No event, no log
+/// line and nothing in the state of the app holds a key or a login.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn no_secret_is_in_an_event_a_log_line_or_the_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new("ENGINE-1");
+    let (provider, asked) = a_provider_that_repeats().await;
+    let app = open(&docker, dir.path(), |parts| {
+        parts.catalog = Arc::new(DesktopCatalogProvider::new(shipped().catalog()));
+        parts.providers = asked_at(&format!("http://{provider}"));
+    });
+    let told = Arc::new(RecordingEarningsEvents::default());
+    app.desktop.earnings.set_events(Arc::clone(&told) as _);
+    app.in_order().await;
+    app.save("fleetServerEnabled", "true").await;
+
+    // The key of the user lets the worker in. Then it has one of its own.
+    let (status, said) = app.beat("attic").await;
+    assert_eq!(status, 200);
+    let issued = said["worker_key"].as_str().unwrap().to_owned();
+    assert_eq!(app.beat_with("attic", WORKER, &issued).await.0, 200);
+    let made = |what: &str| ["made", what, "here"].join("-");
+    let (typed, in_address) = (made("typed"), made("address"));
+    let shared = app.fleet_key().unwrap().expose().to_owned();
+    // This one says an address with a login in it.
+    let with_login = |at: &str| format!("http://me:{in_address}@{at}");
+    let shed = with_login("192.168.1.81:8081");
+    assert_eq!(app.beat_with("shed", &shed, &shared).await.0, 200);
+
+    let save = |slug: &str, login: &[(&str, &str)]| {
+        let login = login.iter();
+        let login = login.map(|(k, v)| ((*k).to_owned(), (*v).to_owned()));
+        app.save_credentials(slug, &login.collect()).unwrap();
+    };
+    let login = [
+        ("HONEYGAIN_EMAIL", "me@example.test"),
+        ("HONEYGAIN_PASSWORD", typed.as_str()),
+    ];
+    save("honeygain", &login);
+    // With two nodes, an error names the address of the node.
+    let nodes = [with_login(&provider), with_login("127.0.0.1:9")].join(",");
+    save("storj", &[("STORJ_API_URL", nodes.as_str())]);
+    // A new interval begins with a collection.
+    app.save("collectIntervalMinutes", "17").await;
+    let refused = |slug: &str| {
+        let row = "SELECT COUNT(*) FROM earnings WHERE platform = ?1 AND error <> ''";
+        let rows: i64 = db(dir.path()).query_row(row, [slug], |r| r.get(0)).unwrap();
+        rows > 0
+    };
+    until("two refusals", || refused("honeygain") && refused("storj")).await;
+    // The answer to one question goes out as an event too.
+    let mut read = String::new();
+    for slug in ["honeygain", "storj"] {
+        read += &format!("{:?}", app.desktop.earnings.collect_service(slug).await);
+    }
+    assert!(asked.lock().unwrap().contains(&typed), "no login was sent");
+
+    let mut state = app.desktop.earnings.get_app_state().await.unwrap();
+    app.desktop.fleet.fill(&mut state).unwrap();
+    app.close().await;
+    let mut log = String::new();
+    for file in std::fs::read_dir(cashpilot_desktop_app::logs_dir(dir.path())).unwrap() {
+        log += &std::fs::read_to_string(file.unwrap().path()).unwrap();
+    }
+    let places = [
+        // Each with something that is there, so that an empty place does not pass.
+        ("the state", serde_json::to_string(&state).unwrap(), "attic"),
+        (
+            "the state",
+            serde_json::to_string(&state).unwrap(),
+            "Storj node 1 at http",
+        ),
+        ("an event of the app", app.events.said(), "Changed"),
+        (
+            "an event about money",
+            format!("{:?}", told.events()),
+            "honeygain",
+        ),
+        ("an answer", read, "Storj node 1 at http"),
+        ("the log", log, "startup: ready"),
+    ];
+    let secrets = [
+        ("the key of the fleet", shared),
+        ("the key of the worker", issued),
+        ("a login", typed),
+        ("a login in an address", in_address),
+    ];
+    for (place, text, there) in &places {
+        assert!(text.contains(there), "{place} has no {there:?}");
+        for (what, secret) in &secrets {
+            assert!(secret.len() > 9);
+            // The text itself stays out of the message.
+            assert!(!text.contains(secret), "{place} holds {what}");
+        }
+    }
+}
+
+/// The device that a deploy could not add yet is added later, and the window is told.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_device_that_the_provider_did_not_know_is_added_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new("ENGINE-1");
+    let (base, _) = provider().await;
+    let app = open(&docker, dir.path(), |parts| {
+        parts.catalog = Arc::new(DesktopCatalogProvider::new(shipped().catalog()));
+        parts.fleet.links = fleet_at(&base).links;
+    });
+    let device = "a".repeat(64);
+    let login = [("API_KEY", "word"), ("UUID", device.as_str())];
+    let login = login.map(|(k, v)| (k.to_owned(), v.to_owned()));
+    app.save_credentials("proxyrack", &login.into()).unwrap();
+    // Due only later, so that the loop of the app does not take it before the look below.
+    let due = chrono::Utc::now().timestamp() + 1000;
+    let waits = |tx: &rusqlite::Transaction<'_>| {
+        tx.execute_batch(&format!(
+            "INSERT INTO deployments(slug, container_id, name, image, status, runtime, created_at, updated_at)
+             VALUES ('proxyrack', 'c', 'cashpilot-proxyrack', 'i', 'running', 'docker', '', '');
+             INSERT INTO pending_device_links(slug, device_id, first_at, next_at)
+             VALUES ('proxyrack', '{device}', {due}, {due});"
+        ))
+    };
+    app.with_store_mut(|s| s.write(|tx| Ok(waits(tx)?)))
+        .unwrap()
+        .unwrap();
+    assert!(app.shown().await.added_devices.is_empty());
+    app.events.0.lock().unwrap().clear();
+    let fleet = &app.desktop.fleet;
+    fleet.retry_links(due, CancellationToken::new()).await;
+    let left = "SELECT COUNT(*) FROM pending_device_links";
+    let left: i64 = db(dir.path()).query_row(left, [], |r| r.get(0)).unwrap();
+    assert_eq!(left, 0);
+    assert_eq!(app.shown().await.added_devices["proxyrack"], device);
+    assert!(app.events.changed());
+    app.close().await;
+}
+
+/// Notes which miners it was asked for.
+#[derive(Default)]
+struct Miners(Mutex<Vec<String>>);
+
+impl MinerProbe for Miners {
+    fn read_all<'a>(
+        &'a self,
+        all: &'a [MinerTarget],
+        _: CancellationToken,
+    ) -> BoxFuture<'a, MinerSnapshot> {
+        let mut asked = self.0.lock().unwrap();
+        asked.extend(all.iter().map(|m| m.host.clone()));
+        Box::pin(async { MinerSnapshot::default() })
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_miners_of_the_settings_are_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new("ENGINE-1");
+    open(&docker, dir.path(), |_| {}).close().await;
+    saved_elsewhere(dir.path(), "miners", json!("axeos://192.168.1.60"));
+    let miners = Arc::new(Miners::default());
+    let app = open(&docker, dir.path(), |parts| {
+        parts.fleet.miners = Arc::clone(&miners) as _;
+    });
+    until("the miner", || {
+        miners.0.lock().unwrap().iter().any(|m| m == "192.168.1.60")
+    })
+    .await;
+    assert!(
+        app.desktop
+            .fleet
+            .get_fleet_state()
+            .unwrap()
+            .miners
+            .is_some()
+    );
+    app.close().await;
+}
+
+/// Notes what a worker was asked.
+#[derive(Default)]
+struct Worker(Mutex<Vec<String>>);
+
+impl WorkerCommandTransport for Worker {
+    fn deploy_state<'a>(
+        &'a self,
+        at: &'a str,
+        _: &'a str,
+        slug: &'a str,
+        _: CancellationToken,
+    ) -> BoxFuture<'a, Result<RemoteDeployState, WorkerClientError>> {
+        self.0.lock().unwrap().push(format!("{at} state {slug}"));
+        Box::pin(async { Err(WorkerClientError::failed("the test ends here")) })
+    }
+
+    fn legacy_deploy_target_exists<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+        _: &'a str,
+        _: CancellationToken,
+    ) -> BoxFuture<'a, Result<bool, WorkerClientError>> {
+        unreachable!()
+    }
+
+    fn deploy<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+        _: &'a str,
+        _: &'a cashpilot_desktop_fleet::RemoteDeploySpec,
+        _: bool,
+        _: Duration,
+        _: CancellationToken,
+    ) -> BoxFuture<'a, Result<RemoteDeployAnswer, WorkerClientError>> {
+        unreachable!()
+    }
+
+    fn command<'a>(
+        &'a self,
+        at: &'a str,
+        _: &'a str,
+        slug: &'a str,
+        command: &'a str,
+        instance: i32,
+        _: Duration,
+        _: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), WorkerClientError>> {
+        let line = format!("{at} {command} {slug} {instance}");
+        self.0.lock().unwrap().push(line);
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// A deploy and a command go to the worker that reports here, and a service of the user only
+/// runs on this computer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_deploy_and_a_command_reach_the_worker() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new("ENGINE-1");
+    let worker = Arc::new(Worker::default());
+    let app = open(&docker, dir.path(), |parts| {
+        parts.fleet.workers = Arc::clone(&worker) as _;
+    });
+    let mine = serde_json::from_value(json!({"name": "Mine", "image": "example/mine:1"}));
+    let services = &app.desktop.services;
+    let mine = services.save_custom_service("", &mine.unwrap()).unwrap();
+    let fleet = &app.desktop.fleet;
+    let no_hub = fleet.command_worker_copy(1, "other", "stop", 1).await;
+    no_hub.unwrap_err();
+    app.save("fleetServerEnabled", "true").await;
+    let (_, said) = app.beat("attic").await;
+    let id = said["worker_id"].as_i64().unwrap();
+    let req = WorkerDeployRequest {
+        worker_id: id,
+        confirmed: true,
+        worker_identity: format!("id-attic@{WORKER}"),
+        ..WorkerDeployRequest::default()
+    };
+    let unknown = fleet.deploy_to_worker("nothing", &req).await.unwrap_err();
+    assert_eq!(
+        unknown,
+        say("go.app.unknownService", &[("slug", "nothing")])
+    );
+    let own = fleet.deploy_to_worker(&mine.slug, &req).await.unwrap_err();
+    assert!(own.contains("Mine"), "{own}");
+    assert!(worker.0.lock().unwrap().is_empty());
+
+    let ended = fleet.deploy_to_worker("earner", &req).await.unwrap_err();
+    assert!(ended.contains("the test ends here"), "{ended}");
+    let done = fleet.command_worker_copy(id, "other", "stop", 1).await;
+    done.unwrap();
+    let asked = worker.0.lock().unwrap().clone();
+    let stop = format!("{WORKER} stop other 1");
+    assert_eq!(asked, [format!("{WORKER} state earner"), stop]);
+    app.close().await;
+}
+
+/// This app opens no port for a server. It needs a rule of the firewall only where an earlier
+/// version noted one, so nobody is asked for anything else.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_rule_of_the_firewall_is_needed_only_where_one_was_noted() {
+    let docker = FakeDocker::new("ENGINE-1");
+    let noted = json!({"revision": "r", "firewallProgram": "/app/cp"});
+    let to_go = json!({"revision": "r", "removeFirewall": true});
+    let none = json!({"revision": "r"});
+    for (system, note, needed) in [
+        (true, None, false),
+        (true, Some(none.to_string()), false),
+        (true, Some(noted.to_string()), true),
+        (true, Some(to_go.to_string()), true),
+        (true, Some("{".to_owned()), true),
+        (false, Some(noted.to_string()), false),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let app = open(&docker, dir.path(), |parts| {
+            parts.others.firewall = Arc::new(FakeFirewall::new(system));
+        });
+        if let Some(note) = &note {
+            std::fs::write(dir.path().join("pairing.json"), note).unwrap();
+        }
+        let firewall = &app.engines().firewall;
+        assert_eq!(firewall.rule_needed(), needed, "{system} {note:?}");
+        app.close().await;
+    }
+}

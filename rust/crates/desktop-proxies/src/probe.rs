@@ -1,26 +1,23 @@
-//! Tests a proxy through a Docker tunnel that is removed afterwards. Credentials go into a root-only archive,
-//! never Docker's create request, environment, command or diagnostic text.
+//! Tests a proxy through a Docker tunnel that is removed afterwards.
 use crate::{
-    bindings::{ProxyTestResult, Values},
+    bindings::{Counters, ProxyTestResult},
     ledger::{Definition, public_ip},
+    live::{
+        engine::{self, UNRESERVED, hex_id, refused, request, send},
+        read::{self, Part},
+        tunnel,
+    },
     scrub::scrub,
     tunnel_image,
 };
 use cashpilot_desktop_app::BoxFuture;
-use cashpilot_desktop_native::{
-    i18n::{Arg, t, ts},
-    tar,
-};
-use cashpilot_docker_engine::{
-    DockerEngine, EngineSession, FENCE_DNS, FENCE_NETWORK, HttpResponse, api,
-};
+use cashpilot_desktop_native::i18n::ts;
+use cashpilot_docker_engine::{DockerEngine, EngineRef, EngineSession, api};
 use http::Method;
-use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+use percent_encoding::utf8_percent_encode;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    net::{IpAddr, Ipv4Addr},
     sync::Arc,
     time::Duration,
 };
@@ -37,20 +34,12 @@ pub trait ProbeHost: Send + Sync {
     ) -> BoxFuture<'a, Result<String, String>>;
 }
 
-const UNRESERVED: &AsciiSet = &NON_ALPHANUMERIC
-    .remove(b'-')
-    .remove(b'_')
-    .remove(b'.')
-    .remove(b'~');
-const SECRET_DIR: &str = "/run/cashpilot-secret";
-
 /// A test tunnel's name is this and the first [`TAG`] digits of its test's ID.
 const NAME: &str = "cashpilot-tunnel-test-";
 const TAG: usize = 10;
 /// The ID of the one test a tunnel belongs to.
 const LABEL_TEST: &str = "cashpilot.proxy-test-id";
 const SERVICE: &str = "proxy-test";
-const CHANGED: &str = "the network isolation was changed during the test, test the proxy again";
 
 /// How long a test may take from its start, and removing its tunnel after that.
 pub(crate) const TEST_LIFE: Duration = Duration::from_secs(120);
@@ -60,183 +49,24 @@ pub(crate) const CLEANUP: Duration = Duration::from_secs(60);
 pub(crate) const WHOLE_TEST: Duration = Duration::from_secs(190);
 /// How long a sweep watches a test tunnel before it takes it for a leftover. Longer than
 /// any test, of any process, can last (`TEST_LIFE` and `CLEANUP`).
-const LEFTOVER: Duration = Duration::from_secs(300);
+pub(crate) const LEFTOVER: Duration = Duration::from_secs(300);
 /// Failed removals after which a sweep leaves the rest for the next one.
 const SWEEP_FAILURES: usize = 3;
 
-fn auth(d: &Definition) -> String {
-    if d.username.is_empty() && d.password.is_empty() {
-        return String::new();
-    }
-    format!(
-        "{}:{}@",
-        utf8_percent_encode(&d.username, UNRESERVED),
-        utf8_percent_encode(&d.password, UNRESERVED)
-    )
-}
-
+/// The settings of a test tunnel.
 async fn settings(d: &Definition, own: &str) -> Result<Vec<u8>, String> {
-    let mut files = Values::from([
-        ("kind".into(), d.kind.clone()),
-        ("own_ip".into(), own.into()),
-    ]);
-    match d.kind.as_str() {
-        "tailscale" => {
-            if d.auth_key.is_empty() || d.exit_node.is_empty() {
-                return Err(ts("go.runtime.proxy.tailscaleNeeds", &[]));
-            }
-            files.insert("auth_key".into(), d.auth_key.clone());
-            files.insert("exit_node".into(), d.exit_node.clone());
-            files.insert("hostname".into(), "cashpilot-proxy-test".into());
-            if !d.login_server.is_empty() {
-                files.insert("login_server".into(), d.login_server.clone());
-            }
-        }
-        "http" | "socks5" => {
-            let host = d.host.trim();
-            if host.is_empty() || !(1..=65535).contains(&d.port) {
-                return Err(ts("go.runtime.proxy.needsHostPort", &[]));
-            }
-            let ip = if let Ok(addr) = host.parse::<Ipv4Addr>() {
-                addr
-            } else {
-                let quoted = format!("{host:?}");
-                tokio::net::lookup_host((host, d.port as u16))
-                    .await
-                    .map_err(|e| {
-                        ts(
-                            "go.runtime.proxy.hostUnresolved",
-                            &[("host", &quoted), ("error", &e.to_string())],
-                        )
-                    })?
-                    .find_map(|addr| match addr.ip() {
-                        IpAddr::V4(v) => Some(v),
-                        _ => None,
-                    })
-                    .ok_or_else(|| ts("go.runtime.proxy.hostNoIPv4", &[("host", &quoted)]))?
-            };
-            files.insert("proxy_host".into(), host.into());
-            files.insert("proxy_ip".into(), ip.to_string());
-            files.insert("proxy_port".into(), d.port.to_string());
-            files.insert("proxy_scheme".into(), d.kind.clone());
-            files.insert("proxy_auth".into(), auth(d));
-        }
-        _ => {
-            return Err(ts(
-                "go.runtime.proxy.unknownType",
-                &[("kind", &format!("{:?}", d.kind))],
-            ));
-        }
-    }
-    let stable = files
-        .iter()
-        .filter(|(k, _)| !matches!(k.as_str(), "own_ip" | "proxy_ip"))
-        .collect::<BTreeMap<_, _>>();
-    let raw = serde_json::to_string(&stable).map_err(|e| e.to_string())?;
-    files.insert(
-        "settings".into(),
-        hex::encode(Sha256::digest(raw.as_bytes())),
-    );
-    let mut archive = tar::Writer::new();
-    for (k, v) in files {
-        archive.file(&k, v.as_bytes(), 0o400, 0, 0)
-    }
-    Ok(archive.finish())
+    Ok(tunnel::archive(&tunnel::files(d, own, SERVICE).await?))
 }
 
 fn create(image: &str, test: &str, network: &str) -> Result<Value, String> {
-    if !matches!(network, "" | FENCE_NETWORK) {
-        return Err("unexpected tunnel network".into());
-    }
-    let mut body = json!({
-        "Image":image,"Hostname":format!("tunnel-test-{}", &test[..TAG]),"Volumes":{(SECRET_DIR):{}},
-        "Labels":{
-            (api::LABEL_MANAGED):"true",(api::LABEL_ROLE):api::ROLE_TUNNEL,(api::LABEL_SERVICE):SERVICE,
-            (api::LABEL_VERSION):"1",(api::LABEL_RUNTIME):api::DESKTOP_RUNTIME_LABEL,(LABEL_TEST):test
-        },
-        "HostConfig":{
-            "NetworkMode":"bridge","CapDrop":["ALL"],"CapAdd":["NET_ADMIN"],"Privileged":false,
-            "SecurityOpt":["no-new-privileges:true"],"ReadonlyRootfs":true,"Tmpfs":{"/run":"size=8m,mode=0755"},"Init":true,
-            "Sysctls":{"net.ipv6.conf.all.disable_ipv6":"1","net.ipv6.conf.default.disable_ipv6":"1","net.ipv4.conf.all.route_localnet":"1"},
-            "RestartPolicy":{"Name":"no"},"LogConfig":{"Type":"json-file","Config":{"max-size":"1m","max-file":"2"}},
-            "PidsLimit":64,"Devices":[{"PathOnHost":"/dev/net/tun","PathInContainer":"/dev/net/tun","CgroupPermissions":"rwm"}]
-        }
-    });
-    if !network.is_empty() {
-        body["HostConfig"]["NetworkMode"] = json!(network);
-        body["HostConfig"]["Dns"] = json!(FENCE_DNS);
-    }
-    Ok(body)
-}
-
-async fn send(
-    session: &EngineSession,
-    method: Method,
-    path: &str,
-    body: Option<Vec<u8>>,
-) -> Result<HttpResponse, String> {
-    let mime = if method == Method::PUT {
-        "application/x-tar"
-    } else {
-        "application/json"
+    let role = tunnel::Role {
+        name: &format!("{NAME}{}", &test[..TAG]),
+        service: SERVICE,
+        proxy: None,
     };
-    session
-        .request(
-            method,
-            path,
-            body.map(Into::into),
-            Some(mime),
-            Duration::from_secs(15),
-        )
-        .await
-        .map_err(|e| e.to_string())
-}
-
-fn refused(answer: &HttpResponse) -> String {
-    format!("Docker HTTP {}", answer.status.as_u16())
-}
-
-async fn request(
-    session: &EngineSession,
-    method: Method,
-    path: &str,
-    body: Option<Vec<u8>>,
-) -> Result<Vec<u8>, String> {
-    let answer = send(session, method, path, body).await?;
-    if !answer.status.is_success() {
-        return Err(refused(&answer));
-    }
-    Ok(answer.body.to_vec())
-}
-
-/// `cat path` inside container `id`, through an exec. The ready file is on a
-/// tmpfs, which Docker's archive endpoint does not see. The answer ends with its
-/// connection, so the next request goes on over a new checked one.
-async fn read_file(session: &EngineSession, id: &str, path: &str) -> Result<String, String> {
-    let exec = json!({"AttachStdout":true,"AttachStderr":true,"Cmd":["cat",path]});
-    let made = request(
-        session,
-        Method::POST,
-        &format!("/containers/{id}/exec"),
-        Some(exec.to_string().into_bytes()),
-    )
-    .await?;
-    let made: Value = serde_json::from_slice(&made).map_err(|e| e.to_string())?;
-    let exec_id = hex_id(&made).ok_or("invalid Docker exec ID")?;
-    let raw = request(
-        session,
-        Method::POST,
-        &format!("/exec/{exec_id}/start"),
-        Some(json!({"Detach":false,"Tty":false}).to_string().into_bytes()),
-    )
-    .await?;
-    Ok(api::demux_docker_logs(&raw))
-}
-
-fn hex_id(answer: &Value) -> Option<&str> {
-    answer["Id"]
-        .as_str()
-        .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_hexdigit()))
+    let mut body = tunnel::body(&role, image, network)?;
+    body["Labels"][LABEL_TEST] = json!(test);
+    Ok(body)
 }
 
 /// Whether a container with these labels and this name is a test tunnel of this app. One
@@ -333,22 +163,12 @@ async fn remove(
             let path = format!("/containers/{id}/stop?t=2");
             stopped = send(session, Method::POST, &path, None).await.is_ok();
         }
-        last = delete(session, &id).await;
+        last = engine::delete(session, &id, true).await;
         if last.is_ok() {
             break;
         }
     }
     last
-}
-
-/// Remove container `id` and its anonymous volume, which holds the login.
-async fn delete(session: &EngineSession, id: &str) -> Result<(), String> {
-    let path = format!("/containers/{id}?force=1&v=1");
-    let answer = send(session, Method::DELETE, &path, None).await?;
-    if answer.status.is_success() || answer.status.as_u16() == 404 {
-        return Ok(());
-    }
-    Err(refused(&answer))
 }
 
 impl Drop for Temporary {
@@ -404,7 +224,7 @@ pub async fn sweep(host: &dyn ProbeHost, seen: &mut SeenTests) -> Result<bool, S
         if since.elapsed() < LEFTOVER || stay.len() == SWEEP_FAILURES {
             continue;
         }
-        if let Err(e) = delete(&session, id).await {
+        if let Err(e) = engine::delete(&session, id, true).await {
             // Its next turn comes after the others had theirs.
             *since = Instant::now();
             stay.push(format!("{} ({e})", &id[..id.len().min(12)]));
@@ -419,41 +239,10 @@ pub async fn sweep(host: &dyn ProbeHost, seen: &mut SeenTests) -> Result<bool, S
     ))
 }
 
-fn ready(out: &str) -> Option<ProxyTestResult> {
-    let line = out.trim().lines().next_back()?;
-    let data: Value = serde_json::from_str(line).ok()?;
-    let ip = data["ip"].as_str()?;
-    ip.parse::<IpAddr>().ok()?;
-    Some(ProxyTestResult {
-        exit_ip: ip.into(),
-        country: data["country"].as_str().unwrap_or_default().into(),
-        ms: 0,
-    })
-}
-
 /// Takes the login of every proxy out of a text.
 pub type Clean<'a> = &'a (dyn Fn(&str) -> String + Sync);
-
-/// The end of a tunnel's log on one line. A login that is cut is not recognised any more,
-/// so all are taken out first.
-fn log_tail(clean: Clean<'_>, log: &str) -> String {
-    let log = clean(log);
-    let line = log.split_whitespace().collect::<Vec<_>>().join(" ");
-    line[line.ceil_char_boundary(line.len().saturating_sub(300))..].into()
-}
-
-/// Why a tunnel on `network` may not run now. The last field says whether that can pass.
-async fn fenced_off(
-    host: &dyn ProbeHost,
-    session: &EngineSession,
-    network: &str,
-) -> Option<(String, bool)> {
-    match host.sidecar_network(session).await {
-        Ok(now) if now == network => None,
-        Ok(_) => Some((CHANGED.into(), false)),
-        Err(e) => Some((e, true)),
-    }
-}
+/// Told whether the engine of a test gave the counters of its tunnel.
+pub type Noted<'a> = &'a (dyn Fn(&EngineRef, Counters) + Sync);
 
 async fn run_sidecar(
     host: &dyn ProbeHost,
@@ -461,107 +250,38 @@ async fn run_sidecar(
     archive: Vec<u8>,
     clean: Clean<'_>,
     network: &str,
+    noted: Noted<'_>,
 ) -> Result<ProxyTestResult, String> {
-    let base = format!("/containers/{}", tmp.id);
     let session = &tmp.session;
-    let fence_failed = |e: &str| ts("go.runtime.proxy.fenceFailed", &[("error", e)]);
-    let handed = request(
-        session,
-        Method::PUT,
-        &format!("{base}/archive?path={SECRET_DIR}"),
-        Some(archive),
-    )
-    .await
-    .map_err(|e| format!("{}: {e}", ts("go.runtime.proxy.handSettingsFailed", &[])));
     let start_failed = |e: String| ts("go.runtime.proxy.tunnelStartFailed", &[("error", &e)]);
-    handed.map_err(start_failed)?;
-    if let Some((e, _)) = fenced_off(host, session, network).await {
-        return Err(fence_failed(&e));
+    engine::hand(session, &tmp.id, archive)
+        .await
+        .map_err(|e| format!("{}: {e}", ts("go.runtime.proxy.handSettingsFailed", &[])))
+        .map_err(start_failed)?;
+    if let Some((e, _)) = tunnel::fenced_off(host, session, Some(network)).await {
+        return Err(tunnel::fence_failed(&e));
     }
-    request(session, Method::POST, &format!("{base}/start"), None)
+    engine::start(session, &tmp.id)
         .await
         .map_err(start_failed)?;
-    let mut fence_err = None;
-    let result = timeout(Duration::from_secs(45), async {
-        let mut fenced_at = None;
-        loop {
-            let raw = request(session, Method::GET, &format!("{base}/json"), None)
-                .await
-                .ok()?;
-            let ins: Value = serde_json::from_slice(&raw).ok()?;
-            match ins["State"]["Status"].as_str()? {
-                "running" => {
-                    let at = ins["State"]["StartedAt"].as_str().unwrap_or_default();
-                    if fenced_at.as_deref() != Some(at) {
-                        fence_err = fenced_off(host, session, network).await;
-                        if fence_err.as_ref().is_some_and(|(_, passes)| !passes) {
-                            return None;
-                        }
-                        fenced_at = fence_err.is_none().then(|| at.to_owned());
-                    }
-                    if fenced_at.is_some()
-                        && let Ok(out) = read_file(session, &tmp.id, "/run/ready").await
-                        && let Some(result) = ready(&out)
-                    {
-                        // Reading it took a while, and a new connection.
-                        fence_err = fenced_off(host, session, network).await;
-                        match &fence_err {
-                            None => return Some(result),
-                            Some((_, false)) => return None,
-                            Some(_) => fenced_at = None,
-                        }
-                    }
-                }
-                "created" | "restarting" => {}
-                _ => return None,
-            }
-            sleep(Duration::from_secs(1)).await;
-        }
-    })
-    .await;
-    if let Ok(Some(out)) = result {
-        return Ok(out);
+    let exit = tunnel::wait_ready(host, session, &tmp.id, Some(network), clean).await?;
+    if let Ok(Some(ins)) = engine::inspect(session, &tmp.id).await {
+        let (_, counters) = read::counted(session, &Part { ins, known: true }).await;
+        noted(session.engine_ref(), counters)
     }
-    if let Some((e, _)) = fence_err {
-        return Err(fence_failed(&e));
-    }
-    let mut msg = t("go.runtime.proxy.tunnelTimeout", &[("seconds", Arg::N(45))]);
-    if let Ok(raw) = request(
-        session,
-        Method::GET,
-        &format!("{base}/logs?stdout=1&stderr=1&tail=5"),
-        None,
-    )
-    .await
-    {
-        let tail = log_tail(clean, &api::demux_docker_logs(&raw));
-        if !tail.is_empty() {
-            msg.push(' ');
-            msg.push_str(&ts("go.runtime.proxy.tunnelLog", &[("log", &tail)]));
-        }
-    }
-    Err(msg)
+    Ok(exit)
 }
 
 /// Ask Docker for the tunnel of `tmp`. It may exist after every error but a refusal.
 async fn create_tunnel(tmp: &mut Temporary, body: &Value) -> Result<(), String> {
-    let failed = |e: &str| ts("go.runtime.proxy.tunnelCreateFailed", &[("error", e)]);
-    let path = format!("/containers/create?name={}", tmp.name());
-    let made = send(
-        &tmp.session,
-        Method::POST,
-        &path,
-        Some(body.to_string().into_bytes()),
-    )
-    .await
-    .map_err(|e| failed(&e))?;
-    if !made.status.is_success() {
-        tmp.exists = !made.status.is_client_error();
-        return Err(failed(&refused(&made)));
-    }
-    let data: Value = serde_json::from_slice(&made.body).map_err(|e| failed(&e.to_string()))?;
-    let id = hex_id(&data).ok_or_else(|| failed("invalid Docker container ID"))?;
-    tmp.id = id.to_owned();
+    let made = engine::create(&tmp.session, &tmp.name(), body).await;
+    tmp.id = made.map_err(|e| {
+        tmp.exists = matches!(e, engine::NotMade::Unknown(_));
+        ts(
+            "go.runtime.proxy.tunnelCreateFailed",
+            &[("error", e.text())],
+        )
+    })?;
     Ok(())
 }
 
@@ -572,8 +292,11 @@ pub async fn run(
     d: &Definition,
     own: &str,
     clean: Clean<'_>,
+    noted: Noted<'_>,
 ) -> Result<ProxyTestResult, String> {
-    test(host, d, own, clean).await.map_err(|e| scrub(d, &e))
+    test(host, d, own, clean, noted)
+        .await
+        .map_err(|e| scrub(d, &e))
 }
 
 async fn test(
@@ -581,6 +304,7 @@ async fn test(
     d: &Definition,
     own: &str,
     clean: Clean<'_>,
+    noted: Noted<'_>,
 ) -> Result<ProxyTestResult, String> {
     let deadline = Instant::now() + TEST_LIFE;
     let session = Arc::new(
@@ -617,7 +341,7 @@ async fn test(
     };
     let result = timeout_at(deadline, async {
         create_tunnel(&mut tmp, &body).await?;
-        run_sidecar(host, &tmp, archive, clean, &network).await
+        run_sidecar(host, &tmp, archive, clean, &network, noted).await
     })
     .await
     .unwrap_or_else(|_| Err(late()));
@@ -646,6 +370,9 @@ async fn test(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::live::tunnel::ready;
+    use cashpilot_desktop_native::tar;
+    use cashpilot_docker_engine::FENCE_NETWORK;
     #[tokio::test]
     async fn s37_go_sidecar_files_config_and_ready_line() {
         let d = Definition {
@@ -680,8 +407,12 @@ mod tests {
 #[cfg(test)]
 mod engine_test {
     use super::*;
-    use crate::scrub::scrub_all;
-    use cashpilot_docker_engine::{EndpointTarget, ResolveEnv, ResolvedEndpoint};
+    use crate::{
+        live::tunnel::{CHANGED, log_tail},
+        scrub::scrub_all,
+    };
+    use cashpilot_desktop_native::tar;
+    use cashpilot_docker_engine::{EndpointTarget, FENCE_NETWORK, ResolveEnv, ResolvedEndpoint};
     use std::{
         io::{BufRead, BufReader, Read, Write},
         net::{TcpListener, TcpStream},
@@ -693,7 +424,7 @@ mod engine_test {
 
     /// A test with one stored proxy.
     async fn run(host: &Host, d: &Definition, own: &str) -> Result<ProxyTestResult, String> {
-        super::run(host, d, own, &|text| scrub(d, text)).await
+        super::run(host, d, own, &|text| scrub(d, text), &|_, _| ()).await
     }
 
     /// The third field is how long the look at the network takes.
@@ -870,7 +601,7 @@ mod engine_test {
         assert_eq!(
             server.join().unwrap(),
             [
-                "create", "settings", "start", "inspect", "ready", "stop", "remove"
+                "create", "settings", "start", "inspect", "ready", "inspect", "stop", "remove"
             ]
         );
     }
@@ -1280,7 +1011,9 @@ mod engine_test {
                 }
                 json_reply(json!({"Id":"abcd","State":{"Status":"exited"}}))
             });
-            let err = super::run(&host, &d, "", &clean).await.unwrap_err();
+            let err = super::run(&host, &d, "", &clean, &|_, _| ())
+                .await
+                .unwrap_err();
             assert!(err.contains("xxx"), "{err}");
             // The caller does this too, which is too late for a login that was cut.
             let err = clean(&err);

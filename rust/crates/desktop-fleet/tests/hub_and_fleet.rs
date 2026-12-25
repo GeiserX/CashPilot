@@ -70,7 +70,8 @@ async fn send_json(
 async fn f13_hub_health_route() {
     let (_dir, conn) = open_test_db();
     let state = Arc::new(
-        HubState::new(conn, [7u8; 32], false, false, None).with_test_remote_addr(lan_peer()),
+        HubState::new(Arc::new(Mutex::new(conn)), [7u8; 32], false, false, None)
+            .with_test_remote_addr(lan_peer()),
     );
     let app = hub_router(state);
 
@@ -90,7 +91,8 @@ async fn f13_hub_health_route() {
 async fn f14_hub_disabled_beats_unconfigured_key_and_rejects_desktop_spoke() {
     let (_dir, conn) = open_test_db();
     let state = Arc::new(
-        HubState::new(conn, [7u8; 32], false, false, None).with_test_remote_addr(lan_peer()),
+        HubState::new(Arc::new(Mutex::new(conn)), [7u8; 32], false, false, None)
+            .with_test_remote_addr(lan_peer()),
     );
     let app = hub_router(Arc::clone(&state));
 
@@ -127,18 +129,18 @@ async fn f14_hub_disabled_beats_unconfigured_key_and_rejects_desktop_spoke() {
 /// enrollment/confirmation cutover (shared key refused once own key is confirmed).
 #[tokio::test]
 async fn f14_d14_android_object_apps_and_per_worker_key_cutover() {
-    let (_dir, conn) = open_test_db();
+    let (dir, conn) = open_test_db();
     let state = Arc::new(
         HubState::new(
-            conn,
+            Arc::new(Mutex::new(conn)),
             [9u8; 32],
             true,
             false,
             Some(Secret::new("shared-secret-key".to_owned())),
         )
+        .with_own_egress_fn(Arc::new(|| "1.1.1.1".to_owned()))
         .with_test_remote_addr(lan_peer()),
     );
-    state.set_own_egress_ip("1.1.1.1");
     let app = hub_router(Arc::clone(&state));
 
     // D14: Android sends object-shaped apps (`{"slug": ..., "running": true, "notification_active": true}`)
@@ -167,7 +169,7 @@ async fn f14_d14_android_object_apps_and_per_worker_key_cutover() {
     // Both app forms reached the inventory (read before the next heartbeat replaces it).
     let id = body["worker_id"].as_i64().unwrap();
     assert_eq!(
-        services_of(&state.conn.lock().unwrap(), id),
+        services_of(&lead_conn(&dir), id),
         vec!["honeygain", "earnapp"]
     );
 
@@ -306,23 +308,26 @@ fn f01_f02_f03_fleet_state_add_and_remove() {
 
     // F02: AddFleetDevice rejects empty name and accepts valid worker.
     let empty = BTreeMap::new();
-    assert!(add_fleet_device(&inputs, &empty).is_err());
+    let copies = FleetCopies::new();
+    assert!(add_fleet_device(&conn, &copies, &empty, inputs.now).is_err());
 
     let mut vals = BTreeMap::new();
     vals.insert("name".to_owned(), "lab-box".to_owned());
     vals.insert("kind".to_owned(), "worker".to_owned());
     vals.insert("endpoint".to_owned(), "http://192.168.1.55:8081".to_owned());
     vals.insert("services".to_owned(), "honeygain, earnapp".to_owned());
-    let st2 = add_fleet_device(&inputs, &vals).unwrap();
+    add_fleet_device(&conn, &copies, &vals, inputs.now).unwrap();
+    let st2 = get_fleet_state(&inputs).unwrap();
     assert_eq!(st2.devices.len(), 2);
     let added_id = st2.devices[1].id;
     assert!(added_id > 0);
     assert_eq!(st2.devices[1].services, vec!["honeygain", "earnapp"]);
 
     // F03: RemoveFleetDevice refuses id <= 0 and deletes remote id.
-    assert!(remove_fleet_device(&inputs, 0).is_err());
-    assert!(remove_fleet_device(&inputs, -1).is_err());
-    let st3 = remove_fleet_device(&inputs, added_id).unwrap();
+    assert!(remove_fleet_device(&conn, &copies, 0).is_err());
+    assert!(remove_fleet_device(&conn, &copies, -1).is_err());
+    remove_fleet_device(&conn, &copies, added_id).unwrap();
+    let st3 = get_fleet_state(&inputs).unwrap();
     assert_eq!(st3.devices.len(), 1);
 }
 
@@ -607,7 +612,7 @@ async fn seed_worker(client_id: &str, arch: &str) -> (TempDir, Connection, i64) 
     let (dir, conn) = open_test_db();
     let hub = Arc::new(
         HubState::new(
-            conn,
+            Arc::new(Mutex::new(conn)),
             [5u8; 32],
             true,
             false,
@@ -644,12 +649,8 @@ async fn seed_worker(client_id: &str, arch: &str) -> (TempDir, Connection, i64) 
     .await;
     assert_eq!(st, StatusCode::OK);
     drop(app);
-    let conn = Arc::try_unwrap(hub)
-        .ok()
-        .unwrap()
-        .conn
-        .into_inner()
-        .unwrap();
+    drop(hub);
+    let conn = lead_conn(&dir);
     (dir, conn, worker_id)
 }
 
@@ -1230,7 +1231,7 @@ async fn m3_hub_heartbeat_accepts_null_scalars_and_lists() {
     let (_dir, conn) = open_test_db();
     let hub = Arc::new(
         HubState::new(
-            conn,
+            Arc::new(Mutex::new(conn)),
             [8u8; 32],
             true,
             false,
@@ -1263,7 +1264,13 @@ async fn m3_hub_heartbeat_accepts_null_scalars_and_lists() {
 #[tokio::test]
 async fn mg_hub_refuses_a_request_without_a_peer_address() {
     let (_dir, conn) = open_test_db();
-    let state = Arc::new(HubState::new(conn, [7u8; 32], true, false, None));
+    let state = Arc::new(HubState::new(
+        Arc::new(Mutex::new(conn)),
+        [7u8; 32],
+        true,
+        false,
+        None,
+    ));
     let app = hub_router(state);
     let (status, body) = send_json(
         &app,
@@ -1282,7 +1289,13 @@ async fn mg_hub_refuses_a_request_without_a_peer_address() {
 #[tokio::test(flavor = "multi_thread")]
 async fn mg_serve_hub_gives_every_request_its_peer_address() {
     let (_dir, conn) = open_test_db();
-    let state = Arc::new(HubState::new(conn, [7u8; 32], true, false, None));
+    let state = Arc::new(HubState::new(
+        Arc::new(Mutex::new(conn)),
+        [7u8; 32],
+        true,
+        false,
+        None,
+    ));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let cancel = tokio_util::sync::CancellationToken::new();
@@ -1639,7 +1652,7 @@ async fn f12_remote_removal_survives_a_pre_removal_heartbeat() {
     let (copies, _, errors) = counted_copies();
     let hub = Arc::new(
         HubState::new(
-            conn,
+            Arc::new(Mutex::new(conn)),
             [5u8; 32],
             true,
             false,
@@ -1678,11 +1691,8 @@ async fn f12_remote_removal_survives_a_pre_removal_heartbeat() {
     };
 
     remove(alpha).await;
-    assert!(!is_marked_removed(
-        &hub.conn.lock().unwrap(),
-        "traffmonetizer"
-    ));
-    assert!(services_of(&hub.conn.lock().unwrap(), alpha).is_empty());
+    assert!(!is_marked_removed(&lead, "traffmonetizer"));
+    assert!(services_of(&lead, alpha).is_empty());
 
     // Alpha's heartbeat from before the removal arrives late, still listing the copy.
     let stale = json!({
@@ -1694,21 +1704,15 @@ async fn f12_remote_removal_survives_a_pre_removal_heartbeat() {
     });
     let (st, _) = heartbeat(&app, &key_alpha, stale.clone()).await;
     assert_eq!(st, StatusCode::OK);
-    {
-        let conn = hub.conn.lock().unwrap();
-        assert!(
-            services_of(&conn, alpha).is_empty(),
-            "the stale heartbeat brought the copy back"
-        );
-        assert!(fleet_reports(&conn).unwrap()[&alpha].containers.is_empty());
-    }
+    assert!(
+        services_of(&lead, alpha).is_empty(),
+        "the stale heartbeat brought the copy back"
+    );
+    assert!(fleet_reports(&lead).unwrap()[&alpha].containers.is_empty());
 
     // Removing the last real copy, on beta, marks the removal.
     remove(beta).await;
-    assert!(is_marked_removed(
-        &hub.conn.lock().unwrap(),
-        "traffmonetizer"
-    ));
+    assert!(is_marked_removed(&lead, "traffmonetizer"));
     assert!(
         errors.lock().unwrap().is_empty(),
         "{:?}",
@@ -1718,10 +1722,7 @@ async fn f12_remote_removal_survives_a_pre_removal_heartbeat() {
     // Only one heartbeat is held back: the next one is the worker's own reading again.
     let (st, _) = heartbeat(&app, &key_alpha, stale).await;
     assert_eq!(st, StatusCode::OK);
-    assert_eq!(
-        services_of(&hub.conn.lock().unwrap(), alpha),
-        vec!["traffmonetizer".to_owned()]
-    );
+    assert_eq!(services_of(&lead, alpha), vec!["traffmonetizer".to_owned()]);
 }
 
 /// F12: a deploy a worker acknowledged counts as a copy before that worker's next
@@ -1734,7 +1735,7 @@ async fn f12_acknowledged_deploy_counts_before_the_first_heartbeat() {
     let copies = Arc::new(FleetCopies::new());
     let hub = Arc::new(
         HubState::new(
-            conn,
+            Arc::new(Mutex::new(conn)),
             [5u8; 32],
             true,
             false,
@@ -1820,7 +1821,7 @@ async fn f14_hub_oversized_heartbeat_returns_400_json_and_ignores_trailing_bytes
     let (_dir, conn) = open_test_db();
     let state = Arc::new(
         HubState::new(
-            conn,
+            Arc::new(Mutex::new(conn)),
             [7u8; 32],
             true,
             false,
@@ -1867,4 +1868,76 @@ async fn f14_hub_oversized_heartbeat_returns_400_json_and_ignores_trailing_bytes
     let (status, body) = send_raw(trailing).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["status"], "ok");
+}
+
+/// Two computers on one device id can cost the account. So a deploy stops when it cannot read
+/// who else runs the service, and it does not take that for "nobody".
+#[tokio::test]
+async fn a_deploy_stops_when_the_other_computers_cannot_be_read() {
+    let (_dir, conn, worker_id) = seed_worker("cid-w1", "x86_64").await;
+    let transport = FakeWorkerTransport {
+        state: Mutex::new(RemoteDeployState {
+            checked: true,
+            exists: false,
+            container: "none".to_owned(),
+        }),
+        ..FakeWorkerTransport::default()
+    };
+    let host = FakeHost::new("my-mac", "cashpilot");
+    conn.execute_batch("ALTER TABLE deployments RENAME TO away")
+        .unwrap();
+    let request = WorkerDeployRequest {
+        worker_id,
+        values: BTreeMap::from([(
+            "EARNAPP_UUID".to_owned(),
+            "sdk-node-0123456789abcdef0123456789abcdef".to_owned(),
+        )]),
+        ..WorkerDeployRequest::default()
+    };
+    let service = catalog_service("earnapp");
+    let refused = deploy(&conn, &service, request.clone(), &host, &transport).await;
+    let refused = refused.unwrap_err();
+    assert!(refused.contains("deployments"), "{refused}");
+    assert!(transport.deployed.lock().unwrap().is_empty());
+
+    conn.execute_batch("ALTER TABLE away RENAME TO deployments")
+        .unwrap();
+    deploy(&conn, &service, request, &host, &transport)
+        .await
+        .unwrap();
+    assert_eq!(transport.deployed.lock().unwrap().len(), 1);
+}
+
+/// The window runs the commands on its runtime, so they must be able to change threads.
+#[test]
+fn the_commands_can_run_on_any_thread() {
+    fn can_move<T: Send>(_: impl Fn(&'static cashpilot_desktop_app::DesktopApp) -> T) {}
+    can_move(|app| async move {
+        let copies = FleetCopies::new();
+        let transport = FakeWorkerTransport::default();
+        let (now, cancel) = (Utc::now(), CancellationToken::new());
+        let host = FakeHost::new("my-mac", "cashpilot");
+        let service = LeadServiceMeta::default();
+        let request = WorkerDeployRequest::default();
+        let _ = deploy_to_worker(
+            app,
+            &copies,
+            &[0; 32],
+            "",
+            false,
+            true,
+            &service,
+            &request,
+            &host,
+            &transport,
+            now,
+            cancel.clone(),
+        )
+        .await;
+        let _ = command_worker_copy(
+            app, &copies, &[0; 32], "", false, true, 1, "", CMD_STOP, 1, None, &transport, now,
+            cancel,
+        )
+        .await;
+    });
 }

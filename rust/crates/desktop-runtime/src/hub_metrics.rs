@@ -8,6 +8,8 @@
 //!   when missing or invalid and 200 OK when valid.
 
 use crate::keychain::Secret;
+use sha2::{Digest, Sha256};
+use subtle::ConstantTimeEq;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MetricsAuthResult {
@@ -32,8 +34,7 @@ pub fn authorize_metrics(
     let Some(expected) = expected_fleet_key else {
         return MetricsAuthResult::Unauthorized;
     };
-    let expected_bytes = expected.expose().as_bytes();
-    if expected_bytes.is_empty() {
+    if expected.expose().is_empty() {
         return MetricsAuthResult::Unauthorized;
     }
 
@@ -52,20 +53,59 @@ pub fn authorize_metrics(
         return MetricsAuthResult::Unauthorized;
     };
 
-    if constant_time_eq(expected_bytes, token.as_bytes()) {
+    if same_key(expected.expose(), token) {
         MetricsAuthResult::Authorized
     } else {
         MetricsAuthResult::Unauthorized
     }
 }
 
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
+/// Compares digests, which always have the same length, so the time that a refusal takes tells
+/// nothing about the key or its length.
+fn same_key(a: &str, b: &str) -> bool {
+    let digest = |key: &str| Sha256::digest(key.as_bytes());
+    bool::from(digest(a).as_slice().ct_eq(digest(b).as_slice()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_whole_key_opens_the_metrics() {
+        let key = format!("fixture-{}", "metrics");
+        let ask = |stored: &str, sent: &str| {
+            let bearer = authorize_metrics(
+                true,
+                Some(&Secret::new(stored.to_owned())),
+                Some(&format!("Bearer {sent}")),
+                None,
+            );
+            let api_key = authorize_metrics(
+                true,
+                Some(&Secret::new(stored.to_owned())),
+                None,
+                Some(sent),
+            );
+            assert_eq!(bearer, api_key, "{sent:?}");
+            bearer
+        };
+        assert_eq!(ask(&key, &key), MetricsAuthResult::Authorized);
+        for wrong in [
+            &key[..key.len() - 1],
+            &key[1..],
+            &format!("{key}x"),
+            &key.to_uppercase(),
+            &key.replace("metrics", "metricz"),
+            "x",
+            "",
+        ] {
+            assert_eq!(
+                ask(&key, wrong),
+                MetricsAuthResult::Unauthorized,
+                "{wrong:?}"
+            );
+        }
+        assert_eq!(ask("", ""), MetricsAuthResult::Unauthorized);
     }
-    let mut diff = 0u8;
-    for (&x, &y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
 }

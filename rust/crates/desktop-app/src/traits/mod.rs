@@ -31,7 +31,7 @@ pub use container::{
     DirectServices, DirectSettled, DirectStart, FenceNetwork, HeldSlug, HoldStep, MarkStopped,
     MountSpec, NOT_ON_NETWORK, PortMapping, RemovalPlan, RemoveOptions, RouteError, RuntimeStatus,
     STAND_IN_REASON, SlugLocker, SlugReleaseGuard, StartGate, StopNote,
-    UnavailableContainerRuntime, stopped_by_user, wait_for_lock,
+    UnavailableContainerRuntime, add_stats, stopped_by_user, wait_for_lock,
 };
 #[cfg(any(test, feature = "fakes"))]
 pub use container::{FakeContainerRuntime, FakeDirectStart, open_gate};

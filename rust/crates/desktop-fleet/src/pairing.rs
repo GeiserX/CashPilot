@@ -359,19 +359,29 @@ impl<'a> PairingStore<'a> {
             .map_err(|e| PairingStoreError::Io(format!("write pairing.json: {e}")))
     }
 
-    /// The caller holds both locks ([`Locks`]).
+    /// The caller holds both locks ([`Locks`]). `replaced` is the pairing that `p` follows, and
+    /// `None` when `p` only stays.
     fn mark_config(
         &self,
         _locks: &Locks,
+        replaced: Option<&Pairing>,
         p: &Pairing,
-    ) -> Result<(String, String, String), PairingStoreError> {
+    ) -> Result<PreviousMarker, PairingStoreError> {
         (|| {
             let mut cfg = load_or_default_config(&self.config_path())?;
             let prev = (
                 cfg.pairing_revision.clone(),
                 cfg.upstream_url.clone(),
                 cfg.mode.clone(),
+                cfg.fleet_server_enabled,
             );
+            // A computer that joins stops being a hub. In this same write, so that a crash never
+            // leaves it both. Like Go, a pairing of 1.x that is carried over keeps its hub.
+            let was_joined = cfg.mode == MODE_FOLLOWER;
+            let joins = replaced.is_some_and(|old| !old.revision.is_empty() || !was_joined);
+            if joins && !p.server_url.is_empty() {
+                cfg.fleet_server_enabled = false;
+            }
             cfg.pairing_revision = p.revision.clone();
             cfg.upstream_url = p.server_url.clone();
             cfg.mode = if p.server_url.is_empty() {
@@ -390,11 +400,12 @@ impl<'a> PairingStore<'a> {
     }
 
     /// The caller holds both locks ([`Locks`]).
-    fn rollback_config_marker(&self, _locks: &Locks, prev: (String, String, String)) {
+    fn rollback_config_marker(&self, _locks: &Locks, prev: PreviousMarker) {
         if let Ok(mut cfg) = load_or_default_config(&self.config_path()) {
             cfg.pairing_revision = prev.0;
             cfg.upstream_url = prev.1;
             cfg.mode = prev.2;
+            cfg.fleet_server_enabled = prev.3;
             let _ = save_config(&self.config_path(), &cfg);
         }
     }
@@ -603,7 +614,7 @@ impl<'a> PairingStore<'a> {
             if staged && let Err(err) = self.save_credential(&next, &cred) {
                 return reconcile(err);
             }
-            let prev_marker = match self.mark_config(locks, &next) {
+            let prev_marker = match self.mark_config(locks, Some(&current), &next) {
                 Ok(marker) => marker,
                 Err(err) => return reconcile(err),
             };
@@ -956,7 +967,7 @@ impl<'a> PairingStore<'a> {
         if revision.is_empty() || current.revision != revision {
             return Err(PairingStoreError::Changed);
         }
-        let _ = self.mark_config(&locks, &current)?;
+        let _ = self.mark_config(&locks, None, &current)?;
         Ok(())
     }
 
@@ -1190,6 +1201,10 @@ impl cashpilot_desktop_firewall::RemovalPublisher for PairingStore<'_> {
         })
     }
 }
+
+/// What `config.json` said before a publication: the revision, the server, the mode and whether
+/// devices report here.
+type PreviousMarker = (String, String, String, bool);
 
 /// Proof that the account-wide keychain lock is held; dropping it releases the lock.
 /// `None` for a keychain private to this process.

@@ -157,83 +157,62 @@ pub fn routes(store: &dyn RouteStore) -> BTreeMap<String, i64> {
         .collect()
 }
 
-/// The catalog fields DeployRouted checks.
-#[derive(Debug, Clone, Default)]
-pub struct RoutedService {
-    pub name: String,
-    pub manual_only: bool,
-    pub custom: bool,
-}
-
-/// The Manager steps of DeployRouted that sit outside this crate: the catalog,
-/// the retired, proxy and held refusals, and running the proxied copy.
-pub trait RoutedDeploy {
-    fn service(&self, slug: &str) -> Option<RoutedService>;
-    /// Go `refuseRetired`, `ProxyRefusal` and `refuseHeld(slug, "deployed")`, in order.
-    fn refusal(&self, slug: &str) -> Option<String>;
-    /// Go `runProxied(..., routed=true, ...)`.
-    fn run_proxied(&mut self, slug: &str, proxy_id: i64) -> Result<serde_json::Value, String>;
-}
-
-/// Go `deployRouted` (routes.go:236-284), under the slug's lock. When a failed deploy
-/// cannot take its route back either, the error says which route is still recorded:
-/// it goes on refusing a start from this computer's own IP. A route
-/// through another proxy is replaced only once it is read that no copy runs through it:
-/// an error there ends the deploy, or a second copy would start beside the first.
-pub fn deploy_routed(
+/// The first half of Go `deployRouted` (routes.go:236-270), under the slug's lock: record the
+/// route before there is a copy, so nothing starts the service from this computer's own IP
+/// meanwhile. The answer is the route before. One through another proxy is replaced only
+/// once it is read that no copy runs through it: an error there ends the deploy, or a second
+/// copy would start beside the first.
+pub fn record_route(
     store: &mut dyn RouteStore,
-    deploy: &mut dyn RoutedDeploy,
+    name: &str,
     slug: &str,
     id: i64,
-) -> Result<serde_json::Value, String> {
-    let svc = deploy
-        .service(slug)
-        .ok_or_else(|| ts("go.services.unknownService", &[("slug", slug)]))?;
-    if svc.manual_only {
-        return Err(ts("go.services.manual", &[("name", &svc.name)]));
-    }
-    if svc.custom {
-        return Err(ts("go.services.route.custom", &[("name", &svc.name)]));
-    }
-    if let Some(why) = deploy.refusal(slug) {
-        return Err(why);
-    }
+) -> Result<Option<i64>, String> {
     if store.has_deployment(slug)? {
-        return Err(ts("go.services.route.ownIP", &[("name", &svc.name)]));
+        return Err(ts("go.services.route.ownIP", &[("name", name)]));
     }
     let before = store.get_route(slug)?;
     if before.is_some_and(|b| b != id) && running_route(&*store, slug)?.is_some() {
-        return Err(ts("go.services.route.otherProxy", &[("name", &svc.name)]));
+        return Err(ts("go.services.route.otherProxy", &[("name", name)]));
     }
     store.set_route(slug, id).map_err(|err| {
         format!(
             "{}: {err}",
-            ts("go.services.route.notRecorded", &[("name", &svc.name)])
+            ts("go.services.route.notRecorded", &[("name", name)])
         )
     })?;
-    match deploy.run_proxied(slug, id) {
-        Ok(r) => Ok(r),
-        Err(err) => {
-            let undone = match before {
-                // The route was this one already: nothing to take back.
-                Some(b) if b == id => return Err(err),
-                Some(b) => store.set_route(slug, b).map(|_| ()),
-                None => store.delete_route(slug),
-            };
-            let Err(undo) = undone else {
-                return Err(err);
-            };
-            if store.get_route(slug).is_ok_and(|now| now == before) {
-                return Err(err);
-            }
-            Err(format!(
-                "{}. The route of {} through {} is still recorded, because it could not be taken back ({undo}). Deploy it again through a proxy, or confirm to run it from this computer's own IP",
-                err.trim_end().trim_end_matches('.'),
-                or_text(&svc.name, slug),
-                t("route.proxyN", &[("id", Arg::N(id))]),
-            ))
-        }
+    Ok(before)
+}
+
+/// The other half, only for a deploy that left nothing: put the route back that was there
+/// `before`. The answer is `err`, and when that fails too, it says which route is still
+/// recorded: it goes on refusing a start from this computer's own IP.
+pub fn take_route_back(
+    store: &mut dyn RouteStore,
+    name: &str,
+    slug: &str,
+    id: i64,
+    before: Option<i64>,
+    err: String,
+) -> String {
+    let undone = match before {
+        // The route was this one already: nothing to take back.
+        Some(b) if b == id => return err,
+        Some(b) => store.set_route(slug, b).map(|_| ()),
+        None => store.delete_route(slug),
+    };
+    let Err(undo) = undone else {
+        return err;
+    };
+    if store.get_route(slug).is_ok_and(|now| now == before) {
+        return err;
     }
+    format!(
+        "{}. The route of {} through {} is still recorded, because it could not be taken back ({undo}). Deploy it again through a proxy, or confirm to run it from this computer's own IP",
+        err.trim_end().trim_end_matches('.'),
+        or_text(name, slug),
+        t("route.proxyN", &[("id", Arg::N(id))]),
+    )
 }
 
 #[cfg(test)]
@@ -267,30 +246,19 @@ mod tests {
         );
     }
 
-    struct Deploy {
-        known: bool,
-        fail: bool,
-        runs: Vec<(String, i64)>,
+    /// Both halves, with a deploy between them that leaves nothing when it fails.
+    fn deploy_routed(
+        store: &mut dyn RouteStore,
+        run: &mut dyn FnMut(i64) -> Result<(), String>,
+        slug: &str,
+        id: i64,
+    ) -> Result<(), String> {
+        let name = format!("Svc {slug}");
+        let before = record_route(store, &name, slug, id)?;
+        run(id).map_err(|e| take_route_back(store, &name, slug, id, before, e))
     }
-
-    impl RoutedDeploy for Deploy {
-        fn service(&self, slug: &str) -> Option<RoutedService> {
-            self.known.then(|| RoutedService {
-                name: format!("Svc {slug}"),
-                ..Default::default()
-            })
-        }
-        fn refusal(&self, _slug: &str) -> Option<String> {
-            None
-        }
-        fn run_proxied(&mut self, slug: &str, proxy_id: i64) -> Result<serde_json::Value, String> {
-            self.runs.push((slug.into(), proxy_id));
-            if self.fail {
-                Err("the tunnel did not start".into())
-            } else {
-                Ok(serde_json::json!({"slug": slug}))
-            }
-        }
+    fn fails(_: i64) -> Result<(), String> {
+        Err("the tunnel did not start".into())
     }
 
     // routes_test.go: the route is recorded before the copy and put back on failure.
@@ -298,19 +266,8 @@ mod tests {
     fn deploy_routed_records_the_route_first_and_undoes_it() {
         let (_d, mut store) = open();
         let mut s = SqlRoutes(&mut store);
-        let mut dep = Deploy {
-            known: false,
-            fail: false,
-            runs: vec![],
-        };
         assert_eq!(
-            deploy_routed(&mut s, &mut dep, "pawns", 1).unwrap_err(),
-            "unknown service: pawns"
-        );
-        dep.known = true;
-        dep.fail = true;
-        assert_eq!(
-            deploy_routed(&mut s, &mut dep, "pawns", 1).unwrap_err(),
+            deploy_routed(&mut s, &mut fails, "pawns", 1).unwrap_err(),
             "the tunnel did not start"
         );
         assert_eq!(
@@ -319,24 +276,21 @@ mod tests {
             "a failed deploy forgets a route it made"
         );
         s.set_route("pawns", 2).unwrap();
-        deploy_routed(&mut s, &mut dep, "pawns", 1).unwrap_err();
+        deploy_routed(&mut s, &mut fails, "pawns", 1).unwrap_err();
         assert_eq!(
             s.get_route("pawns").unwrap(),
             Some(2),
             "and puts back the route before"
         );
-        dep.fail = false;
-        assert_eq!(
-            deploy_routed(&mut s, &mut dep, "pawns", 1).unwrap(),
-            serde_json::json!({"slug": "pawns"})
-        );
+        let mut works = |_| Ok(());
+        deploy_routed(&mut s, &mut works, "pawns", 1).unwrap();
         assert_eq!(
             s.list_routes().unwrap(),
             BTreeMap::from([("pawns".to_owned(), 1)])
         );
         deploy_row(&mut *s.0, "grass", "running");
         assert_eq!(
-            deploy_routed(&mut s, &mut dep, "grass", 1).unwrap_err(),
+            deploy_routed(&mut s, &mut works, "grass", 1).unwrap_err(),
             "Svc grass already runs from this computer's own IP. Remove it first and deploy it again with the route, or keep it and add a copy through the proxy on the Proxies page"
         );
         // Route() needs a copy through the proxy and no deployment of its own.
@@ -349,35 +303,22 @@ mod tests {
         assert_eq!(route(&s, "pawns"), Some(1));
         assert_eq!(routes(&s), BTreeMap::from([("pawns".to_owned(), 1)]));
         assert_eq!(
-            deploy_routed(&mut s, &mut dep, "pawns", 2).unwrap_err(),
+            deploy_routed(&mut s, &mut works, "pawns", 2).unwrap_err(),
             "Svc pawns runs through another proxy. Remove it, then deploy it again through this one"
         );
     }
 
     /// Fails the deploy, and from then on every write to the database.
-    struct Broken(std::path::PathBuf);
-
-    impl RoutedDeploy for Broken {
-        fn service(&self, slug: &str) -> Option<RoutedService> {
-            Some(RoutedService {
-                name: format!("Svc {slug}"),
-                ..Default::default()
-            })
-        }
-        fn refusal(&self, _slug: &str) -> Option<String> {
-            None
-        }
-        fn run_proxied(&mut self, _: &str, _: i64) -> Result<serde_json::Value, String> {
-            let store = Store::open(&self.0).unwrap();
-            store
-                .connection()
-                .execute_batch(
-                    "CREATE TRIGGER no_update BEFORE UPDATE ON routes BEGIN SELECT RAISE(ABORT, 'disk trouble'); END;
-                     CREATE TRIGGER no_delete BEFORE DELETE ON routes BEGIN SELECT RAISE(ABORT, 'disk trouble'); END;",
-                )
-                .unwrap();
-            Err("the tunnel did not start.".into())
-        }
+    fn broken(dir: &std::path::Path) -> Result<(), String> {
+        let store = Store::open(dir).unwrap();
+        store
+            .connection()
+            .execute_batch(
+                "CREATE TRIGGER no_update BEFORE UPDATE ON routes BEGIN SELECT RAISE(ABORT, 'disk trouble'); END;
+                 CREATE TRIGGER no_delete BEFORE DELETE ON routes BEGIN SELECT RAISE(ABORT, 'disk trouble'); END;",
+            )
+            .unwrap();
+        Err("the tunnel did not start.".into())
     }
 
     // The route left behind (read above) keeps refusing a direct start, so the error names it.
@@ -389,8 +330,7 @@ mod tests {
             if let Some(b) = before {
                 s.set_route("pawns", b).unwrap();
             }
-            let err =
-                deploy_routed(&mut s, &mut Broken(dir.path().into()), "pawns", 1).unwrap_err();
+            let err = deploy_routed(&mut s, &mut |_| broken(dir.path()), "pawns", 1).unwrap_err();
             assert_eq!(s.get_route("pawns").unwrap(), Some(1));
             assert!(err.starts_with("the tunnel did not start."), "{err}");
             if before == Some(1) {
@@ -407,25 +347,6 @@ mod tests {
 
     /// A store whose routes cannot be read or written once the flag is set.
     struct Down<'a>(SqlRoutes<'a>, &'a std::cell::Cell<bool>);
-
-    /// Fails the deploy and takes the database down with it.
-    struct Outage<'a>(&'a std::cell::Cell<bool>);
-
-    impl RoutedDeploy for Outage<'_> {
-        fn service(&self, slug: &str) -> Option<RoutedService> {
-            Some(RoutedService {
-                name: format!("Svc {slug}"),
-                ..Default::default()
-            })
-        }
-        fn refusal(&self, _slug: &str) -> Option<String> {
-            None
-        }
-        fn run_proxied(&mut self, _: &str, _: i64) -> Result<serde_json::Value, String> {
-            self.0.set(true);
-            Err("the tunnel did not start".into())
-        }
-    }
 
     impl RouteStore for Down<'_> {
         fn get_route(&self, slug: &str) -> Result<Option<i64>, String> {
@@ -461,7 +382,11 @@ mod tests {
             routes.set_route("pawns", before).unwrap();
             let down = std::cell::Cell::new(false);
             let mut s = Down(routes, &down);
-            let err = deploy_routed(&mut s, &mut Outage(&down), "pawns", 1).unwrap_err();
+            let mut outage = |id| {
+                down.set(true);
+                fails(id)
+            };
+            let err = deploy_routed(&mut s, &mut outage, "pawns", 1).unwrap_err();
             assert_eq!(err != "the tunnel did not start", left_behind, "{err}");
             assert_eq!(err.contains("still recorded"), left_behind, "{err}");
         }
@@ -528,21 +453,21 @@ mod tests {
                 from,
                 calls: Default::default(),
             };
-            let mut dep = Deploy {
-                known: true,
-                fail: false,
-                runs: vec![],
+            let runs = std::cell::RefCell::new(vec![]);
+            let mut dep = |id| {
+                runs.borrow_mut().push(id);
+                Ok(())
             };
             let got = deploy_routed(&mut s, &mut dep, "pawns", 1);
             assert_eq!(got.unwrap_err(), "database is locked", "{read}");
-            assert!(dep.runs.is_empty(), "{read}: nothing starts");
+            assert!(runs.borrow().is_empty(), "{read}: nothing starts");
             assert_eq!(s.inner.get_route("pawns").unwrap(), Some(2), "{read}");
             // A listing still shows nothing for it, as Go's does.
             assert_eq!(route(&s, "pawns"), None, "{read}");
             // Through the same proxy there is no other route to protect.
             s.calls.set(0);
             deploy_routed(&mut s, &mut dep, "pawns", 2).unwrap();
-            assert_eq!(dep.runs, [("pawns".to_owned(), 2)], "{read}");
+            assert_eq!(*runs.borrow(), [2], "{read}");
             // Read well, and no copy there: the route is replaced as before.
             s.from = usize::MAX;
             deploy_routed(&mut s, &mut dep, "pawns", 1).unwrap();

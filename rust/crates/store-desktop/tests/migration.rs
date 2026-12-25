@@ -333,6 +333,61 @@ fn guarded_upgrades_preserve_history_defaults_routes_and_opaque_fields() {
     ));
 }
 
+/// The key of a device is only in its row, so a row with a key stays whatever its age.
+#[test]
+fn a_duplicate_device_keeps_the_row_with_the_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(DATABASE_NAME);
+    migrate(&path).unwrap();
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch(
+        "DROP INDEX idx_fleet_devices_kind_name;
+         INSERT INTO fleet_devices(name,kind,last_seen,api_key_hash,created_at,updated_at)
+         VALUES ('one-key','worker','01','aa','',''),
+                ('one-key','worker','02','','',''),
+                ('both-keys','worker','01','aa','',''),
+                ('both-keys','worker','02','bb','',''),
+                ('no-key','worker','01','','',''),
+                ('no-key','worker','02','','','');",
+    )
+    .unwrap();
+    drop(db);
+    migrate(&path).unwrap();
+    let db = Connection::open(&path).unwrap();
+    assert_eq!(
+        scalar::<String>(
+            &db,
+            "SELECT group_concat(name || ' ' || last_seen, ', ')
+             FROM (SELECT name, last_seen FROM fleet_devices ORDER BY id)"
+        ),
+        "one-key 01, both-keys 02, no-key 02"
+    );
+}
+
+/// A table from before the key columns: the duplicates go once the columns are there.
+#[test]
+fn duplicate_devices_without_key_columns_are_merged() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(DATABASE_NAME);
+    migrate(&path).unwrap();
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch(
+        "DROP INDEX idx_fleet_devices_kind_name;
+         ALTER TABLE fleet_devices DROP COLUMN api_key_hash;
+         ALTER TABLE fleet_devices DROP COLUMN key_confirmed;
+         INSERT INTO fleet_devices(name,kind,last_seen,created_at,updated_at)
+         VALUES ('pi','worker','01','',''), ('pi','worker','02','','');",
+    )
+    .unwrap();
+    drop(db);
+    migrate(&path).unwrap();
+    let db = Connection::open(&path).unwrap();
+    assert_eq!(
+        scalar::<String>(&db, "SELECT group_concat(last_seen) FROM fleet_devices"),
+        "02"
+    );
+}
+
 #[test]
 fn fleet_prefers_latest_then_highest_id_and_reinstates_uniqueness() {
     let dir = tempfile::tempdir().unwrap();
