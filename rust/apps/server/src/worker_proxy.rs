@@ -44,6 +44,7 @@ const SIDECAR_STOP_SECONDS: u64 = 10;
 pub(crate) enum ApiErrorKind {
     WorkerRefusedKey,
     MalformedWorkerJson,
+    WorkerFailed,
 }
 
 /// Structured HTTP error produced by server -> worker proxy operations.
@@ -122,6 +123,11 @@ impl ApiError {
 
     pub(crate) fn is_malformed_worker_json(&self) -> bool {
         self.kind == Some(ApiErrorKind::MalformedWorkerJson)
+    }
+
+    /// The worker answered with a 5xx: it may have failed halfway.
+    pub(crate) fn worker_failed(&self) -> bool {
+        self.kind == Some(ApiErrorKind::WorkerFailed)
     }
 
     fn with_kind(mut self, kind: ApiErrorKind) -> Self {
@@ -444,9 +450,9 @@ pub(crate) fn ensure_tls_provider() {
 }
 
 /// Build a `reqwest::ClientBuilder` configured with the `ring` crypto provider
-/// and embedded `webpki-roots`.
+/// and embedded `webpki-roots`, with `reqwest`'s own environment proxy reading disabled.
 #[allow(deprecated)]
-pub(crate) fn outbound_client_builder() -> Result<reqwest::ClientBuilder, ()> {
+fn tls_client_builder() -> Result<reqwest::ClientBuilder, ()> {
     ensure_tls_provider();
     let tls = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
         rustls::crypto::ring::default_provider(),
@@ -455,7 +461,41 @@ pub(crate) fn outbound_client_builder() -> Result<reqwest::ClientBuilder, ()> {
     .map_err(|_| ())?
     .with_root_certificates(outbound_roots())
     .with_no_client_auth();
-    Ok(reqwest::Client::builder().tls_backend_preconfigured(tls))
+    Ok(reqwest::Client::builder()
+        .tls_backend_preconfigured(tls)
+        .no_proxy())
+}
+
+/// Apply `collectors-live` proxy environment rules to a `reqwest::ClientBuilder`:
+/// disables `reqwest`'s built-in env reader, validates configured proxies up front so
+/// unreadable values fail closed, gives lower-case variables precedence, honors `NO_PROXY`,
+/// supports raw special characters in proxy logins, and resolves `socks5://` DNS at the proxy.
+pub(crate) fn apply_outbound_proxy(
+    builder: reqwest::ClientBuilder,
+    env: cashpilot_collectors_live::proxy::ProxyEnv,
+) -> Result<reqwest::ClientBuilder, ()> {
+    env.validate().map_err(|_| ())?;
+    let proxy = reqwest::Proxy::custom(move |target: &url::Url| {
+        let raw = env.resolve_for(target)?;
+        cashpilot_collectors_live::proxy::parse_reqwest_proxy_url(&raw).ok()
+    });
+    Ok(builder.no_proxy().proxy(proxy))
+}
+
+/// Build an outbound `reqwest::ClientBuilder` using explicit `ProxyEnv` rules.
+pub fn outbound_client_builder_with_env(
+    env: cashpilot_collectors_live::proxy::ProxyEnv,
+) -> Result<reqwest::ClientBuilder, String> {
+    let builder = tls_client_builder().map_err(|()| "TLS client setup failed".to_owned())?;
+    apply_outbound_proxy(builder, env)
+        .map_err(|()| "invalid proxy environment configuration".to_owned())
+}
+
+/// Build an outbound `reqwest::ClientBuilder` configured with the `ring` crypto
+/// provider, embedded `webpki-roots`, and fail-closed `ProxyEnv` resolution.
+pub(crate) fn outbound_client_builder() -> Result<reqwest::ClientBuilder, ()> {
+    outbound_client_builder_with_env(cashpilot_collectors_live::proxy::ProxyEnv::from_process_env())
+        .map_err(|_| ())
 }
 
 pub(crate) fn http_client(
@@ -470,8 +510,8 @@ pub(crate) fn http_client(
         )
     };
     // Keep the original authority for Host, TLS SNI and certificate checks.
-    // A system HTTP proxy would resolve the hostname a second time.
-    let mut builder = outbound_client_builder().map_err(|_| fail())?.no_proxy();
+    // Worker calls on the LAN bypass outbound proxy environment variables.
+    let mut builder = tls_client_builder().map_err(|_| fail())?;
     if let Some(addr) = pin {
         builder = builder.resolve(host, addr);
     }
@@ -1329,7 +1369,7 @@ pub async fn proxy_to_worker_with_options(
             worker_text,
             plain_text: false,
             body_parse_reject: false,
-            kind: None,
+            kind: (status_u16 >= 500).then_some(ApiErrorKind::WorkerFailed),
         });
     }
 

@@ -479,6 +479,7 @@ async fn heartbeat_payload_matches_3x_schema_and_advertises_only_working_feature
         "proxied_isolation",
         "gpu_grant",
         "runtime_choice",
+        "activity",
     ] {
         assert!(
             !down_features.contains(&docker_gated),
@@ -488,13 +489,11 @@ async fn heartbeat_payload_matches_3x_schema_and_advertises_only_working_feature
     assert_eq!(down_payload["system_info"]["proxied"], json!([]));
     assert_eq!(down_payload["system_info"]["proxied_listed"], json!(false));
 
-    // Every still-unported feature MUST stay out of the list.
-    for unported in ["activity", "miner_read"] {
-        assert!(
-            !features.contains(&unported),
-            "unported feature {unported:?} must NOT be advertised"
-        );
-    }
+    // miner_read stays out when CASHPILOT_MINERS is unset.
+    assert!(
+        !features.contains(&"miner_read"),
+        "miner_read must NOT be advertised when CASHPILOT_MINERS is unset"
+    );
 
     // Verify still-unported routes really do refuse on this worker router.
     let router = build_worker_router_with_state(state.clone());

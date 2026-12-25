@@ -2967,6 +2967,7 @@ async fn pass2_scoped_forget_only_marks_proven_removal() {
     for (other, remaining) in [(true, true), (true, false), (false, false)] {
         let e = env();
         worker(&e.store, "Target", "online", FRESH, "[]", COMPLETE);
+        exec(&e.store, "UPDATE workers SET id = 91 WHERE id = 1");
         managed(&e.store, OLD, None);
         if other {
             worker(
@@ -2977,9 +2978,10 @@ async fn pass2_scoped_forget_only_marks_proven_removal() {
                 if remaining { "[" } else { "[]" },
                 COMPLETE,
             );
+            exec(&e.store, "UPDATE workers SET id = 92 WHERE name = 'Other'");
         }
-        let placements = if remaining { 2 } else { 1 };
-        for wid in 1..=placements {
+        let placements = if remaining { &[91, 92][..] } else { &[91][..] };
+        for &wid in placements {
             exec(
                 &e.store,
                 &format!(
@@ -2991,7 +2993,7 @@ async fn pass2_scoped_forget_only_marks_proven_removal() {
         let r = send(
             &e.app,
             "DELETE",
-            "/api/deployments/honeygain?worker_id=1",
+            "/api/deployments/honeygain?worker_id=91",
             Who::Cookie(&e.writer),
             None,
         )

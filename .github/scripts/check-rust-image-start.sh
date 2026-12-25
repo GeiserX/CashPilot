@@ -35,9 +35,13 @@ case "$role" in
     ;;
 esac
 
+# A program that hangs must not hold the release job. Generous, because arm64 runs emulated.
+pull_limit=(timeout --kill-after=30s 300s)
+run_limit=(timeout --kill-after=30s 120s)
+
 for platform in "$@"; do
   if [ "$pull_mode" = always ]; then
-    if ! pull_out=$(docker pull --platform "$platform" "$image" 2>&1); then
+    if ! pull_out=$("${pull_limit[@]}" docker pull --platform "$platform" "$image" 2>&1); then
       echo "::error::Could not pull $image for $platform: $pull_out" >&2
       exit 1
     fi
@@ -51,18 +55,18 @@ for platform in "$@"; do
   rc=0
   case "$role" in
     server)
-      out=$(docker run --rm --pull=never --platform "$platform" --network=none \
+      out=$("${run_limit[@]}" docker run --rm --pull=never --platform "$platform" --network=none \
         --user 1000:0 --read-only --cap-drop=ALL --security-opt=no-new-privileges \
         --tmpfs /data:rw,noexec,nosuid,nodev,size=16m,uid=1000,gid=0,mode=0700 \
         --tmpfs /fleet:rw,noexec,nosuid,nodev,size=1m,uid=1000,gid=0,mode=0700 \
         --entrypoint /app/cashpilot-server "$image" check --json 2>&1) || rc=$?
-      if [ "$rc" -ne 0 ] || ! printf '%s' "$out" | grep -qE '"exit"[[:space:]]*:[[:space:]]*0'; then
+      if [ "$rc" -ne 0 ] || ! grep -qE '"exit"[[:space:]]*:[[:space:]]*0' <<<"$out"; then
         echo "::error::$role ($platform) failed startup check (rc=$rc): $out" >&2
         exit 1
       fi
       ;;
     worker)
-      out=$(docker run --rm --pull=never --platform "$platform" --network=none \
+      out=$("${run_limit[@]}" docker run --rm --pull=never --platform "$platform" --network=none \
         --user 1000:0 --read-only --cap-drop=ALL --security-opt=no-new-privileges \
         --entrypoint /app/cashpilot-worker "$image" policy digest 2>&1) || rc=$?
       if [ "$rc" -ne 0 ] || [[ ! "$out" =~ ^[0-9a-f]{16}$ ]]; then
@@ -71,7 +75,7 @@ for platform in "$@"; do
       fi
       ;;
     socket-proxy)
-      out=$(docker run --rm --pull=never --platform "$platform" --network=none \
+      out=$("${run_limit[@]}" docker run --rm --pull=never --platform "$platform" --network=none \
         --read-only --cap-drop=ALL --security-opt=no-new-privileges \
         "$image" verify 2>&1) || rc=$?
       if [ "$rc" -ne 1 ] || [[ "$out" != *"cashpilot-socket-proxy: listener check failed:"* ]]; then

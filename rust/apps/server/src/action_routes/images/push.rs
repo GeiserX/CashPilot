@@ -128,3 +128,93 @@ pub(super) async fn send(
         .set_config("image_updates_pushed", &bell::sorted(&pushed)?)
         .map_err(internal)
 }
+
+#[cfg(test)]
+mod proxy_tests {
+    use super::build_client;
+    use std::sync::{Arc, Mutex};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[tokio::test]
+    async fn image_push_client_routes_through_configured_http_proxy_never_direct() {
+        const CHILD_ENV: &str = "CASHPILOT_TEST_PUSH_PROXY_TARGET";
+        if let Ok(target) = std::env::var(CHILD_ENV) {
+            let client = build_client().expect("push build_client must succeed");
+            let body: serde_json::Value = client
+                .get(&target)
+                .send()
+                .await
+                .expect("proxied push request must succeed")
+                .json()
+                .await
+                .unwrap();
+            assert_eq!(body, serde_json::json!({"via": "http-proxy"}));
+            return;
+        }
+
+        let direct_hits = Arc::new(Mutex::new(0usize));
+        let dh = direct_hits.clone();
+        let target_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let target_addr = target_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = target_listener.accept().await {
+                *dh.lock().unwrap() += 1;
+                let mut buf = [0u8; 512];
+                let _ = s.read(&mut buf).await;
+                let _ = s
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 16\r\nConnection: close\r\n\r\n{\"via\":\"direct\"}",
+                    )
+                    .await;
+            }
+        });
+
+        let proxy_hits = Arc::new(Mutex::new(0usize));
+        let ph = proxy_hits.clone();
+        let proxy_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy_addr = proxy_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = proxy_listener.accept().await {
+                *ph.lock().unwrap() += 1;
+                let mut buf = [0u8; 1024];
+                let _ = s.read(&mut buf).await;
+                let _ = s
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 20\r\nConnection: close\r\n\r\n{\"via\":\"http-proxy\"}",
+                    )
+                    .await;
+            }
+        });
+
+        let exe = std::env::current_exe().unwrap();
+        let status = tokio::task::spawn_blocking(move || {
+            std::process::Command::new(exe)
+                .arg("--exact")
+                .arg("action_routes::images::push::proxy_tests::image_push_client_routes_through_configured_http_proxy_never_direct")
+                .env_remove("http_proxy")
+                .env_remove("https_proxy")
+                .env_remove("HTTPS_PROXY")
+                .env_remove("all_proxy")
+                .env_remove("ALL_PROXY")
+                .env_remove("no_proxy")
+                .env_remove("NO_PROXY")
+                .env("HTTP_PROXY", format!("http://{proxy_addr}"))
+                .env(CHILD_ENV, format!("http://{target_addr}/notify"))
+                .status()
+                .unwrap()
+        })
+        .await
+        .unwrap();
+        assert!(status.success(), "image push proxy child failed");
+        assert_eq!(
+            *direct_hits.lock().unwrap(),
+            0,
+            "image pushes must make 0 direct hits"
+        );
+        assert_eq!(
+            *proxy_hits.lock().unwrap(),
+            1,
+            "image pushes must hit the configured proxy"
+        );
+    }
+}

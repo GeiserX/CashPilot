@@ -63,6 +63,7 @@ static WRITE_LOCK: Mutex<()> = Mutex::new(());
 struct ProxyState {
     store: Arc<ServerStore>,
     fixed_now: Option<DateTime<Utc>>,
+    proxies: Arc<crate::worker_routes::proxy::Locks>,
 }
 
 fn today(fixed_now: Option<DateTime<Utc>>) -> String {
@@ -1390,24 +1391,29 @@ async fn delete_proxy(
         return resp;
     }
     let result = {
+        let _proxy_lock = state.proxies.lock(proxy_id).await;
         let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        state.store.with_connection(|conn| {
-            let mut stmt =
-                conn.prepare("SELECT removing_since FROM proxied_copies WHERE proxy_id = ?1")?;
-            let copies = stmt
-                .query_map(params![proxy_id], |r| r.get::<_, Option<String>>(0))?
-                .collect::<Result<Vec<_>, _>>()?;
+        state.store.with_connection_mut(|conn| {
+            let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let copies = {
+                let mut stmt =
+                    tx.prepare("SELECT removing_since FROM proxied_copies WHERE proxy_id = ?1")?;
+                stmt.query_map(params![proxy_id], |r| r.get::<_, Option<String>>(0))?
+                    .collect::<Result<Vec<_>, _>>()?
+            };
             if !copies.is_empty() {
                 let all_removing = copies
                     .iter()
                     .all(|c| c.as_deref().is_some_and(|s| !s.is_empty()));
+                tx.commit()?;
                 return Ok(Some(all_removing));
             }
-            conn.execute(
+            tx.execute(
                 "DELETE FROM proxied_copies WHERE proxy_id = ?1",
                 params![proxy_id],
             )?;
-            conn.execute("DELETE FROM proxies WHERE id = ?1", params![proxy_id])?;
+            tx.execute("DELETE FROM proxies WHERE id = ?1", params![proxy_id])?;
+            tx.commit()?;
             Ok::<_, rusqlite::Error>(None)
         })
     };
@@ -1824,6 +1830,14 @@ async fn get_proxied_copy_needs(
 }
 
 pub fn routes(store: Arc<ServerStore>, fixed_now: Option<DateTime<Utc>>) -> Router {
+    routes_with_locks(store, fixed_now, Arc::default())
+}
+
+pub(crate) fn routes_with_locks(
+    store: Arc<ServerStore>,
+    fixed_now: Option<DateTime<Utc>>,
+    proxies: Arc<crate::worker_routes::proxy::Locks>,
+) -> Router {
     Router::new()
         // GET /api/proxies is mounted by `network_routes`.
         .route("/api/proxies", axum::routing::post(create_proxy))
@@ -1837,7 +1851,11 @@ pub fn routes(store: Arc<ServerStore>, fixed_now: Option<DateTime<Utc>>) -> Rout
             "/api/proxies/{proxy_id}/copies/needs",
             get(get_proxied_copy_needs),
         )
-        .with_state(ProxyState { store, fixed_now })
+        .with_state(ProxyState {
+            store,
+            fixed_now,
+            proxies,
+        })
 }
 
 #[cfg(test)]
@@ -1870,5 +1888,72 @@ mod tests {
         assert_eq!(unquote("p%3Ass"), "p:ss");
         assert_eq!(unquote("100%"), "100%");
         assert_eq!(unquote("%zz"), "%zz");
+    }
+
+    #[tokio::test]
+    async fn delete_proxy_waits_for_shared_proxy_lock() {
+        use axum::body::Body;
+        use axum::http::Request;
+        use cashpilot_store_server::OpenOptions;
+        use tower::ServiceExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+        let store = Arc::new(store);
+        let def_enc = store
+            .fernet()
+            .encrypt_value(
+                &json!({"name":"p","kind":"socks5","host":"198.51.100.1","port":1080}).to_string(),
+            )
+            .unwrap();
+        let pid: i64 = store
+            .with_connection(|c| {
+                c.execute(
+                    "INSERT INTO proxies (definition_encrypted, state) VALUES (?1, '{}')",
+                    [def_enc],
+                )?;
+                Ok::<_, rusqlite::Error>(c.last_insert_rowid())
+            })
+            .unwrap();
+
+        let locks = Arc::new(crate::worker_routes::proxy::Locks::default());
+        let app = routes_with_locks(store.clone(), None, locks.clone());
+
+        let held = locks.lock(pid).await;
+        let del = tokio::spawn({
+            let app = app.clone();
+            async move {
+                app.oneshot(
+                    Request::builder()
+                        .method("DELETE")
+                        .uri(format!("/api/proxies/{pid}"))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+            }
+        });
+
+        // While the proxy lock is held, delete_proxy must not complete.
+        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+        assert!(
+            !del.is_finished(),
+            "delete_proxy must wait on the shared proxy lock"
+        );
+
+        // Simulate a copy-add recording its row before releasing the proxy lock.
+        store
+            .with_connection(|c| {
+                c.execute(
+                    "INSERT INTO proxied_copies (proxy_id, worker_id, slug, acknowledged) VALUES (?1, 1, 'honeygain', '[]')",
+                    [pid],
+                )
+            })
+            .unwrap();
+        drop(held);
+
+        let resp = del.await.unwrap();
+        assert_eq!(resp.status(), StatusCode::CONFLICT);
     }
 }

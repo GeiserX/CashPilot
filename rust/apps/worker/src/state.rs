@@ -248,6 +248,21 @@ pub struct WorkerState {
     pub upgrade_mode: Option<String>,
     /// The host's raw Docker socket path, as the compose files mount it.
     pub raw_socket: PathBuf,
+    /// Host GPU sysfs / DRM / container marker paths (overridable in tests).
+    pub gpu_sysfs_root: PathBuf,
+    pub gpu_osrelease_path: PathBuf,
+    pub gpu_dri_dir: PathBuf,
+    pub gpu_dockerenv_path: PathBuf,
+    pub gpu_os_override: Option<String>,
+    /// Operator-configured LAN miners (`CASHPILOT_MINERS`, `app/miner_read.py`).
+    pub miner_targets: Vec<crate::miner_read::MinerTarget>,
+    pub miner_errors: Vec<String>,
+    pub miner_errors_logged: AtomicBool,
+    pub miner_snapshot: Mutex<Option<Value>>,
+    pub miner_reader: Arc<crate::miner_read::MinerReader>,
+    pub miner_interval: Duration,
+    /// Activity sampling state (`app/activity.py`, off until enabled by the UI).
+    pub activity: crate::activity::ActivityRuntime,
     /// Where the socket proxy writes its policy digest (`CP_PROXY_DIGEST_PATH`).
     pub proxy_digest_path: PathBuf,
     pub slug_work: Mutex<SlugWork>,
@@ -384,6 +399,11 @@ pub fn format_shutdown_timeout(name: &str, bound: Duration) -> String {
             "ERROR: shutdown timed out after {:.1}s waiting for {name} to finish",
             bound.as_secs_f64()
         )
+    } else if name == crate::activity::PROBE_CLEANUP {
+        format!(
+            "ERROR: shutdown timed out after {:.1}s removing {name}; containers named cashpilot-activity-probe-* may be left behind",
+            bound.as_secs_f64()
+        )
     } else {
         format!(
             "ERROR: shutdown timed out after {:.1}s waiting for backup cleanup of {name}; container may still be PAUSED",
@@ -477,6 +497,18 @@ impl WorkerState {
             hostname: own_hostname(),
             upgrade_mode: None,
             raw_socket: PathBuf::from("/var/run/docker.sock"),
+            gpu_sysfs_root: PathBuf::from("/sys"),
+            gpu_osrelease_path: PathBuf::from("/proc/sys/kernel/osrelease"),
+            gpu_dri_dir: PathBuf::from("/dev/dri"),
+            gpu_dockerenv_path: PathBuf::from("/.dockerenv"),
+            gpu_os_override: None,
+            miner_targets: Vec::new(),
+            miner_errors: Vec::new(),
+            miner_errors_logged: AtomicBool::new(false),
+            miner_snapshot: Mutex::new(None),
+            miner_reader: Arc::new(crate::miner_read::MinerReader::default()),
+            miner_interval: crate::miner_read::READ_INTERVAL,
+            activity: crate::activity::ActivityRuntime::default(),
             proxy_digest_path: PathBuf::from(PROXY_POLICY_DIGEST_PATH),
             slug_work: Mutex::new(SlugWork::default()),
             route_locks: Mutex::new(HashMap::new()),
@@ -581,6 +613,10 @@ impl WorkerState {
 
     pub fn is_shutting_down(&self) -> bool {
         *self.shutdown_tx.borrow()
+    }
+
+    pub fn has_miners_configured(&self) -> bool {
+        !self.miner_targets.is_empty() || !self.miner_errors.is_empty()
     }
 
     pub fn request_shutdown(&self) {

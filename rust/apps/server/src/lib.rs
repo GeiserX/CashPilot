@@ -32,6 +32,7 @@ pub mod net_earnings_routes;
 mod network_routes;
 pub mod outside;
 pub mod placement;
+pub mod proxy_caps;
 pub mod proxy_routes;
 pub mod pycompat;
 pub mod restore_uploads;

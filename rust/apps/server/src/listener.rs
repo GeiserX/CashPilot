@@ -29,7 +29,7 @@ use ring::rand::{SecureRandom, SystemRandom};
 use tokio::net::TcpListener;
 use tower::ServiceExt;
 
-use crate::router::{ServerRouterConfig, build_routers_with_live_state};
+use crate::router::{ServerRouterConfig, build_routers_with_jobs_health};
 
 pub const DEFAULT_UI_PORT: u16 = 8080;
 /// Timeout for receiving complete HTTP/1.1 request headers on the UI listener.
@@ -405,7 +405,7 @@ pub async fn prepare_with_store(
 
     let fleet_key_for_jobs = bearer.fleet.clone();
     let store_for_jobs = store.clone();
-    let routers = build_routers_with_live_state(
+    let routers = build_routers_with_jobs_health(
         ServerRouterConfig {
             store,
             secret_key,
@@ -428,6 +428,7 @@ pub async fn prepare_with_store(
         false,
         Some(jobs.fleet.clone()),
         Some(jobs.network_stats.clone()),
+        Some(jobs.health.clone()),
     )?;
 
     jobs.image_tick
