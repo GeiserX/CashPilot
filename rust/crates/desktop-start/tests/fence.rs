@@ -305,3 +305,38 @@ async fn a_failed_start_waits_for_the_first_check() {
     assert_eq!(errors, [""; 0]);
     app.close().await;
 }
+
+/// The app closes while a start waits for Docker, for the first look at its container, or for the
+/// fence, which refused nothing: who asked reads that the app closes, and the history gets no
+/// error.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_start_that_waits_ends_when_the_app_closes() {
+    let look = "GET /containers/cashpilot-gated/json";
+    let all = [
+        (true, "GET /_ping"),
+        (true, look),
+        (true, FILTER),
+        (false, FILTER),
+    ];
+    for (by_user, what) in all {
+        let dir = tempfile::tempdir().unwrap();
+        let docker = FakeDocker::new(ENGINE);
+        let app = start(&docker, dir.path(), false);
+        app.filtered().await;
+        add_failed(&docker);
+        docker.hold(what);
+        let desktop = app.desktop.clone();
+        let work = tokio::spawn(async move {
+            if by_user {
+                return desktop.start_service("gated").await;
+            }
+            desktop.retry_failed_starts().await;
+            Err(closing())
+        });
+        let said = app.closes_during(&docker, what, work).await;
+        assert_eq!(said, Err(closing()), "by the user: {by_user}, {what}");
+        assert_eq!(docker.times(START), 0, "by the user: {by_user}, {what}");
+        let errors = recorded(dir.path(), "gated", "start_error");
+        assert_eq!(errors, [""; 0], "by the user: {by_user}, {what}");
+    }
+}

@@ -64,6 +64,8 @@ function scenario({ open, names, rows, reads, services, joined = false, finished
     JoinCashPilot: ({ url }) => { config.mode = "follower"; return { ok: true, outcome: "connected", serverUrl: url, message: "" }; },
     BackgroundHelperStatus: () => helper, GetLanguageState: () => language, SetLanguage: () => language,
   };
+  const mine = { slug: "custom-mine", name: "Mine", image: "example/mine:1", env: [{ key: "LOGIN", value: "", secret: true, isSet: true }], command: "", dataPath: "/data", memLimit: "", volume: "mine-data", warnings: [] };
+  Object.assign(answers, { ListCustomServices: () => [mine], SaveCustomService: () => mine });
   const refused = (window.refused = []);
   let bare = 0;
   window.answers = new Proxy({}, { get: (_, name) => async (...args) => structuredClone(answers[name]?.(...args) ?? null) });

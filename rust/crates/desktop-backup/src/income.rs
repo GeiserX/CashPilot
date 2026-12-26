@@ -176,7 +176,7 @@ pub fn export_income_csv(
 /// Go `os.WriteFile` empties the file first, so a failed write there loses an earlier
 /// export. Here the new file is complete before it takes the place of the old one, and
 /// only the user can read it.
-fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     write_private_with(path, data, sync_dir)
 }
 

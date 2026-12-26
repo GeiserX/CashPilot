@@ -1,6 +1,8 @@
 //! The fleet: the server that this computer is joined to, the devices that report here, the LAN
 //! miners, and the devices that a provider does not know yet.
 
+mod register;
+
 use cashpilot_desktop_app::i18n::say;
 use cashpilot_desktop_app::{
     AppState, BoxFuture, DesktopApp, Firewall, FirewallError, FirewallRuleGuard, FirewallRuleSpec,

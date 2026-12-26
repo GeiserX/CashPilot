@@ -3,13 +3,22 @@
 mod support;
 
 use cashpilot_desktop_app::state::AppState;
+use cashpilot_desktop_app::{BoxFuture, DirectStart, FilteredNetwork, RouteError};
+use cashpilot_desktop_health::{
+    CopyTarget, DirectCopy, DockerHealthAdapter, HealthSignal, RESTART_TIMEOUT, RestartPolicy,
+    Restarter, ServiceLookup, WindowCache, check_copies,
+};
 use cashpilot_desktop_services::DesktopCatalogProvider;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 use support::docker::FakeDocker;
 use support::*;
 use tokio::runtime::Handle;
+use tokio::sync::Notify;
+use tokio_util::sync::CancellationToken;
 
 const ENGINE: &str = "ENGINE-1";
 
@@ -255,7 +264,7 @@ async fn no_restart_behind_the_fence_after_it_was_switched_off() {
     app.board().await;
     docker.wait_for("/logs").await;
     // Time in which it would restart.
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
     docker.let_go("GET /networks");
     app.desktop.wait_for_checks().await;
     assert!(!docker.asked(RESTART), "{:#?}", docker.requests());
@@ -278,7 +287,7 @@ async fn a_restart_behind_the_fence_waits_for_the_first_check() {
     docker.arrived(FILTER).await;
     app.board().await;
     docker.wait_for("/logs").await;
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(!docker.asked(RESTART));
     docker.let_go(FILTER);
     app.desktop.wait_for_checks().await;
@@ -286,4 +295,180 @@ async fn a_restart_behind_the_fence_waits_for_the_first_check() {
     let errors = recorded(dir.path(), "gated", "restart_error");
     assert_eq!(errors, [""; 0]);
     app.close().await;
+}
+
+/// The app closes while such a restart waits for the fence. Nothing is wrong with the service, so
+/// its history gets no error.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_restart_that_waits_for_the_fence_ends_when_the_app_closes() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new(ENGINE);
+    let app = started(&docker, dir.path());
+    app.filtered().await;
+    add_gated(&docker);
+    docker.hold(FILTER);
+    app.board().await;
+    let desktop = app.desktop.clone();
+    let work = tokio::spawn(async move { desktop.wait_for_checks().await });
+    app.closes_during(&docker, FILTER, work).await;
+    assert!(!docker.asked(RESTART), "{:#?}", docker.requests());
+    let errors = recorded(dir.path(), "gated", "restart_error");
+    assert_eq!(errors, [""; 0]);
+}
+
+/// Everything may start. It says when it is asked for the network, and answers only if it
+/// `answers`.
+#[derive(Default)]
+struct Slow {
+    answers: bool,
+    asked: Notify,
+}
+
+impl DirectStart for Slow {
+    fn direct_start_allowed(&self, _: &str, _: Option<i64>) -> Result<(), RouteError> {
+        Ok(())
+    }
+}
+
+impl RestartPolicy for Slow {
+    fn network_for_start<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+        _: &'a BTreeMap<String, String>,
+    ) -> BoxFuture<'a, Result<Option<FilteredNetwork>, String>> {
+        self.asked.notify_one();
+        Box::pin(async {
+            if !self.answers {
+                std::future::pending::<()>().await;
+            }
+            Ok(None)
+        })
+    }
+    fn still_behind(&self, _: &DirectCopy<'_>, _: &FilteredNetwork) -> Result<(), String> {
+        Ok(())
+    }
+    fn proxied_restart_allowed(&self, _: &str, _: i64) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// What restarts the containers of `app`, as `slow` allows it.
+fn restarter(app: &Started, docker: &FakeDocker, slow: &Arc<Slow>) -> Arc<DockerHealthAdapter> {
+    let engine = parts(docker.port, Arc::new(keychain())).engine;
+    let locks = Arc::new(app.slug_locker().clone());
+    let here = Some(Arc::clone(&app.desktop.app));
+    let health = DockerHealthAdapter::new(Arc::new(engine), locks, None, here);
+    Arc::new(health.with_policy(slow.clone()))
+}
+
+struct Stuck;
+
+impl ServiceLookup for Stuck {
+    fn signals(&self, _: &str) -> Option<Vec<HealthSignal>> {
+        Some(vec![HealthSignal {
+            pattern: "nftables".to_owned(),
+            means: "It hangs.".to_owned(),
+            state: "failing".to_owned(),
+            window_hours: 1.0,
+            min_matches: 1,
+            restart: true,
+            ..HealthSignal::default()
+        }])
+    }
+}
+
+const TOO_LONG: &str = "the restart took longer than 5 minutes";
+
+/// A restart that takes all of its time while the app runs did fail, and the history says so
+/// once. When the app closes meanwhile, nothing is wrong.
+#[tokio::test]
+async fn a_restart_is_recorded_when_its_time_is_over_and_not_when_the_app_closes() {
+    for (copy, closes) in [(1, false), (2, false), (1, true), (2, true)] {
+        let dir = tempfile::tempdir().unwrap();
+        let docker = FakeDocker::new(ENGINE);
+        docker.add("cashpilot-earner", "earner", "running", json!({}));
+        docker.add("cashpilot-earner-2", "earner", "running", copy_2());
+        let app = started(&docker, dir.path());
+        app.in_order().await;
+        let slow = Arc::new(Slow::default());
+        let health = restarter(&app, &docker, &slow);
+        let looks = WindowCache::new().with_stop(app.cancellation_token());
+        if copy == 1 {
+            let signals = Stuck.signals("earner").unwrap();
+            let by: Option<Arc<dyn Restarter>> = Some(health.clone());
+            looks.hits(health, by, "earner", signals, looks.now(), "en");
+        } else {
+            let copies = [CopyTarget {
+                slug: "earner".to_owned(),
+                instance: copy,
+                state: "running".to_owned(),
+                ..CopyTarget::default()
+            }];
+            let by = Some(health.clone() as _);
+            check_copies(&looks, Some(health), by, Some(&Stuck), &copies, "en");
+        }
+        slow.asked.notified().await;
+        if closes {
+            tokio::join!(app.close(), looks.wait_all());
+        } else {
+            // Minutes go by in no time.
+            tokio::time::pause();
+            tokio::time::advance(RESTART_TIMEOUT).await;
+            tokio::time::resume();
+            looks.wait_all().await;
+        }
+        let errors = recorded(dir.path(), "earner", "restart_error");
+        let expected = match (closes, copy) {
+            (true, _) => vec![],
+            (false, 1) => vec![TOO_LONG.to_owned()],
+            (false, n) => vec![format!("copy {n}: {TOO_LONG}")],
+        };
+        assert_eq!(errors, expected, "copy {copy}, closes: {closes}");
+        assert!(!docker.asked("/restart"), "copy {copy}, closes: {closes}");
+        if !closes {
+            app.close().await;
+        }
+    }
+}
+
+/// Its time is over while Docker is asked about the container again, or while something else has
+/// the service. The app runs, so nobody reads that it closes. As in Go, a restart that never got
+/// the service is not in the history.
+#[tokio::test]
+async fn a_restart_whose_time_is_over_does_not_say_that_the_app_closes() {
+    let look = "GET /containers/id-cashpilot-earner/json";
+    for busy in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let docker = FakeDocker::new(ENGINE);
+        docker.add("cashpilot-earner", "earner", "running", json!({}));
+        let app = started(&docker, dir.path());
+        app.in_order().await;
+        let answers = Slow {
+            answers: true,
+            ..Slow::default()
+        };
+        let health = restarter(&app, &docker, &Arc::new(answers));
+        let other = busy.then(|| app.slug_locker().try_lock("earner").unwrap());
+        docker.hold(look);
+        let time = CancellationToken::new();
+        let now = SystemTime::now();
+        let restart = health.restart_stuck("earner", now, "It hangs.", time.clone());
+        let over = async {
+            if busy {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            } else {
+                docker.arrived(look).await;
+            }
+            time.cancel();
+        };
+        let (said, ()) = tokio::join!(restart, over);
+        docker.let_go(look);
+        drop(other);
+        assert_eq!(said, Err(TOO_LONG.to_owned()), "busy: {busy}");
+        let errors = recorded(dir.path(), "earner", "restart_error");
+        let expected = if busy { vec![] } else { vec![TOO_LONG] };
+        assert_eq!(errors, expected, "busy: {busy}");
+        app.close().await;
+    }
 }

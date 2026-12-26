@@ -965,7 +965,7 @@ async fn a_cancelled_restart_does_not_wait_for_the_list() {
         // Docker gets 30 seconds for a list.
         let done = tokio::time::timeout(Duration::from_secs(15), restart).await;
         let err = done.expect("it waits for the list").unwrap_err();
-        assert!(err.contains("cancelled"), "{err}");
+        assert_eq!(err, "the restart took longer than 5 minutes");
         assert!(cancel.is_cancelled());
         assert!(locker.try_lock("proxybase").is_ok());
     }

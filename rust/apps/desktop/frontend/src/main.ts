@@ -51,7 +51,7 @@ import { wireJoinForm } from "./app/join";
 import { renderCatalog } from "./screens/catalog";
 import { renderImport, renderImportIfShown } from "./screens/import";
 import { hideRevealedSeed, renderDashboard } from "./screens/dashboard";
-import { closeWizardDeployDrafts, dropNewWalletPhrase, openWizard, redrawWizardLinksAll, renderSetupWizard, resetWizardForNav, syncWizardDeviceLinks, wizardPreflightDraws, wizardSelected, wizardStep, wizardSummaryServices } from "./screens/wizard";
+import { closeWizardDeployDrafts, dropNewWalletPhrase, hideNewWalletWords, openWizard, redrawWizardLinksAll, renderSetupWizard, resetWizardForNav, syncWizardDeviceLinks, wizardPreflightDraws, wizardSelected, wizardStep, wizardSummaryServices } from "./screens/wizard";
 let onboardingStep: "welcome" | "mode" | "join" | "providers" | "runtime" = "welcome";
 // The path the first run is on: "lead" (Run everything here), "follower" (Join my
 // CashPilot), or "" before the choice. It decides which steps the bar shows.
@@ -428,6 +428,7 @@ function stateKey(value: unknown): string {
       : item);
 }
 document.addEventListener("visibilitychange", refreshOnReturn);
+document.addEventListener("visibilitychange", () => { if (document.hidden) hideNewWalletWords(); });
 window.addEventListener("focus", refreshOnReturn);
 
 function render() {

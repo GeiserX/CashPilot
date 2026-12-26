@@ -1414,18 +1414,21 @@ export interface WalletChoice {
   phrase: string;
 }
 
-// What the deploy did with the wallet. phrase is set only for a wallet made on this
-// deploy: shown once, checked back, then dropped.
+// What the deploy did with the wallet. newWallet: "made" says that nobody has its words
+// yet, "unknown" that it may be so. The words are in no answer but RevealWalletSeed.
 export interface WalletOutcome {
   created: boolean;
   migrated: boolean;
   address: string;
-  phrase?: string;
+  newWallet: "no" | "made" | "unknown";
 }
 
 export interface WalletDeployResult {
-  deployment: Deployment;
+  /** Null when the deploy failed: see error. */
+  deployment: Deployment | null;
   wallet: WalletOutcome | null;
+  /** A deploy can fail and still leave a new wallet. "" when everything worked. */
+  error: string;
 }
 
 // PreflightFinding is one thing that could stop a service earning on this machine,

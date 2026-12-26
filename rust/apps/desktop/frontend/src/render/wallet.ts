@@ -3,9 +3,9 @@
 //
 // The seed phrase IS the wallet: whoever reads it can spend the node's funds. So the
 // deploy form never asks for it as a field. It offers a choice instead: make a new
-// wallet, paste one the owner has, or keep the node's. A new wallet's phrase comes
-// back once; this panel shows it, asks for three of its words back, and then holds
-// nothing. The dashboard can read the phrase back from the node (a reveal), and
+// wallet, paste one the owner has, or keep the node's. After a deploy with a new one
+// this panel says so and has the button that reads its phrase from the node. Then it
+// asks for three of the words back, and holds nothing. The dashboard can read the phrase back from the node (a reveal), and
 // shows it only for as long as main.ts keeps it.
 //
 // Pure: takes plain values, returns HTML or plain data. main.ts holds the phrase in
@@ -37,12 +37,9 @@ export function walletChoiceRefusal(choice: WalletChoice): DeployAnswer | null {
   return null;
 }
 
-/**
- * What a wallet deploy says next to Deploy once it ended. shownOnce is true when
- * its new wallet's phrase is on screen now, for the one time it ever is.
- */
-export function walletDeployAnswer(wallet: WalletOutcome | null | undefined, shownOnce: boolean): DeployAnswer {
-  if (shownOnce) return { kind: "ok", text: t("wallet.deployed.new") };
+/** What a wallet deploy says next to Deploy once it ended. */
+export function walletDeployAnswer(wallet: WalletOutcome | null | undefined): DeployAnswer {
+  if (wallet && wallet.newWallet !== "no") return { kind: "ok", text: t("wallet.deployed.new") };
   if (wallet?.migrated) return { kind: "ok", text: t("wallet.deployed.migrated") };
   if (wallet?.created) return { kind: "ok", text: t("wallet.deployed.typed") };
   if (wallet) return { kind: "ok", text: t("wallet.deployed.kept") };
@@ -126,8 +123,8 @@ export interface PhrasePanelView {
   slug: string;
   words: string[];
   address: string;
-  /** show: the words; check: three of them asked back; done: nothing left to show. */
-  step: "show" | "check" | "done";
+  /** ask: the button that reads the words; show: the words; check: three of them asked back; done: nothing left to show. */
+  step: "ask" | "show" | "check" | "done";
   positions: number[];
   error: string;
 }
@@ -140,6 +137,18 @@ export function renderPhrasePanel(view: PhrasePanelView): string {
       <div class="wallet-panel" data-wallet-panel-view="done">
         <p>${ht("wallet.done")}</p>
         ${walletAddressLine(view.address)}
+      </div>`;
+  }
+  if (view.step === "ask") {
+    return `
+      <div class="wallet-panel" data-wallet-panel-view="ask" role="alertdialog" aria-labelledby="wallet-ask-${slug}">
+        <p id="wallet-ask-${slug}">${ht("wallet.generateHint")}</p>
+        ${walletAddressLine(view.address)}
+        ${view.error ? `<p class="error-text" role="alert">${escapeHtml(view.error)}</p>` : ""}
+        <div class="actions left">
+          <button class="primary" data-wallet-read="${slug}">${ht("wallet.reveal")}</button>
+          <button class="secondary" data-wallet-dismiss="${slug}">${ht("wallet.close")}</button>
+        </div>
       </div>`;
   }
   if (view.step === "check") {
@@ -172,6 +181,9 @@ export function renderPhrasePanel(view: PhrasePanelView): string {
       </div>
     </div>`;
 }
+
+/** How long the words of a wallet stay on the screen. */
+export const REVEAL_MS = 60_000;
 
 export type RevealView =
   | { kind: "idle" }

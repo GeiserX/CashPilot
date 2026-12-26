@@ -1,6 +1,6 @@
 // The setup wizard: pick categories and services, fill each service's form, and
 // deploy it here or on a worker. Also the new wallet it can create, and payouts.
-import { NotReady, lacks, CollectService, DeployAdminStep, DeployService, DeployServiceLeavingRoute, DeployServiceRouted, DeployServiceWallet, DeployServiceWithAdminApproval, DeployToWorker, ExportCompose, GetCredentials, ListPayouts, PreflightService, RecordPayout, RemovePayout, SaveCredentials, TestServiceCredentials } from "../bridge/app";
+import { AcceptSessionRisk, NotReady, lacks, CollectService, DeployAdminStep, DeployService, DeployServiceLeavingRoute, DeployServiceRouted, DeployServiceWallet, DeployServiceWithAdminApproval, DeployToWorker, ExportCompose, GetCredentials, ListPayouts, PreflightService, RecordPayout, RemovePayout, RevealWalletSeed, SaveCredentials, TestServiceCredentials, WalletWordsWritten } from "../bridge/app";
 import { ask } from "../app/ask";
 import { wireSessionConsent } from "../app/consent";
 import { askDeployConsent, isConsentPanelActive } from "../app/deploy_consent";
@@ -24,10 +24,10 @@ import { notReady, notReadyLine } from "../render/not_ready";
 import { localDockerGap, renderPreflight } from "../render/preflight";
 import { routeChoice, routedDeployText, runRouteDeploy, wizardAfterNav } from "../render/route";
 import { thirdPartyAckGiven } from "../render/third_party";
-import { type PhrasePanelView, phraseWords, pickPositions, renderPhrasePanel, seedFileVar, walletChoiceRefusal, walletDeployAnswer, wordsMatch } from "../render/wallet";
+import { REVEAL_MS, type PhrasePanelView, phraseWords, pickPositions, renderPhrasePanel, seedFileVar, walletChoiceRefusal, walletDeployAnswer, wordsMatch } from "../render/wallet";
 import { runWorkerDeploy, whereChoice, workerDeployText } from "../render/where";
 import { categoryTile, renderWizardServiceSetup, serviceTile, wizardServiceDeployedMark, wizardSummaryStatus } from "../render/wizard";
-import type { AdminStep, AppState, CredentialCheckResult, Deployment, Payout, PreflightReport, RouteState, Service, WalletChoice, WorkerTarget } from "../wails";
+import type { AdminStep, AppState, CredentialCheckResult, Deployment, Payout, PreflightReport, RouteState, Service, WalletChoice, WalletDeployResult, WorkerTarget } from "../wails";
 import { useStateOf } from "../render/domain";
 import { hasBalanceReader } from "../render/actions";
 
@@ -293,6 +293,13 @@ function wireWizard(page: ParentNode, services: Service[], selectedServices: Ser
     });
   });
   wireSessionConsent(page);
+  // What this version cannot do yet is off, and says so.
+  for (const [why, buttons] of [
+    [lacks(ExportCompose), "[data-compose-export], [data-compose-export-selection]"],
+    [lacks(AcceptSessionRisk), "[data-session-tick], [data-session-accept]"],
+  ]) {
+    if (why) page.querySelectorAll<HTMLButtonElement | HTMLInputElement>(buttons).forEach((one) => Object.assign(one, { disabled: true, title: why }));
+  }
   wireWalletChoices(page);
   fillNewWalletPanel(page);
   for (const service of selectedServices) {
@@ -587,7 +594,11 @@ async function hydrateWizardPreflight(service: Service) {
     const worker = readWizardWhere(service.slug);
     const gap = localDockerGap(service, state.runtime);
     const deploy = document.querySelector<HTMLButtonElement>(`[data-wizard-action="deploy"][data-slug="${service.slug}"]`);
-    if (deploy) deploy.disabled = service.manualOnly || (worker === null && !!gap);
+    if (deploy && !service.manualOnly) {
+      deploy.disabled = worker === null && !!gap;
+      if (deploy.disabled) deploy.setAttribute("aria-describedby", slot.id);
+      else deploy.removeAttribute("aria-describedby");
+    }
     slot.innerHTML = notReady && worker === null && !gap
       ? `<p class="tip" role="status" data-not-ready>${escapeHtml(notReady)}</p>`
       : renderPreflight(report, worker, gap, service);
@@ -984,9 +995,9 @@ async function deployFromCard(
     routed: (proxyId) => sendLogin(slug, values, secretKeys, (request) =>
       DeployServiceRouted(slug, request, proxyId, readAcks("data-wizard-route-ack", slug)),
     ),
-    direct: (leaveRoute) => sendLogin(slug, values, secretKeys, (request) => {
-      if (approval) return DeployServiceWithAdminApproval(slug, request, image, instances, leaveRoute, approval);
-      return leaveRoute ? DeployServiceLeavingRoute(slug, request, image, instances) : DeployService(slug, request, image, instances);
+    direct: (leaves) => sendLogin(slug, values, secretKeys, (request) => {
+      if (approval) return DeployServiceWithAdminApproval(slug, request, image, instances, leaves, approval);
+      return leaves !== null ? DeployServiceLeavingRoute(slug, request, image, instances, leaves) : DeployService(slug, request, image, instances);
     }),
   });
   if (outcome.kind === "refused" || outcome.kind === "cancelled") {
@@ -1028,14 +1039,36 @@ async function refreshAfterDeploy(slug: string) {
 }
 
 // A wallet seed kept in a file (Sia's hostd; render/wallet.ts). The phrase is in this
-// file's memory only while a panel shows it: newWallet from the deploy that made a
-// wallet until its three words are checked back or the panel is closed, revealed for
-// up to a minute after a reveal. Never in storage, a toast, the console or an error.
+// file's memory only while a panel shows it. newWallet stays from the deploy that made a
+// wallet until its three words are checked back or the owner closes the panel: leaving the
+// page takes the words away, and the panel asks again when it is back. Never in storage, a toast, the console or an error.
 let newWallet: (PhrasePanelView & { words: string[] }) | null = null;
 
 export function dropNewWalletPhrase() {
   if (!newWallet) return;
   newWallet.words.fill("");
+  newWallet = { ...newWallet, words: [], step: "ask", positions: [], error: "" };
+}
+
+// They go from the screen as on the dashboard, and when the window is hidden. The owner can
+// show them again. While three of them are asked back, none is on the screen.
+let hidesAt: ReturnType<typeof setTimeout> | undefined;
+
+export function hideNewWalletWords() {
+  if (newWallet?.step !== "show") return;
+  dropNewWalletPhrase();
+  fillNewWalletPanel();
+}
+
+function wordsShown() {
+  clearTimeout(hidesAt);
+  hidesAt = setTimeout(hideNewWalletWords, REVEAL_MS);
+}
+
+// The owner has the words, or does not want them. From now on a look at them needs the name.
+function endNewWallet() {
+  if (newWallet) void WalletWordsWritten(newWallet.slug).catch((error) => showErrorToast(String(error)));
+  dropNewWalletPhrase();
   newWallet = null;
 }
 
@@ -1070,25 +1103,28 @@ async function runWalletDeploy(
   const refusal = walletChoiceRefusal(choice);
   if (refusal) return refusal;
   if (choice.mode === "generate") sayDeploy(slug, "busy", t("main.wallet.creating"));
-  const result = await sendLogin(slug, values, secretKeys, (request) => {
+  const result = await sendLogin(slug, values, secretKeys, async (request) => {
     const requestChoice = { ...choice };
     choice.phrase = "";
+    let answered: Promise<WalletDeployResult>;
     try {
-      return DeployServiceWallet(slug, request, image, instances, requestChoice);
+      answered = DeployServiceWallet(slug, request, image, instances, requestChoice);
     } finally {
       requestChoice.phrase = "";
     }
+    const { wallet, error } = await answered;
+    // Before a failure is told: that deploy too can leave a wallet with money to come.
+    if (wallet && wallet.newWallet !== "no") {
+      dropNewWalletPhrase();
+      newWallet = { slug, words: [], address: wallet.address, step: "ask", positions: [], error: "" };
+      fillNewWalletPanel();
+    }
+    if (error) throw error;
+    return { wallet };
   });
   markWizardSecretsSaved(slug, typedSecrets);
-  const wallet = result.wallet;
-  dropNewWalletPhrase();
-  if (wallet?.phrase) {
-    newWallet = { slug, words: phraseWords(wallet.phrase), address: wallet.address || "", step: "show", positions: [], error: "" };
-    wallet.phrase = "";
-  }
-  fillNewWalletPanel();
   return {
-    ...walletDeployAnswer(wallet, newWallet !== null),
+    ...walletDeployAnswer(result.wallet),
     followUp: {
       failure: t("main.deploy.refreshFailed"),
       run: async () => { await refreshAfterDeploy(slug); },
@@ -1104,6 +1140,21 @@ function fillNewWalletPanel(page: ParentNode = document) {
   if (!newWallet) return;
   const panel = page.querySelector<HTMLElement>(`[data-wallet-panel="${newWallet.slug}"]`);
   if (!panel) return;
+  panel.querySelector("[data-wallet-read]")?.addEventListener("click", () => {
+    const asked = newWallet;
+    if (!asked) return;
+    // Without a name: nobody has these words yet. An answer for a panel that is gone is not kept.
+    void send(`[data-wallet-panel="${asked.slug}"]`, () => RevealWalletSeed(asked.slug, ""), (phrase) => {
+      if (newWallet !== asked) return;
+      newWallet = { ...asked, words: phraseWords(phrase), step: "show", error: "" };
+      wordsShown();
+      fillNewWalletPanel();
+    }, (error) => {
+      if (newWallet !== asked) return;
+      newWallet = { ...asked, error: String(error) };
+      fillNewWalletPanel();
+    });
+  });
   panel.querySelector("[data-wallet-written]")?.addEventListener("click", () => {
     if (!newWallet) return;
     newWallet.step = "check";
@@ -1115,11 +1166,12 @@ function fillNewWalletPanel(page: ParentNode = document) {
     if (!newWallet) return;
     newWallet.step = "show";
     newWallet.error = "";
+    wordsShown();
     fillNewWalletPanel();
   });
   panel.querySelector("[data-wallet-dismiss]")?.addEventListener("click", async () => {
     if ((await ask(t("main.wallet.dismissConfirm"))) !== "yes") return;
-    dropNewWalletPhrase();
+    endNewWallet();
     fillNewWalletPanel();
   });
   panel.querySelector("[data-wallet-finish]")?.addEventListener("click", () => {
@@ -1133,7 +1185,7 @@ function fillNewWalletPanel(page: ParentNode = document) {
       return;
     }
     const { slug, address } = newWallet;
-    dropNewWalletPhrase();
+    endNewWallet();
     panel.innerHTML = renderPhrasePanel({ slug, words: [], address, step: "done", positions: [], error: "" });
     wireWalletCopy(panel);
   });

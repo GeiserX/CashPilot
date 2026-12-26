@@ -22,6 +22,10 @@ struct State {
     containers: Vec<Value>,
     networks: Vec<Value>,
     volumes: BTreeSet<String>,
+    /// The one file of a wallet, as the archive that was written.
+    wallet: Option<Vec<u8>>,
+    /// What a container that makes a wallet prints.
+    prints: String,
     /// What each new container was made of, also of those that are gone.
     made_of: Vec<(String, Value)>,
     /// `METHOD path?query` without the version, in the order of their arrival.
@@ -283,6 +287,16 @@ impl FakeDocker {
         s.builds.insert(name.to_owned(), id.to_owned());
     }
 
+    /// What a container that makes a wallet prints.
+    pub fn prints(&self, text: &str) {
+        self.lock().prints = text.to_owned();
+    }
+
+    /// The data of the service is gone, and its wallet with it.
+    pub fn loses_the_wallet(&self) {
+        self.lock().wallet = None;
+    }
+
     pub fn add_volume(&self, name: &str) {
         self.lock().volumes.insert(name.to_owned());
     }
@@ -398,10 +412,10 @@ impl State {
         self.containers.iter_mut().find(|c| is(c, wanted))
     }
 
-    fn handle(&mut self, method: &Method, uri: &str, body: &[u8]) -> Answer {
+    fn handle(&mut self, method: &Method, uri: &str, sent: &[u8]) -> Answer {
         let at = decoded(uri.split('?').next().unwrap());
         let parts: Vec<&str> = at.trim_start_matches('/').split('/').collect();
-        let body = || serde_json::from_slice::<Value>(body).unwrap_or(Value::Null);
+        let body = || serde_json::from_slice::<Value>(sent).unwrap_or(Value::Null);
         let missing = || answer(404, json!({"message": "No such container"}));
         let filters = asked_for(uri, "filters").map_or(Value::Null, |f| f.parse().unwrap());
         match (method.as_str(), parts.as_slice()) {
@@ -466,10 +480,18 @@ impl State {
                 }
                 answer(204, Value::Null)
             }
-            ("GET", ["containers", _, "archive"]) => missing(),
+            ("GET", ["containers", _, "archive"]) => match &self.wallet {
+                Some(wallet) => raw(200, wallet.clone()),
+                None => missing(),
+            },
+            ("PUT", ["containers", _, "archive"]) => {
+                self.wallet = Some(sent.to_vec());
+                answer(200, Value::Null)
+            }
             (_, ["containers", id, what]) => {
                 self.made += 1;
                 let now = format!("2026-12-25T01:00:00.{:09}Z", self.made);
+                let prints = self.prints.clone();
                 let free = asked_for(uri, "name").is_none_or(|n| self.find(&n).is_none());
                 let Some(c) = self.find(id) else {
                     return missing();
@@ -499,7 +521,10 @@ impl State {
                         let text = json!({
                             "backend": "nftables", "ok": true, "present": true, "matches": true,
                         });
-                        let text = text.to_string();
+                        let text = match c["Name"].as_str().unwrap().ends_with("-wallet-new") {
+                            true => prints,
+                            false => text.to_string(),
+                        };
                         let mut log = vec![1, 0, 0, 0];
                         log.extend_from_slice(&(text.len() as u32).to_be_bytes());
                         log.extend_from_slice(text.as_bytes());
@@ -577,6 +602,21 @@ fn listed(c: &Value) -> Value {
     })
 }
 
+/// The volumes that it was made with, as Docker lists them.
+fn mounted(c: &Value) -> Vec<Value> {
+    let volume = |name: &str, at: &str| json!({"Type": "volume", "Name": name, "Destination": at, "RW": true});
+    let of = |key: &str| c["HostConfig"][key].as_array().cloned().unwrap_or_default();
+    let mounts = of("Mounts").into_iter().filter(|m| m["Type"] == "volume");
+    let mounts =
+        mounts.map(|m| volume(m["Source"].as_str().unwrap(), m["Target"].as_str().unwrap()));
+    let binds = of("Binds").into_iter().filter_map(|b| {
+        let mut parts = b.as_str()?.split(':');
+        let (name, at) = (parts.next()?, parts.next()?);
+        (!name.starts_with('/')).then(|| volume(name, at))
+    });
+    mounts.chain(binds).collect()
+}
+
 fn inspected(c: &Value) -> Value {
     json!({
         "Id": c["Id"], "Name": c["Name"], "Created": c["Created"],
@@ -588,6 +628,6 @@ fn inspected(c: &Value) -> Value {
         },
         "Config": {"Image": c["Image"], "Env": c["Env"], "Labels": c["Labels"]},
         "HostConfig": c["HostConfig"], "NetworkSettings": {"Networks": c["Networks"]},
-        "Mounts": c.get("Mounts").cloned().unwrap_or(json!([])),
+        "Mounts": c.get("Mounts").cloned().unwrap_or_else(|| mounted(c).into()),
     })
 }

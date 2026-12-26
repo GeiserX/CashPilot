@@ -66,7 +66,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak};
 use tokio_util::sync::CancellationToken;
 
 thread_local! {
@@ -300,6 +300,8 @@ enum Lifecycle {
 /// How many entries of [`DesktopApp::tell`] the bell keeps.
 const MAX_TOLD: usize = 20;
 
+type DeviceCheck = Box<dyn Fn(&str, &str) -> bool + Send + Sync>;
+
 type ShutdownHook = Box<dyn FnOnce() + Send>;
 #[cfg(test)]
 type TestPause = (
@@ -351,6 +353,7 @@ pub struct DesktopApp {
     #[cfg(test)]
     test_pause_before_effects: Mutex<Option<TestPause>>,
     post_save_hooks: Mutex<Vec<PostSaveHook>>,
+    device_missing: OnceLock<DeviceCheck>,
     /// Go `App.credentialsMu` with each service's `explicitSaves` (`app.go:91-92`,
     /// `:1821`): how many explicit credential saves each service has had. The earnings
     /// side counts its saves under this lock, and a deploy saves its form under it only
@@ -462,6 +465,7 @@ impl DesktopApp {
             #[cfg(test)]
             test_pause_before_effects: Mutex::new(None),
             post_save_hooks: Mutex::new(Vec::new()),
+            device_missing: OnceLock::new(),
             explicit_credential_saves: Mutex::new(BTreeMap::new()),
             cancel: CancellationToken::new(),
             running: RunningWork::default(),
@@ -572,8 +576,18 @@ impl DesktopApp {
             .fold(text.to_owned(), |text, filter| filter(&text))
     }
 
+    /// Whether `why` is only that the app closes. Nothing is wrong then, so it goes to whoever
+    /// asked, and into no history and no list of errors.
+    pub fn only_closing(&self, why: &str) -> bool {
+        self.cancellation_token().is_cancelled()
+            && why == crate::i18n::say("go.runtime.lock.closing", &[])
+    }
+
     /// Emit an `app:error` event (D12).
     pub fn emit_error(&self, scope: &str, err: &str) {
+        if self.only_closing(err) {
+            return;
+        }
         self.events.emit(AppEvent::Error {
             scope: scope.to_owned(),
             error: self.without_hidden(err),
@@ -1834,6 +1848,30 @@ impl DesktopApp {
         credentials::delete_credentials_with_key(store, &key, slug)
     }
 
+    /// Read the last completed check from the same registry as the device-link retries.
+    pub fn register_device_check(
+        &self,
+        missing: impl Fn(&str, &str) -> bool + Send + Sync + 'static,
+    ) {
+        let _ = self.device_missing.set(Box::new(missing));
+    }
+
+    /// A reply for an old device must not offer its claim link after a redeploy.
+    fn checked_devices(
+        &self,
+        running: &BTreeMap<String, String>,
+        fallback: BTreeMap<String, Vec<String>>,
+    ) -> BTreeMap<String, Vec<String>> {
+        let Some(missing) = self.device_missing.get() else {
+            return fallback;
+        };
+        running
+            .iter()
+            .filter(|(slug, id)| missing(slug, id))
+            .map(|(slug, id)| (slug.clone(), vec![id.clone()]))
+            .collect()
+    }
+
     /// Set unlinked device IDs reported by collectors (for E14 notification bell).
     pub fn set_unlinked_devices(
         &self,
@@ -2009,6 +2047,7 @@ impl DesktopApp {
             (deployments, earnings, pending_links, running, images)
         };
 
+        let unlinked_devices = self.checked_devices(&running_device_ids, unlinked_devices);
         let outdated = outdated_services(&deployments, &catalog_meta);
         let (mut stalls, unsettled, told) = {
             let guard = self.lock_state()?;
@@ -2104,6 +2143,7 @@ impl DesktopApp {
             )
         };
 
+        let unlinked_devices = self.checked_devices(&running_device_ids, unlinked_devices);
         let outdated = outdated_services(&deployments, &catalog_meta);
         let joined = cfg.mode == "follower";
         let active_reminders = if joined { Vec::new() } else { reminders };

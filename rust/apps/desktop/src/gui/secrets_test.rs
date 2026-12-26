@@ -20,6 +20,7 @@ use cashpilot_desktop_app::{
     Keychain, KeychainError, NotCopied, RecordingEventSink, SecretClipboard, SecretName,
     check_link,
 };
+use cashpilot_desktop_backup::compose;
 use cashpilot_desktop_backup::host::{Dialogs, OpenDialog, SaveDialog};
 use cashpilot_desktop_backup::importers::{self, ImportApplyRequest, ImportFile, ImportRequest};
 use cashpilot_desktop_backup::income;
@@ -36,7 +37,9 @@ use cashpilot_desktop_runtime::crypto::MasterKey;
 use cashpilot_desktop_runtime::helper::{HelperManager, HelperStatus};
 use cashpilot_desktop_runtime::keychain as kc;
 use cashpilot_desktop_services::lifecycle::RemovalRequest;
+use cashpilot_desktop_services::{CustomDefinition, CustomEnv};
 use cashpilot_desktop_shell::{helper, release};
+use cashpilot_desktop_start::deploy::{Choice, Deploys, WalletChoice};
 use cashpilot_desktop_start::earnings::Providers;
 use cashpilot_desktop_start::fleet::{FleetParts, LiveDeviceLinkRegistrar};
 use cashpilot_desktop_winsetup::{
@@ -401,6 +404,7 @@ struct Desk {
     money: Money,
     link: Link,
     here: Desktop,
+    deploys: Arc<Deploys>,
     clip: Arc<Clip>,
     dir: PathBuf,
 }
@@ -507,6 +511,95 @@ fn call(command: &str, desk: &Desk, seen: &mut Seen) {
                 assert_eq!(done.is_ok(), name == ".env");
                 seen.add(at, done.map_err(|(_, why)| why));
             }
+        }
+        "preflight_service" | "deploy_admin_step" => {
+            for slug in ["honeygain", "no-such"] {
+                seen.add(at, block_on(desk.deploys.preflight(slug)));
+                seen.add(at, desk.deploys.admin_step(slug));
+            }
+        }
+        // No Docker answers here. `desktop-start` has a Docker that repeats a login.
+        "deploy_service"
+        | "deploy_service_leaving_route"
+        | "deploy_service_with_admin_approval" => {
+            for (slug, image) in [
+                ("honeygain", None),
+                ("honeygain", Some("a b")),
+                ("no-such", None),
+            ] {
+                let choice = Choice {
+                    image: image.map(str::to_owned),
+                    leave_route: (command != "deploy_service").then_some(1),
+                    ..Choice::default()
+                };
+                let done = block_on(desk.deploys.deploy(slug, &typed_login, choice));
+                assert!(done.is_err());
+                seen.add(at, done);
+            }
+        }
+        // `desktop-start` has a Docker that makes a wallet.
+        "deploy_service_wallet" => {
+            for mode in ["import", "generate", "keep", "no-such"] {
+                let choice = Choice {
+                    wallet: WalletChoice::new(mode, marked("phrase")),
+                    ..Choice::default()
+                };
+                let work = desk
+                    .deploys
+                    .deploy_wallet("honeygain", &typed_login, choice);
+                let done = block_on(work);
+                assert!(done.is_err());
+                seen.add(at, done);
+            }
+        }
+        // The one command that gives the words, and only to who asks for them. No service here
+        // has any.
+        "reveal_wallet_seed" => {
+            for slug in ["honeygain", "no-such"] {
+                let words = block_on(desk.deploys.reveal_wallet(slug, slug));
+                seen.add(at, words.map(|_| "").unwrap_err());
+            }
+        }
+        // It answers nothing.
+        "wallet_words_written" => desk.deploys.words_written("honeygain"),
+        "accept_session_risk" | "revoke_session_risk" => {
+            for slug in ["honeygain", "no-such"] {
+                seen.add(at, desk.deploys.accept_risk(slug, "v1"));
+                seen.add(at, desk.deploys.revoke_risk(slug));
+            }
+        }
+        "list_custom_services" | "save_custom_service" | "delete_custom_service" => {
+            let deploys = &desk.deploys;
+            let mut mine = CustomDefinition {
+                name: command.replace('_', " "),
+                image: "example/mine:1".to_owned(),
+                env: vec![CustomEnv {
+                    key: "LOGIN".to_owned(),
+                    value: marked("own"),
+                    secret: true,
+                }],
+                ..CustomDefinition::default()
+            };
+            let saved = deploys.save_custom_service("", &mine).unwrap();
+            seen.add(at, &saved);
+            seen.add(at, deploys.list_custom_services());
+            mine.image.clear();
+            seen.add(at, deploys.save_custom_service(&saved.slug, &mine));
+            for slug in [saved.slug.as_str(), "honeygain", "no-such"] {
+                seen.add(at, block_on(deploys.delete_custom_service(slug)));
+            }
+        }
+        "export_compose" => {
+            let to = SaveTo(desk.dir.join("docker-compose.yml"));
+            for slug in ["honeygain", "no-such"] {
+                let body = block_on(desk.deploys.compose_file(&[slug.to_owned()], ""));
+                let done = body.and_then(|body| compose::export_compose(&**app, &to, &body));
+                assert_eq!(done.is_ok(), slug == "honeygain", "{done:?}");
+                seen.add(at, done);
+            }
+            let file = std::fs::read_to_string(&to.0).unwrap();
+            assert!(file.contains("HONEYGAIN_PASSWORD"), "{file}");
+            seen.add(at, file);
         }
         "get_fleet_state" => seen.add(at, fleet.get_fleet_state()),
         "add_fleet_device" | "remove_fleet_device" => {
@@ -799,6 +892,7 @@ fn every_command_without_a_secret(master: &str) {
             app: app.clone(),
             fleet: desktop.fleet,
         },
+        deploys: desktop.deploys,
         copier: Arc::new(SecretCopier::new(app.clone(), clip.clone())),
         app,
         events,

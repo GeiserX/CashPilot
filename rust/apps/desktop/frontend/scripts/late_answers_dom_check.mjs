@@ -2016,7 +2016,7 @@ function scenario(name) {
       pick("[data-wizard-route]", "1");
       pick("[data-wizard-route-ack]", true);
     }, "", { gives: { exitIp: "198.51.100.9" } }),
-    DeployServiceWallet: wizard("node", null, "", { gives: { deployment: { slug: "node", containerId: "c", name: "node", image: "i", status: "running" }, wallet: { address: "abc", phrase: "" } } }),
+    DeployServiceWallet: wizard("node", null, "", { gives: { deployment: { slug: "node", containerId: "c", name: "node", image: "i", status: "running" }, wallet: { address: "abc", newWallet: "no" }, error: "" } }),
     "DeployServiceWithAdminApproval import": { ...click1(importSaved, '[data-import-deploy="honeygain"]'), start: async () => {
       raw('[data-import-deploy="honeygain"]');
       await settle();
@@ -2062,10 +2062,17 @@ function scenario(name) {
       if (q("[name=passphrase]")) q("[name=passphrase]").value = "a long phrase";
     }, lock: "#restore-choose", start: () => submit(".restore-form"), gives: {} },
     RetryServerCommandsFirewallRemoval: click1(settingsPage(), '[data-mode-action="firewall-cleanup"]'),
-    RevealWalletSeed: { open: async () => {
+    "RevealWalletSeed dashboard": { open: async () => {
       await dashboardPage("[data-wallet-reveal-start]")();
       if (q("[data-wallet-reveal-name]")) set("[data-wallet-reveal-name]", "node");
     }, lock: reveal, start: () => raw("[data-wallet-reveal-show]"), typed: "[data-wallet-reveal-name]", gives: "one two" },
+    "RevealWalletSeed wizard": { open: async () => {
+      answers.DeployServiceWallet = () => ({ deployment: null, wallet: { created: true, migrated: false, address: "abc", newWallet: "made" }, error: "" });
+      const made = wizard("node");
+      await made.open();
+      if (!q("[data-wallet-read]")) await made.start();
+      await until(() => q("[data-wallet-read]"), "the step of a new wallet");
+    }, lock: '[data-wallet-panel="node"]', start: () => raw("[data-wallet-read]"), gives: "one two" },
     RevokeSessionRisk: click1(async () => {
       state.config.sessionConsent = consented;
       answers.GetSettingsState = () => settings("local");
@@ -2459,12 +2466,12 @@ const NO_LIMIT = `AllowServerCommandsThroughFirewall CollectService CollectServi
   DeployProxiedCopy DeployService:drift DeployService:import DeployService:wizard DeployServiceLeavingRoute
   DeployServiceRouted DeployServiceWallet DeployServiceWithAdminApproval:import DeployServiceWithAdminApproval:wizard
   DeployToWorker EnableIsolation ExportIncomeCSV ExportStateBackup RefreshActivityNetworks RemoveProxiedCopy
-  RemoveServiceReport RestoreStateBackup RetryServerCommandsFirewallRemoval RevealWalletSeed StartProxiedCopy
+  RemoveServiceReport RestoreStateBackup RetryServerCommandsFirewallRemoval RevealWalletSeed:dashboard RevealWalletSeed:wizard StartProxiedCopy
   StartService StartServiceCopy StopProxiedCopy StopService StopServiceCopy SwitchToLead TestProxy`;
 // The page of these has no form with text.
 const NO_FORM = `CompleteOnboarding DeleteActivityData DeleteCustomService SetActivityEnabled:off SetActivityEnabled:on StartAsLead`;
 // These lock nothing. A copy, a file and a link change nothing that is stored.
-const NO_LOCK = `CopySecret DismissReleaseNotice ExportCompose OpenLink OpenMyServer SetLanguage
+const NO_LOCK = `CopySecret DismissReleaseNotice ExportCompose OpenLink OpenMyServer SetLanguage WalletWordsWritten
   CancelSetup OpenWindowsUpdate RestartNow RestartToFirmware RunSetupStep SignOutNow StartDockerDesktop
   SecureVMInstall SecureVMOpenScreen SecureVMPickISO SecureVMPlace SecureVMRemoveHostCopies SecureVMSetMedia SecureVMStart
   SecureVMStop SecureVMUndo SecureVMVerify`; // the setup guide and the Secure VM page have a state of their own

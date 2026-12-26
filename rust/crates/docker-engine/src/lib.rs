@@ -208,6 +208,14 @@ impl DockerEngine {
         Arc::clone(&self.settling)
     }
 
+    /// A session, unless `cancel` comes first: opening one asks Docker, which can hang.
+    async fn session_until(
+        &self,
+        cancel: &CancellationToken,
+    ) -> Result<EngineSession, ContainerError> {
+        api::cancellable(cancel, self.open_engine_session()).await
+    }
+
     /// The notes for `session`, taken once for all of its steps.
     async fn notes(
         &self,
@@ -334,8 +342,8 @@ impl DockerEngine {
         cancel: CancellationToken,
     ) -> Result<Vec<ContainerShape>, ContainerError> {
         check_cancel(&cancel)?;
-        let session = self.open_engine_session().await?;
-        let res = api::container_shapes(&session).await;
+        let session = self.session_until(&cancel).await?;
+        let res = api::cancellable(&cancel, api::container_shapes(&session)).await;
         session.close().await;
         res
     }
@@ -564,25 +572,18 @@ impl ContainerRuntime for DockerEngine {
         Box::pin(async move {
             let endpoint = self.endpoint();
             let context = endpoint.map(|e| e.context).unwrap_or_default();
-            if cancel.is_cancelled() {
-                return RuntimeStatus {
-                    available: false,
-                    kind: "docker".to_owned(),
-                    reason: "cancelled".to_owned(),
-                    message: "Status check cancelled".to_owned(),
-                    context,
-                    ..RuntimeStatus::default()
-                };
-            }
-            match self.open_engine_session().await {
-                Ok(session) => {
-                    let version = api::get_version(&session)
-                        .await
-                        .map(|v| v.version)
-                        .unwrap_or_default();
+            let asked = async {
+                let session = self.open_engine_session().await?;
+                let version = api::get_version(&session).await;
+                let info = api::get_info(&session).await;
+                Ok((session, version, info))
+            };
+            match api::cancellable(&cancel, asked).await {
+                Ok((session, version, info)) => {
+                    let version = version.map(|v| v.version).unwrap_or_default();
                     let mut tools = BTreeMap::new();
                     tools.insert("daemon.host".to_owned(), session.target().display_uri());
-                    if let Ok(info) = api::get_info(&session).await {
+                    if let Ok(info) = info {
                         if !info.architecture.is_empty() {
                             tools.insert("daemon.arch".to_owned(), info.architecture);
                         }
@@ -617,6 +618,14 @@ impl ContainerRuntime for DockerEngine {
                         ..RuntimeStatus::default()
                     }
                 }
+                Err(ContainerError::Cancelled) => RuntimeStatus {
+                    available: false,
+                    kind: "docker".to_owned(),
+                    reason: "cancelled".to_owned(),
+                    message: "Status check cancelled".to_owned(),
+                    context,
+                    ..RuntimeStatus::default()
+                },
                 Err(err) => RuntimeStatus {
                     available: false,
                     native_available: false,
@@ -654,7 +663,7 @@ impl ContainerRuntime for DockerEngine {
         Box::pin(async move {
             check_cancel(&cancel)?;
             held.verify(&spec.slug)?;
-            let session = self.open_engine_session().await?;
+            let session = self.session_until(&cancel).await?;
             self.may_start(&session)?;
             let notes = self.notes(&session, &cancel).await?;
             let ctx = DeployContext {
@@ -679,8 +688,9 @@ impl ContainerRuntime for DockerEngine {
     ) -> BoxFuture<'a, Result<ContainerDetails, ContainerError>> {
         Box::pin(async move {
             check_cancel(&cancel)?;
-            let session = self.open_engine_session().await?;
-            let res = api::inspect_container(&session, slug, instance).await;
+            let session = self.session_until(&cancel).await?;
+            let asked = api::inspect_container(&session, slug, instance);
+            let res = api::cancellable(&cancel, asked).await;
             session.close().await;
             res
         })
@@ -707,7 +717,7 @@ impl ContainerRuntime for DockerEngine {
     ) -> BoxFuture<'a, Result<String, ContainerError>> {
         Box::pin(async move {
             check_cancel(&cancel)?;
-            let session = self.open_engine_session().await?;
+            let session = self.session_until(&cancel).await?;
             // Go ImagePull takes the caller's ctx (runtime.go:1530-1531).
             let res = tokio::select! {
                 biased;
@@ -726,7 +736,7 @@ impl ContainerRuntime for DockerEngine {
     ) -> BoxFuture<'a, Result<(), ContainerError>> {
         Box::pin(async move {
             check_cancel(&cancel)?;
-            let session = self.open_engine_session().await?;
+            let session = self.session_until(&cancel).await?;
             let res = api::cancellable(&cancel, api::prepare_image(&session, image)).await;
             session.close().await;
             res
@@ -740,7 +750,7 @@ impl ContainerRuntime for DockerEngine {
     ) -> BoxFuture<'a, Result<Option<LocalImage>, ContainerError>> {
         Box::pin(async move {
             check_cancel(&cancel)?;
-            let session = self.open_engine_session().await?;
+            let session = self.session_until(&cancel).await?;
             let res = api::cancellable(&cancel, api::local_image(&session, image)).await;
             session.close().await;
             res
@@ -829,7 +839,7 @@ impl ContainerRuntime for DockerEngine {
         Box::pin(async move {
             check_cancel(&cancel)?;
             held.verify(slug)?;
-            let session = self.open_engine_session().await?;
+            let session = self.session_until(&cancel).await?;
             self.may_start(&session)?;
             let notes = self.notes(&session, &cancel).await?;
             // Go passes ctx into each engine call of Start (runtime.go:839-853): a cancel
@@ -890,7 +900,7 @@ impl ContainerRuntime for DockerEngine {
         Box::pin(async move {
             check_cancel(&cancel)?;
             held.verify(slug)?;
-            let session = self.open_engine_session().await?;
+            let session = self.session_until(&cancel).await?;
             self.may_start(&session)?;
             let notes = self.notes(&session, &cancel).await?;
             // Go passes ctx into each engine call of Restart (runtime.go:943-957).
@@ -923,7 +933,7 @@ impl ContainerRuntime for DockerEngine {
         Box::pin(async move {
             check_cancel(&cancel)?;
             held.verify(slug)?;
-            let session = self.open_engine_session().await?;
+            let session = self.session_until(&cancel).await?;
             self.may_start(&session)?;
             let notes = self.notes(&session, &cancel).await?;
             let notes = notes.all();

@@ -207,7 +207,7 @@ const step = { PreflightService: "import", ContainerCLI: "fleet" };
 assert.deepEqual(places.sort(), [
   ...Object.values(refreshes).flatMap(([names]) => names).map((name) => `dashboard.ts lacks ${name}`),
   // A button that is off: offered_dom_check.mjs finds these itself.
-  "dashboard.ts lacks GetLogs", "settings.ts lacks RevokeSessionRisk",
+  "dashboard.ts lacks GetLogs", "settings.ts lacks RevokeSessionRisk", "wizard.ts lacks ExportCompose", "wizard.ts lacks AcceptSessionRisk",
   "dashboard.ts lacks RemoveServiceReport", // no Remove in the notice: discontinued_dom_check.mjs
   "catalog.ts lacks DeployService", // no Add in a row: catalog_dom_check.mjs
   ...Object.values(pages).map((name) => `${page[name]}.ts renderPageError ${name}`),

@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use cashpilot_backup::{OpenCredential, SealTarget};
+use cashpilot_desktop_backup::compose::export_compose;
 use cashpilot_desktop_backup::host::{
     AppContext, BackupServices, Dialogs, OpenDialog, RestoreHold, SaveDialog, StateRead,
 };
@@ -1031,4 +1032,86 @@ fn a_shared_folder_opens_no_export_and_no_backup_to_others() {
         assert_ne!(std::fs::read(&path).unwrap(), b"earlier");
     }
     assert_eq!(names(dir.path()), ["income.csv", "keeper.cpbackup"]);
+}
+
+// Go TestExportComposeWritesTheFileTheUserChose and the two after it (S25).
+#[test]
+fn a_compose_file_is_saved_where_the_user_chooses() {
+    const BODY: &str = "services:\n";
+    let app = App::new();
+    let dialogs = FakeDialogs::default();
+    assert_eq!(export_compose(&app, &dialogs, BODY).unwrap(), "");
+    let asked = dialogs.saves.borrow()[0].clone();
+    assert_eq!(asked.title, "Save compose file");
+    assert_eq!(asked.default_filename, "docker-compose.yml");
+    let filter = &asked.filters[0];
+    assert_eq!(filter.display_name, "Compose files (*.yml, *.yaml)");
+    assert_eq!(filter.pattern, "*.yml;*.yaml");
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mine.yml");
+    let chosen = path.to_string_lossy().into_owned();
+    *dialogs.save_to.borrow_mut() = chosen.clone();
+    assert_eq!(export_compose(&app, &dialogs, BODY).unwrap(), chosen);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), BODY);
+
+    // The user protected the file. It stays whole, and the user reads why.
+    let access = std::fs::metadata(&path).unwrap().permissions();
+    let mut closed = access.clone();
+    closed.set_readonly(true);
+    std::fs::set_permissions(&path, closed).unwrap();
+    let failed = export_compose(&app, &dialogs, "new").unwrap_err();
+    assert!(
+        failed.starts_with("could not save the compose file: "),
+        "{failed}"
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), BODY);
+    std::fs::set_permissions(&path, access).unwrap();
+    assert_eq!(names(dir.path()), ["mine.yml"]);
+}
+
+/// A new file is for every program that may read the files of the user, as the one of Go.
+#[cfg(unix)]
+#[test]
+fn a_new_compose_file_has_the_rights_of_a_new_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let mode = |name: &str| {
+        let file = std::fs::metadata(dir.path().join(name)).unwrap();
+        file.permissions().mode() & 0o777
+    };
+    let export = |name: &str| {
+        let dialogs = FakeDialogs::default();
+        *dialogs.save_to.borrow_mut() = dir.path().join(name).to_string_lossy().into_owned();
+        export_compose(&App::new(), &dialogs, "new")
+    };
+    std::fs::write(dir.path().join("plain"), "").unwrap();
+    export("mine.yml").unwrap();
+    assert_eq!(mode("mine.yml"), mode("plain") & 0o644);
+    // Through a link to a file that is not there yet.
+    std::os::unix::fs::symlink("behind.yml", dir.path().join("link.yml")).unwrap();
+    export("link.yml").unwrap();
+    assert_eq!(mode("behind.yml"), mode("plain") & 0o644);
+    let all = ["behind.yml", "link.yml", "mine.yml", "plain"];
+    assert_eq!(names(dir.path()), all);
+}
+
+/// Another program can read the file to run it, and still can after a new export. Whoever reads
+/// the earlier one meanwhile gets all of it.
+#[cfg(unix)]
+#[test]
+fn a_replaced_compose_file_keeps_its_rights() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mine.yml");
+    std::fs::write(&path, "earlier").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let before = std::fs::File::open(&path).unwrap();
+    let dialogs = FakeDialogs::default();
+    *dialogs.save_to.borrow_mut() = path.to_string_lossy().into_owned();
+    export_compose(&App::new(), &dialogs, "new").unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o644);
+    assert_eq!(std::io::read_to_string(before).unwrap(), "earlier");
 }

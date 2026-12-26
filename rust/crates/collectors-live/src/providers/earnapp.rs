@@ -13,7 +13,7 @@ const API_QUERY: &str = "appid=earnapp&version=1.627.783";
 
 pub async fn collect(
     kwargs: &BTreeMap<String, String>,
-    context: Context,
+    mut context: Context,
     now_unix: Option<i64>,
     client: &HttpClient,
     overrides: &EndpointOverrides,
@@ -97,7 +97,19 @@ pub async fn collect(
             )
             .await
     {
-        responses.push(devices.into_collector_response());
+        let devices = devices.into_collector_response();
+        // Desktop expects a list of UUIDs. In particular, an empty object or
+        // string is not an empty list, even though Python can iterate it.
+        if client.desktop
+            && !devices
+                .json
+                .as_array()
+                .is_some_and(|list| list.iter().all(|item| item["uuid"].is_string()))
+        {
+            context.device_ids.clear();
+        } else {
+            responses.push(devices);
+        }
     }
 
     let input = Input::new(json!({}), now_unix, context, responses);

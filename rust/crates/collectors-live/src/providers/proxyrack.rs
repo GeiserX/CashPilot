@@ -71,7 +71,7 @@ pub async fn register_device(
 
 pub async fn collect(
     kwargs: &BTreeMap<String, String>,
-    context: Context,
+    mut context: Context,
     now_unix: Option<i64>,
     client: &HttpClient,
     overrides: &EndpointOverrides,
@@ -103,7 +103,23 @@ pub async fn collect(
                 )
                 .await
             {
-                responses.push(r.into_collector_response());
+                let status = r.into_collector_response();
+                // Go Desktop recognizes only this exact refusal. A different
+                // validation error says nothing about the account.
+                if client.desktop
+                    && status.status == 400
+                    && !status.json["details"]["device_id"]
+                        .as_str()
+                        .is_some_and(|s| {
+                            s.trim()
+                                .eq_ignore_ascii_case("The selected device id is invalid.")
+                        })
+                {
+                    context.device_ids.clear();
+                    responses.truncate(1);
+                    break;
+                }
+                responses.push(status);
             }
         }
     }

@@ -17,6 +17,7 @@ cashpilot-desktop-runtime = { path = "../desktop-runtime" }
 cashpilot-desktop-services = { path = "../desktop-services" }
 cashpilot-docker-engine = { path = "../docker-engine" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
