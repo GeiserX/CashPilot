@@ -148,7 +148,8 @@ impl DesktopOverlay {
         Self::parse(docs, shared_catalog)
     }
 
-    fn embedded(catalog: &Catalog) -> Result<Self, OverlayError> {
+    /// The overlay that comes with the app.
+    pub fn embedded(catalog: &Catalog) -> Result<Self, OverlayError> {
         macro_rules! bundled {
             ($($name:literal),*)=>{[$(Ok((PathBuf::from($name),include_bytes!(concat!("../catalog-overlay/append/",$name)).to_vec()))),*]};
         }

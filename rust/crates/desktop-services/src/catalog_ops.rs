@@ -9,6 +9,7 @@ use cashpilot_desktop_app::i18n::say;
 use cashpilot_desktop_app::{
     CatalogEntryMeta, CatalogProvider, DesktopApp, DeviceLinkMeta, decrypt_field, encrypt_field,
 };
+use cashpilot_desktop_earnings::DesktopOverlay;
 use cashpilot_desktop_runtime::crypto::EncryptedColumn;
 use cashpilot_docker_engine::{
     CatalogDockerSpec, CatalogEnvField, CatalogUdpPortRange, CatalogUiPort, GpuGrant,
@@ -602,15 +603,38 @@ pub fn service_from_catalog(svc: &cashpilot_catalog::Service) -> ServiceRecord {
 /// Live [`CatalogProvider`] implementation backed by `cashpilot-catalog` + custom service overlay.
 pub struct DesktopCatalogProvider {
     catalog: Arc<Catalog>,
+    /// What only the Desktop app knows about a service, such as its program for this computer.
+    overlay: DesktopOverlay,
     custom: RwLock<Vec<ServiceRecord>>,
 }
 
 impl DesktopCatalogProvider {
     pub fn new(catalog: Arc<Catalog>) -> Self {
+        // A small catalog of a test lacks services that the overlay names. Those run on Docker.
+        let overlay = DesktopOverlay::embedded(&catalog).unwrap_or_else(|e| {
+            eprintln!("the programs of the services are not known: {e}");
+            DesktopOverlay::default()
+        });
+        Self::with_overlay(catalog, overlay)
+    }
+
+    pub fn with_overlay(catalog: Arc<Catalog>, overlay: DesktopOverlay) -> Self {
         Self {
             catalog,
+            overlay,
             custom: RwLock::new(Vec::new()),
         }
+    }
+
+    /// The entry of the shared catalog, with the `native` block of the overlay in `raw`. Whoever
+    /// reads that block gets the service from here.
+    fn record(&self, service: &cashpilot_catalog::Service) -> ServiceRecord {
+        let mut record = service_from_catalog(service);
+        let native = self.overlay.get(&record.slug);
+        if let Some(native) = native.and_then(|o| o.native.clone()) {
+            record.raw["native"] = native;
+        }
+        record
     }
 
     /// The services that come with the app, without those of the user.
@@ -626,8 +650,7 @@ impl DesktopCatalogProvider {
 
     /// S01: List all visible catalog services plus active custom services.
     pub fn list_visible(&self) -> Vec<ServiceRecord> {
-        let mut out: Vec<ServiceRecord> =
-            self.catalog.visible().map(service_from_catalog).collect();
+        let mut out: Vec<ServiceRecord> = self.catalog.visible().map(|s| self.record(s)).collect();
         if let Ok(custom) = self.custom.read() {
             out.extend(custom.iter().cloned());
         }
@@ -637,7 +660,7 @@ impl DesktopCatalogProvider {
     /// S02: Lookup one service by slug (catalog or custom overlay).
     pub fn get(&self, slug: &str) -> Option<ServiceRecord> {
         if let Some(svc) = self.catalog.get(slug) {
-            return Some(service_from_catalog(svc));
+            return Some(self.record(svc));
         }
         if let Ok(custom) = self.custom.read()
             && let Some(found) = custom.iter().find(|s| s.slug == slug)
@@ -868,6 +891,26 @@ mod tests {
         assert_eq!(first, "custom-my-app");
         taken.insert(first);
         assert_eq!(make_custom_slug("My App", &taken), "custom-my-app-v2");
+    }
+
+    /// Whoever reads the programs of the services gets them from here, and nobody from the shared
+    /// catalog, which does not have them.
+    #[test]
+    fn a_service_has_its_program_for_this_computer() {
+        let shipped = crate::catalog_view::shipped().catalog();
+        let shared = shipped.get("mysterium").unwrap();
+        assert!(shared.data().get("native").is_none());
+        let catalog = DesktopCatalogProvider::new(shipped);
+        let service = catalog.get("mysterium").unwrap();
+        let programs = service.raw["native"]["binaries"].as_array().unwrap();
+        assert_eq!(programs.len(), 4);
+        let listed = catalog.list_visible();
+        let with: Vec<_> = listed
+            .iter()
+            .filter(|s| s.raw["native"].is_object())
+            .collect();
+        assert_eq!(with.len(), 1);
+        assert_eq!(with[0].raw, service.raw);
     }
 
     #[test]
