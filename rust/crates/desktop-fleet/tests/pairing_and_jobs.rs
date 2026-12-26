@@ -12,7 +12,7 @@ use cashpilot_desktop_fleet::{
     ProxiedCopyInfo, RegisterOutcome, TransportError, UpstreamHealthSnapshot,
     acquire_heartbeat_turn, apply_live_units, gave_up_notifications, get_fleet_state,
     get_mode_state, go_arch, go_os, join_cashpilot, list_pending_device_links,
-    new_pending_device_link, next_retry_wait, parse_join, parse_target_list,
+    new_pending_device_link, next_retry_wait, pairing_status, parse_join, parse_target_list,
     retry_device_links_once, server_host, short_container_id, start_as_lead, switch_to_lead,
     upsert_pending_device_link,
 };
@@ -171,6 +171,7 @@ async fn f04_f05_f06_f07_mode_lifecycle_and_pairing_enroller() {
         &req,
         "my-pc",
         "cid-1",
+        "",
         cancel.clone(),
     )
     .await
@@ -190,6 +191,7 @@ async fn f04_f05_f06_f07_mode_lifecycle_and_pairing_enroller() {
             &req,
             "my-pc",
             "cid-1",
+            "",
             cancel.clone(),
         )
         .await
@@ -216,7 +218,25 @@ async fn f04_f05_f06_f07_mode_lifecycle_and_pairing_enroller() {
     .unwrap();
     assert_eq!(st2.mode, MODE_FOLLOWER);
     assert!(!st2.hub_on);
-    assert_eq!(st2.pairing.unwrap().last_heartbeat, "2026-12-16T12:00:00Z");
+    let shown = st2.pairing.unwrap();
+    assert_eq!(shown.last_heartbeat, "2026-12-16T12:00:00Z");
+    // The window tells this join from the one before by its number. A pause keeps it.
+    let store = PairingStore::new(dir.path(), kc.as_ref());
+    let stored = store.read_pairing().unwrap().unwrap().revision;
+    assert!(!stored.is_empty() && shown.revision == stored);
+    let paused = store.update_pairing(&stored, |p| {
+        p.suspended = true;
+        Ok(())
+    });
+    paused.unwrap();
+    let raw = fs::read_to_string(dir.path().join(CONFIG_FILE)).unwrap();
+    let cfg: DesktopConfig = serde_json::from_str(&raw).unwrap();
+    let health = UpstreamHealthSnapshot::default();
+    let shown = pairing_status(&cfg, dir.path(), kc.as_ref(), &health).unwrap();
+    assert_eq!(
+        (shown.revision, shown.error_code.as_str()),
+        (stored, "unauthorized")
+    );
 
     // F07: SwitchToLead returns to lead mode.
     let leave = switch_to_lead(
@@ -1570,6 +1590,7 @@ async fn join_payload_and_fleet_view_use_go_os_and_arch() {
         &req,
         "my-pc",
         "cid-go-os",
+        "",
         CancellationToken::new(),
     )
     .await
@@ -1661,6 +1682,7 @@ async fn join_keeps_its_receipt_when_config_breaks_after_the_commit() {
             &req,
             "my-pc",
             "cid-receipt",
+            "",
             CancellationToken::new(),
         ),
         breaker

@@ -19,13 +19,14 @@ use crate::catalog_spec::{
 };
 use crate::db::{self, FleetDb};
 use crate::store_fleet::{
-    FleetDevice, FleetReport, clear_removed, copies_left, drop_fleet_service,
+    CommandKey, FleetDevice, FleetReport, clear_removed, copies_left, drop_fleet_service,
     effective_fleet_status, fleet_command_key, fleet_offline_after_secs, fleet_reports,
     has_deployment, list_fleet_devices, mark_fleet_copy, mark_removed, record_runtime_event,
 };
 use crate::worker_api::NO_CONTAINER;
 use base64::Engine;
-use cashpilot_desktop_app::{BoxFuture, i18n};
+use cashpilot_desktop_app::{BoxFuture, bare_host, cleartext_allowed, i18n, shown_address};
+use cashpilot_desktop_runtime::keychain::Secret;
 use chrono::{DateTime, Utc};
 use hmac::{Hmac, Mac};
 use rusqlite::Connection;
@@ -344,10 +345,15 @@ pub fn save_worker_credentials(
     host.save_worker_credentials(slug, typed)
 }
 
+/// Says what to use instead of plain http to a public address, in whole sentences.
+const PLAIN_HTTP: &str = "go.upstream.fail.plainHTTP";
+
 /// Validate a worker base URL before sending any worker key to it:
 /// - must be `http://` or `https://` with a non-empty host;
 /// - rejects user-info, query strings, and fragments (matching Go `workerapi.ValidBaseURL`);
-/// - rejects loopback targets (`localhost`, `127.0.0.0/8`, `[::1]`, `[::ffff:127.0.0.1]`).
+/// - rejects loopback targets (`localhost`, `127.0.0.0/8`, `[::1]`, `[::ffff:127.0.0.1]`);
+/// - rejects plain `http://` to a host that could be on the public internet: every command has the
+///   worker's key, and a deploy the settings of the service. Go sends it there.
 pub fn valid_worker_base_url(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim().trim_end_matches('/');
     if trimmed.is_empty() {
@@ -366,15 +372,18 @@ pub fn valid_worker_base_url(raw: &str) -> Result<String, String> {
     let host = parsed
         .host_str()
         .ok_or_else(|| "worker URL has no host".to_owned())?;
-    if host.eq_ignore_ascii_case("localhost") {
+    let host = bare_host(host);
+    if host == "localhost" {
         return Err("worker URL cannot point to loopback".to_owned());
     }
-    let bare = host.trim_matches(['[', ']']);
-    if let Ok(ip) = bare.parse::<IpAddr>() {
+    if let Ok(ip) = host.parse::<IpAddr>() {
         let canonical = ip.to_canonical();
         if canonical.is_loopback() {
             return Err("worker URL cannot point to loopback".to_owned());
         }
+    }
+    if parsed.scheme() == "http" && !cleartext_allowed(&host) {
+        return Err(text(PLAIN_HTTP, &[]));
     }
     Ok(trimmed.to_owned())
 }
@@ -397,7 +406,8 @@ pub(crate) fn not_lead(joined: bool, fleet_server_enabled: bool) -> Option<Strin
 }
 
 /// Plain-language reason why `device` cannot take commands right now, or `""` when it can.
-pub fn worker_reason(device: &FleetDevice, online: bool, key_known: bool) -> String {
+/// `None`: its key could not be looked up.
+pub fn worker_reason(device: &FleetDevice, online: bool, key: Option<&CommandKey>) -> String {
     let name = ("name", device.name.as_str());
     if !online {
         return text("go.app.lead.reason.offline", &[name]);
@@ -406,20 +416,24 @@ pub fn worker_reason(device: &FleetDevice, online: bool, key_known: bool) -> Str
         let var = ("var", "CASHPILOT_WORKER_URL");
         return text("go.app.lead.reason.noURL", &[name, var]);
     }
-    if !key_known {
-        return text("go.app.lead.reason.oldKey", &[name, ("minutes", "10")]);
+    let minutes = ("minutes", "10");
+    match key {
+        Some(CommandKey::Own(_)) => {}
+        Some(CommandKey::Joining) => return text("go.app.lead.reason.joining", &[name]),
+        Some(CommandKey::Missing) => return text("go.app.lead.reason.oldKey", &[name, minutes]),
+        Some(CommandKey::Unreadable) | None => {
+            return text("go.app.lead.reason.unreadableKey", &[name, minutes]);
+        }
     }
     if let Err(err) = valid_worker_base_url(&device.endpoint) {
-        return format!("{}: {err}.", device.name);
+        let stop = if err == text(PLAIN_HTTP, &[]) {
+            ""
+        } else {
+            "."
+        };
+        return format!("{}: {err}{stop}", device.name);
     }
     String::new()
-}
-
-/// Go `keyKnown`: this computer holds the worker's confirmed key, or the worker still takes
-/// the shared one.
-pub(crate) fn key_known(conn: &Connection, master_key: &[u8; 32], id: i64) -> bool {
-    fleet_command_key(conn, master_key, id)
-        .is_ok_and(|(key, confirmed)| !key.is_empty() || !confirmed)
 }
 
 /// Go `workerTargets`: the Docker workers a deploy can go to, and why one of them takes no
@@ -442,7 +456,11 @@ pub fn worker_targets(
             let online = effective_fleet_status(&d.status, &d.last_seen, limit, now) == "online";
             WorkerTarget {
                 id: d.id,
-                reason: worker_reason(&d, online, key_known(conn, master_key, d.id)),
+                reason: worker_reason(
+                    &d,
+                    online,
+                    fleet_command_key(conn, master_key, d.id).ok().as_ref(),
+                ),
                 online,
                 name: d.name,
                 services: d.services,
@@ -451,13 +469,13 @@ pub fn worker_targets(
         .collect())
 }
 
-/// Compute the worker identity string `client_id@endpoint` used to bind deploy confirmations.
+/// The worker identity that a deploy confirmation is bound to: `client_id@` and the SHA-256 of the
+/// whole address. Go has the address itself there. The window keeps this text, and the address can
+/// hold a login, but another port or path is another worker and needs a new yes.
 pub fn worker_identity(report: &FleetReport, device: &FleetDevice) -> String {
-    format!(
-        "{}@{}",
-        report.client_id.trim(),
-        device.endpoint.trim().trim_end_matches('/')
-    )
+    let endpoint = device.endpoint.trim().trim_end_matches('/');
+    let digest = hex::encode(Sha256::digest(endpoint));
+    format!("{}@{digest}", report.client_id.trim())
 }
 
 /// Format a JSON string exactly as Python's `json.dumps(..., ensure_ascii=True)` does:
@@ -597,8 +615,8 @@ fn pick_worker(requested_id: i64, online_ids: &[i64]) -> Result<i64, String> {
 struct ResolvedWorker {
     device: FleetDevice,
     report: FleetReport,
-    auth_key: String,
-    own_key: String,
+    /// Its own confirmed key.
+    key: Secret,
 }
 
 /// Go `workerFor` (`lead_workers.go:204-262`).
@@ -606,7 +624,6 @@ struct ResolvedWorker {
 fn resolve_worker(
     conn: &Connection,
     master_key: &[u8; 32],
-    shared_fleet_key: &str,
     joined: bool,
     fleet_server_enabled: bool,
     requested_id: i64,
@@ -635,30 +652,27 @@ fn resolve_worker(
         .into_iter()
         .find(|d| d.id == id && d.kind == "worker")
         .ok_or_else(|| text("go.app.lead.noWorker", &[("id", &id.to_string())]))?;
-    let (key, confirmed) = fleet_command_key(conn, master_key, id)?;
+    let key = fleet_command_key(conn, master_key, id)?;
     let online = effective_fleet_status(
         &device.status,
         &device.last_seen,
         fleet_offline_after_secs(&device.kind),
         now,
     ) == "online";
-    let reason = worker_reason(&device, online, !key.is_empty() || !confirmed);
+    let reason = worker_reason(&device, online, Some(&key));
+    let CommandKey::Own(key) = key else {
+        return Err(reason);
+    };
     if !reason.is_empty() {
         return Err(reason);
     }
-    let (auth_key, own_key) = if confirmed {
-        (key.clone(), key)
-    } else {
-        (shared_fleet_key.to_owned(), String::new())
-    };
     let reports = fleet_reports(conn)
         .map_err(|e| format!("{}: {e}", text("go.app.lead.readReportFailed", &[])))?;
     let report = reports.get(&id).cloned().unwrap_or_default();
     Ok(ResolvedWorker {
         device,
         report,
-        auth_key,
-        own_key,
+        key,
     })
 }
 
@@ -708,7 +722,6 @@ pub async fn deploy_to_worker(
     db: &(impl FleetDb + ?Sized),
     copies: &FleetCopies,
     master_key: &[u8; 32],
-    shared_fleet_key: &str,
     joined: bool,
     fleet_server_enabled: bool,
     service: &LeadServiceMeta,
@@ -723,7 +736,6 @@ pub async fn deploy_to_worker(
         resolve_worker(
             c,
             master_key,
-            shared_fleet_key,
             joined,
             fleet_server_enabled,
             req.worker_id,
@@ -760,7 +772,7 @@ pub async fn deploy_to_worker(
             &[
                 ("name", svc_name),
                 ("worker", worker_name),
-                ("address", &target.device.endpoint),
+                ("address", &shown_address(&target.device.endpoint)),
             ],
         );
         return Ok(result);
@@ -802,7 +814,7 @@ pub async fn deploy_to_worker(
     let state = transport
         .deploy_state(
             &target.device.endpoint,
-            &target.auth_key,
+            target.key.expose(),
             slug,
             cancel.clone(),
         )
@@ -833,7 +845,7 @@ pub async fn deploy_to_worker(
             exists = transport
                 .legacy_deploy_target_exists(
                     &target.device.endpoint,
-                    &target.auth_key,
+                    target.key.expose(),
                     slug,
                     cancel.clone(),
                 )
@@ -896,7 +908,7 @@ pub async fn deploy_to_worker(
             &spec.volumes,
         );
         spec.approval = sign_step_up_approval(
-            &target.own_key,
+            target.key.expose(),
             ACTION_CUSTOM_IMAGE,
             &target_str,
             now.timestamp(),
@@ -911,7 +923,7 @@ pub async fn deploy_to_worker(
     let answer = match transport
         .deploy(
             &target.device.endpoint,
-            &target.auth_key,
+            target.key.expose(),
             slug,
             &spec,
             checked,
@@ -925,7 +937,7 @@ pub async fn deploy_to_worker(
             // :421-451
             let mut current = refused.current_container.clone();
             let fresh = transport
-                .deploy_state(&target.device.endpoint, &target.auth_key, slug, cancel)
+                .deploy_state(&target.device.endpoint, target.key.expose(), slug, cancel)
                 .await;
             let fresh_named = matches!(&fresh, Ok(f) if !f.container.is_empty());
             if let Ok(f) = &fresh
@@ -1160,7 +1172,6 @@ pub async fn command_worker_copy(
     db: &(impl FleetDb + ?Sized),
     copies: &FleetCopies,
     master_key: &[u8; 32],
-    shared_fleet_key: &str,
     joined: bool,
     fleet_server_enabled: bool,
     worker_id: i64,
@@ -1177,15 +1188,7 @@ pub async fn command_worker_copy(
         return Err(text("go.app.lead.unknownCommand", &[("command", &command)]));
     }
     let target = db::read(db, |c| {
-        resolve_worker(
-            c,
-            master_key,
-            shared_fleet_key,
-            joined,
-            fleet_server_enabled,
-            worker_id,
-            now,
-        )
+        resolve_worker(c, master_key, joined, fleet_server_enabled, worker_id, now)
     })?;
     let instance = instance.max(1);
     let (stop, fence) = service.map_or((0, false), |s| (s.stop_timeout, s.fence_gated));
@@ -1193,7 +1196,7 @@ pub async fn command_worker_copy(
     transport
         .command(
             &target.device.endpoint,
-            &target.auth_key,
+            target.key.expose(),
             slug,
             command,
             instance,
@@ -1783,5 +1786,73 @@ impl WorkerCommandTransport for HttpWorkerCommandTransport {
             .await
             .map(|_| ())
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// Both names lead to the same listener here, so only the check can keep a request back.
+    #[tokio::test]
+    async fn no_request_leaves_for_a_public_address_on_plain_http() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let reached = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&reached);
+        let server = tokio::spawn(async move {
+            loop {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                count.fetch_add(1, Ordering::SeqCst);
+                let (mut read, mut chunk) = (Vec::new(), [0u8; 4096]);
+                // Every request here ends with its head or with a short body in the same write.
+                while !read.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match sock.read(&mut chunk).await {
+                        Ok(n) if n > 0 => read.extend_from_slice(&chunk[..n]),
+                        _ => break,
+                    }
+                }
+                let answer = "HTTP/1.1 500 no\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+                let _ = sock.write_all(answer.as_bytes()).await;
+            }
+        });
+        let client = crate::protocol::http_client_builder()
+            .no_proxy()
+            .resolve("worker.example.com", addr)
+            .resolve("worker.lan", addr)
+            .build()
+            .unwrap();
+        let sender = HttpWorkerCommandTransport { client };
+        for (host, requests) in [("worker.example.com", 0), ("worker.lan", 4)] {
+            let base = format!("http://{host}:{}", addr.port());
+            let (key, slug, wait) = ("k", "earner", Duration::from_secs(20));
+            let stop = CancellationToken::new;
+            let spec = RemoteDeploySpec::default();
+            let said = [
+                sender.deploy_state(&base, key, slug, stop()).await.err(),
+                sender
+                    .legacy_deploy_target_exists(&base, key, slug, stop())
+                    .await
+                    .err(),
+                sender
+                    .deploy(&base, key, slug, &spec, false, wait, stop())
+                    .await
+                    .err(),
+                sender
+                    .command(&base, key, slug, CMD_STOP, 1, wait, stop())
+                    .await
+                    .err(),
+            ];
+            assert_eq!(reached.swap(0, Ordering::SeqCst), requests, "{host}");
+            if requests == 0 {
+                let refused = text(PLAIN_HTTP, &[]);
+                assert!(said.iter().flatten().all(|e| e.message == refused));
+                assert_eq!(said.iter().flatten().count(), 4);
+            }
+        }
+        server.abort();
     }
 }

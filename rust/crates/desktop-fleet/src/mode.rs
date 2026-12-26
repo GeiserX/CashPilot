@@ -38,6 +38,9 @@ use tokio_util::sync::CancellationToken;
 #[serde(rename_all = "camelCase")]
 pub struct PairingStatus {
     pub server_url: String,
+    /// The number of the join that wrote this pairing: another one means that a join went through.
+    /// It is no secret. Go does not have it, and its window goes on with any pairing.
+    pub revision: String,
     pub last_heartbeat: String,
     pub last_attempt: String,
     pub last_error: String,
@@ -141,13 +144,13 @@ pub fn pairing_status(
         ..PairingStatus::default()
     };
     let mut suspended = false;
-    if let Ok(Some(p)) = pairing_store.read_pairing()
-        && p.suspended
-        && !pairing_store.is_superseded(&p)
-    {
-        suspended = true;
-        status.error_code = "unauthorized".to_owned();
-        status.last_error = say("go.app.pairing.refused", &[]);
+    if let Ok(Some(p)) = pairing_store.read_pairing() {
+        if p.suspended && !pairing_store.is_superseded(&p) {
+            suspended = true;
+            status.error_code = "unauthorized".to_owned();
+            status.last_error = say("go.app.pairing.refused", &[]);
+        }
+        status.revision = p.revision;
     }
     if health.status_url == server_url {
         status.last_heartbeat = health.last_heartbeat.clone();
@@ -258,6 +261,7 @@ pub fn join_cashpilot<'a>(
     req: &'a JoinRequest,
     worker_name: &'a str,
     client_id: &'a str,
+    version: &'a str,
     cancel: CancellationToken,
 ) -> impl Future<Output = Result<JoinResult, String>> + Send + use<'a> {
     let hub_devices = conn.map(hub_device_names).unwrap_or_default();
@@ -269,6 +273,7 @@ pub fn join_cashpilot<'a>(
         req,
         worker_name,
         client_id,
+        version,
         cancel,
     )
 }
@@ -282,6 +287,7 @@ async fn join_with(
     req: &JoinRequest,
     worker_name: &str,
     client_id: &str,
+    version: &str,
     cancel: CancellationToken,
 ) -> Result<JoinResult, String> {
     let pairing_store = PairingStore::new(app_dir, keychain);
@@ -340,6 +346,7 @@ async fn join_with(
         None,
         worker_name,
         client_id,
+        version,
         cancel,
     )
     .await
@@ -356,6 +363,7 @@ pub async fn enrol_pairing(
     existing_worker_key: Option<&str>,
     worker_name: &str,
     client_id: &str,
+    version: &str,
     cancel: CancellationToken,
 ) -> Result<JoinResult, String> {
     let mut out = JoinResult::default();
@@ -414,6 +422,7 @@ pub async fn enrol_pairing(
             arch: go_arch(std::env::consts::ARCH).to_owned(),
             hostname: worker_name.to_owned(),
             device_type: "desktop".to_owned(),
+            version: version.to_owned(),
             ..HeartbeatSystemInfo::default()
         },
     };
@@ -583,6 +592,7 @@ pub struct DesktopPairingEnroller {
     transport: Arc<dyn UpstreamTransport>,
     worker_name: String,
     client_id: String,
+    version: String,
 }
 
 impl DesktopPairingEnroller {
@@ -599,7 +609,14 @@ impl DesktopPairingEnroller {
             transport,
             worker_name: worker_name.into(),
             client_id: client_id.into(),
+            version: String::new(),
         }
+    }
+
+    /// The release that the join names. Empty is not known.
+    pub fn with_version(mut self, version: &str) -> Self {
+        self.version = version.to_owned();
+        self
     }
 }
 
@@ -626,6 +643,7 @@ impl PairingEnroller for DesktopPairingEnroller {
                 worker,
                 &self.worker_name,
                 &self.client_id,
+                &self.version,
                 cancel,
             )
             .await

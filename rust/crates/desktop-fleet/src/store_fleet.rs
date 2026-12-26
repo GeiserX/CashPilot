@@ -8,6 +8,7 @@ use crate::db::in_transaction;
 use crate::miners::MinerSnapshot;
 use cashpilot_desktop_app::{decrypt_field, encrypt_field};
 use cashpilot_desktop_runtime::crypto::{EncryptedColumn, MasterKey};
+use cashpilot_desktop_runtime::keychain::Secret;
 use chrono::{DateTime, Duration, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -357,12 +358,28 @@ pub fn confirm_fleet_device_key(conn: &Connection, kind: &str, name: &str) -> Re
     Ok(())
 }
 
-/// Decrypt and return `(key, confirmed)` for sending commands to worker `id`.
+/// What this computer has to sign a command to a worker with.
+#[derive(Debug, Clone)]
+pub enum CommandKey {
+    /// The worker's own key, which one of its heartbeats confirmed.
+    Own(Secret),
+    /// No heartbeat came with the worker's own key yet.
+    Joining,
+    /// It is confirmed, and this computer never kept it.
+    Missing,
+    /// It is confirmed and kept, and cannot be read.
+    Unreadable,
+}
+
+/// The key for a command to worker `id`.
+///
+/// Go also sends the shared fleet key, to a worker whose own key is not confirmed. This does not:
+/// a worker takes the shared key for enrollment only.
 pub fn fleet_command_key(
     conn: &Connection,
     master_key: &[u8; 32],
     id: i64,
-) -> Result<(String, bool), String> {
+) -> Result<CommandKey, String> {
     let row: Option<(String, String, i64)> = conn
         .query_row(
             "SELECT api_key_hash, api_key_enc, key_confirmed FROM fleet_devices WHERE id = ?1",
@@ -371,22 +388,22 @@ pub fn fleet_command_key(
         )
         .optional()
         .map_err(|e| format!("query fleet_command_key: {e}"))?;
-    let Some((hash, sealed, confirmed_int)) = row else {
+    let Some((hash, sealed, confirmed)) = row else {
         return Err(format!("no fleet device {id}"));
     };
-    let confirmed = confirmed_int != 0;
+    if confirmed == 0 {
+        return Ok(CommandKey::Joining);
+    }
     if sealed.is_empty() || hash.is_empty() {
-        return Ok((String::new(), confirmed));
+        return Ok(CommandKey::Missing);
     }
     let mk = MasterKey::from_bytes(master_key).map_err(|e| format!("invalid master key: {e}"))?;
-    let raw_bytes = decrypt_field(&mk, EncryptedColumn::FleetDevicesApiKeyEnc, &sealed)
-        .map_err(|e| format!("the stored key of this worker does not decrypt: {e}"))?;
-    let raw = String::from_utf8(raw_bytes)
-        .map_err(|_| "the stored key of this worker is not valid UTF-8".to_owned())?;
-    if hash_fleet_key(&raw) != hash {
-        return Ok((String::new(), confirmed));
-    }
-    Ok((raw, confirmed))
+    let raw = decrypt_field(&mk, EncryptedColumn::FleetDevicesApiKeyEnc, &sealed).ok();
+    let raw = raw.and_then(|raw| String::from_utf8(raw).ok());
+    Ok(match raw {
+        Some(raw) if hash_fleet_key(&raw) == hash => CommandKey::Own(Secret::new(raw)),
+        _ => CommandKey::Unreadable,
+    })
 }
 
 /// Store the parsed `FleetReport` JSON for `(kind, name)`.

@@ -12,21 +12,22 @@ use cashpilot_desktop_fleet::db::{self, DbStep, FleetDb};
 use cashpilot_desktop_fleet::miners::{
     MINER_READ_INTERVAL, MinerProbe, MinerReader, NetworkMinerProbe,
 };
-use cashpilot_desktop_fleet::mode::{self, DesktopPairingEnroller, LeaveResult, ModeState};
+use cashpilot_desktop_fleet::mode::{self, DesktopPairingEnroller};
+pub use cashpilot_desktop_fleet::mode::{LeaveResult, ModeState};
 use cashpilot_desktop_fleet::{
     DEFAULT_CONFIG_SYNC_INTERVAL, DEVICE_LINK_TICK, DesktopAppDeployHost, DesktopUpstreamManager,
     DeviceLinkRegistrar, DeviceLinkRetry, DeviceLinkSpec, FailureExplanation, FleetCopies,
-    FleetState, FleetStateInputs, HeartbeatExtras, HttpUpstreamTransport,
-    HttpWorkerCommandTransport, HubState, LeadServiceMeta, LiveDeviceLinkRegistrar, LiveReading,
-    MODE_FOLLOWER, MetricsBalance, MetricsInputs, UpstreamTransport, WorkerCommandTransport,
-    WorkerDeployRequest, WorkerDeployResult, gpu_grants, heartbeat_client_id, list_fleet_devices,
-    render_metrics, retry_device_links_once, serve_hub, stored_containers, sweep_fleet,
-    worker_targets,
+    FleetStateInputs, HeartbeatExtras, HttpUpstreamTransport, HttpWorkerCommandTransport, HubState,
+    LeadServiceMeta, LiveReading, MODE_FOLLOWER, MetricsBalance, MetricsInputs, UpstreamTransport,
+    WorkerCommandTransport, gpu_grants, heartbeat_client_id, list_fleet_devices, render_metrics,
+    retry_device_links_once, serve_hub, stored_containers, sweep_fleet, worker_targets,
+};
+pub use cashpilot_desktop_fleet::{
+    FleetState, LiveDeviceLinkRegistrar, WorkerDeployRequest, WorkerDeployResult,
 };
 use cashpilot_desktop_native::secretenv::{earner_secrets_mode, earner_secrets_report};
 use cashpilot_desktop_runtime::config::{DesktopConfig, Pairing, load_config};
 use cashpilot_desktop_runtime::crypto::MasterKey;
-use cashpilot_desktop_runtime::keychain::Secret;
 use cashpilot_desktop_services::DesktopCatalogProvider;
 use chrono::Utc;
 use rusqlite::Connection;
@@ -607,6 +608,7 @@ impl Fleet {
                 req,
                 &on.name,
                 &id,
+                self.version,
                 cancel,
             )
         })?;
@@ -672,7 +674,7 @@ impl Fleet {
         let (app, on) = (self.app()?, self.opened()?);
         let unknown = || say("go.app.unknownService", &[("slug", slug)]);
         let service = self.service(slug).ok_or_else(unknown)?;
-        let (config, key, master) = self.as_lead(&app)?;
+        let (config, master) = self.as_lead(&app)?;
         let host = DesktopAppDeployHost {
             app: &app,
             app_dir: on.dir.clone(),
@@ -681,7 +683,6 @@ impl Fleet {
             self.db.as_ref(),
             &self.copies,
             &master,
-            key.expose(),
             joined(&config),
             config.fleet_server_enabled,
             &service,
@@ -704,12 +705,11 @@ impl Fleet {
     ) -> Result<String, String> {
         let app = self.app()?;
         let service = self.service(slug);
-        let (config, key, master) = self.as_lead(&app)?;
+        let (config, master) = self.as_lead(&app)?;
         cashpilot_desktop_fleet::command_worker_copy(
             self.db.as_ref(),
             &self.copies,
             &master,
-            key.expose(),
             joined(&config),
             config.fleet_server_enabled,
             worker,
@@ -724,9 +724,9 @@ impl Fleet {
         .await
     }
 
-    fn as_lead(&self, app: &DesktopApp) -> Result<(DesktopConfig, Secret, [u8; 32]), String> {
+    fn as_lead(&self, app: &DesktopApp) -> Result<(DesktopConfig, [u8; 32]), String> {
         let master = app.with_store_and_key(|_, key| *key.as_bytes())?;
-        Ok((app.live_config()?, app.fleet_key()?, master))
+        Ok((app.live_config()?, master))
     }
 }
 
@@ -778,6 +778,7 @@ impl PairingEnroller for Fleet {
             let id = heartbeat_client_id(&on.dir, &on.name, &cancel).await;
             let (keychain, server) = (Arc::clone(&self.keychain), Arc::clone(&self.upstream));
             DesktopPairingEnroller::new(&on.dir, keychain, server, &on.name, id)
+                .with_version(self.version)
                 .enrol(req, current, worker, cancel)
                 .await
         })

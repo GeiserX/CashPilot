@@ -20,7 +20,6 @@ import {
   RunSetupStep,
   RestartNow,
   SignOutNow,
-  lacks,
   patiently,
 } from "./bridge/app";
 import { ht, t } from "./render/i18n";
@@ -55,10 +54,8 @@ import { closeWizardDeployDrafts, dropNewWalletPhrase, openWizard, redrawWizardL
 let onboardingStep: "welcome" | "mode" | "join" | "providers" | "runtime" = "welcome";
 // The path the first run is on: "lead" (Run everything here), "follower" (Join my
 // CashPilot), or "" before the choice. It decides which steps the bar shows.
-// Whether the app itself is on show, and not the first run. A version that cannot ask how
-// this computer will run opens the app too: the dashboard says so (screens/dashboard.ts).
-// Nothing is stored for it, so a later version still asks.
-const opened = (current: AppState | null | undefined) => Boolean(current && (current.config.firstRunComplete || lacks(StartAsLead)));
+// Whether the app itself is on show, and not the first run.
+const opened = (current: AppState | null | undefined) => Boolean(current?.config.firstRunComplete);
 let firstRunPath: Mode = "";
 // A first run that chose a mode on an earlier start carries on from the runtime step.
 let onboardingResumeChecked = false;
@@ -518,9 +515,12 @@ function renderOnboarding(current: AppState) {
   const runtime = current.runtime;
   // Until the first reading of this PC lands, the card says it is checking: the
   // generic message would tell a PC with virtualization off to open Docker.
-  const checking = !runtime.available && !firstRunHostTried;
+  // A version that cannot look at Docker refuses every step of the checklist, so it reads
+  // nothing here and offers none.
+  const unseen = runtimeState(runtime).kind === "not-available";
+  const checking = !unseen && !runtime.available && !firstRunHostTried;
   if (checking) void firstRunHostCheck();
-  const checklist = firstRunHasChecklist;
+  const checklist = !unseen && firstRunHasChecklist;
   // Onboarding proceeds when Docker answers, or when the native runtime can run at
   // least one catalog app here. Native-only is never called ready: the card says
   // most apps need Docker and points at its guide (render/onboarding.ts).
@@ -532,7 +532,7 @@ function renderOnboarding(current: AppState) {
           <div id="runtime-card-slot">${card.html}</div>
           <div class="gate-actions">
             <button class="btn btn-primary btn-lg" id="continue-btn" ${card.canContinue ? "" : "disabled"}>${ht("main.onboarding.openDashboard")}</button>
-            ${checklist ? "" : checkAgainButton("refresh-runtime", firstRunChecking || checking)}
+            ${checklist || unseen ? "" : checkAgainButton("refresh-runtime", firstRunChecking || checking)}
           </div>
           <div id="docker-guide"></div>
           <div id="install-guides" class="guide-grid"></div>

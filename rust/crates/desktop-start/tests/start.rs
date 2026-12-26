@@ -751,6 +751,7 @@ fn the_product_has_the_real_parts() {
         "outdatedServices",
         "retryingDevices",
         "collection",
+        "joining",
     ] {
         assert!(
             !open.iter().any(|name| name == part),

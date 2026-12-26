@@ -34,16 +34,19 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' HUP TERM INT
 
-# Fail if the GUI exits or never renders the text $1, on a page without the text $2.
+# Fail if the GUI exits or never renders the text $1, on a page without the text $2. Blanks do
+# not count, because Tesseract also puts one into the middle of a word. After the lines comes
+# the whole page as one line, because a longer note breaks its lines at other words.
 expect_text() {
     local attempt text
     step="looked for the text: $1"
     for ((attempt=1; attempt<=10; attempt++)); do
         kill -0 "$app"
         ffmpeg -nostdin -loglevel error -y -f x11grab -video_size 1200x800 -i "$DISPLAY" -frames:v 1 "$scratch/view.png"
-        text="$(tesseract "$scratch/view.png" stdout 2>/dev/null)" || text=
-        if [[ -z "${2:-}" ]] || ! grep -qiE "$2" <<< "$text"; then
-            if grep -iE "$1" <<< "$text"; then return; fi
+        text="$(tesseract "$scratch/view.png" stdout 2>/dev/null | tr -d ' ')" || text=
+        text+=$'\n'"$(tr -d '\n' <<< "$text")"
+        if [[ -z "${2:-}" ]] || ! grep -qiE "${2// /}" <<< "$text"; then
+            if grep -m1 -oiE "${1// /}" <<< "$text"; then return; fi
         fi
         sleep 1
     done
@@ -72,16 +75,31 @@ tab_to() {
 # The page, an answer of Rust and the style. Every text here is there with and without a
 # working Docker (tests/test_desktop_screens.py).
 launch_window
-expect_text 'cannot ask yet how this computer will run'
-expect_text 'needs attention'
+expect_text 'welcome to cashpilotclub'
 bash "$(dirname "${BASH_SOURCE[0]}")/linux/page.sh" "$scratch/view.png"
+# A new folder is asked how this computer will run. The page has one button.
+tab_to 1 Return
+expect_text 'how will this computer run'
+stop_window
 
-# Settings is the sixth stop. The 18th copies the Fleet API key: Rust puts it in the
-# clipboard, and the page never has it. The key is made for this scratch folder, and only
-# the clipboard of the private display is read. Nothing here prints it.
+# Whoever has answered gets the Dashboard.
+config="$XDG_DATA_HOME/cashpilot-desktop/config.json"
+[[ -s "$config" ]] || echo '{}' > "$config"
+jq '.firstRunComplete = true | .mode = "lead"' "$config" > "$scratch/answered.json"
+cp "$scratch/answered.json" "$config"
+launch_window
+expect_text 'needs attention'
+
+# Settings is the sixth stop. The 19th there copies the Fleet API key: Rust puts it in the
+# clipboard, and the page never has it. It is below the first screen, so the page has to
+# follow the keyboard. Three stops further and back, because the page scrolls only as far as
+# it must: at the edge of the window the text could not be read. The key is made for this
+# scratch folder, and only the clipboard of the private display is read. Nothing here prints it.
 tab_to 6 Return
+expect_text 'how this computer runs'
+tab_to 22 shift+Tab shift+Tab shift+Tab
 expect_text 'use copy to get it'
-tab_to 18 Return
+xdotool key Return
 expect_text 'key is in the clipboard'
 key="$XDG_DATA_HOME/cashpilot-desktop/.fleet_api_key"
 if [[ ! -s "$key" ]] || ! cmp -s <(timeout 5s xclip -selection clipboard -out) <(tr -d '\n' < "$key"); then
@@ -89,8 +107,8 @@ if [[ ! -s "$key" ]] || ! cmp -s <(timeout 5s xclip -selection clipboard -out) <
     exit 1
 fi
 
-# Seven stops back is the language: D is Deutsch. The page changes at once.
-xdotool key --repeat 7 --delay 90 shift+Tab
+# Eight stops back is the language: D is Deutsch. The page changes at once.
+xdotool key --repeat 8 --delay 90 shift+Tab
 xdotool key d
 expect_text 'einstellungen'
 
@@ -106,7 +124,7 @@ expect_text '^laufzeitumgebung$' 'womit die apps auf diesem computer laufen'
 stop_window
 # Without that request it opens on the Dashboard.
 launch_window
-expect_text 'wie dieser computer laufen soll'
+expect_text 'braucht aufmerksamkeit'
 stop_window
 
 # The settings of an earlier version: the start copies and updates them before the page

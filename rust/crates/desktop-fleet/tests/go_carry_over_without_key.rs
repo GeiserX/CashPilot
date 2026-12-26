@@ -401,6 +401,7 @@ async fn the_mode_actions_leave_and_then_join() {
                 &request,
                 "my-pc",
                 "cid-1",
+                "",
                 CancellationToken::new(),
             )
         };

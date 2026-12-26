@@ -41,6 +41,15 @@ const FILLED_BY_EARNINGS: [&str; 5] = [
     "balanceReaders",
 ];
 
+/// Filled by the fleet, which the window asks (`desktop-start/tests/fleet.rs`).
+const FILLED_BY_FLEET: [&str; 5] = [
+    "fleet",
+    "pairing",
+    "workerTargets",
+    "addedDevices",
+    "stallsServer",
+];
+
 /// Every field with its value. A field that `AppState` gets and this list lacks does
 /// not compile.
 macro_rules! fields {
@@ -139,8 +148,8 @@ async fn faults(state: AppState) -> Vec<String> {
     let fence = json!(UnavailableLanFence.status(CancellationToken::new()).await);
     let mut out = Vec::new();
     for (name, mut value) in all_fields(state) {
-        if FILLED_BY_WINDOW.contains(&name.as_str()) || FILLED_BY_EARNINGS.contains(&name.as_str())
-        {
+        let mut later = FILLED_BY_WINDOW.iter().chain(&FILLED_BY_EARNINGS);
+        if later.any(|n| *n == name) || FILLED_BY_FLEET.contains(&name.as_str()) {
             continue;
         }
         if !named.contains(&name) {
@@ -178,12 +187,12 @@ async fn every_field_is_filled_or_named_and_never_both() {
     }
     // The comparison can fail, in both directions.
     let mut hidden = product_state(false).await;
-    hidden.not_ready.retain(|n| n != "fleet");
-    assert_eq!(faults(hidden).await, ["fleet is empty and not named"]);
+    hidden.not_ready.retain(|n| n != "stalls");
+    assert_eq!(faults(hidden).await, ["stalls is empty and not named"]);
     let mut late = product_state(false).await;
-    late.stalls_server = "https://server.example".to_owned();
+    late.stalls = vec![json!("a service")];
     let found = faults(late).await;
-    assert!(found[0].starts_with("stallsServer is named and has a value"));
+    assert!(found[0].starts_with("stalls is named and has a value"));
 }
 
 #[tokio::test]
@@ -265,7 +274,8 @@ fn a_real_engine_ends_only_the_entries_whose_code_exists() {
             "isolation",
             "outdatedServices",
             "retryingDevices",
-            "collection"
+            "collection",
+            "joining"
         ]
     );
 }

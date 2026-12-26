@@ -16,10 +16,9 @@ It also reads the balances of the services with a saved login, at the start and 
 of the settings. Nothing deletes old readings yet, whatever the setting for the history says: other
 parts of the app still write to the database in a way that a deletion would disturb.
 
-The app itself already takes part in a fleet: it opens the port for the devices that report here
-when the settings allow that, and a computer that was joined to a server before reports to it once
-a minute. This window shows none of it yet. It has no button to join or to leave a server, and none
-to send a command to another computer.
+It takes part in a fleet: it opens the port for the devices that report here, it sends commands to
+them, and a computer that is joined to a server reports to it once a minute. It takes no command
+from a server yet, and the server gets no earnings from before the join.
 
 ## Not ready
 
@@ -30,14 +29,9 @@ to send a command to another computer.
 | `drift` | always empty | dashboard data |  |
 | `health` | always empty | dashboard data |  |
 | `producerStates` | always empty; `looping` is not sent | dashboard data |  |
-| `addedDevices` | always empty | live collectors |  |
 | `stateBackups` | always empty | service data backup |  |
 | `stalls` | always empty | usage and proxy loops |  |
-| `stallsServer` | always empty | usage and proxy loops |  |
-| `fleet` | always null | fleet API |  |
-| `pairing` | always null | fleet API |  |
 | `serverCommands` | always null | worker API |  |
-| `workerTargets` | always empty | fleet API |  |
 | `route` | no proxy is read, and no data limit of a proxy is enforced; `proxied` is not sent | usage and proxy loops | proxiedOnly |
 | `notifications` | no alert comes for a service that stopped sending, or for a device that is not in its account; the other alerts are real | dashboard data | * |
 | `serviceActions` | no service can be started, stopped or looked at from here | service actions |  |
@@ -47,6 +41,7 @@ to send a command to another computer.
 | `customServices` | no service of your own can be added | deploy from the window |  |
 | `composeExport` | no Compose file can be saved | deploy from the window |  |
 | `sessionConsent` | the risk notice of an app that you run yourself cannot be accepted | credential commands |  |
+| `history` | the earnings from before a join are not copied to the server | history of a joined computer, required before 4.0.0 |  |
 | `stateRestore` | no backup of a service can be put back | service data backup |  |
 | `usage` | no processor, memory or traffic is measured | usage and proxy loops |  |
 | `activity` | nothing records what a service talks to | usage and proxy loops |  |

@@ -1,8 +1,8 @@
 #requires -Version 7.0
 <#
 .SYNOPSIS
-Asks WebView2 on a port of this computer what its page shows, and requires the Dashboard
-with an answer of Rust and the colour of the style sheet.
+Asks WebView2 on a port of this computer what its page shows, and requires the first
+page of a new folder, drawn after an answer of Rust, and the colour of the style sheet.
 
 open.ps1 gives that port to the one application it starts. The application itself has no
 switch for it. A window without its page is empty. Without its style sheet the page has
@@ -46,12 +46,12 @@ function Read-Page {
     }
 }
 
-$words = 'cannot ask yet how this computer will run'
+$words = 'Get started'
 for ($try = 1; ; $try++) {
     try {
         $shown = Read-Page
         $text = $shown.text -replace '\s+', ' '
-        if ($shown.heading -cne 'Dashboard') { throw "the page has the heading '$($shown.heading)', not 'Dashboard'. It shows: $($text.Substring(0, [Math]::Min(600, $text.Length)))" }
+        if ($shown.heading -cne 'Welcome to CashPilotClub') { throw "the page has the heading '$($shown.heading)', not 'Welcome to CashPilotClub'. It shows: $($text.Substring(0, [Math]::Min(600, $text.Length)))" }
         if (-not $text.Contains($words)) { throw "the page does not show '$words'. It shows: $($text.Substring(0, [Math]::Min(600, $text.Length)))" }
         if ($shown.colour -cne $colour) { throw "the page has the colour $($shown.colour), not $colour" }
         break
@@ -60,4 +60,4 @@ for ($try = 1; ; $try++) {
         Start-Sleep -Seconds 1
     }
 }
-Write-Output "the Dashboard with an answer of Rust, colour $colour"
+Write-Output "the first page with an answer of Rust, colour $colour"

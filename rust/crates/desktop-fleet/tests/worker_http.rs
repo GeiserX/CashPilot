@@ -217,6 +217,23 @@ async fn a_refusal_that_repeats_the_key_is_shown_without_it() {
     assert_eq!(err.message, "no access with Bearer ***");
 }
 
+/// The same for a value that the user typed for the deploy.
+#[tokio::test]
+async fn a_refusal_that_repeats_a_value_of_the_deploy_is_shown_without_it() {
+    need_lan!();
+    let body = br#"{"detail":"cannot start with a-typed-value"}"#.to_vec();
+    let addr = serve_once("409 Conflict", body, Duration::ZERO).await;
+    let t = HttpWorkerCommandTransport::new().unwrap();
+    let mut spec = RemoteDeploySpec::default();
+    let value = "a-typed-value".to_owned();
+    spec.env.insert("NAME".to_owned(), value);
+    let at = format!("http://{addr}");
+    let (limit, cancel) = (Duration::from_secs(10), CancellationToken::new());
+    let asked = t.deploy(&at, "a-long-worker-key", "svc", &spec, true, limit, cancel);
+    let err = asked.await.unwrap_err();
+    assert_eq!(err.message, "cannot start with ***");
+}
+
 /// m-h: a structured refusal keeps its code, text and the container the worker names
 /// now (Go `refusal`, `client.go:409-445`); FastAPI's own 404 means an old worker.
 #[tokio::test]

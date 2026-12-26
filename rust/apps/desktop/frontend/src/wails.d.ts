@@ -857,6 +857,8 @@ export interface AppConfig {
 // The link to the CashPilot server, as the last heartbeat left it (Rust PairingStatus).
 export interface PairingStatus {
   serverUrl: string;
+  // The join that wrote this pairing; none for one of 1.x, or before the next read.
+  revision?: string;
   // RFC3339 of the last accepted heartbeat; "" never.
   lastHeartbeat: string;
   lastAttempt: string;

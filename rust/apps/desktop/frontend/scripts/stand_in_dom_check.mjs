@@ -7,11 +7,11 @@
 // shows the numbers, so the check can tell the two apart.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { bundle, checkPages, openPage } from "./app_page.mjs";
+import { checkPages, openPage } from "./app_page.mjs";
 
 const table = readFileSync(new URL("../../../../crates/desktop-app/src/not_ready.rs", import.meta.url), "utf8");
 const NAMES = [...table.matchAll(/^ {4}(?:partly\()?entry\("([^"]+)"/gm)].map(([, name]) => name);
-assert.ok(NAMES.length > 25 && NAMES.includes("fleet") && NAMES.includes("runtime"), "the names of the Rust table");
+assert.ok(NAMES.length > 25 && NAMES.includes("health") && NAMES.includes("runtime"), "the names of the Rust table");
 
 function scenario({ notReady, docker, summary = {}, change = {}, view }) {
   const off = { available: false, kind: "", reason: "not_implemented", nativeAvailable: false, nativeServices: null, message: "Container runtime is not available in this build." };
@@ -173,8 +173,7 @@ await checkPages("stand-in DOM, the background helper", {
 }, async (_, [options, wanted]) => {
   assert.deepEqual(await openPage(page, { view: "settings", notReady: NAMES, ...options }), wanted);
 });
-// The two rows of the pairing are closed: Rust refuses a whole save that changes one. The
-// others are saved without them. And no collector is known, which is not "none".
+// Every variable can be changed. And no collector is known, which is not "none".
 function variables({ notReady }) {
   const runtime = { available: true, kind: "docker", reason: "running", nativeAvailable: false, nativeServices: null, message: "" };
   const state = { config: { firstRunComplete: true, displayCurrency: "USD", mode: "lead" }, runtime, services: [], deployments: [], earnings: [], notifications: [], guides: [], currencies: ["USD"], outdatedServices: [], workerTargets: [], notReady };
@@ -202,8 +201,8 @@ function variables({ notReady }) {
   })().then((result) => { q("#result").textContent = JSON.stringify(result); }, (error) => { q("#result").textContent = JSON.stringify({ error: String(error) }); });
 }
 await checkPages("stand-in DOM, the variables", {
-  "the shipped window": [NAMES, { rows: { hostnamePrefix: [0, 1, null], upstreamUrl: [1, 1, YET], upstreamKey: [3, 3, YET], repocketFirebaseKey: [0, 3, null] }, collectors: YET,
-    saved: { hostnamePrefix: "new", repocketFirebaseKey: "new" } }],
+  "the shipped window": [NAMES, { rows: { hostnamePrefix: [0, 1, null], upstreamUrl: [0, 1, null], upstreamKey: [0, 3, null], repocketFirebaseKey: [0, 3, null] }, collectors: YET,
+    saved: { hostnamePrefix: "new", upstreamUrl: "new", upstreamKey: "new", repocketFirebaseKey: "new" } }],
   "every part ready": [[], { rows: { hostnamePrefix: [0, 1, null], upstreamUrl: [0, 1, null], upstreamKey: [0, 3, null], repocketFirebaseKey: [0, 3, null] }, collectors: "a list",
     saved: { hostnamePrefix: "new", upstreamUrl: "new", upstreamKey: "new", repocketFirebaseKey: "new" } }],
 }, async (_, [notReady, wanted]) => {
@@ -230,10 +229,8 @@ await checkPages("stand-in DOM, the catalog", { "the catalog": "catalog", "addin
   assert.ok(ready.page && !ready.page.includes(YET), ready.page ?? ready.error);
 });
 
-// A version that cannot ask how this computer will run opens the app and says so once. Who
-// finished the setup, also in an earlier version, is told nothing. Nothing is stored.
-const shipped = bundle.replace(/(new Set\(\[[^\]]*?)"start_as_lead",?/, "$1");
-assert.notEqual(shipped, bundle);
+// A new folder is asked how this computer will run. Who finished the setup, also in an earlier
+// version, is not. Nothing is stored before the answer.
 function start({ finished }) {
   const runtime = { available: false, kind: "", reason: "not_implemented", nativeAvailable: false, nativeServices: null, message: "" };
   const state = { config: { firstRunComplete: finished, displayCurrency: "USD", mode: "" }, runtime, services: [], deployments: [], earnings: [], notifications: [], guides: [], currencies: ["USD"], outdatedServices: [], workerTargets: [], notReady: [] };
@@ -244,15 +241,12 @@ function start({ finished }) {
     for (let i = 0; i < 500 && !q(".services-block, .gate-bar"); i++) await new Promise((resolve) => setTimeout(resolve, 10));
     await new Promise((resolve) => setTimeout(resolve, 300));
     return { app: Boolean(q(".services-block")), gate: Boolean(q(".gate-bar")),
-      lines: [...document.querySelectorAll("main p[data-not-ready]")].map((line) => line.textContent.trim()).filter((line) => line.includes("how this computer will run")).length,
       stored: sent.filter((name) => /^(CompleteOnboarding|StartAsLead|SaveSettings|JoinCashPilot)$/.test(name)) };
   })().then((result) => { q("#result").textContent = JSON.stringify(result); }, (error) => { q("#result").textContent = JSON.stringify({ error: String(error) }); });
 }
 await checkPages("stand-in DOM, the first run", {
-  "a new folder": [false, shipped, { app: true, gate: false, lines: 1, stored: [] }],
-  "a folder whose setup is finished": [true, shipped, { app: true, gate: false, lines: 0, stored: [] }],
-  "a new folder, once it can be asked": [false, bundle, { app: false, gate: true, lines: 0, stored: [] }],
-  "a finished one, once it can be asked": [true, bundle, { app: true, gate: false, lines: 0, stored: [] }],
-}, async (_, [finished, script, wanted]) => {
-  assert.deepEqual(await openPage(start, { finished }, { script }), wanted);
+  "a new folder": [false, { app: false, gate: true, stored: [] }],
+  "a folder whose setup is finished": [true, { app: true, gate: false, stored: [] }],
+}, async (_, [finished, wanted]) => {
+  assert.deepEqual(await openPage(start, { finished }), wanted);
 });
