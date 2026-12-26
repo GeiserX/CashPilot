@@ -34,8 +34,8 @@ pub use probe::{
     window_end,
 };
 pub use service::{
-    ActivityDetail, ActivityRound, ActivityRow, ActivitySamplerHandle, ActivityService,
-    ActivityTop, ActivityView, activity_worker_id, build_activity_rows, clamp_activity_days, tops,
+    ActivityDetail, ActivityRound, ActivityRow, ActivityService, ActivityTop, ActivityView,
+    activity_worker_id, build_activity_rows, clamp_activity_days, tops, until_next_round,
 };
 pub use store::{
     ACTIVITY_RAW_SECONDS, ACTIVITY_RETENTION_SECS, ActivityAlert, ActivityDest, ActivityDim,

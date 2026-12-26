@@ -5,7 +5,7 @@
 //! LAN fence its one lock, and everything reads the same notes about deploys that did not finish.
 #![forbid(unsafe_code)]
 
-mod addresses;
+pub mod activity;
 mod dashboard;
 pub mod deploy;
 mod docker;
@@ -20,8 +20,10 @@ mod jobs;
 pub mod native;
 pub mod program;
 pub mod unread;
+mod usage;
 mod user;
 
+use activity::{ActivityParts, ActivityService};
 use cashpilot_desktop_app::i18n::say;
 use cashpilot_desktop_app::{
     AllDeploys, CatalogProvider, DesktopApp, Engines, EventSink, HiddenTexts, StartupOptions,
@@ -34,6 +36,7 @@ use cashpilot_desktop_fence::setaside::{FenceLock, FenceLocks, SetAside, SetAsid
 use cashpilot_desktop_runtime::turn::WorkTurn;
 use cashpilot_desktop_services::catalog_view::shipped;
 use cashpilot_desktop_services::{DesktopCatalogProvider, ServiceManager};
+use cashpilot_desktop_usage::USAGE_SAMPLE_INTERVAL;
 use cashpilot_docker_engine::{DockerEngine, OneEngine};
 use dashboard::Dashboard;
 use deploy::Deploys;
@@ -70,6 +73,9 @@ pub struct Parts {
     pub fleet: FleetParts,
     pub ip_checks: IpChecks,
     pub native: NativeParts,
+    pub activity: ActivityParts,
+    /// How often the usage of the containers is read.
+    pub usage_every: Duration,
     /// How long a round of the hold, the recovery and a new engine takes. Only a test has
     /// another one than [`FENCE_GUARD`].
     pub round: Duration,
@@ -90,6 +96,8 @@ impl Parts {
             fleet: FleetParts::product(),
             ip_checks: IpChecks::product(),
             native: NativeParts::product(),
+            activity: ActivityParts::product(),
+            usage_every: USAGE_SAMPLE_INTERVAL,
             round: FENCE_GUARD,
             each_round: |_, _| {},
         }
@@ -117,6 +125,10 @@ struct Loops {
     jobs: Arc<LiveJobs>,
     dashboard: Dashboard,
     ip_checks: IpChecks,
+    activity: ActivityParts,
+    /// Open from the start of the app on.
+    activity_now: OnceLock<Arc<ActivityService>>,
+    usage_every: Duration,
     round: Duration,
     each_round: fn(&Arc<DesktopApp>, &'static str),
 }
@@ -134,6 +146,8 @@ impl Desktop {
             fleet,
             ip_checks,
             native,
+            activity,
+            usage_every,
             round,
             each_round,
         } = parts;
@@ -224,6 +238,9 @@ impl Desktop {
                 jobs,
                 dashboard,
                 ip_checks,
+                activity,
+                activity_now: OnceLock::new(),
+                usage_every,
                 round,
                 each_round,
             }),
@@ -247,7 +264,9 @@ impl Desktop {
         self.fleet.open(&opts.app_dir, &opts.hostname);
         self.native.open(&opts.app_dir);
 
+        let app_dir = opts.app_dir.clone();
         self.app.startup(opts)?;
+        self.open_activity(&app_dir);
         // The services of the user are in the store, which is open only now.
         let own = self.services.reload_custom_overlay();
         if let Err(e) = own.and_then(|()| self.app.read_catalog_again()) {
@@ -259,7 +278,6 @@ impl Desktop {
         let first = Arc::new(first);
         self.keep(on, move |app, _| app.keep_in_order(Arc::clone(&first)));
         self.keep(on, Self::keep_the_hold);
-        self.keep(on, Self::keep_addresses_one_day);
         let after = done.clone();
         self.keep(on, move |app, again| {
             app.settle_deploys(after.clone(), again)
@@ -267,8 +285,10 @@ impl Desktop {
         let after = done.clone();
         self.keep(on, move |app, _| app.keep_the_fence(after.clone()));
         self.keep(on, move |app, _| app.keep_the_images(done.clone()));
+        self.keep(on, Self::keep_the_activity);
         self.keep(on, |app, _| app.keep_the_ip_checks());
         self.keep(on, |app, _| app.keep_the_programs());
+        self.keep(on, |app, _| app.keep_the_usage());
         self.keep(on, |this, _| {
             earnings::keep_the_rates(this.app, this.earnings)
         });
@@ -384,9 +404,11 @@ impl Desktop {
     /// and of the deploys try again, and a start of that service is refused by its own checks.
     async fn put_in_order(&self) -> bool {
         let engine = &self.parts.docker.engine;
-        let new = match engine.engine_now().await {
+        let cancel = self.app.cancellation_token();
+        let new = match engine.engine_now(&cancel).await {
             Ok((_, false)) => return false,
             Ok((new, true)) => new,
+            Err(_) if cancel.is_cancelled() => return false,
             Err(_) => {
                 // The user reads that Docker does not answer.
                 self.services.hold_direct().await;
@@ -400,13 +422,12 @@ impl Desktop {
         if !self.services.hold_direct_on(on.engine()).await.listed {
             return false;
         }
-        let cancel = self.app.cancellation_token();
         let hidden = self.hide_unfinished(on.engine()).await;
         for text in self.set_aside_on(&on).recover_all(&cancel).await {
             self.tell(&text);
         }
         drop(hidden);
-        let still = matches!(engine.engine_now().await, Ok((now, _)) if now == new);
+        let still = matches!(engine.engine_now(&cancel).await, Ok((now, _)) if now == new);
         if still && !cancel.is_cancelled() {
             engine.first_pass_done(&new);
         }
@@ -458,7 +479,7 @@ impl Desktop {
             (self.parts.each_round)(&self.app, "deploys");
             let engine = &self.parts.docker.engine;
             let mut hidden = None;
-            let said = match engine.engine_now().await {
+            let said = match engine.engine_now(&cancel).await {
                 // The hold comes first there.
                 Ok((_, true)) => continue,
                 Ok((on, false)) => {
@@ -468,6 +489,7 @@ impl Desktop {
                     }
                     self.set_aside_on(&on).guard_pass(&cancel).await
                 }
+                Err(_) if cancel.is_cancelled() => return,
                 // One that answers in a moment can be a new one, so nothing is changed.
                 Err(e) => self.parts.set_aside.without_engine(&e.to_string()),
             };

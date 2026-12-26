@@ -4,6 +4,8 @@
     windows_subsystem = "windows"
 )]
 
+#[cfg(feature = "gui")]
+mod activity;
 mod cli;
 #[cfg(feature = "gui")]
 mod deploy;
@@ -25,6 +27,8 @@ mod shell;
 mod system;
 #[cfg(any(feature = "gui", test))]
 mod tray;
+#[cfg(feature = "gui")]
+mod usage;
 
 use cashpilot_desktop_native::native::{NATIVE_GATE_FLAG, run_native_gate};
 use cashpilot_desktop_runtime::{

@@ -14,7 +14,7 @@ use crate::money::counted;
 pub struct Here(pub Desktop);
 
 /// The store, the locks and Docker can take a while, so nothing of them runs on an async worker.
-async fn off_worker<T: Send + 'static>(
+pub(crate) async fn off_worker<T: Send + 'static>(
     here: &Here,
     work: impl FnOnce(&Desktop) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
@@ -26,7 +26,7 @@ async fn off_worker<T: Send + 'static>(
 
 /// The same for a command that changes a container or what is saved about one: see [`counted`].
 /// `tests/shell.rs` lists for every command here which of the two it takes.
-async fn change<T: Send + 'static>(
+pub(crate) async fn change<T: Send + 'static>(
     here: &Here,
     work: impl FnOnce(&Desktop) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {

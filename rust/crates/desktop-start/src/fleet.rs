@@ -309,6 +309,13 @@ impl Fleet {
         (st.fleet_exits, st.fleet_exits_known)
     }
 
+    /// The name of the server that gives the alerts for almost no traffic instead of this app, or
+    /// nothing.
+    pub(crate) fn stall_server(&self, now: i64) -> String {
+        let on = self.opened.get();
+        on.map_or_else(String::new, |on| on.link.stall_server(now))
+    }
+
     /// The sweep of the devices that are silent, for the cycle of the collection.
     pub(crate) fn sweep(&self, offline: i64, mobile: i64, reap: i64) -> Result<(u64, u64), String> {
         sweep_fleet(self.db.as_ref(), &self.copies, offline, mobile, reap)

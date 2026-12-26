@@ -39,6 +39,7 @@ use cashpilot_desktop_runtime::keychain as kc;
 use cashpilot_desktop_services::lifecycle::RemovalRequest;
 use cashpilot_desktop_services::{CustomDefinition, CustomEnv};
 use cashpilot_desktop_shell::{helper, release};
+use cashpilot_desktop_start::activity::ActivityParts;
 use cashpilot_desktop_start::deploy::{Choice, Deploys, WalletChoice};
 use cashpilot_desktop_start::earnings::Providers;
 use cashpilot_desktop_start::fleet::{FleetParts, LiveDeviceLinkRegistrar};
@@ -298,6 +299,11 @@ fn whole_app(
         ip_checks: IpChecks {
             sources: None,
             ..product.ip_checks
+        },
+        // Nor is the table of the networks.
+        activity: ActivityParts {
+            networks: String::new(),
+            ..product.activity
         },
         ..product
     };
@@ -697,6 +703,11 @@ fn call(command: &str, desk: &Desk, seen: &mut Seen) {
         "container_cli" => seen.add(at, block_on(here.services.container_cli())),
         "refresh_deployments" => seen.add(at, block_on(here.refresh_deployments())),
         "enable_isolation" => seen.add(at, block_on(here.enable_isolation())),
+        "get_usage" => {
+            for container in ["", "cashpilot-honeygain", "no-such"] {
+                seen.add(at, cashpilot_desktop_usage::get_usage(app, 7, container));
+            }
+        }
         "get_image_updates" => seen.add(at, here.services.get_image_updates()),
         "save_image_updates" => {
             for mode in ["notify", "no-such"] {

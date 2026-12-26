@@ -394,6 +394,31 @@ async fn the_metrics_have_the_earnings_and_no_health() {
     app.close().await;
 }
 
+/// A server that watches the copies here gives the alert itself, so this app has none.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_member_leaves_the_alert_for_a_silent_copy_to_its_server() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new("ENGINE-1");
+    let server = server(json!({ "fleet_exits": [] }));
+    let app = open(&docker, dir.path(), |parts| {
+        parts.fleet.upstream = Arc::clone(&server) as _;
+        parts.usage_every = Duration::from_millis(50);
+    });
+    app.in_order().await;
+    a_silent_copy(&docker, dir.path());
+    app.bell_with(SILENT).await;
+
+    app.join().await;
+    app.bell_without(SILENT).await;
+    let mut shown = app.shown().await;
+    app.desktop.fill_stalls(&mut shown).unwrap();
+    assert_eq!(
+        (shown.stalls.len(), shown.stalls_server.as_str()),
+        (0, SERVER)
+    );
+    app.close().await;
+}
+
 /// What a heartbeat says about this computer, and what the window shows of the answer.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_member_says_what_runs_here_and_shows_what_the_server_said() {

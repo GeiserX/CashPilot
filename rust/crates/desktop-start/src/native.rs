@@ -75,11 +75,6 @@ pub(crate) struct Wanted<'a> {
     pub approval: Option<AdminStep>,
 }
 
-struct Opened {
-    dir: PathBuf,
-    provider: Arc<NativeProvider>,
-}
-
 pub struct Native {
     app: Arc<DesktopApp>,
     docker: LiveDocker,
@@ -88,7 +83,7 @@ pub struct Native {
     firewall: Arc<dyn NativeFirewall>,
     downloader: Arc<dyn Downloader>,
     gate: Option<PathBuf>,
-    opened: OnceLock<Opened>,
+    provider: OnceLock<Arc<NativeProvider>>,
 }
 
 /// The service is held, and a shutdown waits for the step.
@@ -112,13 +107,13 @@ impl Native {
             firewall: parts.firewall,
             downloader: parts.downloader,
             gate: parts.gate,
-            opened: OnceLock::new(),
+            provider: OnceLock::new(),
         }
     }
 
     /// Say where the data folder is. Nothing is read or started yet.
     pub(crate) fn open(&self, app_dir: &Path) {
-        self.opened.get_or_init(|| {
+        self.provider.get_or_init(|| {
             let mut provider = NativeProvider::new(
                 app_dir,
                 Arc::new(self.docker.clone()),
@@ -138,19 +133,14 @@ impl Native {
                     record_runtime_event(&app, slug, event, detail);
                 }
             });
-            Opened {
-                dir: app_dir.to_owned(),
-                provider: Arc::new(provider),
-            }
+            Arc::new(provider)
         });
     }
 
     fn provider(&self) -> Result<&Arc<NativeProvider>, String> {
         self.app.ready()?;
-        let opened = self.opened.get();
-        opened
-            .map(|o| &o.provider)
-            .ok_or_else(|| say("go.runtime.lock.starting", &[]))
+        let provider = self.provider.get();
+        provider.ok_or_else(|| say("go.runtime.lock.starting", &[]))
     }
 
     /// The names of the services of `catalog` that have a program for this computer.
@@ -572,8 +562,8 @@ impl Native {
 
     /// This process ends. The programs go on, and the next one looks after them.
     pub(crate) async fn let_go(&self) {
-        if let Some(opened) = self.opened.get() {
-            opened.provider.detach_all().await;
+        if let Some(provider) = self.provider.get() {
+            provider.detach_all().await;
         }
     }
 

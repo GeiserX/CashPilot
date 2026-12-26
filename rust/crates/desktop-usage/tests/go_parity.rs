@@ -806,3 +806,37 @@ async fn sampler_reads_stats_and_keeps_unknown_when_stats_fail() {
         "unread counters are not recorded as zero"
     );
 }
+
+/// The store is on the disk. The other tasks go on meanwhile, and the app waits for the step, also
+/// when nobody waits for the reading any more.
+#[tokio::test]
+async fn a_reading_is_written_off_the_async_worker_and_the_app_waits_for_it() {
+    let runtime = Arc::new(StatsRuntime::new());
+    runtime.set_infos(vec![running("cashpilot-a", "c1", 1.0, 2.0, 3, 4)]);
+    let (app, _events, _dir) = build_app(runtime, vec![]);
+    let (tell, began) = tokio::sync::oneshot::channel();
+    let tell = std::sync::Mutex::new(Some(tell));
+    let (go_on, wait) = std::sync::mpsc::channel::<()>();
+    let wait = std::sync::Mutex::new(wait);
+    let worker = std::thread::current().id();
+    let hook: StallHook = Arc::new(move |_, _| {
+        // This test has one worker, so waiting on it would never end.
+        assert_ne!(std::thread::current().id(), worker, "on the async worker");
+        let _ = tell.lock().unwrap().take().unwrap().send(());
+        let _ = wait.lock().unwrap().recv_timeout(Duration::from_secs(60));
+    });
+    let reads = Arc::clone(&app);
+    let reading = tokio::spawn(async move {
+        let cancel = CancellationToken::new();
+        sample_usage_once(&reads, None, Some(&hook), cancel, T0 as f64).await;
+    });
+    let began = tokio::time::timeout(Duration::from_secs(60), began).await;
+    began.unwrap().expect("the step ended early");
+    reading.abort();
+    assert!(reading.await.unwrap_err().is_cancelled());
+    assert_eq!(app.running().count(), 1, "the app would close meanwhile");
+    go_on.send(()).unwrap();
+    while app.running().count() > 0 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}

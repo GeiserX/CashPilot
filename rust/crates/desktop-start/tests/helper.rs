@@ -20,6 +20,8 @@ use support::docker::{FakeDocker, LONG};
 use support::*;
 
 const ENGINE: &str = "ENGINE-1";
+/// How the name of a helper container of Activity begins.
+const PROBE: &str = "cashpilot-activity-probe-";
 const DATA: &str = "CASHPILOT_TEST_DATA";
 const PORT: &str = "CASHPILOT_TEST_PORT";
 /// While this file is there, a step of the helper does not end.
@@ -178,6 +180,7 @@ fn the_helper() {
         let mut parts = parts(port, Arc::new(keychain()));
         parts.round = Duration::from_millis(50);
         parts.each_round = each_round;
+        parts.activity.next = |_| Duration::from_millis(50);
         println!("@@works");
         work(
             turn,
@@ -199,7 +202,9 @@ async fn the_window() {
     println!("@@waits");
     let turn = WorkTurn::for_window(&dir, WORK_WAIT, &|| false).unwrap();
     println!("@@has the turn");
-    let app = put_together(port);
+    let mut parts = parts(port, Arc::new(keychain()));
+    parts.activity.next = |_| Duration::from_millis(50);
+    let app = with_parts(parts);
     let on = tokio::runtime::Handle::current();
     app.desktop.start(options(&dir, false), &on, &turn).unwrap();
     app.desktop.start_for_the_user(&dir).await;
@@ -243,6 +248,18 @@ impl Both {
         Process::new("the_window", &self.of_window, &self.dir)
     }
 
+    /// The user did that in an earlier start.
+    async fn switch_activity_on(&self) {
+        let app = start(&FakeDocker::new(ENGINE), &self.dir, false);
+        app.in_order().await;
+        app.close().await;
+        let config = self.dir.join("config.json");
+        let saved = std::fs::read(&config).unwrap();
+        let mut saved: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+        saved["activityEnabled"] = json!(true);
+        std::fs::write(&config, saved.to_string()).unwrap();
+    }
+
     /// Nothing asks `docker` anything for a while.
     async fn quiet(&self, docker: &FakeDocker) {
         let before = docker.requests().len();
@@ -276,6 +293,54 @@ async fn a_window_takes_over_from_the_helper_and_gives_back() {
     helper.says("works").await;
     helper.says("deploys").await;
     both.quiet(&both.of_window).await;
+}
+
+/// Both read the traffic of the same container. Each byte is counted once, whoever works, also when
+/// the window comes in the middle of a reading of the helper.
+#[tokio::test]
+async fn the_traffic_is_counted_once_when_the_work_changes_hands() {
+    let name = "cashpilot-earner";
+    let both = Both::new();
+    for docker in [&both.of_helper, &both.of_window] {
+        docker.add(name, "earner", "running", json!({}));
+    }
+    both.of_helper.set_traffic(name, 0, 1_000);
+    let helper = both.helper();
+    helper.says("usage").await;
+    // It stays open. Opened for each look, it would remove the WAL files each time it closes, and
+    // a helper that looks at the database in that moment does not start.
+    let db = db(&both.dir);
+    let traffic = || -> (i64, i64) {
+        let all = "SELECT coalesce(sum(tx_bytes), 0), sum(beats) FROM usage_hourly";
+        let read = db.query_row(all, [], |r| Ok((r.get(0)?, r.get(1)?)));
+        read.unwrap_or_default()
+    };
+    until("the first reading", || traffic() == (0, 1)).await;
+
+    // The window, and after it the helper again.
+    both.of_window.set_traffic(name, 0, 5_000);
+    let window = both.window();
+    window.says("works").await;
+    until("the reading of the window", || traffic() == (4_000, 2)).await;
+    // This helper begins a reading that has no end before the next window comes.
+    both.of_helper.set_traffic(name, 0, 9_000);
+    both.of_helper.hold("/stats");
+    window.close().await;
+    both.of_helper.arrived("/stats").await;
+    both.of_window.set_traffic(name, 0, 9_500);
+    let window = both.window();
+    window.says("works").await;
+    both.of_helper.let_go("/stats");
+    until("the reading of the second window", || {
+        traffic() == (8_500, 3)
+    })
+    .await;
+    both.quiet(&both.of_helper).await;
+    assert_eq!(traffic(), (8_500, 3));
+    window.close().await;
+    helper.says("works").await;
+    // The counter of its Docker is behind, which reads as a restart: so only the end is looked at.
+    until("the helper reads again", || traffic().1 == 4).await;
 }
 
 /// The helper settles a deploy that did not finish, and that happens only once. Nobody reads the
@@ -377,6 +442,74 @@ async fn both_at_the_same_moment_are_one_after_the_other() {
         window.close().await;
         helper.says("works").await;
     }
+}
+
+/// Activity and the usage run side by side in the process that works, and only there. The window
+/// comes while Docker answers neither of them: both end within the limit, and the helper takes its
+/// probe container with it.
+#[tokio::test]
+async fn activity_and_usage_go_with_the_work_and_leave_no_probe() {
+    let both = Both::new();
+    both.switch_activity_on().await;
+    for docker in [&both.of_helper, &both.of_window] {
+        docker.add("cashpilot-earner", "earner", "running", json!({}));
+        docker.set_traffic("cashpilot-earner", 0, 1_000);
+    }
+    let probes = |docker: &FakeDocker| {
+        let all = docker.names().into_keys();
+        all.filter(|n| n.starts_with(PROBE)).count()
+    };
+    const WAIT: &str = "of a probe: /wait?";
+    both.of_helper.hold(WAIT);
+    both.of_helper.hold("/stats");
+    let helper = both.helper();
+    both.of_helper.arrived(WAIT).await;
+    both.of_helper.arrived("/stats").await;
+    assert_eq!(probes(&both.of_helper), 1);
+    let window = both.window();
+    window.says("waits").await;
+    let began = Instant::now();
+    window.says("has the turn").await;
+    let took = began.elapsed();
+    println!("the window had the turn after {took:?}");
+    assert!(took < SHUTDOWN_WAIT / 2, "{took:?}");
+    assert_eq!(probes(&both.of_helper), 0, "the helper left its probe");
+    helper.says("gave way").await;
+    let done = both.of_helper.times(PROBE);
+    both.of_window.wait_for(PROBE).await;
+    both.of_window.wait_for("/stats").await;
+    window.says("works").await;
+    both.quiet(&both.of_helper).await;
+    assert_eq!(both.of_helper.times(PROBE), done);
+    window.close().await;
+    assert_eq!(probes(&both.of_window), 0, "the window left its probe");
+}
+
+/// Docker takes the connection and never answers, in the middle of a round that has a probe. The
+/// helper gives way by itself. The check of the filter, which this helper does all the time, can
+/// wait 5 seconds for Docker. Activity takes less, see `tests/activity.rs`.
+#[tokio::test]
+async fn a_docker_that_hangs_in_a_round_does_not_keep_the_window_out() {
+    let both = Both::new();
+    both.switch_activity_on().await;
+    for docker in [&both.of_helper, &both.of_window] {
+        docker.add("cashpilot-earner", "earner", "running", json!({}));
+    }
+    const WAIT: &str = "of a probe: /wait?";
+    both.of_helper.hold(WAIT);
+    let helper = both.helper();
+    both.of_helper.arrived(WAIT).await;
+    both.of_helper.hang();
+    let window = both.window();
+    window.says("waits").await;
+    let began = Instant::now();
+    window.says("has the turn").await;
+    let took = began.elapsed();
+    println!("the window had the turn after {took:?}");
+    assert!(took < Duration::from_secs(8), "{took:?}");
+    helper.says("gave way").await;
+    window.says("works").await;
+    window.close().await;
 }
 
 /// A step that never ends does not keep the window out: the helper ends itself.

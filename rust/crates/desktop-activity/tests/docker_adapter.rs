@@ -958,3 +958,68 @@ async fn a_failed_pull_does_not_read_the_rest_of_its_progress() {
     assert_eq!(pulled, Ok(Err("image_unavailable".to_owned())));
     handle.abort();
 }
+
+/// A Docker that takes the connection and never answers. Whatever is asked ends with the round, so
+/// the background helper gives way to the window at once.
+#[tokio::test]
+async fn a_docker_that_hangs_does_not_hold_up_the_end_of_a_round() {
+    let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = silent.local_addr().unwrap().port();
+    let (tell, mut connected) = tokio::sync::mpsc::unbounded_channel();
+    let handle = tokio::spawn(async move {
+        let mut open = Vec::new();
+        while let Ok((stream, _)) = silent.accept().await {
+            open.push(stream);
+            let _ = tell.send(());
+        }
+    });
+    let endpoint = ResolvedEndpoint {
+        target: EndpointTarget::Tcp {
+            host: "127.0.0.1".to_owned(),
+            port,
+            base_path: String::new(),
+            tls: None,
+        },
+        context: String::new(),
+        api_version: String::new(),
+        named: true,
+        given: format!("tcp://127.0.0.1:{port}"),
+    };
+    let docker = DockerEngine::with_endpoint(endpoint, ResolveEnv::default());
+    let engine = Arc::new(DockerActivityEngine::new(Arc::new(docker)));
+    for what in 0..9 {
+        let (engine, cancel) = (Arc::clone(&engine), CancellationToken::new());
+        let stop = cancel.clone();
+        let asked = tokio::spawn(async move {
+            match what {
+                0 => drop(engine.earners(stop).await),
+                1 => drop(engine.inspect("id", stop).await),
+                2 => drop(engine.runtimes(stop).await),
+                3 => drop(engine.network("id", &BTreeSet::new(), stop).await),
+                4 => drop(engine.probes(stop).await),
+                5 => drop(engine.remove("id", stop).await),
+                6 => drop(engine.ensure_image(HELPER_IMAGE, stop).await),
+                7 => {
+                    let deltas = Arc::new(Deltas::new());
+                    let runner = ActivityRunner::new(engine, "desktop-test".to_owned(), deltas);
+                    drop(runner.round(stop, 1_790_000_100).await);
+                }
+                _ => {
+                    let spec = ProbeSpec {
+                        name: "cashpilot-activity-probe-hangs".to_owned(),
+                        owner_id: "earner-aaa111222333".to_owned(),
+                        kind: "netns".to_owned(),
+                        worker: "desktop-test".to_owned(),
+                        context: Default::default(),
+                    };
+                    drop(engine.run_probe(&spec, stop).await);
+                }
+            }
+        });
+        connected.recv().await.unwrap();
+        cancel.cancel();
+        let ended = tokio::time::timeout(Duration::from_secs(2), asked).await;
+        ended.unwrap_or_else(|_| panic!("{what} goes on")).unwrap();
+    }
+    handle.abort();
+}

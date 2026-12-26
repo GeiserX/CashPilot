@@ -9,6 +9,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::IpAddr;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::Semaphore;
@@ -1143,6 +1144,8 @@ pub struct ActivityRunner {
     pub round_timeout: Duration,
     pub sweep_timeout: Duration,
     busy: tokio::sync::Mutex<()>,
+    /// A sweep found or left no helper, and no round began after it.
+    swept: AtomicBool,
 }
 
 impl ActivityRunner {
@@ -1154,6 +1157,7 @@ impl ActivityRunner {
             round_timeout: ROUND_TIMEOUT,
             sweep_timeout: PROBE_TIMEOUT,
             busy: tokio::sync::Mutex::new(()),
+            swept: AtomicBool::new(false),
         }
     }
 
@@ -1174,10 +1178,12 @@ impl ActivityRunner {
         let mut left: Vec<String> = Vec::new();
         let mut targets: Vec<(String, String)> = Vec::new();
         let mut done: usize = 0;
+        let mut listed = false;
         let fut = async {
             let Ok(probes) = self.engine.probes(sweep_cancel.clone()).await else {
                 return;
             };
+            listed = true;
             targets = probes
                 .into_iter()
                 .filter(|p| should_sweep(p, &self.worker, now))
@@ -1195,7 +1201,16 @@ impl ActivityRunner {
             sweep_cancel.cancel();
             left.extend(targets.drain(done..).map(|(_, name)| name));
         }
+        self.swept.store(listed && left.is_empty(), SeqCst);
         left
+    }
+
+    /// While Activity is off: sweep until it succeeds once. A helper that stays keeps a log with
+    /// remote addresses.
+    pub async fn sweep_once(&self, cancel: CancellationToken) {
+        if !self.swept.load(SeqCst) {
+            self.sweep(cancel, SystemTime::now()).await;
+        }
     }
 
     /// Run one sampling round, bounded by `round_timeout` (`internal/activity/round.go:62-163`).
@@ -1208,34 +1223,24 @@ impl ActivityRunner {
             return Err("a round is already running");
         };
         let round_cancel = cancel.child_token();
-        // The probe tasks live in a set owned here, not by `round_inner`, so a round
-        // that times out still owns them: it cancels them and waits for them before
-        // the round lock is released (Go `round.go:153`, `wg.Wait()` under the
-        // expired context). No task of an old round can still use the engine or
-        // write `Deltas` once the next round may start.
+        // The probe tasks live in a set owned here, not by `round_inner`, so no task of an old
+        // round can use the engine or write `Deltas` once the next round may start.
         let mut tasks: tokio::task::JoinSet<Sample> = tokio::task::JoinSet::new();
-        let res = tokio::time::timeout(
-            self.round_timeout,
-            self.round_inner(round_cancel.clone(), now_unix, &mut tasks),
-        )
-        .await;
-        match res {
-            Ok(inner) => inner,
-            Err(_) => {
-                round_cancel.cancel();
-                // Cancelled probes clean up their helper; give them the sweep bound,
-                // then abort what is still running and wait for the aborts.
-                let drained = tokio::time::timeout(self.sweep_timeout, async {
-                    while tasks.join_next().await.is_some() {}
-                })
-                .await;
-                if drained.is_err() {
-                    tasks.abort_all();
-                    while tasks.join_next().await.is_some() {}
-                }
-                Err("timeout")
+        {
+            let round = self.round_inner(round_cancel.clone(), now_unix, &mut tasks);
+            tokio::pin!(round);
+            if let Ok(done) = tokio::time::timeout(self.round_timeout, &mut round).await {
+                return done;
+            }
+            // Go goes on under its expired context: each call that is left fails, each probe
+            // removes its helper, and what was measured counts.
+            round_cancel.cancel();
+            if let Ok(done) = tokio::time::timeout(self.sweep_timeout, &mut round).await {
+                return done;
             }
         }
+        tasks.shutdown().await;
+        Err("timeout")
     }
 
     async fn round_inner(
@@ -1251,6 +1256,8 @@ impl ActivityRunner {
             leftover_probes: self.sweep(cancel.clone(), now_sys).await,
             samples: Vec::new(),
         };
+        // Each helper of this round can be left behind.
+        self.swept.store(false, SeqCst);
 
         let Ok(earners) = self.engine.earners(cancel.clone()).await else {
             w.worker_status = "no_runtime".to_owned();

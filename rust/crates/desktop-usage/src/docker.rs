@@ -79,14 +79,8 @@ pub async fn read_proxied_units(
     engine: &DockerEngine,
     cancel: CancellationToken,
 ) -> Result<Vec<ContainerInfo>, String> {
-    if cancel.is_cancelled() {
-        return Err("cancelled".to_owned());
-    }
-    let session = engine
-        .open_engine_session()
-        .await
-        .map_err(|e| e.to_string())?;
-
+    let session = engine.session_until(&cancel).await;
+    let session = session.map_err(|e| e.to_string())?;
     let res = read_proxied_units_on_session(&session, cancel).await;
     session.close().await;
     res

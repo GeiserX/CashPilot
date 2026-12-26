@@ -14,6 +14,7 @@ gui = [
     "dep:cashpilot-desktop-earnings",
     "dep:cashpilot-desktop-services",
     "dep:cashpilot-desktop-start",
+    "dep:cashpilot-desktop-usage",
     "dep:cashpilot-desktop-winsetup",
     "dep:cashpilot-i18n",
     "dep:chrono",
@@ -43,6 +44,7 @@ cashpilot-desktop-native = { path = "../../crates/desktop-native" }
 cashpilot-desktop-runtime = { path = "../../crates/desktop-runtime" }
 cashpilot-desktop-services = { path = "../../crates/desktop-services", optional = true }
 cashpilot-desktop-start = { path = "../../crates/desktop-start", optional = true }
+cashpilot-desktop-usage = { path = "../../crates/desktop-usage", optional = true }
 cashpilot-desktop-shell = { path = "../../crates/desktop-shell" }
 cashpilot-desktop-winsetup = { path = "../../crates/desktop-winsetup", optional = true }
 cashpilot-securevm-macos = { path = "../../crates/securevm-macos" }

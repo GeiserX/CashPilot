@@ -17,6 +17,7 @@ cashpilot-desktop-health = { path = "../desktop-health" }
 cashpilot-desktop-native = { path = "../desktop-native" }
 cashpilot-desktop-runtime = { path = "../desktop-runtime" }
 cashpilot-desktop-services = { path = "../desktop-services" }
+cashpilot-desktop-usage = { path = "../desktop-usage" }
 cashpilot-docker-engine = { path = "../docker-engine" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 regex = "1"

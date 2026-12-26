@@ -16,6 +16,7 @@ use cashpilot_desktop_fleet::{FakeUpstreamTransport, LiveDeviceLinkRegistrar};
 use cashpilot_desktop_runtime::keychain::Secret;
 use cashpilot_desktop_runtime::turn::WorkTurn;
 use cashpilot_desktop_services::DesktopCatalogProvider;
+use cashpilot_desktop_start::activity::ActivityParts;
 use cashpilot_desktop_start::earnings::Providers;
 use cashpilot_desktop_start::fleet::FleetParts;
 use cashpilot_desktop_start::ip_checks::IpChecks;
@@ -39,6 +40,10 @@ description: Shares bandwidth
 short_description: Shares bandwidth
 docker:
   image: example/earner:1
+  traffic_stall:
+    share: 0.05
+    peer_min_mb_per_hour: 10
+    hours: 12
 "#;
 const OTHER: &str = r#"
 name: Other
@@ -143,6 +148,8 @@ pub fn parts(port: u16, keychain: Arc<dyn Keychain>) -> Parts {
         fleet: fleet_at("http://127.0.0.1:9"),
         ip_checks: no_ip_lists(),
         native: NativeParts::product(),
+        activity: no_network_table(),
+        usage_every: Duration::from_secs(5 * 60),
         round: Duration::from_secs(30),
         each_round: |_, _| {},
     }
@@ -162,6 +169,14 @@ pub fn only_program(parts: &mut Parts, slug: &str, yml: &str, binary: Value) {
     let overlay = cashpilot_desktop_earnings::DesktopOverlay::load(overlay.path(), &catalog);
     let catalog = DesktopCatalogProvider::with_overlay(Arc::new(catalog), overlay.unwrap());
     parts.catalog = Arc::new(catalog);
+}
+
+/// No table is downloaded.
+pub fn no_network_table() -> ActivityParts {
+    ActivityParts {
+        networks: String::new(),
+        ..ActivityParts::product()
+    }
 }
 
 /// No list is downloaded.
@@ -331,6 +346,15 @@ impl Started {
         }
     }
 
+    /// Wait until the bell no longer shows `text`.
+    pub async fn bell_without(&self, text: &str) {
+        let late = Instant::now() + LONG;
+        while self.bell().await.contains(text) {
+            assert!(Instant::now() < late, "{text:?} stays in the bell");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
     pub async fn close(&self) {
         let app = Arc::clone(&self.desktop.app);
         let closed = tokio::task::spawn_blocking(move || app.shutdown()).await;
@@ -355,6 +379,33 @@ pub async fn until(what: &str, is: impl Fn() -> bool) {
 
 pub fn db(dir: &Path) -> rusqlite::Connection {
     rusqlite::Connection::open(dir.join("data/cashpilot-desktop.db")).unwrap()
+}
+
+pub const BUSY: &str = "cashpilot-earner";
+pub const SILENT: &str = "cashpilot-earner-2";
+
+/// Two copies of one service that have run for longer than its alert waits. [`BUSY`] sent 100 MB
+/// an hour, and [`SILENT`] almost nothing. The hour that runs now is there too, so that the test
+/// may go on into the next one.
+pub fn a_silent_copy(docker: &FakeDocker, dir: &Path) {
+    docker.add(BUSY, "earner", "running", json!({}));
+    let second = json!({"Labels": {"cashpilot.instance": "2"}});
+    docker.add(SILENT, "earner", "running", second);
+    let hour = chrono::Utc::now().timestamp() / 3600 * 3600;
+    for back in 0..14 {
+        add_usage(dir, BUSY, hour - back * 3600, 100_000_000);
+        add_usage(dir, SILENT, hour - back * 3600, 1_000);
+    }
+}
+
+/// A whole hour in which `container`, a copy of the service "earner", sent `sent` bytes.
+pub fn add_usage(dir: &Path, container: &str, hour: i64, sent: i64) {
+    let row = "INSERT OR REPLACE INTO usage_hourly
+        (container, hour, slug, beats, cpu_sum, cpu_n, mem_sum, mem_n, rx_bytes, tx_bytes, net_seconds)
+        VALUES (?1, ?2, 'earner', 12, 24.0, 12, 600.0, 12, 7, ?3, 3600)";
+    let db = db(dir);
+    db.busy_timeout(LONG).unwrap();
+    db.execute(row, (container, hour, sent)).unwrap();
 }
 
 /// The folder of the notes about the engine `id`.

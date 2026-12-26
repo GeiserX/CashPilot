@@ -46,9 +46,8 @@ impl Desktop {
             };
             // Without Docker, or on one that is not in order yet, nothing can be looked at. The
             // day is not over with that: a later round tries again. Go counts it as the day's.
-            if !self.images_due()
-                || !matches!(self.parts.docker.engine.engine_now().await, Ok((_, false)))
-            {
+            let engine = &self.parts.docker.engine;
+            if !self.images_due() || !matches!(engine.engine_now(&cancel).await, Ok((_, false))) {
                 continue;
             }
             let Ok(run) = self.services.reserve_image_updates() else {
