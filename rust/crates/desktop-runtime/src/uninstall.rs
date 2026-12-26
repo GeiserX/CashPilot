@@ -170,6 +170,60 @@ pub enum EntryOwnership {
     Unknown(String),
 }
 
+/// When a process started, in a way that no change of the clock moves: the boot, and the ticks of
+/// the kernel since then. Only Linux needs it. There the start time of a process is counted from
+/// the boot time, and that moves when the clock is set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartMark {
+    pub boot_id: String,
+    pub start_ticks: i64,
+}
+
+impl StartMark {
+    /// What this version notes in an entry. An earlier version did not.
+    pub fn of_entry(entry: &NativeRegistryEntry) -> Option<Self> {
+        let boot_id = entry.extra.get("bootId")?.as_str()?.trim();
+        let start_ticks = entry.extra.get("startTicks")?.as_i64()?;
+        (!boot_id.is_empty() && start_ticks > 0).then(|| Self {
+            boot_id: boot_id.to_owned(),
+            start_ticks,
+        })
+    }
+
+    /// `None`: another system, no such process, or it cannot be read.
+    pub fn of_process(pid: i32) -> Option<Self> {
+        if !cfg!(target_os = "linux") {
+            return None;
+        }
+        let boot_id = fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
+        let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+        // The name of the program is in brackets and can hold anything. The start is field 22.
+        let start_ticks = stat.rsplit_once(')')?.1.split_whitespace().nth(19)?;
+        Some(Self {
+            boot_id: boot_id.trim().to_owned(),
+            start_ticks: start_ticks.parse().ok()?,
+        })
+    }
+}
+
+/// Whether a process with another start time than the noted one can still be the noted one: the
+/// clock was set. Only on Linux, and only for a process of this account.
+fn start_time_may_move(pid: i32) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let own = fs::metadata("/proc/self").map(|meta| meta.uid());
+        let other = fs::metadata(format!("/proc/{pid}")).map(|meta| meta.uid());
+        // Unknown counts as "it can".
+        !matches!((own, other), (Ok(own), Ok(other)) if own != other)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = pid;
+        false
+    }
+}
+
 /// Outcome of removing an expected Windows Firewall rule for a native earner.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FirewallRemoval {
@@ -354,6 +408,14 @@ pub trait UninstallHooks {
             PidLiveness::NotFound
         }
     }
+    /// See [`StartMark`].
+    fn start_mark(&self, _pid: i32) -> Option<StartMark> {
+        None
+    }
+    /// The start time of this process can differ from the noted one although it is the same.
+    fn start_time_may_move(&self, _pid: i32) -> bool {
+        false
+    }
     fn stop_native_process(&self, slug: &str, pid: i32) -> Result<(), String>;
     /// Stop a verified native process instance bound to `(exe_path, create_time_ms)`
     /// and wait for exit. Defaults to `stop_native_process` for test doubles.
@@ -420,6 +482,23 @@ pub fn user_home_dir() -> Option<PathBuf> {
     }
 }
 
+/// A start of the service was under way when the entry was written, and nobody has confirmed the
+/// process yet. It may run without a number in the list, so it never counts as gone.
+pub fn may_be_starting(entry: &NativeRegistryEntry) -> bool {
+    use serde_json::Value;
+    let noted = entry.extra.get("starting");
+    !matches!(noted, None | Some(Value::Null | Value::Bool(false)))
+}
+
+/// Whether a live process is the one that an entry of the list is about, by its start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Started {
+    AsNoted,
+    AtAnotherTime,
+    /// The time differs, but the clock may have been set since.
+    Unclear,
+}
+
 /// Go's `entryIsOurs` check (`internal/runtime/native.go:713-723`) with fail-closed
 /// "can't tell -> refuse" semantics:
 /// - `pid <= 0` -> `NotOurs`.
@@ -427,24 +506,59 @@ pub fn user_home_dir() -> Option<PathBuf> {
 ///   - confirmed absent (`PidLiveness::NotFound`) -> `NotOurs` (eligible for cleanup);
 ///   - live or indeterminate (`PidLiveness::Alive` / `PidLiveness::Unknown`) -> `Unknown`
 ///     (never signals a live PID without verifiable identity).
-/// - `ProcessProbe::Alive(live)` -> `Ours` iff BOTH `exe_path == entry.exe_path` AND `create_time_ms == entry.create_time`.
+/// - `ProcessProbe::Alive(live)` -> `Ours` iff BOTH the program and the start are the noted ones.
+///   With a [`StartMark`] in the entry and of the process, the marks tell the start. Otherwise the
+///   start time does, and where the clock moves that time another one is `Unknown`.
 /// - `ProcessProbe::NotFound` -> `NotOurs` (already exited).
 /// - `ProcessProbe::Unreadable(reason)` -> `Unknown(reason)` (uninstall MUST fail and keep folder + `state.json`).
 pub fn check_entry_ownership(
     entry: &NativeRegistryEntry,
     hooks: &dyn UninstallHooks,
 ) -> EntryOwnership {
-    entry_ownership(entry, &|pid| hooks.process_identity(pid), &|pid| {
-        hooks.process_liveness(pid)
-    })
+    if may_be_starting(entry) {
+        return EntryOwnership::Unknown("a start of it was not confirmed".to_owned());
+    }
+    let started = |live: i64| match (StartMark::of_entry(entry), hooks.start_mark(entry.pid)) {
+        (Some(noted), Some(now)) if noted == now => Started::AsNoted,
+        (Some(_), Some(_)) => Started::AtAnotherTime,
+        _ => match started_by_the_clock(entry, live) {
+            Started::AtAnotherTime if hooks.start_time_may_move(entry.pid) => Started::Unclear,
+            by_the_clock => by_the_clock,
+        },
+    };
+    ownership(
+        entry,
+        &|pid| hooks.process_identity(pid),
+        &|pid| hooks.process_liveness(pid),
+        &started,
+    )
 }
 
-/// The rule of [`check_entry_ownership`]. The app uses it too, before it ends a process
-/// that is not its own child.
+/// The rule of [`check_entry_ownership`] with the start time alone. The app uses it too, before
+/// it ends a process that is not its own child.
 pub fn entry_ownership(
     entry: &NativeRegistryEntry,
     identity: &dyn Fn(i32) -> ProcessProbe,
     liveness: &dyn Fn(i32) -> PidLiveness,
+) -> EntryOwnership {
+    ownership(entry, identity, liveness, &|live| {
+        started_by_the_clock(entry, live)
+    })
+}
+
+fn started_by_the_clock(entry: &NativeRegistryEntry, live: i64) -> Started {
+    if live == entry.create_time {
+        Started::AsNoted
+    } else {
+        Started::AtAnotherTime
+    }
+}
+
+fn ownership(
+    entry: &NativeRegistryEntry,
+    identity: &dyn Fn(i32) -> ProcessProbe,
+    liveness: &dyn Fn(i32) -> PidLiveness,
+    started: &dyn Fn(i64) -> Started,
 ) -> EntryOwnership {
     if entry.pid <= 0 {
         return EntryOwnership::NotOurs;
@@ -459,37 +573,42 @@ pub fn entry_ownership(
             PidLiveness::Unknown(reason) => EntryOwnership::Unknown(reason),
         };
     }
+    let unclear = || {
+        EntryOwnership::Unknown(format!(
+            "pid {} may be the noted process: its start time differs, and the clock may have been set since",
+            entry.pid
+        ))
+    };
     match identity(entry.pid) {
         ProcessProbe::Alive(live) => {
             // Only a recorded field that differs proves the PID is someone else's. A
             // matching field with the other one missing cannot prove ownership either.
             let exe_differs = !entry.exe_path.is_empty() && live.exe_path != entry.exe_path;
-            let time_differs = entry.create_time != 0 && live.create_time_ms != entry.create_time;
-            if time_differs {
-                EntryOwnership::NotOurs
-            } else if exe_differs {
-                if entry.create_time != 0 {
-                    EntryOwnership::Unknown(format!(
-                        "pid {} kept creation time {} but changed executable from {} to {}; refusing to signal or remove native state",
-                        entry.pid, entry.create_time, entry.exe_path, live.exe_path
-                    ))
-                } else {
-                    EntryOwnership::NotOurs
-                }
-            } else if entry.exe_path.is_empty() || entry.create_time == 0 {
-                EntryOwnership::Unknown(format!(
+            let start = (entry.create_time != 0).then(|| started(live.create_time_ms));
+            match start {
+                Some(Started::AtAnotherTime) => EntryOwnership::NotOurs,
+                Some(Started::AsNoted) if exe_differs => EntryOwnership::Unknown(format!(
+                    "pid {} kept creation time {} but changed executable from {} to {}; refusing to signal or remove native state",
+                    entry.pid, entry.create_time, entry.exe_path, live.exe_path
+                )),
+                _ if exe_differs => EntryOwnership::NotOurs,
+                Some(Started::Unclear) => unclear(),
+                Some(Started::AsNoted) if !entry.exe_path.is_empty() => EntryOwnership::Ours,
+                _ => EntryOwnership::Unknown(format!(
                     "entry for pid {} records only part of its identity; refusing to signal a process that may be ours",
                     entry.pid
-                ))
-            } else {
-                EntryOwnership::Ours
+                )),
             }
         }
         ProcessProbe::NotFound => EntryOwnership::NotOurs,
         ProcessProbe::Unreadable {
-            create_time_ms: Some(live_ct),
-            ..
-        } if entry.create_time != 0 && live_ct != entry.create_time => EntryOwnership::NotOurs,
+            create_time_ms: Some(live),
+            reason,
+        } if entry.create_time != 0 => match started(live) {
+            Started::AtAnotherTime => EntryOwnership::NotOurs,
+            Started::Unclear => unclear(),
+            Started::AsNoted => EntryOwnership::Unknown(reason),
+        },
         ProcessProbe::Unreadable { reason, .. } => EntryOwnership::Unknown(reason),
     }
 }
@@ -536,6 +655,14 @@ pub fn delete_current_user_value(subkey: &str, value: &str) -> Result<(), u32> {
 pub struct LiveUninstallHooks;
 
 impl UninstallHooks for LiveUninstallHooks {
+    fn start_mark(&self, pid: i32) -> Option<StartMark> {
+        StartMark::of_process(pid)
+    }
+
+    fn start_time_may_move(&self, pid: i32) -> bool {
+        start_time_may_move(pid)
+    }
+
     fn say_now(&self, line: &str) {
         let mut out = std::io::stdout().lock();
         // Nobody may be reading, which is no reason to stop half way.
@@ -932,15 +1059,16 @@ fn remove_native_earner(
         None => handled.remove(slug),
     };
     if let Some(entry) = entry {
-        if entry.pid > 0 {
+        if entry.pid > 0 || may_be_starting(&entry) {
+            // The stop compares the start time as it is now. It is read first: a number that gets
+            // another process after this has another time, and the stop leaves that one alone.
+            let time_now = match hooks.process_identity(entry.pid) {
+                ProcessProbe::Alive(live) => live.create_time_ms,
+                _ => entry.create_time,
+            };
             match check_entry_ownership(&entry, hooks) {
                 EntryOwnership::Ours => hooks
-                    .stop_verified_native_process(
-                        slug,
-                        entry.pid,
-                        &entry.exe_path,
-                        entry.create_time,
-                    )
+                    .stop_verified_native_process(slug, entry.pid, &entry.exe_path, time_now)
                     .map_err(|e| format!("{slug} (stop): {e}"))?,
                 EntryOwnership::NotOurs => notes.push(format!(
                     "Skipped PID {} for native earner {slug} (process exited or identity did not match).",
@@ -2309,6 +2437,190 @@ fn run_powershell_status(script: &str, envs: &[(&str, &str)]) -> Result<bool, St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One process, as the system shows it, and the clock of a Linux computer.
+    struct OneProcess {
+        exe: Option<&'static str>,
+        time: i64,
+        mark: Option<StartMark>,
+        moves: bool,
+        stopped: std::cell::RefCell<Vec<i64>>,
+    }
+
+    impl UninstallHooks for OneProcess {
+        fn disarm_run_once(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn remove_containers(&self) -> Result<Vec<String>, String> {
+            Ok(Vec::new())
+        }
+        fn process_identity(&self, _: i32) -> ProcessProbe {
+            match self.exe {
+                Some(exe) => ProcessProbe::Alive(ProcessIdentity {
+                    exe_path: exe.to_owned(),
+                    create_time_ms: self.time,
+                }),
+                None => ProcessProbe::Unreadable {
+                    create_time_ms: Some(self.time),
+                    reason: "denied".to_owned(),
+                },
+            }
+        }
+        fn process_alive(&self, _: i32) -> bool {
+            true
+        }
+        fn start_mark(&self, _: i32) -> Option<StartMark> {
+            self.mark.clone()
+        }
+        fn start_time_may_move(&self, _: i32) -> bool {
+            self.moves
+        }
+        fn stop_native_process(&self, _: &str, _: i32) -> Result<(), String> {
+            unreachable!("only the checked stop")
+        }
+        fn stop_verified_native_process(
+            &self,
+            _: &str,
+            _: i32,
+            _: &str,
+            time: i64,
+        ) -> Result<(), String> {
+            self.stopped.borrow_mut().push(time);
+            Ok(())
+        }
+        fn remove_native_firewall(&self, _: &str, _: &str) -> Result<FirewallRemoval, String> {
+            Ok(FirewallRemoval::Removed(String::new()))
+        }
+    }
+
+    const NOTED_TIME: i64 = 1_700_000_000_000;
+    const MOVED_TIME: i64 = NOTED_TIME + 3_600_000;
+
+    fn mark(boot_id: &str, start_ticks: i64) -> Option<StartMark> {
+        let boot_id = boot_id.to_owned();
+        Some(StartMark {
+            boot_id,
+            start_ticks,
+        })
+    }
+
+    fn noted(with_mark: bool) -> NativeRegistryEntry {
+        let mut entry = serde_json::json!({
+            "slug": "demo", "pid": 42, "exePath": "/x/demo", "createTime": NOTED_TIME,
+        });
+        if with_mark {
+            entry["bootId"] = "boot-a".into();
+            entry["startTicks"] = 700.into();
+        }
+        serde_json::from_value(entry).unwrap()
+    }
+
+    /// On Linux the start time of a process moves with the clock. The process still runs, so its
+    /// files must not go. The marks tell it for sure; without them it is not known.
+    #[test]
+    fn a_moved_clock_never_makes_a_running_service_look_gone() {
+        let ask = |with_mark, exe, time, mark| {
+            let hooks = OneProcess {
+                exe,
+                time,
+                mark,
+                moves: true,
+                stopped: Default::default(),
+            };
+            match check_entry_ownership(&noted(with_mark), &hooks) {
+                EntryOwnership::Ours => "ours",
+                EntryOwnership::NotOurs => "gone",
+                EntryOwnership::Unknown(_) => "unknown",
+            }
+        };
+        let (demo, now) = (Some("/x/demo"), mark("boot-a", 700));
+        assert_eq!(ask(true, demo, MOVED_TIME, now.clone()), "ours");
+        assert_eq!(ask(true, demo, NOTED_TIME, now.clone()), "ours");
+        assert_eq!(ask(true, None, MOVED_TIME, now.clone()), "unknown");
+        // Another process has the number now, whatever the clock says.
+        for other in [mark("boot-b", 700), mark("boot-a", 701)] {
+            assert_eq!(ask(true, demo, NOTED_TIME, other.clone()), "gone");
+            assert_eq!(ask(true, None, NOTED_TIME, other), "gone");
+        }
+        // An entry of an earlier version has no mark, or the mark cannot be read now.
+        assert_eq!(ask(false, demo, NOTED_TIME, now.clone()), "ours");
+        assert_eq!(ask(false, demo, MOVED_TIME, now.clone()), "unknown");
+        assert_eq!(ask(false, None, MOVED_TIME, now.clone()), "unknown");
+        assert_eq!(ask(true, demo, MOVED_TIME, None), "unknown");
+        assert_eq!(ask(false, Some("/x/other"), MOVED_TIME, now), "gone");
+    }
+
+    /// The uninstall ends that service first, by the start time that the system shows now, and only
+    /// then its files go. What is not known keeps the files.
+    #[test]
+    fn a_moved_clock_never_takes_the_files_of_a_running_service() {
+        for with_mark in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let files = dir.path().join("native/demo");
+            fs::create_dir_all(&files).unwrap();
+            let list = serde_json::json!({ "entries": { "demo": noted(with_mark) } });
+            fs::write(dir.path().join("native/state.json"), list.to_string()).unwrap();
+            let hooks = OneProcess {
+                exe: Some("/x/demo"),
+                time: MOVED_TIME,
+                mark: mark("boot-a", 700),
+                moves: true,
+                stopped: Default::default(),
+            };
+            let removed = remove_native_earners_with_hooks(dir.path(), &hooks);
+            assert_eq!(removed.is_ok(), with_mark, "{:?}", removed.err());
+            assert_eq!(files.exists(), !with_mark);
+            let stops: &[i64] = if with_mark { &[MOVED_TIME] } else { &[] };
+            assert_eq!(*hooks.stopped.borrow(), stops);
+        }
+    }
+
+    /// The app ended in the middle of a start. The service may run although no number is noted, or
+    /// under another one, so its files stay.
+    #[test]
+    fn a_start_that_was_not_confirmed_keeps_the_files() {
+        for (pid, starting, goes) in [
+            (0, serde_json::json!(true), false),
+            (42, serde_json::json!(true), false),
+            (0, serde_json::json!("2026"), false),
+            (0, serde_json::json!(false), true),
+            (0, serde_json::Value::Null, true),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let files = dir.path().join("native/demo");
+            fs::create_dir_all(&files).unwrap();
+            let mut entry = serde_json::to_value(noted(true)).unwrap();
+            entry["pid"] = pid.into();
+            entry["starting"] = starting.clone();
+            let list = serde_json::json!({ "entries": { "demo": entry } });
+            fs::write(dir.path().join("native/state.json"), list.to_string()).unwrap();
+            let hooks = OneProcess {
+                exe: Some("/x/other"),
+                time: NOTED_TIME,
+                mark: mark("boot-b", 1),
+                moves: true,
+                stopped: Default::default(),
+            };
+            let removed = remove_native_earners_with_hooks(dir.path(), &hooks);
+            assert_eq!(
+                removed.is_ok(),
+                goes,
+                "{pid} {starting}: {:?}",
+                removed.err()
+            );
+            assert_eq!(files.exists(), !goes, "{pid} {starting}");
+        }
+    }
+
+    /// The real answer of this system.
+    #[test]
+    fn the_mark_of_a_process_is_known_on_linux_and_stays() {
+        let pid = i32::try_from(std::process::id()).unwrap();
+        let now = StartMark::of_process(pid);
+        assert_eq!(now.is_some(), cfg!(target_os = "linux"));
+        assert_eq!(now, StartMark::of_process(pid));
+        assert_eq!(start_time_may_move(pid), cfg!(target_os = "linux"));
+    }
 
     /// A command (`Verb-Noun`) makes PowerShell look for its module first.
     #[test]
