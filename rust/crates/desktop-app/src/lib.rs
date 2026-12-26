@@ -47,7 +47,7 @@ pub use events::{
     EVENT_APP_NOTICE, EventSink, NoopEventSink,
 };
 pub use language::{LanguageOption, LanguageState, shipped_languages, tray_labels_for};
-pub use links::{check_link, server_link, shown_address};
+pub use links::{address_without_login, check_link, server_link, shown_address};
 pub use logs::{
     DEFAULT_LOG_CAP_BYTES, LOGS_SUBDIR, RotatingLogWriter, ensure_logs_dir, logs_dir,
     read_log_tail, rotated_path,

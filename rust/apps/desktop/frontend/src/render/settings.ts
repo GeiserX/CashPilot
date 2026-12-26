@@ -127,7 +127,7 @@ function asStored(name: string, value: string): string {
   switch (name) {
     case "displayCurrency": return text.toUpperCase();
     case "isolation": return lower || "auto";
-    case "earnerSecrets": return lower || "file";
+    case "earnerSecrets": return lower || "env";
     case "fleetServerEnabled": return String(lower === "true");
     case "driftWarnings":
     case "updateCheck":

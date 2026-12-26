@@ -10,7 +10,7 @@ use crate::credentials::{
 };
 use crate::fields;
 use crate::legacy_messages::has_reader;
-use crate::mysterium::{DetailSaverFn, NodeReaderFn, collect_mysterium};
+use crate::mysterium::{NodeReaderFn, collect_mysterium};
 use cashpilot_collectors::{Context, ErrorKind, Output, State, number, proxyrack_amount};
 use cashpilot_collectors_live::{CookieJar, EndpointOverrides, HttpClient};
 use cashpilot_desktop_app::BoxFuture;
@@ -32,6 +32,8 @@ pub type PreviousBalanceFn = Arc<dyn Fn(&str) -> Result<Option<f64>, ProviderErr
 #[derive(Default)]
 pub struct DeviceState {
     inner: Mutex<BTreeMap<String, (String, bool)>>,
+    /// Per service, the device that the app itself added to the account.
+    added: Mutex<BTreeMap<String, String>>,
 }
 
 impl DeviceState {
@@ -57,6 +59,22 @@ impl DeviceState {
         }
     }
 
+    /// Remember that the app added `device_id` to the account, or that the last registration
+    /// for `slug` did not (`None`). Go `setAddedDevice` and `registerDevice`, app.go:1036-1072.
+    pub fn set_added(&self, slug: &str, device_id: Option<&str>) {
+        let mut added = self.added.lock().unwrap_or_else(|p| p.into_inner());
+        match device_id {
+            Some(id) => added.insert(slug.to_owned(), id.trim().to_owned()),
+            None => added.remove(slug),
+        };
+    }
+
+    /// The device of each service that needs no manual step: the state of the window.
+    pub fn added(&self) -> BTreeMap<String, String> {
+        let added = self.added.lock().unwrap_or_else(|p| p.into_inner());
+        added.clone()
+    }
+
     pub fn unlinked(&self, slug: &str) -> Vec<String> {
         let map = self.inner.lock().unwrap_or_else(|p| p.into_inner());
         match map.get(slug) {
@@ -72,7 +90,6 @@ pub struct LiveCollectorRegistry {
     overrides: EndpointOverrides,
     devices: Arc<DeviceState>,
     node_reader: Option<NodeReaderFn>,
-    detail_saver: Option<DetailSaverFn>,
     prev_balance: Option<PreviousBalanceFn>,
 }
 
@@ -89,7 +106,6 @@ impl LiveCollectorRegistry {
             overrides,
             devices: Arc::new(DeviceState::default()),
             node_reader: None,
-            detail_saver: None,
             prev_balance: None,
         }
     }
@@ -101,11 +117,6 @@ impl LiveCollectorRegistry {
 
     pub fn with_node_reader(mut self, reader: NodeReaderFn) -> Self {
         self.node_reader = Some(reader);
-        self
-    }
-
-    pub fn with_detail_saver(mut self, saver: DetailSaverFn) -> Self {
-        self.detail_saver = Some(saver);
         self
     }
 
@@ -567,6 +578,7 @@ async fn collect_idlepay_desktop(
             currency: "USD".to_owned(),
             pool_address_hash: String::new(),
             withdrawable_only: false,
+            detail: None,
         }),
         requests,
         overview_resp.status,
@@ -641,6 +653,7 @@ async fn collect_storj_desktop(
         currency: "USD".to_owned(),
         pool_address_hash: String::new(),
         withdrawable_only: false,
+        detail: None,
     })
 }
 
@@ -677,6 +690,7 @@ async fn collect_bytelixir_desktop(
             currency: "USD".to_owned(),
             pool_address_hash: String::new(),
             withdrawable_only: out.warning,
+            detail: None,
         });
     }
 
@@ -744,7 +758,6 @@ impl CollectorRegistry for LiveCollectorRegistry {
                 return collect_mysterium(
                     creds,
                     self.node_reader.as_ref(),
-                    self.detail_saver.as_ref(),
                     &self.client,
                     &self.overrides,
                 )
@@ -836,6 +849,7 @@ impl CollectorRegistry for LiveCollectorRegistry {
                     currency,
                     pool_address_hash: pool_hash,
                     withdrawable_only: false,
+                    detail: None,
                 });
             }
 

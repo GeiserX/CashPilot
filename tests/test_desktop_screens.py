@@ -325,7 +325,7 @@ def test_the_window_checks_wait_for_texts_that_the_window_shows():
     missing = set(re.findall(r"^\| `(\w+)` \|", table, re.M))
     allowed = tomllib.loads((DESKTOP / "permissions" / "local.toml").read_text())["permission"][0]["commands"]["allow"]
     shown = {
-        "notReady.short": "summary" in missing,
+        "notReady.short": "health" in missing,
         "notReady.docker": "runtime" in missing,
         "notReady.dockerSteps": "runtime" in missing,
         "notReady.firstRun": "start_as_lead" not in allowed,

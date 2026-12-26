@@ -126,18 +126,35 @@ pub fn list_payouts(conn: &Connection, platform: &str) -> rusqlite::Result<Vec<P
          WHERE ?1 = '' OR platform = ?2 \
          ORDER BY paid_on DESC, id DESC",
     )?;
-    let rows = stmt.query_map(params![platform, platform], |row| {
-        Ok(Payout {
-            id: row.get(0)?,
-            platform: row.get(1)?,
-            amount: row.get(2)?,
-            currency: row.get(3)?,
-            fx_rate_usd: row.get(4)?,
-            method: row.get(5)?,
-            paid_on: row.get(6)?,
-            created_at: row.get(7)?,
-        })
-    })?;
+    let rows = stmt.query_map(params![platform, platform], payout_row)?;
+    rows.collect()
+}
+
+fn payout_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Payout> {
+    Ok(Payout {
+        id: row.get(0)?,
+        platform: row.get(1)?,
+        amount: row.get(2)?,
+        currency: row.get(3)?,
+        fx_rate_usd: valid_rate(row.get(4)?),
+        method: row.get(5)?,
+        paid_on: row.get(6)?,
+        created_at: row.get(7)?,
+    })
+}
+
+/// Go `ListPayoutsInRange`: the payouts of `start` through `end` (`YYYY-MM-DD`), oldest
+/// first. An empty `start` has no lower limit.
+pub fn payouts_in_range(
+    conn: &Connection,
+    start: &str,
+    end: &str,
+) -> rusqlite::Result<Vec<Payout>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, platform, amount, currency, fx_rate_usd, method, paid_on, created_at \
+         FROM payouts WHERE paid_on >= ?1 AND paid_on <= ?2 ORDER BY paid_on, id",
+    )?;
+    let rows = stmt.query_map([start, end], payout_row)?;
     rows.collect()
 }
 
@@ -395,17 +412,35 @@ pub fn daily_balances(
          WHERE e.error = '' \
          ORDER BY day, e.platform, e.id",
     )?;
-    let rows = stmt.query_map([since], |row| {
-        Ok(DailyBalance {
-            platform: row.get(0)?,
-            currency: row.get(1)?,
-            day: row.get(2)?,
-            balance: row.get(3)?,
-            pool_address_hash: row.get(4)?,
-            fx_rate_usd: valid_rate(row.get(5)?),
-            account_id: row.get(6)?,
-        })
-    })?;
+    let rows = stmt.query_map([since], daily_balance_row)?;
+    rows.collect()
+}
+
+fn daily_balance_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<DailyBalance> {
+    Ok(DailyBalance {
+        platform: row.get(0)?,
+        currency: row.get(1)?,
+        day: row.get(2)?,
+        balance: row.get(3)?,
+        pool_address_hash: row.get(4)?,
+        fx_rate_usd: valid_rate(row.get(5)?),
+        account_id: row.get(6)?,
+    })
+}
+
+/// Go `ListIncomeDailyReadings`: the last good row of each UTC day through `end`
+/// (`YYYY-MM-DD`, empty for all), for every payout address and account by itself, oldest
+/// first.
+pub fn income_daily_readings(conn: &Connection, end: &str) -> rusqlite::Result<Vec<DailyBalance>> {
+    let mut stmt = conn.prepare(
+        "SELECT platform, currency, date(created_at) AS day, balance, pool_address_hash, fx_rate_usd, account_id \
+         FROM earnings WHERE id IN ( \
+             SELECT MAX(id) FROM earnings \
+             WHERE error = '' AND (?1 = '' OR date(created_at) <= ?1) \
+             GROUP BY platform, date(created_at), pool_address_hash, account_id \
+         ) ORDER BY day, platform, id",
+    )?;
+    let rows = stmt.query_map([end], daily_balance_row)?;
     rows.collect()
 }
 

@@ -23,6 +23,7 @@ pub mod cpbackup;
 pub mod host;
 pub mod importers;
 pub mod income;
+pub mod live;
 pub mod restore;
 pub mod split;
 pub mod state;

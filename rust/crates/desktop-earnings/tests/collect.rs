@@ -2,7 +2,7 @@
 //! `internal/collectors/collectors_test.go` at `9aeb83bc`: the DB rows and
 //! the `earnings:changed` events each job writes.
 
-use cashpilot_desktop_app::AppEvent;
+use cashpilot_desktop_app::{AppEvent, ERR_SETTINGS_LOCKED};
 use cashpilot_desktop_earnings::collect::{
     ERR_BALANCE_ACCOUNT_CHANGED, ERR_JOINED_NO_COLLECT, EVENT_EARNINGS_CHANGED, account_selector,
     redact_url_secrets,
@@ -49,7 +49,7 @@ fn ok(platform: &str, balance: f64, currency: &str) -> Result<Collected, Provide
         balance,
         currency: currency.into(),
         pool_address_hash: String::new(),
-        withdrawable_only: false,
+        ..Collected::default()
     })
 }
 
@@ -162,6 +162,45 @@ async fn a_failed_read_is_kept_redacted_with_no_account() {
     );
     assert!(saved[0].account_id.is_empty());
     assert_eq!(saved[0].error_kind, "transient");
+}
+
+/// The nodes of the first account are never shown under the second one.
+#[tokio::test]
+async fn a_detail_is_saved_with_its_balance_or_not_at_all() {
+    let dir = TempDir::new().unwrap();
+    let h = app(&dir);
+    let detail = |h: &Harness| -> Option<String> {
+        h.desktop
+            .with_store(|s| {
+                let sql = "SELECT MAX(detail) FROM service_details WHERE slug='mysterium'";
+                s.connection().query_row(sql, [], |r| r.get(0)).unwrap()
+            })
+            .unwrap()
+    };
+    let of = |who: &str| {
+        let answer = ok("mysterium", 40.0, "MYST").unwrap();
+        Ok(Collected {
+            detail: Some(format!("[\"{who}\"]")),
+            ..answer
+        })
+    };
+    let first = map(&[("MYSTNODES_EMAIL", "first@example.com")]);
+    let second = map(&[("MYSTNODES_EMAIL", "second@example.com")]);
+    h.earnings.save_credentials("mysterium", &first).unwrap();
+    h.collectors.answer("mysterium", of("first"));
+    let (earnings, login) = (Arc::downgrade(&h.earnings), second.clone());
+    *h.collectors.during.lock().unwrap() = Some(Box::new(move |_| {
+        let earnings = earnings.upgrade().unwrap();
+        earnings.save_credentials("mysterium", &login).unwrap();
+    }));
+    let late = h.earnings.collect_service("mysterium").await;
+    assert_eq!(late.unwrap_err(), ERR_BALANCE_ACCOUNT_CHANGED);
+    assert_eq!(detail(&h), None);
+
+    *h.collectors.during.lock().unwrap() = None;
+    h.collectors.answer("mysterium", of("second"));
+    h.earnings.collect_service("mysterium").await.unwrap();
+    assert_eq!(detail(&h).as_deref(), Some("[\"second\"]"));
 }
 
 #[tokio::test]
@@ -351,6 +390,133 @@ async fn a_missing_config_file_keeps_the_join() {
     h.earnings.collect_all(h.desktop.cancellation_token()).await;
     assert!(h.collectors.calls().is_empty());
     assert!(h.earnings.get_reminders().unwrap().joined);
+}
+
+/// An app with a saved login and an interval of 17 minutes. It joined, and it knows that.
+fn joined_with_17_minutes(dir: &TempDir) -> Harness {
+    let h = app(dir);
+    h.earnings
+        .save_credentials("honeygain", &map(&[("HONEYGAIN_EMAIL", "a@example.com")]))
+        .unwrap();
+    h.collectors
+        .answer("honeygain", ok("honeygain", 3.0, "USD"));
+    join_on_disk(dir.path());
+    let path = dir
+        .path()
+        .join(cashpilot_desktop_runtime::config::CONFIG_FILE);
+    let mut cfg: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    cfg["collectIntervalMinutes"] = 17.into();
+    std::fs::write(&path, serde_json::to_vec(&cfg).unwrap()).unwrap();
+    h.desktop.reload_config().unwrap();
+    h
+}
+
+/// Every way to a balance: the loop, one service after its deploy, and on demand.
+async fn read_in_every_way(h: &Harness) -> Result<(), String> {
+    h.earnings.start_post_deploy_collect("honeygain");
+    let ((), on_demand) = tokio::join!(
+        h.earnings.collect_all(h.desktop.cancellation_token()),
+        h.earnings.collect_service("honeygain"),
+    );
+    h.earnings.stop_post_deploy().await;
+    on_demand.map(|_| ())
+}
+
+const SEVENTEEN: std::time::Duration = std::time::Duration::from_secs(17 * 60);
+
+/// Another process can hold config.json.lock for a while. The other tasks go on, and no balance
+/// is read, because what it saves can be a join.
+#[test]
+fn a_held_config_lock_reads_no_balance_and_keeps_the_interval() {
+    let dir = TempDir::new().unwrap();
+    let h = joined_with_17_minutes(&dir);
+    let path = dir
+        .path()
+        .join(cashpilot_desktop_runtime::config::CONFIG_LOCK_FILE);
+    let (held, ready) = std::sync::mpsc::channel();
+    let (alive, is_alive) = std::sync::mpsc::channel::<()>();
+    let (done, is_done) = std::sync::mpsc::channel::<()>();
+    let other = std::thread::spawn(move || {
+        let lock = std::fs::File::create(path).unwrap();
+        lock.lock().unwrap();
+        held.send(()).unwrap();
+        // It lets go after a time, so that a worker that waits for it comes to an end.
+        let went_on = is_alive.recv_timeout(std::time::Duration::from_secs(8));
+        let ended = is_done.recv_timeout(std::time::Duration::from_secs(60));
+        (went_on.is_ok(), ended.is_ok())
+    });
+    ready.recv().unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let (interval, readers, answer) = rt.block_on(async {
+        let interval = h.earnings.collect_interval();
+        let readers = h.earnings.balance_readers();
+        let (answer, ()) = tokio::join!(read_in_every_way(&h), async {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            let _ = alive.send(());
+        });
+        (interval, readers, answer)
+    });
+    let _ = done.send(());
+    assert_eq!(
+        other.join().unwrap(),
+        (true, true),
+        "a task waited for the lock on the worker"
+    );
+    assert_eq!(interval, SEVENTEEN);
+    assert_eq!(readers, [""; 0]);
+    assert_eq!(answer, Err(ERR_SETTINGS_LOCKED.to_owned()));
+    assert!(h.collectors.calls().is_empty());
+}
+
+/// This app does not know the join yet: the other process still has the settings locked.
+#[tokio::test]
+async fn a_join_that_is_being_saved_stops_the_reading_of_balances() {
+    let dir = TempDir::new().unwrap();
+    let h = app(&dir);
+    h.earnings
+        .save_credentials("honeygain", &map(&[("HONEYGAIN_EMAIL", "a@example.com")]))
+        .unwrap();
+    h.collectors
+        .answer("honeygain", ok("honeygain", 3.0, "USD"));
+    let lock = dir
+        .path()
+        .join(cashpilot_desktop_runtime::config::CONFIG_LOCK_FILE);
+    let held = std::fs::File::create(lock).unwrap();
+    held.lock().unwrap();
+    assert_eq!(
+        read_in_every_way(&h).await,
+        Err(ERR_SETTINGS_LOCKED.to_owned())
+    );
+    assert!(h.collectors.calls().is_empty());
+
+    // It was no join after all.
+    held.unlock().unwrap();
+    read_in_every_way(&h).await.unwrap();
+    assert!(!h.collectors.calls().is_empty());
+}
+
+/// The same when the lock cannot be taken at all: here a folder has its name.
+#[tokio::test]
+async fn settings_that_cannot_be_locked_change_neither_the_join_nor_the_interval() {
+    let dir = TempDir::new().unwrap();
+    let h = joined_with_17_minutes(&dir);
+    let lock = dir
+        .path()
+        .join(cashpilot_desktop_runtime::config::CONFIG_LOCK_FILE);
+    std::fs::remove_file(&lock).unwrap();
+    std::fs::create_dir(&lock).unwrap();
+    assert!(h.desktop.reload_config().is_err());
+    assert_eq!(
+        read_in_every_way(&h).await,
+        Err(ERR_JOINED_NO_COLLECT.to_owned())
+    );
+    assert!(h.collectors.calls().is_empty());
+    assert_eq!(h.earnings.balance_readers(), [""; 0]);
+    assert_eq!(h.earnings.collect_interval(), SEVENTEEN);
 }
 
 /// Go `GetAppState` reads the saved config again before it answers

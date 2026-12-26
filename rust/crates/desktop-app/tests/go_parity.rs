@@ -157,6 +157,8 @@ async fn l01_startup_opens_store_config_logs_and_master_key_scope_is_store() {
     let state = app.get_app_state().await.unwrap();
     assert_eq!(state.config.proxied_only, Some(true));
     assert_eq!(state.config.earner_secrets.as_deref(), Some("file"));
+    let refused = app.refuse_unbuilt_secret_files().unwrap_err();
+    assert!(refused.contains("Not available"), "{refused}");
     assert_eq!(state.hostname, "l01-host");
     assert!(events.events().is_empty());
 
@@ -456,6 +458,9 @@ fn l10_get_settings_state_localized_complete_redacting_and_all_required_keys() {
         .iter()
         .map(|r| r.key.as_str())
         .collect();
+    let shown = |key: &str| settings.environment.iter().find(|r| r.key == key).unwrap();
+    assert_eq!(shown("earnerSecrets").value, "env", "nothing is set");
+    app.refuse_unbuilt_secret_files().unwrap();
     assert!(!keys.contains(&"timezone"));
     assert!(!keys.contains(&"autoUpdate"));
     assert!(!keys.contains(&"CASHPILOT_DATA_DIR"));

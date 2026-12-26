@@ -1590,6 +1590,12 @@ fn d11_metrics_requires_fleet_key_and_secrets_never_print() {
             .any(|r| r.label == "Data folder" && r.value == "/custom/folder")
     );
     assert!(rows.iter().all(|r| !r.label.contains("CASHPILOT_")));
+    let secrets = rows.iter().find(|r| r.key == "earnerSecrets").unwrap();
+    assert_eq!(secrets.value, "env", "nothing is set");
+    cfg.earner_secrets = Some(" FILE ".to_owned());
+    let rows_file = settings_rows(&cfg, Path::new("/custom/folder"));
+    let secrets = rows_file.iter().find(|r| r.key == "earnerSecrets").unwrap();
+    assert_eq!(secrets.value, "file", "as the deploy reads it");
     assert!(
         rows.iter()
             .all(|r| r.key != "timezone" && r.key != "autoUpdate")
