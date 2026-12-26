@@ -247,6 +247,25 @@ async fn an_attempt_that_fails_leaves_nothing() {
     }
 }
 
+/// Docker made it and its answer was lost. Only the tunnel of this attempt goes, and as one
+/// can still come, it does not say that there is none.
+#[tokio::test]
+async fn a_tunnel_whose_create_was_not_answered_goes_too() {
+    for before in [false, true] {
+        let fake = Fake::new();
+        if before {
+            let body = tunnel::body(&role(NEXT), "local:1", "").unwrap();
+            fake.world().add(NEXT, body);
+        }
+        fake.rule(|_, line| {
+            line.starts_with("POST /containers/create")
+                .then_some(Reply::Lost)
+        });
+        assert!(!make(&fake, false).await.unwrap_err().gone);
+        assert_eq!(fake.world().boxes.len(), usize::from(before));
+    }
+}
+
 /// A caller that stops waiting leaves nothing either.
 #[tokio::test]
 async fn an_attempt_that_is_dropped_leaves_nothing() {

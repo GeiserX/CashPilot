@@ -341,6 +341,7 @@ impl ProxyBindings {
         &self,
         status: &[LiveCopy],
         limited: impl Fn(i64) -> bool,
+        ended: Option<i64>,
     ) -> BTreeSet<(i64, String)> {
         let mut all = self.silences.lock().unwrap();
         let (now, clock) = (tokio::time::Instant::now(), (self.now)());
@@ -355,7 +356,12 @@ impl ProxyBindings {
             let s = all.entry(key.clone()).or_default();
             let since = *s.since.get_or_insert(now);
             if c.counters == Counters::None {
-                if s.at.is_some_and(|(_, at)| clock.abs_diff(at) > PASS_GAP) {
+                // The pass before can itself have taken long, which is no gap. The timer stands
+                // still while the computer sleeps, so a sleep during that pass shows there.
+                let slept = |(at, was): (tokio::time::Instant, i64)| {
+                    (clock - was).abs_diff((now - at).as_secs() as i64) > PASS_GAP
+                };
+                if ended.is_none_or(|at| clock.abs_diff(at) > PASS_GAP) || s.at.is_some_and(slept) {
                     s.none = 0
                 }
                 // A pass can follow the one before it at once.
@@ -614,7 +620,7 @@ impl ProxyBindings {
     /// One pass. After `cancel` it begins nothing new, but it ends what it has begun: a stop
     /// that is cut off could lose the use before it.
     async fn tick(&self, cancel: &CancellationToken) {
-        let Some(_serial) = cancel.run_until_cancelled(self.ticking.lock()).await else {
+        let Some(mut ended) = cancel.run_until_cancelled(self.ticking.lock()).await else {
             return;
         };
         let owed = self.owed.lock().unwrap().clone();
@@ -683,7 +689,7 @@ impl ProxyBindings {
             let stored = known.get(&id);
             stored.is_some_and(|(d, _)| threshold_bytes(d).is_some())
         };
-        let silent = self.silent(&status, limited);
+        let silent = self.silent(&status, limited, *ended);
         let none = BTreeMap::new();
         let count = |db: &Db<'_>, id: i64, (d, mut s): (Definition, State)| {
             let reset = reset_due(&d, &s, today);
@@ -927,6 +933,10 @@ impl ProxyBindings {
             if holds != Ok(true) {
                 continue;
             }
+            // Docker can have counters again by now, and forgets them with the stop.
+            let last = self.last_count(p, self.copy(&h, *id)).await;
+            let crossed = self.write(|db| db.count(*id, &last, (self.now)()));
+            self.reached(*id, crossed == Ok(true));
             let logins = self.logins();
             let end = match self.stop(p, self.copy(&h, *id)).await {
                 Ok(_) => format!("Stopped {slug}: {NO_COUNTERS}."),
@@ -1020,6 +1030,7 @@ impl ProxyBindings {
         hold().await;
         due.lock().unwrap().clear();
         held.keys().for_each(|id| tell(*id));
+        *ended = Some((self.now)());
     }
 
     /// Whether the stops of a proxy no longer hold: it is gone, or its cap is lifted. Where

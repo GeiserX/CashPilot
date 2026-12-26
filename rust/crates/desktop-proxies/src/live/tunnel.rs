@@ -1,7 +1,7 @@
 //! What a tunnel is made of: its settings, the container and the wait for its proof. The
 //! login goes into a root-only archive, never into Docker's create request, environment,
 //! command or a text.
-use super::{engine, gate};
+use super::{engine, gate, read};
 use crate::{
     bindings::{ProxyTestResult, Values},
     ledger::Definition,
@@ -331,6 +331,9 @@ pub(crate) async fn wait_gated(
     Ok(exit)
 }
 
+/// Which attempt made a tunnel: two can have the same name.
+const LABEL_ATTEMPT: &str = "cashpilot.attempt";
+
 /// A tunnel to make for a copy.
 pub struct Make<'a> {
     pub role: Role<'a>,
@@ -356,6 +359,8 @@ pub struct Failed {
 struct Attempt {
     session: Arc<EngineSession>,
     id: String,
+    /// The label that only the tunnel of this attempt has.
+    mark: String,
     tag: String,
     open: bool,
 }
@@ -364,13 +369,23 @@ impl Attempt {
     fn undo(&mut self) -> impl Future<Output = bool> + Send + 'static {
         self.open = false;
         let session = self.session.clone();
-        let (id, tag) = (self.id.clone(), self.tag.clone());
+        let (id, mark, tag) = (self.id.clone(), self.mark.clone(), self.tag.clone());
         async move {
             let undo = async {
                 let mut gone = true;
                 if !id.is_empty() {
                     let _ = engine::stop(&session, &id, 2).await;
                     gone = engine::delete(&session, &id, true).await.is_ok();
+                } else {
+                    // The answer to its create can be what was lost. It never ran.
+                    match read::list(&session, &[&mark]).await {
+                        Ok(rows) => {
+                            for id in rows.iter().filter_map(engine::hex_id) {
+                                gone &= engine::delete(&session, id, true).await.is_ok()
+                            }
+                        }
+                        Err(_) => gone = false,
+                    }
                 }
                 gone & gate::remove(&session, &tag).await.is_ok()
             };
@@ -414,11 +429,16 @@ pub async fn make(
         tag = gate::new_tag(&session).await.map_err(nothing)?;
         isolate(&mut body, &tag);
     }
+    let mut mark = [0; 6];
+    getrandom::fill(&mut mark).map_err(|e| nothing(e.to_string()))?;
+    let mark = hex::encode(mark);
+    body["Labels"][LABEL_ATTEMPT] = json!(mark);
     // One that fails leaves a copy of the exact image that is there already.
     let _ = api::pull_image(&session, &image).await;
     let mut attempt = Attempt {
         session: session.clone(),
         id: String::new(),
+        mark: format!("{LABEL_ATTEMPT}={mark}"),
         tag: tag.clone(),
         open: true,
     };

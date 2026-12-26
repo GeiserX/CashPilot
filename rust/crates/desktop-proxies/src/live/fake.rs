@@ -25,6 +25,8 @@ pub enum Reply {
     Late(Duration, u16, Value),
     /// The connection ends without an answer.
     Cut,
+    /// It is done, and the connection ends without an answer.
+    Lost,
     /// No answer while the client waits.
     Silent,
 }
@@ -386,6 +388,10 @@ fn serve(stream: TcpStream, world: &Mutex<World>, over: &AtomicBool) {
                 w.rule = rule;
             }
             match (said, exec) {
+                (Some(Reply::Lost), _) => {
+                    w.answer(&line, &body);
+                    Reply::Cut
+                }
                 (Some(said), _) => said,
                 (None, Some(exec)) => {
                     // This stream ends with its connection, as Docker's does.
@@ -407,7 +413,7 @@ fn serve(stream: TcpStream, world: &Mutex<World>, over: &AtomicBool) {
             reply => reply,
         };
         match reply {
-            Reply::Late(..) => unreachable!(),
+            Reply::Late(..) | Reply::Lost => unreachable!(),
             Reply::Json(status, body) => {
                 let body = if status == 304 {
                     String::new()

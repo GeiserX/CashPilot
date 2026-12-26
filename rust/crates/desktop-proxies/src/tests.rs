@@ -5515,6 +5515,97 @@ async fn s45_a_last_count_can_reach_the_limit() {
     assert!(h.b.start_proxied_copy("sample", 1).await.is_err());
 }
 
+/// The first thing that comes after the reset day can be a stop. What was used until then is
+/// of the new period, and the next pass does not take it away.
+#[tokio::test(start_paused = true)]
+async fn s45_a_last_count_after_the_reset_day_is_of_the_new_period() {
+    let h = deployed().await;
+    h.copy("sample", |c| c.traffic.rx = Some(40));
+    h.b.tick_once().await;
+    assert_eq!(h.used(1), 40);
+    let old = h.state(1).period_start;
+    NOW.set(NOW.get() + 7 * 86_400);
+    *h.p.last.lock().unwrap() = Some(160);
+    h.b.stop_proxied_copy("sample", 1).await.unwrap();
+    assert_eq!(h.used(1), 120);
+    assert_ne!(h.state(1).period_start, old);
+    h.b.tick_once().await;
+    assert_eq!(h.used(1), 120);
+}
+
+/// Docker can have counters again when such a copy is stopped.
+#[tokio::test(start_paused = true)]
+async fn s45_the_use_until_a_stop_without_counters_is_counted() {
+    for hangs in [false, true] {
+        let h = deployed().await;
+        h.passes("NN").await;
+        assert!(h.up() && h.used(1) == 1);
+        *h.p.last.lock().unwrap() = Some(160);
+        h.p.last_hangs.store(hangs, SeqCst);
+        h.passes("N").await;
+        assert!(!h.up());
+        assert_eq!(h.used(1), if hangs { 1 } else { 160 });
+    }
+}
+
+/// Slow stops make a pass longer than the gap that three passes in a row may have.
+#[tokio::test(start_paused = true)]
+async fn s45_long_passes_are_still_in_a_row() {
+    thread_local! {
+        static BEGAN: tokio::time::Instant = tokio::time::Instant::now();
+    }
+    let mut h = deployed_copies(5).await;
+    // The clock goes with the timer here.
+    h.b.now = || NOW.get() + BEGAN.with(|at| at.elapsed().as_secs() as i64);
+    for id in 2..=5 {
+        h.change(id, |c| c.traffic.rx = Some(1_000_000_001));
+        let fails = ((id, "sample"), Duration::from_secs(100));
+        h.p.stop_fails.lock().unwrap().extend([fails]);
+    }
+    for _ in 0..2 {
+        let began = tokio::time::Instant::now();
+        h.passes("N").await;
+        assert!(began.elapsed() > Duration::from_secs(400));
+        assert!(h.runs(1));
+    }
+    h.passes("N").await;
+    assert!(!h.runs(1));
+}
+
+/// The timer stands still while the computer sleeps, also in the middle of a long pass.
+#[tokio::test(start_paused = true)]
+async fn s45_a_sleep_during_a_pass_is_a_gap() {
+    let h = deployed_copies(2).await;
+    h.change(2, |c| c.traffic.rx = Some(1_000_000_001));
+    let fails = [((2, "sample"), Duration::from_secs(100))];
+    h.p.stop_fails.lock().unwrap().extend(fails);
+    h.passes("N").await;
+    tokio::join!(h.passes("N"), async {
+        tokio::time::sleep(Duration::from_secs(90)).await;
+        NOW.set(NOW.get() + 1000);
+    });
+    h.passes("NN").await;
+    assert!(h.runs(1));
+    h.passes("N").await;
+    assert!(!h.runs(1));
+}
+
+/// A copy that Docker did not answer for keeps no other one from its limit.
+#[tokio::test(start_paused = true)]
+async fn s45_a_slow_copy_does_not_hold_up_the_limit_of_another() {
+    let h = deployed_copies(2).await;
+    h.b.tick_once().await;
+    h.change(1, |c| {
+        (c.traffic.rx, c.traffic.tx) = (None, None);
+        c.problem = "no answer".into();
+    });
+    h.change(2, |c| c.traffic.rx = Some(1_000_000_001));
+    *h.p.status_takes.lock().unwrap() = Duration::from_secs(55);
+    h.b.tick_once().await;
+    assert!(h.runs(1) && !h.runs(2));
+    assert_eq!((h.used(1), h.used(2)), (1, 1_000_000_001));
+}
+
 impl Harness {
     /// One pass for each letter, a minute apart: N none, R read, S silent, F no listing.
     async fn passes(&self, counters: &str) {

@@ -1,7 +1,7 @@
 //! What the copies look like now, and what each of them needs. Nothing here changes anything.
 use super::{engine, gate, tunnel};
 use crate::{
-    bindings::{Counters, LAST_COUNT, LiveCopy},
+    bindings::{Counters, LAST_COUNT, LiveCopy, STATUS},
     ledger::Traffic,
     probe::ProbeHost,
 };
@@ -21,12 +21,16 @@ use std::{
     task::Poll,
     time::Duration,
 };
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout, timeout_at};
 
 /// How many copies are read side by side, each over a connection of its own.
 const SIDE_BY_SIDE: usize = 4;
 /// How long one copy may take, so that one that hangs does not cost the others their turn.
 const ONE: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 20 });
+/// How long all of it may take, from the first request on. The caller gives up later than
+/// that, so many slow copies cost their own reading and not the whole listing.
+pub(super) const ALL: Duration = Duration::from_secs(if cfg!(test) { 7 } else { 50 });
+const _: () = assert!(ALL.as_secs() < STATUS.as_secs());
 pub(crate) const UNSAID: &str =
     "Docker does not say which network this copy has, so it was neither started nor stopped.";
 const UNREADABLE: &str = "Docker did not say everything about this copy.";
@@ -382,6 +386,7 @@ pub(crate) async fn all(
     host: &dyn ProbeHost,
     session: Arc<EngineSession>,
     counters: bool,
+    until: Instant,
 ) -> Result<Vec<LiveCopy>, String> {
     let mut pairs = BTreeMap::<(String, i64), Pair>::new();
     for row in list(&session, &[api::LABEL_PROXY]).await? {
@@ -437,7 +442,9 @@ pub(crate) async fn all(
     };
     let count = rows.len().min(SIDE_BY_SIDE);
     let mut first = Some(session);
-    side_by_side((0..count).map(|_| work(first.take())).collect()).await;
+    let reads = side_by_side((0..count).map(|_| work(first.take())).collect());
+    // What is not read by then is unknown, as one that Docker does not answer for.
+    let _ = timeout_at(until, reads).await;
     let shown = |((slug, id), listed, row): &((String, i64), Pair, Row)| {
         let read = row.0.lock().unwrap().take();
         read.unwrap_or_else(|| {

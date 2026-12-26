@@ -85,6 +85,25 @@ impl Scene {
     fn world(&self) -> std::sync::MutexGuard<'_, World> {
         self.fake.world()
     }
+    /// The same copy on more proxies.
+    fn more(&self, ids: std::ops::Range<i64>) {
+        let mut w = self.world();
+        for id in ids {
+            let mut tunnel = String::new();
+            for (name, of) in [
+                (TUNNEL, "cashpilot-tunnel-sample"),
+                (EARNER, "cashpilot-sample"),
+            ] {
+                let mut body = w.find(name).unwrap().body.clone();
+                body["Labels"]["cashpilot.proxy"] = json!(id.to_string());
+                if name == EARNER {
+                    body["HostConfig"]["NetworkMode"] = json!(format!("container:{tunnel}"));
+                }
+                tunnel = w.add(&format!("{of}-p{id}"), body);
+                w.run(&format!("{of}-p{id}"));
+            }
+        }
+    }
     fn down(&self) {
         let mut w = self.world();
         w.end(EARNER, 0);
@@ -543,23 +562,9 @@ async fn a_log_goes_through_the_cleaner_before_it_is_cut() {
 #[tokio::test]
 async fn one_copy_that_hangs_does_not_hide_the_others() {
     let s = Scene::new(false).await;
+    s.more(8..13);
     {
         let mut w = s.world();
-        for id in [8, 9, 10, 11, 12] {
-            let mut tunnel = String::new();
-            for (name, of) in [
-                (TUNNEL, "cashpilot-tunnel-sample"),
-                (EARNER, "cashpilot-sample"),
-            ] {
-                let mut body = w.find(name).unwrap().body.clone();
-                body["Labels"]["cashpilot.proxy"] = json!(id.to_string());
-                if name == EARNER {
-                    body["HostConfig"]["NetworkMode"] = json!(format!("container:{tunnel}"));
-                }
-                tunnel = w.add(&format!("{of}-p{id}"), body);
-                w.run(&format!("{of}-p{id}"));
-            }
-        }
         // Neither part of a copy nor of this app.
         let body = w.find(TUNNEL).unwrap().body.clone();
         w.add(&format!("{TUNNEL}-next"), body);
@@ -579,6 +584,37 @@ async fn one_copy_that_hangs_does_not_hide_the_others() {
     }
     s.fake.rule(|_, _| Some(Reply::Json(500, json!({}))));
     assert!(s.live.status(true).await.is_err());
+}
+
+/// Together they would take longer than whoever asks waits, and then nobody is counted.
+#[tokio::test]
+async fn many_copies_that_hang_do_not_cost_the_listing() {
+    let s = Scene::new(false).await;
+    s.more(8..28);
+    let slow = |b: &&super::fake::Box_| {
+        let id = b.body["Labels"]["cashpilot.proxy"].as_str().unwrap();
+        id.parse::<i64>().unwrap() >= 10
+    };
+    let ids = |w: &World| w.boxes.iter().filter(slow).map(|b| b.id.clone()).collect();
+    let hangs: Vec<_> = ids(&s.world());
+    s.fake.rule(move |_, line| {
+        hangs
+            .iter()
+            .any(|id| line.contains(id))
+            .then_some(Reply::Silent)
+    });
+    let began = std::time::Instant::now();
+    let all = s.live.status(true).await.unwrap();
+    // One after the other the slow ones take 15 seconds.
+    assert!(began.elapsed() < Duration::from_secs(11));
+    assert_eq!(all.len(), 21);
+    for c in &all {
+        let read = c.id < 10;
+        assert_eq!(c.traffic.rx, read.then_some(0), "{}", c.id);
+        assert_eq!(c.counters == Counters::Read, read, "{}", c.id);
+        assert_eq!(c.problem.is_empty(), read, "{}", c.id);
+        assert_eq!(c.tunnel_status, "running", "{}", c.id);
+    }
 }
 
 /// How many copies are asked for at the same time.

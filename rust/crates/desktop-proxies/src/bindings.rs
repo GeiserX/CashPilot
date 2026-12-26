@@ -271,7 +271,8 @@ pub struct ProxyBindings {
     pub(crate) silences: Mutex<BTreeMap<(i64, String), Silence>>,
     /// It was said that this computer's own address is not known.
     pub(crate) own_told: AtomicBool,
-    pub(crate) ticking: tokio::sync::Mutex<()>,
+    /// One pass at a time, and when the last whole one ended, by the clock.
+    pub(crate) ticking: tokio::sync::Mutex<Option<i64>>,
     /// What tests let another thread do at a point of a cap stop, the so many-th time.
     #[cfg(test)]
     pub(crate) seams: Mutex<BTreeMap<&'static str, (usize, Seam)>>,
@@ -319,7 +320,7 @@ pub(crate) const TURN_TO_LOOK: Duration = Duration::from_secs(15);
 const RELEASE: u64 = 240;
 /// How long the pass after a change may keep its caller.
 const REFRESH: Duration = Duration::from_secs(120);
-const STATUS: Duration = Duration::from_secs(60);
+pub(crate) const STATUS: Duration = Duration::from_secs(60);
 /// What stopping or removing a pair may take on top of its earner's own stop timeout.
 const STOP_ROOM: u64 = 90;
 const OWN_UNKNOWN: &str = "The public address of this computer is not known now, so nothing can tell whether a proxy hides it. Try again when this computer is online.";
@@ -466,7 +467,7 @@ impl ProxyBindings {
             troubled: Mutex::default(),
             silences: Mutex::default(),
             own_told: AtomicBool::default(),
-            ticking: tokio::sync::Mutex::new(()),
+            ticking: tokio::sync::Mutex::new(None),
             #[cfg(test)]
             seams: Mutex::default(),
             exit_scorer: None,

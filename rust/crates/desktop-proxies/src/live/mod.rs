@@ -21,6 +21,7 @@ use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
 };
+use tokio::time::Instant;
 
 /// What the copies need of the app: Docker, the isolation, and this computer's own address.
 pub trait LiveHost: ProbeHost {
@@ -172,8 +173,9 @@ impl ProxyProvider for LiveProxies {
     }
     fn status(&self, counters: bool) -> Operation<'_, Vec<LiveCopy>> {
         Box::pin(async move {
+            let until = Instant::now() + read::ALL;
             let session = self.session().await?;
-            let all = read::all(self.probe(), session.clone(), counters).await?;
+            let all = read::all(self.probe(), session.clone(), counters, until).await?;
             let said = |what| all.iter().any(|c| c.counters == what);
             for what in [Counters::Read, Counters::None] {
                 if said(what) {

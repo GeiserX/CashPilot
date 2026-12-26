@@ -164,7 +164,12 @@ impl Db<'_> {
     }
     /// Fold in what a tunnel had moved, and say whether that reached the limit.
     pub fn count(&self, id: i64, last: &LastCount, now: i64) -> Result<bool> {
-        let (d, s) = self.load(id)?;
+        let (d, mut s) = self.load(id)?;
+        // No pass can have begun the new period yet, and the reset would drop this use.
+        let today = Date::from_unix(now);
+        if reset_due(&d, &s, today) {
+            s = reset_state(&s, today)
+        }
         let reading = std::slice::from_ref(&last.reading);
         let (next, crossed) = account(&s, &d, reading, &last.before, now);
         self.save_state(id, &next)?;
