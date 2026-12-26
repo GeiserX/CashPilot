@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod dashboard;
+pub mod deploy;
 mod docker;
 pub mod earnings;
 mod fence;
@@ -27,6 +28,7 @@ use cashpilot_desktop_services::catalog_view::shipped;
 use cashpilot_desktop_services::{DesktopCatalogProvider, ServiceManager};
 use cashpilot_docker_engine::{DockerEngine, OneEngine};
 use dashboard::Dashboard;
+use deploy::Deploys;
 use docker::LiveDocker;
 use earnings::Providers;
 pub use fence::EgressLookup;
@@ -88,6 +90,7 @@ pub struct Desktop {
     /// The catalog that `earnings` was made with.
     pub earnings_catalog: Arc<LiveEarningsCatalog>,
     pub fleet: Arc<Fleet>,
+    pub deploys: Arc<Deploys>,
     parts: Arc<Loops>,
 }
 
@@ -170,12 +173,20 @@ impl Desktop {
             settling,
             retrier: FailedStartRetrier::new(slugs),
         });
+        let services = Arc::new(services);
+        let deploys = Deploys::new(
+            Arc::clone(&app),
+            Arc::clone(&services),
+            Arc::clone(&earnings),
+            Arc::clone(&fleet),
+        );
         Self {
             app,
-            services: Arc::new(services),
+            services,
             earnings,
             earnings_catalog,
             fleet,
+            deploys: Arc::new(deploys),
             parts: Arc::new(Loops {
                 docker,
                 fence,

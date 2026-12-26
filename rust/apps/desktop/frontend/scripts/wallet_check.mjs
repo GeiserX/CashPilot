@@ -17,6 +17,7 @@ import {
   renderPhrasePanel,
   renderRevealPanel,
   walletChoiceSection,
+  walletDeployAnswer,
   wordsMatch,
 } from "../.harness-build/render/wallet.js";
 
@@ -87,6 +88,12 @@ check("the panel says CashPilotClub keeps no copy", shown.includes("CashPilotClu
 check("the panel shows the address", shown.includes(ADDRESS));
 const hostile = renderPhrasePanel({ slug: "sia-hostd", words: ["<img src=x onerror=alert(1)>", ...WORDS.slice(1)], address: "", step: "show", positions: [], error: "" });
 check("a word is escaped", !hostile.includes("<img") && hostile.includes("&lt;img"));
+const reading = renderPhrasePanel({ slug: "sia-hostd", words: [], address: ADDRESS, step: "ask", positions: [], error: "<b>no</b>" });
+check("before the words are read, the panel says to write them down and has the button", reading.includes("to write down") && reading.includes("data-wallet-read"));
+check("it shows the address and why a read failed", reading.includes(ADDRESS) && reading.includes("&lt;b&gt;no"));
+const said = (newWallet, more = {}) => walletDeployAnswer({ created: true, migrated: false, address: "", newWallet, ...more }).text;
+check("a new wallet is told, also one that is not certain", ["made", "unknown"].every((is) => said(is).includes("Write its seed phrase down")));
+check("a wallet of the user is no new one", !said("no").includes("Write its") && !said("no", { created: false }).includes("Write its"));
 const asking = renderPhrasePanel({ slug: "sia-hostd", words: WORDS, address: "", step: "check", positions: [2, 7, 11], error: "" });
 check("the check step asks for the three positions", asking.includes("Type words 2, 7 and 11"), asking);
 check("the check step has one input per position",

@@ -9,8 +9,8 @@ under "Accepted for a release" (`tests/release_gate.rs`).
 
 **Do not run such a build on a computer with live containers of CashPilot Desktop.** It is
 connected to Docker: with only proxies allowed it stops services, it undoes deploys that did
-not finish, it writes the LAN fence, and it restarts a service that is stuck. It can start,
-stop and remove a service, and it cannot deploy one yet.
+not finish, it writes the LAN fence, and it restarts a service that is stuck. It deploys a
+service when the user asks for it, and it can start, stop and remove one.
 Nothing enforces the data limit of a proxied copy of an earlier version either.
 
 It also reads the balances of the services with a saved login, at the start and in the interval
@@ -29,12 +29,7 @@ from a server yet, and the server gets no earnings from before the join.
 | `stalls` | always empty | usage and proxy loops |  |
 | `serverCommands` | always null | worker API |  |
 | `route` | no proxy is read, and no data limit of a proxy is enforced; `proxied` is not sent | usage and proxy loops | proxiedOnly |
-| `notifications` | no alert comes for a service that stopped sending, or for a device that is not in its account; the other alerts are real | dashboard data | * |
-| `deploy` | no service can be deployed | deploy from the window |  |
-| `wallet` | the wallet of a service cannot be made or shown | deploy from the window |  |
-| `customServices` | no service of your own can be added | deploy from the window |  |
-| `composeExport` | no Compose file can be saved | deploy from the window |  |
-| `sessionConsent` | the risk notice of an app that you run yourself cannot be accepted | credential commands |  |
+| `notifications` | only the alert for a service that stopped sending is missing | dashboard data | * |
 | `history` | the earnings from before a join are not copied to the server | history of a joined computer, required before 4.0.0 |  |
 | `stateRestore` | no backup of a service can be put back | service data backup |  |
 | `usage` | no processor, memory or traffic is measured | usage and proxy loops |  |

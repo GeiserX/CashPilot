@@ -994,3 +994,179 @@ async fn a_rule_of_the_firewall_is_needed_only_where_one_was_noted() {
         app.close().await;
     }
 }
+
+/// The list or status endpoint answers independently of the balance.
+async fn device_provider() -> (String, tokio::sync::watch::Sender<(u16, Value)>) {
+    let port = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", port.local_addr().unwrap());
+    let (list, answer) = tokio::sync::watch::channel((503, Value::Null));
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = port.accept().await {
+            let Some(request) = whole_request(&mut stream).await else {
+                continue;
+            };
+            let (status, body) = if request.starts_with("GET /dashboard/api/devices?")
+                || request.starts_with("POST /api/device/status ")
+            {
+                answer.borrow().clone()
+            } else if request.starts_with("GET /dashboard/api/") {
+                (200, json!({"balance": 1}))
+            } else {
+                (200, json!({"data": {"balance": 1}}))
+            };
+            let body = body.to_string();
+            let reply = format!(
+                "HTTP/1.1 {status} Reply\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(reply.as_bytes()).await;
+        }
+    });
+    (base, list)
+}
+
+fn device_app(docker: &FakeDocker, dir: &Path, base: &str) -> Started {
+    let mut parts = parts(docker.port, Arc::new(keychain()));
+    parts.catalog = Arc::new(DesktopCatalogProvider::new(shipped().catalog()));
+    parts.providers = asked_at(base);
+    let app = with_parts(parts);
+    // Start the store without scheduling automatic reads between our checks.
+    let mut opts = options(dir, false);
+    opts.os_locales = vec!["en".into()];
+    app.startup(opts).unwrap();
+    app
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn unlinked_device_bell_follows_the_last_conclusive_check() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new("ENGINE-1");
+    let (base, list) = device_provider().await;
+    let app = device_app(&docker, dir.path(), &base);
+    let save = |id: &str| {
+        let fields = [("EARNAPP_UUID", id), ("EARNAPP_OAUTH_TOKEN", "example")];
+        app.save_credentials("earnapp", &fields.map(|(k, v)| (k.into(), v.into())).into())
+            .unwrap();
+    };
+    save("first");
+    let earnings = &app.desktop.earnings;
+    let read = || async {
+        let rec = earnings.collect_service("earnapp").await.unwrap();
+        assert_eq!(rec.error, "");
+        assert_eq!(rec.balance, 1.0);
+    };
+    let title = "EarnApp device not on your account";
+    let bell = || async {
+        let state = earnings.get_app_state().await.unwrap();
+        let items = |all: Vec<cashpilot_desktop_app::Notification>| {
+            all.into_iter()
+                .filter(|n| n.title == title)
+                .collect::<Vec<_>>()
+        };
+        let shown = items(state.notifications);
+        assert_eq!(shown, items(app.notifications().await.unwrap()));
+        shown
+    };
+    list.send_replace((200, json!([])));
+    read().await;
+    assert!(bell().await.is_empty(), "saved login without a deployment");
+    db(dir.path()).execute_batch(
+        "INSERT INTO deployments(slug, container_id, name, image, status, runtime, created_at, updated_at)
+         VALUES ('earnapp','one','cashpilot-earnapp','i','running','docker','','');"
+    ).unwrap();
+    let warning = bell().await;
+    assert_eq!(warning.len(), 1, "deployed device absent from the list");
+    assert_eq!(warning[0].level, "warning");
+    assert!(
+        warning[0]
+            .message
+            .contains("first https://earnapp.com/r/first")
+    );
+    read().await;
+    assert_eq!(bell().await, warning, "one alert per service");
+    list.send_replace((503, Value::Null));
+    read().await;
+    assert_eq!(bell().await, warning, "an outage proves nothing");
+    list.send_replace((200, json!([{"uuid": "first"}])));
+    read().await;
+    assert!(bell().await.is_empty(), "listed again");
+    for unknown in [Value::Null, json!({}), json!(""), json!([{"uuid": 1}])] {
+        list.send_replace((200, unknown));
+        read().await;
+        assert!(bell().await.is_empty(), "an unreadable list proves nothing");
+    }
+    list.send_replace((200, json!([])));
+    read().await;
+    assert_eq!(bell().await, warning, "a fresh miss after recovery");
+    save("second");
+    assert!(bell().await.is_empty(), "an old device after replacement");
+    read().await;
+    assert_eq!(bell().await.len(), 1);
+    app.close().await;
+    let fresh = device_app(&docker, dir.path(), &base);
+    assert!(
+        fresh
+            .get_credentials("earnapp")
+            .unwrap()
+            .contains_key("EARNAPP_UUID")
+    );
+    assert!(
+        !fresh.bell().await.contains(title),
+        "no check since restart"
+    );
+    fresh.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn unlinked_device_bell_requires_an_exact_refusal_and_leaves_retries_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new("ENGINE-1");
+    let (base, reply) = device_provider().await;
+    let app = device_app(&docker, dir.path(), &base);
+    let login = [("API_KEY", "example"), ("UUID", "peer")];
+    app.save_credentials(
+        "proxyrack",
+        &login.map(|(k, v)| (k.into(), v.into())).into(),
+    )
+    .unwrap();
+    let conn = db(dir.path());
+    conn.execute_batch(
+        "INSERT INTO deployments(slug, container_id, name, image, status, runtime, created_at, updated_at)
+         VALUES ('proxyrack','one','cashpilot-proxyrack','i','running','docker','',''),
+                ('traffmonetizer','two','cashpilot-traffmonetizer','i','running','docker','','');"
+    ).unwrap();
+    let earnings = &app.desktop.earnings;
+    app.save_credentials(
+        "traffmonetizer",
+        &[("TRAFFMONETIZER_TOKEN".into(), "example".into())].into(),
+    )
+    .unwrap();
+    let other = earnings.collect_service("traffmonetizer").await.unwrap();
+    assert_eq!(other.balance, 1.0);
+    assert!(!app.bell().await.contains("device not on your account"));
+
+    let check = async |status, body| {
+        reply.send_replace((status, body));
+        let rec = earnings.collect_service("proxyrack").await.unwrap();
+        assert_eq!(rec.balance, 1.0);
+        app.bell()
+            .await
+            .contains("ProxyRack device not on your account")
+    };
+    assert!(!check(429, Value::Null).await);
+    let refusal = |reason: &str| json!({"details":{"device_id": reason}});
+    assert!(!check(400, refusal("Device id is invalid for this request")).await);
+    let absent = refusal("The selected device id is invalid.");
+    assert!(check(400, absent.clone()).await);
+    conn.execute_batch(
+        "INSERT INTO pending_device_links(slug,device_id,first_at,next_at)
+        VALUES ('proxyrack','peer',1,2)",
+    )
+    .unwrap();
+    assert!(!check(400, absent).await);
+    conn.execute_batch("UPDATE pending_device_links SET gave_up=1")
+        .unwrap();
+    assert!(app.bell().await.contains("never accepted the device peer"));
+    assert!(!check(200, json!({"status":"success"})).await);
+    app.close().await;
+}

@@ -102,7 +102,7 @@ function checkWizard(scenario) {
         storage: values.SIA_STORAGE_DIR, image, instances, mode: choice.mode,
         passwordSent: values.HOSTD_API_PASSWORD === "test password", phraseSent: choice.phrase === "test phrase",
       };
-      return new Promise(resolve => { finishDeploy = () => resolve({ deployment: { slug } }); });
+      return new Promise(resolve => { finishDeploy = () => resolve({ deployment: { slug }, wallet: null, error: "" }); });
     },
     async DeployToWorker(_slug, request) {
       workerDeploys++;

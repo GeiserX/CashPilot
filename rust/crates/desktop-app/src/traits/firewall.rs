@@ -2,6 +2,7 @@
 //!
 //! The Docker LAN fence lives on its own [`super::LanFence`] trait.
 
+use crate::i18n::say;
 use crate::traits::BoxFuture;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -63,7 +64,8 @@ impl fmt::Display for FirewallError {
             Self::ElevationCancelled(msg) => write!(f, "firewall elevation cancelled: {msg}"),
             Self::ElevationRequired(msg) => write!(f, "firewall elevation required: {msg}"),
             Self::Unsupported(msg) => write!(f, "firewall unsupported: {msg}"),
-            Self::Cancelled => f.write_str("firewall operation cancelled"),
+            // What cancels it is the end of the app.
+            Self::Cancelled => f.write_str(&say("go.runtime.lock.closing", &[])),
             Self::Failed(msg) => write!(f, "firewall operation failed: {msg}"),
         }
     }

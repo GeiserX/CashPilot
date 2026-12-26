@@ -102,11 +102,11 @@ export function wizardAfterNav(next: string, step: number): { step: number; draf
 }
 
 /**
- * Whether a deploy from this computer's own IP must first be confirmed by the owner:
- * the service was routed through a proxy here, running or not.
+ * The proxy that a deploy from this computer's own IP leaves, which the owner must first
+ * confirm: the service was routed through it here, running or not. Null when there is none.
  */
-export function leavesRoute(slug: string, route: RouteState | null | undefined): boolean {
-  return route?.recorded?.[slug] !== undefined;
+export function leavesRoute(slug: string, route: RouteState | null | undefined): number | null {
+  return route?.recorded?.[slug] ?? null;
 }
 
 /** What the setup card says after a routed deploy: where it leaves, then the device-link step. */
@@ -128,8 +128,8 @@ export type RouteDeployOutcome<D, R> =
 export interface RouteDeployCalls<D, R> {
   ask(message: string): Promise<Answer>;
   routed(proxyId: number): Promise<R>;
-  /** leaveRoute is the owner's yes to running a routed service from this computer's own IP. */
-  direct(leaveRoute: boolean): Promise<D>;
+  /** leaves is the proxy the owner said yes to leave, for this computer's own IP. */
+  direct(leaves: number | null): Promise<D>;
 }
 
 /**
@@ -154,11 +154,11 @@ export async function runRouteDeploy<D, R>(
       message: t("route.refused"),
     };
   }
-  const leaving = proxyId === null && leavesRoute(slug, route);
+  const leaves = proxyId === null ? leavesRoute(slug, route) : null;
   // From this computer's own IP, the provider sees that IP: only the owner's yes switches it.
-  if (leaving && (await calls.ask(t("route.confirmLeave", { slug }))) !== "yes") {
+  if (leaves !== null && (await calls.ask(t("route.confirmLeave", { slug }))) !== "yes") {
     return { kind: "cancelled" };
   }
   if (proxyId !== null) return { kind: "routed", result: await calls.routed(proxyId) };
-  return { kind: "direct", deployment: await calls.direct(leaving) };
+  return { kind: "direct", deployment: await calls.direct(leaves) };
 }

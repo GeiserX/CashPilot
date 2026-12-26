@@ -93,8 +93,8 @@ export function renderSessionDisclosure(service: Service, secureVM = false): str
       <p>${ht("session.disclosure.antivirus")}</p>
       <p>${ht("session.disclosure.traffic")}</p>
       <div class="session-accept">
-        <label class="session-tick"><input type="checkbox" data-session-tick="${slug}" /> ${ht("session.disclosure.understand", { name })}</label>
-        <button class="primary compact-btn" data-session-accept="${slug}" data-session-version="${escapeHtml(sessionDisclosureVersion(secureVM))}" disabled>${ht("session.disclosure.accept")}</button>
+        <label class="session-tick" id="session-tick-${slug}"><input type="checkbox" data-session-tick="${slug}" /> ${ht("session.disclosure.understand", { name })}</label>
+        <button class="primary compact-btn" data-session-accept="${slug}" data-session-version="${escapeHtml(sessionDisclosureVersion(secureVM))}" disabled aria-describedby="session-tick-${slug}">${ht("session.disclosure.accept")}</button>
       </div>
     </div>
   `;

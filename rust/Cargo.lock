@@ -1726,6 +1726,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "regex",
  "reqwest",
  "rusqlite",
  "rustls",

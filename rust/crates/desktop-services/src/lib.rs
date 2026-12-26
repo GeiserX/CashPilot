@@ -255,6 +255,9 @@ fn is_back(name: &str, back: &Back, why: &str) -> String {
 
 /// Go go.runtime.deploy.checkBeforeStart.
 fn check_failed(name: &str, e: &ContainerError) -> String {
+    if *e == ContainerError::Cancelled {
+        return e.to_string();
+    }
     format!(
         "{}: {e}",
         say("go.runtime.deploy.checkBeforeStart", &[("name", name)])
@@ -1408,7 +1411,12 @@ impl ServiceManager {
                     Ok(done) => done,
                     Err(_) => {
                         cancel.cancel();
-                        done.await
+                        // Its time is over. The app does not close.
+                        let why = || format!("it took longer than {} seconds", room.as_secs());
+                        done.await.map_err(|e| match e {
+                            ContainerError::Cancelled => ContainerError::Timeout(why()),
+                            e => e,
+                        })
                     }
                 }
             }
@@ -2358,7 +2366,9 @@ impl ServiceManager {
             );
             let outcome = match err {
                 Some(err) => {
-                    self.emit_error("image_updates", &format!("{slug}: {err}"));
+                    if !self.app.only_closing(&err) {
+                        self.emit_error("image_updates", &format!("{slug}: {err}"));
+                    }
                     RESULT_ERROR.to_owned()
                 }
                 None => outcome,
@@ -2495,7 +2505,11 @@ impl ServiceManager {
         }
         // Read for each app right after its check, as Go does (`app_image_updates.go:266-273`):
         // an earlier app's update takes minutes, and the owner can redeploy meanwhile.
-        let shapes = runtime.container_shapes(cancel.clone()).await.ok();
+        let shapes = runtime.container_shapes(cancel.clone()).await;
+        if matches!(shapes, Err(ContainerError::Cancelled)) {
+            return (String::new(), Some(ContainerError::Cancelled.to_string()));
+        }
+        let shapes = shapes.ok();
         let mut why =
             self.image_update_blocker(slug, &svc, &details.container_id, shapes.as_deref());
         if why.is_none() && details.status != "running" {
@@ -2528,6 +2542,10 @@ impl ServiceManager {
                     RESULT_UPDATED.to_owned(),
                     image_updates::record(&self.app, &rec).err(),
                 )
+            }
+            // The build did not fail, and the next run tries it again.
+            Err(failed) if self.app.only_closing(&failed.message) => {
+                (String::new(), Some(failed.message))
             }
             Err(DeployFailure {
                 message: err,
@@ -7811,7 +7829,9 @@ requirements:
         tokio::time::pause();
         let done = tokio::time::timeout(Duration::from_secs(3600), h.mgr.hold_direct()).await;
         let left = done.expect("the hold hangs");
-        assert!(left.iter().any(|s| s.contains("honeygain")), "{left:?}");
+        // The app runs, so it does not say that it closes.
+        let named = |s: &String| s.contains("honeygain") && s.contains("took longer than");
+        assert!(left.iter().any(named), "{left:?}");
         assert!(h.mgr.locker.try_lock("honeygain").is_ok());
     }
 

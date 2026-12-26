@@ -30,7 +30,7 @@ import { stallItems } from "../render/stall";
 import { renderStallServerNote } from "../render/stall_server";
 import { allTimeNote, gainText, totalCaption, totalIsKnown, totalText, UNKNOWN_TOTAL } from "../render/total";
 import { renderUsagePanel } from "../render/usage";
-import { phraseWords, renderRevealPanel, type RevealView } from "../render/wallet";
+import { REVEAL_MS, phraseWords, renderRevealPanel, type RevealView } from "../render/wallet";
 import type { AppState, PointsBalance, RemovalPlan, UsageView } from "../wails";
 
 const driftDeploys: Record<string, DeployStatus> = {};
@@ -511,8 +511,6 @@ function renderPointsSection(points: PointsBalance[], current: AppState) {
 // token marks the reveal request that runs: an answer that arrives after another reveal or
 // after the dashboard was left finds it gone and drops the phrase instead of drawing it.
 let revealed: { slug: string; view: RevealView; timer: number | null; token?: object } | null = null;
-
-const REVEAL_MS = 60_000;
 
 export function hideRevealedSeed() {
   if (!revealed) return;

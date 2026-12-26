@@ -5,7 +5,7 @@ pub mod docker;
 use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
 use cashpilot_desktop_app::{
     AppEvent, BoxFuture, DesktopApp, Engines, EventSink, FakeKeychain, FakeServiceRegistrar,
-    Keychain, StartupOptions,
+    Keychain, SHUTDOWN_WAIT, StartupOptions,
 };
 use cashpilot_desktop_earnings::testing::NoRates;
 use cashpilot_desktop_earnings::{LiveCollectorRegistry, reader_slugs};
@@ -252,6 +252,27 @@ impl Started {
         assert!(over.unwrap().is_some(), "the first check has no end");
     }
 
+    /// Close the app while Docker holds back `what`, which `work` waits for. The work ends while
+    /// the shutdown still waits for it. Answers what it said. Nobody is shown an error: nothing is wrong.
+    pub async fn closes_during<T>(
+        &self,
+        docker: &FakeDocker,
+        what: &str,
+        work: tokio::task::JoinHandle<T>,
+    ) -> T {
+        docker.arrived(what).await;
+        self.events.0.lock().unwrap().clear();
+        let release = async {
+            self.cancellation_token().cancelled().await;
+            let late = tokio::time::timeout(SHUTDOWN_WAIT, work).await;
+            docker.let_go(what);
+            late.expect("it waits on").unwrap()
+        };
+        let ((), said) = tokio::join!(self.close(), release);
+        assert_eq!(self.events.errors(), [""; 0]);
+        said
+    }
+
     /// What the bell shows.
     pub async fn bell(&self) -> String {
         format!("{:?}", self.notifications().await.unwrap())
@@ -304,6 +325,11 @@ pub fn recorded(dir: &Path, slug: &str, event: &str) -> Vec<String> {
     let mut all = db.prepare(all).unwrap();
     let rows = all.query_map([slug, event], |r| r.get(0)).unwrap();
     rows.map(Result::unwrap).collect()
+}
+
+/// What the user reads of a step that the end of the app stopped.
+pub fn closing() -> String {
+    cashpilot_desktop_app::i18n::say("go.runtime.lock.closing", &[])
 }
 
 pub fn notes(dir: &Path, kind: &str, id: &str) -> PathBuf {

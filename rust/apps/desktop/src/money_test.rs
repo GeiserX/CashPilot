@@ -80,12 +80,22 @@ fn closing_ends_the_wait_for_the_dialog() {
     assert_eq!(is_done.recv_timeout(Duration::from_secs(20)), Ok(None));
 }
 
+/// A filter with two endings shows files of both.
+#[test]
+fn a_filter_can_have_two_patterns() {
+    let filter = |pattern: &str| FileFilter {
+        display_name: String::new(),
+        pattern: pattern.to_owned(),
+    };
+    assert_eq!(patterns(&filter("*.yml;*.yaml")), ["*.yml", "*.yaml"]);
+    assert_eq!(patterns(&filter("*.csv")), ["*.csv"]);
+}
+
 /// Needs a display: `xvfb-run -a cargo test ... -- --ignored`, as CI runs it.
 #[cfg(target_os = "linux")]
 #[test]
 #[ignore = "needs a display"]
 fn the_save_dialog_answers_once_and_ends_with_its_window() {
-    use cashpilot_desktop_backup::host::FileFilter;
     use gtk::ResponseType;
     use gtk::glib::translate::IntoGlib;
     use gtk::prelude::*;
