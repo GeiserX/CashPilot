@@ -1429,7 +1429,7 @@ export interface WalletDeployResult {
   /** Null when the deploy failed: see error. */
   deployment: Deployment | null;
   wallet: WalletOutcome | null;
-  /** A deploy can fail and still leave a new wallet. "" when everything worked. */
+  /** A deploy can fail and still leave another wallet. "" when everything worked. */
   error: string;
 }
 
