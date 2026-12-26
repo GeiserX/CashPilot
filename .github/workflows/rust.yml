@@ -18,7 +18,7 @@ on:
       - ".github/workflows/rust.yml"
       - ".github/workflows/**"
   push:
-    branches: ["rust/ci-**"]
+    branches: ["rust/ci-**", "!rust/ci-desktop-trial-*"]
 
 concurrency:
   group: rust-${{ github.workflow }}-${{ github.ref }}

@@ -1,170 +1,171 @@
-name: Rust desktop packages
-
+name: Disposable Desktop Docker and upgrade trial
 on:
-  pull_request:
-    paths:
-      - "rust/**"
-      - ".github/workflows/rust-desktop.yml"
   push:
-    branches: ["rust/ci-**"]
-
-concurrency:
-  group: rust-desktop-${{ github.ref }}
-  cancel-in-progress: true
-
+    branches: ["rust/ci-desktop-trial-*"]
 permissions:
   contents: read
-
-defaults:
-  run:
-    working-directory: rust
-
-env:
-  CARGO_PROFILE_DEV_DEBUG: "0"
-  CARGO_INCREMENTAL: "0"
-
 jobs:
-  frontend:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "26"
-          package-manager-cache: false
-      # No package needs its install script here, so none runs.
-      - name: Build the screens once for every native build
-        working-directory: rust/apps/desktop/frontend
-        run: |
-          npm ci --ignore-scripts
-          npm run build
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: desktop-frontend
-          path: rust/apps/desktop/frontend/dist/
-          if-no-files-found: error
-          retention-days: 1
-
-  native:
-    needs: frontend
+  upgrade:
     strategy:
       fail-fast: false
       matrix:
-        # The release files for Linux are built on 22.04.
-        os: [ubuntu-latest, ubuntu-22.04, ubuntu-22.04-arm, windows-latest, windows-11-arm, macos-latest]
-    runs-on: ${{ matrix.os }}
+        guard: [release, nativeServices]
+    runs-on: ubuntu-latest
     timeout-minutes: 40
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: desktop-frontend
-          path: rust/apps/desktop/frontend/dist
-      - name: Prepare WebKitGTK and a disposable Linux display
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev xvfb xauth dbus-x11 ffmpeg xdotool tesseract-ocr xclip
-      # bash with pipefail on every system: PowerShell would go on after a failed command.
-      - name: Build and test the native application
+          repository: GeiserX/CashPilot-Desktop
+          ref: 056620b5bf2545f8cdd80abea3f6fc3fe084997f
+          path: legacy
+          persist-credentials: false
+      - name: Compile Go 2.x store and isolated helper
+        working-directory: legacy
         shell: bash
         run: |
-          cargo check --locked -p cashpilot-desktop --features gui,headless
-          cargo build --locked -p cashpilot-desktop --features gui
-          cargo test --locked -p cashpilot-desktop --features gui | tee "$RUNNER_TEMP/gui.log"
-          # The clipboard test has to run on every system. Linux needs a display: next step.
-          test "$RUNNER_OS" = Linux || grep -q 'a_copied_key_is_marked_and_removed_only_while_it_is_ours \.\.\. ok' "$RUNNER_TEMP/gui.log"
-          cargo test --locked -p cashpilot-desktop-runtime --features fault-injection
-      # The clipboard of the disposable display. Without a match cargo runs no test and is
-      # content, so the line with the name and the result is asked for.
-      - name: Copy a key and remove it again in a Linux window session
-        if: runner.os == 'Linux'
+          unset DOCKER_HOST DOCKER_CONTEXT
+          test "$(git rev-parse HEAD)" = 056620b5bf2545f8cdd80abea3f6fc3fe084997f
+          cp ../.github/trial-upgrade/main.go trial.go
+          cp ../.github/trial-upgrade/native.go internal/runtime/trial_native.go
+          GOTOOLCHAIN=auto go build -mod=readonly -o "$RUNNER_TEMP/CashPilot-Desktop" ./trial.go
+      - name: Disable only the nativeServices guard in the isolated control job
+        if: matrix.guard == 'nativeServices'
         shell: bash
         run: |
-          timeout -k 5s 300s dbus-run-session -- xvfb-run -a cargo test --locked -p cashpilot-desktop --features gui \
-            system::tests::a_copied_key_is_marked_and_removed_only_while_it_is_ours -- --ignored --exact | tee "$RUNNER_TEMP/clipboard.log"
-          grep -q 'a_copied_key_is_marked_and_removed_only_while_it_is_ours \.\.\. ok' "$RUNNER_TEMP/clipboard.log"
-      - name: Answer and close the save dialog in a Linux window session
-        if: runner.os == 'Linux'
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import re
+          file = Path("rust/crates/desktop-runtime/src/handover/guard.rs")
+          old = file.read_text()
+          new, count = re.subn(r'(name:\s*"nativeServices",\s*missing:\s*)true,', r'\g<1>false,', old)
+          if count != 1:
+              raise SystemExit("expected exactly one enabled nativeServices row")
+          file.write_text(new)
+          PYTHON
+          git diff -- rust/crates/desktop-runtime/src/handover/guard.rs
+      - name: Compile only the Rust upgrade test
+        id: build
+        working-directory: rust
         shell: bash
         run: |
-          timeout -k 5s 300s dbus-run-session -- xvfb-run -a cargo test --locked -p cashpilot-desktop --features gui \
-            money::tests::the_save_dialog_answers_once_and_ends_with_its_window -- --ignored --exact | tee "$RUNNER_TEMP/dialog.log"
-          grep -q 'the_save_dialog_answers_once_and_ends_with_its_window \.\.\. ok' "$RUNNER_TEMP/dialog.log"
-      - name: Verify the Linux archive and launch guard, and open the packed application
-        if: startsWith(matrix.os, 'ubuntu-22.04')
-        run: |
-          python3 -IB packaging/desktop/linux/check.py --smoke --out "$RUNNER_TEMP" target/debug/cashpilot-desktop
-          dbus-run-session -- xvfb-run -a -s "-screen 0 1200x800x24" bash packaging/desktop/open.sh "$RUNNER_TEMP"/CashPilot-Desktop-linux-*.tar.gz
-      - name: Use the screens in the window
-        if: matrix.os == 'ubuntu-latest'
-        run: |
-          timeout -k 5s 240s dbus-run-session -- xvfb-run -a -s "-screen 0 1200x800x24" bash packaging/desktop/window.sh target/debug/cashpilot-desktop
-      - name: Verify the macOS bundle and ZIP archive, and open the packed application
-        if: runner.os == 'macOS'
-        run: |
-          python3 -IB packaging/desktop/macos/check.py --out "$RUNNER_TEMP" target/debug/cashpilot-desktop
-          bash packaging/desktop/open.sh "$RUNNER_TEMP"/CashPilot-Desktop-darwin-*.zip
-      - name: Verify the portable Windows executable without installing it
-        if: runner.os == 'Windows'
-        shell: pwsh
+          unset DOCKER_HOST DOCKER_CONTEXT
+          cargo test --locked -p cashpilot-desktop-start --features cashpilot-desktop-runtime/fault-injection \
+            --test trial_upgrade --no-run --message-format=json-render-diagnostics > "$RUNNER_TEMP/build.jsonl"
+          jq -er 'select(.reason=="compiler-artifact" and .target.name=="trial_upgrade" and .executable!=null) | .executable' \
+            "$RUNNER_TEMP/build.jsonl" > "$RUNNER_TEMP/program"
+          test -x "$(cat "$RUNNER_TEMP/program")"
+      - name: Check running and stopped 2.x native installations without Docker
+        shell: bash
         env:
-          DESKTOP_RUNNER: ${{ runner.environment }}
+          VARIANT: ${{ matrix.guard }}
         run: |
-          $ErrorActionPreference = 'Stop'
-          $arch = @{ X64 = 'amd64'; ARM64 = 'arm64' }[$env:RUNNER_ARCH]
-          $exe = Join-Path $env:RUNNER_TEMP "CashPilot-Desktop-windows-$arch.exe"
-          $version = (cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json).packages |
-              Where-Object { $_.name -eq 'cashpilot-desktop' } | Select-Object -ExpandProperty version
-          Copy-Item -LiteralPath target/debug/cashpilot-desktop.exe -Destination $exe
-          try {
-              ./packaging/desktop/windows/check.ps1 -Candidate $exe -ExpectedVersion $version -Arch $arch
-              ./packaging/desktop/windows/open.ps1 -Application $exe
-          } finally {
-              Remove-Item -LiteralPath $exe
-          }
-      - name: Build the Windows setup and check install, uninstall and cleanup
-        if: runner.os == 'Windows'
-        shell: pwsh
+          unset DOCKER_HOST DOCKER_CONTEXT
+          out="$RUNNER_TEMP/native.log"
+          rc=0
+          env -i PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin USER="$(id -un)" \
+            HOME="$(mktemp -d "$RUNNER_TEMP/cpapp.XXXXXX")" TRIAL_GO="$RUNNER_TEMP/CashPilot-Desktop" \
+            TRIAL_CONTROL="$VARIANT" "$(cat "$RUNNER_TEMP/program")" \
+            --ignored --exact native_upgrade --nocapture 2>&1 | tee "$out" || rc=1
+          cases=(U8 U8b)
+          if [[ "$VARIANT" == release ]]; then cases+=(U8c); fi
+          for n in "${cases[@]}"; do
+            if [[ "$VARIANT" == nativeServices ]]; then
+              grep -q "^CONTROL $n RED:" "$out" || rc=1
+            else
+              grep -q "^CASE $n GREEN$" "$out" || rc=1
+            fi
+          done
+          if [[ "$VARIANT" == release ]]; then
+            grep -q "^CONTROL U8c RED:" "$out" || rc=1
+          fi
+          exit "$rc"
+      - name: Run seven upgrade checks and controls
+        if: "!cancelled() && matrix.guard == 'release' && steps.build.outcome == 'success'"
+        working-directory: rust
+        shell: bash
         run: |
-          $ErrorActionPreference = 'Stop'
-          $makensis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
-          if (-not (Test-Path $makensis)) {
-              choco install nsis --no-progress -y
-              if ($LASTEXITCODE -ne 0) { throw "choco install nsis exited $LASTEXITCODE" }
-          }
-          cargo run --locked -q -p cashpilot-desktop-shell --bin desktop-nsis-i18n -- --check
-          if ($LASTEXITCODE -ne 0) { throw 'packaging/desktop/windows/installer/i18n.nsh is stale' }
-          $version = (cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json).packages |
-              Where-Object { $_.name -eq 'cashpilot-desktop' } | Select-Object -ExpandProperty version
-          $binary = (Resolve-Path target/debug/cashpilot-desktop.exe).Path
-          $arch = @{ X64 = 'amd64'; ARM64 = 'arm64' }[$env:RUNNER_ARCH]
-          $other = @{ amd64 = 'arm64'; arm64 = 'amd64' }[$arch]
-          $setup = Join-Path $env:RUNNER_TEMP "CashPilot-Desktop-windows-$arch-setup.exe"
-          $wrong = Join-Path $env:RUNNER_TEMP 'other-processor-setup.exe'
-          # makensis moves into the script's folder, so ${__FILEDIR__} needs an absolute path.
-          $script = (Resolve-Path packaging/desktop/windows/installer/project.nsi).Path
-          foreach ($target in @(@($arch, $setup), @($other, $wrong))) {
-              & $makensis -V2 "-DARG_ARCH=$($target[0])" "-DARG_BINARY=$binary" "-DINFO_PRODUCTVERSION=$version" "-DOUTFILE=$($target[1])" $script
-              if ($LASTEXITCODE -ne 0) { throw "makensis exited $LASTEXITCODE" }
-          }
-          ./packaging/desktop/windows/installer_check.ps1 -Installer $setup -Arch $arch -WrongInstaller $wrong
-
-  windows-task-proof:
-    runs-on: windows-latest
-    timeout-minutes: 20
+          unset DOCKER_HOST DOCKER_CONTEXT
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          out="$RUNNER_TEMP/upgrade.log"
+          rc=0
+          env -i PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin USER="$(id -un)" \
+            HOME="$(mktemp -d "$RUNNER_TEMP/cpapp.XXXXXX")" TRIAL_GO="$RUNNER_TEMP/CashPilot-Desktop" \
+            GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" \
+            RUNNER_TEMP="$RUNNER_TEMP" CASHPILOT_TRIAL_DOCKER=unix:///var/run/docker.sock \
+            "$(cat "$RUNNER_TEMP/program")" --ignored --exact upgrade --nocapture 2>&1 | tee "$out" || rc=1
+          for n in {1..7}; do
+            grep -Eq "^CASE U$n (GREEN|RED)" "$out" || { echo "CASE U$n NOT RUN"; rc=1; }
+            grep -q "^CONTROL U$n RED:" "$out" || { echo "No red control U$n"; rc=1; }
+          done
+          exit "$rc"
+  trial:
+    strategy:
+      fail-fast: false
+      matrix:
+        program: [trial, previous_fence]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+      PROGRAM: ${{ matrix.program }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Prove Scheduled Task rewrite keeps running instance alive
-        shell: pwsh
-        run: ./packaging/desktop/windows/proof_task_rewrite.ps1
-      - name: Prove that the task starts an ended helper again
-        shell: pwsh
-        run: ./packaging/desktop/windows/proof_task_restart.ps1
+      - name: Restore the 15 fence-related source files from 7660148c9 on the control runner only
+        if: matrix.program == 'previous_fence'
+        working-directory: .
+        run: |
+          unset DOCKER_HOST DOCKER_CONTEXT
+          git apply --unidiff-zero .github/trial-docker/control.diff
+          while read -r blob file; do
+            test "$(git hash-object "$file")" = "$blob"
+            echo "7660148c9 verified $file"
+          done < .github/trial-docker/old-blobs
+      - name: Build only the trial program
+        run: |
+          unset DOCKER_HOST DOCKER_CONTEXT
+          cargo test --locked -p cashpilot-desktop-start --test trial_docker \
+            --no-run --message-format=json-render-diagnostics > "$RUNNER_TEMP/build.jsonl"
+          jq -er 'select(.reason=="compiler-artifact" and .target.name=="trial_docker" and .executable!=null) | .executable' \
+            "$RUNNER_TEMP/build.jsonl" > "$RUNNER_TEMP/program"
+          test -x "$(cat "$RUNNER_TEMP/program")"
+      - name: Run all cases on this hosted runner and report failures together
+        run: |
+          unset DOCKER_HOST DOCKER_CONTEXT
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          out="$RUNNER_TEMP/trial.log"
+          rc=0
+          env -i PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin \
+            USER="$(id -un)" HOME="$(mktemp -d "$RUNNER_TEMP/cpapp.XXXXXX")" \
+            GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" \
+            RUNNER_TEMP="$RUNNER_TEMP" CASHPILOT_TRIAL_DOCKER=unix:///var/run/docker.sock \
+            "$(cat "$RUNNER_TEMP/program")" --ignored --exact "$PROGRAM" --nocapture 2>&1 | tee "$out" || rc=1
+          if [[ "$PROGRAM" == previous_fence ]]; then
+            grep -q "^CONTROL 11 RED:" "$out" || exit 1
+            exit "$rc"
+          fi
+          for n in {1..11}; do
+            if ! grep -Eq "^CASE $n (GREEN|RED)" "$out"; then
+              echo "CASE $n NOT RUN"
+              rc=1
+            fi
+          done
+          grep -q '^DIAG shutdown and restart Ok(())$' "$out" || rc=1
+          for n in 2 3 4 5 6 9; do
+            grep -q "^CONTROL $n RED:" "$out" || { echo "Missing red control $n"; rc=1; }
+          done
+          exit "$rc"

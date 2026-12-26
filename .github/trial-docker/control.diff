@@ -1,0 +1,775 @@
+diff --git a/rust/crates/desktop-app/src/lib.rs b/rust/crates/desktop-app/src/lib.rs
+index 4e2a2a0e2..26a829ff4 100644
+--- a/rust/crates/desktop-app/src/lib.rs
++++ b/rust/crates/desktop-app/src/lib.rs
+@@ -81,2 +81,2 @@ pub use traits::{
+-    FenceNetwork, FenceStatus, FilteredNetwork, Firewall, FirewallError, FirewallRuleGuard,
+-    FirewallRuleSpec, FirewallRuleState, HeldSlug, HoldStep, JoinRequest, JoinResult, Keychain,
++    FenceNetwork, FenceStatus, Firewall, FirewallError, FirewallRuleGuard, FirewallRuleSpec,
++    FirewallRuleState, HeldSlug, HoldStep, JoinRequest, JoinResult, Keychain,
+diff --git a/rust/crates/desktop-app/src/traits/container.rs b/rust/crates/desktop-app/src/traits/container.rs
+index 508a228c4..b8a65a9dd 100644
+--- a/rust/crates/desktop-app/src/traits/container.rs
++++ b/rust/crates/desktop-app/src/traits/container.rs
+@@ -10 +10 @@ use crate::traits::removal::{TakenContainer, TakenMount, TakenRole};
+-use crate::traits::{BoxFuture, FilteredNetwork, LanFence};
++use crate::traits::{BoxFuture, LanFence};
+@@ -782,2 +782,2 @@ pub struct FenceNetwork<'a> {
+-    /// The answer to this start. Its ID counts: two networks can have the same name.
+-    pub net: &'a FilteredNetwork,
++    /// Its ID. The name does not tell: two networks can have the same one.
++    pub id: &'a str,
+@@ -788,6 +787,0 @@ pub struct FenceNetwork<'a> {
+-impl<'a> FenceNetwork<'a> {
+-    pub fn id(&self) -> &'a str {
+-        self.net.id()
+-    }
+-}
+-
+@@ -818 +812 @@ impl StartGate<'_> {
+-            && (net.id().is_empty() || !net.fence.still_filters(net.net))
++            && (net.id.is_empty() || net.fence.filtered_network().as_deref() != Some(net.id))
+@@ -1525 +1519 @@ mod fake {
+-                    .push(gate.fence_network.map(|net| net.id().to_owned()));
++                    .push(gate.fence_network.map(|net| net.id.to_owned()));
+diff --git a/rust/crates/desktop-app/src/traits/lan_fence.rs b/rust/crates/desktop-app/src/traits/lan_fence.rs
+index a20cd6d39..bef1dea88 100644
+--- a/rust/crates/desktop-app/src/traits/lan_fence.rs
++++ b/rust/crates/desktop-app/src/traits/lan_fence.rs
+@@ -31,2 +31 @@ pub struct FenceStatus {
+-    /// while a check changes the filter. No page or report gets it, and no start goes by it:
+-    /// that takes a [`FilteredNetwork`].
++    /// while a check changes the filter. For the starts only: no page or report gets it.
+@@ -37,17 +35,0 @@ pub struct FenceStatus {
+-/// The network that the filter was put on when a start asked for it. Every start behind the filter
+-/// needs one, and only [`LanFence::network_for_deploy`] gives it out. So no start can go by what an
+-/// earlier check found: the rules can be gone since, or the setting is another one.
+-#[derive(Debug, Clone, PartialEq, Eq)]
+-pub struct FilteredNetwork(String);
+-
+-impl FilteredNetwork {
+-    /// Only for the fence itself, right after it put the filter on the network with this ID.
+-    pub fn applied(id: impl Into<String>) -> Self {
+-        Self(id.into())
+-    }
+-
+-    pub fn id(&self) -> &str {
+-        &self.0
+-    }
+-}
+-
+@@ -69 +51 @@ pub trait LanFence: Send + Sync {
+-    /// The filtered network that a container has to join now, `None` for the default one
++    /// The ID of the filtered network that a container has to join now, `None` for the default one
+@@ -76 +58 @@ pub trait LanFence: Send + Sync {
+-    ) -> BoxFuture<'_, Result<Option<FilteredNetwork>, FirewallError>>;
++    ) -> BoxFuture<'_, Result<Option<String>, FirewallError>>;
+@@ -82,4 +64,3 @@ pub trait LanFence: Send + Sync {
+-    /// Whether the filter is still on `net`, as far as this app knows. Answers without a wait, so
+-    /// that a start can ask right before it is sent. It says only "no more": whoever starts
+-    /// something asked [`Self::network_for_deploy`] first.
+-    fn still_filters(&self, net: &FilteredNetwork) -> bool;
++    /// The ID of the network that the filter holds now, `None` when it holds none. Answers
++    /// without a wait, so that a start can ask right before it is sent.
++    fn filtered_network(&self) -> Option<String>;
+@@ -136 +117 @@ impl LanFence for UnavailableLanFence {
+-    ) -> BoxFuture<'_, Result<Option<FilteredNetwork>, FirewallError>> {
++    ) -> BoxFuture<'_, Result<Option<String>, FirewallError>> {
+@@ -151,2 +132,2 @@ impl LanFence for UnavailableLanFence {
+-    fn still_filters(&self, _: &FilteredNetwork) -> bool {
+-        false
++    fn filtered_network(&self) -> Option<String> {
++        None
+@@ -302 +283 @@ mod fake {
+-        ) -> BoxFuture<'_, Result<Option<FilteredNetwork>, FirewallError>> {
++        ) -> BoxFuture<'_, Result<Option<String>, FirewallError>> {
+@@ -313 +294 @@ mod fake {
+-                        Ok(s) => Ok(Some(FilteredNetwork::applied(s.network_id))),
++                        Ok(s) => Ok(Some(s.network_id)),
+@@ -343 +324 @@ mod fake {
+-        fn still_filters(&self, net: &FilteredNetwork) -> bool {
++        fn filtered_network(&self) -> Option<String> {
+@@ -346 +327 @@ mod fake {
+-            st.status.state == "applied" && !id.is_empty() && id == net.id()
++            (st.status.state == "applied" && !id.is_empty()).then(|| id.clone())
+diff --git a/rust/crates/desktop-app/src/traits/mod.rs b/rust/crates/desktop-app/src/traits/mod.rs
+index a4e352545..5c5bf134e 100644
+--- a/rust/crates/desktop-app/src/traits/mod.rs
++++ b/rust/crates/desktop-app/src/traits/mod.rs
+@@ -58 +58 @@ pub use lan_fence::FakeLanFence;
+-pub use lan_fence::{FenceStatus, FilteredNetwork, LanFence, UnavailableLanFence};
++pub use lan_fence::{FenceStatus, LanFence, UnavailableLanFence};
+diff --git a/rust/crates/desktop-fence/src/docker.rs b/rust/crates/desktop-fence/src/docker.rs
+index a693965a2..71c01799c 100644
+--- a/rust/crates/desktop-fence/src/docker.rs
++++ b/rust/crates/desktop-fence/src/docker.rs
+@@ -9 +9 @@ use cashpilot_desktop_app::{
+-    BoxFuture, FilteredNetwork, HeldSlug, Listed, OpenDeploys, Settled, StartedBy, listed_name,
++    BoxFuture, HeldSlug, Listed, OpenDeploys, Settled, StartedBy, listed_name,
+@@ -98 +98 @@ pub trait Docker: DirectStart {
+-    ///     docker.start(settled, None).await.is_ok()
++    ///     docker.start(settled).await.is_ok()
+@@ -108 +108 @@ pub trait Docker: DirectStart {
+-    ///     docker.start("id-1", None).await.is_ok()
++    ///     docker.start("id-1").await.is_ok()
+@@ -111,8 +111 @@ pub trait Docker: DirectStart {
+-    ///
+-    /// `net` is the network that the fence just gave for this start. A container that runs only
+-    /// behind the filter does not start without it.
+-    fn start<'a>(
+-        &'a self,
+-        settled: Settled<'a>,
+-        net: Option<&'a FilteredNetwork>,
+-    ) -> BoxFuture<'a, Result<(), DockerError>>;
++    fn start<'a>(&'a self, settled: Settled<'a>) -> BoxFuture<'a, Result<(), DockerError>>;
+@@ -400,5 +393 @@ pub mod fake {
+-        fn start<'a>(
+-            &'a self,
+-            settled: Settled<'a>,
+-            _: Option<&'a FilteredNetwork>,
+-        ) -> BoxFuture<'a, Result<(), DockerError>> {
++        fn start<'a>(&'a self, settled: Settled<'a>) -> BoxFuture<'a, Result<(), DockerError>> {
+diff --git a/rust/crates/desktop-fence/src/gated.rs b/rust/crates/desktop-fence/src/gated.rs
+index 7ac818508..85acaf35c 100644
+--- a/rust/crates/desktop-fence/src/gated.rs
++++ b/rust/crates/desktop-fence/src/gated.rs
+@@ -16,2 +16 @@ use cashpilot_desktop_app::{
+-    ContainerError, FilteredNetwork, HeldSlug, OpenDeploys, Settled, SlugLocker, StartedBy,
+-    unsettled,
++    ContainerError, HeldSlug, OpenDeploys, Settled, SlugLocker, StartedBy, unsettled,
+@@ -411,2 +410,2 @@ impl<D: Docker> GatedStarts<D> {
+-    /// reconcile lock and has just applied the fence to the network `net`.
+-    pub async fn start_gated(&self, net: &FilteredNetwork) -> Result<(), String> {
++    /// reconcile lock and has just applied the fence to the network `net`, an ID.
++    pub async fn start_gated(&self, net: &str) -> Result<(), String> {
+@@ -467 +466 @@ impl<D: Docker> GatedStarts<D> {
+-        net: &FilteredNetwork,
++        net: &str,
+@@ -481 +480 @@ impl<D: Docker> GatedStarts<D> {
+-        if !behind_filter(&earner(c), net.id()) {
++        if !behind_filter(&earner(c), net) {
+@@ -489 +488 @@ impl<D: Docker> GatedStarts<D> {
+-        bounded(self.docker.start(settled, Some(net)))
++        bounded(self.docker.start(settled))
+@@ -565,4 +563,0 @@ mod tests {
+-    fn net() -> FilteredNetwork {
+-        FilteredNetwork::applied(NET)
+-    }
+-
+@@ -629 +624 @@ mod tests {
+-            g.start_gated(&net()).await.unwrap();
++            g.start_gated(NET).await.unwrap();
+@@ -631 +626 @@ mod tests {
+-            let late = g.start_waiting(&held, "mysterium", "myst", &net()).await;
++            let late = g.start_waiting(&held, "mysterium", "myst", NET).await;
+@@ -636 +631 @@ mod tests {
+-        g.start_gated(&net()).await.unwrap();
++        g.start_gated(NET).await.unwrap();
+@@ -660 +655 @@ mod tests {
+-            g.start_gated(&net()).await.unwrap();
++            g.start_gated(NET).await.unwrap();
+@@ -662 +657 @@ mod tests {
+-            let late = g.start_waiting(&held, "mysterium", "myst", &net()).await;
++            let late = g.start_waiting(&held, "mysterium", "myst", NET).await;
+@@ -677 +672 @@ mod tests {
+-        g.start_gated(&net()).await.unwrap();
++        g.start_gated(NET).await.unwrap();
+@@ -680 +675 @@ mod tests {
+-        g.start_gated(&net()).await.unwrap();
++        g.start_gated(NET).await.unwrap();
+@@ -712 +707 @@ mod tests {
+-                g.start_gated(&net()).await.unwrap();
++                g.start_gated(NET).await.unwrap();
+@@ -714 +709 @@ mod tests {
+-                let late = g.start_waiting(&held, "mysterium", "old", &net()).await;
++                let late = g.start_waiting(&held, "mysterium", "old", NET).await;
+@@ -740 +735 @@ mod tests {
+-        g.start_gated(&net()).await.unwrap();
++        g.start_gated(NET).await.unwrap();
+@@ -766 +761 @@ mod tests {
+-            g.start_waiting(&h, "mysterium", "myst", &net()).await,
++            g.start_waiting(&h, "mysterium", "myst", NET).await,
+@@ -772 +767 @@ mod tests {
+-            g.start_waiting(&h, "mysterium", "myst", &net()).await,
++            g.start_waiting(&h, "mysterium", "myst", NET).await,
+@@ -779 +774 @@ mod tests {
+-            g.start_waiting(&h, "mysterium", "myst", &net()).await,
++            g.start_waiting(&h, "mysterium", "myst", NET).await,
+@@ -787 +782 @@ mod tests {
+-                g.start_waiting(&h, "mysterium", "myst", &net()).await,
++                g.start_waiting(&h, "mysterium", "myst", NET).await,
+@@ -794,4 +789 @@ mod tests {
+-        assert_eq!(
+-            g.start_waiting(&h, "mysterium", "myst", &net()).await,
+-            Ok(())
+-        );
++        assert_eq!(g.start_waiting(&h, "mysterium", "myst", NET).await, Ok(()));
+@@ -800,8 +792,3 @@ mod tests {
+-            g.start_waiting(
+-                &HeldSlug::mint_for_test("other"),
+-                "mysterium",
+-                "myst",
+-                &net()
+-            )
+-            .await
+-            .is_err()
++            g.start_waiting(&HeldSlug::mint_for_test("other"), "mysterium", "myst", NET)
++                .await
++                .is_err()
+@@ -858 +845 @@ mod tests {
+-        g.start_gated(&net()).await.unwrap();
++        g.start_gated(NET).await.unwrap();
+@@ -864 +851 @@ mod tests {
+-        g.start_gated(&net()).await.unwrap();
++        g.start_gated(NET).await.unwrap();
+@@ -875 +862 @@ mod tests {
+-        g.start_gated(&net()).await.unwrap();
++        g.start_gated(NET).await.unwrap();
+@@ -893 +880 @@ mod tests {
+-        let err = g.start_gated(&net()).await.unwrap_err();
++        let err = g.start_gated(NET).await.unwrap_err();
+@@ -901 +888 @@ mod tests {
+-            g.start_gated(&net()).await.unwrap_err(),
++            g.start_gated(NET).await.unwrap_err(),
+@@ -920 +907 @@ mod tests {
+-        g.start_gated(&net()).await.unwrap();
++        g.start_gated(NET).await.unwrap();
+@@ -941 +928 @@ mod tests {
+-        g.start_gated(&net()).await.unwrap();
++        g.start_gated(NET).await.unwrap();
+@@ -969 +956 @@ mod tests {
+-        g.start_gated(&net()).await.unwrap();
++        g.start_gated(NET).await.unwrap();
+@@ -973 +960 @@ mod tests {
+-        g.start_gated(&net()).await.unwrap();
++        g.start_gated(NET).await.unwrap();
+@@ -1027 +1014 @@ mod tests {
+-        g.start_gated(&net()).await.unwrap();
++        g.start_gated(NET).await.unwrap();
+@@ -1044,2 +1031 @@ mod tests {
+-        let net = net();
+-        let start = || g.start_waiting(&h, "mysterium", "myst", &net);
++        let start = || g.start_waiting(&h, "mysterium", "myst", NET);
+@@ -1067 +1053 @@ mod tests {
+-            g.start_gated(&net()).await.unwrap_err(),
++            g.start_gated(NET).await.unwrap_err(),
+@@ -1080 +1066 @@ mod tests {
+-        g.start_gated(&net()).await.unwrap();
++        g.start_gated(NET).await.unwrap();
+@@ -1088 +1074 @@ mod tests {
+-        g.start_gated(&net()).await.unwrap();
++        g.start_gated(NET).await.unwrap();
+@@ -1118 +1104 @@ mod tests {
+-        g.start_gated(&net()).await.unwrap();
++        g.start_gated(NET).await.unwrap();
+diff --git a/rust/crates/desktop-fence/src/reconcile.rs b/rust/crates/desktop-fence/src/reconcile.rs
+index d9b24fb1e..8d54172db 100644
+--- a/rust/crates/desktop-fence/src/reconcile.rs
++++ b/rust/crates/desktop-fence/src/reconcile.rs
+@@ -11,3 +11 @@ use crate::{
+-use cashpilot_desktop_app::{
+-    BoxFuture, FenceStatus as AppStatus, FilteredNetwork, FirewallError, LanFence,
+-};
++use cashpilot_desktop_app::{BoxFuture, FenceStatus as AppStatus, FirewallError, LanFence};
+@@ -368 +366 @@ impl<D: Docker> Reconciler<D> {
+-                    let _ = docker.start(settled, None).await;
++                    let _ = docker.start(settled).await;
+@@ -377 +375 @@ impl<D: Docker> Reconciler<D> {
+-    async fn apply(&self) -> Result<FilteredNetwork, String> {
++    async fn apply(&self) -> Result<String, String> {
+@@ -393 +391 @@ impl<D: Docker> Reconciler<D> {
+-                return Ok(FilteredNetwork::applied(id));
++                return Ok(id);
+@@ -421 +419 @@ impl<D: Docker> Reconciler<D> {
+-    async fn enforce(&self) -> Result<FilteredNetwork, String> {
++    async fn enforce(&self) -> Result<String, String> {
+@@ -423,4 +421 @@ impl<D: Docker> Reconciler<D> {
+-        self.append(
+-            self.stop_gated(applied.as_ref().ok().map(FilteredNetwork::id))
+-                .await,
+-        );
++        self.append(self.stop_gated(applied.as_deref().ok()).await);
+@@ -561 +556 @@ impl<D: Docker> Reconciler<D> {
+-    pub async fn network_for_deploy(&self, gated: bool) -> Result<Option<FilteredNetwork>, String> {
++    pub async fn network_for_deploy(&self, gated: bool) -> Result<Option<String>, String> {
+@@ -781 +776 @@ impl<D: Docker> LanFence for Reconciler<D> {
+-    ) -> BoxFuture<'_, Result<Option<FilteredNetwork>, FirewallError>> {
++    ) -> BoxFuture<'_, Result<Option<String>, FirewallError>> {
+@@ -806 +801 @@ impl<D: Docker> LanFence for Reconciler<D> {
+-    fn still_filters(&self, net: &FilteredNetwork) -> bool {
++    fn filtered_network(&self) -> Option<String> {
+@@ -812 +807 @@ impl<D: Docker> LanFence for Reconciler<D> {
+-        s.state == "applied" && !s.network_id.is_empty() && s.network_id == net.id()
++        (s.state == "applied" && !s.network_id.is_empty()).then(|| s.network_id.clone())
+diff --git a/rust/crates/desktop-health/src/docker.rs b/rust/crates/desktop-health/src/docker.rs
+index 336970bbd..35c9aa199 100644
+--- a/rust/crates/desktop-health/src/docker.rs
++++ b/rust/crates/desktop-health/src/docker.rs
+@@ -19,2 +19,2 @@ use cashpilot_desktop_app::{
+-    BoxFuture, ContainerError, DesktopApp, DirectStart, FilteredNetwork, HeldSlug, RouteError,
+-    Settled, SlugLocker, SlugReleaseGuard, Work, listed_name, set_aside_base,
++    BoxFuture, DesktopApp, DirectStart, HeldSlug, RouteError, Settled, SlugLocker,
++    SlugReleaseGuard, Work, listed_name, set_aside_base,
+@@ -81,0 +82,3 @@ pub struct DirectCopy<'a> {
++    /// Its labels: a container can need the network filter by its own label, also when its
++    /// service does not say so any more.
++    pub labels: &'a BTreeMap<String, String>,
+@@ -93,13 +96,3 @@ pub trait RestartPolicy: DirectStart {
+-    /// The filtered network that the direct copy `name` of `slug` with these labels has to be on,
+-    /// `None` when it does not need the filter. The fence is asked anew each time, so this can
+-    /// wait. The service is held until the restart is over.
+-    fn network_for_start<'a>(
+-        &'a self,
+-        slug: &'a str,
+-        name: &'a str,
+-        labels: &'a BTreeMap<String, String>,
+-    ) -> BoxFuture<'a, Result<Option<FilteredNetwork>, String>>;
+-
+-    /// Right before the restart: `copy` is on `net` and on no other network, and the filter is
+-    /// still on it. Answers without a wait.
+-    fn still_behind(&self, copy: &DirectCopy<'_>, net: &FilteredNetwork) -> Result<(), String>;
++    /// Whether a direct copy that needs the network filter is on the filtered network and no
++    /// other. A copy that does not need it passes.
++    fn behind_its_filter(&self, copy: &DirectCopy<'_>) -> Result<(), String>;
+@@ -129,14 +122 @@ impl RestartPolicy for FailClosedRestartPolicy {
+-    fn network_for_start<'a>(
+-        &'a self,
+-        slug: &'a str,
+-        _: &'a str,
+-        _: &'a BTreeMap<String, String>,
+-    ) -> BoxFuture<'a, Result<Option<FilteredNetwork>, String>> {
+-        Box::pin(async move {
+-            Err(format!(
+-                "network filter not known for {slug}; refusing automatic restart"
+-            ))
+-        })
+-    }
+-
+-    fn still_behind(&self, copy: &DirectCopy<'_>, _: &FilteredNetwork) -> Result<(), String> {
++    fn behind_its_filter(&self, copy: &DirectCopy<'_>) -> Result<(), String> {
+@@ -596,18 +575,0 @@ impl DockerHealthAdapter {
+-    /// Why a restart was cancelled: the app closes, or it took all of its time.
+-    fn stopped(&self) -> String {
+-        let app = self.app.as_ref();
+-        if app.is_some_and(|app| app.cancellation_token().is_cancelled()) {
+-            return ContainerError::Cancelled.to_string();
+-        }
+-        let minutes = RESTART_TIMEOUT.as_secs() / 60;
+-        format!("the restart took longer than {minutes} minutes")
+-    }
+-
+-    /// A restart that did not work. When only the app closes, nothing is wrong with the service.
+-    fn record_failed(&self, slug: &str, which: &str, why: &str) {
+-        let app = self.app.as_ref();
+-        if !app.is_some_and(|app| app.only_closing(why)) {
+-            self.record_event(slug, EVENT_RESTART_ERROR, &format!("{which}{why}"));
+-        }
+-    }
+-
+@@ -632,4 +594 @@ impl DockerHealthAdapter {
+-        let (held, guard) = lock.map_err(|e| match e {
+-            ContainerError::Cancelled => self.stopped(),
+-            e => e.to_string(),
+-        })?;
++        let (held, guard) = lock.map_err(|e| e.to_string())?;
+@@ -722 +681 @@ impl DockerHealthAdapter {
+-                "container {name} is not the CashPilotClub Desktop container it should be"
++                "container {name} is not the CashPilot Desktop container it should be"
+@@ -738 +697 @@ impl DockerHealthAdapter {
+-            () = cancel.cancelled() => Err(self.stopped()),
++            () = cancel.cancelled() => Err("cancelled".to_owned()),
+@@ -747 +705,0 @@ impl DockerHealthAdapter {
+-        &self,
+@@ -764 +722 @@ impl DockerHealthAdapter {
+-            return Err(self.stopped());
++            return Err("cancelled".to_owned());
+@@ -826,13 +784 @@ impl DockerHealthAdapter {
+-        // This can take minutes, so the container is read again after it.
+-        let labels = found.config.as_ref().and_then(|c| c.labels.clone());
+-        let labels = labels.unwrap_or_default();
+-        let net = tokio::select! {
+-            biased;
+-            () = cancel.cancelled() => return Err(self.stopped()),
+-            net = self.policy.network_for_start(slug, &name, &labels) => net?,
+-        };
+-        let now = Self::inspect(session, &found.id, cancel).await;
+-        if cancel.is_cancelled() {
+-            return Err(self.stopped());
+-        }
+-        let Ok(now) = now else {
++        let Ok(now) = Self::inspect(session, &found.id, cancel).await else {
+@@ -849,0 +796 @@ impl DockerHealthAdapter {
++        let labels = now.config.as_ref().and_then(|c| c.labels.clone());
+@@ -854,0 +802 @@ impl DockerHealthAdapter {
++        let labels = labels.unwrap_or_default();
+@@ -860 +808 @@ impl DockerHealthAdapter {
+-            let copy = DirectCopy {
++            self.policy.behind_its_filter(&DirectCopy {
+@@ -861,0 +810 @@ impl DockerHealthAdapter {
++                labels: &labels,
+@@ -863,3 +812 @@ impl DockerHealthAdapter {
+-            };
+-            net.as_ref()
+-                .map_or(Ok(()), |net| self.policy.still_behind(&copy, net))
++            })
+@@ -867,2 +814 @@ impl DockerHealthAdapter {
+-        self.restart_id(session, settled, &name, grace, cancel, &allowed)
+-            .await?;
++        Self::restart_id(session, settled, &name, grace, cancel, &allowed).await?;
+@@ -1061,2 +1007 @@ impl DockerHealthAdapter {
+-        self.restart_id(session, settled, &earner_name, grace, cancel, &allowed)
+-            .await?;
++        Self::restart_id(session, settled, &earner_name, grace, cancel, &allowed).await?;
+@@ -1430 +1375 @@ impl Restarter for DockerHealthAdapter {
+-                    self.record_failed(slug, "", &err);
++                    self.record_event(slug, EVENT_RESTART_ERROR, &err);
+@@ -1507 +1452 @@ impl CopyRestarter for DockerHealthAdapter {
+-                    self.record_failed(slug, &format!("{which}: "), &err);
++                    self.record_event(slug, EVENT_RESTART_ERROR, &format!("{which}: {err}"));
+diff --git a/rust/crates/desktop-services/src/deploy_rules.rs b/rust/crates/desktop-services/src/deploy_rules.rs
+index 43fc2da2b..0fb053e4c 100644
+--- a/rust/crates/desktop-services/src/deploy_rules.rs
++++ b/rust/crates/desktop-services/src/deploy_rules.rs
+@@ -9,4 +9 @@ use crate::catalog_ops::ServiceRecord;
+-use cashpilot_desktop_app::i18n::say;
+-use cashpilot_desktop_app::{
+-    FenceStatus, FilteredNetwork, FirewallError, LanFence, PortMapping, RuntimeStatus,
+-};
++use cashpilot_desktop_app::{FenceStatus, FirewallError, LanFence, PortMapping, RuntimeStatus};
+@@ -69 +66 @@ pub const PODMAN_UNSUPPORTED: &str = "CashPilotClub cannot fence earners off the
+-/// or legacy), [`FENCE_NETWORK`] once the fence is applied. A fence that cannot be
++/// or legacy), the ID of [`FENCE_NETWORK`] once the fence is applied. A fence that cannot be
+@@ -75 +72 @@ pub async fn network_for_deploy(
+-) -> Result<Option<FilteredNetwork>, String> {
++) -> Result<Option<String>, String> {
+@@ -83,17 +79,0 @@ pub async fn network_for_deploy(
+-/// The network that the container `name`, which runs only behind the fence, has to start on. While
+-/// isolation is off there is none, and it does not start (Go `gatedStartProblem`).
+-pub async fn network_for_start(
+-    fence: &dyn LanFence,
+-    name: &str,
+-    cancel: CancellationToken,
+-) -> Result<FilteredNetwork, String> {
+-    if let Some(net) = network_for_deploy(fence, true, cancel.clone()).await? {
+-        return Ok(net);
+-    }
+-    let mode = fence.status(cancel).await.mode;
+-    Err(say(
+-        "go.runtime.fence.gatedModeOff",
+-        &[("name", name), ("mode", &mode)],
+-    ))
+-}
+-
+diff --git a/rust/crates/desktop-services/src/lib.rs b/rust/crates/desktop-services/src/lib.rs
+index 8986dc9e7..b20beeabc 100644
+--- a/rust/crates/desktop-services/src/lib.rs
++++ b/rust/crates/desktop-services/src/lib.rs
+@@ -258,3 +257,0 @@ fn check_failed(name: &str, e: &ContainerError) -> String {
+-    if *e == ContainerError::Cancelled {
+-        return e.to_string();
+-    }
+@@ -927,4 +924,7 @@ impl ServiceManager {
+-            fence_network: fence_id.as_ref().filter(|_| gated).map(|net| FenceNetwork {
+-                net,
+-                fence: fence.as_ref(),
+-            }),
++            fence_network: fence_id
++                .as_deref()
++                .filter(|_| gated)
++                .map(|id| FenceNetwork {
++                    id,
++                    fence: fence.as_ref(),
++                }),
+@@ -1414,6 +1414 @@ impl ServiceManager {
+-                        // Its time is over. The app does not close.
+-                        let why = || format!("it took longer than {} seconds", room.as_secs());
+-                        done.await.map_err(|e| match e {
+-                            ContainerError::Cancelled => ContainerError::Timeout(why()),
+-                            e => e,
+-                        })
++                        done.await
+@@ -1631,2 +1626,10 @@ impl ServiceManager {
+-                let net = deploy_rules::network_for_start(fence.as_ref(), &name, cancel.clone());
+-                fence_id = Some(net.await?);
++                fence_id =
++                    deploy_rules::network_for_deploy(fence.as_ref(), true, cancel.clone()).await?;
++                if fence_id.is_none() {
++                    let mode = fence.status(cancel.clone()).await.mode;
++                    // Go go.runtime.fence.gatedModeOff.
++                    return Err(say(
++                        "go.runtime.fence.gatedModeOff",
++                        &[("name", &name), ("mode", &mode.to_string())],
++                    ));
++                }
+@@ -1654,2 +1657,2 @@ impl ServiceManager {
+-            fence_network: fence_id.as_ref().map(|net| FenceNetwork {
+-                net,
++            fence_network: fence_id.as_deref().map(|id| FenceNetwork {
++                id,
+@@ -2369,3 +2372 @@ impl ServiceManager {
+-                    if !self.app.only_closing(&err) {
+-                        self.emit_error("image_updates", &format!("{slug}: {err}"));
+-                    }
++                    self.emit_error("image_updates", &format!("{slug}: {err}"));
+@@ -2508,5 +2509 @@ impl ServiceManager {
+-        let shapes = runtime.container_shapes(cancel.clone()).await;
+-        if matches!(shapes, Err(ContainerError::Cancelled)) {
+-            return (String::new(), Some(ContainerError::Cancelled.to_string()));
+-        }
+-        let shapes = shapes.ok();
++        let shapes = runtime.container_shapes(cancel.clone()).await.ok();
+@@ -2546,4 +2542,0 @@ impl ServiceManager {
+-            // The build did not fail, and the next run tries it again.
+-            Err(failed) if self.app.only_closing(&failed.message) => {
+-                (String::new(), Some(failed.message))
+-            }
+@@ -7832,3 +7825 @@ requirements:
+-        // The app runs, so it does not say that it closes.
+-        let named = |s: &String| s.contains("honeygain") && s.contains("took longer than");
+-        assert!(left.iter().any(named), "{left:?}");
++        assert!(left.iter().any(|s| s.contains("honeygain")), "{left:?}");
+diff --git a/rust/crates/desktop-start/src/dashboard.rs b/rust/crates/desktop-start/src/dashboard.rs
+index e13d2caec..2468510e2 100644
+--- a/rust/crates/desktop-start/src/dashboard.rs
++++ b/rust/crates/desktop-start/src/dashboard.rs
+@@ -9,4 +9 @@ use cashpilot_desktop_app::state::AppState;
+-use cashpilot_desktop_app::{
+-    BoxFuture, ContainerInfo, DesktopApp, DirectStart, FilteredNetwork, RouteError,
+-};
+-use cashpilot_desktop_fence::reconcile::GuardJobs;
++use cashpilot_desktop_app::{ContainerInfo, DesktopApp, DirectStart, RouteError};
+@@ -20 +17 @@ use cashpilot_desktop_services::scaling::scaling_limit;
+-use cashpilot_docker_engine::{ContainerShape, FENCE_NETWORK};
++use cashpilot_docker_engine::{ContainerShape, FENCE_NETWORK, LABEL_FENCE_GATED};
+@@ -131,10 +128 @@ impl RestartPolicy for Restarts {
+-    fn network_for_start<'a>(
+-        &'a self,
+-        slug: &'a str,
+-        name: &'a str,
+-        labels: &'a BTreeMap<String, String>,
+-    ) -> BoxFuture<'a, Result<Option<FilteredNetwork>, String>> {
+-        Box::pin(self.0.network_for_start(slug, name, labels))
+-    }
+-
+-    fn still_behind(&self, copy: &DirectCopy<'_>, net: &FilteredNetwork) -> Result<(), String> {
++    fn behind_its_filter(&self, copy: &DirectCopy<'_>) -> Result<(), String> {
+@@ -141,0 +130,5 @@ impl RestartPolicy for Restarts {
++        let marked = copy.labels.get(LABEL_FENCE_GATED);
++        if !self.0.is_gated(copy.slug) && marked.is_none_or(|v| v != "true") {
++            return Ok(());
++        }
++        let filtered = app.engines().lan_fence.filtered_network();
+@@ -143,7 +136,2 @@ impl RestartPolicy for Restarts {
+-        match on.as_slice() {
+-            [(name, at)]
+-                if *name == FENCE_NETWORK
+-                    && !at.is_empty()
+-                    && *at == net.id()
+-                    && app.engines().lan_fence.still_filters(net) =>
+-            {
++        match (filtered, on.as_slice()) {
++            (Some(id), [(name, at)]) if !id.is_empty() && *name == FENCE_NETWORK && **at == id => {
+@@ -267,6 +254,0 @@ impl Desktop {
+-    /// Try again now what Docker could not start by itself. The guard of the fence does it too.
+-    pub async fn retry_failed_starts(&self) {
+-        let cancel = self.app.cancellation_token();
+-        self.parts.jobs.start_failed_starts(cancel).await;
+-    }
+-
+diff --git a/rust/crates/desktop-start/src/docker.rs b/rust/crates/desktop-start/src/docker.rs
+index c3ac8a341..3e44468e5 100644
+--- a/rust/crates/desktop-start/src/docker.rs
++++ b/rust/crates/desktop-start/src/docker.rs
+@@ -4,2 +4 @@ use cashpilot_desktop_app::{
+-    BoxFuture, ContainerError, DesktopApp, FenceNetwork, FilteredNetwork, RouteError, Settled,
+-    StartGate,
++    BoxFuture, ContainerError, DesktopApp, FenceNetwork, RouteError, Settled, StartGate,
+@@ -8,2 +7,2 @@ use cashpilot_desktop_fence::docker::{
+-    DESKTOP_RUNTIME, DirectStart, Docker, DockerError, Inspect, LABEL_FENCE_GATED, LABEL_MANAGED,
+-    LABEL_RUNTIME, Labels, Summary,
++    DESKTOP_RUNTIME, DirectStart, Docker, DockerError, Inspect, LABEL_MANAGED, LABEL_RUNTIME,
++    Labels, Summary,
+@@ -12 +10,0 @@ use cashpilot_desktop_services::DesktopCatalogProvider;
+-use cashpilot_desktop_services::deploy_rules::network_for_start;
+@@ -52,19 +49,0 @@ impl LiveDocker {
+-    /// The filtered network that the container `name` of `slug` has to start on, `None` when it runs
+-    /// also without the filter. The fence is asked now, so the caller holds the service from
+-    /// before this to the end of the start: until then no check takes the filter away.
+-    pub async fn network_for_start(
+-        &self,
+-        slug: &str,
+-        name: &str,
+-        labels: &Labels,
+-    ) -> Result<Option<FilteredNetwork>, String> {
+-        let app = self.app()?;
+-        let marked = labels.get(LABEL_FENCE_GATED).is_some_and(|v| v == "true");
+-        if !marked && !self.is_gated(slug) {
+-            return Ok(None);
+-        }
+-        let fence = app.engines().lan_fence.as_ref();
+-        let net = network_for_start(fence, name, app.cancellation_token());
+-        net.await.map(Some)
+-    }
+-
+@@ -229,5 +208 @@ impl Docker for LiveDocker {
+-    fn start<'a>(
+-        &'a self,
+-        settled: Settled<'a>,
+-        net: Option<&'a FilteredNetwork>,
+-    ) -> BoxFuture<'a, Result<(), DockerError>> {
++    fn start<'a>(&'a self, settled: Settled<'a>) -> BoxFuture<'a, Result<(), DockerError>> {
+@@ -237,0 +213 @@ impl Docker for LiveDocker {
++            let id = fence.filtered_network();
+@@ -241 +217 @@ impl Docker for LiveDocker {
+-                fence_network: net.map(|net| FenceNetwork { net, fence }),
++                fence_network: id.as_deref().map(|id| FenceNetwork { id, fence }),
+diff --git a/rust/crates/desktop-start/src/jobs.rs b/rust/crates/desktop-start/src/jobs.rs
+index 82c7ef873..e0518531e 100644
+--- a/rust/crates/desktop-start/src/jobs.rs
++++ b/rust/crates/desktop-start/src/jobs.rs
+@@ -6 +6 @@ use cashpilot_desktop_app::{BoxFuture, HeldSlug, OpenDeploys, RouteError, Settle
+-use cashpilot_desktop_fence::docker::{DirectStart, Docker, DockerError, settled};
++use cashpilot_desktop_fence::docker::{DirectStart, Docker, settled};
+@@ -56,15 +56 @@ impl RetryHost for LiveJobs {
+-            let started = async {
+-                let text = |e: DockerError| e.to_string();
+-                let labels = self
+-                    .docker
+-                    .inspect(settled.id())
+-                    .await
+-                    .map_err(text)?
+-                    .labels;
+-                let (slug, labels) = (&failed.slug, labels.unwrap_or_default());
+-                let net = self.docker.network_for_start(slug, &failed.name, &labels);
+-                let net = net.await?;
+-                let started = self.docker.start(settled, net.as_ref());
+-                started.await.map_err(text)
+-            }
+-            .await;
++            let started = self.docker.start(settled).await.map_err(|e| e.to_string());
+diff --git a/rust/crates/docker-engine/src/api.rs b/rust/crates/docker-engine/src/api.rs
+index 8ad3896c8..9a8cf4766 100644
+--- a/rust/crates/docker-engine/src/api.rs
++++ b/rust/crates/docker-engine/src/api.rs
+@@ -1366 +1366 @@ async fn inspect_image_config(
+-            "image {image} has the label {label}, which only CashPilotClub Desktop may set on a container. Nothing was changed"
++            "image {image} has the label {label}, which only CashPilot Desktop may set on a container. Nothing was changed"
+@@ -1502 +1502 @@ fn check_filtered(gate: StartGate<'_>, c: &ApiInspectResponse) -> Result<(), Con
+-            (Some(net), Some(at)) if !net.id().is_empty() && at.network_id == net.id() => {
++            (Some(net), Some(at)) if !net.id.is_empty() && at.network_id == net.id => {
+@@ -2683 +2683 @@ async fn deploy_over(
+-        let id = net.map(|net| net.id()).filter(|id| !id.is_empty());
++        let id = net.map(|net| net.id).filter(|id| !id.is_empty());
+diff --git a/rust/crates/docker-engine/src/lib.rs b/rust/crates/docker-engine/src/lib.rs
+index 3e77a24d5..bfaa12e9a 100644
+--- a/rust/crates/docker-engine/src/lib.rs
++++ b/rust/crates/docker-engine/src/lib.rs
+@@ -211,8 +210,0 @@ impl DockerEngine {
+-    /// A session, unless `cancel` comes first: opening one asks Docker, which can hang.
+-    async fn session_until(
+-        &self,
+-        cancel: &CancellationToken,
+-    ) -> Result<EngineSession, ContainerError> {
+-        api::cancellable(cancel, self.open_engine_session()).await
+-    }
+-
+@@ -345,2 +337,2 @@ impl DockerEngine {
+-        let session = self.session_until(&cancel).await?;
+-        let res = api::cancellable(&cancel, api::container_shapes(&session)).await;
++        let session = self.open_engine_session().await?;
++        let res = api::container_shapes(&session).await;
+@@ -575,9 +567,16 @@ impl ContainerRuntime for DockerEngine {
+-            let asked = async {
+-                let session = self.open_engine_session().await?;
+-                let version = api::get_version(&session).await;
+-                let info = api::get_info(&session).await;
+-                Ok((session, version, info))
+-            };
+-            match api::cancellable(&cancel, asked).await {
+-                Ok((session, version, info)) => {
+-                    let version = version.map(|v| v.version).unwrap_or_default();
++            if cancel.is_cancelled() {
++                return RuntimeStatus {
++                    available: false,
++                    kind: "docker".to_owned(),
++                    reason: "cancelled".to_owned(),
++                    message: "Status check cancelled".to_owned(),
++                    context,
++                    ..RuntimeStatus::default()
++                };
++            }
++            match self.open_engine_session().await {
++                Ok(session) => {
++                    let version = api::get_version(&session)
++                        .await
++                        .map(|v| v.version)
++                        .unwrap_or_default();
+@@ -586 +585 @@ impl ContainerRuntime for DockerEngine {
+-                    if let Ok(info) = info {
++                    if let Ok(info) = api::get_info(&session).await {
+@@ -621,8 +619,0 @@ impl ContainerRuntime for DockerEngine {
+-                Err(ContainerError::Cancelled) => RuntimeStatus {
+-                    available: false,
+-                    kind: "docker".to_owned(),
+-                    reason: "cancelled".to_owned(),
+-                    message: "Status check cancelled".to_owned(),
+-                    context,
+-                    ..RuntimeStatus::default()
+-                },
+@@ -666 +657 @@ impl ContainerRuntime for DockerEngine {
+-            let session = self.session_until(&cancel).await?;
++            let session = self.open_engine_session().await?;
+@@ -691,3 +682,2 @@ impl ContainerRuntime for DockerEngine {
+-            let session = self.session_until(&cancel).await?;
+-            let asked = api::inspect_container(&session, slug, instance);
+-            let res = api::cancellable(&cancel, asked).await;
++            let session = self.open_engine_session().await?;
++            let res = api::inspect_container(&session, slug, instance).await;
+@@ -720 +710 @@ impl ContainerRuntime for DockerEngine {
+-            let session = self.session_until(&cancel).await?;
++            let session = self.open_engine_session().await?;
+@@ -739 +729 @@ impl ContainerRuntime for DockerEngine {
+-            let session = self.session_until(&cancel).await?;
++            let session = self.open_engine_session().await?;
+@@ -753 +743 @@ impl ContainerRuntime for DockerEngine {
+-            let session = self.session_until(&cancel).await?;
++            let session = self.open_engine_session().await?;
+@@ -842 +832 @@ impl ContainerRuntime for DockerEngine {
+-            let session = self.session_until(&cancel).await?;
++            let session = self.open_engine_session().await?;
+@@ -903 +893 @@ impl ContainerRuntime for DockerEngine {
+-            let session = self.session_until(&cancel).await?;
++            let session = self.open_engine_session().await?;
+@@ -936 +926 @@ impl ContainerRuntime for DockerEngine {
+-            let session = self.session_until(&cancel).await?;
++            let session = self.open_engine_session().await?;
+@@ -1093,2 +1083,2 @@ mod tests {
+-        FakeDirectStart, FakeLanFence, FenceNetwork, FenceStatus, FilteredNetwork, HoldStep,
+-        NOT_ON_NETWORK, SlugLocker, WalletReport, open_gate,
++        FakeDirectStart, FakeLanFence, FenceNetwork, FenceStatus, HoldStep, NOT_ON_NETWORK,
++        SlugLocker, WalletReport, open_gate,
+@@ -5836,7 +5825,0 @@ mod tests {
+-    /// The answer to a start: the filter is on [`NET`].
+-    fn now() -> &'static FilteredNetwork {
+-        static NOW: std::sync::LazyLock<FilteredNetwork> =
+-            std::sync::LazyLock::new(|| FilteredNetwork::applied(NET));
+-        &NOW
+-    }
+-
+@@ -5855 +5838 @@ mod tests {
+-            fence_network: Some(FenceNetwork { net: now(), fence }),
++            fence_network: Some(FenceNetwork { id: NET, fence }),
+@@ -5921 +5903,0 @@ mod tests {
+-            let net = id.map(FilteredNetwork::applied);
+@@ -5923,2 +5905,2 @@ mod tests {
+-                fence_network: net.as_ref().map(|net| FenceNetwork {
+-                    net,
++                fence_network: id.map(|id| FenceNetwork {
++                    id,
+@@ -5997 +5978,0 @@ mod tests {
+-                let net = filtered.map(FilteredNetwork::applied);
+@@ -5999,2 +5980,2 @@ mod tests {
+-                    fence_network: net.as_ref().map(|net| FenceNetwork {
+-                        net,
++                    fence_network: filtered.map(|id| FenceNetwork {
++                        id,

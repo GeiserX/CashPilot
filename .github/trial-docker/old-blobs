@@ -1,0 +1,15 @@
+26a829ff4302e1866be9efe3dcadbc32934a79c6 rust/crates/desktop-app/src/lib.rs
+b8a65a9dd0072fdd151c7463c2fb06262ce1b028 rust/crates/desktop-app/src/traits/container.rs
+bef1dea88ffa74da3a8d21f92e374784de79aa88 rust/crates/desktop-app/src/traits/lan_fence.rs
+5c5bf134e5d28f0019866e6b4b2ae316a11d39b1 rust/crates/desktop-app/src/traits/mod.rs
+71c01799c3e8c4b93e48589382bfa5e13562028c rust/crates/desktop-fence/src/docker.rs
+85acaf35ce6108be04c0e769bb8fcec8b3ca5b2c rust/crates/desktop-fence/src/gated.rs
+8d54172db3083c52f52a9583276ced9548a22925 rust/crates/desktop-fence/src/reconcile.rs
+35c9aa199fb40705ec7fb4c15aef52b2e38d708a rust/crates/desktop-health/src/docker.rs
+0fb053e4cfb2485d31d5a863217ece157383a3b3 rust/crates/desktop-services/src/deploy_rules.rs
+b20beeabcadfe3b80392290a51bb86ccd68b0214 rust/crates/desktop-services/src/lib.rs
+2468510e2149ed0e1c0c53073eff720a0fac0e47 rust/crates/desktop-start/src/dashboard.rs
+3e44468e5bc55ac4cabc296304cad609b2477c25 rust/crates/desktop-start/src/docker.rs
+e0518531eb7dc31f20cb8a848dcf3964a41e9e74 rust/crates/desktop-start/src/jobs.rs
+9a8cf47668df089f71eec563d1c59b465050562d rust/crates/docker-engine/src/api.rs
+bfaa12e9ab0c9208264969f5f9fb73a49321a419 rust/crates/docker-engine/src/lib.rs
