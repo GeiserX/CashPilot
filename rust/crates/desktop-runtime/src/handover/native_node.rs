@@ -473,15 +473,21 @@ fn does_not_end(node: &Node, pid: u32, why: &str) -> Stop {
 }
 
 /// Whether this version may start a service without Docker in `app_dir`: the last takeover ended,
-/// and none is open. While one is open the old node can still run. `Err` says why not. Who starts
-/// one asks each time, because an earlier version can come back.
+/// and none is open. While one is open the old node can still run. `Err` tells the user what is the
+/// matter and what to do. Who starts one asks each time, because an earlier version can come back.
 pub fn may_start(app_dir: &Path) -> Result<(), String> {
-    if super::start::unfinished_takeover(app_dir).map_err(|stop| stop.cause)? {
-        return Err("the takeover of an earlier version is not finished".to_owned());
+    let unread = |cause: &str, next: &str| {
+        let cause = texts::one_line(cause);
+        texts::cause_and_steps(cause.trim_end_matches('.'), next)
+    };
+    if super::start::unfinished_takeover(app_dir).map_err(|stop| unread(&stop.cause, &stop.next))? {
+        return Err(texts::takeover_not_finished());
     }
-    match read_takeover_record(app_dir)? {
+    let record = read_takeover_record(app_dir)
+        .map_err(|why| unread(&why, &texts::data_folder_unreadable()))?;
+    match record {
         Some(record) if record.state == TakeoverState::Done => Ok(()),
-        _ => Err("this version has not taken over the data folder".to_owned()),
+        _ => Err(texts::folder_not_checked()),
     }
 }
 

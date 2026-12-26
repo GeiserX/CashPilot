@@ -532,6 +532,17 @@ pub fn helper_stays() -> String {
     text("helper_stays", &[])
 }
 
+/// No service without Docker starts while a node of the earlier version may still run. A new start
+/// goes on with the takeover, and it shows its own steps when it cannot.
+pub fn takeover_not_finished() -> String {
+    text("takeover_not_finished", &[])
+}
+
+/// The same while no start has found that this version may work in the folder. A new start looks.
+pub fn folder_not_checked() -> String {
+    text("folder_not_checked", &[])
+}
+
 /// A cause that has no text of its own, and the steps.
 pub fn cause_and_steps(cause: &str, steps: &str) -> String {
     text("cause_and_steps", &[("cause", cause), ("steps", steps)])
@@ -668,6 +679,8 @@ mod tests {
             waits_for_the_helper(),
             another_window(),
             helper_stays(),
+            takeover_not_finished(),
+            folder_not_checked(),
         ];
         for os in [TargetOs::MacOs, TargetOs::Windows, TargetOs::Linux] {
             all.extend([
