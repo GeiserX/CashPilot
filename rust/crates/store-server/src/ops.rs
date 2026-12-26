@@ -27,12 +27,99 @@ pub const PREFIX_IMPORT_WAITING: &str = "_import_waiting:";
 /// Retention window for IP-check cache answers (`app/ip_quality.py:KEEP_SECONDS = 30 * 86400`).
 pub const IP_CHECK_KEEP_SECONDS: f64 = 30.0 * 86_400.0;
 
+/// Read an optional SQLite integer column, saturating legacy `REAL` values into `i64`.
+pub fn opt_i64_from_sql(row: &rusqlite::Row<'_>, idx: usize) -> rusqlite::Result<Option<i64>> {
+    match row.get_ref(idx)? {
+        rusqlite::types::ValueRef::Null => Ok(None),
+        rusqlite::types::ValueRef::Integer(i) => Ok(Some(i)),
+        rusqlite::types::ValueRef::Real(f) => {
+            if !f.is_finite() {
+                Ok(None)
+            } else if f >= 9_223_372_036_854_775_808.0 {
+                Ok(Some(i64::MAX))
+            } else if f <= i64::MIN as f64 {
+                Ok(Some(i64::MIN))
+            } else {
+                Ok(Some(f as i64))
+            }
+        }
+        other => Err(rusqlite::Error::InvalidColumnType(
+            idx,
+            format!("{idx}"),
+            other.data_type(),
+        )),
+    }
+}
+
 /// Total of the latest readings for active account series in one currency.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CurrentBalance {
     pub platform: String,
     pub balance: f64,
     pub currency: String,
+    pub date: String,
+    pub fx_rate_usd: Option<f64>,
+}
+
+/// Per-platform aggregated node-earnings totals (`app/database.py:get_node_totals`, issue #488).
+#[derive(Debug, Clone, PartialEq)]
+pub struct NodeTotal {
+    pub currency: String,
+    pub lifetime: f64,
+    pub settled_gross: f64,
+    /// Net settled amount after the provider's fee share, or `None` when no settlement
+    /// history has been read yet.
+    pub settled: Option<f64>,
+}
+
+fn round6_even(value: f64) -> f64 {
+    let rounded = format!("{value:.6}").parse().unwrap_or(value);
+    if rounded == 0.0 { 0.0 } else { rounded }
+}
+
+/// Port of `app/database.py:get_node_totals`: sum `node_earnings` per `(platform, currency)`,
+/// keeping the last `(platform, currency)` row per platform (matching SQLite's `GROUP BY` order
+/// and Python's dict overwrite).
+pub fn node_totals_from_conn(
+    conn: &rusqlite::Connection,
+) -> rusqlite::Result<BTreeMap<String, NodeTotal>> {
+    let mut stmt = conn.prepare(
+        "SELECT platform, currency, SUM(lifetime) AS lifetime, SUM(lifetime - balance) AS settled,
+                SUM(CASE WHEN settled_net IS NOT NULL AND settled_fees IS NOT NULL THEN settled_net END) AS net,
+                SUM(CASE WHEN settled_net IS NOT NULL AND settled_fees IS NOT NULL THEN settled_fees END) AS fees
+         FROM node_earnings
+         GROUP BY platform, currency
+         ORDER BY platform, currency",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, Option<f64>>(2)?,
+            row.get::<_, Option<f64>>(3)?,
+            row.get::<_, Option<f64>>(4)?,
+            row.get::<_, Option<f64>>(5)?,
+        ))
+    })?;
+    let mut totals = BTreeMap::new();
+    for row in rows {
+        let (platform, currency, lifetime, settled_raw, net, fees) = row?;
+        let gross = settled_raw.unwrap_or(0.0).max(0.0);
+        let net_val = net.unwrap_or(0.0);
+        let fees_val = fees.unwrap_or(0.0);
+        let history = net_val + fees_val;
+        let fee_share = (history > 0.0).then(|| fees_val / history);
+        totals.insert(
+            platform,
+            NodeTotal {
+                currency,
+                lifetime: round6_even(lifetime.unwrap_or(0.0)),
+                settled_gross: round6_even(gross),
+                settled: fee_share.map(|share| round6_even(gross * (1.0 - share))),
+            },
+        );
+    }
+    Ok(totals)
 }
 
 /// Snapshot of a payout-account config row (`app/database.py:PayoutAccount`).
@@ -902,9 +989,24 @@ impl ServerStore {
         platform: Option<&str>,
         day: Option<&str>,
     ) -> Result<Vec<CurrentBalance>, StoreError> {
-        let db = self.connection_lock();
+        Ok(Self::current_balances_on(
+            &self.connection_lock(),
+            platform,
+            day,
+        )?)
+    }
+
+    /// Read holdings inside a caller's snapshot when related rows must agree with them.
+    pub fn current_balances_on(
+        db: &rusqlite::Connection,
+        platform: Option<&str>,
+        day: Option<&str>,
+    ) -> rusqlite::Result<Vec<CurrentBalance>> {
         let mut stmt = db.prepare(
-                "SELECT platform, SUM(balance) AS balance, currency
+                "SELECT platform, SUM(balance) AS balance, currency, MAX(date) AS date,
+                        CASE WHEN COUNT(fx_rate_usd) = COUNT(*) AND MIN(fx_rate_usd) > 0 THEN
+                          COALESCE(SUM(balance * fx_rate_usd) / NULLIF(SUM(balance), 0), MAX(fx_rate_usd))
+                        END AS fx_rate_usd
                  FROM (
                      WITH rules AS (
                          SELECT stream, effective, canonical FROM account_rules
@@ -954,9 +1056,11 @@ impl ServerStore {
                 platform: row.get(0)?,
                 balance: row.get(1)?,
                 currency: row.get(2)?,
+                date: row.get(3)?,
+                fx_rate_usd: row.get(4)?,
             })
         })?;
-        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+        rows.collect()
     }
 
     /// Port of `app/database.py:get_latest_balance`:
@@ -1736,7 +1840,7 @@ impl ServerStore {
                 container: row.get(1)?,
                 hour: row.get(2)?,
                 slug: row.get(3)?,
-                tx_bytes: row.get(4)?,
+                tx_bytes: opt_i64_from_sql(row, 4)?,
                 net_seconds: row.get(5)?,
             })
         })?;
@@ -1762,8 +1866,8 @@ impl ServerStore {
             Ok(UsageHourlyBytesRow {
                 container: row.get(0)?,
                 hour: row.get(1)?,
-                rx_bytes: row.get(2)?,
-                tx_bytes: row.get(3)?,
+                rx_bytes: opt_i64_from_sql(row, 2)?,
+                tx_bytes: opt_i64_from_sql(row, 3)?,
             })
         })?;
         let mut out = Vec::new();
@@ -2183,8 +2287,8 @@ impl ServerStore {
     pub fn known_egress_ips(&self) -> Result<Vec<String>, StoreError> {
         let mut seen = BTreeSet::new();
         for worker in self.list_workers()? {
-            let Ok(serde_json::Value::Object(info)) =
-                serde_json::from_str::<serde_json::Value>(&worker.system_info_json)
+            let serde_json::Value::Object(info) =
+                crate::parse_json_object_lossy(&worker.system_info_json)
             else {
                 continue;
             };

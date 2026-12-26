@@ -33,6 +33,12 @@ fn main() -> ExitCode {
         let mode = std::env::args().nth(2).unwrap_or_default();
         return cashpilot_worker::isolation_probe::run_cli(&mode);
     }
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "activity-probe")
+    {
+        return activity_probe_cli();
+    }
     if let Some(code) = cashpilot_socket_policy::fix_owner::maybe_run_cli() {
         return ExitCode::from(code);
     }
@@ -50,13 +56,22 @@ fn main() -> ExitCode {
     if let Some(code) = migrate_owners_command() {
         return code;
     }
+    if let Some(code) = backup_command() {
+        return code;
+    }
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "retire")
+    {
+        return cashpilot_worker::retire::run_cli(&env, &hostname);
+    }
     let raw_args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     let is_serve = raw_args.first().and_then(|a| a.to_str()) == Some("serve");
     let is_disposable = !is_serve && raw_args.iter().any(|a| a == "--disposable");
 
     if !is_disposable && !is_serve {
         eprintln!(
-            "usage: cashpilot-worker <serve|check|restore-backup|migrate-owners|policy|--disposable>"
+            "usage: cashpilot <serve|check|restore-backup|migrate-owners|policy|backup|retire|--disposable>"
         );
         return ExitCode::from(64);
     }
@@ -66,7 +81,7 @@ fn main() -> ExitCode {
             Ok(v) => v,
             Err(_) => {
                 eprintln!(
-                    "usage: cashpilot-worker <serve|check|restore-backup|migrate-owners|policy|--disposable>"
+                    "usage: cashpilot <serve|check|restore-backup|migrate-owners|policy|--disposable>"
                 );
                 return ExitCode::from(64);
             }
@@ -96,7 +111,10 @@ fn main() -> ExitCode {
             .enable_all()
             .build()
             .expect("start the runtime");
-        return match runtime.block_on(run_disposable::<Worker>(std::convert::identity)) {
+        return match runtime.block_on(async {
+            install_sighup_ignore();
+            run_disposable::<Worker>(std::convert::identity).await
+        }) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("{error}");
@@ -133,6 +151,33 @@ fn main() -> ExitCode {
     ))
 }
 
+/// Ignore SIGHUP on Unix so `kill -HUP` does not terminate the worker under `init: true`.
+fn install_sighup_ignore() {
+    #[cfg(unix)]
+    if let Ok(mut sighup) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup()) {
+        tokio::spawn(async move { while sighup.recv().await.is_some() {} });
+    }
+}
+
+fn backup_command() -> Option<ExitCode> {
+    let mut args = std::env::args_os().skip(1);
+    if args.next()? != "backup" {
+        return None;
+    }
+    let rest: Vec<String> = match args.map(|a| a.into_string()).collect() {
+        Ok(v) => v,
+        Err(_) => {
+            eprintln!("usage: cashpilot backup <keygen | decrypt BUNDLE --out DIR>");
+            return Some(ExitCode::from(2));
+        }
+    };
+    let mut stdout = io::stdout().lock();
+    let mut stderr = io::stderr().lock();
+    let mut reader = cashpilot_socket_policy::priv_drop::read_secret_line;
+    let code = cashpilot_backup::cli::run(&rest, &mut stdout, &mut stderr, &mut reader);
+    Some(ExitCode::from(code))
+}
+
 fn parse_serve_args(args: &[String]) -> Result<(std::net::IpAddr, u16), String> {
     let mut bind_ip = cashpilot_worker::default_bind_ip();
     let mut port = cashpilot_worker::DEFAULT_WORKER_PORT;
@@ -144,7 +189,7 @@ fn parse_serve_args(args: &[String]) -> Result<(std::net::IpAddr, u16), String> 
         match args[i].as_str() {
             "--host" => {
                 let raw = args.get(i + 1).ok_or_else(|| {
-                    "usage: cashpilot-worker [serve] [--host IP] [--port PORT]".to_owned()
+                    "usage: cashpilot [serve] [--host IP] [--port PORT]".to_owned()
                 })?;
                 bind_ip = raw
                     .parse()
@@ -153,7 +198,7 @@ fn parse_serve_args(args: &[String]) -> Result<(std::net::IpAddr, u16), String> 
             }
             "--port" => {
                 let raw = args.get(i + 1).ok_or_else(|| {
-                    "usage: cashpilot-worker [serve] [--host IP] [--port PORT]".to_owned()
+                    "usage: cashpilot [serve] [--host IP] [--port PORT]".to_owned()
                 })?;
                 port = raw
                     .parse()
@@ -162,7 +207,7 @@ fn parse_serve_args(args: &[String]) -> Result<(std::net::IpAddr, u16), String> 
             }
             other => {
                 return Err(format!(
-                    "unknown argument {other:?}; usage: cashpilot-worker <serve|check|restore-backup|migrate-owners|policy|--disposable>"
+                    "unknown argument {other:?}; usage: cashpilot <serve|check|restore-backup|migrate-owners|policy|--disposable>"
                 ));
             }
         }
@@ -178,11 +223,11 @@ fn restore_backup_command(env: &Env, hostname: &str) -> Option<ExitCode> {
         return None;
     }
     let Some(name) = args.next().and_then(|s| s.into_string().ok()) else {
-        eprintln!("usage: cashpilot-worker restore-backup <backup-name>");
+        eprintln!("usage: cashpilot restore-backup <backup-name>");
         return Some(ExitCode::from(64));
     };
     if args.next().is_some() {
-        eprintln!("usage: cashpilot-worker restore-backup <backup-name>");
+        eprintln!("usage: cashpilot restore-backup <backup-name>");
         return Some(ExitCode::from(64));
     }
     let data_dir = WorkerSettings::read(env, hostname).data_dir;
@@ -243,14 +288,14 @@ fn policy_command() -> Option<ExitCode> {
         Ok(v) => v,
         Err(_) => {
             eprintln!(
-                "usage: cashpilot-worker policy <render [--profile default|ha] [--out DIR] [--unraid-stderr] | digest | compose-patch [--passes 1|2]>"
+                "usage: cashpilot policy <render [--profile default|ha] [--out DIR] [--unraid-stderr] | digest | compose-patch [--passes 1|2]>"
             );
             return Some(ExitCode::from(64));
         }
     };
     let Some(sub) = rest.first().map(String::as_str) else {
         eprintln!(
-            "usage: cashpilot-worker policy <render [--profile default|ha] [--out DIR] [--unraid-stderr] | digest | compose-patch [--passes 1|2]>"
+            "usage: cashpilot policy <render [--profile default|ha] [--out DIR] [--unraid-stderr] | digest | compose-patch [--passes 1|2]>"
         );
         return Some(ExitCode::from(64));
     };
@@ -258,7 +303,7 @@ fn policy_command() -> Option<ExitCode> {
     let code = match sub {
         "digest" => {
             if rest.len() != 1 {
-                eprintln!("usage: cashpilot-worker policy digest");
+                eprintln!("usage: cashpilot policy digest");
                 64
             } else {
                 match digest() {
@@ -442,8 +487,9 @@ where
     F: FnOnce() -> Result<WorkerRuntime, WorkerRuntimeError>,
     B: std::future::Future<Output = Result<cashpilot_worker::BoundWorker, String>>,
 {
-    // Install the SIGTERM handler before `WorkerRuntime::start` so `docker stop` is caught
-    // cleanly even if it arrives during store open or startup checks.
+    // Install SIGHUP ignore (3.x handled SIGHUP harmlessly; under `init: true` an unhandled
+    // SIGHUP would terminate the worker) and SIGTERM before `WorkerRuntime::start`.
+    install_sighup_ignore();
     #[cfg(unix)]
     let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
         .expect("install SIGTERM handler");
@@ -552,6 +598,10 @@ where
     // signal that arrived while nothing polled it, so a SIGTERM during the handoff from startup
     // to HTTP is never lost. Ctrl-C stops it too.
     let worker_state = bound.state();
+    // Startup `check::worker` already printed any CASHPILOT_MINERS findings above.
+    worker_state
+        .miner_errors_logged
+        .store(true, std::sync::atomic::Ordering::Release);
     let (stop_tx, mut stop_rx) = tokio::sync::watch::channel(false);
     let http = bound.serve(async move {
         let _ = stop_rx.wait_for(|stop| *stop).await;
@@ -617,7 +667,7 @@ fn check_command(env: &Env, hostname: &str) -> Option<ExitCode> {
                     "--json" => json = true,
                     "--upgrade" => upgrade = true,
                     _ => {
-                        println!("usage: cashpilot-worker check [--upgrade] [--json]");
+                        println!("usage: cashpilot check [--upgrade] [--json]");
                         return Some(ExitCode::from(64));
                     }
                 }
@@ -674,7 +724,7 @@ fn check_command(env: &Env, hostname: &str) -> Option<ExitCode> {
             report.exit_code()
         }
         Err(_) => {
-            eprintln!("usage: cashpilot-worker check [--upgrade] [--json]");
+            eprintln!("usage: cashpilot check [--upgrade] [--json]");
             64
         }
     };
@@ -731,7 +781,7 @@ fn uncertain_visibility_finding() -> cashpilot_config::Finding {
 }
 
 /// The `check` warnings that send the operator to the documented owner migration
-/// (docs/security-defaults.md, "Moving an existing install"), which runs `cashpilot-worker
+/// (docs/security-defaults.md, "Moving an existing install"), which runs `cashpilot
 /// migrate-owners` after a backup.
 fn owner_migration_findings(
     pending: &cashpilot_worker_runtime::PendingOwnerMigration,
@@ -741,11 +791,11 @@ fn owner_migration_findings(
     if volumes > 0 {
         let message = if volumes == 1 {
             cashpilot_config::shown!(
-                "1 pre-3.0 Docker volume needs relabelling with cashpilot.deployed-by=worker; follow \"Moving an existing install\" in docs/security-defaults.md (`cashpilot-worker migrate-owners`, after a backup) to relabel it."
+                "1 pre-3.0 Docker volume needs relabelling with cashpilot.deployed-by=worker; follow \"Moving an existing install\" in docs/security-defaults.md (`cashpilot migrate-owners`, after a backup) to relabel it."
             )
         } else {
             cashpilot_config::shown!(
-                "{} pre-3.0 Docker volumes need relabelling with cashpilot.deployed-by=worker; follow \"Moving an existing install\" in docs/security-defaults.md (`cashpilot-worker migrate-owners`, after a backup) to relabel them.",
+                "{} pre-3.0 Docker volumes need relabelling with cashpilot.deployed-by=worker; follow \"Moving an existing install\" in docs/security-defaults.md (`cashpilot migrate-owners`, after a backup) to relabel them.",
                 volumes
             )
         };
@@ -759,11 +809,11 @@ fn owner_migration_findings(
     if direct > 0 {
         let message = if direct == 1 {
             cashpilot_config::shown!(
-                "1 container deployed before 3.0 carries cashpilot.deployed-by=direct and needs recreating with cashpilot.deployed-by=worker; follow \"Moving an existing install\" in docs/security-defaults.md (`cashpilot-worker migrate-owners`, after a backup) to recreate it."
+                "1 container deployed before 3.0 carries cashpilot.deployed-by=direct and needs recreating with cashpilot.deployed-by=worker; follow \"Moving an existing install\" in docs/security-defaults.md (`cashpilot migrate-owners`, after a backup) to recreate it."
             )
         } else {
             cashpilot_config::shown!(
-                "{} containers deployed before 3.0 carry cashpilot.deployed-by=direct and need recreating with cashpilot.deployed-by=worker; follow \"Moving an existing install\" in docs/security-defaults.md (`cashpilot-worker migrate-owners`, after a backup) to recreate them.",
+                "{} containers deployed before 3.0 carry cashpilot.deployed-by=direct and need recreating with cashpilot.deployed-by=worker; follow \"Moving an existing install\" in docs/security-defaults.md (`cashpilot migrate-owners`, after a backup) to recreate them.",
                 direct
             )
         };
@@ -792,6 +842,163 @@ fn owner_migration_findings(
         });
     }
     findings
+}
+
+/// Fixed, unprivileged entrypoint in the worker image. This command runs
+/// before reading credentials or evaluating worker startup settings.
+fn activity_probe_cli() -> ExitCode {
+    let proc_root = std::env::var_os("PROBE_PROC_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/proc"));
+    let cgroup_root = std::env::var_os("PROBE_CGROUP_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(cashpilot_worker::procnet::CGROUP_ROOT));
+    let out =
+        cashpilot_worker::procnet::run_probe_mode(&proc_root, &cgroup_root, &platform_diag_dump);
+    println!("{out}");
+    ExitCode::SUCCESS
+}
+
+#[cfg(target_os = "linux")]
+fn platform_diag_dump(
+    proto: &str,
+    family: u8,
+    ipproto: u8,
+    keep: &mut dyn FnMut(&cashpilot_worker::procnet::SocketRow) -> bool,
+    cap: usize,
+) -> io::Result<(Vec<cashpilot_worker::procnet::SocketRow>, bool)> {
+    use cashpilot_worker::procnet::{NETLINK_SOCK_DIAG, build_diag_request, parse_diag};
+
+    const AF_NETLINK: i32 = 16;
+    const SOCK_DGRAM: i32 = 2;
+    const SOL_SOCKET: i32 = 1;
+    const SO_RCVTIMEO: i32 = 20;
+
+    #[repr(C)]
+    struct SockAddrNl {
+        nl_family: u16,
+        nl_pad: u16,
+        nl_pid: u32,
+        nl_groups: u32,
+    }
+
+    #[repr(C)]
+    struct TimeVal {
+        tv_sec: i64,
+        tv_usec: i64,
+    }
+
+    unsafe extern "C" {
+        fn socket(domain: i32, ty: i32, protocol: i32) -> i32;
+        fn setsockopt(
+            sockfd: i32,
+            level: i32,
+            optname: i32,
+            optval: *const std::ffi::c_void,
+            optlen: u32,
+        ) -> i32;
+        fn sendto(
+            sockfd: i32,
+            buf: *const std::ffi::c_void,
+            len: usize,
+            flags: i32,
+            dest_addr: *const SockAddrNl,
+            addrlen: u32,
+        ) -> isize;
+        fn recv(sockfd: i32, buf: *mut std::ffi::c_void, len: usize, flags: i32) -> isize;
+        fn close(fd: i32) -> i32;
+    }
+
+    struct FdGuard(i32);
+    impl Drop for FdGuard {
+        fn drop(&mut self) {
+            unsafe {
+                close(self.0);
+            }
+        }
+    }
+
+    let fd = unsafe { socket(AF_NETLINK, SOCK_DGRAM, NETLINK_SOCK_DIAG) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let _guard = FdGuard(fd);
+    let tv = TimeVal {
+        tv_sec: 5,
+        tv_usec: 0,
+    };
+    let _ = unsafe {
+        setsockopt(
+            fd,
+            SOL_SOCKET,
+            SO_RCVTIMEO,
+            (&raw const tv).cast(),
+            std::mem::size_of::<TimeVal>() as u32,
+        )
+    };
+    let req = build_diag_request(family, ipproto);
+    let addr = SockAddrNl {
+        nl_family: AF_NETLINK as u16,
+        nl_pad: 0,
+        nl_pid: 0,
+        nl_groups: 0,
+    };
+    let sent = unsafe {
+        sendto(
+            fd,
+            req.as_ptr().cast(),
+            req.len(),
+            0,
+            &raw const addr,
+            std::mem::size_of::<SockAddrNl>() as u32,
+        )
+    };
+    if sent < 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    let mut buf = vec![0u8; 1 << 16];
+    let mut found = Vec::new();
+    let mut read_count = 0usize;
+    loop {
+        let n = unsafe { recv(fd, buf.as_mut_ptr().cast(), buf.len(), 0) };
+        if n <= 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let (mut sockets, done, err, interrupted) = parse_diag(&buf[..n as usize], proto);
+        if err != 0 {
+            return Err(io::Error::from_raw_os_error(err));
+        }
+        let room = cap.saturating_sub(read_count);
+        let clipped = sockets.len() > room;
+        sockets.truncate(room);
+        read_count += sockets.len();
+        for s in sockets {
+            if keep(&s) {
+                found.push(s);
+            }
+        }
+        if done {
+            return Ok((found, interrupted || clipped));
+        }
+        if read_count >= cap {
+            return Ok((found, true));
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn platform_diag_dump(
+    _proto: &str,
+    _family: u8,
+    _ipproto: u8,
+    _keep: &mut dyn FnMut(&cashpilot_worker::procnet::SocketRow) -> bool,
+    _cap: usize,
+) -> io::Result<(Vec<cashpilot_worker::procnet::SocketRow>, bool)> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "no netlink on this system",
+    ))
 }
 
 /// Fixed, unprivileged entrypoint in the worker image. This command runs

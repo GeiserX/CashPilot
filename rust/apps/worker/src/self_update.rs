@@ -783,6 +783,13 @@ fn read_first_regular_file(archive: &[u8], path: &str) -> Result<Vec<u8>, String
     ))
 }
 
+pub fn format_pull_warning(image: &str, err: &DockerError) -> String {
+    format!(
+        "Could not pull the update helper image {image}: {}",
+        crate::deploy::redact_urls(&err.to_string())
+    )
+}
+
 async fn ensure_updater_image(state: &WorkerState) -> Result<(), SelfUpdateError> {
     match state.docker.inspect_image(UPDATER_IMAGE).await {
         Ok(_) => return Ok(()),
@@ -802,9 +809,7 @@ async fn ensure_updater_image(state: &WorkerState) -> Result<(), SelfUpdateError
     match state.docker.pull_image(UPDATER_IMAGE).await {
         Ok(()) => Ok(()),
         Err(err) => {
-            log_warn(&format!(
-                "Could not pull the update helper image {UPDATER_IMAGE}: {err}"
-            ));
+            log_warn(&format_pull_warning(UPDATER_IMAGE, &err));
             if let Some(refusal) = proxy_refusal(&err) {
                 return Err(SelfUpdateError::Unavailable(t(
                     "err.orchestrator.not_updating_2",

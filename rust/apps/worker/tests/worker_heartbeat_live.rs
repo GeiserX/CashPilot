@@ -206,20 +206,32 @@ async fn real_rust_server_enrol_confirm_and_401_after_removal() {
         assert_eq!(mode, 0o600, ".worker_key must be mode 0600");
     }
 
-    // During key_pending handover, worker accepts BOTH own key and shared fleet key.
-    for tok in [issued_key.expose(), TEST_FLEET_KEY] {
-        let resp = worker_router
-            .clone()
-            .oneshot(
-                Request::get("/api/status")
-                    .header(header::AUTHORIZATION, format!("Bearer {tok}"))
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(resp.status(), StatusCode::OK);
-    }
+    // During key_pending handover, worker accepts its own key and refuses the shared fleet key.
+    let pending_own = worker_router
+        .clone()
+        .oneshot(
+            Request::get("/api/status")
+                .header(
+                    header::AUTHORIZATION,
+                    format!("Bearer {}", issued_key.expose()),
+                )
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(pending_own.status(), StatusCode::OK);
+    let pending_fleet = worker_router
+        .clone()
+        .oneshot(
+            Request::get("/api/status")
+                .header(header::AUTHORIZATION, format!("Bearer {TEST_FLEET_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(pending_fleet.status(), StatusCode::UNAUTHORIZED);
 
     // Round 2: Confirm with new per-worker key.
     let r2 = heartbeat::send_heartbeat(&state).await;
@@ -479,6 +491,7 @@ async fn heartbeat_payload_matches_3x_schema_and_advertises_only_working_feature
         "proxied_isolation",
         "gpu_grant",
         "runtime_choice",
+        "activity",
     ] {
         assert!(
             !down_features.contains(&docker_gated),
@@ -488,13 +501,11 @@ async fn heartbeat_payload_matches_3x_schema_and_advertises_only_working_feature
     assert_eq!(down_payload["system_info"]["proxied"], json!([]));
     assert_eq!(down_payload["system_info"]["proxied_listed"], json!(false));
 
-    // Every still-unported feature MUST stay out of the list.
-    for unported in ["activity", "miner_read"] {
-        assert!(
-            !features.contains(&unported),
-            "unported feature {unported:?} must NOT be advertised"
-        );
-    }
+    // miner_read stays out when CASHPILOT_MINERS is unset.
+    assert!(
+        !features.contains(&"miner_read"),
+        "miner_read must NOT be advertised when CASHPILOT_MINERS is unset"
+    );
 
     // Verify still-unported routes really do refuse on this worker router.
     let router = build_worker_router_with_state(state.clone());

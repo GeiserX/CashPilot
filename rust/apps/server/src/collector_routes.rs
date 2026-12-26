@@ -429,7 +429,6 @@ fn reminder_bell(
 
 /// Derive current caps from the proxy state, never from historical alerts.
 fn proxy_caps(store: &ServerStore, locale: &'static str) -> rusqlite::Result<Vec<Value>> {
-    let messages = messages_for(locale);
     store.with_connection(|conn| {
         let mut stmt =
             conn.prepare("SELECT id, definition_encrypted, state FROM proxies ORDER BY id")?;
@@ -464,12 +463,13 @@ fn proxy_caps(store: &ServerStore, locale: &'static str) -> rusqlite::Result<Vec
                 .filter(|n| !n.is_empty())
                 .map(str::to_owned)
                 .unwrap_or_else(|| format!("proxy {id}"));
-            let reason = state["cap_reason"]
-                .as_str()
-                .filter(|r| !r.is_empty())
-                .map(str::to_owned)
-                .unwrap_or_else(|| messages.t("alert.proxy_cap.reason", &json!({})));
-            let mut error = messages.t("alert.proxy_cap.stopped", &json!({"reason":reason}));
+            let mut error = crate::proxy_caps::format_cap_message_conn(
+                store,
+                conn,
+                id,
+                state["cap_reason"].as_str(),
+                locale,
+            );
             if let Some((end, _)) = error.char_indices().nth(200) {
                 error.truncate(end);
                 error.push_str("...");
@@ -478,6 +478,27 @@ fn proxy_caps(store: &ServerStore, locale: &'static str) -> rusqlite::Result<Vec
         }
         Ok(caps)
     })
+}
+
+fn offline_workers(
+    conn: &rusqlite::Connection,
+) -> rusqlite::Result<BTreeMap<String, (String, String)>> {
+    let mut stmt = conn.prepare(
+        "SELECT name, COALESCE(client_id, ''), last_heartbeat FROM workers \
+         WHERE status = 'offline' AND last_heartbeat IS NOT NULL AND last_heartbeat != '' \
+         ORDER BY id",
+    )?;
+    stmt.query_map([], |r| {
+        let name: String = r.get(0)?;
+        let client_id: String = r.get(1)?;
+        let cid = if client_id.is_empty() {
+            name.clone()
+        } else {
+            client_id
+        };
+        Ok((cid, (name, r.get(2)?)))
+    })?
+    .collect()
 }
 
 /// Port of `app/main.py:14377-14473` (`GET /api/collector-alerts`).
@@ -507,17 +528,29 @@ async fn get_collector_alerts(
 
     let bell_res = state.store.with_connection_mut(|conn| {
         let ns = NotificationStore::new(conn, masks)?;
-        ns.bell(owner, now, age_seconds, state.collect_interval_minutes)
+        ns.bell_with(
+            owner,
+            now,
+            age_seconds,
+            state.collect_interval_minutes,
+            offline_workers,
+        )
     });
-    let bell = match bell_res {
+    let (bell, offline) = match bell_res {
         Ok(b) => b,
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
 
-    let Ok(balances) = state
-        .store
-        .current_balances(None, Some(&now.date_naive().to_string()))
-    else {
+    let live_rates = state
+        .rates
+        .as_ref()
+        .map(cashpilot_server_jobs::LiveRates::snapshot);
+    let Ok(balances) = crate::store_bridge::current_balances(
+        &state.store,
+        cat,
+        live_rates.as_ref(),
+        &now.date_naive().to_string(),
+    ) else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
     let in_use = compute_eligibility(&state.store, cat, None, None, None, &balances);
@@ -642,6 +675,11 @@ async fn get_collector_alerts(
     let mut seen_payout_platforms: std::collections::BTreeSet<String> =
         std::collections::BTreeSet::new();
 
+    let m = messages_for(locale);
+    let offline_workers = offline.unwrap_or_default();
+    let mut emitted_offline_cids: std::collections::BTreeSet<String> =
+        std::collections::BTreeSet::new();
+
     for entry in &bell.alerts {
         if use_live
             && matches!(entry.kind.as_str(), "collector" | "notice" | "flatline")
@@ -673,10 +711,19 @@ async fn get_collector_alerts(
         {
             continue;
         }
+        let error_text = if entry.kind == "worker"
+            && let Some(target) = &entry.focus_target
+            && let Some((_, since)) = offline_workers.get(target)
+        {
+            emitted_offline_cids.insert(target.clone());
+            m.t("alert.worker.offline_since", &json!({ "since": since }))
+        } else {
+            entry.error.clone()
+        };
         let mut row = json!({
             "kind": entry.kind,
             "platform": entry.platform,
-            "error": entry.error,
+            "error": error_text,
         });
         if let Some(target) = &entry.focus_target {
             row["focus_id"] = json!(focus_id(&entry.kind, target));
@@ -723,7 +770,17 @@ async fn get_collector_alerts(
         alerts.push(row);
     }
 
-    let m = messages_for(locale);
+    for (cid, (name, last_heartbeat)) in offline_workers {
+        if emitted_offline_cids.contains(&cid) {
+            continue;
+        }
+        alerts.push(json!({
+            "kind": "worker",
+            "platform": name,
+            "error": m.t("alert.worker.offline_since", &json!({ "since": last_heartbeat })),
+            "focus_id": focus_id("worker", &cid),
+        }));
+    }
     let fiat_snapshot: Vec<(String, f64)> = state
         .rates
         .as_ref()

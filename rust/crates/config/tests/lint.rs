@@ -175,38 +175,40 @@ fn check_vm_pin(vm: &str, worker: &str) {
     );
 }
 
-/// Lead Q1 ruling & F13: no shipped compose, template, README, or docs file carries
-/// a literal `:4` or `:4.x` image tag before B18 lifts the release hold.
+/// Compose tracks a patch series. Store templates use the exact installer release.
 #[test]
-fn no_compose_or_template_carries_literal_4x_tag() {
+fn install_images_follow_the_readme_release() {
     let root = root();
-    let re = Regex::new(r"drumsergio/cashpilot(?:-[a-z-]+)?:4(?:\.[0-9]+)?(?:[^0-9]|$)").unwrap();
-    let mut targets = vec![
-        root.join("docker-compose.yml"),
-        root.join("docker-compose.worker.yml"),
-        root.join("docker-compose.build.yml"),
-        root.join("scripts/cashpilot-vm"),
-        root.join("README.md"),
-    ];
-    walk(&root.join("unraid"), &mut targets);
-    walk(&root.join("contrib/app-stores"), &mut targets);
-    walk(&root.join("docs"), &mut targets);
-
-    let mut hits = Vec::new();
-    for path in targets {
-        let Ok(text) = fs::read_to_string(&path) else {
-            continue;
-        };
-        if let Some(m) = re.find(&text) {
-            let rel = path.strip_prefix(&root).unwrap_or(&path).display();
-            hits.push(format!("{rel}: {}", m.as_str()));
-        }
+    let readme = fs::read_to_string(root.join("README.md")).unwrap();
+    let release = Regex::new(r"(?m)^release=v(([0-9]+\.[0-9]+)\.[0-9]+)\r?$").unwrap();
+    let pins = release.captures(&readme).expect("README installer release");
+    let exact = &pins[1];
+    let series = &pins[2];
+    let image = Regex::new(r"drumsergio/cashpilot(?:-worker|-socket-proxy)?:([^\s<]+)").unwrap();
+    for (file, expected, count) in [
+        ("docker-compose.yml", series, 3),
+        ("docker-compose.worker.yml", series, 2),
+        ("unraid/cashpilot.xml", exact, 1),
+        ("unraid/cashpilot-worker.xml", exact, 1),
+        ("unraid/cashpilot-socket-proxy.xml", exact, 1),
+        (
+            "contrib/app-stores/casaos/CashPilot/docker-compose.yml",
+            exact,
+            3,
+        ),
+        (
+            "contrib/app-stores/runtipi/cashpilot/docker-compose.yml",
+            exact,
+            3,
+        ),
+    ] {
+        let text = fs::read_to_string(root.join(file)).unwrap();
+        let tags: Vec<_> = image
+            .captures_iter(&text)
+            .map(|hit| hit.get(1).unwrap().as_str())
+            .collect();
+        assert_eq!(tags, vec![expected; count], "{file}");
     }
-    assert!(
-        hits.is_empty(),
-        "found literal 4.x image tag before B18:\n{}",
-        hits.join("\n")
-    );
 }
 
 /// §1.9: CasaOS interpolates compose files twice, so `${...}` must never appear.

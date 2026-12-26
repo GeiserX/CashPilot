@@ -420,6 +420,28 @@ async fn an_offer_that_was_taken_back_goes_away() {
     }
 }
 
+/// After a rename GitHub answers the old name with a 301 to the repository's ID.
+#[tokio::test(flavor = "current_thread")]
+async fn fetch_follows_a_renamed_repository() {
+    let reply = list(&[complete("v2.4.0")]);
+    let size = reply.len();
+    let (new, second) = serve_once("200 OK", reply, size).await;
+    let moved: &'static str =
+        format!("301 Moved Permanently\r\nLocation: {new}/repositories/1/releases?per_page=30")
+            .leak();
+    let (old, first) = serve_once(moved, String::new(), 0).await;
+    let client = release::http_client().unwrap();
+    let r = release::fetch(&client, &old, ARCHIVE).await.unwrap();
+    assert_eq!(r, Some(release_of("v2.4.0")));
+    first.await.unwrap();
+    assert!(
+        second
+            .await
+            .unwrap()
+            .starts_with("GET /repositories/1/releases?per_page=30 ")
+    );
+}
+
 struct Stub {
     hits: AtomicUsize,
     asked: Mutex<Option<String>>,

@@ -1035,6 +1035,10 @@
     "text": "この Desktop はまだフリートへの参加を完了していないため、自分専用のキーをまだ持っていません。次のハートビートを待ってから、もう一度お試しください。",
     "source": "e4b2bb915c95"
   },
+  "api.desktop_key_unreadable": {
+    "text": "このサーバーはこのデスクトップのキーを読み取れなくなりました。フリート画面からその行を削除し、CashPilotClub Desktop から再参加してください。",
+    "source": "22bf93d59b22"
+  },
   "api.device_ids_deploy_sends_could": {
     "text": "このデプロイが送信するデバイス ID を記録できなかったため、{copy, select, none {何もデプロイされませんでした} other {コピー {copy} とそれ以降のコピーはデプロイされませんでした}}。",
     "source": "580d5cb2d339"
@@ -1850,6 +1854,10 @@
   "api.worker_id_required_multiple_workers": {
     "text": "worker_id が必要です (複数のワーカーがオンラインです)",
     "source": "275086697ec3"
+  },
+  "api.worker_key_unreadable": {
+    "text": "このサーバーはこのワーカーのキーを読み取れなくなりました。共有フリートキーを使うワーカーは約11分後に自動で再参加します。ワンタイムトークンで追加した場合は、フリート画面からその行を削除し、新しいトークンで追加し直してください。",
+    "source": "1dc206e4fb67"
   },
   "api.worker_name_client_id_required": {
     "text": "ワーカー名または client_id が必要です",

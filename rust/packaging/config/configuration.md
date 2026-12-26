@@ -2,7 +2,7 @@
 
 <!-- Generated from rust/crates/config/src/schema.rs. Do not edit: run `CPTEST_BLESS=1 cargo test -p cashpilot-config --test generated`. -->
 
-Every setting is an environment variable, declared once in the configuration schema. The server and the worker read it with one grammar, and `cashpilot-server check` or `cashpilot-worker check` shows each effective value and where it came from.
+Every setting is an environment variable, declared once in the configuration schema. The server and worker read it the same way. Run `cashpilot check` inside either container to see each effective value and where it came from.
 
 ## Which value wins
 

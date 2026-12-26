@@ -694,6 +694,14 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
         .extensions()
         .get::<crate::activity::Rounds>()
         .cloned();
+    let reconciler = request
+        .extensions()
+        .get::<crate::identity_reconcile::Reconciler>()
+        .cloned();
+    let ip_checks = request
+        .extensions()
+        .get::<Arc<crate::ip_checks::Checks>>()
+        .cloned();
     let fleet = request
         .extensions()
         .get::<cashpilot_server_jobs::FleetHealthState>()
@@ -1096,12 +1104,86 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
         Err(PersistErr::Internal) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
 
+    if auth.metrics_enabled {
+        crate::metrics_bridge::record_heartbeat(display_name);
+    }
+
+    let is_phone = is_phone_system_info(obj.get("system_info"));
+    let lookups = crate::ip_quality_queue::HeartbeatLookups::new(ip_checks.as_ref(), is_phone);
+    if let Some(lookups) = &lookups {
+        lookups.queue_own_exit(obj.get("system_info"));
+    }
+    let usage_now = rounds.as_ref().map_or_else(
+        || {
+            let dt = Utc::now();
+            dt.timestamp() as f64 + f64::from(dt.timestamp_subsec_nanos()) / 1_000_000_000.0
+        },
+        crate::activity::Rounds::now_f64,
+    );
+    crate::usage::record_from_heartbeat(
+        &auth.store,
+        persisted.0,
+        obj.get("containers")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice),
+        is_phone,
+        usage_now,
+    );
+    let proxied = obj
+        .get("system_info")
+        .and_then(|s| s.get("proxied"))
+        .and_then(Value::as_array)
+        .filter(|_| !is_phone);
+    if let Some(proxied) = proxied {
+        crate::proxy_caps::account_heartbeat(
+            auth.store.clone(),
+            auth.bearer.fleet.clone(),
+            fleet.clone(),
+            persisted.0,
+            proxied,
+        )
+        .await;
+        if let Some(lookups) = &lookups {
+            lookups.queue_proxied_exits(&auth.store, persisted.0, proxied);
+        }
+    }
     crate::action_routes::routed::queue_copy_removals(
         auth.store.clone(),
         auth.bearer.fleet.clone(),
         persisted.0,
     );
-    let is_phone = is_phone_system_info(obj.get("system_info"));
+    if let Some(proxied) = proxied {
+        crate::worker_routes::proxy::queue_cap_release_retries(
+            auth.store.clone(),
+            auth.bearer.fleet.clone(),
+            fleet.clone(),
+            persisted.0,
+            proxied,
+        );
+    }
+    if !is_phone && let Some(reconciler) = reconciler {
+        let hb_now = DateTime::<Utc>::from_timestamp(
+            usage_now.floor() as i64,
+            ((usage_now.fract().max(0.0)) * 1_000_000_000.0) as u32,
+        )
+        .unwrap_or_else(Utc::now);
+        let containers_slice = obj
+            .get("containers")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let info_val = obj.get("system_info").unwrap_or(&Value::Null);
+        reconciler
+            .reconcile_heartbeat(
+                &auth.store,
+                auth.bearer.fleet.as_ref().map(|s| s.expose()),
+                persisted.0,
+                containers_slice,
+                info_val,
+                hb_now,
+            )
+            .await;
+    }
     let fleet_exits = if is_phone {
         None
     } else {
@@ -1120,6 +1202,7 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
                 &auth.store,
                 persisted.0,
                 effective_cid,
+                display_name,
                 &payload["activity"],
                 map,
             );

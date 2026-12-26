@@ -33,7 +33,6 @@ const REVIEWED: &[(&str, &[&str])] = &[
             "e.secret",
             "e.source.describe()",
             "e.source.kind()",
-            "role.name()",
             "self.role.name()",
             "self.exit_code()",
             "report.json()",

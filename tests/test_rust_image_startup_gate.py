@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -63,7 +64,8 @@ def test_build_yml_starts_each_rust_image_on_both_architectures_before_tagging(
     assert steps.index(build) < steps.index(check) < steps.index(scan)
     assert check.get("env", {}).get("DIGEST") == "${{ steps.build.outputs.digest }}"
     expected_cmd = f'.github/scripts/check-rust-image-start.sh {role} "{image}" linux/amd64 linux/arm64'
-    assert expected_cmd in check["run"]
+    assert check["run"].strip() == expected_cmd
+    assert "continue-on-error" not in check
     if gated_by_flag:
         assert check.get("if") == "inputs.use_rust_images"
     else:
@@ -72,15 +74,25 @@ def test_build_yml_starts_each_rust_image_on_both_architectures_before_tagging(
 
 def test_rust_yml_exercises_the_startup_check_for_all_three_roles():
     steps = _workflow("rust")["jobs"]["images"]["steps"]
-    run_text = "\n".join(str(s.get("run", "")) for s in steps)
+    checks = [s for s in steps if "check-rust-image-start.sh" in str(s.get("run", ""))]
+    run_text = "\n".join(s["run"] for s in checks)
+    assert checks and "||" not in run_text
+    assert all("continue-on-error" not in s for s in checks)
     for role in ("server", "worker", "socket-proxy"):
         assert f"check-rust-image-start.sh --pull=never {role} cashpilot-rust-{role}:disposable linux/amd64" in run_text
 
 
-def _run_with_stub_docker(tmp_path: Path, docker_script: str, *args: str) -> subprocess.CompletedProcess[str]:
-    stub = tmp_path / "docker"
-    stub.write_text("#!/usr/bin/env bash\n" + docker_script + "\n", encoding="utf-8")
-    stub.chmod(0o755)
+# Stands in for coreutils `timeout`, which macOS lacks: notes the limit, then runs the command.
+PASS_THROUGH_TIMEOUT = 'echo "$@" >>"$(dirname "$0")/limits"; shift 2; exec "$@"'
+
+
+def _run_with_stub_docker(
+    tmp_path: Path, docker_script: str, *args: str, timeout_script: str = PASS_THROUGH_TIMEOUT
+) -> subprocess.CompletedProcess[str]:
+    for name, script in (("docker", docker_script), ("timeout", timeout_script)):
+        stub = tmp_path / name
+        stub.write_text("#!/usr/bin/env bash\n" + script + "\n", encoding="utf-8")
+        stub.chmod(0o755)
     env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"}
     return subprocess.run(["bash", str(SCRIPT), *args], env=env, capture_output=True, text=True, check=False)
 
@@ -109,7 +121,7 @@ def test_startup_script_requires_exact_binary_outcome(
         f"""
 case "$1" in
   pull) exit 0 ;;
-  run) printf '%s\\n' {run_out!r} >&2; exit {run_rc} ;;
+  run) printf '%s\\n' {shlex.quote(run_out)} >&2; exit {run_rc} ;;
   *) exit 2 ;;
 esac
 """,
@@ -119,6 +131,46 @@ esac
         "linux/arm64",
     )
     assert (proc.returncode == 0) is expect_ok, proc.stdout + proc.stderr
+    if expect_ok:
+        assert proc.stdout.count("ok      ") == 2
+    else:
+        # The refusal must come from what the image printed, not from a broken stand-in.
+        assert proc.returncode == 1
+        assert f"::error::{role} (linux/amd64) failed startup check (rc={run_rc}): {run_out}" in proc.stderr
+
+
+@pytest.mark.parametrize("hangs", ["pull", "run"])
+@pytest.mark.parametrize("role", ["server", "worker", "socket-proxy"])
+def test_startup_script_fails_when_docker_hangs(tmp_path: Path, role: str, hangs: str):
+    """`timeout` ends a hung command with exit 124; the script must stop there and pass nothing."""
+    proc = _run_with_stub_docker(
+        tmp_path,
+        "exit 0",
+        role,
+        "example/img@sha256:" + "a" * 64,
+        "linux/arm64",
+        timeout_script=f'[ "$4" = {hangs} ] && exit 124; shift 2; exec "$@"',
+    )
+    assert proc.returncode == 1
+    expected = "Could not pull" if hangs == "pull" else "failed startup check (rc=124)"
+    assert expected in proc.stderr
+    assert "ok      " not in proc.stdout
+
+
+def test_every_docker_call_that_can_hang_has_a_limit(tmp_path: Path):
+    proc = _run_with_stub_docker(
+        tmp_path,
+        """[ "$1" = run ] && echo 0123456789abcdef; exit 0""",
+        "worker",
+        "example/img@sha256:" + "a" * 64,
+        "linux/arm64",
+    )
+    assert proc.returncode == 0, proc.stderr
+    limits = (tmp_path / "limits").read_text(encoding="utf-8").splitlines()
+    assert [line.split()[:4] for line in limits] == [
+        ["--kill-after=30s", "300s", "docker", "pull"],
+        ["--kill-after=30s", "120s", "docker", "run"],
+    ]
 
 
 def test_startup_script_fails_when_image_is_missing(tmp_path: Path):

@@ -76,6 +76,7 @@ pub struct ProxyTunnelState {
     pub downgrade: Mutex<Option<(Instant, bool)>>,
     pub ready_timeout: Duration,
     pub ready_poll_interval: Duration,
+    pub replace_pull_timeout: Duration,
     pub staged_stale_seconds: u64,
     pub tunnel_image_override: Option<String>,
     pub resolver_override: Mutex<Option<HashMap<String, Result<String, String>>>>,
@@ -102,6 +103,7 @@ impl Default for ProxyTunnelState {
             downgrade: Mutex::new(None),
             ready_timeout: READY_TIMEOUT,
             ready_poll_interval: Duration::from_secs(1),
+            replace_pull_timeout: Duration::from_secs(REPLACE_PULL_SECONDS),
             staged_stale_seconds: STAGED_STALE_SECONDS,
             tunnel_image_override: std::env::var("CASHPILOT_TUNNEL_IMAGE")
                 .ok()
@@ -137,6 +139,8 @@ pub enum ProxyError {
     NotFound { message: String },
     DeployTargetChanged { actual: String, message: String },
     StartTargetsChanged { targets: BTreeMap<String, String> },
+    TunnelPullTimeout { image: String, minutes: u64 },
+    WorkerShuttingDown,
     Docker(DockerError),
     NotImplementedYet { message: String },
 }
@@ -170,6 +174,11 @@ impl ProxyError {
                 "Starting this copy requires replacing the listed containers in its shared tunnel."
                     .to_owned()
             }
+            Self::TunnelPullTimeout { image, minutes } => t(
+                "err.orchestrator.deploy_past_deadline",
+                json!({"image": image, "minutes": minutes}),
+            ),
+            Self::WorkerShuttingDown => "Worker is shutting down.".to_owned(),
             Self::Docker(err) => err.to_string(),
         }
     }
@@ -203,6 +212,10 @@ impl ProxyError {
                 message: redact::redact(&message, secrets),
             },
             Self::StartTargetsChanged { targets } => Self::StartTargetsChanged { targets },
+            Self::TunnelPullTimeout { image, minutes } => {
+                Self::TunnelPullTimeout { image, minutes }
+            }
+            Self::WorkerShuttingDown => Self::WorkerShuttingDown,
             Self::Docker(err) => {
                 let (status, message) = match &err {
                     DockerError::Api { .. } => {
@@ -293,6 +306,16 @@ impl ProxyError {
                 })),
             )
                 .into_response(),
+            Self::TunnelPullTimeout { image, minutes } => detail(
+                StatusCode::CONFLICT,
+                t(
+                    "err.orchestrator.deploy_past_deadline",
+                    json!({"image": image, "minutes": minutes}),
+                ),
+            ),
+            Self::WorkerShuttingDown => {
+                detail(StatusCode::SERVICE_UNAVAILABLE, "Worker is shutting down.")
+            }
             Self::NotImplementedYet { message } => crate::guards::not_ported(message),
             Self::Docker(err) => docker_error_to_response(&err, secrets),
         }

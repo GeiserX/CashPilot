@@ -29,7 +29,7 @@ use ring::rand::{SecureRandom, SystemRandom};
 use tokio::net::TcpListener;
 use tower::ServiceExt;
 
-use crate::router::{ServerRouterConfig, build_routers_with_live_state};
+use crate::router::{ServerRouterConfig, build_routers_with_jobs_health};
 
 pub const DEFAULT_UI_PORT: u16 = 8080;
 /// Timeout for receiving complete HTTP/1.1 request headers on the UI listener.
@@ -37,6 +37,31 @@ pub const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
 /// Maximum shared time to wait for in-flight UI requests and detached tasks during graceful shutdown
 /// (below Docker's 10 s stop grace period, matching 3.x `app/fleet_tls.py:98-108`).
 pub const DRAIN_TIMEOUT: Duration = Duration::from_secs(8);
+
+/// Read a secret from `<NAME>_FILE` (trimmed) or `<NAME>` (nonblank), returning which variable
+/// supplied it.
+fn read_env_secret_with_source(
+    env: &Env,
+    name: &'static str,
+    file_name: &'static str,
+) -> Option<(&'static str, Secret)> {
+    use cashpilot_updates_api::trim_py_whitespace;
+    if let Some(path_str) = env.raw(file_name) {
+        let trimmed_path = trim_py_whitespace(path_str);
+        if !trimmed_path.is_empty()
+            && let Ok(content) = read_key_file(std::path::Path::new(trimmed_path))
+        {
+            let v = trim_py_whitespace(&content);
+            if !v.is_empty() {
+                return Some((file_name, Secret::new(v.to_owned())));
+            }
+        }
+    }
+    env.raw(name)
+        .map(trim_py_whitespace)
+        .filter(|v| !v.is_empty())
+        .map(|v| (name, Secret::new(v.to_owned())))
+}
 
 /// Read a secret from `<NAME>_FILE` (trimmed) or `<NAME>` (nonblank).
 fn read_env_secret(env: &Env, name: &str) -> Option<Secret> {
@@ -57,6 +82,15 @@ fn read_env_secret(env: &Env, name: &str) -> Option<Secret> {
         .map(trim_py_whitespace)
         .filter(|v| !v.is_empty())
         .map(|v| Secret::new(v.to_owned()))
+}
+
+/// Return the environment variable (`CASHPILOT_SECRET_KEY_FILE` or `CASHPILOT_SECRET_KEY`) and
+/// secret value when the server would use it instead of `<data_dir>/.secret_key`.
+/// Placeholders and blanks are ignored, matching `resolve_or_create_secret_key`.
+pub(crate) fn env_session_secret_key(env: &Env) -> Option<(&'static str, Secret)> {
+    let (source, secret) =
+        read_env_secret_with_source(env, "CASHPILOT_SECRET_KEY", "CASHPILOT_SECRET_KEY_FILE")?;
+    (!PLACEHOLDERS.contains(&secret.expose())).then_some((source, secret))
 }
 
 fn open_new_key(path: &std::path::Path) -> std::io::Result<std::fs::File> {
@@ -107,9 +141,7 @@ fn overwrite_key(path: &std::path::Path, value: &str) -> Result<(), String> {
 }
 
 fn resolve_or_create_secret_key(env: &Env, data_dir: &std::path::Path) -> Result<Secret, String> {
-    if let Some(secret) = read_env_secret(env, "CASHPILOT_SECRET_KEY")
-        && !PLACEHOLDERS.contains(&secret.expose())
-    {
+    if let Some((_, secret)) = env_session_secret_key(env) {
         return Ok(secret);
     }
     let key_path = data_dir.join(".secret_key");
@@ -405,7 +437,7 @@ pub async fn prepare_with_store(
 
     let fleet_key_for_jobs = bearer.fleet.clone();
     let store_for_jobs = store.clone();
-    let routers = build_routers_with_live_state(
+    let routers = build_routers_with_jobs_health(
         ServerRouterConfig {
             store,
             secret_key,
@@ -428,6 +460,7 @@ pub async fn prepare_with_store(
         false,
         Some(jobs.fleet.clone()),
         Some(jobs.network_stats.clone()),
+        Some(jobs.health.clone()),
     )?;
 
     jobs.image_tick

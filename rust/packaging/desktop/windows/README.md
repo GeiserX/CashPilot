@@ -17,7 +17,7 @@ From the Rust workspace, the PowerShell 7 step is
   env:
     DESKTOP_RUNNER: ${{ runner.environment }}
   run: |
-    ./packaging/desktop/windows/check.ps1 -Candidate 'dist/CashPilot-Desktop-windows-amd64.exe' -ExpectedVersion '0.1.0' -Arch amd64
+    ./packaging/desktop/windows/check.ps1 -Candidate 'dist/CashPilot-Desktop-windows-amd64.exe' -ExpectedVersion '4.0.0' -Arch amd64
 ```
 
 Use `runs-on: windows-latest`, or `windows-11-arm` with `-Arch arm64`. The script checks the CI and runner variables

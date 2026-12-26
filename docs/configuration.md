@@ -299,7 +299,7 @@ These are read by the compose files, not by CashPilotClub itself.
 | `policy.digest` (file in `/run/cashpilot-docker`) | written by `cashpilot-socket-proxy` | In 4.0, `drumsergio/cashpilot-socket-proxy` bakes the sockguard policy into the image and writes its 16-hex digest to `/run/cashpilot-docker/policy.digest` at startup (replacing the 3.x inline policy environment variable). The worker compares this file against the digest its catalog expects and warns if the proxy image is out of date ([how](security-defaults.md#docker-socket-proxy)). |
 | `CASHPILOT_MIGRATE_COMPOSE_VOLUMES` | unset (3.x migration only) | Used by the 3.x `owner_migrate` helper to map legacy compose volume names to owner-labelled volumes; unused by 4.0 compose files. |
 
-The UI's web port inside the container is fixed at `8080` (set via the container's `CMD`). `CASHPILOT_UI_PORT` and `CASHPILOT_BIND_ADDR` choose only the host side: which port and which interface it is published on.
+The UI's web port inside the container is fixed at `8080` (set by the server image's `ENTRYPOINT`). `CASHPILOT_UI_PORT` and `CASHPILOT_BIND_ADDR` choose only the host side: which port and which interface it is published on.
 
 Put these in a `.env` file next to the compose file, not on the command line. The **Update** button in **Settings** reads `.env` but never sees your shell. If the published ports came from the command line, it refuses to update rather than move the dashboard back to `127.0.0.1:8080`.
 

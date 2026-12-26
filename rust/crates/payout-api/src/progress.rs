@@ -6,7 +6,8 @@ use axum::{
 };
 use cashpilot_payout_store::{Recorded, server};
 use cashpilot_payouts::{
-    Progress, Projection, Rates, SeriesPoint, Tier, daily_rate_series, lifetime_earned,
+    CashoutEntry, Progress, Projection, Rates, SeriesPoint, Tier, balance_usd_rate,
+    daily_rate_series, discontinued_balance, lifetime_earned, utc_day,
 };
 use cashpilot_pricing::is_points;
 use chrono::NaiveDate;
@@ -124,36 +125,105 @@ fn recent(
     Ok((unit, history))
 }
 
-fn legacy_progress(db: &Connection, slug: &str, today: NaiveDate) -> rusqlite::Result<Progress> {
+struct HoldingMeta {
+    currency: String,
+    reading_day: i64,
+    recorded_rate: Option<f64>,
+}
+
+fn legacy_progress(
+    db: &Connection,
+    slug: &str,
+    today: NaiveDate,
+) -> rusqlite::Result<(Progress, Option<HoldingMeta>)> {
     // The latest balance has no cutoff. Its currency and rate use the recent
     // series only, even if an older reading established a known balance.
-    let current_balance = db
+    let latest: Option<(f64, String, String, Option<f64>)> = db
         .query_row(
-            "SELECT balance FROM earnings WHERE platform = ?1 ORDER BY date DESC, id DESC LIMIT 1",
+            "SELECT balance, currency, date, fx_rate_usd FROM earnings WHERE platform = ?1 ORDER BY date DESC, id DESC LIMIT 1",
             [slug],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
         .optional()?;
+    let (current_balance, meta) = match latest {
+        Some((bal, ccy, day, rate)) => {
+            let meta = if !ccy.trim().is_empty()
+                && let Some(reading_day) = utc_day(&day)
+            {
+                Some(HoldingMeta {
+                    currency: ccy,
+                    reading_day,
+                    recorded_rate: rate,
+                })
+            } else {
+                None
+            };
+            (Some(bal), meta)
+        }
+        None => (None, None),
+    };
     let (currency, history) = recent(db, slug, today)?;
-    Ok(Progress {
-        current_balance,
-        currency,
-        largest_balance: None,
-        daily_rate: daily_rate_series(&history),
-    })
+    Ok((
+        Progress {
+            current_balance,
+            currency,
+            largest_balance: None,
+            daily_rate: daily_rate_series(&history),
+        },
+        meta,
+    ))
 }
 
 /// Progress from the account-mapped history, as the 3.x endpoint reads it
 /// (`app/database.py:7309-7381`, `app/main.py:13467-13487`): the current balance sums the
 /// current accounts, and the 30-day window (`get_balance_history`) supplies unit and rate.
-fn mapped_progress(db: &Connection, slug: &str, today: NaiveDate) -> Option<Progress> {
+fn mapped_progress(
+    db: &Connection,
+    slug: &str,
+    today: NaiveDate,
+) -> Option<(Progress, Option<HoldingMeta>)> {
     let day = today
         .and_hms_opt(0, 0, 0)?
         .and_utc()
         .timestamp()
         .div_euclid(86_400);
     let ledger = cashpilot_account_history::load(db).ok()?;
-    Some(Progress::from_report(&ledger.report(slug, day), day - 30))
+    let report = ledger.report(slug, day);
+    let progress = Progress::from_report(&report, day - 30);
+    // When the holding has exactly one currency, use that currency even when the last
+    // reading is older than 30 days (Progress::from_report leaves currency empty then).
+    let meta = if report.total.balances.len() == 1
+        && let Some((holding_ccy, &bal)) = report.total.balances.iter().next()
+        && !holding_ccy.trim().is_empty()
+    {
+        let active_day = report.latest_day(holding_ccy);
+        // Compare against the newest reading of any account of the service, retired included.
+        let any_day = report.days.last_key_value().map(|(&d, _)| d);
+        let reading_day = match (active_day, any_day) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        };
+        let recorded_rate = report.recorded_value(holding_ccy).and_then(|rec| {
+            if rec.missing_quote {
+                return None;
+            }
+            if bal == 0.0 {
+                rec.maximum_rate
+            } else {
+                rec.priced_usd
+                    .map(|usd| usd / bal)
+                    .filter(|r| r.is_finite() && *r > 0.0)
+            }
+        });
+        reading_day.map(|reading_day| HoldingMeta {
+            currency: holding_ccy.clone(),
+            reading_day,
+            recorded_rate,
+        })
+    } else {
+        None
+    };
+    Some((progress, meta))
 }
 
 pub(super) async fn show(
@@ -167,15 +237,38 @@ pub(super) async fn show(
     let today = (app.clock)().date_naive();
     let db = app.db()?;
     let supplied = app.progress.get(&slug);
-    let progress = match supplied {
-        Some(snapshot) => snapshot.clone(),
+    let (mut progress, holding_meta) = match supplied {
+        Some(snapshot) => (snapshot.clone(), None),
         None if app.live => {
             mapped_progress(&db, &slug, today).ok_or_else(super::Failure::unavailable)?
         }
         None => legacy_progress(&db, &slug, today)?,
     };
-    let balance = progress.current_balance;
     let confirmed = server::list(&db, &slug, true)?;
+    let db_node_lifetime = if service.node_lifetime.is_none() {
+        match cashpilot_store_server::ops::node_totals_from_conn(&db) {
+            Ok(mut totals) => totals.remove(&slug).map(|nt| nt.lifetime),
+            Err(err) => {
+                eprintln!("Could not read per-node totals for {slug}: {err}");
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let effective_node_lifetime = service.node_lifetime.or(db_node_lifetime);
+    let has_node_rows: bool = if service.discontinued
+        && !service.per_node_earnings
+        && effective_node_lifetime.is_none()
+    {
+        db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM node_earnings WHERE platform = ?1)",
+            [&slug],
+            |row| row.get(0),
+        )?
+    } else {
+        false
+    };
     let since: Option<String> = if policy.min_after_first.is_some() && !confirmed.is_empty() {
         db.query_row(
             "SELECT updated_at FROM config WHERE key = ?1",
@@ -205,16 +298,91 @@ pub(super) async fn show(
     let currency = (!unit.is_empty()).then_some(unit.as_str());
     let declared = policy.currency.trim().to_uppercase();
     let declared = (!declared.is_empty()).then_some(declared.as_str());
+    let live_rates = (app.rates)();
+    let mut lifetime_balance = progress.current_balance;
+    if service.discontinued
+        && !service.per_node_earnings
+        && effective_node_lifetime.is_none()
+        && !has_node_rows
+        && let (Some(raw_balance), Some(meta)) = (progress.current_balance, holding_meta.as_ref())
+    {
+        let bal_rate = balance_usd_rate(
+            &meta.currency,
+            meta.recorded_rate,
+            live_rates.server_to_usd(1.0, &meta.currency),
+        );
+        let paid_on_strings: Vec<String> = confirmed
+            .iter()
+            .map(|r| match &r.recorded {
+                Recorded::Server { detected_at, .. } => detected_at.clone(),
+                Recorded::Desktop { .. } => r.paid_on.to_string(),
+            })
+            .collect();
+        let cashouts: Vec<CashoutEntry<'_>> = confirmed
+            .iter()
+            .zip(paid_on_strings.iter())
+            .map(|(r, paid_at)| CashoutEntry {
+                amount: r.amount,
+                currency: &r.currency,
+                fx_rate_usd: r.fx_rate_usd,
+                confirmed: r.confirmed(),
+                paid_at: paid_at.as_str(),
+            })
+            .collect();
+        let adjusted = discontinued_balance(
+            raw_balance,
+            &meta.currency,
+            bal_rate,
+            meta.reading_day,
+            true,
+            &cashouts,
+        );
+        let cashed_out = adjusted < raw_balance;
+        progress.current_balance = Some(adjusted);
+        if cashed_out && let Some(ref mut largest) = progress.largest_balance {
+            *largest = largest.min(adjusted);
+        }
+        // Add back what was subtracted for cash-outs that `lifetime_earned` leaves out
+        // (e.g. cash-outs in another currency), so "Earned in total" does not drop.
+        let counted_cashouts: Vec<CashoutEntry<'_>> = cashouts
+            .iter()
+            .copied()
+            .filter(|c| {
+                let code = if c.currency.is_empty() {
+                    "USD"
+                } else {
+                    c.currency
+                };
+                unit.is_empty() || policy.payout_currency(code).eq_ignore_ascii_case(&unit)
+            })
+            .collect();
+        let adjusted_counted = discontinued_balance(
+            raw_balance,
+            &meta.currency,
+            bal_rate,
+            meta.reading_day,
+            true,
+            &counted_cashouts,
+        );
+        let uncounted_deducted = (adjusted_counted - adjusted).max(0.0);
+        lifetime_balance = Some(adjusted + uncounted_deducted);
+    }
+    let balance = progress.current_balance;
     let ledger = confirmed.iter().map(|r| r.as_payout()).collect::<Vec<_>>();
-    let lifetime = lifetime_earned(balance, &unit, policy, &ledger, service.node_lifetime);
-    let rates = (app.rates)();
-    let fiat = rates
+    let lifetime = lifetime_earned(
+        lifetime_balance,
+        &unit,
+        policy,
+        &ledger,
+        effective_node_lifetime,
+    );
+    let fiat = live_rates
         .fiat
         .iter()
         .filter(|(code, rate)| !is_points(code) && rate.is_finite() && **rate > 0.0)
         .map(|(k, v)| (k.as_str(), *v))
         .collect::<Vec<_>>();
-    let tokens = rates
+    let tokens = live_rates
         .crypto_usd
         .iter()
         .filter(|(code, rate)| !is_points(code) && rate.is_finite())

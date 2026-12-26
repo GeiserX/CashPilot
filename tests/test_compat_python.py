@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -94,12 +95,28 @@ def test_compat_python_forwards_socket_policy_and_users(tmp_path: Path) -> None:
         text=True,
         check=False,
     )
-    # No 4.0 binary implements `users` yet, so the shim must refuse with a
-    # pointer to the 3.x image rather than exec a command that rejects it.
-    assert res_users.returncode == 1
-    assert res_users.stdout == ""
-    assert "not implemented in 4.0 builds yet" in res_users.stderr
-    assert "3.x cashpilot-ui image" in res_users.stderr
+    assert res_users.returncode == 0, res_users.stderr
+    assert res_users.stdout.strip() == "server:users list"
+
+    res_backup = subprocess.run(
+        ["/bin/sh", str(shim), "-m", "app.state_backup", "keygen"],
+        env={"PATH": os.environ["PATH"]},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_backup.returncode == 0, res_backup.stderr
+    assert res_backup.stdout.strip() == "server:backup keygen"
+
+    res_retire = subprocess.run(
+        ["/bin/sh", str(shim), "-m", "app.worker_retire"],
+        env={"PATH": os.environ["PATH"]},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_retire.returncode == 0, res_retire.stderr
+    assert res_retire.stdout.strip() == "worker:retire"
 
 
 def test_compat_python_exact_unraid_c_and_refuses_variants_and_extra_args(tmp_path: Path) -> None:
@@ -179,3 +196,35 @@ def test_cashpilot_cli_alias_dispatches_to_available_binary(tmp_path: Path) -> N
     )
     assert res_wrk.returncode == 0
     assert res_wrk.stdout.strip() == "wrk:check --json"
+
+
+def test_flat_image_builds_stage_every_script_their_dockerfile_copies() -> None:
+    """A script that a Dockerfile copies must be staged for that role, or the image build stops."""
+    for source in (ROOT / ".github" / "workflows" / "rust.yml", DOCKER_DIR / "README.md"):
+        text = source.read_text(encoding="utf-8")
+        loop = text.split("for role in server worker; do", 1)[1].split("docker build ", 1)[0]
+        blocks = {
+            role: "".join(re.findall(rf'if \[ "\$role" = {role} \]; then\n(.*?)\n +fi\n', loop, re.DOTALL))
+            for role in ("server", "worker")
+        }
+        shared = loop
+        for block in blocks.values():
+            assert block, source.name
+            shared = shared.replace(block, "")
+        for role, recipe in (("server", "Dockerfile"), ("worker", "Dockerfile.worker")):
+            copied = re.findall(r"^COPY (\S+\.sh) ", (DOCKER_DIR / recipe).read_text(encoding="utf-8"), re.MULTILINE)
+            assert "compat-python.sh" in copied, recipe
+            staged = set(re.findall(r"packaging/docker/(\S+\.sh) ", shared + blocks[role]))
+            assert set(copied) <= staged, (source.name, recipe, set(copied) - staged)
+
+        # Both flat builds and the multi-architecture release use the exact
+        # helper bytes that the server hashes for the Fleet page.
+        helpers = {"cashpilot-vm", "cashpilot-gvisor"}
+        recipe = (DOCKER_DIR / "Dockerfile").read_text(encoding="utf-8")
+        copied_helpers = set(re.findall(r"^COPY scripts/(\S+) /app/scripts/\1$", recipe, re.MULTILINE))
+        assert copied_helpers == helpers
+        release = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        server = release.split("  build-ui:", 1)[1].split("      - id: build", 1)[0]
+        for name in copied_helpers:
+            assert f'install -m 0644 ../scripts/{name} "$stage/$role/scripts/{name}"' in blocks["server"]
+            assert f"install -m 0644 scripts/{name} rust/packaging/docker/scripts/{name}" in server

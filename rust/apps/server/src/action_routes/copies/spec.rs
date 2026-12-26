@@ -159,7 +159,7 @@ impl Target<'_> {
     pub(super) fn response(&self, pid: i64, result: &Value) -> Result<Value, ApiError> {
         let ip = crate::fleet_bridge::public_ipv4(result["exit"].get("ip"));
         let workers = try_workers(self.store()).map_err(internal)?;
-        let mut out = json!({"status":"deployed","exit_ip":ip,"country":result["exit"]["country"].as_str().filter(|s|!s.is_empty()),"in_use":deploy_in_use(self.store(), self.slug)});
+        let mut out = json!({"status":"deployed","exit_ip":ip,"country":result["exit"]["country"].as_str().filter(|s|!s.is_empty()),"in_use":deploy_in_use(self.state, self.slug)});
         if let Some(ip) = ip {
             let mut others = vec![];
             for w in workers {

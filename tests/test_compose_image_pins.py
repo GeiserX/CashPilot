@@ -99,7 +99,7 @@ class TestTheComposePinTracksReleases:
         # Comments included on purpose. docker-compose.fleet.yml's commented
         # remote-worker block is a template users uncomment and run, so a stale
         # pin there ships an old image just as surely as a live one.
-        pins = set(re.findall(r"image: drumsergio/cashpilot(?:-worker)?:(\S+)", text))
+        pins = set(re.findall(r"image: drumsergio/cashpilot(?:-worker|-socket-proxy)?:(\S+)", text))
         assert pins, f"{name} pins no cashpilot image"
         newest = self._newest_series()
         assert pins == {newest}, (

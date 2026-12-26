@@ -74,7 +74,7 @@ pub enum MoveWorkerOutcome {
 }
 
 fn device_type_matches(system_info_json: &str, expected: &str) -> bool {
-    let Ok(serde_json::Value::Object(map)) = serde_json::from_str(system_info_json) else {
+    let serde_json::Value::Object(map) = crate::parse_json_object_lossy(system_info_json) else {
         return false;
     };
     let dt = map.get("device_type").and_then(serde_json::Value::as_str);

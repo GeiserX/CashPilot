@@ -11,8 +11,9 @@ it needs.
 of what an upgrade requires. This file is: what breaks, who it affects, and what
 to type.
 
-**Always upgrade the UI and every worker to the same version.** The compose files
-pin both images to the same tag for exactly this reason.
+**Upgrade the UI and every worker to the same version.** The Compose files
+pin both images to the same tag. For a worker in a Secure VM, see the
+[4.0 worker instructions](#upgrade-each-worker-and-its-socket-proxy).
 
 **Back up `/data` first.** `cashpilot.db` holds your earnings history and
 `.fernet_key` decrypts every stored credential; without that key they cannot be
@@ -21,13 +22,16 @@ commands, and [Backing up node identities](https://geiserx.github.io/CashPilot/b
 
 ---
 
-## What changed in 4.0
+## 4.0.0: Back up first and upgrade the server before the workers
 
-> **Draft. 4.0.0 is not released yet.** Stay on 3.x until the 4.0.0 release
-> is on the [releases page](https://github.com/GeiserX/CashPilot/releases).
-> This section is checked against the release candidates before 4.0.0 ships.
+### What changed
 
-### Summary
+The server and worker now run in Rust. They use your existing data folders,
+database and keys. Keep those folders mounted so you can sign in with the
+same account and each worker keeps its identity. The first start saves a
+copy under `/data/backups/pre-4.0.0/` on the server and on each worker.
+The server upgrades the database to schema 23, including the
+[earnings account migration](#earnings-account-migration-schema-22).
 
 - **Desktop app:** 4.0.0 has no usage, no activity and no alert for a service with
   almost no traffic. They come back in 4.0.1. Read
@@ -52,8 +56,14 @@ commands, and [Backing up node identities](https://geiserx.github.io/CashPilot/b
 - In the Desktop app the background helper works while no window is open. After a
   later 4.x update it ends itself, and the new version starts within some minutes.
 - The rest of this section lists each change that needs you to act.
+The socket proxy now comes with its own policy. Each worker needs the matching
+proxy. The main Compose file now covers both single-host and fleet servers.
+There is still a separate file for remote workers. The files follow `:4.0`
+for patch updates. Use `:4.0.0` on all three images to stay on this exact
+release. **`:latest` stays on 3.x.**
 
-<!-- B19: the Desktop steps go here (Desktop 2.x, Go with Wails v2, to 4.0). -->
+If you use Desktop, follow the [Desktop steps](#upgrade-desktop-from-2x).
+A standalone Desktop needs no server.
 
 ### What the Desktop app cannot do yet
 
@@ -114,104 +124,183 @@ It is the same with the data of Desktop 1.x, which only 2.x can read. Install th
 open it once, and then install 4.0.0.
 
 ### Before you start
+### Back up before changing anything
 
-1. Check your starting version. 4.0 upgrades CashPilotClub 3.0.0 or later.
-   On an older version, upgrade to the latest 3.x first.
-2. Check Docker Compose. 4.0 needs Compose 2.24.0 or later. Run
-   `docker compose version`.
-3. Know where your data is:
-   - the server: the `/data` volume (`cashpilot.db`, `.fernet_key` and the
-     other key files) and the `/fleet` volume;
-   - each worker: its `/data` volume (`.node-accounts.db`, `.worker_id` and the
-     marker files);
-   - the install folder: `docker-compose.yml` and `.env`.
-4. Make a backup of all three. Follow
-   [Backing up and restoring CashPilotClub](https://geiserx.github.io/CashPilot/backup-restore/).
-   Copy `docker-compose.yml` and `.env` to a new folder, such as
-   `backups/pre-4.0.0-$(date -u +%Y%m%dT%H%M%SZ)`.
-5. Stop the old containers before you change any file:
-   `docker compose stop`. Stop every worker host the same way. On a
-   worker-only host, name its file: `docker compose -f docker-compose.worker.yml stop`,
-   unless `COMPOSE_FILE` in its `.env` already selects it. A running 3.x
-   container keeps writing to the database.
+1. These steps assume 3.7. If you are on an older release, follow the
+   earlier sections on this page to get to 3.7 first. Check the running
+   image versions. Some older 3.7 downloads pointed to 3.6. Check that
+   `docker compose version` reports 2.24.0 or later.
+2. Record the image versions and the data mounts on each host. Save the old
+   Compose files, overrides, `.env`, proxy configuration and any external key
+   files in a private folder outside the installation. Keep your original
+   project name and install directory.
+3. While 3.7 is still running, [back up and verify the database and keys](https://geiserx.github.io/CashPilot/backup-restore/).
+   Only the verification step needs Python. Use the 3.7 dashboard image
+   for that check.
+4. Stop the stack with its **old** file. Run `docker compose stop` on the
+   server and `docker compose -f docker-compose.worker.yml stop` on each
+   worker-only host. If you used `docker-compose.fleet.yml`, select that file
+   with `-f` on the server. Keep all volumes.
+5. With the stack stopped, copy the server's entire `/data` and `/fleet` and
+   each worker's own `/data`, including hidden files such as `.worker_id`,
+   `.worker_key` and `.node-accounts.db`. Keep the key that decrypts
+   `cashpilot.db`, whether it comes from `.fernet_key`, a file or a secret
+   manager. Store a copy off the host. The automatic backup lives on the
+   same disk as the data.
 
-### Upgrade, step by step
+If you use an app store, take its full backup too. Wait for its 4.0 package
+before updating. On Unraid, save all three templates and their app data.
+Stop the worker, update the dashboard first, then follow the
+[proxy instructions](#unraid-saved-cashpilot-socket-proxy-template) before
+changing the worker to the same version.
 
-Do the steps in this order.
+### Upgrade the server
 
-1. Do every step in [Before you start](#before-you-start).
-2. Read each section below this summary. Change your compose file and `.env`
-   where a section affects you.
-3. Set the server image to `drumsergio/cashpilot:4.0.0`. Do not use
-   `:latest`.
-4. Start the server first: `docker compose up -d cashpilot-ui`.
-5. Check the server log: `docker compose logs cashpilot-ui`. The first start
-   writes `/data/backups/pre-4.0.0/`, then upgrades the database.
-6. Check the server:
-   - `docker compose exec cashpilot-ui cashpilot check` exits 0;
-   - the dashboard opens and you can log in;
-   - your earnings history is still there.
-7. Set each worker image to `drumsergio/cashpilot-worker:4.0.0`. Upgrade one
-   worker host at a time. Run `docker compose up -d` on that host. On a
-   worker-only host, run `docker compose -f docker-compose.worker.yml up -d`.
-8. Check each worker: the Fleet page shows it online, and its earner
-   containers are still running.
-9. Keep `/data/backups/pre-4.0.0/` and your saved files until you are sure
-   you will not roll back.
+1. Download `docker-compose.yml` and `SHA256SUMS` from the
+   [4.0.0 release](https://github.com/GeiserX/CashPilot/releases/tag/v4.0.0)
+   into an empty folder. Check the file with
+   `sha256sum --ignore-missing -c SHA256SUMS`. On macOS, run
+   `shasum -a 256 docker-compose.yml` and compare the result with the
+   line for that file in `SHA256SUMS`. Copy the verified Compose file into
+   your install directory. If `COMPOSE_FILE` still names the old fleet file, change it
+   to `docker-compose.yml`.
+2. Carry over your mounts, private addresses and settings. Read the
+   [Compose changes](#compose-settings-to-carry-over) before starting.
+   Put the server settings in `.env`. Remove any `CASHPILOT_VERSION`
+   override so the server reports the version supplied by the image.
+   The worker uses its built-in version. Remove any old `command:` or
+   `entrypoint:` overrides that launch Python or Uvicorn. Both images
+   now start their own service.
+3. Run `docker compose config --images`. Check for
+   `drumsergio/cashpilot:4.0`, `drumsergio/cashpilot-socket-proxy:4.0`
+   and `drumsergio/cashpilot-worker:4.0` or their exact `4.0.0` tags.
+   Compare the volume names and paths in `docker compose config` with
+   your records. Keep that output private because it can include secrets.
+4. Run `docker compose pull`, then `docker compose up -d cashpilot-ui`.
+   Read `docker compose logs cashpilot-ui` and run
+   `docker compose exec cashpilot-ui cashpilot check`. Sign in and check
+   your earnings history and saved accounts. If the setup screen appears
+   on an existing install, stop and check the data mount before continuing.
 
-A 3.x worker keeps working with a 4.0 server, so a fleet can upgrade one host
-at a time.
+### Upgrade each worker and its socket proxy
 
-### When to stop and roll back
+**Secure VM.** An enrolled 3.7 worker inside a Secure VM keeps working with
+a 4.0 server. Leave the guest and its data in place. Instructions for
+upgrading the guest will follow. The steps below are for ordinary Docker
+hosts.
 
-Stop and roll back if:
+1. Start on the server host with its new file. On each additional host,
+   download `docker-compose.worker.yml` and `SHA256SUMS` from the same
+   release. Check the file as above, using `shasum -a 256 docker-compose.worker.yml`
+   on macOS. Put it in the old install directory and keep the worker's
+   own `.env` and data mount. Check the server URL, worker name and private address.
+   Check [Docker host settings](#docker-hosts-docker_host-and-tls-variables)
+   if you connect to Docker over the network.
+2. On the server host, run
+   `docker compose up -d cashpilot-socket-proxy cashpilot-worker`.
+   On a worker-only host, run
+   `docker compose -f docker-compose.worker.yml pull` followed by
+   `docker compose -f docker-compose.worker.yml up -d`.
+3. Check **Fleet** before moving to the next host. Look for the same worker
+   online, with the expected version and running containers. If a worker is
+   missing, check its logs, data mount and connection settings. Keep the
+   old keys and backups until every host has checked in.
 
-- the server does not start, or `cashpilot check` fails;
-- the dashboard is missing earnings history or credentials;
-- a worker does not reconnect.
+### Worker enrollment
 
-**What you lose.** A rollback returns the database to the moment of the
-`pre-4.0.0` backup. Earnings and settings written under 4.0 after that moment
-are not kept.
+A worker accepts the shared fleet key for enrollment only. Normal upgrades
+from 3.7.x need no action. A worker that cannot write to `/data` or is older
+than 1.0.0 takes no commands until it has joined. Make `/data` writable or
+update the worker and it will join by itself.
 
-**Rollback on Docker Compose:**
+If it has been unconfirmed for over 24 hours and shows **enrollment incomplete**,
+remove its row on **Fleet** first. Enroll it again with a new token if you
+used a one-time token the first time.
 
-1. Stop 4.0: `docker compose stop`.
-2. Restore the backup with the 4.0 image, while the server is stopped:
-   `docker compose run --rm --no-deps --entrypoint cashpilot cashpilot-ui restore-backup pre-4.0.0`.
-   It refuses while a 4.0 process still runs.
-3. Put back the `docker-compose.yml` and `.env` you saved.
-4. Pin the 3.x images by an exact version or `:3`, such as
-   `drumsergio/cashpilot:3.7` and `drumsergio/cashpilot-worker:3.7`.
-5. Start 3.x with the same file you stopped: `docker compose up -d`, or
-   `docker compose -f <your file> up -d` if you name it.
-6. Roll back every worker host you upgraded, the failed one included. On each
-   one:
-   1. Stop the worker: `docker compose -f docker-compose.worker.yml stop`, or
-      `docker compose stop` if that host runs the full `docker-compose.yml`.
-   2. Put back the compose file and `.env` you saved on that host.
-   3. Pin the 3.x worker image, such as `drumsergio/cashpilot-worker:3.7`.
-   4. Start it with the same file: `docker compose -f docker-compose.worker.yml up -d`.
-   The worker keeps its own `/data` volume, so it needs no restore.
-7. Check the rollback: the dashboard opens, your history is there, a new
-   reading arrives, and every worker shows online.
+### Upgrade Desktop from 2.x
 
-Within 4.0.x, a tag change alone is safe. Between 4.0 and 3.x, it is not:
-always restore `pre-4.0.0` first.
+1. If Desktop is paired, upgrade its server first. Quit Desktop and stop
+   its background helper before copying the whole Desktop data folder.
+   Keep the old installer. The usual folders are
+   `~/Library/Application Support/com.cashpilot.desktop` on macOS,
+   `%APPDATA%\CashPilot Desktop` on Windows and
+   `~/.local/share/cashpilot-desktop` on Linux. Use your actual folder if
+   you set `XDG_DATA_HOME`, `CASHPILOT_DESKTOP_DATA_DIR` or `--data-dir`.
+2. Look for the Desktop download for your system and processor on the
+   [release page](https://github.com/GeiserX/CashPilot/releases/tag/v4.0.0).
+   If your package or its checksum is missing, keep 2.x until both are
+   available. Compare the file's SHA-256 with the published checksum.
+3. Install the new application and open it with the same data folder.
+   Allow the first start to finish copying and upgrading your data.
+   If it stops, follow the message in the window. Check your settings,
+   history and pairing before removing the old installer or backup.
 
-### Rollback on each app store
+### Go back to 3.7
 
-- **Unraid.** Do the Compose steps 1 and 2 with the 4.0 UI container. Then
-  edit both apps and set **Repository** to `drumsergio/cashpilot:3.7` and
-  `drumsergio/cashpilot-worker:3.7`. Click **Apply**, UI first.
-- **Home Assistant add-on.** Restore the add-on backup that Home Assistant
-  made before the update. Turn on the backup option when you update.
-- **umbrelOS.** umbrelOS has no downgrade. Restore your Umbrel backup, then
-  install the 3.x package from the community app store's history.
-- **CasaOS.** Restore the backup with the 4.0 container stopped, as in the
-  Compose step 2. Then edit the app and set the image tag to `3.7`.
-- **Runtipi.** Restore the backup with the 4.0 container stopped, as in the
-  Compose step 2. Then set the image tag to `3.7` in the app settings.
+If the server fails to start, history is missing or workers cannot reconnect,
+stop the upgrade. Going back restores the old database. **You lose readings
+and settings saved since the backup.** The restore commands leave running
+earner containers and their volumes alone.
+
+1. Stop 4.0 on every upgraded host. Run `docker compose stop` on the server
+   and `docker compose -f docker-compose.worker.yml stop` on worker-only
+   hosts. Keep the 4.0 files and images in place for the restore.
+2. On the server, run
+   `docker compose run --rm --no-deps --user 1000:0 --entrypoint cashpilot cashpilot-ui restore-backup pre-4.0.0`.
+   Supply the same external encryption key if you use one.
+3. For each upgraded worker, run
+   `docker compose run --rm --no-deps --user 1000:0 --entrypoint cashpilot cashpilot-worker restore-backup pre-4.0.0`.
+   On a worker-only host, add `-f docker-compose.worker.yml` after
+   `docker compose`. Read the list of files kept to match the current
+   containers. If a backup is missing or the command fails, keep the stack
+   stopped and restore your verified copy from before the upgrade.
+4. Restore the saved 3.7 Compose files, proxy settings, keys and `.env`.
+   If you need replacement files for 3.7.4, download the individual Compose
+   files under **Assets** on the [3.7.4 release page](https://github.com/GeiserX/CashPilot/releases/tag/v3.7.4).
+   Those files use `:3.7`. The copies in the source tree at that tag still
+   use `:3.6`. Check the dashboard and worker tags against your saved versions.
+   Restore the old proxy image and policy too. Start the dashboard first
+   with `docker compose up -d cashpilot-ui`, then the rest of the stack with
+   `docker compose up -d`. Use the old `-f` selection where needed.
+5. Sign in, check your history, and confirm that each worker reconnects and
+   new readings arrive.
+
+To undo a Desktop upgrade, stop the app and helper, restore the original
+Desktop folder and reinstall 2.x.
+
+### Go back on an app store
+
+Stop the upgraded containers first. Keep the backup and the saved 3.7
+settings together. Start the dashboard before the workers and check **Fleet**
+afterwards.
+
+- **Unraid.** Stop the dashboard, proxy and worker in the **Docker** tab.
+  Run these commands in the Unraid terminal for the containers you upgraded.
+  Replace the example paths with the ones saved in your templates and use
+  the exact 4.0 images you installed. If you use an external key, supply
+  the same key or mount its file as in the original template.
+
+  ```sh
+  docker run --rm --network none --user 1000:0 --entrypoint cashpilot \
+    -v /mnt/user/appdata/cashpilot:/data \
+    drumsergio/cashpilot:4.0.0 restore-backup pre-4.0.0
+  docker run --rm --network none --user 1000:0 --entrypoint cashpilot \
+    -v /mnt/user/appdata/cashpilot-worker:/data \
+    drumsergio/cashpilot-worker:4.0.0 restore-backup pre-4.0.0
+  ```
+
+  If either restore fails, keep the containers stopped and restore your
+  saved app data. Put back all three saved templates, including the old
+  proxy policy and arguments. Apply the dashboard first, then the proxy
+  and worker.
+- **CasaOS.** Restore your saved app data and import the saved 3.7 Compose
+  file with its original proxy settings.
+- **Runtipi.** Restore the app backup and select the saved 3.7 package
+  and settings before restarting it.
+- **umbrelOS.** Restore your Umbrel backup and use the 3.7 package from
+  the community store's history.
+- **Home Assistant add-on.** Restore the add-on backup made before the
+  update, including its configuration and data.
 
 ### Login CAPTCHA
 
@@ -228,8 +317,7 @@ always restore `pre-4.0.0` first.
 - `CASHPILOT_CAPTCHA_SECRET_KEY` can now also come from
   `CASHPILOT_CAPTCHA_SECRET_KEY_FILE`.
 
-**What to do.** Nothing. If you held back `CASHPILOT_CAPTCHA_PROVIDER` during
-the pre-release, set it again.
+**What to do.** Keep your existing provider and keys.
 
 ### Metrics
 
@@ -289,31 +377,46 @@ that left those readings out.
 **What to do.**
 
 1. In Unraid's **Docker** tab, click **Edit** on `cashpilot-socket-proxy` and switch on **Advanced View**.
-2. Change **Repository** from `codeswhat/sockguard:...` to `drumsergio/cashpilot-socket-proxy:<4.x>` (matching your CashPilotClub 4.x release; Unraid's container update never switches images automatically).
+2. Change **Repository** from `codeswhat/sockguard:...` to `drumsergio/cashpilot-socket-proxy:4.0.0`. Use the same version as the dashboard.
 3. Clear **Post Arguments** (remove `serve --config /config/sockguard.yaml`).
 4. The `/config` **Policy** path (`/mnt/user/appdata/cashpilot-socket-proxy`) is unused in 4.0 and can be removed.
 5. Remove any `SOCKGUARD_*` environment variables other than `SOCKGUARD_UPSTREAM_SOCKET` or `SOCKGUARD_LOG_LEVEL`. If you previously set `SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS` for extra host paths (such as Storj), move those comma-separated paths to `CASHPILOT_PROXY_BIND_MOUNTS`.
 6. Click **Apply**.
+7. When you edit the worker, you can remove the old **Proxy policy fingerprint** field (`CASHPILOT_PROXY_POLICY`). The 4.0 worker ignores it.
 
-### Docker Compose: baked socket-proxy, merged `fleet.yml`, and port 8443
+### Compose settings to carry over
 
-**Affects you if** you upgrade an existing 3.x `docker-compose.yml`, `docker-compose.fleet.yml`, or `docker-compose.worker.yml`.
+Start with the new file. Compare it with your saved 3.7 file before you
+recreate any container.
 
-**What changes.**
-- `cashpilot-socket-proxy` now uses `drumsergio/cashpilot-socket-proxy:<4.x>` with the policy baked in. A compose file that keeps the old `codeswhat/sockguard` image, a `configs:` block mounted over `/etc/sockguard/sockguard.yaml`, or an old `SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS` line will either keep the stale 3.x proxy or be refused by the 4.0 proxy.
-- `docker-compose.fleet.yml` is merged into `docker-compose.yml`.
-- The published fleet TLS port (`8443`) is commented out by default in `docker-compose.yml`. If you previously published port `8443` (for remote fleet workers or Android pinned TLS), that published port is lost when you switch to the 4.0 `docker-compose.yml` unless you uncomment the `8443` line in `cashpilot-ui`'s `ports:`.
-- `cashpilot-ui` now loads its environment from `.env` next to `docker-compose.yml` via `env_file` (`required: false`) instead of repeating every `CASHPILOT_*` variable in `environment:`. If you previously passed a custom file with `docker compose --env-file /path/to/custom.env`, Compose uses `--env-file` only for `${VAR}` interpolation and does **not** pass it to `env_file:`, so `cashpilot-ui` would lose `CASHPILOT_SECRET_KEY`, `CASHPILOT_API_KEY`, and other UI settings.
-
-**What to do.**
-1. Back up your existing `docker-compose.yml` and `.env` to a new timestamped folder (e.g. `backups/pre-4.0.0-$(date -u +%Y%m%dT%H%M%SZ)`).
-2. If you used `docker compose --env-file /path/to/custom.env`, copy that file to `.env` next to `docker-compose.yml` so `cashpilot-ui`'s `env_file` reads it: `cp -p /path/to/custom.env .env && chmod 600 .env`.
-3. Replace `cashpilot-socket-proxy` with the 4.0 service definition from `docker-compose.yml` (removing the old `codeswhat/sockguard` image, the inline `configs:` block, and any `SOCKGUARD_*` bind-mount line; set `CASHPILOT_COMPOSE_DIR` and `CASHPILOT_PROXY_BIND_MOUNTS` in `.env` instead).
-4. If you used `docker-compose.fleet.yml` or published port `8443`, uncomment the `${CASHPILOT_FLEET_PORT:-8443}` line under `cashpilot-ui.ports`.
-5. If you exported UI settings in your shell instead of writing them in `.env` (for example `export CASHPILOT_ADMIN_API_KEY=...` or `export CASHPILOT_FLEET_PORT=...` before `docker compose up`), add each one to `.env` as `NAME=value` before you recreate `cashpilot-ui`. `env_file` reads only the file, so a shell export no longer reaches the container. Check with `docker compose config cashpilot-ui` that every setting you rely on is listed under `environment`.
-6. If a dashboard on another machine reached this worker on a private or VPN address (the old `docker-compose.fleet.yml` published `${CASHPILOT_WORKER_BIND_ADDR:-127.0.0.1}:8081:8081`), uncomment the `ports:` block under `cashpilot-worker` and keep `CASHPILOT_WORKER_BIND_ADDR` set in `.env` to that private or VPN address. A co-located dashboard needs nothing: it reaches the worker over the compose network.
-7. The compose network is now named `cashpilot-owned`. In 3.x it carried your Compose project prefix (for example `cashpilot_cashpilot_owned`). If a reverse proxy container was attached to the old network to reach `cashpilot-ui:8080`, attach it to the new one after `docker compose up -d` and reload it: `docker network connect cashpilot-owned <proxy-container>`, then reload the proxy (for example `docker exec caddy caddy reload --config /etc/caddy/Caddyfile` or `docker exec nginx nginx -s reload`). Update any `external:` network name in the proxy's own compose file to `cashpilot-owned` too.
-8. On a worker-only host (`docker-compose.worker.yml`), `CASHPILOT_UI_URL` and `CASHPILOT_WORKER_NAME` no longer default to `http://server-a:8080` and `server-b`. If your install relied on those defaults without setting them in `.env`, add `CASHPILOT_UI_URL=...` and `CASHPILOT_WORKER_NAME=...` to `.env` before recreating `cashpilot-worker`.
+- **Proxy.** Keep the new `drumsergio/cashpilot-socket-proxy:<4.x>` service.
+  Leave out the old `codeswhat/sockguard` image, its `configs:` block and its
+  `SOCKGUARD_*` bind settings. The proxy and worker need the same
+  `CASHPILOT_COMPOSE_DIR` and `CASHPILOT_PROXY_BIND_MOUNTS` in `.env`.
+- **Server settings.** The dashboard reads `.env` next to the Compose file.
+  A shell export or `docker compose --env-file /path/to/custom.env` alone
+  no longer passes those settings into the dashboard. If you used a custom
+  file, first save any existing `.env`, then run
+  `cp -p /path/to/custom.env .env && chmod 600 .env`. Merge in any other
+  settings you need. Keep server secrets off worker-only hosts.
+- **Fleet connections.** The old `docker-compose.fleet.yml` settings now
+  live in `docker-compose.yml`. Port `8443` is commented out. If remote
+  workers or Android used that TLS connection, uncomment the
+  `CASHPILOT_FLEET_PORT` line under `cashpilot-ui.ports` and keep your
+  private `CASHPILOT_BIND_ADDR` so the connection is not lost.
+  The server's worker used to be called `server-a` and now defaults to
+  `local`. Set `CASHPILOT_WORKER_NAME=server-a` in `.env` to keep its name.
+- **Worker address.** If another machine calls your local worker, uncomment
+  the worker's `ports:` block and set `CASHPILOT_WORKER_BIND_ADDR` to its
+  private or VPN address. A dashboard on the same Compose network needs
+  no published worker port. On remote hosts, set `CASHPILOT_UI_URL` and
+  `CASHPILOT_WORKER_NAME` explicitly. The old `http://server-a:8080` and
+  `server-b` defaults are gone.
+- **Reverse proxy.** The Compose network is now named `cashpilot-owned`.
+  If your proxy used the old project-specific network to reach
+  `cashpilot-ui:8080`, update its external network name. Once the server
+  starts, run `docker network connect cashpilot-owned <proxy-container>`
+  if needed, then reload your proxy.
 
 ### CasaOS: ownership migration removed
 
@@ -325,7 +428,7 @@ that left those readings out.
 
 ### Optional: switch existing installs to file-backed earner secrets
 
-Fresh 4.0 installs set `CASHPILOT_EARNER_SECRETS=file` in `.env`. Existing installs keep the 3.x default (`env`) so nothing changes unexpectedly on upgrade.
+On a fresh install the README installer sets `CASHPILOT_EARNER_SECRETS=file` in `.env`. Existing installs keep the 3.x default (`env`) so nothing changes unexpectedly on upgrade.
 
 To opt in on an existing install, add `CASHPILOT_EARNER_SECRETS=file` to `.env` (or set **Earner credentials** to `file` in your worker template) and recreate `cashpilot-worker`. Newly deployed or recreated earner containers then receive their credentials via read-only `0400` files instead of container environment variables, so `docker inspect` no longer exposes them.
 
@@ -347,7 +450,7 @@ To opt in on an existing install, add `CASHPILOT_EARNER_SECRETS=file` to `.env` 
   one that is not UTF-8.
 - 3.x (docker-py) read a bare `IP:port` or `host:port` as `tcp://`. 4.0
   refuses it. A `tcp://` or `http://` address without a port is refused too.
-- `cashpilot-worker check` and `cashpilot-worker serve` both refuse these
+- In the worker image, `cashpilot check` and `cashpilot serve` both refuse these
   settings, so the worker does not start.
 - For `unix://` sockets, `DOCKER_TLS_VERIFY` and `DOCKER_CERT_PATH` are
   ignored, as in docker-py.
@@ -356,8 +459,8 @@ To opt in on an existing install, add `CASHPILOT_EARNER_SECRETS=file` to `.env` 
 
 1. **Move to the filtered Unix socket proxy (recommended).** Use the
    `cashpilot-socket-proxy` service from the 4.0 `docker-compose.yml`. Set
-   `DOCKER_HOST=unix:///run/cashpilot-docker/docker.sock`, or leave it unset
-   for that default. Mount the same `cashpilot_docker_api` volume at
+   `DOCKER_HOST=unix:///run/cashpilot-docker/docker.sock` as shown in the
+   worker service. Mount the same `cashpilot_docker_api` volume at
    `/run/cashpilot-docker` in both the proxy and the worker, as the 4.0
    compose files do. Without that mount the worker cannot reach the socket.
    Remove `DOCKER_TLS_VERIFY` and `DOCKER_CERT_PATH`. The proxy lets the
@@ -415,8 +518,7 @@ that follows `:latest` stops getting updates after the last 3.x. Every stable
 **What to do.** Edit each app and set **Repository** to
 `drumsergio/cashpilot:3` and `drumsergio/cashpilot-worker:3`, then **Apply**.
 Change both apps. To stay on one release, use its exact version, such as
-`drumsergio/cashpilot:3.7.0`. When 4.0 is out, read its section on this page
-first, then set both apps to `:4`, UI first.
+`drumsergio/cashpilot:3.7.0`. To move to 4.0, follow the [4.0.0 upgrade steps](#400-back-up-first-and-upgrade-the-server-before-the-workers).
 
 ---
 

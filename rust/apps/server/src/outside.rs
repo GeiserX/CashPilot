@@ -82,8 +82,12 @@ pub fn download_client_with_roots(
     .map_err(|_| Failure::Unavailable)?
     .with_root_certificates(roots)
     .with_no_client_auth();
-    reqwest::Client::builder()
-        .tls_backend_preconfigured(tls)
+    let builder = crate::worker_proxy::apply_outbound_proxy(
+        reqwest::Client::builder().tls_backend_preconfigured(tls),
+        cashpilot_collectors_live::proxy::ProxyEnv::from_process_env(),
+    )
+    .map_err(|_| Failure::Unavailable)?;
+    builder
         .timeout(Duration::from_secs(120))
         .redirect(reqwest::redirect::Policy::custom(move |a| {
             if a.previous().len() >= 20 || secure && a.url().scheme() != "https" {

@@ -31,6 +31,8 @@ CALL = re.compile(r"""(?<![\w$])t\(\s*(['"])([^'"]+)\1\s*(?=[,)])""")
 REASON_CALL = re.compile(r"""(?<![\w$])_?[Rr]eason\(\s*(['"])(reason\.[^'"]+)\1\s*(?=[,)])""")
 # Rust worker held/block reasons (HeldReason::coded("reason....", ...)).
 RUST_REASON_CALL = re.compile(r"""HeldReason::coded\(\s*"(reason\.[^"]+)"\s*,""")
+# Nested API keys share a prefix with the two provider hostnames in ip_checks.rs.
+RUST_SERVER_API_KEY = re.compile(r'"(api\.(?!(?:ipapi\.is|abuseipdb\.com)")[a-z0-9_]+(?:\.[a-z0-9_]+)*)"')
 # Any t( that is not a lone literal key: t(key), t(`a.${b}`), t('a.' ~ b), t('a' + b).
 ANY_CALL = re.compile(r"""(?<![\w$])t\((?!\s*\))(?!\s*(['"])[^'"]+\1\s*[,)])""")
 LISTED = re.compile(r"i18n-keys:\s*([\w.\-]+(?:\s*,\s*[\w.\-]+)*)")
@@ -77,7 +79,21 @@ def _scan() -> tuple[set[str], list[str]]:
     for path in sorted((ROOT / "rust/apps/worker/src").rglob("*.rs")):
         text = path.read_text(encoding="utf-8")
         used.update(m.group(1) for m in RUST_REASON_CALL.finditer(text))
+    for path in sorted((ROOT / "rust/apps/server/src").rglob("*.rs")):
+        text = path.read_text(encoding="utf-8")
+        used.update(m.group(1) for m in RUST_SERVER_API_KEY.finditer(text))
     return used, dynamic
+
+
+def test_rust_api_keys_include_nested_messages_but_exclude_hostnames():
+    text = (
+        '"api.env.admin_key" "api.env.new.missing_key" "api.worker_key_unreadable" "api.ipapi.is" "api.abuseipdb.com"'
+    )
+    assert RUST_SERVER_API_KEY.findall(text) == [
+        "api.env.admin_key",
+        "api.env.new.missing_key",
+        "api.worker_key_unreadable",
+    ]
 
 
 def test_every_key_asked_for_exists_and_every_key_is_asked_for():

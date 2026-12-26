@@ -12,7 +12,8 @@ permissions:
 
 jobs:
   mirror:
-    if: github.repository == 'GeiserX/CashPilot'
+    # The repository's ID, because it stays the same when the repository is renamed.
+    if: github.repository_id == '1191597368'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

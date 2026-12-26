@@ -923,9 +923,11 @@ async fn post_activity_settings(
     let deleted_raw: Value = if enabled {
         json!(0)
     } else {
+        let store = state.store.clone();
         state
             .activity
-            .purge(wid, true, || delete_activity(&state.store, wid, true))
+            .purge(wid, true, move || delete_activity(&store, wid, true))
+            .await
             .map_or(Value::Null, |n| json!(n))
     };
     (
@@ -973,9 +975,11 @@ async fn post_activity_delete(
             &json!({}),
         );
     };
+    let store = state.store.clone();
     match state
         .activity
-        .purge(wid, false, || delete_activity(&state.store, wid, false))
+        .purge(wid, false, move || delete_activity(&store, wid, false))
+        .await
     {
         Ok(n) => Json(json!({ "worker_id": wid, "deleted": n })).into_response(),
         Err(_) => crate::pycompat::internal_server_error(),

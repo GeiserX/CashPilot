@@ -327,6 +327,7 @@ pub async fn run_proxy_cap_resets_on(jobs: &ServerJobs, today: NaiveDate) -> Out
     };
     let Some(proxy_ids) = proxy_ids else {
         eprintln!("ProxyCapResets: failed to load proxy ids");
+        jobs.mark_job_error_logged(cashpilot_scheduler::Job::ProxyCapResets);
         return Outcome::Failed;
     };
 
@@ -409,6 +410,7 @@ pub async fn run_proxy_cap_resets_on(jobs: &ServerJobs, today: NaiveDate) -> Out
     }
 
     if had_error {
+        jobs.mark_job_error_logged(cashpilot_scheduler::Job::ProxyCapResets);
         Outcome::Failed
     } else {
         Outcome::Success

@@ -15,6 +15,7 @@ pub(crate) mod deployment;
 pub(crate) mod images;
 mod merge;
 pub use images::Job as ImageUpdateJob;
+pub(crate) use merge::shlex_quote;
 mod removal;
 pub(crate) mod restore;
 pub(crate) mod routed;
@@ -93,11 +94,24 @@ const ACK_KEYS: &[&str] = &[
 #[derive(Clone)]
 pub(crate) struct ActionState {
     pub store: Arc<ServerStore>,
+    rates: cashpilot_server_jobs::LiveRates,
     pub fleet_key: Option<Secret>,
     auth: Arc<AuthState>,
     pub(crate) images: Arc<images::Job>,
     deployments: Arc<DeploymentLocks>,
     pub(crate) proxies: Arc<crate::worker_routes::proxy::Locks>,
+    pub(crate) scheduler: Option<cashpilot_scheduler_runtime::Handle>,
+}
+
+/// Spawn a non-blocking earnings collection (`app/main.py:_spawn(_run_collection())`).
+/// The scheduler enforces a single active collection at a time, so concurrent triggers
+/// never start two collections at once, and the caller's HTTP response never waits.
+pub(crate) fn spawn_collection(scheduler: &Option<cashpilot_scheduler_runtime::Handle>) {
+    if let Some(handle) = scheduler.clone() {
+        tokio::spawn(async move {
+            let _ = handle.collect_now().await;
+        });
+    }
 }
 
 // The device-id claim and the worker's legacy target probe must cover the
@@ -111,12 +125,35 @@ impl ActionState {
     ) -> Self {
         Self {
             store: auth.store.clone(),
+            rates: Default::default(),
             fleet_key: auth.bearer.fleet.clone(),
             auth,
             images: Arc::new(images::Job::new(fixed_now)),
             deployments: Default::default(),
             proxies: Default::default(),
+            scheduler: None,
         }
+    }
+
+    pub(crate) fn with_rates(mut self, rates: cashpilot_server_jobs::LiveRates) -> Self {
+        self.rates = rates;
+        self
+    }
+
+    fn eligibility(&self, catalog: &cashpilot_catalog::Catalog) -> crate::eligibility::Eligibility {
+        crate::eligibility::compute_eligibility_from_store(
+            &self.store,
+            catalog,
+            &self.rates.snapshot(),
+        )
+    }
+
+    pub(crate) fn with_scheduler(
+        mut self,
+        scheduler: Option<cashpilot_scheduler_runtime::Handle>,
+    ) -> Self {
+        self.scheduler = scheduler;
+        self
     }
     /// Canonical global lock order across all server deploy, remove, proxy, and copy paths:
     /// 1. Service claim (`ActionState::claim(slug)`)
@@ -580,7 +617,7 @@ async fn api_services_available(State(state): State<ActionState>, headers: Heade
     let specs = list_worker_specs(&state.store, None);
     let recorded_routes = recorded_routes_map(&specs);
     let deployed_slugs = list_deployed_slugs(&state.store);
-    let eligibility = crate::eligibility::compute_eligibility_from_store(&state.store, cat);
+    let eligibility = state.eligibility(cat);
 
     let mut available = Vec::new();
     for svc in cat.services() {
@@ -681,7 +718,7 @@ async fn api_get_service(
     let routes = recorded_routes.get(&slug).cloned().unwrap_or_default();
     let acks_missing = route_acks_missing_map(&obj, &slug, &specs);
 
-    let eligibility = crate::eligibility::compute_eligibility_from_store(&state.store, cat);
+    let eligibility = state.eligibility(cat);
     let in_use = eligibility.state(&slug);
 
     if let Some(map) = obj.as_object_mut() {
@@ -1209,6 +1246,7 @@ async fn run_lifecycle_command_validated(
                 f.record_owner_stop(slug, worker_id, copy, now_unix);
             }
             record_health_event_best_effort(&state.store, slug, command, "", worker_id, copy);
+            crate::metrics_bridge::record_container_lifecycle(&state.store, command, slug);
             (StatusCode::OK, Json(v)).into_response()
         }
         Err(err) => {
@@ -1590,6 +1628,7 @@ async fn svc_remove_validated(
             match routed::remove_all(state, pid, worker_id, slug, locale).await {
                 Ok(v) if v["status"] == "removing" => {
                     record_health_event_best_effort(&state.store, slug, "remove", "", worker_id, 1);
+                    crate::metrics_bridge::record_container_lifecycle(&state.store, "remove", slug);
                     return Json(v).into_response();
                 }
                 Ok(v) => v,
@@ -1701,6 +1740,7 @@ async fn svc_remove_validated(
         return internal(e).into_response();
     }
     record_health_event_best_effort(&state.store, slug, "remove", "", worker_id, 1);
+    crate::metrics_bridge::record_container_lifecycle(&state.store, "remove", slug);
     (StatusCode::OK, Json(result)).into_response()
 }
 
@@ -2108,8 +2148,8 @@ async fn probe_target(
     Ok((current, checked))
 }
 
-pub(super) fn deploy_in_use(store: &ServerStore, slug: &str) -> Value {
-    let snap = crate::eligibility::compute_eligibility_from_store(store, load_catalog());
+pub(super) fn deploy_in_use(state: &ActionState, slug: &str) -> Value {
+    let snap = state.eligibility(load_catalog());
     match snap.state(slug) {
         Some(b) => Value::Bool(b),
         None => Value::Null,
@@ -3278,10 +3318,12 @@ async fn deploy_locked(
             .await,
         );
     }
+    crate::metrics_bridge::record_container_lifecycle(&state.store, "deploy", &slug);
+    spawn_collection(&state.scheduler);
     let mut response = json!({
         "status": "deployed",
         "container_id": container_id,
-        "in_use": deploy_in_use(&state.store, &slug),
+        "in_use": deploy_in_use(&state, &slug),
     });
     if let Some(kept) = result.get("kept_mounts").and_then(Value::as_array) {
         for k in kept.iter().filter_map(Value::as_object) {
@@ -3408,6 +3450,11 @@ async fn api_worker_command(
             .and_then(Value::as_bool)
             .unwrap_or(false),
     };
+    let spec_env_errs = if body.command == "deploy" {
+        crate::worker_routes::spec_env_errors(&bytes)
+    } else {
+        Vec::new()
+    };
     crate::detached::spawn(api_worker_command_inner(
         ip,
         state,
@@ -3416,6 +3463,7 @@ async fn api_worker_command(
         headers,
         principal,
         Json(body),
+        spec_env_errs,
     ))
     .await
     .unwrap_or_else(|_| crate::pycompat::internal_server_error())
@@ -3430,6 +3478,7 @@ fn is_valid_worker_service_name(name: &str) -> bool {
         && bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn api_worker_command_inner(
     Extension(ClientIp(ip)): Extension<ClientIp>,
     State(state): State<ActionState>,
@@ -3438,6 +3487,7 @@ async fn api_worker_command_inner(
     headers: HeaderMap,
     principal: Option<Extension<Principal>>,
     Json(body): Json<WorkerCommandBody>,
+    spec_env_errs: Vec<Value>,
 ) -> Response {
     let locale = resolve_locale(&headers);
     let cmd = body.command.as_str();
@@ -3456,6 +3506,9 @@ async fn api_worker_command_inner(
             tr(locale, "api.insufficient_permissions", Value::Null),
         )
         .into_response();
+    }
+    if cmd == "deploy" && !spec_env_errs.is_empty() {
+        return crate::s6a_support::validation(spec_env_errs);
     }
     if !matches!(cmd, "deploy" | "stop" | "restart" | "start" | "remove") {
         return ApiError::new(
@@ -3639,6 +3692,8 @@ async fn api_worker_command_inner(
             worker_id,
             copy,
         );
+        crate::metrics_bridge::record_container_lifecycle(&state.store, "deploy", slug);
+        spawn_collection(&state.scheduler);
         return Json(result).into_response();
     }
 

@@ -1,7 +1,8 @@
 //! Real authenticated 8081 HTTP listener for `cashpilot-worker`, mounting all
-//! 45 Python 3.x worker routes behind constant-time worker/fleet Bearer auth.
+//! 45 Python 3.x worker routes behind constant-time per-worker Bearer auth.
 #![forbid(unsafe_code)]
 
+pub mod activity;
 pub mod catalog;
 pub mod container_routes;
 pub mod deploy;
@@ -22,11 +23,14 @@ pub mod layers;
 pub mod lenient;
 pub mod lifecycle;
 pub mod loops;
+pub mod miner_read;
 pub mod node_reads;
+pub mod procnet;
 pub mod proxied_routes;
 pub mod proxy_tunnel;
 pub mod read_routes;
 pub mod restore;
+pub mod retire;
 pub mod secret_env;
 pub mod self_update;
 pub mod state;
@@ -67,9 +71,9 @@ pub const DEFAULT_WORKER_PORT: u16 = 8081;
 pub struct WorkerAuthConfig {
     pub worker_key: Option<Secret>,
     pub fleet_key: Option<Secret>,
-    /// True while the worker has rotated to its own key but the UI has not yet
-    /// confirmed it (`app/worker_api.py:_key_pending`). Only in this window (or
-    /// before enrollment when `worker_key` is `None`) is `fleet_key` accepted.
+    /// True while the worker has adopted its own key and has not yet confirmed it
+    /// with a heartbeat (`app/worker_api.py:_key_pending`). A worker accepts the
+    /// shared fleet key for enrollment only.
     pub key_pending: bool,
     pub worker_name: String,
     pub worker_url: String,
@@ -100,7 +104,6 @@ impl std::fmt::Debug for WorkerAuthConfig {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WorkerAuthKind {
     OwnKey,
-    FleetKey,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -110,6 +113,8 @@ pub(crate) enum WorkerAuthError {
 }
 
 impl WorkerAuthConfig {
+    /// Authenticate an inbound HTTP request. A worker accepts the shared fleet key
+    /// for enrollment only.
     pub(crate) fn authenticate(
         &self,
         headers: &axum::http::HeaderMap,
@@ -125,26 +130,10 @@ impl WorkerAuthConfig {
         if iter.next().is_some() {
             return Err(WorkerAuthError::Unauthorized);
         }
-        if let Some(wk) = self.worker_key.as_ref() {
-            if matches_header_value(first, wk.expose()) {
-                return Ok(WorkerAuthKind::OwnKey);
-            }
-            if self.key_pending
-                && self
-                    .fleet_key
-                    .as_ref()
-                    .is_some_and(|fk| matches_header_value(first, fk.expose()))
-            {
-                return Ok(WorkerAuthKind::FleetKey);
-            }
-            return Err(WorkerAuthError::Unauthorized);
-        }
-        if self
-            .fleet_key
-            .as_ref()
-            .is_some_and(|fk| matches_header_value(first, fk.expose()))
+        if let Some(wk) = self.worker_key.as_ref()
+            && matches_header_value(first, wk.expose())
         {
-            return Ok(WorkerAuthKind::FleetKey);
+            return Ok(WorkerAuthKind::OwnKey);
         }
         Err(WorkerAuthError::Unauthorized)
     }
@@ -354,7 +343,7 @@ async fn authenticate_worker(
 /// read that blocks startup. A missing file is the normal pre-enrolment state. Any other read
 /// failure is reported and the worker runs as not enrolled, as 3.x logged
 /// "Could not read per-worker key" and returned `None`. The shared reader also caps the size.
-fn load_worker_key(data_dir: &Path) -> Option<Secret> {
+pub(crate) fn load_worker_key(data_dir: &Path) -> Option<Secret> {
     match read_key_file(&data_dir.join(".worker_key")) {
         Ok(text) => {
             let text = text.trim();
@@ -690,6 +679,11 @@ pub async fn bind(
     }
     if let Some(raw) = env.raw("CASHPILOT_COMPOSE_DIR") {
         state.compose_dir_env = raw.to_owned();
+    }
+    if let Some(raw) = env.raw("CASHPILOT_MINERS") {
+        let (targets, errors) = miner_read::parse_targets(raw);
+        state.miner_targets = targets;
+        state.miner_errors = errors;
     }
     let state = Arc::new(state);
     let router = build_worker_router_with_state(state.clone());

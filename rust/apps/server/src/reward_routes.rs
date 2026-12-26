@@ -142,7 +142,8 @@ fn persist_with_audits(
             "INSERT INTO claim_state(slug) VALUES (?) ON CONFLICT DO NOTHING",
             [slug],
         )?;
-        let fresh_yes = lapsed && auto_is_on(Some(&row));
+        let fresh_yes =
+            auto_is_on(Some(&row)) && (!auto_is_on(before.claim_state.get(slug)) || lapsed);
         if lapsed && !fresh_yes {
             let other_columns = [
                 "failures",
@@ -165,6 +166,40 @@ fn persist_with_audits(
                 &row,
                 before.claim_state.get(slug),
             )?;
+        } else if fresh_yes {
+            // Fresh auto-claim consent (`app/routers/claims.py:574-586`): always write all
+            // 10 consent columns so no stale pause, count, or wait survives, and write the
+            // remaining columns only when they changed.
+            let consent_columns = [
+                "auto_enabled",
+                "login_fp",
+                "enabled_by",
+                "enabled_at",
+                "paused",
+                "failures",
+                "posts",
+                "posts_window",
+                "next_attempt_at",
+                "notify_pending",
+            ];
+            let status_columns = [
+                "status_due",
+                "status_amount",
+                "status_currency",
+                "status_at",
+                "hold_until",
+                "status_fp",
+            ];
+            update(db, "claim_state", slug, None, &consent_columns, &row, None)?;
+            update(
+                db,
+                "claim_state",
+                slug,
+                None,
+                &status_columns,
+                &row,
+                before.claim_state.get(slug),
+            )?;
         } else {
             let columns = [
                 "auto_enabled",
@@ -184,14 +219,15 @@ fn persist_with_audits(
                 "login_fp",
                 "status_fp",
             ];
-            // After a conditional lapse UPDATE on the same slug, pass `None` as `old`
-            // so a fresh "yes" always writes `auto_enabled = 1` and its clean fields.
-            let old = if fresh_yes {
-                None
-            } else {
-                before.claim_state.get(slug)
-            };
-            update(db, "claim_state", slug, None, &columns, &row, old)?;
+            update(
+                db,
+                "claim_state",
+                slug,
+                None,
+                &columns,
+                &row,
+                before.claim_state.get(slug),
+            )?;
         }
     }
     for entry in after.claim_log.iter().skip(before.claim_log.len()) {
@@ -268,7 +304,7 @@ fn persist_with_audits(
     }
     Ok(())
 }
-// Only compile column names from the two fixed lists above, never request data.
+// Only compile column names from the fixed column lists above, never request data.
 fn update(
     db: &Connection,
     table: &str,
@@ -438,7 +474,11 @@ async fn handle(
         };
         if matches!(op, Op::Reminders) {
             let (catalog, _) = loaded_catalog();
-            let elig = crate::eligibility::compute_eligibility_from_store(store, catalog);
+            let elig = crate::eligibility::compute_eligibility_from_store(
+                store,
+                catalog,
+                &ctx.rates.snapshot(),
+            );
             for svc in catalog.services() {
                 if !elig.link_shown(svc.slug(), catalog) {
                     scene.no_account_link.insert(svc.slug().to_owned());
@@ -507,18 +547,17 @@ async fn handle(
         let guard = match lock_mode {
             LockMode::Try => ctx.lock.clone().try_lock_owned().ok(),
             LockMode::Wait => {
-                let is_on = store
-                    .with_connection(|db| {
-                        db.query_row(
-                            "SELECT auto_enabled FROM claim_state WHERE slug = ?1",
-                            [&slug],
-                            |r| r.get::<_, i64>(0),
-                        )
-                        .optional()
-                    })
-                    .unwrap_or(None)
-                    == Some(1);
-                if is_on {
+                let Ok(is_on) = store.with_connection(|db| {
+                    db.query_row(
+                        "SELECT auto_enabled FROM claim_state WHERE slug = ?1",
+                        [&slug],
+                        |r| r.get::<_, i64>(0),
+                    )
+                    .optional()
+                }) else {
+                    return failed(op, msgs);
+                };
+                if is_on == Some(1) {
                     Some(ctx.lock.clone().lock_owned().await)
                 } else {
                     None
@@ -667,4 +706,139 @@ pub fn routes(
         rates,
         lock,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cashpilot_server_auth::{AuthMethod, Role};
+    use cashpilot_store_server::OpenOptions;
+
+    #[test]
+    fn fresh_yes_writes_all_ten_consent_columns_without_clobbering_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+        // Live DB row has stale values in all 10 consent columns AND a concurrent hold_until.
+        store
+            .with_connection(|db| {
+                db.execute(
+                    "INSERT INTO claim_state
+                     (slug, auto_enabled, login_fp, enabled_by, enabled_at, paused, failures,
+                      posts, posts_window, next_attempt_at, hold_until, notify_pending)
+                     VALUES
+                     ('mysterium', 0, 'stale-fp', 99, '2025-01-01T00:00:00Z', 'captcha', 3,
+                      2, '2026-12-24', '2025-01-02T00:00:00Z', '2026-12-26T00:00:00Z', 'paused')",
+                    [],
+                )
+            })
+            .unwrap();
+
+        // Snapshot `before` already matches `after` on every consent column except `auto_enabled`,
+        // proving that a diff-only update would miss them and that `fresh_yes` writes all 10.
+        let mut accounts = Accounts::default();
+        let acct_id = accounts.id(Some("fixture-fp-new")).unwrap();
+        let mut scene = Scene::default();
+        scene.seed.claim_state.insert(
+            "mysterium".into(),
+            json!({
+                "auto_enabled": 0,
+                "account": acct_id,
+                "login_fp": "fixture-fp-new",
+                "enabled_by": 1,
+                "enabled_at": "2026-12-25T00:00:00Z",
+                "paused": null,
+                "failures": 0,
+                "posts": 0,
+                "posts_window": "2026-12-25",
+                "next_attempt_at": "2026-12-25T01:00:00Z",
+                "hold_until": null,
+                "notify_pending": null,
+            }),
+        );
+        let mut after = scene.seed.clone();
+        after.claim_state.insert(
+            "mysterium".into(),
+            json!({
+                "auto_enabled": 1,
+                "account": acct_id,
+                "login_fp": "fixture-fp-new",
+                "enabled_by": 1,
+                "enabled_at": "2026-12-25T00:00:00Z",
+                "paused": null,
+                "failures": 0,
+                "posts": 0,
+                "posts_window": "2026-12-25",
+                "next_attempt_at": "2026-12-25T01:00:00Z",
+                "hold_until": null,
+                "notify_pending": null,
+            }),
+        );
+        let user = Principal {
+            uid: 1,
+            username: "owner".into(),
+            role: Role::Owner,
+            method: AuthMethod::Session,
+        };
+        store
+            .with_connection(|db| persist_with_audits(db, &scene, &after, &accounts, &[], &user))
+            .unwrap();
+
+        type ConsentAndHold = (
+            i64,
+            Option<String>,
+            Option<i64>,
+            Option<String>,
+            Option<String>,
+            i64,
+            i64,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        );
+        let row: ConsentAndHold = store
+            .with_connection(|db| {
+                db.query_row(
+                    "SELECT auto_enabled, login_fp, enabled_by, enabled_at, paused, failures,
+                            posts, posts_window, next_attempt_at, notify_pending, hold_until
+                     FROM claim_state WHERE slug = 'mysterium'",
+                    [],
+                    |r| {
+                        Ok((
+                            r.get(0)?,
+                            r.get(1)?,
+                            r.get(2)?,
+                            r.get(3)?,
+                            r.get(4)?,
+                            r.get(5)?,
+                            r.get(6)?,
+                            r.get(7)?,
+                            r.get(8)?,
+                            r.get(9)?,
+                            r.get(10)?,
+                        ))
+                    },
+                )
+            })
+            .unwrap();
+        assert_eq!(row.0, 1, "auto_enabled");
+        assert_eq!(row.1.as_deref(), Some("fixture-fp-new"), "login_fp");
+        assert_eq!(row.2, Some(1), "enabled_by");
+        assert_eq!(row.3.as_deref(), Some("2026-12-25T00:00:00Z"), "enabled_at");
+        assert_eq!(row.4, None, "paused");
+        assert_eq!(row.5, 0, "failures");
+        assert_eq!(row.6, 0, "posts");
+        assert_eq!(row.7.as_deref(), Some("2026-12-25"), "posts_window");
+        assert_eq!(
+            row.8.as_deref(),
+            Some("2026-12-25T01:00:00Z"),
+            "next_attempt_at"
+        );
+        assert_eq!(row.9, None, "notify_pending");
+        assert_eq!(
+            row.10.as_deref(),
+            Some("2026-12-26T00:00:00Z"),
+            "fresh yes must NOT clobber unchanged non-consent hold_until in DB"
+        );
+    }
 }

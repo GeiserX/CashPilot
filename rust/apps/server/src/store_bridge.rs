@@ -67,6 +67,254 @@ fn collector_args_for(slug: &str) -> Option<&'static [&'static str]> {
         .map(|(_, args)| *args)
 }
 
+/// Owned confirmed cash-out row for discontinued-service balance adjustment.
+pub(crate) struct OwnedCashout {
+    pub(crate) amount: f64,
+    pub(crate) currency: String,
+    pub(crate) fx_rate_usd: Option<f64>,
+    pub(crate) paid_at: String,
+}
+
+impl OwnedCashout {
+    pub(crate) fn as_entry(&self) -> cashpilot_payouts::CashoutEntry<'_> {
+        cashpilot_payouts::CashoutEntry {
+            amount: self.amount,
+            currency: self.currency.as_str(),
+            fx_rate_usd: self.fx_rate_usd,
+            confirmed: true,
+            paid_at: self.paid_at.as_str(),
+        }
+    }
+}
+
+/// Shared guard: discontinued in catalog, not a per-node earnings service, and has no rows in `node_earnings`.
+pub(crate) fn is_discontinued_non_node(
+    catalog: &cashpilot_catalog::Catalog,
+    node_platforms: &BTreeSet<String>,
+    slug: &str,
+) -> bool {
+    let Some(svc) = catalog.get(slug) else {
+        return false;
+    };
+    svc.is_discontinued()
+        && svc.data()["collector"]["per_node_earnings"] != true
+        && !node_platforms.contains(slug)
+}
+
+/// Confirmed payouts, node-earnings platforms, and newest reading day per platform
+/// (across all accounts, including retired ones).
+pub(crate) struct DiscontinuedContext {
+    pub(crate) cashouts: BTreeMap<String, Vec<OwnedCashout>>,
+    pub(crate) node_platforms: BTreeSet<String>,
+    pub(crate) newest_reading_day: BTreeMap<String, Day>,
+}
+
+/// Load discontinued cash-out context from SQLite, propagating any query error.
+pub(crate) fn load_discontinued_context(
+    conn: &rusqlite::Connection,
+) -> rusqlite::Result<DiscontinuedContext> {
+    let mut node_platforms = BTreeSet::new();
+    {
+        let mut stmt = conn.prepare("SELECT DISTINCT platform FROM node_earnings")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        for r in rows {
+            node_platforms.insert(r?);
+        }
+    }
+    let mut cashouts: BTreeMap<String, Vec<OwnedCashout>> = BTreeMap::new();
+    {
+        let mut stmt = conn.prepare(
+            "SELECT platform, amount, currency, fx_rate_usd, COALESCE(detected_at, '')
+             FROM payouts WHERE confirmed = 1 ORDER BY detected_at, id",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                OwnedCashout {
+                    amount: r.get::<_, f64>(1)?,
+                    currency: r.get::<_, String>(2)?,
+                    fx_rate_usd: r.get::<_, Option<f64>>(3)?,
+                    paid_at: r.get::<_, String>(4)?,
+                },
+            ))
+        })?;
+        for r in rows {
+            let (platform, row) = r?;
+            cashouts.entry(platform).or_default().push(row);
+        }
+    }
+    let mut newest_reading_day: BTreeMap<String, Day> = BTreeMap::new();
+    {
+        let mut stmt =
+            conn.prepare("SELECT platform, MAX(date) FROM earnings GROUP BY platform")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        for r in rows {
+            let (platform, date) = r?;
+            if let Some(day) = cashpilot_payouts::utc_day(&date) {
+                newest_reading_day.insert(platform, day);
+            }
+        }
+    }
+    Ok(DiscontinuedContext {
+        cashouts,
+        node_platforms,
+        newest_reading_day,
+    })
+}
+
+/// Read holdings, latest reading days and cash-outs at the same SQLite revision.
+pub(crate) fn current_balances(
+    store: &ServerStore,
+    catalog: &cashpilot_catalog::Catalog,
+    rates: Option<&cashpilot_pricing::Rates>,
+    today: &str,
+) -> rusqlite::Result<Vec<cashpilot_store_server::ops::CurrentBalance>> {
+    let db = store.connection_lock();
+    let snapshot = db.unchecked_transaction()?;
+    let mut rows = ServerStore::current_balances_on(&snapshot, None, Some(today))?;
+    adjust_current_balances(&snapshot, catalog, rates, &mut rows)?;
+    snapshot.commit()?;
+    Ok(rows)
+}
+
+fn adjust_current_balances(
+    db: &rusqlite::Connection,
+    catalog: &cashpilot_catalog::Catalog,
+    rates: Option<&cashpilot_pricing::Rates>,
+    balances: &mut [cashpilot_store_server::ops::CurrentBalance],
+) -> rusqlite::Result<()> {
+    if !balances
+        .iter()
+        .any(|b| catalog.is_discontinued(&b.platform))
+    {
+        return Ok(());
+    }
+    let ctx = load_discontinued_context(db)?;
+    let mut by_platform: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (idx, row) in balances.iter().enumerate() {
+        if is_discontinued_non_node(catalog, &ctx.node_platforms, &row.platform) {
+            by_platform
+                .entry(row.platform.clone())
+                .or_default()
+                .push(idx);
+        }
+    }
+    for (platform, idxs) in by_platform {
+        let Some(crows) = ctx.cashouts.get(&platform) else {
+            continue;
+        };
+        let last_day = ctx.newest_reading_day.get(&platform).copied().or_else(|| {
+            idxs.iter()
+                .filter_map(|&i| cashpilot_payouts::utc_day(&balances[i].date))
+                .max()
+        });
+        let Some(last_day) = last_day else {
+            continue;
+        };
+        let entries: Vec<_> = crows.iter().map(OwnedCashout::as_entry).collect();
+        let holdings: Vec<cashpilot_payouts::Holding<'_>> = idxs
+            .iter()
+            .map(|&i| {
+                let row = &balances[i];
+                cashpilot_payouts::Holding {
+                    currency: row.currency.as_str(),
+                    balance: row.balance,
+                    recorded_fx_rate_usd: row.fx_rate_usd,
+                    live_fx_rate_usd: rates.and_then(|r| r.server_to_usd(1.0, &row.currency)),
+                }
+            })
+            .collect();
+        let adjusted =
+            cashpilot_payouts::discontinued_balances(&holdings, last_day, true, &entries);
+        for (&idx, new_bal) in idxs.iter().zip(adjusted) {
+            balances[idx].balance = new_bal;
+        }
+    }
+    Ok(())
+}
+
+/// Apply `discontinued_balances` once per service across JSON earnings-summary rows
+/// (`platform`, `balance`, `currency`, `date`, `priced_usd`, `fx_rate_usd`), scaling
+/// `priced_usd` proportionally when a balance decreases.
+pub(crate) fn adjust_earnings_summary_rows(
+    conn: &rusqlite::Connection,
+    catalog: &cashpilot_catalog::Catalog,
+    rates: Option<&cashpilot_pricing::Rates>,
+    rows: &mut [Value],
+) -> rusqlite::Result<()> {
+    let has_dead = rows.iter().any(|r| {
+        r["platform"]
+            .as_str()
+            .is_some_and(|p| catalog.is_discontinued(p))
+    });
+    if !has_dead {
+        return Ok(());
+    }
+    let ctx = load_discontinued_context(conn)?;
+    let mut by_platform: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (idx, row) in rows.iter().enumerate() {
+        if let Some(platform) = row["platform"].as_str()
+            && is_discontinued_non_node(catalog, &ctx.node_platforms, platform)
+        {
+            by_platform
+                .entry(platform.to_owned())
+                .or_default()
+                .push(idx);
+        }
+    }
+    for (platform, idxs) in by_platform {
+        let Some(crows) = ctx.cashouts.get(&platform) else {
+            continue;
+        };
+        let last_day = ctx.newest_reading_day.get(&platform).copied().or_else(|| {
+            idxs.iter()
+                .filter_map(|&i| {
+                    rows[i]["date"]
+                        .as_str()
+                        .and_then(cashpilot_payouts::utc_day)
+                })
+                .max()
+        });
+        let Some(last_day) = last_day else {
+            continue;
+        };
+        let entries: Vec<_> = crows.iter().map(OwnedCashout::as_entry).collect();
+        let raw_info: Vec<(String, f64, Option<f64>)> = idxs
+            .iter()
+            .map(|&i| {
+                let ccy = rows[i]["currency"].as_str().unwrap_or("USD").to_owned();
+                let bal = rows[i]["balance"].as_f64().unwrap_or(0.0);
+                let rec = rows[i]["fx_rate_usd"].as_f64();
+                (ccy, bal, rec)
+            })
+            .collect();
+        let holdings: Vec<cashpilot_payouts::Holding<'_>> = raw_info
+            .iter()
+            .map(|(ccy, bal, rec)| cashpilot_payouts::Holding {
+                currency: ccy.as_str(),
+                balance: *bal,
+                recorded_fx_rate_usd: *rec,
+                live_fx_rate_usd: rates.and_then(|r| r.server_to_usd(1.0, ccy)),
+            })
+            .collect();
+        let adjusted =
+            cashpilot_payouts::discontinued_balances(&holdings, last_day, true, &entries);
+        for ((&idx, (_, raw_bal, _)), new_bal) in idxs.iter().zip(raw_info.iter()).zip(adjusted) {
+            if new_bal < *raw_bal && *raw_bal > 0.0 {
+                rows[idx]["balance"] = json!(new_bal);
+                if let Some(priced) = rows[idx]["priced_usd"].as_f64() {
+                    rows[idx]["priced_usd"] = if new_bal == 0.0 {
+                        json!(0.0)
+                    } else {
+                        json!(priced * (new_bal / *raw_bal))
+                    };
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn now_unix_secs() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -87,6 +335,7 @@ pub(crate) fn load_earnings_snapshot_at_locale(
     locale: &str,
 ) -> Option<Arc<EarningsSnapshot>> {
     let through: Day = now.div_euclid(86_400);
+    let (catalog, catalog_source) = crate::live_routes::loaded_catalog();
     let (
         ledger,
         platforms,
@@ -95,6 +344,9 @@ pub(crate) fn load_earnings_snapshot_at_locale(
         bonuses,
         confirmed_by_platform,
         email_since,
+        confirmed_cashouts,
+        node_platforms,
+        node_totals,
     ) = store.with_connection(|conn| {
         // One read snapshot for the history and its platform list. `load` reuses this
         // transaction because the connection is no longer in autocommit mode.
@@ -126,7 +378,7 @@ pub(crate) fn load_earnings_snapshot_at_locale(
             ))
         }) {
             for (c_raw, a_raw, si_raw) in wrows.flatten() {
-                let si: Value = serde_json::from_str(&si_raw).unwrap_or(json!({}));
+                let si = crate::placement::decode_info_lossy(Some(&si_raw));
                 if is_android_info(&si) {
                     if let Ok(Value::Array(apps)) = serde_json::from_str::<Value>(&a_raw) {
                         active += apps
@@ -143,18 +395,31 @@ pub(crate) fn load_earnings_snapshot_at_locale(
             }
         }
 
+        let node_totals = match cashpilot_store_server::ops::node_totals_from_conn(&snapshot) {
+            Ok(totals) => totals,
+            Err(err) => {
+                eprintln!("Could not read per-node totals: {err}");
+                BTreeMap::new()
+            }
+        };
+
         let mut payout_rows: Vec<(f64, String, Option<f64>, bool)> = Vec::new();
         if let Ok(mut pstmt) = conn.prepare(
-            "SELECT amount, currency, fx_rate_usd, COALESCE(confirmed, 0) FROM payouts WHERE confirmed = 1",
+            "SELECT platform, amount, currency, fx_rate_usd, COALESCE(confirmed, 0) FROM payouts WHERE confirmed = 1",
         ) && let Ok(prows) = pstmt.query_map([], |r| {
             Ok((
-                r.get::<_, f64>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, Option<f64>>(2)?,
-                r.get::<_, i64>(3)? != 0,
+                r.get::<_, String>(0)?,
+                r.get::<_, f64>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, Option<f64>>(3)?,
+                r.get::<_, i64>(4)? != 0,
             ))
         }) {
-            payout_rows.extend(prows.flatten());
+            for (platform, amount, currency, fx_rate_usd, confirmed) in prows.flatten() {
+                if !node_totals.contains_key(&platform) {
+                    payout_rows.push((amount, currency, fx_rate_usd, confirmed));
+                }
+            }
         }
 
         // Signup bonus offsets from the same snapshot (`app/main.py:11413-11436`).
@@ -208,6 +473,12 @@ pub(crate) fn load_earnings_snapshot_at_locale(
             }
         }
 
+        let (confirmed_cashouts, node_platforms) = if platforms.iter().any(|p| catalog.is_discontinued(p)) {
+            let disc = load_discontinued_context(&snapshot).ok()?;
+            (disc.cashouts, disc.node_platforms)
+        } else {
+            (BTreeMap::new(), BTreeSet::new())
+        };
         snapshot.commit().ok()?;
         Some((
             ledger,
@@ -217,12 +488,15 @@ pub(crate) fn load_earnings_snapshot_at_locale(
             bonuses,
             confirmed_by_platform,
             email_since,
+            confirmed_cashouts,
+            node_platforms,
+            node_totals,
         ))
     })?;
 
     let rates = live_rates.snapshot();
 
-    let payouts: Vec<cashpilot_payouts::Payout<'_>> = payout_rows
+    let mut payouts: Vec<cashpilot_payouts::Payout<'_>> = payout_rows
         .iter()
         .map(
             |(amount, currency, fx_rate_usd, confirmed)| cashpilot_payouts::Payout {
@@ -233,10 +507,32 @@ pub(crate) fn load_earnings_snapshot_at_locale(
             },
         )
         .collect();
+    for nt in node_totals.values() {
+        if nt.settled_gross <= 0.0 {
+            continue;
+        }
+        let settled_usd = nt
+            .settled
+            .and_then(|settled| rates.server_to_usd(settled, &nt.currency));
+        if let Some(usd) = settled_usd {
+            payouts.push(cashpilot_payouts::Payout {
+                amount: usd,
+                currency: "USD",
+                fx_rate_usd: Some(1.0),
+                confirmed: true,
+            });
+        } else {
+            payouts.push(cashpilot_payouts::Payout {
+                amount: 0.0,
+                currency: "__UNPRICED__",
+                fx_rate_usd: None,
+                confirmed: true,
+            });
+        }
+    }
 
-    let (catalog, catalog_source) = crate::live_routes::loaded_catalog();
     let overlay = crate::live_routes::catalog_overlay(catalog_source.as_deref(), locale);
-    let eligibility = crate::eligibility::compute_eligibility_from_store(store, catalog);
+    let eligibility = crate::eligibility::compute_eligibility_from_store(store, catalog, &rates);
 
     let mut slugs: BTreeSet<String> = platforms.iter().cloned().collect();
     slugs.extend(bonuses.keys().cloned());
@@ -324,15 +620,28 @@ pub(crate) fn load_earnings_snapshot_at_locale(
                     method,
                     dashboard_url,
                     notes,
+                    discontinued: is_discontinued_non_node(catalog, &node_platforms, slug),
                 },
             )
         })
         .collect();
+    let discontinued_cashouts: BTreeMap<String, Vec<cashpilot_payouts::CashoutEntry<'_>>> =
+        confirmed_cashouts
+            .iter()
+            .filter(|(slug, _)| is_discontinued_non_node(catalog, &node_platforms, slug))
+            .map(|(slug, rows)| {
+                (
+                    slug.clone(),
+                    rows.iter().map(OwnedCashout::as_entry).collect(),
+                )
+            })
+            .collect();
     let ctx = EarningsContext {
         services,
         rates,
         active_services: Some(active_services),
         payouts: Some(&payouts),
+        discontinued_cashouts,
     };
     let platform_refs: Vec<&str> = platforms.iter().map(String::as_str).collect();
     EarningsSnapshot::from_mapped_ledger(&ledger, &platform_refs, through, ctx)
@@ -1487,7 +1796,7 @@ fn build_worker_json(
 ) -> Value {
     let containers: Value = serde_json::from_str(&row.containers_raw).unwrap_or(json!([]));
     let apps: Value = serde_json::from_str(&row.apps_raw).unwrap_or(json!([]));
-    let mut system_info: Value = serde_json::from_str(&row.system_info_raw).unwrap_or(json!({}));
+    let mut system_info = crate::placement::decode_info_lossy(Some(&row.system_info_raw));
     cashpilot_fleet_summary_api::miners::public_worker_miners(&mut system_info, show_pool_user);
 
     let android = is_android_info(&system_info);
@@ -1821,6 +2130,27 @@ mod tests {
         let fernet = FernetKey::generate().unwrap();
         let store = ServerStore::from_connection(conn, fernet, KeySource::Generated, true).unwrap();
         (dir, Arc::new(store))
+    }
+
+    #[test]
+    fn discontinued_cashouts_follow_payment_time_then_id() {
+        let (_dir, store) = make_ephemeral_store();
+        store.with_connection(|db| {
+            db.execute_batch(
+                "INSERT INTO payouts (platform, amount, currency, confirmed, method, detected_at)
+                 VALUES ('repocket', 3, 'USD', 1, '', '2026-06-12'),
+                        ('repocket', 1, 'USD', 1, '', '2026-06-11'),
+                        ('repocket', 2, 'USD', 1, '', '2026-06-11')",
+            )
+            .unwrap();
+            for reverse in [false, true] {
+                db.pragma_update(None, "reverse_unordered_selects", reverse)
+                    .unwrap();
+                let rows = load_discontinued_context(db).unwrap();
+                let amounts: Vec<_> = rows.cashouts["repocket"].iter().map(|r| r.amount).collect();
+                assert_eq!(amounts, [1.0, 2.0, 3.0]);
+            }
+        });
     }
 
     fn synth_secret(prefix: &str) -> String {

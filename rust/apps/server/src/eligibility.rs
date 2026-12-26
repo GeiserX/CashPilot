@@ -659,9 +659,10 @@ fn off_account(
 pub(crate) fn compute_eligibility_from_store(
     store: &ServerStore,
     catalog: &Catalog,
+    rates: &cashpilot_pricing::Rates,
 ) -> Eligibility {
     let today = chrono::Utc::now().date_naive().to_string();
-    let balances = store.current_balances(None, Some(&today)).ok();
+    let balances = crate::store_bridge::current_balances(store, catalog, Some(rates), &today).ok();
     compute_eligibility_inner(store, catalog, None, None, None, balances.as_deref())
 }
 
@@ -670,11 +671,12 @@ pub(crate) fn compute_eligibility_from_store(
 /// account links may not be shown for `slug`.
 pub(crate) fn stamp_in_use(
     store: &ServerStore,
+    rates: &cashpilot_pricing::Rates,
     catalog: &Catalog,
     slug: &str,
     response: &mut Value,
 ) {
-    let snap = compute_eligibility_from_store(store, catalog);
+    let snap = compute_eligibility_from_store(store, catalog, rates);
     response["in_use"] = match snap.state(slug) {
         Some(b) => Value::Bool(b),
         None => Value::Null,
@@ -913,7 +915,7 @@ mod eligibility_unit_tests {
                 "url": "https://dashboard.honeygain.com/device/dev-1"
             }
         });
-        stamp_in_use(&store, cat, "honeygain", &mut resp);
+        stamp_in_use(&store, &Default::default(), cat, "honeygain", &mut resp);
         assert_eq!(resp["in_use"], json!(false));
         assert_eq!(
             resp["device_link"]["url"],
@@ -935,7 +937,7 @@ mod eligibility_unit_tests {
             .unwrap();
         });
         let mut resp = json!({});
-        stamp_in_use(&store, cat, "honeygain", &mut resp);
+        stamp_in_use(&store, &Default::default(), cat, "honeygain", &mut resp);
         assert_eq!(
             resp["in_use"],
             serde_json::Value::Null,

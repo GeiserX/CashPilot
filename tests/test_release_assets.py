@@ -656,6 +656,81 @@ def desktop_files(tmp_path):
     return folder
 
 
+@pytest.fixture
+def rendered(tmp_path):
+    out = tmp_path / "published"
+    assert _assets("render", "v99.1.0", str(out)).returncode == 0
+    return out
+
+
+def _resum(folder):
+    """A hand-made SHA256SUMS that matches whatever the files say."""
+    files = sorted(folder.glob("docker-compose*.yml"))
+    (folder / "SHA256SUMS").write_text(
+        "".join(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}\n" for f in files)
+    )
+
+
+def test_rendered_install_files_match_their_release(rendered):
+    assert _assets("pins", "v99.1.0", str(rendered)).returncode == 0
+    assert _assets("pins", "v99.1.4", str(rendered)).returncode == 0
+    wrong = _assets("pins", "v99.2.0", str(rendered))
+    assert wrong.returncode != 0 and "not 99.2" in wrong.stdout
+
+
+@pytest.mark.parametrize("image", ["cashpilot:98.0", "cashpilot-worker:98.0", "cashpilot:latest", "cashpilot"])
+@pytest.mark.parametrize("name", ["docker-compose.yml", "docker-compose.worker.yml", "docker-compose.fleet.yml"])
+def test_one_wrong_image_is_refused_though_the_checksums_match(rendered, name, image):
+    """v3.7.3 was made by hand with files that installed 3.6 and a SHA256SUMS that agreed with them."""
+    path = rendered / name
+    text = path.read_text() if path.exists() else (rendered / "docker-compose.yml").read_text()
+    path.write_text(text + f"\n    # image: drumsergio/{image}\n")
+    _resum(rendered)
+    result = _assets("pins", "v99.1.0", str(rendered))
+    assert result.returncode != 0
+    assert f"{name} of v99.1.0 names drumsergio/{image}, not 99.1" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "image: docker.io/drumsergio/cashpilot:98.0",
+        "image: ${CASHPILOT_IMAGE:-drumsergio/cashpilot:98.0}",
+        'image: "drumsergio/cashpilot:99.1@sha256:' + "a" * 64 + '"',
+    ],
+)
+def test_other_spellings_of_a_wrong_image_are_refused(rendered, line):
+    path = rendered / "docker-compose.yml"
+    path.write_text(path.read_text() + f"\n    {line}\n")
+    _resum(rendered)
+    result = _assets("pins", "v99.1.0", str(rendered))
+    assert result.returncode != 0 and "docker-compose.yml of v99.1.0 names drumsergio/cashpilot" in result.stdout
+
+
+@pytest.mark.parametrize("missing", ["docker-compose.yml", "docker-compose.worker.yml", "SHA256SUMS"])
+def test_a_release_without_its_install_files_is_refused(rendered, missing):
+    (rendered / missing).unlink()
+    result = _assets("pins", "v99.1.0", str(rendered))
+    assert result.returncode != 0 and f"has no {missing}" in result.stdout
+
+
+@pytest.mark.parametrize("line", ["", "not-a-hash  docker-compose.fleet.yml\n"])
+def test_an_install_file_without_a_valid_checksum_is_refused(rendered, line):
+    (rendered / "docker-compose.fleet.yml").write_text((rendered / "docker-compose.yml").read_text())
+    with (rendered / "SHA256SUMS").open("a") as sums:
+        sums.write(line)
+    result = _assets("pins", "v99.1.0", str(rendered))
+    assert result.returncode != 0 and "no matching line for docker-compose.fleet.yml" in result.stdout
+
+
+def test_every_published_or_edited_release_is_checked():
+    text = (ROOT / ".github/workflows/release-install-files.yml").read_text(encoding="utf-8")
+    workflow = yaml.safe_load(text)
+    triggers = workflow.get("on", workflow.get(True))
+    assert set(triggers["release"]["types"]) == {"published", "edited"}
+    assert '.github/scripts/release-assets.sh pins "$TAG"' in text
+
+
 def test_desktop_files_share_the_one_manifest(tmp_path, desktop_files):
     out = tmp_path / "out"
     assert _assets("render", "v0.0.1", out, desktop_files).returncode == 0
