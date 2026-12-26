@@ -83,7 +83,13 @@ pub fn turn_of_window(
         }
         cancelled()
     };
-    WorkTurn::for_window(app_dir, WORK_WAIT, &waits).map_err(|why| match why {
+    let turn = WorkTurn::for_window(app_dir, WORK_WAIT, &waits);
+    // The folder can become free after the user closed the window. Nothing begins then.
+    let turn = turn.and_then(|turn| match cancelled() {
+        true => Err(TurnError::Cancelled),
+        false => Ok(turn),
+    });
+    turn.map_err(|why| match why {
         TurnError::AnotherWindow => ("another_window", texts::another_window()),
         TurnError::HelperStays => ("helper_stays", texts::helper_stays()),
         TurnError::Cancelled => ("cancelled", String::new()),
@@ -92,4 +98,41 @@ pub fn turn_of_window(
             texts::cause_and_steps(&why, &texts::data_folder_not_written()),
         ),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cashpilot_desktop_runtime::turn::window_is_there;
+    use std::cell::Cell;
+
+    /// The helper frees the folder in the moment when the user closes the window. The takeover
+    /// would begin with the turn that this gives.
+    #[test]
+    fn a_window_that_closes_gets_no_turn_on_a_free_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let none = |_: String| panic!("it did not wait");
+        let refused = turn_of_window(dir, &|| true, none).err();
+        assert_eq!(refused, Some(("cancelled", String::new())));
+        assert!(!window_is_there(dir).unwrap(), "it keeps the folder");
+
+        // The user closes the window while it waits, and only then the folder gets free.
+        let lock = HelperLock::try_take(dir).unwrap().unwrap();
+        let works = WorkTurn::for_helper(dir, &lock).unwrap();
+        assert!(works.is_some());
+        let works = Cell::new(works);
+        let (asked, waits) = (Cell::new(0), Cell::new(false));
+        let closes = || {
+            asked.set(asked.get() + 1);
+            drop(works.take());
+            asked.get() > 1
+        };
+        let refused = turn_of_window(dir, &closes, |_| waits.set(true)).err();
+        assert_eq!(refused, Some(("cancelled", String::new())));
+        assert!(waits.get() && !window_is_there(dir).unwrap());
+
+        // A window that stays open works.
+        assert!(turn_of_window(dir, &|| false, none).is_ok());
+    }
 }
