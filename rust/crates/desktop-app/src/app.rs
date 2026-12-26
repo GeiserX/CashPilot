@@ -6,6 +6,7 @@
 //! (`get_credentials` / `save_credentials` / `save_credentials_keeping` / `decrypt_column`).
 
 use crate::SlugLocker;
+use crate::activity_notices::{activity_notifications, now_unix};
 use crate::credentials::{self, CredentialError};
 use crate::events::{AppEvent, ERR_SETTINGS_LOCKED, ERR_STILL_STARTING, EventSink};
 use crate::i18n;
@@ -1926,11 +1927,17 @@ impl DesktopApp {
     }
 
     /// The alerts that other parts of the app give, in the order of the bell (Go
-    /// `App.notifications`): a copy without traffic, then `images`. A new source gets its line
-    /// here, so that the bell and the state both have it.
-    fn other_alerts(&self, images: Vec<Notification>) -> Result<Vec<Notification>, String> {
+    /// `App.notifications`): Activity, a copy without traffic, then `images`. A new source gets its
+    /// line here, so that the bell and the state both have it.
+    fn other_alerts(
+        &self,
+        locale: &str,
+        images: Vec<Notification>,
+    ) -> Result<Vec<Notification>, String> {
+        let mut alerts =
+            self.with_store(|store| activity_notifications(store, locale, now_unix()))?;
         let guard = self.lock_state()?;
-        let mut alerts = require_ready(&guard)?.stalls.clone();
+        alerts.extend(require_ready(&guard)?.stalls.iter().cloned());
         alerts.extend(images);
         Ok(alerts)
     }
@@ -2077,7 +2084,7 @@ impl DesktopApp {
         let (running_device_ids, unlinked_devices) =
             self.checked_devices(device_logins, unlinked_devices);
         let outdated = outdated_services(&deployments, &catalog_meta);
-        let stalls = self.other_alerts(images)?;
+        let stalls = self.other_alerts(&locale, images)?;
         let (unsettled, told) = {
             let guard = self.lock_state()?;
             let core = require_ready(&guard)?;
@@ -2171,7 +2178,7 @@ impl DesktopApp {
         let joined = cfg.mode == "follower";
         let active_reminders = if joined { Vec::new() } else { reminders };
 
-        let bell = self.other_alerts(images)?;
+        let bell = self.other_alerts(&locale, images)?;
         let (unsettled, told) = {
             let guard = self.lock_state()?;
             let core = require_ready(&guard)?;

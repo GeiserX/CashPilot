@@ -429,10 +429,11 @@ async fn both_at_the_same_moment_are_one_after_the_other() {
     }
 }
 
-/// The rounds of Activity are done by the process that works, and only there. The helper takes its
-/// probe container with it when it gives way.
+/// Activity and the usage run side by side in the process that works, and only there. The window
+/// comes while Docker answers neither of them: both end within the limit, and the helper takes its
+/// probe container with it.
 #[tokio::test]
-async fn the_rounds_of_activity_go_with_the_work_and_leave_no_probe() {
+async fn activity_and_usage_go_with_the_work_and_leave_no_probe() {
     let both = Both::new();
     // The user switched it on in an earlier start.
     let app = start(&FakeDocker::new(ENGINE), &both.dir, false);
@@ -445,6 +446,7 @@ async fn the_rounds_of_activity_go_with_the_work_and_leave_no_probe() {
     std::fs::write(&config, saved.to_string()).unwrap();
     for docker in [&both.of_helper, &both.of_window] {
         docker.add("cashpilot-earner", "earner", "running", json!({}));
+        docker.set_traffic("cashpilot-earner", 0, 1_000);
     }
     let probes = |docker: &FakeDocker| {
         let all = docker.names().into_keys();
@@ -452,15 +454,21 @@ async fn the_rounds_of_activity_go_with_the_work_and_leave_no_probe() {
     };
     const WAIT: &str = "of a probe: /wait?";
     both.of_helper.hold(WAIT);
+    both.of_helper.hold("/stats");
     let helper = both.helper();
     both.of_helper.arrived(WAIT).await;
+    both.of_helper.arrived("/stats").await;
     assert_eq!(probes(&both.of_helper), 1);
     let window = both.window();
+    window.says("waits").await;
+    let began = Instant::now();
     window.says("has the turn").await;
+    assert!(began.elapsed() < SHUTDOWN_WAIT, "{:?}", began.elapsed());
     assert_eq!(probes(&both.of_helper), 0, "the helper left its probe");
     helper.says("gave way").await;
     let done = both.of_helper.times(PROBE);
     both.of_window.wait_for(PROBE).await;
+    both.of_window.wait_for("/stats").await;
     window.says("works").await;
     both.quiet(&both.of_helper).await;
     assert_eq!(both.of_helper.times(PROBE), done);

@@ -3,9 +3,15 @@
 use crate::i18n;
 use crate::notifications::Notification;
 use cashpilot_store_desktop::Store;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// How long an alert stays in the bell.
 const KEPT_SECS: i64 = 24 * 60 * 60;
+
+pub(crate) fn now_unix() -> i64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    now.map_or(0, |now| now.as_secs() as i64)
+}
 
 /// The alerts of the last day, the newest first, also while Activity is off. The bell shows them
 /// before the stalls. As in Go, alerts that cannot be read keep nothing else out of the bell.
@@ -37,6 +43,8 @@ pub fn activity_notifications(store: &Store, locale: &str, now_unix: i64) -> Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{DesktopApp, Engines, FakeKeychain, RecordingEventSink, StartupOptions};
+    use std::sync::Arc;
 
     #[test]
     fn the_alerts_of_the_last_day_are_warnings_and_the_newest_is_first() {
@@ -56,6 +64,41 @@ mod tests {
         );
         let messages: Vec<_> = bell.iter().map(|n| n.message.as_str()).collect();
         assert_eq!(messages, ["newest", "older"]);
+    }
+
+    /// The bell and the state both have them, before a copy without traffic.
+    #[tokio::test]
+    async fn the_bell_shows_them_before_the_stalls() {
+        let dir = tempfile::tempdir().unwrap();
+        let engines = Engines {
+            keychain: Arc::new(FakeKeychain::default()),
+            ..Engines::product()
+        };
+        let app = DesktopApp::new(engines, Arc::new(RecordingEventSink::new()));
+        app.startup(StartupOptions::new(dir.path())).unwrap();
+        let alert = |message: &str| Notification {
+            level: "warning".to_owned(),
+            title: "a stall".to_owned(),
+            message: message.to_owned(),
+            runtime: false,
+            reminder: None,
+            dynamic: None,
+        };
+        app.set_stall_notifications(vec![alert("no traffic")])
+            .unwrap();
+        app.with_store_mut(|store| {
+            let new = "INSERT INTO activity_alerts (kind, subject, message, created_at)
+                 VALUES ('activity_mail', 'c', 'it sends mail', ?1)";
+            store.connection().execute(new, [now_unix()]).unwrap();
+        })
+        .unwrap();
+        let bell = app.notifications().await.unwrap();
+        assert_eq!(bell, app.get_app_state().await.unwrap().notifications);
+        let ours = ["it sends mail", "no traffic"];
+        let ours: Vec<_> = (bell.iter().map(|n| n.message.as_str()))
+            .filter(|m| ours.contains(m))
+            .collect();
+        assert_eq!(ours, ["it sends mail", "no traffic"]);
     }
 
     #[test]

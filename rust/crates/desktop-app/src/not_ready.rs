@@ -106,7 +106,6 @@ const fn partly(entry: NotReady, filled: &'static [&'static str]) -> NotReady {
 }
 
 const START: &str = "shared start";
-const DATA: &str = "dashboard data";
 const LOOPS: &str = "usage and proxy loops";
 
 use Code::{Missing, Written};
@@ -120,11 +119,8 @@ pub const NOT_READY: &[NotReady] = &[
     entry("stateBackups", Field, Missing, &[Runtime], "always empty", "service data backup"),
     entry("serverCommands", Field, Missing, &[Firewall], "always null", "worker API"),
     // Fields that are filled in part.
-    partly(entry("route", Field, Missing, &[Runtime], "no proxy is read, and no data limit of a proxy is enforced; `proxied` is not sent", LOOPS),
+    partly(entry("route", Field, Missing, &[Runtime], "no proxy is read, no data limit of a proxy is enforced, and no alert says that one is reached; `proxied` is not sent", LOOPS),
         &["proxiedOnly"]),
-    partly(entry("notifications", Field, Missing, &[Runtime, Catalog],
-        "two alerts are missing: for the data limit of a proxy, and for the activity of the last day", DATA),
-        &["*"]),
     // Work that this build does not do.
     entry("stateRestore", Work, Missing, &[Runtime], "no backup of a service can be put back", "service data backup"),
     entry("nativeServices", Work, Missing, &[], "no service can run without Docker, and one of an earlier version cannot be looked after", "services without Docker"),

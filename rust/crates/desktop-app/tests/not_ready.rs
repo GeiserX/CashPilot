@@ -133,7 +133,9 @@ async fn product_state(joined: bool) -> AppState {
                      INSERT INTO service_details(slug, detail, updated_at)
                      VALUES ('pawns', '{\"nodes\":1}', '2026-12-14T00:00:00Z');
                      INSERT INTO pending_device_links(slug, device_id, attempts, first_at, next_at, gave_up)
-                     VALUES ('pawns', 'device', 1, 1, 2, 0);",
+                     VALUES ('pawns', 'device', 1, 1, 2, 0);
+                     INSERT INTO activity_alerts(kind, subject, message, created_at)
+                     VALUES ('activity_mail', 'cashpilot-pawns', 'it sends mail', unixepoch());",
                 )?;
                 Ok(())
             })
@@ -217,10 +219,10 @@ async fn the_filled_parts_of_a_named_field_are_filled() {
             assert!(!empty(e.name, part), "{}.{part} is not filled", e.name);
         }
     }
-    // The real alert is there, and the stand-in for Docker made none.
+    // The real alerts are there, and the stand-in for Docker made none.
     let alerts = lead["notifications"].as_array().unwrap();
-    assert_eq!(alerts.len(), 1, "{alerts:?}");
-    assert_eq!(alerts[0]["message"], "login failed");
+    let alerts: Vec<_> = alerts.iter().map(|a| &a["message"]).collect();
+    assert_eq!(alerts, ["login failed", "it sends mail"]);
 }
 
 #[tokio::test]
