@@ -214,7 +214,7 @@ async fn start_mock_docker() -> (
 }
 
 /// The live DockerEngine as the runtime of a DesktopApp.
-fn app_on(engine: &Arc<DockerEngine>, dir: &std::path::Path) -> DesktopApp {
+fn app_on(engine: &Arc<DockerEngine>, dir: &std::path::Path) -> Arc<DesktopApp> {
     let engines = Engines {
         runtime: Arc::clone(engine) as Arc<dyn cashpilot_desktop_app::ContainerRuntime>,
         lan_fence: Arc::new(UnavailableLanFence),
@@ -228,7 +228,7 @@ fn app_on(engine: &Arc<DockerEngine>, dir: &std::path::Path) -> DesktopApp {
     };
     let app = DesktopApp::new(engines, Arc::new(NoopEventSink));
     app.startup(StartupOptions::new(dir)).unwrap();
-    app
+    Arc::new(app)
 }
 
 /// The stall check can tell a direct copy from one that runs through a proxy.
@@ -463,4 +463,50 @@ async fn d02_finding9_excludes_staged_next_tunnels_in_both_orders_and_emits_tunn
 
         srv.abort();
     }
+}
+
+/// A Docker that takes the connection and never answers keeps no reading for longer than the app
+/// wants it: the background helper has to give way to the window at once.
+#[tokio::test]
+async fn a_docker_that_hangs_does_not_hold_up_the_end_of_a_reading() {
+    let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = silent.local_addr().unwrap().port();
+    let (tell, mut connected) = tokio::sync::mpsc::unbounded_channel();
+    let handle = tokio::spawn(async move {
+        let mut open = Vec::new();
+        while let Ok((stream, _)) = silent.accept().await {
+            open.push(stream);
+            let _ = tell.send(());
+        }
+    });
+    let endpoint = ResolvedEndpoint {
+        given: format!("tcp://127.0.0.1:{port}"),
+        target: EndpointTarget::Tcp {
+            host: "127.0.0.1".to_owned(),
+            port,
+            base_path: String::new(),
+            tls: None,
+        },
+        context: String::new(),
+        api_version: String::new(),
+        named: true,
+    };
+    let engine = Arc::new(DockerEngine::with_endpoint(endpoint, ResolveEnv::default()));
+    for what in ["the list", "the readings", "the copies behind a proxy"] {
+        let (engine, cancel) = (Arc::clone(&engine), CancellationToken::new());
+        let stop = cancel.clone();
+        let read = tokio::spawn(async move {
+            use cashpilot_desktop_app::ContainerRuntime;
+            match what {
+                "the list" => engine.list(stop).await.is_err(),
+                "the readings" => engine.stats(stop).await.is_err(),
+                _ => read_proxied_units(&engine, stop).await.is_err(),
+            }
+        });
+        connected.recv().await.unwrap();
+        cancel.cancel();
+        let ended = tokio::time::timeout(std::time::Duration::from_secs(2), read).await;
+        assert!(ended.expect(what).unwrap(), "{what}");
+    }
+    handle.abort();
 }

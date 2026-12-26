@@ -84,7 +84,7 @@ pub fn get_usage(app: &DesktopApp, days: i32, container: &str) -> Result<UsageVi
 /// A runtime or proxied-units read that fails (or a cancelled token) records nothing
 /// and never invokes `stall_hook` (`heartbeat_traffic.go:156-172`).
 pub async fn sample_usage_once_with_clock<C>(
-    app: &DesktopApp,
+    app: &Arc<DesktopApp>,
     extra_units: Option<&ExtraUnitsReader>,
     stall_hook: Option<&StallHook>,
     cancel: CancellationToken,
@@ -119,8 +119,32 @@ pub async fn sample_usage_once_with_clock<C>(
     // Taken after list + proxied reads finish (Go `usage_sampler.go:66`).
     let now_secs = clock();
 
+    // The store is on the disk, so nothing of it runs on an async worker. The app waits for this
+    // step before it closes, also when nobody waits for the answer here any more.
+    let Ok(step) = app.running().begin() else {
+        return;
+    };
+    let (app, stall_hook) = (Arc::clone(app), stall_hook.cloned());
+    let kept = tokio::task::spawn_blocking(move || {
+        let _step = step;
+        keep_reading(&app, &infos, stall_hook.as_ref(), now_secs);
+    });
+    if let Err(e) = kept.await
+        && e.is_panic()
+    {
+        std::panic::resume_unwind(e.into_panic());
+    }
+}
+
+/// Fold `infos` into the store, then the stall check, then the purge of the old rows.
+fn keep_reading(
+    app: &DesktopApp,
+    infos: &[ContainerInfo],
+    stall_hook: Option<&StallHook>,
+    now_secs: f64,
+) {
     let record_res = app
-        .with_store_mut(|store| record_usage(store, |baselines| fold(&infos, baselines, now_secs)));
+        .with_store_mut(|store| record_usage(store, |baselines| fold(infos, baselines, now_secs)));
     match record_res {
         Ok(Ok(())) => {}
         Ok(Err(err)) => {
@@ -135,7 +159,7 @@ pub async fn sample_usage_once_with_clock<C>(
 
     let now_unix = now_secs.floor() as i64;
     if let Some(hook) = stall_hook {
-        hook(&infos, now_unix);
+        hook(infos, now_unix);
     }
 
     let purge_res = app.with_store_mut(|store| purge_usage(store, now_unix));
@@ -169,7 +193,7 @@ async fn merge_runtime_stats(
 
 /// Take one usage reading stamped at fixed `now_secs`.
 pub async fn sample_usage_once(
-    app: &DesktopApp,
+    app: &Arc<DesktopApp>,
     extra_units: Option<&ExtraUnitsReader>,
     stall_hook: Option<&StallHook>,
     cancel: CancellationToken,

@@ -113,6 +113,24 @@ async fn what_the_containers_use_is_kept_and_answered() {
     assert_eq!(self::rows(dir.path()), rows);
 }
 
+/// Docker takes the connection and never answers. The app ends at once all the same, so the
+/// background helper gives way to the window.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_docker_that_hangs_does_not_hold_up_the_end_of_the_app() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new(ENGINE);
+    let app = open(&docker, dir.path());
+    app.in_order().await;
+    app.read_again(&docker).await;
+    docker.hang();
+    let before = docker.requests().len();
+    until("a reading that hangs", || docker.requests().len() > before).await;
+    let began = std::time::Instant::now();
+    app.close().await;
+    let took = began.elapsed();
+    assert!(took < Duration::from_secs(3), "{took:?}");
+}
+
 /// Every row, without the number of the readings.
 fn rows(dir: &Path) -> Vec<(String, i64, Option<i64>, Option<i64>)> {
     let db = db(dir);
