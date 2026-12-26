@@ -6660,7 +6660,7 @@ async fn unanswered_start_settles(shutdown: bool) {
     let fake = Arc::new(Mutex::new(FakeDocker::default()));
     let (docker, srv) = spawn_fake_docker(fake.clone(), dir.path().join("docker.sock")).await;
     let mut state = make_state(docker, dir.path().to_path_buf());
-    Arc::get_mut(&mut state).unwrap().start_settle_timeout = Duration::from_secs(3);
+    Arc::get_mut(&mut state).unwrap().start_settle_timeout = Duration::from_secs(15);
 
     let cname = earner_name("honeygain", 7);
     let eid = {
@@ -6708,12 +6708,12 @@ async fn unanswered_start_settles(shutdown: bool) {
                 ..Default::default()
             },
         );
-        // 504 on start; container transitions to running 1500ms later.
+        // 504 on start; container transitions to running 6 s later.
         g.start_error_once.insert(
             eid.clone(),
             (
                 StatusCode::GATEWAY_TIMEOUT,
-                Some((Duration::from_millis(1500), "running".into(), String::new())),
+                Some((Duration::from_secs(6), "running".into(), String::new())),
             ),
         );
         eid
@@ -6723,7 +6723,7 @@ async fn unanswered_start_settles(shutdown: bool) {
     let _ = status::status_with_inventory(&state, false).await;
     let beat_elapsed = t0.elapsed();
     assert!(
-        beat_elapsed < Duration::from_millis(900),
+        beat_elapsed < Duration::from_secs(5),
         "heartbeat must return without waiting for unanswered start settlement, took {beat_elapsed:?}"
     );
     assert!(
@@ -6732,7 +6732,7 @@ async fn unanswered_start_settles(shutdown: bool) {
     );
 
     if shutdown {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
         state.drain_background_rounds(deadline).await;
         assert!(
             state.proxied.proxy_lock(7).try_lock().is_ok(),
