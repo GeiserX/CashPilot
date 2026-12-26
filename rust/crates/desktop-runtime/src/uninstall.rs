@@ -207,10 +207,14 @@ impl StartMark {
 }
 
 /// Whether a process with another start time than the noted one can still be the noted one: the
-/// clock was set. Only on Linux, and only for a process of this account.
-fn start_time_may_move(pid: i32) -> bool {
+/// clock was set. Only on Linux. When the program could be read (`read`), it tells the rest. When
+/// it could not, a process of another account is not the noted one.
+fn start_time_may_move(pid: i32, read: bool) -> bool {
     #[cfg(target_os = "linux")]
     {
+        if read {
+            return true;
+        }
         use std::os::unix::fs::MetadataExt;
         let own = fs::metadata("/proc/self").map(|meta| meta.uid());
         let other = fs::metadata(format!("/proc/{pid}")).map(|meta| meta.uid());
@@ -219,7 +223,7 @@ fn start_time_may_move(pid: i32) -> bool {
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = pid;
+        let _ = (pid, read);
         false
     }
 }
@@ -413,7 +417,8 @@ pub trait UninstallHooks {
         None
     }
     /// The start time of this process can differ from the noted one although it is the same.
-    fn start_time_may_move(&self, _pid: i32) -> bool {
+    /// `read`: its program could be read.
+    fn start_time_may_move(&self, _pid: i32, _read: bool) -> bool {
         false
     }
     fn stop_native_process(&self, slug: &str, pid: i32) -> Result<(), String>;
@@ -518,14 +523,17 @@ pub fn check_entry_ownership(
     if may_be_starting(entry) {
         return EntryOwnership::Unknown("a start of it was not confirmed".to_owned());
     }
-    let started = |live: i64| match (StartMark::of_entry(entry), hooks.start_mark(entry.pid)) {
-        (Some(noted), Some(now)) if noted == now => Started::AsNoted,
-        (Some(_), Some(_)) => Started::AtAnotherTime,
-        _ => match started_by_the_clock(entry, live) {
-            Started::AtAnotherTime if hooks.start_time_may_move(entry.pid) => Started::Unclear,
-            by_the_clock => by_the_clock,
-        },
-    };
+    let started =
+        |live: i64, read: bool| match (StartMark::of_entry(entry), hooks.start_mark(entry.pid)) {
+            (Some(noted), Some(now)) if noted == now => Started::AsNoted,
+            (Some(_), Some(_)) => Started::AtAnotherTime,
+            _ => match started_by_the_clock(entry, live) {
+                Started::AtAnotherTime if hooks.start_time_may_move(entry.pid, read) => {
+                    Started::Unclear
+                }
+                by_the_clock => by_the_clock,
+            },
+        };
     ownership(
         entry,
         &|pid| hooks.process_identity(pid),
@@ -541,7 +549,7 @@ pub fn entry_ownership(
     identity: &dyn Fn(i32) -> ProcessProbe,
     liveness: &dyn Fn(i32) -> PidLiveness,
 ) -> EntryOwnership {
-    ownership(entry, identity, liveness, &|live| {
+    ownership(entry, identity, liveness, &|live, _| {
         started_by_the_clock(entry, live)
     })
 }
@@ -558,7 +566,7 @@ fn ownership(
     entry: &NativeRegistryEntry,
     identity: &dyn Fn(i32) -> ProcessProbe,
     liveness: &dyn Fn(i32) -> PidLiveness,
-    started: &dyn Fn(i64) -> Started,
+    started: &dyn Fn(i64, bool) -> Started,
 ) -> EntryOwnership {
     if entry.pid <= 0 {
         return EntryOwnership::NotOurs;
@@ -584,7 +592,7 @@ fn ownership(
             // Only a recorded field that differs proves the PID is someone else's. A
             // matching field with the other one missing cannot prove ownership either.
             let exe_differs = !entry.exe_path.is_empty() && live.exe_path != entry.exe_path;
-            let start = (entry.create_time != 0).then(|| started(live.create_time_ms));
+            let start = (entry.create_time != 0).then(|| started(live.create_time_ms, true));
             match start {
                 Some(Started::AtAnotherTime) => EntryOwnership::NotOurs,
                 Some(Started::AsNoted) if exe_differs => EntryOwnership::Unknown(format!(
@@ -604,7 +612,7 @@ fn ownership(
         ProcessProbe::Unreadable {
             create_time_ms: Some(live),
             reason,
-        } if entry.create_time != 0 => match started(live) {
+        } if entry.create_time != 0 => match started(live, false) {
             Started::AtAnotherTime => EntryOwnership::NotOurs,
             Started::Unclear => unclear(),
             Started::AsNoted => EntryOwnership::Unknown(reason),
@@ -659,8 +667,8 @@ impl UninstallHooks for LiveUninstallHooks {
         StartMark::of_process(pid)
     }
 
-    fn start_time_may_move(&self, pid: i32) -> bool {
-        start_time_may_move(pid)
+    fn start_time_may_move(&self, pid: i32, read: bool) -> bool {
+        start_time_may_move(pid, read)
     }
 
     fn say_now(&self, line: &str) {
@@ -1067,9 +1075,19 @@ fn remove_native_earner(
                 _ => entry.create_time,
             };
             match check_entry_ownership(&entry, hooks) {
-                EntryOwnership::Ours => hooks
-                    .stop_verified_native_process(slug, entry.pid, &entry.exe_path, time_now)
-                    .map_err(|e| format!("{slug} (stop): {e}"))?,
+                EntryOwnership::Ours => {
+                    hooks
+                        .stop_verified_native_process(slug, entry.pid, &entry.exe_path, time_now)
+                        .map_err(|e| format!("{slug} (stop): {e}"))?;
+                    // The stop leaves a process with another start time alone, and the clock can
+                    // be set right before it.
+                    if check_entry_ownership(&entry, hooks) != EntryOwnership::NotOurs {
+                        return Err(format!(
+                            "{slug} (stop): pid {} may still run; keeping earner folder and state.json",
+                            entry.pid
+                        ));
+                    }
+                }
                 EntryOwnership::NotOurs => notes.push(format!(
                     "Skipped PID {} for native earner {slug} (process exited or identity did not match).",
                     entry.pid
@@ -2444,6 +2462,8 @@ mod tests {
         time: i64,
         mark: Option<StartMark>,
         moves: bool,
+        /// The clock is set right before the stop, which then ends nothing.
+        set_again: bool,
         stopped: std::cell::RefCell<Vec<i64>>,
     }
 
@@ -2456,6 +2476,7 @@ mod tests {
         }
         fn process_identity(&self, _: i32) -> ProcessProbe {
             match self.exe {
+                _ if !self.stopped.borrow().is_empty() && !self.set_again => ProcessProbe::NotFound,
                 Some(exe) => ProcessProbe::Alive(ProcessIdentity {
                     exe_path: exe.to_owned(),
                     create_time_ms: self.time,
@@ -2472,8 +2493,8 @@ mod tests {
         fn start_mark(&self, _: i32) -> Option<StartMark> {
             self.mark.clone()
         }
-        fn start_time_may_move(&self, _: i32) -> bool {
-            self.moves
+        fn start_time_may_move(&self, _: i32, read: bool) -> bool {
+            self.moves || read
         }
         fn stop_native_process(&self, _: &str, _: i32) -> Result<(), String> {
             unreachable!("only the checked stop")
@@ -2525,6 +2546,7 @@ mod tests {
                 time,
                 mark,
                 moves: true,
+                set_again: false,
                 stopped: Default::default(),
             };
             match check_entry_ownership(&noted(with_mark), &hooks) {
@@ -2550,6 +2572,56 @@ mod tests {
         assert_eq!(ask(false, Some("/x/other"), MOVED_TIME, now), "gone");
     }
 
+    /// Somebody else, such as root, runs the uninstall. The program that it can read is the noted
+    /// one, so the service may still run. A program that it cannot read is of another account.
+    #[test]
+    fn a_moved_clock_counts_for_the_service_of_another_account_too() {
+        for (exe, gone) in [
+            (Some("/x/demo"), false),
+            (Some("/x/other"), true),
+            (None, true),
+        ] {
+            let hooks = OneProcess {
+                exe,
+                time: MOVED_TIME,
+                mark: None,
+                moves: false,
+                set_again: false,
+                stopped: Default::default(),
+            };
+            let answer = check_entry_ownership(&noted(false), &hooks);
+            assert_eq!(
+                answer == EntryOwnership::NotOurs,
+                gone,
+                "{exe:?}: {answer:?}"
+            );
+        }
+    }
+
+    /// The clock is set between the look and the stop. The stop then takes the process for another
+    /// one and leaves it, so its files stay.
+    #[test]
+    fn a_clock_set_right_before_the_stop_keeps_the_files() {
+        for with_mark in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let files = dir.path().join("native/demo");
+            fs::create_dir_all(&files).unwrap();
+            let list = serde_json::json!({ "entries": { "demo": noted(with_mark) } });
+            fs::write(dir.path().join("native/state.json"), list.to_string()).unwrap();
+            let hooks = OneProcess {
+                exe: Some("/x/demo"),
+                time: NOTED_TIME,
+                mark: mark("boot-a", 700),
+                moves: true,
+                set_again: true,
+                stopped: Default::default(),
+            };
+            assert!(remove_native_earners_with_hooks(dir.path(), &hooks).is_err());
+            assert_eq!(hooks.stopped.borrow().len(), 1);
+            assert!(files.exists());
+        }
+    }
+
     /// The uninstall ends that service first, by the start time that the system shows now, and only
     /// then its files go. What is not known keeps the files.
     #[test]
@@ -2565,6 +2637,7 @@ mod tests {
                 time: MOVED_TIME,
                 mark: mark("boot-a", 700),
                 moves: true,
+                set_again: false,
                 stopped: Default::default(),
             };
             let removed = remove_native_earners_with_hooks(dir.path(), &hooks);
@@ -2599,6 +2672,7 @@ mod tests {
                 time: NOTED_TIME,
                 mark: mark("boot-b", 1),
                 moves: true,
+                set_again: false,
                 stopped: Default::default(),
             };
             let removed = remove_native_earners_with_hooks(dir.path(), &hooks);
@@ -2619,7 +2693,9 @@ mod tests {
         let now = StartMark::of_process(pid);
         assert_eq!(now.is_some(), cfg!(target_os = "linux"));
         assert_eq!(now, StartMark::of_process(pid));
-        assert_eq!(start_time_may_move(pid), cfg!(target_os = "linux"));
+        for read in [true, false] {
+            assert_eq!(start_time_may_move(pid, read), cfg!(target_os = "linux"));
+        }
     }
 
     /// A command (`Verb-Noun`) makes PowerShell look for its module first.
