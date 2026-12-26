@@ -653,6 +653,60 @@ fn only_a_finished_takeover_lets_a_service_start() {
     assert!(may_start(&world.app).is_err());
 }
 
+/// The user reads what is the matter and to open the app again. That is true for each reason: the
+/// next start puts it right, or it says itself what is in the way.
+#[test]
+fn a_service_that_may_not_start_says_so_and_a_new_start_helps() {
+    let not_finished = |w: &World| put(w, ".takeover.run/fenced-from.json", "[]");
+    let no_record = |w: &World| fs::remove_file(w.app.join(RECORD)).unwrap();
+    let refused = |w: &World| {
+        let record = read_takeover_record(&w.app).unwrap().unwrap();
+        let record = TakeoverRecord {
+            state: TakeoverState::Refused,
+            ours: true,
+            ..record
+        };
+        put(w, RECORD, &serde_json::to_string(&record).unwrap());
+    };
+    let damaged = |w: &World| put(w, RECORD, "{");
+    type Reason<'a> = (&'a dyn Fn(&World), String);
+    let reasons: [Reason; 4] = [
+        (&not_finished, texts::takeover_not_finished()),
+        (&no_record, texts::folder_not_checked()),
+        (&refused, texts::folder_not_checked()),
+        (&damaged, texts::folder_not_checked()),
+    ];
+    for (make, text) in reasons {
+        for in_the_way in [false, true] {
+            let (_tmp, world) = node_world(false);
+            world.done();
+            make(&world);
+            assert_eq!(may_start(&world.app), Err(text.clone()));
+            if in_the_way {
+                let window = ProcIdentity {
+                    role: ObservedProcessRole::Window,
+                    ..helper_process(None)
+                };
+                world.set(|is| is.processes.insert(77, window));
+                let out = world.refused();
+                reads_well(&out.detail);
+                assert!(may_start(&world.app).is_err(), "{text}");
+                world.set(|is| is.processes.remove(&77));
+            }
+            world.done();
+            assert_eq!(may_start(&world.app), Ok(()), "{text}");
+        }
+    }
+
+    // What cannot be read has its cause and the steps for it.
+    let (_tmp, world) = node_world(false);
+    world.done();
+    no_record(&world);
+    fs::create_dir(world.app.join(RECORD)).unwrap();
+    let text = may_start(&world.app).unwrap_err();
+    assert!(text.ends_with(&texts::data_folder_unreadable()), "{text}");
+}
+
 /// Nothing of an earlier version was ever on this computer, or this version made the folder before
 /// it knew such services and left no record. The first start writes one, so a service may start.
 #[test]
