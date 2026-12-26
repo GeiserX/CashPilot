@@ -304,14 +304,17 @@ async fn the_traffic_is_counted_once_when_the_work_changes_hands() {
     for docker in [&both.of_helper, &both.of_window] {
         docker.add(name, "earner", "running", json!({}));
     }
-    let traffic = || -> (i64, i64) {
-        let all = "SELECT coalesce(sum(tx_bytes), 0), sum(beats) FROM usage_hourly";
-        let read = db(&both.dir).query_row(all, [], |r| Ok((r.get(0)?, r.get(1)?)));
-        read.unwrap_or_default()
-    };
     both.of_helper.set_traffic(name, 0, 1_000);
     let helper = both.helper();
     helper.says("usage").await;
+    // It stays open. Opened for each look, it would remove the WAL files each time it closes, and
+    // a helper that looks at the database in that moment does not start.
+    let db = db(&both.dir);
+    let traffic = || -> (i64, i64) {
+        let all = "SELECT coalesce(sum(tx_bytes), 0), sum(beats) FROM usage_hourly";
+        let read = db.query_row(all, [], |r| Ok((r.get(0)?, r.get(1)?)));
+        read.unwrap_or_default()
+    };
     until("the first reading", || traffic() == (0, 1)).await;
 
     // The window, and after it the helper again.
