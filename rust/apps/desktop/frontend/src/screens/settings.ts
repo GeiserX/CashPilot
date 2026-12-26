@@ -109,7 +109,7 @@ export async function renderSettings(current: AppState) {
         <main class="page-content">
           ${pageHead(t("main.settings.title"))}
           ${languageState ? renderLanguageCard(languageState) : ""}
-          <div id="mode-card-slot">${modeState ? renderModeCard(modeState, modeCardView, modeLeft) : modeMissing ? renderModeCardMissing(modeMissing) : ""}</div>
+          <div id="mode-card-slot">${modeState ? renderModeCard(modeState, modeCardView, modeLeft, current) : modeMissing ? renderModeCardMissing(modeMissing) : ""}</div>
           <div id="runtime-settings-slot">${renderRuntimeSettings(runtime)}</div>
           <section class="card" id="settings-variables">
             <div class="card-header">
@@ -163,10 +163,6 @@ export async function renderSettings(current: AppState) {
     </div>
   `, (page) => {
     wireSettings(page);
-    // Rust refuses the whole save when one of these two changes.
-    if (notReady(current, "pairing")) {
-      for (const key of ["upstreamUrl", "upstreamKey"]) close(page.querySelector(`[data-setting="${key}"]`)?.closest(".setting-row"), `${key}-closed`, `<small data-not-ready>${ht("notReady.short")}</small>`);
-    }
     const noWithdraw = lacks(RevokeSessionRisk);
     if (noWithdraw && page.querySelector("[data-session-revoke]")) close(page.querySelector("[data-session-consent-card]"), "withdraw-closed", lacksLine(noWithdraw));
   });
@@ -254,7 +250,7 @@ function saveImageUpdates(mode: string) {
 function redrawModeCard() {
   const slot = document.querySelector<HTMLElement>("#mode-card-slot");
   if (!slot || !modeState) return;
-  draw(slot, renderModeCard(modeState, modeCardView, modeLeft), wireModeCard);
+  draw(slot, renderModeCard(modeState, modeCardView, modeLeft, state), wireModeCard);
 }
 
 function wireModeCard(page: ParentNode) {

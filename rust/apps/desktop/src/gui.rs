@@ -305,6 +305,7 @@ fn takeover_status(store: State<'_, TakeoverStateStore>) -> TakeoverUiStatus {
 async fn get_app_state(
     app_state: State<'_, DesktopAppState>,
     money: State<'_, crate::money::Money>,
+    link: State<'_, crate::fleet::Link>,
     shell: State<'_, crate::shell::ShellState>,
     setup: State<'_, WinSetupState>,
 ) -> Result<AppState, String> {
@@ -316,9 +317,13 @@ async fn get_app_state(
         .map_err(|e| e.to_string())?;
     state.release_notice = shell.release_notice();
     let locale = app_state.0.active_locale().unwrap_or_else(i18n::current);
-    // The first call in a language reads its texts.
-    let read = tauri::async_runtime::spawn_blocking(move || with_catalog(state, &locale));
-    read.await.map_err(|e| e.to_string())
+    let fleet = Arc::clone(&link.fleet);
+    // The fleet reads the store, and the first call in a language reads its texts.
+    let read = tauri::async_runtime::spawn_blocking(move || {
+        fleet.fill(&mut state)?;
+        Ok(with_catalog(state, &locale))
+    });
+    read.await.map_err(|e| e.to_string())?
 }
 
 /// What the state says about the services of the catalog.
@@ -452,6 +457,13 @@ fn second_launch_action(active: Option<&Path>, launch: &cli::Launch) -> SecondLa
     }
 }
 
+/// The parts of the app that go with this window. A heartbeat names this version.
+fn product_parts() -> Parts {
+    let mut parts = Parts::product();
+    parts.fleet.version = crate::app_version();
+    parts
+}
+
 pub fn run(launch: cli::Launch) -> tauri::Result<()> {
     let cli_data_dir = launch.data_dir.clone();
     let resume_setup_flag = launch.resume_setup;
@@ -512,6 +524,15 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             crate::money::reminder_action,
             crate::money::preview_import,
             crate::money::apply_import,
+            crate::fleet::get_fleet_state,
+            crate::fleet::add_fleet_device,
+            crate::fleet::remove_fleet_device,
+            crate::fleet::get_mode_state,
+            crate::fleet::start_as_lead,
+            crate::fleet::switch_to_lead,
+            crate::fleet::join_cash_pilot,
+            crate::fleet::deploy_to_worker,
+            crate::fleet::command_worker_copy,
             get_language_state,
             set_language,
             get_settings_state,
@@ -537,12 +558,16 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
         .setup(move |app| {
             install_tray(app.handle())?;
             let events = Arc::new(TauriEventSink(app.handle().clone()));
-            let desktop = Desktop::new(Parts::product(), Arc::clone(&events) as _);
+            let desktop = Desktop::new(product_parts(), Arc::clone(&events) as _);
             desktop.earnings.set_events(events);
             app.manage(crate::money::Money::new(
                 Arc::clone(&desktop.earnings),
                 Arc::clone(&desktop.earnings_catalog),
             ));
+            app.manage(crate::fleet::Link {
+                app: Arc::clone(&desktop.app),
+                fleet: Arc::clone(&desktop.fleet),
+            });
             let desktop_app = Arc::clone(&desktop.app);
             let setup_runtime = Arc::clone(&desktop_app.engines().runtime);
             app.manage(DesktopAppState(Arc::clone(&desktop_app)));

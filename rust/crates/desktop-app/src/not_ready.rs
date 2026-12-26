@@ -112,9 +112,7 @@ const ACTIONS: &str = "service actions";
 const DEPLOY: &str = "deploy from the window";
 const DATA: &str = "dashboard data";
 const CREDENTIALS: &str = "credential commands";
-const COLLECTORS: &str = "live collectors";
 const LOOPS: &str = "usage and proxy loops";
-const FLEET: &str = "fleet API";
 
 use Code::{Missing, Written};
 use Engine::{Catalog, Firewall, LanFence, Pairing, Registrar, Runtime, Scheduler, Upstream};
@@ -129,14 +127,9 @@ pub const NOT_READY: &[NotReady] = &[
     entry("drift", Field, Missing, &[Runtime, Catalog], "always empty", DATA),
     entry("health", Field, Missing, &[Runtime], "always empty", DATA),
     entry("producerStates", Field, Missing, &[Runtime], "always empty; `looping` is not sent", DATA),
-    entry("addedDevices", Field, Missing, &[], "always empty", COLLECTORS),
     entry("stateBackups", Field, Missing, &[Runtime], "always empty", "service data backup"),
     entry("stalls", Field, Missing, &[Runtime], "always empty", LOOPS),
-    entry("stallsServer", Field, Missing, &[], "always empty", LOOPS),
-    entry("fleet", Field, Missing, &[Upstream], "always null", FLEET),
-    entry("pairing", Field, Missing, &[Pairing, Upstream], "always null", FLEET),
     entry("serverCommands", Field, Missing, &[Firewall], "always null", "worker API"),
-    entry("workerTargets", Field, Missing, &[], "always empty", FLEET),
     // Fields that are filled in part.
     partly(entry("route", Field, Missing, &[Runtime], "no proxy is read, and no data limit of a proxy is enforced; `proxied` is not sent", LOOPS),
         &["proxiedOnly"]),
@@ -151,6 +144,7 @@ pub const NOT_READY: &[NotReady] = &[
     entry("customServices", Work, Missing, &[], "no service of your own can be added", DEPLOY),
     entry("composeExport", Work, Missing, &[], "no Compose file can be saved", DEPLOY),
     entry("sessionConsent", Work, Missing, &[], "the risk notice of an app that you run yourself cannot be accepted", CREDENTIALS),
+    entry("history", Work, Missing, &[], "the earnings from before a join are not copied to the server", "history of a joined computer, required before 4.0.0"),
     entry("stateRestore", Work, Missing, &[Runtime], "no backup of a service can be put back", "service data backup"),
     entry("usage", Work, Missing, &[Runtime], "no processor, memory or traffic is measured", LOOPS),
     entry("activity", Work, Missing, &[Runtime], "nothing records what a service talks to", LOOPS),
@@ -169,6 +163,7 @@ pub const STAND_INS: &[NotReady] = &[
     entry("outdatedServices", Field, Written, &[Catalog], "compared with an empty catalog", START),
     entry("retryingDevices", Field, Written, &[Catalog], "looked up in an empty catalog", START),
     entry("collection", Work, Written, &[Scheduler], "nothing reads the balances", START),
+    entry("joining", Work, Written, &[Pairing, Upstream], "no server can be joined, and nothing is reported to one", START),
 ];
 
 /// The calls of the screens that no command answers, each with the one entry that waits for it.
@@ -188,13 +183,10 @@ pub const COMMANDS: &[(&str, &[&str])] = &[
     ("secureVm", &["secure_vm_status", "secure_vm_install", "secure_vm_pick_iso", "secure_vm_set_media", "secure_vm_verify", "secure_vm_undo", "secure_vm_place", "secure_vm_undo_plan", "secure_vm_open_screen", "secure_vm_start", "secure_vm_stop", "secure_vm_remove_host_copies"]),
     ("backgroundHelper", &["install_background_helper"]),
     ("drift", &["ignore_drift"]),
-    ("fleet", &["get_fleet_state", "add_fleet_device", "remove_fleet_device"]),
-    ("pairing", &["get_mode_state", "start_as_lead", "switch_to_lead", "join_cash_pilot"]),
     ("removal", &["plan_service_removal", "remove_service_report"]),
     ("route", &["get_proxies_state", "save_proxy", "delete_proxy", "check_proxy_list", "add_proxy_list", "test_proxy", "deploy_proxied_copy", "stop_proxied_copy", "start_proxied_copy", "remove_proxied_copy", "reset_proxy_usage", "deploy_service_routed"]),
     ("serverCommands", &["set_server_commands", "allow_server_commands_through_firewall", "retry_server_commands_firewall_removal"]),
     ("stateBackups", &["confirm_state_backup", "undo_state_backup", "export_state_backup"]),
-    ("workerTargets", &["deploy_to_worker", "command_worker_copy"]),
 ];
 
 /// The names that may stay in the table when the app is released. An entry needs a

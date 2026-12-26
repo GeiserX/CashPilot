@@ -13,7 +13,8 @@ use tokio_util::sync::CancellationToken;
 /// Request to enrol this desktop node with an upstream CashPilot fleet server
 /// (mirrors Go `JoinRequest`, `mode.go:157-161`).
 /// Custom `Debug` redacts `block` and `key` so enrolment tokens are never printed.
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
 #[non_exhaustive]
 pub struct JoinRequest {
     /// Pasted "Add a box" block, if supplied instead of separate `url` + `key`.
@@ -239,7 +240,18 @@ pub use fake::FakePairingEnroller;
 
 #[cfg(test)]
 mod tests {
-    use super::JoinResult;
+    use super::{JoinRequest, JoinResult};
+
+    /// The names are those of the form in the page (`JoinRequest` in `wails.d.ts`). A field that
+    /// the page leaves out is empty.
+    #[test]
+    fn a_join_request_has_the_names_of_the_page() {
+        let read = |json| serde_json::from_value::<JoinRequest>(json).unwrap();
+        let all = read(serde_json::json!({ "block": "a", "url": "b", "key": "c" }));
+        assert_eq!([all.block, all.url, all.key], ["a", "b", "c"]);
+        let one = read(serde_json::json!({ "block": "a" }));
+        assert_eq!([one.block, one.url, one.key], ["a", "", ""]);
+    }
 
     /// The commit receipt stays in Rust: the JSON shape is Go's `JoinResult`
     /// (mode.go:165-183), which has no revision.

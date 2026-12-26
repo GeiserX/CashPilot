@@ -206,7 +206,6 @@ const part = { ExportIncomeCSV: "dashboard", ListCustomServices: "catalog", Prev
 const step = { PreflightService: "import", ContainerCLI: "fleet" };
 assert.deepEqual(places.sort(), [
   ...Object.values(refreshes).flatMap(([names]) => names).map((name) => `dashboard.ts lacks ${name}`),
-  "dashboard.ts lacks StartAsLead", // the first run: stand_in_dom_check.mjs
   // A button that is off: offered_dom_check.mjs finds these itself.
   "dashboard.ts lacks GetLogs", "settings.ts lacks RevokeSessionRisk",
   "dashboard.ts lacks RemoveServiceReport", // no Remove in the notice: discontinued_dom_check.mjs

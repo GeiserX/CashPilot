@@ -411,6 +411,7 @@ async fn a_member_says_what_runs_here_and_shows_what_the_server_said() {
     assert_eq!(beat.url, "", "it names an address for commands");
     let info = &beat.system_info;
     assert_eq!(info.version, "4.0.0-test");
+    assert_eq!(join.system_info.version, info.version);
     assert_eq!(info.egress_ip, OWN);
     assert!(info.gpu_grants.is_some());
     assert_eq!(info.proxied, None, "nothing reads those");
@@ -626,11 +627,12 @@ async fn no_secret_is_in_an_event_a_log_line_or_the_state() {
     app.desktop.fleet.fill(&mut state).unwrap();
     let page = app.desktop.fleet.get_fleet_state().unwrap();
     app.close().await;
-    let mut log = String::new();
-    for file in std::fs::read_dir(cashpilot_desktop_app::logs_dir(dir.path())).unwrap() {
-        log += &std::fs::read_to_string(file.unwrap().path()).unwrap();
-    }
     let places = [
+        (
+            "the Fleet page",
+            serde_json::to_string(&page).unwrap(),
+            "192.168.1.81:8081",
+        ),
         // Each with something that is there, so that an empty place does not pass.
         (
             "the Fleet page",
@@ -650,7 +652,7 @@ async fn no_secret_is_in_an_event_a_log_line_or_the_state() {
             "honeygain",
         ),
         ("an answer", read, "Storj node 1 at http"),
-        ("the log", log, "startup: ready"),
+        ("the log", log_of(dir.path()), "startup: ready"),
     ];
     // The start of a key is enough to find all of it.
     let secrets = [
@@ -660,14 +662,116 @@ async fn no_secret_is_in_an_event_a_log_line_or_the_state() {
         ("a login in an address", in_address),
         ("a login in an address, coded", coded),
     ];
-    for (place, text, there) in &places {
+    holds_none(&places, &secrets);
+}
+
+/// Every place has the text that must be there, and none of the secrets.
+fn holds_none(places: &[(&str, String, &str)], secrets: &[(&str, String)]) {
+    for (place, text, there) in places {
         assert!(text.contains(there), "{place} has no {there:?}");
-        for (what, secret) in &secrets {
+        for (what, secret) in secrets {
             assert!(secret.len() > 9);
             // The text itself stays out of the message.
             assert!(!text.contains(secret), "{place} holds {what}");
         }
     }
+}
+
+fn log_of(dir: &Path) -> String {
+    let files = std::fs::read_dir(cashpilot_desktop_app::logs_dir(dir)).unwrap();
+    let read = |file: std::io::Result<std::fs::DirEntry>| {
+        std::fs::read_to_string(file.unwrap().path()).unwrap()
+    };
+    files.map(read).collect()
+}
+
+/// The same search over what a hub says to its workers and to a program that reads its metrics,
+/// and over what a member shows of its server.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn no_secret_is_in_a_command_the_metrics_or_a_join() {
+    let made = |what: &str| ["made", what, "here"].join("-");
+    let (word, in_address, member) = (made("typed"), made("address"), made("member"));
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new("ENGINE-1");
+    let app = open(&docker, dir.path(), |_| {});
+    app.save("fleetServerEnabled", "true").await;
+    app.close().await;
+
+    saved_elsewhere(dir.path(), "metricsEnabled", json!(true));
+    let server = server(json!({ "worker_key": member }));
+    let app = open(&docker, dir.path(), |parts| {
+        parts.fleet.upstream = Arc::clone(&server) as _;
+        parts.fleet.workers = Arc::new(Worker::default());
+    });
+    app.in_order().await;
+    let fleet = &app.desktop.fleet;
+    let shared = app.fleet_key().unwrap().expose().to_owned();
+    let (_, said) = app.beat("attic").await;
+    let issued = said["worker_key"].as_str().unwrap().to_owned();
+    assert_eq!(app.beat_with("attic", WORKER, &issued).await.0, 200);
+    let id = said["worker_id"].as_i64().unwrap();
+    let req = WorkerDeployRequest {
+        worker_id: id,
+        confirmed: true,
+        worker_identity: format!("id-attic@{WORKER}"),
+        ..WorkerDeployRequest::default()
+    };
+    let deployed = fleet.deploy_to_worker("earner", &req).await;
+    let done = fleet.command_worker_copy(id, "other", "stop", 1).await;
+    let (status, metrics) = ask(&app.hub(), "GET /metrics", &shared, "").await;
+    assert_eq!(status, 200);
+    let now = chrono::Utc::now().timestamp();
+    fleet.retry_links(now, CancellationToken::new()).await;
+
+    let with_login = format!("http://me:{in_address}@192.168.1.10:8080");
+    let coded = coded(&with_login);
+    let refused = JoinRequest::new(&with_login, &word);
+    let refused = fleet.join_cashpilot(&refused).await.unwrap();
+    assert!(!refused.ok);
+    let joined = JoinRequest::new(SERVER, &word);
+    let joined = fleet.join_cashpilot(&joined).await.unwrap();
+    assert!(joined.ok, "the join failed: {}", joined.code);
+    until("a heartbeat", || sent(&server).len() > 1).await;
+    let state = app.get_app_state().await.unwrap();
+    until("the answer", || {
+        let mut state = state.clone();
+        fleet.fill(&mut state).unwrap();
+        state
+            .pairing
+            .as_ref()
+            .is_some_and(|p| p["lastHeartbeat"] != "")
+    })
+    .await;
+    let shown = app.shown().await;
+    let mode = fleet.get_mode_state().await.unwrap();
+    let left = fleet.switch_to_lead().await.unwrap();
+    app.close().await;
+
+    let places = [
+        (
+            "the answer of a deploy",
+            format!("{deployed:?}"),
+            "the test ends here",
+        ),
+        ("the answer of a command", format!("{done:?}"), "Ok"),
+        ("the metrics", metrics, "cashpilot_collect_interval_minutes"),
+        ("a refused join", format!("{refused:?}"), "input"),
+        ("a join", format!("{joined:?}"), SERVER),
+        ("the state", serde_json::to_string(&shown).unwrap(), SERVER),
+        ("the mode", format!("{mode:?}"), "follower"),
+        ("a leave", format!("{left:?}"), SERVER),
+        ("an event of the app", app.events.said(), "Changed"),
+        ("the log", log_of(dir.path()), "startup: ready"),
+    ];
+    let secrets = [
+        ("the key of the fleet", shared[..12].to_owned()),
+        ("the key of the worker", issued[..12].to_owned()),
+        ("the key of the server", word),
+        ("the key of this computer", member),
+        ("a login in an address", in_address),
+        ("a login in an address, coded", coded),
+    ];
+    holds_none(&places, &secrets);
 }
 
 /// The device that a deploy could not add yet is added later, and the window is told.
@@ -750,7 +854,7 @@ async fn the_miners_of_the_settings_are_read() {
     app.close().await;
 }
 
-/// Notes what a worker was asked.
+/// Notes what a worker was asked, and with which key.
 #[derive(Default)]
 struct Worker(Mutex<Vec<String>>);
 
@@ -758,11 +862,14 @@ impl WorkerCommandTransport for Worker {
     fn deploy_state<'a>(
         &'a self,
         at: &'a str,
-        _: &'a str,
+        key: &'a str,
         slug: &'a str,
         _: CancellationToken,
     ) -> BoxFuture<'a, Result<RemoteDeployState, WorkerClientError>> {
-        self.0.lock().unwrap().push(format!("{at} state {slug}"));
+        self.0
+            .lock()
+            .unwrap()
+            .push(format!("{at} {key} state {slug}"));
         Box::pin(async { Err(WorkerClientError::failed("the test ends here")) })
     }
 
@@ -792,14 +899,14 @@ impl WorkerCommandTransport for Worker {
     fn command<'a>(
         &'a self,
         at: &'a str,
-        _: &'a str,
+        key: &'a str,
         slug: &'a str,
         command: &'a str,
         instance: i32,
         _: Duration,
         _: CancellationToken,
     ) -> BoxFuture<'a, Result<(), WorkerClientError>> {
-        let line = format!("{at} {command} {slug} {instance}");
+        let line = format!("{at} {key} {command} {slug} {instance}");
         self.0.lock().unwrap().push(line);
         Box::pin(async { Ok(()) })
     }
@@ -837,15 +944,25 @@ async fn a_deploy_and_a_command_reach_the_worker() {
     );
     let own = fleet.deploy_to_worker(&mine.slug, &req).await.unwrap_err();
     assert!(own.contains("Mine"), "{own}");
+
+    // It only has the key of the user so far, and that one is for joining.
+    let joining = say("go.app.lead.reason.joining", &[("name", "attic")]);
+    let early = fleet.deploy_to_worker("earner", &req).await.unwrap_err();
+    assert_eq!(early, joining);
+    let early = fleet.command_worker_copy(id, "other", "stop", 1).await;
+    assert_eq!(early.unwrap_err(), joining);
+    assert_eq!(app.shown().await.worker_targets[0]["reason"], joining);
     assert!(worker.0.lock().unwrap().is_empty());
 
+    let issued = said["worker_key"].as_str().unwrap();
+    assert_eq!(app.beat_with("attic", WORKER, issued).await.0, 200);
     let ended = fleet.deploy_to_worker("earner", &req).await.unwrap_err();
     assert!(ended.contains("the test ends here"), "{ended}");
     let done = fleet.command_worker_copy(id, "other", "stop", 1).await;
     done.unwrap();
     let asked = worker.0.lock().unwrap().clone();
-    let stop = format!("{WORKER} stop other 1");
-    assert_eq!(asked, [format!("{WORKER} state earner"), stop]);
+    let stop = format!("{WORKER} {issued} stop other 1");
+    assert_eq!(asked, [format!("{WORKER} {issued} state earner"), stop]);
     app.close().await;
 }
 

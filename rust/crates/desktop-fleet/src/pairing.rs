@@ -1546,6 +1546,7 @@ mod tests {
             None,
             "my-pc",
             "cid",
+            "",
             CancellationToken::new(),
         )
         .await

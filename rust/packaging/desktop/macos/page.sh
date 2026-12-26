@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Read a picture of the window: it shows the Dashboard, with an answer of Rust and the style.
+# Read a picture of the window: it shows the first page of a new folder, with the style. The
+# page is drawn only after an answer of Rust.
 #
 #   packaging/desktop/macos/page.sh PICTURE.png
 #
@@ -36,11 +37,11 @@ function run([picture, wanted]) {
 	if (!reader.performRequestsError($([request]), null)) throw new Error('the text of the picture cannot be read')
 	const text = ObjC.unwrap(request.results).map(line => ObjC.unwrap(ObjC.unwrap(line.topCandidates(1))[0].string)).join(' ')
 
-	for (const words of ['Dashboard', 'cannot ask yet how this computer will run']) {
+	for (const words of ['Welcome to CashPilotClub', 'Get started']) {
 		if (!text.toLowerCase().includes(words.toLowerCase())) throw new Error(`the window does not show "${words}". It shows: ${text.slice(0, 600)}`)
 	}
 	// The colours of the display can move a value a little. An empty window is 15 away.
 	if (most.split(',').some((part, i) => Math.abs(part - style[i]) > 6)) throw new Error(`most of the window has the colour ${most}, not ${style}`)
-	return `the Dashboard with an answer of Rust, colour ${most}`
+	return `the first page with an answer of Rust, colour ${most}`
 }
 JS

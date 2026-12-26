@@ -1261,6 +1261,7 @@ async fn a_join_that_cannot_publish_leaves_the_hub_on() {
         None,
         "my-pc",
         "cid-1",
+        "",
         CancellationToken::new(),
     )
     .await;
@@ -2307,6 +2308,7 @@ async fn a_carry_over_presents_its_worker_key() {
         Some("wk-carry"),
         "my-pc",
         "cid-1",
+        "",
         CancellationToken::new(),
     )
     .await;

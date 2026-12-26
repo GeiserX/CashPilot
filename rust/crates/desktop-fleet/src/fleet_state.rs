@@ -3,12 +3,12 @@
 //! Matches Go `app.go` (`GetFleetState`, `AddFleetDevice`, `RemoveFleetDevice`).
 
 use crate::db::{self, FleetDb};
-use crate::lead_workers::{FleetCopies, key_known, not_lead, worker_reason};
+use crate::lead_workers::{FleetCopies, not_lead, worker_reason};
 use crate::miners::MinerSnapshot;
 use crate::protocol::{go_arch, go_os};
 use crate::reach::{FleetReach, fleet_reach, fleet_url_for};
 use crate::store_fleet::{
-    FleetContainer, FleetDevice, delete_fleet_device, effective_fleet_status,
+    FleetContainer, FleetDevice, delete_fleet_device, effective_fleet_status, fleet_command_key,
     fleet_offline_after_secs, fleet_reports, list_deployment_slugs, list_fleet_devices,
     sweep_stale_fleet_devices, upsert_fleet_device,
 };
@@ -161,8 +161,8 @@ pub fn get_fleet_state(inputs: &FleetStateInputs<'_>) -> Result<FleetState, Stri
         let reason = if let Some(ref le) = lead_err {
             le.clone()
         } else {
-            let key_known = key_known(inputs.conn, inputs.master_key, d.id);
-            worker_reason(d, d.status == "online", key_known)
+            let key = fleet_command_key(inputs.conn, inputs.master_key, d.id).ok();
+            worker_reason(d, d.status == "online", key.as_ref())
         };
         worker_commands.insert(d.id.to_string(), WorkerCommandsView { reason, copies });
     }

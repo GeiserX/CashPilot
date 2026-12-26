@@ -108,7 +108,7 @@ pub use protocol::{
 };
 pub use reach::{FleetReach, fleet_reach, fleet_url_for, is_loopback_host, is_wildcard_host};
 pub use store_fleet::{
-    FLEET_OFFLINE_AFTER_MOBILE_SECS, FLEET_OFFLINE_AFTER_SECS, FLEET_REAP_AFTER_SECS,
+    CommandKey, FLEET_OFFLINE_AFTER_MOBILE_SECS, FLEET_OFFLINE_AFTER_SECS, FLEET_REAP_AFTER_SECS,
     FleetContainer, FleetDevice, FleetReport, PendingDeviceLinkRow, clear_removed,
     confirm_fleet_device_key, copies_left, delete_fleet_device, drop_fleet_service,
     effective_fleet_status, fleet_command_key, fleet_device_key_state, fleet_offline_after_secs,

@@ -1,6 +1,6 @@
 // The Dashboard: the earnings, the services running here and their actions, usage,
 // reminders, backups and the wallet details.
-import { NotReady, RefreshDeployments, StartAsLead, lacks, AllowServerCommandsThroughFirewall, CollectService, ConfirmStateBackup, ContainerCLI, DeployService, EnableIsolation, ExportIncomeCSV, ExportStateBackup, GetCopyLogs, GetLogs, GetUsage, IgnoreDrift, PlanServiceRemoval, ReminderAction, RemoveServiceReport, RevealWalletSeed, SetServerCommands, StartService, StartServiceCopy, StopService, StopServiceCopy, UndoStateBackup, orWithout } from "../bridge/app";
+import { NotReady, RefreshDeployments, lacks, AllowServerCommandsThroughFirewall, CollectService, ConfirmStateBackup, ContainerCLI, DeployService, EnableIsolation, ExportIncomeCSV, ExportStateBackup, GetCopyLogs, GetLogs, GetUsage, IgnoreDrift, PlanServiceRemoval, ReminderAction, RemoveServiceReport, RevealWalletSeed, SetServerCommands, StartService, StartServiceCopy, StopService, StopServiceCopy, UndoStateBackup, orWithout } from "../bridge/app";
 import { ask } from "../app/ask";
 import { loadAppState, openWizard, render } from "../app/hooks";
 import { refreshState } from "../app/refresh";
@@ -126,7 +126,6 @@ export function renderDashboard(current: AppState) {
         ${pageHead(t("main.dashboard.title"), `
           <button class="btn btn-ghost btn-sm" id="refresh">${ht("main.dashboard.refresh")}</button>
         `)}
-        ${!current.config.firstRunComplete && lacks(StartAsLead) ? lacksLine(t("notReady.firstRun")) : ""}
           ${missingLine(current)}
         ${current.pairing ? renderJoinedBanner(current.pairing) : ""}
         ${current.serverCommands ? renderServerCommands(current.serverCommands) : ""}

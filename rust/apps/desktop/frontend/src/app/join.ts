@@ -23,7 +23,7 @@ export function wireJoinForm(scope: ParentNode, onBack: () => void, onContinue: 
       // The page can have been left and opened again meanwhile: the outcome goes there.
       const shown = document.querySelector<HTMLFormElement>("#join-form") ?? form;
       const out = shown.querySelector<HTMLElement>("#join-result")!;
-      out.innerHTML = renderJoinOutcome(result);
+      out.innerHTML = renderJoinOutcome(result, state);
       if (result.ok) joined(shown, out, result);
     }, joinFailed, {readAgain: loadAppState, stored: () => {
       // It is joined now: this form is done.

@@ -320,15 +320,13 @@ def test_the_window_checks_wait_for_texts_that_the_window_shows():
             used |= keys
 
     # A message can stay in the files after its last use. These are shown only while a part is
-    # missing, so they go when the part comes: the names of NOT-READY.md, and the commands.
+    # missing, so they go when the part comes: the names of NOT-READY.md.
     table = (DESKTOP / "NOT-READY.md").read_text(encoding="utf-8").split("\n## Not ready\n")[1].split("\n## ")[0]
     missing = set(re.findall(r"^\| `(\w+)` \|", table, re.M))
-    allowed = tomllib.loads((DESKTOP / "permissions" / "local.toml").read_text())["permission"][0]["commands"]["allow"]
     shown = {
         "notReady.short": "health" in missing,
         "notReady.docker": "runtime" in missing,
         "notReady.dockerSteps": "runtime" in missing,
-        "notReady.firstRun": "start_as_lead" not in allowed,
     }
     assert {key for key in used if key.startswith("notReady.")} <= shown.keys()
     gone = sorted(key for key in used if not shown.get(key, True))
