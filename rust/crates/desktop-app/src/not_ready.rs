@@ -127,7 +127,6 @@ pub const NOT_READY: &[NotReady] = &[
         "only the alert for a service that stopped sending is missing", DATA),
         &["*"]),
     // Work that this build does not do.
-    entry("history", Work, Missing, &[], "the earnings from before a join are not copied to the server", "history of a joined computer, required before 4.0.0"),
     entry("stateRestore", Work, Missing, &[Runtime], "no backup of a service can be put back", "service data backup"),
     entry("usage", Work, Missing, &[Runtime], "no processor, memory or traffic is measured", LOOPS),
     entry("activity", Work, Missing, &[Runtime], "nothing records what a service talks to", LOOPS),

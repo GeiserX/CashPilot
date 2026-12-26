@@ -132,10 +132,7 @@ SHOWN = {
 
 # The app shows the texts of the catalog. The new notes of these two come with the server release;
 # remove the lines when it is in the tree.
-CATALOG_LATER = {
-    "../services/compute/nosana.yml",
-    "../services/depin/presearch.yml",
-}
+CATALOG_LATER: set[str] = set()
 
 EXCEPTIONS = [(None, pattern) for pattern in ALLOWED] + list(ALLOWED_IN)
 used: set[tuple[str | None, str]] = set()

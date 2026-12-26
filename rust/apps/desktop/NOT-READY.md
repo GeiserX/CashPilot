@@ -19,7 +19,7 @@ parts of the app still write to the database in a way that a deletion would dist
 
 It takes part in a fleet: it opens the port for the devices that report here, it sends commands to
 them, and a computer that is joined to a server reports to it once a minute. It takes no command
-from a server yet, and the server gets no earnings from before the join.
+from a server yet.
 
 ## Not ready
 
@@ -30,7 +30,6 @@ from a server yet, and the server gets no earnings from before the join.
 | `serverCommands` | always null | worker API |  |
 | `route` | no proxy is read, and no data limit of a proxy is enforced; `proxied` is not sent | usage and proxy loops | proxiedOnly |
 | `notifications` | only the alert for a service that stopped sending is missing | dashboard data | * |
-| `history` | the earnings from before a join are not copied to the server | history of a joined computer, required before 4.0.0 |  |
 | `stateRestore` | no backup of a service can be put back | service data backup |  |
 | `usage` | no processor, memory or traffic is measured | usage and proxy loops |  |
 | `activity` | nothing records what a service talks to | usage and proxy loops |  |
