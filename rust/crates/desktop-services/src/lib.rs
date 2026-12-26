@@ -62,7 +62,7 @@ use cashpilot_docker_engine::{
 };
 use chrono::{DateTime, Local};
 use rusqlite::OptionalExtension;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -162,7 +162,7 @@ enum Step {
 struct SoFar {
     step: Step,
     /// What no text may show.
-    secrets: BTreeMap<String, String>,
+    secrets: BTreeSet<String>,
     /// No other task shows them either.
     hidden: Option<HiddenTexts>,
     /// The logins to save once a copy runs: the values, the key that the store keeps, and how
@@ -538,7 +538,7 @@ impl ServiceManager {
                 message = join(&message, &say("go.app.lead.credentialsNotSaved", &[]));
             }
         }
-        let clean = |text: &str| scrub_credentials(text, &so_far.secrets);
+        let clean = |text: &str| without_values(text, &so_far.secrets);
         Err(DeployFailure {
             message: clean(&message),
             reached,
@@ -590,7 +590,7 @@ impl ServiceManager {
         });
         saved.unwrap_or_else(|e| {
             let text = say("go.app.credentials.deployedNotSaved", &[]);
-            Logins::NotSaved(scrub_credentials(&format!("{text}: {e}"), &so_far.secrets))
+            Logins::NotSaved(without_values(&format!("{text}: {e}"), &so_far.secrets))
         })
     }
 
@@ -598,7 +598,7 @@ impl ServiceManager {
     pub fn without_secrets(&self, slug: &str, text: &str) -> String {
         let svc = self.resolve_deploy_service(slug).ok();
         let saved = self.app.get_credentials(slug).unwrap_or_default();
-        let text = scrub_credentials(text, &secrets_of(svc.as_ref(), &saved));
+        let text = without_values(text, &secrets_of(svc.as_ref(), &saved));
         self.app.without_hidden(&text)
     }
 
@@ -624,19 +624,18 @@ impl ServiceManager {
     /// From now on no text has the secrets of `started`: the environment of containers, each with
     /// its service. They can be older than the saved logins.
     pub fn hide_environments(&self, started: &[(String, BTreeMap<String, String>)]) -> HiddenTexts {
-        let mut hidden = BTreeMap::new();
-        for (at, (slug, env)) in started.iter().enumerate() {
+        let mut hidden = BTreeSet::new();
+        for (slug, env) in started {
             let svc = self.resolve_deploy_service(slug).ok();
             let fields = svc.as_ref().map_or(&[][..], |svc| &svc.docker.env[..]);
             let known = |key: &String| fields.iter().any(|f| f.key == *key);
             // The image sets short ones of its own, for example a language or a home folder.
             let mut env = env.clone();
             env.retain(|key, value| known(key) || value.chars().count() >= 8);
-            let secrets = secrets_of(svc.as_ref(), &env).into_iter();
-            hidden.extend(secrets.map(|(key, value)| (format!("{at} {key}"), value)));
+            hidden.extend(secrets_of(svc.as_ref(), &env));
         }
         self.app
-            .hide_in_texts(move |text| scrub_credentials(text, &hidden))
+            .hide_in_texts(move |text| without_values(text, &hidden))
     }
 
     /// The words of the wallet that `slug` keeps in a file (Go `RevealWalletSeed`,
@@ -707,19 +706,14 @@ impl ServiceManager {
         // N5 / M13 / m-c: skip seed_file items, filter to catalog-declared keys, validate required & pattern.
         let env =
             deploy_rules::build_and_validate_env(&svc, &saved_creds, values, &device_hostname);
-        let known = [&saved_creds, values].map(|of| secrets_of(Some(&svc), of));
-        for (from, known) in ["saved", "typed"].into_iter().zip(known) {
-            let named = known.into_iter().map(|(k, v)| (format!("{from} {k}"), v));
-            so_far.secrets.extend(named);
+        for of in [&saved_creds, values] {
+            so_far.secrets.extend(secrets_of(Some(&svc), of));
         }
-        for (key, words) in [
-            ("words", opts.wallet_phrase.clone()),
-            ("plain words", normalize_phrase(&opts.wallet_phrase)),
-        ] {
-            so_far.secrets.insert(key.to_owned(), words);
-        }
+        let words = &opts.wallet_phrase;
+        let words = [words.clone(), normalize_phrase(words)];
+        so_far.secrets.extend(words);
         let secrets = so_far.secrets.clone();
-        let filter = move |text: &str| scrub_credentials(text, &secrets);
+        let filter = move |text: &str| without_values(text, &secrets);
         so_far.hidden = Some(self.app.hide_in_texts(filter));
         let env = env?;
         // This build cannot give a container its secrets in a file, and the user asked for that.
@@ -1090,7 +1084,7 @@ impl ServiceManager {
         };
         used.extend(env);
         // Docker can repeat in these what it got.
-        let clean = |text: &String| scrub_credentials(text, &so_far.secrets);
+        let clean = |text: &String| without_values(text, &so_far.secrets);
         let volumes_left = volumes_left.iter().map(clean).collect();
         Ok(Deployed {
             logins: self.save_logins(slug, so_far),
@@ -1994,16 +1988,15 @@ impl ServiceManager {
         let read = read.await;
         // The user can save another login meanwhile. The container still writes the one before.
         let mut secrets = self.secrets_in_logs(slug)?;
-        let before = before.into_iter();
-        secrets.extend(before.map(|(key, value)| (format!("before {key}"), value)));
-        let clean = |text: &str| self.app.without_hidden(&scrub_credentials(text, &secrets));
+        secrets.extend(before);
+        let clean = |text: &str| self.app.without_hidden(&without_values(text, &secrets));
         read.map(|text| clean(&text))
             .map_err(|e| clean(&e.to_string()))
     }
 
     /// What no log of `slug` may show now. An error when its saved logins cannot be read: then
     /// nobody can find them in a text.
-    fn secrets_in_logs(&self, slug: &str) -> Result<BTreeMap<String, String>, String> {
+    fn secrets_in_logs(&self, slug: &str) -> Result<BTreeSet<String>, String> {
         let saved = match self.app.get_credentials(slug) {
             Ok(saved) => saved,
             Err(e) => {
@@ -2993,11 +2986,9 @@ fn build_deploy_spec(
 const MAX_INSTANCES: u32 = 10;
 
 /// What of `values` and of the definition of `svc` no text may show: secrets, what the catalog does
-/// not know, and mail addresses. A folder or a device name stays, because an error needs it.
-fn secrets_of(
-    svc: Option<&ServiceRecord>,
-    values: &BTreeMap<String, String>,
-) -> BTreeMap<String, String> {
+/// not know, and mail addresses. A folder or a device name stays, because an error needs it. Only
+/// the values: two places can use one name for different ones, and each of them has to go.
+fn secrets_of(svc: Option<&ServiceRecord>, values: &BTreeMap<String, String>) -> BTreeSet<String> {
     let fields = svc.map_or(&[][..], |svc| &svc.docker.env[..]);
     let hidden = |(key, value): &(&String, &String)| {
         let field = fields.iter().find(|f| f.key == **key);
@@ -3005,11 +2996,16 @@ fn secrets_of(
     };
     let typed = values.iter().filter(hidden);
     let own = fields.iter().filter(|f| f.secret);
-    let own = own.map(|f| (format!("own {}", f.key), f.default.clone()));
-    typed
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .chain(own)
-        .collect()
+    let own = own.map(|f| f.default.clone());
+    typed.map(|(_, value)| value.clone()).chain(own).collect()
+}
+
+/// `text` without any of `values`. All of them go in one pass, the longest first, so nothing is
+/// left of a value that has another one in it.
+fn without_values(text: &str, values: &BTreeSet<String>) -> String {
+    let numbered = values.iter().enumerate();
+    let numbered = numbered.map(|(at, value)| (at.to_string(), value.clone()));
+    scrub_credentials(text, &numbered.collect())
 }
 
 /// What a removal of `plan` did, for the history. `gone`: somebody else had removed the
@@ -5914,6 +5910,50 @@ requirements:
             assert_eq!(read.is_err(), fails);
             assert_eq!(read.unwrap_or_else(|e| e), clean, "fails: {fails}");
         }
+    }
+
+    /// The user names the logins of a service freely, so no name of one may hide another. Each value
+    /// goes as a whole, also one that has another one in it.
+    #[tokio::test]
+    async fn no_name_of_a_login_keeps_another_one_in_a_log() {
+        let h = hold_harness().await;
+        let short = sample("short");
+        let long = format!("{short}-and-more");
+        let login = |key: &str, value: &str| BTreeMap::from([(key.to_owned(), value.to_owned())]);
+        let line = |[one, two]: [&str; 2]| format!("login with {one}, then {two}.");
+        for (first, second) in [(&short, &long), (&long, &short)] {
+            h.runtime
+                .push_log("honeygain", 1, line([first.as_str(), second.as_str()]));
+            let before = login("X", first);
+            h.app.save_credentials("honeygain", &before).unwrap();
+            let (app, after) = (Arc::clone(&h.app), login("before X", second));
+            h.runtime
+                .set_during_logs(move || app.save_credentials("honeygain", &after).unwrap());
+            let read = h.mgr.get_logs("honeygain", 1).await.unwrap();
+            assert_eq!(read, line(["REDACTED"; 2]));
+        }
+    }
+
+    /// The same for a secret in the definition of a service and one that the user typed.
+    #[tokio::test]
+    async fn no_name_of_a_login_keeps_another_one_in_a_text() {
+        let h = setup_real_catalog_harness();
+        let (own, typed) = (sample("own"), sample("typed"));
+        let custom = CustomDefinition {
+            name: "Mine".to_owned(),
+            image: "ghcr.io/example/mine:1".to_owned(),
+            env: vec![CustomEnv {
+                key: "X".to_owned(),
+                value: own.clone(),
+                secret: true,
+            }],
+            ..CustomDefinition::default()
+        };
+        let slug = h.mgr.save_custom_service("", &custom).unwrap().slug;
+        let saved = BTreeMap::from([("own X".to_owned(), typed.clone())]);
+        h.app.save_credentials(&slug, &saved).unwrap();
+        let text = h.mgr.without_secrets(&slug, &format!("{own}, {typed}"));
+        assert_eq!(text, "REDACTED, REDACTED");
     }
 
     /// A warning of the engine can be about any container.
