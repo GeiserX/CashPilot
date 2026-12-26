@@ -1048,8 +1048,9 @@ fn a_worker_that_repeats() {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     for request in &*asked.lock().unwrap() {
+        // A build without a version sends none.
         let version = &sent_json(request)["system_info"]["version"];
-        assert_eq!(version, crate::app_version());
+        assert_eq!(version.as_str().unwrap_or(""), crate::app_version());
     }
     seen.add("get_mode_state", block_on(fleet.get_mode_state()));
 

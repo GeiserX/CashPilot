@@ -942,8 +942,6 @@ async fn a_deploy_and_a_command_reach_the_worker() {
         unknown,
         say("go.app.unknownService", &[("slug", "nothing")])
     );
-    let own = fleet.deploy_to_worker(&mine.slug, &req).await.unwrap_err();
-    assert!(own.contains("Mine"), "{own}");
 
     // It only has the key of the user so far, and that one is for joining.
     let joining = say("go.app.lead.reason.joining", &[("name", "attic")]);
@@ -956,6 +954,8 @@ async fn a_deploy_and_a_command_reach_the_worker() {
 
     let issued = said["worker_key"].as_str().unwrap();
     assert_eq!(app.beat_with("attic", WORKER, issued).await.0, 200);
+    let own = fleet.deploy_to_worker(&mine.slug, &req).await.unwrap_err();
+    assert!(own.contains("Mine"), "{own}");
     let ended = fleet.deploy_to_worker("earner", &req).await.unwrap_err();
     assert!(ended.contains("the test ends here"), "{ended}");
     let done = fleet.command_worker_copy(id, "other", "stop", 1).await;
