@@ -8187,8 +8187,8 @@ mod tests {
 
     /// Another Docker client replaces a container, or adds one, after the user confirmed. The
     /// step that would take it is refused before it touches anything, whatever container it is.
-    /// The rest of the plan is still what the user confirmed. A deploy asks nobody, and there the
-    /// same steps go on.
+    /// The rest of the plan is still what the user confirmed, and a new look and a new yes finish
+    /// the removal. A deploy asks nobody, and there the same steps go on.
     #[tokio::test]
     async fn a_removal_takes_only_the_containers_that_were_confirmed() {
         let proxied = |id: &str, name: &str| container_with(id, name, &[(LABEL_PROXY, "8")], &[]);
@@ -8271,7 +8271,28 @@ mod tests {
                 assert_eq!(new_stays, step > 0 && (confirmed || step == 4), "{name}");
                 if step == 0 {
                     assert!(left.is_empty(), "{left:?}");
+                    continue;
                 }
+                // The user looks again and says yes to what is there now: that finishes it, also
+                // when the steps before the refusal had removed their part.
+                let plan = session.plan_removal("sia-hostd", Some(&none), cancel.clone());
+                let plan = plan.await.unwrap();
+                let shown = Some(&plan);
+                let all = session.remove_all_proxied(&held, "sia-hostd", shown, cancel.clone());
+                all.await.unwrap();
+                for n in session.copies("sia-hostd", cancel.clone()).await.unwrap() {
+                    session
+                        .remove_copy(&held, "sia-hostd", n, 1, &[], shown, cancel.clone())
+                        .await
+                        .unwrap();
+                }
+                let opts = RemoveOptions::default();
+                let done = session.remove(&held, &plan, 1, opts, cancel.clone()).await;
+                assert!(
+                    matches!(done, Ok(()) | Err(ContainerError::NotFound(_))),
+                    "{name}: {done:?}"
+                );
+                assert!(ids(&state).is_empty(), "{name}: {:?}", ids(&state));
             }
         }
     }
