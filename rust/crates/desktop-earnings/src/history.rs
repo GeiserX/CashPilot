@@ -182,6 +182,8 @@ struct NotKept {
 /// The server refuses a whole request for one row of a day after its own today. The clock here was
 /// ahead when such a row was written, or it is behind now, and only the server can tell. So every
 /// row goes out first, and a refused request goes out once more without the rows of a later day.
+/// Those follow day by day, the oldest first, until the server refuses one: that day and the days
+/// after it stay here.
 async fn send(
     app: &EarningsApp,
     importer: &dyn AccountImporter,
@@ -199,8 +201,8 @@ async fn send(
                 // Now, and not when the rows were read: the day can have changed since then.
                 let today = chrono::DateTime::from_timestamp_millis(app.clock.now_ms());
                 let today = today.unwrap_or_default().format("%Y-%m-%d").to_string();
-                let rest = chunk.iter().filter(|r| r.date <= today).cloned();
-                let rest: Vec<ImportReading> = rest.collect();
+                let (rest, mut later): (Vec<_>, Vec<_>) =
+                    chunk.iter().cloned().partition(|r| r.date <= today);
                 let refused = || PushOutcome::ImportFailed("HTTP 422".to_owned());
                 if rest.len() == chunk.len() {
                     return Err(refused());
@@ -212,7 +214,21 @@ async fn send(
                         NotSent::Invalid => refused(),
                     })?;
                 }
-                not_kept.later += chunk.len() - rest.len();
+                later.sort_by(|a, b| a.date.cmp(&b.date));
+                let mut kept = 0;
+                for day in later.chunk_by(|a, b| a.date == b.date) {
+                    // The request that was refused already.
+                    if day.len() == chunk.len() {
+                        break;
+                    }
+                    match send_chunk(app, importer, pairing, req, target, day).await {
+                        Ok(skipped) => not_kept.skipped += skipped,
+                        Err(NotSent::Stopped(end)) => return Err(end),
+                        Err(NotSent::Invalid) => break,
+                    }
+                    kept += day.len();
+                }
+                not_kept.later += later.len() - kept;
             }
         }
     }

@@ -867,7 +867,43 @@ async fn of_many_requests_only_the_refused_one_is_repeated() {
         later: 1000,
     };
     assert_eq!(done, [end]);
-    // Of the last one nothing is left, so it does not go out again.
-    assert_eq!(hub.got().0, [1000, 1000, 1, 1]);
+    // The later day of the second one goes out by itself. The last one is only that day, so it
+    // does not go out again.
+    assert_eq!(hub.got().0, [1000, 1000, 1, 999, 1]);
     assert_eq!((mark(&dir).as_str(), rows_here(&h)), (URL, 2001));
+}
+
+/// The clock here is a day behind: it is the server that says which day is too late.
+#[tokio::test]
+async fn a_day_that_only_the_clock_here_calls_later_arrives() {
+    for account in ["", UUID] {
+        let dir = TempDir::new().unwrap();
+        let h = app(&dir);
+        // Not in the order of the days.
+        for (balance, day) in [(4.0, "05"), (1.0, "01"), (3.0, "04"), (2.0, "03")] {
+            put(&h, balance, account, &format!("2026-11-{day} 11:00:00"));
+        }
+        let hub = Hub {
+            today: Some("2026-11-03"),
+            ..Hub::default()
+        };
+        let done = push_all(&h, &dir, &hub, &Gate::current(), URL, true).await;
+        let ended = done.iter().any(|end| match end {
+            PushOutcome::HandedOver { sent, later, .. } => (*sent, *later) == (2, 2),
+            PushOutcome::Confirmed { later, .. } => *later == 2,
+            _ => false,
+        });
+        assert!(ended, "{done:?}");
+
+        let (requests, rows) = hub.got();
+        assert_eq!(requests, [4, 1, 1, 1]);
+        // After the day that the server refuses, no later one goes out.
+        let alone: Vec<&str> = rows[4..].iter().map(|r| r.date.as_str()).collect();
+        assert_eq!(alone, ["2026-11-01", "2026-11-03", "2026-11-04"]);
+
+        // It is over: the next look finds nothing to send, and every row is still here.
+        let done = push_all(&h, &dir, &hub, &Gate::current(), URL, true).await;
+        assert_eq!(done, [NOTHING, NOTHING]);
+        assert_eq!(rows_here(&h), 4);
+    }
 }

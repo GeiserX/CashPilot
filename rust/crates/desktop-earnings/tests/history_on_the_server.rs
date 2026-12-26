@@ -368,7 +368,8 @@ async fn a_clock_that_was_ahead_costs_only_its_own_readings() {
     let all = [(4, 10.0), (3, 12.0), (2, 13.0), (1, 16.0)].map(|(d, b)| (day(d), b));
     assert_eq!(arrived(&env), all, "{done:?}");
     assert_eq!(left_out(&done), [1, 2]);
-    assert_eq!(*route.requests.lock().unwrap(), [3, 2, 4, 2]);
+    // All rows, those up to today, and the first later day by itself: the server refuses it.
+    assert_eq!(*route.requests.lock().unwrap(), [3, 2, 1, 4, 2, 1]);
 
     let again = Route::to(&env, &key);
     assert_eq!(hand_over_by(&h, &dir, &again).await, NOTHING);
