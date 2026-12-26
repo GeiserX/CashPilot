@@ -7,6 +7,7 @@ use super::Stop;
 use super::failure::{Earning, Failure, Phase};
 use super::guard::{self, Look};
 use super::helpers::{OldHelper, may_end, none_came_back, old_helpers, stop_old_helpers};
+use super::native_node::{self, Node};
 use super::preflight::{self, Preflight};
 use super::start::{DataState, data_state};
 use super::update::{Update, copy_and_update};
@@ -263,7 +264,7 @@ fn registration_not_written(ctx: &TakeoverContext<'_>, cause: String) -> Stop {
 }
 
 /// What a start has to do.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Plan {
     pub data: DataState,
     /// An earlier takeover passed the fence and did not finish.
@@ -274,6 +275,8 @@ pub struct Plan {
     /// registration may be another one by now, or gone.
     pub loaded_job: Option<String>,
     pub helpers: Vec<OldHelper>,
+    /// What the earlier version runs without Docker.
+    pub nodes: Vec<Node>,
 }
 
 impl Plan {
@@ -284,6 +287,7 @@ impl Plan {
             && self.old_registration.is_none()
             && self.loaded_job.is_none()
             && self.helpers.is_empty()
+            && self.nodes.is_empty()
     }
 }
 
@@ -306,6 +310,7 @@ pub fn plan(ctx: &TakeoverContext<'_>, found: &Look) -> Result<Plan, Stop> {
         old_registration,
         loaded_job: None,
         helpers,
+        nodes: Vec::new(),
     };
     if let Some(LoadedJob::Other {
         exe,
@@ -320,6 +325,16 @@ pub fn plan(ctx: &TakeoverContext<'_>, found: &Look) -> Result<Plan, Stop> {
         }
         has_a_lasting_place(ctx)?;
         plan.loaded_job = Some(exe.clone());
+    }
+    // A folder of this version has its own services in the list. They are a node of the earlier
+    // version again when that one was opened in between.
+    let is_back = plan.unfinished
+        || plan.old_registration.is_some()
+        || plan.loaded_job.is_some()
+        || !plan.helpers.is_empty();
+    if found.earlier || is_back {
+        plan.nodes = found.nodes.clone()?;
+        native_node::check(ctx, &plan.nodes)?;
     }
     if !plan.is_direct() {
         job_makes_room(ctx, job.as_ref(), &registration)?;
@@ -853,6 +868,9 @@ fn take_over(
 
     // The fence can end the helper on macOS, so the proof is read again right before it.
     let helpers = old_helpers(ctx).map_err(early)?;
+    // The identity has its copy before anything is stopped, and nothing about it is in doubt.
+    native_node::check(ctx, &plan.nodes).map_err(early)?;
+    native_node::keep_identities(ctx.app_dir, &plan.nodes).map_err(early)?;
     write_fence_mark(ctx).map_err(early)?;
     let snapshot = registration_snapshot(ctx);
     let mut unloaded = owed;
@@ -1045,6 +1063,13 @@ fn take_over(
     };
     reached("installed", ctx.app_dir).map_err(|e| last(disk(e), registration))?;
     nothing_came_back(ctx).map_err(|stop| came_back(stop, registration))?;
+    // Last, so only `Done` can still fail once it has ended. This version starts it after that.
+    native_node::stop(ctx, &plan.nodes).map_err(|stop| last(stop, registration))?;
+    if !plan.nodes.is_empty() {
+        // Its end can take seconds, enough to open the earlier version and to start another one.
+        nothing_came_back(ctx).map_err(|stop| came_back(stop, registration))?;
+        native_node::none_runs(ctx, &plan.nodes).map_err(|stop| last(stop, registration))?;
+    }
 
     let mut notes = Vec::new();
     if undecryptable > 0 {

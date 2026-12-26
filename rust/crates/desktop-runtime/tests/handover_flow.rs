@@ -7,6 +7,9 @@ use no_vm::NoVm;
 
 mod support;
 
+#[path = "handover/native.rs"]
+mod native;
+
 use cashpilot_backup::verify_backup_readonly;
 use cashpilot_desktop_runtime::fault::set_hook;
 use cashpilot_desktop_runtime::handover::flow::{earning_note, news, news_are_read};
@@ -30,7 +33,7 @@ use std::io::{Error, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use support::*;
 
@@ -67,6 +70,8 @@ struct Computer {
     stubborn: bool,
     /// This process ends as soon as it was looked at.
     ends_after_a_look: Option<u32>,
+    /// Of this process only the program can be read.
+    unreadable: Option<u32>,
     /// The environment of the processes cannot be read.
     folders_hidden: bool,
     fence_fails: bool,
@@ -129,7 +134,9 @@ impl VmHost for HasVm {
 struct World {
     app: PathBuf,
     is: Mutex<Computer>,
-    env: Env,
+    env: OnceLock<Env>,
+    /// The home folder of the account, when a test needs one.
+    home: OnceLock<tempfile::TempDir>,
     time: Mutex<u64>,
     /// Another program holds this until the given number of waits is over.
     migrate_holder: Mutex<Option<(u32, cashpilot_backup::MigrateLock)>>,
@@ -140,7 +147,8 @@ impl World {
         Arc::new(Self {
             app: app.to_owned(),
             is: Mutex::new(is),
-            env: Env::new(),
+            env: OnceLock::new(),
+            home: OnceLock::new(),
             time: Mutex::new(1_000),
             migrate_holder: Mutex::default(),
         })
@@ -164,12 +172,13 @@ impl World {
             key: self.get(|is| is.key.clone()),
             ..TestKeychain::default()
         };
+        let no_env = Env::new();
         let mut ctx = TakeoverContext::new(
             role,
             self.get(|is| is.os).unwrap_or(TargetOs::MacOs),
             &self.app,
             self.get(|is| is.names_its_folder).then_some(&*self.app),
-            &self.env,
+            self.env.get().unwrap_or(&no_env),
             10,
             Some(11),
             self.get(|is| is.runs_from).unwrap_or(OWN),
@@ -208,7 +217,12 @@ impl World {
 
     /// Why a setup may not replace the earlier program.
     fn setup_refusal(&self) -> Option<&'static str> {
-        let answer = guard::check_upgrade(&self.app, &self.env, self, self.vm());
+        let answer = guard::check_upgrade(
+            &self.app,
+            self.env.get().unwrap_or(&Env::new()),
+            self,
+            self.vm(),
+        );
         answer.err().map(|stop| stop.reason)
     }
 
@@ -341,6 +355,13 @@ impl ProcessTable for World {
         let Some(mut id) = self.get(|is| is.processes.get(&pid).cloned()) else {
             return ProcProbe::Gone;
         };
+        if self.get(|is| is.unreadable == Some(pid)) {
+            return ProcProbe::Unreadable {
+                exe_path: Some(id.exe_path),
+                start_time_ms: None,
+                reason: "denied".to_owned(),
+            };
+        }
         if id.env_vars.contains_key("HERE") {
             id.env_vars = env_of(&self.app);
         }
@@ -1338,9 +1359,8 @@ fn an_earlier_version_that_can_do_more_stays_as_it_is() {
     world.done();
 }
 
-/// Nobody would look after such a service: this version cannot start it, and the identity of a node
-/// is not in a volume of Docker. So the helper does not take over either, and no text tells the
-/// user to remove the service.
+/// What is not known about such a service could be lost. So the helper does not take over either,
+/// and no text tells the user to remove the service.
 #[test]
 fn a_service_without_docker_keeps_the_earlier_version_for_the_helper_too() {
     for role in [CallerRole::Window, CallerRole::Daemon] {
@@ -1548,7 +1568,17 @@ const STATES: &[State] = &[
         None,
     ),
     (
-        "a service without Docker",
+        "a node without Docker",
+        |w| native::with_node(w, true),
+        None,
+    ),
+    (
+        "a node without Docker that is stopped",
+        |w| native::with_node(w, false),
+        None,
+    ),
+    (
+        "a service without Docker that nobody knows",
         |w| put(w, NATIVE, RUNS_WITHOUT_DOCKER),
         Some("feature_missing"),
     ),
@@ -1585,7 +1615,7 @@ const STATES: &[State] = &[
             our_own(w);
             put(w, NATIVE, STOPPED_WITHOUT_DOCKER)
         },
-        Some("feature_missing"),
+        None,
     ),
     (
         "services with Docker, and an empty list of the others",

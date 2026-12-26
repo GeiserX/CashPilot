@@ -234,6 +234,11 @@ pub fn unidentified_process() -> String {
     text("unidentified_process", &[])
 }
 
+/// A program of the earlier version that does not end.
+pub fn restart_this_computer() -> String {
+    text("restart_this_computer", &[])
+}
+
 /// A process with the name of CashPilot that this account may not look into.
 pub fn hidden_program(steps: &str) -> String {
     text("hidden_program", &[("steps", steps)])
