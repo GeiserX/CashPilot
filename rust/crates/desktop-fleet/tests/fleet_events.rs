@@ -175,6 +175,15 @@ async fn a_heartbeat_tells_the_window_only_about_a_change() {
     let hub = Hub::new();
     let (_, key) = hub.enrol("garage", &["honeygain", "earnapp"]).await;
     assert_eq!(hub.news(), 1, "a new device");
+    // From the first heartbeat with its own key it takes commands: a button of the window.
+    let same = worker("garage", &["honeygain", "earnapp"]);
+    hub.break_writes_of("key_confirmed");
+    hub.beat(&key, same.clone()).await;
+    assert_eq!(hub.news(), 0, "not saved, so no command goes to it yet");
+    assert_eq!(hub.errors().len(), 1);
+    hub.repair();
+    hub.beat(&key, same).await;
+    assert_eq!(hub.news(), 1, "it takes commands now");
     for (services, news, why) in [
         (&["honeygain", "earnapp"][..], 0, "the same again"),
         (&["earnapp", "honeygain", "earnapp"], 0, "only the order"),
