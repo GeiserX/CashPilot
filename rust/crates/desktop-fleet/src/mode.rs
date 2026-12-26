@@ -38,6 +38,9 @@ use tokio_util::sync::CancellationToken;
 #[serde(rename_all = "camelCase")]
 pub struct PairingStatus {
     pub server_url: String,
+    /// The number of the join that wrote this pairing: another one means that a join went through.
+    /// It is no secret. Go does not have it, and its window goes on with any pairing.
+    pub revision: String,
     pub last_heartbeat: String,
     pub last_attempt: String,
     pub last_error: String,
@@ -141,13 +144,13 @@ pub fn pairing_status(
         ..PairingStatus::default()
     };
     let mut suspended = false;
-    if let Ok(Some(p)) = pairing_store.read_pairing()
-        && p.suspended
-        && !pairing_store.is_superseded(&p)
-    {
-        suspended = true;
-        status.error_code = "unauthorized".to_owned();
-        status.last_error = say("go.app.pairing.refused", &[]);
+    if let Ok(Some(p)) = pairing_store.read_pairing() {
+        if p.suspended && !pairing_store.is_superseded(&p) {
+            suspended = true;
+            status.error_code = "unauthorized".to_owned();
+            status.last_error = say("go.app.pairing.refused", &[]);
+        }
+        status.revision = p.revision;
     }
     if health.status_url == server_url {
         status.last_heartbeat = health.last_heartbeat.clone();

@@ -19,6 +19,7 @@ export function wireJoinForm(scope: ParentNode, onBack: () => void, onContinue: 
     event.preventDefault();
     const field = (name: string) => form.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[name=${name}]`)!.value;
     const sent = {block: field("block"), url: field("url"), key: field("key")};
+    const before = state?.pairing?.revision;
     void send("#join-form", () => JoinCashPilot(sent), (result) => {
       // The page can have been left and opened again meanwhile: the outcome goes there.
       const shown = document.querySelector<HTMLFormElement>("#join-form") ?? form;
@@ -26,8 +27,8 @@ export function wireJoinForm(scope: ParentNode, onBack: () => void, onContinue: 
       out.innerHTML = renderJoinOutcome(result, state);
       if (result.ok) joined(shown, out, result);
     }, joinFailed, {readAgain: loadAppState, stored: () => {
-      // It is joined now: this form is done.
-      if (state?.pairing) void Promise.resolve(onContinue()).catch(joinFailed);
+      // This join went through, so this form is done. A pairing from before it is no answer to it.
+      if (state?.pairing && state.pairing.revision !== before) void Promise.resolve(onContinue()).catch(joinFailed);
     }, say: t("main.join.connecting")});
   });
   const joined = (shown: HTMLFormElement, out: HTMLElement, result: JoinResult) => {

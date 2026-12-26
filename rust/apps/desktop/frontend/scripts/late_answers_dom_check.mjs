@@ -1685,6 +1685,9 @@ function scenario(name) {
       await settle();
       return [quiet, said("the next page")];
     },
+    "join: refused, on a server already": () => joinAgain(null),
+    "join: it went through to another server": () => joinAgain({ serverUrl: "https://second.example.test", revision: "2" }),
+    "join: it went through to the same server": () => joinAgain({ serverUrl: "https://first.example.test", revision: "2" }),
     async "Import: the rows after they were saved"() {
       rich();
       await fresh();
@@ -2205,7 +2208,7 @@ function scenario(name) {
     IgnoreDrift: isGone(() => { state.drift = {}; }, "[data-drift-action]"),
     InstallBackgroundHelper: stored(helperIs(true), () => Boolean(q("#bg-helper-toggle:checked") && q("#background-card .is-on"))),
     JoinCashPilot: isGone(() => {
-      state.pairing = { serverUrl: "https://home.example.test", lastHeartbeat: "", lastAttempt: "", lastError: "", errorCode: "" };
+      state.pairing = { serverUrl: "https://home.example.test", revision: `join ${round}`, lastHeartbeat: "", lastAttempt: "", lastError: "", errorCode: "" };
       answers.GetModeState = () => mode("https://home.example.test");
     }, "#join-form"),
     RecordPayout: paidOut, RemovePayout: paidOut,
@@ -2227,6 +2230,28 @@ function scenario(name) {
     StartAsLead: stored(() => { state.config.mode = "lead"; }, () => Boolean(q("#providers-continue"))),
     UndoStateBackup: isGone(() => { for (const row of state.stateBackups) row.state = "none"; }, '[data-backup-action="undo"]'),
   };
+
+  // A join from a computer that has a pairing already, and its answer never comes: whether the
+  // form is still there after Check again, before and after what Rust stored.
+  async function joinAgain(stored) {
+    const none = { lastHeartbeat: "", lastAttempt: "", lastError: "", errorCode: "" };
+    rich();
+    state.pairing = { serverUrl: "https://first.example.test", revision: "1", ...none };
+    await fresh();
+    await settingsPage(...join)();
+    set("#join-form [name=block]", "mine");
+    await reads("JoinCashPilot", () => submit("#join-form"));
+    const open = Boolean(q("#join-form"));
+    await new Promise((resolve) => setTimeout(resolve, 46_000));
+    if (stored) {
+      state.pairing = { ...none, ...stored };
+      answers.GetModeState = () => mode(stored.serverUrl);
+    }
+    click("[data-check-again]");
+    await settle();
+    await settle();
+    return [open, Boolean(q("#join-form")), !q("main [inert], .topbar [inert]")];
+  }
 
   // What the page shows after Check again, and after an answer that comes later still.
   async function readAgain(which) {
@@ -2443,6 +2468,9 @@ const wanted = {
   "cash-outs: Check again and a newer list": [true, false],
   "Wizard: a Collect of another address fails": [true, false],
   "first run: StartAsLead": [true, false, true],
+  "join: refused, on a server already": [true, true, true],
+  "join: it went through to another server": [true, false, true],
+  "join: it went through to the same server": [true, false, true],
   "Import: the rows after they were saved": [false, "", true],
 };
 
