@@ -300,7 +300,9 @@ enum Lifecycle {
 /// How many entries of [`DesktopApp::tell`] the bell keeps.
 const MAX_TOLD: usize = 20;
 
-type DeviceCheck = Box<dyn Fn(&str, &str) -> bool + Send + Sync>;
+/// Whether the last check that was made with these saved credentials of a service missed this
+/// device: `(slug, device, credentials)`.
+type DeviceCheck = Box<dyn Fn(&str, &str, &BTreeMap<String, String>) -> bool + Send + Sync>;
 
 type ShutdownHook = Box<dyn FnOnce() + Send>;
 #[cfg(test)]
@@ -1861,25 +1863,27 @@ impl DesktopApp {
     /// Read the last completed check from the same registry as the device-link retries.
     pub fn register_device_check(
         &self,
-        missing: impl Fn(&str, &str) -> bool + Send + Sync + 'static,
+        missing: impl Fn(&str, &str, &BTreeMap<String, String>) -> bool + Send + Sync + 'static,
     ) {
         let _ = self.device_missing.set(Box::new(missing));
     }
 
-    /// A reply for an old device must not offer its claim link after a redeploy.
+    /// The device of each service here, and those that the provider misses. A reply for an old
+    /// device or an old account must not offer its claim link after a change.
     fn checked_devices(
         &self,
-        running: &BTreeMap<String, String>,
+        logins: BTreeMap<String, (String, BTreeMap<String, String>)>,
         fallback: BTreeMap<String, Vec<String>>,
-    ) -> BTreeMap<String, Vec<String>> {
-        let Some(missing) = self.device_missing.get() else {
-            return fallback;
-        };
-        running
-            .iter()
-            .filter(|(slug, id)| missing(slug, id))
-            .map(|(slug, id)| (slug.clone(), vec![id.clone()]))
-            .collect()
+    ) -> (BTreeMap<String, String>, BTreeMap<String, Vec<String>>) {
+        let unlinked = self.device_missing.get().map_or(fallback, |missing| {
+            logins
+                .iter()
+                .filter(|(slug, (id, login))| missing(slug, id, login))
+                .map(|(slug, (id, _))| (slug.clone(), vec![id.clone()]))
+                .collect()
+        });
+        let running = logins.into_iter().map(|(slug, (id, _))| (slug, id));
+        (running.collect(), unlinked)
     }
 
     /// Set unlinked device IDs reported by collectors (for E14 notification bell).
@@ -2043,7 +2047,7 @@ impl DesktopApp {
             )
         };
 
-        let (deployments, earnings, pending_links, running_device_ids, images) = {
+        let (deployments, earnings, pending_links, device_logins, images) = {
             let store_guard = self.lock_store()?;
             let store = store_guard
                 .as_ref()
@@ -2051,13 +2055,13 @@ impl DesktopApp {
             let deployments = query_deployments(store)?;
             let earnings = query_latest_earnings(store, &ended)?;
             let pending_links = query_pending_device_links(store)?;
-            let running =
-                resolve_running_device_ids(store, &master_key, &deployments, &catalog_meta);
+            let running = resolve_running_devices(store, &master_key, &deployments, &catalog_meta);
             let images = image_update_notifications(store, &locale, &deployments, &catalog_meta)?;
             (deployments, earnings, pending_links, running, images)
         };
 
-        let unlinked_devices = self.checked_devices(&running_device_ids, unlinked_devices);
+        let (running_device_ids, unlinked_devices) =
+            self.checked_devices(device_logins, unlinked_devices);
         let outdated = outdated_services(&deployments, &catalog_meta);
         let (mut stalls, unsettled, told) = {
             let guard = self.lock_state()?;
@@ -2131,7 +2135,7 @@ impl DesktopApp {
             )
         };
 
-        let (deployments, earnings, service_details, pending_links, running_device_ids, images) = {
+        let (deployments, earnings, service_details, pending_links, device_logins, images) = {
             let store_guard = self.lock_store()?;
             let store = store_guard
                 .as_ref()
@@ -2140,8 +2144,7 @@ impl DesktopApp {
             let earnings = query_latest_earnings(store, &ended)?;
             let service_details = query_service_details(store)?;
             let pending_links = query_pending_device_links(store)?;
-            let running =
-                resolve_running_device_ids(store, &master_key, &deployments, &catalog_meta);
+            let running = resolve_running_devices(store, &master_key, &deployments, &catalog_meta);
             let images = image_update_notifications(store, &locale, &deployments, &catalog_meta)?;
             (
                 deployments,
@@ -2153,7 +2156,8 @@ impl DesktopApp {
             )
         };
 
-        let unlinked_devices = self.checked_devices(&running_device_ids, unlinked_devices);
+        let (running_device_ids, unlinked_devices) =
+            self.checked_devices(device_logins, unlinked_devices);
         let outdated = outdated_services(&deployments, &catalog_meta);
         let joined = cfg.mode == "follower";
         let active_reminders = if joined { Vec::new() } else { reminders };
@@ -5785,12 +5789,13 @@ fn creds_configured(creds: &BTreeMap<String, String>, required_keys: &[String]) 
         .all(|k| creds.get(k).is_some_and(|v| !v.trim().is_empty()))
 }
 
-fn resolve_running_device_ids(
+/// The device of each service here, with the saved credentials that name it.
+fn resolve_running_devices(
     store: &Store,
     key: &MasterKey,
     deployments: &[DeploymentRecord],
     meta: &[CatalogEntryMeta],
-) -> BTreeMap<String, String> {
+) -> BTreeMap<String, (String, BTreeMap<String, String>)> {
     let by_slug: BTreeMap<&str, &CatalogEntryMeta> =
         meta.iter().map(|m| (m.slug.as_str(), m)).collect();
     let mut out = BTreeMap::new();
@@ -5804,9 +5809,9 @@ fn resolve_running_device_ids(
         if let Ok(creds) = credentials::get_credentials(store, key, &dep.slug)
             && let Some(id) = creds.get(&link.id_env)
         {
-            let trimmed = id.trim();
+            let trimmed = id.trim().to_owned();
             if !trimmed.is_empty() {
-                out.insert(dep.slug.clone(), trimmed.to_owned());
+                out.insert(dep.slug.clone(), (trimmed, creds));
             }
         }
     }

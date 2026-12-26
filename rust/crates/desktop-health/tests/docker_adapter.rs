@@ -1375,7 +1375,7 @@ async fn a_restart_says_whether_docker_was_asked() {
                 )
             }
             .await;
-            let asked = done.map_or_else(|e| e.asked, |restarted| restarted);
+            let asked = done.unwrap_or_else(|e| e.asked);
             let got = state.lock().unwrap().restarted.len();
             assert_eq!(asked, got == 1, "{case}, {instance} {proxy_id}");
             said.push((case, asked));

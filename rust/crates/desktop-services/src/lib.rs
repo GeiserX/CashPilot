@@ -78,6 +78,17 @@ pub struct Deployed {
     pub volumes_left: Vec<String>,
     /// `None`: the service keeps no wallet in a file.
     pub wallet: Option<WalletReport>,
+    pub used: UsedLogins,
+}
+
+/// The logins that the containers of a deploy got. The saved ones can be newer by now.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct UsedLogins(pub BTreeMap<String, String>);
+
+impl std::fmt::Debug for UsedLogins {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("UsedLogins(<redacted>)")
+    }
 }
 
 /// What a deploy did with the logins that it was given.
@@ -994,6 +1005,48 @@ impl ServiceManager {
             }
         }
 
+        // Copies that cannot be listed fail the deploy before its record is written, as Go
+        // returns the `Copies` error (manager.go:614-617): a recorded lower count with a
+        // copy still running would be undone by the next refresh.
+        let _warnings = Warnings(self);
+        let session = self
+            .app
+            .engines()
+            .runtime
+            .open_session(cancel.clone())
+            .await
+            .map_err(|e| e.to_string())?;
+        let copies = session
+            .copies(slug, cancel.clone())
+            .await
+            .map_err(|e| e.to_string())?;
+        // Before the other copies start (Go manager.go:644-664): when one of them fails, the first one
+        // runs all the same, and the window has to show it.
+        let mut record = lifecycle::upsert_deployment(
+            &self.app,
+            slug,
+            &primary.container_id,
+            &primary.name,
+            &primary.image,
+            &primary.status,
+            "docker",
+            &custom_image,
+            instances,
+        )?;
+        lifecycle::record_runtime_event(&self.app, slug, "deployed", &primary.image);
+
+        if let Some(wallet) = primary.wallet.as_ref().filter(|w| !w.address.is_empty()) {
+            // The address is public and only shown, so the deploy is done without it too.
+            match lifecycle::set_wallet_address(&self.app, slug, &wallet.address) {
+                Ok(()) => record.wallet_address.clone_from(&wallet.address),
+                Err(e) => lifecycle::record_runtime_event(
+                    &self.app,
+                    slug,
+                    "wallet_error",
+                    &format!("the wallet address could not be recorded: {e}"),
+                ),
+            }
+        }
         for (copy_spec, n) in copy_specs.iter().zip(2..) {
             self.app
                 .engines()
@@ -1006,22 +1059,7 @@ impl ServiceManager {
         }
 
         // M9 / M13: Scale down extra copies with their own per-copy volumes (Go manager.go:704).
-        // Copies that cannot be listed fail the deploy before its record is written, as Go
-        // returns the `Copies` error (manager.go:614-617): a recorded lower count with a
-        // copy still running would be undone by the next refresh.
-        let _warnings = Warnings(self);
         let stop_secs = svc.docker.stop_timeout_seconds();
-        let session = self
-            .app
-            .engines()
-            .runtime
-            .open_session(cancel.clone())
-            .await
-            .map_err(|e| e.to_string())?;
-        let copies = session
-            .copies(slug, cancel.clone())
-            .await
-            .map_err(|e| e.to_string())?;
         // A copy's own volume Docker kept when the copy went: the copy is gone, so the
         // scale-down goes on and the deploy answers with it at the end (Go
         // manager.go:696-716, app.go:1911-1914).
@@ -1045,32 +1083,12 @@ impl ServiceManager {
             }
         }
 
-        let mut record = lifecycle::upsert_deployment(
-            &self.app,
-            slug,
-            &primary.container_id,
-            &primary.name,
-            &primary.image,
-            &primary.status,
-            "docker",
-            &custom_image,
-            instances,
-        )
-        .map_err(|e| with_volumes_left(e, &volumes_left))?;
-        lifecycle::record_runtime_event(&self.app, slug, "deployed", &primary.image);
-
-        if let Some(wallet) = primary.wallet.as_ref().filter(|w| !w.address.is_empty()) {
-            // The address is public and only shown, so the deploy is done without it too.
-            match lifecycle::set_wallet_address(&self.app, slug, &wallet.address) {
-                Ok(()) => record.wallet_address.clone_from(&wallet.address),
-                Err(e) => lifecycle::record_runtime_event(
-                    &self.app,
-                    slug,
-                    "wallet_error",
-                    &format!("the wallet address could not be recorded: {e}"),
-                ),
-            }
-        }
+        let mut used = if values.is_empty() {
+            saved_creds
+        } else {
+            values.clone()
+        };
+        used.extend(env);
         // Docker can repeat in these what it got.
         let clean = |text: &String| scrub_credentials(text, &so_far.secrets);
         let volumes_left = volumes_left.iter().map(clean).collect();
@@ -1079,6 +1097,7 @@ impl ServiceManager {
             wallet: primary.wallet,
             record,
             volumes_left,
+            used: UsedLogins(used),
         })
     }
 
@@ -5026,7 +5045,8 @@ requirements:
         deploys: std::sync::atomic::AtomicUsize,
         /// Every copy removal reports, after the copy went, that its volume stayed.
         leave_volumes: std::sync::atomic::AtomicBool,
-        /// Every deploy of copy 2 or later fails.
+        /// Every deploy of copy 2 or later fails, and so does, while volumes are left, every
+        /// removal of copy 3 or later.
         fail_copies: std::sync::atomic::AtomicBool,
     }
 
@@ -5035,6 +5055,7 @@ requirements:
     /// `*VolumesLeftError`, copies.go:290-310).
     struct LeavingSession {
         inner: Box<dyn ct::BoundContainerSession>,
+        fail_later_copies: bool,
     }
 
     impl ct::BoundContainerSession for LeavingSession {
@@ -5095,6 +5116,9 @@ requirements:
             cancel: CancellationToken,
         ) -> BoxFuture<'a, Result<(), ContainerError>> {
             Box::pin(async move {
+                if self.fail_later_copies && copy_index > 2 {
+                    return Err(ContainerError::Failed("copy removal failed".to_owned()));
+                }
                 self.inner
                     .remove_copy(
                         held,
@@ -5310,7 +5334,12 @@ requirements:
             Box::pin(async move {
                 let inner = self.inner.open_session(cancel).await?;
                 if self.leave_volumes.load(std::sync::atomic::Ordering::SeqCst) {
-                    Ok(Box::new(LeavingSession { inner }) as Box<dyn ct::BoundContainerSession>)
+                    Ok(Box::new(LeavingSession {
+                        inner,
+                        fail_later_copies: self
+                            .fail_copies
+                            .load(std::sync::atomic::Ordering::SeqCst),
+                    }) as Box<dyn ct::BoundContainerSession>)
                 } else {
                     Ok(inner)
                 }
@@ -5595,6 +5624,8 @@ requirements:
         assert!(e.wallet.is_some_and(|w| w.created));
         assert_eq!(password_of(&h), Some(sample("new")));
         assert_eq!(told(&h), [("deploy".to_owned(), e.message)]);
+        let record = lifecycle::get_deployment(&h.app, "honeygain").unwrap();
+        assert_eq!(record.map(|kept| kept.instances), Some(2));
     }
 
     /// It runs and it is recorded, and one thing after that did not work.
@@ -5816,7 +5847,7 @@ requirements:
         for n in [1, 2] {
             for said in &spellings {
                 let line = |s: &str| format!("login with {s} at /mnt/data");
-                h.runtime.push_log("honeygain", n, &line(said));
+                h.runtime.push_log("honeygain", n, line(said));
                 assert_eq!(read(n).await.unwrap(), line("REDACTED"), "{n}, {said}");
                 let refused = ContainerError::Failed(line(said));
                 h.runtime.set_failure(Some(refused));
@@ -6019,59 +6050,57 @@ requirements:
         }
     }
 
-    /// D11, Go `withVolumesLeft` (app.go:1899): a deploy whose record cannot be written
-    /// after a copy's volume stayed on disk answers with both, so the volume is not lost
+    /// D11, Go `withVolumesLeft` (app.go:1899): a deploy that cannot remove a copy after the
+    /// volume of an earlier one stayed on disk answers with both, so the volume is not lost
     /// behind the later error.
     #[tokio::test]
-    async fn a_failed_record_write_still_names_the_volumes_left() {
-        let wrapped = std::sync::Mutex::new(None::<Arc<UndoingRuntime>>);
-        let h = setup_real_catalog_harness_with(Some(&|inner| {
-            let rt = Arc::new(UndoingRuntime {
-                inner,
-                undo: std::sync::atomic::AtomicBool::new(false),
-                deploys: std::sync::atomic::AtomicUsize::new(0),
-                leave_volumes: std::sync::atomic::AtomicBool::new(false),
-                fail_copies: std::sync::atomic::AtomicBool::new(false),
-            });
-            *wrapped.lock().unwrap() = Some(rt.clone());
-            rt
-        }));
-        let rt = wrapped.lock().unwrap().clone().unwrap();
-        let mut vals = BTreeMap::new();
-        vals.insert("HONEYGAIN_EMAIL".to_owned(), "a@example.com".to_owned());
-        vals.insert("HONEYGAIN_PASSWORD".to_owned(), sample("hg"));
-        let deploy = |n: u32| DeployOptions {
-            instances: Some(n),
-            ..DeployOptions::default()
-        };
+    async fn a_copy_that_cannot_go_still_names_the_volumes_left() {
+        let (h, rt) = copies_that_fail();
+        let vals = honeygain(&sample("hg"));
         h.mgr
-            .deploy_service("honeygain", &vals, deploy(2))
+            .deploy_service("honeygain", &vals, copies(3))
             .await
             .unwrap();
-        rt.leave_volumes
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-        h.app
-            .with_store(|store| {
-                store
-                    .connection()
-                    .execute_batch(
-                        "CREATE TEMP TRIGGER no_record BEFORE INSERT ON deployments
-                         BEGIN SELECT RAISE(ABORT, 'record refused'); END;",
-                    )
-                    .unwrap()
-            })
-            .unwrap();
+        for flag in [&rt.leave_volumes, &rt.fail_copies] {
+            flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
 
         let err = h
             .mgr
-            .deploy_service("honeygain", &vals, deploy(1))
+            .deploy_service("honeygain", &vals, copies(1))
             .await
             .unwrap_err();
-        assert!(err.contains("record refused"), "{err}");
+        assert!(err.contains("copy removal failed"), "{err}");
         assert!(
             err.contains("could not delete volume honeygain-copy2"),
             "{err}"
         );
+    }
+
+    /// Go manager.go:630-660: the record comes before the scale-down, so without it no copy
+    /// and no volume goes.
+    #[tokio::test]
+    async fn a_failed_record_write_leaves_the_other_copies_alone() {
+        let (h, _) = copies_that_fail();
+        let vals = honeygain(&sample("hg"));
+        h.mgr
+            .deploy_service("honeygain", &vals, copies(2))
+            .await
+            .unwrap();
+        let refuse = "CREATE TEMP TRIGGER no_record BEFORE INSERT ON deployments
+                      BEGIN SELECT RAISE(ABORT, 'record refused'); END;";
+        h.app
+            .with_store(|store| store.connection().execute_batch(refuse).unwrap())
+            .unwrap();
+
+        let err = h
+            .mgr
+            .deploy_service("honeygain", &vals, copies(1))
+            .await
+            .unwrap_err();
+        assert!(err.contains("record refused"), "{err}");
+        let left = h.runtime.list(CancellationToken::new()).await.unwrap();
+        assert_eq!(left.iter().filter(|c| c.slug == "honeygain").count(), 2);
     }
 
     /// Proxy-only saved while a deploy, a start or a restart is under way stops the starts

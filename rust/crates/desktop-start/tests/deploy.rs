@@ -369,6 +369,73 @@ async fn a_deploy_that_fails_leaves_the_saved_login() {
     app.close().await;
 }
 
+/// A login without anything typed is the saved one, and the user can save another while the deploy
+/// waits. The device of the one that runs is added, and no other.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_device_that_runs_is_the_one_that_is_added() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new("ENGINE-1");
+    let provider = Provider::agrees().await;
+    let app = open(&docker, dir.path(), &provider).await;
+    let save = |n| {
+        let earnings = &app.desktop.earnings;
+        earnings.save_credentials("proxyrack", &login(&id(n), &key(n)))
+    };
+    save(1).unwrap();
+    // From here on only the deploy asks for it.
+    app.filtered().await;
+    docker.hold("GET /version");
+    let nothing = Values::new();
+    let saves = async {
+        docker.arrived("GET /version").await;
+        save(2).unwrap();
+        docker.let_go("GET /version");
+    };
+    let (done, ()) = tokio::join!(app.deploy(&nothing), saves);
+    done.unwrap();
+    assert!(last_env(&docker).contains(&format!("UUID={}", id(2))));
+    assert_eq!(app.added().await, Some(id(2)));
+    assert_eq!(provider.additions(), 1);
+    app.close().await;
+}
+
+/// The user saves another login while a deploy with a typed one waits. The saved one stays, and the
+/// device that is added is the one that runs, with the API key that its container got: the typed
+/// one, or the one saved meanwhile where there was none before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_newer_login_is_kept_and_the_device_that_runs_is_added() {
+    let whole = login(&id(3), &key(3));
+    let mut without_key = whole.clone();
+    without_key.remove("API_KEY");
+    for (typed, runs_with) in [(whole, 3), (without_key, 2)] {
+        let dir = tempfile::tempdir().unwrap();
+        let docker = FakeDocker::new("ENGINE-1");
+        let provider = Provider::agrees().await;
+        let app = open(&docker, dir.path(), &provider).await;
+        let save = |n| {
+            let earnings = &app.desktop.earnings;
+            earnings.save_credentials("proxyrack", &login(&id(n), &key(n)))
+        };
+        // From here on only the deploy asks for it.
+        app.filtered().await;
+        docker.hold("GET /version");
+        let saves = async {
+            docker.arrived("GET /version").await;
+            save(2).unwrap();
+            docker.let_go("GET /version");
+        };
+        let (done, ()) = tokio::join!(app.deploy(&typed), saves);
+        done.unwrap();
+        assert_eq!(app.saved(), login(&id(2), &key(2)));
+        let env = last_env(&docker);
+        assert!(env.contains(&format!("UUID={}", id(3))));
+        assert!(env.contains(&format!("API_KEY={}", key(runs_with))));
+        assert_eq!(app.added().await, Some(id(3)), "with key {runs_with}");
+        assert_eq!(provider.additions(), 1);
+        app.close().await;
+    }
+}
+
 /// The second copy fails, and the first one runs with the new login.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_login_that_runs_in_the_first_copy_is_kept_for_the_next_try() {
@@ -397,6 +464,10 @@ async fn a_login_that_runs_in_the_first_copy_is_kept_for_the_next_try() {
     assert_eq!(app.saved(), typed);
     assert_eq!(provider.additions(), 0);
     assert!(app.events.changed(), "the window did not hear of it");
+    // It finds the copy that runs, and the number that the next try asks for.
+    let state = app.get_app_state().await.unwrap();
+    let shown = state.deployments.iter().map(|d| (&*d.slug, d.instances));
+    assert_eq!(shown.collect::<Vec<_>>(), [("proxyrack", 2)]);
     app.close().await;
 }
 
@@ -704,8 +775,42 @@ async fn a_new_wallet_that_runs_is_told_also_when_the_deploy_failed() {
     assert_eq!(docker.status(RACK).as_deref(), Some("running"));
     let its = done.wallet.unwrap();
     assert_eq!((its.new_wallet, its.address.len()), (NewWallet::Made, 76));
-    let shown = app.deploys().reveal_wallet("proxyrack", "Rack").await;
-    assert_eq!(shown.unwrap().reveal(), words());
+    for typed in ["Rack", ""] {
+        let shown = app.deploys().reveal_wallet("proxyrack", typed).await;
+        assert_eq!(shown.unwrap().reveal(), words());
+    }
+    app.close().await;
+}
+
+/// The same for a wallet of the user, in the place of a new one that nobody has written down: the
+/// words of the user are not to be had without the name.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_wallet_of_the_user_ends_the_first_look_also_when_the_deploy_failed() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new("ENGINE-1");
+    let app = open_with(&docker, dir.path(), &Provider::agrees().await, WALLET_YML).await;
+    docker.prints(&format!("Phrase: {}\n", words()));
+    deploy_wallet(&app, wallet("generate", "")).await.unwrap();
+    let look = |typed| app.deploys().reveal_wallet("proxyrack", typed);
+    // A deploy that is refused changes nothing about it.
+    docker.refuse(CREATE);
+    let refused = deploy_wallet(&app, wallet("keep", "")).await;
+    assert!(refused.is_err());
+    docker.refuse_nothing();
+    assert!(look("").await.is_ok());
+
+    docker.loses_the_wallet();
+    let trigger = "CREATE TRIGGER broken BEFORE INSERT ON deployments
+                   BEGIN SELECT RAISE(ABORT, 'the disk is broken'); END";
+    db(dir.path()).execute_batch(trigger).unwrap();
+    let done = deploy_wallet(&app, wallet("import", &words())).await;
+    assert!(look("").await.is_err(), "the words of the user");
+    assert_eq!(look("Rack").await.unwrap().reveal(), words());
+    // The page has to forget the new one.
+    let done = done.unwrap();
+    assert!(done.error.contains("the disk is broken"), "{}", done.error);
+    let its = done.wallet.unwrap();
+    assert_eq!((its.created, its.new_wallet), (true, NewWallet::No));
     app.close().await;
 }
 
