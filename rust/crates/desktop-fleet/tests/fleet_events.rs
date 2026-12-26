@@ -462,7 +462,11 @@ async fn metrics_are_only_read() {
 #[tokio::test]
 async fn the_deploy_form_lists_the_workers_and_why_one_takes_nothing() {
     let hub = Hub::new();
-    let (_, _) = hub.enrol("garage", &["honeygain"]).await;
+    // Only a worker that came back with its own key takes commands.
+    let (_, key) = hub.enrol("garage", &["honeygain"]).await;
+    let (status, _) = hub.beat(&key, worker("garage", &["honeygain"])).await;
+    assert_eq!(status, StatusCode::OK);
+    hub.enrol("cellar", &[]).await;
     hub.enrol("attic", &[]).await;
     hub.set_last_seen("attic", 10 * MINUTE);
     let conn = hub.conn();
@@ -475,7 +479,12 @@ async fn the_deploy_form_lists_the_workers_and_why_one_takes_nothing() {
         .iter()
         .map(|t| (t.name.as_str(), t.online, t.reason.is_empty()))
         .collect();
-    assert_eq!(seen, [("garage", true, true), ("attic", false, false)]);
+    let want = [
+        ("garage", true, true),
+        ("cellar", true, false),
+        ("attic", false, false),
+    ];
+    assert_eq!(seen, want);
     assert_eq!(targets[0].services, ["honeygain"]);
     for (joined, server_on) in [(true, true), (false, false)] {
         let none = worker_targets(&conn, &KEY, joined, server_on, now).unwrap();
