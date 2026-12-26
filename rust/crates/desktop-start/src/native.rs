@@ -153,11 +153,6 @@ impl Native {
             .ok_or_else(|| say("go.runtime.lock.starting", &[]))
     }
 
-    fn dir(&self) -> Result<&Path, String> {
-        let opened = self.opened.get().map(|o| o.dir.as_path());
-        opened.ok_or_else(|| say("go.runtime.lock.starting", &[]))
-    }
-
     /// The names of the services of `catalog` that have a program for this computer.
     pub(crate) fn names_in(catalog: &DesktopCatalogProvider, parts: &NativeParts) -> Vec<String> {
         let all = catalog.list_visible();
@@ -273,16 +268,12 @@ impl Native {
         &self,
         slug: &str,
         (done, failed): (&str, &str),
-        status: &str,
         step: impl FnOnce(Arc<NativeProvider>, Arc<ServiceLock>, i64) -> F,
     ) -> Result<(), String>
     where
         F: Future<Output = Result<(), NativeError>>,
     {
         let alone = self.alone(slug).await?;
-        if status == RUNNING {
-            may_start(self.dir()?)?;
-        }
         let provider = Arc::clone(self.provider()?);
         let step = step(provider, Arc::clone(&alone.lock), self.stop_secs(slug)).await;
         if let Err(e) = step {
@@ -307,7 +298,7 @@ impl Native {
 
     pub async fn start(&self, slug: &str) -> Result<(), String> {
         let events = ("started", "start_error");
-        self.change(slug, events, RUNNING, |p, held, _| async move {
+        self.change(slug, events, |p, held, _| async move {
             p.start(&held, slug).await
         })
         .await
@@ -315,7 +306,7 @@ impl Native {
 
     pub async fn stop(&self, slug: &str) -> Result<(), String> {
         let events = ("stopped", "stop_error");
-        self.change(slug, events, STOPPED, |p, held, secs| async move {
+        self.change(slug, events, |p, held, secs| async move {
             p.stop(&held, slug, secs).await
         })
         .await
@@ -323,7 +314,7 @@ impl Native {
 
     pub async fn restart(&self, slug: &str) -> Result<(), String> {
         let events = ("restarted", "restart_error");
-        self.change(slug, events, RUNNING, |p, held, secs| async move {
+        self.change(slug, events, |p, held, secs| async move {
             p.restart(&held, slug, secs).await
         })
         .await
@@ -366,7 +357,6 @@ impl Native {
     pub(crate) async fn deploy(&self, wanted: Wanted<'_>) -> Result<DeploymentRecord, String> {
         let slug = &wanted.service.slug;
         let alone = self.alone(slug).await?;
-        may_start(self.dir()?)?;
         // It waited, and somebody can have deployed it in Docker meanwhile.
         if !self.takes(wanted.service, None).await? {
             let name = [("name", wanted.service.name.as_str())];

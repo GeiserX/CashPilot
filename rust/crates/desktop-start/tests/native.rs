@@ -12,6 +12,7 @@ use cashpilot_desktop_native::firewall::{
     NoWindowsFirewall,
 };
 use cashpilot_desktop_native::native::{Downloader, go_os_arch};
+use cashpilot_desktop_runtime::handover::native_node::may_start;
 use cashpilot_desktop_runtime::service_lock::ServiceLocks;
 use cashpilot_desktop_runtime::takeover::{FENCED_FROM_FILE, TAKEOVER_RUN_DIR, TakeoverState};
 use cashpilot_desktop_services::lifecycle::RemovalRequest;
@@ -362,6 +363,23 @@ async fn a_program_that_shall_run_starts_again() {
     assert!(!alive(&second));
 }
 
+/// An app that ends lets go of its programs: the next one may look after them already.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_app_that_closed_starts_nothing_again() {
+    let home = Home::new();
+    home.docker.set_down(true);
+    let app = home.open();
+    app.deploy(Choice::default()).await.unwrap();
+    app.close().await;
+    let first = home.pid();
+    assert!(alive(&first));
+    end(&first).await;
+    // Longer than an ended program waits for its next start.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let list = std::fs::read_to_string(home.path().join("native/state.json")).unwrap();
+    assert!(list.contains(&format!("\"pid\": {first}")), "{list}");
+}
+
 /// Nothing starts by itself while an upgrade of the folder is not finished, while somebody
 /// changes the service, or from this computer's own IP while only proxies may be used.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -396,12 +414,13 @@ async fn a_program_does_not_start_at_a_bad_time() {
         d.native.look_after().await;
         assert_eq!(home.status(), "stopped", "the upgrade is not finished");
         let told = app.events.errors();
-        assert!(told.iter().any(|e| e.contains("takeover")), "{told:?}");
+        let why = may_start(home.path()).unwrap_err();
+        assert!(told.contains(&why), "{told:?}");
         // The user reads the same, and nothing starts.
         let start = d.start_service(SLUG).await;
-        assert!(told.contains(&start.unwrap_err()));
+        assert_eq!(start.unwrap_err(), why);
         let deploy = app.deploy(Choice::default()).await;
-        assert!(told.contains(&deploy.unwrap_err()));
+        assert_eq!(deploy.unwrap_err(), why);
         assert_eq!(home.status(), "stopped");
         std::fs::remove_file(&note).unwrap();
         d.native.look_after().await;

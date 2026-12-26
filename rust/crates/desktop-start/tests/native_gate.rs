@@ -357,6 +357,8 @@ docker:
         computer.starts_again(3).await;
         helper.rounds().await;
         let again = computer.the_only_one();
+        let restarted = || recorded(&computer.app, "mysterium", "restarted").len();
+        assert_eq!(restarted(), 1, "nobody looked after it");
 
         let window = computer.open("the_window");
         window.rounds().await;
@@ -366,6 +368,7 @@ docker:
         computer.starts_again(4).await;
         window.rounds().await;
         computer.the_only_one();
+        assert_eq!(restarted(), 2);
         window.close().await;
         helper.rounds().await;
         computer.the_only_one();
