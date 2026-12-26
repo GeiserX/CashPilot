@@ -881,7 +881,9 @@ mod tests {
              INSERT INTO credentials SELECT 'old', i, hex(zeroblob(400)) FROM n;",
         )
         .unwrap();
-        w.execute_batch("BEGIN; UPDATE credentials SET slug = 'new';")
+        // Without this, the pages can still be in memory when other tests have databases open,
+        // and then SQLite writes none of them before the commit.
+        w.execute_batch("PRAGMA shrink_memory; BEGIN; UPDATE credentials SET slug = 'new';")
             .unwrap();
         let data = dir.join("data");
         fs::create_dir_all(&data).unwrap();

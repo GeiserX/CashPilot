@@ -167,11 +167,16 @@ pub fn interrupt_a_write(path: &Path) {
          WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 400)
          INSERT INTO earnings(platform,balance,currency,created_at)
          SELECT 'saved', i, 'USD', hex(zeroblob(400)) FROM n;
-         BEGIN; UPDATE earnings SET platform = 'half done';",
+         PRAGMA shrink_memory; BEGIN; UPDATE earnings SET platform = 'half done';",
     )
     .unwrap();
     fs::copy(&work, path).unwrap();
     let journal = |db: &Path| db.with_file_name("cashpilot-desktop.db-journal");
     fs::copy(journal(&work), journal(path)).unwrap();
+    assert_ne!(
+        fs::read(journal(path)).unwrap()[0],
+        0,
+        "no hot journal was made"
+    );
     db.execute_batch("ROLLBACK").unwrap();
 }
