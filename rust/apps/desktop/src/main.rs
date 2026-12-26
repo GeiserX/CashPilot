@@ -27,6 +27,8 @@ mod shell;
 mod system;
 #[cfg(any(feature = "gui", test))]
 mod tray;
+#[cfg(feature = "gui")]
+mod usage;
 
 use cashpilot_desktop_runtime::{
     handover::{

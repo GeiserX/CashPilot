@@ -53,6 +53,9 @@ const FILLED_BY_FLEET: [&str; 5] = [
 /// Filled with what Docker says, which the window asks (`desktop-start/tests/dashboard.rs`).
 const FILLED_BY_DASHBOARD: [&str; 5] = ["scaling", "copies", "drift", "health", "producerStates"];
 
+/// Filled with the readings, which the window asks (`desktop-start/tests/usage.rs`).
+const FILLED_BY_USAGE: [&str; 1] = ["stalls"];
+
 /// Every field with its value. A field that `AppState` gets and this list lacks does
 /// not compile.
 macro_rules! fields {
@@ -152,7 +155,8 @@ async fn faults(state: AppState) -> Vec<String> {
     let mut out = Vec::new();
     for (name, mut value) in all_fields(state) {
         let later = FILLED_BY_WINDOW.iter().chain(&FILLED_BY_EARNINGS);
-        let mut later = later.chain(&FILLED_BY_FLEET).chain(&FILLED_BY_DASHBOARD);
+        let later = later.chain(&FILLED_BY_FLEET).chain(&FILLED_BY_DASHBOARD);
+        let mut later = later.chain(&FILLED_BY_USAGE);
         if later.any(|n| *n == name) {
             continue;
         }
@@ -191,12 +195,15 @@ async fn every_field_is_filled_or_named_and_never_both() {
     }
     // The comparison can fail, in both directions.
     let mut hidden = product_state(false).await;
-    hidden.not_ready.retain(|n| n != "stalls");
-    assert_eq!(faults(hidden).await, ["stalls is empty and not named"]);
+    hidden.not_ready.retain(|n| n != "stateBackups");
+    assert_eq!(
+        faults(hidden).await,
+        ["stateBackups is empty and not named"]
+    );
     let mut late = product_state(false).await;
-    late.stalls = vec![json!("a service")];
+    late.state_backups = vec![json!("a service")];
     let found = faults(late).await;
-    assert!(found[0].starts_with("stalls is named and has a value"));
+    assert!(found[0].starts_with("stateBackups is named and has a value"));
 }
 
 #[tokio::test]
@@ -316,12 +323,12 @@ fn only_an_accepted_name_with_a_reason_lets_a_release_through() {
     let left = blocks_release(NOT_READY, ACCEPTED).len();
     assert_eq!(left, NOT_READY.len() - decided.len());
 
-    let stalls = [*entry("stalls").unwrap()];
-    assert_eq!(blocks_release(&stalls, &[]), ["stalls"]);
-    assert_eq!(blocks_release(&stalls, &[("stalls", " ")]), ["stalls"]);
-    assert_eq!(blocks_release(&stalls, &[("stalls", "a reason")]), [""; 0]);
+    let route = [*entry("route").unwrap()];
+    assert_eq!(blocks_release(&route, &[]), ["route"]);
+    assert_eq!(blocks_release(&route, &[("route", " ")]), ["route"]);
+    assert_eq!(blocks_release(&route, &[("route", "a reason")]), [""; 0]);
     for name in NEVER_ACCEPTED {
-        let one = [NotReady { name, ..stalls[0] }];
+        let one = [NotReady { name, ..route[0] }];
         assert_eq!(blocks_release(&one, &[(name, "a reason")]), [*name]);
     }
 }

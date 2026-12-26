@@ -703,6 +703,11 @@ fn call(command: &str, desk: &Desk, seen: &mut Seen) {
         "container_cli" => seen.add(at, block_on(here.services.container_cli())),
         "refresh_deployments" => seen.add(at, block_on(here.refresh_deployments())),
         "enable_isolation" => seen.add(at, block_on(here.enable_isolation())),
+        "get_usage" => {
+            for container in ["", "cashpilot-honeygain", "no-such"] {
+                seen.add(at, cashpilot_desktop_usage::get_usage(app, 7, container));
+            }
+        }
         "get_image_updates" => seen.add(at, here.services.get_image_updates()),
         "save_image_updates" => {
             for mode in ["notify", "no-such"] {

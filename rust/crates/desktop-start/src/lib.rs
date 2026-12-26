@@ -19,6 +19,7 @@ pub mod ip_checks;
 mod jobs;
 pub mod program;
 pub mod unread;
+mod usage;
 mod user;
 
 use activity::{ActivityParts, ActivityService};
@@ -34,6 +35,7 @@ use cashpilot_desktop_fence::setaside::{FenceLock, FenceLocks, SetAside, SetAsid
 use cashpilot_desktop_runtime::turn::WorkTurn;
 use cashpilot_desktop_services::catalog_view::shipped;
 use cashpilot_desktop_services::{DesktopCatalogProvider, ServiceManager};
+use cashpilot_desktop_usage::USAGE_SAMPLE_INTERVAL;
 use cashpilot_docker_engine::{DockerEngine, OneEngine};
 use dashboard::Dashboard;
 use deploy::Deploys;
@@ -69,6 +71,8 @@ pub struct Parts {
     pub fleet: FleetParts,
     pub ip_checks: IpChecks,
     pub activity: ActivityParts,
+    /// How often the usage of the containers is read.
+    pub usage_every: Duration,
     /// How long a round of the hold, the recovery and a new engine takes. Only a test has
     /// another one than [`FENCE_GUARD`].
     pub round: Duration,
@@ -89,6 +93,7 @@ impl Parts {
             fleet: FleetParts::product(),
             ip_checks: IpChecks::product(),
             activity: ActivityParts::product(),
+            usage_every: USAGE_SAMPLE_INTERVAL,
             round: FENCE_GUARD,
             each_round: |_, _| {},
         }
@@ -118,6 +123,7 @@ struct Loops {
     activity: ActivityParts,
     /// Open from the start of the app on.
     activity_now: OnceLock<Arc<ActivityService>>,
+    usage_every: Duration,
     round: Duration,
     each_round: fn(&Arc<DesktopApp>, &'static str),
 }
@@ -135,6 +141,7 @@ impl Desktop {
             fleet,
             ip_checks,
             activity,
+            usage_every,
             round,
             each_round,
         } = parts;
@@ -216,6 +223,7 @@ impl Desktop {
                 ip_checks,
                 activity,
                 activity_now: OnceLock::new(),
+                usage_every,
                 round,
                 each_round,
             }),
@@ -261,6 +269,7 @@ impl Desktop {
         self.keep(on, move |app, _| app.keep_the_images(done.clone()));
         self.keep(on, Self::keep_the_activity);
         self.keep(on, |app, _| app.keep_the_ip_checks());
+        self.keep(on, |app, _| app.keep_the_usage());
         self.keep(on, |this, _| {
             earnings::keep_the_rates(this.app, this.earnings)
         });

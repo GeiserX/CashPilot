@@ -198,6 +198,7 @@ fn local_permission_exposes_only_the_desktop_commands() {
             "get_logs",
             "get_mode_state",
             "get_settings_state",
+            "get_usage",
             "host_check",
             "ignore_drift",
             "install_background_helper",
@@ -410,6 +411,14 @@ fn every_activity_command_is_known_here() {
         "refresh_activity_networks() off_worker",
     ];
     let source = include_str!("../src/activity.rs");
+    assert_eq!(commands_of(source, "here: State<'_, Here>"), commands);
+}
+
+/// The same for `usage.rs`.
+#[test]
+fn every_usage_command_is_known_here() {
+    let source = include_str!("../src/usage.rs");
+    let commands = ["get_usage(days: i32, container: String) off_worker"];
     assert_eq!(commands_of(source, "here: State<'_, Here>"), commands);
 }
 

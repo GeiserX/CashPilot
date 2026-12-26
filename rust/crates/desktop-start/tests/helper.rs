@@ -283,6 +283,51 @@ async fn a_window_takes_over_from_the_helper_and_gives_back() {
     both.quiet(&both.of_window).await;
 }
 
+/// Both read the traffic of the same container. Each byte is counted once, whoever works, also when
+/// the window comes in the middle of a reading of the helper.
+#[tokio::test]
+async fn the_traffic_is_counted_once_when_the_work_changes_hands() {
+    let name = "cashpilot-earner";
+    let both = Both::new();
+    for docker in [&both.of_helper, &both.of_window] {
+        docker.add(name, "earner", "running", json!({}));
+    }
+    let traffic = || -> (i64, i64) {
+        let all = "SELECT coalesce(sum(tx_bytes), 0), sum(beats) FROM usage_hourly";
+        let read = db(&both.dir).query_row(all, [], |r| Ok((r.get(0)?, r.get(1)?)));
+        read.unwrap_or_default()
+    };
+    both.of_helper.set_traffic(name, 0, 1_000);
+    let helper = both.helper();
+    helper.says("usage").await;
+    until("the first reading", || traffic() == (0, 1)).await;
+
+    // The window, and after it the helper again.
+    both.of_window.set_traffic(name, 0, 5_000);
+    let window = both.window();
+    window.says("works").await;
+    until("the reading of the window", || traffic() == (4_000, 2)).await;
+    // This helper begins a reading that has no end before the next window comes.
+    both.of_helper.set_traffic(name, 0, 9_000);
+    both.of_helper.hold("/stats");
+    window.close().await;
+    both.of_helper.arrived("/stats").await;
+    both.of_window.set_traffic(name, 0, 9_500);
+    let window = both.window();
+    window.says("works").await;
+    both.of_helper.let_go("/stats");
+    until("the reading of the second window", || {
+        traffic() == (8_500, 3)
+    })
+    .await;
+    both.quiet(&both.of_helper).await;
+    assert_eq!(traffic(), (8_500, 3));
+    window.close().await;
+    helper.says("works").await;
+    // The counter of its Docker is behind, which reads as a restart: so only the end is looked at.
+    until("the helper reads again", || traffic().1 == 4).await;
+}
+
 /// The helper settles a deploy that did not finish, and that happens only once. Nobody reads the
 /// helper, so the next window says it, and the one after that does not.
 #[tokio::test]

@@ -11,7 +11,7 @@ import { checkPages, openPage } from "./app_page.mjs";
 
 const table = readFileSync(new URL("../../../../crates/desktop-app/src/not_ready.rs", import.meta.url), "utf8");
 const NAMES = [...table.matchAll(/^ {4}(?:partly\()?entry\("([^"]+)"/gm)].map(([, name]) => name);
-assert.ok(NAMES.length > 3 && NAMES.includes("stalls") && NAMES.includes("runtime"), "the names of the Rust table");
+assert.ok(NAMES.length > 3 && NAMES.includes("stateBackups") && NAMES.includes("runtime"), "the names of the Rust table");
 
 function scenario({ notReady, docker, summary = {}, change = {}, view }) {
   const off = { available: false, kind: "", reason: "not_implemented", nativeAvailable: false, nativeServices: null, message: "Container runtime is not available in this build." };

@@ -1925,6 +1925,16 @@ impl DesktopApp {
         Ok(())
     }
 
+    /// The alerts that other parts of the app give, in the order of the bell (Go
+    /// `App.notifications`): a copy without traffic, then `images`. A new source gets its line
+    /// here, so that the bell and the state both have it.
+    fn other_alerts(&self, images: Vec<Notification>) -> Result<Vec<Notification>, String> {
+        let guard = self.lock_state()?;
+        let mut alerts = require_ready(&guard)?.stalls.clone();
+        alerts.extend(images);
+        Ok(alerts)
+    }
+
     /// Name the direct containers that are not in line yet with what may run from this
     /// computer's own IP. The bell shows them until this is called without any.
     pub fn set_unsettled(&self, unsettled: Vec<String>) -> Result<(), String> {
@@ -2067,17 +2077,12 @@ impl DesktopApp {
         let (running_device_ids, unlinked_devices) =
             self.checked_devices(device_logins, unlinked_devices);
         let outdated = outdated_services(&deployments, &catalog_meta);
-        let (mut stalls, unsettled, told) = {
+        let stalls = self.other_alerts(images)?;
+        let (unsettled, told) = {
             let guard = self.lock_state()?;
             let core = require_ready(&guard)?;
-            (
-                core.stalls.clone(),
-                core.unsettled.clone(),
-                core.told.clone(),
-            )
+            (core.unsettled.clone(), core.told.clone())
         };
-        // They follow the stalls (Go `App.notifications`).
-        stalls.extend(images);
         Ok(build_notifications(&NotificationInputs {
             locale: &locale,
             runtime: &runtime_status,
@@ -2166,17 +2171,12 @@ impl DesktopApp {
         let joined = cfg.mode == "follower";
         let active_reminders = if joined { Vec::new() } else { reminders };
 
-        let (stalls, unsettled, told) = {
+        let bell = self.other_alerts(images)?;
+        let (unsettled, told) = {
             let guard = self.lock_state()?;
             let core = require_ready(&guard)?;
-            (
-                core.stalls.clone(),
-                core.unsettled.clone(),
-                core.told.clone(),
-            )
+            (core.unsettled.clone(), core.told.clone())
         };
-        let mut bell = stalls.clone();
-        bell.extend(images);
         let notifications = build_notifications(&NotificationInputs {
             locale: &locale,
             runtime: &runtime_status,
