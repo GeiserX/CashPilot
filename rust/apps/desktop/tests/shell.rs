@@ -1,4 +1,5 @@
-use cashpilot_desktop_runtime::handover::old_vm::{OsVmHost, VmHost};
+use cashpilot_desktop_runtime::handover::guard;
+use cashpilot_desktop_runtime::handover::old_vm::{OsVmHost, VmHost, notice};
 use serde_json::{Value, json};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
@@ -228,6 +229,7 @@ fn local_permission_exposes_only_the_desktop_commands() {
             "sign_out_now",
             "start_as_lead",
             "start_docker_desktop",
+            "start_note_shown",
             "start_service",
             "start_service_copy",
             "stop_service",
@@ -442,6 +444,68 @@ fn the_linux_window_has_no_second_gtk_thread() {
     assert!(has(&tree("aarch64-apple-darwin"), "rfd"));
 }
 
+/// Whether an earlier version keeps this computer because of its Secure VM. On Windows only the
+/// folder, the task or the guard tells.
+fn has_a_secure_vm(host: &dyn VmHost) -> bool {
+    host.other_system_vm() != Ok(false) || notice(host).is_some()
+}
+
+/// The test below expects what the program finds on the real computer, also on a system that no
+/// test computer has.
+#[test]
+fn a_test_computer_with_a_secure_vm_is_known_on_every_system() {
+    #[derive(Default)]
+    struct Computer {
+        folder: Option<&'static str>,
+        elsewhere: bool,
+        no_answer: bool,
+    }
+    impl VmHost for Computer {
+        fn folder_exists(&self, path: &str) -> Result<bool, String> {
+            match self.no_answer {
+                true => Err("no access".to_owned()),
+                false => Ok(self.folder.is_some_and(|end| path.ends_with(end))),
+            }
+        }
+        fn task_exists(&self, _: &str) -> Result<bool, String> {
+            self.folder_exists("")
+        }
+        fn is_file(&self, _: &str) -> Result<bool, String> {
+            Ok(false)
+        }
+        fn task_program(&self, _: &str) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+        fn other_system_vm(&self) -> Result<bool, String> {
+            Ok(self.elsewhere)
+        }
+    }
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(tmp.path().join("config.json"), r#"{"mode":"lead"}"#).unwrap();
+    let with_folder = |folder| Computer {
+        folder: Some(folder),
+        ..Computer::default()
+    };
+    let elsewhere = Computer {
+        elsewhere: true,
+        ..Computer::default()
+    };
+    let no_answer = Computer {
+        no_answer: true,
+        ..Computer::default()
+    };
+    for (what, computer, has) in [
+        ("none", Computer::default(), false),
+        ("the folder", with_folder(r"ProgramData\CashPilot"), true),
+        ("another system", elsewhere, true),
+        ("no answer", no_answer, true),
+    ] {
+        let refused = guard::check(tmp.path(), &computer).is_err();
+        assert_eq!(refused, has, "{what}: the program");
+        assert_eq!(has_a_secure_vm(&computer), refused, "{what}: the test");
+    }
+}
+
 /// What a setup reads before it replaces an earlier version: the exit code, and the reason in a
 /// file as the Windows setup reads it. The folder stays as it was.
 #[test]
@@ -494,7 +558,7 @@ fn the_question_of_a_setup_has_an_answer_of_its_own() {
     assert_eq!(ask(""), (Some(0), String::new()), "a new computer");
     // The program looks at the real computer, and one with a Secure VM keeps the earlier version.
     let (code, usable) = ask(r#"{"mode":"lead"}"#);
-    if OsVmHost.other_system_vm().unwrap() {
+    if has_a_secure_vm(&OsVmHost) {
         assert_eq!((code, usable.is_empty()), (Some(3), false));
     } else {
         // Who may change reads first what is missing.
