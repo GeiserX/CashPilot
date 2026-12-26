@@ -338,9 +338,11 @@ async fn get_app_state(
     state.release_notice = shell.release_notice();
     let locale = app_state.0.active_locale().unwrap_or_else(i18n::current);
     let fleet = Arc::clone(&link.fleet);
+    let desktop = here.0.clone();
     // The fleet reads the store, and the first call in a language reads its texts.
     let read = tauri::async_runtime::spawn_blocking(move || {
         fleet.fill(&mut state)?;
+        desktop.fill_stalls(&mut state)?;
         Ok(with_catalog(state, &locale))
     });
     read.await.map_err(|e| e.to_string())?
@@ -583,6 +585,7 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             crate::services::save_image_updates,
             crate::services::run_image_updates,
             crate::services::ignore_drift,
+            crate::usage::get_usage,
             get_language_state,
             set_language,
             get_settings_state,

@@ -19,6 +19,7 @@ pub mod ip_checks;
 mod jobs;
 pub mod program;
 pub mod unread;
+mod usage;
 mod user;
 
 use cashpilot_desktop_app::i18n::say;
@@ -33,6 +34,7 @@ use cashpilot_desktop_fence::setaside::{FenceLock, FenceLocks, SetAside, SetAsid
 use cashpilot_desktop_runtime::turn::WorkTurn;
 use cashpilot_desktop_services::catalog_view::shipped;
 use cashpilot_desktop_services::{DesktopCatalogProvider, ServiceManager};
+use cashpilot_desktop_usage::USAGE_SAMPLE_INTERVAL;
 use cashpilot_docker_engine::{DockerEngine, OneEngine};
 use dashboard::Dashboard;
 use deploy::Deploys;
@@ -67,6 +69,8 @@ pub struct Parts {
     pub providers: Providers,
     pub fleet: FleetParts,
     pub ip_checks: IpChecks,
+    /// How often the usage of the containers is read.
+    pub usage_every: Duration,
     /// How long a round of the hold, the recovery and a new engine takes. Only a test has
     /// another one than [`FENCE_GUARD`].
     pub round: Duration,
@@ -86,6 +90,7 @@ impl Parts {
             providers: Providers::product(),
             fleet: FleetParts::product(),
             ip_checks: IpChecks::product(),
+            usage_every: USAGE_SAMPLE_INTERVAL,
             round: FENCE_GUARD,
             each_round: |_, _| {},
         }
@@ -112,6 +117,7 @@ struct Loops {
     jobs: Arc<LiveJobs>,
     dashboard: Dashboard,
     ip_checks: IpChecks,
+    usage_every: Duration,
     round: Duration,
     each_round: fn(&Arc<DesktopApp>, &'static str),
 }
@@ -128,6 +134,7 @@ impl Desktop {
             providers,
             fleet,
             ip_checks,
+            usage_every,
             round,
             each_round,
         } = parts;
@@ -207,6 +214,7 @@ impl Desktop {
                 jobs,
                 dashboard,
                 ip_checks,
+                usage_every,
                 round,
                 each_round,
             }),
@@ -250,6 +258,7 @@ impl Desktop {
         self.keep(on, move |app, _| app.keep_the_fence(after.clone()));
         self.keep(on, move |app, _| app.keep_the_images(done.clone()));
         self.keep(on, |app, _| app.keep_the_ip_checks());
+        self.keep(on, |app, _| app.keep_the_usage());
         self.keep(on, |this, _| {
             earnings::keep_the_rates(this.app, this.earnings)
         });

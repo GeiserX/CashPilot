@@ -118,17 +118,15 @@ use Place::{Field, Work};
 pub const NOT_READY: &[NotReady] = &[
     // Fields that are always empty.
     entry("stateBackups", Field, Missing, &[Runtime], "always empty", "service data backup"),
-    entry("stalls", Field, Missing, &[Runtime], "always empty", LOOPS),
     entry("serverCommands", Field, Missing, &[Firewall], "always null", "worker API"),
     // Fields that are filled in part.
     partly(entry("route", Field, Missing, &[Runtime], "no proxy is read, and no data limit of a proxy is enforced; `proxied` is not sent", LOOPS),
         &["proxiedOnly"]),
     partly(entry("notifications", Field, Missing, &[Runtime, Catalog],
-        "only the alert for a service that stopped sending is missing", DATA),
+        "two alerts are missing: for the data limit of a proxy, and for the activity of the last day", DATA),
         &["*"]),
     // Work that this build does not do.
     entry("stateRestore", Work, Missing, &[Runtime], "no backup of a service can be put back", "service data backup"),
-    entry("usage", Work, Missing, &[Runtime], "no processor, memory or traffic is measured", LOOPS),
     entry("activity", Work, Missing, &[Runtime], "nothing records what a service talks to", LOOPS),
     entry("nativeServices", Work, Missing, &[], "no service can run without Docker, and one of an earlier version cannot be looked after", "services without Docker"),
     entry("secureVm", Work, Missing, &[], "the Secure VM cannot be installed, used or removed", "Secure VM"),
@@ -151,7 +149,6 @@ pub const STAND_INS: &[NotReady] = &[
 #[rustfmt::skip]
 pub const COMMANDS: &[(&str, &[&str])] = &[
     ("stateRestore", &["choose_restore_file", "restore_state_backup", "unfinished_restores", "discard_partial_restore"]),
-    ("usage", &["get_usage"]),
     ("activity", &["get_activity", "get_activity_detail", "set_activity_enabled", "delete_activity_data", "refresh_activity_networks"]),
     ("secureVm", &["secure_vm_status", "secure_vm_install", "secure_vm_pick_iso", "secure_vm_set_media", "secure_vm_verify", "secure_vm_undo", "secure_vm_place", "secure_vm_undo_plan", "secure_vm_open_screen", "secure_vm_start", "secure_vm_stop", "secure_vm_remove_host_copies"]),
     ("route", &["get_proxies_state", "save_proxy", "delete_proxy", "check_proxy_list", "add_proxy_list", "test_proxy", "deploy_proxied_copy", "stop_proxied_copy", "start_proxied_copy", "remove_proxied_copy", "reset_proxy_usage", "deploy_service_routed"]),

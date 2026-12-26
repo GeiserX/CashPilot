@@ -316,6 +316,14 @@ impl FakeDocker {
         self.lock().find(name).unwrap()["Status"] = json!(status);
     }
 
+    /// What the container has received and sent since its start.
+    pub fn set_traffic(&self, name: &str, received: u64, sent: u64) {
+        self.lock().find(name).unwrap()["Stats"] = json!({
+            "networks": {"eth0": {"rx_bytes": received, "tx_bytes": sent}},
+            "memory_stats": {"usage": 64 * 1024 * 1024, "limit": 1024 * 1024 * 1024},
+        });
+    }
+
     pub fn id(&self, name: &str) -> Option<String> {
         let s = self.lock();
         let c = s.containers.iter().find(|c| is(c, name))?;
@@ -488,6 +496,11 @@ impl State {
                 self.wallet = Some(sent.to_vec());
                 answer(200, Value::Null)
             }
+            // Only a container that has a reading, see `set_traffic`.
+            ("GET", ["containers", id, "stats"]) => match self.find(id) {
+                Some(c) if !c["Stats"].is_null() => answer(200, c["Stats"].clone()),
+                _ => missing(),
+            },
             (_, ["containers", id, what]) => {
                 self.made += 1;
                 let now = format!("2026-12-25T01:00:00.{:09}Z", self.made);
