@@ -260,6 +260,15 @@ class IdentityAndLeakNegativeControls(unittest.TestCase):
                 time.sleep(0.05)
             cm.assert_no_leaked_processes(parent.pid, pre_descendants, pgid=pgid)
 
+    def test_stop_myst_rejects_already_exited_process(self) -> None:
+        for hard_kill in (False, True):
+            proc = subprocess.Popen([sys.executable, "-c", "pass"])
+            proc.wait(timeout=5)
+            with self.assertRaisesRegex(
+                cm.CheckFailure, r"myst exited on its own \(rc=0\) before stop was requested"
+            ):
+                cm.stop_myst(proc, cm.free_loopback_port(), [], hard_kill=hard_kill)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

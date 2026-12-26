@@ -892,7 +892,8 @@ def _leaked_child_wrapper_cmd(myst_cmd: List[str]) -> List[str]:
     script = (
         "import signal, subprocess, sys; "
         "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], "
-        "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); "
+        "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, "
+        "creationflags=subprocess.CREATE_NEW_PROCESS_GROUP); "
         "child = subprocess.Popen(sys.argv[1:]); "
         "signal.signal(signal.SIGBREAK, lambda *_: child.send_signal(signal.CTRL_BREAK_EVENT)); "
         "sys.exit(child.wait())"
@@ -1049,6 +1050,9 @@ def stop_myst(
                 )
     else:
         rc = int(proc.returncode)
+        raise CheckFailure(
+            f"myst exited on its own (rc={rc}) before stop was requested"
+        )
 
     # Brief settle window for OS process table & socket teardown.
     deadline = time.monotonic() + 3.0
