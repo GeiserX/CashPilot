@@ -9,32 +9,33 @@
 //!     bare string slugs (**D14**).
 //!   - Refuses Desktop spokes (`device_type == "desktop"`) with 403.
 //!   - Authenticates per-worker keys in constant time (`classify_fleet_auth`).
-//! - `GET /metrics` (D01): mounted only when `metrics_enabled` is true, protected by
-//!   `cashpilot_desktop_runtime::hub_metrics::authorize_metrics`.
+//! - `GET /metrics` (D01): mounted only when `metrics_enabled` is true. It answers this
+//!   computer only, as Go does, and asks for the fleet key
+//!   (`cashpilot_desktop_runtime::hub_metrics::authorize_metrics`).
 
+use crate::db::{self, FleetDb};
 use crate::lead_workers::FleetCopies;
 use crate::miners::sanitize_snapshot;
 use crate::protocol::{is_public_ipv4, mint_fleet_key};
 use crate::store_fleet::{
-    FleetContainer, FleetDevice, FleetReport, confirm_fleet_device_key, fleet_device_key_state,
-    hash_fleet_key, list_fleet_devices, set_fleet_device_issued_key, set_fleet_report,
-    upsert_fleet_heartbeat,
+    FleetContainer, FleetDevice, FleetReport, confirm_fleet_device_key, effective_fleet_status,
+    fleet_device_key_state, fleet_offline_after_secs, hash_fleet_key, list_fleet_devices,
+    long_silent, set_fleet_device_issued_key, set_fleet_report, upsert_fleet_heartbeat,
 };
 use axum::body::{Body, to_bytes};
 use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{any, get};
+use axum::routing::any;
 use axum::{Json, Router};
 use cashpilot_desktop_runtime::hub_metrics::{MetricsAuthResult, authorize_metrics};
 use cashpilot_desktop_runtime::keychain::Secret;
 use chrono::Utc;
-use rusqlite::Connection;
 use serde::de;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -345,12 +346,13 @@ fn worker_exit(kind: &str, reported: &Option<Value>) -> String {
 
 /// Shared state for the Desktop hub HTTP router.
 pub struct HubState {
-    pub conn: Mutex<Connection>,
+    pub db: Arc<dyn FleetDb + Send + Sync>,
     pub master_key: [u8; 32],
     pub fleet_server_enabled: Mutex<bool>,
     pub metrics_enabled: bool,
     pub fleet_key: Mutex<Option<Secret>>,
-    pub own_egress_ip: Mutex<String>,
+    /// This computer's own public address now, empty when it is not known.
+    pub own_egress_fn: Arc<dyn Fn() -> String + Send + Sync>,
     pub limiter: FleetRateLimiter,
     pub metrics_body: Arc<dyn Fn() -> String + Send + Sync>,
     /// The lead's copies state, shared with [`crate::command_worker_copy`] and
@@ -362,26 +364,34 @@ pub struct HubState {
 }
 
 impl HubState {
+    /// `db` is the app itself, so the hub writes the way the app does.
     pub fn new(
-        conn: Connection,
+        db: Arc<dyn FleetDb + Send + Sync>,
         master_key: [u8; 32],
         fleet_server_enabled: bool,
         metrics_enabled: bool,
         fleet_key: Option<Secret>,
     ) -> Self {
         Self {
-            conn: Mutex::new(conn),
+            db,
             master_key,
             fleet_server_enabled: Mutex::new(fleet_server_enabled),
             metrics_enabled,
             fleet_key: Mutex::new(fleet_key),
-            own_egress_ip: Mutex::new(String::new()),
+            own_egress_fn: Arc::new(String::new),
             limiter: FleetRateLimiter::new(60, Duration::from_secs(60)),
             metrics_body: Arc::new(|| "# CashPilot Desktop metrics\n".to_owned()),
             fleet_copies: Arc::new(FleetCopies::new()),
             #[cfg(any(test, feature = "fakes"))]
             test_remote_addr: None,
         }
+    }
+
+    /// The body of `/metrics` ([`crate::render_metrics`]). It runs on a blocking thread, so it
+    /// may read the store.
+    pub fn with_metrics_body(mut self, body: Arc<dyn Fn() -> String + Send + Sync>) -> Self {
+        self.metrics_body = body;
+        self
     }
 
     /// Share the lead's copies state with the lead commands (Go `App.fleetRemovedCopy`).
@@ -418,8 +428,11 @@ impl HubState {
         *self.fleet_server_enabled.lock().unwrap() = enabled;
     }
 
-    pub fn set_own_egress_ip(&self, ip: impl Into<String>) {
-        *self.own_egress_ip.lock().unwrap() = ip.into();
+    /// Where the workers' list of the user's other addresses gets the one of this computer. It
+    /// is asked at each heartbeat.
+    pub fn with_own_egress_fn(mut self, own: Arc<dyn Fn() -> String + Send + Sync>) -> Self {
+        self.own_egress_fn = own;
+        self
     }
 }
 
@@ -505,7 +518,8 @@ pub async fn serve_hub(listener: TcpListener, state: Arc<HubState>, cancel: Canc
 pub fn hub_router(state: Arc<HubState>) -> Router {
     let heartbeat = Router::new()
         .route("/api/workers/heartbeat", any(handle_worker_heartbeat))
-        .layer(middleware::from_fn_with_state(
+        // Only this route: any other path is not found.
+        .route_layer(middleware::from_fn_with_state(
             Arc::clone(&state),
             heartbeat_guard_middleware,
         ));
@@ -513,7 +527,7 @@ pub fn hub_router(state: Arc<HubState>) -> Router {
         .route("/api/health", any(handle_fleet_health))
         .merge(heartbeat);
     if state.metrics_enabled {
-        router = router.route("/metrics", get(handle_metrics));
+        router = router.route("/metrics", any(handle_metrics));
     }
     router.with_state(state)
 }
@@ -533,31 +547,54 @@ async fn handle_fleet_health(method: Method) -> Response {
         .into_response()
 }
 
-async fn handle_metrics(State(state): State<Arc<HubState>>, headers: HeaderMap) -> Response {
+async fn handle_metrics(
+    State(state): State<Arc<HubState>>,
+    method: Method,
+    extensions: axum::http::Extensions,
+    headers: HeaderMap,
+) -> Response {
+    if method != Method::GET {
+        return refusal(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
+    }
+    // The address of the connection, never a header: a header can name any address.
+    let local = state
+        .remote_addr(&extensions)
+        .is_some_and(|peer| peer.ip().to_canonical().is_loopback());
+    if !local {
+        return refusal(
+            StatusCode::FORBIDDEN,
+            "metrics are available on loopback only",
+        );
+    }
     let auth = headers.get("authorization").and_then(|v| v.to_str().ok());
     let x_api_key = headers.get("x-api-key").and_then(|v| v.to_str().ok());
-    let key_guard = state.fleet_key.lock().unwrap();
-    match authorize_metrics(state.metrics_enabled, key_guard.as_ref(), auth, x_api_key) {
+    let authorized = {
+        let key = state.fleet_key.lock().unwrap();
+        authorize_metrics(state.metrics_enabled, key.as_ref(), auth, x_api_key)
+    };
+    match authorized {
         MetricsAuthResult::Disabled => StatusCode::NOT_FOUND.into_response(),
-        MetricsAuthResult::Unauthorized => (
-            StatusCode::UNAUTHORIZED,
-            Json(json!({"error": "invalid API key"})),
-        )
-            .into_response(),
+        MetricsAuthResult::Unauthorized => refusal(StatusCode::UNAUTHORIZED, "invalid API key"),
         MetricsAuthResult::Authorized => {
-            drop(key_guard);
-            let body = (state.metrics_body)();
-            (
-                StatusCode::OK,
-                [(
-                    axum::http::header::CONTENT_TYPE,
-                    "text/plain; version=0.0.4; charset=utf-8",
-                )],
-                body,
-            )
-                .into_response()
+            let body = Arc::clone(&state.metrics_body);
+            match tokio::task::spawn_blocking(move || body()).await {
+                Ok(text) => (
+                    StatusCode::OK,
+                    [(
+                        axum::http::header::CONTENT_TYPE,
+                        "text/plain; version=0.0.4; charset=utf-8",
+                    )],
+                    text,
+                )
+                    .into_response(),
+                Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+            }
         }
     }
+}
+
+fn refusal(status: StatusCode, error: &str) -> Response {
+    (status, Json(json!({ "error": error }))).into_response()
 }
 
 async fn handle_worker_heartbeat(
@@ -632,51 +669,79 @@ async fn handle_worker_heartbeat(
     let presented = bearer_token(&headers);
     let kind = heartbeat_kind(&body);
 
-    let (mut resp_obj, needs_exits) = {
-        let conn = state.conn.lock().unwrap();
-        let (stored_hash, confirmed) = match fleet_device_key_state(&conn, kind, &name) {
-            Ok(st) => st,
-            Err(_) => {
-                return (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(json!({"error": "could not record heartbeat"})),
-                )
-                    .into_response();
-            }
-        };
-        let action = classify_fleet_auth(&stored_hash, confirmed, &presented, &shared_key);
+    // The database can wait for a purge or another process, so it gets its own thread.
+    let answer = tokio::task::spawn_blocking(move || {
+        let recorded = record_heartbeat(&state, &body, kind, &name, &presented, &shared_key)?;
+        let mut resp = serde_json::Map::new();
+        resp.insert("status".to_owned(), json!("ok"));
+        resp.insert("worker_id".to_owned(), json!(recorded.device_id));
+        if let Some(key) = recorded.issued_key {
+            resp.insert("worker_key".to_owned(), json!(key));
+        }
+        if kind != "mobile" {
+            resp.insert("fleet_exits".to_owned(), json!(hub_fleet_exits(&state)));
+        }
+        Ok(resp)
+    })
+    .await;
+    match answer {
+        Ok(Ok(resp)) => (StatusCode::OK, Json(Value::Object(resp))).into_response(),
+        Ok(Err((status, error))) => refusal(status, error),
+        Err(_) => refusal(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "could not record heartbeat",
+        ),
+    }
+}
+
+/// A heartbeat that was written.
+struct Recorded {
+    device_id: i64,
+    issued_key: Option<String>,
+    /// The device came online or its services changed, so the window reads the state again.
+    changed: bool,
+    /// Writes that failed and cost the heartbeat nothing.
+    failed: Vec<String>,
+}
+
+/// Go `recordWorkerHeartbeat` (fleet_server.go:320-432). The whole heartbeat is one write
+/// transaction under the lock that a remote removal, an added or removed device and the
+/// sweep take too: an error leaves the device as it was, and its key is never half changed.
+fn record_heartbeat(
+    state: &HubState,
+    body: &WorkerHeartbeatBody,
+    kind: &'static str,
+    name: &str,
+    presented: &str,
+    shared_key: &str,
+) -> Result<Recorded, (StatusCode, &'static str)> {
+    let copies = &state.fleet_copies;
+    let mut pending = copies.lock();
+    let mut no_key = false;
+    // `None` is a refused key. An error undoes the whole heartbeat.
+    let written = db::write(state.db.as_ref(), |conn| {
+        no_key = false;
+        let (stored_hash, confirmed) = fleet_device_key_state(conn, kind, name)?;
+        let action = classify_fleet_auth(&stored_hash, confirmed, presented, shared_key);
         if action == FleetAuthAction::Reject {
-            return (
-                StatusCode::UNAUTHORIZED,
-                Json(json!({"error": "invalid API key"})),
-            )
-                .into_response();
+            return Ok(None);
         }
-        // Go fleet_server.go:353-370: a removal a worker just acknowledged keeps its slug
-        // out of that worker's next heartbeat, once, so a heartbeat sent before the
-        // removal cannot bring the copy back. The lock is held until the report is
-        // written, as Go holds fleetMu.
-        let mut services = heartbeat_services(&body);
-        let mut report = (kind != "mobile").then(|| heartbeat_report(&body));
-        let mut pending = state.fleet_copies.lock();
-        if !pending.is_empty()
-            && let Some(before) = list_fleet_devices(&conn)
-                .ok()
-                .and_then(|all| all.into_iter().find(|d| d.kind == kind && d.name == name))
-        {
-            let suppressed = FleetCopies::take_device(&mut pending, before.id);
-            if !suppressed.is_empty() {
-                services.retain(|slug| !suppressed.contains(slug));
-                if let Some(report) = report.as_mut() {
-                    report.containers.retain(|c| !suppressed.contains(&c.slug));
-                }
-            }
-        }
-        let device = match upsert_fleet_heartbeat(
-            &conn,
+        let before = list_fleet_devices(conn)?
+            .into_iter()
+            .find(|d| d.kind == kind && d.name == name);
+        // A removal that a worker just acknowledged keeps its slug out of that worker's next
+        // heartbeat, once, so a heartbeat sent before the removal cannot bring the copy back.
+        let removed = before
+            .as_ref()
+            .map(|d| FleetCopies::removed_from(&pending, d.id))
+            .unwrap_or_default();
+        let mut services = heartbeat_services(body);
+        services.retain(|slug| !removed.contains(slug));
+        let device = upsert_fleet_heartbeat(
+            conn,
             FleetDevice {
                 id: 0,
-                name: name.clone(),
+                name: name.to_owned(),
                 kind: kind.to_owned(),
                 endpoint: body.url.trim().to_owned(),
                 os: body.system_info.os.clone(),
@@ -686,75 +751,96 @@ async fn handle_worker_heartbeat(
                 last_seen: Utc::now().to_rfc3339(),
                 egress_ip: worker_exit(kind, &body.system_info.egress_ip),
             },
-        ) {
-            Ok(d) => d,
-            Err(_) => {
-                return (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(json!({"error": "could not record heartbeat"})),
-                )
-                    .into_response();
-            }
-        };
-        if let Some(report) = report {
-            let _ = set_fleet_report(&conn, kind, &name, &report);
+        )?;
+        let mut failed = Vec::new();
+        if kind != "mobile" {
+            let mut report = heartbeat_report(body);
+            report.containers.retain(|c| !removed.contains(&c.slug));
+            failed.extend(set_fleet_report(conn, kind, name, &report).err());
         }
-        drop(pending);
-        let mut resp = serde_json::Map::new();
-        resp.insert("status".to_owned(), json!("ok"));
-        resp.insert("worker_id".to_owned(), json!(device.id));
-        match action {
-            FleetAuthAction::Issue => {
-                let issued = match mint_fleet_key().and_then(|k| {
-                    set_fleet_device_issued_key(&conn, &state.master_key, kind, &name, &k)?;
-                    Ok(k)
-                }) {
-                    Ok(k) => k,
-                    Err(_) => {
-                        return (
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            Json(json!({"error": "could not issue worker key"})),
-                        )
-                            .into_response();
-                    }
-                };
-                resp.insert("worker_key".to_owned(), json!(issued));
-            }
-            FleetAuthAction::Ok => {
-                let _ = confirm_fleet_device_key(&conn, kind, &name);
-            }
-            FleetAuthAction::Reject => unreachable!(),
-        }
-        (resp, kind != "mobile")
-    };
-
-    if needs_exits {
-        let own = state.own_egress_ip.lock().unwrap().clone();
-        let exits = {
-            let conn = state.conn.lock().unwrap();
-            match list_fleet_devices(&conn) {
-                Ok(devices) => {
-                    let mut ips = Vec::new();
-                    if is_public_ipv4(&own) {
-                        ips.push(own);
-                    }
-                    for d in devices {
-                        if d.kind != "mobile"
-                            && is_public_ipv4(&d.egress_ip)
-                            && !ips.contains(&d.egress_ip)
-                        {
-                            ips.push(d.egress_ip);
-                        }
-                    }
-                    Some(ips)
+        let mut issued_key = None;
+        if action == FleetAuthAction::Issue {
+            let key = mint_fleet_key().and_then(|key| {
+                set_fleet_device_issued_key(conn, &state.master_key, kind, name, &key)?;
+                Ok(key)
+            });
+            match key {
+                Ok(key) => issued_key = Some(key),
+                Err(why) => {
+                    no_key = true;
+                    return Err(why);
                 }
-                Err(_) => None,
             }
-        };
-        resp_obj.insert("fleet_exits".to_owned(), json!(exits));
+        } else {
+            failed.extend(confirm_fleet_device_key(conn, kind, name).err());
+        }
+        // The status the window last drew: a worker stored as online but silent for too long
+        // is already offline there.
+        let changed = before.is_none_or(|b| {
+            let limit = fleet_offline_after_secs(&b.kind);
+            effective_fleet_status(&b.status, &b.last_seen, limit, Utc::now()) != device.status
+                || !same_services(&b.services, &device.services)
+        });
+        Ok(Some(Recorded {
+            device_id: device.id,
+            issued_key,
+            changed,
+            failed,
+        }))
+    });
+    if let Ok(Some(recorded)) = &written {
+        pending.retain(|(id, _)| *id != recorded.device_id);
     }
+    drop(pending);
+    match written {
+        Ok(Some(recorded)) => {
+            if recorded.changed {
+                copies.announce();
+            }
+            for why in &recorded.failed {
+                copies.emit_error(HEARTBEAT_ERRORS, why);
+            }
+            Ok(recorded)
+        }
+        Ok(None) => Err((StatusCode::UNAUTHORIZED, "invalid API key")),
+        Err(why) => {
+            copies.emit_error(HEARTBEAT_ERRORS, &why);
+            let error = if no_key {
+                "could not issue worker key"
+            } else {
+                "could not record heartbeat"
+            };
+            Err((StatusCode::INTERNAL_SERVER_ERROR, error))
+        }
+    }
+}
 
-    (StatusCode::OK, Json(Value::Object(resp_obj))).into_response()
+/// Where Go reports a heartbeat that could not be saved.
+const HEARTBEAT_ERRORS: &str = "fleet-heartbeat";
+
+/// Go `sameServiceSet`: order and repeats say nothing.
+pub(crate) fn same_services(a: &[String], b: &[String]) -> bool {
+    a.iter().collect::<BTreeSet<_>>() == b.iter().collect::<BTreeSet<_>>()
+}
+
+/// Go `hubFleetExits`: the public address of every computer that reports here, and this
+/// one's own. `None` when the devices cannot be read, so the worker keeps the list it has.
+/// An address of a device that is silent for long may belong to somebody else by now.
+fn hub_fleet_exits(state: &HubState) -> Option<Vec<String>> {
+    let own = (state.own_egress_fn)();
+    let devices = db::read(state.db.as_ref(), list_fleet_devices).ok()?;
+    let now = Utc::now();
+    let reported = devices
+        .into_iter()
+        .filter(|d| d.kind != "mobile" && !long_silent(&d.last_seen, now))
+        .map(|d| d.egress_ip);
+    let mut ips = Vec::new();
+    for ip in std::iter::once(own).chain(reported) {
+        if is_public_ipv4(&ip) && !ips.contains(&ip) {
+            ips.push(ip);
+        }
+    }
+    Some(ips)
 }
 
 fn bearer_token(headers: &HeaderMap) -> String {

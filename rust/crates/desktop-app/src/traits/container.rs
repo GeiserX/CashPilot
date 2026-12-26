@@ -190,6 +190,33 @@ pub struct ContainerStats {
     pub net_tx_bytes: Option<u64>,
 }
 
+/// Put the figures of `stats` into the copies of `infos`, by container ID. A copy without an entry,
+/// or with a figure that was not read, keeps what it has: not known is never zero.
+pub fn add_stats(infos: &mut [ContainerInfo], stats: &[ContainerStats]) {
+    let by_id: std::collections::HashMap<&str, &ContainerStats> = stats
+        .iter()
+        .filter(|s| !s.container_id.is_empty())
+        .map(|s| (s.container_id.as_str(), s))
+        .collect();
+    for info in infos.iter_mut() {
+        let Some(s) = by_id.get(info.container_id.as_str()) else {
+            continue;
+        };
+        if s.cpu_known {
+            info.cpu_percent = s.cpu_percent;
+            info.cpu_known = true;
+        }
+        if s.memory_known {
+            info.memory_mb = s.memory_mb;
+            info.memory_known = true;
+        }
+        if s.net_rx_bytes.is_some() || s.net_tx_bytes.is_some() {
+            info.net_rx_bytes = s.net_rx_bytes;
+            info.net_tx_bytes = s.net_tx_bytes;
+        }
+    }
+}
+
 /// Runtime lifecycle event (crash, respawn, start, stop) for D11.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

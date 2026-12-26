@@ -404,7 +404,7 @@ async fn the_mode_actions_leave_and_then_join() {
                 CancellationToken::new(),
             )
         };
-        assert!(join().await.unwrap_err().contains("leave it first"));
+        assert!(join().await.unwrap_err().contains("already joined"));
         assert!(transport.sent_payloads().is_empty());
 
         let left = switch_to_lead(

@@ -36,7 +36,7 @@ pub use app::{
     publish_pairing_credential, read_pairing_owned, split_image,
 };
 pub use credentials::{
-    CredentialError, decode_credentials_blob, decrypt_field, delete_credentials,
+    CredentialError, credentials_on, decode_credentials_blob, decrypt_field, delete_credentials,
     delete_credentials_with_key, encode_credentials_blob, encrypt_field, get_credentials,
     list_credential_slugs, save_credentials, save_credentials_keeping,
 };
@@ -85,8 +85,8 @@ pub use traits::{
     STAND_IN_REASON, SchedulerProvider, ServiceDefinition, ServiceRegistrar, ServiceScope,
     ServiceStatus, ServiceTrigger, SlugLocker, SlugReleaseGuard, StartGate, StopNote,
     UnavailableContainerRuntime, UnavailableFirewall, UnavailableLanFence,
-    UnavailablePairingEnroller, UnavailableServiceRegistrar, UpstreamProvider, stopped_by_user,
-    wait_for_lock,
+    UnavailablePairingEnroller, UnavailableServiceRegistrar, UpstreamProvider, add_stats,
+    stopped_by_user, wait_for_lock,
 };
 #[cfg(any(test, feature = "fakes"))]
 pub use traits::{

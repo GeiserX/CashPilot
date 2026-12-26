@@ -21,6 +21,8 @@ struct State {
     down: bool,
     containers: Vec<Value>,
     networks: Vec<Value>,
+    /// What each new container was made of, also of those that are gone.
+    made_of: Vec<(String, Value)>,
     /// `METHOD path?query` without the version, in the order of their arrival.
     requests: Vec<String>,
     /// Part of a request, and what became of it.
@@ -282,6 +284,14 @@ impl FakeDocker {
         .await;
     }
 
+    /// The environment of each container that was made with this name, the oldest first.
+    pub fn envs(&self, name: &str) -> Vec<Vec<String>> {
+        let s = self.lock();
+        let made = s.made_of.iter().filter(|(n, _)| n == name);
+        let env = |(_, c): &(String, Value)| serde_json::from_value(c["Env"].clone()).unwrap();
+        made.map(env).collect()
+    }
+
     pub fn names(&self) -> BTreeMap<String, String> {
         let text = |v: &Value| v.as_str().unwrap().trim_start_matches('/').to_owned();
         let s = self.lock();
@@ -372,6 +382,7 @@ impl State {
                 self.made += 1;
                 let id = format!("made-{}", self.made);
                 let made = body();
+                self.made_of.push((name.clone(), made.clone()));
                 let mut c = json!({
                     "Id": id, "Name": format!("/{name}"), "Status": "created",
                     "Image": made["Image"], "Labels": made["Labels"], "Env": made["Env"],

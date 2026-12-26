@@ -1,5 +1,6 @@
 //! The reading of the balances: what it is put together from, and its loops.
 
+use crate::fleet::Fleet;
 use cashpilot_catalog::Catalog;
 use cashpilot_desktop_app::DesktopApp;
 use cashpilot_desktop_earnings::{
@@ -29,6 +30,7 @@ pub fn put_together(
     services: Arc<Catalog>,
     link: &EarningsLink,
     providers: Providers,
+    fleet: &Arc<Fleet>,
 ) -> (Arc<EarningsApp>, Arc<LiveEarningsCatalog>) {
     let catalog = Arc::new(LiveEarningsCatalog::new(services, None));
     let clock = Arc::new(SystemClock);
@@ -45,8 +47,10 @@ pub fn put_together(
     let earnings = EarningsApp::new(Arc::clone(app), deps);
     link.attach(&earnings);
     let containers = RuntimeContainers(Arc::clone(&app.engines().runtime));
-    // Nothing fills the list of the fleet yet, so nothing sweeps it.
-    let after = DesktopPostCycle::new(&earnings, Some(Arc::new(containers)), None, None);
+    let (sweeps, tell) = (Arc::clone(fleet), fleet.announcer());
+    let sweep = Arc::new(move |offline, mobile, reap| sweeps.sweep(offline, mobile, reap));
+    let containers = Some(Arc::new(containers) as _);
+    let after = DesktopPostCycle::new(&earnings, containers, Some(sweep), Some(tell));
     earnings.set_post_cycle(Arc::new(after));
     (earnings, catalog)
 }

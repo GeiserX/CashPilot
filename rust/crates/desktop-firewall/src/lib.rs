@@ -20,6 +20,7 @@ pub mod process;
 pub mod windows;
 
 use base64::Engine;
+use cashpilot_desktop_app::i18n::say;
 use cashpilot_desktop_app::{
     BoxFuture, Firewall, FirewallError, FirewallRuleGuard, FirewallRuleSpec, FirewallRuleState,
 };
@@ -226,18 +227,9 @@ impl FirewallCleanupStatus {
     pub fn as_message(&self) -> String {
         match self {
             Self::None => String::new(),
-            Self::Unknown => {
-                "Could not check whether the Windows Firewall rule for server commands was removed."
-                    .to_owned()
-            }
-            Self::QueryFailed => {
-                "Could not query Windows Firewall to confirm the server-commands rule was removed."
-                    .to_owned()
-            }
-            Self::Pending => {
-                "The Windows Firewall rule for server commands is still present. Retry removal to clean it up."
-                    .to_owned()
-            }
+            Self::Unknown => say("go.app.firewall.cleanupUnknown", &[]),
+            Self::QueryFailed => say("go.app.firewall.cleanupQueryFailed", &[]),
+            Self::Pending => say("go.app.firewall.cleanupPending", &[]),
         }
     }
 }

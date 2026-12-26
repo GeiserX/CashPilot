@@ -15,6 +15,7 @@ use crate::protocol::{
     UpstreamTransport, explain_address, explain_error, go_arch, go_os, parse_join, server_host,
 };
 use crate::store_fleet::list_fleet_devices;
+use cashpilot_desktop_app::i18n::say;
 use cashpilot_desktop_app::{
     BoxFuture, Firewall, JoinRequest, JoinResult, Keychain, PairingEnroller, PairingError,
     shown_address, validate_server_url,
@@ -111,33 +112,6 @@ async fn update_config(
     res
 }
 
-/// [`switch_hub_off`]'s refusal when a newer publication replaced the join.
-const SUPERSEDED: &str = "a newer pairing replaced this one";
-
-/// Turn accepting workers off for the join that published `revision`, only while
-/// config.json still carries that publication's marker. Every publication writes the
-/// marker under the config lock, which this holds too, so a Leave or another join that
-/// landed after this one keeps its own hub setting. `Ok(false)` when it was replaced.
-async fn switch_hub_off(
-    app_dir: &Path,
-    revision: &str,
-    cancel: &CancellationToken,
-) -> Result<bool, String> {
-    let res = update_config(app_dir, cancel, |c| {
-        if c.pairing_revision != revision {
-            return Err(SUPERSEDED.to_owned());
-        }
-        c.fleet_server_enabled = false;
-        Ok(())
-    })
-    .await;
-    match res {
-        Ok(_) => Ok(true),
-        Err(err) if err == SUPERSEDED => Ok(false),
-        Err(err) => Err(err),
-    }
-}
-
 fn hub_device_names(conn: &Connection) -> Vec<String> {
     list_fleet_devices(conn)
         .unwrap_or_default()
@@ -149,11 +123,73 @@ fn hub_device_names(conn: &Connection) -> Vec<String> {
         .collect()
 }
 
-/// **F04**: `GetModeState`.
-#[allow(clippy::too_many_arguments)]
-pub async fn get_mode_state(
+/// The state of the link to the server that `cfg` names (Go `pairingStatus`). `None` when this
+/// computer is joined to none.
+pub fn pairing_status(
+    cfg: &DesktopConfig,
     app_dir: &Path,
+    keychain: &dyn Keychain,
+    health: &UpstreamHealthSnapshot,
+) -> Option<PairingStatus> {
+    if cfg.mode != MODE_FOLLOWER {
+        return None;
+    }
+    let pairing_store = PairingStore::new(app_dir, keychain);
+    let server_url = cfg.upstream_url.trim().trim_end_matches('/').to_owned();
+    let mut status = PairingStatus {
+        server_url: shown_address(&server_url),
+        ..PairingStatus::default()
+    };
+    let mut suspended = false;
+    if let Ok(Some(p)) = pairing_store.read_pairing()
+        && p.suspended
+        && !pairing_store.is_superseded(&p)
+    {
+        suspended = true;
+        status.error_code = "unauthorized".to_owned();
+        status.last_error = say("go.app.pairing.refused", &[]);
+    }
+    if health.status_url == server_url {
+        status.last_heartbeat = health.last_heartbeat.clone();
+        status.last_attempt = health.last_attempt.clone();
+        if !suspended {
+            status.last_error = health.last_failure.message.clone();
+            status.error_code = health.last_failure.code.clone();
+        }
+    }
+    Some(status)
+}
+
+/// **F04**: `GetModeState`. The store is read before this returns, so the future does not hold
+/// `conn`, and nobody else waits for the store while the firewall answers.
+#[allow(clippy::too_many_arguments)]
+pub fn get_mode_state<'a>(
+    app_dir: &'a Path,
     conn: &Connection,
+    keychain: &'a dyn Keychain,
+    firewall: &'a dyn Firewall,
+    program_path: &'a str,
+    worker_name: &'a str,
+    health: &'a UpstreamHealthSnapshot,
+    cancel: CancellationToken,
+) -> impl Future<Output = Result<ModeState, String>> + Send + use<'a> {
+    let hub_devices = hub_device_names(conn);
+    mode_state(
+        app_dir,
+        hub_devices,
+        keychain,
+        firewall,
+        program_path,
+        worker_name,
+        health,
+        cancel,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn mode_state(
+    app_dir: &Path,
+    hub_devices: Vec<String>,
     keychain: &dyn Keychain,
     firewall: &dyn Firewall,
     program_path: &str,
@@ -162,36 +198,7 @@ pub async fn get_mode_state(
     cancel: CancellationToken,
 ) -> Result<ModeState, String> {
     let cfg = load_config(app_dir)?;
-    let pairing_store = PairingStore::new(app_dir, keychain);
-    let joined = cfg.mode == MODE_FOLLOWER;
-    let pairing = if joined {
-        let server_url = cfg.upstream_url.trim().trim_end_matches('/').to_owned();
-        let mut status = PairingStatus {
-            server_url: shown_address(&server_url),
-            ..PairingStatus::default()
-        };
-        let mut suspended = false;
-        if let Ok(Some(p)) = pairing_store.read_pairing()
-            && p.suspended
-            && !pairing_store.is_superseded(&p)
-        {
-            suspended = true;
-            status.error_code = "unauthorized".to_owned();
-            status.last_error =
-                "The server refused this computer's key. Join again to reconnect.".to_owned();
-        }
-        if health.status_url == server_url {
-            status.last_heartbeat = health.last_heartbeat.clone();
-            status.last_attempt = health.last_attempt.clone();
-            if !suspended {
-                status.last_error = health.last_failure.message.clone();
-                status.error_code = health.last_failure.code.clone();
-            }
-        }
-        Some(status)
-    } else {
-        None
-    };
+    let pairing = pairing_status(&cfg, app_dir, keychain, health);
 
     let fw = ServerCommandsFirewall::new(app_dir, firewall, program_path);
     let cleanup = fw.cleanup_status(cancel).await.as_message();
@@ -201,7 +208,7 @@ pub async fn get_mode_state(
         name: worker_name.to_owned(),
         pairing,
         hub_on: cfg.fleet_server_enabled,
-        hub_devices: hub_device_names(conn),
+        hub_devices,
         firewall_cleanup: cleanup,
     })
 }
@@ -217,7 +224,7 @@ pub async fn start_as_lead(
 ) -> Result<(), String> {
     let cfg = load_config(app_dir)?;
     if cfg.first_run_complete {
-        return Err("first-run setup is already complete; switch modes in Settings".to_owned());
+        return Err(say("go.app.mode.firstRunOver", &[]));
     }
     if cfg.mode == MODE_FOLLOWER {
         let _ = switch_to_lead(
@@ -239,11 +246,37 @@ pub async fn start_as_lead(
     Ok(())
 }
 
-/// **F06**: `JoinCashPilot` — parse block/fields, send ONE live heartbeat, publish pairing on acceptance.
+/// **F06**: `JoinCashPilot` — parse block/fields, send ONE live heartbeat, publish pairing on
+/// acceptance. The store is read before this returns: a server can take half a minute to answer,
+/// and nobody else waits for the store meanwhile.
 #[allow(clippy::too_many_arguments)]
-pub async fn join_cashpilot(
-    app_dir: &Path,
+pub fn join_cashpilot<'a>(
+    app_dir: &'a Path,
     conn: Option<&Connection>,
+    keychain: &'a dyn Keychain,
+    transport: &'a dyn UpstreamTransport,
+    req: &'a JoinRequest,
+    worker_name: &'a str,
+    client_id: &'a str,
+    cancel: CancellationToken,
+) -> impl Future<Output = Result<JoinResult, String>> + Send + use<'a> {
+    let hub_devices = conn.map(hub_device_names).unwrap_or_default();
+    join_with(
+        app_dir,
+        hub_devices,
+        keychain,
+        transport,
+        req,
+        worker_name,
+        client_id,
+        cancel,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn join_with(
+    app_dir: &Path,
+    hub_devices: Vec<String>,
     keychain: &dyn Keychain,
     transport: &dyn UpstreamTransport,
     req: &JoinRequest,
@@ -294,15 +327,12 @@ pub async fn join_cashpilot(
         && !current.suspended
         && (current.revision.is_empty() || !current_cred.worker.is_empty())
     {
-        return Err(
-            "this computer is already joined to a CashPilotClub server; leave it first".to_owned(),
-        );
+        return Err(say("go.app.mode.alreadyJoined", &[]));
     }
 
-    let devices = conn.map(hub_device_names).unwrap_or_default();
     enrol_pairing(
         app_dir,
-        devices,
+        hub_devices,
         keychain,
         transport,
         req,
@@ -414,9 +444,22 @@ pub async fn enrol_pairing(
         }
     };
 
-    let cfg = load_config(app_dir)?;
+    let mut cfg = load_config(app_dir)?;
     let hub_was_on = cfg.fleet_server_enabled;
     let turn_hub_off = hub_was_on && (!current.revision.is_empty() || cfg.mode != MODE_FOLLOWER);
+
+    // A server address without a revision is a pairing of 1.x. That one had no server commands,
+    // and an update is not a choice to allow them, so they start off, unless the user already
+    // used the switch (Go mode.go:256-268). Before the publication, so nothing listens between.
+    if current.revision.is_empty() && !cfg.upstream_url.is_empty() {
+        cfg = update_config(app_dir, &cancel, |c| {
+            if !c.server_commands_chosen {
+                c.server_commands_off = true;
+            }
+            Ok(())
+        })
+        .await?;
+    }
 
     let mut worker_key = worker_override.to_owned();
     if !resp.worker_key.trim().is_empty() {
@@ -440,25 +483,13 @@ pub async fn enrol_pairing(
             &cancel,
         )
         .await
-        .map_err(|e| format!("failed to save pairing: {e}"))?;
+        .map_err(|e| format!("{}: {e}", say("go.app.mode.savePairingFailed", &[])))?;
 
-    // Go turns the hub off before it publishes (`mode.go:247-253`). Here the hub stays
-    // on until the new pairing is durable: a failed credential write or a revision
-    // conflict above returns with the hub as it was, so workers and phones keep their
-    // heartbeat service. Once published, the switch goes off, but only for this
-    // publication ([`switch_hub_off`]). If the write fails, the join stands and the
-    // result says so, with the hub's devices listed.
+    // The publication turned the hub off in the same write that names the server. Go does it
+    // before (`mode.go:247-253`), so a join that fails there leaves the devices without a hub.
+    out.hub_was_on = hub_was_on;
     if turn_hub_off {
-        out.hub_was_on = true;
         out.hub_devices = hub_devices;
-        // `Ok(false)`: replaced already; the caller's receipt check refuses this
-        // enrolment, and the hub setting is the newer pairing's.
-        if let Err(err) = switch_hub_off(app_dir, &published.revision, &cancel).await {
-            out.message =
-                format!("Joined, but could not turn off accepting workers on this computer: {err}");
-        }
-    } else {
-        out.hub_was_on = hub_was_on;
     }
 
     // The pairing is committed: from here nothing may discard the receipt. Go reads the
@@ -517,7 +548,7 @@ pub async fn switch_to_lead(
     };
     if server_url.is_empty() {
         if !firewall.rule_needed() {
-            return Err("this computer is already running in lead mode".to_owned());
+            return Err(say("go.app.mode.alreadyLead", &[]));
         }
     } else {
         pairing_store
@@ -600,81 +631,5 @@ impl PairingEnroller for DesktopPairingEnroller {
             .await
             .map_err(PairingError::Failed)
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::time::Duration;
-
-    fn config(dir: &Path, revision: &str) {
-        let cfg = DesktopConfig {
-            pairing_revision: revision.to_owned(),
-            fleet_server_enabled: true,
-            ..DesktopConfig::default()
-        };
-        fs::write(dir.join(CONFIG_FILE), serde_json::to_vec(&cfg).unwrap()).unwrap();
-    }
-
-    /// A join's delayed hub switch-off changes nothing once a newer publication (a
-    /// Leave or another join) replaced it: the hub stays as the newer pairing has it.
-    #[tokio::test]
-    async fn the_hub_goes_off_only_for_the_current_publication() {
-        let dir = tempfile::TempDir::new().unwrap();
-        config(dir.path(), "rev-successor");
-        let cancel = CancellationToken::new();
-        assert_eq!(
-            switch_hub_off(dir.path(), "rev-join", &cancel).await,
-            Ok(false)
-        );
-        assert!(load_config(dir.path()).unwrap().fleet_server_enabled);
-
-        config(dir.path(), "rev-join");
-        assert_eq!(
-            switch_hub_off(dir.path(), "rev-join", &cancel).await,
-            Ok(true)
-        );
-        assert!(!load_config(dir.path()).unwrap().fleet_server_enabled);
-    }
-
-    /// Another process holding config.json.lock cannot hold the join: the wait stops on
-    /// cancel (and after the lock limit), and the join reports the switch it could not
-    /// change.
-    #[test]
-    fn the_hub_switch_does_not_wait_forever_for_the_config_lock() {
-        let dir = tempfile::TempDir::new().unwrap();
-        config(dir.path(), "rev-join");
-        let held = fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(false)
-            .open(dir.path().join(CONFIG_LOCK_FILE))
-            .unwrap();
-        held.lock().unwrap();
-        let path = dir.path().to_path_buf();
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let rt = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .unwrap();
-            let res = rt.block_on(async {
-                let cancel = CancellationToken::new();
-                let stop = cancel.clone();
-                tokio::spawn(async move {
-                    tokio::time::sleep(Duration::from_millis(200)).await;
-                    stop.cancel();
-                });
-                switch_hub_off(&path, "rev-join", &cancel).await
-            });
-            let _ = tx.send(res);
-        });
-        let res = rx
-            .recv_timeout(Duration::from_secs(5))
-            .expect("the hub switch waited for the config lock past its cancel");
-        assert!(res.is_err(), "{res:?}");
-        let _ = held.unlock();
-        assert!(load_config(dir.path()).unwrap().fleet_server_enabled);
     }
 }

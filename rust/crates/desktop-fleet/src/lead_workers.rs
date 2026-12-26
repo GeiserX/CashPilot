@@ -17,6 +17,7 @@ use crate::catalog_spec::{
     LeadServiceMeta, MountSpec, RemoteDeploySpec, SpecInput, build_deploy_spec, command_timeout,
     deploy_timeout, device_name, go_quote, validate_image,
 };
+use crate::db::{self, FleetDb};
 use crate::store_fleet::{
     FleetDevice, FleetReport, clear_removed, copies_left, drop_fleet_service,
     effective_fleet_status, fleet_command_key, fleet_offline_after_secs, fleet_reports,
@@ -24,7 +25,7 @@ use crate::store_fleet::{
 };
 use crate::worker_api::NO_CONTAINER;
 use base64::Engine;
-use cashpilot_desktop_app::BoxFuture;
+use cashpilot_desktop_app::{BoxFuture, i18n};
 use chrono::{DateTime, Utc};
 use hmac::{Hmac, Mac};
 use rusqlite::Connection;
@@ -378,27 +379,76 @@ pub fn valid_worker_base_url(raw: &str) -> Result<String, String> {
     Ok(trimmed.to_owned())
 }
 
+/// A message in the language of the window.
+fn text(key: &str, args: &[(&str, &str)]) -> String {
+    i18n::t(&i18n::current(), key, args)
+}
+
+/// Go `leadOnlyError`: why this computer sends no commands to workers.
+pub(crate) fn not_lead(joined: bool, fleet_server_enabled: bool) -> Option<String> {
+    if joined {
+        return Some(text("go.app.lead.joined", &[]));
+    }
+    if !fleet_server_enabled {
+        let setting = text("go.app.settings.fleetServer.short", &[]);
+        return Some(text("go.app.lead.notHub", &[("setting", &setting)]));
+    }
+    None
+}
+
 /// Plain-language reason why `device` cannot take commands right now, or `""` when it can.
 pub fn worker_reason(device: &FleetDevice, online: bool, key_known: bool) -> String {
+    let name = ("name", device.name.as_str());
     if !online {
-        return format!("{} is offline.", device.name);
+        return text("go.app.lead.reason.offline", &[name]);
     }
     if device.endpoint.trim().is_empty() {
-        return format!(
-            "{} has no command URL configured (CASHPILOT_WORKER_URL).",
-            device.name
-        );
+        let var = ("var", "CASHPILOT_WORKER_URL");
+        return text("go.app.lead.reason.noURL", &[name, var]);
     }
     if !key_known {
-        return format!(
-            "{} confirmed a key this computer does not hold; re-enrol it or wait 10 minutes.",
-            device.name
-        );
+        return text("go.app.lead.reason.oldKey", &[name, ("minutes", "10")]);
     }
     if let Err(err) = valid_worker_base_url(&device.endpoint) {
         return format!("{}: {err}.", device.name);
     }
     String::new()
+}
+
+/// Go `keyKnown`: this computer holds the worker's confirmed key, or the worker still takes
+/// the shared one.
+pub(crate) fn key_known(conn: &Connection, master_key: &[u8; 32], id: i64) -> bool {
+    fleet_command_key(conn, master_key, id)
+        .is_ok_and(|(key, confirmed)| !key.is_empty() || !confirmed)
+}
+
+/// Go `workerTargets`: the Docker workers a deploy can go to, and why one of them takes no
+/// commands now. Empty when this computer sends no commands.
+pub fn worker_targets(
+    conn: &Connection,
+    master_key: &[u8; 32],
+    joined: bool,
+    fleet_server_enabled: bool,
+    now: DateTime<Utc>,
+) -> Result<Vec<WorkerTarget>, String> {
+    if not_lead(joined, fleet_server_enabled).is_some() {
+        return Ok(Vec::new());
+    }
+    let workers = list_fleet_devices(conn)?;
+    let workers = workers.into_iter().filter(|d| d.kind == "worker");
+    Ok(workers
+        .map(|d| {
+            let limit = fleet_offline_after_secs(&d.kind);
+            let online = effective_fleet_status(&d.status, &d.last_seen, limit, now) == "online";
+            WorkerTarget {
+                id: d.id,
+                reason: worker_reason(&d, online, key_known(conn, master_key, d.id)),
+                online,
+                name: d.name,
+                services: d.services,
+            }
+        })
+        .collect())
 }
 
 /// Compute the worker identity string `client_id@endpoint` used to bind deploy confirmations.
@@ -562,11 +612,8 @@ fn resolve_worker(
     requested_id: i64,
     now: DateTime<Utc>,
 ) -> Result<ResolvedWorker, String> {
-    if joined {
-        return Err("this computer is joined to a CashPilotClub server".to_owned());
-    }
-    if !fleet_server_enabled {
-        return Err("Accept workers is turned off in Settings".to_owned());
+    if let Some(why) = not_lead(joined, fleet_server_enabled) {
+        return Err(why);
     }
     let devices = list_fleet_devices(conn)?;
     let online_ids: Vec<i64> = devices
@@ -587,7 +634,7 @@ fn resolve_worker(
     let device = devices
         .into_iter()
         .find(|d| d.id == id && d.kind == "worker")
-        .ok_or_else(|| format!("no Docker worker {id} reports to this Desktop"))?;
+        .ok_or_else(|| text("go.app.lead.noWorker", &[("id", &id.to_string())]))?;
     let (key, confirmed) = fleet_command_key(conn, master_key, id)?;
     let online = effective_fleet_status(
         &device.status,
@@ -605,7 +652,7 @@ fn resolve_worker(
         (shared_fleet_key.to_owned(), String::new())
     };
     let reports = fleet_reports(conn)
-        .map_err(|e| format!("could not read the selected worker's report: {e}"))?;
+        .map_err(|e| format!("{}: {e}", text("go.app.lead.readReportFailed", &[])))?;
     let report = reports.get(&id).cloned().unwrap_or_default();
     Ok(ResolvedWorker {
         device,
@@ -615,17 +662,15 @@ fn resolve_worker(
     })
 }
 
-/// Go `boxesRunning` (`lead_workers.go:508-530`).
-fn boxes_running(conn: &Connection, slug: &str, except_id: i64) -> Vec<String> {
+/// Go `boxesRunning` (`lead_workers.go:508-530`). A read that fails is an error and never "no
+/// other computer": two computers on one device id can cost the account.
+fn boxes_running(conn: &Connection, slug: &str, except_id: i64) -> Result<Vec<String>, String> {
     let mut names = Vec::new();
-    if has_deployment(conn, slug).unwrap_or(false) {
-        names.push("this computer".to_owned());
+    if has_deployment(conn, slug)? {
+        names.push(text("go.app.lead.thisComputer", &[]));
     }
-    let Ok(devices) = list_fleet_devices(conn) else {
-        return names;
-    };
-    let reports = fleet_reports(conn).unwrap_or_default();
-    for d in devices {
+    let reports = fleet_reports(conn)?;
+    for d in list_fleet_devices(conn)? {
         if d.id == except_id || d.kind != "worker" {
             continue;
         }
@@ -635,21 +680,23 @@ fn boxes_running(conn: &Connection, slug: &str, except_id: i64) -> Vec<String> {
             names.push(d.name);
         }
     }
-    names
+    Ok(names)
 }
 
 /// Go `namedReplaceQuestion` (`lead_workers.go:503-505`).
 fn named_replace_question(service: &str, worker: &str, id: &str) -> String {
-    format!(
-        "Redeploy {service} on {worker}? The existing container ({}) will be replaced, but its volumes are kept.",
-        &id[..id.len().min(12)]
+    text(
+        "go.app.lead.ask.replaceNamed",
+        &[
+            ("name", service),
+            ("worker", worker),
+            ("container", &id[..id.len().min(12)]),
+        ],
     )
 }
 
 fn update_hint(worker: &str) -> String {
-    format!(
-        "Update CashPilotClub on {worker} so it can confirm the exact container before replacing it."
-    )
+    text("go.app.lead.ask.update", &[("worker", worker)])
 }
 
 /// **F11**: `DeployToWorker` (Go `lead_workers.go:276-495`).
@@ -658,7 +705,7 @@ fn update_hint(worker: &str) -> String {
 /// [`LeadServiceMeta::from_catalog`].
 #[allow(clippy::too_many_arguments)]
 pub async fn deploy_to_worker(
-    conn: &Connection,
+    db: &(impl FleetDb + ?Sized),
     copies: &FleetCopies,
     master_key: &[u8; 32],
     shared_fleet_key: &str,
@@ -672,15 +719,17 @@ pub async fn deploy_to_worker(
     cancel: CancellationToken,
 ) -> Result<WorkerDeployResult, String> {
     let _deploy_guard = WORKER_DEPLOY_MU.lock().await;
-    let target = resolve_worker(
-        conn,
-        master_key,
-        shared_fleet_key,
-        joined,
-        fleet_server_enabled,
-        req.worker_id,
-        now,
-    )?;
+    let target = db::read(db, |c| {
+        resolve_worker(
+            c,
+            master_key,
+            shared_fleet_key,
+            joined,
+            fleet_server_enabled,
+            req.worker_id,
+            now,
+        )
+    })?;
     let slug = service.slug.as_str();
     let svc_name = service.name.as_str();
     let worker_name = target.device.name.as_str();
@@ -699,17 +748,21 @@ pub async fn deploy_to_worker(
         && req.worker_identity != identity
     {
         result.ask = ASK_WORKER_CHANGED.to_owned();
-        result.message = format!(
-            "{worker_name} is not the worker you answered about: another CashPilotClub worker now reports under that name, at {}. Your answers so far do not count for it. Deploy {svc_name} to it?",
-            target.device.endpoint
-        );
         let client_id = target.report.client_id.trim();
-        if !client_id.is_empty() && req.worker_identity.starts_with(&format!("{client_id}@")) {
-            result.message = format!(
-                "{worker_name} now reports at a new address, {}. Your answers so far do not count for it. Deploy {svc_name} to it?",
-                target.device.endpoint
-            );
-        }
+        let same_worker =
+            !client_id.is_empty() && req.worker_identity.starts_with(&format!("{client_id}@"));
+        result.message = text(
+            if same_worker {
+                "go.app.lead.ask.newAddress"
+            } else {
+                "go.app.lead.ask.otherWorker"
+            },
+            &[
+                ("name", svc_name),
+                ("worker", worker_name),
+                ("address", &target.device.endpoint),
+            ],
+        );
         return Ok(result);
     }
 
@@ -743,7 +796,8 @@ pub async fn deploy_to_worker(
     )?;
 
     let check_failed = |e: WorkerClientError| {
-        format!("could not check for an existing {svc_name} container on {worker_name}: {e}")
+        let args = [("name", svc_name), ("worker", worker_name)];
+        format!("{}: {e}", text("go.app.lead.checkFailed", &args))
     };
     let state = transport
         .deploy_state(
@@ -758,9 +812,8 @@ pub async fn deploy_to_worker(
     let mut exists = state.exists;
     let named = !state.container.is_empty();
     let legacy_yes = req.replace_existing && req.expected_container.is_empty();
-    let replace_question = format!(
-        "Redeploy {svc_name} on {worker_name}? The existing container will be replaced, but its volumes are kept."
-    );
+    let ask = |key: &str| text(key, &[("name", svc_name), ("worker", worker_name)]);
+    let replace_question = ask("go.app.lead.ask.replace");
     if named {
         if state.container != NO_CONTAINER
             && (!req.replace_existing || req.expected_container != state.container)
@@ -769,10 +822,8 @@ pub async fn deploy_to_worker(
             result.expected_container = state.container.clone();
             result.message = named_replace_question(svc_name, worker_name, &state.container);
             if req.replace_existing && !req.expected_container.is_empty() {
-                result.message = format!(
-                    "The {svc_name} container on {worker_name} changed since you approved replacing it.\n\n{}",
-                    result.message
-                );
+                let changed = ask("go.app.lead.ask.changed");
+                result.message = format!("{changed}\n\n{}", result.message);
             }
             return Ok(result);
         }
@@ -793,16 +844,12 @@ pub async fn deploy_to_worker(
             result.ask = ASK_REPLACE.to_owned();
             result.message = replace_question.clone();
             if !exists {
-                result.message = format!(
-                    "Deploy {svc_name} on {worker_name}? This worker cannot confirm that the container is absent. If one exists when the deploy starts, it will be replaced and its volumes will be kept."
-                );
+                result.message = ask("go.app.lead.ask.unconfirmed");
             }
             result.message = format!("{} {}", result.message, update_hint(worker_name));
             if req.replace_existing {
-                result.message = format!(
-                    "{worker_name} no longer names the {svc_name} container you approved replacing, so that yes does not count.\n\n{}",
-                    result.message
-                );
+                let unnamed = ask("go.app.lead.ask.noLongerNames");
+                result.message = format!("{unnamed}\n\n{}", result.message);
             }
             return Ok(result);
         }
@@ -818,13 +865,13 @@ pub async fn deploy_to_worker(
         if req.allow_shared_identity {
             continue;
         }
-        let others = boxes_running(conn, slug, target.device.id);
+        let others = db::read(db, |c| boxes_running(c, slug, target.device.id))?;
         if !others.is_empty() {
             result.ask = ASK_IDENTITY.to_owned();
-            result.message = format!(
-                "The {} for {svc_name} already runs on {}. Two boxes on one device id look to the provider like one device, which it may merge or ban.",
-                service.env_label(&key),
-                others.join(", ")
+            let (field, boxes) = (service.env_label(&key), others.join(", "));
+            result.message = text(
+                "go.app.lead.ask.sharedIdentity",
+                &[("field", &field), ("name", svc_name), ("boxes", &boxes)],
             );
             return Ok(result);
         }
@@ -832,15 +879,11 @@ pub async fn deploy_to_worker(
     let critical = service.keeps_identity();
     if !image.is_empty() && (critical || carries_id) && !req.confirmed {
         result.ask = ASK_STEP_UP.to_owned();
-        result.message = if critical {
-            format!(
-                "{svc_name} keeps a wallet or node identity, so running another image than the catalog's needs your yes. Whatever runs in its container can read or replace it."
-            )
+        result.message = ask(if critical {
+            "go.app.lead.ask.stepUpIdentity"
         } else {
-            format!(
-                "{svc_name} runs with a device id the provider pays by, so running another image than the catalog's needs your yes. Whatever runs in its container can read or replace it."
-            )
-        };
+            "go.app.lead.ask.stepUpDeviceID"
+        });
         return Ok(result);
     }
     if critical && req.confirmed {
@@ -892,23 +935,24 @@ pub async fn deploy_to_worker(
             }
             if (named || fresh_named) && !current.is_empty() {
                 let question = if current == NO_CONTAINER {
-                    format!(
-                        "Deploy {svc_name} on {worker_name}? No {svc_name} container is there now."
-                    )
+                    ask("go.app.lead.ask.noContainer")
                 } else {
                     named_replace_question(svc_name, worker_name, &current)
                 };
                 result.ask = ASK_REPLACE.to_owned();
                 result.expected_container = current;
                 result.message = if named {
-                    format!(
-                        "{worker_name} refused the deploy ({}): {}\n\n{question}",
-                        refused.code, refused.message
-                    )
+                    let said = text(
+                        "go.app.lead.ask.refused",
+                        &[
+                            ("worker", worker_name),
+                            ("code", &refused.code),
+                            ("message", &refused.message),
+                        ],
+                    );
+                    format!("{said}\n\n{question}")
                 } else {
-                    format!(
-                        "CashPilotClub on {worker_name} was updated during this deploy and now names the container it would replace.\n\n{question}"
-                    )
+                    format!("{}\n\n{question}", ask("go.app.lead.ask.updatedDuring"))
                 };
                 return Ok(result);
             }
@@ -938,9 +982,13 @@ pub async fn deploy_to_worker(
                 .kept_mounts
                 .iter()
                 .map(|k| {
-                    format!(
-                        "{} stays on {}, where the running container keeps it, instead of {}",
-                        k.target, k.kept, k.requested
+                    text(
+                        "go.app.lead.keptMount",
+                        &[
+                            ("target", &k.target),
+                            ("kept", &k.kept),
+                            ("requested", &k.requested),
+                        ],
                     )
                 })
                 .collect(),
@@ -949,21 +997,25 @@ pub async fn deploy_to_worker(
     // Go :466-478: under fleetMu, a deploy forgets a removal the worker's next heartbeat
     // was to confirm, marks the copy running and clears the removal mark (Go
     // Manager.ClearRemovedMark, services/manager.go:1185-1191).
-    let clear_err = {
+    let (mark_err, clear_err) = {
         let mut pending = copies.lock();
         pending.remove(&(target.device.id, slug.to_owned()));
-        if let Err(err) = mark_fleet_copy(conn, target.device.id, slug, 1, "running") {
-            copies.emit_error("worker-deploy", &err);
+        let marked = db::write(db, |c| {
+            mark_fleet_copy(c, target.device.id, slug, 1, "running")
+        });
+        let cleared = db::write(db, |c| clear_removed(c, slug));
+        if let Err(err) = &cleared {
+            let _ = db::write(db, |c| {
+                record_runtime_event(c, slug, "remove_mark_error", err)
+            });
         }
-        let clear_err = clear_removed(conn, slug).err();
-        if let Some(err) = &clear_err {
-            let _ = record_runtime_event(conn, slug, "remove_mark_error", err);
-        }
-        clear_err
+        (marked.err(), cleared.err())
     };
+    if let Some(err) = mark_err {
+        copies.emit_error("worker-deploy", &err);
+    }
     if let Err(err) = save_worker_credentials(host, slug, &req.values) {
-        result.credential_warning =
-            "CashPilotClub could not save the credentials on this computer.".to_owned();
+        result.credential_warning = text("go.app.lead.credentialsNotSaved", &[]);
         copies.emit_error("credentials", &err);
     }
     if let Some(err) = clear_err {
@@ -986,16 +1038,17 @@ pub type AnnounceDeploymentsFn = dyn Fn() + Send + Sync;
 pub type EmitErrorFn = dyn Fn(&str, &str) + Send + Sync;
 
 /// The lead's in-memory state around a worker's copies, shared by the lead commands and
-/// the hub (Go `App.fleetRemovedCopy` under `fleetMu`, app.go:140-153).
+/// the hub (Go `App.fleetRemovedCopy` under `fleetMu`, app.go:140-153). One per app: with
+/// two of them, a removed copy comes back.
 ///
 /// It holds the (device, slug) pairs whose removal a worker just acknowledged, so a
 /// heartbeat the worker sent before the removal cannot bring the copy back and cancel
 /// the removal mark. The hub drops those slugs from the next heartbeat of that device,
-/// once ([`FleetCopies::take_device`]); a deploy to the device forgets the pair.
+/// once; a deploy to the device forgets the pair.
 ///
-/// Its lock stands in for Go's `fleetMu` between a remote removal and a heartbeat: both
-/// hold it from their first read to their last write. Take it after the database
-/// connection's own lock, never before.
+/// Its lock stands in for Go's `fleetMu`: a heartbeat, a remote removal, an added or removed
+/// device and the sweep hold it from their first read to their last write. Take it before the
+/// database, never inside a database step.
 pub struct FleetCopies {
     removed: Mutex<HashSet<(i64, String)>>,
     announce: Arc<AnnounceDeploymentsFn>,
@@ -1038,30 +1091,21 @@ impl FleetCopies {
         self.lock().contains(&(device_id, slug.to_owned()))
     }
 
-    /// Take every slug whose removal from `device_id` waits for its next heartbeat (Go
-    /// `handleWorkerHeartbeat`, fleet_server.go:359-370). Hold `pending` for the whole
-    /// heartbeat.
-    pub(crate) fn take_device(
-        pending: &mut HashSet<(i64, String)>,
+    /// The slugs whose removal from `device_id` waits for its next heartbeat. The hub forgets
+    /// them once that heartbeat is saved.
+    pub(crate) fn removed_from(
+        pending: &HashSet<(i64, String)>,
         device_id: i64,
     ) -> BTreeSet<String> {
-        let mut out = BTreeSet::new();
-        pending.retain(|(id, slug)| {
-            if *id == device_id {
-                out.insert(slug.clone());
-                false
-            } else {
-                true
-            }
-        });
-        out
+        let of_device = pending.iter().filter(|(id, _)| *id == device_id);
+        of_device.map(|(_, slug)| slug.clone()).collect()
     }
 
-    fn emit_error(&self, source: &str, err: &str) {
+    pub(crate) fn emit_error(&self, source: &str, err: &str) {
         (self.emit_error)(source, err);
     }
 
-    fn announce(&self) {
+    pub(crate) fn announce(&self) {
         (self.announce)();
     }
 }
@@ -1078,28 +1122,30 @@ impl FleetCopies {
 ///   still run.
 /// - The window is told, unless the first write failed. Every error goes to Go's
 ///   `"worker-command"` error source.
-pub fn after_remote_remove(conn: &Connection, copies: &FleetCopies, device_id: i64, slug: &str) {
+pub fn after_remote_remove(
+    db: &(impl FleetDb + ?Sized),
+    copies: &FleetCopies,
+    device_id: i64,
+    slug: &str,
+) {
     let mut pending = copies.lock();
-    if let Err(err) = drop_fleet_service(conn, device_id, slug) {
+    if let Err(err) = db::write(db, |c| drop_fleet_service(c, device_id, slug)) {
         drop(pending);
         copies.emit_error("worker-command", &err);
         return;
     }
     pending.insert((device_id, slug.to_owned()));
-    let left = match copies_left(conn, slug) {
-        Ok(left) => left,
-        Err(err) => {
-            drop(pending);
-            copies.announce();
-            copies.emit_error("worker-command", &err);
-            return;
+    let marked = db::write(db, |c| {
+        if copies_left(c, slug)? {
+            return Ok(());
         }
-    };
-    if !left && let Err(err) = mark_removed(conn, slug) {
-        copies.emit_error("worker-command", &err);
-    }
+        mark_removed(c, slug)
+    });
     drop(pending);
     copies.announce();
+    if let Err(err) = marked {
+        copies.emit_error("worker-command", &err);
+    }
 }
 
 /// **F12**: `CommandWorkerCopy` (Go `lead_workers.go:544-571`).
@@ -1111,7 +1157,7 @@ pub fn after_remote_remove(conn: &Connection, copies: &FleetCopies, device_id: i
 /// write of the copy's new status goes to `copies`' error source, as Go's `emitError`.
 #[allow(clippy::too_many_arguments)]
 pub async fn command_worker_copy(
-    conn: &Connection,
+    db: &(impl FleetDb + ?Sized),
     copies: &FleetCopies,
     master_key: &[u8; 32],
     shared_fleet_key: &str,
@@ -1127,20 +1173,20 @@ pub async fn command_worker_copy(
     cancel: CancellationToken,
 ) -> Result<String, String> {
     if !matches!(command, CMD_STOP | CMD_START | CMD_RESTART | CMD_REMOVE) {
-        return Err(format!(
-            "unknown command {}: use stop, start, restart or remove",
-            go_quote(command)
-        ));
+        let command = go_quote(command);
+        return Err(text("go.app.lead.unknownCommand", &[("command", &command)]));
     }
-    let target = resolve_worker(
-        conn,
-        master_key,
-        shared_fleet_key,
-        joined,
-        fleet_server_enabled,
-        worker_id,
-        now,
-    )?;
+    let target = db::read(db, |c| {
+        resolve_worker(
+            c,
+            master_key,
+            shared_fleet_key,
+            joined,
+            fleet_server_enabled,
+            worker_id,
+            now,
+        )
+    })?;
     let instance = instance.max(1);
     let (stop, fence) = service.map_or((0, false), |s| (s.stop_timeout, s.fence_gated));
     let timeout = command_timeout(command, stop, fence);
@@ -1162,24 +1208,24 @@ pub async fn command_worker_copy(
         CMD_START | CMD_RESTART => "running",
         _ => "",
     };
-    if let Err(err) = mark_fleet_copy(conn, target.device.id, slug, instance, new_status) {
+    if let Err(err) = db::write(db, |c| {
+        mark_fleet_copy(c, target.device.id, slug, instance, new_status)
+    }) {
         copies.emit_error("worker-command", &err);
     }
     if command == CMD_REMOVE && instance == 1 {
-        after_remote_remove(conn, copies, target.device.id, slug);
+        after_remote_remove(db, copies, target.device.id, slug);
     }
-    let what = match command {
-        CMD_STOP => "stopped",
-        CMD_START => "started",
-        CMD_RESTART => "restarted",
-        _ => "removed; its data is kept for a later deploy",
-    };
-    let copy = if instance == 1 {
-        slug.to_owned()
-    } else {
-        format!("Copy {instance} of {slug}")
-    };
-    Ok(format!("{copy} on {} {what}.", target.device.name))
+    Ok(i18n::t_params(
+        &i18n::current(),
+        "go.app.lead.commandDone",
+        &serde_json::json!({
+            "instance": instance,
+            "slug": slug,
+            "worker": target.device.name,
+            "command": command,
+        }),
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -1501,8 +1547,11 @@ impl HttpWorkerCommandTransport {
             Err(_) => Vec::new(),
         };
         if status >= 400 {
-            let empty = BTreeMap::new();
-            let failure = parse_worker_refusal(status, &raw, call.sent_env.unwrap_or(&empty));
+            let mut sent = call.sent_env.cloned().unwrap_or_default();
+            // Go masks only the values of the deploy: a worker that repeats the request in its
+            // refusal would show the user the key as well.
+            sent.insert(String::new(), call.auth_key.to_owned());
+            let failure = parse_worker_refusal(status, &raw, &sent);
             if call.is_deploy && failure.unknown {
                 return Err(unknown_deploy_reply(status));
             }

@@ -83,6 +83,8 @@ pub struct DockerEngine {
     warnings: Arc<Warnings>,
     holds: HoldMarks,
     timing: SettleTiming,
+    /// The ID of the container that the next [`ContainerRuntime::stats`] begins with.
+    stats_first: Arc<std::sync::Mutex<Option<String>>>,
 }
 
 /// A [`DockerEngine`] that changes something on one engine only, made by [`DockerEngine::only_on`].
@@ -163,6 +165,7 @@ impl DockerEngine {
             settling,
             warnings: Arc::new(Warnings::default()),
             timing: SettleTiming::default(),
+            stats_first: Arc::default(),
         }
     }
 
@@ -599,8 +602,9 @@ impl ContainerRuntime for DockerEngine {
     ) -> BoxFuture<'_, Result<Vec<ContainerStats>, ContainerError>> {
         Box::pin(async move {
             check_cancel(&cancel)?;
-            let session = self.open_engine_session().await?;
-            let res = api::fetch_container_stats(&session).await;
+            let session = api::cancellable(&cancel, self.open_engine_session()).await?;
+            let read = api::fetch_container_stats(&session, &self.stats_first);
+            let res = api::cancellable(&cancel, read).await;
             session.close().await;
             res
         })

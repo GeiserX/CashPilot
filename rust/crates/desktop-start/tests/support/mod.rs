@@ -4,14 +4,17 @@ pub mod docker;
 
 use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
 use cashpilot_desktop_app::{
-    AppEvent, BoxFuture, DesktopApp, Engines, EventSink, FakeKeychain, FakePairingEnroller,
-    FakeSchedulerProvider, FakeServiceRegistrar, FakeUpstreamProvider, Keychain, StartupOptions,
+    AppEvent, BoxFuture, DesktopApp, Engines, EventSink, FakeKeychain, FakeServiceRegistrar,
+    Keychain, StartupOptions,
 };
 use cashpilot_desktop_earnings::testing::NoRates;
 use cashpilot_desktop_earnings::{LiveCollectorRegistry, reader_slugs};
+use cashpilot_desktop_fleet::miners::{MinerProbe, MinerSnapshot, MinerTarget};
+use cashpilot_desktop_fleet::{FakeUpstreamTransport, LiveDeviceLinkRegistrar};
 use cashpilot_desktop_runtime::keychain::Secret;
 use cashpilot_desktop_services::DesktopCatalogProvider;
 use cashpilot_desktop_start::earnings::Providers;
+use cashpilot_desktop_start::fleet::FleetParts;
 use cashpilot_desktop_start::{Desktop, Parts};
 use cashpilot_docker_engine::{DockerEngine, EndpointTarget, ResolveEnv, ResolvedEndpoint};
 use docker::{FakeDocker, LONG};
@@ -20,6 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::runtime::Handle;
+use tokio_util::sync::CancellationToken;
 
 const EARNER: &str = r#"
 name: Earner
@@ -120,9 +124,6 @@ pub fn parts(port: u16, keychain: Arc<dyn Keychain>) -> Parts {
     let others = Engines {
         keychain,
         registrar: Arc::new(FakeServiceRegistrar::default()),
-        pairing: Arc::new(FakePairingEnroller::default()),
-        scheduler: Arc::new(FakeSchedulerProvider::default()),
-        upstream: Arc::new(FakeUpstreamProvider::default()),
         ..Engines::product()
     };
     fn nowhere() -> BoxFuture<'static, String> {
@@ -134,8 +135,37 @@ pub fn parts(port: u16, keychain: Arc<dyn Keychain>) -> Parts {
         others,
         lookup: nowhere,
         providers: asked_at("http://127.0.0.1:9"),
+        fleet: fleet_at("http://127.0.0.1:9"),
         round: Duration::from_secs(30),
         each_round: |_, _| {},
+    }
+}
+
+/// No server, no miner, and each provider that knows devices is asked at `base`. The port for the
+/// devices is a free one, so that many tests can run at a time.
+pub fn fleet_at(base: &str) -> FleetParts {
+    FleetParts {
+        upstream: Arc::new(FakeUpstreamTransport::default()),
+        miners: Arc::new(NoMiners),
+        links: LiveDeviceLinkRegistrar::new(
+            HttpClient::default(),
+            EndpointOverrides::new().with_base("proxyrack", base),
+        ),
+        listen: |address, _| std::net::TcpListener::bind((address, 0)),
+        version: "4.0.0-test",
+        ..FleetParts::product()
+    }
+}
+
+struct NoMiners;
+
+impl MinerProbe for NoMiners {
+    fn read_all<'a>(
+        &'a self,
+        _: &'a [MinerTarget],
+        _: CancellationToken,
+    ) -> BoxFuture<'a, MinerSnapshot> {
+        Box::pin(async { MinerSnapshot::default() })
     }
 }
 

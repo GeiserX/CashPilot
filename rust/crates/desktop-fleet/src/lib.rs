@@ -21,11 +21,14 @@
 #![forbid(unsafe_code)]
 
 pub mod catalog_spec;
+pub mod db;
 pub mod device_links;
 pub mod fleet_state;
+pub mod fleet_view;
 pub mod go_http;
 pub mod hub;
 pub mod lead_workers;
+pub mod metrics;
 pub mod miners;
 pub mod mode;
 pub mod pairing;
@@ -49,8 +52,9 @@ use tokio_util::sync::CancellationToken;
 pub use catalog_spec::{
     EnvVarMeta, GpuMeta, LeadServiceMeta, MountSpec, RemoteDeploySpec, SpecInput, SpecResources,
     arch_family, build_deploy_spec, check_remote_wallet_deploy, command_timeout, deploy_timeout,
-    device_name, validate_image,
+    device_name, gpu_grants, validate_image,
 };
+pub use db::FleetDb;
 pub use device_links::{
     DEVICE_LINK_CALL_TIMEOUT, DEVICE_LINK_FIRST_RETRY, DEVICE_LINK_GIVE_UP, DEVICE_LINK_MAX_RETRY,
     DEVICE_LINK_TICK, DeviceLinkCredentialsFn, DeviceLinkPassFn, DeviceLinkRegistrar,
@@ -60,8 +64,9 @@ pub use device_links::{
 };
 pub use fleet_state::{
     FleetState, FleetStateInputs, WorkerCommandsView, add_fleet_device, get_fleet_state,
-    remove_fleet_device,
+    remove_fleet_device, sweep_fleet,
 };
+pub use fleet_view::{FleetView, FleetViewPlatform};
 pub use go_http::{FLEET_API_TIMEOUTS, GoServerTimeouts, WORKER_API_TIMEOUTS, serve_go_style};
 pub use hub::{
     FleetAuthAction, FleetRateLimiter, HubState, LEGACY_DESKTOP_MARKER, WorkerApp,
@@ -77,8 +82,9 @@ pub use lead_workers::{
     WorkerClientError, WorkerCommandTransport, WorkerDeployRequest, WorkerDeployResult,
     WorkerTarget, after_remote_remove, command_worker_copy, deploy_to_worker, py_string,
     save_worker_credentials, sign_step_up_approval, sign_step_up_with_nonce, step_up_deploy_target,
-    valid_worker_base_url, worker_identity, worker_reason,
+    valid_worker_base_url, worker_identity, worker_reason, worker_targets,
 };
+pub use metrics::{MetricsBalance, MetricsHealth, MetricsInputs, render_metrics};
 pub use miners::{
     MAX_MINER_DEVICES, MINER_READ_BUDGET, MINER_READ_INTERVAL, MINER_READ_TIMEOUT, MinerDevice,
     MinerProbe, MinerReader, MinerResolver, MinerSnapshot, MinerTarget, MinerTargetError,
@@ -88,7 +94,7 @@ pub use miners::{
 };
 pub use mode::{
     DesktopPairingEnroller, LeaveResult, ModeState, PairingStatus, UpstreamHealthSnapshot,
-    enrol_pairing, get_mode_state, join_cashpilot, start_as_lead, switch_to_lead,
+    enrol_pairing, get_mode_state, join_cashpilot, pairing_status, start_as_lead, switch_to_lead,
 };
 pub use pairing::{MODE_FOLLOWER, MODE_LEAD, PairingStore, PairingStoreError, PublicationRepair};
 #[cfg(any(test, feature = "fakes"))]
@@ -106,19 +112,19 @@ pub use store_fleet::{
     FleetContainer, FleetDevice, FleetReport, PendingDeviceLinkRow, clear_removed,
     confirm_fleet_device_key, copies_left, delete_fleet_device, drop_fleet_service,
     effective_fleet_status, fleet_command_key, fleet_device_key_state, fleet_offline_after_secs,
-    fleet_reports, hash_fleet_key, list_fleet_devices, list_pending_device_links, mark_fleet_copy,
-    mark_removed, record_runtime_event, set_fleet_device_issued_key, set_fleet_report,
-    sweep_stale_fleet_devices, upsert_fleet_device, upsert_fleet_heartbeat,
+    fleet_reports, hash_fleet_key, list_fleet_devices, list_pending_device_links, long_silent,
+    mark_fleet_copy, mark_removed, record_runtime_event, set_fleet_device_issued_key,
+    set_fleet_report, sweep_stale_fleet_devices, upsert_fleet_device, upsert_fleet_heartbeat,
     upsert_pending_device_link,
 };
 pub use traffic::{
     HeartbeatSendTurn, LiveReading, ProxiedCopyInfo, acquire_heartbeat_turn,
     acquire_heartbeat_turn_async, apply_live_units, apply_live_units_async, heartbeat_containers,
-    heartbeat_proxied, short_container_id,
+    heartbeat_proxied, short_container_id, stored_containers,
 };
 pub use upstream::{
     DEFAULT_CONFIG_SYNC_INTERVAL, DEFAULT_UPSTREAM_INTERVAL_MINUTES, DesktopUpstreamManager,
-    HeartbeatExtras, MAX_HEARTBEAT_FOLLOW_UPS, UpstreamSharedState,
+    HeartbeatExtras, MAX_HEARTBEAT_FOLLOW_UPS, UpstreamSharedState, heartbeat_client_id,
 };
 pub use worker_api::{
     DeployTargetError, HEALTH_PROBE_MAX_BODY, MAX_INSTANCES, NO_CONTAINER, RemovalVolumeInfo,
