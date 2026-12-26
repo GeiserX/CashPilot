@@ -7,7 +7,7 @@ use cashpilot_desktop_runtime::helper::{
     windows_task_is_enabled,
 };
 use cashpilot_desktop_runtime::paths::TargetOs;
-use cashpilot_desktop_runtime::takeover::{try_log_file, try_new_file};
+use cashpilot_desktop_runtime::takeover::{try_log_file, try_new_file, windows_task_to_write};
 use std::cell::{Cell, RefCell};
 
 const OWN: &str = "/Applications/New/cashpilot-desktop";
@@ -164,6 +164,11 @@ fn a_setting_that_no_version_writes_is_found_in_each_setup() {
         // Task Scheduler leaves out an empty list. Without a start it stays without one.
         (TargetOs::Windows, task.replace(trigger, "")),
         (TargetOs::Windows, "<Task></Task>".to_owned()),
+        // It leaves out a switch that is off, too.
+        (
+            TargetOs::Windows,
+            task.replace("<StopAtDurationEnd>false</StopAtDurationEnd>", ""),
+        ),
         (TargetOs::Linux, unit.clone()),
         (
             TargetOs::Linux,
@@ -204,6 +209,20 @@ fn a_setting_that_no_version_writes_is_found_in_each_setup() {
         (
             TargetOs::Windows,
             task.replace("PT5M", "PT1H"),
+            "Repetition",
+        ),
+        // The rounds end, or their end stops the helper.
+        (
+            TargetOs::Windows,
+            task.replace(
+                "PT5M</Interval>",
+                "PT5M</Interval><Duration>PT1H</Duration>",
+            ),
+            "Repetition",
+        ),
+        (
+            TargetOs::Windows,
+            task.replace("false</StopAtDurationEnd>", "true</StopAtDurationEnd>"),
             "Repetition",
         ),
         (
@@ -314,6 +333,30 @@ fn a_unit_turned_off_in_systemd_is_seen() {
         assert_eq!(systemd_unit_is_enabled(off, ""), Ok(false));
     }
     assert!(systemd_unit_is_enabled("", "Failed to connect to bus").is_err());
+}
+
+/// The task of an earlier version starts the same program with the same arguments, but only at
+/// sign-in. It gets the rounds once, and what the user turned off in it stays off.
+#[test]
+fn a_task_without_the_rounds_is_written_again() {
+    let (exe, args) = (r"C:\a.exe", ["--daemon".to_owned()]);
+    let write = |current: Option<&str>| windows_task_to_write(current, exe, &args, "u");
+    let new = write(None).unwrap();
+    assert_eq!(write(Some(&new)), None, "it is up to date");
+    let from = new.find("<TimeTrigger>").unwrap();
+    let to = new.find("  </Triggers>").unwrap();
+    let old = format!("{}{}", &new[..from], &new[to..]);
+    assert_eq!(write(Some(&old)).as_ref(), Some(&new));
+    let off = old.replacen("<Enabled>true", "<Enabled>false", 1);
+    let written = write(Some(&off)).expect("the rounds are missing");
+    assert!(!windows_task_is_enabled(&written), "{written}");
+    assert_eq!(write(Some(&written)), None, "it is written each time");
+    // Another interval is the user's own, and is not touched: see `unknown_setting`.
+    let other = new.replace("PT5M", "PT1H");
+    assert_eq!(
+        unknown_setting(TargetOs::Windows, &other),
+        Ok(Some("Repetition".to_owned()))
+    );
 }
 
 /// A task, or its start at sign-in, that the user turned off stays off when the task gets

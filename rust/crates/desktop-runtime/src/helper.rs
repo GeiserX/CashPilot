@@ -1027,7 +1027,7 @@ fn unknown_task_trigger(xml: &str) -> Result<Option<String>, String> {
             let is_known = match part {
                 "Enabled" => true,
                 "UserId" => !rounds,
-                "Repetition" => rounds && value.contains(TASK_ROUND),
+                "Repetition" => rounds && is_our_repetition(value)?,
                 "StartBoundary" => rounds && inside(value, part).starts_with(TASK_ROUNDS_FROM),
                 _ => false,
             };
@@ -1039,6 +1039,31 @@ fn unknown_task_trigger(xml: &str) -> Result<Option<String>, String> {
         left = after;
     }
     Ok(None)
+}
+
+/// Only the rounds that we write. An end of them, for example, would be lost with a new task.
+fn is_our_repetition(repetition: &str) -> Result<bool, String> {
+    let mut parts = inside(repetition, "Repetition");
+    let mut ours = false;
+    while !skip_xml_trivia(parts)?.is_empty() {
+        let (part, value, after) = parse_xml_element(skip_xml_trivia(parts)?)?;
+        match part {
+            "Interval" if value == TASK_ROUND => ours = true,
+            "StopAtDurationEnd" if inside(value, part).trim() == "false" => {}
+            _ => return Ok(false),
+        }
+        parts = after;
+    }
+    Ok(ours)
+}
+
+/// Whether the task starts the helper every few minutes. One from before that starts it only at
+/// sign-in, and nobody would start it again after an update.
+pub fn windows_task_has_rounds(xml: &str) -> bool {
+    let rounds = xml.find("<TimeTrigger>").map(|from| &xml[from..]);
+    rounds
+        .and_then(|rounds| rounds.split("</TimeTrigger>").next())
+        .is_some_and(|rounds| rounds.contains(TASK_ROUND))
 }
 
 /// What stands between the opening and the closing tag of `element`.
