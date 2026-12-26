@@ -11,6 +11,7 @@ cashpilot-desktop-app = { path = "../desktop-app" }
 cashpilot-desktop-earnings = { path = "../desktop-earnings" }
 cashpilot-desktop-fence = { path = "../desktop-fence" }
 cashpilot-desktop-fleet = { path = "../desktop-fleet" }
+cashpilot-desktop-health = { path = "../desktop-health" }
 cashpilot-desktop-native = { path = "../desktop-native" }
 cashpilot-desktop-runtime = { path = "../desktop-runtime" }
 cashpilot-desktop-services = { path = "../desktop-services" }

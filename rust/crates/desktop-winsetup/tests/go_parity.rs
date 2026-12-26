@@ -205,7 +205,7 @@ fn make_service_from_probes(
 ) {
     let goos_owned = goos.to_owned();
     let cache = Arc::new(HostFactsCache::new(Arc::new(move || {
-        snapshot(Arc::clone(&probes), &goos_owned, Duration::from_secs(2))
+        snapshot(Arc::clone(&probes), &goos_owned, PROBE_TIMEOUT)
     })));
     let runner = Arc::new(FakeSetupRunner::new());
     let run_once = Arc::new(FakeRunOnceStore::new());
@@ -1018,7 +1018,7 @@ fn r26_run_setup_step_uses_real_pipe_ping_for_linux_engine_fallback() {
     });
     let res = svc.run_setup_step(OP_WSL_INSTALL, false).unwrap();
     assert_eq!(res.step, "a3");
-    assert_eq!(res.state, OUTCOME_RESTART);
+    assert_eq!(res.state, OUTCOME_RESTART, "{}", res.text);
     assert!(res.reopens);
     let j = journal.get().unwrap();
     assert_eq!(j.step, "a3");
@@ -1142,7 +1142,7 @@ fn r33_m6_config_journal_store_persists_across_restart() {
         snapshot(
             Arc::clone(&probes1) as Arc<dyn HostProbes>,
             "windows",
-            Duration::from_secs(2),
+            PROBE_TIMEOUT,
         )
     })));
     let svc1 = WinSetupService::new(
@@ -1175,7 +1175,7 @@ fn r33_m6_config_journal_store_persists_across_restart() {
         snapshot(
             Arc::clone(&probes2) as Arc<dyn HostProbes>,
             "windows",
-            Duration::from_secs(2),
+            PROBE_TIMEOUT,
         )
     })));
     let svc2 = WinSetupService::new(

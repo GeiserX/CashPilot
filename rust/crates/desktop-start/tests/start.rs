@@ -173,8 +173,7 @@ async fn a_fault_in_the_first_round_keeps_no_loop_down() {
     let app = start_with_fault(&docker, dir.path(), false, ("order", 1));
     app.bell_with(FAULT).await;
     docker.wait_status(OTHER, "running").await;
-    let fence = || app.engines().lan_fence.filtered_network().is_some();
-    until("the filter", fence).await;
+    app.filtered().await;
     // A deploy that the other process did not finish is settled in a later round.
     left_by_a_deploy_of("earner", &docker, dir.path());
     docker.wait_status(EARNER, "running").await;
@@ -253,14 +252,7 @@ async fn a_stop_of_the_user_is_known_at_the_start() {
             _ => {}
         }
         let app = start(&docker, dir.path(), false);
-        let checked = || {
-            let status = app.engines().lan_fence.filtered_network();
-            status.is_some()
-        };
-        until("the filter", checked).await;
-        // It is over when this one has the fence.
-        let cancel = app.cancellation_token();
-        app.engines().lan_fence.reconcile(cancel).await.unwrap();
+        app.filtered().await;
         let starts = docker.asked(&format!("/containers/id-{GATED}/start"));
         assert_eq!(starts, how == "nobody", "{how}: {:#?}", docker.changes(0));
         app.close().await;
@@ -336,9 +328,7 @@ async fn closing_during_a_deploy_leaves_the_version_from_before() {
     let services = Arc::clone(&app.desktop.services);
     let deploy = tokio::spawn(async move {
         let opts = DeployOptions::default();
-        services
-            .deploy_service("earner", &BTreeMap::new(), opts)
-            .await
+        services.deploy("earner", &BTreeMap::new(), opts).await
     });
     docker.arrived(&create).await;
     let release = async {
@@ -445,8 +435,9 @@ async fn one_that_cannot_be_stopped_keeps_only_itself_down() {
     let bell = app.notifications().await.unwrap();
     let open = |n: &&Notification| n.message.starts_with("Could not finish changing: ");
     let named = bell.iter().find(open).unwrap().message.to_lowercase();
+    // The container that Docker did not stop, or the service while another change of it runs.
     assert!(
-        named.contains("earner") && !named.contains("other"),
+        named.contains("earner (") && !named.contains("other ("),
         "{named}"
     );
     let services = &app.desktop.services;
@@ -780,4 +771,60 @@ async fn the_users_own_services_are_there_after_the_start() {
     let all = again.engines().catalog.entries();
     assert!(all.iter().any(|m| m.slug == made.slug), "{all:?}");
     again.close().await;
+}
+
+/// Docker can repeat what it was given. What the start and the rounds tell about a deploy that did
+/// not finish has no saved login, no secret of a service that the user made, and nothing that the
+/// container was started with.
+#[tokio::test]
+async fn what_became_of_a_deploy_is_told_without_a_login() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new(ENGINE);
+    let word = |what: &str| format!("{what}-{}", "x1".repeat(6));
+    let first = start(&docker, dir.path(), false);
+    first.in_order().await;
+    let saved = [("TOKEN".to_owned(), word("saved"))];
+    first.save_credentials("earner", &saved.into()).unwrap();
+    let mine = json!({
+        "name": "Mine", "image": "example/mine:1",
+        "env": [{"key": "WORD", "value": word("own"), "secret": true}],
+    });
+    let mine = serde_json::from_value(mine).unwrap();
+    let services = &first.desktop.services;
+    services.save_custom_service("", &mine).unwrap();
+    first.close().await;
+
+    let given = |round: &str| {
+        let mut c = made_by("attempt-0");
+        c["Env"] = json!([format!("GIVEN={}", word(round)), "LANG=C"]);
+        c
+    };
+    let says = |round: &str| {
+        let words = [word("saved"), word("own"), word(round)].join(" ");
+        docker.refuse_with(&format!("{round}: C cannot rename {words}"));
+    };
+    let unfinished = |slug: &str, round: &str| {
+        let name = format!("cashpilot-{slug}");
+        let aside = format!("{name}-replaced");
+        docker.add(&aside, slug, "exited", given(round));
+        let note = json!({
+            "service": slug, "old": format!("id-{aside}"), "oldAttempt": "attempt-0",
+            "startedAt": "2026-12-25T00:00:00Z", "attempt": "attempt-1",
+        });
+        write_note(dir.path(), ENGINE, &name, note);
+    };
+    docker.refuse("/rename");
+    says("begin");
+    unfinished("other", "begin");
+    let app = start_quick(&docker, dir.path(), false);
+    app.bell_with("begin: C cannot rename REDACTED REDACTED REDACTED")
+        .await;
+    app.in_order().await;
+    says("round");
+    unfinished("earner", "round");
+    app.bell_with("round: C cannot rename REDACTED REDACTED REDACTED")
+        .await;
+    let told = format!("{} {}", app.events.said(), app.bell().await);
+    assert!(!told.contains(&"x1".repeat(6)), "{told}");
+    app.close().await;
 }

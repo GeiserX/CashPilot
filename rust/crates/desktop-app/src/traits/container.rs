@@ -4,7 +4,10 @@
 //! isolation networks), B19f (Secure VM), and B19i (usage stats, runtime events).
 
 use crate::i18n::say;
-use crate::traits::{BoxFuture, LanFence};
+use crate::traits::removal::{RemovalPlan, RemovalResult};
+#[cfg(any(test, feature = "fakes"))]
+use crate::traits::removal::{TakenContainer, TakenMount, TakenRole};
+use crate::traits::{BoxFuture, FilteredNetwork, LanFence};
 use crate::{Back, Recovery};
 use cashpilot_desktop_runtime::service_lock::{
     LockError, POLL_INTERVAL, ServiceLock, ServiceLocks,
@@ -47,6 +50,53 @@ pub struct RuntimeStatus {
     pub tools: BTreeMap<String, String>,
 }
 
+/// What a deploy did with the wallet that a service keeps in a file (Go `runtime.WalletResult`).
+/// Go also gives the words of a new wallet here. They are left out, so that no answer, event or
+/// log can hold them: [`ContainerRuntime::read_wallet_words`] is the one way to them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct WalletReport {
+    /// This deploy wrote the wallet into its file.
+    pub created: bool,
+    /// The wallet is a new one, which nobody has seen yet.
+    pub generated: bool,
+    /// It is the wallet that the node ran with before.
+    pub migrated: bool,
+    /// The public address, or `""` when it is not known.
+    pub address: String,
+}
+
+/// The words of a wallet: who has them has its money. They are not printed by `Debug`, and go
+/// nowhere but to the owner who asked for them.
+#[derive(Clone, PartialEq, Eq)]
+pub struct WalletWords(String);
+
+impl WalletWords {
+    pub fn new(words: String) -> Self {
+        Self(words)
+    }
+
+    /// For the answer to the owner, and nothing else.
+    pub fn reveal(self) -> String {
+        self.0
+    }
+}
+
+impl std::fmt::Debug for WalletWords {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("WalletWords(<redacted>)")
+    }
+}
+
+/// Where a service keeps its wallet.
+#[derive(Debug, Clone, Copy)]
+pub struct WalletFile<'a> {
+    /// The name of the service, for the texts.
+    pub service: &'a str,
+    /// The file in the container, and the key of the words in it.
+    pub path: &'a str,
+    pub key: &'a str,
+}
+
 /// Summary of one managed container or native unit (matches Go `runtime.ContainerInfo`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -73,6 +123,9 @@ pub struct ContainerInfo {
     /// The proxy a proxied copy runs through; 0 for a direct copy.
     #[serde(skip)]
     pub proxy_id: i64,
+    /// What a deploy did with the wallet that the service keeps in a file.
+    #[serde(skip)]
+    pub wallet: Option<WalletReport>,
 }
 
 fn default_instance() -> u32 {
@@ -175,6 +228,17 @@ pub struct ContainerDetails {
     pub started_at: String,
 }
 
+/// One build of an image on this computer.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LocalImage {
+    /// The engine's own name for the build: the same one under every name that the image has.
+    pub id: String,
+    /// `repository@digest`, one for each repository that the build came from.
+    pub repo_digests: Vec<String>,
+    /// When it was made, as the engine writes it. Empty when it did not say.
+    pub created: String,
+}
+
 /// Per-container live resource statistics for usage sampling (D02, D03).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -228,22 +292,6 @@ pub struct ContainerEvent {
     pub timestamp_secs: i64,
 }
 
-/// One place a deployed service keeps data on this machine (mirrors Go `runtime.DataMount`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DataMount {
-    /// Path inside the container.
-    pub target: String,
-    /// Named volume or host folder for a bind mount.
-    pub source: String,
-    /// True for a named Docker volume (the only kind `remove` can delete).
-    pub volume: bool,
-    /// Marks data that cannot be recovered if destroyed.
-    pub critical: bool,
-    /// Plain description of what is lost if deleted.
-    pub holds: String,
-}
-
 /// Options controlling container removal (mirrors Go `runtime.RemoveOptions`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
@@ -259,31 +307,6 @@ pub struct RemoveOptions {
     pub stop_timeout_secs: Option<u32>,
     /// When set, remove only the container with this exact ID (rejecting stale plans).
     pub container_id: Option<String>,
-}
-
-/// Checked preview of what removing a container would delete (mirrors Go `runtime.RemovalPlan`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RemovalPlan {
-    pub slug: String,
-    pub name: String,
-    /// Container ID captured when planning removal, checked during `remove` to reject stale targets.
-    #[serde(default)]
-    pub container_id: String,
-    #[serde(default)]
-    pub volumes: Vec<DataMount>,
-    #[serde(default)]
-    pub binds: Vec<DataMount>,
-    /// False when the service is absent from the catalog, treating every volume as critical.
-    #[serde(default)]
-    pub catalog_known: bool,
-}
-
-impl RemovalPlan {
-    /// Report whether deleting data would destroy any critical volume (mirrors Go `HasCritical`).
-    pub fn has_critical(&self) -> bool {
-        self.volumes.iter().any(|v| v.critical)
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -623,6 +646,22 @@ pub trait BoundContainerSession: Send + Sync {
     /// Opaque identifier of the checked engine session.
     fn session_id(&self) -> &str;
 
+    /// What a removal would take, read on this session (Go `Bound.PlanRemoval`).
+    fn plan_removal<'a>(
+        &'a self,
+        slug: &'a str,
+        critical: Option<&'a BTreeMap<String, String>>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<RemovalPlan, ContainerError>>;
+
+    /// Which of `names` are volumes on this engine now, and how to reach it by hand (Go
+    /// `fillRemovalReport`).
+    fn removal_report<'a>(
+        &'a self,
+        names: &'a [String],
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, RemovalResult>;
+
     /// Remove the primary container on this checked session.
     fn remove<'a>(
         &'a self,
@@ -740,10 +779,16 @@ pub const NOT_ON_NETWORK: &str = "not_on_network";
 /// The network that a container needs which runs only behind the LAN fence.
 #[derive(Clone, Copy)]
 pub struct FenceNetwork<'a> {
-    /// Its ID. The name does not tell: two networks can have the same one.
-    pub id: &'a str,
+    /// The answer to this start. Its ID counts: two networks can have the same name.
+    pub net: &'a FilteredNetwork,
     /// Who knows whether the filter holds it now.
     pub fence: &'a dyn LanFence,
+}
+
+impl<'a> FenceNetwork<'a> {
+    pub fn id(&self) -> &'a str {
+        self.net.id()
+    }
 }
 
 /// What a runtime asks right before it starts a direct container.
@@ -770,7 +815,7 @@ impl StartGate<'_> {
             .direct_start_allowed(slug, self.leaving)
             .map_err(ContainerError::Refused)?;
         if let Some(net) = self.fence_network
-            && (net.id.is_empty() || net.fence.filtered_network().as_deref() != Some(net.id))
+            && (net.id().is_empty() || !net.fence.still_filters(net.net))
         {
             return Err(ContainerError::Refused(RouteError {
                 code: NOT_ON_NETWORK,
@@ -871,6 +916,16 @@ pub trait ContainerRuntime: Send + Sync {
         Vec::new()
     }
 
+    /// Whether the last deploy of the container `name` is not undone or finished, so that nobody
+    /// knows what it left. Also when that cannot be read. `false` for a runtime without such notes.
+    fn deploy_is_open<'a>(
+        &'a self,
+        _name: &'a str,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, bool> {
+        Box::pin(async { false })
+    }
+
     /// Go `shapeReader.ContainerShapes` (`internal/services/container_drift.go:20-60`):
     /// how every managed container was created. A runtime that cannot say returns an
     /// error, which is the default.
@@ -897,6 +952,21 @@ pub trait ContainerRuntime: Send + Sync {
         progress: &'a (dyn Fn(&str) + Send + Sync),
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<ContainerInfo, ContainerError>>;
+    /// The words in the wallet file of the first copy of `slug`, running or not (Go
+    /// `SeedReader`). The caller has asked the owner first.
+    fn read_wallet_words<'a>(
+        &'a self,
+        _slug: &'a str,
+        file: WalletFile<'a>,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<WalletWords, ContainerError>> {
+        Box::pin(async move {
+            Err(ContainerError::Unavailable(format!(
+                "this runtime cannot read {}'s wallet file",
+                file.service
+            )))
+        })
+    }
     fn inspect<'a>(
         &'a self,
         slug: &'a str,
@@ -920,6 +990,14 @@ pub trait ContainerRuntime: Send + Sync {
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), ContainerError>> {
         Box::pin(async move { self.pull(image, cancel).await.map(drop) })
+    }
+    /// The build that `image`, a reference or an ID, names on this computer. `None`: none.
+    fn local_image<'a>(
+        &'a self,
+        _image: &'a str,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<Option<LocalImage>, ContainerError>> {
+        Box::pin(async { Err(ContainerError::Unavailable("not implemented".to_owned())) })
     }
     fn local_digest<'a>(
         &'a self,
@@ -1040,7 +1118,6 @@ pub trait ContainerRuntime: Send + Sync {
     fn plan_removal<'a>(
         &'a self,
         slug: &'a str,
-        instance: u32,
         critical: Option<&'a BTreeMap<String, String>>,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<RemovalPlan, ContainerError>>;
@@ -1234,7 +1311,6 @@ impl ContainerRuntime for UnavailableContainerRuntime {
     fn plan_removal<'a>(
         &'a self,
         _slug: &'a str,
-        _instance: u32,
         _critical: Option<&'a BTreeMap<String, String>>,
         _cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<RemovalPlan, ContainerError>> {
@@ -1269,6 +1345,8 @@ mod fake {
         containers: BTreeMap<(String, u32), ContainerInfo>,
         details: BTreeMap<(String, u32), ContainerDetails>,
         digests: BTreeMap<String, (Option<String>, Option<String>)>,
+        /// What is said about a build, by its ID. One that is not here has its ID only.
+        builds: BTreeMap<String, Result<Option<LocalImage>, ContainerError>>,
         networks: BTreeMap<String, Vec<String>>,
         events: Vec<ContainerEvent>,
         logs: BTreeMap<(String, u32), Vec<String>>,
@@ -1298,6 +1376,10 @@ mod fake {
         fail_proxied: bool,
         fail_not_wanted: bool,
         warnings: Vec<String>,
+        wallet: Option<WalletReport>,
+        words: Option<WalletWords>,
+        create_error: Option<String>,
+        open: bool,
     }
 
     type BeforeGate = Arc<dyn Fn(String) -> BoxFuture<'static, ()> + Send + Sync>;
@@ -1440,7 +1522,7 @@ mod fake {
             {
                 let mut st = self.inner.lock().unwrap();
                 st.fence_networks
-                    .push(gate.fence_network.map(|net| net.id.to_owned()));
+                    .push(gate.fence_network.map(|net| net.id().to_owned()));
                 let now = st.details.get(&(slug.to_owned(), inst));
                 if let (Some(want), Some(now)) = (gate.container, now)
                     && now.container_id != want
@@ -1512,6 +1594,14 @@ mod fake {
             self.inner.lock().unwrap().fence_networks.clone()
         }
 
+        /// Somebody else removed this container.
+        pub fn vanish(&self, slug: &str, instance: u32) {
+            let mut st = self.inner.lock().unwrap();
+            let key = (slug.to_owned(), instance);
+            st.containers.remove(&key);
+            st.details.remove(&key);
+        }
+
         /// Something outside the app changes this container.
         pub fn change_details(
             &self,
@@ -1562,6 +1652,19 @@ mod fake {
                 .insert(image.to_owned(), (local, remote));
         }
 
+        /// What [`ContainerRuntime::local_image`] says about the build `id`.
+        pub fn set_build(&self, id: &str, says: Result<Option<LocalImage>, ContainerError>) {
+            let mut st = self.inner.lock().unwrap();
+            st.builds.insert(id.to_owned(), says);
+        }
+
+        /// The first copy of `slug` runs the build `id`.
+        pub fn set_running_build(&self, slug: &str, id: &str) {
+            let mut st = self.inner.lock().unwrap();
+            let key = (slug.to_owned(), 1);
+            st.details.get_mut(&key).unwrap().image_digest = id.to_owned();
+        }
+
         pub fn push_event(&self, ev: ContainerEvent) {
             self.inner.lock().unwrap().events.push(ev);
         }
@@ -1603,7 +1706,48 @@ mod fake {
         }
     }
 
+    impl FakeContainerRuntime {
+        /// What each deploy of a first copy says about the wallet from now on.
+        pub fn set_wallet(&self, report: WalletReport) {
+            self.inner.lock().unwrap().wallet = Some(report);
+        }
+
+        /// What [`ContainerRuntime::read_wallet_words`] reads.
+        pub fn set_wallet_words(&self, words: String) {
+            self.inner.lock().unwrap().words = Some(WalletWords::new(words));
+        }
+
+        /// The last deploy is not undone.
+        pub fn leave_deploy_open(&self) {
+            self.inner.lock().unwrap().open = true;
+        }
+
+        /// Docker refuses each deploy with this text.
+        pub fn refuse_deploys(&self, why: &str) {
+            self.inner.lock().unwrap().create_error = Some(why.to_owned());
+        }
+    }
+
     impl ContainerRuntime for FakeContainerRuntime {
+        fn deploy_is_open<'a>(
+            &'a self,
+            _name: &'a str,
+            _cancel: CancellationToken,
+        ) -> BoxFuture<'a, bool> {
+            let open = self.inner.lock().unwrap().open;
+            Box::pin(async move { open })
+        }
+
+        fn read_wallet_words<'a>(
+            &'a self,
+            slug: &'a str,
+            _file: WalletFile<'a>,
+            _cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<WalletWords, ContainerError>> {
+            let words = self.inner.lock().unwrap().words.clone();
+            Box::pin(async move { words.ok_or_else(|| ContainerError::NotFound(slug.to_owned())) })
+        }
+
         fn settle_before_start<'a>(
             &'a self,
             held: &'a HeldSlug,
@@ -1700,6 +1844,9 @@ mod fake {
                 let mut st = self.inner.lock().unwrap();
                 st.calls.push(call);
                 st.fails("deploy")?;
+                if let Some(why) = st.create_error.clone() {
+                    return Err(ContainerError::Failed(why));
+                }
                 if let Some(ref err) = st.fail_with {
                     return Err(err.clone());
                 }
@@ -1733,14 +1880,19 @@ mod fake {
                     image: spec.image.clone(),
                     status: status.clone(),
                     instance: inst,
+                    wallet: st.wallet.clone().filter(|_| inst == 1),
                     ..ContainerInfo::default()
                 };
+                // A digest stands for the ID of the build here.
+                let build = st.digests.get(&spec.image).cloned();
+                let build = build.and_then(|(local, remote)| remote.or(local));
+                let build = build.unwrap_or_else(|| "sha256:fake".to_owned());
                 let details = ContainerDetails {
                     container_id: cid,
                     slug: spec.slug.clone(),
                     name,
                     image: spec.image.clone(),
-                    image_digest: String::new(),
+                    image_digest: build,
                     status,
                     env_keys: spec.env.keys().cloned().collect(),
                     labels: spec.labels.clone(),
@@ -1815,6 +1967,7 @@ mod fake {
                 check_cancel(&cancel)?;
                 let mut st = self.inner.lock().unwrap();
                 st.calls.push(format!("pull:{image}"));
+                st.fails("pull")?;
                 if let Some(ref err) = st.fail_with {
                     return Err(err.clone());
                 }
@@ -1828,6 +1981,31 @@ mod fake {
                     .and_modify(|(l, _)| *l = Some(digest.clone()))
                     .or_insert((Some(digest.clone()), Some(digest.clone())));
                 Ok(digest)
+            })
+        }
+
+        fn local_image<'a>(
+            &'a self,
+            image: &'a str,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<Option<LocalImage>, ContainerError>> {
+            Box::pin(async move {
+                check_cancel(&cancel)?;
+                let st = self.inner.lock().unwrap();
+                if let Some(ref err) = st.fail_with {
+                    return Err(err.clone());
+                }
+                let named = st.digests.get(image).and_then(|(l, _)| l.clone());
+                let is_id = image.starts_with("sha256:");
+                let Some(id) = named.or_else(|| is_id.then(|| image.to_owned())) else {
+                    return Ok(None);
+                };
+                st.builds.get(&id).cloned().unwrap_or_else(|| {
+                    Ok(Some(LocalImage {
+                        id,
+                        ..LocalImage::default()
+                    }))
+                })
             })
         }
 
@@ -2153,78 +2331,18 @@ mod fake {
         fn plan_removal<'a>(
             &'a self,
             slug: &'a str,
-            instance: u32,
             critical: Option<&'a BTreeMap<String, String>>,
             cancel: CancellationToken,
         ) -> BoxFuture<'a, Result<RemovalPlan, ContainerError>> {
             Box::pin(async move {
                 check_cancel(&cancel)?;
                 let mut st = self.inner.lock().unwrap();
-                let inst = normalize_instance(instance);
-                st.calls.push(format!("plan_removal:{slug}:{inst}"));
+                st.calls.push(format!("plan_removal:{slug}"));
                 st.fails("plan_removal")?;
                 if let Some(ref err) = st.fail_with {
                     return Err(err.clone());
                 }
-                let key = (slug.to_owned(), inst);
-                let details = st.details.get(&key);
-                let name = details
-                    .map(|d| d.name.clone())
-                    .unwrap_or_else(|| container_name(slug, inst));
-                let container_id = details.map(|d| d.container_id.clone()).unwrap_or_default();
-                let catalog_known = critical.is_some();
-                let mut volumes = Vec::new();
-                let mut binds = Vec::new();
-                if let Some(det) = details {
-                    for m in &det.mounts {
-                        let is_vol = m.kind == "volume";
-                        if is_vol {
-                            let (is_crit, holds) = match critical {
-                                None => (
-                                    true,
-                                    "Catalog entry unavailable; volume treated as critical."
-                                        .to_owned(),
-                                ),
-                                Some(map) => match map.get(&m.target) {
-                                    Some(desc) => (true, desc.clone()),
-                                    None => (false, String::new()),
-                                },
-                            };
-                            volumes.push(DataMount {
-                                target: m.target.clone(),
-                                source: m.source.clone(),
-                                volume: true,
-                                critical: is_crit,
-                                holds,
-                            });
-                        } else {
-                            binds.push(DataMount {
-                                target: m.target.clone(),
-                                source: m.source.clone(),
-                                volume: false,
-                                critical: false,
-                                holds: String::new(),
-                            });
-                        }
-                    }
-                }
-                if st.critical {
-                    volumes.push(DataMount {
-                        target: "/data".to_owned(),
-                        source: "data".to_owned(),
-                        volume: true,
-                        critical: true,
-                        holds: "keys".to_owned(),
-                    });
-                }
-                Ok(RemovalPlan {
-                    slug: slug.to_owned(),
-                    name,
-                    container_id,
-                    volumes,
-                    binds,
-                    catalog_known,
-                })
+                Ok(plan_in_state(&st, slug, critical))
             })
         }
 
@@ -2279,6 +2397,51 @@ mod fake {
         }
     }
 
+    /// The plan for every container of the service that the state has.
+    fn plan_in_state(
+        st: &FakeContainerState,
+        slug: &str,
+        critical: Option<&BTreeMap<String, String>>,
+    ) -> RemovalPlan {
+        let of_service = st.details.iter().filter(|((s, _), _)| s == slug);
+        let mut taken: Vec<TakenContainer> = of_service
+            .map(|((_, instance), c)| TakenContainer {
+                role: if *instance == 1 {
+                    TakenRole::Service
+                } else {
+                    TakenRole::Copy
+                },
+                instance: *instance,
+                id: c.container_id.clone(),
+                mounts: c.mounts.iter().map(taken_mount).collect(),
+            })
+            .collect();
+        if st.critical
+            && let Some(own) = taken.iter_mut().find(|c| c.instance == 1)
+        {
+            own.mounts.push(TakenMount {
+                kind: "volume".to_owned(),
+                name: "data".to_owned(),
+                source: "data".to_owned(),
+                target: "/fake-critical".to_owned(),
+            });
+        }
+        let mut critical = critical.cloned();
+        if let Some(map) = critical.as_mut().filter(|_| st.critical) {
+            map.insert("/fake-critical".to_owned(), "keys".to_owned());
+        }
+        RemovalPlan::of(slug, &container_name(slug, 1), critical.as_ref(), taken)
+    }
+
+    fn taken_mount(m: &MountSpec) -> TakenMount {
+        TakenMount {
+            kind: m.kind.clone(),
+            name: m.source.clone(),
+            source: m.source.clone(),
+            target: m.target.clone(),
+        }
+    }
+
     fn remove_in_state(
         inner: &Arc<Mutex<FakeContainerState>>,
         session_id: Option<&str>,
@@ -2297,11 +2460,11 @@ mod fake {
             return Err(err.clone());
         }
         st.fails("remove")?;
+        if opts.delete_data {
+            st.calls.push(format!("delete_data:{}", plan.slug));
+        }
         if opts.delete_data && plan.has_critical() && !opts.allow_critical {
-            return Err(ContainerError::Conflict(format!(
-                "refusing to delete critical volumes for {} without allow_critical",
-                plan.slug
-            )));
+            return Err(ContainerError::Conflict(plan.critical_refusal()));
         }
         let key = (plan.slug.clone(), inst);
         let opt_id = opts.container_id.as_deref().filter(|id| !id.is_empty());
@@ -2354,6 +2517,46 @@ mod fake {
     impl BoundContainerSession for FakeBoundSession {
         fn session_id(&self) -> &str {
             &self.session_id
+        }
+
+        fn plan_removal<'a>(
+            &'a self,
+            slug: &'a str,
+            critical: Option<&'a BTreeMap<String, String>>,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<RemovalPlan, ContainerError>> {
+            Box::pin(async move {
+                check_cancel(&cancel)?;
+                let mut st = self.inner.lock().unwrap();
+                st.calls
+                    .push(format!("session:{}:plan_removal:{slug}", self.session_id));
+                st.fails("plan_removal")?;
+                if let Some(ref err) = st.fail_with {
+                    return Err(err.clone());
+                }
+                Ok(plan_in_state(&st, slug, critical))
+            })
+        }
+
+        fn removal_report<'a>(
+            &'a self,
+            names: &'a [String],
+            _cancel: CancellationToken,
+        ) -> BoxFuture<'a, RemovalResult> {
+            Box::pin(async move {
+                let mut st = self.inner.lock().unwrap();
+                st.calls.push(format!(
+                    "session:{}:report:{}",
+                    self.session_id,
+                    names.join(",")
+                ));
+                RemovalResult {
+                    volumes_present: names.to_vec(),
+                    checked: st.fail_with.is_none(),
+                    cli: "docker".to_owned(),
+                    engine: "fake".to_owned(),
+                }
+            })
         }
 
         fn not_wanted<'a>(

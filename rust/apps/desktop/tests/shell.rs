@@ -167,41 +167,56 @@ fn local_permission_exposes_only_the_desktop_commands() {
             "collect_service",
             "command_worker_copy",
             "complete_onboarding",
+            "container_cli",
             "copy_secret",
             "deploy_to_worker",
             "desktop_info",
             "dismiss_release_notice",
             "docker_desktop_engine_ready",
+            "enable_isolation",
             "export_income_csv",
             "get_app_state",
+            "get_copy_logs",
             "get_credentials",
             "get_earnings_summary",
             "get_fleet_state",
+            "get_image_updates",
             "get_language_state",
+            "get_logs",
             "get_mode_state",
             "get_settings_state",
             "host_check",
+            "ignore_drift",
             "join_cash_pilot",
             "list_payouts",
             "open_link",
             "open_my_server",
             "open_windows_update",
+            "plan_service_removal",
             "preview_import",
             "record_payout",
+            "refresh_deployments",
             "reminder_action",
             "remove_background_helper",
             "remove_fleet_device",
             "remove_payout",
+            "remove_service_report",
             "restart_now",
             "restart_to_firmware",
+            "run_image_updates",
             "run_setup_step",
             "save_credentials",
+            "save_image_updates",
             "save_settings",
             "set_language",
             "setup_resume",
             "sign_out_now",
             "start_as_lead",
             "start_docker_desktop",
+            "start_service",
+            "start_service_copy",
+            "stop_service",
+            "stop_service_copy",
             "switch_to_lead",
             "take_setup_resume",
             "takeover_status",
@@ -307,6 +322,30 @@ fn every_fleet_command_is_known_here() {
     ];
     let source = include_str!("../src/fleet.rs");
     assert_eq!(commands_of(source, "link: State<'_, Link>"), commands);
+}
+
+/// The same for `services.rs`. What looks at a container only reads, a plan too.
+#[test]
+fn every_service_command_is_known_here() {
+    let commands = [
+        "start_service(slug: String) change",
+        "stop_service(slug: String) change",
+        "start_service_copy(slug: String, n: u32) change",
+        "stop_service_copy(slug: String, n: u32) change",
+        "get_logs(slug: String, lines: usize) off_worker",
+        "get_copy_logs(slug: String, n: u32, lines: usize) off_worker",
+        "container_cli(slug: String) off_worker",
+        "refresh_deployments() change",
+        "enable_isolation() change",
+        "plan_service_removal(slug: String) off_worker",
+        "remove_service_report(slug: String, delete_data: bool, allow_critical: bool, confirmed: String, check_volumes: Vec<String>, has_plan: bool) change",
+        "get_image_updates() off_worker",
+        "save_image_updates(mode: String, hour: i32, apps: BTreeMap<String, String>) change",
+        "run_image_updates() change",
+        "ignore_drift(slug: String) change",
+    ];
+    let source = include_str!("../src/services.rs");
+    assert_eq!(commands_of(source, "here: State<'_, Here>"), commands);
 }
 
 /// The commands of a file, each with what the page gives it and the way it takes. `held` is what

@@ -324,7 +324,7 @@ def test_the_window_checks_wait_for_texts_that_the_window_shows():
     table = (DESKTOP / "NOT-READY.md").read_text(encoding="utf-8").split("\n## Not ready\n")[1].split("\n## ")[0]
     missing = set(re.findall(r"^\| `(\w+)` \|", table, re.M))
     shown = {
-        "notReady.short": "health" in missing,
+        "notReady.short": "stateBackups" in missing,
         "notReady.docker": "runtime" in missing,
         "notReady.dockerSteps": "runtime" in missing,
     }

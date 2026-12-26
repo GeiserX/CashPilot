@@ -19,7 +19,7 @@ import { ht, t } from "../render/i18n";
 import { renderIncomeExport } from "../render/income_export";
 import { renderLogLines } from "../render/logs";
 import { lacksLine, missingLine, notReady, notReadyLine } from "../render/not_ready";
-import { discontinuedSlugs, lastKnownDate, serviceName } from "../render/not_offered";
+import { discontinuedSlugs, lastKnownDate, offeredFence, serviceName } from "../render/not_offered";
 import { renderJoinedBanner } from "../render/mode";
 import { renderReminders, withReminders } from "../render/reminders";
 import { deleteDataConfirmText, type RemovalChoice, removalChoice, removeConfirmText, removedText, volumesToCheck } from "../render/removal";
@@ -154,7 +154,7 @@ export function renderDashboard(current: AppState) {
           </div>
         </section>
 
-        ${renderFenceStatusLine(current.isolation, current.runtime)}
+        ${renderFenceStatusLine(offeredFence(current.isolation, current), current.runtime)}
         ${renderAttention(attention, upCount, containers.length, completedDriftDeploys, current)}
         ${renderStallServerNote(current.stallsServer)}
 
@@ -708,7 +708,7 @@ async function runDriftAction(slug: string, action: string) {
 // "Turn on isolation": the fence goes up, then each running earner is redeployed onto
 // the fenced network with the credentials, image and copies it already has.
 async function runEnableIsolation() {
-  const names = state?.isolation?.outside || [];
+  const names = offeredFence(state?.isolation, state)?.outside || [];
   if ((await ask(t("main.isolation.confirm", {n: names.length}))) !== "yes") return;
   setOutput(t("main.isolation.turningOn"));
   void send("[data-isolation-action]", EnableIsolation, (result) => {

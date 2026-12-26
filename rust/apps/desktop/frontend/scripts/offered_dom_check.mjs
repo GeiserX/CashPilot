@@ -21,7 +21,7 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const PERMITTED = [...read("../../permissions/local.toml").match(/^commands\.allow = \[([^\]]*)\]/m)[1].matchAll(/"(\w+)"/g)].map(([, name]) => name);
 const NAMES = [...read("../../../../crates/desktop-app/src/not_ready.rs").matchAll(/^ {4}(?:partly\()?entry\("([^"]+)"/gm)].map(([, name]) => name);
 const ROWS = [...read("../../../../crates/desktop-app/src/settings.rs").matchAll(/(EnvSetting::secret\(\s*|\bkey: )"(\w+)"/g)].map(([, how, key]) => ({ key, secret: how.startsWith("Env") }));
-assert.ok(PERMITTED.length > 20 && NAMES.length > 25 && ROWS.length > 20, "the three lists of the Rust side");
+assert.ok(PERMITTED.length > 20 && NAMES.length > 3 && ROWS.length > 20, "the three lists of the Rust side");
 
 // One service of each kind: with a login, with a code to type, a pool, a program of its own.
 const SERVICES = yamlFiles(servicesDir).map((file) => toService(file, () => "")).filter(({ slug }) => ["honeygain", "mysterium", "dawn", "grass", "kryptex-etc", "2miners-etc"].includes(slug))

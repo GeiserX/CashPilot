@@ -18,6 +18,7 @@ pub mod lan_fence;
 pub mod pairing;
 pub mod providers;
 pub mod registrar;
+pub mod removal;
 
 use std::future::Future;
 use std::pin::Pin;
@@ -27,14 +28,16 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 pub use container::{
     BoundContainerSession, ContainerDetails, ContainerError, ContainerEvent, ContainerInfo,
-    ContainerRuntime, ContainerShape, ContainerStats, DataMount, DeploySpec, DirectHold,
-    DirectServices, DirectSettled, DirectStart, FenceNetwork, HeldSlug, HoldStep, MarkStopped,
-    MountSpec, NOT_ON_NETWORK, PortMapping, RemovalPlan, RemoveOptions, RouteError, RuntimeStatus,
+    ContainerRuntime, ContainerShape, ContainerStats, DeploySpec, DirectHold, DirectServices,
+    DirectSettled, DirectStart, FenceNetwork, HeldSlug, HoldStep, LocalImage, MarkStopped,
+    MountSpec, NOT_ON_NETWORK, PortMapping, RemoveOptions, RouteError, RuntimeStatus,
     STAND_IN_REASON, SlugLocker, SlugReleaseGuard, StartGate, StopNote,
-    UnavailableContainerRuntime, add_stats, stopped_by_user, wait_for_lock,
+    UnavailableContainerRuntime, WalletFile, WalletReport, WalletWords, add_stats, stopped_by_user,
+    wait_for_lock,
 };
 #[cfg(any(test, feature = "fakes"))]
 pub use container::{FakeContainerRuntime, FakeDirectStart, open_gate};
+pub use removal::{DataMount, RemovalPlan, RemovalResult, TakenContainer, TakenMount, TakenRole};
 
 #[cfg(any(test, feature = "fakes"))]
 pub use firewall::FakeFirewall;
@@ -52,7 +55,7 @@ pub use keychain::{
 
 #[cfg(any(test, feature = "fakes"))]
 pub use lan_fence::FakeLanFence;
-pub use lan_fence::{FenceStatus, LanFence, UnavailableLanFence};
+pub use lan_fence::{FenceStatus, FilteredNetwork, LanFence, UnavailableLanFence};
 
 #[cfg(any(test, feature = "fakes"))]
 pub use pairing::FakePairingEnroller;

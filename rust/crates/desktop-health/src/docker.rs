@@ -7,29 +7,35 @@
 //! - `internal/services/manager.go:816-841,1216-1256` (`startAllowed`, `SignalVars`)
 //! - `internal/services/auto_restart.go:80-301` (`RestartStuck`, `RestartStuckCopy`, `restartStuckProxied`)
 
+use crate::crash_loop::RunFacts;
 use crate::events::{EVENT_RESTART_ERROR, record_runtime_event};
 use crate::producer::HealthSignal;
 use crate::windowed::{
     CopyRestarter, CopyWindowReader, LogReader, RESTART_TIMEOUT, Restarter, RunLogReader,
-    ServiceLookup, WindowReader,
+    RunWindowReader, ServiceLookup, WindowReader, is_up,
 };
 use cashpilot_catalog::Catalog;
 use cashpilot_desktop_app::{
-    BoxFuture, DesktopApp, DirectStart, HeldSlug, RouteError, Settled, SlugLocker, SlugReleaseGuard,
+    BoxFuture, DesktopApp, DirectStart, FilteredNetwork, HeldSlug, RouteError, Settled, SlugLocker,
+    SlugReleaseGuard, Work, listed_name, set_aside_base,
 };
 use cashpilot_docker_engine::{
-    DockerEngine, EndpointTarget, EngineSession, LABEL_INSTANCE, LABEL_PROXY, LABEL_ROLE,
-    LABEL_SERVICE, ROLE_TUNNEL, container_name, demux_docker_logs, is_desktop_container,
-    is_proxied, log_tail, normalize_instance,
+    DESKTOP_RUNTIME_LABEL, DockerEngine, EndpointTarget, EngineSession, LABEL_INSTANCE,
+    LABEL_MANAGED, LABEL_PROXY, LABEL_ROLE, LABEL_RUNTIME, LABEL_SERVICE, ROLE_TUNNEL,
+    container_name, demux_docker_logs, is_desktop_container, is_proxied, log_tail,
+    normalize_instance,
 };
 use chrono::{DateTime, Datelike};
 use http::Method;
 use regex::Regex;
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio_util::sync::CancellationToken;
+
+/// How many containers are asked about their run at the same time (Go `runFactsConcurrency`).
+const RUNS_AT_ONCE: usize = 4;
 
 /// How long a running container must stay up before a previous run's refusal is forgotten
 /// (`internal/runtime/lastrun.go:16`).
@@ -73,9 +79,6 @@ pub fn tunnel_container_name(slug: &str, proxy_id: i64) -> String {
 #[derive(Debug, Clone, Copy)]
 pub struct DirectCopy<'a> {
     pub slug: &'a str,
-    /// Its labels: a container can need the network filter by its own label, also when its
-    /// service does not say so any more.
-    pub labels: &'a BTreeMap<String, String>,
     /// Name and ID of each network it is on. The ID is empty when Docker gave none: two
     /// networks can have one name, so such a network is not known to be the filtered one.
     pub networks: &'a BTreeMap<String, String>,
@@ -87,9 +90,19 @@ pub struct DirectCopy<'a> {
 /// Whether a direct copy may run from this computer's own IP is the decision of
 /// [`DirectStart`], the one that every start takes.
 pub trait RestartPolicy: DirectStart {
-    /// Whether a direct copy that needs the network filter is on the filtered network and no
-    /// other. A copy that does not need it passes.
-    fn behind_its_filter(&self, copy: &DirectCopy<'_>) -> Result<(), String>;
+    /// The filtered network that the direct copy `name` of `slug` with these labels has to be on,
+    /// `None` when it does not need the filter. The fence is asked anew each time, so this can
+    /// wait. The service is held until the restart is over.
+    fn network_for_start<'a>(
+        &'a self,
+        slug: &'a str,
+        name: &'a str,
+        labels: &'a BTreeMap<String, String>,
+    ) -> BoxFuture<'a, Result<Option<FilteredNetwork>, String>>;
+
+    /// Right before the restart: `copy` is on `net` and on no other network, and the filter is
+    /// still on it. Answers without a wait.
+    fn still_behind(&self, copy: &DirectCopy<'_>, net: &FilteredNetwork) -> Result<(), String>;
 
     /// Whether a proxied copy `(slug, proxy_id)` is allowed to restart: verifies the proxy
     /// is not over its stored traffic cap and has a proven exit IP.
@@ -113,7 +126,20 @@ impl DirectStart for FailClosedRestartPolicy {
 }
 
 impl RestartPolicy for FailClosedRestartPolicy {
-    fn behind_its_filter(&self, copy: &DirectCopy<'_>) -> Result<(), String> {
+    fn network_for_start<'a>(
+        &'a self,
+        slug: &'a str,
+        _: &'a str,
+        _: &'a BTreeMap<String, String>,
+    ) -> BoxFuture<'a, Result<Option<FilteredNetwork>, String>> {
+        Box::pin(async move {
+            Err(format!(
+                "network filter not known for {slug}; refusing automatic restart"
+            ))
+        })
+    }
+
+    fn still_behind(&self, copy: &DirectCopy<'_>, _: &FilteredNetwork) -> Result<(), String> {
         Err(format!(
             "network filter not known for {}; refusing automatic restart",
             copy.slug
@@ -185,6 +211,8 @@ struct InspectContainerResp {
     state: Option<InspectState>,
     #[serde(rename = "NetworkSettings", default)]
     network_settings: Option<InspectNetworkSettings>,
+    #[serde(rename = "RestartCount", default)]
+    restart_count: i64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -318,6 +346,22 @@ fn parse_docker_time(raw: &str) -> Option<SystemTime> {
             + Duration::from_secs(secs as u64)
             + Duration::from_nanos(u64::from(dt.timestamp_subsec_nanos())),
     )
+}
+
+/// A time as the logs endpoint reads it: seconds and nanoseconds since 1970. Docker refuses any
+/// other form there; Go's client library changed it before it asked.
+fn log_time(at: SystemTime) -> String {
+    let at = at.duration_since(UNIX_EPOCH).unwrap_or_default();
+    format!("{}.{:09}", at.as_secs(), at.subsec_nanos())
+}
+
+/// The last `lines` lines of `text`.
+fn last_lines(text: &str, lines: usize) -> &str {
+    let body = text.strip_suffix('\n').unwrap_or(text);
+    match body.rmatch_indices('\n').nth(lines.saturating_sub(1)) {
+        Some((at, _)) => &text[at + 1..],
+        None => text,
+    }
 }
 
 /// Keep the newest `lines` lines of `text` matching `filter`, truncating each line to
@@ -549,6 +593,12 @@ impl DockerHealthAdapter {
         }
     }
 
+    /// Closing the app waits for a restart that began.
+    fn begin(&self) -> Result<Option<Work>, String> {
+        let app = self.app.as_ref();
+        app.map(|app| app.running().begin()).transpose()
+    }
+
     /// Take the service for a restart that a look from `listed_at` asked for.
     async fn lock_after(
         &self,
@@ -576,7 +626,8 @@ impl DockerHealthAdapter {
 
     fn record_event(&self, slug: &str, event: &str, detail: &str) {
         if let Some(ref app) = self.app {
-            let _ = app.with_store_mut(|store| record_runtime_event(store, slug, event, detail));
+            let detail = app.without_hidden(detail);
+            let _ = app.with_store_mut(|store| record_runtime_event(store, slug, event, &detail));
         }
     }
 
@@ -687,11 +738,14 @@ impl DockerHealthAdapter {
             refusal = allowed().err();
             refusal.is_none()
         };
-        let sent = tokio::select! {
-            biased;
-            () = cancel.cancelled() => return Err("cancelled".to_owned()),
-            r = session.request_here(Method::POST, &path, limit, &mut ask) => r,
-        };
+        if cancel.is_cancelled() {
+            return Err("cancelled".to_owned());
+        }
+        // Docker goes on with what it was sent, so from here on its answer is waited for: the
+        // service stays held as long, and the limit is short.
+        let sent = session
+            .request_here(Method::POST, &path, limit, &mut ask)
+            .await;
         if let Some(why) = refusal {
             return Err(why);
         }
@@ -718,9 +772,13 @@ impl DockerHealthAdapter {
             return Ok(false);
         };
         let session = session.without_reconnect();
-        let res = self
-            .restart_direct_on(&session, held, instance, seen, cancel)
-            .await;
+        let res = match self.engine.may_start(&session) {
+            Ok(()) => {
+                self.restart_direct_on(&session, held, instance, seen, cancel)
+                    .await
+            }
+            Err(e) => Err(e.to_string()),
+        };
         session.close().await;
         res
     }
@@ -743,6 +801,14 @@ impl DockerHealthAdapter {
         if !up(&found) {
             return Ok(false);
         }
+        // This can take minutes, so the container is read again after it.
+        let labels = found.config.as_ref().and_then(|c| c.labels.clone());
+        let labels = labels.unwrap_or_default();
+        let net = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err("cancelled".to_owned()),
+            net = self.policy.network_for_start(slug, &name, &labels) => net?,
+        };
         let Ok(now) = Self::inspect(session, &found.id, cancel).await else {
             return Ok(false);
         };
@@ -755,23 +821,22 @@ impl DockerHealthAdapter {
         };
         let grace = self.stop_timeout(slug, &now);
         let networks = now.networks();
-        let labels = now.config.as_ref().and_then(|c| c.labels.clone());
         if self.stopped_since(&copy_stop_key(slug, instance, 0), seen.listed_at)
             || seen.before(&now)
         {
             return Ok(false);
         }
-        let labels = labels.unwrap_or_default();
         let allowed = || {
             // The filter last: it is known without a wait, and this one can wait.
             self.policy
                 .direct_start_allowed(slug, None)
                 .map_err(|e| e.to_string())?;
-            self.policy.behind_its_filter(&DirectCopy {
+            let copy = DirectCopy {
                 slug,
-                labels: &labels,
                 networks: &networks,
-            })
+            };
+            net.as_ref()
+                .map_or(Ok(()), |net| self.policy.still_behind(&copy, net))
         };
         Self::restart_id(session, settled, &name, grace, cancel, &allowed).await?;
         Ok(true)
@@ -914,9 +979,13 @@ impl DockerHealthAdapter {
             .await
             .map_err(|e| e.to_string())?
             .without_reconnect();
-        let res = self
-            .restart_proxied_on(&session, held, proxy_id, seen, cancel)
-            .await;
+        let res = match self.engine.may_start(&session) {
+            Ok(()) => {
+                self.restart_proxied_on(&session, held, proxy_id, seen, cancel)
+                    .await
+            }
+            Err(e) => Err(e.to_string()),
+        };
         session.close().await;
         res
     }
@@ -1030,7 +1099,7 @@ impl RunLogReader for DockerHealthAdapter {
             let now = (self.clock)();
             let bound_param = match state.status.to_ascii_lowercase().as_str() {
                 "restarting" | "exited" | "dead" => {
-                    format!("since={}", percent_encode(&state.started_at))
+                    format!("since={}", log_time(started))
                 }
                 "running" => {
                     if now
@@ -1040,7 +1109,7 @@ impl RunLogReader for DockerHealthAdapter {
                         session.close().await;
                         return Ok(String::new());
                     }
-                    format!("until={}", percent_encode(&state.started_at))
+                    format!("until={}", log_time(started))
                 }
                 _ => {
                     session.close().await;
@@ -1065,6 +1134,224 @@ impl RunLogReader for DockerHealthAdapter {
             session.close().await;
             streamed?;
             log_text(&name, &raw_buf)
+        })
+    }
+}
+
+/// One entry of Docker's list of containers.
+#[derive(Debug, Deserialize)]
+struct ListedContainer {
+    #[serde(rename = "Id", default)]
+    id: String,
+    #[serde(rename = "Names", default)]
+    names: Option<Vec<String>>,
+    #[serde(rename = "Labels", default)]
+    labels: Option<BTreeMap<String, String>>,
+    #[serde(rename = "State", default)]
+    state: String,
+}
+
+impl DockerHealthAdapter {
+    /// What Docker says right now about the first copy of each service (Go `RunFacts`,
+    /// `internal/runtime/run_facts.go`): one list, and one look at each that is up. One that could
+    /// not be read is left out, so that nobody takes that for "no restarts".
+    ///
+    /// Go asks for four at the same time. Here they come one after the other on the one
+    /// connection; the caller has a limit for the whole.
+    pub async fn run_facts(&self, cancel: &CancellationToken) -> Result<Vec<RunFacts>, String> {
+        let opened = self.engine.open_engine_session().await;
+        let session = opened.map_err(|e| e.to_string())?;
+        let facts = self.run_facts_on(&session, cancel).await;
+        session.close().await;
+        facts
+    }
+
+    async fn run_facts_on(
+        &self,
+        session: &EngineSession,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<RunFacts>, String> {
+        let labels = [
+            format!("{LABEL_MANAGED}=true"),
+            format!("{LABEL_RUNTIME}={DESKTOP_RUNTIME_LABEL}"),
+        ];
+        let filters = serde_json::json!({ "label": labels }).to_string();
+        let path = format!(
+            "/containers/json?all=1&filters={}",
+            percent_encode(&filters)
+        );
+        let listed = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err("cancelled".to_owned()),
+            r = session.request(Method::GET, &path, None, None, INSPECT_TIMEOUT) => r,
+        };
+        let listed = listed.map_err(|e| e.to_string())?;
+        if !listed.status.is_success() {
+            return Err(format!("docker list returned {}", listed.status));
+        }
+        let all: Vec<ListedContainer> =
+            serde_json::from_slice(&listed.body).map_err(|e| format!("decode list: {e}"))?;
+        // In the order of the list; `None` until one that is up was read.
+        let mut out = Vec::new();
+        let mut up = Vec::new();
+        for c in all {
+            let labels = c.labels.unwrap_or_default();
+            let label = |key: &str| labels.get(key).map_or("", String::as_str);
+            let names = c.names.unwrap_or_default();
+            // The first copy only, never one that a deploy set aside: a row names that one. An
+            // engine can ignore the filter, so the labels are read again.
+            let first = normalize_instance(label(LABEL_INSTANCE).parse().unwrap_or(1)) == 1
+                && set_aside_base(listed_name(&names), &labels).is_none();
+            if c.id.is_empty()
+                || !is_desktop_container(&labels)
+                || is_proxied(&labels)
+                || label(LABEL_SERVICE).is_empty()
+                || !first
+            {
+                continue;
+            }
+            let facts = RunFacts {
+                slug: label(LABEL_SERVICE).to_owned(),
+                container_id: c.id,
+                status: c.state,
+                ..RunFacts::default()
+            };
+            if is_up(&facts.status) {
+                up.push((out.len(), facts));
+                out.push(None);
+            } else {
+                out.push(Some(facts));
+            }
+        }
+        for (at, facts) in self.runs_of(session, up, cancel).await {
+            out[at] = Some(facts);
+        }
+        if cancel.is_cancelled() {
+            return Err("cancelled".to_owned());
+        }
+        Ok(out.into_iter().flatten().collect())
+    }
+
+    /// The runs of the containers `up`, each with its place. A few are read at the same time, so
+    /// that a Docker with many of them answers within the limit of the caller. A session has one
+    /// connection, so each reader but the first opens one of its own.
+    async fn runs_of(
+        &self,
+        session: &EngineSession,
+        up: Vec<(usize, RunFacts)>,
+        cancel: &CancellationToken,
+    ) -> Vec<(usize, RunFacts)> {
+        let more = up.len().min(RUNS_AT_ONCE).saturating_sub(1);
+        let (up, read) = (Mutex::new(up.into_iter()), Mutex::new(Vec::new()));
+        let nothing_left = CancellationToken::new();
+        let first = async {
+            self.read_runs(session, &up, &read, cancel).await;
+            nothing_left.cancel();
+        };
+        let another = |n: usize| {
+            let (up, read, nothing_left) = (&up, &read, &nothing_left);
+            async move {
+                if n > more {
+                    return;
+                }
+                // One that cannot be opened holds up nobody: the first reader does its part.
+                let opened = tokio::select! {
+                    biased;
+                    () = nothing_left.cancelled() => return,
+                    opened = self.engine.open_engine_session() => opened,
+                };
+                if let Ok(session) = opened {
+                    self.read_runs(&session, up, read, cancel).await;
+                    session.close().await;
+                }
+            }
+        };
+        tokio::join!(first, another(1), another(2), another(3));
+        read.into_inner().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Read one of `up` after the other until none is left.
+    async fn read_runs(
+        &self,
+        session: &EngineSession,
+        up: &Mutex<std::vec::IntoIter<(usize, RunFacts)>>,
+        read: &Mutex<Vec<(usize, RunFacts)>>,
+        cancel: &CancellationToken,
+    ) {
+        while !cancel.is_cancelled() {
+            let next = up.lock().unwrap_or_else(PoisonError::into_inner).next();
+            let Some((at, facts)) = next else { return };
+            if let Some(facts) = self.run_of(session, facts, cancel).await {
+                let mut read = read.lock().unwrap_or_else(PoisonError::into_inner);
+                read.push((at, facts));
+            }
+        }
+    }
+
+    /// `facts` with what an inspect says about the run; `None` when it cannot be read.
+    async fn run_of(
+        &self,
+        session: &EngineSession,
+        mut facts: RunFacts,
+        cancel: &CancellationToken,
+    ) -> Option<RunFacts> {
+        // A run that began after the time taken here is another one than the one read, so it is
+        // read again. When the clock of Docker is ahead this never ends, so the third counts.
+        for last in [false, false, true] {
+            let at = (self.clock)();
+            let got = Self::inspect(session, &facts.container_id, cancel).await;
+            let got = got.ok()?;
+            let count = got.restart_count;
+            let state = got.state?;
+            let started = parse_docker_time(&state.started_at);
+            if !last && started.is_some_and(|started| started > at) {
+                continue;
+            }
+            facts.status = state.status;
+            facts.restart_count = count;
+            facts.started_at = started;
+            facts.finished_at = parse_docker_time(&state.finished_at);
+            facts.read_at = Some(at);
+            break;
+        }
+        Some(facts)
+    }
+}
+
+impl RunWindowReader for DockerHealthAdapter {
+    fn run_window_logs<'a>(
+        &'a self,
+        _slug: &'a str,
+        container_id: &'a str,
+        since: SystemTime,
+        until: SystemTime,
+        lines: usize,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<String, String>> {
+        Box::pin(async move {
+            if container_id.is_empty() || until < since {
+                return Err("no run to read".to_owned());
+            }
+            let opened = self.engine.open_engine_session().await;
+            let session = opened.map_err(|e| e.to_string())?;
+            // No `tail`: Docker takes the last lines first and looks at `until` then, so lines
+            // that came later could push out the error of this run.
+            let path = format!(
+                "/containers/{}/logs?stdout=1&stderr=1&since={}&until={}",
+                percent_encode(container_id),
+                log_time(since),
+                log_time(until)
+            );
+            let mut raw: Vec<u8> = Vec::new();
+            let streamed = self
+                .stream_logs(&session, &path, &cancel, |chunk| {
+                    !cancel.is_cancelled() && append_bounded_log(&mut raw, chunk)
+                })
+                .await;
+            session.close().await;
+            streamed?;
+            let text = log_text(container_id, &raw)?;
+            Ok(last_lines(&text, lines).to_owned())
         })
     }
 }
@@ -1100,6 +1387,7 @@ impl Restarter for DockerHealthAdapter {
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
+            let _work = self.begin()?;
             let (held, _guard, seen) = self.lock_after(slug, listed_at, &cancel).await?;
             if self.stopped_since(slug, listed_at) {
                 return Ok(());
@@ -1163,6 +1451,7 @@ impl CopyRestarter for DockerHealthAdapter {
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
+            let _work = self.begin()?;
             let (held, _guard, seen) = self.lock_after(slug, listed_at, &cancel).await?;
             let key = copy_stop_key(slug, instance, proxy_id);
             if self.stopped_since(&key, listed_at) {

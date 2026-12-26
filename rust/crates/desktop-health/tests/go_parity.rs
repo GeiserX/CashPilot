@@ -335,6 +335,7 @@ async fn windowed_checks_and_copy_restarts_match_go_vectors() {
         slug: "mysterium".to_owned(),
         container_state: "running".to_owned(),
         runtime: "docker".to_owned(),
+        ..Deployed::default()
     }];
     let cancel = CancellationToken::new();
 
@@ -342,6 +343,7 @@ async fn windowed_checks_and_copy_restarts_match_go_vectors() {
     let _ = collect(
         &cache,
         Some(reader.clone()),
+        None,
         None,
         Some(reader.clone()),
         Some(reader.clone()),
@@ -355,6 +357,7 @@ async fn windowed_checks_and_copy_restarts_match_go_vectors() {
     let got = collect(
         &cache,
         Some(reader.clone()),
+        None,
         None,
         Some(reader.clone()),
         Some(reader.clone()),
@@ -381,6 +384,7 @@ async fn windowed_checks_and_copy_restarts_match_go_vectors() {
         &cache,
         Some(reader.clone()),
         None,
+        None,
         Some(reader.clone()),
         None,
         Some(&lookup),
@@ -393,6 +397,7 @@ async fn windowed_checks_and_copy_restarts_match_go_vectors() {
     let kept = collect(
         &cache,
         Some(reader.clone()),
+        None,
         None,
         Some(reader.clone()),
         None,
@@ -411,6 +416,7 @@ async fn windowed_checks_and_copy_restarts_match_go_vectors() {
         &cache,
         Some(reader.clone()),
         None,
+        None,
         Some(reader.clone()),
         None,
         Some(&lookup),
@@ -423,6 +429,7 @@ async fn windowed_checks_and_copy_restarts_match_go_vectors() {
     let cleared = collect(
         &cache,
         Some(reader.clone()),
+        None,
         None,
         Some(reader.clone()),
         None,
@@ -558,11 +565,13 @@ async fn runtime_log_adapter_and_native_event_recorder_feed_health_scores() {
         Some(Arc::new(FakeRunLogs(String::new()))),
         None,
         None,
+        None,
         Some(&lookup),
         &[Deployed {
             slug: "pawns".to_owned(),
             container_state: "running".to_owned(),
             runtime: "docker".to_owned(),
+            ..Deployed::default()
         }],
         "en",
         CancellationToken::new(),
@@ -671,10 +680,12 @@ async fn m7_shared_window_timeout_and_m12_primary_copy_restart_through_collect()
         slug: "proxybase".to_owned(),
         container_state: "running".to_owned(),
         runtime: "docker".to_owned(),
+        ..Deployed::default()
     }];
     let _ = collect(
         &cache,
         Some(reader.clone()),
+        None,
         None,
         Some(reader.clone()),
         Some(reader.clone()),
@@ -696,6 +707,7 @@ async fn m7_shared_window_timeout_and_m12_primary_copy_restart_through_collect()
     let _ = collect(
         &cache,
         Some(reader.clone()),
+        None,
         None,
         Some(reader.clone()),
         Some(reader.clone()),
@@ -767,10 +779,12 @@ async fn m7_shared_window_timeout_and_m12_primary_copy_restart_through_collect()
         slug: "slow".to_owned(),
         container_state: "running".to_owned(),
         runtime: "docker".to_owned(),
+        ..Deployed::default()
     }];
     let _ = collect(
         &slow_cache,
         Some(slow_reader.clone()),
+        None,
         None,
         Some(slow_reader.clone()),
         None,
@@ -786,6 +800,7 @@ async fn m7_shared_window_timeout_and_m12_primary_copy_restart_through_collect()
     let rep = collect(
         &slow_cache,
         Some(slow_reader.clone()),
+        None,
         None,
         Some(slow_reader),
         None,

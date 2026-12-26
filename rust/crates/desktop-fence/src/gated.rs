@@ -13,7 +13,8 @@ use crate::lanfence::{
     is_gated, not_behind_filter,
 };
 use cashpilot_desktop_app::{
-    ContainerError, HeldSlug, OpenDeploys, Settled, SlugLocker, StartedBy, unsettled,
+    ContainerError, FilteredNetwork, HeldSlug, OpenDeploys, Settled, SlugLocker, StartedBy,
+    unsettled,
 };
 use cashpilot_desktop_native::i18n::ts;
 use cashpilot_desktop_runtime::service_lock::{ServiceLock, ServiceLocks};
@@ -407,8 +408,8 @@ impl<D: Docker> GatedStarts<D> {
     }
 
     /// Go `startGated` (fence_gated_start.go:270-312). The caller holds the fence's
-    /// reconcile lock and has just applied the fence to the network `net`, an ID.
-    pub async fn start_gated(&self, net: &str) -> Result<(), String> {
+    /// reconcile lock and has just applied the fence to the network `net`.
+    pub async fn start_gated(&self, net: &FilteredNetwork) -> Result<(), String> {
         let items = self
             .docker
             .list_desktop(false)
@@ -463,7 +464,7 @@ impl<D: Docker> GatedStarts<D> {
         held: &HeldSlug,
         slug: &str,
         id: &str,
-        net: &str,
+        net: &FilteredNetwork,
     ) -> Result<(), StartWaiting> {
         held.verify(slug)
             .map_err(|e| StartWaiting::Failed(e.to_string()))?;
@@ -477,7 +478,7 @@ impl<D: Docker> GatedStarts<D> {
         if !self.waits_for_fence(c, &items, &stopped) {
             return Err(StartWaiting::NotWaiting);
         }
-        if !behind_filter(&earner(c), net) {
+        if !behind_filter(&earner(c), net.id()) {
             return Err(StartWaiting::Failed(not_behind_filter()));
         }
         let settled = Settled::of(held, id, listed(&items), &self.settling, StartedBy::App);
@@ -485,7 +486,7 @@ impl<D: Docker> GatedStarts<D> {
         self.docker
             .direct_start_allowed(slug, None)
             .map_err(|e| StartWaiting::Failed(e.to_string()))?;
-        bounded(self.docker.start(settled))
+        bounded(self.docker.start(settled, Some(net)))
             .await
             .map_err(|e| StartWaiting::Failed(e.to_string()))
     }
@@ -561,6 +562,10 @@ mod tests {
     const NODE: &str = "cashpilot-mysterium";
     const NET: &str = "cashpilot-isolated-id";
 
+    fn net() -> FilteredNetwork {
+        FilteredNetwork::applied(NET)
+    }
+
     // Go gatedSummary (fence_start_waiting_test.go:31-39), the node a deploy left.
     /// The names that Docker Compose and a user give to the previous container.
     const RENAMED: [&str; 2] = ["0123456789ab_cashpilot-mysterium-replaced", "kept-by-me"];
@@ -621,14 +626,14 @@ mod tests {
             };
             g.settling.write(NODE, &note).unwrap();
             assert!(!g.guard().await);
-            g.start_gated(NET).await.unwrap();
+            g.start_gated(&net()).await.unwrap();
             let (held, _release) = g.slugs.try_lock("mysterium").unwrap();
-            let late = g.start_waiting(&held, "mysterium", "myst", NET).await;
+            let late = g.start_waiting(&held, "mysterium", "myst", &net()).await;
             assert_eq!(late, Err(StartWaiting::NotWaiting));
             assert_eq!(state(&d), "exited");
         }
         g.settling.over(NODE, false).unwrap();
-        g.start_gated(NET).await.unwrap();
+        g.start_gated(&net()).await.unwrap();
         assert_eq!(state(&d), "running");
     }
 
@@ -652,9 +657,9 @@ mod tests {
                 g.settling.set_root(dir.path().to_owned());
             }
             assert!(!g.guard().await);
-            g.start_gated(NET).await.unwrap();
+            g.start_gated(&net()).await.unwrap();
             let (held, _release) = g.slugs.try_lock("mysterium").unwrap();
-            let late = g.start_waiting(&held, "mysterium", "myst", NET).await;
+            let late = g.start_waiting(&held, "mysterium", "myst", &net()).await;
             assert_eq!(late, Err(StartWaiting::NotWaiting));
             assert_eq!(state(&d), "exited", "noted: {noted}");
         }
@@ -669,10 +674,10 @@ mod tests {
         d.add(linked);
         let g = gated(&d, None);
         g.stopped.mark(NODE, true).unwrap();
-        g.start_gated(NET).await.unwrap();
+        g.start_gated(&net()).await.unwrap();
         assert_eq!(state(&d), "exited");
         g.stopped.mark(NODE, false).unwrap();
-        g.start_gated(NET).await.unwrap();
+        g.start_gated(&net()).await.unwrap();
         assert_eq!(state(&d), "running");
     }
 
@@ -704,9 +709,9 @@ mod tests {
                 }
                 assert!(!g.guard().await, "{case}");
                 assert_eq!(g.status().waiting, None, "{case}");
-                g.start_gated(NET).await.unwrap();
+                g.start_gated(&net()).await.unwrap();
                 let (held, _release) = g.slugs.try_lock("mysterium").unwrap();
-                let late = g.start_waiting(&held, "mysterium", "old", NET).await;
+                let late = g.start_waiting(&held, "mysterium", "old", &net()).await;
                 assert_eq!(late, Err(StartWaiting::NotWaiting), "{case}");
                 assert_eq!(d.container(name).unwrap().state, "exited", "{case}");
             }
@@ -732,7 +737,7 @@ mod tests {
             serde_json::json!(["mysterium"])
         );
         // The reconcile starts it, then refreshes the list.
-        g.start_gated(NET).await.unwrap();
+        g.start_gated(&net()).await.unwrap();
         g.refresh_waiting().await;
         assert_eq!(g.status().waiting, None);
         assert_eq!(
@@ -758,20 +763,20 @@ mod tests {
         let g = gated(&d, Some(record.clone()));
         let (h, _release) = g.slugs.try_lock("mysterium").unwrap();
         assert_eq!(
-            g.start_waiting(&h, "mysterium", "myst", NET).await,
+            g.start_waiting(&h, "mysterium", "myst", &net()).await,
             Err(StartWaiting::NotWaiting),
             "a node that is gone"
         );
         d.fail_call("GET /containers/json", "daemon down");
         assert_eq!(
-            g.start_waiting(&h, "mysterium", "myst", NET).await,
+            g.start_waiting(&h, "mysterium", "myst", &net()).await,
             Err(StartWaiting::Failed("daemon down".into()))
         );
         d.fail.lock().unwrap().clear();
         d.add(node("exited"));
         std::fs::write(&record, "cashpilot-mysterium\n").unwrap();
         assert_eq!(
-            g.start_waiting(&h, "mysterium", "myst", NET).await,
+            g.start_waiting(&h, "mysterium", "myst", &net()).await,
             Err(StartWaiting::NotWaiting),
             "a node the user stopped"
         );
@@ -779,19 +784,27 @@ mod tests {
         std::fs::create_dir(&record).unwrap();
         assert!(
             matches!(
-                g.start_waiting(&h, "mysterium", "myst", NET).await,
+                g.start_waiting(&h, "mysterium", "myst", &net()).await,
                 Err(StartWaiting::Failed(_))
             ),
             "an unreadable stop record"
         );
         assert_eq!(state(&d), "exited");
         std::fs::remove_dir(&record).unwrap();
-        assert_eq!(g.start_waiting(&h, "mysterium", "myst", NET).await, Ok(()));
+        assert_eq!(
+            g.start_waiting(&h, "mysterium", "myst", &net()).await,
+            Ok(())
+        );
         assert_eq!(state(&d), "running");
         assert!(
-            g.start_waiting(&HeldSlug::mint_for_test("other"), "mysterium", "myst", NET)
-                .await
-                .is_err()
+            g.start_waiting(
+                &HeldSlug::mint_for_test("other"),
+                "mysterium",
+                "myst",
+                &net()
+            )
+            .await
+            .is_err()
         );
     }
 
@@ -842,13 +855,13 @@ mod tests {
             std::fs::read_to_string(&record).unwrap(),
             "cashpilot-a\ncashpilot-mysterium\n"
         );
-        g.start_gated(NET).await.unwrap();
+        g.start_gated(&net()).await.unwrap();
         assert_eq!(state(&d), "exited", "a stop from the user stays a stop");
         assert!(g.waiting().await.unwrap().is_empty());
         g.stopped.mark(NODE, false).unwrap();
         assert_eq!(std::fs::read_to_string(&record).unwrap(), "cashpilot-a\n");
         assert_eq!(g.waiting().await.unwrap(), ["mysterium"]);
-        g.start_gated(NET).await.unwrap();
+        g.start_gated(&net()).await.unwrap();
         assert_eq!(state(&d), "running");
         // A node on the host's network, made before the fence, is never started.
         let mut host = node("exited");
@@ -859,7 +872,7 @@ mod tests {
         host.network_mode = "host".into();
         host.networks = vec!["host".into()];
         d.add(host);
-        g.start_gated(NET).await.unwrap();
+        g.start_gated(&net()).await.unwrap();
         assert_eq!(
             d.container("cashpilot-mysterium-2").unwrap().state,
             "exited"
@@ -877,7 +890,7 @@ mod tests {
         let d = FakeDocker::default();
         d.add(node("exited"));
         let g = gated(&d, Some(dir.path().to_path_buf()));
-        let err = g.start_gated(NET).await.unwrap_err();
+        let err = g.start_gated(&net()).await.unwrap_err();
         assert!(
             err.starts_with("could not read which fence-gated earners were stopped from CashPilotClub, so none was started: "),
             "{err}"
@@ -885,7 +898,7 @@ mod tests {
         assert_eq!(state(&d), "exited");
         d.fail_call("GET /containers/json", "daemon down");
         assert_eq!(
-            g.start_gated(NET).await.unwrap_err(),
+            g.start_gated(&net()).await.unwrap_err(),
             "could not list the fence-gated earners to start them: daemon down"
         );
     }
@@ -904,7 +917,7 @@ mod tests {
         g.stopped.mark(NODE, true).unwrap_err();
         assert!(g.stopped.read().unwrap().contains(NODE));
         assert!(!g.guard().await);
-        g.start_gated(NET).await.unwrap();
+        g.start_gated(&net()).await.unwrap();
         assert_eq!(state(&d), "exited");
 
         assert_eq!(g.stopped.mark(NODE, false), Ok(true));
@@ -925,7 +938,7 @@ mod tests {
         );
         g.stopped.mark(NODE, false).unwrap();
         assert!(!g.stopped.read().unwrap().contains(NODE));
-        g.start_gated(NET).await.unwrap();
+        g.start_gated(&net()).await.unwrap();
         assert_eq!(state(&d), "running");
     }
 
@@ -953,11 +966,11 @@ mod tests {
         fault(&g.refused);
         g.stopped.mark(NODE, true).unwrap();
         assert!(!g.guard().await);
-        g.start_gated(NET).await.unwrap();
+        g.start_gated(&net()).await.unwrap();
         assert_eq!(state(&d), "exited", "the user stopped it");
         g.stopped.mark(NODE, false).unwrap();
         assert!(g.guard().await);
-        g.start_gated(NET).await.unwrap();
+        g.start_gated(&net()).await.unwrap();
         assert_eq!(state(&d), "running");
     }
 
@@ -1011,7 +1024,7 @@ mod tests {
         g.stopped.mark(NODE, false).unwrap();
         assert!(g.stopped.read().unwrap().is_empty());
         assert!(!g.guard().await);
-        g.start_gated(NET).await.unwrap();
+        g.start_gated(&net()).await.unwrap();
         assert_eq!(d.starts(), 0);
     }
 
@@ -1028,7 +1041,8 @@ mod tests {
             noted.open_stops.lock().unwrap().insert("myst".into());
             Box::pin(async {})
         });
-        let start = || g.start_waiting(&h, "mysterium", "myst", NET);
+        let net = net();
+        let start = || g.start_waiting(&h, "mysterium", "myst", &net);
         assert_eq!(start().await, Err(StartWaiting::NotWaiting));
         d.fail_call("open stops", "access denied");
         assert_eq!(
@@ -1050,7 +1064,7 @@ mod tests {
             "port is already allocated",
         );
         assert_eq!(
-            g.start_gated(NET).await.unwrap_err(),
+            g.start_gated(&net()).await.unwrap_err(),
             "could not start cashpilot-mysterium (port is already allocated) behind the LAN fence"
         );
         applied(&g);
@@ -1063,7 +1077,7 @@ mod tests {
         g.started_by_user(NODE);
         assert!(g.guard().await);
         d.fail.lock().unwrap().clear();
-        g.start_gated(NET).await.unwrap();
+        g.start_gated(&net()).await.unwrap();
         assert!(g.refused_starts().is_empty());
         // Nothing unless isolation is on and the fence applied.
         g.status.lock().unwrap().state = "failed".into();
@@ -1071,7 +1085,7 @@ mod tests {
         // A service whose lock another change holds is left to the next reconcile.
         d.containers.lock().unwrap()[0].state = "exited".into();
         let (_h, _r) = g.slugs.try_lock("mysterium").unwrap();
-        g.start_gated(NET).await.unwrap();
+        g.start_gated(&net()).await.unwrap();
         assert_eq!(state(&d), "exited");
     }
 
@@ -1101,7 +1115,7 @@ mod tests {
         g.pin_gated_restart().await.unwrap();
         assert_eq!(d.container(NODE).unwrap().restart_policy, "no");
         assert!(g.stopped.read().unwrap().is_empty());
-        g.start_gated(NET).await.unwrap();
+        g.start_gated(&net()).await.unwrap();
         assert_eq!(state(&d), "running");
         assert_eq!(
             *d.calls.lock().unwrap(),

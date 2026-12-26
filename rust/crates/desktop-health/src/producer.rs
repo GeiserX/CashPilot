@@ -2,6 +2,7 @@
 //!
 //! Ported line-for-line from Go `internal/health/producer.go:42-291`.
 
+use crate::crash_loop::ExitCause;
 use cashpilot_desktop_app::i18n;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -99,6 +100,10 @@ pub struct Report {
     pub slug: String,
     pub state: State,
     pub reasons: Vec<String>,
+    /// Docker keeps starting its first copy again, so that "Needs attention" lists the loop from
+    /// this same answer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub looping: bool,
 }
 
 /// One declared signal matched in logs (`internal/health/producer.go:127-131`).
@@ -120,6 +125,15 @@ pub struct Input {
     pub logs_read: bool,
     pub window_hits: Vec<Hit>,
     pub refusal: String,
+    /// `container_state` is what Docker says now about the container of the row, not the older
+    /// word of the row.
+    pub run_known: bool,
+    /// Docker keeps starting the container again ([`crate::crash_loop::looping`]).
+    pub looping: bool,
+    /// What kind of error the run printed last. Never the line itself.
+    pub last_exit: Option<ExitCause>,
+    /// That run has ended, so its error is why it stopped.
+    pub last_run_ended: bool,
 }
 
 fn tail_slice(s: &str, max_bytes: usize) -> &str {
@@ -216,6 +230,7 @@ pub fn assess(input: &Input, locale: &str) -> Report {
             slug: input.slug.clone(),
             state: State::AccountDisabled,
             reasons: vec![input.refusal.clone()],
+            looping: input.looping,
         };
     }
     if input.container_state.is_empty() {
@@ -223,6 +238,7 @@ pub fn assess(input: &Input, locale: &str) -> Report {
             slug: input.slug.clone(),
             state: State::NotChecked,
             reasons: vec![i18n::t(locale, "go.health.stateUnknown", &[])],
+            looping: false,
         };
     }
     if input.container_state != CONTAINER_RUNNING && input.container_state != CONTAINER_RESTARTING {
@@ -230,6 +246,7 @@ pub fn assess(input: &Input, locale: &str) -> Report {
             slug: input.slug.clone(),
             state: State::NotChecked,
             reasons: vec![i18n::t(locale, "go.health.notRunning", &[])],
+            looping: false,
         };
     }
 
@@ -242,8 +259,15 @@ pub fn assess(input: &Input, locale: &str) -> Report {
         reasons.push(reason);
     };
 
-    if input.container_state == CONTAINER_RESTARTING {
+    // Without an answer of Docker the word of the row is the only one there is.
+    if input.looping || (!input.run_known && input.container_state == CONTAINER_RESTARTING) {
         add(State::Failing, i18n::t(locale, "go.health.restarting", &[]));
+        if input.looping
+            && let Some(cause) = input.last_exit
+        {
+            let key = cause.explanation(input.last_run_ended);
+            add(State::Failing, i18n::t(locale, key, &[]));
+        }
     }
 
     if input.native {
@@ -277,5 +301,6 @@ pub fn assess(input: &Input, locale: &str) -> Report {
         slug: input.slug.clone(),
         state,
         reasons,
+        looping: input.looping,
     }
 }

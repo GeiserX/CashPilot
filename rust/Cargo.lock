@@ -1717,6 +1717,7 @@ dependencies = [
  "cashpilot-desktop-earnings",
  "cashpilot-desktop-fence",
  "cashpilot-desktop-fleet",
+ "cashpilot-desktop-health",
  "cashpilot-desktop-native",
  "cashpilot-desktop-runtime",
  "cashpilot-desktop-services",
@@ -1776,6 +1777,7 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "cashpilot-desktop-app",
+ "cashpilot-desktop-native",
  "cashpilot-wallet-seed",
  "hex",
  "http",

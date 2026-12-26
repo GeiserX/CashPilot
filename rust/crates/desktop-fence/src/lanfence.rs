@@ -4,6 +4,7 @@
 //! its result, and the exits the table drops. See [`crate::reconcile`].
 
 use crate::docker::{FENCE_NETWORK, LABEL_ROLE, LABEL_SERVICE, Labels};
+use cashpilot_desktop_app::listed_name;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
@@ -80,7 +81,7 @@ pub struct FenceEarner {
     pub networks: BTreeMap<String, String>,
 }
 
-/// Go `earnerFromSummary` (lanfence.go:281-303).
+/// Go `earnerFromSummary` (lanfence.go:281-303), with the name by [`listed_name`].
 pub fn earner_from_summary(
     id: &str,
     names: &[String],
@@ -91,10 +92,7 @@ pub fn earner_from_summary(
 ) -> FenceEarner {
     FenceEarner {
         id: id.to_owned(),
-        name: names
-            .first()
-            .map(|n| n.strip_prefix('/').unwrap_or(n).to_owned())
-            .unwrap_or_default(),
+        name: listed_name(names).to_owned(),
         slug: labels.get(LABEL_SERVICE).cloned().unwrap_or_default(),
         running: ["running", "paused"]
             .iter()
@@ -726,6 +724,20 @@ mod tests {
             &[(FENCE_NETWORK, "n"), ("lan", "l")],
         )];
         assert_eq!(outside_fence(&both, FENCE_NETWORK, false).0, ["repocket"]);
+    }
+
+    /// Docker also lists the names that links of other containers give it, in any order.
+    #[test]
+    fn an_earner_without_a_service_goes_by_its_own_name() {
+        let names = ["/db/earner", "/cashpilot-nolabel"].map(str::to_owned);
+        let networks = BTreeMap::from([("bridge".to_owned(), "b".to_owned())]);
+        let labels = Labels::default();
+        let one = |names: &[String]| {
+            earner_from_summary("x", names, "running", &labels, "bridge", Some(&networks))
+        };
+        let (running, _) = outside_fence(&[one(&names)], FENCE_NETWORK, false);
+        assert_eq!(running, ["cashpilot-nolabel"]);
+        assert_eq!(one(&[]).name, "");
     }
 
     // Go TestInsideFence and TestSetOutsideCountsInsideOnlyWhenOn.

@@ -5,6 +5,7 @@
 //! `CustomVolumeName`, `CustomImageWarnings`).
 
 use cashpilot_catalog::Catalog;
+use cashpilot_desktop_app::i18n::say;
 use cashpilot_desktop_app::{
     CatalogEntryMeta, CatalogProvider, DesktopApp, DeviceLinkMeta, decrypt_field, encrypt_field,
 };
@@ -13,20 +14,20 @@ use cashpilot_docker_engine::{
     CatalogDockerSpec, CatalogEnvField, CatalogUdpPortRange, CatalogUiPort, GpuGrant,
 };
 use chrono::Utc;
+use regex::Regex;
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 pub const CUSTOM_PREFIX: &str = "custom-";
 pub const CUSTOM_DEFAULT_MEM_LIMIT: &str = "512m";
-pub const CUSTOM_UNPINNED_WARNING: &str =
-    "No version tag: every redeploy pulls whatever the publisher pushed last. Pin a tag or digest.";
 
 const CUSTOM_MAX_NAME: usize = 60;
 const CUSTOM_MAX_ENV: usize = 50;
+const CUSTOM_MAX_ENV_NAME: usize = 128;
 const CUSTOM_MAX_ENV_VALUE: usize = 4096;
 const CUSTOM_MAX_COMMAND: usize = 1024;
 const CUSTOM_MEM_MIN_MB: u64 = 32;
@@ -141,32 +142,32 @@ pub fn split_image_ref(raw: &str) -> (&str, &str, &str) {
 pub fn custom_image_warnings(image: &str) -> Vec<String> {
     let (_, tag, digest) = split_image_ref(image);
     if digest.is_empty() && (tag.is_empty() || tag == "latest") {
-        vec![CUSTOM_UNPINNED_WARNING.to_owned()]
+        vec![say("go.services.custom.unpinned", &[])]
     } else {
         Vec::new()
     }
 }
 
-/// Basic validation for a container image reference (`repository[:tag][@digest]`).
+/// Whether `image` is a plain image reference, `repository[:tag][@sha256:digest]`, with a registry
+/// and its port before it or not: no scheme, no spaces, and nothing that Docker reads as an option
+/// (Go `ValidateImage`, `manager.go:233-252`). An empty one is an error here.
 pub fn validate_image_ref(image: &str) -> Result<(), String> {
-    let s = image.trim();
-    if s.is_empty() || s.len() > 256 {
-        return Err("image reference must be 1..256 characters".to_owned());
+    static IMAGE: OnceLock<Regex> = OnceLock::new();
+    let shape = IMAGE.get_or_init(|| {
+        let part = "[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*";
+        let whole = [
+            "^(?:[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::[0-9]{1,5})?/)?",
+            &format!("{part}(?:/{part})*"),
+            "(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@sha256:[a-f0-9]{64})?$",
+        ];
+        Regex::new(&whole.concat()).expect("valid regex")
+    });
+    let image = image.trim();
+    if image.len() <= 255 && shape.is_match(image) {
+        return Ok(());
     }
-    if s.starts_with('-')
-        || s.chars()
-            .any(|c| c.is_whitespace() || c.is_control() || c == '\'' || c == '"')
-    {
-        return Err("image reference contains invalid characters".to_owned());
-    }
-    let (repo, _tag, digest) = split_image_ref(s);
-    if repo.is_empty() || repo.starts_with('/') || repo.ends_with('/') {
-        return Err("invalid image repository".to_owned());
-    }
-    if !digest.is_empty() && !digest.contains(':') {
-        return Err("image digest must have algorithm:hex form".to_owned());
-    }
-    Ok(())
+    let format = [("format", "repository[:tag][@digest]")];
+    Err(say("go.services.invalidImage", &format))
 }
 
 /// Generate a unique `custom-` slug that never ends in `-<digits>` and never reuses a slug in `taken`.
@@ -214,6 +215,17 @@ pub fn make_custom_slug(name: &str, taken: &BTreeSet<String>) -> String {
     slug
 }
 
+/// The text about the limit of a field of a custom service.
+fn custom_limit(field: &str, max: usize) -> String {
+    let key = format!("go.services.custom.{field}");
+    say(&key, &[("max", &max.to_string())])
+}
+
+/// There is no such service that the user made.
+pub(crate) fn unknown_custom(slug: &str) -> String {
+    say("go.services.custom.unknown", &[("slug", slug)])
+}
+
 /// Validate a custom service definition, preserving stored secret values when left blank on edit.
 pub fn validate_custom(
     input: &CustomDefinition,
@@ -222,9 +234,7 @@ pub fn validate_custom(
     let name = input.name.trim();
     let name_len = name.chars().count();
     if !(1..=CUSTOM_MAX_NAME).contains(&name_len) || !name.chars().all(|c| !c.is_control()) {
-        return Err(format!(
-            "service name must be 1..{CUSTOM_MAX_NAME} printable characters"
-        ));
+        return Err(custom_limit("name", CUSTOM_MAX_NAME));
     }
     let image = input.image.trim();
     validate_image_ref(image)?;
@@ -235,9 +245,7 @@ pub fn validate_custom(
     if command.len() > CUSTOM_MAX_COMMAND
         || command.chars().any(|c| matches!(c, '\0' | '\n' | '\r'))
     {
-        return Err(format!(
-            "command must be at most {CUSTOM_MAX_COMMAND} characters with no newlines"
-        ));
+        return Err(custom_limit("command", CUSTOM_MAX_COMMAND));
     }
 
     let data_path = input.data_path.trim();
@@ -252,7 +260,8 @@ pub fn validate_custom(
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '-')))
     {
-        return Err("dataPath must be a clean absolute path like /data without '..'".to_owned());
+        let how = [("example", "/data"), ("parent", "'..'")];
+        return Err(say("go.services.custom.dataPath", &how));
     }
 
     let mem_limit = validate_custom_mem(&input.mem_limit)?;
@@ -273,9 +282,7 @@ fn validate_custom_env(
     previous: Option<&CustomDefinition>,
 ) -> Result<Vec<CustomEnv>, String> {
     if input.len() > CUSTOM_MAX_ENV {
-        return Err(format!(
-            "at most {CUSTOM_MAX_ENV} environment variables allowed"
-        ));
+        return Err(custom_limit("envMax", CUSTOM_MAX_ENV));
     }
     let mut stored_secrets = BTreeMap::new();
     if let Some(prev) = previous {
@@ -290,15 +297,14 @@ fn validate_custom_env(
     for item in input {
         let key = item.key.trim();
         if !is_valid_env_key(key) {
-            return Err(format!("invalid environment variable name {key:?}"));
+            return Err(custom_limit("envName", CUSTOM_MAX_ENV_NAME));
         }
         if key.to_ascii_uppercase().starts_with(GPU_ENV_PREFIX) {
-            return Err(format!(
-                "custom services cannot set GPU variable {key:?} ({GPU_ENV_PREFIX}*)"
-            ));
+            let which = [("prefix", GPU_ENV_PREFIX), ("key", key)];
+            return Err(say("go.services.custom.envGPU", &which));
         }
         if !seen.insert(key.to_owned()) {
-            return Err(format!("duplicate environment variable {key:?}"));
+            return Err(say("go.services.custom.envTwice", &[("key", key)]));
         }
         let value = if item.value.is_empty()
             && let Some(old) = stored_secrets.get(key)
@@ -308,7 +314,7 @@ fn validate_custom_env(
             item.value.clone()
         };
         if value.len() > CUSTOM_MAX_ENV_VALUE || value.contains('\0') {
-            return Err(format!("invalid value for environment variable {key:?}"));
+            return Err(say("go.services.custom.envValue", &[("key", key)]));
         }
         out.push(CustomEnv {
             key: key.to_owned(),
@@ -327,7 +333,7 @@ fn is_valid_env_key(key: &str) -> bool {
     if !(first.is_ascii_alphabetic() || first == '_') {
         return false;
     }
-    key.len() <= 128 && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+    key.len() <= CUSTOM_MAX_ENV_NAME && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 fn validate_custom_mem(raw: &str) -> Result<String, String> {
@@ -337,26 +343,29 @@ fn validate_custom_mem(raw: &str) -> Result<String, String> {
     } else {
         trimmed
     };
-    let (num_str, unit) = if let Some(n) = val.strip_suffix('m') {
-        (n, 'm')
-    } else if let Some(n) = val.strip_suffix('g') {
-        (n, 'g')
-    } else {
-        return Err("memory limit must end with 'm' or 'g' (e.g. 512m or 2g)".to_owned());
+    let after = val.find(|c: char| !c.is_ascii_digit());
+    let (num_str, unit) = val.split_at(after.unwrap_or(val.len()));
+    if num_str.is_empty() || !matches!(unit, "m" | "g") {
+        let how = [("small", "512m"), ("large", "2g")];
+        return Err(say("go.services.custom.memFormat", &how));
+    }
+    let range = || {
+        say(
+            "go.services.custom.memRange",
+            &[("min", "32m"), ("max", "16g")],
+        )
     };
-    let amount: u64 = num_str
-        .parse()
-        .map_err(|_| "memory limit must be a number between 32m and 16g".to_owned())?;
-    let mb = if unit == 'g' {
+    let amount: u64 = num_str.parse().map_err(|_| range())?;
+    let mb = if unit == "g" {
         if amount > CUSTOM_MEM_MAX_MB / 1024 {
-            return Err("memory limit must be between 32m and 16g".to_owned());
+            return Err(range());
         }
         amount * 1024
     } else {
         amount
     };
     if !(CUSTOM_MEM_MIN_MB..=CUSTOM_MEM_MAX_MB).contains(&mb) {
-        return Err("memory limit must be between 32m and 16g".to_owned());
+        return Err(range());
     }
     Ok(val)
 }
@@ -765,10 +774,10 @@ pub fn save_custom_definition(
         None
     } else {
         if !is_custom_slug(slug) {
-            return Err(format!("{slug} is not a custom service"));
+            return Err(say("go.services.custom.notCustom", &[("slug", slug)]));
         }
         let Some(prev) = get_custom_definition(app, slug)? else {
-            return Err(format!("unknown custom service {slug}"));
+            return Err(unknown_custom(slug));
         };
         Some(prev)
     };
@@ -815,7 +824,7 @@ pub fn save_custom_definition(
         });
         saved
             .map_err(|e| format!("save custom service: {e}"))?
-            .ok_or_else(|| format!("unknown custom service {slug}"))
+            .ok_or_else(|| unknown_custom(slug))
     })??;
 
     Ok((final_slug, def))
@@ -837,7 +846,7 @@ pub fn soft_delete_custom_definition(app: &DesktopApp, slug: &str) -> Result<(),
         Ok(changed)
     })?;
     if changed == 0 {
-        return Err(format!("unknown custom service {slug}"));
+        return Err(unknown_custom(slug));
     }
     Ok(())
 }
