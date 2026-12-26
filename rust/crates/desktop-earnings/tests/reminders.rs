@@ -3,11 +3,13 @@
 
 use cashpilot_desktop_earnings::testing::{Harness, started};
 use cashpilot_desktop_earnings::{
-    Cashout, EarningsCatalog, LiveEarningsCatalog, RemindersView, ServiceMeta,
+    Cashout, EarningsApp, EarningsCatalog, EarningsDeps, FakeCollectorRegistry,
+    LiveEarningsCatalog, RemindersView, ServiceMeta,
 };
 use cashpilot_desktop_obligations::{Rule, When};
 use chrono::TimeZone;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use tempfile::TempDir;
 
 /// 10:00 local time on the given day. Reminders count calendar days in local
@@ -196,6 +198,67 @@ fn the_shipped_mysterium_rule_reminds_every_month() {
         (item.rule.as_str(), item.stage.as_str()),
         ("claim-monthly-rewards-pool", "d30")
     );
+}
+
+/// The texts follow the language of the window. What was done stays done.
+#[test]
+fn a_reminder_speaks_the_language_of_the_window() {
+    let services = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../services");
+    let shared = cashpilot_catalog::Catalog::load(services).unwrap();
+    let live = Arc::new(LiveEarningsCatalog::new(shared.into(), None));
+    let dir = TempDir::new().unwrap();
+    let h = started(dir.path(), vec![], local_ms(2026, 12, 5), &[], &[]);
+    let deps = EarningsDeps {
+        catalog: Arc::clone(&live) as Arc<_>,
+        exchange: Arc::clone(h.earnings.exchange()),
+        collectors: Arc::new(FakeCollectorRegistry::default()),
+        checker: None,
+        clock: Arc::clone(&h.clock) as Arc<_>,
+    };
+    let earnings = EarningsApp::new(Arc::clone(&h.desktop), deps);
+    let account = NODE.map(|(key, value)| (key.to_owned(), value.to_owned()));
+    h.desktop
+        .save_credentials("mysterium", &account.into())
+        .unwrap();
+    let one = |language: &str| {
+        h.desktop.set_language(language, &[]).unwrap();
+        let mut items = earnings.get_reminders().unwrap().items;
+        assert_eq!(items.len(), 1, "{language}");
+        items.remove(0)
+    };
+    let (english, spanish, again) = (one("en"), one("es"), one("en"));
+    assert_eq!(english.title, "Claim last month's MystNodes rewards");
+    assert_eq!(
+        spanish.title,
+        "Reclama las recompensas de MystNodes del mes pasado"
+    );
+    assert!(
+        spanish
+            .loss
+            .starts_with("Las recompensas que no se reclamen")
+    );
+    assert!(spanish.how.starts_with("Abre la página Rewards"));
+    assert_eq!(again.title, english.title);
+    assert_eq!(
+        (&spanish.slug, &spanish.rule, &spanish.occurrence),
+        (&english.slug, &english.rule, &english.occurrence)
+    );
+
+    // The note of a cash-out is a reminder's text too.
+    let notes = |locale: &str| {
+        let services = live.list_in(locale);
+        let found = services.into_iter().find(|s| s.slug == "mysterium");
+        found.unwrap().cashout.notes
+    };
+    assert_ne!(notes("es"), notes("en"));
+    assert_eq!(notes("en"), live.get("mysterium").unwrap().cashout.notes);
+
+    h.desktop.set_language("es", &[]).unwrap();
+    earnings
+        .reminder_action("mysterium", &spanish.rule, "done", &spanish.occurrence, 0)
+        .unwrap();
+    h.desktop.set_language("en", &[]).unwrap();
+    assert!(earnings.get_reminders().unwrap().items.is_empty());
 }
 
 /// A service with a monthly claim that is open on the pinned day.

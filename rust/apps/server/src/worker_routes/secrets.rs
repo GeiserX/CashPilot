@@ -527,7 +527,7 @@ pub(super) async fn reveal(
     State(api): State<Shared>,
     Path(slug): Path<String>,
     Extension(user): Extension<Principal>,
-    Extension(WorkerId(wid)): Extension<WorkerId>,
+    uri: Uri,
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     bytes: Bytes,
@@ -536,7 +536,7 @@ pub(super) async fn reveal(
         api,
         slug,
         user,
-        wid,
+        uri,
         peer.map(|ci| ci.0.0),
         headers,
         bytes,
@@ -548,15 +548,27 @@ async fn reveal_inner(
     api: Shared,
     slug: String,
     user: Principal,
-    wid: Option<i64>,
+    uri: Uri,
     peer_addr: Option<SocketAddr>,
     headers: HeaderMap,
     bytes: Bytes,
 ) -> Result<Response, ApiError> {
     let lang = resolve_locale(&headers);
+    let mut errs = Vec::new();
+    let wid = collect_422(query_id(&uri), &mut errs)?.flatten();
+    let body = collect_422(
+        model(&headers, &bytes, true, &[Field::String("step_up_password")]),
+        &mut errs,
+    )?;
+    if !errs.is_empty() {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Value::Array(errs),
+        ));
+    }
+    let body = body.expect("validated body");
     crate::worker_proxy::validate_slug(&slug, lang)?;
     session(&user, lang)?;
-    let body = model(&headers, &bytes, true, &[Field::String("step_up_password")])?;
     let seed = load_catalog().get(&slug).is_some_and(|s| {
         rows(&s.data()["docker"]["env"])
             .iter()

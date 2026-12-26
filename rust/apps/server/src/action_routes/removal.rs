@@ -9,32 +9,6 @@ fn decode(store: &ServerStore, encrypted: &str) -> Option<Value> {
     serde_json::from_str(&plain).ok()
 }
 
-fn elsewhere(tx: &Transaction<'_>, wid: i64, slug: &str) -> rusqlite::Result<bool> {
-    if tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM deployment_specs WHERE slug=? AND worker_id!=?)",
-        params![slug, wid],
-        |r| r.get::<_, bool>(0),
-    )? {
-        return Ok(true);
-    }
-    let mut stmt = tx.prepare("SELECT containers,system_info FROM workers WHERE id!=?")?;
-    let mut records = stmt.query([wid])?;
-    while let Some(row) = records.next()? {
-        let json = |i: usize| -> rusqlite::Result<Value> {
-            let raw = row.get::<_, Option<String>>(i)?.unwrap_or_default();
-            Ok(serde_json::from_str(&raw).unwrap_or_default())
-        };
-        let info = json(1)?;
-        let blind = info["docker_available"] == false
-            && info["device_type"] != "desktop"
-            && !crate::fleet_bridge::is_phone_system_info(Some(&info));
-        if blind || rows(&json(0)?).iter().any(|c| c["slug"] == slug) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
 pub(super) fn forget_unkept(
     tx: &Transaction<'_>,
     store: &ServerStore,
@@ -77,7 +51,7 @@ pub(super) fn forget_deployment(
         "DELETE FROM deployment_specs WHERE slug=? AND worker_id=?",
         params![slug, wid],
     )?;
-    if !elsewhere(tx, wid, slug)? {
+    if !crate::deployment_forget::deployed_on_another_worker(tx, slug, wid)? {
         tx.execute("DELETE FROM deployments WHERE slug=?", [slug])?;
         tx.execute(
             "INSERT OR REPLACE INTO config(key,value,updated_at) VALUES(?,datetime('now'),datetime('now'))",
@@ -267,6 +241,79 @@ mod tests {
                 case["expected"]["tombstone_written"].as_bool().unwrap(),
                 "case {name} tombstone_written"
             );
+        }
+    }
+
+    #[test]
+    fn removal_keeps_shared_row_when_other_box_report_has_nan() {
+        for (label, other_containers, other_info) in [
+            (
+                "other box docker_available false with NaN",
+                "[]",
+                r#"{"docker_available":false,"cpu_temp":NaN}"#,
+            ),
+            (
+                "other box lists service alongside NaN",
+                r#"[{"slug":"honeygain","status":"running","cpu":NaN}]"#,
+                r#"{"docker_available":true}"#,
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let (store, _) = ServerStore::open(
+                dir.path(),
+                cashpilot_store_server::OpenOptions {
+                    allow_ephemeral_key: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            store
+                .with_connection_mut(|c| -> rusqlite::Result<()> {
+                    c.execute(
+                        "INSERT INTO workers(id,name,client_id,url,status,containers,system_info) \
+                         VALUES (1,'box-a','cid-a','http://10.0.0.1:8080','online','[]','{\"docker_available\":true}')",
+                        [],
+                    )?;
+                    c.execute(
+                        "INSERT INTO workers(id,name,client_id,url,status,containers,system_info) \
+                         VALUES (2,'box-b','cid-b','http://10.0.0.2:8080','offline',?1,?2)",
+                        params![other_containers, other_info],
+                    )?;
+                    c.execute(
+                        "INSERT INTO deployments(slug,container_id,status,deployed_at) \
+                         VALUES ('honeygain','','running','2026-01-01 00:00:00')",
+                        [],
+                    )?;
+                    c.execute(
+                        "INSERT INTO deployment_specs(slug,worker_id,spec_encrypted,deployed_at) \
+                         VALUES ('honeygain',1,'','2026-01-01 00:00:00')",
+                        [],
+                    )?;
+                    let tx =
+                        c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                    forget_deployment(&store, &tx, 1, "honeygain")?;
+                    tx.commit()
+                })
+                .unwrap();
+            let (fleet_rows, removed_rows): (i64, i64) = store.with_connection(|c| {
+                let f = c
+                    .query_row(
+                        "SELECT count(*) FROM deployments WHERE slug='honeygain'",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                let t = c
+                    .query_row(
+                        "SELECT count(*) FROM config WHERE key='_removed_deployment:honeygain'",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                (f, t)
+            });
+            assert_eq!(fleet_rows, 1, "{label}: shared row must be kept");
+            assert_eq!(removed_rows, 0, "{label}: tombstone must not be written");
         }
     }
 }

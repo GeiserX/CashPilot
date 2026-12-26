@@ -9,7 +9,7 @@ COPY bin/${TARGETARCH}/cashpilot-server /cashpilot-server
 
 FROM bin-${BIN_LAYOUT} AS bin-selected
 
-FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 ARG CASHPILOT_VERSION=dev
 # .github/trivy/read-version.sh reads the version from the image env.
 ENV CASHPILOT_VERSION=${CASHPILOT_VERSION}
@@ -20,6 +20,7 @@ RUN useradd -M -u 1000 -g 0 -d /data -s /usr/sbin/nologin cashpilot \
 COPY probe.sh /app/probe.sh
 COPY entrypoint.sh /app/entrypoint.sh
 COPY cashpilot-cli.sh /usr/local/bin/cashpilot
+COPY compat-python.sh /usr/local/bin/python
 COPY --from=bin-selected /cashpilot-server /app/cashpilot-server
 COPY services /app/services
 COPY app/i18n /app/app/i18n
@@ -27,7 +28,7 @@ COPY app/themes.json /app/app/themes.json
 COPY app/static /app/app/static
 COPY web/dist-csr /app/web/dist-csr
 COPY web/dist-hydrate /app/web/dist-hydrate
-RUN chmod 0755 /app/entrypoint.sh /usr/local/bin/cashpilot /app/cashpilot-server
+RUN chmod 0755 /app/entrypoint.sh /usr/local/bin/cashpilot /usr/local/bin/python /app/cashpilot-server
 VOLUME ["/data"]
 EXPOSE 8080 8443
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

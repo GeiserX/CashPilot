@@ -676,9 +676,14 @@ async fn s3_worker_error_mapping_unknown_offline_down_401_409() {
         ..Default::default()
     }));
     let url = spawn_fake_worker(st.clone()).await;
+    let worker_key = runtime_secret("box-401", 680);
     let wid = insert_worker(
-        &env.store, "w-401-1", "box-401", &url, "online",
-        None, // falls back to fleet_key, which won't match expected_auth
+        &env.store,
+        "w-401-1",
+        "box-401",
+        &url,
+        "online",
+        Some(&worker_key),
         "[]",
     );
     let auth_fail = env
@@ -693,11 +698,23 @@ async fn s3_worker_error_mapping_unknown_offline_down_401_409() {
         .await
         .unwrap();
     assert_eq!(auth_fail.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let auth_fail_body: Value =
+        serde_json::from_slice(&to_bytes(auth_fail.into_body(), 8192).await.unwrap()).unwrap();
+    assert!(
+        auth_fail_body["detail"]
+            .as_str()
+            .is_some_and(|s| s.contains("refused the key")),
+        "expected worker 401 mapping detail, got {auth_fail_body}"
+    );
+    assert!(
+        st.lock().unwrap().last_path.is_some(),
+        "expected server to contact worker before mapping 401 to 503"
+    );
 
     // Worker returns 409 with structured critical_volume error -> forwarded as 409
     {
         let mut g = st.lock().unwrap();
-        g.expected_auth = env.fleet_key.clone();
+        g.expected_auth = worker_key;
         g.fail_status = Some((
             StatusCode::CONFLICT,
             json!({
@@ -733,13 +750,14 @@ async fn s3_worker_error_mapping_unknown_offline_down_401_409() {
         .unwrap();
     let dead_addr = dead_listener.local_addr().unwrap();
     drop(dead_listener);
+    let dead_key = runtime_secret("box-dead", 740);
     let dead_id = insert_worker(
         &env.store,
         "w-dead-1",
         "box-dead",
         &format!("http://{dead_addr}"),
         "online",
-        None,
+        Some(&dead_key),
         "[]",
     );
     let dead = env
@@ -754,6 +772,13 @@ async fn s3_worker_error_mapping_unknown_offline_down_401_409() {
         .await
         .unwrap();
     assert_eq!(dead.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let dead_body: Value =
+        serde_json::from_slice(&to_bytes(dead.into_body(), 8192).await.unwrap()).unwrap();
+    assert_eq!(
+        dead_body["detail"].as_str(),
+        Some("Worker communication failed"),
+        "expected connect failure detail, got {dead_body}"
+    );
 }
 
 #[tokio::test]

@@ -13,7 +13,7 @@ use cashpilot_desktop_backup::importers::{
     MAX_JSON_DEPTH, MAX_LINE_BYTES, MAX_TOTAL_BYTES, ROW_INVALID, ROW_MISSING_FIELDS, ROW_READY,
     ROW_UNUSABLE, apply_import, catalog_service_from_catalog, preview_import, run_import,
 };
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -59,6 +59,12 @@ impl AppContext for FakeApp {
     fn hostname(&self) -> String {
         "test-host".to_owned()
     }
+    fn write<T>(
+        &self,
+        _op: impl FnMut(&Transaction<'_>) -> rusqlite::Result<T>,
+    ) -> Result<T, String> {
+        Err("this test has no database".to_owned())
+    }
     fn with_conn<T>(&self, _f: impl FnOnce(&Connection) -> T) -> Result<T, String> {
         Err("unused in importer tests".to_owned())
     }
@@ -70,6 +76,9 @@ impl AppContext for FakeApp {
             return Err("database is locked".to_owned());
         }
         Ok(self.creds.borrow().get(slug).cloned().unwrap_or_default())
+    }
+    fn change<T>(&self, step: impl FnOnce() -> T) -> Result<T, String> {
+        Ok(step())
     }
     fn emit_error(&self, _scope: &str, _err: &str) {}
     fn with_explicit_credential_saves_lock<R>(
@@ -701,11 +710,20 @@ fn b09_finding5_refuses_concurrent_credential_update_during_apply() {
         fn hostname(&self) -> String {
             "test-host".to_owned()
         }
+        fn write<T>(
+            &self,
+            _op: impl FnMut(&Transaction<'_>) -> rusqlite::Result<T>,
+        ) -> Result<T, String> {
+            Err("this test has no database".to_owned())
+        }
         fn with_conn<T>(&self, _f: impl FnOnce(&Connection) -> T) -> Result<T, String> {
             Err("unused".to_owned())
         }
         fn credentials(&self, slug: &str) -> Result<BTreeMap<String, String>, String> {
             Ok(self.creds.borrow().get(slug).cloned().unwrap_or_default())
+        }
+        fn change<T>(&self, step: impl FnOnce() -> T) -> Result<T, String> {
+            Ok(step())
         }
         fn emit_error(&self, _scope: &str, _err: &str) {}
         fn with_explicit_credential_saves_lock<R>(
@@ -833,6 +851,12 @@ impl AppContext for DesktopLockApp {
     fn hostname(&self) -> String {
         "test-host".to_owned()
     }
+    fn write<T>(
+        &self,
+        _op: impl FnMut(&Transaction<'_>) -> rusqlite::Result<T>,
+    ) -> Result<T, String> {
+        Err("this test has no database".to_owned())
+    }
     fn with_conn<T>(&self, _f: impl FnOnce(&Connection) -> T) -> Result<T, String> {
         Err("unused".to_owned())
     }
@@ -844,6 +868,9 @@ impl AppContext for DesktopLockApp {
             .get(slug)
             .cloned()
             .unwrap_or_default())
+    }
+    fn change<T>(&self, step: impl FnOnce() -> T) -> Result<T, String> {
+        Ok(step())
     }
     fn emit_error(&self, _scope: &str, _err: &str) {}
     fn with_explicit_credential_saves_lock<R>(

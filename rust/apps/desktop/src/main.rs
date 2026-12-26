@@ -10,6 +10,8 @@ mod gui;
 #[cfg(feature = "headless")]
 mod headless;
 #[cfg(feature = "gui")]
+mod money;
+#[cfg(feature = "gui")]
 mod shell;
 #[cfg(feature = "gui")]
 mod system;
@@ -24,9 +26,10 @@ use cashpilot_desktop_runtime::{
     helper::OsHelperManager,
     keychain::OsKeychain,
     paths::{TargetOs, resolve_app_dir, resolve_app_dir_and_override},
+    service_lock::{HELPER_LOCK_FILE, HelperLock},
     takeover::{
         self, CallerRole, CheckFinding, CheckReport, Clock, OsHelperRegistrar, OsProcessTable,
-        SystemClock, TakeoverContext, TakeoverState,
+        SystemClock, TakeoverContext, TakeoverOutcome, TakeoverState,
     },
     uninstall::{LiveUninstallHooks, UninstallOptions, run_uninstall},
 };
@@ -118,6 +121,8 @@ fn run_check_cmd(json: bool, data_dir: Option<&Path>) -> ExitCode {
 
 /// `--daemon` (`C1B-SPEC.md`, Finding 5):
 /// - Runs `takeover::run(ctx)` at start under `.takeover.lock`.
+/// - Works on a folder only while no other helper does ([`HelperLock`]), and holds that turn until
+///   it ends. A second helper changes nothing and tries again with the same pauses.
 /// - Never stops its own OS service job, never launches a window, never writes `helper-version`;
 ///   it records itself in `helper-run.json` instead.
 /// - On refusal, idles with exponential backoff (30s -> 60s -> 120s -> 300s cap) rather than
@@ -161,34 +166,36 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
     let registrar = OsHelperRegistrar::new(&app_dir);
     let clock = SystemClock;
     let last_try = std::cell::Cell::new(0);
+    // Held until the process ends.
+    let mut turn = None;
 
     let _ = takeover::run_daemon_with_backoff(
         |published_last_time| {
             last_try.set(clock.now_ms());
+            let attempt = || {
+                // A new one for each try, with new time for second looks.
+                let procs = OsProcessTable::new();
+                let own_start_time_ms = procs.current_start_time_ms()?;
+                let mut ctx = TakeoverContext::new(
+                    CallerRole::Daemon,
+                    TargetOs::current(),
+                    &app_dir,
+                    custom_data_dir.as_deref(),
+                    &env,
+                    std::process::id(),
+                    OsProcessTable::current_parent_pid(),
+                    &exe,
+                    own_start_time_ms,
+                    &procs,
+                    &registrar,
+                    &OsKeychain,
+                    &clock,
+                );
+                ctx.published_last_time = published_last_time;
+                takeover::run(&ctx)
+            };
             run_daemon_attempt(
-                || {
-                    // A new one for each try, with new time for second looks.
-                    let procs = OsProcessTable::new();
-                    let own_start_time_ms = procs.current_start_time_ms()?;
-                    let mut ctx = TakeoverContext::new(
-                        CallerRole::Daemon,
-                        TargetOs::current(),
-                        &app_dir,
-                        custom_data_dir.as_deref(),
-                        &env,
-                        std::process::id(),
-                        OsProcessTable::current_parent_pid(),
-                        &exe,
-                        own_start_time_ms,
-                        &procs,
-                        &registrar,
-                        &OsKeychain,
-                        &clock,
-                    );
-                    ctx.published_last_time = published_last_time;
-                    record();
-                    takeover::run(&ctx)
-                },
+                || in_helper_turn(&app_dir, &mut turn, &record, attempt),
                 |msg| eprintln!("{msg}"),
             )
         },
@@ -198,6 +205,49 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
     );
 
     run_background_workload()
+}
+
+/// Run one takeover as the one helper of the folder. It is done only for a helper that has its
+/// turn: a folder that was refused at first can be repaired while the takeover begins. `record`
+/// notes who the helper is, also when the takeover is refused then. One without its turn would
+/// write over the record of the helper that has it.
+fn in_helper_turn(
+    app_dir: &Path,
+    turn: &mut Option<HelperLock>,
+    record: &dyn Fn(),
+    takeover: impl FnOnce() -> Result<TakeoverOutcome, String>,
+) -> Result<TakeoverOutcome, String> {
+    take_helper_turn(app_dir, turn)?;
+    if turn.is_some() {
+        record();
+    }
+    let out = takeover()?;
+    if out.state == TakeoverState::Done {
+        take_helper_turn(app_dir, turn)?;
+        if turn.is_none() {
+            return Err("the data folder is refused again".to_owned());
+        }
+        record();
+    }
+    Ok(out)
+}
+
+/// Become the one helper of the folder, unless this process is it already. A folder that this
+/// version may not write in gets no lock: the takeover refuses it with the reason.
+fn take_helper_turn(app_dir: &Path, turn: &mut Option<HelperLock>) -> Result<(), String> {
+    if turn.is_some() || folder::check_data_folder(app_dir).is_err() {
+        return Ok(());
+    }
+    *turn = HelperLock::try_take(app_dir).map_err(|e| {
+        format!(
+            "cannot lock {}: {e}",
+            app_dir.join(HELPER_LOCK_FILE).display()
+        )
+    })?;
+    if turn.is_none() {
+        return Err("another background helper works on this folder".to_owned());
+    }
+    Ok(())
 }
 
 /// Run one daemon takeover attempt, logging any error (including `current_start_time_ms`
@@ -572,6 +622,95 @@ mod tests {
         assert_eq!(
             vm_command_refusal(&cli::command(["--vm-earner-password"]), false, &host),
             None
+        );
+    }
+
+    /// The second helper of a folder is refused before it writes anything, and works as soon as
+    /// the first one ended. The first one keeps its turn over all its tries.
+    #[test]
+    fn a_folder_has_one_background_helper() {
+        let tmp = tempfile::tempdir().unwrap();
+        // A folder that is not there yet is no reason to work without the lock.
+        let app = tmp.path().join("new");
+        let (mut first, mut second) = (None, None);
+        take_helper_turn(&app, &mut first).unwrap();
+        take_helper_turn(&app, &mut first).unwrap();
+        for _ in 0..2 {
+            let why = take_helper_turn(&app, &mut second).unwrap_err();
+            assert!(why.contains("another background helper"), "{why}");
+            assert!(second.is_none());
+        }
+        let there = std::fs::read_dir(&app).unwrap();
+        let there: Vec<_> = there.map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(there, [HELPER_LOCK_FILE], "no data folder, no record");
+        // Another folder is free.
+        take_helper_turn(&tmp.path().join("other"), &mut None).unwrap();
+        drop(first);
+        take_helper_turn(&app, &mut second).unwrap();
+        assert!(second.is_some());
+    }
+
+    /// In a folder with a link in it nothing is written. The takeover says why.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_leads_somewhere_else_gets_no_lock() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink("nowhere", tmp.path().join("data")).unwrap();
+        let mut turn = None;
+        take_helper_turn(tmp.path(), &mut turn).unwrap();
+        assert!(turn.is_none() && !tmp.path().join(HELPER_LOCK_FILE).exists());
+    }
+
+    /// The folder is repaired between the first look and the takeover. The helper goes on only
+    /// with its turn, and not beside another one.
+    #[test]
+    fn a_takeover_is_done_only_with_the_turn() {
+        let done = || TakeoverOutcome {
+            state: TakeoverState::Done,
+            reason: String::new(),
+            detail: String::new(),
+            registration: takeover::RegistrationStatus::Unchanged,
+            migrated: false,
+            stopped_pids: Vec::new(),
+            undecryptable_rows: 0,
+            published_copy: false,
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        // A folder with a file in the place of its data is refused.
+        let refused = || std::fs::write(&data, "").unwrap();
+        let repaired = || {
+            std::fs::remove_file(&data).unwrap();
+            Ok(done())
+        };
+        let (mut one, mut two) = (None, None);
+        let written = std::cell::Cell::new(0);
+        let record = || written.set(written.get() + 1);
+        refused();
+        let early = || {
+            assert_eq!(written.get(), 0, "a record without the turn");
+            repaired()
+        };
+        in_helper_turn(tmp.path(), &mut one, &record, early).unwrap();
+        assert!(one.is_some());
+        assert_eq!(written.get(), 1);
+        // With its turn it writes before the takeover, which can be refused.
+        let late = || {
+            assert_eq!(written.get(), 2);
+            Err("refused".to_owned())
+        };
+        in_helper_turn(tmp.path(), &mut one, &record, late).unwrap_err();
+        // Now `one` has it, and only the takeover of `two` sees the folder without a fault.
+        refused();
+        let why = in_helper_turn(tmp.path(), &mut two, &record, repaired).unwrap_err();
+        assert!(why.contains("another background helper"), "{why}");
+        refused();
+        let why = in_helper_turn(tmp.path(), &mut two, &record, || Ok(done())).unwrap_err();
+        assert!(why.contains("refused again") && two.is_none(), "{why}");
+        assert_eq!(
+            written.get(),
+            2,
+            "a record over the one of the first helper"
         );
     }
 

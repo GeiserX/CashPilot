@@ -262,11 +262,14 @@ pub(super) async fn deploy(
     route: Route,
     wid: i64,
     slug: &str,
+    svc: &Value,
     mut spec: Value,
     expected: &str,
+    expected_map: &Value,
+    rename_copies: bool,
     lang: &str,
     approve: bool,
-    divergence: Vec<String>,
+    mut divergence: Vec<String>,
 ) -> Result<Value, ApiError> {
     let pid = route.proxy.id;
     let _proxy_lock = state.proxies.lock(pid).await;
@@ -306,12 +309,15 @@ pub(super) async fn deploy(
     } else {
         None
     };
-    let existing=state.store.with_connection_mut(|c|->rusqlite::Result<bool>{
-        let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let existing=tx.query_row("SELECT EXISTS(SELECT 1 FROM proxied_copies WHERE proxy_id=? AND worker_id=? AND slug=?)",params![pid,wid,slug],|r|r.get(0))?;
-        tx.execute("INSERT INTO proxied_copies(proxy_id,worker_id,slug,acknowledged,runs_alone) VALUES(?,?,?,?,1) ON CONFLICT(proxy_id,worker_id,slug) DO UPDATE SET stopped_by_cap=0,removing_since=NULL,acknowledged=excluded.acknowledged,runs_alone=1",params![pid,wid,slug,json!(route.acks).to_string()])?;
-        tx.commit()?;Ok(existing)
-    }).map_err(internal)?;
+    let existing=state.store.with_connection_mut(|c|->Result<bool,ApiError>{
+        let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(internal)?;
+        let existing=tx.query_row("SELECT EXISTS(SELECT 1 FROM proxied_copies WHERE proxy_id=? AND worker_id=? AND slug=?)",params![pid,wid,slug],|r|r.get(0)).map_err(internal)?;
+        tx.execute("INSERT INTO proxied_copies(proxy_id,worker_id,slug,acknowledged,runs_alone) VALUES(?,?,?,?,1) ON CONFLICT(proxy_id,worker_id,slug) DO UPDATE SET stopped_by_cap=0,removing_since=NULL,acknowledged=excluded.acknowledged,runs_alone=1",params![pid,wid,slug,json!(route.acks).to_string()]).map_err(internal)?;
+        let state_raw: String = tx.query_row("SELECT COALESCE(state, '{}') FROM proxies WHERE id=?", [pid], |r| r.get(0)).map_err(internal)?;
+        let fresh_state = serde_json::from_str::<Value>(&state_raw).ok().filter(Value::is_object).unwrap_or_else(|| json!({}));
+        Proxy { id: pid, definition: p.definition.clone(), state: fresh_state }.check_cap(lang)?;
+        tx.commit().map_err(internal)?;Ok(existing)
+    })?;
     drop(_tunnel);
     drop(_proxy_lock);
     let undo = || {
@@ -357,7 +363,7 @@ pub(super) async fn deploy(
         Err(e) => {
             if e.outcome_unknown || e.error_code() == Some("routed_copy_may_exist") {
                 if !route.redeploy {
-                    save_deployment_records(&state.store, slug, wid, "remote", &spec)?;
+                    super::save_records(&state.store, slug, wid, "remote", &spec, rename_copies)?;
                 }
             } else {
                 hold.finish(false)?;
@@ -370,7 +376,7 @@ pub(super) async fn deploy(
         .as_str()
         .filter(|v| !v.is_empty())
         .unwrap_or("remote");
-    save_deployment_records(&state.store, slug, wid, cid, &spec)?;
+    super::save_records(&state.store, slug, wid, cid, &spec, rename_copies)?;
     state.store.with_connection(|c|c.execute("UPDATE proxied_copies SET rename_pending=0 WHERE proxy_id=? AND worker_id=? AND slug=?",params![pid,wid,slug])).map_err(internal)?;
     hold.finish(true)?;
     record_health_event_best_effort(
@@ -381,6 +387,25 @@ pub(super) async fn deploy(
         wid,
         1,
     );
+    drop(_copy_lock);
+    drop(_deploy_lock);
+    if rename_copies {
+        divergence.extend(
+            super::copies::refresh_proxied_copies(
+                state,
+                slug,
+                wid,
+                lang,
+                svc,
+                &spec,
+                expected_map,
+                approve,
+            )
+            .await,
+        );
+    }
+    crate::metrics_bridge::record_container_lifecycle(&state.store, "deploy", slug);
+    super::spawn_collection(&state.scheduler);
     let in_use = deploy_in_use(&state.store, slug);
     let mut out = json!({"status":"deployed","container_id":cid,"route":{"proxy_id":pid,"name":text(&p.definition["name"]),"exit_ip":crate::fleet_bridge::public_ipv4(result["exit"].get("ip")),"country":result["exit"]["country"].as_str().filter(|s|!s.is_empty())},"in_use":in_use});
     if !divergence.is_empty() {
@@ -545,6 +570,18 @@ fn copy_removals_running() -> &'static std::sync::Mutex<HashSet<(i64, i64, Strin
     RUNNING.get_or_init(|| std::sync::Mutex::new(HashSet::new()))
 }
 
+fn confirmed_copy_removals() -> &'static std::sync::Mutex<HashSet<(i64, i64, String)>> {
+    static CONFIRMED: OnceLock<std::sync::Mutex<HashSet<(i64, i64, String)>>> = OnceLock::new();
+    CONFIRMED.get_or_init(|| std::sync::Mutex::new(HashSet::new()))
+}
+
+pub(super) fn take_removal_confirmed(pid: i64, wid: i64, slug: &str) -> bool {
+    confirmed_copy_removals()
+        .lock()
+        .map(|mut set| set.remove(&(pid, wid, slug.to_owned())))
+        .unwrap_or(false)
+}
+
 struct RunningGuard((i64, i64, String));
 impl Drop for RunningGuard {
     fn drop(&mut self) {
@@ -555,13 +592,58 @@ impl Drop for RunningGuard {
 }
 
 fn finish_copy_removal(store: &ServerStore, pid: i64, wid: i64, slug: &str) {
+    if let Err(e) = finish_copy_removal_inner(store, pid, wid, slug, true) {
+        // The row keeps `removing_since`, so the next heartbeat tries again.
+        eprintln!(
+            "Could not record the removal of {slug} through proxy {pid} on worker {wid}: {e}"
+        );
+    }
+}
+
+/// Clean up after a removal the worker confirmed while a new add was waiting. On a database
+/// error the confirmation is kept, so a later refused add can still finish the clean-up.
+pub(super) fn finish_confirmed_copy_removal(
+    store: &ServerStore,
+    pid: i64,
+    wid: i64,
+    slug: &str,
+) -> rusqlite::Result<()> {
+    finish_copy_removal_inner(store, pid, wid, slug, false).inspect_err(|_| {
+        if let Ok(mut set) = confirmed_copy_removals().lock() {
+            set.insert((pid, wid, slug.to_owned()));
+        }
+    })
+}
+
+fn finish_copy_removal_inner(
+    store: &ServerStore,
+    pid: i64,
+    wid: i64,
+    slug: &str,
+    require_removing: bool,
+) -> rusqlite::Result<()> {
     let worker = load_worker(store, wid);
-    let _ = store.with_connection_mut(|c| -> rusqlite::Result<()> {
+    store.with_connection_mut(|c| -> rusqlite::Result<()> {
         let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        tx.execute(
-            "DELETE FROM proxied_copies WHERE proxy_id=? AND worker_id=? AND slug=?",
-            params![pid, wid, slug],
-        )?;
+        let deleted = if require_removing {
+            tx.execute(
+                "DELETE FROM proxied_copies WHERE proxy_id=? AND worker_id=? AND slug=? AND removing_since IS NOT NULL",
+                params![pid, wid, slug],
+            )?
+        } else {
+            tx.execute(
+                "DELETE FROM proxied_copies WHERE proxy_id=? AND worker_id=? AND slug=?",
+                params![pid, wid, slug],
+            )?
+        };
+        if deleted == 0 {
+            if require_removing
+                && let Ok(mut set) = confirmed_copy_removals().lock()
+            {
+                set.insert((pid, wid, slug.to_owned()));
+            }
+            return tx.commit();
+        }
         removal::forget_unkept(&tx, store, wid, slug)?;
         removal::drop_links(&tx, store, pid, slug)?;
         tx.execute(
@@ -588,7 +670,7 @@ fn finish_copy_removal(store: &ServerStore, pid: i64, wid: i64, slug: &str) {
             }
         }
         tx.commit()
-    });
+    })
 }
 
 /// On a heartbeat: resume this worker's pending proxied copy removals (`app/main.py:10796-10863`, `16189`).
@@ -747,5 +829,99 @@ mod tests {
         assert!(retry.contains("HTTP 503") && retry.contains("next heartbeat will retry"));
         let refused = format_retry_log(1, "honeygain", 7, Some(404), false);
         assert!(refused.contains("HTTP 404") && refused.contains("clearing pending state"));
+    }
+
+    #[test]
+    fn finish_copy_removal_skips_cleanup_when_row_was_readded() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) =
+            ServerStore::open(dir.path(), cashpilot_store_server::OpenOptions::default()).unwrap();
+        let enc = store.fernet().encrypt_value("fixture-id").unwrap();
+        store
+            .with_connection(|c| -> rusqlite::Result<()> {
+                c.execute(
+                    "INSERT INTO proxied_copies (proxy_id, worker_id, slug, removing_since, acknowledged)
+                     VALUES (10, 20, 'honeygain', NULL, '[]')",
+                    [],
+                )?;
+                c.execute(
+                    "INSERT INTO device_identities (slug, worker_id, instance, kind, name, value_encrypted, source, status)
+                     VALUES ('honeygain', 20, 'p10', 'device_id', 'dev', ?1, 'worker', 'active')",
+                    [&enc],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+
+        finish_copy_removal(&store, 10, 20, "honeygain");
+
+        let (copy_count, id_status): (i64, String) = store
+            .with_connection(|c| {
+                let cc = c.query_row(
+                    "SELECT COUNT(*) FROM proxied_copies WHERE proxy_id=10 AND worker_id=20 AND slug='honeygain'",
+                    [],
+                    |r| r.get(0),
+                )?;
+                let st = c.query_row(
+                    "SELECT status FROM device_identities WHERE worker_id=20 AND slug='honeygain' AND instance='p10'",
+                    [],
+                    |r| r.get(0),
+                )?;
+                Ok::<_, rusqlite::Error>((cc, st))
+            })
+            .unwrap();
+        assert_eq!(copy_count, 1, "re-added copy row must not be deleted");
+        assert_eq!(
+            id_status, "active",
+            "device identity must not be retired when copy row was kept"
+        );
+        // First take returns true and clears the stored confirmation; second take returns false.
+        assert!(
+            take_removal_confirmed(10, 20, "honeygain"),
+            "first take must observe confirmed removal"
+        );
+        assert!(
+            !take_removal_confirmed(10, 20, "honeygain"),
+            "old removal confirmation must be cleared after first take"
+        );
+    }
+
+    #[test]
+    fn confirmed_removal_cleanup_reports_db_error_and_keeps_the_confirmation() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) =
+            ServerStore::open(dir.path(), cashpilot_store_server::OpenOptions::default()).unwrap();
+        store
+            .with_connection(|c| {
+                c.execute_batch(
+                    "INSERT INTO proxied_copies (proxy_id, worker_id, slug, removing_since, acknowledged)
+                     VALUES (11, 21, 'honeygain', NULL, '[]');
+                     CREATE TRIGGER no_delete BEFORE DELETE ON proxied_copies
+                     BEGIN SELECT RAISE(ABORT, 'fixture'); END;",
+                )
+            })
+            .unwrap();
+
+        assert!(finish_confirmed_copy_removal(&store, 11, 21, "honeygain").is_err());
+        assert!(
+            take_removal_confirmed(11, 21, "honeygain"),
+            "a failed clean-up must keep the confirmation"
+        );
+
+        store
+            .with_connection(|c| c.execute_batch("DROP TRIGGER no_delete"))
+            .unwrap();
+        finish_confirmed_copy_removal(&store, 11, 21, "honeygain").unwrap();
+        assert!(!take_removal_confirmed(11, 21, "honeygain"));
+        let left: i64 = store
+            .with_connection(|c| {
+                c.query_row(
+                    "SELECT COUNT(*) FROM proxied_copies WHERE proxy_id=11",
+                    [],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap();
+        assert_eq!(left, 0);
     }
 }

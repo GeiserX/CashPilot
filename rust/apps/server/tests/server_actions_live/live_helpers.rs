@@ -399,7 +399,16 @@ async fn routed_remove() {
     let listener = TcpListener::bind((local_ip(), 0)).await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, worker).await.unwrap() });
-    insert_worker(&env.store, "box-id", "Box", &url, "online", None, "[]");
+    let worker_key = runtime_secret("box-remove", 402);
+    insert_worker(
+        &env.store,
+        "box-id",
+        "Box",
+        &url,
+        "online",
+        Some(&worker_key),
+        "[]",
+    );
     let def = env
         .store
         .fernet()

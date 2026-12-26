@@ -2,6 +2,7 @@
 //! MYST at 0.25 USD, EUR 0.9 and GBP 0.8 per USD.
 
 use cashpilot_desktop_app::BoxFuture;
+use cashpilot_desktop_earnings::exchange::DailyRatesError;
 use cashpilot_desktop_earnings::{Exchange, ManualClock, RateSource};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -18,12 +19,16 @@ struct Toggle {
     /// Frankfurter answers 200 with this body instead of the good one.
     fr_body: Mutex<Option<&'static str>>,
     down: AtomicBool,
+    /// Frankfurter does not know the currency.
+    fr_unknown: AtomicBool,
+    last_url: Mutex<String>,
     hits: AtomicUsize,
 }
 
 impl RateSource for Toggle {
     fn get(&self, url: String) -> BoxFuture<'_, Result<(u16, Vec<u8>), String>> {
         self.hits.fetch_add(1, Ordering::SeqCst);
+        self.last_url.lock().unwrap().clone_from(&url);
         let answer = if self.down.load(Ordering::SeqCst) {
             Err("transport boom".to_owned())
         } else if url.starts_with("http://cg") {
@@ -33,7 +38,9 @@ impl RateSource for Toggle {
                 (200, COINGECKO_BODY.as_bytes().to_vec())
             })
         } else {
-            Ok(if self.fr_fail.load(Ordering::SeqCst) {
+            Ok(if self.fr_unknown.load(Ordering::SeqCst) {
+                (404, vec![])
+            } else if self.fr_fail.load(Ordering::SeqCst) {
                 (500, vec![])
             } else if let Some(body) = *self.fr_body.lock().unwrap() {
                 (200, body.as_bytes().to_vec())
@@ -213,4 +220,63 @@ fn default_crypto_ids_includes_unmineable_nano() {
         cashpilot_desktop_earnings::exchange::DEFAULT_CRYPTO_IDS.contains(&("NANO", "nano")),
         "unMineable Nano (XNO) must map to CoinGecko id 'nano'"
     );
+}
+
+/// Go `TestFetchDailyFiatRates`: 2025-11-15 is a Saturday, so the first rate is Friday's.
+#[tokio::test]
+async fn daily_rates_come_whole_or_not_at_all() {
+    use DailyRatesError::{Unavailable, UnknownFiat};
+    let (ex, src, _) = service();
+    let (saturday, monday) = (20_407, 20_409);
+    let ask = |currency: &'static str| ex.fetch_daily_fiat_rates(currency, saturday, monday);
+
+    assert_eq!(ask("usd").await, Ok(BTreeMap::from([(saturday, 1.0)])));
+    assert_eq!(src.hits.load(Ordering::SeqCst), 0, "USD needs no request");
+
+    let good = r#"{"base":"USD","rates":{"2025-11-14":{"EUR":0.9},"2025-11-17":{"EUR":0.8}}}"#;
+    *src.fr_body.lock().unwrap() = Some(good);
+    let want = BTreeMap::from([(saturday - 1, 0.9), (monday, 0.8)]);
+    assert_eq!(ask(" eur ").await, Ok(want));
+    assert_eq!(
+        *src.last_url.lock().unwrap(),
+        "http://fr/2025-11-15..2025-11-17?from=USD&to=EUR"
+    );
+
+    for (why, body) in [
+        (
+            "another base",
+            r#"{"base":"EUR","rates":{"2025-11-14":{"EUR":0.9}}}"#,
+        ),
+        (
+            "no first day",
+            r#"{"base":"USD","rates":{"2025-11-17":{"EUR":0.9}}}"#,
+        ),
+        (
+            "a day after the end",
+            r#"{"base":"USD","rates":{"2025-11-14":{"EUR":0.9},"2025-11-18":{"EUR":0.9}}}"#,
+        ),
+        (
+            "a short date",
+            r#"{"base":"USD","rates":{"2025-11-1":{"EUR":0.9}}}"#,
+        ),
+        (
+            "a rate of zero",
+            r#"{"base":"USD","rates":{"2025-11-14":{"EUR":0.9},"2025-11-17":{"EUR":0}}}"#,
+        ),
+        (
+            "a day without the currency",
+            r#"{"base":"USD","rates":{"2025-11-14":{"EUR":0.9},"2025-11-17":{"GBP":1}}}"#,
+        ),
+        ("no rates", r#"{"base":"USD","rates":{}}"#),
+        ("not JSON", "<html>"),
+    ] {
+        *src.fr_body.lock().unwrap() = Some(body);
+        assert_eq!(ask("EUR").await, Err(Unavailable), "{why}");
+    }
+    src.fr_fail.store(true, Ordering::SeqCst);
+    assert_eq!(ask("EUR").await, Err(Unavailable));
+    src.fr_unknown.store(true, Ordering::SeqCst);
+    assert_eq!(ask("ZZZ").await, Err(UnknownFiat));
+    src.down.store(true, Ordering::SeqCst);
+    assert_eq!(ask("EUR").await, Err(Unavailable));
 }

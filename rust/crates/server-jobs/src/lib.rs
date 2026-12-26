@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 pub mod fleet_state;
+pub mod identity_proof;
 pub mod jobs;
 pub mod network_state;
 pub mod network_stats;
@@ -131,6 +132,9 @@ pub struct ServerJobs {
     /// Resolved fleet API key (`CASHPILOT_API_KEY` or `.fleet_key`), never logged.
     pub fleet_key: Arc<OnceLock<String>>,
     pub restore_sweep: Arc<OnceLock<RestoreSweepHook>>,
+    /// Jobs that already printed an error line for their current run (so `observe`
+    /// does not print a duplicate `Scheduler job ... failed` line for the same event).
+    logged_job_errors: Arc<Mutex<std::collections::BTreeSet<Job>>>,
 }
 
 /// The service catalog compiled into the binary (`cashpilot-bundled-assets`),
@@ -174,6 +178,7 @@ impl ServerJobs {
             worker_caller: Default::default(),
             fleet_key: Default::default(),
             restore_sweep: Default::default(),
+            logged_job_errors: Default::default(),
         }
     }
 
@@ -226,6 +231,25 @@ impl ServerJobs {
         }
     }
 
+    pub(crate) fn mark_job_error_logged(&self, job: Job) {
+        if let Ok(mut set) = self.logged_job_errors.lock() {
+            set.insert(job);
+        }
+    }
+
+    fn clear_job_error_logged(&self, job: Job) {
+        if let Ok(mut set) = self.logged_job_errors.lock() {
+            set.remove(&job);
+        }
+    }
+
+    fn take_job_error_logged(&self, job: Job) -> bool {
+        self.logged_job_errors
+            .lock()
+            .map(|mut set| set.remove(&job))
+            .unwrap_or(false)
+    }
+
     fn record_run(&self, job: Job) {
         if let Ok(mut g) = self.health.lock() {
             *g.job_runs.entry(job.id()).or_insert(0) += 1;
@@ -239,27 +263,35 @@ impl Jobs for ServerJobs {
     }
 
     async fn run(&self, run: Run) -> Outcome {
+        self.clear_job_error_logged(run.job);
         let outcome = jobs::dispatch(self, run.job).await;
         self.record_run(run.job);
         outcome
     }
 
     async fn collect(&self, run: Run, gather: Gather) -> Outcome {
+        self.clear_job_error_logged(run.job);
         let outcome = jobs::collect::run_collect(self, Some(gather)).await;
         self.record_run(run.job);
         outcome
     }
 
     fn observe(&self, action: Action) {
+        self.observe_with(action, |line| eprintln!("{line}"));
+    }
+}
+
+impl ServerJobs {
+    pub fn observe_with(&self, action: Action, mut emit: impl FnMut(&str)) {
         match action {
             Action::CollectionSkipped { consecutive } => {
                 let now_f = Utc::now().timestamp() as f64;
                 metrics::inc("collection_lock_skips_total", &[], 1.0, now_f);
                 if consecutive >= u64::from(jobs::collect::COLLECTION_LOCK_SKIP_ERROR_THRESHOLD) {
                     metrics::inc("collection_errors_total", &["collection"], 1.0, now_f);
-                    eprintln!(
+                    emit(&format!(
                         "Collection already in progress ({consecutive} consecutive skips); previous run may be stuck"
-                    );
+                    ));
                 }
             }
             Action::StopFleetListener | Action::StopScheduler => {
@@ -286,8 +318,15 @@ impl Jobs for ServerJobs {
                         self.fleet.last_collection_configured() as f64,
                     );
                     self.fleet.mark_collection_finished();
-                    eprintln!("Collection run timed out — a provider may be hanging");
+                    emit("Collection run timed out — a provider may be hanging");
+                    self.mark_job_error_logged(Job::Collect);
                 }
+            }
+            Action::Missed { job, .. } => {
+                emit(&format!("Scheduler job {} missed", job.id()));
+            }
+            Action::Failed(run) if !self.take_job_error_logged(run.job) => {
+                emit(&format!("Scheduler job {} failed", run.job.id()));
             }
             _ => {}
         }

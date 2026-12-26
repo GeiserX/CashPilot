@@ -1,114 +1,95 @@
 # Keeping these containers off the rest of your network
 
-The real risk of running proxyware is not a container breaking out. It is two
-much more ordinary things.
+On a new Docker install, CashPilotClub lets earners reach the internet and
+blocks connections to the host and private networks. Run
+[Check isolation](#check-it-from-the-dashboard) to verify the worker's
+firewall. Add a [VLAN](#a-vlan-is-stronger) to apply a separate policy to
+the entire machine, including traffic outside Docker.
 
-**Someone else's traffic leaves under your IP address.** The FBI/IC3 has issued
-a public notice about residential proxy networks, and researchers have shown
-that node operators cannot see what traffic exits through them. Whatever a buyer
-does looks like you: to your ISP, to sites that block the address, and to law
-enforcement. That is not a bug in these services; it is what they sell.
-
-**A hostile image's realistic prize is your LAN.** Not the bandwidth, but your Home
-Assistant, your NAS shares, your media server, your password manager. Those sit
-on the same network you just handed a closed-source container.
-
-CashPilotClub cannot fix the first. Selling that egress is the product, and blocking
-it would break the thing you installed this to do. What it says instead is the
-truth, before you deploy, rather than in an FAQ nobody opens.
-
-The second one you *can* reduce.
+The exit IP is a separate choice. With direct bandwidth sharing, websites
+and your ISP see traffic from other people under your IP. This can affect
+your IP reputation. Read the [FBI notice on residential proxies](https://www.ic3.gov/PSA/2026/PSA260312)
+and the [service disclosure](#before-you-deploy). If the provider allows it,
+[choose a separate exit IP and set a traffic cap](home-network-security.md#choose-an-exit-ip-and-traffic-cap)
+before the first start. Otherwise, leave the service off if you cannot
+accept that traffic on your connection.
 
 ## LAN isolation by default
 
-A worker fences its earners off your LAN, the host it runs on, your tailnet and
-cloud metadata by itself. A new install needs no setup for it.
+The worker creates `cashpilot-isolated` on the `cp-isolated` bridge with
+the label `cashpilot.isolation=managed`. It disables traffic between
+containers and Docker's own masquerade (NAT) on that bridge.
 
-How it works:
+A short-lived helper uses the worker image and host networking to install
+the firewall. Only the helper needs `NET_ADMIN` and `NET_RAW` for this
+operation. The worker removes it afterward. On kernels with nf_tables the
+helper writes `table ip cashpilot` and, when available, `table ip6 cashpilot`.
+It uses equivalent `iptables-legacy` rules on older kernels.
 
-- The worker creates a Docker network, `cashpilot-isolated`, with bridge
-  interface `cp-isolated`. Docker's own masquerade (NAT) is off on it, and so is
-  traffic between containers on it. The network carries the label
-  `cashpilot.isolation=managed`.
-- The worker writes one firewall table, `table ip cashpilot`, into the host's
-  network namespace, plus `table ip6 cashpilot` when the host has IPv6. It does that through a short-lived helper container started
-  from its own image, with host networking and the `NET_ADMIN` and `NET_RAW`
-  capabilities. The helper is removed when it finishes. The worker process
-  itself never gets those capabilities.
-- The table holds the NAT that gives the earners their internet, plus drops for
-  `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` (carrier-grade
-  NAT and Tailscale), `169.254.0.0/16` (cloud metadata), any subnet directly
-  connected to a real interface of the host (a LAN numbered in public space, a
-  VPS's neighbours), the host itself, your home's own public IP, and the
-  public IPs of [your other internet lines](#your-other-internet-lines). Your
-  home's own public IP matters because most home routers loop a connection to their own public
-  address straight back into the LAN (NAT loopback), where it arrives with a
-  LAN source address. The worker learns the address from its public IP
-  detection. With detection off (`CASHPILOT_EGRESS_DETECT=off`), even with
-  `CASHPILOT_EGRESS_IP` set, it can neither learn nor update the drop: one
-  already in the table stays, unchanged, until the table is lost (a reboot or a
-  flush), and after that there is none. This holds in the `on` mode only; with
-  `CASHPILOT_CONTAINER_NETWORK` set, the table keeps the NAT and none of the
-  drops (see [Modes](#modes)). A starting worker looks the
-  address up before it writes the first table, a new address is fenced as soon
-  as the worker sees it, and while a lookup fails the table keeps the address it
-  already drops. A host whose first lookup after a reboot fails has no such
-  drop until a lookup succeeds. The worker looks again with each heartbeat, so
-  a worker without `CASHPILOT_UI_URL` never retries: restart it once the lookup
-  works. On a static IP, setting `CASHPILOT_EGRESS_IP`
-  to the router's public IPv4, with detection left on, closes that gap: the
-  worker then needs no lookup. The same value is the egress IP the fleet page
-  and the provider-limit warnings use, so behind a VPN whose exit address
-  differs, set it to the VPN's exit and block the router's own public address
-  with a router rule instead. The worker also never looks again, so if the address
-  changes the drop stays on the old one and NAT loopback through the new one
-  is open, with nothing reported; update the value and recreate the worker
-  whenever the address changes. An IPv6 value gives no drop. Replies to published ports still go out, so Storj,
-  Sia and Anyone Protocol keep accepting inbound connections. Only replies pass:
-  a connection an earner opened while the table was missing meets the drops
-  again once the table is back.
-- The IPv6 table drops every IPv6 packet that enters from the bridge. The
-  network has IPv6 off, but Docker engines before 26 (Unraid 6.12, Synology
-  and QNAP ship them) still give each container an `fe80::` address, and over
-  it an earner could reach any host service listening on `[::]`.
-- Every service the worker deploys onto a bridge joins that network, with DNS
-  servers `1.1.1.1` and `9.9.9.9` (`CASHPILOT_CONTAINER_DNS` changes them).
-  No catalog service runs on host networking. Mysterium joins the network
-  too, in its own network namespace: see
-  [Mysterium on the fenced bridge](#mysterium-on-the-fenced-bridge).
+The IPv4 rules supply outbound NAT and allow replies to published ports.
+Storj, Sia and Anyone Protocol can still accept inbound traffic. The
+worker blocks connections from earners to these destinations.
 
-**It fails closed, with three conditions.** The NAT and the drops live in the
-same table. When something removes the table (a reboot, `nft flush ruleset`, a
-firewalld reload), the earners lose their internet and do not gain your LAN
-for TCP. The worker writes the table again when it starts, before every
-deploy, and every 5 minutes. After a restart of the Docker VM on a test host,
-the table was back 1.4 s after the worker container started. While the table
-is missing:
+| Destination | Addresses |
+|---|---|
+| Private networks | `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16` |
+| CGNAT and Tailscale | `100.64.0.0/10` |
+| Link-local and cloud metadata | `169.254.0.0/16`, including `169.254.169.254` |
+| Host and neighbors | The host itself and directly connected subnets on physical interfaces, including public ranges |
+| Your public addresses | The detected exit IPv4 and [your other internet lines](#your-other-internet-lines) |
 
-- An earner can reach the host itself on every port, since traffic to the
-  host needs no NAT. That lasts as long as the worker is not running: earners
-  come back with the Docker daemon on their own, and a worker that is stopped
-  or crash-looping writes nothing. Keep the worker running with a restart
-  policy, as the shipped compose files do.
-- A host that already has its own masquerade rule covering other subnets (a
-  common WireGuard `PostUp` line, a UFW `before.rules` recipe, or a firewalld
-  zone with masquerade on) NATs the earners' traffic with that rule. They then
-  reach your LAN and the internet with nothing filtering them until the
-  worker writes the table again.
-- One-way traffic, such as a UDP packet to a LAN device, still leaves without
-  NAT; only the reply cannot come back.
+The bridge has IPv6 disabled. The IPv6 table drops all IPv6 traffic from
+the bridge. This also covers link-local addresses (`fe80::`) that Docker
+engines before 26 could still assign on Unraid 6.12, Synology and QNAP.
 
-If the worker cannot read the host's routes, it leaves the table as it is
-rather than write one without the drops for directly connected subnets, and
-refuses deploys until it can. An earner that Unraid's reboot left on a removed
-copy of the network is started again only after the table is in place.
+Catalog earners use bridge networking. [Mysterium](#mysterium-on-the-fenced-bridge)
+also runs in its own network namespace. The worker's built-in resolvers
+are `1.1.1.1` and `9.9.9.9`. Check the effective `CASHPILOT_CONTAINER_DNS`
+setting when you [filter DNS](home-network-security.md#filter-dns).
 
-**When the table cannot be written, deploys are refused.** The message says why
-and how to opt out. The running container is never touched first. The fleet page
-shows the error on the worker's row.
+### NAT loopback
 
-The worker uses `nft` when the kernel has nf_tables, and `iptables-legacy`
-otherwise (older NAS kernels). Both write the same rules.
+Some routers send connections to their public IP back to forwarded LAN
+services with a LAN source address. The worker looks up its public IPv4
+before the first firewall update and checks again on heartbeats.
+When a lookup fails, the worker keeps the previous drop. After a reboot,
+the first successful lookup restores that protection.
+
+- Without `CASHPILOT_UI_URL` the worker has no heartbeat to retry the lookup.
+  Restart it once the lookup works.
+- For a static exit, set `CASHPILOT_EGRESS_IP` to that public IPv4 and leave
+  detection on. This skips lookups. If the address changes, update the
+  value and recreate the worker. IPv6 values add no IPv4 drop.
+- Behind a VPN, use the VPN exit IP for Fleet and provider limits. Block
+  your router's own public IP at the router.
+- With `CASHPILOT_EGRESS_DETECT=off` the worker stops refreshing the drop,
+  even with a static value set. An existing drop lasts until the table
+  disappears. [Operator mode](#modes) leaves all drops to you.
+
+### When the firewall changes
+
+The worker reapplies the rules at startup, before each deploy and every
+five minutes. In a Docker VM restart test, the table returned 1.4 seconds
+after the worker container started. If the worker cannot read host routes,
+it preserves the existing table. If it cannot apply the fence, it refuses
+the deploy before touching the running container. Check **Fleet** for the
+reason. After Unraid removes a bridge, the worker restores the rules before
+restarting an affected earner.
+
+A reboot, `nft flush ruleset` or firewalld reload can remove NAT and the
+drops together. Without another NAT rule, earners normally lose internet
+access and cannot complete TCP connections to the LAN. When rules return,
+they also cover connections an earner opened during the interruption.
+
+- Host services need no NAT. Keep the worker running with the supplied
+  restart policy so it can restore protection after Docker restarts.
+- Another masquerade rule in WireGuard, UFW or firewalld can keep the LAN
+  reachable until the worker restores its rules.
+- One-way traffic, including UDP, can leave without NAT even when replies
+  cannot return.
+
+A [router firewall on a separate VLAN](#a-vlan-is-stronger) continues
+to protect your other networks during these interruptions.
 
 ### Your other internet lines
 
@@ -334,13 +315,11 @@ its redeploy; see UPGRADING.md.
   stopped earners are still on Docker's default bridge from before the switch:
   an earner bound to the removed network is enough to keep isolation on.
   Setting it to Yes avoids the gap.
-- Only the one public IPv4 the worker sees as its egress is dropped. With a
-  second WAN or more public IPs, the others can still loop back through NAT
-  into port-forwarded LAN services or the router's own page. Block them on the
-  router, or put the earners on a VLAN whose firewall rule lets it reach the
-  internet but not the LAN or the router's other public addresses.
-- A LAN on a public range behind another router (not directly connected to the
-  host) is not dropped. Use a VLAN or your own rules.
+- The fence covers [known public IPv4 addresses](#your-other-internet-lines).
+  Add any missing WAN addresses to `CASHPILOT_FENCE_EXITS` and block NAT
+  loopback on the router. Use the [VLAN rules](home-network-security.md#router-firewall-rules)
+  for remote LANs that use public address ranges beyond the host's directly
+  connected networks.
 - Tested on Linux Docker 29 with nf_tables (colima on macOS, the same VM model
   as Docker Desktop), including the `iptables-legacy` fallback. Docker Desktop
   itself, rootless Docker and Unraid are not tested yet. Podman is not fenced:
@@ -352,8 +331,7 @@ its redeploy; see UPGRADING.md.
 
 ## What CashPilotClub tells you per service { #what-cashpilot-tells-you-per-service }
 
-It **tells you** which services can be confined and exactly what each needs
-allowed through: `GET /api/fleet/isolation-guide`.
+`GET /api/fleet/isolation-guide` lists the network exceptions each service needs.
 
 ## The three answers
 
@@ -391,11 +369,12 @@ networks:
     denying:
 
     - `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`: your LAN
+    - `100.64.0.0/10` for CGNAT and Tailscale
     - `169.254.0.0/16`: cloud metadata. On a VPS, a container that reaches this
       can often mint credentials for the whole account.
 
-    ...while still allowing every exception the guide lists for the services you
-    run. Miss one and that service silently stops earning.
+    Keep only the [service ports](home-network-security.md#forward-only-service-ports)
+    you need reachable. Block connections to the host itself too.
 
     [Protecting your home network](home-network-security.md#2-firewall-the-containers-off-your-lan-and-the-host)
     has the exact rules, tested, including the one most recipes miss: traffic
@@ -542,18 +521,22 @@ earner can reach right now, so run it again after any change to the host.
 
 ## A VLAN is stronger
 
-A separate VLAN with its own firewall policy contains host-networked services
-too, and does not depend on getting Docker's bridge rules exactly right. If you
-already run VLANs, that is the better answer.
+A router can enforce isolation even while Docker restarts or a service
+uses the host network. A router cannot see traffic between a container
+and its own host. Keep the worker fence enabled on the earner VLAN.
+
+1. [Set up a VLAN or guest network](home-network-security.md#1-give-it-its-own-network-segment)
+   and [apply the router rules](home-network-security.md#router-firewall-rules).
+2. [Test from the earner host](home-network-security.md#test-the-vlan) to
+   check the router independently of Docker.
+3. Run [Check isolation](#check-it-from-the-dashboard) separately. A NAS
+   that the host cannot reach will be absent from the control probe.
 
 ## Before you deploy
 
-`GET /api/services/{slug}/deploy-risk` returns the attribution notice for a
-service, driven by its own catalog disclosure. Three outcomes, and the third
-matters most:
-
-- documented as reselling your IP: you get the full warning;
-- documented as **not** reselling (a storage node): no warning, because a false
-  one teaches you to click past the real ones;
-- **not documented at all**: it says exactly that. Most of the catalog is
-  undocumented, and "nobody checked" must never read as "no risk".
+The dashboard uses `GET /api/services/{slug}/deploy-risk` to show the
+catalog's disclosure. Services that resell your IP get a warning.
+Services that explicitly rule out IP resale, such as storage nodes,
+get no resale warning. If the catalog has no disclosure,
+the dashboard reports that uncertainty. Check the provider's terms before
+you decide.

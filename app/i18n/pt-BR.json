@@ -1035,6 +1035,10 @@
     "text": "Este Desktop ainda não terminou de entrar na sua frota, então ainda não tem uma chave própria. Aguarde o próximo sinal de vida dele e tente de novo.",
     "source": "e4b2bb915c95"
   },
+  "api.desktop_key_unreadable": {
+    "text": "Este servidor não consegue mais ler a chave deste Desktop. Remova a linha dele em Frota e entre novamente pelo CashPilotClub Desktop.",
+    "source": "22bf93d59b22"
+  },
   "api.device_ids_deploy_sends_could": {
     "text": "Não foi possível registrar os IDs de dispositivo que esta implantação envia, então {copy, select, none {nada foi implantado} other {a cópia {copy} e as cópias seguintes não foram implantadas}}.",
     "source": "580d5cb2d339"
@@ -1850,6 +1854,10 @@
   "api.worker_id_required_multiple_workers": {
     "text": "worker_id é obrigatório (vários workers online)",
     "source": "275086697ec3"
+  },
+  "api.worker_key_unreadable": {
+    "text": "Este servidor não consegue mais ler a chave deste worker. Um worker que usa a chave compartilhada da frota volta a entrar sozinho após cerca de 11 minutos. Se ele foi adicionado com um token de uso único, remova a linha dele em Frota e adicione-o novamente com um novo token.",
+    "source": "1dc206e4fb67"
   },
   "api.worker_name_client_id_required": {
     "text": "Nome do worker ou client_id obrigatório",

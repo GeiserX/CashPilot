@@ -660,9 +660,9 @@ jobs:
           stage=$(mktemp -d)
           trap 'rm -rf -- "$stage"' EXIT
           export HOME="$stage" DOCKER_CONFIG="$stage/config"
-          docker pull debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
+          docker pull debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
           docker pull codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a
-          docker image inspect --format '{{.Id}}' debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
+          docker image inspect --format '{{.Id}}' debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
           for role in server worker; do
             recipe=Dockerfile
             if [ "$role" = worker ]; then recipe=Dockerfile.worker; fi
@@ -671,6 +671,7 @@ jobs:
             install -m 0644 packaging/docker/probe.sh "$stage/$role/"
             install -m 0755 packaging/docker/entrypoint.sh "$stage/$role/"
             install -m 0755 packaging/docker/cashpilot-cli.sh "$stage/$role/"
+            install -m 0755 packaging/docker/compat-python.sh "$stage/$role/"
             if [ "$role" = server ]; then
               cp -R ../services "$stage/$role/services"
               mkdir -p "$stage/$role/app/i18n" "$stage/$role/web"
@@ -681,7 +682,6 @@ jobs:
               cp -R apps/web/dist-hydrate "$stage/$role/web/dist-hydrate"
             fi
             if [ "$role" = worker ]; then
-              install -m 0755 packaging/docker/compat-python.sh "$stage/$role/"
               gcc -static -Os -s -Wall -Werror -o "$stage/$role/cashpilot-env" ../app/shim/cashpilot-env.c
             fi
             install -m 0755 "target/release/cashpilot-$role" "$stage/$role/"
@@ -719,3 +719,10 @@ jobs:
             fi
             python3 -IB -c 'import json, sys; r = json.loads(sys.argv[1]); want = int(sys.argv[2]); keys = [w["key"] for w in r["warnings"]]; assert r["exit"] == want and not r["refusals"] and keys == (["docker"] if want else []), r' "$report" "$want"
           done
+      - name: Check the release startup script on all three disposable images
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          ../.github/scripts/check-rust-image-start.sh --pull=never server cashpilot-rust-server:disposable linux/amd64
+          ../.github/scripts/check-rust-image-start.sh --pull=never worker cashpilot-rust-worker:disposable linux/amd64
+          ../.github/scripts/check-rust-image-start.sh --pull=never socket-proxy cashpilot-rust-socket-proxy:disposable linux/amd64

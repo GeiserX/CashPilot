@@ -1035,6 +1035,10 @@
     "text": "Desktop ini belum selesai bergabung ke armada Anda, sehingga belum memiliki kunci sendiri. Tunggu sinyal aktif berikutnya lalu coba lagi.",
     "source": "e4b2bb915c95"
   },
+  "api.desktop_key_unreadable": {
+    "text": "Server ini tidak dapat lagi membaca kunci Desktop ini. Hapus barisnya di Armada lalu gabungkan lagi dari CashPilotClub Desktop.",
+    "source": "22bf93d59b22"
+  },
   "api.device_ids_deploy_sends_could": {
     "text": "ID perangkat yang dikirim penerapan ini tidak dapat dicatat, sehingga {copy, select, none {tidak ada yang diterapkan} other {salinan {copy} dan salinan-salinan sesudahnya tidak diterapkan}}.",
     "source": "580d5cb2d339"
@@ -1850,6 +1854,10 @@
   "api.worker_id_required_multiple_workers": {
     "text": "worker_id wajib diisi (ada beberapa worker online)",
     "source": "275086697ec3"
+  },
+  "api.worker_key_unreadable": {
+    "text": "Server ini tidak dapat lagi membaca kunci worker ini. Worker yang memakai kunci armada bersama akan bergabung kembali dengan sendirinya setelah sekitar 11 menit. Jika ditambahkan dengan token sekali pakai, hapus barisnya di Armada lalu tambahkan lagi dengan token baru.",
+    "source": "1dc206e4fb67"
   },
   "api.worker_name_client_id_required": {
     "text": "Nama worker atau client_id wajib diisi",

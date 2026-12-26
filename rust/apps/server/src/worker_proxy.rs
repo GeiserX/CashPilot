@@ -44,6 +44,7 @@ const SIDECAR_STOP_SECONDS: u64 = 10;
 pub(crate) enum ApiErrorKind {
     WorkerRefusedKey,
     MalformedWorkerJson,
+    WorkerFailed,
 }
 
 /// Structured HTTP error produced by server -> worker proxy operations.
@@ -55,6 +56,7 @@ pub struct ApiError {
     pub(crate) retry_after: Option<u64>,
     pub(crate) worker_text: bool,
     pub(crate) plain_text: bool,
+    pub(crate) body_parse_reject: bool,
     pub(crate) kind: Option<ApiErrorKind>,
 }
 
@@ -67,6 +69,7 @@ impl ApiError {
             retry_after: None,
             worker_text: false,
             plain_text: false,
+            body_parse_reject: false,
             kind: None,
         }
     }
@@ -79,6 +82,7 @@ impl ApiError {
             retry_after: None,
             worker_text: false,
             plain_text: false,
+            body_parse_reject: false,
             kind: None,
         }
     }
@@ -91,6 +95,20 @@ impl ApiError {
             retry_after: None,
             worker_text: false,
             plain_text: true,
+            body_parse_reject: false,
+            kind: None,
+        }
+    }
+
+    pub(crate) fn body_parse_reject() -> Self {
+        Self {
+            status: StatusCode::BAD_REQUEST,
+            detail: Value::String("There was an error parsing the body".to_owned()),
+            outcome_unknown: false,
+            retry_after: None,
+            worker_text: false,
+            plain_text: false,
+            body_parse_reject: true,
             kind: None,
         }
     }
@@ -107,6 +125,11 @@ impl ApiError {
         self.kind == Some(ApiErrorKind::MalformedWorkerJson)
     }
 
+    /// The worker answered with a 5xx: it may have failed halfway.
+    pub(crate) fn worker_failed(&self) -> bool {
+        self.kind == Some(ApiErrorKind::WorkerFailed)
+    }
+
     fn with_kind(mut self, kind: ApiErrorKind) -> Self {
         self.kind = Some(kind);
         self
@@ -121,6 +144,11 @@ impl IntoResponse for ApiError {
         let mut response = (self.status, Json(json!({ "detail": self.detail }))).into_response();
         if let Some(wait) = self.retry_after {
             response.headers_mut().insert("retry-after", wait.into());
+        }
+        if self.body_parse_reject {
+            response
+                .extensions_mut()
+                .insert(cashpilot_server_auth::BodyParseReject);
         }
         response
     }
@@ -189,8 +217,7 @@ pub(crate) fn try_worker(
             rusqlite::params![worker_id],
             |r| {
                 let si_raw: String = r.get(7)?;
-                let system_info: Value =
-                    serde_json::from_str(&si_raw).unwrap_or_else(|_| json!({}));
+                let system_info: Value = crate::placement::decode_info_lossy(Some(&si_raw));
                 Ok(WorkerRecord {
                     id: r.get(0)?,
                     client_id: r.get(1)?,
@@ -225,7 +252,7 @@ pub(crate) fn try_workers(store: &ServerStore) -> rusqlite::Result<Vec<WorkerRec
         )?;
         let rows = stmt.query_map([], |r| {
             let si_raw: String = r.get(7)?;
-            let system_info: Value = serde_json::from_str(&si_raw).unwrap_or_else(|_| json!({}));
+            let system_info: Value = crate::placement::decode_info_lossy(Some(&si_raw));
             Ok(WorkerRecord {
                 id: r.get(0)?,
                 client_id: r.get(1)?,
@@ -288,39 +315,11 @@ pub fn confirmed_worker_key(store: &ServerStore, worker: &WorkerRecord) -> Optio
         .filter(|s| !s.is_empty())
 }
 
-/// Whether the shared fleet key may sign commands to this worker
-/// (`app/database.py:shared_key_may_sign`): false if an enrollment token was used
-/// to enroll this worker (so it never held the shared key).
-fn shared_key_may_sign(store: &ServerStore, worker_id: i64, client_id: &str) -> bool {
-    if client_id.is_empty() {
-        return true;
-    }
-    store.with_connection(|conn| {
-        let exists: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM workers WHERE id = ?1",
-                rusqlite::params![worker_id],
-                |r| r.get(0),
-            )
-            .unwrap_or(0);
-        if exists == 0 {
-            return false;
-        }
-        let enrolled_via_token: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM enrollment_tokens WHERE client_id = ?1",
-                rusqlite::params![client_id],
-                |r| r.get(0),
-            )
-            .unwrap_or(0);
-        enrolled_via_token == 0
-    })
-}
-
 /// Port of `app/main.py:_get_verified_worker_url` (lines 8526-8578).
+/// A worker accepts the shared fleet key for enrollment only, so outbound calls
+/// always require the worker's confirmed own key.
 async fn get_verified_worker_url(
     store: &ServerStore,
-    fleet_key: Option<&Secret>,
     worker: Option<&WorkerRecord>,
     lang: &str,
 ) -> Result<(url::Url, Option<String>, Option<std::net::SocketAddr>), ApiError> {
@@ -367,24 +366,24 @@ async fn get_verified_worker_url(
         return Err(bad("api.worker_s_address_cannot_parsed"));
     }
     let pin = crate::worker_url::pin(&base_url, raw, lang).await?;
-    let own_key = confirmed_worker_key(store, worker);
-    if own_key.is_none() && worker.is_desktop() {
+    let Some(own_key) = confirmed_worker_key(store, worker) else {
+        let key = if worker.key_confirmed && !worker.client_id.is_empty() {
+            if worker.is_desktop() {
+                "api.desktop_key_unreadable"
+            } else {
+                "api.worker_key_unreadable"
+            }
+        } else if worker.is_desktop() {
+            "api.desktop_has_not_finished_joining"
+        } else {
+            "api.worker_still_joining"
+        };
         return Err(ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
-            tr(lang, "api.desktop_has_not_finished_joining", Value::Null),
+            tr(lang, key, Value::Null),
         ));
-    }
-    if own_key.is_none()
-        && !worker.client_id.is_empty()
-        && !shared_key_may_sign(store, worker.id, &worker.client_id)
-    {
-        return Err(ApiError::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            tr(lang, "api.worker_still_joining", Value::Null),
-        ));
-    }
-    let auth_key = own_key.or_else(|| fleet_key.map(|s| s.expose().to_owned()));
-    Ok((base_url, auth_key, pin))
+    };
+    Ok((base_url, Some(own_key), pin))
 }
 
 /// Embedded Mozilla root store so outbound HTTPS works inside minimal Docker
@@ -423,9 +422,9 @@ pub(crate) fn ensure_tls_provider() {
 }
 
 /// Build a `reqwest::ClientBuilder` configured with the `ring` crypto provider
-/// and embedded `webpki-roots`.
+/// and embedded `webpki-roots`, with `reqwest`'s own environment proxy reading disabled.
 #[allow(deprecated)]
-pub(crate) fn outbound_client_builder() -> Result<reqwest::ClientBuilder, ()> {
+fn tls_client_builder() -> Result<reqwest::ClientBuilder, ()> {
     ensure_tls_provider();
     let tls = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
         rustls::crypto::ring::default_provider(),
@@ -434,7 +433,41 @@ pub(crate) fn outbound_client_builder() -> Result<reqwest::ClientBuilder, ()> {
     .map_err(|_| ())?
     .with_root_certificates(outbound_roots())
     .with_no_client_auth();
-    Ok(reqwest::Client::builder().tls_backend_preconfigured(tls))
+    Ok(reqwest::Client::builder()
+        .tls_backend_preconfigured(tls)
+        .no_proxy())
+}
+
+/// Apply `collectors-live` proxy environment rules to a `reqwest::ClientBuilder`:
+/// disables `reqwest`'s built-in env reader, validates configured proxies up front so
+/// unreadable values fail closed, gives lower-case variables precedence, honors `NO_PROXY`,
+/// supports raw special characters in proxy logins, and resolves `socks5://` DNS at the proxy.
+pub(crate) fn apply_outbound_proxy(
+    builder: reqwest::ClientBuilder,
+    env: cashpilot_collectors_live::proxy::ProxyEnv,
+) -> Result<reqwest::ClientBuilder, ()> {
+    env.validate().map_err(|_| ())?;
+    let proxy = reqwest::Proxy::custom(move |target: &url::Url| {
+        let raw = env.resolve_for(target)?;
+        cashpilot_collectors_live::proxy::parse_reqwest_proxy_url(&raw).ok()
+    });
+    Ok(builder.no_proxy().proxy(proxy))
+}
+
+/// Build an outbound `reqwest::ClientBuilder` using explicit `ProxyEnv` rules.
+pub fn outbound_client_builder_with_env(
+    env: cashpilot_collectors_live::proxy::ProxyEnv,
+) -> Result<reqwest::ClientBuilder, String> {
+    let builder = tls_client_builder().map_err(|()| "TLS client setup failed".to_owned())?;
+    apply_outbound_proxy(builder, env)
+        .map_err(|()| "invalid proxy environment configuration".to_owned())
+}
+
+/// Build an outbound `reqwest::ClientBuilder` configured with the `ring` crypto
+/// provider, embedded `webpki-roots`, and fail-closed `ProxyEnv` resolution.
+pub(crate) fn outbound_client_builder() -> Result<reqwest::ClientBuilder, ()> {
+    outbound_client_builder_with_env(cashpilot_collectors_live::proxy::ProxyEnv::from_process_env())
+        .map_err(|_| ())
 }
 
 pub(crate) fn http_client(
@@ -449,8 +482,8 @@ pub(crate) fn http_client(
         )
     };
     // Keep the original authority for Host, TLS SNI and certificate checks.
-    // A system HTTP proxy would resolve the hostname a second time.
-    let mut builder = outbound_client_builder().map_err(|_| fail())?.no_proxy();
+    // Worker calls on the LAN bypass outbound proxy environment variables.
+    let mut builder = tls_client_builder().map_err(|_| fail())?;
     if let Some(addr) = pin {
         builder = builder.resolve(host, addr);
     }
@@ -1115,7 +1148,7 @@ pub async fn proxy_to_worker(
 #[allow(clippy::too_many_arguments)]
 pub async fn proxy_to_worker_with_options(
     store: &ServerStore,
-    fleet_key: Option<&Secret>,
+    _fleet_key: Option<&Secret>,
     worker_id: i64,
     method: Method,
     path: &str,
@@ -1138,7 +1171,7 @@ pub async fn proxy_to_worker_with_options(
     };
     let effective_body = desktop_projected.as_ref().or(json_body);
     let (mut parsed_url, auth_key, pin) =
-        get_verified_worker_url(store, fleet_key, worker.as_ref(), locale).await?;
+        get_verified_worker_url(store, worker.as_ref(), locale).await?;
     if !allow_plain_http && parsed_url.scheme() != "https" {
         let name = worker
             .as_ref()
@@ -1307,7 +1340,8 @@ pub async fn proxy_to_worker_with_options(
             retry_after: None,
             worker_text,
             plain_text: false,
-            kind: None,
+            body_parse_reject: false,
+            kind: (status_u16 >= 500).then_some(ApiErrorKind::WorkerFailed),
         });
     }
 
@@ -1460,10 +1494,17 @@ pub fn sign_for_worker_for(
         .as_ref()
         .and_then(|w| confirmed_worker_key(store, w))
         .ok_or_else(|| {
-            ApiError::new(
-                StatusCode::CONFLICT,
-                tr(lang, "api.worker_has_not_finished_enrolling", Value::Null),
-            )
+            let msg_key = match worker.as_ref() {
+                Some(w) if w.key_confirmed && !w.client_id.is_empty() => {
+                    if w.is_desktop() {
+                        "api.desktop_key_unreadable"
+                    } else {
+                        "api.worker_key_unreadable"
+                    }
+                }
+                _ => "api.worker_has_not_finished_enrolling",
+            };
+            ApiError::new(StatusCode::CONFLICT, tr(lang, msg_key, Value::Null))
         })?;
     sign_step_up_for(&key, action, target, lang)
 }

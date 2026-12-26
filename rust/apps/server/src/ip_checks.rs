@@ -6,7 +6,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    net::IpAddr,
+    net::{IpAddr, Ipv6Addr},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, UNIX_EPOCH},
@@ -44,6 +44,72 @@ fn key(ip: &str) -> Option<String> {
         }
         .octets(),
     ))
+}
+fn is_public_ipv6(v6: Ipv6Addr) -> bool {
+    let segs = v6.segments();
+    // Multicast (ff00::/8) and 3.x egress._TRANSLATION_PREFIXES:
+    // 64:ff9b::/96, 64:ff9b:1::/48, 2002::/16, fec0::/10.
+    if v6.is_multicast()
+        || segs[0] == 0x2002
+        || (segs[0] & 0xffc0) == 0xfec0
+        || (segs[0] == 0x0064
+            && segs[1] == 0xff9b
+            && ((segs[2] == 0 && segs[3] == 0 && segs[4] == 0 && segs[5] == 0) || segs[2] == 1))
+    {
+        return false;
+    }
+    // Python 3.12/3.15 ipaddress._IPv6Constants._private_networks_exceptions (all inside 2001::/23):
+    // 2001:1::1/128, 2001:1::2/128, 2001:3::/32, 2001:4:112::/48, 2001:20::/28, 2001:30::/28.
+    let is_exception = segs[0] == 0x2001
+        && ((segs[1] == 1
+            && segs[2] == 0
+            && segs[3] == 0
+            && segs[4] == 0
+            && segs[5] == 0
+            && segs[6] == 0
+            && matches!(segs[7], 1 | 2))
+            || segs[1] == 3
+            || (segs[1] == 4 && segs[2] == 0x0112)
+            || (segs[1] & 0xfff0) == 0x0020
+            || (segs[1] & 0xfff0) == 0x0030);
+    if is_exception {
+        return true;
+    }
+    // Python 3.12/3.15 ipaddress._IPv6Constants._private_networks:
+    // ::1/128, ::/128, ::ffff:0.0.0.0/96, 64:ff9b:1::/48, 100::/64,
+    // 2001::/23, 2001:db8::/32, 2002::/16, 3fff::/20, fc00::/7, fe80::/10.
+    let is_private = v6.is_loopback()
+        || v6.is_unspecified()
+        || v6.to_ipv4_mapped().is_some()
+        || (segs[0] == 0x0100 && segs[1] == 0 && segs[2] == 0 && segs[3] == 0)
+        || (segs[0] == 0x2001 && (segs[1] & 0xfe00) == 0)
+        || (segs[0] == 0x2001 && segs[1] == 0x0db8)
+        || (segs[0] == 0x3fff && (segs[1] & 0xf000) == 0)
+        || (segs[0] & 0xfe00) == 0xfc00
+        || (segs[0] & 0xffc0) == 0xfe80;
+    !is_private
+}
+
+/// Public exit IP matching `app/egress.py:public_ip`.
+pub(crate) fn public_exit_ip(value: Option<&Value>) -> Option<String> {
+    if let Some(v4) = crate::fleet_bridge::public_ipv4(value) {
+        return Some(v4);
+    }
+    let text = value
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())?;
+    let IpAddr::V6(v6) = text.parse::<IpAddr>().ok()? else {
+        return None;
+    };
+    if v6.to_ipv4_mapped().is_some() {
+        return None;
+    }
+    let bits = u128::from(v6);
+    if bits >> 32 == 0 && bits > 1 {
+        return None;
+    }
+    is_public_ipv6(v6).then(|| v6.to_string())
 }
 fn read(path: &Path) -> rusqlite::Result<Connection> {
     Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
@@ -105,6 +171,7 @@ pub struct Checks {
     pub fixed: Option<DateTime<Utc>>,
     queue: Mutex<Pending>,
     serial: tokio::sync::Mutex<BTreeMap<String, tokio::time::Instant>>,
+    custom_sem: Arc<tokio::sync::Semaphore>,
 }
 fn mode_valid(v: &str) -> bool {
     matches!(v, "off" | "local" | "online")
@@ -141,6 +208,7 @@ impl Checks {
             fixed,
             queue: Default::default(),
             serial: Default::default(),
+            custom_sem: Arc::new(tokio::sync::Semaphore::new(4)),
         }
     }
     pub fn mode(&self, config: &Config) -> String {
@@ -245,6 +313,97 @@ impl Checks {
         }
         out
     }
+    /// Read config once and return it only when IP checks are switched to `online`.
+    pub fn online_config(&self) -> Option<Config> {
+        if mode_valid(&self.settings.mode) && self.settings.mode != "online" {
+            return None;
+        }
+        let config = self.store.get_all_config().ok()?;
+        (self.mode(&config) == "online").then_some(config)
+    }
+
+    /// Start a background IP quality lookup for a single address learned from a proxy test
+    /// (`app/main.py:_queue_ip_quality`).
+    pub fn queue_background(self: &Arc<Self>, ip: &str) {
+        let Some(addr) = public_exit_ip(Some(&Value::String(ip.to_owned()))) else {
+            return;
+        };
+        let Some(config) = self.online_config() else {
+            return;
+        };
+        self.queue_background_batch(&[addr], &config);
+    }
+
+    /// Start background IP quality lookups for a deduplicated batch of already-validated public
+    /// exit addresses using a config already verified to be in `online` mode.
+    ///
+    /// Opens the cache database at most once for the whole batch, never blocks on network calls,
+    /// and never holds any database lock across network I/O.
+    pub fn queue_background_batch(self: &Arc<Self>, addrs: &[String], config: &Config) {
+        if addrs.is_empty() {
+            return;
+        }
+        let now = self.now();
+        let Ok(db) = self.cache() else {
+            return;
+        };
+        let mut active_sources: Vec<&'static str> = Vec::new();
+        for (id, _, name) in SOURCES {
+            let limit = cap(id, source_key(config, name));
+            if limit == 0 {
+                continue;
+            }
+            if let Ok((used, pause)) = budget(&db, id, now)
+                && used < limit
+                && pause == 0
+            {
+                active_sources.push(id);
+            }
+        }
+        let mut due_addrs: Vec<(&str, bool)> = Vec::with_capacity(addrs.len());
+        for addr in addrs {
+            let ask = active_sources
+                .iter()
+                .any(|id| due(&db, addr, id, false, now).unwrap_or(false));
+            due_addrs.push((addr.as_str(), ask));
+        }
+        drop(db);
+
+        let mut q = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+        for (addr, ask) in due_addrs {
+            if !self.settings.reputation_url.is_empty()
+                && q.custom_paused_until <= now
+                && q.custom.get(addr).is_none_or(|(until, _)| *until <= now)
+                && q.custom_busy.len() < 256
+                && q.custom_busy.insert(addr.to_owned())
+            {
+                let this = Arc::clone(self);
+                let target = addr.to_owned();
+                tokio::spawn(async move {
+                    this.refresh_custom(&target).await;
+                    this.queue
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .custom_busy
+                        .remove(&target);
+                });
+            }
+            if ask && q.ips.len() < 256 && q.ips.insert(addr.to_owned()) {
+                let this = Arc::clone(self);
+                let target = addr.to_owned();
+                tokio::spawn(async move {
+                    if this.refresh(&target, false).await.is_err() {
+                        eprintln!("IP checks: cache update failed");
+                    }
+                    this.queue
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .ips
+                        .remove(&target);
+                });
+            }
+        }
+    }
     pub fn score(
         self: &Arc<Self>,
         ip: &str,
@@ -336,6 +495,18 @@ impl Checks {
         ))
     }
     async fn refresh_custom(&self, ip: &str) {
+        let Ok(_permit) = self.custom_sem.acquire().await else {
+            return;
+        };
+        if self
+            .queue
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .custom_paused_until
+            > self.now()
+        {
+            return;
+        }
         let Ok(config) = self.store.get_all_config() else {
             eprintln!("IP checks: configuration read failed");
             return;
@@ -734,5 +905,256 @@ mod tests {
         )
         .unwrap();
         assert_eq!(out["type"], "residential");
+    }
+
+    #[test]
+    fn public_exit_ip_matches_3x_filter_rules() {
+        for bad in [
+            "10.0.0.1",
+            "100.64.0.1",
+            "127.0.0.1",
+            "169.254.1.1",
+            "172.16.0.1",
+            "192.0.0.1",
+            "192.0.2.1",
+            "192.168.1.1",
+            "198.18.0.1",
+            "198.19.255.254",
+            "198.51.100.1",
+            "203.0.113.1",
+            "224.0.0.1",
+            "240.0.0.1",
+            "255.255.255.255",
+            "::",
+            "::1",
+            "::ffff:192.168.1.1",
+            "::192.168.1.1",
+            "64:ff9b::192.0.2.1",
+            "64:ff9b::8.8.8.8",
+            "64:ff9b:1::1",
+            "100::1",
+            "2001::1",
+            "2001:0:4136:e378::1",
+            "2001:db8::1",
+            "2002::1",
+            "2002:c0a8:101::1",
+            "3fff::1",
+            "fc00::1",
+            "fd00::1",
+            "fe80::1",
+            "fec0::1",
+            "ff02::1",
+            "",
+            "not-an-ip",
+        ] {
+            assert_eq!(
+                public_exit_ip(Some(&json!(bad))),
+                None,
+                "expected 3.x-rejected address {bad} to return None"
+            );
+        }
+
+        for (raw, expected) in [
+            ("8.8.8.8", "8.8.8.8"),
+            (" 1.1.1.1 ", "1.1.1.1"),
+            ("::ffff:8.8.8.8", "8.8.8.8"),
+            ("::8.8.8.8", "8.8.8.8"),
+            ("2606:4700:4700::1111", "2606:4700:4700::1111"),
+            ("2001:1::1", "2001:1::1"),
+            ("2001:1::2", "2001:1::2"),
+            ("2001:3::1", "2001:3::1"),
+            ("2001:4:112::1", "2001:4:112::1"),
+            ("2001:20::1", "2001:20::1"),
+            ("2001:30::1", "2001:30::1"),
+        ] {
+            assert_eq!(
+                public_exit_ip(Some(&json!(raw))).as_deref(),
+                Some(expected),
+                "expected public address {raw} -> {expected}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn online_config_and_in_flight_dedupe_skip_offline_and_duplicate_tasks() {
+        struct GatedClient {
+            started: Arc<tokio::sync::Notify>,
+            release: Arc<tokio::sync::Notify>,
+        }
+        #[async_trait::async_trait]
+        impl Client for GatedClient {
+            async fn download(&self, _: &str) -> Result<Vec<u8>, Failure> {
+                Err(Failure::Unavailable)
+            }
+            async fn lookup(&self, _: &str, _: &str, _: &str) -> Result<Value, Failure> {
+                self.started.notify_one();
+                self.release.notified().await;
+                Err(Failure::Unavailable)
+            }
+            async fn nodes(
+                &self,
+                _: &str,
+                _: &BTreeMap<String, String>,
+            ) -> Result<Vec<Value>, Failure> {
+                Ok(Vec::new())
+            }
+            async fn reward(
+                &self,
+                _: &str,
+                _: &BTreeMap<String, String>,
+                _: bool,
+            ) -> Result<cashpilot_collectors_live::providers::mysterium::ClaimOutcome, Failure>
+            {
+                Err(Failure::Unavailable)
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(
+            dir.path(),
+            cashpilot_store_server::OpenOptions {
+                allow_ephemeral_key: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let store = Arc::new(store);
+        let started = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(tokio::sync::Notify::new());
+        let checks = Arc::new(Checks::new(
+            store.clone(),
+            None,
+            Arc::new(GatedClient {
+                started: Arc::clone(&started),
+                release: Arc::clone(&release),
+            }),
+            Settings {
+                mode: String::new(),
+                asn_url: String::new(),
+                reputation_url: String::new(),
+            },
+        ));
+
+        // Default local mode and explicit off mode return None from online_config().
+        assert!(checks.online_config().is_none());
+        store.set_config("ip_checks", "off").unwrap();
+        assert!(checks.online_config().is_none());
+
+        // Switch to online: online_config() returns Some.
+        store.set_config("ip_checks", "online").unwrap();
+        assert!(checks.online_config().is_some());
+
+        // Queueing the same address twice while the first lookup is in flight spawns only one task.
+        assert_eq!(Arc::strong_count(&checks), 1);
+        checks.queue_background("1.1.1.1");
+        tokio::time::timeout(Duration::from_secs(5), started.notified())
+            .await
+            .expect("first lookup should start");
+        assert_eq!(
+            Arc::strong_count(&checks),
+            2,
+            "first queue_background should spawn one task"
+        );
+        checks.queue_background("1.1.1.1");
+        tokio::task::yield_now().await;
+        assert_eq!(
+            Arc::strong_count(&checks),
+            2,
+            "second queue_background for the same in-flight address must not spawn a duplicate task"
+        );
+        release.notify_waiters();
+    }
+
+    #[tokio::test]
+    async fn refresh_custom_skips_lookup_when_paused_while_waiting_for_permit() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct CountingClient {
+            custom_calls: Arc<AtomicUsize>,
+        }
+        #[async_trait::async_trait]
+        impl Client for CountingClient {
+            async fn download(&self, _: &str) -> Result<Vec<u8>, Failure> {
+                Err(Failure::Unavailable)
+            }
+            async fn lookup(&self, source: &str, _: &str, _: &str) -> Result<Value, Failure> {
+                if source == "custom_url" {
+                    self.custom_calls.fetch_add(1, Ordering::SeqCst);
+                }
+                Err(Failure::Unavailable)
+            }
+            async fn nodes(
+                &self,
+                _: &str,
+                _: &BTreeMap<String, String>,
+            ) -> Result<Vec<Value>, Failure> {
+                Ok(Vec::new())
+            }
+            async fn reward(
+                &self,
+                _: &str,
+                _: &BTreeMap<String, String>,
+                _: bool,
+            ) -> Result<cashpilot_collectors_live::providers::mysterium::ClaimOutcome, Failure>
+            {
+                Err(Failure::Unavailable)
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(
+            dir.path(),
+            cashpilot_store_server::OpenOptions {
+                allow_ephemeral_key: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let store = Arc::new(store);
+        store.set_config("ip_checks", "online").unwrap();
+
+        let custom_calls = Arc::new(AtomicUsize::new(0));
+        let fixed_now = chrono::TimeZone::with_ymd_and_hms(&Utc, 2026, 6, 1, 12, 0, 0).unwrap();
+        let checks = Arc::new(Checks::new(
+            store,
+            Some(fixed_now),
+            Arc::new(CountingClient {
+                custom_calls: Arc::clone(&custom_calls),
+            }),
+            Settings {
+                mode: String::new(),
+                asn_url: String::new(),
+                reputation_url: "https://reputation.example/{ip}".into(),
+            },
+        ));
+
+        // Hold all semaphore permits so the queued custom lookup blocks waiting for a permit.
+        let permits = checks.custom_sem.available_permits() as u32;
+        let held = checks.custom_sem.acquire_many(permits).await.unwrap();
+
+        checks.queue_background("8.8.8.8");
+        assert!(
+            checks.queue.lock().unwrap().custom_busy.contains("8.8.8.8"),
+            "queued address must be marked busy"
+        );
+        tokio::task::yield_now().await;
+
+        // Simulate a 429 pause recorded while the task was waiting for a semaphore permit.
+        checks.queue.lock().unwrap().custom_paused_until = checks.now() + 3600;
+        drop(held);
+
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while checks.queue.lock().unwrap().custom_busy.contains("8.8.8.8") {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("custom_busy must be released after refresh_custom exits");
+
+        assert_eq!(
+            custom_calls.load(Ordering::SeqCst),
+            0,
+            "paused custom lookup must not call the remote endpoint after acquiring a permit"
+        );
     }
 }

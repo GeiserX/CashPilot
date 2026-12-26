@@ -75,7 +75,6 @@ What evidence a con or pro can use:
 |---|:---:|:---:|:---:|---|---|
 | <a href="#kryptex-xmr">Kryptex Pool (Monero)</a> | B | 15 of 20 | 1 | <span class="ratings-con" title="Kryptex can suspend inactive accounts at six months and delete them at one year.">Kryptex can suspend inactive accounts at six months and delete them at one year.</span> | 2026-12-03 |
 | <a href="#earnapp">EarnApp</a> | C | 13 of 20 | 0 | <span class="ratings-con" title="EarnApp&#x27;s help centre says installing it in Docker containers, virtual machines, hosting services or home servers is strictly prohibited, which is how CashPilotClub runs it.">EarnApp's help centre says installing it in Docker containers, virtual machines, hosting services or home servers is strictly prohibited, which is how CashPilotClub runs it.</span> | 2026-12-03 |
-| <a href="#honeygain">Honeygain</a> | C | 13 of 20 | 0 | <span class="ratings-con" title="The terms let Honeygain write off earnings that reached the $20 threshold and were not paid out within 24 months, and treat earnings as expired after six months without use.">The terms let Honeygain write off earnings that reached the $20 threshold and were not paid out within 24 months, and treat earnings as expired after six months without use.</span> | 2026-12-03 |
 | <a href="#kryptex-etc">Kryptex Pool (Ethereum Classic)</a> | C | 13 of 20 | 1 | <span class="ratings-con" title="Kryptex says mining Ethereum Classic on graphics cards is useless because of the network&#x27;s high difficulty.">Kryptex says mining Ethereum Classic on graphics cards is useless because of the network's high difficulty.</span> | 2026-12-09 |
 | <a href="#kryptex-pearl">Kryptex Pool (Pearl)</a> | C | 13 of 20 | 2 | <span class="ratings-con" title="Kryptex can suspend inactive accounts at six months and delete them at one year.">Kryptex can suspend inactive accounts at six months and delete them at one year.</span> | 2026-12-03 |
 | <a href="#kryptex-quantus">Kryptex Pool (Quantus)</a> | C | 13 of 20 | 2 | <span class="ratings-con" title="Kryptex can suspend inactive accounts at six months and delete them at one year.">Kryptex can suspend inactive accounts at six months and delete them at one year.</span> | 2026-12-03 |
@@ -91,6 +90,7 @@ What evidence a con or pro can use:
 | <a href="#ocean">OCEAN</a> | C | 11 of 20 | 3 | <span class="ratings-con" title="Paid in Bitcoin only, and nothing is paid on-chain until your balance reaches 0.01048576 BTC.">Paid in Bitcoin only, and nothing is paid on-chain until your balance reaches 0.01048576 BTC.</span> | 2026-12-03 |
 | <a href="#proxybase">ProxyBase</a> | C | 11 of 20 | 2 | <span class="ratings-con" title="ProxyBase switched peer clients in 2026 and shut the old backend, so containers on the old image kept running and stopped earning.">ProxyBase switched peer clients in 2026 and shut the old backend, so containers on the old image kept running and stopped earning.</span> | 2026-12-04 |
 | <a href="#vast-ai">Vast.ai</a> | C | 11 of 20 | 2 | <span class="ratings-con" title="A host earns only while rented, and Vast&#x27;s own figures for a consumer GPU depend on rental type and reliability score.">A host earns only while rented, and Vast's own figures for a consumer GPU depend on rental type and reliability score.</span> | 2026-12-03 |
+| <a href="#honeygain">Honeygain</a> | D | 12 of 20 | 0 | <span class="ratings-con" title="Three Trustpilot reviewers, on 10 November, 16 December and 21 December 2026, report that Honeygain suspended or blocked their account when they went to withdraw, and that they did not get the money.">Three Trustpilot reviewers, on 10 November, 16 December and 21 December 2026, report that Honeygain suspended or blocked their account when they went to withdraw, and that they did not get the money.</span> | 2026-12-25 |
 | <a href="#flux">Flux</a> | D | 10 of 20 | 3 | <span class="ratings-con" title="The smallest node tier needs 1,000 FLUX locked as collateral.">The smallest node tier needs 1,000 FLUX locked as collateral.</span> | 2026-12-03 |
 | <a href="#kryptex-quai">Kryptex Pool (Quai)</a> | D | 10 of 20 | 3 | <span class="ratings-con" title="Kryptex resets unpaid direct-wallet earnings after 90 days without mining to that wallet.">Kryptex resets unpaid direct-wallet earnings after 90 days without mining to that wallet.</span> | 2026-12-03 |
 | <a href="#kryptex-tari-cuckaroo29">Kryptex Pool (Tari Cuckaroo29)</a> | D | 10 of 20 | 3 | <span class="ratings-con" title="Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule.">Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule.</span> | 2026-12-03 |
@@ -111,7 +111,6 @@ What evidence a con or pro can use:
 | <a href="#anyone-protocol">Anyone Protocol</a> | D | 8 of 20 | 3 | <span class="ratings-con" title="A relay earns nothing unless 100 ANYONE is locked for it for at least 180 days, and each reward claim is signed in your wallet.">A relay earns nothing unless 100 ANYONE is locked for it for at least 180 days, and each reward claim is signed in your wallet.</span> | 2026-12-03 |
 | <a href="#bitping">Bitping</a> | D | 8 of 20 | 4 | <span class="ratings-con" title="Withdrawals are paid in Solana (SOL), to an address you type into each request.">Withdrawals are paid in Solana (SOL), to an address you type into each request.</span> | 2026-12-03 |
 | <a href="#grass">Grass</a> | D | 8 of 20 | 2 | <span class="ratings-con" title="Rewards come only through airdrop seasons. Long-running node operators reported small season 2 estimates.">Rewards come only through airdrop seasons. Long-running node operators reported small season 2 estimates.</span> | 2026-12-03 |
-| <a href="#noderr">Noderr Micronodes</a> | D | 8 of 20 | 3 | <span class="ratings-con" title="Rewards are testnet NODR with no market value. The published cap is 0.1 NODR an hour and 2.4 NODR a day per wallet, paid in batches.">Rewards are testnet NODR with no market value. The published cap is 0.1 NODR an hour and 2.4 NODR a day per wallet, paid in batches.</span> | 2026-12-03 |
 | <a href="#nosana">Nosana</a> | D | 8 of 20 | 4 | <span class="ratings-con" title="Each host must lock a NOS stake sized to its GPU&#x27;s hourly price.">Each host must lock a NOS stake sized to its GPU's hourly price.</span> | 2026-12-04 |
 | <a href="#proxybase-xyz">ProxyBase Markets</a> | D | 8 of 20 | 5 | <span class="ratings-con" title="Payouts are USDC on Tempo Chain, to any EVM address whose key you hold.">Payouts are USDC on Tempo Chain, to any EVM address whose key you hold.</span> | 2026-12-03 |
 | <a href="#proxyrack">ProxyRack</a> | D | 8 of 20 | 4 | <span class="ratings-con" title="ProxyRack can withhold accrued Peer Program earnings if you break its device-limit or single-account rules.">ProxyRack can withhold accrued Peer Program earnings if you break its device-limit or single-account rules.</span> | 2026-12-03 |
@@ -216,45 +215,6 @@ What evidence a con or pro can use:
 - EarnApp names banks, universities and e-commerce platforms among buyers accessing public web data. [Source](https://help.earnapp.com/hc/en-us/articles/10088360315153-What-is-EarnApp-used-for-And-how-does-EarnApp-make-revenue-to-pay-me), checked 2026-12-03.
 - Bright Data checks buyers by video, reviews intended use and names prohibited uses. [Source](https://brightdata.com/trustcenter/kyc), checked 2026-12-03.
 - The terms explain that devices can also support managed compute work, including AI inference. [Source](https://earnapp.com/user-agreement), checked 2026-12-03.
-
-<a id="honeygain"></a>
-
-### Honeygain
-
-**Grade C**, 13 of 20 points, 0 of 10 criteria unchecked, reviewed 2026-12-03. Setup guide: [Honeygain](guides/honeygain.md).
-
-| Criterion | Verdict | Note |
-|---|---|---|
-| Payout record | Good | Our two PayPal payouts arrived in about a day each. |
-| Payout terms | Poor | Unpaid earnings can be written off after 24 months |
-| Account safety | Fair | Can suspend accounts and withhold or write off earnings |
-| Fit with how CashPilotClub runs it | Good | Own Docker image, honeygain/honeygain |
-| Traffic transparency | Good | Honeygain names buyer categories and says it screens business clients before giving access. |
-| Privacy | Fair | The privacy policy covers device telemetry and app analytics. |
-| Identity checks | Fair | Tipalti needs SMS, name, address and date of birth before PayPal |
-| Support | Fair | Honeygain's help centre warns of a several-business-day reply time. |
-| Earnings realism | Fair | Earnings depend on demand and location, slow to reach $20 |
-| Longevity | Good | Run by Honeygain UAB (Lithuania), founded 2019 |
-
-**Cons**
-
-- The terms let Honeygain write off earnings that reached the $20 threshold and were not paid out within 24 months, and treat earnings as expired after six months without use. [Source](https://www.honeygain.com/terms-of-use/), checked 2026-11-04.
-- The minimum is $20, and PayPal payouts go through Tipalti, which charges $2.02 per payment. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/honeygain.yml), checked 2026-11-04.
-- The terms let Honeygain suspend an account and withhold or write off earnings it considers accumulated under false pretenses. [Source](https://www.honeygain.com/terms-of-use/), checked 2026-11-04.
-- Before the first PayPal payout, Tipalti makes you confirm a mobile number by SMS and give your name, address and date of birth. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/honeygain.yml), checked 2026-11-04.
-- Honeygain's own replies to low-earnings reviews say earnings depend on network demand and location; reviewers report taking a very long time to reach the $20 minimum. [Source](https://www.trustpilot.com/review/honeygain.com), checked 2026-11-04.
-- The privacy policy lists device details, approximate location, when the app was last seen and usage analytics. [Source](https://www.honeygain.com/privacy-policy/), checked 2026-12-03.
-- The help centre warns that support replies take four to five business days during high demand. [Source](https://support.honeygain.com/hc/en-us/articles/30688365946908-What-is-Tipalti-and-how-do-I-register), checked 2026-12-03.
-
-**Pros**
-
-- Honeygain publishes its own Docker image, honeygain/honeygain. [Source](https://hub.docker.com/r/honeygain/honeygain), checked 2026-11-04.
-- The terms name the operator, Honeygain UAB, registered in Vilnius, Lithuania. [Source](https://www.honeygain.com/terms-of-use/), checked 2026-11-04.
-- Honeygain's press page says it was founded in 2019. [Source](https://www.honeygain.com/press-area/), checked 2026-11-04.
-- Both of our PayPal payouts arrived in about one day through Tipalti. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
-- Honeygain says PayPal payouts usually take two to three business days after Tipalti registration. [Source](https://support.honeygain.com/hc/en-us/articles/30688365946908-What-is-Tipalti-and-how-do-I-register), checked 2026-12-03.
-- Honeygain's terms name market research, brand protection and web analytics companies as buyers. [Source](https://www.honeygain.com/terms-of-use/), checked 2026-12-03.
-- Honeygain says it asks businesses how they will use the traffic before granting access. It requires lawful use. [Source](https://support.honeygain.com/hc/en-us/articles/30688324352668-Is-Honeygain-safe), checked 2026-12-03.
 
 <a id="kryptex-etc"></a>
 
@@ -793,6 +753,52 @@ What evidence a con or pro can use:
 - Vast.ai documents hosting from a Linux server. [Source](https://docs.vast.ai/host/hosting-overview), checked 2026-12-03.
 - Vast.ai incorporated in 2016 and launched the marketplace in 2018. [Source](https://vast.ai/about), checked 2026-12-03.
 - Three Trustpilot reviewers who host on Vast.ai report, in July and August 2026, that support answered them about a problem with a hosted machine. One says the first answer took some back and forth. [Source](https://www.trustpilot.com/review/vast.ai), checked 2026-12-08.
+
+<a id="honeygain"></a>
+
+### Honeygain
+
+**Grade D**, 12 of 20 points, 0 of 10 criteria unchecked, reviewed 2026-12-25. Setup guide: [Honeygain](guides/honeygain.md).
+
+- Capped at D: A poor payout record or poor account safety caps the grade at D, because getting paid is the point.
+
+| Criterion | Verdict | Note |
+|---|---|---|
+| Payout record | Good | Our three PayPal payouts arrived in about a day each. |
+| Payout terms | Poor | Unpaid earnings can be written off after 24 months |
+| Account safety | Poor | Suspends accounts automatically and removes the credits; reviewers report it at withdrawal |
+| Fit with how CashPilotClub runs it | Good | Own Docker image, honeygain/honeygain |
+| Traffic transparency | Good | Honeygain names buyer categories and says it screens business clients before giving access. |
+| Privacy | Fair | The privacy policy covers device telemetry and app analytics. |
+| Identity checks | Fair | Tipalti needs SMS, name, address and date of birth before PayPal |
+| Support | Fair | Honeygain's help centre warns of a several-business-day reply time. |
+| Earnings realism | Fair | Earnings depend on demand and location, slow to reach $20 |
+| Longevity | Good | Run by Honeygain UAB (Lithuania), founded 2019 |
+
+**Cons**
+
+- Three Trustpilot reviewers, on 10 November, 16 December and 21 December 2026, report that Honeygain suspended or blocked their account when they went to withdraw, and that they did not get the money. [Source](https://www.trustpilot.com/review/honeygain.com), checked 2026-12-25.
+- The help centre says an automated system suspends accounts, that Honeygain will not say which activity caused it, and that credits earned up to the suspension are removed. [Source](https://support.honeygain.com/hc/en-us/articles/30688493199516-Why-was-my-account-suspended), checked 2026-12-25.
+- Honeygain blocked our account without warning on 22 December 2026. The first answer to our appeal named no rule we broke and did not promise a human review. Two of our devices had at times shared an IP address, which the rules do not allow. The appeal was still open on 25 December. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-25.
+- The terms let Honeygain write off earnings that reached the $20 threshold and were not paid out within 24 months, and treat earnings as expired after six months without use. [Source](https://www.honeygain.com/terms-of-use/), checked 2026-11-04.
+- The minimum is $20, and PayPal payouts go through Tipalti, which charges $2.02 per payment. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/honeygain.yml), checked 2026-11-04.
+- The terms let Honeygain suspend an account and withhold or write off earnings it considers accumulated under false pretenses. [Source](https://www.honeygain.com/terms-of-use/), checked 2026-11-04.
+- Before the first PayPal payout, Tipalti makes you confirm a mobile number by SMS and give your name, address and date of birth. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/honeygain.yml), checked 2026-11-04.
+- Honeygain's own replies to low-earnings reviews say earnings depend on network demand and location; reviewers report taking a very long time to reach the $20 minimum. [Source](https://www.trustpilot.com/review/honeygain.com), checked 2026-11-04.
+- The privacy policy lists device details, approximate location, when the app was last seen and usage analytics. [Source](https://www.honeygain.com/privacy-policy/), checked 2026-12-03.
+- The help centre warns that support replies take four to five business days during high demand. [Source](https://support.honeygain.com/hc/en-us/articles/30688365946908-What-is-Tipalti-and-how-do-I-register), checked 2026-12-03.
+- On 12 November 2026 Honeygain told a reviewer with a blocked account that a high volume of support tickets was slowing its replies. [Source](https://www.trustpilot.com/reviews/6af30452c0dcae9e897e466e), checked 2026-12-25.
+
+**Pros**
+
+- Honeygain publishes its own Docker image, honeygain/honeygain. [Source](https://hub.docker.com/r/honeygain/honeygain), checked 2026-11-04.
+- The terms name the operator, Honeygain UAB, registered in Vilnius, Lithuania. [Source](https://www.honeygain.com/terms-of-use/), checked 2026-11-04.
+- Honeygain's press page says it was founded in 2019. [Source](https://www.honeygain.com/press-area/), checked 2026-11-04.
+- All three of our PayPal payouts arrived in about one day through Tipalti, the last one a week before our account was suspended. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-25.
+- The help centre says you can appeal a suspension and that each appeal is investigated case by case. [Source](https://support.honeygain.com/hc/en-us/articles/30688493199516-Why-was-my-account-suspended), checked 2026-12-25.
+- Honeygain says PayPal payouts usually take two to three business days after Tipalti registration. [Source](https://support.honeygain.com/hc/en-us/articles/30688365946908-What-is-Tipalti-and-how-do-I-register), checked 2026-12-03.
+- Honeygain's terms name market research, brand protection and web analytics companies as buyers. [Source](https://www.honeygain.com/terms-of-use/), checked 2026-12-03.
+- Honeygain says it asks businesses how they will use the traffic before granting access. It requires lawful use. [Source](https://support.honeygain.com/hc/en-us/articles/30688324352668-Is-Honeygain-safe), checked 2026-12-03.
 
 <a id="flux"></a>
 
@@ -1486,38 +1492,6 @@ What evidence a con or pro can use:
 - Grass verifies business customers and reviews their proposed uses before granting access. [Source](https://www.grass.io/network-use-policy/), checked 2026-12-03.
 - Grass's network policy limits traffic to approved uses and bans unlawful activity. [Source](https://www.grass.io/network-use-policy/), checked 2026-12-03.
 - Grass OpCo Ltd. is the app's named legal entity. [Source](https://www.grass.io/learn/is-grass-safe-what-the-app-accesses-and-what-it-never-touches/), checked 2026-12-03.
-
-<a id="noderr"></a>
-
-### Noderr Micronodes
-
-**Grade D**, 8 of 20 points, 3 of 10 criteria unchecked, reviewed 2026-12-03. Setup guide: [Noderr Micronodes](guides/noderr.md).
-
-| Criterion | Verdict | Note |
-|---|---|---|
-| Payout record | Unknown | Testnet beta: the provider says rewards are paid in batches; we have no payout reports yet. |
-| Payout terms | Fair | Crypto only (testnet NODR on Base Sepolia), sent to the node wallet in batches designed to run weekly; no minimum published |
-| Account safety | Unknown | There is no account in the usual sense; the identity is a wallet. |
-| Fit with how CashPilotClub runs it | Good | CashPilotClub does not run Noderr; you use its own app, extension or Linux installer. Noderr says the Linux node runs on servers, headless. |
-| Traffic transparency | Fair | Says others' web traffic exits through your IP when sharing is on, not who sends it or how they are checked |
-| Privacy | Fair | Wallet keys stay local; wallet address and score are public on-chain; setup counts on by default |
-| Identity checks | Good | No account, the app generates a wallet |
-| Support | Unknown | No reports found. |
-| Earnings realism | Poor | Testnet NODR with no market value, up to 2.4 a day |
-| Longevity | Fair | Noderr Foundation is named in the terms; its governance timelock on Base Sepolia dates from 13 Nov 2025; still a testnet, mainnet planned for Q4 2027 |
-
-**Cons**
-
-- Rewards are testnet NODR with no market value. The published cap is 0.1 NODR an hour and 2.4 NODR a day per wallet, paid in batches. [Source](https://docs.noderr.xyz/node-operators/micro-nodes/), checked 2026-12-02.
-- With sharing on, other people's web traffic exits through your IP address. Noderr does not say who sends that traffic or how it checks them. [Source](https://docs.noderr.xyz/node-operators/micro-nodes/setup-and-installation), checked 2026-12-02.
-- Wallet keys stay on the device, but wallet addresses and TrustFingerprint scores are public on-chain, and the app sends anonymous setup counts unless you turn them off. [Source](https://noderr.xyz/privacy), checked 2026-12-02.
-- Still a testnet beta on Base Sepolia. [Source](https://docs.noderr.xyz/introduction/testnet-status), checked 2026-12-02.
-- Rewards are paid only in testnet NODR, sent directly to the node wallet on Base Sepolia in batches. [Source](https://docs.noderr.xyz/introduction/testnet-status), checked 2026-12-02.
-
-**Pros**
-
-- No account: the app generates a wallet on first launch. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/depin/noderr.yml), checked 2026-11-04.
-- Noderr's Linux micronode is built for PCs and servers and runs headless. [Source](https://micronodes.noderr.xyz/), checked 2026-12-03.
 
 <a id="nosana"></a>
 

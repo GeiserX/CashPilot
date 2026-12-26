@@ -4,10 +4,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use cashpilot_desktop_app::{
-    AppEvent, AppState, DesktopApp, Engines, EventSink, LanguageState, SecretCopier, SettingsState,
+    AppEvent, AppState, DesktopApp, EventSink, LanguageState, SecretCopier, SettingsState,
     StartupOptions, i18n,
 };
-use cashpilot_desktop_services::catalog_view::{shipped, with_ended_balances};
+use cashpilot_desktop_services::catalog_view::shipped;
+use cashpilot_desktop_start::{Desktop, Parts};
 use cashpilot_desktop_winsetup::{
     EngineStatusFn, FirmwareRestart, HostCheckResult, SetupResumeView, SetupStepResult,
     WinSetupService,
@@ -271,6 +272,12 @@ fn startup_env(read: impl Fn(&str) -> Option<std::ffi::OsString>) -> BTreeMap<St
 
 struct TauriEventSink(AppHandle);
 
+impl cashpilot_desktop_earnings::EarningsEvents for TauriEventSink {
+    fn emit(&self, name: &str, payload: serde_json::Value) {
+        let _ = self.0.emit_to(WINDOW, name, payload);
+    }
+}
+
 impl EventSink for TauriEventSink {
     fn emit(&self, event: AppEvent) {
         match event {
@@ -281,6 +288,9 @@ impl EventSink for TauriEventSink {
             AppEvent::Notice { scope, message } => {
                 let payload = serde_json::json!({ "scope": scope, "message": message });
                 let _ = self.0.emit_to(WINDOW, "app:notice", payload);
+            }
+            AppEvent::Changed => {
+                let _ = self.0.emit_to(WINDOW, event.name(), ());
             }
         }
     }
@@ -294,10 +304,11 @@ fn takeover_status(store: State<'_, TakeoverStateStore>) -> TakeoverUiStatus {
 #[tauri::command]
 async fn get_app_state(
     app_state: State<'_, DesktopAppState>,
+    money: State<'_, crate::money::Money>,
     shell: State<'_, crate::shell::ShellState>,
     setup: State<'_, WinSetupState>,
 ) -> Result<AppState, String> {
-    let mut state = app_state.0.get_app_state().await?;
+    let mut state = money.earnings.get_app_state().await?;
     let guides = win_setup(&setup, &app_state, |s| s.get_runtime_guides()).await?;
     let guides = guides.iter().map(serde_json::to_value);
     state.guides = guides
@@ -305,24 +316,18 @@ async fn get_app_state(
         .map_err(|e| e.to_string())?;
     state.release_notice = shell.release_notice();
     let locale = app_state.0.active_locale().unwrap_or_else(i18n::current);
-    let app = Arc::clone(&app_state.0);
-    // The first call in a language reads its texts, and the other part reads the store.
-    let read = tauri::async_runtime::spawn_blocking(move || with_catalog(&app, state, &locale));
-    read.await.map_err(|e| e.to_string())?
+    // The first call in a language reads its texts.
+    let read = tauri::async_runtime::spawn_blocking(move || with_catalog(state, &locale));
+    read.await.map_err(|e| e.to_string())
 }
 
-/// What the state says about the services of the catalog. It waits on the disk.
-fn with_catalog(app: &DesktopApp, mut state: AppState, locale: &str) -> Result<AppState, String> {
-    let used = shipped().in_use(app, chrono::Utc::now().timestamp_millis());
+/// What the state says about the services of the catalog.
+fn with_catalog(mut state: AppState, locale: &str) -> AppState {
     state.services = shipped().services(locale).to_vec();
-    state.in_use = used.in_use.into_iter().collect();
-    state.in_use_unknown = used.unknown.into_iter().collect();
-    state.in_use_all_unknown = used.all_unknown;
-    state.earnings = with_ended_balances(app, state.earnings)?;
     let deployed = state.deployments.iter().map(|d| d.slug.as_str());
     let earned = state.earnings.iter().map(|e| e.platform.as_str());
     state.not_offered = shipped().not_offered(deployed.chain(earned));
-    Ok(state)
+    state
 }
 
 #[tauri::command]
@@ -495,6 +500,18 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             take_setup_resume,
             takeover_status,
             get_app_state,
+            crate::money::get_credentials,
+            crate::money::save_credentials,
+            crate::money::test_service_credentials,
+            crate::money::collect_service,
+            crate::money::get_earnings_summary,
+            crate::money::list_payouts,
+            crate::money::record_payout,
+            crate::money::remove_payout,
+            crate::money::export_income_csv,
+            crate::money::reminder_action,
+            crate::money::preview_import,
+            crate::money::apply_import,
             get_language_state,
             set_language,
             get_settings_state,
@@ -519,12 +536,15 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
         ])
         .setup(move |app| {
             install_tray(app.handle())?;
-            let engines = Engines::product();
-            let setup_runtime = Arc::clone(&engines.runtime);
-            let desktop_app = Arc::new(DesktopApp::new(
-                engines,
-                Arc::new(TauriEventSink(app.handle().clone())),
+            let events = Arc::new(TauriEventSink(app.handle().clone()));
+            let desktop = Desktop::new(Parts::product(), Arc::clone(&events) as _);
+            desktop.earnings.set_events(events);
+            app.manage(crate::money::Money::new(
+                Arc::clone(&desktop.earnings),
+                Arc::clone(&desktop.earnings_catalog),
             ));
+            let desktop_app = Arc::clone(&desktop.app);
+            let setup_runtime = Arc::clone(&desktop_app.engines().runtime);
             app.manage(DesktopAppState(Arc::clone(&desktop_app)));
             app.manage(crate::system::copier(app.handle(), Arc::clone(&desktop_app)));
             // M6: the setup journal lives in this folder's config.json, never in memory.
@@ -638,7 +658,8 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                             opts.note = note;
                             opts.discontinued = shipped().discontinued();
                             opts.os_locales = sys_locale::get_locales().collect();
-                            match desktop_app.startup(opts) {
+                            let tasks = tauri::async_runtime::handle();
+                            match desktop.start(opts, tasks.inner()) {
                                 Ok(()) => {
                                     // P1 #11: relabel tray in the active language after startup.
                                     relabel_tray(&handle, Arc::clone(&desktop_app));
@@ -686,7 +707,8 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             && let Some(state) = app_handle.try_state::<DesktopAppState>()
         {
             // P1 #5, P3-7 & P3-D: cancel in-flight startup, wait up to 2 s so a takeover
-            // lock wait never hangs quit for 120 s, then shut down. Note that cancellation
+            // lock wait never hangs quit for 120 s, then shut down, which waits for the steps
+            // that change Docker, with a limit of its own. Note that cancellation
             // does not reach `takeover::run`; if takeover is still blocked after the 2 s
             // exit wait, the startup thread is abandoned and exits with the process.
             state.0.cancel();
@@ -833,7 +855,7 @@ fn add_note(detail: &mut String, note: &str) {
 }
 
 #[cfg(test)]
-mod secrets_test;
+pub(crate) mod secrets_test;
 
 #[cfg(test)]
 mod tests {
@@ -947,7 +969,7 @@ mod tests {
     /// about it, although nothing of it is deployed.
     #[test]
     fn the_window_gets_the_last_balance_of_an_ended_service() {
-        use cashpilot_desktop_app::{FakeKeychain, RecordingEventSink};
+        use cashpilot_desktop_app::{Engines, FakeKeychain, RecordingEventSink};
         let ended = shipped().discontinued();
         let slug = ended.first().expect("the catalog has an ended service");
         let mut engines = Engines::product();
@@ -971,8 +993,18 @@ mod tests {
         })
         .unwrap()
         .unwrap();
-        let state = tauri::async_runtime::block_on(app.get_app_state()).unwrap();
-        let state = with_catalog(&app, state, "en").unwrap();
+        let app = Arc::new(app);
+        let (earnings, _) = cashpilot_desktop_start::earnings::put_together(
+            &app,
+            shipped().catalog(),
+            &Default::default(),
+            cashpilot_desktop_start::earnings::Providers {
+                balances: Default::default(),
+                rates: Arc::new(secrets_test::NoRates),
+            },
+        );
+        let state = tauri::async_runtime::block_on(earnings.get_app_state()).unwrap();
+        let state = with_catalog(state, "en");
         let sent: Vec<_> = state
             .earnings
             .iter()

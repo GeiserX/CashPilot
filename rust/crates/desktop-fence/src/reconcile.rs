@@ -6,14 +6,16 @@ use crate::{
     },
     gated::{FENCE_GUARD, GatedStarts, HELD_CHANGE_BOUND, container_label, earner},
     lanfence::*,
+    setaside::{FenceGuard, FenceLock},
 };
 use cashpilot_desktop_app::{BoxFuture, FenceStatus as AppStatus, FirewallError, LanFence};
 use cashpilot_desktop_native::i18n::ts;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
+use tokio::sync::Notify;
 use tokio::time::{Instant, MissedTickBehavior, timeout};
 use tokio_util::sync::CancellationToken;
 
@@ -88,8 +90,9 @@ pub trait FenceIo: Send + Sync {
     /// which then starts on that network or not at all.
     fn connect<'a>(&'a self, network: &'a str, id: &'a str) -> BoxFuture<'a, Result<(), String>>;
     fn stop<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<(), String>>;
-    /// Pull the pinned image if needed, run the one-shot helper and remove
-    /// it by ID even on error. Return its stdout for parse_fence_result.
+    /// Pull the pinned image if needed, run the one-shot helper for at most
+    /// [`FENCE_HELPER_TIMEOUT`] and remove it by ID even on error. The pull is not part of that
+    /// time: on a slow line it takes minutes. Return its stdout for parse_fence_result.
     fn helper(&self, spec: HelperSpec) -> BoxFuture<'_, Result<String, String>>;
     fn lookup_egress(&self) -> BoxFuture<'_, String>;
     fn other_exits(&self) -> (Vec<String>, bool);
@@ -99,31 +102,38 @@ pub trait FenceIo: Send + Sync {
 }
 
 pub trait GuardJobs: Send + Sync {
-    /// Keep the direct containers in line with what may run from this computer's own IP: the
-    /// restart policy of each, also of one that is down, and a stop for what is up. The loop
-    /// calls it before its first check, and then again and again, so a pass that was cut off
-    /// or could not finish is finished by a later one.
-    fn hold_direct(&self, cancel: CancellationToken) -> BoxFuture<'_, ()>;
     fn start_failed_starts(&self, cancel: CancellationToken) -> BoxFuture<'_, ()>;
+    /// The check that the user is waiting for was not made, and why.
+    fn not_checked(&self, why: &str);
 }
 
-/// Keep the retry independent: a busy deployment must never stall a fence pass.
-pub async fn run_fence(fence: &dyn LanFence, jobs: Arc<dyn GuardJobs>, cancel: CancellationToken) {
+/// Keep the retry independent: a busy deployment must never stall a fence pass. `due`: a check is
+/// wanted now, because the user changed the setting.
+///
+/// What holds the direct containers back is not here. A recovery can have the fence for a minute,
+/// and that must not wait for it.
+pub async fn run_fence(
+    fence: &dyn LanFence,
+    jobs: Arc<dyn GuardJobs>,
+    due: &Notify,
+    cancel: CancellationToken,
+) {
     let mut check = tokio::time::interval(FENCE_RECHECK);
     let mut guard = tokio::time::interval_at(Instant::now() + FENCE_GUARD, FENCE_GUARD);
     check.set_missed_tick_behavior(MissedTickBehavior::Skip);
     guard.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut retries = tokio::task::JoinSet::new();
-    if !cancel.is_cancelled() {
-        jobs.hold_direct(cancel.clone()).await;
-    }
     loop {
         tokio::select! {
             biased;
             _=cancel.cancelled()=>break,
+            _=due.notified()=>{
+                if let Err(e)=fence.reconcile(cancel.clone()).await && !cancel.is_cancelled() {
+                    jobs.not_checked(&e.to_string());
+                }
+            }
             _=check.tick()=>{let _=fence.reconcile(cancel.clone()).await;}
             _=guard.tick()=>{
-                jobs.hold_direct(cancel.clone()).await;
                 let _=fence.guard_fence_gated(cancel.clone()).await;
                 let (jobs,cancel)=(jobs.clone(),cancel.clone());
                 retries.spawn(async move{jobs.start_failed_starts(cancel).await});
@@ -139,6 +149,11 @@ pub async fn run_fence(fence: &dyn LanFence, jobs: Arc<dyn GuardJobs>, cancel: C
     .await;
 }
 
+/// How long a deploy, a start or a change of the setting waits for the fence.
+pub const FENCE_WAIT: Duration = Duration::from_secs(120);
+/// How long the guard waits for it. It comes again soon.
+pub const FENCE_GUARD_WAIT: Duration = Duration::from_secs(60);
+
 const RETRY_STOP_BOUND: Duration = Duration::from_secs(10);
 
 #[derive(Default)]
@@ -151,18 +166,27 @@ struct Cached {
 pub struct Reconciler<D: Docker> {
     pub gated: GatedStarts<D>,
     io: Arc<dyn FenceIo>,
-    serial: tokio::sync::Mutex<()>,
+    /// The same one as the recovery of deploys has ([`crate::setaside::FenceLocks`]).
+    fence: Arc<FenceLock>,
     egress: Mutex<Cached>,
 }
 
 impl<D: Docker> Reconciler<D> {
-    pub fn new(gated: GatedStarts<D>, io: Arc<dyn FenceIo>) -> Self {
+    pub fn new(gated: GatedStarts<D>, io: Arc<dyn FenceIo>, fence: Arc<FenceLock>) -> Self {
         Self {
             gated,
             io,
-            serial: tokio::sync::Mutex::new(()),
+            fence,
             egress: Mutex::default(),
         }
+    }
+    /// The fence for one check or change. An error: nothing was changed.
+    async fn alone(&self, limit: Duration) -> Result<FenceGuard<'_>, String> {
+        // `cancellable` drops the whole check when the app closes.
+        let never = CancellationToken::new();
+        self.fence.lock(limit, &never).await?.ok_or_else(|| {
+            "another check of the LAN fence is still running, so nothing was changed. Try again when it has finished".to_owned()
+        })
     }
     fn chosen(&self) -> &'static str {
         fence_setting(&self.io.setting())
@@ -173,7 +197,11 @@ impl<D: Docker> Reconciler<D> {
         s
     }
     fn record(&self, state: &str, backend: String, error: String) {
-        let mut s = self.gated.status.lock().unwrap();
+        let mut s = self
+            .gated
+            .status
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         s.state = state.into();
         s.backend = backend;
         s.error = error;
@@ -181,7 +209,11 @@ impl<D: Docker> Reconciler<D> {
     }
     /// The filter holds the network `id`.
     fn record_applied(&self, id: &str, backend: String, error: String) {
-        let mut s = self.gated.status.lock().unwrap();
+        let mut s = self
+            .gated
+            .status
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         s.state = "applied".into();
         s.backend = backend;
         s.error = error;
@@ -189,7 +221,11 @@ impl<D: Docker> Reconciler<D> {
     }
     fn append(&self, err: Result<(), String>) {
         if let Err(e) = err {
-            let mut s = self.gated.status.lock().unwrap();
+            let mut s = self
+                .gated
+                .status
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
             if !s.error.is_empty() {
                 s.error.push(' ')
             }
@@ -223,7 +259,7 @@ impl<D: Docker> Reconciler<D> {
     async fn own(&self) -> String {
         let now = Instant::now();
         {
-            let cached = self.egress.lock().unwrap();
+            let cached = self.egress.lock().unwrap_or_else(PoisonError::into_inner);
             let ip = &cached.ip;
             let at = cached.attempt;
             let ttl = if ip.is_empty() { 300 } else { 3600 };
@@ -234,7 +270,7 @@ impl<D: Docker> Reconciler<D> {
         let found = timeout(Duration::from_secs(6), self.io.lookup_egress())
             .await
             .unwrap_or_default();
-        let mut cached = self.egress.lock().unwrap();
+        let mut cached = self.egress.lock().unwrap_or_else(PoisonError::into_inner);
         if let Ok(ip) = public_ip(&found).parse::<std::net::Ipv4Addr>() {
             cached.found = Some(now);
             cached.ip = ip.to_string()
@@ -246,7 +282,12 @@ impl<D: Docker> Reconciler<D> {
     /// The filter may not hold the network any more from here on. A round that ends well says
     /// so again with [`Self::record_applied`].
     fn forget_filtered(&self) {
-        self.gated.status.lock().unwrap().network_id.clear();
+        self.gated
+            .status
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .network_id
+            .clear();
     }
 
     async fn table(&self, net: &Network, filtered: bool) -> Result<FenceResult, String> {
@@ -263,10 +304,7 @@ impl<D: Docker> Reconciler<D> {
         }
         let spec = fence_helper_spec("apply", subnet, &exits, filtered);
         self.forget_filtered();
-        let raw = timeout(FENCE_HELPER_TIMEOUT, self.io.helper(spec))
-            .await
-            .map_err(|_| "context deadline exceeded")??;
-        parse_fence_result(&raw)
+        parse_fence_result(&self.io.helper(spec).await?)
     }
 
     fn gated(&self, c: &Summary) -> bool {
@@ -516,13 +554,17 @@ impl<D: Docker> Reconciler<D> {
     /// Go lanfence.go:1049-1078. A new sidecar needs its exception
     /// applied again once Docker has assigned its network address.
     pub async fn network_for_deploy(&self, gated: bool) -> Result<&'static str, String> {
-        let _guard = self.serial.lock().await;
+        let _guard = self.alone(FENCE_WAIT).await?;
         let setting = self.chosen();
         let (mode, _, _) = self
             .mode(setting)
             .await
             .map_err(|e| format!("{}: {e}", ts("go.runtime.fence.checkFailed", &[])))?;
-        self.gated.status.lock().unwrap().mode = mode.into();
+        self.gated
+            .status
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .mode = mode.into();
         if mode == FENCE_MODE_UNSUPPORTED && setting == "on" {
             return Err(ts(
                 "go.runtime.fence.podmanOn",
@@ -563,7 +605,11 @@ impl<D: Docker> Reconciler<D> {
             match (mode, managed.as_ref()) {
                 (FENCE_MODE_OFF, Some(net)) => match stop.and_then(|()| pin_failure(&mut pin)) {
                     Err(e) => {
-                        let mut s = self.gated.status.lock().unwrap();
+                        let mut s = self
+                            .gated
+                            .status
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner);
                         s.state = "failed".into();
                         s.network_id.clear();
                         s.error = kept(e);
@@ -592,18 +638,32 @@ impl<D: Docker> Reconciler<D> {
         self.append(start);
         self.gated.refresh_waiting().await;
         if self.chosen() == setting {
-            set_outside(&mut self.gated.status.lock().unwrap(), mode, &earners)
+            set_outside(
+                &mut self
+                    .gated
+                    .status
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner),
+                mode,
+                &earners,
+            )
         }
         Ok(())
     }
-    pub async fn reconcile_once(&self) {
-        let _lock = self.serial.lock().await;
+    /// One check. An error: the fence was not free for `limit`, and nothing was looked at.
+    pub async fn check(&self, limit: Duration) -> Result<(), String> {
+        let _lock = self.alone(limit).await?;
         if let Err(e) = self.pass().await {
-            let mut s = self.gated.status.lock().unwrap();
+            let mut s = self
+                .gated
+                .status
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
             s.state = "failed".into();
             s.network_id.clear();
             s.error = e;
         }
+        Ok(())
     }
 }
 
@@ -667,13 +727,19 @@ impl<D: Docker> LanFence for Reconciler<D> {
         cancel: CancellationToken,
     ) -> BoxFuture<'_, Result<AppStatus, FirewallError>> {
         cancellable(cancel, async {
-            self.reconcile_once().await;
+            // The state of an older check is no answer: a deploy would go by it.
+            self.check(FENCE_WAIT)
+                .await
+                .map_err(FirewallError::Failed)?;
             Ok(self.snapshot().into())
         })
     }
     fn enable(&self, cancel: CancellationToken) -> BoxFuture<'_, Result<AppStatus, FirewallError>> {
         cancellable(cancel, async {
-            let _lock = self.serial.lock().await;
+            let _lock = self
+                .alone(FENCE_WAIT)
+                .await
+                .map_err(FirewallError::Failed)?;
             if self.chosen() == "off" {
                 return Err(FirewallError::Failed(ts(
                     "go.runtime.fence.offInSettings",
@@ -692,7 +758,11 @@ impl<D: Docker> LanFence for Reconciler<D> {
             }
             let earners = self.earners().await.map_err(FirewallError::Failed)?;
             set_outside(
-                &mut self.gated.status.lock().unwrap(),
+                &mut self
+                    .gated
+                    .status
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner),
                 FENCE_MODE_ON,
                 &earners,
             );
@@ -705,20 +775,25 @@ impl<D: Docker> LanFence for Reconciler<D> {
     ) -> BoxFuture<'_, Result<(), FirewallError>> {
         cancellable(cancel, async {
             if self.gated.guard().await {
-                self.reconcile_once().await
+                let checked = self.check(FENCE_GUARD_WAIT).await;
+                checked.map_err(FirewallError::Failed)?;
             }
             Ok(())
         })
     }
     fn known_egress_ip(&self) -> Option<String> {
-        let cached = self.egress.lock().unwrap();
+        let cached = self.egress.lock().unwrap_or_else(PoisonError::into_inner);
         cached
             .found
             .is_some_and(|t| t.elapsed() <= Duration::from_secs(7200))
             .then(|| cached.ip.clone())
     }
     fn filtered_network(&self) -> Option<String> {
-        let s = self.gated.status.lock().unwrap();
+        let s = self
+            .gated
+            .status
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         (s.state == "applied" && !s.network_id.is_empty()).then(|| s.network_id.clone())
     }
 }

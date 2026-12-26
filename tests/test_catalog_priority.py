@@ -1,8 +1,7 @@
 """`priority` leads the catalog with the services that pay the project best.
 
 The README lists and the web catalog used to be alphabetical, so Anyone Protocol
-and Bitping (no referral programme at all) came first and Honeygain (30% to the
-referrer) sat in the middle. A reorder is now a number in the YAML, and
+and Bitping (no referral programme at all) came first. A reorder is now a number in the YAML, and
 everything that lists the catalog follows it; the entries without one keep the
 order they always had.
 """
@@ -42,10 +41,14 @@ class TestValidation:
 
 
 class TestTheRealCatalog:
-    def test_honeygain_leads_the_catalog(self):
-        """Honeygain pays the referrer up to 25% of each friend's earnings and is the biggest earner in the fleet."""
+    def test_honeygain_does_not_lead_the_catalog(self):
+        """Its account safety is rated poor, so it follows every prioritised entry, with its referral link intact."""
         services = catalog.get_services()
-        assert services[0]["slug"] == "honeygain"
+        honeygain = next(s for s in services if s["slug"] == "honeygain")
+        assert services[0]["slug"] == "bytelixir"
+        assert honeygain["rating"]["verdicts"]["account_safety"] == "poor"
+        assert "priority" not in honeygain
+        assert honeygain["referral"]["code"] in honeygain["referral"]["signup_url"]
 
     def test_every_prioritised_entry_is_live(self):
         for svc in catalog.get_services():
@@ -56,7 +59,7 @@ class TestTheRealCatalog:
         numbers = [s["priority"] for s in catalog.get_services() if s.get("priority") is not None]
         assert len(numbers) == len(set(numbers))
 
-    def test_the_readme_docker_line_starts_with_honeygain(self):
+    def test_the_readme_docker_line_does_not_start_with_honeygain(self):
         out = subprocess.run(
             [sys.executable, "-c", "import scripts.generate_readme_tables as g; print(g._line(g.DOCKER))"],
             cwd=ROOT,
@@ -64,4 +67,5 @@ class TestTheRealCatalog:
             text=True,
             check=True,
         ).stdout
-        assert out.split("** ", 1)[1].startswith("[Honeygain]"), out[:200]
+        assert "[Honeygain](" in out
+        assert out.split("** ", 1)[1].startswith("[ProxyLite]"), out[:200]

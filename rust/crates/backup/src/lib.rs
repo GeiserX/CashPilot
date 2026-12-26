@@ -4,6 +4,7 @@
 //! used by server, worker, and Desktop.
 
 pub mod archive;
+pub mod cli;
 pub mod pre_upgrade;
 pub mod private_fs;
 
@@ -52,6 +53,9 @@ pub const VERSION: u32 = 1;
 pub const MODE_PASSPHRASE: &str = "passphrase";
 pub const MODE_RECIPIENT: &str = "recipient";
 pub const MIN_PASSPHRASE_LENGTH: usize = 12;
+/// Maximum allowed JSON header size in a `.cpbackup` bundle (1 MiB).
+/// Real headers are a few hundred bytes; this bounds parsing of untrusted files.
+pub const MAX_HEADER_BYTES: usize = 1024 * 1024;
 
 const SCRYPT_LOG_N: u8 = 15; // 2^15 = 32768
 const SCRYPT_R: u32 = 8;
@@ -380,7 +384,7 @@ fn split_bundle(bundle: &[u8]) -> Result<(BundleHeader, &[u8], &[u8]), BackupErr
     ]))
     .map_err(|_| BackupError::NotABundle)?;
     let end = 4usize.checked_add(length).ok_or(BackupError::NotABundle)?;
-    if length == 0 || bundle.len() < end {
+    if length == 0 || length > MAX_HEADER_BYTES || bundle.len() < end {
         return Err(BackupError::NotABundle);
     }
     let header_bytes = &bundle[4..end];

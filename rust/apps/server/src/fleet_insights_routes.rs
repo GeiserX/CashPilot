@@ -755,6 +755,8 @@ impl UsageQuery {
     }
 }
 
+use cashpilot_store_server::ops::opt_i64_from_sql;
+
 /// `(worker_id, container, hour, slug, totals)` of one `usage_hourly` row.
 type UsageRow = (i64, String, i64, String, UsageAgg);
 
@@ -798,7 +800,7 @@ async fn get_usage(
     };
     let mut workers: BTreeMap<i64, (String, String)> = BTreeMap::new();
     for w in workers_all {
-        let info: Value = serde_json::from_str(&w.system_info_json).unwrap_or_else(|_| json!({}));
+        let info = crate::placement::decode_info_lossy(Some(&w.system_info_json));
         if !is_phone_system_info(Some(&info)) {
             workers.insert(w.id, (w.name, w.status));
         }
@@ -823,8 +825,8 @@ async fn get_usage(
                     cpu_n: r.get(6)?,
                     mem_sum: r.get(7)?,
                     mem_n: r.get(8)?,
-                    rx_bytes: r.get(9)?,
-                    tx_bytes: r.get(10)?,
+                    rx_bytes: opt_i64_from_sql(r, 9)?,
+                    tx_bytes: opt_i64_from_sql(r, 10)?,
                     net_seconds: r.get(11)?,
                     no_counters: r.get(12)?,
                     traffic_lost: r.get(13)?,
@@ -938,10 +940,10 @@ async fn get_usage(
             entry.no_counters += agg.no_counters;
             entry.traffic_lost += agg.traffic_lost;
             if let Some(rx) = agg.rx_bytes {
-                entry.rx_bytes = Some(entry.rx_bytes.unwrap_or(0) + rx);
+                entry.rx_bytes = Some(entry.rx_bytes.unwrap_or(0).saturating_add(rx));
             }
             if let Some(tx) = agg.tx_bytes {
-                entry.tx_bytes = Some(entry.tx_bytes.unwrap_or(0) + tx);
+                entry.tx_bytes = Some(entry.tx_bytes.unwrap_or(0).saturating_add(tx));
             }
         }
         for ((pt, _), agg) in merged {
@@ -1000,8 +1002,8 @@ async fn get_usage(
                 m_partial = true;
             }
             if let (Some(rx), Some(tx)) = (a.rx_bytes, a.tx_bytes) {
-                rx_total += rx;
-                tx_total += tx;
+                rx_total = rx_total.saturating_add(rx);
+                tx_total = tx_total.saturating_add(tx);
                 has_net = true;
             }
             if a.net_seconds > net_sec_max {

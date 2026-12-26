@@ -166,6 +166,230 @@ fn idlepay_balance_refusal_texts() {
             format!("IdlePay refused the balance request (HTTP {status})")
         );
     }
+
+    // Non-JSON /api/overview response
+    let non_json = parse(
+        "idlepay",
+        Input::new(
+            json!({}),
+            None,
+            Context::default(),
+            vec![html_resp("/api/overview", 200, None, "<html>oops</html>")],
+        ),
+    )
+    .unwrap();
+    assert_eq!(non_json.error_kind, Some(ErrorKind::Shape));
+    assert_eq!(
+        non_json.error,
+        "/api/overview did not answer JSON — the API shape may have changed"
+    );
+
+    // Missing numeric balance.{available,estimated}
+    let bad_shape = parse(
+        "idlepay",
+        Input::new(
+            json!({}),
+            None,
+            Context::default(),
+            vec![resp(
+                "GET",
+                "/api/overview",
+                200,
+                json!({"balance": {"available": "not-a-number"}}),
+            )],
+        ),
+    )
+    .unwrap();
+    assert_eq!(bad_shape.error_kind, Some(ErrorKind::Shape));
+    assert_eq!(
+        bad_shape.error,
+        "balance.available missing from /api/overview — the API shape may have changed"
+    );
+}
+
+#[test]
+fn shape_field_invalid_and_grass_saw_texts() {
+    // Grass /activeDevices missing result.data includes sorted top-level keys (matching 3.x)
+    let grass_shape = parse(
+        "grass",
+        Input::new(
+            json!({}),
+            None,
+            Context::default(),
+            vec![
+                resp("GET", "/retrieveUser", 200, json!({"result": {"data": {}}})),
+                resp(
+                    "GET",
+                    "/activeDevices",
+                    200,
+                    json!({"error": "x", "success": false}),
+                ),
+            ],
+        ),
+    )
+    .unwrap();
+    assert_eq!(grass_shape.error_kind, Some(ErrorKind::Shape));
+    assert_eq!(
+        grass_shape.error,
+        "Grass /activeDevices has no result.data (saw: ['error', 'success']) — the API shape may have changed"
+    );
+
+    // EarnApp invalid balance field
+    let ea = parse(
+        "earnapp",
+        Input::new(
+            json!({}),
+            None,
+            Context::default(),
+            vec![
+                resp("GET", "/dashboard/api/sec/rotate_xsrf", 200, json!({})),
+                resp(
+                    "GET",
+                    "/dashboard/api/money",
+                    200,
+                    json!({"balance": "bad"}),
+                ),
+            ],
+        ),
+    )
+    .unwrap();
+    assert_eq!(ea.error_kind, Some(ErrorKind::Shape));
+    assert_eq!(
+        ea.error,
+        "balance field invalid — API shape may have changed"
+    );
+
+    // EarnFM invalid totalBalance field
+    let ef = parse(
+        "earnfm",
+        Input::new(
+            json!({}),
+            None,
+            Context::default(),
+            vec![resp(
+                "GET",
+                "/v2/harvester/view_balance",
+                200,
+                json!({"data": {"totalBalance": "bad"}}),
+            )],
+        ),
+    )
+    .unwrap();
+    assert_eq!(ef.error_kind, Some(ErrorKind::Shape));
+    assert_eq!(
+        ef.error,
+        "totalBalance field invalid — API shape may have changed"
+    );
+
+    // IPRoyal invalid balance field
+    let ipr = parse(
+        "iproyal",
+        Input::new(
+            json!({}),
+            None,
+            Context::default(),
+            vec![resp(
+                "GET",
+                "/api/v1/users/me/balance-dashboard",
+                200,
+                json!({"balance": "bad"}),
+            )],
+        ),
+    )
+    .unwrap();
+    assert_eq!(ipr.error_kind, Some(ErrorKind::Shape));
+    assert_eq!(
+        ipr.error,
+        "balance field invalid — API shape may have changed"
+    );
+
+    // ProxyRack invalid balance field
+    let pr = parse(
+        "proxyrack",
+        Input::new(
+            json!({}),
+            None,
+            Context::default(),
+            vec![resp(
+                "POST",
+                "/api/balance",
+                200,
+                json!({"data": {"balance": "bad"}}),
+            )],
+        ),
+    )
+    .unwrap();
+    assert_eq!(pr.error_kind, Some(ErrorKind::Shape));
+    assert_eq!(
+        pr.error,
+        "balance field invalid — API shape may have changed"
+    );
+
+    // Repocket invalid centsCredited field
+    let rp = parse(
+        "repocket",
+        Input::new(
+            json!({}),
+            None,
+            Context::default(),
+            vec![resp(
+                "GET",
+                "/api/reports/current",
+                200,
+                json!({"centsCredited": "bad"}),
+            )],
+        ),
+    )
+    .unwrap();
+    assert_eq!(rp.error_kind, Some(ErrorKind::Shape));
+    assert_eq!(
+        rp.error,
+        "centsCredited field invalid — API shape may have changed"
+    );
+
+    // Traffmonetizer invalid balance field
+    let tm = parse(
+        "traffmonetizer",
+        Input::new(
+            json!({}),
+            None,
+            Context::default(),
+            vec![resp(
+                "GET",
+                "/api/app_user/get_balance",
+                200,
+                json!({"data": {"balance": "bad"}}),
+            )],
+        ),
+    )
+    .unwrap();
+    assert_eq!(tm.error_kind, Some(ErrorKind::Shape));
+    assert_eq!(
+        tm.error,
+        "balance field invalid — API shape may have changed"
+    );
+
+    // Bitping invalid usdEarnings field
+    let bp = parse(
+        "bitping",
+        Input::new(
+            json!({}),
+            None,
+            Context::default(),
+            vec![resp(
+                "GET",
+                "/api/v2/payouts/earnings",
+                200,
+                json!({"usdEarnings": "bad"}),
+            )],
+        ),
+    )
+    .unwrap();
+    assert_eq!(bp.error_kind, Some(ErrorKind::Shape));
+    assert_eq!(
+        bp.error,
+        "usdEarnings field invalid — API shape may have changed"
+    );
 }
 
 #[test]

@@ -160,3 +160,24 @@ def test_a_tick_just_before_the_cooldown_ends_does_not_cost_a_whole_extra_window
             asyncio.run(update_check.refresh())
     waited = clock.now - (scheduled_at + 5)
     assert waited < update_check.RETRY_AFTER_FAILURE_SECONDS * 1.5, f"retry came {waited:.0f} s after the failure"
+
+
+@pytest.mark.parametrize(
+    ("refresh_name", "repository_id", "payload", "expected"),
+    [
+        ("refresh", "1191597368", {"tag_name": "v3.8.0"}, "v3.8.0"),
+        ("refresh_android", "1197141839", {"tag_name": "v1.4.0"}, "v1.4.0"),
+        ("refresh_security", "1191597368", [{"tag_name": "v3.8.0", "body": "### Security\n- x"}], ("v3.8.0",)),
+    ],
+)
+def test_the_checks_still_work_after_the_repository_is_renamed(refresh_name, repository_id, payload, expected):
+    """GitHub answers a renamed repository's old name with a 301 to its ID."""
+
+    def github(request):
+        if request.url.path.startswith(f"/repositories/{repository_id}/releases"):
+            return httpx.Response(200, json=payload)
+        return httpx.Response(301, headers={"location": f"https://api.github.com/repositories/{repository_id}"})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(github))
+    with patch("app.update_check.httpx.AsyncClient", return_value=client):
+        assert asyncio.run(getattr(update_check, refresh_name)()) == expected

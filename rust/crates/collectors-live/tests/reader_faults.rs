@@ -418,7 +418,9 @@ async fn read(
     for name in ["earnfm_auth", "repocket_firebase", "repocket_refresh", slug] {
         overrides = overrides.with_base(name, if slug == "mysterium" { &myst } else { &base });
     }
-    let mut client = HttpClient::default().with_retry_backoff(Duration::ZERO);
+    let mut client = HttpClient::default()
+        .with_proxy_env(cashpilot_collectors_live::ProxyEnv::default())
+        .with_retry_backoff(Duration::ZERO);
     if mode != Mode::Server {
         client = client.desktop_reads();
     }

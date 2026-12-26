@@ -305,9 +305,18 @@ pub(crate) async fn restore_deploy(
     };
     let Some(worker_key) = confirmed_worker_key(store, worker_rec) else {
         let _ = hold.finish(false);
+        let msg_key = if worker_rec.key_confirmed && !worker_rec.client_id.is_empty() {
+            if worker_rec.is_desktop() {
+                "api.desktop_key_unreadable"
+            } else {
+                "api.worker_key_unreadable"
+            }
+        } else {
+            "api.worker_has_not_finished_enrolling"
+        };
         return Err(fail(ApiError::new(
             StatusCode::CONFLICT,
-            tr(locale, "api.worker_has_not_finished_enrolling", Value::Null),
+            tr(locale, msg_key, Value::Null),
         )));
     };
     let approval_target = restore_target(slug, &worker_rec.client_id, &input.sha256);

@@ -1055,11 +1055,11 @@ herominers-kas.rating.pros.2.text:
   text: "Do kopania i otrzymywania płatności wystarczy adres wypłat. HeroMiners nie wymaga konta ani weryfikacji tożsamości."
   source: "d50b2748e2ed"
 honeygain.description:
-  text: "Udostępniaj nieużywaną przepustowość internetu i zarabiaj dochód pasywny. Honeygain kieruje przez Twoje łącze ruch związany z web intelligence, dostarczaniem treści i badaniami rynku. To jedna z najbardziej uznanych platform udostępniania przepustowości, z ponad 12 mln użytkowników i ponad 1 mln zrealizowanych wypłat.\n"
-  source: "b219f969ba34"
+  text: "Udostępniaj nieużywaną przepustowość internetu i zarabiaj dochód pasywny. Honeygain kieruje przez Twoje łącze ruch związany z web intelligence, dostarczaniem treści i badaniami rynku. Honeygain może automatycznie zawiesić konto i usunąć zgromadzone na nim kredyty. Przeczytaj poradnik, zanim się zarejestrujesz.\n"
+  source: "012170ea47ff"
 honeygain.short_description:
-  text: "Udostępnianie przepustowości - najbardziej uznana platforma"
-  source: "c0542c471f29"
+  text: "Udostępnianie przepustowości - oficjalny obraz Dockera"
+  source: "e464fb64bf60"
 honeygain.docker.env.HONEYGAIN_EMAIL.label:
   text: "E-mail"
   source: "969ccbd3cf63"
@@ -1139,26 +1139,38 @@ honeygain.disclosure.account_rules:
   text: "Maksymalnie 10 urządzeń na konto i 1 urządzenie na IP domowy. VPN-y, proxy i IP hostingowe (z centrów danych) są zabronione i mogą prowadzić do zawieszenia konta; zarobki niewypłacone w ciągu 24 miesięcy lub po 6 miesiącach braku aktywności mogą wygasnąć."
   source: "4609ae0651d9"
 honeygain.rating.cons.0.text:
+  text: "Trzy opinie na Trustpilot, z 10 listopada, 16 grudnia i 21 grudnia 2026, mówią, że Honeygain zawiesił lub zablokował konto przy próbie wypłaty i że pieniądze nie dotarły."
+  source: "cea7e807237e"
+honeygain.rating.cons.1.text:
+  text: "Centrum pomocy podaje, że konta zawiesza automatyczny system, że Honeygain nie ujawnia, jaka aktywność była przyczyną, i że kredyty zarobione do tego czasu są usuwane."
+  source: "a007df4d49c0"
+honeygain.rating.cons.2.text:
+  text: "Honeygain zablokował nasze konto bez ostrzeżenia 22 grudnia 2026. Pierwsza odpowiedź na nasze odwołanie nie wskazała złamanej zasady i nie obiecała sprawdzenia przez człowieka. Dwa z naszych urządzeń czasem korzystały z tego samego adresu IP, na co zasady nie pozwalają. 25 grudnia odwołanie było nadal otwarte."
+  source: "efb576ae88e0"
+honeygain.rating.cons.3.text:
   text: "Regulamin pozwala Honeygain umorzyć zarobki, które osiągnęły próg $20 i nie zostały wypłacone w ciągu 24 miesięcy, oraz uznać zarobki za wygasłe po sześciu miesiącach nieużywania."
   source: "de362cb2d239"
-honeygain.rating.cons.1.text:
+honeygain.rating.cons.4.text:
   text: "Minimum to $20, a wypłaty PayPal idą przez Tipalti, który pobiera $2.02 za każdą płatność."
   source: "bb6affb086a6"
-honeygain.rating.cons.2.text:
+honeygain.rating.cons.5.text:
   text: "Regulamin pozwala Honeygain zawiesić konto oraz wstrzymać lub umorzyć zarobki, które uzna za zgromadzone pod fałszywym pretekstem."
   source: "d3b629e06af3"
-honeygain.rating.cons.3.text:
+honeygain.rating.cons.6.text:
   text: "Przed pierwszą wypłatą PayPal Tipalti każe potwierdzić numer telefonu komórkowego SMS-em i podać imię i nazwisko, adres oraz datę urodzenia."
   source: "10ee30dd6977"
-honeygain.rating.cons.4.text:
+honeygain.rating.cons.7.text:
   text: "Odpowiedzi samego Honeygain na opinie o niskich zarobkach mówią, że zarobki zależą od popytu w sieci i lokalizacji; recenzenci piszą, że dojście do minimum $20 zajęło im bardzo dużo czasu."
   source: "634fb331e65b"
-honeygain.rating.cons.5.text:
+honeygain.rating.cons.8.text:
   text: "Polityka prywatności wymienia dane urządzenia, przybliżoną lokalizację, czas ostatniej aktywności aplikacji i analitykę użytkowania."
   source: "2b42a2a6d254"
-honeygain.rating.cons.6.text:
+honeygain.rating.cons.9.text:
   text: "Centrum pomocy ostrzega, że przy dużym obciążeniu odpowiedzi wsparcia trwają od czterech do pięciu dni roboczych."
   source: "92551ae26d49"
+honeygain.rating.cons.10.text:
+  text: "12 listopada 2026 Honeygain napisał do osoby z zablokowanym kontem, że duża liczba zgłoszeń do wsparcia spowalnia odpowiedzi."
+  source: "ecf3298fd2d2"
 honeygain.rating.pros.0.text:
   text: "Honeygain publikuje własny obraz Docker, honeygain/honeygain."
   source: "ea44bd3c855c"
@@ -1169,15 +1181,18 @@ honeygain.rating.pros.2.text:
   text: "Strona prasowa Honeygain podaje, że firmę założono w 2019 roku."
   source: "a3bfbdb33f54"
 honeygain.rating.pros.3.text:
-  text: "Obie nasze wypłaty PayPal dotarły przez Tipalti w około jeden dzień."
-  source: "c6277ccfded4"
+  text: "Wszystkie trzy nasze wypłaty PayPal dotarły przez Tipalti w około jeden dzień, ostatnia tydzień przed zawieszeniem naszego konta."
+  source: "b7e1ba087260"
 honeygain.rating.pros.4.text:
+  text: "Centrum pomocy podaje, że od zawieszenia można się odwołać i że każde odwołanie jest badane indywidualnie."
+  source: "fb6cf466acd1"
+honeygain.rating.pros.5.text:
   text: "Honeygain podaje, że wypłaty PayPal trwają zwykle od dwóch do trzech dni roboczych po rejestracji w Tipalti."
   source: "3391403c3820"
-honeygain.rating.pros.5.text:
+honeygain.rating.pros.6.text:
   text: "Regulamin Honeygain wymienia jako kupujących firmy zajmujące się badaniami rynku, ochroną marki i analityką internetową."
   source: "cfcc414dc223"
-honeygain.rating.pros.6.text:
+honeygain.rating.pros.7.text:
   text: "Honeygain mówi, że przed przyznaniem dostępu pyta firmy, jak będą wykorzystywać ruch. Wymaga użycia zgodnego z prawem."
   source: "25754dd4a31f"
 idlepay.description:
@@ -2338,63 +2353,6 @@ nodepay.rating.cons.4.text:
 nodepay.rating.cons.5.text:
   text: "Nie znaleźliśmy warunków dotyczących serwerów ani kontenerów."
   source: "13a8bac3d69f"
-noderr.description:
-  text: "Noderr Micronodes to poziom wejściowy Noderr Protocol na Base. Zamień zapasowy telefon z Androidem, komputer z Windows, Maca lub Linuxa albo przeglądarkę w mikrowęzeł. Mikrowęzeł może udostępniać sieci część twojego łącza internetowego i zarabiać NODR. Udostępnianie jest wyłączone, dopóki go nie włączysz. Witryny odwiedzane przez inne osoby za jego pośrednictwem widzą twój adres IP.\n"
-  source: "dde38cd9de8a"
-noderr.short_description:
-  text: "Mikrowęzeł Noderr: Android, Windows, Mac, Linux (w tym Raspberry Pi), rozszerzenie Chrome"
-  source: "4af1f130546f"
-noderr.earnings.notes:
-  text: "Do 0.1 NODR za każdą godzinę, w której węzeł jest online i udostępnia łącze przez co najmniej 45 minut, jeśli jego portfel posiada Utility NFT. Do 2.4 NODR dziennie na portfel. Nagrody są wypłacane partiami, a nowy portfel czeka 7 dni na pierwszą wypłatę. Wypłata w ramach partii może być niższa po osiągnięciu jej budżetu."
-  source: "ca8b99f6f51a"
-noderr.payment.frequency:
-  text: "Partiami"
-  source: "12beff868e58"
-noderr.cashout.notes:
-  text: "Noderr wysyła NODR z testnetu bezpośrednio do portfela węzła na Base Sepolia. Wypłaty są zaprojektowane jako cotygodniowe, a nowy portfel czeka 7 dni na pierwszą wypłatę. NODR z testnetu nie ma wartości rynkowej."
-  source: "e126bd251f34"
-noderr.payout.notes:
-  text: "Utwórz lub zaimportuj portfel węzła w sposób dozwolony przez twojego klienta. Noderr automatycznie odbiera darmowy Utility NFT. Zachowaj kopię zapasową umożliwiającą odzyskanie portfela. Nagrody trafiają do portfela węzła na Base Sepolia."
-  source: "9451d530feb6"
-noderr.requirements.note:
-  text: "Android łączy się przez Wi-Fi lub transmisję danych; udostępnianie łącza operatora wymaga karty SIM z transmisją danych. Pozostali klienci nie publikują wymagań dotyczących IP."
-  source: "d4ead1aff2c7"
-noderr.disclosure.sells:
-  text: "Część łącza internetowego urządzenia. Gdy udostępnianie jest włączone, ruch internetowy innych osób przechodzi przez węzeł, a odwiedzane przez nie witryny widzą jego adres IP. Na Androidzie ruch udostępniany przez transmisję danych zużywa pakiet danych. Telefon z Androidem skonfigurowany jako pełny węzeł wykonuje też zadania automatyzacji dostawcy, które wymagają ułatwień dostępu i debugowania bezprzewodowego."
-  source: "c14333a5dbf9"
-noderr.disclosure.third_party_traffic:
-  text: "Tak, gdy udostępnianie jest włączone. Ruch internetowy innych osób przechodzi przez węzeł, a odwiedzane przez nie witryny widzą twój adres IP. Na Androidzie aplikacja najpierw prosi o zgodę, a ruch udostępniany przez transmisję danych zużywa pakiet danych."
-  source: "0f2f5f370988"
-noderr.disclosure.data_collected:
-  text: "Dostawca mówi: \"Klucze portfela pozostają na twoim urządzeniu i nigdy nie są wysyłane do sieci\". Adresy portfeli i wyniki TrustFingerprint są publicznie dostępne on-chain. Projekt Noderr tworzy wynik na podstawie czasu działania, wskaźnika powodzenia i wysokości stawki; dokumentacja mówi, że wyniki on-chain są wciąż wartościami początkowymi. Jeśli nie wyłączysz opcji \"Send anonymous setup counts\", aplikacja wysyła losowy identyfikator instalacji, platformę i wersję aplikacji. Zgłasza też zgodę na udostępnianie, jeśli ją udzielisz, oraz to, czy pierwsza rejestracja węzła powiedzie się, czy nie."
-  source: "b970b1b9ab58"
-noderr.disclosure.isp_risk:
-  text: "Na Androidzie udostępniane łącze to mobilny abonament operatora: dokumentacja samego dostawcy ostrzega, że udostępnianie może być niedozwolone w zasadach dopuszczalnego użytkowania niektórych operatorów, a udostępniany ruch zużywa limit pakietu. W przypadku klientów desktopowych i przeglądarkowych dostawca nic nie mówi o regulaminach dostawców internetu."
-  source: "9b1b4ea7d939"
-noderr.disclosure.account_rules:
-  text: "Jeden węzeł na urządzenie, każdy z własnym Utility NFT; uruchamianie kilku urządzeń jest dozwolone i zalecane. Nie opublikowano limitu na IP. Nie ma konta w zwykłym sensie: tożsamością jest portfel generowany przez aplikację przy pierwszym uruchomieniu."
-  source: "3180116d68ce"
-noderr.rating.cons.0.text:
-  text: "Nagrody to NODR z testnetu bez wartości rynkowej. Opublikowany limit to 0.1 NODR na godzinę i 2.4 NODR dziennie na portfel, wypłacane partiami."
-  source: "2a77b9773f4f"
-noderr.rating.cons.1.text:
-  text: "Przy włączonym udostępnianiu ruch internetowy innych osób wychodzi przez twój adres IP. Noderr nie mówi, kto wysyła ten ruch ani jak sprawdza te osoby."
-  source: "240074368a59"
-noderr.rating.cons.2.text:
-  text: "Klucze portfela pozostają na urządzeniu, ale adresy portfeli i wyniki TrustFingerprint są publicznie dostępne on-chain, a aplikacja wysyła anonimowe liczniki konfiguracji, jeśli ich nie wyłączysz."
-  source: "10a36d6f7704"
-noderr.rating.cons.3.text:
-  text: "Wciąż beta na testnecie Base Sepolia."
-  source: "72109abffaf2"
-noderr.rating.cons.4.text:
-  text: "Nagrody są wypłacane tylko w testnet NODR i wysyłane bezpośrednio do portfela węzła na Base Sepolia partiami."
-  source: "46885abb6180"
-noderr.rating.pros.0.text:
-  text: "Bez konta: aplikacja generuje portfel przy pierwszym uruchomieniu."
-  source: "bf85f2f80b20"
-noderr.rating.pros.1.text:
-  text: "Linuksowy mikrowęzeł Noderr jest przeznaczony dla komputerów PC i serwerów i działa bez interfejsu graficznego."
-  source: "f2ee8a4fd0f0"
 nodle.description:
   text: "Nodle wykorzystuje Bluetooth w smartfonach do tworzenia infrastruktury IoT. Aplikacja w tle wykrywa i przekazuje dane z pobliskich urządzeń IoT, zarabiając tokeny NODL. Opisywany w Forbes, partnerstwa biznesowe z Vivendi i Hayden AI. Tylko na urządzenia mobilne (iOS i Android).\n"
   source: "1bdb28d21b76"

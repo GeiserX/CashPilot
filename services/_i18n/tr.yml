@@ -1055,11 +1055,11 @@ herominers-kas.rating.pros.2.text:
   text: "Madencilik yapmak ve ödeme almak için bir ödeme adresi yeterlidir. HeroMiners hesap veya kimlik doğrulaması gerektirmez."
   source: "d50b2748e2ed"
 honeygain.description:
-  text: "Kullanılmayan internet bant genişliğinizi paylaşın ve pasif gelir elde edin. Honeygain, web istihbaratı, içerik dağıtımı ve pazar araştırması trafiğini sizin bağlantınız üzerinden yönlendirir. 12M+ kullanıcısı ve 1M'den fazla tamamlanmış ödemesiyle en köklü bant genişliği paylaşım platformlarından biridir.\n"
-  source: "b219f969ba34"
+  text: "Kullanılmayan internet bant genişliğinizi paylaşın ve pasif gelir elde edin. Honeygain, web istihbaratı, içerik dağıtımı ve pazar araştırması trafiğini sizin bağlantınız üzerinden yönlendirir. Honeygain bir hesabı otomatik olarak askıya alabilir ve içindeki kredileri silebilir. Kaydolmadan önce kılavuzu okuyun.\n"
+  source: "012170ea47ff"
 honeygain.short_description:
-  text: "Bant genişliği paylaşımı - en köklü platform"
-  source: "c0542c471f29"
+  text: "Bant genişliği paylaşımı - resmî Docker imajı"
+  source: "e464fb64bf60"
 honeygain.docker.env.HONEYGAIN_EMAIL.label:
   text: "E-posta"
   source: "969ccbd3cf63"
@@ -1139,26 +1139,38 @@ honeygain.disclosure.account_rules:
   text: "Hesap başına en fazla 10 cihaz ve ev IP'si başına 1 cihaz. VPN'ler, proxy'ler ve veri merkezi IP'leri yasaktır ve hesabın askıya alınmasına yol açabilir; 24 ay içinde çekilmeyen ya da 6 aylık hareketsizliğin ardından kalan kazançların süresi dolabilir."
   source: "4609ae0651d9"
 honeygain.rating.cons.0.text:
+  text: "10 Kasım, 16 Aralık ve 21 Aralık 2026 tarihli üç Trustpilot yorumu, Honeygain'in para çekme sırasında hesabı askıya aldığını veya engellediğini ve paranın alınamadığını bildiriyor."
+  source: "cea7e807237e"
+honeygain.rating.cons.1.text:
+  text: "Yardım merkezi, hesapları otomatik bir sistemin askıya aldığını, Honeygain'in buna hangi etkinliğin yol açtığını söylemeyeceğini ve o ana kadar kazanılan kredilerin silindiğini belirtiyor."
+  source: "a007df4d49c0"
+honeygain.rating.cons.2.text:
+  text: "Honeygain hesabımızı 22 Aralık 2026'da uyarı yapmadan engelledi. İtirazımıza gelen ilk yanıt ihlal edilen bir kural belirtmedi ve bir insanın inceleyeceğine söz vermedi. İki cihazımız zaman zaman aynı IP adresini paylaşmıştı; kurallar buna izin vermiyor. İtiraz 25 Aralık'ta hâlâ açıktı."
+  source: "efb576ae88e0"
+honeygain.rating.cons.3.text:
   text: "Koşullar, Honeygain'in $20 eşiğine ulaşıp 24 ay içinde ödenmeyen kazançları silmesine ve altı ay kullanılmayan kazançları süresi dolmuş saymasına izin verir."
   source: "de362cb2d239"
-honeygain.rating.cons.1.text:
+honeygain.rating.cons.4.text:
   text: "Minimum tutar $20'dır ve PayPal ödemeleri, ödeme başına $2.02 ücret alan Tipalti üzerinden yapılır."
   source: "bb6affb086a6"
-honeygain.rating.cons.2.text:
+honeygain.rating.cons.5.text:
   text: "Koşullar, Honeygain'in bir hesabı askıya almasına ve yanıltıcı yollarla biriktirildiğini düşündüğü kazançları alıkoymasına veya silmesine izin verir."
   source: "d3b629e06af3"
-honeygain.rating.cons.3.text:
+honeygain.rating.cons.6.text:
   text: "İlk PayPal ödemesinden önce Tipalti, bir cep telefonu numarasını SMS ile onaylamanızı ve adınızı, adresinizi ve doğum tarihinizi vermenizi ister."
   source: "10ee30dd6977"
-honeygain.rating.cons.4.text:
+honeygain.rating.cons.7.text:
   text: "Honeygain'in düşük kazanç yorumlarına verdiği yanıtlara göre kazanç ağ talebine ve konuma bağlıdır; yorumcular $20 minimuma ulaşmanın çok uzun sürdüğünü bildiriyor."
   source: "634fb331e65b"
-honeygain.rating.cons.5.text:
+honeygain.rating.cons.8.text:
   text: "Gizlilik politikası cihaz ayrıntılarını, yaklaşık konumu, uygulamanın en son ne zaman görüldüğünü ve kullanım analizlerini listeler."
   source: "2b42a2a6d254"
-honeygain.rating.cons.6.text:
+honeygain.rating.cons.9.text:
   text: "Yardım merkezi, yoğun talep dönemlerinde destek yanıtlarının dört ila beş iş günü sürdüğü konusunda uyarır."
   source: "92551ae26d49"
+honeygain.rating.cons.10.text:
+  text: "Honeygain, 12 Kasım 2026'da hesabı engellenen bir kişiye, çok sayıda destek talebinin yanıtlarını yavaşlattığını söyledi."
+  source: "ecf3298fd2d2"
 honeygain.rating.pros.0.text:
   text: "Honeygain kendi Docker imajını yayımlar: honeygain/honeygain."
   source: "ea44bd3c855c"
@@ -1169,15 +1181,18 @@ honeygain.rating.pros.2.text:
   text: "Honeygain'in basın sayfasına göre şirket 2019'da kuruldu."
   source: "a3bfbdb33f54"
 honeygain.rating.pros.3.text:
-  text: "İki PayPal ödememiz de Tipalti üzerinden yaklaşık bir günde ulaştı."
-  source: "c6277ccfded4"
+  text: "Üç PayPal ödememizin tümü Tipalti üzerinden yaklaşık bir günde ulaştı; sonuncusu hesabımız askıya alınmadan bir hafta önceydi."
+  source: "b7e1ba087260"
 honeygain.rating.pros.4.text:
+  text: "Yardım merkezi, askıya almaya itiraz edebileceğinizi ve her itirazın ayrı ayrı incelendiğini söylüyor."
+  source: "fb6cf466acd1"
+honeygain.rating.pros.5.text:
   text: "Honeygain'e göre PayPal ödemeleri, Tipalti kaydından sonra genellikle iki ila üç iş günü sürer."
   source: "3391403c3820"
-honeygain.rating.pros.5.text:
+honeygain.rating.pros.6.text:
   text: "Honeygain'in koşulları, alıcı olarak pazar araştırması, marka koruma ve web analitiği şirketlerini sayar."
   source: "cfcc414dc223"
-honeygain.rating.pros.6.text:
+honeygain.rating.pros.7.text:
   text: "Honeygain, erişim vermeden önce işletmelere trafiği nasıl kullanacaklarını sorduğunu söylüyor. Yasal kullanım şartı arar."
   source: "25754dd4a31f"
 idlepay.description:
@@ -2338,63 +2353,6 @@ nodepay.rating.cons.4.text:
 nodepay.rating.cons.5.text:
   text: "Sunucuları veya konteynerleri ele alan şartlar bulamadık."
   source: "13a8bac3d69f"
-noderr.description:
-  text: "Noderr Micronodes, Base üzerindeki Noderr Protocol'ün giriş seviyesidir. Yedek bir Android telefonu, Windows PC'nizi, Mac'inizi veya Linux bilgisayarınızı ya da tarayıcınızı bir micronode'a dönüştürün. Bir micronode, internet bağlantınızın bir bölümünü ağla paylaşarak NODR kazanabilir. Siz açmadıkça paylaşım kapalıdır. Başkalarının onun üzerinden ziyaret ettiği siteler IP adresinizi görür.\n"
-  source: "dde38cd9de8a"
-noderr.short_description:
-  text: "Noderr micronode: Android, Windows, Mac, Linux (Raspberry Pi dahil), Chrome eklentisi"
-  source: "4af1f130546f"
-noderr.earnings.notes:
-  text: "Düğümünüzün cüzdanında Utility NFT varsa, çevrimiçi olduğu ve en az 45 dakika paylaşım yaptığı her saat için 0.1 NODR'a kadar kazanır. Cüzdan başına günde 2.4 NODR'a kadar. Ödüller partiler hâlinde ödenir ve yeni bir cüzdan ilk ödeme için 7 gün bekler. Bütçesine ulaşılan bir partinin tutarı daha düşük olabilir."
-  source: "ca8b99f6f51a"
-noderr.payment.frequency:
-  text: "Partiler hâlinde"
-  source: "12beff868e58"
-noderr.cashout.notes:
-  text: "Noderr, testnet NODR'ı doğrudan Base Sepolia'daki düğüm cüzdanına gönderir. Ödemeler haftalık yapılacak şekilde tasarlanmıştır ve yeni bir cüzdan ilk ödeme için 7 gün bekler. Testnet NODR'ın piyasa değeri yoktur."
-  source: "e126bd251f34"
-noderr.payout.notes:
-  text: "İstemcinizin izin verdiği şekilde düğüm cüzdanını oluşturun veya içe aktarın. Noderr, ücretsiz Utility NFT'yi otomatik olarak talep eder. Kurtarılabilir bir yedek saklayın. Ödüller, Base Sepolia'daki düğüm cüzdanına gider."
-  source: "9451d530feb6"
-noderr.requirements.note:
-  text: "Android, Wi-Fi veya mobil veriyle bağlanır; operatör bağlantısını paylaşmak için mobil verisi olan bir SIM kart gerekir. Diğer istemciler herhangi bir IP gereksinimi yayımlamaz."
-  source: "d4ead1aff2c7"
-noderr.disclosure.sells:
-  text: "Cihazın internet bağlantısının bir bölümü. Paylaşım açıkken başkalarının web trafiği düğümden geçer ve ziyaret ettikleri siteler onun IP adresini görür. Android'de mobil veri üzerinden paylaşılan trafik veri paketinden düşer. Tam düğüm olarak ayarlanmış bir Android telefon ayrıca sağlayıcının otomasyon görevlerini çalıştırır; bunlar Erişilebilirlik ve kablosuz hata ayıklama gerektirir."
-  source: "c14333a5dbf9"
-noderr.disclosure.third_party_traffic:
-  text: "Evet, paylaşım açıkken. Başkalarının web trafiği düğümden geçer ve ziyaret ettikleri siteler IP adresinizi görür. Android'de uygulama önce onay ister ve mobil veri üzerinden paylaşılan trafik veri paketini kullanır."
-  source: "0f2f5f370988"
-noderr.disclosure.data_collected:
-  text: "Sağlayıcı şunu söylüyor: \"Cüzdan anahtarlarınız cihazınızda kalır ve asla ağa gönderilmez.\" Cüzdan adresleri ve TrustFingerprint puanları zincir üzerinde herkese açıktır. Noderr'ın tasarımı puanı çalışma süresi, başarı oranı ve stake'ten oluşturur; belgeleri zincir üzerindeki puanların hâlâ başlangıç değerleri olduğunu söyler. \"Send anonymous setup counts\" seçeneğini kapatmadığınız sürece uygulama rastgele bir kurulum kimliği, platform ve uygulama sürümü gönderir. Ayrıca paylaşım onayını verirseniz bunu ve ilk düğüm kaydının başarılı veya başarısız olduğunu bildirir."
-  source: "b970b1b9ab58"
-noderr.disclosure.isp_risk:
-  text: "Android'de paylaşılan bağlantı bir mobil operatör paketidir: sağlayıcının kendi belgeleri, bazı operatörlerin kabul edilebilir kullanım politikalarına göre paylaşıma izin verilmeyebileceği konusunda uyarır ve paylaşılan trafik paketin kotasından düşer. Masaüstü ve tarayıcı istemcileri için sağlayıcı İSS koşulları hakkında hiçbir şey söylemez."
-  source: "9b1b4ea7d939"
-noderr.disclosure.account_rules:
-  text: "Cihaz başına bir düğüm, her birinin kendi Utility NFT'si vardır; birden fazla cihaz çalıştırmaya izin verilir ve teşvik edilir. Yayımlanmış bir IP başına sınır yoktur. Alışılmış anlamda bir hesap yoktur: kimlik, uygulamanın ilk açılışta oluşturduğu bir cüzdandır."
-  source: "3180116d68ce"
-noderr.rating.cons.0.text:
-  text: "Ödüller, piyasa değeri olmayan testnet NODR'dır. Yayımlanan üst sınır saatte 0.1 NODR ve cüzdan başına günde 2.4 NODR'dır; partiler hâlinde ödenir."
-  source: "2a77b9773f4f"
-noderr.rating.cons.1.text:
-  text: "Paylaşım açıkken başkalarının web trafiği sizin IP adresiniz üzerinden çıkar. Noderr, bu trafiği kimin gönderdiğini veya bu kişileri nasıl kontrol ettiğini belirtmez."
-  source: "240074368a59"
-noderr.rating.cons.2.text:
-  text: "Cüzdan anahtarları cihazda kalır, ancak cüzdan adresleri ve TrustFingerprint puanları zincir üzerinde herkese açıktır ve kapatmadığınız sürece uygulama anonim kurulum sayımları gönderir."
-  source: "10a36d6f7704"
-noderr.rating.cons.3.text:
-  text: "Hâlâ Base Sepolia üzerinde bir testnet betası."
-  source: "72109abffaf2"
-noderr.rating.cons.4.text:
-  text: "Ödüller yalnızca testnet NODR ile ödenir ve partiler hâlinde doğrudan Base Sepolia'daki düğüm cüzdanına gönderilir."
-  source: "46885abb6180"
-noderr.rating.pros.0.text:
-  text: "Hesap yok: uygulama ilk açılışta bir cüzdan oluşturur."
-  source: "bf85f2f80b20"
-noderr.rating.pros.1.text:
-  text: "Noderr'ın Linux micronode'u PC'ler ve sunucular için tasarlanmıştır ve arayüzsüz (headless) çalışır."
-  source: "f2ee8a4fd0f0"
 nodle.description:
   text: "Nodle, IoT altyapısı oluşturmak için akıllı telefonların Bluetooth'unu kullanır. Uygulama yakındaki IoT cihazlarını pasif olarak algılar ve onlardan gelen verileri aktararak NODL token kazanır. Forbes'ta yer aldı; Vivendi ve Hayden AI ile kurumsal ortaklıkları var. Yalnızca mobil (iOS ve Android).\n"
   source: "1bdb28d21b76"

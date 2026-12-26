@@ -596,11 +596,33 @@ async fn disk_usage(data_dir: &Path) -> Value {
 }
 
 async fn gpu_info(state: &WorkerState, docker_ok: bool) -> Value {
-    let mut info = json!({
-        "available": null,
-        "devices": [],
-        "detected_by": null,
-        "reason": format!("GPU detection is not implemented on {} in this worker yet", os_display_name()),
+    let sysfs = state.gpu_sysfs_root.clone();
+    let docker_host = state.docker_host.clone();
+    let osrelease = state.gpu_osrelease_path.clone();
+    let system_os = state
+        .gpu_os_override
+        .clone()
+        .unwrap_or_else(|| crate::gpu::current_system_os().to_owned());
+    let dri_dir = state.gpu_dri_dir.clone();
+    let dockerenv = state.gpu_dockerenv_path.clone();
+    let mut info = tokio::task::spawn_blocking(move || {
+        crate::gpu::gpu_presence(
+            &sysfs,
+            &docker_host,
+            &osrelease,
+            &system_os,
+            &dri_dir,
+            &dockerenv,
+        )
+    })
+    .await
+    .unwrap_or_else(|_| {
+        json!({
+            "available": null,
+            "devices": [],
+            "detected_by": null,
+            "reason": null,
+        })
     });
     let docker_info = if docker_ok {
         state.layers.docker_info(&state.docker, false).await
@@ -786,6 +808,7 @@ pub fn advertised_features(docker_ok: bool, has_secure_vm: bool) -> Vec<&'static
         features.push("isolation_check");
         features.push("state_backup");
         features.push("state_restore");
+        features.push("activity");
         features.push("image_updates");
         features.push("isolation_default");
         features.push("fence_gated");
@@ -932,7 +955,11 @@ async fn build_heartbeat_payload_with_proxied(
     proxied_listed: bool,
 ) -> Value {
     let secure_vm = secure_vm_info(state);
-    let features = advertised_features(docker_ok, secure_vm.is_some());
+    let mut features = advertised_features(docker_ok, secure_vm.is_some());
+    let has_miners = state.has_miners_configured();
+    if has_miners {
+        features.push("miner_read");
+    }
     let hostname = if !state.hostname.is_empty() {
         state.hostname.clone()
     } else {
@@ -991,6 +1018,21 @@ async fn build_heartbeat_payload_with_proxied(
     sys.insert("docker_access".into(), json!(docker_access));
     if let Some(vm) = secure_vm {
         sys.insert("secure_vm".into(), vm);
+    }
+    if has_miners {
+        let miners_val = state
+            .miner_snapshot
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .unwrap_or_else(|| {
+                json!({
+                    "read_at": null,
+                    "devices": [],
+                    "errors": state.miner_errors,
+                })
+            });
+        sys.insert("miners".into(), miners_val);
     }
     if let Some(down_secs) = docker_unreachable_for {
         sys.insert("docker_unreachable_for".into(), json!(down_secs));
@@ -1118,7 +1160,8 @@ pub async fn send_heartbeat(state: &Arc<WorkerState>) -> HeartbeatOutcome {
         return HeartbeatOutcome::Refused;
     }
 
-    let payload = build_heartbeat_payload_arc(
+    let (sent_activity_seq, pending_activity) = state.activity.pending_for_heartbeat();
+    let mut payload = build_heartbeat_payload_arc(
         state,
         containers,
         containers_listed,
@@ -1127,6 +1170,11 @@ pub async fn send_heartbeat(state: &Arc<WorkerState>) -> HeartbeatOutcome {
         egress_ip,
     )
     .await;
+    if let Some(activity_window) = pending_activity
+        && let Some(obj) = payload.as_object_mut()
+    {
+        obj.insert("activity".into(), activity_window);
+    }
 
     let raw_endpoint = format!(
         "{}/api/workers/heartbeat",
@@ -1252,8 +1300,8 @@ pub async fn send_heartbeat(state: &Arc<WorkerState>) -> HeartbeatOutcome {
                         "ERROR: Rejected {count} times using the enrollment token in \
                          CASHPILOT_ENROLL_TOKEN. A token enrols one new server, once, within an \
                          hour of being made, and this one has expired, was revoked, or has already \
-                         enrolled a server. Create a new token in the fleet dashboard and recreate \
-                         this worker with the new value."
+                         enrolled a server. Remove the old row on the fleet dashboard first, then \
+                         create a new token and recreate this worker with the new value."
                     );
                 } else {
                     let _ = writeln!(
@@ -1315,13 +1363,17 @@ pub async fn send_heartbeat(state: &Arc<WorkerState>) -> HeartbeatOutcome {
                 io::stderr(),
                 "WARNING: Heartbeat reply read failed (heartbeat itself landed): {err}"
             );
+            crate::activity::apply_activity_reply(state, &Value::Null, None);
             return HeartbeatOutcome::Ok;
         }
     };
 
     let Ok(reply_json) = serde_json::from_slice::<Value>(&body_bytes) else {
+        crate::activity::apply_activity_reply(state, &Value::Null, None);
         return HeartbeatOutcome::Ok;
     };
+
+    crate::activity::apply_activity_reply(state, &reply_json, sent_activity_seq);
 
     if crate::lan_fence::apply_fleet_exits_reply(state, &reply_json) && docker_ok {
         crate::loops::run_fence_reconcile_isolated(state.clone()).await;

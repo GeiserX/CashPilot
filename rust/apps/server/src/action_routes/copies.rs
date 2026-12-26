@@ -294,7 +294,6 @@ impl Target<'_> {
         if !features.iter().any(|f| f == "proxied_if_running") {
             return Err(self.conflict("api.worker_too_old_rebuild_without"));
         }
-        let _lock = self.state.proxies.lock(pid).await;
         let _deploy_lock =
             crate::deployment_forget::acquire_deploy_lock_waiting(self.slug, Some(self.wid))
                 .await
@@ -334,7 +333,6 @@ impl Target<'_> {
         self.send(&p, &earner, approved, &row.acks, true, approve)
             .await?;
         self.settle(pid, record, &earner)?;
-        drop(_lock);
         self.link(&earner["env"], true).await;
         Ok(())
     }
@@ -401,6 +399,59 @@ impl Target<'_> {
         notes
     }
 }
+pub(super) fn rebuild_target_keys(
+    store: &ServerStore,
+    wid: i64,
+    slug: &str,
+    route: Option<i64>,
+) -> Result<Vec<String>, ApiError> {
+    store
+        .with_connection(|c| -> rusqlite::Result<Vec<String>> {
+            let mut s = c.prepare(
+                "SELECT proxy_id, removing_since, stopped_by_cap FROM proxied_copies \
+                 WHERE worker_id=? AND slug=? ORDER BY proxy_id",
+            )?;
+            let rows = s
+                .query_map(params![wid, slug], |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, Option<String>>(1)?
+                            .is_some_and(|v| !v.is_empty()),
+                        r.get::<_, bool>(2)?,
+                    ))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(rows
+                .into_iter()
+                .filter(|(pid, removing, stopped)| Some(*pid) != route && !*removing && !*stopped)
+                .map(|(pid, _, _)| format!("p{pid}"))
+                .collect())
+        })
+        .map_err(internal)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn refresh_proxied_copies(
+    state: &ActionState,
+    slug: &str,
+    wid: i64,
+    lang: &str,
+    svc: &Value,
+    record: &Value,
+    expected: &Value,
+    approve: bool,
+) -> Vec<String> {
+    Target {
+        state,
+        slug,
+        wid,
+        lang,
+        svc,
+    }
+    .refresh(record, false, expected, approve)
+    .await
+}
+
 pub(super) async fn rename(
     ip: Extension<ClientIp>,
     state: State<ActionState>,
@@ -529,7 +580,6 @@ async fn add_inner(
     let wid = body["worker_id"].as_i64().unwrap();
     let slug = text(&body["slug"]);
     let _claim = state.claim(slug).await;
-    let _lock = state.proxies.lock(pid).await;
     let store = &state.store;
     let p = proxy(store, pid, lang)?;
     if !text(&p.state["capped_at"]).is_empty() {
@@ -615,29 +665,66 @@ async fn add_inner(
     }
     .check(text(&record["custom_image"]), false)
     .await?;
-    let p = proxy(store, pid, lang)?;
-    if !text(&p.state["capped_at"]).is_empty() {
-        return Err(t.cap(&p));
-    }
-    t.wireguard(&p, &record)?;
+    let acks = json!(needs);
+    // Reserve the copy under the proxy lock, then release it immediately before waiting
+    // on the deploy and per-copy locks (matching `app/main.py:10587-10610`) so edits to
+    // the proxy never stall behind an unrelated deploy or slow worker call.
+    let (existed, prior_removing_since, prior_stopped_by_cap) = {
+        let _lock = state.proxies.lock(pid).await;
+        let p = proxy(store, pid, lang)?;
+        if !text(&p.state["capped_at"]).is_empty() {
+            return Err(t.cap(&p));
+        }
+        t.wireguard(&p, &record)?;
+        store
+            .with_connection_mut(|c| -> rusqlite::Result<(bool, Option<String>, bool)> {
+                use rusqlite::OptionalExtension as _;
+                let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                let prior: Option<(Option<String>, bool)> = tx
+                    .query_row(
+                        "SELECT removing_since, stopped_by_cap FROM proxied_copies WHERE proxy_id=? AND worker_id=? AND slug=?",
+                        params![pid, wid, slug],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .optional()?;
+                let existed = prior.is_some();
+                let (prior_removing, prior_stopped) = match prior {
+                    Some((rem, stopped)) => (rem.filter(|s| !s.is_empty()), stopped),
+                    None => (None, false),
+                };
+                tx.execute(
+                    "INSERT INTO proxied_copies(proxy_id,worker_id,slug,acknowledged,runs_alone) VALUES(?,?,?,?,?) ON CONFLICT(proxy_id,worker_id,slug) DO UPDATE SET stopped_by_cap=0,removing_since=NULL,acknowledged=excluded.acknowledged,runs_alone=excluded.runs_alone",
+                    params![pid, wid, slug, acks.to_string(), spec::alone(&record)],
+                )?;
+                tx.commit()?;
+                Ok((existed, prior_removing, prior_stopped))
+            })
+            .map_err(internal)?
+    };
     let _deploy_lock = crate::deployment_forget::acquire_deploy_lock_waiting(slug, Some(wid))
         .await
         .map_err(|_| internal("deploy lock poisoned"))?;
     let _copy_lock = super::routed::copy_lock(pid, wid, slug).await;
-    let acks = json!(needs);
-    let existed=store.with_connection_mut(|c|->rusqlite::Result<bool>{
-        let tx=c.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let existed=tx.query_row("SELECT EXISTS(SELECT 1 FROM proxied_copies WHERE proxy_id=? AND worker_id=? AND slug=?)",params![pid,wid,slug],|r|r.get(0))?;
-        tx.execute("INSERT INTO proxied_copies(proxy_id,worker_id,slug,acknowledged,runs_alone) VALUES(?,?,?,?,?) ON CONFLICT(proxy_id,worker_id,slug) DO UPDATE SET stopped_by_cap=0,removing_since=NULL,acknowledged=excluded.acknowledged,runs_alone=excluded.runs_alone",params![pid,wid,slug,acks.to_string(),spec::alone(&record)])?;
-        tx.commit()?;Ok(existed)
-    }).map_err(internal)?;
+    let removal_confirmed = super::routed::take_removal_confirmed(pid, wid, slug);
     let undo = || -> Result<(), ApiError> {
-        if !existed {
+        if removal_confirmed {
+            super::routed::finish_confirmed_copy_removal(store, pid, wid, slug)
+                .map_err(internal)?;
+        } else if !existed {
             store
                 .with_connection(|c| {
                     c.execute(
                         "DELETE FROM proxied_copies WHERE proxy_id=? AND worker_id=? AND slug=?",
                         params![pid, wid, slug],
+                    )
+                })
+                .map_err(internal)?;
+        } else if let Some(ts) = prior_removing_since.as_deref() {
+            store
+                .with_connection(|c| {
+                    c.execute(
+                        "UPDATE proxied_copies SET removing_since=?, stopped_by_cap=max(stopped_by_cap,?) WHERE proxy_id=? AND worker_id=? AND slug=?",
+                        params![ts, prior_stopped_by_cap, pid, wid, slug],
                     )
                 })
                 .map_err(internal)?;
@@ -677,7 +764,6 @@ async fn add_inner(
         }
     };
     t.settle(pid, &record, &earner)?;
-    drop(_lock);
     let mut response = t.response(pid, &result)?;
     if let Some(step) = t
         .link(
@@ -705,4 +791,180 @@ pub(super) fn record(
         lang: "en",
     }
     .record()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cashpilot_store_server::OpenOptions;
+
+    #[tokio::test]
+    async fn copy_add_waits_for_proxy_lock_before_reserving_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+        let store = Arc::new(store);
+        let (wid, pid) = (201i64, 201i64);
+        let def_enc = store
+            .fernet()
+            .encrypt_value(
+                &json!({
+                    "name": "Lock Test Proxy",
+                    "kind": "socks5",
+                    "host": "198.51.100.10",
+                    "port": 1080,
+                    "username": "",
+                    "password": "",
+                    "auth_key": "",
+                    "wg_config": "",
+                    "exit_node": "",
+                    "login_server": "",
+                    "rotating": false,
+                    "cap_gb": null,
+                    "cap_threshold_pct": 90,
+                    "reset_day": null
+                })
+                .to_string(),
+            )
+            .unwrap();
+        let spec_enc = store
+            .fernet()
+            .encrypt_value(
+                &json!({
+                    "image": "honeygain/honeygain",
+                    "env": {"HONEYGAIN_EMAIL": "fixture@example.com"},
+                    "instances": 1
+                })
+                .to_string(),
+            )
+            .unwrap();
+        let sock = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+        sock.connect("192.0.2.1:9").unwrap();
+        let local_ip = sock.local_addr().unwrap().ip();
+        let listener = tokio::net::TcpListener::bind((local_ip, 0)).await.unwrap();
+        let worker_addr = listener.local_addr().unwrap();
+        let worker_router = axum::Router::new().fallback(|m: axum::http::Method| async move {
+            if m == axum::http::Method::GET {
+                Json(json!({"proxied_only": false, "expected_container": "none"}))
+            } else {
+                Json(json!({"status": "ok", "container_id": "d".repeat(64), "containers": ["earner"]}))
+            }
+        });
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, worker_router).await;
+        });
+
+        let key_enc = store.fernet().encrypt_value("fixture-worker-key").unwrap();
+        store
+            .with_connection(|c| -> rusqlite::Result<()> {
+                c.execute(
+                    "INSERT INTO workers (id, name, url, client_id, status, last_heartbeat, system_info, api_key_enc, key_confirmed)
+                     VALUES (?1, 'box-lock', ?2, 'cid-box-lock', 'online', datetime('now'), ?3, ?4, 1)",
+                    params![
+                        wid,
+                        format!("http://{worker_addr}"),
+                        json!({
+                            "docker_available": true,
+                            "containers_listed": true,
+                            "proxied_listed": true,
+                            "features": ["proxy_tunnel", "proxied_isolation", "proxied_if_running"],
+                            "proxied": []
+                        })
+                        .to_string(),
+                        key_enc,
+                    ],
+                )?;
+                c.execute(
+                    "INSERT INTO proxies (id, definition_encrypted, state) VALUES (?1, ?2, '{}')",
+                    params![pid, def_enc],
+                )?;
+                c.execute(
+                    "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted) VALUES ('honeygain', ?1, ?2)",
+                    params![wid, spec_enc],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+
+        let auth = Arc::new(
+            AuthState::new(
+                store.clone(),
+                cashpilot_config::secrets::Secret::new("fixture-secret-key"),
+                cashpilot_server_auth::BearerKeys::default(),
+                0.0,
+                cashpilot_server_auth::SecureCookiePolicy::Never,
+                false,
+            )
+            .unwrap(),
+        );
+        let state = ActionState::new(auth, None);
+        let proxy_guard = state.proxies.lock(pid).await;
+
+        let state_task = state.clone();
+        let actor = Principal {
+            uid: 1,
+            username: "owner".into(),
+            role: cashpilot_server_auth::Role::Owner,
+            method: AuthMethod::Session,
+        };
+        let body = json!({
+            "worker_id": wid,
+            "slug": "honeygain",
+            "acknowledged": ["account_risk", "reduced_isolation"]
+        })
+        .to_string();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            axum::http::header::CONTENT_TYPE,
+            axum::http::HeaderValue::from_static("application/json"),
+        );
+        let add_task = tokio::spawn(async move {
+            add_inner(
+                Extension(ClientIp("127.0.0.1".into())),
+                State(state_task),
+                Path(pid.to_string()),
+                headers,
+                Extension(actor),
+                Bytes::from(body),
+            )
+            .await
+        });
+
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        let count_while_locked: i64 = store
+            .with_connection(|c| {
+                c.query_row(
+                    "SELECT COUNT(*) FROM proxied_copies WHERE proxy_id = ?1",
+                    [pid],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap();
+        assert_eq!(
+            count_while_locked, 0,
+            "copy add must wait for proxy lock before reserving proxied_copies"
+        );
+
+        drop(proxy_guard);
+        let res = tokio::time::timeout(Duration::from_secs(5), add_task)
+            .await
+            .expect("copy add must finish after proxy lock is released")
+            .unwrap();
+        assert!(
+            res.is_ok(),
+            "copy add must succeed after lock release: {res:?}"
+        );
+        let count_after: i64 = store
+            .with_connection(|c| {
+                c.query_row(
+                    "SELECT COUNT(*) FROM proxied_copies WHERE proxy_id = ?1",
+                    [pid],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap();
+        assert_eq!(
+            count_after, 1,
+            "copy add must save its proxied_copies row once proxy lock is released"
+        );
+    }
 }

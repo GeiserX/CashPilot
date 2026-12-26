@@ -8,7 +8,7 @@ build or runtime measurements are included.
 
 Use a clean Linux machine with Bash, GNU coreutils, `gcc`, a local Docker
 Engine on the default Unix endpoint and a local builder with a cached,
-trusted `debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c` base and a cached, trusted
+trusted `debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0` base and a cached, trusted
 `codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a` base for the socket proxy. Use a clean machine with no registry
 credentials or remote builders. The server and socket-proxy images build with
 `--network=none`, while the worker image uses `--network=default` so
@@ -38,7 +38,7 @@ context before `docker build`.
   trap 'rm -rf -- "$stage"' EXIT
   export HOME="$stage" DOCKER_CONFIG="$stage/config"
   unset DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH BUILDX_BUILDER BUILDKIT_HOST
-  docker image inspect --format '{{.Id}}' debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
+  docker image inspect --format '{{.Id}}' debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
   docker image inspect --format '{{.Id}}' codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a
   for role in server worker; do
     recipe=Dockerfile
@@ -48,6 +48,7 @@ context before `docker build`.
     install -m 0644 packaging/docker/probe.sh "$stage/$role/"
     install -m 0755 packaging/docker/entrypoint.sh "$stage/$role/"
     install -m 0755 packaging/docker/cashpilot-cli.sh "$stage/$role/"
+    install -m 0755 packaging/docker/compat-python.sh "$stage/$role/"
     if [ "$role" = server ]; then
       cp -R ../services "$stage/$role/services"
       mkdir -p "$stage/$role/app/i18n" "$stage/$role/web"
@@ -58,7 +59,6 @@ context before `docker build`.
       cp -R apps/web/dist-hydrate "$stage/$role/web/dist-hydrate"
     fi
     if [ "$role" = worker ]; then
-      install -m 0755 packaging/docker/compat-python.sh "$stage/$role/"
       gcc -static -Os -s -Wall -Werror -o "$stage/$role/cashpilot-env" ../app/shim/cashpilot-env.c
     fi
     install -m 0755 "target/release/cashpilot-$role" "$stage/$role/"

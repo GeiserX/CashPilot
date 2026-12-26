@@ -1,16 +1,22 @@
 # Security
 
-CashPilotClub runs closed-source apps from third parties on your own machines, on your own network, with logins to accounts that hold money. So security comes first in every design choice. This page is the start. It says what CashPilotClub never does, how it compares with other projects, and where to read more.
+CashPilotClub keeps the dashboard on loopback and encrypts stored service
+credentials. In the shipped Docker Compose setup, a socket proxy filters
+the worker's Docker requests. New installs also block connections from
+earners to your private network and the host.
 
-- [Threat model](threat-model.md): what we protect, from whom, and the code that enforces each control.
-- [Security defaults](security-defaults.md): what is always on, what you can change, and what each change costs.
-- [Security layers](security-layers.md): the socket proxy, the LAN fence, gVisor and the Secure VM, and how to add each one.
-- [Network isolation](isolation.md) and [Test your isolation](isolation-check.md): how earners are kept off your LAN, and how to check it on your own box.
-- [SECURITY.md](https://github.com/GeiserX/CashPilot/blob/main/SECURITY.md): how to report a vulnerability. Use [a private advisory](https://github.com/GeiserX/CashPilot/security/advisories/new), never a public issue.
+| Task | Guide |
+|---|---|
+| Check what your installation enforces | [Security defaults](security-defaults.md) and [Threat model](threat-model.md) |
+| Verify a worker's firewall | [Network isolation](isolation.md) and [Test your isolation](isolation-check.md) |
+| Protect the whole machine | [Set up and test a VLAN or guest network](home-network-security.md#1-give-it-its-own-network-segment) |
+| Add gVisor or a separate guest kernel | [Security layers](security-layers.md) |
+| Choose an exit IP for bandwidth sharing | [Proxy routes and monthly limits](home-network-security.md#choose-an-exit-ip-and-traffic-cap) |
+| Verify an image or report a vulnerability | [Security policy](https://github.com/GeiserX/CashPilot/blob/main/SECURITY.md) and [private reporting](https://github.com/GeiserX/CashPilot/security/advisories/new) |
 
 ## Banned by design
 
-Each row is a decision we made on purpose. A pull request that adds one of them will be declined.
+We decline contributions that introduce any of these behaviors.
 
 | CashPilotClub never | Why, and where it is enforced |
 |---|---|

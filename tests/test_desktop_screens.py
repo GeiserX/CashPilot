@@ -295,6 +295,46 @@ def test_the_window_knows_the_text_that_rust_sends_while_it_starts():
     assert len(sent) == 1 and sent == known
 
 
+def test_the_window_checks_wait_for_texts_that_the_window_shows():
+    """These checks run only on the build machines, so a changed text would fail there first."""
+    scripts = ROOT / "rust/packaging/desktop"
+    texts = json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))
+    german = json.loads((LOCALES / "de.json").read_text(encoding="utf-8"))
+    takeover = json.loads((ROOT / "rust/crates/desktop-runtime/locales/takeover_messages.json").read_text("utf-8"))
+    known = [*texts.items(), *german.items(), *takeover["en"].items()]
+
+    waits = {
+        "window.sh": r"^ *expect_text (.+)$",
+        "linux/page.sh": r"^for words in (.+); do$",
+        "macos/page.sh": r"for \(const words of \[(.+)\]\)",
+        "windows/page.ps1": r"^\$words = (.+)$",
+    }
+    used = set()
+    for name, pattern in waits.items():
+        lines = re.findall(pattern, (scripts / name).read_text(encoding="utf-8"), re.M)
+        words = [word.strip("^$").lower() for line in lines for word in re.findall(r"'([^']+)'", line)]
+        assert words, f"{name} waits for no text"
+        for word in words:
+            keys = {key for key, text in known if word in text.lower()}
+            assert keys, f"{name} waits for a text that no message has: {word}"
+            used |= keys
+
+    # A message can stay in the files after its last use. These are shown only while a part is
+    # missing, so they go when the part comes: the names of NOT-READY.md, and the commands.
+    table = (DESKTOP / "NOT-READY.md").read_text(encoding="utf-8").split("\n## Not ready\n")[1].split("\n## ")[0]
+    missing = set(re.findall(r"^\| `(\w+)` \|", table, re.M))
+    allowed = tomllib.loads((DESKTOP / "permissions" / "local.toml").read_text())["permission"][0]["commands"]["allow"]
+    shown = {
+        "notReady.short": "health" in missing,
+        "notReady.docker": "runtime" in missing,
+        "notReady.dockerSteps": "runtime" in missing,
+        "notReady.firstRun": "start_as_lead" not in allowed,
+    }
+    assert {key for key in used if key.startswith("notReady.")} <= shown.keys()
+    gone = sorted(key for key in used if not shown.get(key, True))
+    assert not gone, f"a window check waits for texts that the window no longer shows: {gone}"
+
+
 def test_the_screens_and_rust_use_the_same_names_for_secrets():
     """A wrong name shows only when somebody clicks Copy, or when Remove keeps the key."""
     rust = ROOT / "rust/crates/desktop-app/src"

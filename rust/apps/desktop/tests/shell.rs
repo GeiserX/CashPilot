@@ -1,5 +1,61 @@
 use serde_json::{Value, json};
-use std::process::Command;
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
+
+/// Longer than any command here takes, also on a computer that is busy.
+const LIMIT: Duration = Duration::from_secs(60);
+
+/// Run the program with what `with` gives it. It has an empty home and data folder and no Docker,
+/// and it is ended after [`LIMIT`].
+///
+/// A build of the window can replace the plain program in the same target folder. That one would
+/// open the app of whoever runs the tests, and the keychain and the jobs of the system do not
+/// follow `HOME`. So the program is looked at before it starts.
+fn run(with: impl FnOnce(&mut Command) -> &mut Command) -> Output {
+    let program = env!("CARGO_BIN_EXE_cashpilot-desktop");
+    if cfg!(not(feature = "gui")) {
+        let plain = b"requires the gui feature";
+        let bytes = std::fs::read(program).unwrap();
+        assert!(
+            bytes.windows(plain.len()).any(|at| at == plain),
+            "{program} is a build with the window, so it was not started. Build the tests again \
+             without the gui feature"
+        );
+    }
+    let home = tempfile::tempdir().unwrap();
+    let mut command = Command::new(program);
+    for name in ["HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"] {
+        command.env(name, home.path());
+    }
+    for (name, folder) in [
+        ("XDG_DATA_HOME", "data"),
+        ("XDG_CONFIG_HOME", "config"),
+        ("XDG_STATE_HOME", "state"),
+        ("XDG_CACHE_HOME", "cache"),
+        ("CASHPILOT_DESKTOP_DATA_DIR", "app"),
+    ] {
+        command.env(name, home.path().join(folder));
+    }
+    command
+        .env("DOCKER_HOST", "tcp://127.0.0.1:9")
+        .env_remove("DOCKER_CONTEXT");
+    with(&mut command)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().unwrap();
+    let began = Instant::now();
+    // What it prints here fits in the pipes.
+    while child.try_wait().unwrap().is_none() {
+        if began.elapsed() > LIMIT {
+            let _ = child.kill();
+            let output = child.wait_with_output().unwrap();
+            panic!("{command:?} did not end: {output:?}");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    child.wait_with_output().unwrap()
+}
 
 /// What every command of a Secure VM prints on Windows. The text also says what this computer
 /// has of the Secure VM of an earlier version, and a test computer can have one.
@@ -22,10 +78,7 @@ fn check(output: &std::process::Output) {
 
 #[test]
 fn unsupported_mode_exits_before_initializing_the_webview() {
-    let output = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
-        .args(["--vm-inspect", "private-input.json", "--resume-setup"])
-        .output()
-        .unwrap();
+    let output = run(|c| c.args(["--vm-inspect", "private-input.json", "--resume-setup"]));
     assert_eq!(output.status.code(), Some(2));
     assert!(output.stdout.is_empty());
     let error = String::from_utf8(output.stderr).unwrap();
@@ -41,10 +94,7 @@ fn unsupported_mode_exits_before_initializing_the_webview() {
 #[cfg(not(feature = "gui"))]
 #[test]
 fn default_build_explains_the_missing_gui() {
-    let output = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
-        .arg("-psn_0_123")
-        .output()
-        .unwrap();
+    let output = run(|c| c.arg("-psn_0_123"));
     assert_eq!(output.status.code(), Some(1));
     assert!(
         String::from_utf8(output.stderr)
@@ -110,24 +160,35 @@ fn local_permission_exposes_only_the_desktop_commands() {
     assert_eq!(
         commands,
         [
+            "apply_import",
             "background_helper_status",
             "cancel_setup",
+            "collect_service",
             "complete_onboarding",
             "copy_secret",
             "desktop_info",
             "dismiss_release_notice",
             "docker_desktop_engine_ready",
+            "export_income_csv",
             "get_app_state",
+            "get_credentials",
+            "get_earnings_summary",
             "get_language_state",
             "get_settings_state",
             "host_check",
+            "list_payouts",
             "open_link",
             "open_my_server",
             "open_windows_update",
+            "preview_import",
+            "record_payout",
+            "reminder_action",
             "remove_background_helper",
+            "remove_payout",
             "restart_now",
             "restart_to_firmware",
             "run_setup_step",
+            "save_credentials",
             "save_settings",
             "set_language",
             "setup_resume",
@@ -135,6 +196,7 @@ fn local_permission_exposes_only_the_desktop_commands() {
             "start_docker_desktop",
             "take_setup_resume",
             "takeover_status",
+            "test_service_credentials",
         ]
     );
 }
@@ -174,6 +236,99 @@ fn registered_and_permitted_commands_are_the_same_list() {
     assert_eq!(registered, allowed, "gui.rs and permissions/local.toml");
 }
 
+/// The dialog for a file is opened by Rust alone. The window has no plugin that the page could ask
+/// for one, and the only files that it may ask for are those of `money.rs`, by no path.
+#[test]
+fn the_page_cannot_open_a_file_dialog_or_name_a_file() {
+    let permission = include_str!("../permissions/local.toml");
+    let config = include_str!("../tauri.conf.json");
+    for text in [permission, config] {
+        for plugin in ["dialog", "fs:", "plugin:"] {
+            assert!(!text.contains(plugin), "{plugin}");
+        }
+    }
+    let window = include_str!("../src/gui.rs");
+    let plugins: Vec<_> = window.matches(".plugin(").collect();
+    assert_eq!(plugins.len(), 1, "a plugin beside the single instance");
+    let manifest = include_str!("../Cargo.toml");
+    let plugins = manifest.lines().filter(|l| l.starts_with("tauri-plugin-"));
+    let plugins: Vec<_> = plugins.filter_map(|l| l.split(' ').next()).collect();
+    assert_eq!(plugins, ["tauri-plugin-single-instance"]);
+}
+
+/// Every command of `money.rs`: what the page can give it, and whether closing the app waits for it.
+///
+/// A new one, or a new parameter, needs a look first. The page names no file and no folder: the user
+/// does, in the dialog. And what changes something takes `change`, or it could be cut off in the
+/// middle or begin while the app closes. Two of these change something and count it themselves: the
+/// export only while it writes, not while the dialog is open, and a balance in `EarningsApp`.
+#[test]
+fn every_money_command_is_known_here() {
+    let commands = [
+        "get_credentials(slug: String) off_worker",
+        "save_credentials(slug: String, values: Values) change",
+        "test_service_credentials(slug: String, values: Values) -",
+        "get_earnings_summary() off_worker",
+        "list_payouts(slug: String) off_worker",
+        "record_payout(slug: String, amount: f64, currency: String, method: String, date: String) change",
+        "remove_payout(id: i64) change",
+        "reminder_action(slug: String, rule: String, action: String, occurrence: String, days: i64) change",
+        "preview_import(req: ImportRequest) off_worker",
+        "apply_import(req: ImportApplyRequest) change",
+        "collect_service(slug: String) off_worker",
+        "export_income_csv(start: String, end: String, currency: String) off_worker",
+    ];
+    let source = include_str!("../src/money.rs").replace("\r\n", "\n");
+    let found: Vec<String> = source
+        .split("#[tauri::command]\n")
+        .skip(1)
+        .map(|command| {
+            let command = command.split("\n}\n").next().unwrap();
+            let (head, body) = command.split_once(" {\n").unwrap();
+            let head = head.strip_prefix("pub async fn ").unwrap();
+            let (name, asked) = head.split_once('(').unwrap();
+            let asked = asked.split_once(") ->").unwrap().0;
+            let asked = asked.replace("State<'_, Money>", "State");
+            let asked = asked.split(',').map(str::trim).filter(|p| {
+                let of_tauri = ["money: State", "window: WebviewWindow"].contains(p);
+                !p.is_empty() && !of_tauri
+            });
+            let asked = asked.collect::<Vec<_>>().join(", ");
+            let ways = ["off_worker", "change"].into_iter();
+            let mut ways = ways.filter(|way| body.contains(&format!("{way}(&money, ")));
+            let way = ways.next().unwrap_or("-");
+            assert_eq!(ways.next(), None, "{name}");
+            format!("{name}({asked}) {way}")
+        })
+        .collect();
+    assert_eq!(found, commands);
+}
+
+/// `rfd` runs GTK on a thread of its own, beside the one of Tauri.
+#[test]
+fn the_linux_window_has_no_second_gtk_thread() {
+    let tree = |target: &str| {
+        let cargo = std::process::Command::new(env!("CARGO"))
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .args(["tree", "--locked", "--features", "gui", "--prefix", "none"])
+            .args(["--format", "{p}", "--target", target])
+            .output()
+            .unwrap();
+        let error = String::from_utf8_lossy(&cargo.stderr);
+        assert!(cargo.status.success(), "{target}: {error}");
+        let names = String::from_utf8(cargo.stdout).unwrap();
+        let names = names.lines().filter_map(|line| line.split(' ').next());
+        names.map(str::to_owned).collect::<Vec<_>>()
+    };
+    let has = |tree: &[String], name: &str| tree.iter().any(|package| package == name);
+    for target in ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"] {
+        let tree = tree(target);
+        assert!(has(&tree, "gtk"), "{target}");
+        assert!(!has(&tree, "rfd"), "{target}");
+    }
+    assert!(has(&tree("aarch64-apple-darwin"), "rfd"));
+}
+
 /// As long as this version's helper does no work, only the takeover of an earlier version
 /// sets one up. No command of the window does.
 #[test]
@@ -197,11 +352,10 @@ fn check_flag_handles_custom_data_dir_with_spaces_and_refuses_1x() {
     std::fs::create_dir_all(&spaced).unwrap();
 
     // Clean folder -> --check --json exits 0
-    let ok = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
-        .args(["--check", "--upgrade", "--json", "--data-dir"])
-        .arg(&spaced)
-        .output()
-        .unwrap();
+    let ok = run(|c| {
+        c.args(["--check", "--upgrade", "--json", "--data-dir"])
+            .arg(&spaced)
+    });
     check(&ok);
     let parsed: Value = serde_json::from_slice(&ok.stdout).unwrap();
     assert_eq!(parsed["exitCode"], 0);
@@ -218,11 +372,10 @@ fn check_flag_handles_custom_data_dir_with_spaces_and_refuses_1x() {
         serde_json::to_vec(&legacy_cfg).unwrap(),
     )
     .unwrap();
-    let refused = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
-        .args(["--check", "--upgrade", "--json", "--data-dir"])
-        .arg(&spaced)
-        .output()
-        .unwrap();
+    let refused = run(|c| {
+        c.args(["--check", "--upgrade", "--json", "--data-dir"])
+            .arg(&spaced)
+    });
     assert_eq!(refused.status.code(), Some(1));
     let parsed_refused: Value = serde_json::from_slice(&refused.stdout).unwrap();
     assert_eq!(parsed_refused["exitCode"], 1);
@@ -230,10 +383,7 @@ fn check_flag_handles_custom_data_dir_with_spaces_and_refuses_1x() {
 
 #[test]
 fn macvm_and_vm_guard_flags_are_dispatched_before_gui_and_fail_closed() {
-    let macvm = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
-        .args(["--macvm", "daemon"])
-        .output()
-        .unwrap();
+    let macvm = run(|c| c.args(["--macvm", "daemon"]));
     assert_eq!(macvm.status.code(), Some(2));
     assert!(macvm.stdout.is_empty());
     // Go's runMacVMMain: the root check on macOS, the platform refusal elsewhere.
@@ -247,11 +397,10 @@ fn macvm_and_vm_guard_flags_are_dispatched_before_gui_and_fail_closed() {
     // Single-dash `-data-dir` must register the process in that custom directory,
     // using the exact same CLI parser as command dispatch.
     let single_dash_dir = tempfile::tempdir().unwrap();
-    let check_single = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
-        .args(["--check", "--json", "-data-dir"])
-        .arg(single_dash_dir.path())
-        .output()
-        .unwrap();
+    let check_single = run(|c| {
+        c.args(["--check", "--json", "-data-dir"])
+            .arg(single_dash_dir.path())
+    });
     check(&check_single);
     assert!(
         single_dash_dir
@@ -262,10 +411,7 @@ fn macvm_and_vm_guard_flags_are_dispatched_before_gui_and_fail_closed() {
         "-data-dir must register 3x-processes.json in the custom directory"
     );
 
-    let guard = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
-        .args(["--vm-guard", r"C:\ProgramData\CashPilot", "--once", "boot"])
-        .output()
-        .unwrap();
+    let guard = run(|c| c.args(["--vm-guard", r"C:\ProgramData\CashPilot", "--once", "boot"]));
     assert_eq!(guard.status.code(), Some(2));
     assert!(guard.stdout.is_empty());
     let gerr = String::from_utf8(guard.stderr).unwrap();
@@ -276,10 +422,7 @@ fn macvm_and_vm_guard_flags_are_dispatched_before_gui_and_fail_closed() {
     }
 
     // Invalid boolean value on --delete-data exits 2 (Minor 7)
-    let bad_bool = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
-        .args(["--uninstall-cleanup", "--delete-data=bogus"])
-        .output()
-        .unwrap();
+    let bad_bool = run(|c| c.args(["--uninstall-cleanup", "--delete-data=bogus"]));
     assert_eq!(bad_bool.status.code(), Some(2));
 }
 
@@ -292,11 +435,10 @@ fn r16_vm_role_stubs_write_nothing_in_the_desktop_folder() {
         vec!["--macvm", "daemon"],
         vec!["--vm-guard", r"C:\ProgramData\CashPilot", "--once", "boot"],
     ] {
-        let out = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
-            .args(&args)
-            .env("CASHPILOT_DESKTOP_DATA_DIR", folder.path())
-            .output()
-            .unwrap();
+        let out = run(|c| {
+            c.args(&args)
+                .env("CASHPILOT_DESKTOP_DATA_DIR", folder.path())
+        });
         assert_eq!(out.status.code(), Some(2), "{args:?}");
         assert!(
             !folder.path().join(".takeover.run").exists(),
@@ -332,11 +474,7 @@ fn r16_check_json_reports_setup_errors() {
         ),
     ];
     for (var, args, code) in cases {
-        let out = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
-            .args(&args)
-            .env(var, bad)
-            .output()
-            .unwrap();
+        let out = run(|c| c.args(&args).env(var, bad));
         assert_eq!(out.status.code(), Some(1), "{code}");
         let report: Value = serde_json::from_slice(&out.stdout)
             .unwrap_or_else(|e| panic!("{code}: no JSON report ({e}): {out:?}"));
@@ -345,11 +483,7 @@ fn r16_check_json_reports_setup_errors() {
         assert_eq!(report["findings"][0]["code"], code, "{report}");
 
         let text_args: Vec<_> = args.iter().filter(|a| *a != "--json").collect();
-        let text = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
-            .args(&text_args)
-            .env(var, bad)
-            .output()
-            .unwrap();
+        let text = run(|c| c.args(&text_args).env(var, bad));
         assert_eq!(text.status.code(), Some(1), "{code}");
         assert!(text.stdout.is_empty(), "{code}");
         assert!(

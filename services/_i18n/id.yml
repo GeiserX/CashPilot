@@ -1055,11 +1055,11 @@ herominers-kas.rating.pros.2.text:
   text: "Alamat pembayaran sudah cukup untuk menambang dan menerima pembayaran. HeroMiners tidak mewajibkan akun atau pemeriksaan identitas."
   source: "d50b2748e2ed"
 honeygain.description:
-  text: "Bagikan bandwidth internet Anda yang tidak terpakai dan dapatkan penghasilan pasif. Honeygain meneruskan lalu lintas intelijen web, pengiriman konten, dan riset pasar melalui koneksi Anda. Salah satu platform berbagi bandwidth paling mapan dengan 12M+ pengguna dan lebih dari 1M pembayaran yang telah diselesaikan.\n"
-  source: "b219f969ba34"
+  text: "Bagikan bandwidth internet Anda yang tidak terpakai dan dapatkan penghasilan pasif. Honeygain meneruskan lalu lintas intelijen web, pengiriman konten, dan riset pasar melalui koneksi Anda. Honeygain dapat menangguhkan akun secara otomatis dan menghapus kredit di dalamnya. Baca panduannya sebelum mendaftar.\n"
+  source: "012170ea47ff"
 honeygain.short_description:
-  text: "Berbagi bandwidth - platform paling mapan"
-  source: "c0542c471f29"
+  text: "Berbagi bandwidth - image Docker resmi"
+  source: "e464fb64bf60"
 honeygain.docker.env.HONEYGAIN_EMAIL.label:
   text: "Email"
   source: "969ccbd3cf63"
@@ -1139,26 +1139,38 @@ honeygain.disclosure.account_rules:
   text: "Maksimal 10 perangkat per akun dan 1 perangkat per IP residensial. VPN, proxy, dan IP pusat data dilarang dan dapat menyebabkan penangguhan akun; penghasilan yang tidak ditarik dalam 24 bulan atau setelah 6 bulan tidak aktif dapat kedaluwarsa."
   source: "4609ae0651d9"
 honeygain.rating.cons.0.text:
+  text: "Tiga ulasan Trustpilot, tanggal 10 November, 16 Desember, dan 21 Desember 2026, melaporkan bahwa Honeygain menangguhkan atau memblokir akun saat penarikan dan uangnya tidak diterima."
+  source: "cea7e807237e"
+honeygain.rating.cons.1.text:
+  text: "Pusat bantuan menyatakan bahwa sistem otomatis menangguhkan akun, bahwa Honeygain tidak akan memberi tahu aktivitas penyebabnya, dan bahwa kredit yang diperoleh hingga saat itu dihapus."
+  source: "a007df4d49c0"
+honeygain.rating.cons.2.text:
+  text: "Honeygain memblokir akun kami tanpa peringatan pada 22 Desember 2026. Jawaban pertama atas banding kami tidak menyebut aturan yang dilanggar dan tidak menjanjikan peninjauan oleh manusia. Dua perangkat kami terkadang berbagi satu alamat IP, yang tidak diizinkan aturan. Banding masih terbuka pada 25 Desember."
+  source: "efb576ae88e0"
+honeygain.rating.cons.3.text:
   text: "Ketentuan mengizinkan Honeygain menghapus penghasilan yang mencapai ambang $20 dan tidak dibayarkan dalam 24 bulan, serta menganggap penghasilan kedaluwarsa setelah enam bulan tidak digunakan."
   source: "de362cb2d239"
-honeygain.rating.cons.1.text:
+honeygain.rating.cons.4.text:
   text: "Minimumnya $20, dan pembayaran PayPal melalui Tipalti, yang mengenakan $2.02 per pembayaran."
   source: "bb6affb086a6"
-honeygain.rating.cons.2.text:
+honeygain.rating.cons.5.text:
   text: "Ketentuan mengizinkan Honeygain menangguhkan akun dan menahan atau menghapus penghasilan yang dianggapnya dikumpulkan dengan alasan palsu."
   source: "d3b629e06af3"
-honeygain.rating.cons.3.text:
+honeygain.rating.cons.6.text:
   text: "Sebelum pembayaran PayPal pertama, Tipalti meminta Anda mengonfirmasi nomor ponsel lewat SMS dan memberikan nama, alamat, dan tanggal lahir."
   source: "10ee30dd6977"
-honeygain.rating.cons.4.text:
+honeygain.rating.cons.7.text:
   text: "Balasan Honeygain sendiri atas ulasan tentang penghasilan rendah menyebutkan bahwa penghasilan bergantung pada permintaan jaringan dan lokasi; pengulas melaporkan butuh waktu sangat lama untuk mencapai minimum $20."
   source: "634fb331e65b"
-honeygain.rating.cons.5.text:
+honeygain.rating.cons.8.text:
   text: "Kebijakan privasi mencantumkan detail perangkat, perkiraan lokasi, kapan aplikasi terakhir terlihat, dan analitik penggunaan."
   source: "2b42a2a6d254"
-honeygain.rating.cons.6.text:
+honeygain.rating.cons.9.text:
   text: "Pusat bantuan memperingatkan bahwa balasan dukungan memakan waktu empat hingga lima hari kerja saat permintaan tinggi."
   source: "92551ae26d49"
+honeygain.rating.cons.10.text:
+  text: "Pada 12 November 2026 Honeygain memberi tahu seseorang yang akunnya diblokir bahwa banyaknya tiket dukungan memperlambat balasannya."
+  source: "ecf3298fd2d2"
 honeygain.rating.pros.0.text:
   text: "Honeygain memublikasikan image Docker miliknya sendiri, honeygain/honeygain."
   source: "ea44bd3c855c"
@@ -1169,15 +1181,18 @@ honeygain.rating.pros.2.text:
   text: "Halaman pers Honeygain menyebutkan perusahaan ini didirikan pada 2019."
   source: "a3bfbdb33f54"
 honeygain.rating.pros.3.text:
-  text: "Kedua pembayaran PayPal kami tiba dalam sekitar satu hari melalui Tipalti."
-  source: "c6277ccfded4"
+  text: "Ketiga pembayaran PayPal kami tiba dalam sekitar satu hari melalui Tipalti, yang terakhir seminggu sebelum akun kami ditangguhkan."
+  source: "b7e1ba087260"
 honeygain.rating.pros.4.text:
+  text: "Pusat bantuan menyatakan bahwa Anda dapat mengajukan banding atas penangguhan dan setiap banding diselidiki satu per satu."
+  source: "fb6cf466acd1"
+honeygain.rating.pros.5.text:
   text: "Honeygain menyatakan pembayaran PayPal biasanya memakan waktu dua hingga tiga hari kerja setelah pendaftaran Tipalti."
   source: "3391403c3820"
-honeygain.rating.pros.5.text:
+honeygain.rating.pros.6.text:
   text: "Ketentuan Honeygain menyebutkan perusahaan riset pasar, perlindungan merek, dan analitik web sebagai pembeli."
   source: "cfcc414dc223"
-honeygain.rating.pros.6.text:
+honeygain.rating.pros.7.text:
   text: "Honeygain menyatakan bahwa mereka menanyakan kepada bisnis bagaimana lalu lintas akan digunakan sebelum memberikan akses. Honeygain mewajibkan penggunaan yang sah."
   source: "25754dd4a31f"
 idlepay.description:
@@ -2338,63 +2353,6 @@ nodepay.rating.cons.4.text:
 nodepay.rating.cons.5.text:
   text: "Kami tidak dapat menemukan ketentuan yang membahas server atau kontainer."
   source: "13a8bac3d69f"
-noderr.description:
-  text: "Noderr Micronodes adalah tingkat awal Noderr Protocol di Base. Ubah ponsel Android cadangan, PC Windows, Mac atau komputer Linux, atau browser Anda menjadi micronode. Micronode dapat membagikan sebagian koneksi internet Anda ke jaringan dan menghasilkan NODR. Berbagi dinonaktifkan kecuali Anda mengaktifkannya. Situs yang dikunjungi orang lain melaluinya akan melihat alamat IP Anda.\n"
-  source: "dde38cd9de8a"
-noderr.short_description:
-  text: "Micronode Noderr: Android, Windows, Mac, Linux (termasuk Raspberry Pi), ekstensi Chrome"
-  source: "4af1f130546f"
-noderr.earnings.notes:
-  text: "Hingga 0.1 NODR untuk setiap jam node Anda online dan berbagi selama minimal 45 menit, jika dompetnya memiliki Utility NFT. Hingga 2.4 NODR per hari per dompet. Reward dibayarkan dalam batch, dan dompet baru menunggu 7 hari untuk pembayaran pertamanya. Jumlah satu batch dapat lebih kecil jika anggarannya telah tercapai."
-  source: "ca8b99f6f51a"
-noderr.payment.frequency:
-  text: "Dalam batch"
-  source: "12beff868e58"
-noderr.cashout.notes:
-  text: "Noderr mengirim NODR testnet langsung ke dompet node di Base Sepolia. Pembayaran dirancang berjalan setiap minggu, dengan masa tunggu 7 hari untuk pembayaran pertama dompet baru. NODR testnet tidak memiliki nilai pasar."
-  source: "e126bd251f34"
-noderr.payout.notes:
-  text: "Buat atau impor dompet node sesuai yang diizinkan klien Anda. Noderr mengklaim Utility NFT gratis secara otomatis. Simpan cadangan yang dapat dipulihkan. Reward dikirim ke dompet node di Base Sepolia."
-  source: "9451d530feb6"
-noderr.requirements.note:
-  text: "Android terhubung melalui Wi-Fi atau data seluler; berbagi koneksi operator memerlukan SIM dengan data seluler. Klien lainnya tidak memublikasikan persyaratan IP."
-  source: "d4ead1aff2c7"
-noderr.disclosure.sells:
-  text: "Sebagian koneksi internet perangkat. Saat berbagi aktif, lalu lintas web orang lain melewati node dan situs yang mereka kunjungi melihat alamat IP-nya. Di Android, lalu lintas yang dibagikan melalui data seluler memotong kuota paket data. Ponsel Android yang disiapkan sebagai full node juga menjalankan tugas otomatisasi penyedia, yang memerlukan Aksesibilitas dan debugging nirkabel."
-  source: "c14333a5dbf9"
-noderr.disclosure.third_party_traffic:
-  text: "Ya, saat berbagi aktif. Lalu lintas web orang lain melewati node dan situs yang mereka kunjungi melihat alamat IP Anda. Di Android, aplikasi meminta persetujuan terlebih dahulu dan lalu lintas yang dibagikan melalui data seluler menggunakan kuota data."
-  source: "0f2f5f370988"
-noderr.disclosure.data_collected:
-  text: "Penyedia menyatakan: \"Kunci dompet Anda tetap berada di perangkat dan tidak pernah dikirim ke jaringan.\" Alamat dompet dan skor TrustFingerprint bersifat publik on-chain. Desain Noderr membentuk skor dari waktu aktif, tingkat keberhasilan, dan stake; dokumentasinya menyebutkan bahwa skor on-chain masih berupa nilai awal. Kecuali Anda menonaktifkan \"Send anonymous setup counts\", aplikasi mengirim ID instalasi acak, platform, dan versi aplikasi. Aplikasi juga melaporkan persetujuan berbagi jika Anda memberikannya serta apakah pendaftaran node pertama berhasil atau gagal."
-  source: "b970b1b9ab58"
-noderr.disclosure.isp_risk:
-  text: "Di Android, koneksi yang dibagikan adalah paket seluler operator: dokumen penyedia sendiri memperingatkan bahwa berbagi mungkin tidak diizinkan oleh kebijakan penggunaan wajar sebagian operator, dan lalu lintas yang dibagikan memakai kuota paket. Untuk klien desktop dan browser, penyedia tidak menyebut apa pun tentang ketentuan ISP."
-  source: "9b1b4ea7d939"
-noderr.disclosure.account_rules:
-  text: "Satu node per perangkat, masing-masing dengan Utility NFT sendiri; menjalankan beberapa perangkat diizinkan dan dianjurkan. Tidak ada batas per IP yang dipublikasikan. Tidak ada akun dalam arti biasa: identitasnya adalah dompet yang dibuat aplikasi saat pertama kali dijalankan."
-  source: "3180116d68ce"
-noderr.rating.cons.0.text:
-  text: "Reward berupa NODR testnet tanpa nilai pasar. Batas yang dipublikasikan adalah 0.1 NODR per jam dan 2.4 NODR per hari per dompet, dibayarkan dalam batch."
-  source: "2a77b9773f4f"
-noderr.rating.cons.1.text:
-  text: "Saat berbagi aktif, lalu lintas web orang lain keluar melalui alamat IP Anda. Noderr tidak menjelaskan siapa yang mengirim lalu lintas itu atau bagaimana mereka diperiksa."
-  source: "240074368a59"
-noderr.rating.cons.2.text:
-  text: "Kunci dompet tetap berada di perangkat, tetapi alamat dompet dan skor TrustFingerprint bersifat publik on-chain, dan aplikasi mengirim jumlah penyiapan anonim kecuali Anda menonaktifkannya."
-  source: "10a36d6f7704"
-noderr.rating.cons.3.text:
-  text: "Masih beta testnet di Base Sepolia."
-  source: "72109abffaf2"
-noderr.rating.cons.4.text:
-  text: "Reward hanya dibayarkan dalam testnet NODR, yang dikirim langsung ke dompet node di Base Sepolia dalam batch."
-  source: "46885abb6180"
-noderr.rating.pros.0.text:
-  text: "Tanpa akun: aplikasi membuat dompet saat pertama kali dijalankan."
-  source: "bf85f2f80b20"
-noderr.rating.pros.1.text:
-  text: "Micronode Linux Noderr dibuat untuk PC dan server serta berjalan tanpa antarmuka (headless)."
-  source: "f2ee8a4fd0f0"
 nodle.description:
   text: "Nodle menggunakan Bluetooth smartphone untuk membangun infrastruktur IoT. Aplikasi secara pasif mendeteksi dan meneruskan data dari perangkat IoT di sekitar, sehingga mendapatkan token NODL. Pernah diliput Forbes, memiliki kemitraan perusahaan dengan Vivendi dan Hayden AI. Hanya seluler (iOS dan Android).\n"
   source: "1bdb28d21b76"

@@ -6,6 +6,8 @@ use chrono::{DateTime, NaiveDateTime, Utc};
 use rusqlite::Connection;
 use serde_json::Value;
 
+use crate::pycompat::PyVal;
+
 /// How long a deployment may be missing before it counts (3.x `MISSING_GRACE`).
 pub const MISSING_GRACE_SECONDS: i64 = 30 * 60;
 /// A Docker worker is offline after three missed heartbeats (3.x constants.py:97).
@@ -102,18 +104,59 @@ pub fn list_workers_read(conn: &Connection) -> rusqlite::Result<Vec<Worker>> {
     stmt.query_map([], Worker::from_read_row)?.collect()
 }
 
+/// Decode persisted Python JSON (`NaN`, `Infinity`, `-Infinity` included).
+fn decode_py_json(raw: &str) -> Result<Value, String> {
+    crate::pycompat::py_json_loads(raw)
+        .map(|v| crate::pycompat::to_serde(&v))
+        .map_err(|e| format!("{e:?}"))
+}
+
 /// A missing legacy column can be displayed as empty. A malformed inventory
 /// must never be mistaken for a successful listing.
 pub fn decode_list(raw: Option<&str>) -> rusqlite::Result<Vec<Value>> {
-    serde_json::from_str(raw.unwrap_or("[]")).map_err(|e| {
-        rusqlite::Error::FromSqlConversionFailure(5, rusqlite::types::Type::Text, Box::new(e))
-    })
+    let val = decode_py_json(raw.unwrap_or("[]")).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(5, rusqlite::types::Type::Text, e.into())
+    })?;
+    match val {
+        Value::Array(list) => Ok(list),
+        _ => Err(rusqlite::Error::FromSqlConversionFailure(
+            5,
+            rusqlite::types::Type::Text,
+            "expected a worker list".into(),
+        )),
+    }
+}
+
+/// `to_serde` turns `NaN` into null and a huge integer into text, and both are valid
+/// for a proxied entry's name. 3.x sees a number there, so the report is malformed:
+/// keep it malformed, or a service that still runs could count as gone.
+fn keep_number_names_malformed(parsed: &PyVal, info: &mut Value) {
+    let PyVal::Dict(top) = parsed else { return };
+    let Some((_, PyVal::List(entries))) = top.iter().find(|(key, _)| key == "proxied") else {
+        return;
+    };
+    for (index, entry) in entries.iter().enumerate() {
+        let PyVal::Dict(fields) = entry else { continue };
+        for (key, value) in fields {
+            if matches!(key.as_str(), "slug" | "service")
+                && matches!(value, PyVal::Int(_) | PyVal::Float(_) | PyVal::TooDeep)
+            {
+                info["proxied"][index][key.as_str()] = Value::Bool(false);
+            }
+        }
+    }
 }
 
 pub fn decode_info(raw: Option<&str>) -> rusqlite::Result<Value> {
-    let info = serde_json::from_str::<Value>(raw.unwrap_or("{}")).map_err(|e| {
-        rusqlite::Error::FromSqlConversionFailure(7, rusqlite::types::Type::Text, Box::new(e))
+    let parsed = crate::pycompat::py_json_loads(raw.unwrap_or("{}")).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(
+            7,
+            rusqlite::types::Type::Text,
+            format!("{e:?}").into(),
+        )
     })?;
+    let mut info = crate::pycompat::to_serde(&parsed);
+    keep_number_names_malformed(&parsed, &mut info);
     if !info.is_object() {
         return Err(rusqlite::Error::FromSqlConversionFailure(
             7,
@@ -126,15 +169,12 @@ pub fn decode_info(raw: Option<&str>) -> rusqlite::Result<Value> {
 
 /// 3.x read-route fallback for malformed worker container/app JSON.
 pub fn decode_list_lossy(raw: Option<&str>) -> Vec<Value> {
-    serde_json::from_str(raw.unwrap_or("[]")).unwrap_or_default()
+    decode_list(raw).unwrap_or_default()
 }
 
 /// 3.x read-route fallback for malformed or non-object worker info JSON.
 pub fn decode_info_lossy(raw: Option<&str>) -> Value {
-    serde_json::from_str::<Value>(raw.unwrap_or("{}"))
-        .ok()
-        .filter(Value::is_object)
-        .unwrap_or_else(|| serde_json::json!({}))
+    decode_info(raw).unwrap_or_else(|_| serde_json::json!({}))
 }
 
 /// Python truthiness of a JSON value.

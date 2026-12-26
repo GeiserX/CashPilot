@@ -107,6 +107,25 @@ impl EndpointTarget {
     }
 }
 
+/// The name of the folder with what is noted about one engine. Its ID is the same however it is
+/// reached. One that says none (Podman, or a proxy in between) goes by its address, where links are
+/// followed. A hash, because Docker's older IDs have a `:`, and a proxy can send anything.
+pub fn engine_folder(daemon_id: &str, target: &EndpointTarget) -> String {
+    use sha2::{Digest, Sha256};
+    let hash = |text: &str| hex::encode(Sha256::digest(text.as_bytes()));
+    if !daemon_id.is_empty() {
+        return format!("id-{}", hash(daemon_id));
+    }
+    let key = match target {
+        EndpointTarget::Unix { path } => {
+            let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.clone());
+            EndpointTarget::Unix { path }.key()
+        }
+        target => target.key(),
+    };
+    format!("addr-{}", hash(&key))
+}
+
 impl fmt::Debug for EndpointTarget {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -1173,5 +1192,31 @@ mod tests {
         assert!(matches_no_proxy("10.0.0.5", 2375, "10.0.0.5:2375"));
         assert!(!matches_no_proxy("10.0.0.5", 2375, "10.0.0.5:2376"));
         assert!(matches_no_proxy("10.0.0.5", 2375, "10.0.0.5"));
+    }
+
+    /// An engine with an ID has one folder at every address. One without an ID has one for each,
+    /// and a link leads to the same one. Every system takes the name for a folder.
+    #[test]
+    fn a_folder_for_each_engine() {
+        let at = |raw: &str| parse_host_uri(raw, None).unwrap();
+        let (one, other) = (at("tcp://host:2375"), at("unix:///no/such.sock"));
+        for id in ["AB12:CD34", "../x", "a/b"] {
+            let folder = engine_folder(id, &one);
+            assert_eq!(folder, engine_folder(id, &other));
+            let hash = folder.strip_prefix("id-").unwrap();
+            assert!(hash.len() == 64 && hash.chars().all(|c| c.is_ascii_alphanumeric()));
+        }
+        assert_ne!(engine_folder("a", &one), engine_folder("b", &one));
+        assert!(engine_folder("", &one).starts_with("addr-"));
+        assert_ne!(engine_folder("", &one), engine_folder("", &other));
+        #[cfg(unix)]
+        {
+            let dir = tempfile::tempdir().unwrap();
+            let [real, link] = ["real", "link"].map(|name| dir.path().join(name));
+            std::fs::write(&real, "").unwrap();
+            std::os::unix::fs::symlink(&real, &link).unwrap();
+            let of = |path: &Path| engine_folder("", &EndpointTarget::Unix { path: path.into() });
+            assert_eq!(of(&real), of(&link));
+        }
     }
 }

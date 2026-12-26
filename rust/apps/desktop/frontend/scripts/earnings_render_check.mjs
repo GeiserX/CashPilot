@@ -87,10 +87,13 @@ const twominers = earning({ platform: "2miners-etc", currency: "ETC", balance: 0
 check("2Miners ETC displays one pool unit in the native balance", primary(cell(twominers)) === "0.000000001 ETC", cell(twominers));
 
 // unMineable writes balances with 8 decimals in whichever coin it pays.
-for (const coin of ["BNB", "DOGE", "LTC", "SHIB", "TRX", "NANO"]) {
+for (const coin of ["BNB", "DOGE", "ERG", "LTC", "NANO", "PRL", "QTC", "RVN", "SHIB", "TRX", "XEL"]) {
   const unmineable = earning({ platform: "unmineable", currency: coin, balance: 0.00000001, balanceDisplay: 0 });
   check(`unMineable displays 0.00000001 ${coin} in the native balance`, primary(cell(unmineable)) === `0.00000001 ${coin}`, cell(unmineable));
 }
+
+const quai = earning({ platform: "kryptex-quai", currency: "QUAI", balance: 0.00000001, balanceDisplay: 0 });
+check("Kryptex displays 0.00000001 QUAI in the native balance", primary(cell(quai)) === "0.00000001 QUAI", cell(quai));
 
 // A pool cell in a coin with no set precision uses the web's coin rule; a reward
 // token outside a pool keeps its two decimals.

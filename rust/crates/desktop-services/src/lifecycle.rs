@@ -4,7 +4,7 @@
 
 use cashpilot_desktop_app::{DesktopApp, DirectStart, FenceStatus, RouteError};
 use chrono::Utc;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -78,18 +78,29 @@ pub fn check_direct_allowed(
     }
 }
 
+/// Save one change, whole or not at all, and wait while another process saves its own. `op` can
+/// run more than once, so it only changes the database. `what` begins the text of an error.
+pub(crate) fn write<T>(
+    app: &DesktopApp,
+    what: &str,
+    mut op: impl FnMut(&Transaction<'_>) -> rusqlite::Result<T>,
+) -> Result<T, String> {
+    app.with_store_mut(|store| {
+        store
+            .write(|tx| op(tx).map_err(cashpilot_store_desktop::Error::Sqlite))
+            .map_err(|e| format!("{what}: {e}"))
+    })?
+}
+
 /// Remove the saved route of `slug` through `proxy` after leaving it, and no other. `false`
 /// when there was none any more; an error while the service has a route.
 pub fn clear_route(app: &DesktopApp, slug: &str, proxy: i64) -> Result<bool, String> {
-    let gone = app.with_store_mut(|store| {
-        store
-            .connection()
-            .execute(
-                "DELETE FROM routes WHERE slug = ?1 AND proxy_id = ?2",
-                params![slug, proxy],
-            )
-            .map_err(|e| format!("delete route for {slug}: {e}"))
-    })??;
+    let gone = write(app, &format!("delete route for {slug}"), |tx| {
+        tx.execute(
+            "DELETE FROM routes WHERE slug = ?1 AND proxy_id = ?2",
+            params![slug, proxy],
+        )
+    })?;
     match app.route_of(slug).map_err(|e| e.message)? {
         Some(other) => Err(format!("it has a route through proxy {other} now")),
         None => Ok(gone > 0),
@@ -109,10 +120,45 @@ pub fn upsert_deployment(
     custom_image: &str,
     instances: u32,
 ) -> Result<cashpilot_desktop_app::DeploymentRecord, String> {
-    let now = Utc::now().to_rfc3339();
-    app.with_store_mut(|store| {
-        let conn = store.connection();
-        conn.execute(
+    let row = LiveRow {
+        slug: slug.to_owned(),
+        container_id: container_id.to_owned(),
+        name: name.to_owned(),
+        image: image.to_owned(),
+        status: status.to_owned(),
+        runtime: runtime_kind.to_owned(),
+        custom_image: custom_image.to_owned(),
+        instances,
+    };
+    write(app, &format!("upsert deployment {slug}"), |tx| {
+        row.save(tx)?;
+        read_deployment_conn(tx, slug)
+    })?
+    .ok_or_else(|| format!("deployment {slug} missing after upsert"))
+}
+
+/// Update only the `status` column of a deployment row.
+pub fn update_deployment_status(app: &DesktopApp, slug: &str, status: &str) -> Result<(), String> {
+    write(app, &format!("update deployment status {slug}"), |tx| {
+        set_status(tx, slug, status)
+    })
+}
+
+/// The row of a service that has a container.
+pub(crate) struct LiveRow {
+    pub slug: String,
+    pub container_id: String,
+    pub name: String,
+    pub image: String,
+    pub status: String,
+    pub runtime: String,
+    pub custom_image: String,
+    pub instances: u32,
+}
+
+impl LiveRow {
+    fn save(&self, tx: &Transaction<'_>) -> rusqlite::Result<()> {
+        tx.execute(
             "INSERT INTO deployments (slug, container_id, name, image, status, runtime, custom_image, instances, created_at, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)
              ON CONFLICT(slug) DO UPDATE SET
@@ -125,53 +171,72 @@ pub fn upsert_deployment(
                instances = excluded.instances,
                updated_at = excluded.updated_at",
             params![
-                slug,
-                container_id,
-                name,
-                image,
-                status,
-                runtime_kind,
-                custom_image,
-                instances as i64,
-                now
+                self.slug,
+                self.container_id,
+                self.name,
+                self.image,
+                self.status,
+                self.runtime,
+                self.custom_image,
+                self.instances as i64,
+                Utc::now().to_rfc3339()
             ],
-        )
-        .map_err(|e| format!("upsert deployment {slug}: {e}"))?;
-        let _ = conn.execute("DELETE FROM removed_services WHERE slug = ?1", [slug]);
-        read_deployment_conn(conn, slug)?
-            .ok_or_else(|| format!("deployment {slug} missing after upsert"))
+        )?;
+        tx.execute("DELETE FROM removed_services WHERE slug = ?1", [&self.slug])?;
+        Ok(())
+    }
+}
+
+/// Save what Docker listed: the services in `missing` have no container, and those in `live` have
+/// these. One change, all or nothing, and before `until`. An error: every row stays as it was.
+pub(crate) fn save_listed(
+    app: &DesktopApp,
+    until: tokio::time::Instant,
+    missing: &[String],
+    live: &[LiveRow],
+) -> Result<(), String> {
+    if missing.is_empty() && live.is_empty() {
+        return Ok(());
+    }
+    app.with_store_mut(|store| {
+        // Another change of this process can have been waited for until here.
+        let left = until.saturating_duration_since(tokio::time::Instant::now());
+        if left.is_zero() {
+            return Err("save the listed services: no time was left".to_owned());
+        }
+        let save = |tx: &Transaction<'_>| {
+            for slug in missing {
+                set_status(tx, slug, "missing")?;
+            }
+            live.iter().try_for_each(|row| row.save(tx))
+        };
+        store
+            .write_within(left, |tx| {
+                save(tx).map_err(cashpilot_store_desktop::Error::Sqlite)
+            })
+            .map_err(|e| format!("save the listed services: {e}"))
     })?
 }
 
-/// Update only the `status` column of a deployment row.
-pub fn update_deployment_status(app: &DesktopApp, slug: &str, status: &str) -> Result<(), String> {
-    let now = Utc::now().to_rfc3339();
-    app.with_store_mut(|store| {
-        store
-            .connection()
-            .execute(
-                "UPDATE deployments SET status = ?1, updated_at = ?2 WHERE slug = ?3",
-                params![status, now, slug],
-            )
-            .map_err(|e| format!("update deployment status {slug}: {e}"))?;
-        Ok(())
-    })?
+fn set_status(tx: &Transaction<'_>, slug: &str, status: &str) -> rusqlite::Result<()> {
+    tx.execute(
+        "UPDATE deployments SET status = ?1, updated_at = ?2 WHERE slug = ?3",
+        params![status, Utc::now().to_rfc3339(), slug],
+    )
+    .map(drop)
 }
 
 /// Delete a deployment row and record a tombstone in `removed_services`.
 pub fn delete_deployment_record(app: &DesktopApp, slug: &str) -> Result<(), String> {
     let now = Utc::now().to_rfc3339();
-    app.with_store_mut(|store| {
-        let conn = store.connection();
-        conn.execute("DELETE FROM deployments WHERE slug = ?1", [slug])
-            .map_err(|e| format!("delete deployment {slug}: {e}"))?;
-        conn.execute(
+    write(app, &format!("delete deployment {slug}"), |tx| {
+        tx.execute("DELETE FROM deployments WHERE slug = ?1", [slug])?;
+        tx.execute(
             "INSERT OR REPLACE INTO removed_services (slug, removed_at) VALUES (?1, ?2)",
             params![slug, now],
-        )
-        .map_err(|e| format!("insert removed_services {slug}: {e}"))?;
+        )?;
         Ok(())
-    })?
+    })
 }
 
 /// Read a single deployment row by slug.
@@ -180,6 +245,7 @@ pub fn get_deployment(
     slug: &str,
 ) -> Result<Option<cashpilot_desktop_app::DeploymentRecord>, String> {
     app.with_store(|store| read_deployment_conn(store.connection(), slug))?
+        .map_err(|e| format!("read deployment {slug}: {e}"))
 }
 
 /// List all deployments ordered by slug.
@@ -206,18 +272,24 @@ pub fn list_deployments(
 /// Record an audit event in `runtime_events`.
 pub fn record_runtime_event(app: &DesktopApp, slug: &str, event: &str, detail: &str) {
     let now = Utc::now().to_rfc3339();
-    let _ = app.with_store_mut(|store| {
-        let _ = store.connection().execute(
+    let saved = write(app, &format!("save {event} of {slug}"), |tx| {
+        tx.execute(
             "INSERT INTO runtime_events (slug, event, detail, created_at) VALUES (?1, ?2, ?3, ?4)",
             params![slug, event, detail, now],
-        );
+        )
     });
+    // The step itself is done, so this only goes into the log.
+    if let Err(e) = saved
+        && let Ok(Some(log)) = app.log_writer()
+    {
+        log.log_line(&format!("history: {e}"));
+    }
 }
 
 fn read_deployment_conn(
     conn: &rusqlite::Connection,
     slug: &str,
-) -> Result<Option<cashpilot_desktop_app::DeploymentRecord>, String> {
+) -> rusqlite::Result<Option<cashpilot_desktop_app::DeploymentRecord>> {
     conn.query_row(
         "SELECT slug, container_id, name, image, status, runtime, cpu_percent, memory_mb,
                 custom_image, instances, wallet_address, created_at, updated_at
@@ -226,7 +298,6 @@ fn read_deployment_conn(
         map_deployment_row,
     )
     .optional()
-    .map_err(|e| format!("read deployment {slug}: {e}"))
 }
 
 fn map_deployment_row(

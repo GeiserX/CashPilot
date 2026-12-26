@@ -1055,11 +1055,11 @@ herominers-kas.rating.pros.2.text:
   text: "Une adresse de paiement suffit pour miner et recevoir des paiements. HeroMiners n'exige ni compte ni vérification d'identité."
   source: "d50b2748e2ed"
 honeygain.description:
-  text: "Partagez votre bande passante Internet inutilisée et gagnez des revenus passifs. Honeygain fait passer par votre connexion du trafic de veille web, de diffusion de contenu et d'études de marché. L'une des plateformes de partage de bande passante les plus établies, avec plus de 12M d'utilisateurs et plus de 1M de paiements effectués.\n"
-  source: "b219f969ba34"
+  text: "Partagez votre bande passante Internet inutilisée et gagnez des revenus passifs. Honeygain fait passer par votre connexion du trafic de veille web, de diffusion de contenu et d'études de marché. Honeygain peut suspendre un compte automatiquement et supprimer les crédits qu'il contient. Lisez le guide avant de vous inscrire.\n"
+  source: "012170ea47ff"
 honeygain.short_description:
-  text: "Partage de bande passante - la plateforme la plus établie"
-  source: "c0542c471f29"
+  text: "Partage de bande passante - image Docker officielle"
+  source: "e464fb64bf60"
 honeygain.docker.env.HONEYGAIN_EMAIL.label:
   text: "E-mail"
   source: "969ccbd3cf63"
@@ -1139,26 +1139,38 @@ honeygain.disclosure.account_rules:
   text: "10 appareils maximum par compte et 1 appareil par IP résidentielle. Les VPN, les proxys et les IP de datacenter sont interdits et peuvent entraîner la suspension du compte ; les gains non retirés dans les 24 mois ou après 6 mois d'inactivité peuvent expirer."
   source: "4609ae0651d9"
 honeygain.rating.cons.0.text:
+  text: "Trois avis Trustpilot, du 10 novembre, du 16 décembre et du 21 décembre 2026, rapportent que Honeygain a suspendu ou bloqué le compte au moment du retrait et que l'argent n'a pas été reçu."
+  source: "cea7e807237e"
+honeygain.rating.cons.1.text:
+  text: "Le centre d'aide dit qu'un système automatique suspend les comptes, que Honeygain ne dira pas quelle activité en est la cause et que les crédits gagnés jusque-là sont supprimés."
+  source: "a007df4d49c0"
+honeygain.rating.cons.2.text:
+  text: "Honeygain a bloqué notre compte sans avertissement le 22 décembre 2026. La première réponse à notre recours n'a cité aucune règle enfreinte et n'a pas promis d'examen par une personne. Deux de nos appareils avaient parfois partagé une adresse IP, ce que les règles interdisent. Le recours était encore ouvert le 25 décembre."
+  source: "efb576ae88e0"
+honeygain.rating.cons.3.text:
   text: "Les conditions permettent à Honeygain d'annuler les gains qui ont atteint le seuil de $20 sans être payés dans les 24 mois, et de considérer les gains comme expirés après six mois sans utilisation."
   source: "de362cb2d239"
-honeygain.rating.cons.1.text:
+honeygain.rating.cons.4.text:
   text: "Le minimum est de $20, et les paiements PayPal passent par Tipalti, qui facture $2.02 par paiement."
   source: "bb6affb086a6"
-honeygain.rating.cons.2.text:
+honeygain.rating.cons.5.text:
   text: "Les conditions permettent à Honeygain de suspendre un compte et de retenir ou d'annuler les gains qu'il estime accumulés de façon frauduleuse."
   source: "d3b629e06af3"
-honeygain.rating.cons.3.text:
+honeygain.rating.cons.6.text:
   text: "Avant le premier paiement PayPal, Tipalti vous fait confirmer un numéro de mobile par SMS et fournir vos nom, adresse et date de naissance."
   source: "10ee30dd6977"
-honeygain.rating.cons.4.text:
+honeygain.rating.cons.7.text:
   text: "Dans ses propres réponses aux avis sur les faibles gains, Honeygain indique que les gains dépendent de la demande du réseau et de l'emplacement ; des utilisateurs disent avoir mis très longtemps à atteindre le minimum de $20."
   source: "634fb331e65b"
-honeygain.rating.cons.5.text:
+honeygain.rating.cons.8.text:
   text: "La politique de confidentialité mentionne les détails de l'appareil, la localisation approximative, la dernière activité de l'app et des analyses d'utilisation."
   source: "2b42a2a6d254"
-honeygain.rating.cons.6.text:
+honeygain.rating.cons.9.text:
   text: "Le centre d'aide prévient que les réponses du support prennent quatre à cinq jours ouvrés en période de forte demande."
   source: "92551ae26d49"
+honeygain.rating.cons.10.text:
+  text: "Le 12 novembre 2026, Honeygain a répondu à une personne dont le compte était bloqué qu'un grand nombre de tickets d'assistance ralentissait ses réponses."
+  source: "ecf3298fd2d2"
 honeygain.rating.pros.0.text:
   text: "Honeygain publie sa propre image Docker, honeygain/honeygain."
   source: "ea44bd3c855c"
@@ -1169,15 +1181,18 @@ honeygain.rating.pros.2.text:
   text: "La page presse de Honeygain indique que la société a été fondée en 2019."
   source: "a3bfbdb33f54"
 honeygain.rating.pros.3.text:
-  text: "Nos deux paiements PayPal sont arrivés en environ un jour via Tipalti."
-  source: "c6277ccfded4"
+  text: "Nos trois paiements PayPal sont arrivés en environ un jour via Tipalti, le dernier une semaine avant la suspension de notre compte."
+  source: "b7e1ba087260"
 honeygain.rating.pros.4.text:
+  text: "Le centre d'aide dit que l'on peut contester une suspension et que chaque recours est examiné au cas par cas."
+  source: "fb6cf466acd1"
+honeygain.rating.pros.5.text:
   text: "Honeygain indique que les paiements PayPal prennent généralement deux à trois jours ouvrés après l'inscription à Tipalti."
   source: "3391403c3820"
-honeygain.rating.pros.5.text:
+honeygain.rating.pros.6.text:
   text: "Les conditions de Honeygain citent des sociétés d'études de marché, de protection de marque et d'analyse web comme acheteurs."
   source: "cfcc414dc223"
-honeygain.rating.pros.6.text:
+honeygain.rating.pros.7.text:
   text: "Honeygain indique demander aux entreprises comment elles utiliseront le trafic avant de leur accorder l'accès. Il exige un usage légal."
   source: "25754dd4a31f"
 idlepay.description:
@@ -2338,63 +2353,6 @@ nodepay.rating.cons.4.text:
 nodepay.rating.cons.5.text:
   text: "Nous n'avons trouvé aucune condition concernant les serveurs ou les conteneurs."
   source: "13a8bac3d69f"
-noderr.description:
-  text: "Noderr Micronodes est le niveau d'entrée du Noderr Protocol sur Base. Transformez un téléphone Android inutilisé, votre PC Windows, Mac ou ordinateur Linux, ou votre navigateur en micronode. Un micronode peut partager une partie de votre connexion internet avec le réseau et gagner des NODR. Le partage est désactivé tant que vous ne l'activez pas. Les sites que d'autres personnes visitent par son intermédiaire voient votre adresse IP.\n"
-  source: "dde38cd9de8a"
-noderr.short_description:
-  text: "Micronode Noderr : Android, Windows, Mac, Linux (dont Raspberry Pi), extension Chrome"
-  source: "4af1f130546f"
-noderr.earnings.notes:
-  text: "Jusqu'à 0.1 NODR par heure pendant laquelle votre nœud est en ligne et partage sa connexion pendant au moins 45 minutes sur cette heure, si son portefeuille détient l'Utility NFT. Jusqu'à 2.4 NODR par jour et par portefeuille. Les récompenses sont payées par lots, et un nouveau portefeuille attend 7 jours avant son premier paiement. Un lot peut être réduit si son budget est atteint."
-  source: "ca8b99f6f51a"
-noderr.payment.frequency:
-  text: "Par lots"
-  source: "12beff868e58"
-noderr.cashout.notes:
-  text: "Noderr envoie des NODR de testnet directement au portefeuille du nœud sur Base Sepolia. Les paiements sont conçus pour être hebdomadaires, avec un délai de 7 jours avant le premier paiement d'un nouveau portefeuille. Les NODR de testnet n'ont aucune valeur marchande."
-  source: "e126bd251f34"
-noderr.payout.notes:
-  text: "Créez ou importez le portefeuille du nœud selon ce que permet votre client. Noderr réclame automatiquement l'Utility NFT gratuit. Conservez une sauvegarde restaurable. Les récompenses sont envoyées au portefeuille du nœud sur Base Sepolia."
-  source: "9451d530feb6"
-noderr.requirements.note:
-  text: "Android se connecte en Wi-Fi ou avec les données mobiles ; partager la connexion de l'opérateur nécessite une SIM avec des données mobiles. Les autres clients ne publient aucune exigence d'IP."
-  source: "d4ead1aff2c7"
-noderr.disclosure.sells:
-  text: "Une partie de la connexion internet de l'appareil. Lorsque le partage est activé, le trafic web d'autres personnes passe par le nœud et les sites visités voient son adresse IP. Sur Android, le trafic partagé via les données mobiles est décompté du forfait. Un téléphone Android configuré comme nœud complet exécute aussi les tâches d'automatisation du fournisseur, qui nécessitent l'accessibilité et le débogage sans fil."
-  source: "c14333a5dbf9"
-noderr.disclosure.third_party_traffic:
-  text: "Oui, lorsque le partage est activé. Le trafic web d'autres personnes passe par le nœud et les sites qu'elles visitent voient votre adresse IP. Sur Android, l'app demande d'abord votre consentement et le trafic partagé via les données mobiles consomme les données de votre forfait mobile."
-  source: "0f2f5f370988"
-noderr.disclosure.data_collected:
-  text: "Le fournisseur indique : \"Les clés de votre portefeuille restent sur votre appareil et ne sont jamais envoyées au réseau.\" Les adresses des portefeuilles et les scores TrustFingerprint sont publics on-chain. La conception de Noderr calcule le score à partir de la disponibilité, du taux de réussite et du stake ; sa documentation précise que les scores on-chain sont encore des valeurs initiales. Sauf si vous désactivez \"Send anonymous setup counts\", l'app envoie un identifiant d'installation aléatoire, la plateforme et la version de l'app. Elle signale aussi le consentement au partage si vous l'accordez et si la première inscription du nœud réussit ou échoue."
-  source: "b970b1b9ab58"
-noderr.disclosure.isp_risk:
-  text: "Sur Android, la connexion partagée est un forfait mobile d'opérateur : la documentation du fournisseur prévient elle-même que le partage peut ne pas être autorisé par les politiques d'utilisation acceptable de certains opérateurs, et le trafic partagé consomme le forfait. Pour les clients de bureau et de navigateur, le fournisseur ne dit rien des conditions des FAI."
-  source: "9b1b4ea7d939"
-noderr.disclosure.account_rules:
-  text: "Un nœud par appareil, chacun avec son propre Utility NFT ; faire tourner plusieurs appareils est autorisé et encouragé. Aucune limite par IP n'est publiée. Il n'y a pas de compte au sens habituel : l'identité est un portefeuille que l'app génère au premier lancement."
-  source: "3180116d68ce"
-noderr.rating.cons.0.text:
-  text: "Les récompenses sont des NODR de testnet sans valeur marchande. Le plafond publié est de 0.1 NODR par heure et 2.4 NODR par jour et par portefeuille, payés par lots."
-  source: "2a77b9773f4f"
-noderr.rating.cons.1.text:
-  text: "Lorsque le partage est activé, le trafic web d'autres personnes sort par votre adresse IP. Noderr ne précise pas qui envoie ce trafic ni comment ces personnes sont vérifiées."
-  source: "240074368a59"
-noderr.rating.cons.2.text:
-  text: "Les clés du portefeuille restent sur l'appareil, mais les adresses des portefeuilles et les scores TrustFingerprint sont publics on-chain, et l'app envoie des compteurs de configuration anonymes sauf si vous les désactivez."
-  source: "10a36d6f7704"
-noderr.rating.cons.3.text:
-  text: "Toujours une bêta sur le testnet Base Sepolia."
-  source: "72109abffaf2"
-noderr.rating.cons.4.text:
-  text: "Les récompenses sont payées uniquement en testnet NODR, envoyé directement au portefeuille du nœud sur Base Sepolia par lots."
-  source: "46885abb6180"
-noderr.rating.pros.0.text:
-  text: "Pas de compte : l'app génère un portefeuille au premier lancement."
-  source: "bf85f2f80b20"
-noderr.rating.pros.1.text:
-  text: "Le micronode Linux de Noderr est conçu pour les PC et les serveurs et fonctionne sans interface graphique."
-  source: "f2ee8a4fd0f0"
 nodle.description:
   text: "Nodle utilise le Bluetooth des smartphones pour créer une infrastructure IoT. L'app détecte et relaie passivement les données des objets IoT à proximité, et gagne des jetons NODL. Cité par Forbes, avec des partenariats d'entreprise avec Vivendi et Hayden AI. Mobile uniquement (iOS et Android).\n"
   source: "1bdb28d21b76"

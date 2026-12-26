@@ -204,9 +204,11 @@ impl ImageUpdateGuard {
         if *g {
             return Ok(None);
         }
-        std::fs::create_dir_all(app_dir)
-            .map_err(|e| format!("create app dir {}: {e}", app_dir.display()))?;
-        let lock_path = app_dir.join("image_updates.lock");
+        // Where 2.x has it, so that both never update at the same time.
+        let data = app_dir.join("data");
+        std::fs::create_dir_all(&data)
+            .map_err(|e| format!("create data dir {}: {e}", data.display()))?;
+        let lock_path = data.join("image_updates.lock");
         let file = OpenOptions::new()
             .create(true)
             .write(true)
@@ -281,17 +283,14 @@ pub fn record_image_update(
     detail: &str,
 ) -> Result<(), String> {
     let now = chrono::Utc::now().timestamp();
-    app.with_store_mut(|store| {
-        store
-            .connection()
-            .execute(
-                "INSERT INTO image_updates (at, slug, result, old_image, new_image, old_digest, new_digest, detail, cleared)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0)",
-                params![now, slug, result, old_image, new_image, old_digest, new_digest, detail],
-            )
-            .map_err(|e| format!("insert image_updates: {e}"))?;
+    crate::lifecycle::write(app, "insert image_updates", |tx| {
+        tx.execute(
+            "INSERT INTO image_updates (at, slug, result, old_image, new_image, old_digest, new_digest, detail, cleared)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0)",
+            params![now, slug, result, old_image, new_image, old_digest, new_digest, detail],
+        )?;
         Ok(())
-    })?
+    })
 }
 
 /// One history row (Go `imageupdates.Record`).
@@ -349,16 +348,13 @@ pub fn image_update_seen(
 
 /// Clear active image-update notices for `slug`.
 pub fn clear_image_updates(app: &DesktopApp, slug: &str) -> Result<(), String> {
-    app.with_store_mut(|store| {
-        store
-            .connection()
-            .execute(
-                "UPDATE image_updates SET cleared = 1 WHERE slug = ?1 AND cleared = 0",
-                [slug],
-            )
-            .map_err(|e| format!("clear image_updates: {e}"))?;
+    crate::lifecycle::write(app, "clear image_updates", |tx| {
+        tx.execute(
+            "UPDATE image_updates SET cleared = 1 WHERE slug = ?1 AND cleared = 0",
+            [slug],
+        )?;
         Ok(())
-    })?
+    })
 }
 
 /// List recent `image_updates` history rows.
@@ -496,6 +492,19 @@ mod tests {
 
         drop(run1);
         assert!(!guard.is_running());
+        assert!(guard.try_acquire(tmp.path()).unwrap().is_some());
+    }
+
+    /// Version 2.x has its lock in `data`. Both must not update at the same time.
+    #[test]
+    fn the_guard_uses_the_lock_of_2_x() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(tmp.path().join("data")).unwrap();
+        let theirs = std::fs::File::create(tmp.path().join("data/image_updates.lock")).unwrap();
+        theirs.lock().unwrap();
+        let guard = ImageUpdateGuard::new();
+        assert!(guard.try_acquire(tmp.path()).unwrap().is_none());
+        drop(theirs);
         assert!(guard.try_acquire(tmp.path()).unwrap().is_some());
     }
 }

@@ -37,7 +37,7 @@ pub(crate) fn is_android_info(info: &Value) -> bool {
 }
 
 pub(crate) fn stale_after_seconds(worker: &WorkerFullRow) -> i64 {
-    let info: Value = serde_json::from_str(&worker.system_info_json).unwrap_or(Value::Null);
+    let info = cashpilot_store_server::parse_json_object_lossy(&worker.system_info_json);
     if is_android_info(&info) {
         STALE_ANDROID_WORKER_SECONDS
     } else {

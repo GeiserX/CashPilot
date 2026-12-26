@@ -1055,11 +1055,11 @@ herominers-kas.rating.pros.2.text:
   text: "只需一个收款地址即可挖矿并接收付款。HeroMiners 不要求账户，也不进行身份验证。"
   source: "d50b2748e2ed"
 honeygain.description:
-  text: "共享你闲置的网络带宽，赚取被动收入。Honeygain 通过你的网络连接转发网络情报、内容分发和市场调研流量。它是最成熟的带宽共享平台之一，拥有超过 1200 万用户，已完成超过 100 万笔付款。\n"
-  source: "b219f969ba34"
+  text: "共享你闲置的网络带宽，赚取被动收入。Honeygain 通过你的网络连接转发网络情报、内容分发和市场调研流量。Honeygain 可能会自动封停账户并清除其中的积分。注册前请先阅读指南。\n"
+  source: "012170ea47ff"
 honeygain.short_description:
-  text: "带宽共享 - 最成熟的平台"
-  source: "c0542c471f29"
+  text: "带宽共享 - 官方 Docker 镜像"
+  source: "e464fb64bf60"
 honeygain.docker.env.HONEYGAIN_EMAIL.label:
   text: "电子邮件"
   source: "969ccbd3cf63"
@@ -1139,26 +1139,38 @@ honeygain.disclosure.account_rules:
   text: "每个账户最多 10 台设备，每个住宅 IP 1 台设备。禁止使用 VPN、代理和数据中心 IP，否则可能导致账户被暂停；24 个月内未提现或连续 6 个月不活跃的收益可能会失效。"
   source: "4609ae0651d9"
 honeygain.rating.cons.0.text:
+  text: "2026 年 11 月 10 日、12 月 16 日和 12 月 21 日的三条 Trustpilot 评价称，Honeygain 在他们提现时封停或冻结了账户，他们没有收到钱。"
+  source: "cea7e807237e"
+honeygain.rating.cons.1.text:
+  text: "帮助中心称，账户由自动系统封停，Honeygain 不会说明是哪项活动导致的，并且封停前赚取的积分会被清除。"
+  source: "a007df4d49c0"
+honeygain.rating.cons.2.text:
+  text: "Honeygain 于 2026 年 12 月 22 日在没有任何警告的情况下封停了我们的账户。对我们申诉的首次回复没有指出违反了哪条规则，也没有承诺人工审核。我们的两台设备曾有时共用一个 IP 地址，这是规则不允许的。截至 12 月 25 日，申诉仍未结束。"
+  source: "efb576ae88e0"
+honeygain.rating.cons.3.text:
   text: "条款允许 Honeygain 注销已达到 $20 门槛但 24 个月内未付出的收益，并在六个月未使用后将收益视为过期。"
   source: "de362cb2d239"
-honeygain.rating.cons.1.text:
+honeygain.rating.cons.4.text:
   text: "最低额为 $20，PayPal 付款通过 Tipalti 进行，每笔收取 $2.02。"
   source: "bb6affb086a6"
-honeygain.rating.cons.2.text:
+honeygain.rating.cons.5.text:
   text: "条款允许 Honeygain 暂停账户，并扣留或注销其认为以虚假理由累积的收益。"
   source: "d3b629e06af3"
-honeygain.rating.cons.3.text:
+honeygain.rating.cons.6.text:
   text: "第一笔 PayPal 付款前，Tipalti 会要求你通过短信验证手机号，并提供姓名、地址和出生日期。"
   source: "10ee30dd6977"
-honeygain.rating.cons.4.text:
+honeygain.rating.cons.7.text:
   text: "Honeygain 在回复低收益评价时自己也说，收益取决于网络需求和所在地区；评价者反映要很长时间才能达到 $20 最低额。"
   source: "634fb331e65b"
-honeygain.rating.cons.5.text:
+honeygain.rating.cons.8.text:
   text: "隐私政策列出了设备详情、大致位置、应用最后在线时间和使用分析数据。"
   source: "2b42a2a6d254"
-honeygain.rating.cons.6.text:
+honeygain.rating.cons.9.text:
   text: "帮助中心提示，在需求高峰期，客服回复需要四到五个工作日。"
   source: "92551ae26d49"
+honeygain.rating.cons.10.text:
+  text: "2026 年 11 月 12 日，Honeygain 告诉一位账户被冻结的用户，大量支持工单拖慢了回复速度。"
+  source: "ecf3298fd2d2"
 honeygain.rating.pros.0.text:
   text: "Honeygain 发布了自己的 Docker 镜像 honeygain/honeygain。"
   source: "ea44bd3c855c"
@@ -1169,15 +1181,18 @@ honeygain.rating.pros.2.text:
   text: "Honeygain 的新闻页面说它成立于 2019 年。"
   source: "a3bfbdb33f54"
 honeygain.rating.pros.3.text:
-  text: "我们的两笔 PayPal 付款都通过 Tipalti 在大约一天内到账。"
-  source: "c6277ccfded4"
+  text: "我们的三笔 PayPal 付款都通过 Tipalti 在约一天内到账，最后一笔是在我们的账户被封停前一周。"
+  source: "b7e1ba087260"
 honeygain.rating.pros.4.text:
+  text: "帮助中心称，你可以对封停提出申诉，每项申诉都会逐案调查。"
+  source: "fb6cf466acd1"
+honeygain.rating.pros.5.text:
   text: "Honeygain 称，完成 Tipalti 注册后，PayPal 付款通常需要两到三个工作日。"
   source: "3391403c3820"
-honeygain.rating.pros.5.text:
+honeygain.rating.pros.6.text:
   text: "Honeygain 的条款写明买方为市场调研、品牌保护和网络分析公司。"
   source: "cfcc414dc223"
-honeygain.rating.pros.6.text:
+honeygain.rating.pros.7.text:
   text: "Honeygain 称，在授予访问权限前会询问企业将如何使用流量，并要求合法使用。"
   source: "25754dd4a31f"
 idlepay.description:
@@ -2338,63 +2353,6 @@ nodepay.rating.cons.4.text:
 nodepay.rating.cons.5.text:
   text: "我们找不到涉及服务器或容器的条款。"
   source: "13a8bac3d69f"
-noderr.description:
-  text: "Noderr Micronodes 是 Base 上 Noderr Protocol 的入门层级。把闲置的 Android 手机、你的 Windows 电脑、Mac 或 Linux 电脑，或者浏览器变成 micronode。micronode 可以与网络共享你的部分互联网连接并赚取 NODR。除非你主动开启，否则共享处于关闭状态。他人通过它访问的网站会看到你的 IP 地址。\n"
-  source: "dde38cd9de8a"
-noderr.short_description:
-  text: "Noderr micronode：Android、Windows、Mac、Linux（包括 Raspberry Pi）、Chrome 扩展"
-  source: "4af1f130546f"
-noderr.earnings.notes:
-  text: "如果节点钱包持有 Utility NFT，节点在线并共享至少 45 分钟的每小时最多可获得 0.1 NODR。每个钱包每天最多 2.4 NODR。奖励分批支付，新钱包需要等待 7 天才能收到第一笔付款。如果某批次的预算已达到上限，该批次的支付金额可能较低。"
-  source: "ca8b99f6f51a"
-noderr.payment.frequency:
-  text: "分批支付"
-  source: "12beff868e58"
-noderr.cashout.notes:
-  text: "Noderr 将测试网 NODR 直接发送到 Base Sepolia 上的节点钱包。付款按设计每周执行，新钱包需要等待 7 天才能收到第一笔付款。测试网 NODR 没有市场价值。"
-  source: "e126bd251f34"
-noderr.payout.notes:
-  text: "按客户端允许的方式创建或导入节点钱包。Noderr 会自动领取免费的 Utility NFT。保留可恢复的备份。奖励会进入 Base Sepolia 上的节点钱包。"
-  source: "9451d530feb6"
-noderr.requirements.note:
-  text: "Android 可通过 Wi-Fi 或移动数据连接；共享运营商连接需要一张开通移动数据的 SIM 卡。其他客户端没有公布 IP 要求。"
-  source: "d4ead1aff2c7"
-noderr.disclosure.sells:
-  text: "设备的部分互联网连接。开启共享后，他人的网页流量会经过节点，他们访问的网站会看到该节点的 IP 地址。在 Android 上，通过移动数据共享的流量会计入流量套餐。设置为完整节点的 Android 手机还会运行提供商的自动化任务，这些任务需要无障碍权限和无线调试。"
-  source: "c14333a5dbf9"
-noderr.disclosure.third_party_traffic:
-  text: "是，开启共享后如此。他人的网页流量会经过节点，他们访问的网站会看到你的 IP 地址。在 Android 上，应用会先征得同意，通过移动数据共享的流量会消耗套餐额度。"
-  source: "0f2f5f370988"
-noderr.disclosure.data_collected:
-  text: "提供商表示：“你的钱包密钥保留在你的设备上，绝不会发送到网络。”钱包地址和 TrustFingerprint 分数会在链上公开。Noderr 的设计根据在线时间、成功率和质押构建分数；其文档称链上分数仍是初始值。除非你关闭“Send anonymous setup counts”，否则应用会发送随机安装 ID、平台和应用版本。它还会在你授予共享同意时报告该同意，以及首次节点注册成功还是失败。"
-  source: "b970b1b9ab58"
-noderr.disclosure.isp_risk:
-  text: "在 Android 上，共享的连接是运营商的移动套餐：提供商自己的文档警告说，一些运营商的可接受使用政策可能不允许共享，而且共享流量会消耗套餐额度。对于桌面和浏览器客户端，提供商没有提及网络运营商条款。"
-  source: "9b1b4ea7d939"
-noderr.disclosure.account_rules:
-  text: "每台设备一个节点，每个节点有自己的 Utility NFT；允许并鼓励运行多台设备。没有公布每个 IP 的上限。没有通常意义上的账户：身份是应用在首次启动时生成的一个钱包。"
-  source: "3180116d68ce"
-noderr.rating.cons.0.text:
-  text: "奖励是没有市场价值的测试网 NODR。公布的上限为每小时 0.1 NODR、每个钱包每天 2.4 NODR，分批支付。"
-  source: "2a77b9773f4f"
-noderr.rating.cons.1.text:
-  text: "开启共享后，他人的网页流量会通过你的 IP 地址发出。Noderr 没有说明谁发送这些流量，也没有说明如何核查这些人。"
-  source: "240074368a59"
-noderr.rating.cons.2.text:
-  text: "钱包密钥保留在设备上，但钱包地址和 TrustFingerprint 分数会在链上公开，而且除非你关闭，应用会发送匿名设置计数。"
-  source: "10a36d6f7704"
-noderr.rating.cons.3.text:
-  text: "仍是 Base Sepolia 上的测试网测试版。"
-  source: "72109abffaf2"
-noderr.rating.cons.4.text:
-  text: "奖励仅以 testnet NODR 支付，分批直接发送到 Base Sepolia 上的节点钱包。"
-  source: "46885abb6180"
-noderr.rating.pros.0.text:
-  text: "无需账户：应用在首次启动时生成一个钱包。"
-  source: "bf85f2f80b20"
-noderr.rating.pros.1.text:
-  text: "Noderr 的 Linux micronode 专为电脑和服务器打造，可无界面运行。"
-  source: "f2ee8a4fd0f0"
 nodle.description:
   text: "Nodle 利用智能手机的蓝牙构建物联网基础设施。应用会被动检测并转发附近物联网设备的数据，赚取 NODL 代币。曾被 Forbes 报道，与 Vivendi 和 Hayden AI 有企业合作。仅限手机（iOS 和 Android）。\n"
   source: "1bdb28d21b76"

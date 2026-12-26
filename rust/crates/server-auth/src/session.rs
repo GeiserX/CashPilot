@@ -273,19 +273,24 @@ impl SessionManager {
 
     pub fn extract_cookie_token(headers: &HeaderMap, base_path: &str) -> Option<String> {
         let name = Self::session_cookie_name(base_path);
+        // Of several cookies with this name the last one counts, as in Starlette.
+        let mut last = None;
         for val in headers.get_all(header::COOKIE) {
-            let Ok(raw) = val.to_str() else {
-                continue;
+            let raw: std::borrow::Cow<'_, str> = match val.to_str() {
+                Ok(text) => std::borrow::Cow::Borrowed(text),
+                Err(_) => std::borrow::Cow::Owned(
+                    val.as_bytes().iter().copied().map(char::from).collect(),
+                ),
             };
             for part in raw.split(';') {
                 if let Ok(c) = cookie::Cookie::parse(part.trim())
                     && c.name() == name
                 {
-                    return Some(c.value().to_owned());
+                    last = Some(c.value().to_owned());
                 }
             }
         }
-        None
+        last
     }
 
     pub fn has_session_cookie(headers: &HeaderMap, base_path: &str) -> bool {

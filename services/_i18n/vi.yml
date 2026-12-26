@@ -1055,11 +1055,11 @@ herominers-kas.rating.pros.2.text:
   text: "Chỉ cần địa chỉ nhận thanh toán là đủ để đào và nhận thanh toán. HeroMiners không yêu cầu tài khoản hay kiểm tra danh tính."
   source: "d50b2748e2ed"
 honeygain.description:
-  text: "Chia sẻ băng thông internet chưa dùng và kiếm thu nhập thụ động. Honeygain định tuyến lưu lượng thu thập dữ liệu web, phân phối nội dung và nghiên cứu thị trường qua kết nối của bạn. Một trong những nền tảng chia sẻ băng thông lâu đời nhất với hơn 12M người dùng và hơn 1M khoản thanh toán đã hoàn tất.\n"
-  source: "b219f969ba34"
+  text: "Chia sẻ băng thông internet chưa dùng và kiếm thu nhập thụ động. Honeygain định tuyến lưu lượng thu thập dữ liệu web, phân phối nội dung và nghiên cứu thị trường qua kết nối của bạn. Honeygain có thể tự động đình chỉ tài khoản và xóa số tín dụng trong đó. Hãy đọc hướng dẫn trước khi đăng ký.\n"
+  source: "012170ea47ff"
 honeygain.short_description:
-  text: "Chia sẻ băng thông - nền tảng lâu đời nhất"
-  source: "c0542c471f29"
+  text: "Chia sẻ băng thông - image Docker chính thức"
+  source: "e464fb64bf60"
 honeygain.docker.env.HONEYGAIN_EMAIL.label:
   text: "Email"
   source: "969ccbd3cf63"
@@ -1139,26 +1139,38 @@ honeygain.disclosure.account_rules:
   text: "Tối đa 10 thiết bị mỗi tài khoản và 1 thiết bị mỗi IP dân cư. VPN, proxy và IP trung tâm dữ liệu bị cấm và có thể khiến tài khoản bị đình chỉ; thu nhập không được rút trong vòng 24 tháng hoặc sau 6 tháng không hoạt động có thể hết hạn."
   source: "4609ae0651d9"
 honeygain.rating.cons.0.text:
+  text: "Ba đánh giá trên Trustpilot, ngày 10 tháng 11, 16 tháng 12 và 21 tháng 12 năm 2026, cho biết Honeygain đã đình chỉ hoặc chặn tài khoản khi rút tiền và họ không nhận được tiền."
+  source: "cea7e807237e"
+honeygain.rating.cons.1.text:
+  text: "Trung tâm trợ giúp cho biết một hệ thống tự động đình chỉ tài khoản, Honeygain sẽ không nói hoạt động nào là nguyên nhân, và số tín dụng kiếm được đến lúc đó bị xóa."
+  source: "a007df4d49c0"
+honeygain.rating.cons.2.text:
+  text: "Honeygain đã chặn tài khoản của chúng tôi mà không báo trước vào ngày 22 tháng 12 năm 2026. Câu trả lời đầu tiên cho khiếu nại của chúng tôi không nêu quy tắc nào bị vi phạm và không hứa sẽ có người xem xét. Hai thiết bị của chúng tôi đôi khi dùng chung một địa chỉ IP, điều mà quy tắc không cho phép. Khiếu nại vẫn còn mở vào ngày 25 tháng 12."
+  source: "efb576ae88e0"
+honeygain.rating.cons.3.text:
   text: "Điều khoản cho phép Honeygain xóa thu nhập đã đạt ngưỡng $20 mà không được thanh toán trong vòng 24 tháng, và coi thu nhập là hết hạn sau sáu tháng không sử dụng."
   source: "de362cb2d239"
-honeygain.rating.cons.1.text:
+honeygain.rating.cons.4.text:
   text: "Mức tối thiểu là $20, và khoản thanh toán PayPal đi qua Tipalti, nơi thu $2.02 mỗi khoản."
   source: "bb6affb086a6"
-honeygain.rating.cons.2.text:
+honeygain.rating.cons.5.text:
   text: "Điều khoản cho phép Honeygain tạm ngưng tài khoản và giữ lại hoặc xóa thu nhập mà họ cho là tích lũy bằng cách gian dối."
   source: "d3b629e06af3"
-honeygain.rating.cons.3.text:
+honeygain.rating.cons.6.text:
   text: "Trước khoản thanh toán PayPal đầu tiên, Tipalti yêu cầu bạn xác nhận số di động qua SMS và cung cấp họ tên, địa chỉ và ngày sinh."
   source: "10ee30dd6977"
-honeygain.rating.cons.4.text:
+honeygain.rating.cons.7.text:
   text: "Chính các phản hồi của Honeygain với đánh giá về thu nhập thấp nói rằng thu nhập phụ thuộc vào nhu cầu của mạng và vị trí; người đánh giá cho biết mất rất lâu mới đạt mức tối thiểu $20."
   source: "634fb331e65b"
-honeygain.rating.cons.5.text:
+honeygain.rating.cons.8.text:
   text: "Chính sách quyền riêng tư liệt kê thông tin thiết bị, vị trí gần đúng, thời điểm ứng dụng được thấy lần cuối và dữ liệu phân tích sử dụng."
   source: "2b42a2a6d254"
-honeygain.rating.cons.6.text:
+honeygain.rating.cons.9.text:
   text: "Trung tâm trợ giúp cảnh báo rằng phản hồi hỗ trợ mất bốn đến năm ngày làm việc khi nhu cầu cao."
   source: "92551ae26d49"
+honeygain.rating.cons.10.text:
+  text: "Ngày 12 tháng 11 năm 2026, Honeygain nói với một người có tài khoản bị chặn rằng số lượng lớn yêu cầu hỗ trợ làm chậm việc trả lời."
+  source: "ecf3298fd2d2"
 honeygain.rating.pros.0.text:
   text: "Honeygain phát hành image Docker riêng, honeygain/honeygain."
   source: "ea44bd3c855c"
@@ -1169,15 +1181,18 @@ honeygain.rating.pros.2.text:
   text: "Trang báo chí của Honeygain cho biết công ty được thành lập năm 2019."
   source: "a3bfbdb33f54"
 honeygain.rating.pros.3.text:
-  text: "Cả hai khoản thanh toán PayPal của chúng tôi đều đến trong khoảng một ngày qua Tipalti."
-  source: "c6277ccfded4"
+  text: "Cả ba khoản thanh toán PayPal của chúng tôi đều đến trong khoảng một ngày qua Tipalti, khoản cuối cùng một tuần trước khi tài khoản của chúng tôi bị đình chỉ."
+  source: "b7e1ba087260"
 honeygain.rating.pros.4.text:
+  text: "Trung tâm trợ giúp cho biết bạn có thể khiếu nại việc đình chỉ và mỗi khiếu nại được xem xét riêng."
+  source: "fb6cf466acd1"
+honeygain.rating.pros.5.text:
   text: "Honeygain cho biết khoản thanh toán PayPal thường mất hai đến ba ngày làm việc sau khi đăng ký Tipalti."
   source: "3391403c3820"
-honeygain.rating.pros.5.text:
+honeygain.rating.pros.6.text:
   text: "Điều khoản của Honeygain nêu tên các công ty nghiên cứu thị trường, bảo vệ thương hiệu và phân tích web là bên mua."
   source: "cfcc414dc223"
-honeygain.rating.pros.6.text:
+honeygain.rating.pros.7.text:
   text: "Honeygain cho biết họ hỏi doanh nghiệp sẽ dùng lưu lượng như thế nào trước khi cấp quyền truy cập. Họ yêu cầu sử dụng hợp pháp."
   source: "25754dd4a31f"
 idlepay.description:
@@ -2338,63 +2353,6 @@ nodepay.rating.cons.4.text:
 nodepay.rating.cons.5.text:
   text: "Chúng tôi không tìm thấy điều khoản nào đề cập đến máy chủ hoặc container."
   source: "13a8bac3d69f"
-noderr.description:
-  text: "Noderr Micronodes là hạng đầu vào của Noderr Protocol trên Base. Biến điện thoại Android không dùng đến, PC Windows, Mac hoặc máy tính Linux, hoặc trình duyệt của bạn thành một micronode. Micronode có thể chia sẻ một phần kết nối internet của bạn với mạng và kiếm NODR. Chia sẻ luôn tắt trừ khi bạn bật. Các trang mà người khác truy cập qua nó sẽ thấy địa chỉ IP của bạn.\n"
-  source: "dde38cd9de8a"
-noderr.short_description:
-  text: "Micronode Noderr: Android, Windows, Mac, Linux (gồm Raspberry Pi), tiện ích Chrome"
-  source: "4af1f130546f"
-noderr.earnings.notes:
-  text: "Tối đa 0.1 NODR cho mỗi giờ nút của bạn trực tuyến và chia sẻ ít nhất 45 phút, nếu ví của nút có Utility NFT. Tối đa 2.4 NODR mỗi ngày cho mỗi ví. Phần thưởng được trả theo lô và ví mới phải chờ 7 ngày cho khoản thanh toán đầu tiên. Một lô có thể trả thấp hơn nếu đã đạt ngân sách của lô đó."
-  source: "ca8b99f6f51a"
-noderr.payment.frequency:
-  text: "Theo lô"
-  source: "12beff868e58"
-noderr.cashout.notes:
-  text: "Noderr gửi NODR testnet trực tiếp đến ví của nút trên Base Sepolia. Các khoản thanh toán được thiết kế để chạy hằng tuần, và ví mới phải chờ 7 ngày cho khoản thanh toán đầu tiên. NODR testnet không có giá trị thị trường."
-  source: "e126bd251f34"
-noderr.payout.notes:
-  text: "Tạo hoặc nhập ví của nút theo khả năng client của bạn cho phép. Noderr tự động nhận Utility NFT miễn phí. Giữ bản sao lưu có thể khôi phục. Phần thưởng được chuyển đến ví của nút trên Base Sepolia."
-  source: "9451d530feb6"
-noderr.requirements.note:
-  text: "Android kết nối qua Wi-Fi hoặc dữ liệu di động; để chia sẻ kết nối của nhà mạng cần SIM có dữ liệu di động. Các client khác không công bố yêu cầu nào về IP."
-  source: "d4ead1aff2c7"
-noderr.disclosure.sells:
-  text: "Một phần kết nối internet của thiết bị. Khi bật chia sẻ, lưu lượng web của người khác đi qua nút và các trang họ truy cập sẽ thấy địa chỉ IP của nút. Trên Android, lưu lượng chia sẻ qua dữ liệu di động được tính vào gói dữ liệu. Điện thoại Android được thiết lập làm full node cũng chạy các tác vụ tự động hóa của nhà cung cấp, cần quyền Trợ năng và gỡ lỗi không dây."
-  source: "c14333a5dbf9"
-noderr.disclosure.third_party_traffic:
-  text: "Có, khi bật chia sẻ. Lưu lượng web của người khác đi qua nút và các trang họ truy cập sẽ thấy địa chỉ IP của bạn. Trên Android, ứng dụng xin sự đồng ý trước và lưu lượng chia sẻ qua dữ liệu di động sử dụng dung lượng của gói."
-  source: "0f2f5f370988"
-noderr.disclosure.data_collected:
-  text: "Nhà cung cấp nói: \"Khóa ví của bạn vẫn ở trên thiết bị và không bao giờ được gửi đến mạng.\" Địa chỉ ví và điểm TrustFingerprint được công khai on-chain. Thiết kế của Noderr tạo điểm từ thời lượng trực tuyến, tỷ lệ thành công và stake; tài liệu của Noderr cho biết điểm on-chain vẫn là giá trị khởi đầu. Trừ khi bạn tắt \"Send anonymous setup counts\", ứng dụng sẽ gửi ID cài đặt ngẫu nhiên, nền tảng và phiên bản ứng dụng. Ứng dụng cũng báo cáo sự đồng ý chia sẻ nếu bạn cấp và việc đăng ký nút đầu tiên thành công hay thất bại."
-  source: "b970b1b9ab58"
-noderr.disclosure.isp_risk:
-  text: "Trên Android, kết nối được chia sẻ là gói di động của nhà mạng: chính tài liệu của nhà cung cấp cảnh báo việc chia sẻ có thể không được phép theo chính sách sử dụng của một số nhà mạng, và lưu lượng chia sẻ dùng vào dung lượng của gói. Với client desktop và trình duyệt, nhà cung cấp không nói gì về điều khoản của ISP."
-  source: "9b1b4ea7d939"
-noderr.disclosure.account_rules:
-  text: "Mỗi thiết bị một nút, mỗi nút có Utility NFT riêng; chạy nhiều thiết bị được cho phép và khuyến khích. Không có giới hạn theo IP nào được công bố. Không có tài khoản theo nghĩa thông thường: danh tính là một ví do ứng dụng tạo ở lần khởi chạy đầu tiên."
-  source: "3180116d68ce"
-noderr.rating.cons.0.text:
-  text: "Phần thưởng là NODR testnet không có giá trị thị trường. Hạn mức được công bố là 0.1 NODR mỗi giờ và 2.4 NODR mỗi ngày cho mỗi ví, được trả theo lô."
-  source: "2a77b9773f4f"
-noderr.rating.cons.1.text:
-  text: "Khi bật chia sẻ, lưu lượng web của người khác đi ra qua địa chỉ IP của bạn. Noderr không cho biết ai gửi lưu lượng đó hoặc kiểm tra họ như thế nào."
-  source: "240074368a59"
-noderr.rating.cons.2.text:
-  text: "Khóa ví vẫn ở trên thiết bị, nhưng địa chỉ ví và điểm TrustFingerprint được công khai on-chain, và ứng dụng gửi số lượng thiết lập ẩn danh trừ khi bạn tắt tính năng này."
-  source: "10a36d6f7704"
-noderr.rating.cons.3.text:
-  text: "Vẫn là bản beta trên testnet Base Sepolia."
-  source: "72109abffaf2"
-noderr.rating.cons.4.text:
-  text: "Phần thưởng chỉ được trả bằng testnet NODR, được gửi trực tiếp đến ví của nút trên Base Sepolia theo lô."
-  source: "46885abb6180"
-noderr.rating.pros.0.text:
-  text: "Không cần tài khoản: ứng dụng tạo một ví ở lần khởi chạy đầu tiên."
-  source: "bf85f2f80b20"
-noderr.rating.pros.1.text:
-  text: "Micronode Linux của Noderr được xây dựng cho PC và máy chủ, và chạy không cần giao diện (headless)."
-  source: "f2ee8a4fd0f0"
 nodle.description:
   text: "Nodle dùng Bluetooth của điện thoại thông minh để tạo hạ tầng IoT. Ứng dụng âm thầm phát hiện và chuyển tiếp dữ liệu từ các thiết bị IoT gần đó, kiếm token NODL. Từng xuất hiện trên Forbes, có quan hệ đối tác doanh nghiệp với Vivendi và Hayden AI. Chỉ trên di động (iOS và Android).\n"
   source: "1bdb28d21b76"

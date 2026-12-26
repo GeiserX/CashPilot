@@ -157,6 +157,8 @@ async fn l01_startup_opens_store_config_logs_and_master_key_scope_is_store() {
     let state = app.get_app_state().await.unwrap();
     assert_eq!(state.config.proxied_only, Some(true));
     assert_eq!(state.config.earner_secrets.as_deref(), Some("file"));
+    let refused = app.refuse_unbuilt_secret_files().unwrap_err();
+    assert!(refused.contains("Not available"), "{refused}");
     assert_eq!(state.hostname, "l01-host");
     assert!(events.events().is_empty());
 
@@ -456,6 +458,9 @@ fn l10_get_settings_state_localized_complete_redacting_and_all_required_keys() {
         .iter()
         .map(|r| r.key.as_str())
         .collect();
+    let shown = |key: &str| settings.environment.iter().find(|r| r.key == key).unwrap();
+    assert_eq!(shown("earnerSecrets").value, "env", "nothing is set");
+    app.refuse_unbuilt_secret_files().unwrap();
     assert!(!keys.contains(&"timezone"));
     assert!(!keys.contains(&"autoUpdate"));
     assert!(!keys.contains(&"CASHPILOT_DATA_DIR"));
@@ -532,7 +537,7 @@ fn l10_get_settings_state_localized_complete_redacting_and_all_required_keys() {
 async fn l11_save_settings_matches_go_validation_pairing_and_errors() {
     let dir = TempDir::new().unwrap();
     let fe = make_engines();
-    let (engines, lan_fence) = (fe.engines, fe.lan_fence);
+    let engines = fe.engines;
     let events = Arc::new(RecordingEventSink::new());
     let app = DesktopApp::new(engines, Arc::clone(&events) as Arc<_>);
     let mut opts = StartupOptions::new(dir.path());
@@ -656,7 +661,7 @@ async fn l11_save_settings_matches_go_validation_pairing_and_errors() {
             if scope == "fleet-api"
                 && message == "Fleet API port/bind change takes effect after restarting the app."
     )));
-    assert!(lan_fence.calls().contains(&"reconcile".to_owned()));
+    assert!(fence_is_due(&app).await);
 
     // Pre-populate an active follower pairing with a worker identity; re-saving the identical
     // address and enrolment key must be a no-op (same revision, enroller not called).
@@ -2140,8 +2145,15 @@ async fn p3_e_publish_drops_firewall_program_and_keeps_remove_firewall() {
     );
 }
 
+/// Whether the loop of the LAN fence checks it at once. This takes that away.
+async fn fence_is_due(app: &DesktopApp) -> bool {
+    let due = app.due().fence.notified();
+    let due = tokio::time::timeout(std::time::Duration::ZERO, due);
+    due.await.is_ok()
+}
+
 #[tokio::test]
-async fn p1_09_domain_providers_post_save_hook_and_reconcile_notice() {
+async fn p1_09_domain_providers_post_save_hook_and_reconcile() {
     let dir = TempDir::new().unwrap();
     let fe = make_engines();
     fe.catalog.set_entries(vec![catalog_meta(
@@ -2152,9 +2164,6 @@ async fn p1_09_domain_providers_post_save_hook_and_reconcile_notice() {
         vec!["email"],
         None,
     )]);
-    fe.lan_fence
-        .set_failure(Some(FirewallError::Failed("nft unavailable".to_owned())));
-
     let events = Arc::new(RecordingEventSink::new());
     let scheduler = Arc::clone(&fe.scheduler);
     let upstream = Arc::clone(&fe.upstream);
@@ -2175,7 +2184,7 @@ async fn p1_09_domain_providers_post_save_hook_and_reconcile_notice() {
     assert_eq!(settings.collectors[0].slug, "pawns");
 
     // Saving interval + isolation notifies SchedulerProvider, UpstreamProvider, post_save_hook,
-    // and routes LanFence reconcile failure to emit_notice("isolation", ...).
+    // and has the loop of the fence check it at once. That says a failure (desktop-start).
     let mut vals = BTreeMap::new();
     vals.insert("collectIntervalMinutes".to_owned(), "25".to_owned());
     vals.insert("isolation".to_owned(), "on".to_owned());
@@ -2186,10 +2195,7 @@ async fn p1_09_domain_providers_post_save_hook_and_reconcile_notice() {
     assert!(scheduler.calls()[0].0.interval_changed);
     assert_eq!(scheduler.calls()[0].1, 25);
     assert_eq!(upstream.calls().len(), 1);
-    assert!(events.events().iter().any(|e| matches!(
-        e,
-        AppEvent::Notice { scope, message } if scope == "isolation" && message.contains("nft unavailable")
-    )));
+    assert!(fence_is_due(&app).await);
 }
 
 #[test]
@@ -2485,6 +2491,7 @@ fn p2_17_path_escape_encodes_comma_slash_semicolon_and_question() {
             reminders: &[],
             stalls: &[],
             unsettled: &[],
+            told: &[],
         });
     let msg = &notices[0].message;
     assert!(

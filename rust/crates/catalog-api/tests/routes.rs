@@ -211,6 +211,27 @@ async fn localized_copy_and_rating_evidence_leave_source_and_links_intact() {
     )
     .await;
     assert_eq!(spanish["detail"], "No se encontró el servicio «nope»");
+    // Of several language cookies the last one counts, also over several headers.
+    for (cookies, is_spanish) in [
+        (vec![("cookie", "cp-lang=en; cp-lang =es")], true),
+        (vec![("cookie", "cp-lang =es; cp-lang=en")], false),
+        (
+            vec![("cookie", "cp-lang=en"), ("cookie", "cp-lang=es")],
+            true,
+        ),
+        (vec![("cookie", "cp-lang=es"), ("cookie", "other=x")], true),
+    ] {
+        let (_, body) = request(
+            app.clone(),
+            "/api/services/nope",
+            Some("owner"),
+            Value::Null,
+            &cookies,
+        )
+        .await;
+        let found = body["detail"] == spanish["detail"];
+        assert_eq!(found, is_spanish, "{cookies:?}: {body}");
+    }
     let (_, english) = request(
         app,
         DETAIL,

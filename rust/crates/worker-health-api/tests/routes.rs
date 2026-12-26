@@ -212,7 +212,10 @@ async fn gvisor_check_view_keeps_only_well_formed_removable_leftovers() {
         42,
         "cashpilot-gvisor-probe-87654321",
         {"name": "no-id"},
-        {"name": "bad-id", "id": 7}
+        {"name": "bad-id", "id": 7},
+        {"name": "short-id", "id": "a".repeat(12)},
+        {"name": "not-hex", "id": "g".repeat(64)},
+        {"name": "upper-case", "id": "A".repeat(64)}
     ]);
     let body = send(&router, "owner", "/api/layers", &f, json!({}), 200).await;
     assert_eq!(

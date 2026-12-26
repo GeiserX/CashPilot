@@ -1055,11 +1055,11 @@ herominers-kas.rating.pros.2.text:
   text: "Sapat na ang isang payout address para mag-mine at tumanggap ng bayad. Walang hinihinging account o identity check ang HeroMiners."
   source: "d50b2748e2ed"
 honeygain.description:
-  text: "I-share ang hindi mo nagagamit na internet bandwidth at kumita ng passive income. Idinadaan ng Honeygain sa koneksyon mo ang traffic para sa web intelligence, content delivery at market research. Isa ito sa pinakamatatag na bandwidth-sharing platform, na may 12M+ user at mahigit 1M na natapos na payout.\n"
-  source: "b219f969ba34"
+  text: "I-share ang hindi mo nagagamit na internet bandwidth at kumita ng passive income. Idinadaan ng Honeygain sa koneksyon mo ang traffic para sa web intelligence, content delivery at market research. Puwedeng awtomatikong suspindihin ng Honeygain ang isang account at alisin ang mga credit dito. Basahin ang gabay bago mag-sign up.\n"
+  source: "012170ea47ff"
 honeygain.short_description:
-  text: "Bandwidth sharing - pinakamatatag na platform"
-  source: "c0542c471f29"
+  text: "Bandwidth sharing - opisyal na Docker image"
+  source: "e464fb64bf60"
 honeygain.docker.env.HONEYGAIN_EMAIL.label:
   text: "Email"
   source: "969ccbd3cf63"
@@ -1139,26 +1139,38 @@ honeygain.disclosure.account_rules:
   text: "Max 10 device kada account at 1 device kada residential IP. Ipinagbabawal ang mga VPN, proxy, at datacenter IP at puwedeng humantong sa suspensyon ng account; puwedeng mag-expire ang kitang hindi na-cash out sa loob ng 24 buwan o matapos ang 6 na buwang walang aktibidad."
   source: "4609ae0651d9"
 honeygain.rating.cons.0.text:
+  text: "Tatlong Trustpilot review, noong Nobyembre 10, Disyembre 16 at Disyembre 21, 2026, ang nagsasabing sinuspinde o hinarang ng Honeygain ang account nang magwi-withdraw na sila at hindi nila natanggap ang pera."
+  source: "cea7e807237e"
+honeygain.rating.cons.1.text:
+  text: "Sinasabi ng help center na isang awtomatikong system ang nagsususpinde ng mga account, na hindi sasabihin ng Honeygain kung anong aktibidad ang dahilan, at na inaalis ang mga credit na kinita hanggang noon."
+  source: "a007df4d49c0"
+honeygain.rating.cons.2.text:
+  text: "Hinarang ng Honeygain ang account namin nang walang babala noong Disyembre 22, 2026. Walang binanggit na nilabag na patakaran ang unang sagot sa apela namin at hindi ito nangako ng pagsusuri ng tao. May mga pagkakataong nagbahagi ng iisang IP address ang dalawa sa mga device namin, na hindi pinapayagan ng mga patakaran. Bukas pa ang apela noong Disyembre 25."
+  source: "efb576ae88e0"
+honeygain.rating.cons.3.text:
   text: "Pinapayagan ng mga termino ang Honeygain na burahin ang kitang umabot sa $20 na threshold at hindi na-payout sa loob ng 24 na buwan, at ituring na expired ang kita matapos ang anim na buwang walang paggamit."
   source: "de362cb2d239"
-honeygain.rating.cons.1.text:
+honeygain.rating.cons.4.text:
   text: "$20 ang minimum, at dumadaan sa Tipalti ang mga PayPal payout, na naniningil ng $2.02 kada bayad."
   source: "bb6affb086a6"
-honeygain.rating.cons.2.text:
+honeygain.rating.cons.5.text:
   text: "Pinapayagan ng mga termino ang Honeygain na i-suspend ang isang account at pigilan o burahin ang kitang itinuturing nitong naipon sa mapanlinlang na paraan."
   source: "d3b629e06af3"
-honeygain.rating.cons.3.text:
+honeygain.rating.cons.6.text:
   text: "Bago ang unang PayPal payout, ipapakumpirma ng Tipalti ang isang mobile number sa SMS at hihingin ang iyong pangalan, address at petsa ng kapanganakan."
   source: "10ee30dd6977"
-honeygain.rating.cons.4.text:
+honeygain.rating.cons.7.text:
   text: "Sinasabi mismo ng Honeygain sa mga sagot nito sa mga review tungkol sa mababang kita na nakadepende ang kita sa demand ng network at sa lokasyon; iniuulat ng mga reviewer na napakatagal bago nila naabot ang $20 na minimum."
   source: "634fb331e65b"
-honeygain.rating.cons.5.text:
+honeygain.rating.cons.8.text:
   text: "Inililista ng privacy policy ang mga detalye ng device, tinatayang lokasyon, kung kailan huling nakita ang app at usage analytics."
   source: "2b42a2a6d254"
-honeygain.rating.cons.6.text:
+honeygain.rating.cons.9.text:
   text: "Nagbababala ang help centre na inaabot ng apat hanggang limang business day ang mga sagot ng support kapag mataas ang demand."
   source: "92551ae26d49"
+honeygain.rating.cons.10.text:
+  text: "Noong Nobyembre 12, 2026, sinabi ng Honeygain sa isang taong na-block ang account na pinababagal ng maraming support ticket ang mga sagot nito."
+  source: "ecf3298fd2d2"
 honeygain.rating.pros.0.text:
   text: "Naglalathala ang Honeygain ng sarili nitong Docker image, honeygain/honeygain."
   source: "ea44bd3c855c"
@@ -1169,15 +1181,18 @@ honeygain.rating.pros.2.text:
   text: "Sinasabi ng press page ng Honeygain na itinatag ito noong 2019."
   source: "a3bfbdb33f54"
 honeygain.rating.pros.3.text:
-  text: "Dumating ang dalawa naming PayPal payout sa loob ng mga isang araw sa pamamagitan ng Tipalti."
-  source: "c6277ccfded4"
+  text: "Dumating ang lahat ng tatlong PayPal payout namin sa loob ng humigit-kumulang isang araw sa pamamagitan ng Tipalti, ang huli ay isang linggo bago masuspinde ang account namin."
+  source: "b7e1ba087260"
 honeygain.rating.pros.4.text:
+  text: "Sinasabi ng help center na puwede kang umapela sa suspensyon at iniimbestigahan ang bawat apela nang isa-isa."
+  source: "fb6cf466acd1"
+honeygain.rating.pros.5.text:
   text: "Sinasabi ng Honeygain na karaniwang inaabot ng dalawa hanggang tatlong business day ang mga PayPal payout pagkatapos ng pagrehistro sa Tipalti."
   source: "3391403c3820"
-honeygain.rating.pros.5.text:
+honeygain.rating.pros.6.text:
   text: "Pinapangalanan ng mga termino ng Honeygain ang mga kumpanya sa market research, brand protection at web analytics bilang mga buyer."
   source: "cfcc414dc223"
-honeygain.rating.pros.6.text:
+honeygain.rating.pros.7.text:
   text: "Sinasabi ng Honeygain na tinatanong nito ang mga negosyo kung paano nila gagamitin ang traffic bago sila bigyan ng access. Hinihingi nitong legal ang paggamit."
   source: "25754dd4a31f"
 idlepay.description:
@@ -2338,63 +2353,6 @@ nodepay.rating.cons.4.text:
 nodepay.rating.cons.5.text:
   text: "Wala kaming nakitang tuntunin na tumutukoy sa mga server o container."
   source: "13a8bac3d69f"
-noderr.description:
-  text: "Ang Noderr Micronodes ay ang entry tier ng Noderr Protocol sa Base. Gawing micronode ang isang ekstrang Android phone, ang Windows PC, Mac o Linux box mo, o ang browser mo. Maaaring mag-share ang micronode ng bahagi ng internet connection mo sa network at kumita ng NODR. Naka-off ang sharing hanggang hindi mo ito io-on. Makikita ng mga site na dinadalaw ng iba sa pamamagitan nito ang IP address mo.\n"
-  source: "dde38cd9de8a"
-noderr.short_description:
-  text: "Noderr micronode: Android, Windows, Mac, Linux (kabilang ang Raspberry Pi), Chrome extension"
-  source: "4af1f130546f"
-noderr.earnings.notes:
-  text: "Hanggang 0.1 NODR kada oras na online at nagsha-share ang node mo nang hindi bababa sa 45 minuto, kung may Utility NFT ang wallet nito. Hanggang 2.4 NODR kada araw bawat wallet. Binabayaran ang mga reward nang batch-batch, at naghihintay ng 7 araw ang bagong wallet bago ang unang payout. Maaaring mas mababa ang isang batch kapag naabot na ang budget nito."
-  source: "ca8b99f6f51a"
-noderr.payment.frequency:
-  text: "Nang batch-batch"
-  source: "12beff868e58"
-noderr.cashout.notes:
-  text: "Direktang ipinapadala ng Noderr ang testnet NODR sa node wallet sa Base Sepolia. Dinisenyo ang mga payout para tumakbo lingguhan, na may 7 araw na paghihintay bago ang unang payout ng bagong wallet. Walang halaga sa merkado ang testnet NODR."
-  source: "e126bd251f34"
-noderr.payout.notes:
-  text: "Gumawa o mag-import ng node wallet ayon sa pinapayagan ng client mo. Awtomatikong kini-claim ng Noderr ang libreng Utility NFT. Magpanatili ng backup na magagamit sa pag-recover. Napupunta ang mga reward sa node wallet sa Base Sepolia."
-  source: "9451d530feb6"
-noderr.requirements.note:
-  text: "Kumokonekta ang Android sa Wi-Fi o mobile data; ang pag-share ng carrier connection ay kailangan ng SIM na may mobile data. Walang inilalathalang IP requirement ang ibang client."
-  source: "d4ead1aff2c7"
-noderr.disclosure.sells:
-  text: "Bahagi ng internet connection ng device. Kapag naka-on ang sharing, dumadaan sa node ang web traffic ng ibang tao at nakikita ng mga site na dinadalaw nila ang IP address nito. Sa Android, binabawas sa data allowance ang shared traffic sa mobile data. Nagpapatakbo rin ang Android phone na naka-setup bilang full node ng mga automation task ng provider, na nangangailangan ng Accessibility at wireless debugging."
-  source: "c14333a5dbf9"
-noderr.disclosure.third_party_traffic:
-  text: "Oo, kapag naka-on ang sharing. Dumadaan sa node ang web traffic ng ibang tao at nakikita ng mga site na dinadalaw nila ang IP address mo. Sa Android, humihingi muna ang app ng consent at gumagamit ng data allowance ang shared traffic sa mobile data."
-  source: "0f2f5f370988"
-noderr.disclosure.data_collected:
-  text: "Sinasabi ng provider: \"Nanatili sa device mo ang mga wallet key at hindi kailanman ipinapadala sa network.\" Pampubliko on-chain ang mga wallet address at TrustFingerprint score. Binubuo ng disenyo ng Noderr ang score mula sa uptime, success rate at stake; sinasabi ng docs nito na starting value pa rin ang mga on-chain score. Maliban kung io-off mo ang \"Send anonymous setup counts\", nagpapadala ang app ng random install ID, platform at app version. Iniulat din nito ang sharing consent kapag ibinigay mo ito at kung nagtagumpay o nabigo ang unang node registration."
-  source: "b970b1b9ab58"
-noderr.disclosure.isp_risk:
-  text: "Sa Android, carrier mobile plan ang shine-share na koneksyon: nagbababala mismo ang docs ng provider na maaaring hindi pinapayagan ang pag-share sa ilalim ng acceptable-use policy ng ilang carrier, at ginagamit ng shine-share na traffic ang allowance ng plan. Para sa desktop at browser client, walang sinasabi ang provider tungkol sa mga termino ng ISP."
-  source: "9b1b4ea7d939"
-noderr.disclosure.account_rules:
-  text: "Isang node kada device, bawat isa ay may sariling Utility NFT; pinapayagan at hinihikayat ang pagpapatakbo ng maraming device. Walang inilathalang limitasyon kada IP. Walang account sa karaniwang kahulugan: ang identity ay isang wallet na ginagawa ng app sa unang launch."
-  source: "3180116d68ce"
-noderr.rating.cons.0.text:
-  text: "Testnet NODR ang mga reward na walang halaga sa merkado. Ang inilathalang cap ay 0.1 NODR kada oras at 2.4 NODR kada araw bawat wallet, na binabayaran nang batch-batch."
-  source: "2a77b9773f4f"
-noderr.rating.cons.1.text:
-  text: "Kapag naka-on ang sharing, lumalabas ang web traffic ng ibang tao sa pamamagitan ng IP address mo. Hindi sinasabi ng Noderr kung sino ang nagpapadala ng traffic na iyon o kung paano sila sinusuri."
-  source: "240074368a59"
-noderr.rating.cons.2.text:
-  text: "Nanatili sa device ang mga wallet key, pero pampubliko on-chain ang mga wallet address at TrustFingerprint score, at nagpapadala ang app ng anonymous setup count maliban kung io-off mo ito."
-  source: "10a36d6f7704"
-noderr.rating.cons.3.text:
-  text: "Testnet beta pa rin sa Base Sepolia."
-  source: "72109abffaf2"
-noderr.rating.cons.4.text:
-  text: "testnet NODR lang ang binabayad na reward, na direktang ipinapadala sa node wallet sa Base Sepolia nang batch-batch."
-  source: "46885abb6180"
-noderr.rating.pros.0.text:
-  text: "Walang account: gumagawa ang app ng wallet sa unang launch."
-  source: "bf85f2f80b20"
-noderr.rating.pros.1.text:
-  text: "Ginawa ang Linux micronode ng Noderr para sa mga PC at server at tumatakbo itong headless."
-  source: "f2ee8a4fd0f0"
 nodle.description:
   text: "Ginagamit ng Nodle ang Bluetooth ng smartphone para bumuo ng IoT infrastructure. Pasibong nade-detect at ipinapasa ng app ang data mula sa mga kalapit na IoT device, at kumikita ng NODL token. Itinampok sa Forbes, may mga enterprise partnership sa Vivendi at Hayden AI. Mobile lang (iOS at Android).\n"
   source: "1bdb28d21b76"

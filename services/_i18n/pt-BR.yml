@@ -1055,11 +1055,11 @@ herominers-kas.rating.pros.2.text:
   text: "Um endereço de pagamento basta para minerar e receber pagamentos. A HeroMiners não exige conta nem verificação de identidade."
   source: "d50b2748e2ed"
 honeygain.description:
-  text: "Compartilhe a largura de banda de internet que você não usa e ganhe renda passiva. O Honeygain encaminha tráfego de inteligência web, entrega de conteúdo e pesquisa de mercado pela sua conexão. É uma das plataformas de compartilhamento de largura de banda mais consolidadas, com mais de 12M usuários e mais de 1M pagamentos concluídos.\n"
-  source: "b219f969ba34"
+  text: "Compartilhe a largura de banda de internet que você não usa e ganhe renda passiva. O Honeygain encaminha tráfego de inteligência web, entrega de conteúdo e pesquisa de mercado pela sua conexão. O Honeygain pode suspender uma conta automaticamente e remover os créditos dela. Leia o guia antes de se cadastrar.\n"
+  source: "012170ea47ff"
 honeygain.short_description:
-  text: "Compartilhamento de banda - a plataforma mais consolidada"
-  source: "c0542c471f29"
+  text: "Compartilhamento de banda - imagem Docker oficial"
+  source: "e464fb64bf60"
 honeygain.docker.env.HONEYGAIN_EMAIL.label:
   text: "E-mail"
   source: "969ccbd3cf63"
@@ -1139,26 +1139,38 @@ honeygain.disclosure.account_rules:
   text: "Máximo de 10 dispositivos por conta e 1 dispositivo por IP residencial. VPNs, proxies e IPs de datacenter são proibidos e podem levar à suspensão da conta; ganhos não sacados em até 24 meses ou após 6 meses de inatividade podem expirar."
   source: "4609ae0651d9"
 honeygain.rating.cons.0.text:
+  text: "Três avaliações no Trustpilot, de 10 de novembro, 16 de dezembro e 21 de dezembro de 2026, relatam que o Honeygain suspendeu ou bloqueou a conta na hora do saque e que o dinheiro não foi recebido."
+  source: "cea7e807237e"
+honeygain.rating.cons.1.text:
+  text: "A central de ajuda diz que um sistema automático suspende contas, que o Honeygain não informa qual atividade causou isso e que os créditos ganhos até a suspensão são removidos."
+  source: "a007df4d49c0"
+honeygain.rating.cons.2.text:
+  text: "O Honeygain bloqueou nossa conta sem aviso em 22 de dezembro de 2026. A primeira resposta ao nosso recurso não apontou nenhuma regra violada nem prometeu uma análise humana. Dois dos nossos dispositivos tinham, às vezes, compartilhado um endereço IP, o que as regras não permitem. O recurso ainda estava aberto em 25 de dezembro."
+  source: "efb576ae88e0"
+honeygain.rating.cons.3.text:
   text: "Os termos permitem que o Honeygain cancele ganhos que atingiram o limite de $20 e não foram pagos em 24 meses, e que considere os ganhos expirados após seis meses sem uso."
   source: "de362cb2d239"
-honeygain.rating.cons.1.text:
+honeygain.rating.cons.4.text:
   text: "O mínimo é $20, e os pagamentos via PayPal passam pela Tipalti, que cobra $2.02 por pagamento."
   source: "bb6affb086a6"
-honeygain.rating.cons.2.text:
+honeygain.rating.cons.5.text:
   text: "Os termos permitem que o Honeygain suspenda uma conta e retenha ou cancele ganhos que considere acumulados de forma fraudulenta."
   source: "d3b629e06af3"
-honeygain.rating.cons.3.text:
+honeygain.rating.cons.6.text:
   text: "Antes do primeiro pagamento via PayPal, a Tipalti pede que você confirme um número de celular por SMS e informe o seu nome, endereço e data de nascimento."
   source: "10ee30dd6977"
-honeygain.rating.cons.4.text:
+honeygain.rating.cons.7.text:
   text: "As próprias respostas do Honeygain a avaliações sobre ganhos baixos dizem que os ganhos dependem da demanda da rede e da localização; avaliadores relatam levar muito tempo para atingir o mínimo de $20."
   source: "634fb331e65b"
-honeygain.rating.cons.5.text:
+honeygain.rating.cons.8.text:
   text: "A política de privacidade lista detalhes do dispositivo, localização aproximada, quando o app foi visto pela última vez e análises de uso."
   source: "2b42a2a6d254"
-honeygain.rating.cons.6.text:
+honeygain.rating.cons.9.text:
   text: "A central de ajuda avisa que as respostas do suporte levam de quatro a cinco dias úteis em períodos de alta demanda."
   source: "92551ae26d49"
+honeygain.rating.cons.10.text:
+  text: "Em 12 de novembro de 2026, o Honeygain disse a uma pessoa com a conta bloqueada que um grande volume de chamados de suporte atrasava as respostas."
+  source: "ecf3298fd2d2"
 honeygain.rating.pros.0.text:
   text: "O Honeygain publica a sua própria imagem Docker, honeygain/honeygain."
   source: "ea44bd3c855c"
@@ -1169,15 +1181,18 @@ honeygain.rating.pros.2.text:
   text: "A página de imprensa do Honeygain diz que ele foi fundado em 2019."
   source: "a3bfbdb33f54"
 honeygain.rating.pros.3.text:
-  text: "Os nossos dois pagamentos via PayPal chegaram em cerca de um dia pela Tipalti."
-  source: "c6277ccfded4"
+  text: "Nossos três pagamentos por PayPal chegaram em cerca de um dia pela Tipalti, o último uma semana antes da suspensão da nossa conta."
+  source: "b7e1ba087260"
 honeygain.rating.pros.4.text:
+  text: "A central de ajuda diz que você pode recorrer de uma suspensão e que cada recurso é investigado caso a caso."
+  source: "fb6cf466acd1"
+honeygain.rating.pros.5.text:
   text: "O Honeygain diz que os pagamentos via PayPal costumam levar de dois a três dias úteis após o cadastro na Tipalti."
   source: "3391403c3820"
-honeygain.rating.pros.5.text:
+honeygain.rating.pros.6.text:
   text: "Os termos do Honeygain citam empresas de pesquisa de mercado, proteção de marca e análise web como compradoras."
   source: "cfcc414dc223"
-honeygain.rating.pros.6.text:
+honeygain.rating.pros.7.text:
   text: "O Honeygain diz que pergunta às empresas como elas vão usar o tráfego antes de conceder acesso. Ele exige uso lícito."
   source: "25754dd4a31f"
 idlepay.description:
@@ -2338,63 +2353,6 @@ nodepay.rating.cons.4.text:
 nodepay.rating.cons.5.text:
   text: "Não encontramos termos que tratem de servidores ou contêineres."
   source: "13a8bac3d69f"
-noderr.description:
-  text: "O Noderr Micronodes é o nível de entrada do Noderr Protocol na Base. Transforme um celular Android sobrando, seu PC Windows, Mac ou computador Linux, ou seu navegador em um micronode. Um micronode pode compartilhar parte da sua conexão de internet com a rede e ganhar NODR. O compartilhamento fica desativado até você ativá-lo. Os sites que outras pessoas visitam por meio dele veem seu endereço IP.\n"
-  source: "dde38cd9de8a"
-noderr.short_description:
-  text: "Micronode Noderr: Android, Windows, Mac, Linux (incl. Raspberry Pi), extensão do Chrome"
-  source: "4af1f130546f"
-noderr.earnings.notes:
-  text: "Até 0.1 NODR por cada hora em que seu nó estiver online e compartilhando por pelo menos 45 minutos, se a carteira dele tiver o Utility NFT. Até 2.4 NODR por dia por carteira. As recompensas são pagas em lotes, e uma carteira nova espera 7 dias pelo primeiro pagamento. Um lote pode ter valor menor se seu orçamento for atingido."
-  source: "ca8b99f6f51a"
-noderr.payment.frequency:
-  text: "Em lotes"
-  source: "12beff868e58"
-noderr.cashout.notes:
-  text: "O Noderr envia NODR de testnet diretamente para a carteira do nó na Base Sepolia. Os pagamentos foram projetados para ocorrer semanalmente, com uma espera de 7 dias para o primeiro pagamento de uma carteira nova. O NODR de testnet não tem valor de mercado."
-  source: "e126bd251f34"
-noderr.payout.notes:
-  text: "Crie ou importe a carteira do nó conforme permitido pelo seu cliente. O Noderr resgata o Utility NFT gratuito automaticamente. Mantenha um backup recuperável. As recompensas vão para a carteira do nó na Base Sepolia."
-  source: "9451d530feb6"
-noderr.requirements.note:
-  text: "O Android se conecta por Wi-Fi ou dados móveis; compartilhar a conexão da operadora exige um chip (SIM) com dados móveis. Os outros clientes não publicam nenhum requisito de IP."
-  source: "d4ead1aff2c7"
-noderr.disclosure.sells:
-  text: "Parte da conexão de internet do dispositivo. Com o compartilhamento ativado, o tráfego web de outras pessoas passa pelo nó e os sites que elas visitam veem seu endereço IP. No Android, o tráfego compartilhado por dados móveis consome a franquia do plano. Um celular Android configurado como nó completo também executa as tarefas de automação do provedor, que precisam de Acessibilidade e depuração sem fio."
-  source: "c14333a5dbf9"
-noderr.disclosure.third_party_traffic:
-  text: "Sim, quando o compartilhamento está ativado. O tráfego web de outras pessoas passa pelo nó e os sites que elas visitam veem seu endereço IP. No Android, o app pede consentimento primeiro, e o tráfego compartilhado por dados móveis consome a franquia de dados."
-  source: "0f2f5f370988"
-noderr.disclosure.data_collected:
-  text: "O provedor afirma: \"As chaves da sua carteira permanecem no seu dispositivo e nunca são enviadas à rede.\" Endereços de carteiras e pontuações TrustFingerprint são públicos on-chain. O design do Noderr forma a pontuação com o tempo online, a taxa de sucesso e o stake; a documentação informa que as pontuações on-chain ainda são valores iniciais. A menos que você desative \"Send anonymous setup counts\", o app envia um ID de instalação aleatório, a plataforma e a versão do app. Ele também informa o consentimento de compartilhamento, se você o conceder, e se o primeiro registro do nó é concluído ou falha."
-  source: "b970b1b9ab58"
-noderr.disclosure.isp_risk:
-  text: "No Android, a conexão compartilhada é um plano móvel de operadora: a própria documentação do provedor avisa que o compartilhamento pode não ser permitido pelas políticas de uso aceitável de algumas operadoras, e o tráfego compartilhado consome a franquia do plano. Para os clientes de desktop e navegador, o provedor não diz nada sobre os termos dos provedores de internet."
-  source: "9b1b4ea7d939"
-noderr.disclosure.account_rules:
-  text: "Um nó por dispositivo, cada um com o seu próprio Utility NFT; rodar vários dispositivos é permitido e incentivado. Nenhum limite por IP é publicado. Não há conta no sentido habitual: a identidade é uma carteira que o app gera na primeira execução."
-  source: "3180116d68ce"
-noderr.rating.cons.0.text:
-  text: "As recompensas são NODR de testnet sem valor de mercado. O limite publicado é de 0.1 NODR por hora e 2.4 NODR por dia por carteira, pagos em lotes."
-  source: "2a77b9773f4f"
-noderr.rating.cons.1.text:
-  text: "Com o compartilhamento ativado, o tráfego web de outras pessoas sai pelo seu endereço IP. O Noderr não informa quem envia esse tráfego nem como essas pessoas são verificadas."
-  source: "240074368a59"
-noderr.rating.cons.2.text:
-  text: "As chaves da carteira permanecem no dispositivo, mas endereços de carteiras e pontuações TrustFingerprint são públicos on-chain, e o app envia contagens anônimas de configuração, a menos que você as desative."
-  source: "10a36d6f7704"
-noderr.rating.cons.3.text:
-  text: "Ainda é um beta em testnet na Base Sepolia."
-  source: "72109abffaf2"
-noderr.rating.cons.4.text:
-  text: "As recompensas são pagas somente em testnet NODR, enviados diretamente à carteira do nó na Base Sepolia em lotes."
-  source: "46885abb6180"
-noderr.rating.pros.0.text:
-  text: "Sem conta: o app gera uma carteira na primeira execução."
-  source: "bf85f2f80b20"
-noderr.rating.pros.1.text:
-  text: "O micronode Linux da Noderr foi feito para PCs e servidores e roda sem interface gráfica (headless)."
-  source: "f2ee8a4fd0f0"
 nodle.description:
   text: "A Nodle usa o Bluetooth do smartphone para criar infraestrutura de IoT. O app detecta e retransmite de forma passiva os dados de dispositivos IoT próximos, ganhando tokens NODL. Já apareceu na Forbes e tem parcerias empresariais com a Vivendi e a Hayden AI. Apenas para celular (iOS e Android).\n"
   source: "1bdb28d21b76"

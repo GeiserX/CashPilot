@@ -1055,11 +1055,11 @@ herominers-kas.rating.pros.2.text:
   text: "지급 주소만 있으면 채굴하고 지급을 받을 수 있습니다. HeroMiners는 계정이나 본인 확인을 요구하지 않습니다."
   source: "d50b2748e2ed"
 honeygain.description:
-  text: "사용하지 않는 인터넷 대역폭을 공유하고 패시브 인컴을 얻으십시오. Honeygain은 웹 인텔리전스, 콘텐츠 전송, 시장 조사 트래픽을 사용자의 연결로 보냅니다. 1,200만 명 이상의 사용자와 100만 건이 넘는 지급 완료 실적을 가진, 가장 자리 잡은 대역폭 공유 플랫폼 중 하나입니다.\n"
-  source: "b219f969ba34"
+  text: "사용하지 않는 인터넷 대역폭을 공유하고 패시브 인컴을 얻으십시오. Honeygain은 웹 인텔리전스, 콘텐츠 전송, 시장 조사 트래픽을 사용자의 연결로 보냅니다. Honeygain은 계정을 자동으로 정지하고 계정에 있는 크레딧을 삭제할 수 있습니다. 가입하기 전에 가이드를 읽으십시오.\n"
+  source: "012170ea47ff"
 honeygain.short_description:
-  text: "대역폭 공유 - 가장 자리 잡은 플랫폼"
-  source: "c0542c471f29"
+  text: "대역폭 공유 - 공식 Docker 이미지"
+  source: "e464fb64bf60"
 honeygain.docker.env.HONEYGAIN_EMAIL.label:
   text: "이메일"
   source: "969ccbd3cf63"
@@ -1139,26 +1139,38 @@ honeygain.disclosure.account_rules:
   text: "계정당 기기 최대 10대, 가정용 IP당 기기 1대. VPN, 프록시, 데이터센터 IP는 금지되며 계정 정지로 이어질 수 있습니다. 24개월 이내에 출금하지 않았거나 6개월간 활동이 없으면 수익이 만료될 수 있습니다."
   source: "4609ae0651d9"
 honeygain.rating.cons.0.text:
+  text: "2026년 11월 10일, 12월 16일, 12월 21일의 Trustpilot 리뷰 3건은 출금하려 할 때 Honeygain이 계정을 정지하거나 차단했고 돈을 받지 못했다고 전합니다."
+  source: "cea7e807237e"
+honeygain.rating.cons.1.text:
+  text: "고객센터에 따르면 자동 시스템이 계정을 정지하고, Honeygain은 어떤 활동이 원인인지 알려 주지 않으며, 정지 전까지 얻은 크레딧은 삭제됩니다."
+  source: "a007df4d49c0"
+honeygain.rating.cons.2.text:
+  text: "Honeygain은 2026년 12월 22일에 경고 없이 저희 계정을 차단했습니다. 이의 신청에 대한 첫 답변은 위반한 규칙을 밝히지 않았고 사람이 검토한다고 약속하지도 않았습니다. 저희 기기 두 대가 때때로 하나의 IP 주소를 함께 썼는데, 이는 규칙에서 허용하지 않습니다. 12월 25일에도 이의 신청은 처리 중이었습니다."
+  source: "efb576ae88e0"
+honeygain.rating.cons.3.text:
   text: "약관에 따르면 Honeygain은 $20 기준액에 도달했으나 24개월 안에 지급되지 않은 수익을 소멸시킬 수 있고, 6개월 동안 사용하지 않은 수익을 만료된 것으로 처리할 수 있습니다."
   source: "de362cb2d239"
-honeygain.rating.cons.1.text:
+honeygain.rating.cons.4.text:
   text: "최소 금액은 $20이며, PayPal 지급은 건당 $2.02를 부과하는 Tipalti를 거칩니다."
   source: "bb6affb086a6"
-honeygain.rating.cons.2.text:
+honeygain.rating.cons.5.text:
   text: "약관에 따르면 Honeygain은 계정을 정지하고, 허위로 쌓였다고 판단한 수익을 보류하거나 소멸시킬 수 있습니다."
   source: "d3b629e06af3"
-honeygain.rating.cons.3.text:
+honeygain.rating.cons.6.text:
   text: "첫 PayPal 지급 전에 Tipalti가 SMS로 휴대폰 번호를 확인하고 이름, 주소, 생년월일을 입력하게 합니다."
   source: "10ee30dd6977"
-honeygain.rating.cons.4.text:
+honeygain.rating.cons.7.text:
   text: "수익이 낮다는 리뷰에 대한 Honeygain의 답변에 따르면 수익은 네트워크 수요와 위치에 따라 달라집니다. 리뷰어들은 최소 금액 $20에 도달하는 데 매우 오래 걸린다고 보고합니다."
   source: "634fb331e65b"
-honeygain.rating.cons.5.text:
+honeygain.rating.cons.8.text:
   text: "개인정보 처리방침에는 기기 정보, 대략적인 위치, 앱의 마지막 접속 시각, 사용 분석 데이터가 나열되어 있습니다."
   source: "2b42a2a6d254"
-honeygain.rating.cons.6.text:
+honeygain.rating.cons.9.text:
   text: "고객센터는 문의가 많을 때 지원 답변에 영업일 기준 4~5일이 걸린다고 안내합니다."
   source: "92551ae26d49"
+honeygain.rating.cons.10.text:
+  text: "2026년 11월 12일 Honeygain은 계정이 차단된 사람에게 지원 티켓이 많아 답변이 늦어지고 있다고 말했습니다."
+  source: "ecf3298fd2d2"
 honeygain.rating.pros.0.text:
   text: "Honeygain은 자체 Docker 이미지 honeygain/honeygain을 공개합니다."
   source: "ea44bd3c855c"
@@ -1169,15 +1181,18 @@ honeygain.rating.pros.2.text:
   text: "Honeygain의 보도 자료 페이지에 따르면 2019년에 설립되었습니다."
   source: "a3bfbdb33f54"
 honeygain.rating.pros.3.text:
-  text: "저희가 받은 PayPal 지급 2건 모두 Tipalti를 통해 약 하루 만에 도착했습니다."
-  source: "c6277ccfded4"
+  text: "세 번의 PayPal 지급은 모두 Tipalti를 통해 약 하루 만에 도착했고, 마지막 지급은 저희 계정이 정지되기 일주일 전이었습니다."
+  source: "b7e1ba087260"
 honeygain.rating.pros.4.text:
+  text: "고객센터에 따르면 정지에 이의를 신청할 수 있으며 각 이의 신청은 개별적으로 조사됩니다."
+  source: "fb6cf466acd1"
+honeygain.rating.pros.5.text:
   text: "Honeygain에 따르면 PayPal 지급은 Tipalti 등록 후 보통 영업일 기준 2~3일이 걸립니다."
   source: "3391403c3820"
-honeygain.rating.pros.5.text:
+honeygain.rating.pros.6.text:
   text: "Honeygain의 약관은 시장 조사, 브랜드 보호, 웹 분석 회사를 구매자로 명시합니다."
   source: "cfcc414dc223"
-honeygain.rating.pros.6.text:
+honeygain.rating.pros.7.text:
   text: "Honeygain은 액세스를 허용하기 전에 기업에 트래픽을 어떻게 사용할지 묻는다고 밝힙니다. 합법적인 사용을 요구합니다."
   source: "25754dd4a31f"
 idlepay.description:
@@ -2338,63 +2353,6 @@ nodepay.rating.cons.4.text:
 nodepay.rating.cons.5.text:
   text: "서버나 컨테이너를 다루는 약관은 찾을 수 없었습니다."
   source: "13a8bac3d69f"
-noderr.description:
-  text: "Noderr Micronodes는 Base의 Noderr Protocol 입문 등급입니다. 여분의 Android 스마트폰, Windows PC, Mac이나 Linux 컴퓨터 또는 브라우저를 마이크로노드로 만들 수 있습니다. 마이크로노드는 인터넷 연결의 일부를 네트워크와 공유하고 NODR을 얻을 수 있습니다. 직접 켜지 않는 한 공유는 꺼져 있습니다. 이를 통해 다른 사람이 방문하는 사이트에는 사용자의 IP 주소가 표시됩니다.\n"
-  source: "dde38cd9de8a"
-noderr.short_description:
-  text: "Noderr 마이크로노드: Android, Windows, Mac, Linux(Raspberry Pi 포함), Chrome 확장 프로그램"
-  source: "4af1f130546f"
-noderr.earnings.notes:
-  text: "노드 지갑이 Utility NFT를 보유한 경우, 노드가 온라인 상태에서 최소 45분 동안 공유하는 시간 1시간당 최대 0.1 NODR을 받습니다. 지갑당 하루 최대 2.4 NODR입니다. 보상은 배치로 지급되며, 새 지갑은 첫 지급까지 7일을 기다립니다. 예산에 도달한 배치는 지급액이 적을 수 있습니다."
-  source: "ca8b99f6f51a"
-noderr.payment.frequency:
-  text: "배치 지급"
-  source: "12beff868e58"
-noderr.cashout.notes:
-  text: "Noderr는 테스트넷 NODR을 Base Sepolia의 노드 지갑으로 직접 전송합니다. 지급은 매주 실행되도록 설계되었으며, 새 지갑은 첫 지급까지 7일을 기다립니다. 테스트넷 NODR에는 시장 가치가 없습니다."
-  source: "e126bd251f34"
-noderr.payout.notes:
-  text: "사용하는 클라이언트에서 허용하는 방식으로 노드 지갑을 만들거나 가져오세요. Noderr는 Utility NFT를 자동으로 청구하며 비용은 들지 않습니다. 복구 가능한 백업을 보관하세요. 보상은 Base Sepolia의 노드 지갑으로 전송됩니다."
-  source: "9451d530feb6"
-noderr.requirements.note:
-  text: "Android는 Wi-Fi 또는 모바일 데이터로 연결됩니다. 통신사 연결을 공유하려면 모바일 데이터가 있는 SIM이 필요합니다. 다른 클라이언트는 IP 요구 사항을 공개하지 않습니다."
-  source: "d4ead1aff2c7"
-noderr.disclosure.sells:
-  text: "기기 인터넷 연결의 일부입니다. 공유가 켜져 있으면 다른 사람의 웹 트래픽이 노드를 통과하고 방문한 사이트에는 해당 IP 주소가 표시됩니다. Android에서는 모바일 데이터를 통해 공유된 트래픽이 데이터 요금제에서 차감됩니다. 풀 노드로 설정된 Android 스마트폰은 제공업체의 자동화 작업도 실행하며, 여기에는 접근성 및 무선 디버깅 권한이 필요합니다."
-  source: "c14333a5dbf9"
-noderr.disclosure.third_party_traffic:
-  text: "예, 공유가 켜져 있을 때입니다. 다른 사람의 웹 트래픽이 노드를 통과하고 방문한 사이트에는 사용자의 IP 주소가 표시됩니다. Android에서는 앱이 먼저 동의를 요청하며 모바일 데이터를 통해 공유된 트래픽은 데이터 허용량을 사용합니다."
-  source: "0f2f5f370988"
-noderr.disclosure.data_collected:
-  text: "제공업체는 \"지갑 키는 기기에 남아 있으며 네트워크로 전송되지 않습니다\"라고 말합니다. 지갑 주소와 TrustFingerprint 점수는 온체인에 공개됩니다. Noderr의 설계는 가동 시간, 성공률 및 스테이크로 점수를 구성하며, 문서에는 온체인 점수가 아직 시작 값이라고 나와 있습니다. \"Send anonymous setup counts\"를 끄지 않으면 앱은 무작위 설치 ID, 플랫폼 및 앱 버전을 전송합니다. 또한 공유에 동의하면 그 동의 여부와 첫 노드 등록의 성공 또는 실패 여부도 보고합니다."
-  source: "b970b1b9ab58"
-noderr.disclosure.isp_risk:
-  text: "Android에서 공유되는 연결은 통신사 모바일 요금제입니다: 제공업체의 문서는 일부 통신사의 이용 정책상 공유가 허용되지 않을 수 있다고 경고하며, 공유된 트래픽은 요금제 데이터에서 차감됩니다. 데스크톱 및 브라우저 클라이언트에 대해서는 제공업체가 ISP 약관에 대해 아무것도 말하지 않습니다."
-  source: "9b1b4ea7d939"
-noderr.disclosure.account_rules:
-  text: "기기당 노드 하나이며, 각 노드에 고유한 Utility NFT가 있습니다. 여러 기기를 실행하는 것은 허용되며 권장됩니다. IP당 제한은 공개되어 있지 않습니다. 일반적인 의미의 계정은 없습니다: 신원은 앱이 첫 실행 시 생성하는 지갑입니다."
-  source: "3180116d68ce"
-noderr.rating.cons.0.text:
-  text: "보상은 시장 가치가 없는 테스트넷 NODR입니다. 공개된 상한은 시간당 0.1 NODR, 지갑당 하루 2.4 NODR이며 배치로 지급됩니다."
-  source: "2a77b9773f4f"
-noderr.rating.cons.1.text:
-  text: "공유가 켜져 있으면 다른 사람의 웹 트래픽이 사용자의 IP 주소를 통해 나갑니다. Noderr는 누가 그 트래픽을 전송하는지 또는 어떻게 확인하는지 밝히지 않습니다."
-  source: "240074368a59"
-noderr.rating.cons.2.text:
-  text: "지갑 키는 기기에 남아 있지만 지갑 주소와 TrustFingerprint 점수는 온체인에 공개되며, 끄지 않으면 앱이 익명 설정 횟수를 전송합니다."
-  source: "10a36d6f7704"
-noderr.rating.cons.3.text:
-  text: "아직 Base Sepolia의 테스트넷 베타입니다."
-  source: "72109abffaf2"
-noderr.rating.cons.4.text:
-  text: "보상은 testnet NODR로만 지급되며, Base Sepolia의 노드 지갑으로 배치를 통해 직접 전송됩니다."
-  source: "46885abb6180"
-noderr.rating.pros.0.text:
-  text: "계정이 없습니다. 앱이 첫 실행 시 지갑을 생성합니다."
-  source: "bf85f2f80b20"
-noderr.rating.pros.1.text:
-  text: "Noderr의 Linux 마이크로노드는 PC와 서버용으로 만들어졌으며 헤드리스로 실행됩니다."
-  source: "f2ee8a4fd0f0"
 nodle.description:
   text: "Nodle은 스마트폰의 Bluetooth를 사용해 IoT 인프라를 만듭니다. 앱이 근처 IoT 기기를 백그라운드에서 감지하고 데이터를 중계하여 NODL 토큰을 받습니다. Forbes에 소개되었으며, Vivendi 및 Hayden AI와 기업 파트너십을 맺고 있습니다. 모바일 전용입니다(iOS 및 Android).\n"
   source: "1bdb28d21b76"

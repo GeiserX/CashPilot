@@ -1035,6 +1035,10 @@
     "text": "Die Aufnahme dieses Desktops in deine Flotte ist noch nicht abgeschlossen, daher hat er noch keinen eigenen Schlüssel. Warte auf sein nächstes Lebenszeichen und versuche es erneut.",
     "source": "e4b2bb915c95"
   },
+  "api.desktop_key_unreadable": {
+    "text": "Dieser Server kann den Schlüssel dieses Desktops nicht mehr lesen. Entferne seine Zeile unter „Flotte“ und verbinde ihn erneut über CashPilotClub Desktop.",
+    "source": "22bf93d59b22"
+  },
   "api.device_ids_deploy_sends_could": {
     "text": "Die Geräte-IDs, die diese Bereitstellung sendet, konnten nicht gespeichert werden, daher {copy, select, none {wurde nichts bereitgestellt} other {wurden die Kopie {copy} und die Kopien danach nicht bereitgestellt}}.",
     "source": "580d5cb2d339"
@@ -1850,6 +1854,10 @@
   "api.worker_id_required_multiple_workers": {
     "text": "worker_id ist erforderlich (mehrere Worker online)",
     "source": "275086697ec3"
+  },
+  "api.worker_key_unreadable": {
+    "text": "Dieser Server kann den Schlüssel dieses Workers nicht mehr lesen. Ein Worker mit dem gemeinsamen Flottenschlüssel tritt nach etwa 11 Minuten von selbst wieder bei. Wurde er mit einem Einmal-Token hinzugefügt, entferne seine Zeile unter „Flotte“ und füge ihn mit einem neuen Token erneut hinzu.",
+    "source": "1dc206e4fb67"
   },
   "api.worker_name_client_id_required": {
     "text": "Worker-Name oder client_id erforderlich",

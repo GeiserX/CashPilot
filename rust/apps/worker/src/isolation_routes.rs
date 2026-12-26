@@ -213,23 +213,7 @@ async fn api_secure_vm_selftest(
 }
 
 async fn api_update_self(State(state): State<Arc<WorkerState>>) -> Response {
-    // _refuse_if_upgrade_locked precedes even Docker discovery. Without the
-    // scoped Compose helper and drift checks we cannot establish an update target.
-    let message = if crate::read_routes::upgrade_locked(&state) {
-        t(
-            "err.orchestrator.upgrade_locked",
-            json!({"env":"CASHPILOT_UPGRADE_MODE"}),
-        )
-    } else {
-        t(
-            "err.orchestrator.worker_cannot_identify_own_container",
-            json!({}),
-        )
-    };
-    detail(
-        StatusCode::CONFLICT,
-        json!({"error":"self_update_unavailable","message":message}),
-    )
+    crate::self_update::api_update_self(state).await
 }
 
 #[cfg(test)]

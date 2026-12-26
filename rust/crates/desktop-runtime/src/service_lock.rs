@@ -14,7 +14,12 @@
 //! half alone is never enough, because the other process would not see it.
 //!
 //! The list of native services has one more lock of the same kind. Whoever needs both
-//! takes the service first: see [`crate::native_registry`].
+//! takes the service first: see [`crate::native_registry`]. So do the check of the LAN fence
+//! ([`ServiceLocks::fence_waiter`]) and the list of the stops for it
+//! ([`ServiceLocks::lock_stop_list`]).
+//!
+//! The order, outer first: a service, the fence, then a list. Whoever holds the fence may only
+//! try a service, never wait for one, because whoever has the service can wait for the fence.
 
 use crate::takeover::file_identity;
 use std::collections::BTreeSet;
@@ -34,6 +39,17 @@ pub const USER_WAIT: Duration = Duration::from_secs(240);
 /// The file name of the lock of the native list, without its extension. No service gets
 /// it: see [`file_stem`].
 const LIST_STEM: &str = "_native-list";
+
+/// The same for the check of the LAN fence.
+const FENCE_STEM: &str = "_lan-fence";
+const FENCE_NAME: &str = "the LAN fence";
+
+/// The same for the list of the stops that the guard of the LAN fence must respect.
+const STOPS_STEM: &str = "_fence-stops";
+const STOPS_NAME: &str = "data/fence_gated_stopped";
+
+/// How long a write of the list of stops waits for the one before it, which needs milliseconds.
+const STOPS_WAIT: Duration = Duration::from_secs(5);
 
 /// What the errors of the lock of the native list name.
 const LIST_NAME: &str = "native/state.json";
@@ -148,6 +164,18 @@ impl ServiceLocks {
         )
     }
 
+    /// A wait for the lock of the LAN fence. One process at a time checks or changes it.
+    pub fn fence_waiter(&self) -> ServiceWaiter {
+        Inner::named_waiter(&self.inner, FENCE_STEM, FENCE_NAME)
+    }
+
+    /// The lock of the list of stops, from its read to its write. It blocks the thread, but only
+    /// as long as another write lasts.
+    pub fn lock_stop_list(&self) -> Result<ServiceLock, LockError> {
+        let waiter = Inner::named_waiter(&self.inner, STOPS_STEM, STOPS_NAME);
+        wait_for(waiter, STOPS_WAIT, LIST_POLL_INTERVAL, &|| false)
+    }
+
     /// Take the lock only if nobody holds it now, else [`LockError::Busy`].
     pub fn try_lock(&self, slug: &str) -> Result<ServiceLock, LockError> {
         self.waiter(slug)
@@ -252,10 +280,14 @@ impl Inner {
     }
 
     fn list_waiter(this: &Arc<Self>) -> ServiceWaiter {
+        Self::named_waiter(this, LIST_STEM, LIST_NAME)
+    }
+
+    fn named_waiter(this: &Arc<Self>, stem: &str, name: &str) -> ServiceWaiter {
         ServiceWaiter {
             inner: Arc::clone(this),
-            slug: LIST_NAME.into(),
-            stem: LIST_STEM.into(),
+            slug: name.into(),
+            stem: stem.into(),
             file: None,
             mark: None,
         }
@@ -396,6 +428,27 @@ impl Drop for Slot {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&self.stem);
+    }
+}
+
+/// The lock file of the background helper, beside `.takeover.lock`: a helper takes it before the
+/// takeover, which must not find a `data` folder that we made.
+pub const HELPER_LOCK_FILE: &str = ".helper.lock";
+
+/// The turn of the one background helper of a data folder. The system frees it when the process
+/// ends. The window never takes it. The outermost of all locks.
+#[must_use = "another helper may work on the folder as soon as this is dropped"]
+pub struct HelperLock(#[allow(dead_code)] LockedFile);
+
+impl HelperLock {
+    /// One try. `None`: another helper has the folder.
+    pub fn try_take(app_dir: &Path) -> io::Result<Option<Self>> {
+        let file = open_lock_file(&app_dir.join(HELPER_LOCK_FILE), true)?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(Self(LockedFile(file)))),
+            Err(TryLockError::WouldBlock) => Ok(None),
+            Err(TryLockError::Error(e)) => Err(e),
+        }
     }
 }
 

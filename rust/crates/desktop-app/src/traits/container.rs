@@ -3,13 +3,24 @@
 //! Covers B19b (Docker engine, lifecycle, drift, GPU, image updates), B19c (proxies,
 //! isolation networks), B19f (Secure VM), and B19i (usage stats, runtime events).
 
+use crate::i18n::say;
 use crate::traits::{BoxFuture, LanFence};
 use crate::{Back, Recovery};
+use cashpilot_desktop_runtime::service_lock::{
+    LockError, POLL_INTERVAL, ServiceLock, ServiceLocks,
+};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
+#[cfg(any(test, feature = "fakes"))]
+use std::collections::BTreeSet;
 use std::fmt;
+use std::path::Path;
+#[cfg(any(test, feature = "fakes"))]
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 /// Snapshot of the container engine's availability (matches Go `runtime.Status`).
@@ -270,22 +281,19 @@ pub enum ContainerError {
 impl fmt::Display for ContainerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotFound(msg) => write!(f, "container not found: {msg}"),
-            Self::Unavailable(msg) => write!(f, "container runtime unavailable: {msg}"),
-            Self::Conflict(msg) => write!(f, "container conflict: {msg}"),
-            Self::Busy(msg) => write!(f, "service lock busy: {msg}"),
-            Self::NotHeld(msg) => write!(f, "service lock not held: {msg}"),
-            Self::Cancelled => f.write_str("container operation cancelled"),
-            Self::Timeout(msg) => write!(f, "container operation timed out: {msg}"),
-            Self::Failed(msg) => write!(f, "container operation failed: {msg}"),
+            Self::NotFound(msg)
+            | Self::Unavailable(msg)
+            | Self::Conflict(msg)
+            | Self::Busy(msg)
+            | Self::NotHeld(msg)
+            | Self::Timeout(msg)
+            | Self::Failed(msg) => f.write_str(msg),
+            Self::Cancelled => f.write_str(&say("go.runtime.lock.closing", &[])),
             Self::Refused(err) => err.fmt(f),
-            Self::VolumesLeft(volumes) => {
-                write!(
-                    f,
-                    "copy removed, volumes left on disk: {}",
-                    volumes.join("; ")
-                )
-            }
+            Self::VolumesLeft(volumes) => f.write_str(&say(
+                "go.runtime.deploy.volumesLeft",
+                &[("names", &volumes.join("; "))],
+            )),
         }
     }
 }
@@ -356,61 +364,226 @@ impl HeldSlug {
     }
 }
 
-/// RAII release guard paired with a [`HeldSlug`] from [`SlugLocker::try_lock`].
-/// Dropping the guard marks the [`HeldSlug`] released and frees the in-process slot.
+/// RAII release guard paired with a [`HeldSlug`] from a [`SlugLocker`].
+/// Dropping the guard marks the [`HeldSlug`] released and then frees the service.
+#[must_use = "the service is free again as soon as this is dropped"]
 pub struct SlugReleaseGuard {
-    slug: String,
     released: Arc<AtomicBool>,
-    held: Arc<Mutex<BTreeSet<String>>>,
+    _held: Held,
 }
 
 impl Drop for SlugReleaseGuard {
     fn drop(&mut self) {
         self.released.store(true, Ordering::SeqCst);
-        if let Ok(mut set) = self.held.lock() {
-            set.remove(&self.slug);
+    }
+}
+
+/// What frees the service when it is dropped.
+enum Held {
+    Folder(#[allow(dead_code, reason = "dropping it is its use")] ServiceLock),
+    #[cfg(any(test, feature = "fakes"))]
+    Memory(Arc<Mutex<BTreeSet<String>>>, String),
+}
+
+#[cfg(any(test, feature = "fakes"))]
+impl Held {
+    fn in_memory(all: &Arc<Mutex<BTreeSet<String>>>, slug: &str) -> Option<Self> {
+        let free = all.lock().unwrap().insert(slug.to_owned());
+        free.then(|| Self::Memory(Arc::clone(all), slug.to_owned()))
+    }
+}
+
+#[cfg(any(test, feature = "fakes"))]
+impl Drop for Held {
+    fn drop(&mut self) {
+        if let Self::Memory(all, slug) = self
+            && let Ok(mut all) = all.lock()
+        {
+            all.remove(slug);
         }
     }
 }
 
-/// In-process per-slug locker issuing [`HeldSlug`] proof tokens.
-#[derive(Debug, Default, Clone)]
+fn busy(slug: &str) -> ContainerError {
+    ContainerError::Busy(say("go.runtime.lock.running", &[("name", slug)]))
+}
+
+fn not_locked(e: LockError) -> ContainerError {
+    match e {
+        LockError::Busy { slug } | LockError::TimeOver { slug } => busy(&slug),
+        LockError::Cancelled { .. } => ContainerError::Cancelled,
+        // Waiting does not cure this, so it is not "busy".
+        LockError::Failed { slug, path, reason } => ContainerError::Failed(say(
+            "go.runtime.lock.broken",
+            &[
+                ("name", &slug),
+                ("path", &path.display().to_string()),
+                ("error", &reason),
+            ],
+        )),
+    }
+}
+
+/// The one lock of each service, issuing [`HeldSlug`] proof tokens. It holds against every other
+/// part of this app and against every other process on the same data folder
+/// ([`cashpilot_desktop_runtime::service_lock`]).
+///
+/// [`crate::DesktopApp`] makes it, and every part of the app takes it from there
+/// ([`crate::DesktopApp::slug_locker`]). Until the app has its data folder, each service is
+/// refused: a lock in memory alone would not keep the other process out.
+#[derive(Clone)]
 pub struct SlugLocker {
-    held: Arc<Mutex<BTreeSet<String>>>,
+    locks: Locks,
+}
+
+#[derive(Clone)]
+enum Locks {
+    /// The folder is set once, by the start of the app.
+    Folder(Arc<OnceLock<ServiceLocks>>),
+    /// For tests with no folder. Only this process sees it.
+    #[cfg(any(test, feature = "fakes"))]
+    Memory(Arc<Mutex<BTreeSet<String>>>),
+}
+
+#[cfg(any(test, feature = "fakes"))]
+impl Default for SlugLocker {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl SlugLocker {
+    /// A locker in memory, for tests.
+    #[cfg(any(test, feature = "fakes"))]
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            locks: Locks::Memory(Arc::default()),
+        }
     }
 
-    /// Try to acquire the exclusive hold for `slug`, returning `Err(ContainerError::Busy)`
-    /// if another holder currently keeps it.
+    /// The locker of the installation in `app_dir`, for tests with more than one process.
+    #[cfg(any(test, feature = "fakes"))]
+    pub fn in_folder(app_dir: &Path) -> Self {
+        let locker = Self::unopened();
+        locker.open(app_dir);
+        locker
+    }
+
+    /// Refuses everything until [`Self::open`].
+    pub(crate) fn unopened() -> Self {
+        Self {
+            locks: Locks::Folder(Arc::default()),
+        }
+    }
+
+    /// From now on, for every clone, the locks are those of the installation in `app_dir`.
+    pub(crate) fn open(&self, app_dir: &Path) {
+        match &self.locks {
+            Locks::Folder(folder) => {
+                folder.get_or_init(|| ServiceLocks::new(app_dir));
+            }
+            #[cfg(any(test, feature = "fakes"))]
+            Locks::Memory(_) => {}
+        }
+    }
+
+    /// The locks of the folder, for what is locked besides a service. `None`: a test without one.
+    pub fn folder(&self) -> Result<Option<&ServiceLocks>, ContainerError> {
+        match &self.locks {
+            Locks::Folder(folder) => opened(folder).map(Some),
+            #[cfg(any(test, feature = "fakes"))]
+            Locks::Memory(_) => Ok(None),
+        }
+    }
+
+    /// Take the service only if nobody has it now, else [`ContainerError::Busy`].
     pub fn try_lock(
         &self,
         slug: impl Into<String>,
     ) -> Result<(HeldSlug, SlugReleaseGuard), ContainerError> {
         let slug = slug.into();
-        let mut set = self
-            .held
-            .lock()
-            .map_err(|_| ContainerError::Failed("slug locker mutex poisoned".to_owned()))?;
-        if !set.insert(slug.clone()) {
-            return Err(ContainerError::Busy(format!(
-                "slug {slug:?} is currently locked by another holder"
-            )));
-        }
+        let held = match &self.locks {
+            Locks::Folder(folder) => {
+                Held::Folder(opened(folder)?.try_lock(&slug).map_err(not_locked)?)
+            }
+            #[cfg(any(test, feature = "fakes"))]
+            Locks::Memory(all) => Held::in_memory(all, &slug).ok_or_else(|| busy(&slug))?,
+        };
+        Ok(Self::proof(slug, held))
+    }
+
+    /// Take the service, waiting up to `limit` while somebody else has it, then
+    /// [`ContainerError::Busy`]. The wait ends at once with `cancel`, as
+    /// [`ContainerError::Cancelled`]. What was read before the wait decides nothing any more.
+    pub async fn lock(
+        &self,
+        slug: &str,
+        limit: Duration,
+        cancel: &CancellationToken,
+    ) -> Result<(HeldSlug, SlugReleaseGuard), ContainerError> {
+        let held = match &self.locks {
+            Locks::Folder(folder) => {
+                let mut waiter = opened(folder)?.waiter(slug);
+                let poll = || waiter.poll().map(|lock| lock.map(Held::Folder));
+                wait_for_lock(poll, limit, cancel)
+                    .await
+                    .map_err(not_locked)?
+            }
+            #[cfg(any(test, feature = "fakes"))]
+            Locks::Memory(all) => wait_for_lock(|| Ok(Held::in_memory(all, slug)), limit, cancel)
+                .await
+                .map_err(not_locked)?,
+        };
+        held.map(|held| Self::proof(slug.to_owned(), held))
+            .ok_or_else(|| busy(slug))
+    }
+
+    fn proof(slug: String, held: Held) -> (HeldSlug, SlugReleaseGuard) {
         let released = Arc::new(AtomicBool::new(false));
         let token = HeldSlug {
-            slug: slug.clone(),
+            slug,
             released: Arc::clone(&released),
         };
         let guard = SlugReleaseGuard {
-            slug,
             released,
-            held: Arc::clone(&self.held),
+            _held: held,
         };
-        Ok((token, guard))
+        (token, guard)
+    }
+}
+
+fn opened(folder: &OnceLock<ServiceLocks>) -> Result<&ServiceLocks, ContainerError> {
+    folder
+        .get()
+        .ok_or_else(|| ContainerError::Unavailable(say("go.runtime.lock.starting", &[])))
+}
+
+/// Ask `poll` again and again, never blocking the thread, until it has something, `limit` is
+/// over (`None`) or `cancel` ends the wait. It is asked once in any case, and never after `limit`:
+/// who waited has told the user by then that nothing was changed.
+pub async fn wait_for_lock<T>(
+    mut poll: impl FnMut() -> Result<Option<T>, LockError>,
+    limit: Duration,
+    cancel: &CancellationToken,
+) -> Result<Option<T>, LockError> {
+    let deadline = Instant::now() + limit;
+    loop {
+        if cancel.is_cancelled() {
+            return Err(LockError::Cancelled {
+                slug: String::new(),
+            });
+        }
+        if let Some(got) = poll()? {
+            return Ok(Some(got));
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        tokio::select! {
+            () = cancel.cancelled() => {}
+            () = tokio::time::sleep(left.min(POLL_INTERVAL)) => {}
+        }
+        if Instant::now() >= deadline {
+            return Ok(None);
+        }
     }
 }
 
@@ -574,7 +747,7 @@ impl StartGate<'_> {
         {
             return Err(ContainerError::Refused(RouteError {
                 code: NOT_ON_NETWORK,
-                message: "it runs only behind the LAN fence, but the network that it starts on is not filtered now. Try again".to_owned(),
+                message: say("go.runtime.fence.unknownNetwork", &[("name", slug)]),
             }));
         }
         Ok(())
@@ -1245,9 +1418,9 @@ mod fake {
                 if let (Some(want), Some(now)) = (gate.container, now)
                     && now.container_id != want
                 {
-                    return Err(ContainerError::NotFound(format!(
-                        "container {}: it was replaced, try again",
-                        now.name
+                    return Err(ContainerError::NotFound(crate::i18n::say(
+                        "go.runtime.recover.replaced",
+                        &[("name", &now.name)],
                     )));
                 }
                 if st.off_network > 0 {
@@ -1719,7 +1892,11 @@ mod fake {
                 };
                 let before = self.inner.lock().unwrap().before_gate.clone();
                 if let Some(before) = before {
-                    before(call.clone()).await;
+                    tokio::select! {
+                        biased;
+                        () = cancel.cancelled() => return Err(ContainerError::Cancelled),
+                        () = before(call.clone()) => {}
+                    }
                 }
                 let allowed = hold.direct.direct_start_allowed(slug, None);
                 let mut st = self.inner.lock().unwrap();
@@ -2277,3 +2454,99 @@ mod fake {
 
 #[cfg(any(test, feature = "fakes"))]
 pub use fake::{FakeContainerRuntime, FakeDirectStart, open_gate};
+
+#[cfg(test)]
+mod locker_tests {
+    use super::*;
+
+    const MOMENT: Duration = Duration::from_millis(50);
+    const LONG: Duration = Duration::from_secs(20);
+
+    fn is_busy<T>(got: &Result<T, ContainerError>) -> bool {
+        matches!(got, Err(ContainerError::Busy(_)))
+    }
+
+    /// A lock that the other process cannot see is no lock.
+    #[tokio::test]
+    async fn nothing_is_locked_before_the_folder_is_known() {
+        let dir = tempfile::tempdir().unwrap();
+        let locker = SlugLocker::unopened();
+        let early = locker.clone();
+        let refused = early.try_lock("demo").map(|_| ());
+        assert!(
+            matches!(refused, Err(ContainerError::Unavailable(_))),
+            "{refused:?}"
+        );
+        let refused = early.lock("demo", LONG, &CancellationToken::new()).await;
+        assert!(matches!(refused, Err(ContainerError::Unavailable(_))));
+        locker.open(dir.path());
+        let _held = early.try_lock("demo").unwrap();
+        assert!(is_busy(&locker.try_lock("demo")));
+    }
+
+    /// Two lockers on one folder are two processes to the system: each has files of its own.
+    #[tokio::test]
+    async fn another_locker_on_the_folder_is_waited_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ours, theirs) = (
+            SlugLocker::in_folder(dir.path()),
+            SlugLocker::in_folder(dir.path()),
+        );
+        let open = CancellationToken::new();
+        let (token, held) = theirs.try_lock("demo").unwrap();
+        assert!(is_busy(&ours.try_lock("demo")));
+        assert!(
+            is_busy(&ours.lock("demo", MOMENT, &open).await),
+            "the limit"
+        );
+        let closing = CancellationToken::new();
+        closing.cancel();
+        let ended = ours.lock("demo", LONG, &closing).await.map(|_| ());
+        assert_eq!(ended, Err(ContainerError::Cancelled));
+        // On one thread: a wait that blocks it would never let the other side go on.
+        let (got, ()) = tokio::join!(ours.lock("demo", LONG, &open), async {
+            tokio::time::sleep(MOMENT).await;
+            drop(held);
+        });
+        let (ours_now, _guard) = got.unwrap();
+        ours_now.verify("demo").unwrap();
+        token.verify("demo").unwrap_err();
+        assert!(is_busy(&theirs.try_lock("demo")));
+    }
+
+    /// Waiting does not cure it, and nothing is changed without the lock.
+    #[tokio::test]
+    async fn a_lock_that_does_not_work_is_not_busy() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("data")).unwrap();
+        std::fs::write(dir.path().join("data/locks"), b"").unwrap();
+        let locker = SlugLocker::in_folder(dir.path());
+        let refused = locker.try_lock("demo").map(|_| ());
+        assert!(
+            matches!(refused, Err(ContainerError::Failed(_))),
+            "{refused:?}"
+        );
+        let refused = locker.lock("demo", LONG, &CancellationToken::new()).await;
+        assert!(matches!(refused, Err(ContainerError::Failed(_))));
+    }
+}
+
+#[cfg(test)]
+mod wait_tests {
+    use super::*;
+
+    /// What waits is asked at once, also without any time, and not again after its time.
+    #[tokio::test(start_paused = true)]
+    async fn nothing_is_taken_after_the_limit() {
+        let cancel = CancellationToken::new();
+        for (free_at, limit, taken) in [(1, 0, true), (2, 50, false), (2, 250, true)] {
+            let mut asked = 0;
+            let poll = || {
+                asked += 1;
+                Ok((asked >= free_at).then_some(()))
+            };
+            let got = wait_for_lock(poll, Duration::from_millis(limit), &cancel).await;
+            assert_eq!(got.unwrap().is_some(), taken, "{free_at} {limit}");
+        }
+    }
+}

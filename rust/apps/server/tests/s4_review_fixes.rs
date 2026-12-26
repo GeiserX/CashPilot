@@ -1737,8 +1737,8 @@ async fn r03_corrupt_worker_blocks_only_fleet_removal() {
     )
     .await;
     assert_eq!(scoped.status, StatusCode::OK, "{}", scoped.text);
-    kept(&e.store);
     assert_eq!(count(&e.store, "SELECT COUNT(*) FROM deployment_specs"), 0);
+    assert_eq!(count(&e.store, "SELECT COUNT(*) FROM deployments"), 0);
 }
 
 #[tokio::test]
@@ -2914,26 +2914,34 @@ async fn reset_during_account_change() {
 }
 
 #[tokio::test]
-async fn pass2_last_placement_keeps_unproven_fleet_record() {
+async fn last_placement_keeps_fleet_record_only_when_3x_does() {
     let e = env();
     worker(&e.store, "Target", "online", FRESH, "[]", COMPLETE);
     worker(&e.store, "Other", "offline", OLD, "[]", COMPLETE);
-    managed(&e.store, OLD, Some(r#"{"env":{}}"#));
-    let spec = text(&e.store, "SELECT spec_encrypted FROM deployments");
-    for change in [
-        "containers='['",
-        "containers='{}'",
-        "containers='[null]'",
-        "containers='[{}]'",
-        "containers=''",
-        "system_info='[]'",
-        "system_info='{\"docker_available\":false}'",
-        "system_info='{'",
-        "apps='['",
-        "system_info='{}'",
-        "system_info='{\"docker_available\":true,\"containers_listed\":false}'",
-        "containers='[{\"slug\":\"honeygain\"}]'",
+    for (change, expect_keep) in [
+        ("containers='['", false),
+        ("containers='{}'", false),
+        ("containers='[null]'", false),
+        ("containers='[{}]'", false),
+        ("containers=''", false),
+        ("system_info='[]'", false),
+        ("system_info='{\"docker_available\":false}'", true),
+        ("system_info='{'", false),
+        ("apps='['", false),
+        ("system_info='{}'", false),
+        (
+            "system_info='{\"docker_available\":true,\"containers_listed\":false}'",
+            false,
+        ),
+        ("containers='[{\"slug\":\"honeygain\"}]'", true),
     ] {
+        exec(
+            &e.store,
+            "DELETE FROM deployments; DELETE FROM deployment_specs; \
+             DELETE FROM config WHERE key='_removed_deployment:honeygain';",
+        );
+        managed(&e.store, OLD, Some(r#"{"env":{}}"#));
+        let spec = text(&e.store, "SELECT spec_encrypted FROM deployments");
         exec(
             &e.store,
             &format!(
@@ -2953,12 +2961,34 @@ async fn pass2_last_placement_keeps_unproven_fleet_record() {
         .await;
         assert_eq!(r.status, 200, "{change}: {}", r.text);
         assert_eq!(count(&e.store, "SELECT COUNT(*) FROM deployment_specs"), 0);
-        kept(&e.store);
-        assert_eq!(
-            text(&e.store, "SELECT spec_encrypted FROM deployments"),
-            spec,
-            "{change}"
-        );
+        if expect_keep {
+            kept(&e.store);
+            assert_eq!(
+                text(&e.store, "SELECT spec_encrypted FROM deployments"),
+                spec,
+                "{change}"
+            );
+            assert!(
+                e.store
+                    .get_config("_removed_deployment:honeygain")
+                    .unwrap()
+                    .is_none(),
+                "{change}"
+            );
+        } else {
+            assert_eq!(
+                count(&e.store, "SELECT COUNT(*) FROM deployments"),
+                0,
+                "{change}"
+            );
+            assert!(
+                e.store
+                    .get_config("_removed_deployment:honeygain")
+                    .unwrap()
+                    .is_some(),
+                "{change}"
+            );
+        }
     }
 }
 
@@ -2967,6 +2997,7 @@ async fn pass2_scoped_forget_only_marks_proven_removal() {
     for (other, remaining) in [(true, true), (true, false), (false, false)] {
         let e = env();
         worker(&e.store, "Target", "online", FRESH, "[]", COMPLETE);
+        exec(&e.store, "UPDATE workers SET id = 91 WHERE id = 1");
         managed(&e.store, OLD, None);
         if other {
             worker(
@@ -2977,9 +3008,10 @@ async fn pass2_scoped_forget_only_marks_proven_removal() {
                 if remaining { "[" } else { "[]" },
                 COMPLETE,
             );
+            exec(&e.store, "UPDATE workers SET id = 92 WHERE name = 'Other'");
         }
-        let placements = if remaining { 2 } else { 1 };
-        for wid in 1..=placements {
+        let placements = if remaining { &[91, 92][..] } else { &[91][..] };
+        for &wid in placements {
             exec(
                 &e.store,
                 &format!(
@@ -2991,7 +3023,7 @@ async fn pass2_scoped_forget_only_marks_proven_removal() {
         let r = send(
             &e.app,
             "DELETE",
-            "/api/deployments/honeygain?worker_id=1",
+            "/api/deployments/honeygain?worker_id=91",
             Who::Cookie(&e.writer),
             None,
         )
@@ -3277,7 +3309,7 @@ async fn s7a_confirmed_probe_returns_reachability_result() {
         r.json()["worker"]["error"]
             .as_str()
             .unwrap()
-            .starts_with("This server has not finished joining")
+            .starts_with("This server can no longer read this worker's key")
     );
 }
 
@@ -3705,6 +3737,246 @@ async fn cr2_collect_redacts_provider_error_before_storing_and_serving() {
         .find(|a| a["kind"] == "collector" && a["platform"] == "earnapp")
         .expect("earnapp collector alert in /api/collector-alerts");
     assert_eq!(alert["error"], json!(expected));
+}
+
+#[tokio::test]
+async fn forget_last_placement_matches_3x_matrix_with_other_worker() {
+    let e = env();
+    worker(&e.store, "Target", "online", FRESH, "[]", COMPLETE);
+    worker(&e.store, "Other", "offline", OLD, "[]", COMPLETE);
+    let cases: &[(&str, &str, &str, Option<&str>, bool)] = &[
+        // (label, status, system_info, containers, expect_keep_shared_row)
+        (
+            "offline|docker=true|complete|absent",
+            "offline",
+            COMPLETE,
+            Some("[]"),
+            false,
+        ),
+        (
+            "offline|docker=true|complete|present",
+            "offline",
+            COMPLETE,
+            Some(r#"[{"slug":"honeygain","status":"running"}]"#),
+            true,
+        ),
+        (
+            "offline|docker=true|partial|absent",
+            "offline",
+            r#"{"docker_available":true,"containers_listed":false}"#,
+            Some("[]"),
+            false,
+        ),
+        (
+            "offline|docker=true|partial|present",
+            "offline",
+            r#"{"docker_available":true,"containers_listed":false}"#,
+            Some(r#"[{"slug":"honeygain","status":"running"}]"#),
+            true,
+        ),
+        (
+            "offline|docker=true|absent_empty|absent",
+            "offline",
+            r#"{"docker_available":true}"#,
+            Some(""),
+            false,
+        ),
+        (
+            "offline|docker=true|malformed|absent",
+            "offline",
+            r#"{"docker_available":true}"#,
+            Some("["),
+            false,
+        ),
+        (
+            "offline|docker=false|absent|absent",
+            "offline",
+            r#"{"docker_available":false}"#,
+            Some("[]"),
+            true,
+        ),
+        (
+            "offline|docker=false|complete|present",
+            "offline",
+            r#"{"docker_available":false,"containers_listed":true}"#,
+            Some(r#"[{"slug":"honeygain","status":"running"}]"#),
+            true,
+        ),
+        (
+            "offline|docker=absent|absent|absent",
+            "offline",
+            "{}",
+            Some("[]"),
+            false,
+        ),
+        (
+            "offline|docker=absent|absent|present",
+            "offline",
+            "{}",
+            Some(r#"[{"slug":"honeygain","status":"running"}]"#),
+            true,
+        ),
+        (
+            "offline|docker=absent|partial|absent",
+            "offline",
+            r#"{"containers_listed":false}"#,
+            Some("[]"),
+            false,
+        ),
+        (
+            "offline|docker=absent|complete|absent",
+            "offline",
+            r#"{"containers_listed":true}"#,
+            Some("[]"),
+            false,
+        ),
+        (
+            "online|docker=true|complete|absent",
+            "online",
+            COMPLETE,
+            Some("[]"),
+            false,
+        ),
+        (
+            "online|docker=true|complete|present",
+            "online",
+            COMPLETE,
+            Some(r#"[{"slug":"honeygain","status":"running"}]"#),
+            true,
+        ),
+        (
+            "online|docker=true|partial|absent",
+            "online",
+            r#"{"docker_available":true,"containers_listed":false}"#,
+            Some("[]"),
+            false,
+        ),
+        (
+            "online|docker=true|partial|present",
+            "online",
+            r#"{"docker_available":true,"containers_listed":false}"#,
+            Some(r#"[{"slug":"honeygain","status":"running"}]"#),
+            true,
+        ),
+        (
+            "online|docker=false|absent|absent",
+            "online",
+            r#"{"docker_available":false}"#,
+            Some("[]"),
+            true,
+        ),
+        (
+            "online|docker=absent|absent|absent",
+            "online",
+            "{}",
+            Some("[]"),
+            false,
+        ),
+        (
+            "online|docker=absent|absent|present",
+            "online",
+            "{}",
+            Some(r#"[{"slug":"honeygain","status":"running"}]"#),
+            true,
+        ),
+        (
+            "offline|android+false|absent|absent",
+            "offline",
+            r#"{"device_type":"android","docker_available":false}"#,
+            Some("[]"),
+            false,
+        ),
+        (
+            "offline|desktop+false|absent|absent",
+            "offline",
+            r#"{"device_type":"desktop","docker_available":false}"#,
+            Some("[]"),
+            false,
+        ),
+        (
+            "offline|sys_info_bad|absent|absent",
+            "offline",
+            "{",
+            Some("[]"),
+            false,
+        ),
+        (
+            "offline|containers_obj|absent|absent",
+            "offline",
+            r#"{"docker_available":true}"#,
+            Some("{}"),
+            false,
+        ),
+        (
+            "offline|entry_no_slug|absent|absent",
+            "offline",
+            r#"{"docker_available":true}"#,
+            Some("[{}]"),
+            false,
+        ),
+    ];
+    for &(label, status, sys_info, containers, expect_keep) in cases {
+        e.store.with_connection(|conn| {
+            conn.execute("DELETE FROM deployments WHERE slug='honeygain'", [])
+                .unwrap();
+            conn.execute("DELETE FROM deployment_specs WHERE slug='honeygain'", [])
+                .unwrap();
+            conn.execute(
+                "DELETE FROM config WHERE key='_removed_deployment:honeygain'",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO deployments (slug, container_id, deployed_at, status, spec_encrypted) \
+                 VALUES ('honeygain', '', ?1, 'managed', '')",
+                [OLD],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO deployment_specs (slug, worker_id, spec_encrypted, deployed_at) \
+                 VALUES ('honeygain', 1, '', ?1)",
+                [OLD],
+            )
+            .unwrap();
+            conn.execute(
+                "UPDATE workers SET status=?1, system_info=?2, containers=?3, apps='[]' WHERE id=2",
+                rusqlite::params![status, sys_info, containers],
+            )
+            .unwrap();
+        });
+        let r = send(
+            &e.app,
+            "DELETE",
+            "/api/deployments/honeygain?worker_id=1",
+            Who::Cookie(&e.writer),
+            None,
+        )
+        .await;
+        assert_eq!(r.status, 200, "{label}: {}", r.text);
+        assert_eq!(
+            count(&e.store, "SELECT COUNT(*) FROM deployment_specs"),
+            0,
+            "{label}: placement must always be removed"
+        );
+        let shared = count(
+            &e.store,
+            "SELECT COUNT(*) FROM deployments WHERE slug='honeygain'",
+        );
+        let removed_mark = e
+            .store
+            .get_config("_removed_deployment:honeygain")
+            .unwrap()
+            .is_some();
+        assert_eq!(
+            shared == 1,
+            expect_keep,
+            "{label}: shared row expected keep={expect_keep}, got count={shared}"
+        );
+        assert_eq!(
+            removed_mark, !expect_keep,
+            "{label}: _removed_deployment marker mismatch"
+        );
+    }
 }
 
 #[path = "s4_review_fixes/s7b.rs"]

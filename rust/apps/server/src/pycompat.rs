@@ -892,10 +892,14 @@ fn lax_bool_val(v: &PyVal) -> Result<bool, (&'static str, &'static str)> {
             Some(_) => Err(("bool_parsing", BOOL_PARSING)),
             None => Err(("bool_type", "Input should be a valid boolean")),
         },
-        PyVal::Float(f) if f.is_nan() => Err(("bool_type", "Input should be a valid boolean")),
         PyVal::Float(f) if *f == 0.0 => Ok(false),
         PyVal::Float(f) if *f == 1.0 => Ok(true),
-        PyVal::Float(_) => Err(("bool_parsing", BOOL_PARSING)),
+        PyVal::Float(f)
+            if f.is_finite() && f.fract() == 0.0 && f.abs() < 9_223_372_036_854_775_808.0 =>
+        {
+            Err(("bool_parsing", BOOL_PARSING))
+        }
+        PyVal::Float(_) => Err(("bool_type", "Input should be a valid boolean")),
         PyVal::Str(s) => lax_bool_str(s).ok_or(("bool_parsing", BOOL_PARSING)),
         _ => Err(("bool_type", "Input should be a valid boolean")),
     }
@@ -1033,6 +1037,7 @@ pub fn json_body(headers: &HeaderMap, bytes: &[u8], errs: &mut Errors) -> Body {
             Body::Invalid
         }
         Err(JsonError::Syntax { msg, pos }) => {
+            errs.0.clear();
             errs.0.push(ErrItem {
                 kind: "json_invalid",
                 loc: vec![Loc::Key("body".into()), Loc::Index(pos)],

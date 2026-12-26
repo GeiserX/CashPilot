@@ -34,15 +34,16 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' HUP TERM INT
 
-# Fail if the GUI exits or never renders the expected text.
+# Fail if the GUI exits or never renders the text $1, on a page without the text $2.
 expect_text() {
-    local attempt
+    local attempt text
     step="looked for the text: $1"
     for ((attempt=1; attempt<=10; attempt++)); do
         kill -0 "$app"
         ffmpeg -nostdin -loglevel error -y -f x11grab -video_size 1200x800 -i "$DISPLAY" -frames:v 1 "$scratch/view.png"
-        if tesseract "$scratch/view.png" stdout 2>/dev/null | grep -iE "$1"; then
-            return
+        text="$(tesseract "$scratch/view.png" stdout 2>/dev/null)" || text=
+        if [[ -z "${2:-}" ]] || ! grep -qiE "$2" <<< "$text"; then
+            if grep -iE "$1" <<< "$text"; then return; fi
         fi
         sleep 1
     done
@@ -68,18 +69,19 @@ tab_to() {
     xdotool key --delay 200 "${@:2}"
 }
 
-# The page, an answer of Rust and the style.
+# The page, an answer of Rust and the style. Every text here is there with and without a
+# working Docker (tests/test_desktop_screens.py).
 launch_window
-expect_text 'cannot check yet whether Docker is ready'
+expect_text 'cannot ask yet how this computer will run'
 expect_text 'needs attention'
 bash "$(dirname "${BASH_SOURCE[0]}")/linux/page.sh" "$scratch/view.png"
 
-# Settings is the sixth stop. The 17th copies the Fleet API key: Rust puts it in the
+# Settings is the sixth stop. The 18th copies the Fleet API key: Rust puts it in the
 # clipboard, and the page never has it. The key is made for this scratch folder, and only
 # the clipboard of the private display is read. Nothing here prints it.
 tab_to 6 Return
 expect_text 'use copy to get it'
-tab_to 17 Return
+tab_to 18 Return
 expect_text 'key is in the clipboard'
 key="$XDG_DATA_HOME/cashpilot-desktop/.fleet_api_key"
 if [[ ! -s "$key" ]] || ! cmp -s <(timeout 5s xclip -selection clipboard -out) <(tr -d '\n' < "$key"); then
@@ -87,19 +89,20 @@ if [[ ! -s "$key" ]] || ! cmp -s <(timeout 5s xclip -selection clipboard -out) <
     exit 1
 fi
 
-# Six stops back is the language: D is Deutsch. The page changes at once.
-xdotool key --repeat 6 --delay 90 shift+Tab
+# Seven stops back is the language: D is Deutsch. The page changes at once.
+xdotool key --repeat 7 --delay 90 shift+Tab
 xdotool key d
 expect_text 'einstellungen'
 
-# A second start only asks the open window for the setup.
+# A second start only asks the open window for the setup, which is the Runtime page. A card
+# of Settings has the same title, with a line that the page does not have.
 timeout 12s "$binary" --resume-setup
-expect_text 'kann docker noch nicht einrichten'
+expect_text '^laufzeitumgebung$' 'womit die apps auf diesem computer laufen'
 stop_window
 
 # Rust stored the language, so the next start has it, here with a setup to go on with.
 launch_window --resume-setup
-expect_text 'kann docker noch nicht einrichten'
+expect_text '^laufzeitumgebung$' 'womit die apps auf diesem computer laufen'
 stop_window
 # Without that request it opens on the Dashboard.
 launch_window
@@ -124,7 +127,7 @@ timeout 30s "$other" --check > "$scratch/check" || true
 grep -qF 'copy the data folder into backups/' "$scratch/check" || { cat "$scratch/check" >&2; exit 1; }
 launch_window
 expect_text 'start another copy of CashPilot'
-expect_text 'cannot check yet whether Docker is ready'
+expect_text 'not available yet'
 if ! compgen -G "$data/backups/handover-*/config.json" > /dev/null || [[ ! -s "$data/data/.client_id" ]]; then
     echo "The start did not copy and update the earlier settings" >&2
     exit 1

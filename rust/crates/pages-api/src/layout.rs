@@ -95,39 +95,55 @@ pub struct Layout<'a> {
     pub(crate) locale: &'static str,
     role: &'a str,
     fixture: &'a Value,
-    cookie: Option<&'a str>,
+    cookie: Option<String>,
     saved: Option<&'a str>,
 }
 
+fn decode_latin1(value: &header::HeaderValue) -> std::borrow::Cow<'_, str> {
+    match value.to_str() {
+        Ok(text) => std::borrow::Cow::Borrowed(text),
+        Err(_) => {
+            std::borrow::Cow::Owned(value.as_bytes().iter().copied().map(char::from).collect())
+        }
+    }
+}
+
 // Before _page runs, app/i18n LocaleMiddleware builds a dictionary of
-// headers. Only the final Cookie field participates in a refusal.
-pub(crate) fn request_language<'a>(
-    headers: &'a HeaderMap,
+// Latin-1 decoded headers. Only the final Cookie field participates in a
+// refusal, and `partition("=")` lets a final bare `cp-lang` clear an earlier
+// value.
+pub(crate) fn request_language(
+    headers: &HeaderMap,
     saved: Option<&str>,
-) -> (&'static str, Option<&'a str>) {
-    let last = |name| {
-        headers
-            .get_all(name)
-            .iter()
-            .next_back()
-            .and_then(|h| h.to_str().ok())
-    };
-    let cookie = last(header::COOKIE).and_then(language_cookie);
+) -> (&'static str, Option<String>) {
+    let last = |name| headers.get_all(name).iter().next_back().map(decode_latin1);
+    let cookie = last(header::COOKIE)
+        .as_deref()
+        .and_then(middleware_language_cookie)
+        .map(str::to_owned);
     (
         resolve_available(
             saved,
-            cookie,
-            last(header::ACCEPT_LANGUAGE),
+            cookie.as_deref(),
+            last(header::ACCEPT_LANGUAGE).as_deref(),
             render::installed,
         ),
         cookie,
     )
 }
 
-fn language_cookie(raw: &str) -> Option<&str> {
+fn middleware_language_cookie(raw: &str) -> Option<&str> {
+    raw.split(';').rev().find_map(|part| {
+        let part = part.trim();
+        let (name, value) = part.split_once('=').unwrap_or((part, ""));
+        (name == COOKIE).then(|| value.trim())
+    })
+}
+
+fn starlette_language_cookie(raw: &str) -> Option<&str> {
     raw.split(';')
         .filter_map(|pair| pair.trim().split_once('='))
-        .filter_map(|(key, value)| (key == COOKIE).then_some(value.trim()))
+        .filter_map(|(key, value)| (key.trim() == COOKIE).then_some(value.trim()))
         .next_back()
 }
 
@@ -135,21 +151,28 @@ impl<'a> Layout<'a> {
     pub fn new(headers: &'a HeaderMap, fixture: &'a Value, role: &'a str) -> Self {
         let saved = fixture["preferences"]["language"].as_str();
         // The rendered page calls i18n.from_request, which reads Starlette's
-        // merged request.cookies, unlike the pre-render middleware.
+        // merged request.cookies (Latin-1 decoded, ignoring bare names, and
+        // unquoting quoted values), unlike the pre-render middleware.
         let cookie = headers
             .get_all(header::COOKIE)
             .iter()
-            .filter_map(|h| h.to_str().ok().and_then(language_cookie))
-            .next_back()
-            .map(|raw| {
-                raw.strip_prefix('"')
-                    .and_then(|v| v.strip_suffix('"'))
-                    .unwrap_or(raw)
-            });
-        let language = headers
-            .get(header::ACCEPT_LANGUAGE)
-            .and_then(|h| h.to_str().ok());
-        let locale = resolve_available(saved, cookie, language, render::installed);
+            .filter_map(|h| {
+                let decoded = decode_latin1(h);
+                starlette_language_cookie(&decoded).map(|raw| {
+                    raw.strip_prefix('"')
+                        .and_then(|v| v.strip_suffix('"'))
+                        .unwrap_or(raw)
+                        .to_owned()
+                })
+            })
+            .next_back();
+        let language = headers.get(header::ACCEPT_LANGUAGE).map(decode_latin1);
+        let locale = resolve_available(
+            saved,
+            cookie.as_deref(),
+            language.as_deref(),
+            render::installed,
+        );
         Self {
             base: base_path(fixture["base_path"].as_str().unwrap_or_default()),
             role,
@@ -315,7 +338,7 @@ impl<'a> Layout<'a> {
             worker_image => TemplateValue::from_function(move || worker_image.clone()),
             fleet_identity => TemplateValue::from_function(move || TemplateValue::from_serialize(&fleet)),
             saved_theme => render::theme(self.fixture["preferences"]["theme"].as_str()),
-            saved_language => self.saved.or(self.cookie).filter(|s| !s.is_empty()).unwrap_or("auto"),
+            saved_language => self.saved.or(self.cookie.as_deref()).filter(|s| !s.is_empty()).unwrap_or("auto"),
             lang => TemplateValue::from_function(move || locale),
             lang_dir => TemplateValue::from_function(move |code: Option<&str>| direction(code.unwrap_or(locale))),
             app_version => TemplateValue::from_function(move || version.clone()),
@@ -332,7 +355,7 @@ impl<'a> Layout<'a> {
         };
         let mut response = Html(html).into_response();
         response.extensions_mut().insert(ScriptNonce(nonce));
-        if self.saved.is_some() && self.cookie != self.saved {
+        if self.saved.is_some() && self.cookie.as_deref() != self.saved {
             let headers = response.headers_mut();
             let path = if self.base.is_empty() {
                 "/"

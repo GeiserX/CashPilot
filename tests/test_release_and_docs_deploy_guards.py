@@ -162,3 +162,18 @@ class TestTheSiteRedeploysDaily:
         # PyYAML reads the bare `on:` key as True.
         triggers = _load(DOCS).get(True) or _load(DOCS).get("on")
         assert triggers.get("schedule"), triggers
+
+
+def test_no_job_is_tied_to_the_repository_name():
+    """After a rename, a job that compares the name is skipped, and a skipped job is green."""
+    by_name, by_id = [], []
+    for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        text = path.read_text(encoding="utf-8")
+        if re.search(r"""github\.repository\s*[!=]=\s*['"]|['"]\s*[!=]=\s*github\.repository\b(?!_)""", text):
+            by_name.append(path.name)
+        # The parsed field, because a commented-out `if:` still matches as text.
+        for name, job in yaml.safe_load(text)["jobs"].items():
+            if job.get("if") == "github.repository_id == '1191597368'":
+                by_id.append((path.name, name))
+    assert by_name == []
+    assert by_id == [("release-install-files.yml", "check"), ("unraid-template-mirror.yml", "mirror")]

@@ -192,6 +192,11 @@ fn inert_partial_and_total_delivery_failures_have_different_retry_rules() {
     assert_eq!(collector.row_action(0), RowAction::Release);
     assert!(collector.should_retry(0, true));
     assert!(!collector.should_retry(0, false));
+    for kind in ["activity_mail", "activity_lan"] {
+        let activity = prefs.plan(alert(kind), None, None, ALL, &masks);
+        assert_eq!(activity.row_action(0), RowAction::KeepPending);
+        assert_eq!(activity.row_action(1), RowAction::Keep);
+    }
     let locked = prefs.plan(alert("account_disabled"), None, None, ALL, &masks);
     assert_eq!(locked.row_action(0), RowAction::KeepPending);
     assert_eq!(locked.row_action(1), RowAction::Keep);

@@ -89,6 +89,13 @@ jobs:
           timeout -k 5s 300s dbus-run-session -- xvfb-run -a cargo test --locked -p cashpilot-desktop --features gui \
             system::tests::a_copied_key_is_marked_and_removed_only_while_it_is_ours -- --ignored --exact | tee "$RUNNER_TEMP/clipboard.log"
           grep -q 'a_copied_key_is_marked_and_removed_only_while_it_is_ours \.\.\. ok' "$RUNNER_TEMP/clipboard.log"
+      - name: Answer and close the save dialog in a Linux window session
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          timeout -k 5s 300s dbus-run-session -- xvfb-run -a cargo test --locked -p cashpilot-desktop --features gui \
+            money::tests::the_save_dialog_answers_once_and_ends_with_its_window -- --ignored --exact | tee "$RUNNER_TEMP/dialog.log"
+          grep -q 'the_save_dialog_answers_once_and_ends_with_its_window \.\.\. ok' "$RUNNER_TEMP/dialog.log"
       - name: Verify the Linux archive and launch guard, and open the packed application
         if: startsWith(matrix.os, 'ubuntu-22.04')
         run: |

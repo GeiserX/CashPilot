@@ -89,3 +89,18 @@ pub fn t(locale: &str, key: &str, args: &[(&str, &str)]) -> String {
     }
     t_params(locale, key, &Value::Object(map))
 }
+
+/// [`t`] in the [`current`] language.
+pub fn say(key: &str, args: &[(&str, &str)]) -> String {
+    t(&current(), key, args)
+}
+
+/// Two sentences, one after the other, as the current language joins them. A message has no full
+/// stop at its end, but what Docker says can have one.
+pub fn join(first: &str, then: &str) -> String {
+    let args = [
+        ("first", first.trim_end_matches(['.', '。'])),
+        ("then", then),
+    ];
+    say("go.runtime.recover.join", &args)
+}
