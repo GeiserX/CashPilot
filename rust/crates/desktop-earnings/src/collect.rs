@@ -715,14 +715,19 @@ impl EarningsApp {
     }
 
     /// [`Self::collect_all`] for the services of one round. The balance of the others is new enough.
-    async fn collect_round(self: &Arc<Self>, whom: Round, cancel: CancellationToken) {
+    /// Returns the time right before the first request, if there was one to make.
+    async fn collect_round(
+        self: &Arc<Self>,
+        whom: Round,
+        cancel: CancellationToken,
+    ) -> Option<Instant> {
         if self
             .sched
             .collecting
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .is_err()
         {
-            return;
+            return None;
         }
         struct Reset<'a>(&'a AtomicBool);
         impl Drop for Reset<'_> {
@@ -733,7 +738,7 @@ impl EarningsApp {
         let _reset = Reset(&self.sched.collecting);
         // The store closes after it. After a stop nothing begins.
         let Ok(_work) = self.app.running().begin() else {
-            return;
+            return None;
         };
 
         let mut slugs = Vec::new();
@@ -741,6 +746,8 @@ impl EarningsApp {
             slugs = self.collected_slugs();
             slugs.retain(|slug| whom.asks(slug));
         }
+        // Only now: another program can keep the settings locked for seconds.
+        let asked = (!slugs.is_empty()).then(Instant::now);
 
         let sem = Arc::new(tokio::sync::Semaphore::new(COLLECT_CONCURRENCY));
         let mut set = tokio::task::JoinSet::new();
@@ -785,12 +792,13 @@ impl EarningsApp {
         }
         // Go looks at the first one only. A stop that comes later must not start a step either.
         if aborted || cancel.is_cancelled() {
-            return;
+            return asked;
         }
         let hook = self.sched.post_cycle.lock().ok().and_then(|h| h.clone());
         if let Some(hook) = hook {
             hook.after_collect(cancel).await;
         }
+        asked
     }
 
     /// Go `collectInterval` (`app.go:2412-2421`). It takes no config lock either.
@@ -889,7 +897,11 @@ impl EarningsApp {
                 Turns::all_now()
             };
             loop {
-                this.one_round(turns.begin(interval), cancel.clone()).await;
+                let round = turns.begin(interval);
+                let began = round.began;
+                if let Some(asked) = this.one_round(round, cancel.clone()).await {
+                    turns.asked(began, asked, interval);
+                }
                 // After a sleep of the computer one collection is due, not one per missed interval.
                 tokio::select! {
                     _ = cancel.cancelled() => return,
@@ -901,10 +913,16 @@ impl EarningsApp {
 
     /// A fault in it (a panic) does not end the loop, or no balance would be read any more and
     /// nobody would know.
-    async fn one_round(self: &Arc<Self>, whom: Round, cancel: CancellationToken) {
+    async fn one_round(
+        self: &Arc<Self>,
+        whom: Round,
+        cancel: CancellationToken,
+    ) -> Option<Instant> {
         let this = Arc::clone(self);
         let round = tokio::spawn(async move { this.collect_round(whom, cancel).await });
-        self.tell_a_fault(round.await);
+        let mut asked = None;
+        self.tell_a_fault(round.await.map(|at| asked = at));
+        asked
     }
 
     /// When each service is due that was asked less than `interval` ago, also one that answered
@@ -986,6 +1004,7 @@ struct Turns {
 
 /// Whom one round asks.
 struct Round {
+    began: Instant,
     own: BTreeMap<String, bool>,
     rest: bool,
 }
@@ -993,6 +1012,7 @@ struct Round {
 impl Round {
     fn of_all() -> Self {
         Self {
+            began: Instant::now(),
             own: BTreeMap::new(),
             rest: true,
         }
@@ -1043,8 +1063,18 @@ impl Turns {
         };
         let own = self.own.iter_mut();
         Round {
+            began: now,
             own: own.map(|(slug, at)| (slug.clone(), is_due(at))).collect(),
             rest: is_due(&mut self.rest),
+        }
+    }
+
+    /// The round that `began` made its requests at `at`. They are due an interval after that.
+    fn asked(&mut self, began: Instant, at: Instant, interval: Duration) {
+        for due in self.own.values_mut().chain([&mut self.rest]) {
+            if *due == began + interval {
+                *due = at + interval;
+            }
         }
     }
 
