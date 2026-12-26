@@ -22,6 +22,7 @@ permissions:
 jobs:
   analysis:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       # Uploads the findings to the Security tab (code scanning).
