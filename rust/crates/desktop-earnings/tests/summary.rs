@@ -810,6 +810,66 @@ fn a_cash_out_in_the_new_name_of_the_currency_is_taken_off() {
     assert_eq!(old_balance_of(&h, "honeygain").unwrap().0, 6.0);
 }
 
+/// A cash-out comes off the accounts that the total counts, and off no other: not off an old row
+/// without an account, and not off an account that had its last reading long before.
+#[test]
+fn a_cash_out_is_not_taken_off_a_balance_that_does_not_count() {
+    let last = "2026-10-20T10:00:00Z";
+    for (own, other) in [
+        (None, ("honeygain", "", 9.0, "USD", "", last)),
+        (
+            Some(B),
+            ("honeygain", B, 9.0, "USD", "", "2026-05-20T10:00:00Z"),
+        ),
+    ] {
+        let dir = TempDir::new().unwrap();
+        let service = ServiceMeta {
+            status: "dead".into(),
+            ..svc("honeygain", "Honeygain")
+        };
+        let h = started(dir.path(), vec![service], NOW_MS, &[], &[]);
+        if let Some(own) = own {
+            login(&h, "honeygain", &[("HONEYGAIN_EMAIL", own)]);
+        }
+        seed(&h, &[other, ("honeygain", A, 12.0, "USD", "", last)]);
+        h.earnings
+            .record_payout_at("honeygain", 5.0, "USD", "", "2026-10-21", NOW_MS)
+            .unwrap();
+        let sum = h.earnings.get_earnings_summary().unwrap();
+        assert_eq!(sum.total, 7.0, "{other:?}");
+    }
+}
+
+/// The rate of the day of the reading decides, not the one of today.
+#[test]
+fn a_cash_out_uses_the_rate_that_was_saved_with_the_balance() {
+    let dir = TempDir::new().unwrap();
+    let service = ServiceMeta {
+        status: "dead".into(),
+        ..svc("honeygain", "Honeygain")
+    };
+    // Today a euro is two dollars.
+    let h = started(dir.path(), vec![service], NOW_MS, &[], &[("EUR", 0.5)]);
+    let mut row = StoredEarnings {
+        platform: "honeygain".into(),
+        balance: 20.0,
+        currency: "EUR".into(),
+        fx_rate_usd: Some(1.25),
+        created_at: "2026-10-20T10:00:00Z".into(),
+        ..Default::default()
+    };
+    h.desktop
+        .with_store_mut(|s| {
+            s.write(|tx| Ok(store::insert_earnings(tx, &mut row)?))
+                .unwrap();
+        })
+        .unwrap();
+    h.earnings
+        .record_payout_at("honeygain", 5.0, "USD", "", "2026-10-21", NOW_MS)
+        .unwrap();
+    assert_eq!(old_balance_of(&h, "honeygain").unwrap().0, 16.0);
+}
+
 /// The oldest cash-out comes off first. The first takes the euros, so nothing is left for the
 /// second, and without a rate that one cannot be taken off the dollars.
 #[test]
