@@ -22,6 +22,8 @@ COPY entrypoint.sh /app/entrypoint.sh
 COPY cashpilot-cli.sh /usr/local/bin/cashpilot
 COPY compat-python.sh /usr/local/bin/python
 COPY --from=bin-selected /cashpilot-server /app/cashpilot-server
+COPY scripts/cashpilot-gvisor /app/scripts/cashpilot-gvisor
+COPY scripts/cashpilot-vm /app/scripts/cashpilot-vm
 COPY services /app/services
 COPY app/i18n /app/app/i18n
 COPY app/themes.json /app/app/themes.json
@@ -33,4 +35,4 @@ VOLUME ["/data"]
 EXPOSE 8080 8443
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD ["timeout", "3s", "/bin/bash", "/app/probe.sh", "8080"]
-ENTRYPOINT ["/app/entrypoint.sh", "/app/cashpilot-server", "--disposable", "--port", "8080"]
+ENTRYPOINT ["/app/entrypoint.sh", "/app/cashpilot-server", "serve", "--port", "8080"]

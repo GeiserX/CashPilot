@@ -71,9 +71,10 @@ fn defaults_are_python_defaults_before_compose_interpolation() {
     for common in [&s.common, &w.common] {
         assert_eq!(common.data_dir, Path::new("/data"));
         assert_eq!(common.fleet_dir, Path::new("/fleet"));
-        assert_eq!(common.version, "dev");
         assert!(common.drift_warnings);
     }
+    assert_eq!(s.common.version, "dev");
+    assert_eq!(w.common.version, VERSION);
     assert_eq!(s.database_path(), Path::new("/data/cashpilot.db"));
     assert_eq!(s.hostname_prefix, "cashpilot");
     assert_eq!(s.fleet_port, Ok(Some(8443)));
@@ -106,7 +107,10 @@ fn defaults_are_python_defaults_before_compose_interpolation() {
         ["1.1.1.1", "9.9.9.9"]
     );
     assert!(w.containers.local_endpoint() && !w.containers.proxied());
-    assert!(w.containers.tunnel_image.is_err());
+    assert_eq!(
+        w.containers.tunnel_image.unwrap(),
+        format!("drumsergio/cashpilot-tunnel:{VERSION}")
+    );
     assert!(matches!(w.egress, Egress::Detect(ref urls) if urls.len() == 3));
 }
 
@@ -474,7 +478,7 @@ fn deployment_errors_leave_the_worker_available() {
 }
 
 // tests/test_proxy_tunnel.py and test_socket_proxy.py. The version is built
-// in, so a development build has no tunnel tag of its own.
+// in, so a server version override cannot redirect the worker to a different tunnel.
 #[test]
 fn helper_and_tunnel_have_distinct_image_rules() {
     let w = worker(&[
@@ -487,14 +491,14 @@ fn helper_and_tunnel_have_distinct_image_rules() {
         Some("registry.example:5000/x:1")
     );
     assert_eq!(
-        w.containers.tunnel_image.unwrap_err().key,
-        "CASHPILOT_TUNNEL_IMAGE"
+        w.containers.tunnel_image.unwrap(),
+        format!("drumsergio/cashpilot-tunnel:{VERSION}")
     );
     let w = worker(&[("CASHPILOT_HELPER_IMAGE", "a/UPPER")]);
     assert_eq!(w.helper_image(None, false), None);
     assert_eq!(
-        w.helper_image(None, true).as_deref(),
-        Some("drumsergio/cashpilot-worker:dev")
+        w.helper_image(None, true),
+        Some(format!("drumsergio/cashpilot-worker:{VERSION}"))
     );
     for tag in ["latest", "STABLE", "main", "edge", "master", ""] {
         assert!(

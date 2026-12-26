@@ -216,3 +216,15 @@ def test_flat_image_builds_stage_every_script_their_dockerfile_copies() -> None:
             assert "compat-python.sh" in copied, recipe
             staged = set(re.findall(r"packaging/docker/(\S+\.sh) ", shared + blocks[role]))
             assert set(copied) <= staged, (source.name, recipe, set(copied) - staged)
+
+        # Both flat builds and the multi-architecture release use the exact
+        # helper bytes that the server hashes for the Fleet page.
+        helpers = {"cashpilot-vm", "cashpilot-gvisor"}
+        recipe = (DOCKER_DIR / "Dockerfile").read_text(encoding="utf-8")
+        copied_helpers = set(re.findall(r"^COPY scripts/(\S+) /app/scripts/\1$", recipe, re.MULTILINE))
+        assert copied_helpers == helpers
+        release = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        server = release.split("  build-ui:", 1)[1].split("      - id: build", 1)[0]
+        for name in copied_helpers:
+            assert f'install -m 0644 ../scripts/{name} "$stage/$role/scripts/{name}"' in blocks["server"]
+            assert f"install -m 0644 scripts/{name} rust/packaging/docker/scripts/{name}" in server

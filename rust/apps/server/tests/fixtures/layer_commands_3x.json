@@ -1,0 +1,62 @@
+[
+  {
+    "version": "dev",
+    "script": "script\n",
+    "gvisor": {
+      "error": "This CashPilotClub UI is a development build, so it cannot pin the command to a release. Run a released image to get it."
+    },
+    "install": {
+      "error": "This CashPilotClub UI is a development build, so it cannot pin the command to a release. Run a released image to get it."
+    },
+    "manage": {
+      "error": "This CashPilotClub UI is a development build, so it cannot pin the command to a release. Run a released image to get it."
+    }
+  },
+  {
+    "version": "4.0.0",
+    "script": null,
+    "gvisor": {
+      "error": "This CashPilotClub UI image does not carry cashpilot-gvisor, so it cannot check the download."
+    },
+    "install": {
+      "error": "This CashPilotClub UI image does not carry cashpilot-vm, so it cannot check the download."
+    },
+    "manage": {
+      "error": "This CashPilotClub UI image does not carry cashpilot-vm, so it cannot check the download."
+    }
+  },
+  {
+    "version": "v4.0.0",
+    "script": "script\n",
+    "gvisor": {
+      "install": "d=$(mktemp -d) && curl -fsSL -o \"$d/cashpilot-gvisor\" https://raw.githubusercontent.com/GeiserX/CashPilot/v4.0.0/scripts/cashpilot-gvisor && echo \"5708c28ed70f5aeb31081a46b1ff4b62f772a424563ab73c1132ca08a38ca4e7  $d/cashpilot-gvisor\" | sha256sum -c - && sudo bash \"$d/cashpilot-gvisor\" install",
+      "status": "d=$(mktemp -d) && curl -fsSL -o \"$d/cashpilot-gvisor\" https://raw.githubusercontent.com/GeiserX/CashPilot/v4.0.0/scripts/cashpilot-gvisor && echo \"5708c28ed70f5aeb31081a46b1ff4b62f772a424563ab73c1132ca08a38ca4e7  $d/cashpilot-gvisor\" | sha256sum -c - && sudo bash \"$d/cashpilot-gvisor\" status",
+      "undo": "d=$(mktemp -d) && curl -fsSL -o \"$d/cashpilot-gvisor\" https://raw.githubusercontent.com/GeiserX/CashPilot/v4.0.0/scripts/cashpilot-gvisor && echo \"5708c28ed70f5aeb31081a46b1ff4b62f772a424563ab73c1132ca08a38ca4e7  $d/cashpilot-gvisor\" | sha256sum -c - && sudo bash \"$d/cashpilot-gvisor\" undo"
+    },
+    "install": {
+      "install": "d=$(mktemp -d) && curl -fsSL -o \"$d/cashpilot-vm\" https://raw.githubusercontent.com/GeiserX/CashPilot/v4.0.0/scripts/cashpilot-vm && echo \"5708c28ed70f5aeb31081a46b1ff4b62f772a424563ab73c1132ca08a38ca4e7  $d/cashpilot-vm\" | sha256sum -c - && sudo bash \"$d/cashpilot-vm\" install --ui 'https://owner'\"'\"'s-host:8080' --host-worker 'worker one' --ref v4.0.0"
+    },
+    "manage": {
+      "status": "d=$(mktemp -d) && curl -fsSL -o \"$d/cashpilot-vm\" https://raw.githubusercontent.com/GeiserX/CashPilot/v4.0.0/scripts/cashpilot-vm && echo \"5708c28ed70f5aeb31081a46b1ff4b62f772a424563ab73c1132ca08a38ca4e7  $d/cashpilot-vm\" | sha256sum -c - && sudo bash \"$d/cashpilot-vm\" status",
+      "verify": "d=$(mktemp -d) && curl -fsSL -o \"$d/cashpilot-vm\" https://raw.githubusercontent.com/GeiserX/CashPilot/v4.0.0/scripts/cashpilot-vm && echo \"5708c28ed70f5aeb31081a46b1ff4b62f772a424563ab73c1132ca08a38ca4e7  $d/cashpilot-vm\" | sha256sum -c - && sudo bash \"$d/cashpilot-vm\" verify",
+      "remove": "d=$(mktemp -d) && curl -fsSL -o \"$d/cashpilot-vm\" https://raw.githubusercontent.com/GeiserX/CashPilot/v4.0.0/scripts/cashpilot-vm && echo \"5708c28ed70f5aeb31081a46b1ff4b62f772a424563ab73c1132ca08a38ca4e7  $d/cashpilot-vm\" | sha256sum -c - && sudo bash \"$d/cashpilot-vm\" remove"
+    }
+  },
+  {
+    "version": "4.0.0",
+    "script": "script v2\n",
+    "gvisor": {
+      "install": "d=$(mktemp -d) && curl -fsSL -o \"$d/cashpilot-gvisor\" https://raw.githubusercontent.com/GeiserX/CashPilot/v4.0.0/scripts/cashpilot-gvisor && echo \"18e3454baf96ba846d00407a8739d4d53072f4529251a711a263b31d25f93927  $d/cashpilot-gvisor\" | sha256sum -c - && sudo bash \"$d/cashpilot-gvisor\" install",
+      "status": "d=$(mktemp -d) && curl -fsSL -o \"$d/cashpilot-gvisor\" https://raw.githubusercontent.com/GeiserX/CashPilot/v4.0.0/scripts/cashpilot-gvisor && echo \"18e3454baf96ba846d00407a8739d4d53072f4529251a711a263b31d25f93927  $d/cashpilot-gvisor\" | sha256sum -c - && sudo bash \"$d/cashpilot-gvisor\" status",
+      "undo": "d=$(mktemp -d) && curl -fsSL -o \"$d/cashpilot-gvisor\" https://raw.githubusercontent.com/GeiserX/CashPilot/v4.0.0/scripts/cashpilot-gvisor && echo \"18e3454baf96ba846d00407a8739d4d53072f4529251a711a263b31d25f93927  $d/cashpilot-gvisor\" | sha256sum -c - && sudo bash \"$d/cashpilot-gvisor\" undo"
+    },
+    "install": {
+      "install": "d=$(mktemp -d) && curl -fsSL -o \"$d/cashpilot-vm\" https://raw.githubusercontent.com/GeiserX/CashPilot/v4.0.0/scripts/cashpilot-vm && echo \"18e3454baf96ba846d00407a8739d4d53072f4529251a711a263b31d25f93927  $d/cashpilot-vm\" | sha256sum -c - && sudo bash \"$d/cashpilot-vm\" install --ui 'https://owner'\"'\"'s-host:8080' --host-worker 'worker one' --ref v4.0.0"
+    },
+    "manage": {
+      "status": "d=$(mktemp -d) && curl -fsSL -o \"$d/cashpilot-vm\" https://raw.githubusercontent.com/GeiserX/CashPilot/v4.0.0/scripts/cashpilot-vm && echo \"18e3454baf96ba846d00407a8739d4d53072f4529251a711a263b31d25f93927  $d/cashpilot-vm\" | sha256sum -c - && sudo bash \"$d/cashpilot-vm\" status",
+      "verify": "d=$(mktemp -d) && curl -fsSL -o \"$d/cashpilot-vm\" https://raw.githubusercontent.com/GeiserX/CashPilot/v4.0.0/scripts/cashpilot-vm && echo \"18e3454baf96ba846d00407a8739d4d53072f4529251a711a263b31d25f93927  $d/cashpilot-vm\" | sha256sum -c - && sudo bash \"$d/cashpilot-vm\" verify",
+      "remove": "d=$(mktemp -d) && curl -fsSL -o \"$d/cashpilot-vm\" https://raw.githubusercontent.com/GeiserX/CashPilot/v4.0.0/scripts/cashpilot-vm && echo \"18e3454baf96ba846d00407a8739d4d53072f4529251a711a263b31d25f93927  $d/cashpilot-vm\" | sha256sum -c - && sudo bash \"$d/cashpilot-vm\" remove"
+    }
+  }
+]

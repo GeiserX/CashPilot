@@ -1915,7 +1915,7 @@ const CP = (() => {
             },
           });
           toast(out.priced === false ? t('app.cashout.recorded_unpriced') : t('app.cashout.recorded'), 'success');
-          await Promise.all([loadPayoutProgress(), loadDashboardStats()]);
+          await Promise.all([loadPayoutProgress(), loadDashboardStats(), loadServicesTable()]);
         } catch (err) {
           toast(err.message || t('app.cashout.record_failed'), 'error');
         }
@@ -1926,7 +1926,7 @@ const CP = (() => {
         if (!await askConfirm({ text: t('app.cashout.remove_confirm'), ok: t('app.cashout.remove'), danger: true })) return;
         try {
           await api(`/api/earnings/payouts/${encodeURIComponent(btn.dataset.removePayout)}`, { method: 'DELETE' });
-          await Promise.all([loadPayoutProgress(), loadDashboardStats()]);
+          await Promise.all([loadPayoutProgress(), loadDashboardStats(), loadServicesTable()]);
         } catch (err) {
           toast(err.message || t('app.cashout.remove_failed'), 'error');
         }
@@ -2015,9 +2015,8 @@ const CP = (() => {
       const res = await api(`/api/earnings/payouts/${encodeURIComponent(payoutId)}/confirm`, { method: 'POST' });
       toast(platform ? t('app.payq.confirmed', { platform }) : t('app.payq.confirmed_generic'), 'success');
       showStarPrompt(Boolean(res && res.star_prompt));
-      // The totals move as a direct result, so refresh them alongside the queue
-      // rather than leaving the user to wonder whether it took effect.
-      await Promise.all([loadPayoutQueue(), loadDashboardStats(), loadCollectorAlerts()]);
+      // A confirmed cash-out can also change a discontinued service's remaining balance.
+      await Promise.all([loadPayoutQueue(), loadDashboardStats(), loadCollectorAlerts(), loadServicesTable()]);
     } catch (err) {
       toast(err.message, 'error');
     }
@@ -3318,15 +3317,20 @@ const CP = (() => {
     } else if (_canWrite && (svc.container_status === 'external' || svc.container_status === 'missing')) {
       actions += `<button class="btn btn-danger btn-sm" data-action="forgetDeployment" data-a1="${escapeHtml(svc.slug)}">${t('app.attn.forget')}</button>`;
     }
-    const known = svc.balance_known !== false && svc.balance != null && svc.balance > 0;
+    let why = t('app.attn.discontinued_why', { name });
+    if (svc.balance_known !== false && svc.balance != null && svc.balance !== 0) {
+      const amount = escapeHtml(formatCurrency(svc.balance, svc.currency || 'USD'));
+      // Only a positive reading can have cash-outs deducted. A negative one is still the last reading.
+      why = svc.balance < 0
+        ? t('app.attn.discontinued_why_balance', { name, amount })
+        : `${why} ${t('app.progress.balance_now')}: ${amount}`;
+    }
     return {
       key: ['discontinued', svc.slug],
       level: 'fail',
       tag: t('app.attn.tag.discontinued'),
       what: svc.name,
-      why: known
-        ? t('app.attn.discontinued_why_balance', { name, amount: escapeHtml(formatCurrency(svc.balance, svc.currency || 'USD')) })
-        : t('app.attn.discontinued_why', { name }),
+      why,
       actions,
     };
   }

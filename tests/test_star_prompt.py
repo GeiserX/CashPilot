@@ -155,7 +155,7 @@ const api = async (url, opts = {}) => {
   return {};
 };
 const document = { getElementById: id => (id === 'star-note' && !note.removed ? note : null) };
-const stubs = { toast() {}, loadPayoutQueue() {}, loadDashboardStats() {}, loadCollectorAlerts() {} };
+const stubs = { toast() {}, loadPayoutQueue() {}, loadDashboardStats() {}, loadCollectorAlerts() {}, loadServicesTable() {} };
 const names = Object.keys(stubs);
 const stored = new Map();
 const storage = {

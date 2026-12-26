@@ -1573,3 +1573,74 @@ async fn discontinued_readers_agree_on_retired_accounts_nodes_unpriced_and_error
         assert_eq!(st, StatusCode::INTERNAL_SERVER_ERROR);
     }
 }
+
+#[tokio::test]
+async fn discontinued_service_detail_uses_live_rates_for_unpriced_holdings() {
+    let dir = tempfile::tempdir().unwrap();
+    let rates = cashpilot_server_jobs::LiveRates::from_rates(cashpilot_pricing::Rates {
+        fiat: [("EUR".to_owned(), 0.8)].into(),
+        crypto_usd: Default::default(),
+    });
+    let (store, _jobs, app, token) = build_live_app_with_rates(dir.path(), None, rates);
+    store.with_connection(|db| {
+        db.execute_batch(
+            "INSERT INTO source_accounts (id, platform, source, account_id, retired)
+             VALUES ('rp-0', 'repocket', 'server', '', 0);
+             INSERT INTO earnings (platform, balance, currency, date, source, account_id)
+             VALUES ('repocket', 8, 'EUR', '2026-06-10', 'server', '');
+             INSERT INTO payouts (platform, amount, currency, confirmed, method, detected_at)
+             VALUES ('repocket', 10, 'USD', 1, '', '2026-06-11')",
+        )
+        .unwrap();
+    });
+    let (status, svc) = send_json(app, Method::GET, "/api/services/repocket", &token, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(svc["in_use"], json!(false));
+}
+
+#[tokio::test]
+async fn discontinued_service_reads_balances_and_cashouts_in_one_snapshot() {
+    use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _jobs, app, token) = build_live_app(dir.path(), None);
+    let path = dir.path().join(cashpilot_store_server::SERVER_DB_FILENAME);
+    store.with_connection(|db| {
+        db.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             INSERT INTO source_accounts (id, platform, source, account_id, retired)
+             VALUES ('rp-0', 'repocket', 'server', '', 0);
+             INSERT INTO earnings (platform, balance, currency, date, source, account_id)
+             VALUES ('repocket', 8, 'USD', '2026-06-10', 'server', '')",
+        )
+        .unwrap();
+        // Commit a payout between reading the holdings and executing the payout query.
+        let mut once = Some(path);
+        db.authorizer(Some(move |ctx: AuthContext<'_>| {
+            if matches!(ctx.action, AuthAction::Read { table_name: "payouts", .. })
+                && let Some(path) = once.take()
+            {
+                rusqlite::Connection::open(path)
+                    .unwrap()
+                    .execute_batch(
+                        "INSERT INTO payouts (platform, amount, currency, confirmed, method, detected_at)
+                         VALUES ('repocket', 8, 'USD', 1, '', '2026-06-11')",
+                    )
+                    .unwrap();
+            }
+            Authorization::Allow
+        }));
+    });
+    for expected in [true, false] {
+        let (status, svc) = send_json(
+            app.clone(),
+            Method::GET,
+            "/api/services/repocket",
+            &token,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(svc["in_use"], json!(expected));
+    }
+}

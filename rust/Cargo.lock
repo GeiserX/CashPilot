@@ -664,7 +664,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-access-pages-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-bundled-assets",
@@ -679,7 +679,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-account-decisions"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-account-history",
  "cashpilot-account-schema",
@@ -692,7 +692,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-account-decisions-replay"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-account-decisions",
  "cashpilot-account-history",
@@ -703,7 +703,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-account-demo"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-account-schema",
  "cashpilot-account-transfer",
@@ -727,7 +727,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-account-history"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-account-schema",
  "cashpilot-earnings",
@@ -738,7 +738,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-account-history-replay"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-account-history",
  "cashpilot-earnings",
@@ -748,7 +748,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-account-import-replay"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-account-transfer",
  "rusqlite",
@@ -756,7 +756,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-account-income-replay"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-account-history",
@@ -770,7 +770,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-account-policy-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "serde",
@@ -781,7 +781,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-account-readings"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-account-history",
  "cashpilot-account-schema",
@@ -794,7 +794,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-account-schema"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-store-server",
  "rusqlite",
@@ -803,7 +803,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-account-transfer"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-account-decisions",
@@ -834,7 +834,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-account-ui"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-i18n",
  "chrono",
@@ -845,7 +845,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-account-upgrade-replay"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-account-schema",
  "rusqlite",
@@ -853,7 +853,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-account-views-replay"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-account-history",
@@ -867,7 +867,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-account-workflow"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-account-decisions",
  "cashpilot-account-history",
@@ -880,7 +880,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-activity-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "chrono",
@@ -893,7 +893,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-api-docs-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-i18n",
@@ -908,7 +908,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-application-replay"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-earnings-api",
@@ -934,7 +934,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-assets-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-bundled-assets",
@@ -950,7 +950,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-assets-replay"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-server-application",
@@ -962,7 +962,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-backup"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-backup",
  "chacha20poly1305",
@@ -982,7 +982,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-bundled-assets"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "flate2",
  "serde_json",
@@ -992,7 +992,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-catalog"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-bundled-assets",
  "cashpilot-device-shape",
@@ -1009,7 +1009,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-catalog-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-bundled-assets",
@@ -1023,7 +1023,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-catalog-ui"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-i18n",
  "leptos",
@@ -1032,7 +1032,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-claims-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-i18n",
@@ -1048,7 +1048,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-collection-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-account-history",
@@ -1071,7 +1071,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-collection-runtime"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-collectors",
  "cashpilot-earnings",
@@ -1081,7 +1081,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-collectors"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1089,7 +1089,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-collectors-live"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "bytes",
@@ -1114,14 +1114,14 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-compat"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-contracts",
 ]
 
 [[package]]
 name = "cashpilot-compose-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "form_urlencoded",
@@ -1134,7 +1134,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-config"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "base64 0.22.1",
  "ipnet",
@@ -1149,14 +1149,14 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-contracts"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "cashpilot-control-replay"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-deployment-api",
@@ -1169,7 +1169,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-dashboard"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-earnings",
  "cashpilot-i18n",
@@ -1180,7 +1180,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-dashboard-store"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-account-decisions",
  "cashpilot-account-history",
@@ -1203,7 +1203,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-demo"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-collectors",
@@ -1227,7 +1227,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-deployment-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-bundled-assets",
@@ -1244,7 +1244,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-desktop"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-contracts",
  "cashpilot-desktop-app",
@@ -1275,7 +1275,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-desktop-account-replay"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-desktop-accounts",
  "cashpilot-store-desktop",
@@ -1285,7 +1285,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-desktop-accounts"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "rusqlite",
  "tempfile",
@@ -1293,7 +1293,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-desktop-activity"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "bytes",
@@ -1322,7 +1322,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-desktop-app"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "base64 0.22.1",
  "cashpilot-desktop-app",
@@ -1348,7 +1348,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-desktop-backup"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-backup",
  "cashpilot-catalog",
@@ -1370,7 +1370,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-desktop-collector-replay"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-collectors",
  "serde",
@@ -1379,7 +1379,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-desktop-core"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-dashboard",
  "cashpilot-demo",
@@ -1387,7 +1387,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-desktop-earnings"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -1423,7 +1423,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-desktop-fence"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-desktop-app",
  "cashpilot-desktop-native",
@@ -1442,7 +1442,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-desktop-firewall"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "base64 0.22.1",
  "cashpilot-desktop-app",
@@ -1460,7 +1460,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-desktop-fleet"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -1499,7 +1499,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-desktop-health"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "bytes",
  "cashpilot-catalog",
@@ -1530,7 +1530,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-desktop-native"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "base64 0.22.1",
  "blake2",
@@ -1552,7 +1552,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-desktop-obligations"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-desktop-app",
  "chrono",
@@ -1565,7 +1565,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-desktop-periods"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-desktop-pools",
  "cashpilot-earnings",
@@ -1577,7 +1577,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-desktop-periods-replay"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-desktop-periods",
  "cashpilot-earnings",
@@ -1589,7 +1589,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-desktop-pools"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-earnings",
  "cashpilot-readings",
@@ -1597,7 +1597,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-desktop-pools-replay"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-desktop-pools",
  "cashpilot-earnings",
@@ -1609,7 +1609,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-desktop-proxies"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-catalog",
  "cashpilot-desktop-app",
@@ -1634,7 +1634,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-desktop-runtime"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
@@ -1658,7 +1658,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-desktop-services"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-bundled-assets",
  "cashpilot-catalog",
@@ -1680,7 +1680,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-desktop-shell"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "base64 0.22.1",
  "cashpilot-desktop-runtime",
@@ -1696,7 +1696,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-desktop-start"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-catalog",
  "cashpilot-desktop-app",
@@ -1720,7 +1720,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-desktop-usage"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-desktop-app",
  "cashpilot-docker-engine",
@@ -1736,7 +1736,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-desktop-winsetup"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "base64 0.22.1",
  "cashpilot-desktop-app",
@@ -1748,14 +1748,14 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-device-shape"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "regex",
 ]
 
 [[package]]
 name = "cashpilot-docker-engine"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "bytes",
  "cashpilot-desktop-app",
@@ -1785,7 +1785,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-domain-replay"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-notifications",
  "cashpilot-scheduler",
@@ -1794,7 +1794,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-earning-accounts-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-config",
@@ -1814,11 +1814,11 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-earnings"
-version = "0.1.0"
+version = "4.0.0"
 
 [[package]]
 name = "cashpilot-earnings-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-earnings",
@@ -1834,7 +1834,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-earnings-http-replay"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-earnings",
@@ -1848,7 +1848,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-earnings-replay"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-earnings",
  "serde",
@@ -1857,7 +1857,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-enrollment-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -1874,7 +1874,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-fleet"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-contracts",
  "serde",
@@ -1883,7 +1883,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-fleet-summary-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-i18n",
@@ -1898,7 +1898,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-fleet-tls"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -1922,7 +1922,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-fleet-ui"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-i18n",
  "chrono",
@@ -1932,7 +1932,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-health"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-contracts",
@@ -1944,7 +1944,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-heartbeat"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-contracts",
  "cashpilot-fleet",
@@ -1956,7 +1956,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-heartbeat-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-fleet",
@@ -1973,7 +1973,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-heartbeat-http-replay"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-fleet",
@@ -1986,7 +1986,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-i18n"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "serde_json",
  "sha2 0.10.9",
@@ -1994,7 +1994,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-identity-metadata-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-i18n",
@@ -2006,7 +2006,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-import-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "indexmap 2.14.2",
@@ -2018,7 +2018,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-income-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-earnings",
@@ -2034,14 +2034,14 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-income-export"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-earnings",
 ]
 
 [[package]]
 name = "cashpilot-income-http-replay"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-earnings",
@@ -2055,7 +2055,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-lan-fence"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "regex",
  "serde",
@@ -2064,7 +2064,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-metadata-replay"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-server-application",
@@ -2076,7 +2076,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-metrics-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-pricing",
@@ -2090,7 +2090,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-net-earnings"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-pricing",
@@ -2103,7 +2103,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-notification-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-notification-store",
@@ -2120,7 +2120,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-notification-store"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-notifications",
  "cashpilot-scheduler",
@@ -2136,7 +2136,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-notifications"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-device-shape",
  "regex",
@@ -2146,7 +2146,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-notifications-http-replay"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-notification-api",
@@ -2163,7 +2163,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-pages-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2188,7 +2188,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-pages-replay"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-pages-api",
@@ -2200,7 +2200,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-payout-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-account-history",
@@ -2220,7 +2220,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-payout-http-replay"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-payout-api",
@@ -2234,7 +2234,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-payout-registry-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "chrono",
@@ -2246,7 +2246,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-payout-store"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-payouts",
  "cashpilot-store-desktop",
@@ -2258,7 +2258,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-payouts"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-earnings",
  "chrono",
@@ -2267,7 +2267,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-preferences-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-i18n",
@@ -2282,7 +2282,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-preferences-http-replay"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-preferences-api",
@@ -2297,7 +2297,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-preferences-ui"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-i18n",
  "chrono",
@@ -2307,7 +2307,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-pricing"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-dashboard",
  "cashpilot-earnings",
@@ -2316,7 +2316,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-protected-policy-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-i18n",
@@ -2328,7 +2328,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-proxy-directory-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-i18n",
@@ -2341,7 +2341,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-reading-health"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-store-server",
@@ -2357,7 +2357,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-readings"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-collectors",
  "cashpilot-dashboard",
@@ -2371,7 +2371,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-readings-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-config",
@@ -2388,7 +2388,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-restore-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "chrono",
@@ -2400,11 +2400,11 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-scheduler"
-version = "0.1.0"
+version = "4.0.0"
 
 [[package]]
 name = "cashpilot-scheduler-runtime"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-scheduler",
  "tokio",
@@ -2412,7 +2412,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-scheduler-store"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-notification-store",
  "cashpilot-notifications",
@@ -2427,7 +2427,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-score-history-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "chrono",
@@ -2438,14 +2438,14 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-secret-shim"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "tempfile",
 ]
 
 [[package]]
 name = "cashpilot-securevm-core"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "chrono",
  "rustix",
@@ -2456,7 +2456,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-securevm-linux"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-desktop-app",
  "cashpilot-securevm-core",
@@ -2467,7 +2467,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-securevm-macos"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-desktop-app",
  "cashpilot-securevm-core",
@@ -2485,7 +2485,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-securevm-windows"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-desktop-app",
  "cashpilot-desktop-runtime",
@@ -2498,7 +2498,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-server"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -2586,7 +2586,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-server-application"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-access-pages-api",
@@ -2626,7 +2626,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-server-auth"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2653,7 +2653,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-server-http-replay"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-server-application",
@@ -2665,7 +2665,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-server-jobs"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "bytes",
@@ -2710,7 +2710,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-service-control-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-i18n",
@@ -2726,7 +2726,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-service-settings-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "chrono",
@@ -2738,7 +2738,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-settings-replay"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-server-application",
@@ -2750,7 +2750,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-socket-policy"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "libc",
  "regex",
@@ -2762,7 +2762,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-socket-proxy"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-socket-policy",
  "rustix",
@@ -2771,7 +2771,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-star-prompt-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-store-server",
@@ -2784,7 +2784,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-storage-status-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "serde",
@@ -2795,7 +2795,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-storage-status-replay"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-storage-status-api",
@@ -2807,7 +2807,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-store-desktop"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-desktop-accounts",
  "cashpilot-store-desktop",
@@ -2818,7 +2818,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-store-server"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "aes 0.9.2",
  "base64 0.22.1",
@@ -2838,7 +2838,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-store-worker"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-backup",
  "cashpilot-config",
@@ -2850,7 +2850,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-supporter-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2869,7 +2869,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-tunnel-spec"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -2880,14 +2880,14 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-ui"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "leptos",
 ]
 
 [[package]]
 name = "cashpilot-updates-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-contracts",
@@ -2902,7 +2902,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-user-directory-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-i18n",
@@ -2914,7 +2914,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-wallet-seed"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "hex",
  "sha2 0.10.9",
@@ -2922,7 +2922,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-web"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "cashpilot-account-ui",
  "cashpilot-catalog-ui",
@@ -2942,7 +2942,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-worker"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2993,7 +2993,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-worker-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3012,7 +3012,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-worker-directory-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-contracts",
@@ -3030,7 +3030,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-worker-health-api"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "cashpilot-worker-api",
@@ -3041,7 +3041,7 @@ dependencies = [
 
 [[package]]
 name = "cashpilot-worker-runtime"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "axum",
  "bytes",
