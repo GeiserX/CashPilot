@@ -15,6 +15,7 @@ use cashpilot_desktop_fleet::{FakeUpstreamTransport, LiveDeviceLinkRegistrar};
 use cashpilot_desktop_runtime::keychain::Secret;
 use cashpilot_desktop_runtime::turn::WorkTurn;
 use cashpilot_desktop_services::DesktopCatalogProvider;
+use cashpilot_desktop_start::activity::ActivityParts;
 use cashpilot_desktop_start::earnings::Providers;
 use cashpilot_desktop_start::fleet::FleetParts;
 use cashpilot_desktop_start::ip_checks::IpChecks;
@@ -140,8 +141,17 @@ pub fn parts(port: u16, keychain: Arc<dyn Keychain>) -> Parts {
         providers: asked_at("http://127.0.0.1:9"),
         fleet: fleet_at("http://127.0.0.1:9"),
         ip_checks: no_ip_lists(),
+        activity: no_network_table(),
         round: Duration::from_secs(30),
         each_round: |_, _| {},
+    }
+}
+
+/// No table is downloaded.
+pub fn no_network_table() -> ActivityParts {
+    ActivityParts {
+        networks: String::new(),
+        ..ActivityParts::product()
     }
 }
 

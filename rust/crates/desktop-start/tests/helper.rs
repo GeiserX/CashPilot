@@ -20,6 +20,8 @@ use support::docker::{FakeDocker, LONG};
 use support::*;
 
 const ENGINE: &str = "ENGINE-1";
+/// How the name of a helper container of Activity begins.
+const PROBE: &str = "cashpilot-activity-probe-";
 const DATA: &str = "CASHPILOT_TEST_DATA";
 const PORT: &str = "CASHPILOT_TEST_PORT";
 /// While this file is there, a step of the helper does not end.
@@ -178,6 +180,7 @@ fn the_helper() {
         let mut parts = parts(port, Arc::new(keychain()));
         parts.round = Duration::from_millis(50);
         parts.each_round = each_round;
+        parts.activity.next = |_| Duration::from_millis(50);
         println!("@@works");
         work(
             turn,
@@ -199,7 +202,9 @@ async fn the_window() {
     println!("@@waits");
     let turn = WorkTurn::for_window(&dir, WORK_WAIT, &|| false).unwrap();
     println!("@@has the turn");
-    let app = put_together(port);
+    let mut parts = parts(port, Arc::new(keychain()));
+    parts.activity.next = |_| Duration::from_millis(50);
+    let app = with_parts(parts);
     let on = tokio::runtime::Handle::current();
     app.desktop.start(options(&dir, false), &on, &turn).unwrap();
     app.desktop.start_for_the_user(&dir).await;
@@ -377,6 +382,45 @@ async fn both_at_the_same_moment_are_one_after_the_other() {
         window.close().await;
         helper.says("works").await;
     }
+}
+
+/// The rounds of Activity are done by the process that works, and only there. The helper takes its
+/// probe container with it when it gives way.
+#[tokio::test]
+async fn the_rounds_of_activity_go_with_the_work_and_leave_no_probe() {
+    let both = Both::new();
+    // The user switched it on in an earlier start.
+    let app = start(&FakeDocker::new(ENGINE), &both.dir, false);
+    app.in_order().await;
+    app.close().await;
+    let config = both.dir.join("config.json");
+    let saved = std::fs::read(&config).unwrap();
+    let mut saved: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+    saved["activityEnabled"] = json!(true);
+    std::fs::write(&config, saved.to_string()).unwrap();
+    for docker in [&both.of_helper, &both.of_window] {
+        docker.add("cashpilot-earner", "earner", "running", json!({}));
+    }
+    let probes = |docker: &FakeDocker| {
+        let all = docker.names().into_keys();
+        all.filter(|n| n.starts_with(PROBE)).count()
+    };
+    const WAIT: &str = "of a probe: /wait?";
+    both.of_helper.hold(WAIT);
+    let helper = both.helper();
+    both.of_helper.arrived(WAIT).await;
+    assert_eq!(probes(&both.of_helper), 1);
+    let window = both.window();
+    window.says("has the turn").await;
+    assert_eq!(probes(&both.of_helper), 0, "the helper left its probe");
+    helper.says("gave way").await;
+    let done = both.of_helper.times(PROBE);
+    both.of_window.wait_for(PROBE).await;
+    window.says("works").await;
+    both.quiet(&both.of_helper).await;
+    assert_eq!(both.of_helper.times(PROBE), done);
+    window.close().await;
+    assert_eq!(probes(&both.of_window), 0, "the window left its probe");
 }
 
 /// A step that never ends does not keep the window out: the helper ends itself.

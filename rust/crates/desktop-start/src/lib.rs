@@ -5,7 +5,7 @@
 //! LAN fence its one lock, and everything reads the same notes about deploys that did not finish.
 #![forbid(unsafe_code)]
 
-mod addresses;
+pub mod activity;
 mod dashboard;
 pub mod deploy;
 mod docker;
@@ -21,6 +21,7 @@ pub mod program;
 pub mod unread;
 mod user;
 
+use activity::{ActivityParts, ActivityService};
 use cashpilot_desktop_app::i18n::say;
 use cashpilot_desktop_app::{
     AllDeploys, CatalogProvider, DesktopApp, Engines, EventSink, HiddenTexts, StartupOptions,
@@ -67,6 +68,7 @@ pub struct Parts {
     pub providers: Providers,
     pub fleet: FleetParts,
     pub ip_checks: IpChecks,
+    pub activity: ActivityParts,
     /// How long a round of the hold, the recovery and a new engine takes. Only a test has
     /// another one than [`FENCE_GUARD`].
     pub round: Duration,
@@ -86,6 +88,7 @@ impl Parts {
             providers: Providers::product(),
             fleet: FleetParts::product(),
             ip_checks: IpChecks::product(),
+            activity: ActivityParts::product(),
             round: FENCE_GUARD,
             each_round: |_, _| {},
         }
@@ -112,6 +115,9 @@ struct Loops {
     jobs: Arc<LiveJobs>,
     dashboard: Dashboard,
     ip_checks: IpChecks,
+    activity: ActivityParts,
+    /// Open from the start of the app on.
+    activity_now: OnceLock<Arc<ActivityService>>,
     round: Duration,
     each_round: fn(&Arc<DesktopApp>, &'static str),
 }
@@ -128,6 +134,7 @@ impl Desktop {
             providers,
             fleet,
             ip_checks,
+            activity,
             round,
             each_round,
         } = parts;
@@ -207,6 +214,8 @@ impl Desktop {
                 jobs,
                 dashboard,
                 ip_checks,
+                activity,
+                activity_now: OnceLock::new(),
                 round,
                 each_round,
             }),
@@ -229,7 +238,9 @@ impl Desktop {
         stopped.set_file(data.join(STOPPED_FILE));
         self.fleet.open(&opts.app_dir, &opts.hostname);
 
+        let app_dir = opts.app_dir.clone();
         self.app.startup(opts)?;
+        self.open_activity(&app_dir);
         // The services of the user are in the store, which is open only now.
         let own = self.services.reload_custom_overlay();
         if let Err(e) = own.and_then(|()| self.app.read_catalog_again()) {
@@ -241,7 +252,6 @@ impl Desktop {
         let first = Arc::new(first);
         self.keep(on, move |app, _| app.keep_in_order(Arc::clone(&first)));
         self.keep(on, Self::keep_the_hold);
-        self.keep(on, Self::keep_addresses_one_day);
         let after = done.clone();
         self.keep(on, move |app, again| {
             app.settle_deploys(after.clone(), again)
@@ -249,6 +259,7 @@ impl Desktop {
         let after = done.clone();
         self.keep(on, move |app, _| app.keep_the_fence(after.clone()));
         self.keep(on, move |app, _| app.keep_the_images(done.clone()));
+        self.keep(on, Self::keep_the_activity);
         self.keep(on, |app, _| app.keep_the_ip_checks());
         self.keep(on, |this, _| {
             earnings::keep_the_rates(this.app, this.earnings)

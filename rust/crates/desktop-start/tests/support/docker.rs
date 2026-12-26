@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 pub const LONG: Duration = Duration::from_secs(60);
 const POLL: Duration = Duration::from_millis(5);
 pub const AFTER: &str = "after ";
+/// Before a part of a request: only when it is about a helper container of Activity.
+pub const OF_PROBE: &str = "of a probe: ";
 
 #[derive(Default)]
 struct State {
@@ -24,7 +26,7 @@ struct State {
     volumes: BTreeSet<String>,
     /// The one file of a wallet, as the archive that was written.
     wallet: Option<Vec<u8>>,
-    /// What a container that makes a wallet prints.
+    /// What a container that makes a wallet prints, and a helper of Activity.
     prints: String,
     /// What each new container was made of, also of those that are gone.
     made_of: Vec<(String, Value)>,
@@ -147,8 +149,17 @@ impl FakeDocker {
                 let why = s.refusal.as_deref().unwrap_or("refused by the test");
                 return Ok(answer(500, json!({"message": why})));
             }
+            let of_probe = (s.containers.iter()).any(|c| {
+                let name = c["Name"].as_str().unwrap();
+                let mut parts = line.split(['/', '?']);
+                name.contains("-activity-probe-") && parts.any(|p| c["Id"] == p)
+            });
             let held = (s.holds.iter_mut()).find(|(what, how)| {
-                *how == Hold::Waits && line.contains(what.trim_start_matches(AFTER))
+                let (what, fits) = match what.strip_prefix(OF_PROBE) {
+                    Some(what) => (what, of_probe),
+                    None => (what.trim_start_matches(AFTER), true),
+                };
+                *how == Hold::Waits && fits && line.contains(what)
             });
             held.map(|held| {
                 held.1 = Hold::Arrived;
@@ -287,7 +298,7 @@ impl FakeDocker {
         s.builds.insert(name.to_owned(), id.to_owned());
     }
 
-    /// What a container that makes a wallet prints.
+    /// What a container that makes a wallet prints, and a helper of Activity.
     pub fn prints(&self, text: &str) {
         self.lock().prints = text.to_owned();
     }
@@ -521,7 +532,10 @@ impl State {
                         let text = json!({
                             "backend": "nftables", "ok": true, "present": true, "matches": true,
                         });
-                        let text = match c["Name"].as_str().unwrap().ends_with("-wallet-new") {
+                        let name = c["Name"].as_str().unwrap();
+                        let prints_it =
+                            name.ends_with("-wallet-new") || name.contains("-activity-probe-");
+                        let text = match prints_it {
                             true => prints,
                             false => text.to_string(),
                         };
