@@ -23,8 +23,9 @@ use cashpilot_desktop_fleet::{
     DeviceLinkRegistrar, DeviceLinkRetry, DeviceLinkSpec, FailureExplanation, FleetCopies,
     FleetStateInputs, HeartbeatExtras, HttpUpstreamTransport, HttpWorkerCommandTransport, HubState,
     LeadServiceMeta, LiveReading, MODE_FOLLOWER, MetricsBalance, MetricsInputs, UpstreamTransport,
-    WorkerCommandTransport, gpu_grants, heartbeat_client_id, list_fleet_devices, render_metrics,
-    retry_device_links_once, serve_hub, stored_containers, sweep_fleet, worker_targets,
+    WorkerCommandTransport, gpu_grants, heartbeat_client_id, list_fleet_devices, removal_was_asked,
+    render_metrics, retry_device_links_once, serve_hub, stored_containers, sweep_fleet,
+    worker_targets,
 };
 pub use cashpilot_desktop_fleet::{
     FleetState, LiveDeviceLinkRegistrar, WorkerDeployRequest, WorkerDeployResult,
@@ -702,7 +703,7 @@ impl Fleet {
         .await
     }
 
-    /// Go `CommandWorkerCopy`.
+    /// Go `CommandWorkerCopy`. `named` are the copies that the question of a removal named.
     pub async fn command_worker_copy(
         &self,
         worker: i64,
@@ -738,10 +739,14 @@ impl Fleet {
 }
 
 impl Opened {
+        named: &[i32],
     fn saved(&self) -> Result<DesktopConfig, String> {
         load_config(&self.dir).map(|(config, _)| config)
     }
 }
+        if command == "remove" && instance <= 1 {
+            removal_was_asked(self.db.as_ref(), worker, slug, named)?;
+        }
 
 fn joined(config: &DesktopConfig) -> bool {
     config.mode == MODE_FOLLOWER

@@ -852,7 +852,7 @@ async fn no_secret_is_in_a_command_the_metrics_or_a_join() {
         ..WorkerDeployRequest::default()
     };
     let deployed = fleet.deploy_to_worker("earner", &req).await;
-    let done = fleet.command_worker_copy(id, "other", "stop", 1).await;
+    let done = fleet.command_worker_copy(id, "other", "stop", 1, &[]).await;
     let (status, metrics) = ask(&app.hub(), "GET /metrics", &shared, "").await;
     assert_eq!(status, 200);
     let now = chrono::Utc::now().timestamp();
@@ -990,6 +990,48 @@ async fn the_miners_of_the_settings_are_read() {
 }
 
 /// Notes what a worker was asked, and with which key.
+/// Copy 1 takes the others with it. One that the worker reported after the question was asked is
+/// not taken away unasked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_removal_takes_only_the_copies_of_its_question() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new("ENGINE-1");
+    let worker = Arc::new(Worker::default());
+    let app = open(&docker, dir.path(), |parts| {
+        parts.fleet.workers = Arc::clone(&worker) as _;
+    });
+    app.save("fleetServerEnabled", "true").await;
+    let (_, said) = app.beat("attic").await;
+    let id = said["worker_id"].as_i64().unwrap();
+    let issued = said["worker_key"].as_str().unwrap();
+    let copy = |n: i32, by: &str| json!({"slug": "other", "status": "running", "instance": n, "deployed_by": by});
+    let body = json!({
+        "name": "attic", "url": WORKER, "client_id": "id-attic",
+        "containers": [copy(1, "cashpilot"), copy(2, "cashpilot"), copy(3, "external")],
+        "system_info": {"arch": "x86_64", "os": "linux", "egress_ip": "8.8.4.4"},
+    });
+    let path = "POST /api/workers/heartbeat";
+    assert_eq!(
+        ask(&app.hub(), path, issued, &body.to_string()).await.0,
+        200
+    );
+    let fleet = &app.desktop.fleet;
+    let changed = say("go.services.removalChanged", &[]);
+    for named in [&[1][..], &[]] {
+        let done = fleet
+            .command_worker_copy(id, "other", "remove", 1, named)
+            .await;
+        assert_eq!(done.unwrap_err(), changed);
+    }
+    assert!(worker.0.lock().unwrap().is_empty(), "the worker was asked");
+    // One of them can be gone meanwhile, and the third is not one that the app made.
+    let done = fleet.command_worker_copy(id, "other", "remove", 1, &[1, 2, 4]);
+    done.await.unwrap();
+    let asked = worker.0.lock().unwrap().clone();
+    assert_eq!(asked, [format!("{WORKER} {issued} remove other 1")]);
+    app.close().await;
+}
+
 #[derive(Default)]
 struct Worker(Mutex<Vec<String>>);
 
@@ -1061,7 +1103,7 @@ async fn a_deploy_and_a_command_reach_the_worker() {
     let services = &app.desktop.services;
     let mine = services.save_custom_service("", &mine.unwrap()).unwrap();
     let fleet = &app.desktop.fleet;
-    let no_hub = fleet.command_worker_copy(1, "other", "stop", 1).await;
+    let no_hub = fleet.command_worker_copy(1, "other", "stop", 1, &[]).await;
     no_hub.unwrap_err();
     app.save("fleetServerEnabled", "true").await;
     let (_, said) = app.beat("attic").await;
@@ -1082,7 +1124,7 @@ async fn a_deploy_and_a_command_reach_the_worker() {
     let joining = say("go.app.lead.reason.joining", &[("name", "attic")]);
     let early = fleet.deploy_to_worker("earner", &req).await.unwrap_err();
     assert_eq!(early, joining);
-    let early = fleet.command_worker_copy(id, "other", "stop", 1).await;
+    let early = fleet.command_worker_copy(id, "other", "stop", 1, &[]).await;
     assert_eq!(early.unwrap_err(), joining);
     assert_eq!(app.shown().await.worker_targets[0]["reason"], joining);
     assert!(worker.0.lock().unwrap().is_empty());
@@ -1093,7 +1135,7 @@ async fn a_deploy_and_a_command_reach_the_worker() {
     assert!(own.contains("Mine"), "{own}");
     let ended = fleet.deploy_to_worker("earner", &req).await.unwrap_err();
     assert!(ended.contains("the test ends here"), "{ended}");
-    let done = fleet.command_worker_copy(id, "other", "stop", 1).await;
+    let done = fleet.command_worker_copy(id, "other", "stop", 1, &[]).await;
     done.unwrap();
     let asked = worker.0.lock().unwrap().clone();
     let stop = format!("{WORKER} {issued} stop other 1");

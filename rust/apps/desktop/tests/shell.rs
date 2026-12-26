@@ -336,7 +336,7 @@ fn every_fleet_command_is_known_here() {
         "switch_to_lead() change",
         "join_cash_pilot(req: JoinRequest) change",
         "deploy_to_worker(slug: String, req: WorkerDeployRequest) change",
-        "command_worker_copy(worker_id: i64, slug: String, command: String, instance: i32) change",
+        "command_worker_copy(worker_id: i64, slug: String, command: String, instance: i32, named: Vec<i32>) change",
     ];
     let source = include_str!("../src/fleet.rs");
     assert_eq!(commands_of(source, "link: State<'_, Link>"), commands);

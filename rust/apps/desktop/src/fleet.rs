@@ -97,9 +97,10 @@ pub async fn command_worker_copy(
     slug: String,
     command: String,
     instance: i32,
+    named: Vec<i32>,
 ) -> Result<String, String> {
     change(&link, move |f| {
-        block_on(f.command_worker_copy(worker_id, &slug, &command, instance))
+        block_on(f.command_worker_copy(worker_id, &slug, &command, instance, &named))
     })
     .await
 }

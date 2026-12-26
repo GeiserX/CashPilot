@@ -138,7 +138,7 @@ export const AddFleetDevice = command<(values: Record<string, string>) => Promis
 export const RemoveFleetDevice = command<(id: number) => Promise<T.FleetState>>("remove_fleet_device", "id");
 // A lead's commands to the CashPilot Docker workers that report to it.
 export const DeployToWorker = command<(slug: string, req: T.WorkerDeployRequest) => Promise<T.WorkerDeployResult>>("deploy_to_worker", "slug", "req");
-export const CommandWorkerCopy = command<(workerId: number, slug: string, command: string, instance: number) => Promise<string>>("command_worker_copy", "workerId", "slug", "command", "instance");
+export const CommandWorkerCopy = command<(workerId: number, slug: string, command: string, instance: number, named: number[]) => Promise<string>>("command_worker_copy", "workerId", "slug", "command", "instance", "named");
 export const CompleteOnboarding = command<() => Promise<void>>("complete_onboarding");
 export const InstallBackgroundHelper = command<() => Promise<void>>("install_background_helper");
 export const RemoveBackgroundHelper = command<() => Promise<void>>("remove_background_helper");

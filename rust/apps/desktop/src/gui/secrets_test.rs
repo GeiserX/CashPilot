@@ -654,7 +654,7 @@ fn call(command: &str, desk: &Desk, seen: &mut Seen) {
             }
         }
         "command_worker_copy" => {
-            let done = fleet.command_worker_copy(1, "honeygain", "stop", 1);
+            let done = fleet.command_worker_copy(1, "honeygain", "stop", 1, &[]);
             seen.add(at, block_on(done));
         }
         // No Docker answers in this process, so these say why they could not. The texts of a Docker
@@ -1171,7 +1171,7 @@ fn a_worker_that_repeats() {
         // It takes commands only with this key, after a heartbeat that came with it.
         reported(&hub, &issued, &beat.to_string());
 
-        let stopped = block_on(fleet.command_worker_copy(id, "honeygain", "stop", 1));
+        let stopped = block_on(fleet.command_worker_copy(id, "honeygain", "stop", 1, &[]));
         assert!(stopped.as_ref().unwrap_err().contains("***"), "{stopped:?}");
         seen.add("command_worker_copy", stopped);
         let typed = values(&[

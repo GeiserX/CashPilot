@@ -82,8 +82,8 @@ pub use lead_workers::{
     HttpWorkerCommandTransport, KeptMount, LeadDeployHost, RemoteDeployAnswer, RemoteDeployState,
     WorkerClientError, WorkerCommandTransport, WorkerDeployRequest, WorkerDeployResult,
     WorkerTarget, after_remote_remove, command_worker_copy, deploy_to_worker, py_string,
-    save_worker_credentials, sign_step_up_approval, sign_step_up_with_nonce, step_up_deploy_target,
-    valid_worker_base_url, worker_identity, worker_reason, worker_targets,
+    removal_was_asked, save_worker_credentials, sign_step_up_approval, sign_step_up_with_nonce,
+    step_up_deploy_target, valid_worker_base_url, worker_identity, worker_reason, worker_targets,
 };
 pub use metrics::{MetricsBalance, MetricsHealth, MetricsInputs, render_metrics};
 pub use miners::{
