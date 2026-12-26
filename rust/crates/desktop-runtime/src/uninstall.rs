@@ -1293,6 +1293,10 @@ pub fn run_uninstall(
         }
     };
     if let Some(lock) = &mut installation_lock {
+        // The folder was not there a moment ago: somebody has just opened CashPilot.
+        if opts.delete_data && turn.is_none() {
+            return report.stop_because_in_use(app_dir, &TurnError::AnotherWindow);
+        }
         lock.turn = turn;
         lock.helper = free_helper;
     }
