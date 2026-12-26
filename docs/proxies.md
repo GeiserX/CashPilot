@@ -729,8 +729,18 @@ the tunnel and its copies as described below. When the lookup or the tunnel
 gives no answer, nothing changes and the next check tries again.
 A Docker socket proxy from an older release refuses the question. The worker's
 log then says so and nothing changes: give both images the same version.
+
 `CASHPILOT_OWN_IP_CHECK_SECONDS` sets the time between two checks, from 10 to
-3600 seconds.
+3600 seconds. To change it, add the variable to the worker's own environment. In
+Compose, add this line under `environment:` of the worker service:
+
+```yaml
+- CASHPILOT_OWN_IP_CHECK_SECONDS=300
+```
+
+On Unraid, add a variable with this name to the worker container. In a Compose
+file that runs the UI and the worker together, a value in `.env` alone does not
+reach the worker.
 
 With `CASHPILOT_EGRESS_IP` set, the worker looks nothing up and compares with
 that IP. With `CASHPILOT_EGRESS_DETECT=off` it does not know its IP, so this

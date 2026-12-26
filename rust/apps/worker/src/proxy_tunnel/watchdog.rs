@@ -617,26 +617,43 @@ pub async fn hold_copies_and_stop_gate(
 }
 
 /// Whether `member` is what a finished move or redeploy left behind: its copy runs elsewhere.
-async fn is_finished_leftover(state: &WorkerState, member: &Value, copy: &str) -> bool {
+async fn is_finished_leftover(
+    state: &WorkerState,
+    member: &Value,
+    copy: &str,
+) -> Result<bool, DockerError> {
     let raw = name_of(member);
     if raw.ends_with(super::MOVING_SUFFIX) {
-        let holder = sidecar::get_container(state, copy).await.ok().flatten();
-        return super::recovery::committed_move(state, copy, holder.as_ref(), member, false)
-            .as_deref()
-            == Some("committed");
+        let holder = sidecar::get_container(state, copy).await?;
+        let moved = super::recovery::committed_move(state, copy, holder.as_ref(), member, false);
+        return Ok(moved.as_deref() == Some("committed"));
     }
-    is_committed_leftover_sync(state, member)
+    Ok(is_committed_leftover_sync(state, member))
 }
 
-/// Trip a tunnel that still runs. Under the proxy lock, hold every copy in it first, so the
-/// holds outlive a worker restart, then stop the tunnel, its gate and the copies.
-pub async fn trip_running_tunnel(state: &WorkerState, tunnel: &Value, members: &[Value]) {
+/// The copies a trip of the tunnel of `members` holds: all but those that run elsewhere now.
+/// `Err` when Docker cannot tell.
+pub async fn copies_in(state: &WorkerState, members: &[Value]) -> Result<Vec<String>, DockerError> {
+    let mut copies = Vec::new();
     for member in members {
         let copy = watchdog_name(member);
-        if is_finished_leftover(state, member, &copy).await {
-            continue;
+        if !is_finished_leftover(state, member, &copy).await? {
+            copies.push(copy);
         }
-        if let Err(err) = hold_for_trip(state, &copy) {
+    }
+    Ok(copies)
+}
+
+/// Trip a tunnel that still runs. Under the proxy lock, hold its `copies` first, so the
+/// holds outlive a worker restart, then stop the tunnel, its gate and its `members`.
+pub async fn trip_running_tunnel(
+    state: &WorkerState,
+    tunnel: &Value,
+    members: &[Value],
+    copies: &[String],
+) {
+    for copy in copies {
+        if let Err(err) = hold_for_trip(state, copy) {
             let _ = writeln!(
                 std::io::stderr(),
                 "WARNING: Could not hold {copy} after its tunnel tripped: {}",

@@ -42,7 +42,6 @@ struct Finding {
     proxy_id: i64,
     /// `StartedAt` of the run that was looked at.
     run: String,
-    members: Vec<Value>,
 }
 
 /// `work`, or `None` as soon as the worker shuts down.
@@ -132,14 +131,15 @@ async fn check_tunnel(state: &WorkerState, tunnel_id: &str, own: Option<&str>) {
     if status_of(&tunnel) != "running" || started_at(&tunnel) != found.run {
         return;
     }
-    let members = match sidecar::members(state, &tunnel).await {
-        Ok(now) => now,
-        Err(_) if found.reason == Reason::OwnAddress => found.members,
-        Err(_) => return,
+    let Ok(members) = sidecar::members(state, &tunnel).await else {
+        return;
     };
     if found.reason == Reason::LeftRunning && !all_stopped_by_watchdog(state, &members) {
         return;
     }
+    let Ok(copies) = watchdog::copies_in(state, &members).await else {
+        return;
+    };
     let why = match found.reason {
         Reason::OwnAddress => "leaves from this box's own public address",
         Reason::LeftRunning => "still runs after the watchdog stopped its copies",
@@ -149,7 +149,7 @@ async fn check_tunnel(state: &WorkerState, tunnel_id: &str, own: Option<&str>) {
         "WARNING: The tunnel {} {why}. It stops, and its copies stay stopped until you start them",
         name_of(&tunnel)
     );
-    watchdog::trip_running_tunnel(state, &tunnel, &members).await;
+    watchdog::trip_running_tunnel(state, &tunnel, &members, &copies).await;
 }
 
 /// Read one tunnel without a lock. `None` when nothing has to change or something is unknown.
@@ -180,7 +180,6 @@ async fn look(state: &WorkerState, tunnel_id: &str, own: Option<&str>) -> Option
         reason,
         proxy_id,
         run: started_at(&tunnel).to_owned(),
-        members,
     })
 }
 

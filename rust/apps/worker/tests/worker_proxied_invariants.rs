@@ -6,7 +6,10 @@
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::Duration,
 };
 
@@ -71,6 +74,8 @@ struct FakeDocker {
     create_bodies: HashMap<String, Value>,
     fail_list: bool,
     fail_inspect_names: HashSet<String>,
+    /// Names Docker cannot look up, although their containers answer by id.
+    fail_lookup_names: HashSet<String>,
     fail_delete_ids: HashSet<String>,
     fail_exec_ids: HashSet<String>,
     kill_on_trip_exec_ids: HashSet<String>,
@@ -354,7 +359,7 @@ async fn spawn_fake_docker(
                     )
                         .into_response();
                 }
-                if g.fail_inspect_names.contains(&id) {
+                if g.fail_inspect_names.contains(&id) || g.fail_lookup_names.contains(&id) {
                     return (
                         StatusCode::INTERNAL_SERVER_ERROR,
                         axum::Json(json!({"message": "inspect failed"})),
@@ -8897,9 +8902,18 @@ async fn a_tunnel_that_did_not_stop_is_stopped_by_the_next_round() {
 
 /// A lookup service that answers with `body`, or with 500 while it is `None`.
 async fn lookup_service(body: Arc<Mutex<Option<&'static str>>>) -> String {
+    counted_lookup_service(body, Arc::default()).await
+}
+
+/// The same, counting the requests in `asked`.
+async fn counted_lookup_service(
+    body: Arc<Mutex<Option<&'static str>>>,
+    asked: Arc<AtomicUsize>,
+) -> String {
     let app = Router::new().route(
         "/",
         get(move || async move {
+            asked.fetch_add(1, Ordering::SeqCst);
             match *body.lock().unwrap() {
                 Some(ip) => (StatusCode::OK, ip),
                 None => (StatusCode::INTERNAL_SERVER_ERROR, ""),
@@ -8948,6 +8962,231 @@ async fn a_round_looks_the_address_up_again_and_shares_it() {
     let shared = heartbeat::detect_egress_ip(&h.state).await;
     assert_eq!(shared.as_deref(), Some("8.8.4.4"));
     assert_eq!(ops::own_egress_ip(&h.state).as_deref(), Some("8.8.4.4"));
+}
+
+#[tokio::test]
+async fn a_round_looks_the_address_up_again_after_a_failed_lookup() {
+    let answer = Arc::new(Mutex::new(None));
+    let mut h = OwnAddress::new().await;
+    let state = Arc::get_mut(&mut h.state).unwrap();
+    state.egress_ip_url = Some(lookup_service(answer.clone()).await);
+    *state.proxied.egress_ip_override.lock().unwrap() = None;
+    let t = h.tunnel(
+        7,
+        "8.8.4.4",
+        Some("1.1.1.1"),
+        None,
+        "socks5",
+        &["honeygain"],
+    );
+    // The failure is remembered: a heartbeat does not ask again yet.
+    assert_eq!(heartbeat::detect_egress_ip(&h.state).await, None);
+    *answer.lock().unwrap() = Some("8.8.4.4");
+    assert_eq!(heartbeat::detect_egress_ip(&h.state).await, None);
+
+    h.round().await;
+    h.assert_tripped(&t);
+}
+
+#[tokio::test]
+async fn no_address_is_looked_up_while_no_proxied_copy_runs() {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let answer = Arc::new(Mutex::new(Some("1.1.1.1")));
+    let mut h = OwnAddress::new().await;
+    let state = Arc::get_mut(&mut h.state).unwrap();
+    state.egress_ip_url = Some(counted_lookup_service(answer, asked.clone()).await);
+    *state.proxied.egress_ip_override.lock().unwrap() = None;
+    h.round().await;
+    assert_eq!(asked.load(Ordering::SeqCst), 0, "no tunnel");
+
+    let t = h.tunnel(
+        7,
+        "9.9.9.9",
+        Some("1.1.1.1"),
+        None,
+        "socks5",
+        &["honeygain"],
+    );
+    let copy = |status: &str| {
+        let mut g = h.fake.lock().unwrap();
+        g.containers.get_mut(&t.copies[0]).unwrap().status = status.into();
+    };
+    copy("exited");
+    h.round().await;
+    assert_eq!(
+        asked.load(Ordering::SeqCst),
+        0,
+        "a tunnel without a running copy"
+    );
+    copy("running");
+    h.round().await;
+    assert_eq!(asked.load(Ordering::SeqCst), 1, "a running copy");
+}
+
+#[tokio::test]
+async fn a_new_own_address_starts_a_pass_of_the_lan_fence() {
+    let h = OwnAddress::new().await;
+    h.tunnel(
+        7,
+        "9.9.9.9",
+        Some("1.1.1.1"),
+        None,
+        "socks5",
+        &["honeygain"],
+    );
+    cashpilot_worker::lan_fence::set_egress_ip(&h.state, Some("1.1.1.1"));
+    let passes = || *h.state.fence.reconcile_done.borrow();
+    let before = passes();
+    h.round().await;
+    assert_eq!(passes(), before, "the address is the same");
+    h.own(Some("8.8.4.4"));
+    h.round().await;
+    assert_ne!(passes(), before, "the address is new");
+}
+
+#[tokio::test]
+async fn a_copy_that_moved_during_the_check_is_left_alone_when_docker_cannot_list() {
+    let h = OwnAddress::new().await;
+    let slugs = ["honeygain", "earnapp"];
+    let t = h.tunnel(7, "8.8.4.4", Some("1.1.1.1"), None, "socks5", &slugs);
+    let other = h.tunnel(
+        7,
+        "9.9.9.9",
+        Some("8.8.4.4"),
+        Some("p7-iso"),
+        "socks5",
+        &["mysterium"],
+    );
+    let (moved, stayed) = (t.copies[0].clone(), t.copies[1].clone());
+    {
+        let (moved, to) = (moved.clone(), other.id.clone());
+        let hook = move |g: &mut FakeDocker| {
+            g.containers.get_mut(&moved).unwrap().host_config["NetworkMode"] =
+                json!(format!("container:{to}"));
+            g.fail_list = true;
+        };
+        let mut g = h.fake.lock().unwrap();
+        g.on_probe.insert(t.id.clone(), Box::new(hook));
+    }
+    h.own(Some("8.8.4.4"));
+    h.round().await;
+    assert_eq!(h.probed(), std::slice::from_ref(&t.id));
+    h.assert_untouched(&t);
+    assert!(h.held().is_empty());
+    assert!(h.fake.lock().unwrap().stops.is_empty());
+
+    // With the list back, the next round trips what is in the tunnel now.
+    h.fake.lock().unwrap().fail_list = false;
+    h.round().await;
+    assert_eq!(h.held(), [earner_name("earnapp", 7)]);
+    assert_eq!(h.status(&t.id), "exited");
+    assert_eq!(h.status(&stayed), "exited");
+    assert_eq!(h.status(&moved), "running");
+}
+
+#[tokio::test]
+async fn a_trip_skips_what_a_finished_move_or_redeploy_left_behind() {
+    for redeploy in [false, true] {
+        let h = OwnAddress::new().await;
+        let t = h.tunnel(
+            7,
+            "8.8.4.4",
+            Some("1.1.1.1"),
+            None,
+            "socks5",
+            &["honeygain"],
+        );
+        let other = h.tunnel(
+            7,
+            "9.9.9.9",
+            Some("8.8.4.4"),
+            Some("p7-iso"),
+            "socks5",
+            &["earnapp"],
+        );
+        let name = earner_name("earnapp", 7);
+        let new_id = other.copies[0].clone();
+        // The old container of that copy, still in the tunnel that trips.
+        let old_id = {
+            let mut g = h.fake.lock().unwrap();
+            let old_id = g.next_id();
+            let suffix = if redeploy {
+                cashpilot_worker::deploy::REPLACED_SUFFIX
+            } else {
+                MOVING_SUFFIX
+            };
+            let old = FakeContainer {
+                id: old_id.clone(),
+                name: format!("{name}{suffix}"),
+                image: "example/earner:1".into(),
+                status: "exited".into(),
+                started_at: "2026-12-23T07:05:00Z".into(),
+                created: "2026-01-01T00:00:00Z".into(),
+                labels: g.containers[&new_id].labels.clone(),
+                host_config: json!({"NetworkMode": format!("container:{}", t.id)}),
+                ..Default::default()
+            };
+            g.by_name.insert(old.name.clone(), old_id.clone());
+            g.containers.insert(old_id.clone(), old);
+            old_id
+        };
+        if redeploy {
+            markers::record_created(&h.state.proxied, &h.state.data_dir, &name, &old_id, &new_id)
+                .unwrap();
+        } else {
+            std::fs::write(
+                markers::marker_path(&h.state.data_dir, markers::MOVE_MARKER),
+                format!("{name}@{old_id}@{new_id}@committed\n"),
+            )
+            .unwrap();
+        }
+        h.own(Some("8.8.4.4"));
+        if !redeploy {
+            // Whether the move is finished cannot be read: nothing changes.
+            h.fake
+                .lock()
+                .unwrap()
+                .fail_lookup_names
+                .insert(name.clone());
+            h.round().await;
+            h.assert_untouched(&t);
+            assert!(h.held().is_empty());
+            h.fake.lock().unwrap().fail_lookup_names.clear();
+        }
+        h.round().await;
+        assert_eq!(
+            h.held(),
+            [earner_name("honeygain", 7)],
+            "redeploy={redeploy}"
+        );
+        assert_eq!(h.status(&t.id), "exited");
+        assert_eq!(h.status(&t.copies[0]), "exited");
+        for id in [&other.id, &new_id] {
+            assert_eq!(h.status(id), "running", "redeploy={redeploy}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_interval_from_the_environment_reaches_the_worker() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pairs = vec![
+        ("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap()),
+        ("CASHPILOT_FLEET_DIR", dir.path().to_str().unwrap()),
+        ("CASHPILOT_API_KEY", "test-fleet-key-with-enough-characters"),
+        ("CASHPILOT_WORKER_NAME", "interval"),
+    ];
+    for (value, seconds) in [(None, 600), (Some("45"), 45)] {
+        pairs.extend(value.map(|v| ("CASHPILOT_OWN_IP_CHECK_SECONDS", v)));
+        let env = cashpilot_config::Env::from_pairs(pairs.clone());
+        let (_, settings) = cashpilot_config::check::worker(&env, "interval");
+        let ip = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+        let bound = cashpilot_worker::bind(&env, settings.unwrap(), ip, 0)
+            .await
+            .unwrap();
+        let interval = bound.state().proxied.own_ip_check_interval;
+        assert_eq!(interval, Duration::from_secs(seconds));
+    }
 }
 
 #[tokio::test]
