@@ -374,9 +374,12 @@ impl UninstallHooks for FakeUninstallHooks {
                 reason: reason.clone(),
             };
         }
+        let ending = format!(":{pid}");
+        let is_stop = |e: &String| e.starts_with("stop_native:") && e.ends_with(&ending);
+        let stopped = self.events().iter().any(is_stop);
         match self.live_identities.get(&pid) {
-            Some(id) => ProcessProbe::Alive(id.clone()),
-            None => ProcessProbe::NotFound,
+            Some(id) if !stopped => ProcessProbe::Alive(id.clone()),
+            _ => ProcessProbe::NotFound,
         }
     }
 
