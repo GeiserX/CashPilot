@@ -333,6 +333,44 @@ def test_the_window_checks_wait_for_texts_that_the_window_shows():
     assert not gone, f"a window check waits for texts that the window no longer shows: {gone}"
 
 
+def test_the_window_check_reads_a_text_across_blanks_and_lines_and_still_fails_without_it(tmp_path):
+    """The reader puts blanks into words, and a longer note breaks its lines at other words."""
+    script = (ROOT / "rust/packaging/desktop/window.sh").read_text(encoding="utf-8")
+    wait = re.search(r"^expect_text\(\) \{\n.*?^\}$", script, re.M | re.S)[0]
+
+    def finds(page: str, *wanted: str) -> bool:
+        # The tools of the display are functions here, and no second passes between two looks.
+        tools = 'ffmpeg() { :; }; sleep() { :; }; tesseract() { printf %s "$page"; }; app=$$; scratch=.; DISPLAY=:0'
+        run = subprocess.run(
+            ["bash", "-c", f'set -euo pipefail\npage=$1; shift\n{tools}\n{wait}\nexpect_text "$@"', "-", page, *wanted],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+        )
+        assert run.returncode == 0 or "did not render" in run.stderr, run.stderr
+        return run.returncode == 0
+
+    assert finds("Menu\nWelcome to Cash PilotClub\n", "welcome to cashpilotclub")
+    assert finds("It is set up to start another\ncopy of CashPilot: here\n", "start another copy of cashpilot")
+    assert not finds("Menu\nWelcome to another app\n", "welcome to cashpilotclub")
+    assert not finds("", "welcome to cashpilotclub")
+    # A whole line stays a whole line, and the text of the other page still counts against it.
+    assert finds("Menu\nLaufzeit umgebung\n", "^laufzeitumgebung$", "womit die apps")
+    assert not finds("Die Laufzeitumgebung hier\n", "^laufzeitumgebung$")
+    assert not finds("Laufzeitumgebung\nWomit die\nApps laufen\n", "^laufzeitumgebung$", "womit die apps")
+
+
+def test_the_window_check_moves_to_the_key_before_it_looks_for_it():
+    """The field is below the first screen, so its text shows only when the page follows the focus."""
+    script = (ROOT / "rust/packaging/desktop/window.sh").read_text(encoding="utf-8")
+    steps = [line for line in script.splitlines() if re.match(r"(tab_to|xdotool|expect_text|if .*cmp) ?", line)]
+    look = steps.index("expect_text 'use copy to get it'")
+    assert steps[look - 1] == "tab_to 22 shift+Tab shift+Tab shift+Tab"
+    assert steps[look + 1 : look + 3] == ["xdotool key Return", "expect_text 'key is in the clipboard'"]
+    # The copied key is compared with the file, silently.
+    assert "cmp -s <(timeout 5s xclip -selection clipboard -out)" in steps[look + 3]
+
+
 def test_the_screens_and_rust_use_the_same_names_for_secrets():
     """A wrong name shows only when somebody clicks Copy, or when Remove keeps the key."""
     rust = ROOT / "rust/crates/desktop-app/src"
