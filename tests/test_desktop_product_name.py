@@ -22,7 +22,7 @@ ALLOWED = {
     r"(github\.com/(repos/)?GeiserX|geiserx\.github\.io|githubusercontent\.com/GeiserX)/CashPilot\b(?!-)": "address of the project",
     r"CashPilot-Desktop-(?=$|[a-z$])": "download file names",
     r"\bGeiserX\.CashPilotDesktop\b|(?<=ProductCode: )CashPilotDesktop|(?<=NAME \")CashPilotDesktop": "package id and its key in the Apps list",
-    r"CashPilot Desktop(?=\.exe|\.lnk)|(?<=mainBinaryName\": \")CashPilot Desktop|(?<=755 \")CashPilot Desktop": "program file, and the shortcuts that setup replaces",
+    r"CashPilot Desktop(?=\.exe|\.lnk)|(?<=mainBinaryName\": \")CashPilot Desktop|(?<=755 \")CashPilot Desktop|(?<=\.app/Contents/MacOS/)CashPilot Desktop(?=\"$)": "program file, and the shortcuts that setup replaces",
     r"(?<=INFO_PRODUCTNAME \")CashPilot Desktop": "folder of the program in setup",
     r"C:(\\\\?)ProgramData\1CashPilot(-SecureVM-)?(?=$|[^A-Za-z-])": "folder of the Secure VM on Windows",
     r"/Library/(Application Support|Caches)/CashPilot(?=/)|Library/Caches/CashPilot(?=\"|$)": "folders on macOS",
@@ -41,6 +41,10 @@ ALLOWED = {
 ALLOWED_IN = {
     ("crates/desktop-app/src/traits/keychain.rs", r"^CashPilot Desktop$"): "folder of the keychain lock",
     ("crates/desktop-fleet/src/hub.rs", r"^CashPilot Desktop$"): "mark that a server knows the Desktop by",
+    (
+        "crates/desktop-runtime/src/handover/texts.rs",
+        r"^https://github\.com/GeiserX/CashPilot-Desktop/releases/latest$",
+    ): "page of the earlier releases",
     ("crates/desktop-runtime/src/keychain.rs", r"^CashPilot Desktop$"): "keychain service",
     ("crates/desktop-runtime/src/paths.rs", r"^CashPilot Desktop$"): "data folder on Windows",
     ("crates/securevm-windows/src/passwords.rs", r"^CashPilot Desktop$"): "keychain service",
@@ -123,7 +127,7 @@ SHOWN = {
     "packaging/desktop/windows/installer/i18n.nsh": "#",
     "packaging/desktop/manifests/aur/PKGBUILD": "#",
     "packaging/desktop/manifests/aur/cashpilot-desktop.desktop": "#",
-    "packaging/desktop/manifests/homebrew/cashpilot-desktop.rb": "#",
+    "packaging/desktop/manifests/homebrew/cashpilotclub.rb": "#",
     "packaging/desktop/manifests/winget/GeiserX.CashPilotDesktop.yaml": "#",
     "packaging/desktop/manifests/winget/GeiserX.CashPilotDesktop.installer.yaml": "#",
     "packaging/desktop/manifests/winget/GeiserX.CashPilotDesktop.locale.en-US.yaml": "#",
