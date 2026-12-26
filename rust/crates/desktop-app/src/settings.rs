@@ -705,7 +705,8 @@ pub fn validate_server_url(server_url: &str) -> Result<(), String> {
     }
 }
 
-fn is_metadata_ip(ip: IpAddr) -> bool {
+/// Whether this address belongs to the metadata service of a cloud, which gives out its keys.
+pub fn is_metadata_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
             v4 == Ipv4Addr::new(169, 254, 169, 254) || v4 == Ipv4Addr::new(169, 254, 170, 2)

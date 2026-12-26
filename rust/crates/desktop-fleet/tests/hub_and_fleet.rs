@@ -1455,6 +1455,16 @@ fn a_worker_url_is_plain_http_only_at_home() {
         let refused = valid_worker_base_url(own).unwrap_err();
         assert!(refused.contains("loopback"), "{own}: {refused}");
     }
+    for metadata in [
+        "http://169.254.169.254",
+        "http://169.254.170.2",
+        "http://[::ffff:169.254.169.254]",
+        "http://[fd00:ec2::254]",
+        "https://169.254.169.254",
+    ] {
+        let refused = valid_worker_base_url(metadata).unwrap_err();
+        assert!(refused.contains("metadata"), "{metadata}: {refused}");
+    }
 }
 
 /// m3: Hub heartbeat accepts explicit JSON nulls for scalar and list fields (200, matching Go).

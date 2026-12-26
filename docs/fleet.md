@@ -344,7 +344,9 @@ Every heartbeat carries the worker's key, and every command from the UI carries 
 - a single-label name, such as `cashpilot-ui` or `nas`
 - a name under `.local`, `.lan`, `.home.arpa`, `.internal` or `.ts.net`
 
-CashPilotClub Desktop and the Android app use the same list. The check reads the host as written in the URL and never asks DNS, so a public name such as `nas.example.com` counts as public even when your router resolves it to a LAN address. Use the box's IP or one of the names above instead.
+CashPilotClub Desktop and the Android app use the same list. This check reads the host as written in the URL and does not ask DNS, so a public name such as `nas.example.com` counts as public even when your router resolves it to a LAN address. Use the box's IP or one of the names above instead.
+
+Desktop makes a second check when it sends a command to a worker over plain `http://`. It looks the name up and connects only to an address in the list above. If a name such as `nas` leads only to public addresses, Desktop sends nothing. It also sends nothing if the name leads to Desktop's own computer or to a cloud metadata address. These requests use no proxy.
 
 When a URL is refused, CashPilotClub says why and what to change:
 
