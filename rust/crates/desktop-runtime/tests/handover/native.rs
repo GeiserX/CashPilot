@@ -224,6 +224,10 @@ const DOUBTS_IN_THE_FILES: &[Doubt] = &[
     ("an identity without its key", |w| {
         fs::remove_file(key(w, KEY_FILE)).unwrap()
     }),
+    ("a keystore with nothing in it", |w| {
+        fs::remove_file(key(w, KEY_FILE)).unwrap();
+        fs::remove_file(key(w, "remember.json")).unwrap()
+    }),
     ("a damaged key", |w| {
         fs::write(key(w, KEY_FILE), "{").unwrap()
     }),
@@ -264,10 +268,14 @@ const DOUBTS_IN_THE_FILES: &[Doubt] = &[
         put(w, "native/mysterium/.verified-sha256", "00")
     }),
     ("no checksum", |w| {
+        put(w, "native/mysterium/.verified-sha256", "");
         change_entry(w, |e| e["sha256"] = "".into())
     }),
     ("no word whether it shall run", |w| {
         change_entry(w, |e| e["desired"] = "".into())
+    }),
+    ("a start that was not confirmed", |w| {
+        change_entry(w, |e| e["starting"] = true.into())
     }),
     ("an entry of another name", |w| {
         change_entry(w, |e| e["slug"] = "other".into())
@@ -298,6 +306,9 @@ const DOUBTS_IN_THE_PROCESSES: &[Doubt] = &[
     }),
     ("a node whose home cannot be read", |w| {
         change_process(w, |id| id.env_known = false)
+    }),
+    ("a node that cannot be read", |w| {
+        w.set(|is| is.unreadable = Some(NODE))
     }),
 ];
 

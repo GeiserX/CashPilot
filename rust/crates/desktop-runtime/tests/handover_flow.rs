@@ -70,6 +70,8 @@ struct Computer {
     stubborn: bool,
     /// This process ends as soon as it was looked at.
     ends_after_a_look: Option<u32>,
+    /// Of this process only the program can be read.
+    unreadable: Option<u32>,
     /// The environment of the processes cannot be read.
     folders_hidden: bool,
     fence_fails: bool,
@@ -353,6 +355,13 @@ impl ProcessTable for World {
         let Some(mut id) = self.get(|is| is.processes.get(&pid).cloned()) else {
             return ProcProbe::Gone;
         };
+        if self.get(|is| is.unreadable == Some(pid)) {
+            return ProcProbe::Unreadable {
+                exe_path: Some(id.exe_path),
+                start_time_ms: None,
+                reason: "denied".to_owned(),
+            };
+        }
         if id.env_vars.contains_key("HERE") {
             id.env_vars = env_of(&self.app);
         }

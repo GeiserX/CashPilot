@@ -115,6 +115,9 @@ fn node(
     if slug != MYSTERIUM || entry.slug != slug {
         return Err("this version does not know such a service".to_owned());
     }
+    if crate::uninstall::may_be_starting(&entry) {
+        return Err("a start of it was not confirmed".to_owned());
+    }
     if !["running", "stopped"].contains(&entry.desired.as_str()) {
         return Err("the list does not say whether it shall run".to_owned());
     }
@@ -275,16 +278,12 @@ impl Node {
                 }
                 ProcProbe::Alive(_) => {}
                 ProcProbe::Unreadable {
-                    exe_path,
-                    start_time_ms,
-                    reason,
+                    exe_path, reason, ..
                 } => {
+                    // The noted start time does not tell: on Linux it moves with the clock.
                     let may_be = match exe_path.filter(|exe| !exe.trim().is_empty()) {
                         Some(exe) => self.is_program(&exe, ctx.os),
-                        None => {
-                            noted == Some(pid)
-                                && start_time_ms.is_none_or(|ms| ms == self.entry.create_time)
-                        }
+                        None => noted == Some(pid),
                     };
                     if may_be && !ctx.processes.is_of_another_account(pid) {
                         return Err(doubt(pid, &format!("it cannot be read ({reason})")));
