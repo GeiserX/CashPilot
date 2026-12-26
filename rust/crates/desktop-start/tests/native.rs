@@ -18,6 +18,7 @@ use cashpilot_desktop_runtime::takeover::{FENCED_FROM_FILE, TAKEOVER_RUN_DIR, Ta
 use cashpilot_desktop_services::lifecycle::RemovalRequest;
 use cashpilot_desktop_start::deploy::Choice;
 use cashpilot_desktop_start::native::NativeParts;
+use cashpilot_desktop_usage::get_usage;
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -41,6 +42,10 @@ description: Shares bandwidth
 short_description: Shares bandwidth
 docker:
   image: example/program:1
+  traffic_stall:
+    share: 0.05
+    peer_min_mb_per_hour: 10
+    hours: 12
   env:
     - key: API_KEY
       label: API Key
@@ -96,6 +101,8 @@ struct Home {
     windows: Option<Arc<FakeFirewallHost>>,
     round: Duration,
     each_round: fn(&Arc<DesktopApp>, &'static str),
+    /// The usage and Activity are read all the time.
+    measures: bool,
 }
 
 impl Home {
@@ -107,6 +114,7 @@ impl Home {
             windows: None,
             round: Duration::from_secs(30),
             each_round: |_, _| {},
+            measures: false,
         }
     }
 
@@ -136,6 +144,10 @@ impl Home {
             // `native_gate.rs` tests with it: `main` has to know its flag.
             gate: None,
         };
+        if self.measures {
+            parts.usage_every = Duration::from_millis(50);
+            parts.activity.next = |_| Duration::from_millis(50);
+        }
         parts.round = self.round;
         parts.each_round = self.each_round;
         parts
@@ -497,6 +509,59 @@ async fn a_service_stays_where_it_runs() {
     };
     app.deploy(mine).await.unwrap();
     assert_eq!(home.row().unwrap().0, "docker");
+    app.close().await;
+}
+
+/// The traffic of a program cannot be measured, and its processor and memory are not read. So the
+/// usage has no number for it, also no zero. Little traffic is never said of it, whatever an
+/// earlier version noted, and Activity calls it a program.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_is_not_measured_of_a_program_is_no_zero() {
+    const READ: &str = "cashpilot-earner";
+    let mut home = Home::new();
+    home.measures = true;
+    home.docker.add(READ, "earner", "running", json!({}));
+    home.docker.set_traffic(READ, 1_000, 2_000);
+    let app = home.open();
+    app.in_order().await;
+    app.deploy(Choice::default()).await.unwrap();
+    let hour = chrono::Utc::now().timestamp() / 3600 * 3600;
+    for ago in 1..=20 {
+        let at = hour - ago * 3600;
+        // The second copy is one that was busy.
+        let rows = format!(
+            "INSERT INTO usage_hourly
+               (container, hour, slug, beats, no_counters, tx_bytes, rx_bytes, net_seconds)
+             VALUES ('{CONTAINER}', {at}, '{SLUG}', 12, 12, NULL, NULL, 0),
+                    ('{CONTAINER}-2', {at}, '{SLUG}', 12, 0, 900000000, 900000000, 3600)"
+        );
+        db(home.path()).execute_batch(&rows).unwrap();
+    }
+    let activity = app.desktop.activity().unwrap();
+    activity.set_activity_enabled(true).await.unwrap();
+    let row = || {
+        let shown = activity.get_activity(1).unwrap().containers;
+        shown.into_iter().find(|c| c.container == CONTAINER)
+    };
+    until("the program in Activity", || row().is_some()).await;
+    assert_eq!(row().unwrap().status, "native");
+    assert_eq!(row().unwrap().est_max, None);
+
+    home.docker.set_traffic(READ, 6_000, 9_000);
+    let usage = |of: &str| get_usage(&app, 7, of).unwrap();
+    until("the traffic of a container", || {
+        usage(READ).tx_bytes.iter().flatten().sum::<i64>() > 0
+    })
+    .await;
+    let of = usage(CONTAINER);
+    assert_eq!(of.container, CONTAINER);
+    assert!(of.rx_bytes.iter().chain(&of.tx_bytes).all(Option::is_none));
+    assert!(of.rx_rate.iter().chain(&of.tx_rate).all(Option::is_none));
+    let numbers = of.cpu_percent.iter().chain(&of.memory_mb);
+    assert!(numbers.flatten().next().is_none(), "{of:?}");
+    let mut state = app.get_app_state().await.unwrap();
+    app.desktop.fill_stalls(&mut state).unwrap();
+    assert_eq!(state.stalls, [json!(null); 0]);
     app.close().await;
 }
 

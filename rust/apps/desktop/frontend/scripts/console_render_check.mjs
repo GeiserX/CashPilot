@@ -188,6 +188,8 @@ for (const row of table.split("</tr>").filter((r) => r.includes("<td") && !r.inc
   const n = (row.match(/<td[ >]/g) || []).length;
   check("every row has as many cells as the header", n === SERVICE_COLUMNS, `${n}: ${row.slice(0, 200)}`);
 }
+const programRow = renderServicesTable({ services, deployments: [{ ...dep("mysterium", "running"), runtime: "native" }], earnings: [], displayCurrency: "USD" });
+check("a program without Docker shows no processor or memory, as nobody measures them", !/\d%|\d MB/.test(programRow) && programRow.includes("&mdash;"), programRow);
 const empty = renderServicesTable({ services, deployments: [], earnings: [], displayCurrency: "USD" });
 check("nothing deployed and nothing read is the empty state", empty.includes("No services deployed yet") && !empty.includes("<table"), empty);
 

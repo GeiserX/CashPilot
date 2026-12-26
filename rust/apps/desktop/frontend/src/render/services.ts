@@ -155,6 +155,8 @@ export function renderServicesTable(input: ServicesTableInput): string {
     const custom = Boolean(service?.custom);
     const copies = input.copies?.[slug];
     const dash = `<span class="muted">&mdash;</span>`;
+    // Nobody measures a program that runs without Docker.
+    const unmeasured = unseen || deployment.runtime === "native";
     const off = unseen ? blocked : "";
     const running = deployment.status === "running";
     // The provider ended the service or refuses the client: starting it again cannot help.
@@ -181,8 +183,8 @@ export function renderServicesTable(input: ServicesTableInput): string {
         <td>${statusCell(unseen ? t("runtime_state.attention.tag.unknown") : deployment.status, instances)}${tags ? `<div class="cell-tags">${tags}</div>` : ""}</td>
         <td class="c-num">${loop?.looping ? renderLoopBadge(loop) : renderHealthBadge(input.health?.[slug]) || `<span class="muted">&mdash;</span>`}</td>
         <td class="c-num c-bal">${custom ? `<span class="muted" title="${ht("services.custom.title")}">&mdash;</span><div class="cell-sub">${ht("services.custom.noCollector")}</div>` : over ? lastKnownCell(itemBy.get(slug), recordBy.get(slug), displayCurrency) : balanceCell(itemBy.get(slug), recordBy.get(slug), displayCurrency, service?.collector?.accrual === "pool")}</td>
-        <td class="c-num">${unseen ? dash : `${deployment.cpuPercent.toFixed(1)}%`}</td>
-        <td class="c-num">${unseen ? dash : `${deployment.memoryMb.toFixed(0)} MB`}</td>
+        <td class="c-num">${unmeasured ? dash : `${deployment.cpuPercent.toFixed(1)}%`}</td>
+        <td class="c-num">${unmeasured ? dash : `${deployment.memoryMb.toFixed(0)} MB`}</td>
         <td class="c-pay">${payoutCell(itemBy.get(slug))}</td>
         <td class="c-act">
           <div class="action-btns">
