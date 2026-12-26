@@ -14,6 +14,7 @@ mod fence;
 pub mod fleet;
 pub mod helper;
 mod images;
+pub mod ip_checks;
 mod jobs;
 pub mod program;
 pub mod unread;
@@ -39,6 +40,7 @@ use earnings::Providers;
 pub use fence::EgressLookup;
 use fence::{LiveFence, public_ip_now};
 use fleet::{Fleet, FleetParts};
+use ip_checks::IpChecks;
 use jobs::LiveJobs;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
@@ -63,6 +65,7 @@ pub struct Parts {
     pub lookup: EgressLookup,
     pub providers: Providers,
     pub fleet: FleetParts,
+    pub ip_checks: IpChecks,
     /// How long a round of the hold, the recovery and a new engine takes. Only a test has
     /// another one than [`FENCE_GUARD`].
     pub round: Duration,
@@ -81,6 +84,7 @@ impl Parts {
             lookup: public_ip_now,
             providers: Providers::product(),
             fleet: FleetParts::product(),
+            ip_checks: IpChecks::product(),
             round: FENCE_GUARD,
             each_round: |_, _| {},
         }
@@ -106,6 +110,7 @@ struct Loops {
     set_aside: SetAsides,
     jobs: Arc<LiveJobs>,
     dashboard: Dashboard,
+    ip_checks: IpChecks,
     round: Duration,
     each_round: fn(&Arc<DesktopApp>, &'static str),
 }
@@ -121,6 +126,7 @@ impl Desktop {
             lookup,
             providers,
             fleet,
+            ip_checks,
             round,
             each_round,
         } = parts;
@@ -199,6 +205,7 @@ impl Desktop {
                 set_aside,
                 jobs,
                 dashboard,
+                ip_checks,
                 round,
                 each_round,
             }),
@@ -241,6 +248,7 @@ impl Desktop {
         let after = done.clone();
         self.keep(on, move |app, _| app.keep_the_fence(after.clone()));
         self.keep(on, move |app, _| app.keep_the_images(done.clone()));
+        self.keep(on, |app, _| app.keep_the_ip_checks());
         self.keep(on, |this, _| {
             earnings::keep_the_rates(this.app, this.earnings)
         });

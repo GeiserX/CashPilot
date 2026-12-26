@@ -47,8 +47,9 @@ pub struct FleetState {
     pub worker_snippet: String,
     pub mobile_snippet: String,
     pub worker_commands: BTreeMap<String, WorkerCommandsView>,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub this_line: String,
+    /// This computer's public address with its score of the IP checks. `null` while nobody knows
+    /// the address.
+    pub this_line: Option<serde_json::Value>,
 }
 
 /// Inputs required to build [`FleetState`] (F01).
@@ -197,7 +198,7 @@ pub fn get_fleet_state(inputs: &FleetStateInputs<'_>) -> Result<FleetState, Stri
         worker_snippet,
         mobile_snippet,
         worker_commands,
-        this_line: String::new(),
+        this_line: None,
     })
 }
 

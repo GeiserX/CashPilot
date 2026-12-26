@@ -1713,6 +1713,7 @@ version = "0.1.0"
 dependencies = [
  "cashpilot-catalog",
  "cashpilot-collectors-live",
+ "cashpilot-desktop-activity",
  "cashpilot-desktop-app",
  "cashpilot-desktop-earnings",
  "cashpilot-desktop-fence",

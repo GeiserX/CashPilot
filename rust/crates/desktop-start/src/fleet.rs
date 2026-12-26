@@ -3,6 +3,7 @@
 
 mod register;
 
+use crate::ip_checks::this_line;
 use cashpilot_desktop_app::i18n::say;
 use cashpilot_desktop_app::{
     AppState, BoxFuture, DesktopApp, Firewall, FirewallError, FirewallRuleGuard, FirewallRuleSpec,
@@ -483,7 +484,7 @@ impl Fleet {
         let key = app.fleet_key()?;
         let services = self.catalog.list_visible().len();
         let (listen, lan) = (on.link.fleet_listen_addr(), first_lan_address());
-        app.with_store_and_key(|store, master| {
+        let mut state = app.with_store_and_key(|store, master| {
             cashpilot_desktop_fleet::get_fleet_state(&FleetStateInputs {
                 conn: store.connection(),
                 master_key: master.as_bytes(),
@@ -500,7 +501,9 @@ impl Fleet {
                 local_miners: self.miners.snapshot(),
                 now: Utc::now(),
             })
-        })?
+        })??;
+        state.this_line = this_line(&app, &on.dir);
+        Ok(state)
     }
 
     /// Go `AddFleetDevice`. It writes to the store.

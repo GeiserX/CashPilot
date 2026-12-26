@@ -22,8 +22,8 @@ use crate::secret_copy::{SecretName, fleet_snippets};
 use crate::settings::{
     CollectorSetting, DesktopConfigView, IpChecksView, SettingsState, apply_settings,
     build_env_settings, effective_ip_checks_mode, env_proxied_only, first_lan_address,
-    fleet_url_for, inspect_ip_quality_lists, join_host_port, proxied_only, supported_currencies,
-    validate_new_server_url,
+    fleet_url_for, inspect_ip_quality_lists, inspect_network_table, join_host_port, proxied_only,
+    supported_currencies, validate_new_server_url,
 };
 use crate::state::{
     AppState, DeploymentRecord, EarningsRecord, EarningsSummary, PendingDeviceLink, ReminderItem,
@@ -1331,7 +1331,7 @@ impl DesktopApp {
         let ip_checks = IpChecksView {
             mode: effective_ip_checks_mode(&cfg.ip_checks).to_owned(),
             lists: inspect_ip_quality_lists(&app_dir.join("data")),
-            networks: None,
+            networks: Some(inspect_network_table(&app_dir.join("data"))),
         };
 
         Ok(SettingsState {
@@ -1719,6 +1719,9 @@ impl DesktopApp {
         }
         if outcome.isolation_changed {
             self.due.fence.notify_one();
+        }
+        if outcome.ip_checks_changed {
+            self.due.ip_checks.notify_one();
         }
         if seq < *delivered {
             // A newer commit superseded this one's pairing effects and hooks, but not a

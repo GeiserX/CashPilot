@@ -9,7 +9,12 @@ use cashpilot_desktop_services::catalog_ops::{
 };
 use cashpilot_desktop_services::compose::{ComposeOptions, generate_compose};
 use cashpilot_desktop_services::lifecycle::{DeployOptions, delete_deployment_record};
+use cashpilot_desktop_services::preflight::{
+    FleetPeer, LineScore, PreflightInput, PreflightReport, VERDICT_CHECK_YOURSELF, VERDICT_REDUCED,
+    assess,
+};
 use cashpilot_desktop_services::{ServiceManager, ServiceRecord};
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -210,4 +215,184 @@ async fn an_export_is_refused_in_the_language_of_the_user() {
     is(&ports, "go.compose.settingsPorts", &name);
     let own = refused(&|s| s.custom = true);
     is(&own, "go.compose.custom", &name);
+}
+
+/// The check before a deploy of a service with these requirements and builds.
+fn check(needs: Value, platforms: Value, on: &str, line: Option<LineScore>) -> PreflightReport {
+    let mut service = ServiceRecord {
+        slug: "earner".to_owned(),
+        name: "Earner".to_owned(),
+        category: "bandwidth".to_owned(),
+        status: "active".to_owned(),
+        description: String::new(),
+        short_description: String::new(),
+        custom: false,
+        docker: Default::default(),
+        raw: json!({ "requirements": needs, "docker": { "platforms": platforms } }),
+    };
+    service.docker.image = "example/earner:1".to_owned();
+    let peer = |name: &str| FleetPeer {
+        name: name.to_owned(),
+        services: vec!["earner".to_owned()],
+    };
+    let shared = service.raw["requirements"].get("devices_per_ip").is_some();
+    assess(PreflightInput {
+        service,
+        fleet: if shared {
+            vec![peer("pi"), peer("")]
+        } else {
+            Vec::new()
+        },
+        daemon_arch: on.to_owned(),
+        runtime_gap: String::new(),
+        line,
+    })
+}
+
+fn line(verdict: &str, ip_type: &str, reasons: &[&str]) -> LineScore {
+    LineScore {
+        ip: "203.0.113.7".to_owned(),
+        verdict: verdict.to_owned(),
+        ip_type: ip_type.to_owned(),
+        reasons: reasons.iter().map(|&r| r.to_owned()).collect(),
+    }
+}
+
+/// A poor line is a likely loss, any other one is for the user to check, and without a score
+/// nothing is said about it. It never blocks a deploy.
+#[test]
+fn the_line_of_this_computer_counts_in_the_language_of_the_user() {
+    set_current(LANGUAGE);
+    let hosting = "ipq.reason.hostingList";
+    let cases = [
+        // The line, its words, its reasons, whether the kind of connection stays unchecked.
+        (None, "", &[][..], true),
+        (Some(line("", "", &[])), "", &[], true),
+        (
+            Some(line("unknown", "unknown", &["no_data"])),
+            "",
+            &[],
+            true,
+        ),
+        (
+            Some(line("poor", "hosting", &["hosting_list"])),
+            "Poor",
+            &[hosting],
+            false,
+        ),
+        (
+            Some(line(
+                "poor",
+                "unknown",
+                &["vpn", "ipsum_listed", "newer_code"],
+            )),
+            "Poor",
+            &["ipq.reason.vpn", "ipq.reason.ipsumListed"],
+            true,
+        ),
+        (
+            Some(line("fair", "residential", &["residential_asn"])),
+            "Fair",
+            &["ipq.reason.residentialAsn"],
+            true,
+        ),
+        (
+            Some(line("good", "residential", &["worker_says_residential"])),
+            "Good",
+            &["ipq.reason.saysResidential"],
+            false,
+        ),
+    ];
+    let connection = t(LANGUAGE, "go.preflight.notChecked.connection", &[]);
+    for (line, words, reasons, unchecked) in cases {
+        let needs = json!({ "residential_ip": true });
+        let report = check(needs, json!(["linux/amd64"]), "amd64", line);
+        assert_eq!(report.findings.len(), 1, "{words}");
+        let finding = &report.findings[0];
+        let reasons: Vec<_> = reasons.iter().map(|r| t(LANGUAGE, r, &[])).collect();
+        let args = [("ip", "203.0.113.7"), ("reasons", &reasons.join("; "))];
+        let args = if words.is_empty() { &[][..] } else { &args };
+        let key = format!("go.preflight.residential{words}");
+        is(&finding.message, &key, args);
+        let (verdict, summary) = match words {
+            "Poor" => (VERDICT_REDUCED, "reduced"),
+            _ => (VERDICT_CHECK_YOURSELF, "check"),
+        };
+        assert_eq!(finding.verdict, verdict, "{words}");
+        assert_eq!(report.verdict, verdict, "{words}");
+        let summary = format!("go.preflight.summary.{summary}");
+        is(&report.summary, &summary, &[("name", "Earner")]);
+        assert_eq!(
+            report.not_checked.contains(&connection),
+            unchecked,
+            "{words}"
+        );
+        assert!(!report.blocking, "{words}");
+    }
+}
+
+/// Every other text of the check. The note of the catalog stays as the catalog has it.
+#[test]
+fn the_check_before_a_deploy_speaks_the_language_of_the_user() {
+    set_current(LANGUAGE);
+    let own = |got: &str, key: &str, args: &[(&str, &str)]| {
+        is(got, &format!("go.preflight.{key}"), args);
+    };
+    let name = [("name", "Earner")];
+    let needs = json!({
+        "container_prohibited": true, "gpu": true, "min_storage": "500 GB",
+        "min_bandwidth": "10 Mbps", "note": "As it is",
+    });
+    let all = check(
+        needs,
+        json!(["linux/arm/v7", "linux/arm64"]),
+        "x86_64",
+        None,
+    );
+    let said: Vec<_> = all.findings.iter().map(|f| f.message.as_str()).collect();
+    let [prohibited, build, gpu, storage, bandwidth, note] = said[..] else {
+        panic!("{said:?}")
+    };
+    own(prohibited, "prohibited", &[]);
+    let arm = |key: &str| t(LANGUAGE, &format!("go.preflight.arch.{key}"), &[]);
+    let builds = format!("{} v7, {}", arm("arm"), arm("arm64"));
+    let which = [
+        ("family", "x86-64"),
+        ("arch", "x86_64"),
+        name[0],
+        ("builds", &builds),
+    ];
+    own(build, "arch.noBuild", &which);
+    own(gpu, "gpu", &[]);
+    own(storage, "storage", &[("storage", "500 GB")]);
+    own(bandwidth, "bandwidth", &[("bandwidth", "10 Mbps")]);
+    assert_eq!(note, "As it is");
+    own(&all.summary, "summary.prohibited", &name);
+
+    let nothing = check(json!({}), json!(["linux/arm64"]), "amd64", None);
+    own(&nothing.summary, "summary.nothing", &name);
+    let fine = check(json!({}), json!([]), "", None);
+    own(&fine.summary, "summary.fine", &name);
+    let unchecked = ["connection", "speed", "disk", "arch"];
+    assert_eq!(fine.not_checked.len(), unchecked.len());
+    for (got, key) in fine.not_checked.iter().zip(unchecked) {
+        own(got, &format!("notChecked.{key}"), &[]);
+    }
+
+    let nameless = t(LANGUAGE, "go.preflight.unnamedMachine", &[]);
+    let machines = format!("pi, {nameless}");
+    let about = [name[0], ("machines", machines.as_str())];
+    let over = [about[0], about[1], ("limit", "2"), ("n", "3")];
+    for (limit, key, args, summary) in [
+        (json!(null), "undocumented", &about[..], "check"),
+        (json!(1), "onePerIP", &about, "sharedLine"),
+        (json!(0), "noLimit", &about, "check"),
+        (json!(2), "overLimit", &over, "sharedLine"),
+    ] {
+        let report = check(json!({ "devices_per_ip": limit }), json!([]), "", None);
+        own(&report.findings[0].message, &format!("fleet.{key}"), args);
+        own(&report.summary, &format!("summary.{summary}"), &name);
+        let shared = report.not_checked.last().unwrap();
+        own(shared, "notChecked.sharedLine", &[]);
+    }
 }

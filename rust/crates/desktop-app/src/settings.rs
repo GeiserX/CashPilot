@@ -144,7 +144,6 @@ pub struct IpChecksView {
     pub mode: String,
     #[serde(default)]
     pub lists: Vec<IpQualityListStatus>,
-    /// Populated by B19i; serialized as `null` until then.
     pub networks: Option<IpGeoStatus>,
 }
 
@@ -451,47 +450,53 @@ pub fn clean_ip_checks_mode(locale: &str, raw: &str) -> Result<String, String> {
     }
 }
 
-/// Inspect `<appDir>/data/ipq-<id>.sqlite` files for Go's 8 IP-quality lists.
-pub fn inspect_ip_quality_lists(data_dir: &Path) -> Vec<IpQualityListStatus> {
-    let now_secs = std::time::SystemTime::now()
+/// The rows and the age in seconds of a table that the IP checks downloaded. `None`: it is not
+/// there, or it cannot be read.
+fn inspect_table(path: &Path) -> Option<(i64, i64)> {
+    let now = std::time::SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
+    let meta = std::fs::metadata(path).ok()?;
+    let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY;
+    let conn = rusqlite::Connection::open_with_flags(path, flags).ok()?;
+    let rows: String = conn
+        .query_row("SELECT v FROM meta WHERE k = 'rows'", [], |r| r.get(0))
+        .ok()?;
+    let built = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(now);
+    Some((rows.parse().ok()?, (now - built).max(0)))
+}
+
+/// Inspect `<appDir>/data/ipq-<id>.sqlite` files for Go's 8 IP-quality lists.
+pub fn inspect_ip_quality_lists(data_dir: &Path) -> Vec<IpQualityListStatus> {
     IP_QUALITY_LISTS
         .iter()
         .map(|&(id, source)| {
-            let mut row = IpQualityListStatus {
+            let table = inspect_table(&data_dir.join(format!("ipq-{id}.sqlite")));
+            IpQualityListStatus {
                 id: id.to_owned(),
                 source: source.to_owned(),
-                present: false,
-                rows: None,
-                age_seconds: None,
-            };
-            let path = data_dir.join(format!("ipq-{id}.sqlite"));
-            if let Ok(meta) = std::fs::metadata(&path)
-                && let Ok(conn) = rusqlite::Connection::open_with_flags(
-                    &path,
-                    rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-                )
-                && let Ok(rows_str) =
-                    conn.query_row("SELECT v FROM meta WHERE k = 'rows'", [], |r| {
-                        r.get::<_, String>(0)
-                    })
-                && let Ok(n) = rows_str.parse::<i64>()
-            {
-                let mtime = meta
-                    .modified()
-                    .ok()
-                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                    .map(|d| d.as_secs() as i64)
-                    .unwrap_or(now_secs);
-                row.present = true;
-                row.rows = Some(n);
-                row.age_seconds = Some((now_secs - mtime).max(0));
+                present: table.is_some(),
+                rows: table.map(|t| t.0),
+                age_seconds: table.map(|t| t.1),
             }
-            row
         })
         .collect()
+}
+
+/// The table of the networks, `<appDir>/data/ipgeo.sqlite`.
+pub fn inspect_network_table(data_dir: &Path) -> IpGeoStatus {
+    let table = inspect_table(&data_dir.join("ipgeo.sqlite"));
+    IpGeoStatus {
+        present: table.is_some(),
+        rows: table.map(|t| t.0),
+        age_seconds: table.map(|t| t.1),
+    }
 }
 
 /// Validate a comma-separated LAN miners target list matching Go `internal/miners/targets.go`.
@@ -1065,6 +1070,8 @@ pub struct SaveSettingsOutcome {
     /// Whether services may run from this computer's own IP. The environment can rule it all the
     /// same.
     pub proxied_only_changed: bool,
+    /// The IP checks were turned on or off.
+    pub ip_checks_changed: bool,
     pub pairing_left: bool,
 }
 
@@ -1320,6 +1327,8 @@ pub fn apply_settings(
             || next.fleet_bind_address != prev_fleet_bind,
         isolation_changed: next.isolation != prev_isolation,
         proxied_only_changed: next.proxied_only != cfg.proxied_only,
+        ip_checks_changed: effective_ip_checks_mode(&next.ip_checks)
+            != effective_ip_checks_mode(&cfg.ip_checks),
         pairing_left: false,
     };
 

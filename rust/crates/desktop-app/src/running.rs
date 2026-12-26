@@ -41,6 +41,8 @@ pub struct Due {
     pub hold: tokio::sync::Notify,
     /// The setting of the LAN fence changed.
     pub fence: tokio::sync::Notify,
+    /// The IP checks were turned on or off.
+    pub ip_checks: tokio::sync::Notify,
 }
 
 impl RunningWork {

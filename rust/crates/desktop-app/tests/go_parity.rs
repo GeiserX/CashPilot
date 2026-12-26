@@ -2365,14 +2365,8 @@ async fn p2_14_fleet_url_for_ipv6_wildcard_localhost_and_ip_checks_networks_null
     assert_eq!(ui_url.value, "http://[::1]:8085");
 
     let json = serde_json::to_value(&state).unwrap();
-    assert!(
-        json["ipChecks"].get("networks").is_some(),
-        "ipChecks.networks must be present in JSON"
-    );
-    assert!(
-        json["ipChecks"]["networks"].is_null(),
-        "ipChecks.networks must be null until B19i provides it"
-    );
+    let none = serde_json::json!({ "present": false, "ageSeconds": null, "rows": null });
+    assert_eq!(json["ipChecks"]["networks"], none);
 }
 
 #[tokio::test]
