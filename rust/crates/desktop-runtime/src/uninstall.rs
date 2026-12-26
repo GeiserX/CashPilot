@@ -813,7 +813,11 @@ pub fn remove_native_earners_with_hooks(
                     let mut entries = reg.entries.iter();
                     entries.all(|(slug, entry)| handled.get(slug) == Some(entry))
                 };
-                match native_registry::remove_list(&locks, LIST_WAIT, nothing_new) {
+                // A test changes the list here: another process can do so at any time.
+                let _ = crate::fault::reached("last look", &native_dir);
+                let gone = native_registry::remove_list(&locks, LIST_WAIT, nothing_new);
+                let _ = crate::fault::reached("looked", &native_dir);
+                match gone {
                     Ok(true) => break,
                     // Someone who holds a service may wait for the list, so let go of
                     // everything before waiting for that service.
