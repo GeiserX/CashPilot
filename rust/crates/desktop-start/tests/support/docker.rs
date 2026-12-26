@@ -21,6 +21,8 @@ struct State {
     id: String,
     /// Nothing is answered.
     down: bool,
+    /// A connection is taken, and then nothing comes.
+    hangs: bool,
     containers: Vec<Value>,
     networks: Vec<Value>,
     volumes: BTreeSet<String>,
@@ -138,6 +140,11 @@ impl FakeDocker {
         let body = req.into_body().collect().await;
         let body = body.map_err(std::io::Error::other)?.to_bytes();
         let line = decoded(&format!("{method} {uri}"));
+        let hangs = self.lock().hangs;
+        if hangs {
+            self.lock().requests.push(line);
+            return std::future::pending().await;
+        }
         let held = {
             let mut s = self.lock();
             if s.down {
@@ -237,6 +244,10 @@ impl FakeDocker {
 
     pub fn set_down(&self, down: bool) {
         self.lock().down = down;
+    }
+
+    pub fn hang(&self) {
+        self.lock().hangs = true;
     }
 
     pub fn set_id(&self, id: &str) {

@@ -209,7 +209,7 @@ impl DockerEngine {
     }
 
     /// A session, unless `cancel` comes first: opening one asks Docker, which can hang.
-    async fn session_until(
+    pub async fn session_until(
         &self,
         cancel: &CancellationToken,
     ) -> Result<EngineSession, ContainerError> {
@@ -648,8 +648,8 @@ impl ContainerRuntime for DockerEngine {
     ) -> BoxFuture<'_, Result<Vec<ContainerInfo>, ContainerError>> {
         Box::pin(async move {
             check_cancel(&cancel)?;
-            let session = self.open_engine_session().await?;
-            let res = api::list_managed_containers(&session).await;
+            let session = self.session_until(&cancel).await?;
+            let res = api::cancellable(&cancel, api::list_managed_containers(&session)).await;
             session.close().await;
             res
         })
