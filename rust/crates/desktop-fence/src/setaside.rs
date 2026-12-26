@@ -3,8 +3,7 @@
 //! [`ContainerRuntime::recover_deploy`]; here are the names, the locks and the time for it.
 
 use crate::docker::{
-    DEADLINE_EXCEEDED, Docker, DockerError, LABEL_SERVICE, Summary, container_name, first_name,
-    is_proxied, listed,
+    DEADLINE_EXCEEDED, Docker, DockerError, LABEL_SERVICE, Summary, first_name, is_proxied, listed,
 };
 use crate::failed_starts::START_RETRY;
 use crate::lanfence::is_gated;
@@ -188,13 +187,22 @@ pub struct SetAside<D: Docker> {
 /// What earlier passes over one engine leave for the next one.
 #[derive(Default)]
 struct Passes {
-    /// The notes with a step that failed, and when it is tried again.
-    waits: HashMap<String, (Unfinished, Instant)>,
+    /// By container name, the notes with a step that failed.
+    waits: HashMap<String, Wait>,
     /// What the user was told in this run of the app.
     told: HashSet<String>,
     /// The first container that the last pass had no time for. The next one begins with it, so
     /// that a slow one does not keep the others from their turn.
     next: Option<String>,
+}
+
+/// A note with a step that failed.
+struct Wait {
+    /// Its service. A name does not tell: `cashpilot-a-2` is copy 2 of `a`, or the first of `a-2`.
+    slug: String,
+    note: Unfinished,
+    /// When the step is tried again.
+    until: Instant,
 }
 
 impl SetAsides {
@@ -251,16 +259,8 @@ impl SetAsides {
     /// time of a step that failed. The waits are of the engine of the last pass, and another one
     /// begins without any.
     pub fn acted(&self, slug: &str) {
-        let first = container_name(slug);
         let passes = Arc::clone(&self.last().1);
-        lock_passes(&passes).waits.retain(|name, _| {
-            let copy = name.strip_prefix(&first);
-            !copy.is_some_and(|n| {
-                n.is_empty()
-                    || n.strip_prefix('-')
-                        .is_some_and(|n| n.parse::<u32>().is_ok())
-            })
-        });
+        lock_passes(&passes).waits.retain(|_, w| w.slug != slug);
     }
 
     fn last(&self) -> std::sync::MutexGuard<'_, (String, Arc<Mutex<Passes>>)> {
@@ -454,11 +454,11 @@ impl<D: Docker> SetAside<D> {
             };
             let note = settling.unfinished(&name);
             let waits = self.lock_passes().waits.remove(&name);
-            if let Some((of, until)) = waits
-                && of == note
-                && Instant::now() < until
+            if let Some(wait) = waits
+                && wait.note == note
+                && Instant::now() < wait.until
             {
-                self.lock_passes().waits.insert(name, (of, until));
+                self.lock_passes().waits.insert(name, wait);
                 continue;
             }
             let settled = self.settle(deadline, &held, &slug, &name, cancel).await;
@@ -475,9 +475,12 @@ impl<D: Docker> SetAside<D> {
                 Err(_) => true,
             };
             if failed {
-                let until = Instant::now() + START_RETRY;
-                let note = settling.unfinished(&name);
-                self.lock_passes().waits.insert(name.clone(), (note, until));
+                let wait = Wait {
+                    slug: slug.clone(),
+                    note: settling.unfinished(&name),
+                    until: Instant::now() + START_RETRY,
+                };
+                self.lock_passes().waits.insert(name.clone(), wait);
             }
             // After the wait is there, so that what the user does next ends it.
             drop(guard);
@@ -1178,6 +1181,40 @@ mod tests {
             assert_eq!(tries(), 4, "{case}");
             s.guard_pass(&never()).await;
             assert_eq!(tries(), 4, "{case}");
+        }
+    }
+
+    /// A service whose own name ends in a number is not a copy of the one without it.
+    #[tokio::test(start_paused = true)]
+    async fn an_action_ends_only_the_waits_of_its_own_service() {
+        let first_of_second = "cashpilot-pawns-2";
+        for (acted, tried) in [("pawns", PAWNS), ("pawns-2", first_of_second)] {
+            let (all, s, runtime) = fence_of_all(&["pawns", "pawns-2"]);
+            for (slug, name) in [("pawns", PAWNS), ("pawns-2", first_of_second)] {
+                let mut note = note("a");
+                note.service = slug.into();
+                s.settling.write(name, &note).unwrap();
+            }
+            runtime.set_recover(|_, _| {
+                Box::pin(async { Err(ContainerError::Failed("could not stop it".into())) })
+            });
+            s.guard_pass(&never()).await;
+            assert_eq!(recovered(&runtime), [PAWNS, first_of_second]);
+            all.acted(acted);
+            s.guard_pass(&never()).await;
+            assert_eq!(recovered(&runtime)[2..], [tried], "{acted}");
+        }
+        // Copy 2 of the service itself waits for its own service.
+        let (all, s, runtime) = fence_of_all(&[]);
+        s.settling.write(first_of_second, &note("a")).unwrap();
+        runtime.set_recover(|_, _| {
+            Box::pin(async { Err(ContainerError::Failed("could not stop it".into())) })
+        });
+        for (acted, tries) in [("pawns-2", 1), ("pawns", 2)] {
+            s.guard_pass(&never()).await;
+            all.acted(acted);
+            s.guard_pass(&never()).await;
+            assert_eq!(recovered(&runtime).len(), tries, "{acted}");
         }
     }
 
