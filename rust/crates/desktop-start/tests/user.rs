@@ -270,8 +270,8 @@ async fn a_failed_step_is_tried_again_after_the_user_did_something() {
     app.close().await;
 }
 
-/// The provider ended it, so it cannot be deployed behind the filter. It is left as it is, and no
-/// failure is told for it.
+/// The provider ended it, so it cannot be deployed behind the filter. It is left as it is, and the
+/// answer names it among those that can still reach the network of the user.
 #[tokio::test]
 async fn isolation_leaves_a_discontinued_service_alone() {
     let dir = tempfile::tempdir().unwrap();
@@ -287,7 +287,8 @@ async fn isolation_leaves_a_discontinued_service_alone() {
     app.in_order().await;
     let done = app.desktop.enable_isolation().await.unwrap();
     assert_eq!(done.moved, ["earner"]);
-    assert!(done.failed.is_empty(), "{:?}", done.failed);
+    assert_eq!(done.failed.keys().collect::<Vec<_>>(), ["other"]);
+    assert!(done.failed["other"].contains("has been discontinued"));
     assert_eq!(docker.id(OTHER).unwrap(), format!("id-{OTHER}"));
     assert_eq!(docker.status(OTHER).unwrap(), "running");
     app.close().await;

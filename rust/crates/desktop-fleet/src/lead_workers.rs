@@ -25,7 +25,7 @@ use crate::store_fleet::{
 };
 use crate::worker_api::NO_CONTAINER;
 use base64::Engine;
-use cashpilot_desktop_app::{BoxFuture, i18n, shown_address};
+use cashpilot_desktop_app::{BoxFuture, bare_host, cleartext_allowed, i18n, shown_address};
 use cashpilot_desktop_runtime::keychain::Secret;
 use chrono::{DateTime, Utc};
 use hmac::{Hmac, Mac};
@@ -345,10 +345,15 @@ pub fn save_worker_credentials(
     host.save_worker_credentials(slug, typed)
 }
 
+/// Says what to use instead of plain http to a public address, in whole sentences.
+const PLAIN_HTTP: &str = "go.upstream.fail.plainHTTP";
+
 /// Validate a worker base URL before sending any worker key to it:
 /// - must be `http://` or `https://` with a non-empty host;
 /// - rejects user-info, query strings, and fragments (matching Go `workerapi.ValidBaseURL`);
-/// - rejects loopback targets (`localhost`, `127.0.0.0/8`, `[::1]`, `[::ffff:127.0.0.1]`).
+/// - rejects loopback targets (`localhost`, `127.0.0.0/8`, `[::1]`, `[::ffff:127.0.0.1]`);
+/// - rejects plain `http://` to a host that could be on the public internet: every command has the
+///   worker's key, and a deploy the settings of the service. Go sends it there.
 pub fn valid_worker_base_url(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim().trim_end_matches('/');
     if trimmed.is_empty() {
@@ -367,15 +372,18 @@ pub fn valid_worker_base_url(raw: &str) -> Result<String, String> {
     let host = parsed
         .host_str()
         .ok_or_else(|| "worker URL has no host".to_owned())?;
-    if host.eq_ignore_ascii_case("localhost") {
+    let host = bare_host(host);
+    if host == "localhost" {
         return Err("worker URL cannot point to loopback".to_owned());
     }
-    let bare = host.trim_matches(['[', ']']);
-    if let Ok(ip) = bare.parse::<IpAddr>() {
+    if let Ok(ip) = host.parse::<IpAddr>() {
         let canonical = ip.to_canonical();
         if canonical.is_loopback() {
             return Err("worker URL cannot point to loopback".to_owned());
         }
+    }
+    if parsed.scheme() == "http" && !cleartext_allowed(&host) {
+        return Err(text(PLAIN_HTTP, &[]));
     }
     Ok(trimmed.to_owned())
 }
@@ -418,7 +426,12 @@ pub fn worker_reason(device: &FleetDevice, online: bool, key: Option<&CommandKey
         }
     }
     if let Err(err) = valid_worker_base_url(&device.endpoint) {
-        return format!("{}: {err}.", device.name);
+        let stop = if err == text(PLAIN_HTTP, &[]) {
+            ""
+        } else {
+            "."
+        };
+        return format!("{}: {err}{stop}", device.name);
     }
     String::new()
 }
@@ -456,14 +469,13 @@ pub fn worker_targets(
         .collect())
 }
 
-/// Compute the worker identity string `client_id@endpoint` used to bind deploy confirmations.
-/// The window keeps it, so the address in it is the shown one.
+/// The worker identity that a deploy confirmation is bound to: `client_id@` and the SHA-256 of the
+/// whole address. Go has the address itself there. The window keeps this text, and the address can
+/// hold a login, but another port or path is another worker and needs a new yes.
 pub fn worker_identity(report: &FleetReport, device: &FleetDevice) -> String {
-    format!(
-        "{}@{}",
-        report.client_id.trim(),
-        shown_address(device.endpoint.trim()).trim_end_matches('/')
-    )
+    let endpoint = device.endpoint.trim().trim_end_matches('/');
+    let digest = hex::encode(Sha256::digest(endpoint));
+    format!("{}@{digest}", report.client_id.trim())
 }
 
 /// Format a JSON string exactly as Python's `json.dumps(..., ensure_ascii=True)` does:
@@ -1774,5 +1786,73 @@ impl WorkerCommandTransport for HttpWorkerCommandTransport {
             .await
             .map(|_| ())
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// Both names lead to the same listener here, so only the check can keep a request back.
+    #[tokio::test]
+    async fn no_request_leaves_for_a_public_address_on_plain_http() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let reached = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&reached);
+        let server = tokio::spawn(async move {
+            loop {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                count.fetch_add(1, Ordering::SeqCst);
+                let (mut read, mut chunk) = (Vec::new(), [0u8; 4096]);
+                // Every request here ends with its head or with a short body in the same write.
+                while !read.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match sock.read(&mut chunk).await {
+                        Ok(n) if n > 0 => read.extend_from_slice(&chunk[..n]),
+                        _ => break,
+                    }
+                }
+                let answer = "HTTP/1.1 500 no\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+                let _ = sock.write_all(answer.as_bytes()).await;
+            }
+        });
+        let client = crate::protocol::http_client_builder()
+            .no_proxy()
+            .resolve("worker.example.com", addr)
+            .resolve("worker.lan", addr)
+            .build()
+            .unwrap();
+        let sender = HttpWorkerCommandTransport { client };
+        for (host, requests) in [("worker.example.com", 0), ("worker.lan", 4)] {
+            let base = format!("http://{host}:{}", addr.port());
+            let (key, slug, wait) = ("k", "earner", Duration::from_secs(20));
+            let stop = CancellationToken::new;
+            let spec = RemoteDeploySpec::default();
+            let said = [
+                sender.deploy_state(&base, key, slug, stop()).await.err(),
+                sender
+                    .legacy_deploy_target_exists(&base, key, slug, stop())
+                    .await
+                    .err(),
+                sender
+                    .deploy(&base, key, slug, &spec, false, wait, stop())
+                    .await
+                    .err(),
+                sender
+                    .command(&base, key, slug, CMD_STOP, 1, wait, stop())
+                    .await
+                    .err(),
+            ];
+            assert_eq!(reached.swap(0, Ordering::SeqCst), requests, "{host}");
+            if requests == 0 {
+                let refused = text(PLAIN_HTTP, &[]);
+                assert!(said.iter().flatten().all(|e| e.message == refused));
+                assert_eq!(said.iter().flatten().count(), 4);
+            }
+        }
+        server.abort();
     }
 }

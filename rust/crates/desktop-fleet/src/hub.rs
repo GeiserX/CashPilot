@@ -698,7 +698,8 @@ async fn handle_worker_heartbeat(
 struct Recorded {
     device_id: i64,
     issued_key: Option<String>,
-    /// The device came online or its services changed, so the window reads the state again.
+    /// The device came online, its services changed or it takes commands now, so the window reads
+    /// the state again.
     changed: bool,
     /// Writes that failed and cost the heartbeat nothing.
     failed: Vec<String>,
@@ -759,6 +760,7 @@ fn record_heartbeat(
             failed.extend(set_fleet_report(conn, kind, name, &report).err());
         }
         let mut issued_key = None;
+        let mut takes_commands_now = false;
         if action == FleetAuthAction::Issue {
             let key = mint_fleet_key().and_then(|key| {
                 set_fleet_device_issued_key(conn, &state.master_key, kind, name, &key)?;
@@ -772,15 +774,18 @@ fn record_heartbeat(
                 }
             }
         } else {
-            failed.extend(confirm_fleet_device_key(conn, kind, name).err());
+            let saved = confirm_fleet_device_key(conn, kind, name);
+            takes_commands_now = saved.is_ok() && !confirmed;
+            failed.extend(saved.err());
         }
         // The status the window last drew: a worker stored as online but silent for too long
         // is already offline there.
-        let changed = before.is_none_or(|b| {
-            let limit = fleet_offline_after_secs(&b.kind);
-            effective_fleet_status(&b.status, &b.last_seen, limit, Utc::now()) != device.status
-                || !same_services(&b.services, &device.services)
-        });
+        let changed = takes_commands_now
+            || before.is_none_or(|b| {
+                let limit = fleet_offline_after_secs(&b.kind);
+                effective_fleet_status(&b.status, &b.last_seen, limit, Utc::now()) != device.status
+                    || !same_services(&b.services, &device.services)
+            });
         Ok(Some(Recorded {
             device_id: device.id,
             issued_key,

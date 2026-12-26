@@ -765,8 +765,108 @@ async fn an_address_is_shown_without_its_login() {
         assert_eq!(ask.is_ok(), asks, "{shown}");
         if let Ok(ask) = ask {
             assert_eq!(ask.ask, ASK_WORKER_CHANGED);
-            let bound = format!("cid-w1@{}", shown.trim_end_matches('/'));
-            assert_eq!(ask.worker_identity, bound);
+            let digest = ask.worker_identity.strip_prefix("cid-w1@").unwrap();
+            let hex = digest.bytes().all(|b| b.is_ascii_hexdigit());
+            assert!(hex && digest.len() == 64, "the address is in {digest}");
+        }
+    }
+}
+
+/// A yes counts for one address. Another port or another path is another worker, also when the
+/// address that the window shows stays the same.
+#[tokio::test]
+async fn another_port_or_path_needs_a_new_yes() {
+    let (_dir, conn, id) = seed_worker("cid-w1", "x86_64").await;
+    let ask = async |endpoint: &str, identity: &str| {
+        let changed = conn.execute(
+            "UPDATE fleet_devices SET endpoint = ?1 WHERE id = ?2",
+            rusqlite::params![endpoint, id],
+        );
+        assert_eq!(changed.unwrap(), 1);
+        let req = WorkerDeployRequest {
+            worker_id: id,
+            worker_identity: identity.to_owned(),
+            ..WorkerDeployRequest::default()
+        };
+        let host = FakeHost::new("my-mac", "cashpilot");
+        let svc = catalog_service("earnapp");
+        let sent = FakeWorkerTransport::default();
+        deploy(&conn, &svc, req, &host, &sent).await
+    };
+    // The host is "me" in both of the last two, and the window shows only that.
+    let typed = ["pass", "word"].concat();
+    let coded = |port: &str| format!("http://me:{port}/{typed}@192.168.1.80:8081");
+    let paths = (coded("12"), coded("13"));
+    for (before, after) in [
+        ("http://192.168.1.80:8081", "http://192.168.1.80:8082"),
+        ("http://192.168.1.80:8081/a", "http://192.168.1.80:8081/b"),
+        (paths.0.as_str(), paths.1.as_str()),
+    ] {
+        let first = ask(before, "cid-w1@other").await.unwrap();
+        assert_eq!(first.ask, ASK_WORKER_CHANGED);
+        let bound = first.worker_identity;
+        let again = ask(before, &bound).await;
+        // The deploy goes on to the fields of the service, which are empty here.
+        assert_eq!(again.unwrap_err(), "missing required fields: Node UUID");
+        let other = ask(after, &bound).await.unwrap();
+        assert!(other.ask == ASK_WORKER_CHANGED, "the yes went on");
+        assert!(other.worker_identity != bound);
+        assert!(other.message.contains("Your answers so far do not count"));
+    }
+}
+
+/// Plain http to a public address would send the key of the worker in clear text. Nothing is
+/// sent, and the reason says what to do and holds no login, path or key.
+#[tokio::test]
+async fn a_worker_on_plain_http_at_a_public_address_gets_nothing() {
+    let (_dir, conn, id) = seed_worker("cid-w1", "x86_64").await;
+    let use_instead = say("go.upstream.fail.plainHTTP", &[]);
+    for (endpoint, sends) in [
+        ("http://8.8.8.8:8081/attic-path", false),
+        ("http://Worker.Example.com.:8081/attic-path", false),
+        ("https://worker.example.com/attic-path", true),
+        ("http://192.168.1.80:8081/attic-path", true),
+    ] {
+        let changed = conn.execute(
+            "UPDATE fleet_devices SET endpoint = ?1 WHERE id = ?2",
+            rusqlite::params![endpoint, id],
+        );
+        assert_eq!(changed.unwrap(), 1);
+        let targets = worker_targets(&conn, &[5u8; 32], false, true, Utc::now()).unwrap();
+        let reason = &targets[0].reason;
+        let sent = FakeWorkerTransport::default();
+        let req = WorkerDeployRequest {
+            worker_id: id,
+            ..WorkerDeployRequest::default()
+        };
+        let host = FakeHost::new("my-mac", "cashpilot");
+        let deployed = deploy(&conn, &catalog_service("earnapp"), req, &host, &sent).await;
+        let copies = FleetCopies::new();
+        let commanded = command_worker_copy(
+            &conn,
+            &copies,
+            &[5u8; 32],
+            false,
+            true,
+            id,
+            "earnapp",
+            CMD_STOP,
+            1,
+            None,
+            &sent,
+            Utc::now(),
+            CancellationToken::new(),
+        )
+        .await;
+        let asked = sent.keys.lock().unwrap().len();
+        assert_eq!(asked > 0, sends, "{endpoint}: {asked} requests");
+        if sends {
+            assert_eq!(reason, "");
+            commanded.unwrap();
+        } else {
+            assert_eq!(reason, &format!("worker-1: {use_instead}"));
+            assert_eq!(&deployed.unwrap_err(), reason);
+            assert_eq!(&commanded.unwrap_err(), reason);
         }
     }
 }
@@ -1311,6 +1411,50 @@ fn m1_worker_url_validation() {
         valid_worker_base_url(" http://192.168.1.5:8086/ ").unwrap(),
         "http://192.168.1.5:8086"
     );
+}
+
+/// Plain http only to a host that cannot be on the public internet, however the host is written.
+/// The list is the one of the join form. https goes everywhere, and loopback nowhere.
+#[test]
+fn a_worker_url_is_plain_http_only_at_home() {
+    for good in [
+        "http://192.168.1.5:8086",
+        "http://10.0.0.5:8086",
+        "http://100.100.1.5:8086",
+        "http://attic.tail1234.ts.net:8086",
+        "http://Attic.LOCAL.:8086",
+        "http://attic:8086",
+        "http://[fd00::5]:8086",
+        "http://[::ffff:192.168.1.5]:8086",
+        "https://worker.example.com",
+        "https://8.8.8.8:8086",
+        "https://[2001:4860:4860::8888]:8086",
+    ] {
+        assert_eq!(valid_worker_base_url(good).as_deref(), Ok(good));
+    }
+    let use_instead = say("go.upstream.fail.plainHTTP", &[]);
+    for public in [
+        "http://8.8.8.8:8086",
+        "http://worker.example.com:8086",
+        "HTTP://Worker.Example.COM.:8086",
+        "http://100.128.1.5:8086",
+        "http://134744072:8086",
+        "http://[2001:4860:4860::8888]:8086",
+        "http://[::ffff:8.8.8.8]:8086",
+    ] {
+        let refused = valid_worker_base_url(public).unwrap_err();
+        assert!(refused == use_instead, "{public}: {refused}");
+    }
+    for own in [
+        "http://localhost:8086",
+        "http://LOCALHOST.:8086",
+        "https://localhost.",
+        "http://127.0.0.1.:8086",
+        "https://[::ffff:127.0.0.1]:8086",
+    ] {
+        let refused = valid_worker_base_url(own).unwrap_err();
+        assert!(refused.contains("loopback"), "{own}: {refused}");
+    }
 }
 
 /// m3: Hub heartbeat accepts explicit JSON nulls for scalar and list fields (200, matching Go).

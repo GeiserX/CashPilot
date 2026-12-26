@@ -378,6 +378,24 @@ pub trait WindowReader: Send + Sync {
     fn signal_vars(&self, slug: &str) -> BTreeMap<String, String>;
 }
 
+/// Why a restart failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestartError {
+    pub why: String,
+    /// Docker was sent the restart, or may have been. `false` only when it certainly was not.
+    pub asked: bool,
+}
+
+/// What fails before Docker is asked.
+impl From<String> for RestartError {
+    fn from(why: String) -> Self {
+        Self { why, asked: false }
+    }
+}
+
+/// `Ok(true)`: restarted. `Ok(false)`: nothing to restart, and Docker was not asked.
+pub type Restarted = Result<bool, RestartError>;
+
 /// Restarts a primary service copy stuck in a restartable health state
 /// (`internal/health/windowed.go:34-36`).
 pub trait Restarter: Send + Sync {
@@ -387,7 +405,7 @@ pub trait Restarter: Send + Sync {
         listed_at: SystemTime,
         reason: &'a str,
         cancel: CancellationToken,
-    ) -> BoxFuture<'a, Result<(), String>>;
+    ) -> BoxFuture<'a, Restarted>;
 }
 
 /// Reads hours of filtered logs for copies >= 2 or proxied copies (`internal/health/copies.go:45-48`).
@@ -417,7 +435,7 @@ pub trait CopyRestarter: Send + Sync {
         listed_at: SystemTime,
         reason: &'a str,
         cancel: CancellationToken,
-    ) -> BoxFuture<'a, Result<(), String>>;
+    ) -> BoxFuture<'a, Restarted>;
 }
 
 /// Adapter implementing [`LogReader`] directly over B19a's [`ContainerRuntime`].
@@ -595,7 +613,7 @@ impl WindowCache {
                 let r = rest.clone();
                 let s = slug_restart.clone();
                 Box::pin(async move { r.restart_stuck(&s, at, &reason, cancel).await })
-                    as BoxFuture<'static, Result<(), String>>
+                    as BoxFuture<'static, Restarted>
             }) as RestartWindowFn
         });
         self.hits_of(
@@ -677,9 +695,7 @@ type ReadWindowFn = Arc<
 >;
 type VarsFn = Arc<dyn Fn() -> BTreeMap<String, String> + Send + Sync>;
 type RestartWindowFn = Arc<
-    dyn Fn(SystemTime, String, CancellationToken) -> BoxFuture<'static, Result<(), String>>
-        + Send
-        + Sync,
+    dyn Fn(SystemTime, String, CancellationToken) -> BoxFuture<'static, Restarted> + Send + Sync,
 >;
 
 fn is_copy_key(key: &str) -> bool {
@@ -743,8 +759,8 @@ async fn refresh_window(
         && restart_due
         && let Some(restart) = restart_fn
     {
+        let now = clock();
         let should_restart = {
-            let now = clock();
             let mut st = state.lock().unwrap();
             let in_cooldown = st.restarted.get(&key).is_some_and(|last| {
                 now.duration_since(*last)
@@ -767,12 +783,19 @@ async fn refresh_window(
             let cancel = stop.child_token();
             let mut run = restart(listed_at, reason, cancel.clone());
             // Never dropped: one that Docker was already asked for is waited for.
-            if tokio::time::timeout(RESTART_TIMEOUT, &mut run)
-                .await
-                .is_err()
-            {
-                cancel.cancel();
-                let _ = run.await;
+            let done = match tokio::time::timeout(RESTART_TIMEOUT, &mut run).await {
+                Ok(done) => done,
+                Err(_) => {
+                    cancel.cancel();
+                    run.await
+                }
+            };
+            // Go keeps the wait here too. A restart that Docker never got would then wait six
+            // hours for nothing, so its wait ends. One that failed or may have been sent keeps it.
+            let asked = done.map_or_else(|e| e.asked, |restarted| restarted);
+            let mut st = state.lock().unwrap();
+            if !asked && st.restarted.get(&key) == Some(&now) {
+                st.restarted.remove(&key);
             }
         }
     }
@@ -1010,7 +1033,7 @@ pub fn check_copies(
                 Box::pin(async move {
                     rest.restart_stuck_copy(&s, instance, proxy_id, at, &reason, cancel)
                         .await
-                }) as BoxFuture<'static, Result<(), String>>
+                }) as BoxFuture<'static, Restarted>
             }) as RestartWindowFn
         });
         cache.hits_of(

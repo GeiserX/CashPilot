@@ -494,6 +494,7 @@ impl BoundContainerSession for DockerBoundSession {
         copy_index: u32,
         stop_timeout_secs: u32,
         volumes: &'a [String],
+        confirmed: Option<&'a RemovalPlan>,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), ContainerError>> {
         Box::pin(async move {
@@ -505,6 +506,7 @@ impl BoundContainerSession for DockerBoundSession {
                 copy_index,
                 stop_timeout_secs,
                 volumes,
+                confirmed,
                 self.notes.all(),
                 &cancel,
             )
@@ -516,12 +518,13 @@ impl BoundContainerSession for DockerBoundSession {
         &'a self,
         held: &'a HeldSlug,
         slug: &'a str,
+        confirmed: Option<&'a RemovalPlan>,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<Vec<String>, ContainerError>> {
         Box::pin(async move {
             check_cancel(&cancel)?;
             held.verify(slug)?;
-            api::remove_all_proxied_for_slug(&self.session, slug, &cancel).await
+            api::remove_all_proxied_for_slug(&self.session, slug, confirmed, &cancel).await
         })
     }
 }
@@ -2192,7 +2195,7 @@ mod tests {
         let (held_pawns, _g1) = locker.try_lock("pawns").unwrap();
         let sess = engine.open_session(cancel.clone()).await.unwrap();
         let removed_proxied = sess
-            .remove_all_proxied(&held_pawns, "pawns", cancel.clone())
+            .remove_all_proxied(&held_pawns, "pawns", None, cancel.clone())
             .await
             .unwrap();
         assert_eq!(removed_proxied, vec!["go-proxied-7"]);
@@ -2303,6 +2306,7 @@ mod tests {
             2,
             10,
             &["primary-secret-vol".to_owned()],
+            None,
             cancel.clone(),
         )
         .await
@@ -2390,6 +2394,7 @@ mod tests {
                 2,
                 10,
                 &["copy2-a".to_owned(), "copy2-b".to_owned()],
+                None,
                 CancellationToken::new(),
             )
             .await
@@ -2436,6 +2441,7 @@ mod tests {
             2,
             10,
             &["copy2-only".to_owned()],
+            None,
             CancellationToken::new(),
         )
         .await
@@ -2458,7 +2464,7 @@ mod tests {
         let cancel = CancellationToken::new();
         let started = std::time::Instant::now();
         let (res, ()) = tokio::join!(
-            sess.remove_copy(&held, "pawns", 2, 10, &[], cancel.clone()),
+            sess.remove_copy(&held, "pawns", 2, 10, &[], None, cancel.clone()),
             cancel_when_seen(&state, "/stop", &cancel),
         );
         assert_eq!(res, Err(ContainerError::Cancelled));
@@ -2605,7 +2611,7 @@ mod tests {
         let cancel = CancellationToken::new();
         let volumes = ["copy2-only".to_owned()];
         let (res, ()) = tokio::join!(
-            sess.remove_copy(&held, "pawns", 2, 10, &volumes, cancel.clone()),
+            sess.remove_copy(&held, "pawns", 2, 10, &volumes, None, cancel.clone()),
             cancel_when_seen(&state, "DELETE /v1.45/volumes/", &cancel),
         );
         match res {
@@ -2677,7 +2683,7 @@ mod tests {
         let cancel = CancellationToken::new();
         let started = std::time::Instant::now();
         let (res, ()) = tokio::join!(
-            sess.remove_all_proxied(&held, "pawns", cancel.clone()),
+            sess.remove_all_proxied(&held, "pawns", None, cancel.clone()),
             cancel_when_seen(&state, "DELETE /", &cancel),
         );
         assert_eq!(res, Err(ContainerError::Cancelled));
@@ -2753,7 +2759,7 @@ mod tests {
         let (held, _guard) = locker.try_lock("pawns").unwrap();
         let session = engine.open_session(CancellationToken::new()).await.unwrap();
         let removed = session
-            .remove_all_proxied(&held, "pawns", CancellationToken::new())
+            .remove_all_proxied(&held, "pawns", None, CancellationToken::new())
             .await
             .unwrap();
         assert_eq!(removed, vec!["proxied-earner-id", "proxied-tunnel-id"]);
@@ -2815,7 +2821,7 @@ mod tests {
             let (held, _guard) = locker.try_lock("pawns").unwrap();
             let session = engine.open_session(CancellationToken::new()).await.unwrap();
             let err = session
-                .remove_all_proxied(&held, "pawns", CancellationToken::new())
+                .remove_all_proxied(&held, "pawns", None, CancellationToken::new())
                 .await
                 .unwrap_err()
                 .to_string();
@@ -2890,7 +2896,7 @@ mod tests {
         let (held, _guard) = locker.try_lock("pawns").unwrap();
         let session = engine.open_session(CancellationToken::new()).await.unwrap();
         session
-            .remove_all_proxied(&held, "pawns", CancellationToken::new())
+            .remove_all_proxied(&held, "pawns", None, CancellationToken::new())
             .await
             .unwrap();
         let requests = state.lock().unwrap().requests.clone();
@@ -7508,7 +7514,7 @@ mod tests {
                 .not_wanted(&held, "sia-hostd", n, note, cancel.clone())
                 .await?;
             session
-                .remove_copy(&held, "sia-hostd", n, 1, &[], cancel.clone())
+                .remove_copy(&held, "sia-hostd", n, 1, &[], None, cancel.clone())
                 .await?;
         }
         let mut opts = RemoveOptions::default();
@@ -7870,7 +7876,7 @@ mod tests {
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         let _ = session
-            .remove_copy(&held, "sia-hostd", 2, 1, &[], cancel)
+            .remove_copy(&held, "sia-hostd", 2, 1, &[], None, cancel)
             .await;
         assert_eq!(ids(&state).get(&name).unwrap(), "other-1");
         assert_eq!(state.lock().unwrap().containers[&name]["Status"], "running");
@@ -8136,8 +8142,9 @@ mod tests {
         }
     }
 
-    /// The volumes of a set-aside container go only when the plan named that container, and a
-    /// tunnel takes the login of its proxy with it. The data of the earner stays.
+    /// The volumes of a set-aside container go with it when the plan named it. Another one in its
+    /// place stays, and so does the service. A tunnel takes the login of its proxy with it. The
+    /// data of the earner stays.
     #[tokio::test]
     async fn unnamed_volumes_go_only_with_a_container_that_the_plan_named() {
         for named in [true, false] {
@@ -8157,17 +8164,146 @@ mod tests {
             }
             let mut opts = RemoveOptions::default();
             opts.delete_data = true;
-            let proxied = session.remove_all_proxied(&held, "sia-hostd", cancel.clone());
+            let proxied =
+                session.remove_all_proxied(&held, "sia-hostd", Some(&plan), cancel.clone());
             proxied.await.unwrap();
-            let done = session.remove(&held, &plan, 1, opts, cancel.clone());
-            done.await.unwrap();
+            let done = session.remove(&held, &plan, 1, opts, cancel.clone()).await;
             let g = state.lock().unwrap();
-            let mut expected = vec!["tunnel", "svc"];
             if named {
-                expected.insert(1, "aside");
+                done.unwrap();
+                assert_eq!(g.deleted_with_volumes, ["tunnel", "aside", "svc"]);
+                assert_eq!(g.volumes_deleted, ["main"]);
+            } else {
+                assert!(matches!(done, Err(ContainerError::Conflict(_))), "{done:?}");
+                assert_eq!(g.deleted_with_volumes, ["tunnel"]);
+                assert!(g.volumes_deleted.is_empty());
+                assert_eq!(g.containers[SIA]["Status"], json!("running"));
             }
-            assert_eq!(g.deleted_with_volumes, expected);
-            assert_eq!(g.volumes_deleted, ["main"]);
+        }
+    }
+
+    /// [`every_kind`], and the gate of the tunnel.
+    fn every_kind_and_a_gate(state: &Arc<Mutex<MockDaemonState>>) {
+        every_kind(state);
+        let mut g = state.lock().unwrap();
+        g.containers.get_mut("p-tunnel").unwrap()["Labels"][LABEL_GATE] = json!("t7");
+        let name = "cashpilot-tunnel-gate-t7";
+        let mut gate = desktop_container("gate", name, "sha256:gate", "running");
+        gate["Labels"] = json!({
+            LABEL_MANAGED: "true", LABEL_RUNTIME: DESKTOP_RUNTIME_LABEL, LABEL_GATE_OF: "t7"
+        });
+        g.containers.insert(name.to_owned(), gate);
+    }
+
+    /// Another Docker client replaces a container, or adds one, after the user confirmed. The
+    /// step that would take it is refused before it touches anything, whatever container it is.
+    /// The rest of the plan is still what the user confirmed, and a new look and a new yes finish
+    /// the removal. A deploy asks nobody, and there the same steps go on.
+    #[tokio::test]
+    async fn a_removal_takes_only_the_containers_that_were_confirmed() {
+        let proxied = |id: &str, name: &str| container_with(id, name, &[(LABEL_PROXY, "8")], &[]);
+        let copy = |id: &str, n: &str| {
+            let name = format!("{SIA}-{n}");
+            container_with(id, &name, &[(LABEL_INSTANCE, n)], &[])
+        };
+        let nothing = json!(null);
+        // The container that is replaced or added, by its name, and the step that would take it.
+        for (name, added, step) in [
+            ("", &nothing, 0),
+            ("p-earner", &nothing, 1),
+            ("p-tunnel", &nothing, 1),
+            ("cashpilot-tunnel-gate-t7", &nothing, 1),
+            ("p-new", &proxied("new", "p-new"), 1),
+            ("cashpilot-sia-hostd-2", &nothing, 2),
+            ("cashpilot-sia-hostd-2-replaced", &nothing, 2),
+            ("cashpilot-sia-hostd-3", &copy("new", "3"), 3),
+            ("cashpilot-sia-hostd-replaced", &nothing, 4),
+            ("elsewhere", &nothing, 4),
+            (SIA, &nothing, 4),
+        ] {
+            for confirmed in [true, false] {
+                let (engine, state, _handle, _dir) = update_mock().await;
+                every_kind_and_a_gate(&state);
+                engine.settling.write(SIA, &open_deploy(true)).unwrap();
+                let cancel = CancellationToken::new();
+                let locker = SlugLocker::new();
+                let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+                let session = engine.open_session(cancel.clone()).await.unwrap();
+                let none = BTreeMap::new();
+                let plan = session.plan_removal("sia-hostd", Some(&none), cancel.clone());
+                let plan = plan.await.unwrap();
+                if !name.is_empty() {
+                    let mut g = state.lock().unwrap();
+                    let now = g.containers.entry(name.to_owned()).or_insert(added.clone());
+                    now["Id"] = json!("of-another-client");
+                }
+                let shown = confirmed.then_some(&plan);
+                for at in 1..=4 {
+                    let before = ids(&state);
+                    state.lock().unwrap().requests.clear();
+                    let done = match at {
+                        1 => {
+                            let all = session.remove_all_proxied(
+                                &held,
+                                "sia-hostd",
+                                shown,
+                                cancel.clone(),
+                            );
+                            all.await.map(drop)
+                        }
+                        4 => {
+                            let mut opts = RemoveOptions::default();
+                            opts.stop_timeout_secs = Some(1);
+                            session.remove(&held, &plan, 1, opts, cancel.clone()).await
+                        }
+                        n => {
+                            session
+                                .remove_copy(&held, "sia-hostd", n, 1, &[], shown, cancel.clone())
+                                .await
+                        }
+                    };
+                    let case = format!("{name:?}, confirmed {confirmed}, step {at}");
+                    if at == 3 && step != 3 {
+                        assert!(matches!(done, Err(ContainerError::NotFound(_))), "{case}");
+                    } else if at == step && (confirmed || at == 4) {
+                        assert_eq!(done, Err(api::removal_changed()), "{case}");
+                        assert_eq!(ids(&state), before, "{case}");
+                        for change in ["DELETE /", "/stop"] {
+                            assert_eq!(requests_with(&state, change), 0, "{case}");
+                        }
+                    } else {
+                        assert_eq!(done, Ok(()), "{case}");
+                        assert_ne!(ids(&state), before, "{case}");
+                    }
+                }
+                let left = ids(&state);
+                let new_stays = left.values().any(|id| id == "of-another-client");
+                assert_eq!(new_stays, step > 0 && (confirmed || step == 4), "{name}");
+                if step == 0 {
+                    assert!(left.is_empty(), "{left:?}");
+                    continue;
+                }
+                // The user looks again and says yes to what is there now: that finishes it, also
+                // when the steps before the refusal had removed their part.
+                let plan = session.plan_removal("sia-hostd", Some(&none), cancel.clone());
+                let plan = plan.await.unwrap();
+                let shown = Some(&plan);
+                let all = session.remove_all_proxied(&held, "sia-hostd", shown, cancel.clone());
+                all.await.unwrap();
+                for n in session.copies("sia-hostd", cancel.clone()).await.unwrap() {
+                    session
+                        .remove_copy(&held, "sia-hostd", n, 1, &[], shown, cancel.clone())
+                        .await
+                        .unwrap();
+                }
+                let opts = RemoveOptions::default();
+                let done = session.remove(&held, &plan, 1, opts, cancel.clone()).await;
+                assert!(
+                    matches!(done, Ok(()) | Err(ContainerError::NotFound(_))),
+                    "{name}: {done:?}"
+                );
+                assert!(ids(&state).is_empty(), "{name}: {:?}", ids(&state));
+            }
         }
     }
 

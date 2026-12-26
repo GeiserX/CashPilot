@@ -467,7 +467,7 @@ async fn a_restart_whose_time_is_over_does_not_say_that_the_app_closes() {
         let (said, ()) = tokio::join!(restart, over);
         docker.let_go(look);
         drop(other);
-        assert_eq!(said, Err(TOO_LONG.to_owned()), "busy: {busy}");
+        assert_eq!(said, Err(TOO_LONG.to_owned().into()), "busy: {busy}");
         let errors = recorded(dir.path(), "earner", "restart_error");
         let expected = if busy { vec![] } else { vec![TOO_LONG] };
         assert_eq!(errors, expected, "busy: {busy}");

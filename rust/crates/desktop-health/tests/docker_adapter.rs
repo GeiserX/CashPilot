@@ -2,11 +2,17 @@
 
 use bytes::Bytes;
 use cashpilot_catalog::Catalog;
-use cashpilot_desktop_app::{BoxFuture, DirectStart, FilteredNetwork, RouteError, SlugLocker};
+use cashpilot_desktop_app::{
+    BoxFuture, DesktopApp, DirectStart, Engines, FakeCatalogProvider, FakeContainerRuntime,
+    FakeFirewall, FakeKeychain, FakeLanFence, FakePairingEnroller, FakeSchedulerProvider,
+    FakeServiceRegistrar, FakeUpstreamProvider, FilteredNetwork, RecordingEventSink, RouteError,
+    SlugLocker, StartupOptions,
+};
 use cashpilot_desktop_health::{
     CatalogServiceLookup, CopyRestarter, CopyWindowReader, DirectCopy, DockerHealthAdapter,
-    LogReader, MAX_LAST_RUN_LOG_BYTES, RestartPolicy, Restarter, RunFacts, RunLogReader,
-    RunWindowReader, ServiceLookup, WindowReader,
+    EVENT_RESTART_ERROR, LogReader, MAX_LAST_RUN_LOG_BYTES, RESTART_EVERY, RestartPolicy,
+    Restarted, Restarter, RunFacts, RunLogReader, RunWindowReader, ServiceLookup, WINDOW_EVERY,
+    WindowReader, list_runtime_events,
 };
 use cashpilot_docker_engine::{
     DockerEngine, EndpointTarget, ResolveEnv, ResolvedEndpoint, TlsPaths,
@@ -36,6 +42,8 @@ struct MockHealthDocker {
     log_payload: Vec<u8>,
     restarted: Vec<String>,
     restart_queries: Vec<String>,
+    /// The status a restart gets. Empty: the connection closes without one.
+    restart_answer: String,
     stop_timeout: Option<i64>,
     /// Labels the earner has instead of its own; an empty value takes the label away.
     labels: BTreeMap<String, String>,
@@ -226,6 +234,7 @@ async fn start_mock_docker() -> (
         log_payload: default_logs,
         restarted: Vec::new(),
         restart_queries: Vec::new(),
+        restart_answer: "204 No Content".to_owned(),
         stop_timeout: None,
         labels: BTreeMap::new(),
         daemon: "MOCK-HEALTH-1".to_owned(),
@@ -309,6 +318,7 @@ async fn start_mock_docker() -> (
                         }
                     }
 
+                    let restart_answer = st.lock().unwrap().restart_answer.clone();
                     let (status, extra_headers, body): (&str, &str, Vec<u8>) = match (
                         method.as_str(),
                         stripped,
@@ -449,7 +459,7 @@ async fn start_mock_docker() -> (
                             g.restarted.push(name.to_owned());
                             g.restart_queries.push(query.to_owned());
                             g.restarted_on.push(daemon.clone());
-                            ("204 No Content", "", Vec::new())
+                            (restart_answer.as_str(), "", Vec::new())
                         }
                         _ => (
                             "404 Not Found",
@@ -458,6 +468,9 @@ async fn start_mock_docker() -> (
                         ),
                     };
 
+                    if status.is_empty() {
+                        break;
+                    }
                     let closes = {
                         let mut g = st.lock().unwrap();
                         let last = stripped == format!("/containers/{}/json", g.closes_after);
@@ -549,11 +562,11 @@ async fn docker_health_adapter_covers_all_six_traits_and_catalog_lookup() {
         .last_run_logs("proxybase", 20, cancel.clone())
         .await
         .unwrap();
-    // The cap cuts through the frame: its text stays, its header does not.
-    assert_eq!(capped.len(), MAX_LAST_RUN_LOG_BYTES - 8);
+    // One line longer than the cap: its end stays.
+    assert_eq!(capped.len(), MAX_LAST_RUN_LOG_BYTES);
     assert!(capped.bytes().all(|b| b == b'x'));
 
-    // The cap cuts through the header of the second frame.
+    // The frames are longer than the cap, their text is not.
     let mut cut = docker_mux_frame(1, &vec![b'x'; MAX_LAST_RUN_LOG_BYTES - 12]);
     cut.extend_from_slice(&docker_mux_frame(1, b"second"));
     // Without frames, also when it is shorter than a header.
@@ -572,8 +585,8 @@ async fn docker_health_adapter_covers_all_six_traits_and_catalog_lookup() {
         .last_run_logs("proxybase", 20, cancel.clone())
         .await
         .unwrap();
-    assert_eq!(text.len(), MAX_LAST_RUN_LOG_BYTES - 12);
-    assert!(text.bytes().all(|b| b == b'x'));
+    assert_eq!(text.len(), MAX_LAST_RUN_LOG_BYTES - 12 + "second".len());
+    assert!(text.ends_with("xsecond"));
 
     let large_lines = (0..200_000)
         .map(|i| format!("2026-12-20T18:00:00Z match-{i}\n"))
@@ -964,7 +977,7 @@ async fn a_cancelled_restart_does_not_wait_for_the_list() {
         };
         // Docker gets 30 seconds for a list.
         let done = tokio::time::timeout(Duration::from_secs(15), restart).await;
-        let err = done.expect("it waits for the list").unwrap_err();
+        let err = done.expect("it waits for the list").unwrap_err().why;
         assert_eq!(err, "the restart took longer than 5 minutes");
         assert!(cancel.is_cancelled());
         assert!(locker.try_lock("proxybase").is_ok());
@@ -1238,7 +1251,7 @@ async fn an_automatic_restart_sees_what_changed_while_docker_was_asked() {
                 "moved to another network" => Err("not on the filtered network".to_owned()),
                 _ => Ok(()),
             };
-            assert_eq!(done, refused, "{case}, copy {instance}");
+            assert_eq!(plain(done), refused, "{case}, copy {instance}");
             assert!(state.lock().unwrap().meanwhile.is_none(), "{case}");
             assert_eq!(
                 state.lock().unwrap().restarted_on,
@@ -1318,6 +1331,135 @@ async fn nothing_is_restarted_before_the_engine_is_in_order() {
     }
 }
 
+/// Only when Docker certainly did not get the restart does its answer say so.
+#[tokio::test]
+async fn a_restart_says_whether_docker_was_asked() {
+    let mut said = Vec::new();
+    for case in [
+        "not in order yet",
+        "refused by the policy",
+        "not readable",
+        "fails",
+        "closes without an answer",
+        "restarts",
+    ] {
+        for (instance, proxy_id) in [(1, 0), (2, 0), (0, 7)] {
+            let (engine, state, handle) = start_mock_docker().await;
+            let policy = Arc::new(TestRestartPolicy::allow_all());
+            match case {
+                "not in order yet" => engine.need_first_pass(),
+                "refused by the policy" => {
+                    *policy.direct_err.lock().unwrap() = Some("no".to_owned());
+                    *policy.proxied_err.lock().unwrap() = Some("no".to_owned());
+                }
+                "not readable" => handle.abort(),
+                "fails" => {
+                    state.lock().unwrap().restart_answer = "500 Internal Server Error".to_owned();
+                }
+                "closes without an answer" => state.lock().unwrap().restart_answer.clear(),
+                _ => {}
+            }
+            let adapter = DockerHealthAdapter::new(engine, Arc::new(SlugLocker::new()), None, None)
+                .with_policy(policy as Arc<dyn RestartPolicy>);
+            let cancel = CancellationToken::new();
+            let done = if instance == 1 {
+                adapter.restart_stuck("proxybase", UNIX_EPOCH, "stuck", cancel)
+            } else {
+                adapter.restart_stuck_copy(
+                    "proxybase",
+                    instance,
+                    proxy_id,
+                    UNIX_EPOCH,
+                    "stuck",
+                    cancel,
+                )
+            }
+            .await;
+            let asked = done.map_or_else(|e| e.asked, |restarted| restarted);
+            let got = state.lock().unwrap().restarted.len();
+            assert_eq!(asked, got == 1, "{case}, {instance} {proxy_id}");
+            said.push((case, asked));
+            handle.abort();
+        }
+    }
+    let asked: Vec<_> = said.iter().filter(|s| s.1).map(|s| s.0).collect();
+    let three = |case| [case; 3];
+    let want = ["fails", "closes without an answer", "restarts"].map(three);
+    assert_eq!(asked, want.concat());
+}
+
+/// A refusal that comes back at every look is told once in six hours, another reason at once.
+#[tokio::test]
+async fn a_refusal_that_repeats_is_told_once() {
+    let (engine, state, handle) = start_mock_docker().await;
+    let dir = tempfile::tempdir().unwrap();
+    let engines = Engines {
+        runtime: Arc::new(FakeContainerRuntime::default()),
+        lan_fence: Arc::new(FakeLanFence::default()),
+        keychain: Arc::new(FakeKeychain::default()),
+        registrar: Arc::new(FakeServiceRegistrar::default()),
+        firewall: Arc::new(FakeFirewall::default()),
+        pairing: Arc::new(FakePairingEnroller::default()),
+        catalog: Arc::new(FakeCatalogProvider::default()),
+        scheduler: Arc::new(FakeSchedulerProvider::default()),
+        upstream: Arc::new(FakeUpstreamProvider::default()),
+    };
+    let app = Arc::new(DesktopApp::new(
+        engines,
+        Arc::new(RecordingEventSink::new()),
+    ));
+    let mut opts = StartupOptions::new(dir.path());
+    opts.allow_mint_master_key = true;
+    app.startup(opts).unwrap();
+    let time = Arc::new(Mutex::new(UNIX_EPOCH + Duration::from_secs(1_797_789_600)));
+    let clock = Arc::clone(&time);
+    let policy = Arc::new(TestRestartPolicy::allow_all());
+    let locker = Arc::new(SlugLocker::new());
+    let adapter = DockerHealthAdapter::new(engine, locker, None, Some(Arc::clone(&app)))
+        .with_policy(Arc::clone(&policy) as Arc<dyn RestartPolicy>)
+        .with_clock(Arc::new(move || *clock.lock().unwrap()));
+    let told = || {
+        let rows = app.with_store(|store| list_runtime_events(store, "proxybase", 100));
+        let rows = rows.unwrap().unwrap();
+        rows.iter()
+            .filter(|r| r.event == EVENT_RESTART_ERROR)
+            .count()
+    };
+    let refuse = |why: &str| {
+        *policy.direct_err.lock().unwrap() = Some(why.to_owned());
+        *policy.proxied_err.lock().unwrap() = Some(why.to_owned());
+    };
+    let mut want = 0;
+    for (instance, proxy_id) in [(1, 0), (2, 0), (0, 7)] {
+        let mut look = async |new: usize, what: &str| {
+            restart_copy(&adapter, instance, proxy_id)
+                .await
+                .unwrap_err();
+            want += new;
+            assert_eq!(told(), want, "{what}, {instance} {proxy_id}");
+            *time.lock().unwrap() += WINDOW_EVERY;
+        };
+        refuse("no");
+        look(1, "the first").await;
+        for _ in 1..RESTART_EVERY.as_secs() / WINDOW_EVERY.as_secs() {
+            look(0, "the same").await;
+        }
+        look(1, "six hours later").await;
+        refuse("another");
+        look(1, "another reason").await;
+        look(0, "the other reason again").await;
+        // Docker was asked: each failure is told, and the next refusal is a new one.
+        *policy.direct_err.lock().unwrap() = None;
+        *policy.proxied_err.lock().unwrap() = None;
+        state.lock().unwrap().restart_answer = "500 Internal Server Error".to_owned();
+        look(1, "asked").await;
+        look(1, "asked again").await;
+        refuse("another");
+        look(1, "refused after that").await;
+    }
+    handle.abort();
+}
+
 /// The earner of a proxied copy is restarted on what holds after both of its containers
 /// were read.
 #[tokio::test]
@@ -1357,12 +1499,18 @@ async fn restart_copy(
     proxy_id: i64,
 ) -> Result<(), String> {
     let cancel = CancellationToken::new();
-    if instance == 1 {
-        adapter.restart_stuck("proxybase", UNIX_EPOCH, "stuck", cancel)
-    } else {
-        adapter.restart_stuck_copy("proxybase", instance, proxy_id, UNIX_EPOCH, "stuck", cancel)
-    }
-    .await
+    plain(
+        if instance == 1 {
+            adapter.restart_stuck("proxybase", UNIX_EPOCH, "stuck", cancel)
+        } else {
+            adapter.restart_stuck_copy("proxybase", instance, proxy_id, UNIX_EPOCH, "stuck", cancel)
+        }
+        .await,
+    )
+}
+
+fn plain(done: Restarted) -> Result<(), String> {
+    done.map(drop).map_err(|e| e.why)
 }
 
 /// A copy that needs the network filter is judged by the ID of each network it is on.
@@ -1408,7 +1556,7 @@ async fn a_filtered_copy_is_restarted_only_on_the_filtered_network() {
     let done = adapter
         .restart_stuck("proxybase", listed_at, "stuck", CancellationToken::new())
         .await;
-    assert_eq!(done, Err("not on the filtered network".to_owned()));
+    assert_eq!(plain(done), Err("not on the filtered network".to_owned()));
     assert!(state.lock().unwrap().restarted.is_empty());
     handle.abort();
 }
@@ -1596,8 +1744,24 @@ async fn the_log_of_one_run_is_read_between_its_two_times() {
         let asked = "stdout=1&stderr=1&since=1797789600.005000000&until=1797789602.005000000";
         assert_eq!(g.last_logs_query, asked);
     }
+    // Longer than what is kept: the error is the last one, not the one the run began with.
+    let mut long = docker_mux_frame(1, b"login failed\n");
+    for _ in 0..3 * MAX_LAST_RUN_LOG_BYTES / 65_536 {
+        long.extend_from_slice(&docker_mux_frame(1, &[b'.'; 65_536]));
+        long.extend_from_slice(&docker_mux_frame(2, b"\n"));
+    }
+    long.extend_from_slice(&docker_mux_frame(2, b"disk full\nbye\n"));
+    state.lock().unwrap().log_payload = long;
+    let end = read(since, until, 2).await;
+    assert!(
+        end.as_deref() == Ok("disk full\nbye\n"),
+        "not the last lines"
+    );
+    let all = read(since, until, 1_000_000).await.unwrap();
+    assert!(all.len() <= MAX_LAST_RUN_LOG_BYTES && !all.contains("login failed"));
+    assert_eq!(state.lock().unwrap().logs_of.len(), 4);
     assert!(read(until, since, 9).await.is_err());
-    assert_eq!(state.lock().unwrap().logs_of.len(), 2);
+    assert_eq!(state.lock().unwrap().logs_of.len(), 4);
     handle.abort();
     let _ = handle.await;
 }
