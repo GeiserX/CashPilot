@@ -5798,7 +5798,7 @@ requirements:
         for n in [1, 2] {
             for said in &spellings {
                 let line = |s: &str| format!("login with {s} at /mnt/data");
-                h.runtime.push_log("honeygain", n, &line(said));
+                h.runtime.push_log("honeygain", n, line(said));
                 assert_eq!(read(n).await.unwrap(), line("REDACTED"), "{n}, {said}");
                 let refused = ContainerError::Failed(line(said));
                 h.runtime.set_failure(Some(refused));
