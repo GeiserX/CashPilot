@@ -34,16 +34,19 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' HUP TERM INT
 
-# Fail if the GUI exits or never renders the text $1, on a page without the text $2.
+# Fail if the GUI exits or never renders the text $1, on a page without the text $2. Blanks do
+# not count, because Tesseract also puts one into the middle of a word. After the lines comes
+# the whole page as one line, because a longer note breaks its lines at other words.
 expect_text() {
     local attempt text
     step="looked for the text: $1"
     for ((attempt=1; attempt<=10; attempt++)); do
         kill -0 "$app"
         ffmpeg -nostdin -loglevel error -y -f x11grab -video_size 1200x800 -i "$DISPLAY" -frames:v 1 "$scratch/view.png"
-        text="$(tesseract "$scratch/view.png" stdout 2>/dev/null)" || text=
-        if [[ -z "${2:-}" ]] || ! grep -qiE "$2" <<< "$text"; then
-            if grep -iE "$1" <<< "$text"; then return; fi
+        text="$(tesseract "$scratch/view.png" stdout 2>/dev/null | tr -d ' ')" || text=
+        text+=$'\n'"$(tr -d '\n' <<< "$text")"
+        if [[ -z "${2:-}" ]] || ! grep -qiE "${2// /}" <<< "$text"; then
+            if grep -m1 -oiE "${1// /}" <<< "$text"; then return; fi
         fi
         sleep 1
     done
@@ -87,12 +90,16 @@ cp "$scratch/answered.json" "$config"
 launch_window
 expect_text 'needs attention'
 
-# Settings is the sixth stop. The 19th copies the Fleet API key: Rust puts it in the
-# clipboard, and the page never has it. The key is made for this scratch folder, and only
-# the clipboard of the private display is read. Nothing here prints it.
+# Settings is the sixth stop. The 19th there copies the Fleet API key: Rust puts it in the
+# clipboard, and the page never has it. It is below the first screen, so the page has to
+# follow the keyboard. Three stops further and back, because the page scrolls only as far as
+# it must: at the edge of the window the text could not be read. The key is made for this
+# scratch folder, and only the clipboard of the private display is read. Nothing here prints it.
 tab_to 6 Return
+expect_text 'how this computer runs'
+tab_to 22 shift+Tab shift+Tab shift+Tab
 expect_text 'use copy to get it'
-tab_to 19 Return
+xdotool key Return
 expect_text 'key is in the clipboard'
 key="$XDG_DATA_HOME/cashpilot-desktop/.fleet_api_key"
 if [[ ! -s "$key" ]] || ! cmp -s <(timeout 5s xclip -selection clipboard -out) <(tr -d '\n' < "$key"); then
