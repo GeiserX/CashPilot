@@ -1,6 +1,7 @@
 //! E02, E15 and E16 vectors from Go `earnings_total_known_test.go` at
 //! `9aeb83bc`: MYST at 0.25 USD, the clock at 2026-11-02 12:00 UTC.
 
+use cashpilot_desktop_earnings::fields::pool_address_digest;
 use cashpilot_desktop_earnings::store::{self, StoredEarnings};
 use cashpilot_desktop_earnings::summary::DISCONTINUED_COUNTS_IN_TOTAL;
 use cashpilot_desktop_earnings::testing::{Harness, started};
@@ -919,6 +920,56 @@ fn the_cash_outs_of_an_ended_service_are_taken_off_in_the_order_of_their_days() 
         })
         .unwrap();
     assert_eq!(h.earnings.get_earnings_summary().unwrap().total, 10.0);
+}
+
+/// Before accounts were kept, the readings of all payout addresses of a pool had no account. The
+/// address that is saved now counts with its own coin and rate, whatever the newest one had.
+#[test]
+fn a_cash_out_comes_off_the_payout_address_that_counts() {
+    // The newest reading is of another address: with the same number, and with another one.
+    for newest in [5.0, 6.0] {
+        for (amount, currency, left) in [(4.0, "DOGE", 1.0), (4.0, "USD", 3.0)] {
+            let dir = TempDir::new().unwrap();
+            let service = ServiceMeta {
+                status: "dead".into(),
+                ..svc("unmineable", "unMineable")
+            };
+            let coins = [("DOGE", 2.0), ("TRX", 0.5)];
+            let h = started(dir.path(), vec![service], NOW_MS, &coins, &[]);
+            login(
+                &h,
+                "unmineable",
+                &[("PAYOUT_COIN", "DOGE"), ("WALLET", "made-up")],
+            );
+            let write = |s: &mut cashpilot_store_desktop::Store| {
+                s.write(|tx| {
+                    for (coin, balance, rate, day) in
+                        [("DOGE", 5.0, 2.0, "19"), ("TRX", newest, 0.5, "20")]
+                    {
+                        let mut row = StoredEarnings {
+                            platform: "unmineable".into(),
+                            balance,
+                            currency: coin.into(),
+                            fx_rate_usd: Some(rate),
+                            pool_address_hash: pool_address_digest(&format!("{coin}:made-up")),
+                            created_at: format!("2026-10-{day}T10:00:00Z"),
+                            ..Default::default()
+                        };
+                        store::insert_earnings(tx, &mut row)?;
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            };
+            h.desktop.with_store_mut(write).unwrap();
+            h.earnings
+                .record_payout_at("unmineable", amount, currency, "", "2026-10-21", NOW_MS)
+                .unwrap();
+            // One DOGE is two dollars.
+            let total = h.earnings.get_earnings_summary().unwrap().total;
+            assert_eq!(total, left * 2.0, "{newest} {amount} {currency}");
+        }
+    }
 }
 
 fn old_balance_of(h: &Harness, slug: &str) -> Option<(f64, String)> {

@@ -395,7 +395,8 @@ impl EarningsApp {
         let (mut priced, mut unpriced) = (0, 0);
         for ((platform, account), days) in &per_plat {
             let Some(last) = days.last() else { continue };
-            let (mut cur, mut bal) = (last.currency.clone(), last.balance);
+            let (mut cur, mut bal, mut rate) =
+                (last.currency.clone(), last.balance, last.fx_rate_usd);
             if let Some(active) = active_pool.get(platform) {
                 let Some(active) = active else { continue };
                 if active.stream.account_id().unwrap_or_default() != account {
@@ -403,11 +404,12 @@ impl EarningsApp {
                 }
                 cur = active.reading.currency.clone();
                 bal = active.reading.balance;
+                rate = active.reading.fx_rate_usd;
             } else if account.is_empty() && window_accounts.contains(platform) {
                 // An unassigned close is not evidence of another current account.
                 continue;
             }
-            bal = self.rest_of(platform, account, &cur, bal, last.fx_rate_usd);
+            bal = self.rest_of(platform, account, &cur, bal, rate);
             let counts = DISCONTINUED_COUNTS_IN_TOTAL || !ended_since.contains_key(platform);
             if self.exchange.is_points(&cur) {
                 if !counts {

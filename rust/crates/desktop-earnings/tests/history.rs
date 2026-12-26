@@ -1,17 +1,21 @@
 //! E18 vectors from Go `upstream_accounts_test.go` at `9aeb83bc`.
 
-use cashpilot_desktop_app::BoxFuture;
+use cashpilot_desktop_app::{BoxFuture, ERR_SETTINGS_LOCKED};
 use cashpilot_desktop_earnings::history::{
     AccountImporter, IMPORT_LOCK_FILE, ImportError, ImportPayload, ImportReading, ImportResponse,
     PairingGate, PushOutcome, PushRequest, UPSTREAM_HISTORY_DAYS,
 };
 use cashpilot_desktop_earnings::store::{self, StoredEarnings};
 use cashpilot_desktop_earnings::testing::{Harness, started};
+use cashpilot_desktop_runtime::config::CONFIG_LOCK_FILE;
 use fs2::FileExt;
 use serde_json::Value;
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{Mutex, mpsc};
+use std::thread::JoinHandle;
+use std::time::Duration;
 use tempfile::TempDir;
+use tokio::time::{Instant, sleep};
 
 /// 2026-11-02T12:00:00Z.
 const NOW_MS: i64 = 1_793_620_800_000;
@@ -600,6 +604,93 @@ async fn an_app_that_closes_ends_the_transfer() {
     let done = push_all(&h, &dir, &hub, &Gate::current(), URL, true).await;
     assert_eq!(done, [PushOutcome::PairingChanged]);
     assert_eq!((hub.got().0, mark(&dir)), (vec![1000], String::new()));
+}
+
+/// Another program that has the settings locked until [`Self::release`]. After five real seconds it
+/// lets go by itself, so that a transfer that waits without a limit fails its test and does not
+/// hang.
+struct OtherProgram(mpsc::Sender<()>, JoinHandle<()>);
+
+impl OtherProgram {
+    fn locks(dir: &TempDir) -> Self {
+        let file = std::fs::File::create(dir.path().join(CONFIG_LOCK_FILE)).unwrap();
+        file.lock().unwrap();
+        let (release, released) = mpsc::channel();
+        let holds = std::thread::spawn(move || {
+            let _ = released.recv_timeout(Duration::from_secs(5));
+            file.unlock().unwrap();
+        });
+        Self(release, holds)
+    }
+
+    fn release(self) {
+        let _ = self.0.send(());
+        self.1.join().unwrap();
+    }
+}
+
+/// The clock of these two tests jumps over each pause, so the 15 seconds take no real time.
+#[tokio::test(start_paused = true)]
+async fn settings_that_stay_locked_leave_no_note_and_the_rows_go_out_again() {
+    let dir = TempDir::new().unwrap();
+    let h = app(&dir);
+    save_unnamed(&h, 1);
+    let (hub, gate) = (Hub::default(), Gate::current());
+    let other = OtherProgram::locks(&dir);
+    let start = Instant::now();
+    let done = push_all(&h, &dir, &hub, &gate, URL, false).await;
+    let waited = start.elapsed().as_secs();
+    other.release();
+    let locked = PushOutcome::ConfirmFailed(ERR_SETTINGS_LOCKED.to_owned());
+    assert_eq!(done, [locked]);
+    assert_eq!(waited, 15);
+    assert_eq!((hub.got().0, mark(&dir)), (vec![1], String::new()));
+
+    let done = push_all(&h, &dir, &hub, &gate, URL, false).await;
+    let sent = PushOutcome::HandedOver {
+        sent: 1,
+        skipped: 0,
+        later: 0,
+    };
+    assert_eq!(done, [sent]);
+    assert_eq!((hub.got().0, mark(&dir).as_str()), (vec![1], URL));
+    let live = h.desktop.live_config().unwrap();
+    assert_eq!(live.upstream_history_pushed_to, URL);
+}
+
+/// Another join, or an app that closes, ends the wait for the settings at once.
+#[tokio::test(start_paused = true)]
+async fn the_wait_for_locked_settings_ends_with_the_link_and_with_the_app() {
+    for app_closes in [false, true] {
+        let dir = TempDir::new().unwrap();
+        let h = app(&dir);
+        save_unnamed(&h, 1);
+        let (hub, gate) = (Hub::default(), OnDisk(&dir));
+        let request = PushRequest {
+            data_dir: dir.path(),
+            server_url: URL,
+            client_id: CLIENT,
+            worker_key: "",
+            revision: "",
+        };
+        let other = OtherProgram::locks(&dir);
+        let start = Instant::now();
+        let ends = async {
+            sleep(Duration::from_secs(1)).await;
+            if app_closes {
+                h.desktop.cancel();
+            } else {
+                set_config(&dir, "pairingRevision", "another");
+            }
+        };
+        let push = h.earnings.push_history(&hub, &gate, &request, true);
+        let (done, ()) = tokio::join!(push, ends);
+        let waited = start.elapsed();
+        other.release();
+        assert_eq!(done, [PushOutcome::PairingChanged], "{app_closes}");
+        assert!(waited < Duration::from_secs(2), "{app_closes} {waited:?}");
+        assert_eq!((hub.got().0, mark(&dir)), (vec![1], String::new()));
+    }
 }
 
 /// An older version noted the address with a login in it. Everything goes out once more, and then
