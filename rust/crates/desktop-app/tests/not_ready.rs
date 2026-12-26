@@ -50,6 +50,9 @@ const FILLED_BY_FLEET: [&str; 5] = [
     "stallsServer",
 ];
 
+/// Filled with what Docker says, which the window asks (`desktop-start/tests/dashboard.rs`).
+const FILLED_BY_DASHBOARD: [&str; 5] = ["scaling", "copies", "drift", "health", "producerStates"];
+
 /// Every field with its value. A field that `AppState` gets and this list lacks does
 /// not compile.
 macro_rules! fields {
@@ -148,8 +151,9 @@ async fn faults(state: AppState) -> Vec<String> {
     let fence = json!(UnavailableLanFence.status(CancellationToken::new()).await);
     let mut out = Vec::new();
     for (name, mut value) in all_fields(state) {
-        let mut later = FILLED_BY_WINDOW.iter().chain(&FILLED_BY_EARNINGS);
-        if later.any(|n| *n == name) || FILLED_BY_FLEET.contains(&name.as_str()) {
+        let later = FILLED_BY_WINDOW.iter().chain(&FILLED_BY_EARNINGS);
+        let mut later = later.chain(&FILLED_BY_FLEET).chain(&FILLED_BY_DASHBOARD);
+        if later.any(|n| *n == name) {
             continue;
         }
         if !named.contains(&name) {
@@ -298,10 +302,10 @@ fn only_an_accepted_name_with_a_reason_lets_a_release_through() {
     assert_eq!(ACCEPTED, &[]);
     assert_eq!(blocks_release(NOT_READY, ACCEPTED).len(), NOT_READY.len());
 
-    let drift = [*entry("drift").unwrap()];
-    assert_eq!(blocks_release(&drift, &[]), ["drift"]);
-    assert_eq!(blocks_release(&drift, &[("drift", " ")]), ["drift"]);
-    assert_eq!(blocks_release(&drift, &[("drift", "a reason")]), [""; 0]);
+    let stalls = [*entry("stalls").unwrap()];
+    assert_eq!(blocks_release(&stalls, &[]), ["stalls"]);
+    assert_eq!(blocks_release(&stalls, &[("stalls", " ")]), ["stalls"]);
+    assert_eq!(blocks_release(&stalls, &[("stalls", "a reason")]), [""; 0]);
     for name in NEVER_ACCEPTED {
         let one = [*entry(name).expect("in the table")];
         assert_eq!(blocks_release(&one, &[(name, "a reason")]), [*name]);

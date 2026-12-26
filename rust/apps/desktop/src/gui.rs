@@ -306,10 +306,12 @@ async fn get_app_state(
     app_state: State<'_, DesktopAppState>,
     money: State<'_, crate::money::Money>,
     link: State<'_, crate::fleet::Link>,
+    here: State<'_, crate::services::Here>,
     shell: State<'_, crate::shell::ShellState>,
     setup: State<'_, WinSetupState>,
 ) -> Result<AppState, String> {
     let mut state = money.earnings.get_app_state().await?;
+    here.0.fill_dashboard(&mut state).await?;
     let guides = win_setup(&setup, &app_state, |s| s.get_runtime_guides()).await?;
     let guides = guides.iter().map(serde_json::to_value);
     state.guides = guides
@@ -533,6 +535,21 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             crate::fleet::join_cash_pilot,
             crate::fleet::deploy_to_worker,
             crate::fleet::command_worker_copy,
+            crate::services::start_service,
+            crate::services::stop_service,
+            crate::services::start_service_copy,
+            crate::services::stop_service_copy,
+            crate::services::get_logs,
+            crate::services::get_copy_logs,
+            crate::services::container_cli,
+            crate::services::refresh_deployments,
+            crate::services::enable_isolation,
+            crate::services::plan_service_removal,
+            crate::services::remove_service_report,
+            crate::services::get_image_updates,
+            crate::services::save_image_updates,
+            crate::services::run_image_updates,
+            crate::services::ignore_drift,
             get_language_state,
             set_language,
             get_settings_state,
@@ -568,6 +585,7 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                 app: Arc::clone(&desktop.app),
                 fleet: Arc::clone(&desktop.fleet),
             });
+            app.manage(crate::services::Here(desktop.clone()));
             let desktop_app = Arc::clone(&desktop.app);
             let setup_runtime = Arc::clone(&desktop_app.engines().runtime);
             app.manage(DesktopAppState(Arc::clone(&desktop_app)));

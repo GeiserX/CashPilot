@@ -16,7 +16,7 @@ import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in 
 import { accountLink, type UseSnapshot, useStateOf } from "./domain.js";
 import { ht, t } from "./i18n.js";
 import { notReady, notReadyLine } from "./not_ready.js";
-import { discontinuedSlugs, lastKnownBalance, serviceName } from "./not_offered.js";
+import { discontinuedSlugs, lastKnownBalance, offeredFence, serviceName } from "./not_offered.js";
 import { dockerBlocked, dockerBlockedNote, runtimeAttention, runtimeState, type RuntimeInput } from "./runtime_state.js";
 
 export interface AttentionInput {
@@ -28,6 +28,8 @@ export interface AttentionInput {
   notOffered?: AppState["notOffered"];
   /** Why this version cannot remove a service, or "". */
   noRemove?: string;
+  /** Why this version cannot deploy a service, or "". */
+  noDeploy?: string;
   earnings: { platform: string; error?: string; errorKind?: string; balance?: number; currency?: string; createdAt?: string }[];
   outdated?: string[] | null;
   health?: Record<string, HealthScore> | null;
@@ -148,13 +150,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
   // it itself, only behind a confirmed fence. Down and waiting for that, it is not a
   // container to start by hand.
   // A service that ended is not named beside the ones that can move behind the fence.
-  const others = (slugs?: string[] | null) => (slugs || []).filter((slug) => !ended.has(slug));
-  const fence = input.isolation && {
-    ...input.isolation,
-    waiting: others(input.isolation.waiting),
-    outside: others(input.isolation.outside),
-    outsideStopped: others(input.isolation.outsideStopped),
-  };
+  const fence = offeredFence(input.isolation, input);
   const waiting = new Set(fence?.waiting || []);
   const down = (slug: string, name: string, status: string, copy: number, native = false) => {
     if (told.has(slug)) return;
@@ -263,12 +259,13 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
     if (!found || !found.length || ended.has(slug)) continue;
     const s = escapeHtml(slug);
     const status = input.driftDeploys?.[slug];
+    const off = input.noDeploy ? ` disabled title="${escapeHtml(input.noDeploy)}"` : blockedAttr;
     items.push({
       level: "fail",
       tag: t("attention.tag.needsFixing"),
       what: nameOf(slug),
       why: ht("attention.drift", { found: found.join("; ") }),
-      actions: `<button class="btn btn-primary btn-sm" data-drift-action="redeploy" data-slug="${s}"${blockedAttr}>${ht("attention.redeploy")}</button>
+      actions: `<button class="btn btn-primary btn-sm" data-drift-action="redeploy" data-slug="${s}"${off}>${ht("attention.redeploy")}</button>
         <button class="btn btn-ghost btn-sm" data-drift-action="ignore" data-slug="${s}" title="${ht("attention.ignoreTitle")}">${ht("attention.ignore")}</button>`,
       deployStatus: `<div data-drift-deploy-status="${s}">${status ? deployNotice(status.kind, status.text) : ""}</div>`,
       blocked: blockedNote || undefined,

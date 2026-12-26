@@ -12,21 +12,29 @@
 //! Nothing here logs a phrase, puts one in an error or a progress line, or keeps one past
 //! the call that handles it.
 //!
-//! Differences from Go, both seams on B19a's `DeploySpec`/`ContainerInfo`, which carry no
-//! wallet request or result:
-//! - `generate` (a new wallet made by the image, shown to the owner once) is refused,
-//!   because the phrase has no way back to the window.
-//! - The wallet result (address, created, migrated) is not returned, so the caller never
-//!   scrubs a stored legacy seed (Go `forgetStoredSeed`); it keeps it, which loses nothing.
+//! Differences from Go:
+//! - The words of a new wallet are not in the result of the deploy. The owner reads them with
+//!   [`read_words`], when they ask for them.
+//! - The container that made a new wallet has its words in its log. When it cannot be removed,
+//!   the wallet is not used.
+//! - Nobody deletes a seed that an earlier Desktop version stored (Go `forgetStoredSeed`). It
+//!   stays, encrypted, which loses nothing.
 
-use crate::api::{check_status, encode_seg, inspect_raw, map_transport_err};
+use crate::LABEL_SERVICE;
+use crate::api::{
+    check_status, container_name, demux_docker_logs, encode_seg, inspect_raw, is_desktop_container,
+    map_transport_err,
+};
 use crate::session::EngineSession;
 use crate::transport::DEFAULT_REQUEST_TIMEOUT;
 use bytes::Bytes;
-use cashpilot_desktop_app::{ContainerError, MountSpec};
+use cashpilot_desktop_app::i18n::say;
+use cashpilot_desktop_app::{ContainerError, MountSpec, WalletFile, WalletReport, WalletWords};
 use http::{Method, StatusCode};
+use regex::Regex;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
+use std::time::Duration;
 
 pub use cashpilot_wallet_seed::{SIA_WORDS, normalize_phrase, phrase_problem};
 
@@ -49,6 +57,8 @@ pub const WALLET_KEEP: &str = "keep";
 
 /// Cap on what is read back from the file (Go `maxSeedFileBytes`, 64 KiB).
 const MAX_SEED_FILE_BYTES: usize = 64 << 10;
+/// How long the image may take to make a wallet. It only prints two lines.
+const GENERATE_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// What `desktop-services` passes about a `seed_file` env item (Go `catalog.SeedFile`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,6 +70,17 @@ pub struct SeedFileHint {
     /// YAML key of the phrase in that file (`recoveryPhrase`).
     pub key: String,
     pub words: usize,
+    /// The command of the image that makes a new wallet, and where its output has the words and
+    /// the address.
+    #[serde(default)]
+    pub generate: Vec<String>,
+    #[serde(default)]
+    pub phrase_pattern: String,
+    #[serde(default)]
+    pub address_pattern: String,
+    /// The chain of the wallet: the address of one on `sia` can be worked out from its words.
+    #[serde(default)]
+    pub chain: String,
 }
 
 impl SeedFileHint {
@@ -75,6 +96,27 @@ impl SeedFileHint {
             return Some(format!("only {SIA_WORDS}-word phrases are supported"));
         }
         None
+    }
+
+    /// What finds the words and the address in the output of [`Self::generate`]: each pattern has
+    /// one group.
+    fn patterns(&self) -> Result<(Regex, Regex), ContainerError> {
+        let one = |pattern: &str| {
+            let re = Regex::new(pattern).ok();
+            re.filter(|re| re.captures_len() == 2)
+        };
+        match (one(&self.phrase_pattern), one(&self.address_pattern)) {
+            (Some(phrase), Some(address)) if !self.generate.is_empty() => Ok((phrase, address)),
+            _ => Err(wallet_err(say("go.runtime.wallet.patternsBroken", &[]))),
+        }
+    }
+
+    /// Go `walletAddress`: `""` when it cannot be worked out.
+    fn address_of(&self, phrase: &str) -> String {
+        if !self.chain.eq_ignore_ascii_case("sia") {
+            return String::new();
+        }
+        cashpilot_desktop_native::siaseed::address(phrase).unwrap_or_default()
     }
 
     fn folder(&self) -> &str {
@@ -93,6 +135,7 @@ impl SeedFileHint {
 /// What the wallet step did, kept only for the rest of the deploy.
 #[derive(Debug, Default)]
 pub struct WalletOutcome {
+    pub(crate) report: WalletReport,
     /// The file's bytes before this deploy wrote a new or pasted wallet, for undo.
     /// `None` when nothing needs undoing (kept, or moved from the old env or store).
     undo_prior: Option<Vec<u8>>,
@@ -132,9 +175,7 @@ pub fn check_wallet_request(
     }
     match mode {
         WALLET_KEEP | "" => Ok(()),
-        WALLET_GENERATE => Err(wallet_err(
-            "Creating a new wallet needs the app to show its seed phrase once, and this build cannot show it yet. Paste the seed phrase of a wallet you have instead. Nothing was deployed.",
-        )),
+        WALLET_GENERATE => hint.patterns().map(drop),
         WALLET_IMPORT => {
             if pasted.trim().is_empty() {
                 return Err(wallet_err(
@@ -385,6 +426,195 @@ async fn remove_helper(session: &EngineSession, id: &str) {
     let _ = request(session, Method::DELETE, &url, None, None).await;
 }
 
+/// No network, no capabilities, and a log that goes with the container (Go `helperHostConfig`).
+fn helper_host_config() -> Value {
+    json!({
+        "NetworkMode": "none",
+        "CapDrop": ["ALL"],
+        "SecurityOpt": ["no-new-privileges:true"],
+        "LogConfig": { "Type": "json-file" },
+        "Memory": 256i64 << 20,
+        "PidsLimit": 64
+    })
+}
+
+/// Whether `printed` can be the address `derived`. Each may be `""`: not known. A prefix, upper
+/// case and a checksum that was left out make no difference.
+fn same_address(printed: &str, derived: &str) -> bool {
+    let plain = printed.trim().to_ascii_lowercase();
+    let plain = plain.rsplit(':').next().unwrap_or_default();
+    // The last 12 of the 76 characters are the checksum.
+    let bare = derived.get(..64).unwrap_or(derived);
+    plain.is_empty() || derived.is_empty() || plain == derived || plain == bare
+}
+
+/// `key` with the name of a wallet step that failed.
+fn step_failed(key: &'static str, why: &str) -> ContainerError {
+    wallet_err(say(key, &[("error", why)]))
+}
+
+/// The image makes a new wallet, offline, in a container of its own (Go `generateWallet`). The
+/// words and the address.
+async fn generate_wallet(
+    session: &EngineSession,
+    image: &str,
+    name: &str,
+    hint: &SeedFileHint,
+) -> Result<(String, String), ContainerError> {
+    let patterns = hint.patterns()?;
+    remove_leftover_helper(session, name).await?;
+    let mut host = helper_host_config();
+    // The image keeps its data under a volume. This way it writes nothing to the disk.
+    host["Tmpfs"] = json!({ hint.folder(): "size=16m" });
+    let body = json!({
+        "Image": image,
+        "Cmd": hint.generate,
+        "Labels": { LABEL_WALLET_HELPER: "generate" },
+        "NetworkDisabled": true,
+        "Env": ["NVIDIA_VISIBLE_DEVICES=void"],
+        "HostConfig": host
+    });
+    let failed = |e: &str| step_failed("go.runtime.wallet.generate.createFailed", e);
+    let url = format!("/containers/create?name={}", encode_seg(name));
+    let body = Bytes::from(serde_json::to_vec(&body).unwrap_or_default());
+    let resp = request(
+        session,
+        Method::POST,
+        &url,
+        Some(body),
+        Some("application/json"),
+    )
+    .await
+    .map_err(|e| failed(&e.to_string()))?;
+    check_status(&resp, "create the wallet").map_err(|e| failed(&e.to_string()))?;
+    let made: Value = serde_json::from_slice(&resp.body).unwrap_or_default();
+    // Without its ID there is still its name.
+    let id = made["Id"]
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .unwrap_or(name);
+    let wallet = run_generator(session, id, hint, &patterns).await;
+    // Its log has the words. It is not written into the file before that log is gone.
+    let gone = remove_for_sure(session, id).await;
+    let wallet = wallet?;
+    gone.map_err(|e| step_failed("go.runtime.wallet.generate.unfinished", &e))?;
+    Ok(wallet)
+}
+
+/// Remove the container `id`, and an error when it can still be there.
+async fn remove_for_sure(session: &EngineSession, id: &str) -> Result<(), String> {
+    let mut why = String::new();
+    for _ in 0..2 {
+        remove_helper(session, id).await;
+        match inspect_raw(session, id).await {
+            Err(ContainerError::NotFound(_)) => return Ok(()),
+            Ok(_) => why = format!("Docker did not remove {id}"),
+            Err(e) => why = e.to_string(),
+        }
+    }
+    Err(why)
+}
+
+async fn run_generator(
+    session: &EngineSession,
+    id: &str,
+    hint: &SeedFileHint,
+    (phrase, address): &(Regex, Regex),
+) -> Result<(String, String), ContainerError> {
+    let failed = |e: &str| step_failed("go.runtime.wallet.generate.startFailed", e);
+    let url = format!("/containers/{}/start", encode_seg(id));
+    let resp = request(session, Method::POST, &url, None, None)
+        .await
+        .map_err(|e| failed(&e.to_string()))?;
+    check_status(&resp, "start the wallet").map_err(|e| failed(&e.to_string()))?;
+    // It was started, so one that does not run has ended.
+    let failed = |e: &str| step_failed("go.runtime.wallet.generate.unfinished", e);
+    let url = format!("/containers/{}/wait?condition=not-running", encode_seg(id));
+    let resp = session
+        .request(Method::POST, &url, None, None, GENERATE_TIMEOUT)
+        .await
+        .map_err(|e| failed(&map_transport_err(e).to_string()))?;
+    check_status(&resp, "wait for the wallet").map_err(|e| failed(&e.to_string()))?;
+    let ended: Value = serde_json::from_slice(&resp.body).unwrap_or_default();
+    match ended["StatusCode"].as_i64() {
+        Some(0) => {}
+        Some(code) => {
+            return Err(wallet_err(say(
+                "go.runtime.wallet.generate.exit",
+                &[("code", &code.to_string())],
+            )));
+        }
+        None => return Err(failed("Docker did not say how it ended")),
+    }
+    let failed = |e: &str| step_failed("go.runtime.wallet.generate.readFailed", e);
+    let url = format!("/containers/{}/logs?stdout=1", encode_seg(id));
+    let resp = session
+        .request_bounded(
+            Method::GET,
+            &url,
+            DEFAULT_REQUEST_TIMEOUT,
+            MAX_SEED_FILE_BYTES,
+        )
+        .await
+        .map_err(|e| failed(&map_transport_err(e).to_string()))?;
+    // The body can have the words, so an error here has only the status.
+    if !resp.status.is_success() {
+        return Err(failed(&format!("Docker answered {}", resp.status)));
+    }
+    let output = demux_docker_logs(&resp.body);
+    let found = |re: &Regex| Some(re.captures(&output)?.get(1)?.as_str().to_owned());
+    let words = normalize_phrase(&found(phrase).unwrap_or_default());
+    if !phrase_problem(&words, hint.words).is_empty() {
+        return Err(wallet_err(say(
+            "go.runtime.wallet.generate.unreadable",
+            &[],
+        )));
+    }
+    Ok((words, found(address).unwrap_or_default()))
+}
+
+/// The words in the wallet file of the first copy of `slug`, running or not (Go
+/// `readWalletSeed`).
+pub(crate) async fn read_words(
+    session: &EngineSession,
+    slug: &str,
+    file: WalletFile<'_>,
+) -> Result<WalletWords, ContainerError> {
+    let name = container_name(slug, 1);
+    let of_service = [("name", file.service)];
+    let c = match inspect_raw(session, &name).await {
+        Ok(c) => c,
+        Err(ContainerError::NotFound(_)) => {
+            return Err(wallet_err(say(
+                "go.runtime.wallet.notDeployed",
+                &of_service,
+            )));
+        }
+        Err(e) => {
+            let text = say("go.runtime.wallet.reveal.checkFailed", &[("name", &name)]);
+            return Err(wallet_err(format!("{text}: {e}")));
+        }
+    };
+    let labels = &c.config.labels;
+    let of_slug = labels.get(LABEL_SERVICE).is_some_and(|of| of == slug);
+    if !is_desktop_container(labels) || !of_slug {
+        return Err(wallet_err(say(
+            "go.runtime.wallet.reveal.foreign",
+            &[("name", &name)],
+        )));
+    }
+    let raw = read_container_file(session, &c.id, file.path).await;
+    let raw = raw.map_err(|e| {
+        let text = say("go.runtime.wallet.reveal.readFailed", &of_service);
+        wallet_err(format!("{text}: {e}"))
+    })?;
+    let (_, words) = parse_seed_file(raw.as_deref(), file.key)?;
+    if words.is_empty() {
+        return Err(wallet_err(say("go.runtime.wallet.noFileYet", &of_service)));
+    }
+    Ok(WalletWords::new(words))
+}
+
 /// Create, and never start, a container that mounts `volume_source` at `folder`: no
 /// network, no capabilities, local logs (Go `createFileHelper`, `helperHostConfig`).
 async fn create_file_helper(
@@ -395,20 +625,14 @@ async fn create_file_helper(
     folder: &str,
 ) -> Result<String, ContainerError> {
     remove_leftover_helper(session, name).await?;
+    let mut host = helper_host_config();
+    host["Binds"] = json!([format!("{volume_source}:{folder}")]);
     let body = json!({
         "Image": image,
         "Entrypoint": ["true"],
         "Labels": { LABEL_WALLET_HELPER: "file" },
         "NetworkDisabled": true,
-        "HostConfig": {
-            "NetworkMode": "none",
-            "Binds": [format!("{volume_source}:{folder}")],
-            "CapDrop": ["ALL"],
-            "SecurityOpt": ["no-new-privileges:true"],
-            "LogConfig": { "Type": "json-file" },
-            "Memory": 256i64 << 20,
-            "PidsLimit": 64
-        }
+        "HostConfig": host
     });
     let url = format!("/containers/create?name={}", encode_seg(name));
     let resp = request(
@@ -472,13 +696,15 @@ pub async fn prepare_wallet(
         &stored,
         live_seed,
         old,
+        (image, name),
         service_name,
         progress,
     )
     .await;
     remove_helper(session, &helper).await;
-    let undo_prior = result?;
+    let (undo_prior, report) = result?;
     Ok(WalletOutcome {
+        report,
         undo_prior,
         volume_source: volume.source.clone(),
         image: image.to_owned(),
@@ -497,9 +723,10 @@ async fn prepare_with_helper(
     stored: &str,
     live_seed: &str,
     old: Option<&str>,
+    (image, name): (&str, &str),
     service_name: &str,
     progress: &(dyn Fn(&str) + Send + Sync),
-) -> Result<Option<Vec<u8>>, ContainerError> {
+) -> Result<(Option<Vec<u8>>, WalletReport), ContainerError> {
     let raw = read_container_file(session, helper, &hint.path)
         .await
         .map_err(|e| {
@@ -515,7 +742,11 @@ async fn prepare_with_helper(
                 "This node already has another wallet, and CashPilotClub does not replace one. Reveal its seed phrase from the service's page first; to change wallets, remove the service with its data. Nothing was deployed.",
             ));
         }
-        return Ok(None);
+        let report = WalletReport {
+            address: hint.address_of(&current),
+            ..WalletReport::default()
+        };
+        return Ok((None, report));
     }
 
     // The file has no phrase. What the node ran with before (the replaced container's
@@ -524,21 +755,43 @@ async fn prepare_with_helper(
         .into_iter()
         .find(|c| !c.is_empty() && phrase_problem(c, hint.words).is_empty())
         .unwrap_or_default();
-    let (phrase, migrated) = if !legacy.is_empty() {
+    let mut report = WalletReport {
+        created: true,
+        ..WalletReport::default()
+    };
+    let phrase = if !legacy.is_empty() {
         if mode == WALLET_IMPORT && pasted != legacy {
             return Err(wallet_err(
                 "This node already runs another wallet, and CashPilotClub does not replace one. Deploy it once with \u{201c}Keep this node's wallet\u{201d}, which moves the wallet into the data volume. Then reveal its seed phrase from the service's card; to change wallets, remove the service with its data. Nothing was deployed.",
             ));
         }
-        (legacy, true)
+        report.migrated = true;
+        legacy
     } else if mode == WALLET_IMPORT {
-        (pasted.to_owned(), false)
+        pasted.to_owned()
+    } else if mode == WALLET_GENERATE {
+        progress(&say("go.runtime.wallet.creating", &[]));
+        let made = generate_wallet(session, image, &format!("{name}-wallet-new"), hint).await?;
+        report.generated = true;
+        let derived = hint.address_of(&made.0);
+        // Money that goes to another address would be lost. Go takes the printed one as it is.
+        if !same_address(&made.1, &derived) {
+            return Err(wallet_err(say(
+                "go.runtime.wallet.generate.unreadable",
+                &[],
+            )));
+        }
+        report.address = if derived.is_empty() { made.1 } else { derived };
+        made.0
     } else {
         return Err(wallet_err(format!(
             "{service_name} has no wallet yet. Deploy it from its card and choose a new wallet, or paste the seed phrase of the one you have. Nothing was deployed."
         )));
     };
 
+    if report.address.is_empty() {
+        report.address = hint.address_of(&phrase);
+    }
     let content = render_seed_file(data, &hint.key, &phrase);
     let archive = secret_file_tar(hint.base(), &content);
     progress(&format!(
@@ -583,7 +836,7 @@ async fn prepare_with_helper(
         return Err(wallet_err(cause));
     }
     // A moved wallet stays even if the deploy then fails: it is the wallet the node ran.
-    Ok(if migrated { None } else { Some(prior) })
+    Ok(((!report.migrated).then_some(prior), report))
 }
 
 /// Write `prior` back after a failure (Go `restoreSeedFile`). Returns true when the write
@@ -762,5 +1015,24 @@ mod tests {
         let (_, back) = parse_seed_file(Some(out.as_bytes()), "recoveryPhrase").unwrap();
         assert_eq!(back, legal());
         assert!(parse_seed_file(Some(b"- a\n- b\n"), "recoveryPhrase").is_err());
+    }
+
+    #[test]
+    fn an_address_is_compared_without_its_form() {
+        let derived = "0a".repeat(38);
+        for same in [
+            derived.clone(),
+            derived.to_uppercase(),
+            format!("addr:{derived}"),
+            derived[..64].to_owned(),
+            String::new(),
+        ] {
+            assert!(same_address(&same, &derived), "{same}");
+        }
+        for other in ["0b".repeat(38), derived[..60].to_owned(), "x".to_owned()] {
+            assert!(!same_address(&other, &derived), "{other}");
+        }
+        // Nobody can work it out, so the printed one is what there is.
+        assert!(same_address("x", ""));
     }
 }

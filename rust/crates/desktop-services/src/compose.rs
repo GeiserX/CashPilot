@@ -10,6 +10,7 @@
 
 use crate::catalog_ops::{ServiceRecord, is_custom_slug};
 use crate::deploy_rules::SERIAL_DEVICE_KEY;
+use cashpilot_desktop_app::i18n::say;
 use cashpilot_docker_engine::{
     CatalogEnvField, DEFAULT_PIDS_LIMIT, GpuGrant, LABEL_DEPLOYED_BY, LABEL_MANAGED, LABEL_SERVICE,
     LABEL_VERSION, brings_own_init, image_for_arch, is_allowed_device, is_serial_device,
@@ -49,7 +50,7 @@ where
     F: FnMut(&GpuGrant) -> Result<Vec<String>, String>,
 {
     if services.is_empty() {
-        return Err("select at least one service to export".to_owned());
+        return Err(say("go.compose.chooseOne", &[]));
     }
     let arch = if opts.arch.trim().is_empty() {
         host_arch_family()
@@ -63,30 +64,20 @@ where
     let mut seed_notes = Vec::new();
 
     for svc in services {
+        let name = [("name", svc.name.as_str())];
         // m-a: match Go catalog.go:1056 retired status set (dead | broken | dropped).
         if matches!(svc.status.as_str(), "dead" | "broken" | "dropped") {
-            return Err(format!(
-                "{} is {} and cannot be exported to Compose",
-                svc.name, svc.status
-            ));
+            let about = [("name", svc.name.as_str()), ("status", &svc.status)];
+            return Err(say("go.compose.retired", &about));
         }
         if svc.docker.fence_gated {
-            return Err(format!(
-                "{} is fence-gated and cannot be exported to Compose (no LAN fence on default bridge)",
-                svc.name
-            ));
+            return Err(say("go.compose.fenceGated", &name));
         }
         if svc.docker.ui_port.is_some() || svc.docker.udp_port_range.is_some() {
-            return Err(format!(
-                "{} publishes dynamic settings-driven ports and cannot be exported to Compose",
-                svc.name
-            ));
+            return Err(say("go.compose.settingsPorts", &name));
         }
         if svc.custom || is_custom_slug(&svc.slug) {
-            return Err(format!(
-                "{} is a custom service and cannot be exported to Compose",
-                svc.name
-            ));
+            return Err(say("go.compose.custom", &name));
         }
 
         let image = image_for_arch(&svc.docker, arch);

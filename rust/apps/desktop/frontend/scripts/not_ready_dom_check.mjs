@@ -221,6 +221,7 @@ assert.deepEqual(places.sort(), [
   "dashboard.ts lacks GetLogs", "settings.ts lacks RevokeSessionRisk",
   "dashboard.ts lacks RemoveServiceReport", // no Remove in the notice: discontinued_dom_check.mjs
   "catalog.ts lacks DeployService", // no Add in a row: catalog_dom_check.mjs
+  "dashboard.ts lacks DeployService", // Redeploy is off: offered_dom_check.mjs
   ...Object.values(pages).map((name) => `${page[name]}.ts renderPageError ${name}`),
   ...Object.values(parts).map(([[name]]) => `${part[name]}.ts ${["ExportIncomeCSV", "ListCustomServices", "PreviewImport", "SaveCredentials", "DeployService"].includes(name) ? "lacks" : "NotReady"} ${name}`),
   ...Object.values(removals).map((name) => `dashboard.ts orWithout ${name}`),

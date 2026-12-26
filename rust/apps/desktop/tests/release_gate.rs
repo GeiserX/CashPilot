@@ -1050,13 +1050,13 @@ fn a_part_that_is_not_ready_keeps_a_publishing_workflow_back() {
         "on:\n  push:\n    tags: ['v*']\njobs:\n  b:\n    steps:\n      - run: cargo build --release -p cashpilot-desktop\n".to_owned(),
     )];
     let one = |name: &str| [*NOT_READY.iter().find(|e| e.name == name).unwrap()];
-    let drift = one("drift");
+    let stalls = one("stalls");
     let early = |table: &[NotReady], accepted: &[(&str, &str)]| {
         published_too_early(&publishing, table, accepted).is_some()
     };
     assert!(early(NOT_READY, ACCEPTED));
-    assert!(early(&drift, &[]));
-    assert!(!early(&drift, &[("drift", "a reason")]));
+    assert!(early(&stalls, &[]));
+    assert!(!early(&stalls, &[("stalls", "a reason")]));
     assert!(!early(&[], &[]));
     // These hold the release on their own, whatever the list says.
     for name in ["backgroundHelper", "helperUpdate"] {

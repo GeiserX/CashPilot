@@ -35,6 +35,7 @@ use cashpilot_desktop_runtime::config::{
 use cashpilot_desktop_runtime::crypto::MasterKey;
 use cashpilot_desktop_runtime::helper::{HelperManager, HelperStatus};
 use cashpilot_desktop_runtime::keychain as kc;
+use cashpilot_desktop_services::lifecycle::RemovalRequest;
 use cashpilot_desktop_shell::{helper, release};
 use cashpilot_desktop_start::earnings::Providers;
 use cashpilot_desktop_start::fleet::{FleetParts, LiveDeviceLinkRegistrar};
@@ -399,6 +400,7 @@ struct Desk {
     copier: Arc<SecretCopier>,
     money: Money,
     link: Link,
+    here: Desktop,
     clip: Arc<Clip>,
     dir: PathBuf,
 }
@@ -406,7 +408,7 @@ struct Desk {
 /// Run what `command` runs, with good and with wrong input.
 fn call(command: &str, desk: &Desk, seen: &mut Seen) {
     let (app, setup, earnings) = (&desk.app, &desk.setup, &desk.money.earnings);
-    let fleet = &desk.link.fleet;
+    let (fleet, here) = (&desk.link.fleet, &desk.here);
     let at = command;
     let typed_login = values(&[
         ("HONEYGAIN_EMAIL", "me@example.test"),
@@ -422,6 +424,7 @@ fn call(command: &str, desk: &Desk, seen: &mut Seen) {
             let mut state = block_on(earnings.get_app_state());
             if let Ok(state) = &mut state {
                 seen.add(at, fleet.fill(state));
+                seen.add(at, block_on(desk.here.fill_dashboard(state)));
             }
             seen.add(at, state);
             seen.add(at, release::release_notice_at(&desk.dir, "0.0.1"));
@@ -552,6 +555,57 @@ fn call(command: &str, desk: &Desk, seen: &mut Seen) {
         "command_worker_copy" => {
             let done = fleet.command_worker_copy(1, "honeygain", "stop", 1);
             seen.add(at, block_on(done));
+        }
+        // No Docker answers in this process, so these say why they could not. The texts of a Docker
+        // that repeats a login are tested where they are made.
+        "start_service"
+        | "stop_service"
+        | "start_service_copy"
+        | "stop_service_copy"
+        | "get_logs"
+        | "get_copy_logs"
+        | "plan_service_removal"
+        | "remove_service_report"
+        | "ignore_drift" => {
+            for slug in ["proxyrack", "honeygain", "no-such"] {
+                let asked = RemovalRequest {
+                    delete_data: true,
+                    ..RemovalRequest::default()
+                };
+                match command {
+                    "start_service" => seen.add(at, block_on(here.start_service(slug))),
+                    "stop_service" => seen.add(at, block_on(here.stop_service(slug))),
+                    "start_service_copy" => {
+                        seen.add(at, block_on(here.start_service_copy(slug, 2)))
+                    }
+                    "stop_service_copy" => seen.add(at, block_on(here.stop_service_copy(slug, 2))),
+                    "get_logs" => seen.add(at, block_on(here.services.get_logs(slug, 9))),
+                    "get_copy_logs" => {
+                        seen.add(at, block_on(here.services.get_copy_logs(slug, 2, 9)));
+                    }
+                    "plan_service_removal" => {
+                        seen.add(at, block_on(here.plan_service_removal(slug)));
+                    }
+                    "remove_service_report" => {
+                        seen.add(at, block_on(here.remove_service_report(slug, &asked)));
+                    }
+                    _ => seen.add(at, here.services.ignore_drift(slug)),
+                }
+            }
+        }
+        "container_cli" => seen.add(at, block_on(here.services.container_cli())),
+        "refresh_deployments" => seen.add(at, block_on(here.refresh_deployments())),
+        "enable_isolation" => seen.add(at, block_on(here.enable_isolation())),
+        "get_image_updates" => seen.add(at, here.services.get_image_updates()),
+        "save_image_updates" => {
+            for mode in ["notify", "no-such"] {
+                let saved = here.services.save_image_updates(mode, 3, &values(&[]));
+                seen.add(at, saved);
+            }
+        }
+        "run_image_updates" => {
+            let looked = here.check_images().map(block_on);
+            seen.add(at, looked);
         }
         "get_language_state" => seen.add(at, app.get_language_state(&["en".to_owned()])),
         "set_language" => {
@@ -739,6 +793,7 @@ fn every_command_without_a_secret(master: &str) {
     let about_money = Told::default();
     desktop.earnings.set_events(Arc::new(about_money.clone()));
     let desk = Desk {
+        here: desktop.clone(),
         money: Money::new(desktop.earnings, desktop.earnings_catalog),
         link: Link {
             app: app.clone(),

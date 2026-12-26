@@ -8,7 +8,9 @@ use crate::{
     lanfence::*,
     setaside::{FenceGuard, FenceLock},
 };
-use cashpilot_desktop_app::{BoxFuture, FenceStatus as AppStatus, FirewallError, LanFence};
+use cashpilot_desktop_app::{
+    BoxFuture, FenceStatus as AppStatus, FilteredNetwork, FirewallError, LanFence,
+};
 use cashpilot_desktop_native::i18n::ts;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -363,7 +365,7 @@ impl<D: Docker> Reconciler<D> {
                     && let Ok(settled) = settled(docker, &self.gated.settling, &held, &e.id).await
                     && (fresh.tunnel || docker.direct_start_allowed(&fresh.slug, None).is_ok())
                 {
-                    let _ = docker.start(settled).await;
+                    let _ = docker.start(settled, None).await;
                 }
                 Some(())
             })
@@ -372,7 +374,7 @@ impl<D: Docker> Reconciler<D> {
     }
 
     /// Filter our network. Returns its ID.
-    async fn apply(&self) -> Result<String, String> {
+    async fn apply(&self) -> Result<FilteredNetwork, String> {
         let result = async {
             let net = self.ensure().await?;
             if self.gated.status().network_id != net.id {
@@ -388,7 +390,7 @@ impl<D: Docker> Reconciler<D> {
         let (backend, error) = match result {
             Ok((id, r)) if r.ok => {
                 self.record_applied(&id, r.backend, r.error);
-                return Ok(id);
+                return Ok(FilteredNetwork::applied(id));
             }
             Ok((_, r)) => {
                 let msg = ts(
@@ -416,9 +418,12 @@ impl<D: Docker> Reconciler<D> {
 
     /// Apply the filter and stop every fence-gated earner it does not hold: all of them when
     /// it could not be applied, since the table may be gone.
-    async fn enforce(&self) -> Result<String, String> {
+    async fn enforce(&self) -> Result<FilteredNetwork, String> {
         let applied = self.apply().await;
-        self.append(self.stop_gated(applied.as_deref().ok()).await);
+        self.append(
+            self.stop_gated(applied.as_ref().ok().map(FilteredNetwork::id))
+                .await,
+        );
         applied
     }
 
@@ -553,7 +558,7 @@ impl<D: Docker> Reconciler<D> {
 
     /// Go lanfence.go:1049-1078. A new sidecar needs its exception
     /// applied again once Docker has assigned its network address.
-    pub async fn network_for_deploy(&self, gated: bool) -> Result<&'static str, String> {
+    pub async fn network_for_deploy(&self, gated: bool) -> Result<Option<FilteredNetwork>, String> {
         let _guard = self.alone(FENCE_WAIT).await?;
         let setting = self.chosen();
         let (mode, _, _) = self
@@ -572,9 +577,9 @@ impl<D: Docker> Reconciler<D> {
             ));
         }
         if mode != FENCE_MODE_ON {
-            return Ok("");
+            return Ok(None);
         }
-        self.enforce().await.map_err(|e| {
+        let net = self.enforce().await.map_err(|e| {
             let key = if gated {
                 "go.runtime.fence.gatedHint"
             } else {
@@ -585,7 +590,7 @@ impl<D: Docker> Reconciler<D> {
                 &[("error", &e), ("hint", &ts(key, &[]))],
             )
         })?;
-        Ok(FENCE_NETWORK)
+        Ok(Some(net))
     }
 
     async fn pass(&self) -> Result<(), String> {
@@ -769,6 +774,16 @@ impl<D: Docker> LanFence for Reconciler<D> {
             Ok(self.snapshot().into())
         })
     }
+    fn network_for_deploy(
+        &self,
+        gated: bool,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<Option<FilteredNetwork>, FirewallError>> {
+        cancellable(cancel, async move {
+            let net = Reconciler::network_for_deploy(self, gated).await;
+            net.map_err(FirewallError::Failed)
+        })
+    }
     fn guard_fence_gated(
         &self,
         cancel: CancellationToken,
@@ -788,13 +803,13 @@ impl<D: Docker> LanFence for Reconciler<D> {
             .is_some_and(|t| t.elapsed() <= Duration::from_secs(7200))
             .then(|| cached.ip.clone())
     }
-    fn filtered_network(&self) -> Option<String> {
+    fn still_filters(&self, net: &FilteredNetwork) -> bool {
         let s = self
             .gated
             .status
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        (s.state == "applied" && !s.network_id.is_empty()).then(|| s.network_id.clone())
+        s.state == "applied" && !s.network_id.is_empty() && s.network_id == net.id()
     }
 }
 #[cfg(test)]

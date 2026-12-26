@@ -178,6 +178,11 @@ pub fn scrub_credentials(msg: &str, creds: &BTreeMap<String, String>) -> String 
             pct_encode(value),
             STANDARD.encode(value),
             URL_SAFE_NO_PAD.encode(value),
+            // As a quoted text shows it.
+            serde_json::Value::from(value)
+                .to_string()
+                .trim_matches('"')
+                .to_owned(),
         ]);
     }
     needles.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
@@ -371,7 +376,8 @@ impl EarningsApp {
         }
     }
 
-    fn emit_event(&self, name: &str, payload: Value) {
+    /// Tell the screens. `AppEvent` has only what every process tells.
+    pub fn emit_event(&self, name: &str, payload: Value) {
         let sink = self.sched.events.lock().ok().and_then(|e| e.clone());
         if let Some(sink) = sink {
             sink.emit(name, payload);

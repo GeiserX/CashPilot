@@ -19,7 +19,20 @@ pub struct IsolationResult {
     pub failed: BTreeMap<String, String>,
 }
 
-/// Options for `deploy_service` / `deploy_service_leaving_route` (S04, S05).
+/// What the user answered to the questions about a removal (S17).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RemovalRequest {
+    pub delete_data: bool,
+    /// The separate yes for data that cannot be made again.
+    pub allow_critical: bool,
+    /// The fingerprint of the plan that the questions named. Empty: no plan could be read, and
+    /// then the data stays.
+    pub confirmed: String,
+    /// The volumes to look for after the removal. `None`: there was no plan.
+    pub check_volumes: Option<Vec<String>>,
+}
+
+/// Options for `ServiceManager::deploy` (S04, S05).
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct DeployOptions {
     pub image: Option<String>,
@@ -37,6 +50,9 @@ pub struct DeployOptions {
     pub wallet_mode: String,
     /// The pasted phrase for `import`. Never printed.
     pub wallet_phrase: String,
+    /// How many times the user had saved logins of this service when they asked for the deploy
+    /// (`lock_explicit_credential_saves`). `None`: when the deploy has its lock.
+    pub saves_seen: Option<u64>,
 }
 
 impl std::fmt::Debug for DeployOptions {
@@ -49,6 +65,7 @@ impl std::fmt::Debug for DeployOptions {
             .field("expected_container", &self.expected_container)
             .field("settle_seconds", &self.settle_seconds)
             .field("expect_image", &self.expect_image)
+            .field("saves_seen", &self.saves_seen)
             .field("wallet_mode", &self.wallet_mode)
             .field(
                 "wallet_phrase",
@@ -231,6 +248,8 @@ pub fn delete_deployment_record(app: &DesktopApp, slug: &str) -> Result<(), Stri
     let now = Utc::now().to_rfc3339();
     write(app, &format!("delete deployment {slug}"), |tx| {
         tx.execute("DELETE FROM deployments WHERE slug = ?1", [slug])?;
+        // Its copies through a proxy went first (Go `DeleteProxiedCopiesOf`).
+        tx.execute("DELETE FROM proxied_copies WHERE slug = ?1", [slug])?;
         tx.execute(
             "INSERT OR REPLACE INTO removed_services (slug, removed_at) VALUES (?1, ?2)",
             params![slug, now],
@@ -269,8 +288,20 @@ pub fn list_deployments(
     })?
 }
 
+/// Record the public address of the wallet of `slug` with its row (Go `SetWalletAddress`).
+pub fn set_wallet_address(app: &DesktopApp, slug: &str, address: &str) -> Result<(), String> {
+    write(app, &format!("save the wallet address of {slug}"), |tx| {
+        tx.execute(
+            "UPDATE deployments SET wallet_address = ?1 WHERE slug = ?2",
+            params![address, slug],
+        )
+    })
+    .map(drop)
+}
+
 /// Record an audit event in `runtime_events`.
 pub fn record_runtime_event(app: &DesktopApp, slug: &str, event: &str, detail: &str) {
+    let detail = app.without_hidden(detail);
     let now = Utc::now().to_rfc3339();
     let saved = write(app, &format!("save {event} of {slug}"), |tx| {
         tx.execute(

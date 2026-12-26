@@ -9,6 +9,7 @@ use crate::SlugLocker;
 use crate::credentials::{self, CredentialError};
 use crate::events::{AppEvent, ERR_SETTINGS_LOCKED, ERR_STILL_STARTING, EventSink};
 use crate::i18n;
+use crate::image_notices::image_update_notifications;
 use crate::language::{
     LanguageState, build_language_state, resolve_active_locale, tray_labels_for,
     validate_language_code,
@@ -324,6 +325,7 @@ type PostSaveHook = Arc<dyn Fn(&crate::settings::SaveSettingsOutcome) + Send + S
 /// `Store` lives behind its own `Mutex<Option<Store>>`, separate from `Mutex<Lifecycle>`,
 /// and async engine calls (`runtime`, `lan_fence`, `firewall`) run with neither lock held.
 pub struct DesktopApp {
+    hidden: Arc<Mutex<Hidden>>,
     engines: Engines,
     /// The one locker of the services: see [`SlugLocker`].
     slugs: SlugLocker,
@@ -357,6 +359,35 @@ pub struct DesktopApp {
     cancel: CancellationToken,
     running: RunningWork,
     due: Due,
+}
+
+/// Gives a text without the secrets that it knows.
+type TextFilter = Arc<dyn Fn(&str) -> String + Send + Sync>;
+
+/// The filters that are at work, and the number of the next one.
+#[derive(Default)]
+struct Hidden {
+    next: u64,
+    filters: BTreeMap<u64, TextFilter>,
+}
+
+/// A filter of [`DesktopApp::hide_in_texts`]. It works until this is dropped.
+#[must_use]
+pub struct HiddenTexts {
+    hidden: Arc<Mutex<Hidden>>,
+    id: u64,
+}
+
+impl Drop for HiddenTexts {
+    fn drop(&mut self) {
+        lock_hidden(&self.hidden).filters.remove(&self.id);
+    }
+}
+
+fn lock_hidden(hidden: &Mutex<Hidden>) -> std::sync::MutexGuard<'_, Hidden> {
+    hidden
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 #[derive(Clone)]
@@ -435,6 +466,7 @@ impl DesktopApp {
             cancel: CancellationToken::new(),
             running: RunningWork::default(),
             due: Due::default(),
+            hidden: Arc::default(),
         }
     }
 
@@ -512,11 +544,39 @@ impl DesktopApp {
         self.cancel.cancel();
     }
 
+    /// From now on no text that any task shows or saves has the secrets that `filter` takes out.
+    /// For secrets that are in use and not saved, so that nobody else could know them.
+    pub fn hide_in_texts(
+        &self,
+        filter: impl Fn(&str) -> String + Send + Sync + 'static,
+    ) -> HiddenTexts {
+        let mut hidden = lock_hidden(&self.hidden);
+        let id = hidden.next;
+        hidden.next += 1;
+        hidden.filters.insert(id, Arc::new(filter));
+        HiddenTexts {
+            hidden: Arc::clone(&self.hidden),
+            id,
+        }
+    }
+
+    /// `text` without the secrets of [`Self::hide_in_texts`].
+    pub fn without_hidden(&self, text: &str) -> String {
+        let filters: Vec<TextFilter> = lock_hidden(&self.hidden)
+            .filters
+            .values()
+            .cloned()
+            .collect();
+        filters
+            .iter()
+            .fold(text.to_owned(), |text, filter| filter(&text))
+    }
+
     /// Emit an `app:error` event (D12).
     pub fn emit_error(&self, scope: &str, err: &str) {
         self.events.emit(AppEvent::Error {
             scope: scope.to_owned(),
-            error: err.to_owned(),
+            error: self.without_hidden(err),
         });
     }
 
@@ -524,7 +584,7 @@ impl DesktopApp {
     pub fn emit_notice(&self, scope: &str, message: &str) {
         self.events.emit(AppEvent::Notice {
             scope: scope.to_owned(),
-            message: message.to_owned(),
+            message: self.without_hidden(message),
         });
     }
 
@@ -1822,9 +1882,10 @@ impl DesktopApp {
     /// screen goes away, and at the start nobody may look yet, so the bell keeps it, once, until
     /// the app ends.
     pub fn tell(&self, text: &str) {
+        let text = &self.without_hidden(text);
         let new = self.lock_state().is_ok_and(|mut guard| {
             require_ready_mut(&mut guard).is_ok_and(|core| {
-                let new = !core.told.iter().any(|told| told == text);
+                let new = !core.told.contains(text);
                 if new {
                     core.told.truncate(MAX_TOLD - 1);
                     core.told.insert(0, text.to_owned());
@@ -1934,7 +1995,7 @@ impl DesktopApp {
             )
         };
 
-        let (deployments, earnings, pending_links, running_device_ids) = {
+        let (deployments, earnings, pending_links, running_device_ids, images) = {
             let store_guard = self.lock_store()?;
             let store = store_guard
                 .as_ref()
@@ -1944,11 +2005,12 @@ impl DesktopApp {
             let pending_links = query_pending_device_links(store)?;
             let running =
                 resolve_running_device_ids(store, &master_key, &deployments, &catalog_meta);
-            (deployments, earnings, pending_links, running)
+            let images = image_update_notifications(store, &locale, &deployments, &catalog_meta)?;
+            (deployments, earnings, pending_links, running, images)
         };
 
         let outdated = outdated_services(&deployments, &catalog_meta);
-        let (stalls, unsettled, told) = {
+        let (mut stalls, unsettled, told) = {
             let guard = self.lock_state()?;
             let core = require_ready(&guard)?;
             (
@@ -1957,6 +2019,8 @@ impl DesktopApp {
                 core.told.clone(),
             )
         };
+        // They follow the stalls (Go `App.notifications`).
+        stalls.extend(images);
         Ok(build_notifications(&NotificationInputs {
             locale: &locale,
             runtime: &runtime_status,
@@ -2018,7 +2082,7 @@ impl DesktopApp {
             )
         };
 
-        let (deployments, earnings, service_details, pending_links, running_device_ids) = {
+        let (deployments, earnings, service_details, pending_links, running_device_ids, images) = {
             let store_guard = self.lock_store()?;
             let store = store_guard
                 .as_ref()
@@ -2029,12 +2093,14 @@ impl DesktopApp {
             let pending_links = query_pending_device_links(store)?;
             let running =
                 resolve_running_device_ids(store, &master_key, &deployments, &catalog_meta);
+            let images = image_update_notifications(store, &locale, &deployments, &catalog_meta)?;
             (
                 deployments,
                 earnings,
                 service_details,
                 pending_links,
                 running,
+                images,
             )
         };
 
@@ -2051,6 +2117,8 @@ impl DesktopApp {
                 core.told.clone(),
             )
         };
+        let mut bell = stalls.clone();
+        bell.extend(images);
         let notifications = build_notifications(&NotificationInputs {
             locale: &locale,
             runtime: &runtime_status,
@@ -2063,7 +2131,7 @@ impl DesktopApp {
             running_device_ids: &running_device_ids,
             pending_device_links: &pending_links,
             reminders: &active_reminders,
-            stalls: &stalls,
+            stalls: &bell,
             unsettled: &unsettled,
             told: &told,
         });

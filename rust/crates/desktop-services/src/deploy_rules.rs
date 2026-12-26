@@ -6,7 +6,10 @@
 //! (`9aeb83bc`).
 
 use crate::catalog_ops::ServiceRecord;
-use cashpilot_desktop_app::{FenceStatus, LanFence, PortMapping, RuntimeStatus};
+use cashpilot_desktop_app::i18n::say;
+use cashpilot_desktop_app::{
+    FenceStatus, FilteredNetwork, FirewallError, LanFence, PortMapping, RuntimeStatus,
+};
 use cashpilot_docker_engine::{
     CatalogDockerSpec, DaemonFacts, SeedFileHint, SettleSignal, is_serial_device,
 };
@@ -61,81 +64,37 @@ pub fn fence_is_active(status: &FenceStatus) -> bool {
 
 /// Go `podmanUnsupported` (`lanfence.go`, `go.runtime.fence.podmanUnsupported`).
 pub const PODMAN_UNSUPPORTED: &str = "CashPilotClub cannot fence earners off the LAN on Podman yet: its Docker-compatible API does not keep the network settings the fence relies on";
-/// Go `fenceOffHint` (`go.runtime.fence.offHint`).
-pub const FENCE_OFF_HINT: &str = "Set LAN isolation to off in Settings to deploy on Docker's default bridge instead, without the fence.";
-/// Go `fenceGatedHint` (`go.runtime.fence.gatedHint`).
-pub const FENCE_GATED_HINT: &str = "This service runs only behind the LAN fence, so setting LAN isolation to off would not let it run. Fix what stops the fence, then try again.";
-
-/// The fence's own words for an apply that did not take (Go `go.runtime.fence.applyFailed`,
-/// `applyFailedBackend`).
-fn apply_failed_text(status: &FenceStatus) -> String {
-    let error = status.error.trim().trim_end_matches('.');
-    match (status.backend.trim(), error) {
-        (backend, err) if !backend.is_empty() && !err.is_empty() => {
-            format!("The LAN fence could not be applied on this machine ({backend}): {err}.")
-        }
-        _ => "The LAN fence could not be applied on this machine.".to_owned(),
-    }
-}
-
-fn apply_failed_untouched(error: &str, gated: bool) -> String {
-    let hint = if gated {
-        FENCE_GATED_HINT
-    } else {
-        FENCE_OFF_HINT
-    };
-    // Go go.runtime.fence.applyFailedUntouched.
-    format!("{error} The running container was not touched. {hint}")
-}
 
 /// The network a bridge-networked earner joins: `None` for the default bridge (fence off
-/// or legacy), [`FENCE_NETWORK`] once the fence is applied. With isolation on, the fence is
-/// applied first and a fence that cannot be applied refuses the deploy before the running
-/// container is touched (Go `networkForDeploy`, `lanfence.go:1045-1072`). `gated` changes
-/// only the advice. The answer is the ID of that network, which can be empty for a service
-/// that is not `gated`: a gated one is refused then, since its start is bound to the ID.
-///
-/// A fence that reports no mode (no fence on this build, `UnavailableLanFence`) while the
-/// setting is `on` is refused the same way: the owner asked for isolation and none can be
-/// given.
+/// or legacy), [`FENCE_NETWORK`] once the fence is applied. A fence that cannot be
+/// applied refuses the deploy before the running container is touched, and says why.
 pub async fn network_for_deploy(
     fence: &dyn LanFence,
     gated: bool,
     cancel: CancellationToken,
-) -> Result<Option<String>, String> {
-    let status = fence.status(cancel.clone()).await;
-    match status.mode.as_str() {
-        "unsupported" => {
-            if status.setting == "on" {
-                // Go go.runtime.fence.podmanOn.
-                return Err(format!(
-                    "LAN isolation is set to on, but {PODMAN_UNSUPPORTED}. The running container was not touched. Set LAN isolation to auto or off in Settings to deploy on Podman's default network, without the fence"
-                ));
-            }
-            Ok(None)
-        }
-        "on" => match fence.reconcile(cancel).await {
-            Ok(applied)
-                if applied.mode == "on"
-                    && applied.state == "applied"
-                    && !(gated && applied.network_id.is_empty()) =>
-            {
-                Ok(Some(applied.network_id))
-            }
-            Ok(not_applied) => Err(apply_failed_untouched(
-                &apply_failed_text(&not_applied),
-                gated,
-            )),
-            Err(err) => Err(apply_failed_untouched(
-                &format!("The LAN fence could not be applied on this machine: {err}."),
-                gated,
-            )),
-        },
-        "" if status.setting == "on" => {
-            Err(apply_failed_untouched(&apply_failed_text(&status), gated))
-        }
-        _ => Ok(None),
+) -> Result<Option<FilteredNetwork>, String> {
+    let net = fence.network_for_deploy(gated, cancel).await;
+    net.map_err(|e| match e {
+        FirewallError::Failed(why) => why,
+        other => other.to_string(),
+    })
+}
+
+/// The network that the container `name`, which runs only behind the fence, has to start on. While
+/// isolation is off there is none, and it does not start (Go `gatedStartProblem`).
+pub async fn network_for_start(
+    fence: &dyn LanFence,
+    name: &str,
+    cancel: CancellationToken,
+) -> Result<FilteredNetwork, String> {
+    if let Some(net) = network_for_deploy(fence, true, cancel.clone()).await? {
+        return Ok(net);
     }
+    let mode = fence.status(cancel).await.mode;
+    Err(say(
+        "go.runtime.fence.gatedModeOff",
+        &[("name", name), ("mode", &mode)],
+    ))
 }
 
 /// Explain why a `fence_gated` service cannot be deployed, or `None` when allowed
@@ -176,23 +135,28 @@ pub fn seed_file_hint(svc: &ServiceRecord) -> Option<SeedFileHint> {
     let items = svc.raw["docker"]["env"].as_array()?;
     items.iter().find_map(|item| {
         let seed = item["seed_file"].as_object()?;
+        let text = |key: &str| {
+            let value = seed.get(key).and_then(|v| v.as_str());
+            value.unwrap_or("").to_owned()
+        };
         Some(SeedFileHint {
             env_key: item["key"].as_str().unwrap_or("").to_owned(),
-            path: seed
-                .get("path")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_owned(),
-            key: seed
-                .get("key")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_owned(),
+            path: text("path"),
+            key: text("key"),
             words: seed
                 .get("words")
                 .and_then(|v| v.as_u64())
                 .map(|w| w as usize)
                 .unwrap_or(0),
+            generate: seed
+                .get("generate")
+                .and_then(|v| v.as_array())
+                .map(|all| all.iter().filter_map(|v| v.as_str()))
+                .map(|all| all.map(str::to_owned).collect())
+                .unwrap_or_default(),
+            phrase_pattern: text("phrase_pattern"),
+            address_pattern: text("address_pattern"),
+            chain: svc.raw["payout"]["chain"].as_str().unwrap_or("").to_owned(),
         })
     })
 }

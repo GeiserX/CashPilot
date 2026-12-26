@@ -112,8 +112,8 @@ async fn the_other_process() {
         let done = match order.split_once(' ') {
             None if order == "deploy" => {
                 let (values, opts) = (BTreeMap::new(), DeployOptions::default());
-                let deployed = app.desktop.services.deploy_service("earner", &values, opts);
-                deployed.await.map(drop)
+                let deployed = app.desktop.services.deploy("earner", &values, opts);
+                deployed.await.map(drop).map_err(|e| e.message)
             }
             None => {
                 let cancel = app.cancellation_token();

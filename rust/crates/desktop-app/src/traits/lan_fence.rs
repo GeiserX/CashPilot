@@ -28,9 +28,27 @@ pub struct FenceStatus {
     #[serde(default)]
     pub waiting: Vec<String>,
     /// The ID of the network that is filtered now. Empty unless `state` is `"applied"`, and
-    /// while a check changes the filter. For the starts only: no page or report gets it.
+    /// while a check changes the filter. No page or report gets it, and no start goes by it:
+    /// that takes a [`FilteredNetwork`].
     #[serde(skip)]
     pub network_id: String,
+}
+
+/// The network that the filter was put on when a start asked for it. Every start behind the filter
+/// needs one, and only [`LanFence::network_for_deploy`] gives it out. So no start can go by what an
+/// earlier check found: the rules can be gone since, or the setting is another one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilteredNetwork(String);
+
+impl FilteredNetwork {
+    /// Only for the fence itself, right after it put the filter on the network with this ID.
+    pub fn applied(id: impl Into<String>) -> Self {
+        Self(id.into())
+    }
+
+    pub fn id(&self) -> &str {
+        &self.0
+    }
 }
 
 /// Async, cancellable LAN-fence engine trait.
@@ -48,14 +66,23 @@ pub trait LanFence: Send + Sync {
         &self,
         cancel: CancellationToken,
     ) -> BoxFuture<'_, Result<FenceStatus, FirewallError>>;
+    /// The filtered network that a container has to join now, `None` for the default one
+    /// of Docker (Go `networkForDeploy`). It asks Docker each time: [`Self::status`] is of the last
+    /// check, and after a start there was none yet. `gated` changes only the advice in an error.
+    fn network_for_deploy(
+        &self,
+        gated: bool,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<Option<FilteredNetwork>, FirewallError>>;
     fn guard_fence_gated(
         &self,
         cancel: CancellationToken,
     ) -> BoxFuture<'_, Result<(), FirewallError>>;
     fn known_egress_ip(&self) -> Option<String>;
-    /// The ID of the network that the filter holds now, `None` when it holds none. Answers
-    /// without a wait, so that a start can ask right before it is sent.
-    fn filtered_network(&self) -> Option<String>;
+    /// Whether the filter is still on `net`, as far as this app knows. Answers without a wait, so
+    /// that a start can ask right before it is sent. It says only "no more": whoever starts
+    /// something asked [`Self::network_for_deploy`] first.
+    fn still_filters(&self, net: &FilteredNetwork) -> bool;
     /// Note that the container `name` was stopped on purpose, so that the guard does not
     /// start it again, or, with `stopped` false, that the user started it. Answers whether
     /// that is new.
@@ -102,6 +129,14 @@ impl LanFence for UnavailableLanFence {
         Box::pin(async { Err(FirewallError::Unsupported("not implemented".to_owned())) })
     }
 
+    fn network_for_deploy(
+        &self,
+        _gated: bool,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<Option<FilteredNetwork>, FirewallError>> {
+        Box::pin(async { Ok(None) })
+    }
+
     fn guard_fence_gated(
         &self,
         _cancel: CancellationToken,
@@ -113,8 +148,8 @@ impl LanFence for UnavailableLanFence {
         None
     }
 
-    fn filtered_network(&self) -> Option<String> {
-        None
+    fn still_filters(&self, _: &FilteredNetwork) -> bool {
+        false
     }
 
     /// No guard here starts anything.
@@ -135,6 +170,7 @@ mod fake {
         fail_with: Option<FirewallError>,
         calls: Vec<String>,
         stopped: BTreeSet<String>,
+        stays_off: bool,
     }
 
     /// In-memory fake implementation of [`LanFence`].
@@ -167,6 +203,7 @@ mod fake {
                     fail_with: None,
                     calls: Vec::new(),
                     stopped: BTreeSet::new(),
+                    stays_off: false,
                 }),
                 before_reconcile: Mutex::new(None),
             }
@@ -187,6 +224,13 @@ mod fake {
         /// What happens at each [`LanFence::reconcile`].
         pub fn set_before_reconcile(&self, f: impl Fn() + Send + Sync + 'static) {
             *self.before_reconcile.lock().unwrap() = Some(Arc::new(f));
+        }
+
+        /// [`LanFence::enable`] answers, and the filter is not on.
+        pub fn refuse_to_become_active(&self) {
+            let mut st = self.inner.lock().unwrap();
+            st.stays_off = true;
+            st.status.state = "failed".to_owned();
         }
 
         /// The containers noted as stopped on purpose.
@@ -240,10 +284,38 @@ mod fake {
                 if let Some(ref err) = st.fail_with {
                     return Err(err.clone());
                 }
+                if st.stays_off {
+                    return Ok(st.status.clone());
+                }
                 st.status.mode = "on".to_owned();
                 st.status.state = "applied".to_owned();
                 st.status.network_id = "fence-net-1".to_owned();
                 Ok(st.status.clone())
+            })
+        }
+
+        /// Goes by the status that the test set.
+        fn network_for_deploy(
+            &self,
+            gated: bool,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'_, Result<Option<FilteredNetwork>, FirewallError>> {
+            Box::pin(async move {
+                let now = self.status(cancel.clone()).await;
+                let refused = |why: &str| {
+                    let text = format!("{why}. The running container was not touched");
+                    Err(FirewallError::Failed(text))
+                };
+                match (now.mode.as_str(), now.setting.as_str()) {
+                    ("on", _) => match self.reconcile(cancel).await {
+                        Ok(s) if s.mode != "on" || s.state != "applied" => refused(&s.error),
+                        Ok(s) if gated && s.network_id.is_empty() => refused("no ID"),
+                        Ok(s) => Ok(Some(FilteredNetwork::applied(s.network_id))),
+                        Err(e) => refused(&e.to_string()),
+                    },
+                    ("unsupported" | "", "on") => refused("LAN isolation is set to on"),
+                    _ => Ok(None),
+                }
             })
         }
 
@@ -268,10 +340,10 @@ mod fake {
             self.inner.lock().unwrap().egress_ip.clone()
         }
 
-        fn filtered_network(&self) -> Option<String> {
+        fn still_filters(&self, net: &FilteredNetwork) -> bool {
             let st = self.inner.lock().unwrap();
             let id = &st.status.network_id;
-            (st.status.state == "applied" && !id.is_empty()).then(|| id.clone())
+            st.status.state == "applied" && !id.is_empty() && id == net.id()
         }
 
         fn mark_stopped(&self, name: &str, stopped: bool) -> Result<bool, FirewallError> {

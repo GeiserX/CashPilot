@@ -5,7 +5,7 @@ use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
 use hyper::{Method, Request, Response, StatusCode};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -21,6 +21,7 @@ struct State {
     down: bool,
     containers: Vec<Value>,
     networks: Vec<Value>,
+    volumes: BTreeSet<String>,
     /// What each new container was made of, also of those that are gone.
     made_of: Vec<(String, Value)>,
     /// `METHOD path?query` without the version, in the order of their arrival.
@@ -29,9 +30,13 @@ struct State {
     holds: Vec<(String, Hold)>,
     /// Requests that are answered with an error.
     refused: Vec<String>,
+    /// What such an error says.
+    refusal: Option<String>,
     /// The next request with this in it is, and only that one.
     refused_once: Option<String>,
     made: usize,
+    /// The build that each image name stands for, when it is not the usual one.
+    builds: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -135,7 +140,8 @@ impl FakeDocker {
             s.requests.push(line.clone());
             let once = s.refused_once.take_if(|r| line.contains(r.as_str()));
             if once.is_some() || s.refused.iter().any(|r| line.contains(r)) {
-                return Ok(answer(500, json!({"message": "refused by the test"})));
+                let why = s.refusal.as_deref().unwrap_or("refused by the test");
+                return Ok(answer(500, json!({"message": why})));
             }
             let held = (s.holds.iter_mut()).find(|(what, how)| {
                 *how == Hold::Waits && line.contains(what.trim_start_matches(AFTER))
@@ -201,6 +207,11 @@ impl FakeDocker {
         self.lock().refused.push(what.to_owned());
     }
 
+    /// What Docker says when it refuses.
+    pub fn refuse_with(&self, why: &str) {
+        self.lock().refusal = Some(why.to_owned());
+    }
+
     pub fn refuse_next(&self, what: &str) {
         self.lock().refused_once = Some(what.to_owned());
     }
@@ -232,6 +243,12 @@ impl FakeDocker {
         self.requests().iter().any(|r| r.contains(what))
     }
 
+    /// How often it was asked for `what`.
+    pub fn times(&self, what: &str) -> usize {
+        let all = self.requests();
+        all.iter().filter(|r| r.contains(what)).count()
+    }
+
     pub async fn wait_for(&self, what: &str) {
         self.wait(what, |s| s.requests.iter().any(|r| r.contains(what)))
             .await;
@@ -260,6 +277,20 @@ impl FakeDocker {
         self.lock().containers.push(c);
     }
 
+    /// The image `name` is the build `id` from now on.
+    pub fn set_build(&self, name: &str, id: &str) {
+        let mut s = self.lock();
+        s.builds.insert(name.to_owned(), id.to_owned());
+    }
+
+    pub fn add_volume(&self, name: &str) {
+        self.lock().volumes.insert(name.to_owned());
+    }
+
+    pub fn volumes(&self) -> Vec<String> {
+        self.lock().volumes.iter().cloned().collect()
+    }
+
     /// The status of the container that has this name now.
     pub fn status(&self, name: &str) -> Option<String> {
         let s = self.lock();
@@ -275,6 +306,21 @@ impl FakeDocker {
         let s = self.lock();
         let c = s.containers.iter().find(|c| is(c, name))?;
         c["Id"].as_str().map(str::to_owned)
+    }
+
+    /// The ID of the network that has this name now.
+    pub fn network(&self, name: &str) -> String {
+        let s = self.lock();
+        let n = s.networks.iter().find(|n| n["Name"] == name).unwrap();
+        n["Id"].as_str().unwrap().to_owned()
+    }
+
+    /// The networks that this container is on.
+    pub fn networks(&self, name: &str) -> Vec<String> {
+        let s = self.lock();
+        let c = s.containers.iter().find(|c| is(c, name)).unwrap();
+        let all = c["Networks"].as_object().unwrap();
+        all.keys().cloned().collect()
     }
 
     pub async fn wait_status(&self, name: &str, status: &str) {
@@ -362,10 +408,16 @@ impl State {
             ("GET", ["_ping"]) => raw(200, b"OK".to_vec()),
             ("GET", ["info"]) => answer(200, json!({"ID": self.id, "OSType": "linux"})),
             ("GET", ["version"]) => answer(200, json!({"Version": "27.3.1", "ApiVersion": "1.45"})),
-            ("GET", ["images", .., "json"]) => answer(
-                200,
-                json!({"Id": "sha256:image", "RepoDigests": ["repo@sha256:d"], "Config": {}}),
-            ),
+            ("GET", ["images", name @ .., "json"]) => {
+                let name = name.join("/");
+                let usual = match name.starts_with("sha256:") {
+                    true => &name,
+                    false => "sha256:image",
+                };
+                let id = self.builds.get(&name).map_or(usual, String::as_str);
+                let digests = ["repo@sha256:d"];
+                answer(200, json!({"Id": id, "RepoDigests": digests, "Config": {}}))
+            }
             ("GET", ["distribution", ..]) => {
                 answer(200, json!({"Descriptor": {"digest": "sha256:d"}}))
             }
@@ -457,6 +509,16 @@ impl State {
                 }
                 answer(204, Value::Null)
             }
+            ("GET" | "DELETE", ["volumes", name]) => {
+                let there = match method.as_str() {
+                    "GET" => self.volumes.contains(*name),
+                    _ => self.volumes.remove(*name),
+                };
+                match there {
+                    true => answer(200, json!({ "Name": name })),
+                    false => answer(404, json!({ "message": format!("no such volume: {name}") })),
+                }
+            }
             ("GET", ["networks"]) => {
                 let part = filters["name"][0].as_str().unwrap_or_default();
                 let named = |n: &&Value| n["Name"].as_str().unwrap().contains(part);
@@ -517,13 +579,15 @@ fn listed(c: &Value) -> Value {
 
 fn inspected(c: &Value) -> Value {
     json!({
-        "Id": c["Id"], "Name": c["Name"], "Image": "sha256:image", "Created": c["Created"],
+        "Id": c["Id"], "Name": c["Name"], "Created": c["Created"],
+        "Image": c.get("Build").cloned().unwrap_or(json!("sha256:image")),
         "State": {
-            "Status": c["Status"], "Running": c["Status"] == "running", "Error": "",
+            "Status": c["Status"], "Running": c["Status"] == "running",
+            "Error": c.get("Error").cloned().unwrap_or(json!("")),
             "StartedAt": c["StartedAt"], "RestartCount": 0,
         },
         "Config": {"Image": c["Image"], "Env": c["Env"], "Labels": c["Labels"]},
         "HostConfig": c["HostConfig"], "NetworkSettings": {"Networks": c["Networks"]},
-        "Mounts": [],
+        "Mounts": c.get("Mounts").cloned().unwrap_or(json!([])),
     })
 }

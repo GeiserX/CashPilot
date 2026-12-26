@@ -40,6 +40,7 @@ import { DockerGuide, type DockerGuideDeps } from "./render/dockerguide_wire";
 import { guidesBesideChecklist, loadRuntimePage, unknownRuntime, unknownRuntimeNotice, withRuntimeReading } from "./render/runtimepage";
 import { renderRuntimeSettings, runtimeProviderNote, runtimeState } from "./render/runtime_state";
 import { renderFenceStatusLine } from "./render/fence_status";
+import { offeredFence } from "./render/not_offered";
 import type { AppState, HostCheckResult, InstallGuide, NotificationItem, RuntimeStatus, SetupResumeView } from "./wails";
 import { redrawActivity, renderActivity } from "./screens/activity";
 import { renderSecurityView } from "./screens/security";
@@ -805,7 +806,7 @@ function updateRuntimeSurfaces(current: AppState, quiet = false) {
     const provider = document.querySelector("[data-runtime-provider-state]");
     if (provider) provider.outerHTML = runtimeProviderNote(current.runtime);
     const fence = document.querySelector("[data-fence-status]");
-    if (fence) fence.outerHTML = renderFenceStatusLine(current.isolation, current.runtime, "small");
+    if (fence) fence.outerHTML = renderFenceStatusLine(offeredFence(current.isolation, current), current.runtime, "small");
   }
 }
 
