@@ -208,8 +208,7 @@ impl World {
 
     /// Why a setup may not replace the earlier program.
     fn setup_refusal(&self) -> Option<&'static str> {
-        let here = |_: &[String]| Ok(self.app.clone());
-        let answer = guard::check_upgrade(&self.app, &self.env, self, &here, self.vm());
+        let answer = guard::check_upgrade(&self.app, &self.env, self, self.vm());
         answer.err().map(|stop| stop.reason)
     }
 
