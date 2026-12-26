@@ -325,9 +325,11 @@ async fn services_of_one_round_stay_one_round_after_a_change() {
 
 /// Another program keeps the settings locked when a round begins. The provider gets its next
 /// request a whole interval after the one before, not after the beginning of the round.
-#[tokio::test]
+///
+/// The lock is a real one, and only the test moves the clock while it is held. So a slow computer
+/// changes nothing here.
+#[tokio::test(start_paused = true)]
 async fn a_wait_for_the_settings_brings_the_next_request_no_nearer() {
-    const INTERVAL: Duration = Duration::from_secs(3);
     let dir = TempDir::new().unwrap();
     let h = app(&dir);
     let step = SlowStep::install(&h);
@@ -337,23 +339,29 @@ async fn a_wait_for_the_settings_brings_the_next_request_no_nearer() {
     let requests = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&requests);
     *h.collectors.during.lock().unwrap() = Some(Box::new(move |_| {
-        seen.lock().unwrap().push(std::time::Instant::now());
+        seen.lock().unwrap().push(tokio::time::Instant::now());
     }));
     let lock = dir
         .path()
         .join(cashpilot_desktop_runtime::config::CONFIG_LOCK_FILE);
     let held = std::fs::File::create(lock).unwrap();
     held.lock().unwrap();
-    h.earnings.run_scheduler(INTERVAL);
-    tokio::time::sleep(INTERVAL / 3 * 2).await;
+    h.earnings.run_scheduler(HOUR);
+    // The round begins, and waits for the lock.
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+    tokio::time::advance(HOUR / 2).await;
     assert!(requests.lock().unwrap().is_empty());
     held.unlock().unwrap();
+    step.wait_entered(1).await;
+    tokio::time::sleep(HOUR).await;
     step.wait_entered(2).await;
     h.earnings.stop_scheduler().await;
     let requests = requests.lock().unwrap();
     let between = requests[1] - requests[0];
-    // Without the wait in it this is a third of the interval.
-    assert!(between > INTERVAL / 3 * 2, "{between:?}");
+    // Counted from the beginning of the round it is half an hour.
+    assert!(between > HOUR - A_MOMENT, "{between:?}");
 }
 
 /// The stop comes while the last service is read: nothing is left to start.
