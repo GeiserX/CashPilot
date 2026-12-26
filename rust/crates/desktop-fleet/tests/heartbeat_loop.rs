@@ -14,6 +14,7 @@ use cashpilot_desktop_fleet::{
     PairingStore, TransportError, UpstreamTransport,
 };
 use cashpilot_desktop_runtime::config::{CONFIG_FILE, Pairing, PairingCredential};
+use cashpilot_desktop_runtime::keychain::FALLBACK_PAIRING_ALT;
 use cashpilot_store_desktop::Store;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -27,7 +28,8 @@ const SERVER: &str = "http://192.168.1.10:8080";
 const HOUR: Option<Duration> = Some(Duration::from_secs(3600));
 
 struct Joined {
-    _dir: TempDir,
+    dir: TempDir,
+    keychain: Arc<FakeKeychain>,
     transport: Arc<FakeUpstreamTransport>,
     mgr: Arc<DesktopUpstreamManager>,
     exits_changed: Arc<AtomicUsize>,
@@ -48,12 +50,13 @@ fn joined() -> Joined {
     let transport = Arc::new(FakeUpstreamTransport::default());
     let exits_changed = Arc::new(AtomicUsize::new(0));
     let count = Arc::clone(&exits_changed);
-    let mgr = DesktopUpstreamManager::new(dir.path(), "my-pc", kc, transport.clone())
+    let mgr = DesktopUpstreamManager::new(dir.path(), "my-pc", kc.clone(), transport.clone())
         .with_exits_changed_fn(Arc::new(move || {
             count.fetch_add(1, Ordering::SeqCst);
         }));
     Joined {
-        _dir: dir,
+        dir,
+        keychain: kc,
         transport,
         mgr: Arc::new(mgr),
         exits_changed,
@@ -125,6 +128,60 @@ async fn the_list_of_the_other_computers_follows_the_answers_of_the_server() {
     assert_eq!(on.answered(Some(json!([]))).await, (list(&[]), true, 3));
     on.mgr.stop_upstream().await;
     assert!(!on.mgr.snapshot().fleet_exits_known);
+}
+
+/// A save starts the heartbeats again. The list stays for the same pairing, so a server that no
+/// longer sends the field cannot lift the blocks of the fence. Another pairing starts without it.
+#[tokio::test]
+async fn a_save_keeps_the_list_of_the_same_pairing_only() {
+    let on = joined();
+    let held = vec!["1.1.1.1".to_owned()];
+    let save = async |left| {
+        let saved = SaveSettingsOutcome {
+            pairing_left: left,
+            ..SaveSettingsOutcome::default()
+        };
+        let cancel = CancellationToken::new();
+        on.mgr.on_settings_saved(&saved, cancel).await.unwrap();
+    };
+    let list = || {
+        let st = on.mgr.snapshot();
+        (st.fleet_exits, st.fleet_exits_known)
+    };
+    let another_pairing = || {
+        let store = PairingStore::new(on.dir.path(), on.keychain.as_ref());
+        let now = store.read_pairing().unwrap().unwrap().revision;
+        let key = PairingCredential {
+            revision: String::new(),
+            worker: "wk-2".to_owned(),
+            enrolment: "enr-2".to_owned(),
+        };
+        store.publish_pairing(&now, SERVER, false, key).unwrap();
+    };
+    on.mgr.start_upstream(HOUR).await;
+    assert!(on.sent(1).await);
+
+    on.answered(Some(json!(["1.1.1.1"]))).await;
+    // The next answers are without the field.
+    on.answered(None).await;
+    save(false).await;
+    assert_eq!(list(), (held.clone(), true), "right after the save");
+    let (exits, known, _) = on.answered(None).await;
+    assert_eq!((exits, known), (held.clone(), true), "after an answer");
+
+    another_pairing();
+    save(false).await;
+    assert!(!list().0.contains(&held[0]), "another pairing");
+
+    // The same when another process made it, and nothing started again here.
+    on.answered(Some(json!(["1.1.1.1"]))).await;
+    another_pairing();
+    let (exits, known, _) = on.answered(None).await;
+    assert_eq!((exits, known), (Vec::new(), true));
+
+    on.answered(Some(json!(["1.1.1.1"]))).await;
+    save(true).await;
+    assert_eq!(list(), (Vec::new(), false), "it left");
 }
 
 /// The loop ends with the app, without a call to stop it.
@@ -378,6 +435,52 @@ async fn a_join_turns_the_hub_off_in_the_write_that_names_the_server() {
         let now = config(dir.path());
         assert_eq!(now["mode"], "follower");
         assert_eq!(now["fleetServerEnabled"], hub_after, "{mode}");
+    }
+}
+
+/// The app ends between the two writes of a join, and the key of that join is lost. The next
+/// start takes the join back, and the hub is as it was, also when a second join came in between.
+#[test]
+fn a_join_that_is_taken_back_leaves_the_hub_as_it_was() {
+    for (hub_before, joins) in [(true, 1), (true, 2), (false, 1), (false, 2)] {
+        let case = format!("hub {hub_before}, {joins} joins");
+        let dir = TempDir::new().unwrap();
+        let kc = Arc::new(FakeKeychain::new(true));
+        let start = || {
+            let engines = Engines {
+                keychain: kc.clone(),
+                ..Engines::product()
+            };
+            let app = DesktopApp::new(engines, Arc::new(NoopEventSink));
+            app.startup(StartupOptions::new(dir.path())).unwrap();
+            app
+        };
+        start().shutdown().unwrap();
+        set_config(
+            dir.path(),
+            json!({"mode": "lead", "firstRunComplete": true, "fleetServerEnabled": hub_before}),
+        );
+        let store = PairingStore::new(dir.path(), kc.as_ref());
+        store.set_stop_after_marker(true);
+        for _ in 0..joins {
+            let key = PairingCredential {
+                revision: String::new(),
+                worker: "wk".to_owned(),
+                enrolment: "enr".to_owned(),
+            };
+            store.publish_pairing("", SERVER, false, key).unwrap_err();
+        }
+        let now = config(dir.path());
+        assert_eq!(now["fleetServerEnabled"], false, "{case}");
+        assert_eq!(now.get("fleetServerOffBy").is_some(), hub_before, "{case}");
+        std::fs::remove_file(dir.path().join(FALLBACK_PAIRING_ALT)).unwrap();
+
+        let app = start();
+        let now = config(dir.path());
+        assert_eq!(now["mode"], "lead", "{case}");
+        assert_eq!(now["fleetServerEnabled"], hub_before, "{case}");
+        assert_eq!(now.get("fleetServerOffBy"), None, "{case}");
+        app.shutdown().unwrap();
     }
 }
 

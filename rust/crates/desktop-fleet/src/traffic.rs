@@ -251,19 +251,27 @@ impl LiveReading<ContainerInfo> {
         Self::from_async(move |cancel| {
             let runtime = Arc::clone(&runtime);
             Box::pin(async move {
-                with_stats(runtime.list(cancel.clone()), runtime.stats(cancel)).await
+                let list = runtime.list(cancel.clone());
+                with_stats(&cancel, list, runtime.stats(cancel.clone())).await
             })
         })
     }
 }
 
 async fn with_stats(
+    cancel: &CancellationToken,
     list: impl Future<Output = Result<Vec<ContainerInfo>, ContainerError>>,
     stats: impl Future<Output = Result<Vec<ContainerStats>, ContainerError>>,
 ) -> Result<Vec<ContainerInfo>, String> {
-    let mut copies = list.await.map_err(|e| e.to_string())?;
+    // A runtime that does not answer must not hold the stop of the heartbeats.
+    let list = cancel.run_until_cancelled(list).await;
+    let mut copies = list
+        .unwrap_or(Err(ContainerError::Cancelled))
+        .map_err(|e| e.to_string())?;
     if !copies.is_empty()
-        && let Ok(Ok(stats)) = tokio::time::timeout(STATS_WAIT, stats).await
+        && let Some(Ok(Ok(stats))) = cancel
+            .run_until_cancelled(tokio::time::timeout(STATS_WAIT, stats))
+            .await
     {
         add_stats(&mut copies, &stats);
     }
@@ -372,7 +380,11 @@ mod tests {
     async fn the_counters_of_another_container_are_not_taken() {
         let list = async { Ok(vec![copy("one", "a"), copy("two", "b")]) };
         let stats = async { Ok(vec![figures("one", "a", 7), figures("two", "new", 9)]) };
-        let sent = heartbeat_containers(&with_stats(list, stats).await.unwrap());
+        let sent = heartbeat_containers(
+            &with_stats(&CancellationToken::new(), list, stats)
+                .await
+                .unwrap(),
+        );
         assert_eq!(
             (sent[0].net_rx_bytes, sent[0].net_tx_bytes),
             (Some(7), Some(7))
@@ -386,14 +398,25 @@ mod tests {
     async fn the_list_goes_out_when_the_counters_fail_or_never_come() {
         let list = || async { Ok(vec![copy("one", "a")]) };
         let failed = async { Err(ContainerError::Failed("no answer".to_owned())) };
+        let on = CancellationToken::new();
         let start = tokio::time::Instant::now();
         for sent in [
-            with_stats(list(), failed).await,
-            with_stats(list(), std::future::pending()).await,
+            with_stats(&on, list(), failed).await,
+            with_stats(&on, list(), std::future::pending()).await,
         ] {
             let sent = heartbeat_containers(&sent.unwrap());
             assert_eq!((sent.len(), sent[0].net_rx_bytes), (1, None));
         }
         assert!(start.elapsed() < STATS_WAIT + Duration::from_secs(1));
+    }
+
+    /// A stop waits for the reading, so a runtime that never lists must not hold it.
+    #[tokio::test(start_paused = true)]
+    async fn a_stop_ends_a_reading_that_gets_no_answer() {
+        let stopped = CancellationToken::new();
+        stopped.cancel();
+        let read = with_stats(&stopped, std::future::pending(), std::future::pending());
+        let read = tokio::time::timeout(Duration::from_secs(60), read).await;
+        read.expect("it still waits").unwrap_err();
     }
 }

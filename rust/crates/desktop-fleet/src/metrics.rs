@@ -131,7 +131,8 @@ pub fn render_metrics(inputs: &MetricsInputs, now: DateTime<Utc>) -> String {
         if let Ok(seen) = DateTime::parse_from_rfc3339(&d.last_seen) {
             let silent = now.signed_duration_since(seen.with_timezone(&Utc));
             let seconds = silent.num_milliseconds() as f64 / 1000.0;
-            out.sample(name, &[("device", &d.name)], seconds);
+            // A worker and a phone can have the same name, and two samples need two label sets.
+            out.sample(name, &[("device", &d.name), ("kind", &d.kind)], seconds);
         }
     }
     out.0
@@ -223,8 +224,8 @@ mod tests {
                     device("garage", "worker", "online", "2026-12-24T11:59:00Z"),
                     // Stored as online, silent for longer than a worker may be.
                     device("attic", "worker", "online", "2026-12-24T11:50:00Z"),
-                    // A phone reports less often.
-                    device("phone", "mobile", "online", "2026-12-24T11:50:00Z"),
+                    // A phone reports less often. This one has the name of a worker.
+                    device("attic", "mobile", "online", "2026-12-24T11:50:00Z"),
                     device("by hand", "worker", "offline", "not connected yet"),
                 ],
             },
@@ -245,9 +246,9 @@ mod tests {
                 "cashpilot_service_uptime_percent{slug=\"earnapp\"} 99.5",
                 "cashpilot_fleet_devices{status=\"online\"} 2",
                 "cashpilot_fleet_devices{status=\"offline\"} 2",
-                "cashpilot_fleet_device_last_seen_seconds{device=\"garage\"} 60",
-                "cashpilot_fleet_device_last_seen_seconds{device=\"attic\"} 600",
-                "cashpilot_fleet_device_last_seen_seconds{device=\"phone\"} 600",
+                "cashpilot_fleet_device_last_seen_seconds{device=\"garage\",kind=\"worker\"} 60",
+                "cashpilot_fleet_device_last_seen_seconds{device=\"attic\",kind=\"worker\"} 600",
+                "cashpilot_fleet_device_last_seen_seconds{device=\"attic\",kind=\"mobile\"} 600",
             ]
         );
         assert!(text.starts_with(
@@ -271,7 +272,7 @@ mod tests {
         );
         assert_eq!(
             *samples(&text).last().unwrap(),
-            r#"cashpilot_fleet_device_last_seen_seconds{device="a\\b\"} 1\ncashpilot_up 0"} 0"#
+            r#"cashpilot_fleet_device_last_seen_seconds{device="a\\b\"} 1\ncashpilot_up 0",kind="worker"} 0"#
         );
     }
 

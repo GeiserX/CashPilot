@@ -59,6 +59,8 @@ pub const DEFAULT_CONFIG_SYNC_INTERVAL: Duration = Duration::from_secs(60);
 #[derive(Debug, Clone, Default)]
 pub struct UpstreamSharedState {
     pub link_url: String,
+    /// The server and the pairing revision that the figures and the list below came from.
+    pub answered_by: (String, String),
     pub fleet_earnings: Option<Value>,
     pub fleet_earnings_at: String,
     pub fleet_exits: Vec<String>,
@@ -76,6 +78,8 @@ impl UpstreamSharedState {
     /// Null: the server could not read them now, so what is known stays, and nothing known stays
     /// unknown. No such field: a server from before the list, so there are no others, unless a
     /// list is held already. That one stays: without it every service could reach them again.
+    /// With none held it counts as complete, because such a server never sends the field, and the
+    /// old rules of the fence must be able to go.
     fn apply_fleet_exits(&mut self, raw: &Option<Value>) -> bool {
         let (exits, listed, sent) = parse_fleet_exits(raw);
         self.stalls_judged = sent;
@@ -239,9 +243,9 @@ impl DesktopUpstreamManager {
         let Ok(answered) = DateTime::parse_from_rfc3339(&st.health.last_heartbeat) else {
             return String::new();
         };
-        // Both ways: an answer from the future means that the clock was set back, and then
-        // nothing says how old the answer is.
-        if (now - answered.timestamp()).abs() > STALL_SERVER_GRACE {
+        // An answer from the future means that the clock was set back, and then nothing says how
+        // old the answer is.
+        if !(0..=STALL_SERVER_GRACE).contains(&(now - answered.timestamp())) {
             return String::new();
         }
         // The window shows this address, never a login that is in it.
@@ -520,6 +524,12 @@ impl DesktopUpstreamManager {
             let mut st = self.state.lock().unwrap();
             st.takes_commands = takes;
             st.commands_known = true;
+            let from = (server_url.to_owned(), pairing.revision.clone());
+            if st.answered_by != from {
+                // What another pairing was told is not about this one.
+                clear_answers(&mut st);
+                st.answered_by = from;
+            }
             let changed = st.apply_fleet_exits(&resp.fleet_exits);
             // Figures that cannot be read are no news, and the last ones stay.
             if let Some(earnings) = resp.earnings.filter(|e| parse_earnings(e).is_some()) {
@@ -578,25 +588,41 @@ impl DesktopUpstreamManager {
     }
 
     /// Go `stopUpstreamLocked`: the caller holds `run`. The handle leaves `run` only
-    /// once its loop has exited.
-    async fn stop_upstream_locked(&self, run: &mut Option<(CancellationToken, JoinHandle<()>)>) {
+    /// once its loop has exited. Answers what was known until then.
+    async fn stop_upstream_locked(
+        &self,
+        run: &mut Option<(CancellationToken, JoinHandle<()>)>,
+    ) -> UpstreamSharedState {
         if let Some((token, join)) = run.as_mut() {
             token.cancel();
             let _ = join.await;
         }
         *run = None;
-        clear_server_state(&mut self.state.lock().unwrap());
+        let mut st = self.state.lock().unwrap();
+        let held = st.clone();
+        clear_server_state(&mut st);
+        held
     }
 
     /// Start (or restart) the upstream heartbeat loop for the current `config.json` (F24).
     pub async fn start_upstream(self: &Arc<Self>, interval_override: Option<Duration>) {
         let _ = self.me.set(Arc::downgrade(self));
         let mut run = self.run.lock().await;
-        self.stop_upstream_locked(&mut run).await;
+        let held = self.stop_upstream_locked(&mut run).await;
         let cfg = read_config(&self.app_dir);
         let server_url = cfg.upstream_url.trim().to_owned();
+        let store = PairingStore::new(&self.app_dir, self.keychain.as_ref());
+        // The same pairing: its list of the other computers stays. Without it, an answer
+        // without the field would say that there are none, and the fence would let them go.
+        let same = held.answered_by.0 == server_url && still_current(&store, &held.answered_by.1);
         {
-            self.state.lock().unwrap().link_url = server_url.clone();
+            let mut st = self.state.lock().unwrap();
+            st.link_url = server_url.clone();
+            if same {
+                st.answered_by = held.answered_by;
+                st.fleet_exits = held.fleet_exits;
+                st.fleet_exits_known = held.fleet_exits_known;
+            }
         }
         if server_url.is_empty() {
             return;
@@ -713,13 +739,18 @@ impl UpstreamProvider for DesktopUpstreamManager {
 /// even when `upstreamUrl` is unchanged. A start sets the address it runs for.
 fn clear_server_state(st: &mut UpstreamSharedState) {
     st.link_url.clear();
+    clear_answers(st);
+    st.stalls_judged = false;
+    st.takes_commands = false;
+    st.commands_known = false;
+}
+
+fn clear_answers(st: &mut UpstreamSharedState) {
+    st.answered_by = Default::default();
     st.fleet_earnings = None;
     st.fleet_earnings_at.clear();
     st.fleet_exits.clear();
     st.fleet_exits_known = false;
-    st.stalls_judged = false;
-    st.takes_commands = false;
-    st.commands_known = false;
 }
 
 /// Whether `revision` is still this folder's live pairing: `pairing.json` names it, it

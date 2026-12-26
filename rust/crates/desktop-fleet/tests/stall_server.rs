@@ -73,6 +73,7 @@ async fn a_server_that_answers_judges_until_it_was_silent_for_15_minutes() {
 async fn an_answer_from_the_future_does_not_count() {
     let joined = Joined::new(SERVER, Some(json!([]))).await;
     assert_eq!(joined.judge(-16 * 60), "");
+    assert_eq!(joined.judge(-60), "");
 }
 
 #[tokio::test]

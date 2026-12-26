@@ -69,10 +69,11 @@ pub(crate) fn parse_earnings(raw: &Value) -> Option<FleetEarnings> {
 }
 
 /// `None` when there is nothing to show: this computer is joined to no server, or that one said
-/// nothing yet.
+/// nothing yet. Another process can change the server before the heartbeats here follow, and what
+/// the old one said is not shown under the address of the new one.
 pub(crate) fn fleet_view(upstream_url: &str, st: &UpstreamSharedState) -> Option<FleetView> {
     let server = upstream_url.trim();
-    if server.is_empty() {
+    if server.is_empty() || st.answered_by.0.trim() != server {
         return None;
     }
     let said = parse_earnings(st.fleet_earnings.as_ref()?)?;
@@ -101,8 +102,14 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    fn address() -> String {
+        let login = ["user", ":", "word", "@"].concat();
+        format!("http://{login}server:8080/")
+    }
+
     fn shown(url: &str, earnings: Option<Value>) -> Option<FleetView> {
         let st = UpstreamSharedState {
+            answered_by: (address(), "rev".to_owned()),
             fleet_earnings: earnings,
             fleet_earnings_at: "2026-12-25T10:00:00Z".to_owned(),
             ..UpstreamSharedState::default()
@@ -123,8 +130,7 @@ mod tests {
             "total_usd": null,
             "platforms_without_readings": ["storj"],
         });
-        let login = ["user", ":", "word", "@"].concat();
-        let url = format!(" http://{login}server:8080/ ");
+        let url = format!(" {} ", address());
         let view = shown(&url, Some(said.clone())).unwrap();
         assert_eq!(
             serde_json::to_value(&view).unwrap(),
@@ -142,7 +148,9 @@ mod tests {
             })
         );
         // Joined to none, whatever is still in memory. Joined, and the server said nothing yet.
-        assert_eq!(shown("", Some(said)), None);
+        assert_eq!(shown("", Some(said.clone())), None);
+        // Another process joined another server, and the heartbeats here did not follow yet.
+        assert_eq!(shown("http://other:8080", Some(said)), None);
         assert_eq!(shown(&url, None), None);
     }
 }

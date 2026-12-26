@@ -444,7 +444,7 @@ pub async fn enrol_pairing(
         }
     };
 
-    let cfg = load_config(app_dir)?;
+    let mut cfg = load_config(app_dir)?;
     let hub_was_on = cfg.fleet_server_enabled;
     let turn_hub_off = hub_was_on && (!current.revision.is_empty() || cfg.mode != MODE_FOLLOWER);
 
@@ -452,7 +452,7 @@ pub async fn enrol_pairing(
     // and an update is not a choice to allow them, so they start off, unless the user already
     // used the switch (Go mode.go:256-268). Before the publication, so nothing listens between.
     if current.revision.is_empty() && !cfg.upstream_url.is_empty() {
-        update_config(app_dir, &cancel, |c| {
+        cfg = update_config(app_dir, &cancel, |c| {
             if !c.server_commands_chosen {
                 c.server_commands_off = true;
             }
