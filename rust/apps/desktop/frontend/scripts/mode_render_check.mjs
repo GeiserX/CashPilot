@@ -195,7 +195,7 @@ for (const [code, message] of [
 {
   const table = readFileSync(new URL("../../../../crates/desktop-app/src/not_ready.rs", import.meta.url), "utf-8");
   const rows = [...table.slice(table.indexOf("pub const NOT_READY"), table.indexOf("pub const STAND_INS")).matchAll(/entry\("(\w+)"/g)].map((row) => row[1]);
-  check("the table was read", rows.length > 10 && rows.includes("runtime") === false, rows.join());
+  check("the table was read", rows.length > 3 && rows.includes("runtime") === false, rows.join());
   const lines = { history: /history/i, serverCommands: /deploy (or|, stop and) remove services here|can also deploy/ };
   const lead = { mode: "lead", name: "my-pc", pairing: null, hubOn: false, hubDevices: [] };
   const ok = { ok: true, code: "", message: "", serverUrl: "http://192.168.1.10:8080", serverHost: "192.168.1.10:8080", name: "my-pc", workerId: 4, hubWasOn: false, hubDevices: [], serverCommandsOn: false };

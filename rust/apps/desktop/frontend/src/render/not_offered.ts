@@ -5,7 +5,7 @@
 //
 // Pure: takes the state, returns values.
 
-import type { AppState, EarningsRecord } from "../wails";
+import type { AppState, EarningsRecord, FenceStatus } from "../wails";
 import { formatBalance } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { t } from "./i18n.js";
 import { reminderDate } from "./reminders.js";
@@ -21,6 +21,17 @@ export function serviceName(state: Known | null | undefined, slug: string): stri
 /** The services whose provider ended them. */
 export function discontinuedSlugs(state: Known | null | undefined): Set<string> {
   return new Set((state?.notOffered || []).filter((service) => service.discontinued).map((service) => service.slug));
+}
+
+/**
+ * The LAN fence without the services whose provider ended them: isolation leaves those as they
+ * are, so no line and no question counts them.
+ */
+export function offeredFence(fence: FenceStatus | null | undefined, state: Known | null | undefined): FenceStatus | null {
+  if (!fence) return null;
+  const ended = discontinuedSlugs(state);
+  const others = (slugs?: string[] | null) => (slugs || []).filter((slug) => !ended.has(slug));
+  return { ...fence, waiting: others(fence.waiting), outside: others(fence.outside), outsideStopped: others(fence.outsideStopped) };
 }
 
 type Reading = Partial<Pick<EarningsRecord, "balance" | "currency" | "error" | "createdAt">> | undefined;

@@ -123,6 +123,13 @@ impl ContainerRuntime for StatsRuntime {
     ) -> BoxFuture<'a, Result<String, ContainerError>> {
         self.inner.pull(image, cancel)
     }
+    fn local_image<'a>(
+        &'a self,
+        image: &'a str,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<Option<cashpilot_desktop_app::LocalImage>, ContainerError>> {
+        self.inner.local_image(image, cancel)
+    }
     fn local_digest<'a>(
         &'a self,
         image: &'a str,
@@ -222,11 +229,10 @@ impl ContainerRuntime for StatsRuntime {
     fn plan_removal<'a>(
         &'a self,
         slug: &'a str,
-        instance: u32,
         critical: Option<&'a BTreeMap<String, String>>,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<RemovalPlan, ContainerError>> {
-        self.inner.plan_removal(slug, instance, critical, cancel)
+        self.inner.plan_removal(slug, critical, cancel)
     }
     fn logs<'a>(
         &'a self,

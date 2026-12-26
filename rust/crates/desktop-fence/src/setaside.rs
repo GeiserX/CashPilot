@@ -3,7 +3,8 @@
 //! [`ContainerRuntime::recover_deploy`]; here are the names, the locks and the time for it.
 
 use crate::docker::{
-    DEADLINE_EXCEEDED, Docker, DockerError, LABEL_SERVICE, Summary, first_name, is_proxied, listed,
+    DEADLINE_EXCEEDED, Docker, DockerError, LABEL_SERVICE, Summary, container_name, first_name,
+    is_proxied, listed,
 };
 use crate::failed_starts::START_RETRY;
 use crate::lanfence::is_gated;
@@ -246,6 +247,22 @@ impl SetAsides {
         said
     }
 
+    /// The user did something with a container of `slug`, so the next pass does not wait for the
+    /// time of a step that failed. The waits are of the engine of the last pass, and another one
+    /// begins without any.
+    pub fn acted(&self, slug: &str) {
+        let first = container_name(slug);
+        let passes = Arc::clone(&self.last().1);
+        lock_passes(&passes).waits.retain(|name, _| {
+            let copy = name.strip_prefix(&first);
+            !copy.is_some_and(|n| {
+                n.is_empty()
+                    || n.strip_prefix('-')
+                        .is_some_and(|n| n.parse::<u32>().is_ok())
+            })
+        });
+    }
+
     fn last(&self) -> std::sync::MutexGuard<'_, (String, Arc<Mutex<Passes>>)> {
         self.last.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -479,11 +496,6 @@ impl<D: Docker> SetAside<D> {
         said
     }
 
-    /// The user did something with the container `name`, so the next pass does not wait.
-    pub fn acted(&self, name: &str) {
-        self.lock_passes().waits.remove(name);
-    }
-
     fn lock_passes(&self) -> std::sync::MutexGuard<'_, Passes> {
         lock_passes(&self.passes)
     }
@@ -596,6 +608,13 @@ mod tests {
 
     /// The fence over a Docker with these containers.
     fn fence(asides: &[&str]) -> (SetAside<FakeDocker>, Arc<FakeContainerRuntime>) {
+        let (_, one, runtime) = fence_of_all(asides);
+        (one, runtime)
+    }
+
+    fn fence_of_all(
+        asides: &[&str],
+    ) -> (SetAsides, SetAside<FakeDocker>, Arc<FakeContainerRuntime>) {
         let d = FakeDocker::default();
         for slug in asides {
             d.add(aside(slug));
@@ -603,7 +622,8 @@ mod tests {
         let runtime = Arc::new(FakeContainerRuntime::default());
         let locks = locks(SlugLocker::new());
         let all = SetAsides::new(locks, Arc::default(), |s| s == "node");
-        (all.on(HERE, d, runtime.clone()), runtime)
+        let one = all.on(HERE, d, runtime.clone());
+        (all, one, runtime)
     }
 
     fn recovered(runtime: &FakeContainerRuntime) -> Vec<String> {
@@ -1129,7 +1149,7 @@ mod tests {
             Err(ContainerError::Failed("could not stop it".into())),
             Ok(Recovery::Undone(Back::NotStarted("no port".into()))),
         ] {
-            let (s, runtime) = fence(&["pawns"]);
+            let (all, s, runtime) = fence_of_all(&["pawns"]);
             s.settling.write(PAWNS, &note("a")).unwrap();
             let case = format!("{failed:?}");
             runtime.set_recover(move |_, _| {
@@ -1147,7 +1167,10 @@ mod tests {
                 "{case}: told before"
             );
             assert_eq!(tries(), 2, "{case}");
-            s.acted(PAWNS);
+            all.acted("pawns-2");
+            s.guard_pass(&never()).await;
+            assert_eq!(tries(), 2, "{case}: another service");
+            all.acted("pawns");
             s.guard_pass(&never()).await;
             assert_eq!(tries(), 3, "{case}");
             s.settling.write(PAWNS, &note("b")).unwrap();

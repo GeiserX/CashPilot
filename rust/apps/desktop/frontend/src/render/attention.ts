@@ -16,7 +16,7 @@ import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in 
 import { accountLink, type UseSnapshot, useStateOf } from "./domain.js";
 import { ht, t } from "./i18n.js";
 import { notReady, notReadyLine } from "./not_ready.js";
-import { discontinuedSlugs, lastKnownBalance, serviceName } from "./not_offered.js";
+import { discontinuedSlugs, lastKnownBalance, offeredFence, serviceName } from "./not_offered.js";
 import { dockerBlocked, dockerBlockedNote, runtimeAttention, runtimeState, type RuntimeInput } from "./runtime_state.js";
 
 export interface AttentionInput {
@@ -148,13 +148,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
   // it itself, only behind a confirmed fence. Down and waiting for that, it is not a
   // container to start by hand.
   // A service that ended is not named beside the ones that can move behind the fence.
-  const others = (slugs?: string[] | null) => (slugs || []).filter((slug) => !ended.has(slug));
-  const fence = input.isolation && {
-    ...input.isolation,
-    waiting: others(input.isolation.waiting),
-    outside: others(input.isolation.outside),
-    outsideStopped: others(input.isolation.outsideStopped),
-  };
+  const fence = offeredFence(input.isolation, input);
   const waiting = new Set(fence?.waiting || []);
   const down = (slug: string, name: string, status: string, copy: number, native = false) => {
     if (told.has(slug)) return;

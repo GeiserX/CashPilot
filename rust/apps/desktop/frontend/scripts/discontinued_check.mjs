@@ -8,7 +8,8 @@
 //   node scripts/discontinued_check.mjs      # against ./.harness-build
 import assert from "node:assert/strict";
 import { attentionItems, renderAttention } from "../.harness-build/render/attention.js";
-import { discontinuedSlugs, serviceName } from "../.harness-build/render/not_offered.js";
+import { discontinuedSlugs, offeredFence, serviceName } from "../.harness-build/render/not_offered.js";
+import { renderFenceStatusLine } from "../.harness-build/render/fence_status.js";
 import { renderServicesTable } from "../.harness-build/render/services.js";
 
 const ready = { available: true, reason: "running", kind: "docker" };
@@ -65,6 +66,13 @@ const gate = (waiting) => fenced({ mode: "on", state: "failed", waiting }).find(
 assert.equal(gate(["peer2profit"]), gate([]), "nothing is said about the one that ended");
 assert.equal(gate(slugs), gate(["honeygain"]));
 assert.ok(gate(slugs).includes("Honeygain"));
+
+// The line under the numbers and the question before "Turn on isolation" count them neither.
+const line = (outside, state) => text(renderFenceStatusLine(offeredFence({ mode: "on", state: "applied", setting: "auto", inside: ["honeygain"], outside }, state), ready));
+assert.equal(line(slugs, full), line(["honeygain"], full));
+assert.notEqual(line(slugs, full), line(slugs, { notOffered: [] }), "one that lives is counted");
+assert.deepEqual(offeredFence({ mode: "legacy", outside: slugs }, full).outside, ["honeygain"]);
+assert.equal(offeredFence(null, full), null);
 
 // No good reading: that is said, and no zero stands there.
 for (const earnings of [[], [failed("peer2profit")]]) {

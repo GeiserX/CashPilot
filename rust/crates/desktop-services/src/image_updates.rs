@@ -8,7 +8,7 @@
 
 use cashpilot_desktop_app::DesktopApp;
 use cashpilot_desktop_runtime::config::{CONFIG_FILE, CONFIG_LOCK_FILE, ImageUpdates, load_config};
-use chrono::{DateTime, Local, Timelike};
+use chrono::{DateTime, Local, SecondsFormat, Timelike};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -55,7 +55,8 @@ pub struct ImageUpdateApp {
 #[serde(rename_all = "camelCase")]
 pub struct ImageUpdateRow {
     pub id: i64,
-    pub at: i64,
+    /// When, as the screens read every time (RFC 3339).
+    pub at: String,
     pub slug: String,
     pub name: String,
     pub result: String,
@@ -75,6 +76,11 @@ pub struct ImageUpdatesView {
     pub apps: Vec<ImageUpdateApp>,
     pub history: Vec<ImageUpdateRow>,
     pub running: bool,
+}
+
+fn stamp(at: i64) -> String {
+    let at = DateTime::from_timestamp(at, 0).unwrap_or_default();
+    at.to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
 /// Normalize optional `ImageUpdates` settings from `config.json`: an unknown mode is off,
@@ -376,7 +382,7 @@ pub fn list_image_updates(
                 let slug: String = row.get(2)?;
                 Ok(ImageUpdateRow {
                     id: row.get(0)?,
-                    at: row.get(1)?,
+                    at: stamp(row.get(1)?),
                     name: name_fn(&slug),
                     slug,
                     result: row.get(3)?,

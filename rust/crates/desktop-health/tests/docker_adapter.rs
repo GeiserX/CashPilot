@@ -2,11 +2,11 @@
 
 use bytes::Bytes;
 use cashpilot_catalog::Catalog;
-use cashpilot_desktop_app::{DirectStart, RouteError, SlugLocker};
+use cashpilot_desktop_app::{BoxFuture, DirectStart, FilteredNetwork, RouteError, SlugLocker};
 use cashpilot_desktop_health::{
     CatalogServiceLookup, CopyRestarter, CopyWindowReader, DirectCopy, DockerHealthAdapter,
-    LogReader, MAX_LAST_RUN_LOG_BYTES, RestartPolicy, Restarter, RunLogReader, ServiceLookup,
-    WindowReader,
+    LogReader, MAX_LAST_RUN_LOG_BYTES, RestartPolicy, Restarter, RunFacts, RunLogReader,
+    RunWindowReader, ServiceLookup, WindowReader,
 };
 use cashpilot_docker_engine::{
     DockerEngine, EndpointTarget, ResolveEnv, ResolvedEndpoint, TlsPaths,
@@ -63,6 +63,16 @@ struct MockHealthDocker {
     reached_again: Option<Box<dyn FnOnce() + Send>>,
     /// Docker does not answer the list of all containers, and cancels this when it is asked.
     list_hangs: Option<CancellationToken>,
+    /// How often Docker started the earner again.
+    restart_count: i64,
+    /// The start of the run each look at the earner finds, first to last, then `started_at`.
+    starts: std::collections::VecDeque<String>,
+    /// No look at a container is answered before this many wait for their answer.
+    together: Option<Arc<tokio::sync::Barrier>>,
+    /// How many looks wait for their answer, and the most that ever did.
+    looks: (usize, usize),
+    /// How many more connections get an answer. `None`: each one.
+    serves: Option<usize>,
 }
 
 struct TestRestartPolicy {
@@ -104,14 +114,22 @@ impl DirectStart for TestRestartPolicy {
 }
 
 impl RestartPolicy for TestRestartPolicy {
-    fn behind_its_filter(&self, copy: &DirectCopy<'_>) -> Result<(), String> {
+    fn network_for_start<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+        labels: &'a BTreeMap<String, String>,
+    ) -> BoxFuture<'a, Result<Option<FilteredNetwork>, String>> {
         let filtered = self.filtered.lock().unwrap().clone();
-        let gated = copy.labels.get("cashpilot.fence-gated");
-        if let Some(id) = filtered.filter(|_| gated.is_some_and(|v| v == "true")) {
-            let only: Vec<_> = copy.networks.iter().collect();
-            if only != [(&"cashpilot-fenced".to_owned(), &id)] {
-                return Err("not on the filtered network".to_owned());
-            }
+        let gated = labels.get("cashpilot.fence-gated");
+        let filtered = filtered.filter(|_| gated.is_some_and(|v| v == "true"));
+        Box::pin(async move { Ok(filtered.map(FilteredNetwork::applied)) })
+    }
+    fn still_behind(&self, copy: &DirectCopy<'_>, net: &FilteredNetwork) -> Result<(), String> {
+        let now = self.filtered.lock().unwrap().clone().unwrap();
+        let only: Vec<_> = copy.networks.iter().collect();
+        if now != net.id() || only != [(&"cashpilot-fenced".to_owned(), &now)] {
+            return Err("not on the filtered network".to_owned());
         }
         Ok(())
     }
@@ -222,17 +240,33 @@ async fn start_mock_docker() -> (
         renamed: String::new(),
         reached_again: None,
         list_hangs: None,
+        restart_count: 0,
+        starts: std::collections::VecDeque::new(),
+        together: None,
+        looks: (0, 0),
+        serves: None,
     }));
     let state_srv = Arc::clone(&state);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
 
     let handle = tokio::spawn(async move {
+        let mut silent = Vec::new();
         loop {
             let Ok((mut stream, _)) = listener.accept().await else {
                 break;
             };
             let st = Arc::clone(&state_srv);
+            let served = {
+                let mut g = st.lock().unwrap();
+                let left = g.serves;
+                g.serves = left.map(|n| n.saturating_sub(1));
+                left != Some(0)
+            };
+            if !served {
+                silent.push(stream);
+                continue;
+            }
             let (daemon, again) = {
                 let mut g = st.lock().unwrap();
                 let closed = g.closes_after == "closed";
@@ -255,6 +289,16 @@ async fn start_mock_docker() -> (
                         if let Some(happens) = happens {
                             happens();
                         }
+                        let together = {
+                            let mut g = st.lock().unwrap();
+                            g.looks.0 += 1;
+                            g.looks.1 = g.looks.1.max(g.looks.0);
+                            g.together.clone()
+                        };
+                        if let Some(together) = together {
+                            together.wait().await;
+                        }
+                        st.lock().unwrap().looks.0 -= 1;
                     }
 
                     if stripped == "/containers/json" {
@@ -350,6 +394,8 @@ async fn start_mock_docker() -> (
                                 )
                             } else {
                                 let labels = labels_of(name, &g.labels);
+                                let started = g.starts.pop_front();
+                                let started = started.unwrap_or(g.started_at.clone());
                                 (
                                         "200 OK",
                                         "Content-Type: application/json\r\n",
@@ -366,9 +412,10 @@ async fn start_mock_docker() -> (
                                                 .collect::<serde_json::Map<_, _>>() },
                                             "State": {
                                                 "Status": g.state_status,
-                                                "StartedAt": g.started_at,
+                                                "StartedAt": started,
                                                 "FinishedAt": g.finished_at
-                                            }
+                                            },
+                                            "RestartCount": g.restart_count
                                         })
                                         .to_string()
                                         .into_bytes(),
@@ -492,7 +539,9 @@ async fn docker_health_adapter_covers_all_six_traits_and_catalog_lookup() {
         last_run.contains("account disabled by provider"),
         "8 MiB last_run_logs must retain refusal past 256 KiB"
     );
-    assert!(state.lock().unwrap().last_logs_query.contains("until="));
+    // Seconds since 1970: Docker refuses a date there.
+    let asked = state.lock().unwrap().last_logs_query.clone();
+    assert!(asked.contains("until=1797789600.000000000"), "{asked}");
 
     state.lock().unwrap().log_payload =
         docker_mux_frame(1, &vec![b'x'; MAX_LAST_RUN_LOG_BYTES + 4096]);
@@ -1252,6 +1301,23 @@ async fn an_automatic_restart_is_dropped_when_its_connection_closes() {
     assert!(sent.is_empty(), "restarted over a new connection: {sent:?}");
 }
 
+/// On an engine that is not in order yet, one could run that the user stopped.
+#[tokio::test]
+async fn nothing_is_restarted_before_the_engine_is_in_order() {
+    for (instance, proxy_id) in [(1, 0), (2, 0), (0, 7)] {
+        let (engine, state, handle) = start_mock_docker().await;
+        engine.need_first_pass();
+        let policy = Arc::new(TestRestartPolicy::allow_all());
+        let adapter = DockerHealthAdapter::new(engine, Arc::new(SlugLocker::new()), None, None)
+            .with_policy(policy as Arc<dyn RestartPolicy>);
+        restart_copy(&adapter, instance, proxy_id)
+            .await
+            .unwrap_err();
+        assert!(state.lock().unwrap().restarted.is_empty());
+        handle.abort();
+    }
+}
+
 /// The earner of a proxied copy is restarted on what holds after both of its containers
 /// were read.
 #[tokio::test]
@@ -1403,4 +1469,135 @@ async fn logs_of_another_container_of_that_name_are_never_read() {
         .await;
     assert!(tail.is_err(), "{tail:?}");
     handle.abort();
+}
+
+/// The first copy that is up is looked at, one that is stopped is not, and copies 2 and up, a copy
+/// through a proxy and one that a deploy set aside are not the container of the row.
+#[tokio::test]
+async fn the_run_of_the_first_copy_is_read_now() {
+    let (engine, state, handle) = start_mock_docker().await;
+    let at = |secs| UNIX_EPOCH + Duration::from_secs(secs);
+    let begin = 1_797_789_600;
+    let adapter = DockerHealthAdapter::new(engine, Arc::new(SlugLocker::new()), None, None)
+        .with_clock(Arc::new(move || at(begin + 60)));
+    let cancel = CancellationToken::new();
+    {
+        let mut g = state.lock().unwrap();
+        g.restart_count = 9;
+        let names = ["", "-2", "-p7"].map(|end| format!("cashpilot-proxybase{end}"));
+        g.asked = names.into_iter().collect();
+        g.left_beside = "cashpilot-storj".to_owned();
+        // Two runs that began after the look, then the one that counts.
+        let later = ["2026-12-20T18:01:30Z", "2026-12-20T18:01:31Z"];
+        g.starts = later.map(str::to_owned).into();
+    }
+    let want = RunFacts {
+        slug: "proxybase".to_owned(),
+        container_id: "id-cashpilot-proxybase".to_owned(),
+        status: "running".to_owned(),
+        restart_count: 9,
+        started_at: Some(at(begin)),
+        finished_at: Some(at(begin - 5)),
+        read_at: Some(at(begin + 60)),
+    };
+    assert_eq!(adapter.run_facts(&cancel).await, Ok(vec![want.clone()]));
+
+    // Stopped: the word of the list is all there is to say.
+    state.lock().unwrap().state_status = "exited".to_owned();
+    let stopped = RunFacts {
+        slug: want.slug.clone(),
+        container_id: want.container_id.clone(),
+        status: "exited".to_owned(),
+        ..RunFacts::default()
+    };
+    assert_eq!(adapter.run_facts(&cancel).await, Ok(vec![stopped]));
+
+    // Gone since the list: not known, and never "no restarts".
+    {
+        let mut g = state.lock().unwrap();
+        g.state_status = "running".to_owned();
+        g.replaced = true;
+    }
+    assert_eq!(adapter.run_facts(&cancel).await, Ok(Vec::new()));
+    handle.abort();
+    let _ = handle.await;
+}
+
+/// Many containers on a slow Docker would not be read in time one after the other.
+#[tokio::test]
+async fn four_runs_are_read_at_the_same_time() {
+    let (engine, state, handle) = start_mock_docker().await;
+    let adapter = DockerHealthAdapter::new(engine, Arc::new(SlugLocker::new()), None, None);
+    let names: Vec<_> = (0..8)
+        .map(|n| format!("cashpilot-proxybase-c{n}"))
+        .collect();
+    {
+        let mut g = state.lock().unwrap();
+        g.asked = names.iter().cloned().collect();
+        g.together = Some(Arc::new(tokio::sync::Barrier::new(4)));
+    }
+    let cancel = CancellationToken::new();
+    let read = tokio::time::timeout(Duration::from_secs(20), adapter.run_facts(&cancel)).await;
+    let read = read.expect("they are read one after the other").unwrap();
+    // In the order of the list, whoever answered first.
+    let read: Vec<_> = read.into_iter().map(|f| f.container_id).collect();
+    let want: Vec<_> = names.iter().map(|name| format!("id-{name}")).collect();
+    assert_eq!(read, want);
+    assert_eq!(state.lock().unwrap().looks, (0, 4));
+    handle.abort();
+}
+
+/// An engine that takes one connection only is slower, and still says everything.
+#[tokio::test]
+async fn runs_are_read_over_one_connection_when_no_other_one_opens() {
+    let (engine, state, handle) = start_mock_docker().await;
+    let adapter = DockerHealthAdapter::new(engine, Arc::new(SlugLocker::new()), None, None);
+    {
+        let mut g = state.lock().unwrap();
+        g.asked = (0..6)
+            .map(|n| format!("cashpilot-proxybase-c{n}"))
+            .collect();
+        g.serves = Some(1);
+    }
+    let cancel = CancellationToken::new();
+    let begun = std::time::Instant::now();
+    assert_eq!(adapter.run_facts(&cancel).await.unwrap().len(), 6);
+    let took = begun.elapsed();
+    assert!(took < Duration::from_secs(4), "{took:?}");
+    handle.abort();
+}
+
+/// The log of one run: from its start to its end, without `tail`, by the ID, its last lines only.
+#[tokio::test]
+async fn the_log_of_one_run_is_read_between_its_two_times() {
+    let (engine, state, handle) = start_mock_docker().await;
+    let adapter = DockerHealthAdapter::new(engine, Arc::new(SlugLocker::new()), None, None);
+    let since = UNIX_EPOCH + Duration::new(1_797_789_600, 5_000_000);
+    let until = since + Duration::from_secs(2);
+    let read = |since, until, lines| {
+        adapter.run_window_logs(
+            "proxybase",
+            "id-run",
+            since,
+            until,
+            lines,
+            Default::default(),
+        )
+    };
+    state.lock().unwrap().log_payload = docker_mux_frame(1, b"one\ntwo\nthree\n");
+    assert_eq!(read(since, until, 2).await.as_deref(), Ok("two\nthree\n"));
+    assert_eq!(
+        read(since, until, 9).await.as_deref(),
+        Ok("one\ntwo\nthree\n")
+    );
+    {
+        let g = state.lock().unwrap();
+        assert_eq!(g.logs_of, ["id-run", "id-run"]);
+        let asked = "stdout=1&stderr=1&since=1797789600.005000000&until=1797789602.005000000";
+        assert_eq!(g.last_logs_query, asked);
+    }
+    assert!(read(until, since, 9).await.is_err());
+    assert_eq!(state.lock().unwrap().logs_of.len(), 2);
+    handle.abort();
+    let _ = handle.await;
 }

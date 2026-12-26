@@ -11,6 +11,7 @@ pub mod app;
 pub mod credentials;
 pub mod events;
 pub mod i18n;
+mod image_notices;
 pub mod language;
 pub mod links;
 pub mod logs;
@@ -31,9 +32,9 @@ use std::io::Write as _;
 use std::path::Path;
 
 pub use app::{
-    CatalogEntryMeta, DesktopApp, DeviceLinkMeta, Engines, PairingSlotClearStatus, StartupOptions,
-    clear_pairing_credential, device_hostname, image_outdated, pairing_slot_owner_id,
-    publish_pairing_credential, read_pairing_owned, split_image,
+    CatalogEntryMeta, DesktopApp, DeviceLinkMeta, Engines, HiddenTexts, PairingSlotClearStatus,
+    StartupOptions, clear_pairing_credential, device_hostname, image_outdated,
+    pairing_slot_owner_id, publish_pairing_credential, read_pairing_owned, split_image,
 };
 pub use credentials::{
     CredentialError, credentials_on, decode_credentials_blob, decrypt_field, delete_credentials,
@@ -77,16 +78,17 @@ pub use traits::{
     BoundContainerSession, BoxFuture, CatalogProvider, ContainerDetails, ContainerError,
     ContainerEvent, ContainerInfo, ContainerRuntime, ContainerShape, ContainerStats, DataMount,
     DeploySpec, DirectHold, DirectServices, DirectSettled, DirectStart, EmptyCatalogProvider,
-    FenceNetwork, FenceStatus, Firewall, FirewallError, FirewallRuleGuard, FirewallRuleSpec,
-    FirewallRuleState, HeldSlug, HoldStep, JoinRequest, JoinResult, Keychain,
-    KeychainBackendAdapter, KeychainError, LanFence, MarkStopped, MountSpec, NOT_ON_NETWORK,
-    NoopSchedulerProvider, NoopUpstreamProvider, OsKeychainEngine, PairingEnroller, PairingError,
-    PortMapping, RegistrarError, RemovalPlan, RemoveOptions, RouteError, RuntimeStatus,
-    STAND_IN_REASON, SchedulerProvider, ServiceDefinition, ServiceRegistrar, ServiceScope,
-    ServiceStatus, ServiceTrigger, SlugLocker, SlugReleaseGuard, StartGate, StopNote,
-    UnavailableContainerRuntime, UnavailableFirewall, UnavailableLanFence,
-    UnavailablePairingEnroller, UnavailableServiceRegistrar, UpstreamProvider, add_stats,
-    stopped_by_user, wait_for_lock,
+    FenceNetwork, FenceStatus, FilteredNetwork, Firewall, FirewallError, FirewallRuleGuard,
+    FirewallRuleSpec, FirewallRuleState, HeldSlug, HoldStep, JoinRequest, JoinResult, Keychain,
+    KeychainBackendAdapter, KeychainError, LanFence, LocalImage, MarkStopped, MountSpec,
+    NOT_ON_NETWORK, NoopSchedulerProvider, NoopUpstreamProvider, OsKeychainEngine, PairingEnroller,
+    PairingError, PortMapping, RegistrarError, RemovalPlan, RemovalResult, RemoveOptions,
+    RouteError, RuntimeStatus, STAND_IN_REASON, SchedulerProvider, ServiceDefinition,
+    ServiceRegistrar, ServiceScope, ServiceStatus, ServiceTrigger, SlugLocker, SlugReleaseGuard,
+    StartGate, StopNote, TakenContainer, TakenMount, TakenRole, UnavailableContainerRuntime,
+    UnavailableFirewall, UnavailableLanFence, UnavailablePairingEnroller,
+    UnavailableServiceRegistrar, UpstreamProvider, WalletFile, WalletReport, WalletWords,
+    add_stats, stopped_by_user, wait_for_lock,
 };
 #[cfg(any(test, feature = "fakes"))]
 pub use traits::{

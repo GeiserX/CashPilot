@@ -33,7 +33,7 @@ pub use api::{
 pub use drift::{
     CatalogDockerSpec, CatalogEnvField, CatalogUdpPortRange, CatalogUiPort, ContainerShape,
     DEFAULT_STOP_TIMEOUT_SECS, LABEL_DEPLOYED_BY, OWN_IMAGE_PREFIX, image_for_arch, loose_mounts,
-    normalize_arch_family, shape_drift, shape_fingerprint,
+    normalize_arch_family, repo_digest, shape_drift, shape_fingerprint,
 };
 pub use gpu::{
     DaemonFacts, GPU_ENV_PREFIX, GPU_VENDORS, GpuGrant, GpuResources, GpuVendorInfo, HostGpus,
@@ -63,8 +63,8 @@ pub use wallet::{
 use cashpilot_desktop_app::{
     Back, BoundContainerSession, BoxFuture, ContainerDetails, ContainerError, ContainerEvent,
     ContainerInfo, ContainerRuntime, ContainerStats, DeploySpec, DirectHold, DirectServices,
-    DirectSettled, HeldSlug, OpenDeploys, Recovery, RemovalPlan, RemoveOptions, RuntimeStatus,
-    Settled, StartGate, StopNote,
+    DirectSettled, HeldSlug, LocalImage, OpenDeploys, Recovery, RemovalPlan, RemovalResult,
+    RemoveOptions, RuntimeStatus, Settled, StartGate, StopNote, WalletFile, WalletWords,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -292,7 +292,7 @@ impl DockerEngine {
 
     /// Refuses a deploy or a start on an engine without its first pass: there, one could run that
     /// the user stopped, or beside the previous one of a deploy that did not finish.
-    fn may_start(&self, session: &EngineSession) -> Result<(), ContainerError> {
+    pub fn may_start(&self, session: &EngineSession) -> Result<(), ContainerError> {
         let needed = &self.first.needed;
         if needed.load(std::sync::atomic::Ordering::SeqCst)
             && self.first_pass().as_ref() != Some(&folder(session))
@@ -340,6 +340,21 @@ impl DockerEngine {
         res
     }
 
+    /// The service and the environment of each container of a deploy that is not finished. There
+    /// are secrets in it: it is only for taking them out of a text.
+    pub async fn environments_of_unfinished(
+        &self,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<(String, BTreeMap<String, String>)>, ContainerError> {
+        check_cancel(cancel)?;
+        let session = self.open_engine_session().await?;
+        let known = self.settling.all();
+        let read = api::environments_of_unfinished(&session, &known);
+        let res = api::cancellable(cancel, read).await;
+        session.close().await;
+        res
+    }
+
     /// Read daemon facts (hostname, kernel, architecture) for preflight and R42 GPU detection.
     pub async fn daemon_facts(
         &self,
@@ -365,11 +380,56 @@ fn check_cancel(cancel: &CancellationToken) -> Result<(), ContainerError> {
 pub struct DockerBoundSession {
     session: Arc<EngineSession>,
     notes: SessionNotes,
+    /// The Docker context, when the user chose one.
+    context: String,
+}
+
+impl DockerBoundSession {
+    /// Which engine this is, for a command that the user types (Go `formatEngineLabel`).
+    fn label(&self) -> String {
+        let host = self.session.target().display_uri();
+        match self.context.as_str() {
+            "" => host,
+            context => format!("{context} ({host})"),
+        }
+    }
 }
 
 impl BoundContainerSession for DockerBoundSession {
     fn session_id(&self) -> &str {
         self.session.session_id()
+    }
+
+    fn plan_removal<'a>(
+        &'a self,
+        slug: &'a str,
+        critical: Option<&'a BTreeMap<String, String>>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<RemovalPlan, ContainerError>> {
+        Box::pin(async move {
+            let notes = self.notes.all();
+            api::plan_service_removal(&self.session, slug, critical, notes, &cancel).await
+        })
+    }
+
+    fn removal_report<'a>(
+        &'a self,
+        names: &'a [String],
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, RemovalResult> {
+        Box::pin(async move {
+            let present = api::volumes_present(&self.session, names);
+            let present = api::cancellable(&cancel, present).await;
+            let cli = api::cancellable(&cancel, async {
+                Ok(api::command_line(&self.session).await.to_owned())
+            });
+            RemovalResult {
+                checked: present.is_ok(),
+                volumes_present: present.unwrap_or_default(),
+                cli: cli.await.unwrap_or_default(),
+                engine: self.label(),
+            }
+        })
     }
 
     fn remove<'a>(
@@ -459,6 +519,36 @@ impl BoundContainerSession for DockerBoundSession {
 }
 
 impl ContainerRuntime for DockerEngine {
+    fn deploy_is_open<'a>(
+        &'a self,
+        name: &'a str,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            let Ok(session) = self.open_engine_session().await else {
+                return true;
+            };
+            let notes = self.notes(&session, &cancel).await;
+            notes.map_or(true, |notes| notes.settling.pending(name))
+        })
+    }
+
+    fn read_wallet_words<'a>(
+        &'a self,
+        slug: &'a str,
+        file: WalletFile<'a>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<WalletWords, ContainerError>> {
+        Box::pin(async move {
+            let read = async {
+                let session = self.open_engine_session().await?;
+                wallet::read_words(&session, slug, file).await
+            };
+            let read = cancel.run_until_cancelled(read).await;
+            read.unwrap_or(Err(ContainerError::Cancelled))
+        })
+    }
+
     fn take_warnings(&self) -> Vec<String> {
         self.warnings.take()
     }
@@ -638,6 +728,20 @@ impl ContainerRuntime for DockerEngine {
             check_cancel(&cancel)?;
             let session = self.open_engine_session().await?;
             let res = api::cancellable(&cancel, api::prepare_image(&session, image)).await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn local_image<'a>(
+        &'a self,
+        image: &'a str,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<Option<LocalImage>, ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            let session = self.open_engine_session().await?;
+            let res = api::cancellable(&cancel, api::local_image(&session, image)).await;
             session.close().await;
             res
         })
@@ -920,14 +1024,15 @@ impl ContainerRuntime for DockerEngine {
     fn plan_removal<'a>(
         &'a self,
         slug: &'a str,
-        instance: u32,
         critical: Option<&'a BTreeMap<String, String>>,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<RemovalPlan, ContainerError>> {
         Box::pin(async move {
             check_cancel(&cancel)?;
             let session = self.open_engine_session().await?;
-            let res = api::plan_container_removal(&session, slug, instance, critical).await;
+            let notes = self.notes(&session, &cancel).await?;
+            let notes = notes.all();
+            let res = api::plan_service_removal(&session, slug, critical, notes, &cancel).await;
             session.close().await;
             res
         })
@@ -957,9 +1062,13 @@ impl ContainerRuntime for DockerEngine {
             check_cancel(&cancel)?;
             let session = self.open_engine_session().await?;
             let notes = self.notes(&session, &cancel).await?;
+            // The context can be another one by now, and then it says nothing about this session.
+            let at = self.endpoint().ok();
+            let at = at.filter(|at| at.target == *session.target());
             let bound: Box<dyn BoundContainerSession> = Box::new(DockerBoundSession {
                 session: Arc::new(session.without_reconnect()),
                 notes,
+                context: at.map(|at| at.context).unwrap_or_default(),
             });
             Ok(bound)
         })
@@ -971,8 +1080,8 @@ mod tests {
     use super::*;
     use bytes::Bytes;
     use cashpilot_desktop_app::{
-        FakeDirectStart, FakeLanFence, FenceNetwork, FenceStatus, HoldStep, NOT_ON_NETWORK,
-        SlugLocker, open_gate,
+        FakeDirectStart, FakeLanFence, FenceNetwork, FenceStatus, FilteredNetwork, HoldStep,
+        NOT_ON_NETWORK, SlugLocker, WalletReport, open_gate,
     };
     use cashpilot_desktop_app::{LABEL_ATTEMPT, OpenDeploy, Unfinished};
     use http::{Method, StatusCode};
@@ -1002,6 +1111,10 @@ mod tests {
     struct MockDaemonState {
         containers: BTreeMap<String, Value>,
         volumes_deleted: Vec<String>,
+        /// The volumes that a look finds. With an answer: that one is given instead.
+        volumes: BTreeMap<String, Option<(u16, &'static str)>>,
+        /// The containers whose unnamed volumes went with them.
+        deleted_with_volumes: Vec<String>,
         networks: Vec<String>,
         networks_deleted: Vec<String>,
         network_labels: BTreeMap<String, BTreeMap<String, String>>,
@@ -1025,6 +1138,11 @@ mod tests {
         /// The next container delete whose path contains this is refused, and the
         /// container stays (once).
         refuse_delete_once: Option<String>,
+        /// The daemon never removes such a container.
+        refuse_delete: Option<String>,
+        /// What the image prints when it makes a wallet, and how that ends.
+        wallet_output: String,
+        wallet_exit: i64,
         /// ID of the image a pull leaves under any tag (default `sha256:img1`).
         image_id: Option<String>,
         /// A container started from this image ID exits at once.
@@ -1443,6 +1561,7 @@ mod tests {
                 json!({
                     "Id": mock_image_id(&st.lock().unwrap()),
                     "RepoDigests": ["repo@sha256:localdigest"],
+                    "Created": "2026-12-20T00:00:00Z",
                     "Config": {
                         "Entrypoint": ["/app/run"],
                         "Cmd": [],
@@ -1581,6 +1700,10 @@ mod tests {
                             {"Type": "volume", "Name": v, "Destination": format!("/{v}"), "RW": true}
                         ));
                     }
+                    // One with `Mounts` has these and no other.
+                    if let Some(own) = c["Mounts"].as_array() {
+                        mounts = own.clone();
+                    }
                     let mut inspect = json!({
                         "Id": c["Id"],
                         "Name": c["Name"],
@@ -1653,6 +1776,10 @@ mod tests {
                     }
                 }
                 json_resp(StatusCode::NOT_FOUND, json!({"message": "not found"}))
+            }
+            (Method::POST, p) if p.starts_with("/containers/") && p.ends_with("/wait") => {
+                let g = st.lock().unwrap();
+                json_resp(StatusCode::OK, json!({ "StatusCode": g.wallet_exit }))
             }
             (Method::POST, p) if p.starts_with("/containers/") && p.ends_with("/stop") => {
                 let target = p
@@ -1755,6 +1882,13 @@ mod tests {
                     .and_then(|(_, c)| c["ImageId"].as_str())
                     .and_then(|img| g.image_logs.get(img).cloned())
                     .unwrap_or_else(|| "started!\n".to_owned());
+                let c = g.containers.values().find(|c| c["Id"] == target);
+                let makes = |c: &Value| c["Labels"][LABEL_WALLET_HELPER] == "generate";
+                let text = if c.is_some_and(makes) {
+                    g.wallet_output.clone()
+                } else {
+                    text
+                };
                 let mut frame = Vec::new();
                 frame.extend_from_slice(&[1, 0, 0, 0]);
                 frame.extend_from_slice(&(text.len() as u32).to_be_bytes());
@@ -1767,6 +1901,15 @@ mod tests {
             (Method::DELETE, p) if p.starts_with("/containers/") => {
                 let target = p.trim_start_matches("/containers/");
                 let mut g = st.lock().unwrap();
+                let c = g.containers.values().find(|c| c["Id"] == target);
+                let of = c.and_then(|c| c["Name"].as_str()).unwrap_or_default();
+                let stays = g.refuse_delete.as_deref();
+                if stays.is_some_and(|pat| of.contains(pat)) {
+                    return json_resp(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        json!({"message": "it stays"}),
+                    );
+                }
                 if g.refuse_delete_once
                     .as_deref()
                     .is_some_and(|pat| p.contains(pat))
@@ -1791,17 +1934,38 @@ mod tests {
                     let message = "container is running: stop the container before removing";
                     return json_resp(StatusCode::CONFLICT, json!({ "message": message }));
                 }
+                if query.contains("v=1") {
+                    g.deleted_with_volumes.push(target.to_owned());
+                }
                 g.containers.remove(&name);
                 hyper::Response::builder()
                     .status(StatusCode::NO_CONTENT)
                     .body(Full::new(Bytes::new()))
                     .unwrap()
             }
+            (Method::GET, p) if p.starts_with("/volumes/") => {
+                let vol = p.trim_start_matches("/volumes/");
+                match st.lock().unwrap().volumes.get(vol) {
+                    Some(None) => json_resp(StatusCode::OK, json!({ "Name": vol })),
+                    Some(Some((status, says))) => {
+                        let status = StatusCode::from_u16(*status).unwrap();
+                        json_resp(status, json!({ "message": says }))
+                    }
+                    None => {
+                        let says = format!("get {vol}: no such volume");
+                        json_resp(StatusCode::NOT_FOUND, json!({ "message": says }))
+                    }
+                }
+            }
             (Method::DELETE, p) if p.starts_with("/volumes/") => {
                 let vol = p.trim_start_matches("/volumes/").to_owned();
                 let mut g = st.lock().unwrap();
                 if g.refuse_volumes.contains(&vol) {
                     return json_resp(StatusCode::CONFLICT, json!({"message": "volume is in use"}));
+                }
+                if let Some(Some((status, says))) = g.volumes.get(&vol) {
+                    let status = StatusCode::from_u16(*status).unwrap();
+                    return json_resp(status, json!({ "message": says }));
                 }
                 g.volumes_deleted.push(vol);
                 hyper::Response::builder()
@@ -1913,7 +2077,7 @@ mod tests {
         let mut critical = BTreeMap::new();
         critical.insert("/data".to_owned(), "Node identity".to_owned());
         let plan = engine
-            .plan_removal("pawns", 1, Some(&critical), cancel.clone())
+            .plan_removal("pawns", Some(&critical), cancel.clone())
             .await
             .unwrap();
         assert!(plan.has_critical());
@@ -2222,7 +2386,7 @@ mod tests {
             .unwrap_err();
         assert!(is_volumes_left(&err), "not a volumes-left error: {err}");
         let msg = err.to_string();
-        assert!(msg.contains("could not delete volume copy2-a"), "{msg}");
+        assert!(msg.contains("copy2-a ("), "{msg}");
         assert!(!msg.contains("copy2-b"), "{msg}");
         let g = state.lock().unwrap();
         assert_eq!(
@@ -2313,7 +2477,7 @@ mod tests {
         let (held, _g) = locker.try_lock("pawns").unwrap();
         let sess = deployed_pawns(&engine, &held, 1).await;
         let plan = engine
-            .plan_removal("pawns", 1, None, CancellationToken::new())
+            .plan_removal("pawns", None, CancellationToken::new())
             .await
             .unwrap();
         let verified = state.lock().unwrap().containers["cashpilot-pawns"]["Id"]
@@ -2382,7 +2546,7 @@ mod tests {
         let (held, _g) = locker.try_lock("pawns").unwrap();
         let sess = deployed_pawns(&engine, &held, 1).await;
         let plan = engine
-            .plan_removal("pawns", 1, None, CancellationToken::new())
+            .plan_removal("pawns", None, CancellationToken::new())
             .await
             .unwrap();
         state.lock().unwrap().hold = Some(("/stop".to_owned(), std::time::Duration::from_secs(30)));
@@ -3129,13 +3293,10 @@ mod tests {
         handle.abort();
     }
 
-    /// R4-1. Go checks the build by image ID (imageupdate.go:120-134 `LatestID` and
-    /// `RunningID`, app_image_updates.go:281 `ExpectImage: newImage`, runtime.go:438 and
-    /// 689). Desktop's check only sees what `pull` returns, which on a registry pull is the
-    /// manifest digest in `RepoDigests`, not the image ID. The engine must accept that
-    /// digest as the same build, or every live update aborts as "moved to another build".
+    /// The check and the deploy name a build by the ID of its image. A digest is not one: it says
+    /// nothing about which build is on this computer.
     #[tokio::test]
-    async fn image_update_accepts_the_digest_the_check_pulled() {
+    async fn image_update_installs_the_build_the_check_found_and_no_digest() {
         let (engine, state, handle) = start_mock_daemon().await;
         let engine = engine.with_settle_timing(fast_timing());
         {
@@ -3146,18 +3307,26 @@ mod tests {
             );
             g.image_id = Some("sha256:new".to_owned());
         }
-        // What `update_service` does: the check's pull gives the build it expects.
-        let checked = engine
-            .pull("ghcr.io/sia/hostd:2", CancellationToken::new())
-            .await
-            .unwrap();
-        assert_eq!(checked, "sha256:localdigest");
-        assert_ne!(
-            checked, "sha256:new",
-            "a registry digest is not the image ID"
-        );
+        // What the check of an update does.
+        let (tag, cancel) = ("ghcr.io/sia/hostd:2", CancellationToken::new());
+        engine.pull(tag, cancel.clone()).await.unwrap();
+        let found = engine.local_image(tag, cancel).await.unwrap().unwrap();
+        assert_eq!(found.id, "sha256:new");
+        assert_eq!(found.repo_digests, ["repo@sha256:localdigest"]);
+        assert_eq!(found.created, "2026-12-20T00:00:00Z");
         let mut spec = update_spec();
-        spec.expect_image = Some(checked);
+        spec.expect_image = Some("sha256:localdigest".to_owned());
+        let locker = SlugLocker::new();
+        let (held, guard) = locker.try_lock("sia-hostd").unwrap();
+        let deploy = engine.deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new());
+        let refused = deploy.await.unwrap_err();
+        assert!(refused.to_string().contains("moved"), "{refused}");
+        assert_eq!(
+            state.lock().unwrap().containers["cashpilot-sia-hostd"]["Id"],
+            json!("old-1")
+        );
+        drop(guard);
+        spec.expect_image = Some(found.id);
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         engine
@@ -3187,7 +3356,7 @@ mod tests {
             g.create_image_id = Some("sha256:newer".to_owned());
         }
         let mut spec = update_spec();
-        spec.expect_image = Some("sha256:localdigest".to_owned());
+        spec.expect_image = Some("sha256:new".to_owned());
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         let err = engine
@@ -4016,7 +4185,7 @@ mod tests {
             let cancel = CancellationToken::new();
             drop(deployed_pawns(&engine, &held, 1).await);
             let plan = engine
-                .plan_removal("pawns", 1, None, cancel.clone())
+                .plan_removal("pawns", None, cancel.clone())
                 .await
                 .unwrap();
             state.lock().unwrap().unstable_id = unstable;
@@ -4292,11 +4461,11 @@ mod tests {
             }
             let locker = SlugLocker::new();
             let (held, _g) = locker.try_lock("sia-hostd").unwrap();
-            let plan = RemovalPlan {
-                slug: "sia-hostd".into(),
-                ..RemovalPlan::default()
-            };
             let cancel = CancellationToken::new();
+            let plan = engine
+                .plan_removal("sia-hostd", Some(&BTreeMap::new()), cancel.clone())
+                .await
+                .unwrap();
             engine
                 .remove(&held, &plan, 1, RemoveOptions::default(), cancel)
                 .await
@@ -5095,7 +5264,7 @@ mod tests {
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         let plan = engine
-            .plan_removal("sia-hostd", 1, None, cancel.clone())
+            .plan_removal("sia-hostd", None, cancel.clone())
             .await
             .unwrap();
         engine
@@ -5133,7 +5302,10 @@ mod tests {
             .insert("HOSTD_API_PASSWORD".to_owned(), sample("hostd"));
         spec.labels.insert(
             LABEL_SEED_FILE_HINT.to_owned(),
-            json!({"env_key": "HOSTD_WALLET_SEED", "path": "/data/hostd.yml", "key": "recoveryPhrase", "words": 12})
+            json!({"env_key": "HOSTD_WALLET_SEED", "path": "/data/hostd.yml", "key": "recoveryPhrase", "words": 12,
+                "generate": ["seed"], "chain": "sia",
+                "phrase_pattern": "(?m)^Recovery Phrase: ([a-z]+(?: [a-z]+){11})$",
+                "address_pattern": "(?m)^Address ([0-9a-f]{76})$"})
                 .to_string(),
         );
         spec.labels
@@ -5164,10 +5336,13 @@ mod tests {
         spec.env.insert("HOSTD_WALLET_SEED".to_owned(), phrase());
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
-        engine
+        let done = engine
             .deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new())
             .await
             .unwrap();
+        let wallet = done.wallet.unwrap();
+        assert!(wallet.created && wallet.migrated && !wallet.generated);
+        assert_eq!(wallet.address.len(), 76);
         let g = state.lock().unwrap();
         let file = String::from_utf8(g.files["/data/hostd.yml"].clone()).unwrap();
         assert_eq!(file.trim(), format!("recoveryPhrase: {}", phrase()));
@@ -5240,6 +5415,164 @@ mod tests {
         );
         drop(g);
         handle.abort();
+    }
+
+    /// What the image prints.
+    fn wallet_output() -> String {
+        let address = cashpilot_desktop_native::siaseed::address(&phrase()).unwrap();
+        format!("Recovery Phrase: {}\nAddress {address}\n", phrase())
+    }
+
+    async fn deploy_wallet(
+        engine: &DockerEngine,
+        mode: &str,
+        said: &Mutex<String>,
+    ) -> Result<ContainerInfo, ContainerError> {
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let progress = |line: &str| said.lock().unwrap().push_str(line);
+        let spec = sia_wallet_spec(mode);
+        let cancel = CancellationToken::new();
+        let gate = open_gate();
+        engine.deploy(&held, &spec, gate, &progress, cancel).await
+    }
+
+    /// Go `generateWallet` (seedfile.go:474-543): the image makes the wallet offline and without a
+    /// volume, the words go into the file, and only a question for them gives them.
+    #[tokio::test]
+    async fn a_new_wallet_is_made_and_its_words_are_not_told() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        state.lock().unwrap().wallet_output = wallet_output();
+        let said = Mutex::new(String::new());
+        let done = deploy_wallet(&engine, "generate", &said).await.unwrap();
+        let wallet = done.wallet.clone().unwrap();
+        assert!(wallet.created && wallet.generated && !wallet.migrated);
+        let address = cashpilot_desktop_native::siaseed::address(&phrase()).unwrap();
+        assert_eq!(wallet.address, address);
+        let said = said.into_inner().unwrap();
+        assert!(!format!("{done:?}{said}").contains("abandon"));
+        {
+            let g = state.lock().unwrap();
+            let file = String::from_utf8(g.files["/data/hostd.yml"].clone()).unwrap();
+            assert!(file.contains(&phrase()), "{file}");
+            let names: Vec<_> = g.containers.keys().collect();
+            assert_eq!(names, [SIA], "nothing that saw the words is left");
+            assert!(!g.containers[SIA].to_string().contains("abandon"));
+        }
+        let file = WalletFile {
+            service: "Sia",
+            path: "/data/hostd.yml",
+            key: "recoveryPhrase",
+        };
+        let read = || engine.read_wallet_words("sia-hostd", file, CancellationToken::new());
+        let words = read().await.unwrap();
+        assert!(!format!("{words:?}").contains("abandon"), "{words:?}");
+        assert_eq!(words.reveal(), phrase());
+
+        // The next deploy keeps it, and works out its address.
+        let said = Mutex::new(String::new());
+        let again = deploy_wallet(&engine, "generate", &said).await.unwrap();
+        let kept = WalletReport {
+            address,
+            ..WalletReport::default()
+        };
+        assert_eq!(again.wallet, Some(kept));
+
+        // No other container is read, and no file without words.
+        state.lock().unwrap().files.clear();
+        let e = read().await.unwrap_err().to_string();
+        assert!(e.contains("Sia"), "{e}");
+        let labels = |c: &mut Value| c["Labels"][LABEL_SERVICE] = json!("other");
+        labels(state.lock().unwrap().containers.get_mut(SIA).unwrap());
+        let e = read().await.unwrap_err().to_string();
+        assert!(e.contains(SIA), "{e}");
+        state.lock().unwrap().containers.clear();
+        assert!(read().await.is_err());
+        handle.abort();
+    }
+
+    /// The container that makes the wallet has no network, no volume and nothing it can keep.
+    #[tokio::test]
+    async fn a_new_wallet_is_made_offline() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        {
+            let mut g = state.lock().unwrap();
+            g.wallet_output = wallet_output();
+            // So that it can be looked at.
+            g.refuse_delete = Some("-wallet-new".to_owned());
+        }
+        let said = Mutex::new(String::new());
+        let e = deploy_wallet(&engine, "generate", &said).await.unwrap_err();
+        // Its log has the words, so the wallet is not used while it is there.
+        assert!(!e.to_string().contains("abandon"), "{e}");
+        let g = state.lock().unwrap();
+        assert!(g.files.is_empty(), "{e}");
+        assert!(!g.containers.contains_key(SIA));
+        let made = &g.containers["cashpilot-sia-hostd-wallet-new"];
+        assert_eq!(made["Cmd"], json!(["seed"]));
+        assert_eq!(made["NetworkDisabled"], json!(true));
+        let host = &made["HostConfig"];
+        assert_eq!(host["NetworkMode"], json!("none"));
+        assert_eq!(host["Tmpfs"], json!({"/data": "size=16m"}));
+        assert_eq!(host["LogConfig"], json!({"Type": "json-file"}));
+        assert!(host["Binds"].is_null());
+        drop(g);
+        handle.abort();
+    }
+
+    /// A wallet that nobody can read is none, and what the image printed is not repeated.
+    #[tokio::test]
+    async fn a_wallet_that_was_not_made_stops_the_deploy() {
+        for (output, exit) in [
+            (wallet_output(), 3),
+            (wallet_output().replace("about", "abandon"), 0),
+            (String::new(), 0),
+            // A good address that is not the one of these words.
+            (
+                format!(
+                    "Recovery Phrase: {}\nAddress {}\n",
+                    phrase(),
+                    "0a".repeat(38)
+                ),
+                0,
+            ),
+        ] {
+            let (engine, state, handle) = start_mock_daemon().await;
+            {
+                let mut g = state.lock().unwrap();
+                g.wallet_output = output;
+                g.wallet_exit = exit;
+            }
+            let said = Mutex::new(String::new());
+            let e = deploy_wallet(&engine, "generate", &said).await.unwrap_err();
+            assert!(!e.to_string().contains("abandon"), "{e}");
+            let g = state.lock().unwrap();
+            assert!(g.files.is_empty() && g.containers.is_empty(), "{e}");
+            drop(g);
+            handle.abort();
+        }
+    }
+
+    /// Nobody has seen the words of a new wallet whose deploy failed, so it goes again.
+    #[tokio::test]
+    async fn a_new_wallet_goes_when_its_deploy_fails() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        {
+            let mut g = state.lock().unwrap();
+            g.wallet_output = wallet_output();
+            g.fail_create_named = Some(SIA.to_owned());
+        }
+        let said = Mutex::new(String::new());
+        let e = deploy_wallet(&engine, "generate", &said).await.unwrap_err();
+        assert!(e.to_string().contains("injected create failure"), "{e}");
+        let cancel = CancellationToken::new();
+        assert!(!engine.deploy_is_open(SIA, cancel.clone()).await);
+        let file = state.lock().unwrap().files["/data/hostd.yml"].clone();
+        let file = String::from_utf8(file).unwrap();
+        assert!(!file.contains("abandon"), "{file}");
+        handle.abort();
+        // Docker is gone: nobody knows.
+        assert!(engine.deploy_is_open(SIA, cancel).await);
     }
 
     const SIA: &str = "cashpilot-sia-hostd";
@@ -5375,7 +5708,7 @@ mod tests {
                     }
                 }
                 let mut spec = update_spec();
-                spec.expect_image = Some("sha256:localdigest".into());
+                spec.expect_image = Some("sha256:new".into());
                 let err = deploy_gated(&engine, &spec, direct.gate())
                     .await
                     .unwrap_err()
@@ -5490,6 +5823,13 @@ mod tests {
 
     const NET: &str = "net-now";
 
+    /// The answer to a start: the filter is on [`NET`].
+    fn now() -> &'static FilteredNetwork {
+        static NOW: std::sync::LazyLock<FilteredNetwork> =
+            std::sync::LazyLock::new(|| FilteredNetwork::applied(NET));
+        &NOW
+    }
+
     /// The filter holds the network `id`, or none.
     fn filter(id: Option<&str>) -> Arc<FakeLanFence> {
         Arc::new(FakeLanFence::new(FenceStatus {
@@ -5502,7 +5842,7 @@ mod tests {
     /// The gate of a gated service that starts on [`NET`], as `fence` knows it.
     fn on_filtered<'a>(direct: &'a FakeDirectStart, fence: &'a FakeLanFence) -> StartGate<'a> {
         StartGate {
-            fence_network: Some(FenceNetwork { id: NET, fence }),
+            fence_network: Some(FenceNetwork { net: now(), fence }),
             ..direct.gate()
         }
     }
@@ -5568,9 +5908,10 @@ mod tests {
             .insert(LABEL_FENCE_GATED.to_owned(), "true".to_owned());
         for id in [None, Some("")] {
             let fence = filter(id);
+            let net = id.map(FilteredNetwork::applied);
             let gate = StartGate {
-                fence_network: id.map(|id| FenceNetwork {
-                    id,
+                fence_network: net.as_ref().map(|net| FenceNetwork {
+                    net,
                     fence: fence.as_ref(),
                 }),
                 ..direct.gate()
@@ -5643,9 +5984,10 @@ mod tests {
                     g.create_error = Some("no".into());
                 }
                 let fence = filter(*filtered);
+                let net = filtered.map(FilteredNetwork::applied);
                 let gate = StartGate {
-                    fence_network: filtered.map(|id| FenceNetwork {
-                        id,
+                    fence_network: net.as_ref().map(|net| FenceNetwork {
+                        net,
                         fence: fence.as_ref(),
                     }),
                     ..direct.gate()
@@ -7148,7 +7490,7 @@ mod tests {
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         let cancel = CancellationToken::new();
         let plan = engine
-            .plan_removal("sia-hostd", 1, None, cancel.clone())
+            .plan_removal("sia-hostd", None, cancel.clone())
             .await?;
         let session = engine.open_session(cancel.clone()).await?;
         for n in session.copies("sia-hostd", cancel.clone()).await? {
@@ -7677,6 +8019,208 @@ mod tests {
         }
     }
 
+    const UNNAMED: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    /// A container of `sia-hostd` with these labels, and with the volumes `(name, path)` only.
+    fn container_with(
+        id: &str,
+        name: &str,
+        labels: &[(&str, &str)],
+        has: &[(&str, &str)],
+    ) -> Value {
+        let mut c = desktop_container(id, name, "sha256:old", "running");
+        for (label, value) in labels {
+            c["Labels"][label] = json!(value);
+        }
+        let mount = |(name, path): &(&str, &str)| json!({"Type": "volume", "Name": name, "Destination": path, "RW": true});
+        c["Mounts"] = has.iter().map(mount).collect();
+        c
+    }
+
+    /// `sia-hostd` as every kind of container that a removal takes, each with a volume.
+    fn every_kind(state: &Arc<Mutex<MockDaemonState>>) {
+        let copy = [(LABEL_INSTANCE, "2")];
+        let attempt = [(LABEL_ATTEMPT, "attempt-1")];
+        let earner = [(LABEL_PROXY, "7")];
+        let tunnel = [(LABEL_PROXY, "7"), (LABEL_ROLE, ROLE_TUNNEL)];
+        let mut g = state.lock().unwrap();
+        g.containers = [
+            ("svc", SIA, &[][..], ("main", "/data")),
+            (
+                "aside",
+                "cashpilot-sia-hostd-replaced",
+                &[],
+                (UNNAMED, "/keys"),
+            ),
+            ("copy", "cashpilot-sia-hostd-2", &copy, ("main-2", "/data")),
+            (
+                "copy-aside",
+                "cashpilot-sia-hostd-2-replaced",
+                &copy,
+                ("old-2", "/data"),
+            ),
+            ("noted", "elsewhere", &attempt, ("noted-v", "/data")),
+            ("earner", "p-earner", &earner, ("earner-v", "/data")),
+            ("tunnel", "p-tunnel", &tunnel, (&UNNAMED[..63], "/login")),
+        ]
+        .into_iter()
+        .map(|(id, name, labels, has)| (name.to_owned(), container_with(id, name, labels, &[has])))
+        .collect();
+    }
+
+    /// The plan reads each container that the removal takes, so what stays and what goes is said
+    /// for all of them, and an answer about one of them covers no other.
+    #[tokio::test]
+    async fn a_plan_reads_every_container_that_the_removal_takes() {
+        use cashpilot_desktop_app::TakenRole::*;
+        let (engine, state, _handle, _dir) = update_mock().await;
+        every_kind(&state);
+        let mut note = open_deploy(true);
+        note.old = "aside".to_owned();
+        engine.settling.write(SIA, &note).unwrap();
+        let cancel = CancellationToken::new();
+        let keys = BTreeMap::from([("/keys".to_owned(), "the identity".to_owned())]);
+        let session = engine.open_session(cancel.clone()).await.unwrap();
+        let plan = session.plan_removal("sia-hostd", Some(&keys), cancel.clone());
+        let plan = plan.await.unwrap();
+        let taken: Vec<_> = plan.taken.iter().map(|c| (c.id.as_str(), c.role)).collect();
+        assert_eq!(
+            taken,
+            [
+                ("svc", Service),
+                ("aside", SetAside),
+                ("noted", Noted),
+                ("copy", Copy),
+                ("copy-aside", CopySetAside),
+                ("earner", ProxiedEarner),
+                ("tunnel", Tunnel),
+            ]
+        );
+        assert_eq!(plan.container_id, "svc");
+        // The keys are on the set-aside one only.
+        assert!(plan.has_critical(), "{plan:?}");
+        assert_eq!(plan.left_when_kept.len(), 7);
+        assert!(!plan.left_when_deleted.contains(&"main".to_owned()));
+
+        // Each of them is part of what the user confirms.
+        let whole = state.lock().unwrap().containers.clone();
+        for name in whole.keys() {
+            state.lock().unwrap().containers.remove(name);
+            let less = session.plan_removal("sia-hostd", Some(&keys), cancel.clone());
+            assert_ne!(less.await.unwrap().fingerprint, plan.fingerprint, "{name}");
+            state.lock().unwrap().containers = whole.clone();
+        }
+        // An answer that Docker does not give is no answer.
+        for name in whole.values().map(|c| c["Id"].as_str().unwrap()) {
+            let at = match name {
+                "svc" => SIA,
+                "aside" => "cashpilot-sia-hostd-replaced",
+                "copy" => "cashpilot-sia-hostd-2",
+                "copy-aside" => "cashpilot-sia-hostd-2-replaced",
+                id => id,
+            };
+            state.lock().unwrap().refuse_once = Some(format!("GET /v1.45/containers/{at}/json"));
+            let plan = session.plan_removal("sia-hostd", Some(&keys), cancel.clone());
+            assert!(plan.await.is_err(), "{name}");
+            assert!(state.lock().unwrap().refuse_once.is_none(), "{name}");
+        }
+    }
+
+    /// The volumes of a set-aside container go only when the plan named that container, and a
+    /// tunnel takes the login of its proxy with it. The data of the earner stays.
+    #[tokio::test]
+    async fn unnamed_volumes_go_only_with_a_container_that_the_plan_named() {
+        for named in [true, false] {
+            let (engine, state, _handle, _dir) = update_mock().await;
+            every_kind(&state);
+            let cancel = CancellationToken::new();
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+            let session = engine.open_session(cancel.clone()).await.unwrap();
+            let none = BTreeMap::new();
+            let plan = session.plan_removal("sia-hostd", Some(&none), cancel.clone());
+            let plan = plan.await.unwrap();
+            if !named {
+                let mut g = state.lock().unwrap();
+                let aside = g.containers.get_mut("cashpilot-sia-hostd-replaced");
+                aside.unwrap()["Id"] = json!("another");
+            }
+            let mut opts = RemoveOptions::default();
+            opts.delete_data = true;
+            let proxied = session.remove_all_proxied(&held, "sia-hostd", cancel.clone());
+            proxied.await.unwrap();
+            let done = session.remove(&held, &plan, 1, opts, cancel.clone());
+            done.await.unwrap();
+            let g = state.lock().unwrap();
+            let mut expected = vec!["tunnel", "svc"];
+            if named {
+                expected.insert(1, "aside");
+            }
+            assert_eq!(g.deleted_with_volumes, expected);
+            assert_eq!(g.volumes_deleted, ["main"]);
+        }
+    }
+
+    /// The container is gone when its volumes are deleted. So each one is tried, and those that
+    /// stay are named. A missing volume driver is no proof that the data is gone.
+    #[tokio::test]
+    async fn every_volume_of_the_service_is_tried_and_those_left_are_named() {
+        let (engine, state, _handle, _dir) = update_mock().await;
+        {
+            let mut g = state.lock().unwrap();
+            let has = [("a", "/a"), ("b", "/b"), ("c", "/c"), ("gone", "/d")];
+            g.containers =
+                BTreeMap::from([(SIA.to_owned(), container_with("svc", SIA, &[], &has))]);
+            g.refuse_volumes = vec!["a".to_owned()];
+            let no_driver = "plugin \"nfs\" not found";
+            g.volumes = BTreeMap::from([
+                ("b".to_owned(), Some((404, no_driver))),
+                ("gone".to_owned(), Some((404, "get gone: no such volume"))),
+            ]);
+        }
+        let cancel = CancellationToken::new();
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let session = engine.open_session(cancel.clone()).await.unwrap();
+        let none = BTreeMap::new();
+        let plan = session.plan_removal("sia-hostd", Some(&none), cancel.clone());
+        let plan = plan.await.unwrap();
+        let mut opts = RemoveOptions::default();
+        opts.delete_data = true;
+        let done = session.remove(&held, &plan, 1, opts, cancel).await;
+        let Err(ContainerError::VolumesLeft(left)) = done else {
+            panic!("{done:?}");
+        };
+        assert_eq!(left.len(), 2, "{left:?}");
+        assert!(left[0].starts_with("a (") && left[1].starts_with("b ("));
+        let g = state.lock().unwrap();
+        assert_eq!(g.volumes_deleted, ["c"]);
+        assert!(g.containers.is_empty());
+    }
+
+    /// The report says which volumes are really there and which engine that is, or that nobody
+    /// knows.
+    #[tokio::test]
+    async fn the_report_after_a_removal_is_what_docker_says() {
+        let (engine, state, _handle) = start_mock_daemon().await;
+        let there = BTreeMap::from([("a".to_owned(), None), ("b".to_owned(), None)]);
+        state.lock().unwrap().volumes = there;
+        let cancel = CancellationToken::new();
+        let session = engine.open_session(cancel.clone()).await.unwrap();
+        let ask = ["b", "gone", "a", "b"].map(str::to_owned);
+        let report = session.removal_report(&ask, cancel.clone()).await;
+        assert_eq!((report.checked, report.cli.as_str()), (true, "docker"));
+        assert_eq!(report.volumes_present, ["b", "a"]);
+        assert!(report.engine.starts_with("test-ctx (tcp://"), "{report:?}");
+        state
+            .lock()
+            .unwrap()
+            .volumes
+            .insert("gone".to_owned(), Some((404, "plugin \"nfs\" not found")));
+        let report = session.removal_report(&ask, cancel).await;
+        assert!(!report.checked && report.volumes_present.is_empty());
+    }
+
     /// Only the set-aside container is left. Its data is asked for like that of any other one,
     /// and what goes is what the preview showed.
     #[tokio::test]
@@ -7689,7 +8233,7 @@ mod tests {
             set_aside(&state, "running");
             state.lock().unwrap().containers.remove(SIA);
             let cancel = CancellationToken::new();
-            let plan = engine.plan_removal("sia-hostd", 1, None, cancel.clone());
+            let plan = engine.plan_removal("sia-hostd", None, cancel.clone());
             let plan = plan.await.unwrap();
             assert_eq!(plan.container_id, "old-1");
             assert!(plan.has_critical(), "{plan:?}");
@@ -7732,6 +8276,28 @@ mod tests {
         }
     }
 
+    /// The preview showed no container, or another one. The one that has the name now stays.
+    #[tokio::test]
+    async fn a_container_that_the_plan_did_not_show_stays() {
+        let (engine, state, _handle, _dir) = update_mock().await;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let before = ids(&state);
+        assert!(before.contains_key(SIA), "{before:?}");
+        for shown in ["", "another-one"] {
+            let plan = RemovalPlan {
+                slug: "sia-hostd".to_owned(),
+                container_id: shown.to_owned(),
+                ..Default::default()
+            };
+            let opts = RemoveOptions::default();
+            let done = engine.remove(&held, &plan, 1, opts, CancellationToken::new());
+            let done = done.await;
+            assert!(matches!(done, Err(ContainerError::Conflict(_))), "{done:?}");
+            assert_eq!(ids(&state), before);
+        }
+    }
+
     /// Copy 2 of one service and the service `…-2` have the same container name. The set-aside
     /// container of the one is not removed for the other, with or without one under the name.
     #[tokio::test]
@@ -7755,12 +8321,13 @@ mod tests {
             let cancel = CancellationToken::new();
             let locker = SlugLocker::new();
             let (held, _g) = locker.try_lock("sia-hostd-2").unwrap();
-            let plan = engine.plan_removal("sia-hostd-2", 1, None, cancel.clone());
-            assert_eq!(plan.await.is_ok(), beside);
-            let plan = RemovalPlan {
+            let plan = engine.plan_removal("sia-hostd-2", None, cancel.clone());
+            let plan = plan.await;
+            assert_eq!(plan.is_ok(), beside);
+            let plan = plan.unwrap_or(RemovalPlan {
                 slug: "sia-hostd-2".to_owned(),
                 ..RemovalPlan::default()
-            };
+            });
             let opts = RemoveOptions::default();
             let done = engine.remove(&held, &plan, 1, opts, cancel.clone()).await;
             assert_eq!(done.is_ok(), beside, "{done:?}");
@@ -8917,7 +9484,7 @@ mod tests {
                     let done = engine.stop(&held, "sia-hostd", 1, 1, note, cancel).await;
                     assert!(matches!(done, Err(ContainerError::NotFound(_))), "{done:?}");
                 } else {
-                    let plan = engine.plan_removal("sia-hostd", 1, None, cancel.clone());
+                    let plan = engine.plan_removal("sia-hostd", None, cancel.clone());
                     let plan = plan.await.unwrap();
                     let session = engine.open_session(cancel.clone()).await.unwrap();
                     let wish = session.not_wanted(&held, "sia-hostd", 1, note, cancel.clone());
@@ -8988,6 +9555,41 @@ mod tests {
         assert!(ids(&state).is_empty());
         assert_eq!(engine.take_warnings(), Vec::<String>::new());
         assert!(!engine.settling.pending(SIA));
+    }
+
+    /// Somebody removes the container after the user confirmed. What the last deploy made under
+    /// another name goes all the same, and then the note. While it cannot go, this is a failure
+    /// and not "gone", so the service stays on the dashboard.
+    #[tokio::test]
+    async fn a_container_that_vanished_leaves_nothing_of_its_note() {
+        for stays in [false, true] {
+            let (engine, state, _handle, _dir) = update_mock().await;
+            there(
+                &state,
+                &[
+                    ("main-1", SIA, "running", ""),
+                    ("new-1", "elsewhere", "running", NEW),
+                ],
+            );
+            noted(&engine, false);
+            let cancel = CancellationToken::new();
+            let plan = engine.plan_removal("sia-hostd", None, cancel.clone());
+            let plan = plan.await.unwrap();
+            assert_eq!(plan.container_id, "main-1");
+            {
+                let mut g = state.lock().unwrap();
+                g.containers.remove(SIA);
+                g.refuse_delete_once = stays.then(|| "new-1".to_owned());
+            }
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+            let opts = RemoveOptions::default();
+            let done = engine.remove(&held, &plan, 1, opts, cancel).await;
+            let e = done.unwrap_err();
+            assert_eq!(matches!(e, ContainerError::NotFound(_)), !stays, "{e}");
+            assert_eq!(ids(&state).is_empty(), !stays);
+            assert_eq!(engine.settling.pending(SIA), stays);
+        }
     }
 
     /// The user stops a service whose last deploy is not finished yet. The old one runs again:

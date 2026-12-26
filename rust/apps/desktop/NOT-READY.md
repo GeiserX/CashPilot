@@ -9,7 +9,8 @@ under "Accepted for a release" (`tests/release_gate.rs`).
 
 **Do not run such a build on a computer with live containers of CashPilot Desktop.** It is
 connected to Docker: with only proxies allowed it stops services, it undoes deploys that did
-not finish, and it writes the LAN fence. It has no button yet to start or remove a service.
+not finish, it writes the LAN fence, and it restarts a service that is stuck. It can start,
+stop and remove a service, and it cannot deploy one yet.
 Nothing enforces the data limit of a proxied copy of an earlier version either.
 
 It also reads the balances of the services with a saved login, at the start and in the interval
@@ -24,18 +25,11 @@ from a server yet, and the server gets no earnings from before the join.
 
 | Part | Today | Filled by | Filled already |
 |---|---|---|---|
-| `scaling` | always empty | dashboard data |  |
-| `copies` | always empty | dashboard data |  |
-| `drift` | always empty | dashboard data |  |
-| `health` | always empty | dashboard data |  |
-| `producerStates` | always empty; `looping` is not sent | dashboard data |  |
 | `stateBackups` | always empty | service data backup |  |
 | `stalls` | always empty | usage and proxy loops |  |
 | `serverCommands` | always null | worker API |  |
 | `route` | no proxy is read, and no data limit of a proxy is enforced; `proxied` is not sent | usage and proxy loops | proxiedOnly |
 | `notifications` | no alert comes for a service that stopped sending, or for a device that is not in its account; the other alerts are real | dashboard data | * |
-| `serviceActions` | no service can be started, stopped or looked at from here | service actions |  |
-| `imageUpdates` | no new build of an image is looked for | service actions |  |
 | `deploy` | no service can be deployed | deploy from the window |  |
 | `wallet` | the wallet of a service cannot be made or shown | deploy from the window |  |
 | `customServices` | no service of your own can be added | deploy from the window |  |
@@ -46,7 +40,6 @@ from a server yet, and the server gets no earnings from before the join.
 | `usage` | no processor, memory or traffic is measured | usage and proxy loops |  |
 | `activity` | nothing records what a service talks to | usage and proxy loops |  |
 | `secureVm` | the Secure VM cannot be installed, used or removed | Secure VM |  |
-| `removal` | no service can be removed, so the notice of a discontinued service has no Remove button | service actions |  |
 | `backgroundHelper` | it starts and does no work, also where it replaced a working one of an earlier version | helper shell |  |
 | `helperUpdate` | after an update a running 4.x helper stays until the next sign-in; only the Windows setup program restarts it | helper shell |  |
 
