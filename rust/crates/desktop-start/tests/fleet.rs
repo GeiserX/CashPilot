@@ -1012,7 +1012,8 @@ async fn a_rule_of_the_firewall_is_needed_only_where_one_was_noted() {
     }
 }
 
-/// The list or status endpoint answers independently of the balance.
+/// The list or status endpoint answers independently of the balance. Status 0: not yet, and
+/// meanwhile the channel has a second receiver.
 async fn device_provider() -> (String, tokio::sync::watch::Sender<(u16, Value)>) {
     let port = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", port.local_addr().unwrap());
@@ -1025,7 +1026,8 @@ async fn device_provider() -> (String, tokio::sync::watch::Sender<(u16, Value)>)
             let (status, body) = if request.starts_with("GET /dashboard/api/devices?")
                 || request.starts_with("POST /api/device/status ")
             {
-                answer.borrow().clone()
+                let mut answer = answer.clone();
+                answer.wait_for(|a| a.0 != 0).await.unwrap().clone()
             } else if request.starts_with("GET /dashboard/api/") {
                 (200, json!({"balance": 1}))
             } else {
@@ -1060,11 +1062,12 @@ async fn unlinked_device_bell_follows_the_last_conclusive_check() {
     let docker = FakeDocker::new("ENGINE-1");
     let (base, list) = device_provider().await;
     let app = device_app(&docker, dir.path(), &base);
-    let save = |id: &str| {
-        let fields = [("EARNAPP_UUID", id), ("EARNAPP_OAUTH_TOKEN", "example")];
+    let save_as = |id: &str, account: &str| {
+        let fields = [("EARNAPP_UUID", id), ("EARNAPP_OAUTH_TOKEN", account)];
         app.save_credentials("earnapp", &fields.map(|(k, v)| (k.into(), v.into())).into())
             .unwrap();
     };
+    let save = |id: &str| save_as(id, "example");
     save("first");
     let earnings = &app.desktop.earnings;
     let read = || async {
@@ -1115,6 +1118,25 @@ async fn unlinked_device_bell_follows_the_last_conclusive_check() {
     list.send_replace((200, json!([])));
     read().await;
     assert_eq!(bell().await, warning, "a fresh miss after recovery");
+    // The same device in another account: nobody asked about it there.
+    save_as("first", "another");
+    assert!(bell().await.is_empty(), "the answer of the old account");
+    read().await;
+    assert_eq!(bell().await, warning, "missing in the new one too");
+    // The account changes while the provider is asked.
+    list.send_replace((0, Value::Null));
+    let changed = async {
+        while list.receiver_count() < 2 {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        save("first");
+        list.send_replace((200, json!([])));
+    };
+    let (late, ()) = tokio::join!(earnings.collect_service("earnapp"), changed);
+    late.unwrap_err();
+    assert!(bell().await.is_empty(), "a late answer of the old account");
+    read().await;
+    assert_eq!(bell().await, warning);
     save("second");
     assert!(bell().await.is_empty(), "an old device after replacement");
     read().await;

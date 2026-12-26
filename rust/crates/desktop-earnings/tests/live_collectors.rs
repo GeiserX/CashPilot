@@ -931,15 +931,12 @@ async fn device_outage_preserves_last_answer() {
     .await;
     let reg = LiveCollectorRegistry::new(HttpClient::default(), all_overrides(&base));
     let state = reg.devices();
-    state.note_device("proxyrack", "mock-device");
-    state.record_device_check("proxyrack", "mock-device", false);
-    reg.collect(
-        "proxyrack",
-        &reader_cases()["proxyrack"].0,
-        CancellationToken::new(),
-    )
-    .await
-    .unwrap();
+    let login = &reader_cases()["proxyrack"].0;
+    state.begin_check("proxyrack", "mock-device", login);
+    state.end_check("proxyrack", "mock-device", login, false);
+    reg.collect("proxyrack", login, CancellationToken::new())
+        .await
+        .unwrap();
     assert_eq!(state.unlinked("proxyrack"), vec!["mock-device"]);
 }
 
@@ -952,6 +949,29 @@ fn device_replacement_ignores_late_results() {
     assert!(state.unlinked("earnapp").is_empty());
     state.record_device_check("earnapp", "one", false);
     assert!(state.unlinked("earnapp").is_empty());
+}
+
+/// The same device with another login is asked about anew, and the answer to the old login
+/// changes nothing, whether it comes before or after the new question.
+#[test]
+fn a_check_counts_only_for_the_login_it_was_made_with() {
+    let state = cashpilot_desktop_earnings::DeviceState::default();
+    let login = |name: &str| [("LOGIN".to_owned(), name.to_owned())].into();
+    let (old, new) = (login("old"), login("new"));
+    let missing = |login| state.missing("earnapp", "one", login);
+    state.begin_check("earnapp", "one", &old);
+    state.end_check("earnapp", "one", &old, false);
+    assert!(missing(&old) && !missing(&new), "the login was changed");
+    state.begin_check("earnapp", "one", &old);
+    assert!(missing(&old), "the last answer stays until the next one");
+    state.begin_check("earnapp", "one", &new);
+    state.end_check("earnapp", "one", &old, false);
+    assert!(!missing(&old) && !missing(&new), "a late answer");
+    state.end_check("earnapp", "one", &new, false);
+    state.end_check("earnapp", "one", &old, true);
+    assert!(missing(&new), "a late answer does not end the new one");
+    state.note_device("earnapp", "one");
+    assert!(missing(&new), "registering the same device asks nothing");
 }
 
 /// `legacy_messages` covers all 20 locales for Earn.fm & Repocket;
