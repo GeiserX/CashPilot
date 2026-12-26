@@ -2,6 +2,7 @@
 //! refusals before anything is touched, the device at its provider, and the first balance
 //! (Go `deployVia`, app.go).
 
+use crate::ip_checks::line_to_judge;
 use cashpilot_desktop_app::i18n::{join, say};
 use cashpilot_desktop_app::{DeploymentRecord, DesktopApp, RuntimeStatus, WalletReport};
 use cashpilot_desktop_earnings::{EarningsApp, scrub_credentials};
@@ -102,15 +103,16 @@ impl Deploys {
         }
     }
 
-    /// What could keep the service from earning on this computer. Nobody has measured its line
-    /// yet, so the report names that among what it did not check.
+    /// What could keep the service from earning on this computer. While the IP checks know
+    /// nothing about its line, the report names that among what it did not check.
     pub async fn preflight(&self, slug: &str) -> Result<PreflightReport, String> {
         // Another process can have added a service of the user.
         self.services.reload_custom_overlay()?;
         let status = self.status().await;
         let arch = status.tools.get("daemon.arch").cloned();
         let arch = arch.unwrap_or_default();
-        self.services.preflight_service(slug, &arch, None).await
+        let line = line_to_judge(&self.app);
+        self.services.preflight_service(slug, &arch, line).await
     }
 
     pub fn admin_step(&self, slug: &str) -> Result<AdminStep, String> {

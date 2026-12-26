@@ -8,9 +8,10 @@
 //!   hostname never under-warn on `devices_per_ip`.
 
 use crate::catalog_ops::ServiceRecord;
+use cashpilot_desktop_app::i18n::say;
 use cashpilot_docker_engine::normalize_arch_family;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const VERDICT_EARNS_NOTHING: &str = "will_earn_nothing";
 pub const VERDICT_REDUCED: &str = "reduced_earnings";
@@ -51,7 +52,7 @@ pub struct LineScore {
 
 impl LineScore {
     pub fn is_scored(&self) -> bool {
-        !self.verdict.is_empty()
+        !matches!(self.verdict.as_str(), "" | "unknown")
     }
 }
 
@@ -86,7 +87,7 @@ pub fn assess(input: PreflightInput) -> PreflightReport {
     } else if !svc.slug.trim().is_empty() {
         svc.slug.trim().to_owned()
     } else {
-        "this service".to_owned()
+        say("go.preflight.thisService", &[])
     };
 
     let mut findings = Vec::new();
@@ -94,20 +95,19 @@ pub fn assess(input: PreflightInput) -> PreflightReport {
     if container_prohibited {
         findings.push(PreflightFinding {
             verdict: VERDICT_EARNS_NOTHING.to_owned(),
-            message: "This provider prohibits running in containers; deploying it risks account termination.".to_owned(),
+            message: say("go.preflight.prohibited", &[]),
         });
     }
 
     if reqs["gpu"].as_bool().unwrap_or(false) {
-        let msg = if svc.docker.gpu.is_some() {
-            "Requires a compatible GPU; CashPilot will pass the host GPU in and refuse if absent."
-                .to_owned()
+        let key = if svc.docker.gpu.is_some() {
+            "go.preflight.gpuPassed"
         } else {
-            "Requires a GPU on this machine.".to_owned()
+            "go.preflight.gpu"
         };
         findings.push(PreflightFinding {
             verdict: VERDICT_CHECK_YOURSELF.to_owned(),
-            message: msg,
+            message: say(key, &[]),
         });
     }
 
@@ -118,7 +118,7 @@ pub fn assess(input: PreflightInput) -> PreflightReport {
     {
         findings.push(PreflightFinding {
             verdict: VERDICT_CHECK_YOURSELF.to_owned(),
-            message: format!("Requires at least {storage} of free disk space."),
+            message: say("go.preflight.storage", &[("storage", storage)]),
         });
     }
 
@@ -136,7 +136,7 @@ pub fn assess(input: PreflightInput) -> PreflightReport {
     {
         findings.push(PreflightFinding {
             verdict: VERDICT_CHECK_YOURSELF.to_owned(),
-            message: format!("Requires at least {bw} of bandwidth."),
+            message: say("go.preflight.bandwidth", &[("bandwidth", bw)]),
         });
     }
 
@@ -155,32 +155,35 @@ pub fn assess(input: PreflightInput) -> PreflightReport {
     let mut arch_checked = false;
     if !svc.docker.image.trim().is_empty() {
         let family = normalize_arch_family(&input.daemon_arch);
-        let platforms: Vec<String> = svc.raw["docker"]["platforms"]
+        let platforms: Vec<(&str, &str)> = svc.raw["docker"]["platforms"]
             .as_array()
-            .map(|a| {
-                a.iter()
-                    // An OCI platform is `os/arch[/variant]` (`linux/arm/v7`): its
-                    // architecture is the second part. A bare name is the architecture.
-                    .filter_map(|v| {
-                        v.as_str().map(|s| {
-                            let arch = s.split('/').nth(1).unwrap_or(s);
-                            normalize_arch_family(arch).to_owned()
-                        })
-                    })
-                    .filter(|s| !s.is_empty())
-                    .collect()
+            .into_iter()
+            .flatten()
+            // An OCI platform is `os/arch[/variant]` (`linux/arm/v7`): its architecture is
+            // the second part. A bare name is the architecture.
+            .filter_map(|v| v.as_str())
+            .map(|s| {
+                let mut parts = s.split('/').skip(1);
+                let arch = normalize_arch_family(parts.next().unwrap_or(s));
+                (arch, parts.next().unwrap_or_default())
             })
-            .unwrap_or_default();
+            .filter(|(arch, _)| !arch.is_empty())
+            .collect();
         if !family.is_empty() && (!platforms.is_empty() || !svc.docker.image_by_arch.is_empty()) {
             arch_checked = true;
-            let supported = platforms.iter().any(|p| p == family)
+            let supported = platforms.iter().any(|(arch, _)| *arch == family)
                 || svc.docker.image_by_arch.contains_key(family);
             if !supported {
                 findings.push(PreflightFinding {
                     verdict: VERDICT_EARNS_NOTHING.to_owned(),
-                    message: format!(
-                        "{name} has no published build for {family} ({}).",
-                        input.daemon_arch.trim()
+                    message: say(
+                        "go.preflight.arch.noBuild",
+                        &[
+                            ("family", &arch_label(family)),
+                            ("arch", input.daemon_arch.trim()),
+                            ("name", &name),
+                            ("builds", &builds(&platforms, &svc.docker.image_by_arch)),
+                        ],
                     ),
                 });
             }
@@ -206,15 +209,15 @@ pub fn assess(input: PreflightInput) -> PreflightReport {
 
     let mut not_checked = Vec::new();
     if !line_settled {
-        not_checked.push("internet connection type (residential vs datacentre)".to_owned());
+        not_checked.push(say("go.preflight.notChecked.connection", &[]));
     }
-    not_checked.push("internet speed".to_owned());
-    not_checked.push("free disk space".to_owned());
+    not_checked.push(say("go.preflight.notChecked.speed", &[]));
+    not_checked.push(say("go.preflight.notChecked.disk", &[]));
     if !svc.docker.image.trim().is_empty() && !arch_checked {
-        not_checked.push("CPU architecture compatibility".to_owned());
+        not_checked.push(say("go.preflight.notChecked.arch", &[]));
     }
     if !peer_names.is_empty() {
-        not_checked.push("whether other fleet machines share this internet connection".to_owned());
+        not_checked.push(say("go.preflight.notChecked.sharedLine", &[]));
     }
 
     let mut report = PreflightReport {
@@ -252,34 +255,60 @@ fn residential_finding(line: Option<&LineScore>) -> PreflightFinding {
     let Some(line) = line.filter(|l| l.is_scored()) else {
         return PreflightFinding {
             verdict: VERDICT_CHECK_YOURSELF.to_owned(),
-            message: "Requires a residential IP address; datacentre or VPN IPs earn nothing."
-                .to_owned(),
+            message: say("go.preflight.residential", &[]),
         };
     };
-    let reasons = line.reasons.join("; ");
-    match line.verdict.as_str() {
-        "poor" => PreflightFinding {
-            verdict: VERDICT_REDUCED.to_owned(),
-            message: format!(
-                "This line ({}) scored poor for residential services ({reasons}).",
-                line.ip
-            ),
-        },
-        "good" => PreflightFinding {
-            verdict: VERDICT_CHECK_YOURSELF.to_owned(),
-            message: format!(
-                "This line ({}) scored good ({reasons}); confirm it is residential.",
-                line.ip
-            ),
-        },
-        _ => PreflightFinding {
-            verdict: VERDICT_CHECK_YOURSELF.to_owned(),
-            message: format!(
-                "This line ({}) scored fair ({reasons}); confirm it is residential.",
-                line.ip
-            ),
-        },
+    let (verdict, key) = match line.verdict.as_str() {
+        "poor" => (VERDICT_REDUCED, "go.preflight.residentialPoor"),
+        "good" => (VERDICT_CHECK_YOURSELF, "go.preflight.residentialGood"),
+        _ => (VERDICT_CHECK_YOURSELF, "go.preflight.residentialFair"),
+    };
+    let reasons: Vec<_> = line.reasons.iter().filter_map(|r| reason_text(r)).collect();
+    PreflightFinding {
+        verdict: verdict.to_owned(),
+        message: say(key, &[("ip", &line.ip), ("reasons", &reasons.join("; "))]),
     }
+}
+
+/// A reason of the IP checks in the words of the user, with the keys that the window uses too
+/// (`render/ipquality.ts`). A code that this build does not know is left out.
+fn reason_text(code: &str) -> Option<String> {
+    let key = match code {
+        "tor_exit" => "ipq.reason.torExit",
+        "vpn" => "ipq.reason.vpn",
+        "hosting_list" => "ipq.reason.hostingList",
+        "worker_says_hosting" => "ipq.reason.saysHosting",
+        "worker_says_residential" => "ipq.reason.saysResidential",
+        "hosting_guess" => "ipq.reason.hostingGuess",
+        "residential_asn" => "ipq.reason.residentialAsn",
+        "drop_listed" => "ipq.reason.dropListed",
+        "ipsum_listed" => "ipq.reason.ipsumListed",
+        "no_data" => "ipq.reason.noData",
+        _ => return None,
+    };
+    Some(say(key, &[]))
+}
+
+fn arch_label(family: &str) -> String {
+    match family {
+        "arm64" => say("go.preflight.arch.arm64", &[]),
+        "arm" => say("go.preflight.arch.arm", &[]),
+        "amd64" => "x86-64".to_owned(),
+        _ => say("go.preflight.arch.unknown", &[]),
+    }
+}
+
+/// The builds of an entry: "32-bit ARM v7, x86-64". 32-bit ARM without a variant is v7 for Docker.
+fn builds(platforms: &[(&str, &str)], own_images: &BTreeMap<String, String>) -> String {
+    let listed = platforms.iter().map(|&(arch, variant)| match arch {
+        "arm" if variant.is_empty() => format!("{} v7", arch_label(arch)),
+        "arm" => format!("{} {variant}", arch_label(arch)),
+        _ => arch_label(arch),
+    });
+    let own = own_images.keys().map(|arch| normalize_arch_family(arch));
+    let own = own.filter(|arch| !arch.is_empty()).map(arch_label);
+    let all: BTreeSet<String> = listed.chain(own).collect();
+    all.into_iter().collect::<Vec<_>>().join(", ")
 }
 
 fn peers_running(fleet: &[FleetPeer], slug: &str) -> (Vec<String>, usize) {
@@ -294,7 +323,7 @@ fn peers_running(fleet: &[FleetPeer], slug: &str) -> (Vec<String>, usize) {
             count += 1;
             let label = device.name.trim();
             names.insert(if label.is_empty() {
-                "unnamed machine".to_owned()
+                say("go.preflight.unnamedMachine", &[])
             } else {
                 label.to_owned()
             });
@@ -313,34 +342,14 @@ fn fleet_findings(
         return (Vec::new(), false);
     }
     let where_list = peers.join(", ");
+    let about = |key: &str| PreflightFinding {
+        verdict: VERDICT_CHECK_YOURSELF.to_owned(),
+        message: say(key, &[("name", name), ("machines", &where_list)]),
+    };
     match devices_per_ip {
-        None => (
-            vec![PreflightFinding {
-                verdict: VERDICT_CHECK_YOURSELF.to_owned(),
-                message: format!(
-                    "{name} is already running on {where_list}; confirm its per-IP limit if they share a connection."
-                ),
-            }],
-            false,
-        ),
-        Some(1) => (
-            vec![PreflightFinding {
-                verdict: VERDICT_CHECK_YOURSELF.to_owned(),
-                message: format!(
-                    "{name} allows 1 device per IP and is already running on {where_list}."
-                ),
-            }],
-            true,
-        ),
-        Some(0) => (
-            vec![PreflightFinding {
-                verdict: VERDICT_CHECK_YOURSELF.to_owned(),
-                message: format!(
-                    "{name} is already running on {where_list} (no documented per-IP limit)."
-                ),
-            }],
-            false,
-        ),
+        None => (vec![about("go.preflight.fleet.undocumented")], false),
+        Some(1) => (vec![about("go.preflight.fleet.onePerIP")], true),
+        Some(0) => (vec![about("go.preflight.fleet.noLimit")], false),
         Some(limit) => {
             let instances = (peer_count + 1) as i64;
             if instances <= limit {
@@ -349,8 +358,14 @@ fn fleet_findings(
                 (
                     vec![PreflightFinding {
                         verdict: VERDICT_CHECK_YOURSELF.to_owned(),
-                        message: format!(
-                            "{name} allows {limit} devices per IP; deploying here would make {instances} (already on {where_list})."
+                        message: say(
+                            "go.preflight.fleet.overLimit",
+                            &[
+                                ("name", name),
+                                ("machines", &where_list),
+                                ("limit", &limit.to_string()),
+                                ("n", &instances.to_string()),
+                            ],
                         ),
                     }],
                     true,
@@ -361,23 +376,15 @@ fn fleet_findings(
 }
 
 fn build_summary(verdict: &str, name: &str, prohibited: bool, shared_line_loss: bool) -> String {
-    if prohibited {
-        return format!("{name} prohibits container deployments.");
-    }
-    match verdict {
-        VERDICT_EARNS_NOTHING => format!("{name} will likely earn nothing on this machine."),
-        VERDICT_REDUCED => format!("{name} may earn less than expected on this machine."),
-        VERDICT_CHECK_YOURSELF => {
-            if shared_line_loss {
-                format!(
-                    "{name} will earn nothing if your other fleet machines share this connection."
-                )
-            } else {
-                format!("{name} should work, as long as the points below are true.")
-            }
-        }
-        _ => format!("{name} looks ready to deploy on this machine."),
-    }
+    let key = match verdict {
+        _ if prohibited => "go.preflight.summary.prohibited",
+        VERDICT_EARNS_NOTHING => "go.preflight.summary.nothing",
+        VERDICT_REDUCED => "go.preflight.summary.reduced",
+        VERDICT_CHECK_YOURSELF if shared_line_loss => "go.preflight.summary.sharedLine",
+        VERDICT_CHECK_YOURSELF => "go.preflight.summary.check",
+        _ => "go.preflight.summary.fine",
+    };
+    say(key, &[("name", name)])
 }
 
 #[cfg(test)]
@@ -424,7 +431,7 @@ mod tests {
         assert!(!report.blocking);
         assert_eq!(report.verdict, VERDICT_CHECK_YOURSELF);
         assert_eq!(report.findings.len(), 1);
-        assert!(report.findings[0].message.contains("would make 3"));
+        assert!(report.findings[0].message.contains("number 3,"));
         assert!(report.findings[0].message.contains("raspberrypi"));
     }
 
@@ -457,7 +464,7 @@ mod tests {
         let no_build = |r: &PreflightReport| {
             r.findings
                 .iter()
-                .any(|f| f.message.contains("has no published build"))
+                .any(|f| f.message.contains("publishes no build"))
         };
         assert!(!no_build(&report_for("x86_64")));
         assert!(!no_build(&report_for("armv7l")));
