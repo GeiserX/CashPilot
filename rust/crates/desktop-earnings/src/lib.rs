@@ -12,6 +12,7 @@
 pub mod catalog;
 pub mod collect;
 pub mod credentials;
+mod ended;
 pub mod exchange;
 pub mod fields;
 pub mod history;

@@ -372,7 +372,7 @@ impl EarningsApp {
             view.items.clone()
         });
         // The services that ended are in it too, each once, with the balance that the summary
-        // counts (`with_ended_balances` adds the same rows to the answer without this crate).
+        // counts.
         let (latest, summary) = self.earnings_and_summary()?;
         Ok(MoneyPart {
             balance_readers: self.balance_readers(),

@@ -11,7 +11,6 @@ use cashpilot_catalog::{Catalog, Overlay, Service};
 use cashpilot_desktop_app::{DesktopApp, NotOffered};
 use cashpilot_desktop_earnings::LiveEarningsCatalog;
 use cashpilot_desktop_earnings::in_use::{self, InUse};
-pub use cashpilot_desktop_earnings::summary::with_ended_balances;
 use cashpilot_desktop_obligations::registrable_domain;
 use cashpilot_docker_engine::normalize_arch_family;
 use serde::{Deserialize, Serialize};

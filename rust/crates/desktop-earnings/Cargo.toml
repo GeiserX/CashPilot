@@ -22,6 +22,7 @@ cashpilot-desktop-periods = { path = "../desktop-periods" }
 cashpilot-desktop-pools = { path = "../desktop-pools" }
 cashpilot-desktop-runtime = { path = "../desktop-runtime" }
 cashpilot-earnings = { path = "../earnings" }
+cashpilot-payouts = { path = "../payouts" }
 cashpilot-pricing = { path = "../pricing" }
 cashpilot-readings = { path = "../readings" }
 cashpilot-store-desktop = { path = "../store-desktop" }
@@ -41,8 +42,14 @@ uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+cashpilot-config = { path = "../config" }
 cashpilot-desktop-app = { path = "../desktop-app", features = ["fakes"] }
 cashpilot-desktop-earnings = { path = ".", features = ["fakes"] }
+cashpilot-server = { path = "../../apps/server" }
+cashpilot-server-auth = { path = "../server-auth" }
+cashpilot-server-jobs = { path = "../server-jobs" }
 cashpilot-store-desktop = { path = "../store-desktop", features = ["test-hooks"] }
+cashpilot-store-server = { path = "../store-server" }
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time", "test-util"] }
+tower = { version = "0.5", features = ["util"] }
