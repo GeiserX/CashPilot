@@ -2270,7 +2270,7 @@
   "main.wallet.mismatch": "Salah satu kata tidak cocok. Periksa yang Anda catat.",
   "main.compose.saved": "{path} disimpan",
   "main.service.collected": "Terkumpul {amount}",
-  "main.service.removeConfirm": "Hapus {name}? Ini menghapus kontainernya dan mempertahankan data yang disimpannya.",
+  "main.service.removeConfirm": "Hapus {name}? Ini menghapus semua kontainernya di komputer ini dan mempertahankan data yang disimpannya.",
   "main.service.stopped": "{slug} dihentikan.",
   "main.service.started": "{slug} dimulai.",
   "main.service.removedWithData": "{slug} dihapus, dan data tersimpan yang disebutkan di pertanyaan sudah dihapus.",

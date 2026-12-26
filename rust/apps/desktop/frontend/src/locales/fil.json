@@ -2270,7 +2270,7 @@
   "main.wallet.mismatch": "Hindi tugma ang isa sa mga salita. Suriin ang isinulat mo.",
   "main.compose.saved": "Na-save ang {path}",
   "main.service.collected": "Nakolekta ang {amount}",
-  "main.service.removeConfirm": "Alisin ang {name}? Buburahin nito ang container nito at pananatilihin ang anumang data na na-save nito.",
+  "main.service.removeConfirm": "Alisin ang {name}? Buburahin nito ang lahat ng container nito sa computer na ito at pananatilihin ang anumang data na na-save nito.",
   "main.service.stopped": "Inihinto ang {slug}.",
   "main.service.started": "Sinimulan ang {slug}.",
   "main.service.removedWithData": "Inalis ang {slug}, at nabura ang naka-save na data na inilista ng tanong.",

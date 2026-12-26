@@ -2270,7 +2270,7 @@
   "main.wallet.mismatch": "Eines der Wörter stimmt nicht. Prüfe, was du aufgeschrieben hast.",
   "main.compose.saved": "{path} gespeichert",
   "main.service.collected": "{amount} abgerufen",
-  "main.service.removeConfirm": "{name} entfernen? Das löscht seinen Container und behält alle gespeicherten Daten.",
+  "main.service.removeConfirm": "{name} entfernen? Das löscht jeden Container, den es auf diesem Computer hat, und behält alle gespeicherten Daten.",
   "main.service.stopped": "{slug} gestoppt.",
   "main.service.started": "{slug} gestartet.",
   "main.service.removedWithData": "{slug} wurde entfernt, und die gespeicherten Daten, die die Frage aufgelistet hat, wurden gelöscht.",

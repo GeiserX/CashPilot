@@ -2270,7 +2270,7 @@
   "main.wallet.mismatch": "一致しない単語があります。書き留めたものを確認してください。",
   "main.compose.saved": "{path} を保存しました",
   "main.service.collected": "{amount} を取得しました",
-  "main.service.removeConfirm": "{name} を削除しますか? コンテナを削除し、保存されたデータは保持します。",
+  "main.service.removeConfirm": "{name} を削除しますか? このサービスのコンテナをこのコンピューターからすべて削除し、保存されたデータは保持します。",
   "main.service.stopped": "{slug} を停止しました。",
   "main.service.started": "{slug} を開始しました。",
   "main.service.removedWithData": "{slug} を削除し、確認で一覧にした保存済みデータも削除しました。",

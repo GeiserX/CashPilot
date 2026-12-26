@@ -2270,7 +2270,7 @@
   "main.wallet.mismatch": "Kelimelerden biri eşleşmiyor. Yazdıklarınızı kontrol edin.",
   "main.compose.saved": "Kaydedildi: {path}",
   "main.service.collected": "Toplanan: {amount}",
-  "main.service.removeConfirm": "{name} kaldırılsın mı? Bu, konteynerini siler ve kaydettiği verileri korur.",
+  "main.service.removeConfirm": "{name} kaldırılsın mı? Bu, bu bilgisayardaki tüm konteynerlerini siler ve kaydettiği verileri korur.",
   "main.service.stopped": "{slug} durduruldu.",
   "main.service.started": "{slug} başlatıldı.",
   "main.service.removedWithData": "{slug} kaldırıldı ve soruda listelenen kayıtlı veriler silindi.",

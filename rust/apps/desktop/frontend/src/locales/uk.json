@@ -2270,7 +2270,7 @@
   "main.wallet.mismatch": "Одне зі слів не збігається. Перевірте, що ви записали.",
   "main.compose.saved": "Збережено {path}",
   "main.service.collected": "Зібрано {amount}",
-  "main.service.removeConfirm": "Видалити {name}? Це видалить його контейнер і збереже всі дані, які він зберіг.",
+  "main.service.removeConfirm": "Видалити {name}? Це видалить усі його контейнери на цьому комп'ютері і збереже всі дані, які він зберіг.",
   "main.service.stopped": "{slug} зупинено.",
   "main.service.started": "{slug} запущено.",
   "main.service.removedWithData": "{slug} видалено, і збережені дані, перелічені в запитанні, стерто.",

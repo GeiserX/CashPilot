@@ -2270,7 +2270,7 @@
   "main.wallet.mismatch": "단어 중 하나가 일치하지 않습니다. 적어 둔 내용을 확인하십시오.",
   "main.compose.saved": "저장됨: {path}",
   "main.service.collected": "수집됨: {amount}",
-  "main.service.removeConfirm": "{name}을(를) 제거하시겠습니까? 컨테이너는 삭제되고 저장된 데이터는 유지됩니다.",
+  "main.service.removeConfirm": "{name}을(를) 제거하시겠습니까? 이 컴퓨터에 있는 이 서비스의 컨테이너는 모두 삭제되고 저장된 데이터는 유지됩니다.",
   "main.service.stopped": "{slug}이(가) 중지되었습니다.",
   "main.service.started": "{slug}이(가) 시작되었습니다.",
   "main.service.removedWithData": "{slug}이(가) 제거되었고, 질문에 나열된 저장된 데이터가 삭제되었습니다.",

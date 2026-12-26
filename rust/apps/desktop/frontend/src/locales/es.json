@@ -2270,7 +2270,7 @@
   "main.wallet.mismatch": "Una de las palabras no coincide. Revisa lo que apuntaste.",
   "main.compose.saved": "Guardado {path}",
   "main.service.collected": "Recogido {amount}",
-  "main.service.removeConfirm": "¿Quitar {name}? Esto borra su contenedor y conserva los datos que haya guardado.",
+  "main.service.removeConfirm": "¿Quitar {name}? Esto borra todos los contenedores que tenga en este ordenador y conserva los datos que haya guardado.",
   "main.service.stopped": "{slug} detenido.",
   "main.service.started": "{slug} iniciado.",
   "main.service.removedWithData": "{slug} se quitó, y se borraron los datos guardados que la pregunta listaba.",

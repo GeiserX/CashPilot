@@ -2270,7 +2270,7 @@
   "main.wallet.mismatch": "Uma das palavras não confere. Revise o que você anotou.",
   "main.compose.saved": "Salvo {path}",
   "main.service.collected": "Coletado {amount}",
-  "main.service.removeConfirm": "Remover {name}? Isso exclui o contêiner dele e mantém os dados que ele salvou.",
+  "main.service.removeConfirm": "Remover {name}? Isso exclui todos os contêineres que ele tem neste computador e mantém os dados que ele salvou.",
   "main.service.stopped": "{slug} parado.",
   "main.service.started": "{slug} iniciado.",
   "main.service.removedWithData": "{slug} removido, e os dados salvos listados na pergunta foram excluídos.",

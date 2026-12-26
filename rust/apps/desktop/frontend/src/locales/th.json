@@ -2270,7 +2270,7 @@
   "main.wallet.mismatch": "มีคำหนึ่งไม่ตรงกัน ตรวจสอบสิ่งที่จดไว้",
   "main.compose.saved": "บันทึก {path} แล้ว",
   "main.service.collected": "เก็บข้อมูลแล้ว {amount}",
-  "main.service.removeConfirm": "นำ {name} ออกหรือไม่ การทำเช่นนี้จะลบคอนเทนเนอร์และเก็บข้อมูลที่บันทึกไว้",
+  "main.service.removeConfirm": "นำ {name} ออกหรือไม่ การทำเช่นนี้จะลบคอนเทนเนอร์ทั้งหมดของบริการนี้บนคอมพิวเตอร์เครื่องนี้และเก็บข้อมูลที่บันทึกไว้",
   "main.service.stopped": "หยุด {slug} แล้ว",
   "main.service.started": "เริ่ม {slug} แล้ว",
   "main.service.removedWithData": "นำ {slug} ออกแล้ว และลบข้อมูลที่บันทึกไว้ตามที่คำถามระบุแล้ว",

@@ -339,6 +339,8 @@ await checkPages("question DOM", cases, async (name, { then = [], sends, ...page
   assert.deepEqual({ asked: no.asked?.length, sent: no.sent, left: no.left, error: no.error }, { asked: 1, sent: [], left: 0, error: undefined }, `Cancel: ${JSON.stringify(no)}`);
   assert.equal(yes.asked?.length, 1 + then.length, `OK: ${JSON.stringify(yes)}`);
   assert.equal(yes.sent[0]?.[0], sends, `OK: ${JSON.stringify(yes)}`);
+  // Nobody could list the containers, so the question must be true for one and for several.
+  if (page.change?.noPlan) assert.match(yes.asked[0], /deletes every container it has on this computer and keeps any data/);
 });
 
 // A service that keeps an identity has a second question: may its data go too?

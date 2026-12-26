@@ -2308,7 +2308,7 @@
   "main.wallet.mismatch": "One of the words does not match. Check what you wrote down.",
   "main.compose.saved": "Saved {path}",
   "main.service.collected": "Collected {amount}",
-  "main.service.removeConfirm": "Remove {name}? This deletes its container and keeps any data it saved.",
+  "main.service.removeConfirm": "Remove {name}? This deletes every container it has on this computer and keeps any data it saved.",
   "main.service.stopped": "{slug} stopped.",
   "main.service.started": "{slug} started.",
   "main.service.removedWithData": "{slug} removed, and the saved data the question listed was deleted.",

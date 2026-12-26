@@ -2270,7 +2270,7 @@
   "main.wallet.mismatch": "एक शब्द मेल नहीं खाता। आपने जो लिखा है उसे जाँचें।",
   "main.compose.saved": "{path} सहेजा गया",
   "main.service.collected": "{amount} इकट्ठा हुआ",
-  "main.service.removeConfirm": "{name} हटाएँ? इससे इसका कंटेनर हट जाता है और इसका सहेजा गया डेटा रखा जाता है।",
+  "main.service.removeConfirm": "{name} हटाएँ? इससे इस कंप्यूटर पर इसके सभी कंटेनर हट जाते हैं और इसका सहेजा गया डेटा रखा जाता है।",
   "main.service.stopped": "{slug} बंद हुआ।",
   "main.service.started": "{slug} शुरू हुआ।",
   "main.service.removedWithData": "{slug} हटाया गया, और सवाल में बताया गया सहेजा गया डेटा मिटा दिया गया।",

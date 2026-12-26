@@ -2270,7 +2270,7 @@
   "main.wallet.mismatch": "Jeden z wyrazów się nie zgadza. Sprawdź, co zapisano.",
   "main.compose.saved": "Zapisano {path}",
   "main.service.collected": "Pobrano {amount}",
-  "main.service.removeConfirm": "Usunąć {name}? To usunie jej kontener i zachowa zapisane przez nią dane.",
+  "main.service.removeConfirm": "Usunąć {name}? To usunie każdy jej kontener na tym komputerze i zachowa zapisane przez nią dane.",
   "main.service.stopped": "Zatrzymano {slug}.",
   "main.service.started": "Uruchomiono {slug}.",
   "main.service.removedWithData": "Usunięto {slug}, a zapisane dane wymienione w pytaniu zostały skasowane.",

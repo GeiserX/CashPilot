@@ -2270,7 +2270,7 @@
   "main.wallet.mismatch": "Một trong các từ không khớp. Hãy kiểm tra những gì bạn đã ghi lại.",
   "main.compose.saved": "Đã lưu {path}",
   "main.service.collected": "Đã thu thập {amount}",
-  "main.service.removeConfirm": "Gỡ {name}? Thao tác này xóa container của nó và giữ lại mọi dữ liệu nó đã lưu.",
+  "main.service.removeConfirm": "Gỡ {name}? Thao tác này xóa mọi container của nó trên máy tính này và giữ lại mọi dữ liệu nó đã lưu.",
   "main.service.stopped": "Đã dừng {slug}.",
   "main.service.started": "Đã khởi động {slug}.",
   "main.service.removedWithData": "Đã gỡ {slug}, và dữ liệu đã lưu mà câu hỏi liệt kê đã bị xóa.",

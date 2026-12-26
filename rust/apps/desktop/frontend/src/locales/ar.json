@@ -2270,7 +2270,7 @@
   "main.wallet.mismatch": "إحدى الكلمات غير مطابقة. تحقّق مما كتبته.",
   "main.compose.saved": "حُفظ {path}",
   "main.service.collected": "جُمع {amount}",
-  "main.service.removeConfirm": "إزالة {name}؟ يحذف هذا حاويتها ويحتفظ بأي بيانات حفظتها.",
+  "main.service.removeConfirm": "إزالة {name}؟ يحذف هذا كل حاوية لها على هذا الكمبيوتر ويحتفظ بأي بيانات حفظتها.",
   "main.service.stopped": "أُوقف {slug}.",
   "main.service.started": "بدأ تشغيل {slug}.",
   "main.service.removedWithData": "أُزيل {slug}، وحُذفت البيانات المحفوظة التي ذكرها السؤال.",

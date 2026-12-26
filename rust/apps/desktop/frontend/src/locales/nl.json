@@ -2270,7 +2270,7 @@
   "main.wallet.mismatch": "Een van de woorden klopt niet. Controleer wat je hebt opgeschreven.",
   "main.compose.saved": "{path} opgeslagen",
   "main.service.collected": "{amount} opgehaald",
-  "main.service.removeConfirm": "{name} verwijderen? Hiermee wordt de container verwijderd en blijven de opgeslagen gegevens behouden.",
+  "main.service.removeConfirm": "{name} verwijderen? Hiermee wordt elke container ervan op deze computer verwijderd en blijven de opgeslagen gegevens behouden.",
   "main.service.stopped": "{slug} gestopt.",
   "main.service.started": "{slug} gestart.",
   "main.service.removedWithData": "{slug} verwijderd, en de opgeslagen gegevens die de vraag noemde zijn gewist.",

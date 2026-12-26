@@ -2270,7 +2270,7 @@
   "main.wallet.mismatch": "有一个单词不匹配。请检查你抄下的内容。",
   "main.compose.saved": "已保存 {path}",
   "main.service.collected": "已采集 {amount}",
-  "main.service.removeConfirm": "移除 {name}？这会删除其容器，并保留其保存的所有数据。",
+  "main.service.removeConfirm": "移除 {name}？这会删除其在这台电脑上的所有容器，并保留其保存的所有数据。",
   "main.service.stopped": "{slug} 已停止。",
   "main.service.started": "{slug} 已启动。",
   "main.service.removedWithData": "已移除 {slug}，问题中列出的已保存数据也已删除。",
