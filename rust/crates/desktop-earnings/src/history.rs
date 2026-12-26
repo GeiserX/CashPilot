@@ -145,6 +145,13 @@ pub struct PushRequest<'a> {
     pub revision: &'a str,
 }
 
+/// The address without the login that one of an older version can hold: nothing here needs it, and
+/// it would stay in the settings and in the database.
+fn plain(url: &str) -> String {
+    let url = address_without_login(url.trim());
+    url.trim_end_matches('/').to_owned()
+}
+
 /// Send `readings`, and count those of services that the server does not know. Anything that the
 /// server did not take or name is an error, so all of them go out again later.
 async fn send(
@@ -187,12 +194,23 @@ async fn send(
 }
 
 /// Another window or the background helper has it while it sends.
-fn import_lock(data_dir: &Path) -> Option<File> {
-    let mut options = File::options();
-    let options = options.create(true).truncate(false).read(true).write(true);
-    let lock = options.open(data_dir.join(IMPORT_LOCK_FILE)).ok()?;
-    FileExt::try_lock_exclusive(&lock).ok()?;
-    Some(lock)
+struct ImportLock(File);
+
+impl ImportLock {
+    fn take(data_dir: &Path) -> Option<Self> {
+        let mut options = File::options();
+        let options = options.create(true).truncate(false).read(true).write(true);
+        let file = options.open(data_dir.join(IMPORT_LOCK_FILE)).ok()?;
+        FileExt::try_lock_exclusive(&file).ok()?;
+        Some(Self(file))
+    }
+}
+
+impl Drop for ImportLock {
+    /// Closing the file is not enough: a program that starts right now has a copy of it.
+    fn drop(&mut self) {
+        let _ = FileExt::unlock(&self.0);
+    }
 }
 
 impl EarningsApp {
@@ -206,7 +224,7 @@ impl EarningsApp {
         req: &PushRequest<'_>,
         accounts: bool,
     ) -> Vec<PushOutcome> {
-        let Some(_lock) = import_lock(req.data_dir) else {
+        let Some(_lock) = ImportLock::take(req.data_dir) else {
             return vec![PushOutcome::LockBusy];
         };
         let first = self.push_unnamed(importer, pairing, req).await;
@@ -227,11 +245,6 @@ impl EarningsApp {
         pairing: &dyn PairingGate,
         req: &PushRequest<'_>,
     ) -> PushOutcome {
-        // An address of an older version can hold a login, which nothing here needs.
-        let plain = |url: &str| {
-            let url = address_without_login(url.trim());
-            url.trim_end_matches('/').to_owned()
-        };
         let target = plain(req.server_url);
         let logs = self.app.logs_dir();
         let dir = logs.and_then(|l| Ok(l.parent().ok_or("no app folder")?.to_owned()));
@@ -305,7 +318,7 @@ impl EarningsApp {
         pairing: &dyn PairingGate,
         req: &PushRequest<'_>,
     ) -> PushOutcome {
-        let Some(_lock) = import_lock(req.data_dir) else {
+        let Some(_lock) = ImportLock::take(req.data_dir) else {
             return PushOutcome::LockBusy;
         };
         self.push_locked(importer, pairing, req).await
@@ -317,7 +330,7 @@ impl EarningsApp {
         pairing: &dyn PairingGate,
         req: &PushRequest<'_>,
     ) -> PushOutcome {
-        let target = req.server_url.trim().trim_end_matches('/').to_owned();
+        let target = plain(req.server_url);
         let now = self.clock.now_unix();
         let batch = self.app.with_store(|s| {
             cashpilot_desktop_accounts::pending(
@@ -351,6 +364,14 @@ impl EarningsApp {
                      ON CONFLICT(target, client) DO UPDATE SET through_id = MAX(through_id, excluded.through_id)",
                     rusqlite::params![target, req.client_id, through],
                 )?;
+                // An older version noted the address with a login in it. That note is not found
+                // again, so everything went out once more, and the login goes away here.
+                let mut noted = tx.prepare("SELECT DISTINCT target FROM main.earnings_imports")?;
+                let noted = noted.query_map([], |r| r.get::<_, String>(0))?;
+                let noted: Vec<String> = noted.collect::<Result<_, _>>()?;
+                for old in noted.iter().filter(|t| address_without_login(t) != **t) {
+                    tx.execute("DELETE FROM main.earnings_imports WHERE target = ?1", [old])?;
+                }
                 Ok(())
             })
             .map_err(|e| e.to_string())
@@ -362,5 +383,20 @@ impl EarningsApp {
             },
             Ok(Err(e)) | Err(e) => PushOutcome::ConfirmFailed(e),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ImportLock;
+
+    #[test]
+    fn the_lock_is_free_again_while_another_program_has_a_copy_of_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock = ImportLock::take(dir.path()).unwrap();
+        assert!(ImportLock::take(dir.path()).is_none(), "control");
+        let _copy = lock.0.try_clone().unwrap();
+        drop(lock);
+        assert!(ImportLock::take(dir.path()).is_some());
     }
 }
