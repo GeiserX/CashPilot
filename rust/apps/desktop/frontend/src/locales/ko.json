@@ -444,7 +444,7 @@
   "wizard.webGuide": "웹 설정 가이드",
   "wizard.guide": "설정 가이드",
   "wizard.poolTip": "풀 잔액 확인은 주소를 저장하고, 채굴 풀이 이 주소에 대해 보관하고 있는 미지급 잔액을 읽습니다.",
-  "wizard.poolTipJoined": "저장하면 주소가 이 컴퓨터에만 보관됩니다. 이 컴퓨터가 참가한 CashPilot 서버가 풀 잔액을 읽지만, 이 주소는 서버로 전달되지 않습니다. 그 서버에도 추가하십시오.",
+  "wizard.poolTipJoined": "저장하면 주소가 이 컴퓨터에만 보관됩니다. 이 컴퓨터가 참가한 CashPilotClub 서버가 풀 잔액을 읽지만, 이 주소는 서버로 전달되지 않습니다. 그 서버에도 추가하십시오.",
   "wizard.poolTipSaveOnly": "저장하면 이 컴퓨터에 주소가 보관됩니다.",
   "wizard.manualTip": "이 제공업체의 네이티브 앱을 설치한 다음, CashPilotClub이 수익을 추적할 수 있도록 여기에 수집기 자격 증명을 저장하십시오.",
   "wizard.manualTipNoReader": "이 제공업체의 네이티브 앱을 설치하십시오.",

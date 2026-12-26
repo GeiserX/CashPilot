@@ -116,7 +116,7 @@ async def test_verification_check_on_login_is_a_shape_error_not_bad_credentials(
     assert result.error_kind == base.KIND_SHAPE
     assert result.error == (
         "IdlePay blocked the automatic sign-in with a verification check, "
-        "so CashPilot can't read the balance. Your email and password are not the problem."
+        "so CashPilotClub can't read the balance. Your email and password are not the problem."
     )
     lower = result.error.lower()
     assert "credentials" not in lower

@@ -444,7 +444,7 @@
   "wizard.webGuide": "Guia de configuração na web",
   "wizard.guide": "Guia de configuração",
   "wizard.poolTip": "Verificar saldo do pool salva o endereço e lê o saldo não pago que seu pool de mineração guarda para esse endereço.",
-  "wizard.poolTipJoined": "Salvar guarda o endereço só neste computador. O servidor CashPilot ao qual este computador se juntou lê os saldos dos pools, mas não recebe este endereço: adicione-o também nesse servidor.",
+  "wizard.poolTipJoined": "Salvar guarda o endereço só neste computador. O servidor CashPilotClub ao qual este computador se juntou lê os saldos dos pools, mas não recebe este endereço: adicione-o também nesse servidor.",
   "wizard.poolTipSaveOnly": "Salvar guarda o endereço neste computador.",
   "wizard.manualTip": "Instale o app nativo deste provedor e salve aqui as credenciais do coletor para o CashPilotClub acompanhar os ganhos.",
   "wizard.manualTipNoReader": "Instale o app nativo deste provedor.",

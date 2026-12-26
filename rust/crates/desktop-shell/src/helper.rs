@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 pub const HELPER_RUN_RECORD: &str = "helper-run.json";
 
 const LOCK_BUSY: &str =
-    "another CashPilot process is changing the background helper; try again in a moment";
+    "another CashPilotClub process is changing the background helper; try again in a moment";
 
 /// The `BackgroundHelperStatus` answer, Go `bgservice.Status` with its JSON names, and
 /// which version the installed helper is.
@@ -64,7 +64,7 @@ pub fn install_background_helper(
     }
     if is_temporary_place(TargetOs::current(), exe) || is_on_a_disk_image(exe) {
         return Err(format!(
-            "CashPilot will not stay in {exe}. Move it to the Applications folder first"
+            "CashPilotClub will not stay in {exe}. Move it to the Applications folder first"
         ));
     }
     let _lock = take_lock(manager)?;

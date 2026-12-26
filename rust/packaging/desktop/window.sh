@@ -137,7 +137,7 @@ cp "$unit" "$scratch/unit"
 timeout 30s "$other" --check > "$scratch/check" || true
 grep -qF 'copy the data folder into backups/' "$scratch/check" || { cat "$scratch/check" >&2; exit 1; }
 launch_window
-expect_text 'start another copy of CashPilot'
+expect_text 'start another copy of CashPilotClub'
 expect_text 'not available yet'
 if ! compgen -G "$data/backups/handover-*/config.json" > /dev/null || [[ ! -s "$data/data/.client_id" ]]; then
     echo "The start did not copy and update the earlier settings" >&2

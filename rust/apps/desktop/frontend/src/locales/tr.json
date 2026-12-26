@@ -444,7 +444,7 @@
   "wizard.webGuide": "Web kurulum rehberi",
   "wizard.guide": "Kurulum rehberi",
   "wizard.poolTip": "Havuz bakiyesini kontrol et, adresi kaydeder ve madencilik havuzunuzun bu adres için tuttuğu ödenmemiş bakiyeyi okur.",
-  "wizard.poolTipJoined": "Kaydet, adresi yalnızca bu bilgisayarda tutar. Bu bilgisayarın katıldığı CashPilot sunucusu havuz bakiyelerini okur, ancak bu adres ona gönderilmez: adresi o sunucuya da ekleyin.",
+  "wizard.poolTipJoined": "Kaydet, adresi yalnızca bu bilgisayarda tutar. Bu bilgisayarın katıldığı CashPilotClub sunucusu havuz bakiyelerini okur, ancak bu adres ona gönderilmez: adresi o sunucuya da ekleyin.",
   "wizard.poolTipSaveOnly": "Kaydet, adresi bu bilgisayarda tutar.",
   "wizard.manualTip": "Bu sağlayıcının yerel uygulamasını yükleyin, ardından CashPilotClub'un kazancı izleyebilmesi için toplayıcı kimlik bilgilerini buraya kaydedin.",
   "wizard.manualTipNoReader": "Bu sağlayıcının yerel uygulamasını yükleyin.",

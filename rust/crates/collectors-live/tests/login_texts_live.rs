@@ -233,7 +233,7 @@ async fn live_idlepay_login_refusal_texts() {
             StatusCode::BAD_REQUEST,
             json!({"message": "Verification required"}),
             Some(ErrorKind::Shape),
-            "IdlePay blocked the automatic sign-in with a verification check, so CashPilot can't read the balance. Your email and password are not the problem.",
+            "IdlePay blocked the automatic sign-in with a verification check, so CashPilotClub can't read the balance. Your email and password are not the problem.",
         ),
         (
             StatusCode::FORBIDDEN,

@@ -18,7 +18,7 @@ device {host_path:?} is not in the runtime device allowlist
 dropping it is its use
 held-slug lock for {:?} has already been released
 held-slug lock is for {:?}, not {:?}
-image {image} has the label {label}, which only CashPilot Desktop may set on a container. Nothing was changed
+image {image} has the label {label}, which only CashPilotClub Desktop may set on a container. Nothing was changed
 image {} boots an OS init system as PID 1 and cannot run under Desktop hardening
 invalid container list JSON: {e}
 invalid cpu_shares {shares}: must be between 2 and 262144

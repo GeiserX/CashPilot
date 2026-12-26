@@ -323,7 +323,7 @@ const STATUS: Duration = Duration::from_secs(60);
 /// What stopping or removing a pair may take on top of its earner's own stop timeout.
 const STOP_ROOM: u64 = 90;
 const OWN_UNKNOWN: &str = "The public address of this computer is not known now, so nothing can tell whether a proxy hides it. Try again when this computer is online.";
-const CLOSING: &str = "CashPilot is closing.";
+const CLOSING: &str = "CashPilotClub is closing.";
 /// How long the last count before a stop may keep that stop.
 pub(crate) const LAST_COUNT: Duration = Duration::from_secs(5);
 pub(crate) const NO_COUNTERS: &str = "Docker or Podman gives no network counters here, so nothing would hold the data limit of its proxy. Start the copy again or take the limit away";

@@ -444,7 +444,7 @@
   "wizard.webGuide": "Hướng dẫn thiết lập trên web",
   "wizard.guide": "Hướng dẫn thiết lập",
   "wizard.poolTip": "Kiểm tra số dư pool sẽ lưu địa chỉ và đọc số dư chưa thanh toán mà pool đào của bạn giữ cho địa chỉ này.",
-  "wizard.poolTipJoined": "Lưu chỉ giữ địa chỉ trên máy tính này. Máy chủ CashPilot mà máy tính này đã tham gia sẽ đọc số dư pool, nhưng không nhận được địa chỉ này: hãy thêm nó vào máy chủ đó nữa.",
+  "wizard.poolTipJoined": "Lưu chỉ giữ địa chỉ trên máy tính này. Máy chủ CashPilotClub mà máy tính này đã tham gia sẽ đọc số dư pool, nhưng không nhận được địa chỉ này: hãy thêm nó vào máy chủ đó nữa.",
   "wizard.poolTipSaveOnly": "Lưu sẽ giữ địa chỉ trên máy tính này.",
   "wizard.manualTip": "Cài đặt ứng dụng gốc của nhà cung cấp này, rồi lưu thông tin đăng nhập cho bộ thu thập ở đây để CashPilotClub theo dõi được thu nhập.",
   "wizard.manualTipNoReader": "Cài đặt ứng dụng gốc của nhà cung cấp này.",

@@ -793,7 +793,7 @@ async fn deploy_for_server(
         return Err((
             StatusCode::FORBIDDEN,
             format!(
-                "'{slug}' runs only the image this computer's catalog pins ({}), not {}; update CashPilot on the computer whose catalog is older",
+                "'{slug}' runs only the image this computer's catalog pins ({}), not {}; update CashPilotClub on the computer whose catalog is older",
                 one_line(&worker_catalog_image(&entry, std::env::consts::ARCH)),
                 one_line(&spec.image)
             ),

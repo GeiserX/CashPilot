@@ -444,7 +444,7 @@
   "wizard.webGuide": "Gabay sa web setup",
   "wizard.guide": "Gabay sa setup",
   "wizard.poolTip": "Ang Suriin ang balanse ng pool ay nagse-save ng address at binabasa ang hindi pa nababayarang balanse na hawak ng mining pool mo para sa address na ito.",
-  "wizard.poolTipJoined": "Itinatago ng Save ang address sa computer na ito lang. Ang CashPilot server na sinalihan ng computer na ito ang bumabasa ng mga balanse ng pool, pero hindi nito natatanggap ang address na ito: idagdag mo rin ito sa server na iyon.",
+  "wizard.poolTipJoined": "Itinatago ng Save ang address sa computer na ito lang. Ang CashPilotClub server na sinalihan ng computer na ito ang bumabasa ng mga balanse ng pool, pero hindi nito natatanggap ang address na ito: idagdag mo rin ito sa server na iyon.",
   "wizard.poolTipSaveOnly": "Itinatago ng Save ang address sa computer na ito.",
   "wizard.manualTip": "I-install ang native app ng provider na ito, saka i-save dito ang mga credential ng collector para masubaybayan ng CashPilotClub ang kita.",
   "wizard.manualTipNoReader": "I-install ang native app ng provider na ito.",

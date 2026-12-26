@@ -276,13 +276,13 @@ fn judge(
     if !proven && !is_desktop_name(ctx.os, &exe) {
         return Answer::Refuse(Stop::new(
             REASON,
-            format!("process {pid} runs {exe}, and nothing says that this is CashPilot"),
+            format!("process {pid} runs {exe}, and nothing says that this is CashPilotClub"),
             texts::unidentified_process(),
         ));
     }
     match id.role {
         ObservedProcessRole::Daemon if !proven => {
-            refuse("only its name says that it is CashPilot".to_owned())
+            refuse("only its name says that it is CashPilotClub".to_owned())
         }
         // Every helper of an earlier version that has our program's place has noted itself.
         ObservedProcessRole::Daemon if !noted && matches_any_target(&exe, &known.ours, ctx.os) => {
@@ -301,12 +301,12 @@ fn judge(
         }),
         ObservedProcessRole::Window => Answer::Refuse(Stop::new(
             REASON,
-            format!("a CashPilot window of an earlier version is open ({exe}, process {pid})"),
+            format!("a CashPilotClub window of an earlier version is open ({exe}, process {pid})"),
             texts::quit_the_old_window(ctx.os),
         )),
         ObservedProcessRole::Other => Answer::Refuse(Stop::new(
             REASON,
-            format!("another CashPilot program works on this folder ({exe}, process {pid})"),
+            format!("another CashPilotClub program works on this folder ({exe}, process {pid})"),
             texts::wait_for_the_other_program(),
         )),
         ObservedProcessRole::Unknown => refuse("its arguments cannot be read".to_owned()),
@@ -485,7 +485,7 @@ pub fn may_end(ctx: &TakeoverContext<'_>, helpers: &[OldHelper], pid: u32) -> Re
     Err(Stop::new(
         REASON,
         format!(
-            "the system has started the background helper again since CashPilot looked (process {pid}), and nothing was stopped"
+            "the system has started the background helper again since CashPilotClub looked (process {pid}), and nothing was stopped"
         ),
         texts::helper_restarted(&how_to_end(ctx.os)),
     ))

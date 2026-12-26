@@ -829,7 +829,7 @@ fn a_failure_after_a_cut_off_update_does_not_say_that_nothing_changed() {
         );
         assert!(
             out.detail
-                .starts_with("CashPilot did not finish the update of your data."),
+                .starts_with("CashPilotClub did not finish the update of your data."),
             "{place}: {}",
             out.detail
         );
@@ -942,11 +942,11 @@ fn a_copy_that_fails_after_the_stop_leaves_the_data_and_the_next_start_tries_aga
     assert_eq!(out.stopped_pids, [HELPER]);
     assert!(!out.published_copy);
     for part in [
-        "CashPilot stopped the old version. Your data is unchanged.",
+        "CashPilotClub stopped the old version. Your data is unchanged.",
         "Background earning is off.",
         "disk full",
         "What to do: ",
-        "To try again, close the CashPilot window and open CashPilot again.",
+        "To try again, close the CashPilotClub window and open CashPilotClub again.",
     ] {
         assert!(out.detail.contains(part), "{part}: {}", out.detail);
     }
@@ -1008,7 +1008,7 @@ fn a_lasting_cause_refuses_before_the_fence_and_the_stop() {
         );
         assert!(
             out.detail
-                .starts_with("CashPilot has not changed anything."),
+                .starts_with("CashPilotClub has not changed anything."),
             "{reason}: {}",
             out.detail
         );
@@ -1032,7 +1032,7 @@ fn a_folder_without_write_access_refuses_before_the_fence_and_the_stop() {
     assert_eq!(out.state, TakeoverState::Refused);
     assert!(
         out.detail
-            .starts_with("CashPilot has not changed anything.")
+            .starts_with("CashPilotClub has not changed anything.")
     );
     assert_eq!(world.events(), ["start old"]);
     world.done();
@@ -1048,7 +1048,7 @@ fn a_helper_that_does_not_end_is_told_and_nothing_is_copied() {
     let out = world.refused();
     assert!(
         out.detail
-            .starts_with("CashPilot could not finish the stop of the old version. Your data is unchanged.\nBackground earning still runs in the old version."),
+            .starts_with("CashPilotClub could not finish the stop of the old version. Your data is unchanged.\nBackground earning still runs in the old version."),
         "{}",
         out.detail
     );
@@ -1095,7 +1095,7 @@ fn an_install_that_fails_names_the_copy_and_is_repeated() {
     };
     assert!(
         out.detail
-            .starts_with("CashPilot did not finish the update of your data."),
+            .starts_with("CashPilotClub did not finish the update of your data."),
         "{}",
         out.detail
     );
@@ -1305,7 +1305,7 @@ fn refused_and_left_alone(world: &World, reason: &str, said: &str) {
     assert!(out.detail.contains("launchctl bootout"), "{}", out.detail);
     assert!(
         out.detail
-            .starts_with("CashPilot has not changed anything."),
+            .starts_with("CashPilotClub has not changed anything."),
         "{}",
         out.detail
     );
@@ -2265,7 +2265,7 @@ fn the_app_opens_only_a_new_or_a_current_folder() {
     let before = picture(tmp.path(), &|_| false);
     let ready_to_open = |app: &Path| ready_to_open(app, &env).map(|(state, _)| state);
     let why = ready_to_open(tmp.path()).unwrap_err();
-    assert!(why.contains("Open CashPilot again"), "{why}");
+    assert!(why.contains("Open CashPilotClub again"), "{why}");
     assert_eq!(before, picture(tmp.path(), &|_| false));
     World::old(tmp.path()).done();
     assert_eq!(ready_to_open(tmp.path()), Ok(DataState::Current));
@@ -2350,8 +2350,9 @@ fn a_helper_started_again_before_the_fence_is_not_ended() {
         let out = world.refused();
         assert_eq!(out.reason, "old_helper_alive", "{}", out.detail);
         assert!(
-            out.detail
-                .starts_with("CashPilot has not changed anything.\nBackground earning still runs"),
+            out.detail.starts_with(
+                "CashPilotClub has not changed anything.\nBackground earning still runs"
+            ),
             "{}",
             out.detail
         );
@@ -3281,7 +3282,7 @@ fn the_note_on_another_copy_ends_its_helper_first_on_windows() {
     };
     let windows = text(TargetOs::Windows, true);
     let at = |part: &str| windows.find(part).unwrap_or_else(|| panic!("{windows}"));
-    assert!(at("close CashPilot") < at("end the background helper"));
+    assert!(at("close CashPilotClub") < at("end the background helper"));
     assert!(at("end the background helper") < at("put this copy"));
     assert!(windows.contains("Task Manager"), "{windows}");
     for (os, is_there) in [
@@ -3291,7 +3292,7 @@ fn the_note_on_another_copy_ends_its_helper_first_on_windows() {
     ] {
         let text = text(os, is_there);
         assert!(!text.contains("Task Manager"), "{text}");
-        assert!(text.contains("close CashPilot,"), "{text}");
+        assert!(text.contains("close CashPilotClub,"), "{text}");
     }
 }
 

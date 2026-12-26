@@ -192,7 +192,7 @@ pub(super) fn lock_stop(err: &LockWaitError) -> Stop {
     match err {
         LockWaitError::TimedOut { name } => Stop::new(
             "lock_timeout",
-            format!("another CashPilot program is busy with your data ({name})"),
+            format!("another CashPilotClub program is busy with your data ({name})"),
             texts::data_is_busy(),
         ),
         LockWaitError::Failed(why) => Stop::new(

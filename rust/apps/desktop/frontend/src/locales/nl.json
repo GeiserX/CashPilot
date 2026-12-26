@@ -444,7 +444,7 @@
   "wizard.webGuide": "Installatiehandleiding op het web",
   "wizard.guide": "Installatiehandleiding",
   "wizard.poolTip": "Poolsaldo controleren slaat het adres op en leest het onbetaalde saldo dat je miningpool voor dit adres vasthoudt.",
-  "wizard.poolTipJoined": "Opslaan bewaart het adres alleen op deze computer. De CashPilot-server waaraan deze computer is gekoppeld, leest de poolsaldi, maar krijgt dit adres niet: voeg het ook op die server toe.",
+  "wizard.poolTipJoined": "Opslaan bewaart het adres alleen op deze computer. De CashPilotClub-server waaraan deze computer is gekoppeld, leest de poolsaldi, maar krijgt dit adres niet: voeg het ook op die server toe.",
   "wizard.poolTipSaveOnly": "Opslaan bewaart het adres op deze computer.",
   "wizard.manualTip": "Installeer de native app van deze aanbieder en sla daarna hier de inloggegevens voor de collector op, zodat CashPilotClub de inkomsten kan bijhouden.",
   "wizard.manualTipNoReader": "Installeer de native app van deze aanbieder.",

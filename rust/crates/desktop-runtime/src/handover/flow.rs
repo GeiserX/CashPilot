@@ -220,7 +220,7 @@ fn has_a_lasting_place(ctx: &TakeoverContext<'_>) -> Result<(), Stop> {
     Err(Stop::new(
         "registration_failed",
         format!(
-            "CashPilot runs from a place that it will not stay in ({}), and background earning could not start it from there later",
+            "CashPilotClub runs from a place that it will not stay in ({}), and background earning could not start it from there later",
             ctx.own_exe
         ),
         texts::move_the_app(),

@@ -1122,7 +1122,7 @@ fn bare_registration_folder_match(ctx: &TakeoverContext<'_>) -> TargetFolderMatc
         (false, true) => TargetFolderMatch::ThisFolder,
         (true, false) => TargetFolderMatch::AnotherFolder,
         _ => TargetFolderMatch::Unknown(format!(
-            "its environment decides between {} and {}, and takeover cannot read that environment; quit CashPilot 2.x and remove its login item / systemd unit / scheduled task, or open CashPilot 4.0 for the folder the helper serves",
+            "its environment decides between {} and {}, and takeover cannot read that environment; quit CashPilotClub 2.x and remove its login item / systemd unit / scheduled task, or open CashPilotClub 4.0 for the folder the helper serves",
             this.first()
                 .map_or_else(String::new, |d| d.display().to_string()),
             other
@@ -1370,7 +1370,7 @@ pub(crate) fn file_identity(_file: &fs::File) -> Result<(u64, u64), String> {
 
 pub(crate) fn lost_lock_error() -> String {
     format!(
-        "the data folder was erased or replaced while waiting for {TAKEOVER_LOCK_FILE}; start CashPilot again"
+        "the data folder was erased or replaced while waiting for {TAKEOVER_LOCK_FILE}; start CashPilotClub again"
     )
 }
 
@@ -2862,7 +2862,7 @@ impl OsHelperRegistrar {
         match folder_match_of(compare_folders(&dir, &self.app_dir, TargetOs::MacOs)) {
             TargetFolderMatch::ThisFolder => Ok(()),
             TargetFolderMatch::AnotherFolder => Err(format!(
-                "launchd has the helper job of {} loaded, not the one of {}; it was left loaded. Quit the CashPilot that uses {}, then reopen CashPilot 4.0",
+                "launchd has the helper job of {} loaded, not the one of {}; it was left loaded. Quit the CashPilotClub that uses {}, then reopen CashPilotClub 4.0",
                 dir.display(),
                 self.app_dir.display(),
                 dir.display()
@@ -2941,7 +2941,7 @@ impl OsHelperRegistrar {
         match folder_match_of(compare_folders(&dir, &self.app_dir, TargetOs::MacOs)) {
             TargetFolderMatch::AnotherFolder => Ok(()),
             TargetFolderMatch::ThisFolder => Err(format!(
-                "launchd still has the old helper job of {} loaded; it was left loaded. Quit CashPilot, log out and back in, then reopen CashPilot 4.0",
+                "launchd still has the old helper job of {} loaded; it was left loaded. Quit CashPilotClub, log out and back in, then reopen CashPilotClub 4.0",
                 self.app_dir.display()
             )),
             TargetFolderMatch::Unknown(e) => Err(format!(

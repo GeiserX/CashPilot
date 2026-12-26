@@ -194,13 +194,13 @@ pub fn add_rule_script_owned(spec: &FirewallRuleSpec, owner: Option<&str>) -> St
     }
     body.push("$others = @($conflicts | Where-Object { $fromPrompt -notcontains $_ })".to_owned());
     body.push(format!(
-        "if ($others.Count -gt 0) {{ throw ('Server commands cannot be turned on: an inbound Block rule covers TCP port {port} for CashPilot, and CashPilot cannot prove it made that rule, so it stays in place. Remove it in Windows Defender Firewall > Inbound Rules, then try again: ' + (($others | ForEach-Object {{ [string]$_.DisplayName }}) -join ', ')) }}"
+        "if ($others.Count -gt 0) {{ throw ('Server commands cannot be turned on: an inbound Block rule covers TCP port {port} for CashPilotClub, and CashPilotClub cannot prove it made that rule, so it stays in place. Remove it in Windows Defender Firewall > Inbound Rules, then try again: ' + (($others | ForEach-Object {{ [string]$_.DisplayName }}) -join ', ')) }}"
     ));
     body.push(
         "$existing = @(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $_.Name -eq $id })".to_owned(),
     );
     body.push(format!(
-        "if ($existing.Count -gt 0 -and -not {}) {{ throw 'The CashPilot server commands firewall rule is not proven to be this data folder''s: it carries another data folder''s tag, or no tag and a scope that is not the rule CashPilot made. It stays as it is. Turn server commands off in the data folder that made it, or remove the rule in Windows Defender Firewall > Inbound Rules, then try again.' }}",
+        "if ($existing.Count -gt 0 -and -not {}) {{ throw 'The CashPilot server commands firewall rule is not proven to be this data folder''s: it carries another data folder''s tag, or no tag and a scope that is not the rule CashPilotClub made. It stays as it is. Turn server commands off in the data folder that made it, or remove the rule in Windows Defender Firewall > Inbound Rules, then try again.' }}",
         owned_rule(owner, "$existing[0]", true)
     ));
     // The Allow rule goes in first. A failed write then leaves the prompt's Block rule
@@ -246,7 +246,7 @@ fn host_serialized(body: Vec<String>) -> Vec<String> {
             ps_literal(HOST_MUTEX)
         ),
         "try { $held = $hostLock.WaitOne(30000) } catch [System.Threading.AbandonedMutexException] { $held = $true }".to_owned(),
-        "if (-not $held) { throw 'Another CashPilot data folder is changing the server commands firewall rule. Try again in a minute.' }".to_owned(),
+        "if (-not $held) { throw 'Another CashPilotClub data folder is changing the server commands firewall rule. Try again in a minute.' }".to_owned(),
         "try {".to_owned(),
     ];
     lines.extend(body.into_iter().map(|l| format!("  {l}")));
@@ -444,7 +444,7 @@ pub fn remove_rule_script_owned(
         ),
         "if ($null -ne $rule) {".to_owned(),
         format!(
-            "  if (-not {}) {{ throw 'The CashPilot server commands firewall rule is not proven to be this data folder''s: it carries another data folder''s tag, or no tag and a scope that is not the rule CashPilot made. It stays in place; remove it in Windows Defender Firewall > Inbound Rules if it is not wanted.' }}",
+            "  if (-not {}) {{ throw 'The CashPilot server commands firewall rule is not proven to be this data folder''s: it carries another data folder''s tag, or no tag and a scope that is not the rule CashPilotClub made. It stays in place; remove it in Windows Defender Firewall > Inbound Rules if it is not wanted.' }}",
             owned_rule(owner, "$rule", legacy_program.is_some())
         ),
         "  $rule | Remove-NetFirewallRule".to_owned(),

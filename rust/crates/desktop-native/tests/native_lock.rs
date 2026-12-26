@@ -514,8 +514,7 @@ async fn a_lock_that_does_not_work_starts_nothing() {
     assert!(app.entry() == entry);
     let refused = app.native.lock_for_change("demo", "Demo", 5).await;
     let text = refused.unwrap_err().to_string();
-    let expected =
-        "CashPilot cannot make sure that nothing else is changing Demo, so nothing was changed: ";
+    let expected = "CashPilotClub cannot make sure that nothing else is changing Demo, so nothing was changed: ";
     assert!(text.starts_with(expected), "{text}");
 
     // It is no reason to give up: once the lock works, the service comes back.
@@ -1456,7 +1455,7 @@ async fn a_change_that_cannot_be_saved_says_what_may_follow() {
     assert!(!is_alive(pid));
     assert!(
         text.to_string().starts_with(
-            "demo is stopped now, but CashPilot could not save that. It may start again by itself or with the app."
+            "demo is stopped now, but CashPilotClub could not save that. It may start again by itself or with the app."
         ),
         "{text}"
     );
