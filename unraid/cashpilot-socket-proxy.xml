@@ -2,7 +2,7 @@
 <Container version="2">
   <Name>cashpilot-socket-proxy</Name>
   <!-- Release automation updates this exact tag. See unraid/README.md for the Community Applications mirror. -->
-  <Repository>drumsergio/cashpilot-socket-proxy:4.0.0</Repository>
+  <Repository>drumsergio/cashpilot-socket-proxy:3.7.0</Repository>
   <Registry>https://hub.docker.com/r/drumsergio/cashpilot-socket-proxy</Registry>
   <Network>none</Network>
   <Privileged>false</Privileged>

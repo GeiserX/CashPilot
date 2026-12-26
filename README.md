@@ -81,8 +81,8 @@ Earners are closed-source apps from third parties, so CashPilotClub treats each 
 ```bash
 bash <<'CASHPILOT_INSTALL'
 set -eu
-release=v4.0.0
-checksum=89c1937394c27b8272aff16e31b95c379657013025b10aeb84081a5f3a9a35cd
+release=v3.7.0
+checksum=5b9945b615b63baecc9ad553e55113859bfc725db0c44d7f94bcaa4d21554a8a
 url="https://github.com/GeiserX/CashPilot/releases/download/$release/docker-compose.yml"
 
 check_compose() {

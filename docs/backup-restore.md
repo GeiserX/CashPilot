@@ -442,6 +442,13 @@ that fails, or the restore is killed while it moves files, the old data stays
 in `.restore-previous`, and the block says so when it can. A later restore
 stops before it changes any data while that folder exists.
 
+Put the old data back only if the UI copy did not finish. If it did finish, the
+dashboard already has the backup, and the old worker data is from a different
+time. If you are not sure and you still have the backup files, delete
+`.restore-previous` and run the full restore again. Then both come from the same
+backup. Without those files, keep the folder: it can be the only copy of the
+worker's data.
+
 To put the old data back, run this while no restore runs. With your own
 `CASHPILOT_DATA_DIR`, use that folder in the first line:
 

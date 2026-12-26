@@ -81,10 +81,11 @@ Community Applications never changes an installed container. To move it:
 
 The templates at https://github.com/GeiserX/CashPilot/tree/main/unraid pin the dashboard, socket proxy, and worker to an exact release. Installed containers keep their saved image tags. To upgrade:
 
-1. Stop `cashpilot-worker`.
-2. Set the dashboard's **Repository** (`drumsergio/cashpilot:X.Y.Z`) to the target version and click **Apply**.
-3. Edit `cashpilot-socket-proxy` and set **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) to the target version, then click **Apply**. (If upgrading from 3.x, also clear **Post Arguments** `serve --config /config/sockguard.yaml` and remove the unused `/config` **Policy** path; see `UPGRADING.md`.)
-4. Edit `cashpilot-worker` and set **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) to the same version, then click **Apply**.
+1. Back up first. Follow [Back up before changing anything](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#back-up-before-changing-anything). The automatic backup is on the same disk as the data, so it does not replace this one.
+2. Stop `cashpilot-worker`.
+3. Set the dashboard's **Repository** (`drumsergio/cashpilot:X.Y.Z`) to the target version and click **Apply**.
+4. Edit `cashpilot-socket-proxy` and set **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) to the target version, then click **Apply**. (If upgrading from 3.x, also clear **Post Arguments** `serve --config /config/sockguard.yaml` and remove the unused `/config` **Policy** path; see `UPGRADING.md`.)
+5. Edit `cashpilot-worker` and set **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) to the same version, then click **Apply**.
 
 ### TrueNAS SCALE
 
