@@ -2921,9 +2921,12 @@ fn save_settings_locked_with(
         left,
     } = pairing_plan
     else {
-        // Nothing can take back a join that is complete.
+        // Nothing can take back a join that is complete. A join that goes back to another server
+        // leaves this computer a member, so "on" does not wait there. Only a hub that was on
+        // before that join comes back.
         if let Ok(Some(live)) = read_pairing_file(app_dir)
-            && live.revision == next_cfg.pairing_revision
+            && (live.revision == next_cfg.pairing_revision
+                || (!live.server_url.is_empty() && disk_cfg.hub_note().is_none()))
         {
             next_cfg.set_hub_note(None);
         }
@@ -8870,20 +8873,27 @@ mod tests {
             app.startup(start_current(dir)).unwrap();
             app
         };
-        for (hub_before, choices, proven, hub_after) in [
-            (true, &[][..], false, true),
-            (false, &[], false, false),
-            (true, &["false"], false, false),
-            (true, &["true"], false, true),
-            (false, &["true"], false, true),
-            (true, &["false", "true"], false, true),
-            (false, &["true", "false"], false, false),
-            (true, &[], true, false),
-            (false, &["true"], true, false),
+        const OLD: &str = "https://old.example.test:8443";
+        for (server_before, hub_before, choices, proven, hub_after) in [
+            ("", true, &[][..], false, true),
+            ("", false, &[], false, false),
+            ("", true, &["false"], false, false),
+            ("", true, &["true"], false, true),
+            ("", false, &["true"], false, true),
+            ("", true, &["false", "true"], false, true),
+            ("", false, &["true", "false"], false, false),
+            ("", true, &[], true, false),
+            ("", false, &["true"], true, false),
+            // It goes back to the server from before. A member never becomes a hub by that.
+            (OLD, false, &["true"], false, false),
+            (OLD, false, &["false", "true"], false, false),
+            (OLD, true, &[], false, true),
         ] {
-            let case = format!("hub {hub_before}, choices {choices:?}, proven {proven}");
+            let case = format!(
+                "from {server_before:?}, hub {hub_before}, choices {choices:?}, proven {proven}"
+            );
             let dir = tempfile::TempDir::new().unwrap();
-            let mut cfg = seed_pairing(dir.path(), "rev-old", "", false);
+            let mut cfg = seed_pairing(dir.path(), "rev-old", server_before, false);
             cfg.fleet_server_enabled = hub_before;
             save_config(dir.path(), &cfg).unwrap();
             let kc = Arc::new(FakeKeychain::new(false));
@@ -8928,7 +8938,8 @@ mod tests {
 
             let app = start(dir.path(), &kc);
             let (now, _) = load_config(dir.path()).unwrap();
-            assert_eq!(now.mode == "follower", proven, "{case}");
+            let member = proven || !server_before.is_empty();
+            assert_eq!(now.mode == "follower", member, "{case}");
             assert_eq!(now.fleet_server_enabled, hub_after, "{case}");
             assert_eq!(live_config(&app).fleet_server_enabled, hub_after, "{case}");
             if proven {
