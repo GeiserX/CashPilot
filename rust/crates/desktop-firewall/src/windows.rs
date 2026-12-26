@@ -861,6 +861,41 @@ async fn run_powershell_elevated(
     run_powershell_args(&args, None, elevated_run_cancel(elevated, &cancel)).await
 }
 
+/// Run one script to its end on a thread of its own, for a caller that is not async.
+#[cfg(target_os = "windows")]
+fn wait_for<F>(run: impl FnOnce() -> F + Send) -> Result<String, FirewallError>
+where
+    F: Future<Output = Result<String, FirewallError>>,
+{
+    let failed = |why: String| FirewallError::Failed(why);
+    std::thread::scope(|scope| {
+        let done = scope.spawn(|| {
+            let on = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|e| failed(e.to_string()))?;
+            on.block_on(run())
+        });
+        done.join()
+            .unwrap_or_else(|_| Err(failed("the script for the firewall failed".to_owned())))
+    })
+}
+
+/// Run a script that only reads, and answer what it wrote.
+#[cfg(target_os = "windows")]
+pub fn run_script(script: &str) -> Result<String, FirewallError> {
+    let args = ["-EncodedCommand".to_owned(), ps_encode(script)];
+    let cancel = CancellationToken::new();
+    wait_for(|| async move { run_powershell_args(&args, Some(READ_RULE_TIMEOUT), cancel).await })
+}
+
+/// Run a script with the rights of an administrator. Windows asks the user first. A no is
+/// [`FirewallError::ElevationCancelled`], and then nothing ran.
+#[cfg(target_os = "windows")]
+pub fn run_script_as_admin(script: &str) -> Result<String, FirewallError> {
+    wait_for(|| run_powershell_elevated(script, CancellationToken::new()))
+}
+
 #[cfg(target_os = "windows")]
 pub(crate) async fn read_rule_os(
     id: &str,
