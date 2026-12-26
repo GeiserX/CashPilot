@@ -44,6 +44,11 @@ pub(crate) fn worker_address(ip: IpAddr) -> Result<(), Refused> {
     at_home(ip)
 }
 
+/// The rule for the server that this computer joins: at home, or this computer.
+pub(crate) fn server_address(ip: IpAddr) -> Result<(), Refused> {
+    at_home(ip.to_canonical())
+}
+
 fn at_home(ip: IpAddr) -> Result<(), Refused> {
     if is_metadata_ip(ip) {
         Err(Refused::Metadata)
@@ -255,6 +260,18 @@ mod tests {
             (&["192.168.1.80", "fd00:ec2::254"], Refused::Metadata),
         ] {
             assert_eq!(kept(answer, worker_address), Err(Some(why)), "{answer:?}");
+        }
+        // The server can run on this computer.
+        for own in ["127.0.0.1", "::1", "::ffff:127.0.0.1", "192.168.1.10"] {
+            assert_eq!(kept(&[own], server_address).unwrap(), [own]);
+        }
+        for (answer, why) in [
+            ("8.8.8.8", Refused::Public),
+            ("0.0.0.0", Refused::Public),
+            ("169.254.169.254", Refused::Metadata),
+            ("fd00:ec2::254", Refused::Metadata),
+        ] {
+            assert_eq!(kept(&[answer], server_address), Err(Some(why)));
         }
         // No answer is an ordinary failure of the lookup.
         assert_eq!(kept(&[], worker_address), Err(None));

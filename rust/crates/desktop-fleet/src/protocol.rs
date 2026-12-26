@@ -8,6 +8,7 @@
 //! `FakeUpstreamTransport` for tests (`feature = "fakes"`). Wiring B17e's mTLS / pinned-cert client later
 //! replaces only the transport implementation.
 
+use crate::plain_http::{Clients, refused, server_address};
 use base64::Engine;
 use cashpilot_desktop_app::{
     BoxFuture, Keychain, KeychainBackendAdapter, address_without_login, shown_address,
@@ -284,7 +285,13 @@ pub trait UpstreamTransport: Send + Sync {
 pub const HEARTBEAT_MAX_REPLY: usize = 1 << 20;
 
 pub struct HttpUpstreamTransport {
-    client: reqwest::Client,
+    clients: Clients,
+}
+
+fn server_client() -> reqwest::ClientBuilder {
+    http_client_builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(30))
 }
 
 impl Default for HttpUpstreamTransport {
@@ -312,12 +319,8 @@ pub fn http_client_builder() -> reqwest::ClientBuilder {
 
 impl HttpUpstreamTransport {
     pub fn new() -> Self {
-        let client = crate::protocol::http_client_builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(std::time::Duration::from_secs(30))
-            .build()
-            .expect("reqwest client builder");
-        Self { client }
+        let clients = Clients::new(server_client, server_address).expect("reqwest client builder");
+        Self { clients }
     }
 }
 
@@ -342,7 +345,8 @@ impl UpstreamTransport for HttpUpstreamTransport {
             let server = address_without_login(server_url.trim());
             let endpoint = format!("{}/api/workers/heartbeat", server.trim_end_matches('/'));
             let req = self
-                .client
+                .clients
+                .of(&endpoint)
                 .post(&endpoint)
                 .bearer_auth(token)
                 .json(payload)
@@ -418,6 +422,10 @@ pub(crate) async fn read_at_most(
 /// read from the error's causes, never from its own text, which carries the request
 /// URL: a word in the address must not change the kind.
 pub(crate) fn classify_reqwest_error(err: reqwest::Error) -> TransportError {
+    // `explain_address` tells the first by "plain http", as for a written address.
+    if let Some(why) = refused(&err) {
+        return TransportError::InvalidAddress(why.to_string());
+    }
     let msg = err.to_string();
     let mut dns = false;
     let mut certificate = false;
@@ -958,4 +966,47 @@ pub fn is_public_ipv4(s: &str) -> bool {
         || ip.is_multicast()
         || (o[0] == 100 && (64..=127).contains(&o[1]))
         || o[0] >= 240)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plain_http::testing::{clients, count, stands_for};
+    use std::sync::atomic::Ordering;
+    use tokio::net::TcpListener;
+
+    async fn beat(answers: &[&[&str]], url: &str) -> TransportError {
+        let clients = clients(server_client, |ip| server_address(stands_for(ip)), answers);
+        let sender = HttpUpstreamTransport { clients };
+        let payload = HeartbeatPayload::default();
+        let sent = sender.send_heartbeat(url, "k", &payload, CancellationToken::new());
+        sent.await.err().unwrap()
+    }
+
+    /// The listener is a public address in the first lookup and one at home in the second.
+    #[tokio::test]
+    async fn no_heartbeat_leaves_for_a_public_address_on_plain_http() {
+        let Ok(public) = TcpListener::bind("[::1]:0").await else {
+            eprintln!("this host has no IPv6 loopback; skipped");
+            return;
+        };
+        let url = format!("http://nas:{}", public.local_addr().unwrap().port());
+        let reached = count(public);
+        let told = explain_error(&beat(&[&["::1"]], &url).await, "nas", "me");
+        assert_eq!(reached.load(Ordering::SeqCst), 0);
+        assert_eq!(told, explain_address("plain http"));
+
+        let home = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://nas:{}", home.local_addr().unwrap().port());
+        let reached = count(home);
+        let said = beat(&[&["127.0.0.1"]], &url).await;
+        assert!(matches!(said, TransportError::Status { code: 500, .. }));
+        assert_eq!(reached.load(Ordering::SeqCst), 1);
+
+        let metadata = beat(&[&["169.254.169.254"]], &url).await;
+        let told = explain_error(&metadata, "nas", "me");
+        assert_eq!(told, explain_address("not allowed"));
+        let unknown = beat(&[&[]], &url).await;
+        assert!(matches!(unknown, TransportError::Dns(_)), "{unknown:?}");
+    }
 }
