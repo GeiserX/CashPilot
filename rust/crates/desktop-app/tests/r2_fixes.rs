@@ -806,7 +806,7 @@ async fn r3_remove_copy_refuses_the_primary_index() {
     for index in [0, 1] {
         assert!(
             session
-                .remove_copy(&held, "storj", index, 10, &[], cancel.clone())
+                .remove_copy(&held, "storj", index, 10, &[], None, cancel.clone())
                 .await
                 .is_err(),
             "index {index} names the primary"

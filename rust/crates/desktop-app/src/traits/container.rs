@@ -695,6 +695,10 @@ pub trait BoundContainerSession: Send + Sync {
     ) -> BoxFuture<'a, Result<Vec<u32>, ContainerError>>;
 
     /// Remove one numbered copy of `slug` on this checked session (mirrors Go `Bound.RemoveCopy`).
+    /// `confirmed`: the plan that the user said yes to. When something is there that it does not
+    /// name, that is an error and nothing of the copy is changed. `None`: nobody was asked, as for
+    /// a deploy that wants fewer copies.
+    #[allow(clippy::too_many_arguments)]
     fn remove_copy<'a>(
         &'a self,
         held: &'a HeldSlug,
@@ -702,14 +706,17 @@ pub trait BoundContainerSession: Send + Sync {
         copy_index: u32,
         stop_timeout_secs: u32,
         volumes: &'a [String],
+        confirmed: Option<&'a RemovalPlan>,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), ContainerError>>;
 
     /// Remove all proxied copies of `slug` on this checked session (mirrors Go `Bound.RemoveAllProxied`).
+    /// `confirmed`: as in [`Self::remove_copy`].
     fn remove_all_proxied<'a>(
         &'a self,
         held: &'a HeldSlug,
         slug: &'a str,
+        confirmed: Option<&'a RemovalPlan>,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<Vec<String>, ContainerError>>;
 }
@@ -1351,6 +1358,8 @@ mod fake {
         events: Vec<ContainerEvent>,
         logs: BTreeMap<(String, u32), Vec<String>>,
         proxied_copies: BTreeMap<String, Vec<String>>,
+        /// See [`FakeContainerRuntime::meddle_before`].
+        meddle: Option<(&'static str, String, u32)>,
         next_id: u64,
         next_session: u64,
         fail_with: Option<ContainerError>,
@@ -1468,11 +1477,32 @@ mod fake {
 
     impl FakeContainerState {
         /// The answer to a call that may fail ([`FakeContainerRuntime::set_fail_step`]).
-        fn fails(&self, step: &str) -> Result<(), ContainerError> {
+        fn fails(&mut self, step: &str) -> Result<(), ContainerError> {
+            if let Some((_, slug, instance)) = self.meddle.take_if(|(at, ..)| *at == step) {
+                self.meddle_with(&slug, instance);
+            }
             if self.fail_step == step {
                 return Err(ContainerError::Failed(format!("{step} failed")));
             }
             Ok(())
+        }
+
+        fn meddle_with(&mut self, slug: &str, instance: u32) {
+            let id = "of-another-client".to_owned();
+            if instance == 0 {
+                self.proxied_copies
+                    .entry(slug.to_owned())
+                    .or_default()
+                    .push(id);
+                return;
+            }
+            let (own, key) = ((slug.to_owned(), 1), (slug.to_owned(), instance));
+            let mut info = self.containers[&own].clone();
+            let mut details = self.details[&own].clone();
+            (info.instance, info.container_id) = (instance, id.clone());
+            details.container_id = id;
+            self.containers.insert(key.clone(), info);
+            self.details.insert(key, details);
         }
     }
 
@@ -1557,6 +1587,12 @@ mod fake {
         /// This step of every removal or deploy fails, by the name of its call. Empty: none.
         pub fn set_fail_step(&self, step: &'static str) {
             self.inner.lock().unwrap().fail_step = step;
+        }
+
+        /// Right before this step, once, another Docker client puts a container of its own in the
+        /// place of this copy, or beside the others when there is none. 0: one behind a proxy.
+        pub fn meddle_before(&self, step: &'static str, slug: &str, instance: u32) {
+            self.inner.lock().unwrap().meddle = Some((step, slug.to_owned(), instance));
         }
 
         /// Every removal finds a volume that must not be deleted without a second question.
@@ -2416,6 +2452,13 @@ mod fake {
                 mounts: c.mounts.iter().map(taken_mount).collect(),
             })
             .collect();
+        let proxied = st.proxied_copies.get(slug).into_iter().flatten();
+        taken.extend(proxied.map(|id| TakenContainer {
+            role: TakenRole::ProxiedEarner,
+            instance: 1,
+            id: id.clone(),
+            mounts: Vec::new(),
+        }));
         if st.critical
             && let Some(own) = taken.iter_mut().find(|c| c.instance == 1)
         {
@@ -2431,6 +2474,10 @@ mod fake {
             map.insert("/fake-critical".to_owned(), "keys".to_owned());
         }
         RemovalPlan::of(slug, &container_name(slug, 1), critical.as_ref(), taken)
+    }
+
+    fn removal_changed() -> ContainerError {
+        ContainerError::Conflict(say("go.services.removalChanged", &[]))
     }
 
     fn taken_mount(m: &MountSpec) -> TakenMount {
@@ -2628,6 +2675,7 @@ mod fake {
             copy_index: u32,
             _stop_timeout_secs: u32,
             _volumes: &'a [String],
+            confirmed: Option<&'a RemovalPlan>,
             cancel: CancellationToken,
         ) -> BoxFuture<'a, Result<(), ContainerError>> {
             Box::pin(async move {
@@ -2649,6 +2697,11 @@ mod fake {
                     )));
                 }
                 let key = (slug.to_owned(), copy_index);
+                if let (Some(plan), Some(now)) = (confirmed, st.details.get(&key))
+                    && !plan.names(&now.container_id)
+                {
+                    return Err(removal_changed());
+                }
                 st.containers.remove(&key);
                 st.details.remove(&key);
                 Ok(())
@@ -2659,6 +2712,7 @@ mod fake {
             &'a self,
             held: &'a HeldSlug,
             slug: &'a str,
+            confirmed: Option<&'a RemovalPlan>,
             cancel: CancellationToken,
         ) -> BoxFuture<'a, Result<Vec<String>, ContainerError>> {
             Box::pin(async move {
@@ -2675,6 +2729,10 @@ mod fake {
                 }
                 if let Some(ref err) = st.fail_with {
                     return Err(err.clone());
+                }
+                let ids = st.proxied_copies.get(slug).into_iter().flatten();
+                if confirmed.is_some_and(|plan| ids.into_iter().any(|id| !plan.names(id))) {
+                    return Err(removal_changed());
                 }
                 Ok(st.proxied_copies.remove(slug).unwrap_or_default())
             })

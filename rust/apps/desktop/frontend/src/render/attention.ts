@@ -28,6 +28,8 @@ export interface AttentionInput {
   notOffered?: AppState["notOffered"];
   /** Why this version cannot remove a service, or "". */
   noRemove?: string;
+  /** Why this version cannot deploy a service, or "". */
+  noDeploy?: string;
   earnings: { platform: string; error?: string; errorKind?: string; balance?: number; currency?: string; createdAt?: string }[];
   outdated?: string[] | null;
   health?: Record<string, HealthScore> | null;
@@ -257,12 +259,13 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
     if (!found || !found.length || ended.has(slug)) continue;
     const s = escapeHtml(slug);
     const status = input.driftDeploys?.[slug];
+    const off = input.noDeploy ? ` disabled title="${escapeHtml(input.noDeploy)}"` : blockedAttr;
     items.push({
       level: "fail",
       tag: t("attention.tag.needsFixing"),
       what: nameOf(slug),
       why: ht("attention.drift", { found: found.join("; ") }),
-      actions: `<button class="btn btn-primary btn-sm" data-drift-action="redeploy" data-slug="${s}"${blockedAttr}>${ht("attention.redeploy")}</button>
+      actions: `<button class="btn btn-primary btn-sm" data-drift-action="redeploy" data-slug="${s}"${off}>${ht("attention.redeploy")}</button>
         <button class="btn btn-ghost btn-sm" data-drift-action="ignore" data-slug="${s}" title="${ht("attention.ignoreTitle")}">${ht("attention.ignore")}</button>`,
       deployStatus: `<div data-drift-deploy-status="${s}">${status ? deployNotice(status.kind, status.text) : ""}</div>`,
       blocked: blockedNote || undefined,

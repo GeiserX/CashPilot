@@ -35,9 +35,9 @@ pub use producer::{
 };
 pub use windowed::{
     CopyRestarter, CopyTarget, CopyWindowReader, Deployed, LOG_LINES, LOG_TIMEOUT, LogReader,
-    ProxiedCopyStatus, REFUSAL_LINES, RESTART_EVERY, RESTART_TIMEOUT, Restarter, RunLogReader,
-    RunWindowReader, RuntimeLogAdapter, ServiceLookup, WINDOW_EVERY, WINDOW_TIMEOUT, WindowCache,
-    WindowReader, check_copies, collect, fill_vars, fill_vars_with, is_up, lan_address,
-    may_be_refused, other_copies, remote_docker, remote_docker_context, tunnel_name, window_filter,
-    windowed_hit,
+    ProxiedCopyStatus, REFUSAL_LINES, RESTART_EVERY, RESTART_TIMEOUT, RestartError, Restarted,
+    Restarter, RunLogReader, RunWindowReader, RuntimeLogAdapter, ServiceLookup, WINDOW_EVERY,
+    WINDOW_TIMEOUT, WindowCache, WindowReader, check_copies, collect, fill_vars, fill_vars_with,
+    is_up, lan_address, may_be_refused, other_copies, remote_docker, remote_docker_context,
+    tunnel_name, window_filter, windowed_hit,
 };

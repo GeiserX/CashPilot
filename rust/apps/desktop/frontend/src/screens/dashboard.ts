@@ -114,6 +114,7 @@ export function renderDashboard(current: AppState) {
     isolation: current.isolation,
     notOffered: current.notOffered,
     noRemove,
+    noDeploy: lacks(DeployService),
   }).concat(stallItems(current.stalls)), current.reminders);
 
   const noExport = lacks(ExportIncomeCSV);

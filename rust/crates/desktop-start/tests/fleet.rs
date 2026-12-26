@@ -7,8 +7,9 @@ use cashpilot_desktop_app::{AppState, BoxFuture, FakeFirewall, JoinRequest, Join
 use cashpilot_desktop_earnings::RecordingEarningsEvents;
 use cashpilot_desktop_fleet::miners::{MinerProbe, MinerSnapshot, MinerTarget};
 use cashpilot_desktop_fleet::{
-    FakeUpstreamTransport, HeartbeatPayload, HeartbeatResponse, RemoteDeployAnswer,
-    RemoteDeployState, WorkerClientError, WorkerCommandTransport, WorkerDeployRequest,
+    FakeUpstreamTransport, FleetDevice, FleetReport, HeartbeatPayload, HeartbeatResponse,
+    RemoteDeployAnswer, RemoteDeployState, WorkerClientError, WorkerCommandTransport,
+    WorkerDeployRequest, worker_identity,
 };
 use cashpilot_desktop_services::DesktopCatalogProvider;
 use cashpilot_desktop_services::catalog_view::shipped;
@@ -42,6 +43,19 @@ fn open(
     let opts = options(dir, false);
     app.desktop.start(opts, &Handle::current()).unwrap();
     app
+}
+
+/// What a yes for the worker "attic" is bound to.
+fn attic() -> String {
+    let report = FleetReport {
+        client_id: "id-attic".to_owned(),
+        ..FleetReport::default()
+    };
+    let device = FleetDevice {
+        endpoint: WORKER.to_owned(),
+        ..FleetDevice::default()
+    };
+    worker_identity(&report, &device)
 }
 
 /// A server that answers each heartbeat with `answer`.
@@ -716,7 +730,7 @@ async fn no_secret_is_in_a_command_the_metrics_or_a_join() {
     let req = WorkerDeployRequest {
         worker_id: id,
         confirmed: true,
-        worker_identity: format!("id-attic@{WORKER}"),
+        worker_identity: attic(),
         ..WorkerDeployRequest::default()
     };
     let deployed = fleet.deploy_to_worker("earner", &req).await;
@@ -937,7 +951,7 @@ async fn a_deploy_and_a_command_reach_the_worker() {
     let req = WorkerDeployRequest {
         worker_id: id,
         confirmed: true,
-        worker_identity: format!("id-attic@{WORKER}"),
+        worker_identity: attic(),
         ..WorkerDeployRequest::default()
     };
     let unknown = fleet.deploy_to_worker("nothing", &req).await.unwrap_err();
