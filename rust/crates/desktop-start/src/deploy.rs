@@ -9,8 +9,8 @@ use cashpilot_desktop_earnings::{EarningsApp, scrub_credentials};
 use cashpilot_desktop_fleet::hub::FleetRateLimiter;
 use cashpilot_desktop_services::preflight::PreflightReport;
 use cashpilot_desktop_services::{
-    DeployOptions, Deployed, Logins, Reached, ServiceManager, ServiceRecord, deploy_rules,
-    is_custom_slug, lifecycle,
+    DeployFailure, DeployOptions, Deployed, Logins, Reached, ServiceManager, ServiceRecord,
+    deploy_rules, is_custom_slug, lifecycle,
 };
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -176,18 +176,26 @@ impl Deploys {
         // Without typed logins nothing is saved.
         let nothing = Values::new();
         let values = if typed.is_empty() { &nothing } else { &creds };
+        // When nobody can tell whether there is a new wallet, its words count.
+        let maybe_new = |failed: &DeployFailure| {
+            new_wallet.as_ref().is_some_and(|file| {
+                failed.reached == Reached::Unknown || wallet::stays(&failed.message, file)
+            })
+        };
         // It tells the window its errors itself.
         let done = match self.services.deploy(slug, values, opts).await {
-            Ok(done) => done,
+            Ok(done) => {
+                self.settle_words(slug, done.wallet.as_ref(), false);
+                done
+            }
             Err(failed) => {
+                let new_wallet = maybe_new(&failed);
+                self.settle_words(slug, failed.wallet.as_ref(), new_wallet);
                 if failed.reached != Reached::Refused {
                     self.app.emit_changed();
                 }
                 return Err(Failed {
-                    // When nobody can tell whether there is a new wallet, its words count.
-                    new_wallet: new_wallet.is_some_and(|file| {
-                        failed.reached == Reached::Unknown || wallet::stays(&failed.message, &file)
-                    }),
+                    new_wallet,
                     wallet: failed.wallet,
                     why: self.with_logins(slug, typed, failed.message, failed.logins),
                 });
@@ -199,7 +207,7 @@ impl Deploys {
             // What asks the provider later reads the saved logins, and those are of another account.
             left.insert(0, why.clone());
         } else {
-            if self.fleet.register_device(slug, &creds).await {
+            if self.fleet.register_device(slug, &done.used.0).await {
                 self.app.emit_changed();
             }
             if self.earnings.collects(slug) {

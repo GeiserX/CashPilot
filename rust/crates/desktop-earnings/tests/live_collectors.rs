@@ -931,27 +931,75 @@ async fn device_outage_preserves_last_answer() {
     .await;
     let reg = LiveCollectorRegistry::new(HttpClient::default(), all_overrides(&base));
     let state = reg.devices();
-    state.note_device("proxyrack", "mock-device");
-    state.record_device_check("proxyrack", "mock-device", false);
-    reg.collect(
-        "proxyrack",
-        &reader_cases()["proxyrack"].0,
-        CancellationToken::new(),
-    )
-    .await
-    .unwrap();
+    let login = &reader_cases()["proxyrack"].0;
+    state.begin_check("proxyrack", "mock-device", login);
+    state.end_check("proxyrack", "mock-device", login, false);
+    reg.collect("proxyrack", login, CancellationToken::new())
+        .await
+        .unwrap();
     assert_eq!(state.unlinked("proxyrack"), vec!["mock-device"]);
 }
 
 #[test]
 fn device_replacement_ignores_late_results() {
     let state = cashpilot_desktop_earnings::DeviceState::default();
-    state.note_device("earnapp", "one");
-    state.record_device_check("earnapp", "one", false);
+    let login = BTreeMap::new();
+    state.begin_check("earnapp", "one", &login);
+    state.end_check("earnapp", "one", &login, false);
+    assert_eq!(state.unlinked("earnapp"), ["one"]);
     state.note_device("earnapp", "two");
     assert!(state.unlinked("earnapp").is_empty());
-    state.record_device_check("earnapp", "one", false);
+    state.end_check("earnapp", "one", &login, false);
     assert!(state.unlinked("earnapp").is_empty());
+}
+
+/// The same device with another login is asked about anew, and the answer to the old login
+/// changes nothing, whether it comes before or after the new question.
+#[test]
+fn a_check_counts_only_for_the_login_it_was_made_with() {
+    let state = cashpilot_desktop_earnings::DeviceState::default();
+    let login = |name: &str| [("EARNAPP_OAUTH_TOKEN".to_owned(), name.to_owned())].into();
+    let (old, new) = (login("old"), login("new"));
+    let missing = |login| state.missing("earnapp", "one", login);
+    state.begin_check("earnapp", "one", &old);
+    state.end_check("earnapp", "one", &old, false);
+    assert!(missing(&old) && !missing(&new), "the login was changed");
+    state.begin_check("earnapp", "one", &old);
+    assert!(missing(&old), "the last answer stays until the next one");
+    state.begin_check("earnapp", "one", &new);
+    state.end_check("earnapp", "one", &old, false);
+    assert!(!missing(&old) && !missing(&new), "a late answer");
+    state.end_check("earnapp", "one", &new, false);
+    state.end_check("earnapp", "one", &old, true);
+    assert!(missing(&new), "a late answer does not end the new one");
+    state.note_device("earnapp", "one");
+    assert!(missing(&new), "registering the same device asks nothing");
+}
+
+/// A deploy registers with all that its container got, which is more than the saved login.
+#[test]
+fn a_registration_counts_for_the_account_whatever_else_the_container_got() {
+    let state = cashpilot_desktop_earnings::DeviceState::default();
+    let login = |more: &[(&str, &str)]| -> BTreeMap<String, String> {
+        let saved = [("API_KEY", "example"), ("UUID", "peer")];
+        let all = saved.iter().chain(more);
+        all.map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    };
+    let (saved, used) = (login(&[]), login(&[("DEVICE_NAME", "here"), ("TZ", "UTC")]));
+    let missing = || state.missing("proxyrack", "peer", &saved);
+
+    // The first one, before any check.
+    state.note_device("proxyrack", "peer");
+    state.end_check("proxyrack", "peer", &used, true);
+    assert!(!missing() && state.unlinked("proxyrack").is_empty());
+
+    state.begin_check("proxyrack", "peer", &saved);
+    state.end_check("proxyrack", "peer", &saved, false);
+    assert!(missing());
+    state.note_device("proxyrack", "peer");
+    assert!(missing(), "a registration that is under way");
+    state.end_check("proxyrack", "peer", &used, true);
+    assert!(!missing(), "the device is on the account now");
 }
 
 /// `legacy_messages` covers all 20 locales for Earn.fm & Repocket;

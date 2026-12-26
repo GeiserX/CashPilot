@@ -47,9 +47,9 @@ function scenario({ steps = [], trigger, answers: replies, change = {}, broken =
     DeployAdminStep: () => ({ needed: false }),
     DeployService: (slug) => ({ slug, image: "example/honeygain:1", status: "running", instances: 1 }),
     DeployServiceLeavingRoute: (slug) => ({ slug, image: "example/honeygain:1", status: "running", instances: 1 }),
-    DeployServiceWallet: () => {
-      const made = change.wallet ?? { newWallet: "made", error: "" };
-      return { deployment: null, wallet: { created: true, migrated: false, address: "example-address", newWallet: made.newWallet }, error: made.error };
+    DeployServiceWallet: (_slug, _values, _image, _instances, { mode }) => {
+      const made = (mode === "import" && change.second) || (change.wallet ?? { newWallet: "made", error: "" });
+      return { deployment: null, wallet: { created: made.created ?? true, migrated: false, address: "example-address", newWallet: made.newWallet }, error: made.error };
     },
     RevealWalletSeed: () => {
       if (change.wallet?.unread) throw "The words cannot be read.";
@@ -164,19 +164,44 @@ function scenario({ steps = [], trigger, answers: replies, change = {}, broken =
       // The minute that the words stay is two seconds here. Any other time is not.
       const later = window.setTimeout;
       window.setTimeout = (run, ms, ...rest) => later.call(window, run, ms === 60_000 ? 2000 : ms, ...rest);
+      const see = (hidden) => {
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+        document.dispatchEvent(new Event("visibilitychange"));
+      };
+      const hide = () => see(true);
       (await find("[data-wallet-read]")).click();
+      if (panel === "late") {
+        // The window is hidden while the words are on their way, and back before they come.
+        await until(() => held.length);
+        hide();
+        see(false);
+        held.shift()();
+        await wait(500);
+        const after = [drawn(), words()];
+        (await find("[data-wallet-read]")).click();
+        await until(() => held.length);
+        held.shift()();
+        await until(words);
+        return { after, again: words() };
+      }
       await until(words);
       const before = words();
+      if (panel === "next") {
+        // Another deploy, with a wallet that the user has.
+        (await find('[data-wallet-mode][value="import"]')).click();
+        (await find("[data-wallet-phrase]")).value = "four words of mine";
+        q(trigger).click();
+        await until(() => sent.filter(([name]) => name === "DeployServiceWallet").length === 2);
+        await wait(500);
+        return { before, panel: drawn(), words: words(), note: q("[data-deploy-notice]")?.textContent ?? "" };
+      }
       if (panel !== "left") {
-        const hide = () => {
-          Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
-          document.dispatchEvent(new Event("visibilitychange"));
-        };
         if (panel === "hidden") hide();
         else await wait(1000);
         const during = words();
         if (panel !== "hidden") await wait(1500);
         const after = [drawn(), words()];
+        if (panel === "hidden") see(false);
         (await find("[data-wallet-read]")).click();
         await until(words);
         const again = words();
@@ -191,6 +216,14 @@ function scenario({ steps = [], trigger, answers: replies, change = {}, broken =
       for (const step of steps) (await find(step)).click();
       await until(slot);
       await wait(200);
+      if (hold) {
+        // The minute of the first look ends while the second one is under way.
+        (await find("[data-wallet-read]")).click();
+        await until(() => held.length);
+        await wait(2500);
+        held.shift()();
+        await wait(500);
+      }
       return { before, away, panel: drawn(), words: words() };
     }
     if (says) {
@@ -357,6 +390,28 @@ await checkPages("question DOM, the words of a new wallet", { "that are left on 
   const { first, during, after, again, checking, looks, error } = await openPage(scenario, page);
   assert.deepEqual({ first, during, after, again, checking, looks, error },
     { first: 4, during: hidden ? 0 : 4, after: ["ask", 0], again: 4, checking: "check", looks: ["", ""], error: undefined });
+});
+
+// The answer to a look comes after the window was hidden: nothing is drawn, also when the window is
+// back by then. The next look works. The minute of an earlier look ends no later one.
+await checkPages("question DOM, the words of a new wallet", { "that come after the window was hidden": 0 }, async () => {
+  const page = { steps: ['[data-view="catalog"]', '[data-service="sia-hostd"]'], trigger: deploy, hold: "RevealWalletSeed" };
+  assert.deepEqual(await openPage(scenario, { ...page, panel: "late" }), { after: ["ask", 0], again: 4 });
+  assert.deepEqual(await openPage(scenario, { ...page, holdFrom: 2, panel: "left" }), { before: 4, away: 0, panel: "show", words: 4 });
+});
+
+// After a deploy with another wallet, whose words the user has, nothing asks for those of the one
+// before. A deploy that kept the wallet leaves the step as it is.
+const nextWallets = {
+  "another one": [{ newWallet: "no", error: "" }, null],
+  "another one, and the deploy failed": [{ newWallet: "no", error: "The record failed." }, null],
+  "the same one": [{ created: false, newWallet: "no", error: "" }, "show"],
+};
+await checkPages("question DOM, the step of a new wallet, then", nextWallets, async (_, [second, still]) => {
+  const page = { steps: ['[data-view="catalog"]', '[data-service="sia-hostd"]'], trigger: deploy, change: { second } };
+  const { before, panel, words, note, error } = await openPage(scenario, { ...page, panel: "next" });
+  assert.deepEqual({ before, panel, words, failed: note?.includes(second.error || "?"), error },
+    { before: 4, panel: still, words: still ? 4 : 0, failed: Boolean(second.error), error: undefined });
 });
 
 // A deploy that made a wallet asks to write its words down, also when it failed, and it asks

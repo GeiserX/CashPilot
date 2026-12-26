@@ -1055,6 +1055,8 @@ export function dropNewWalletPhrase() {
 let hidesAt: ReturnType<typeof setTimeout> | undefined;
 
 export function hideNewWalletWords() {
+  // A look can be under way: its answer finds another panel, also when the window is back by then.
+  if (newWallet?.step === "ask") newWallet = { ...newWallet };
   if (newWallet?.step !== "show") return;
   dropNewWalletPhrase();
   fillNewWalletPanel();
@@ -1062,7 +1064,8 @@ export function hideNewWalletWords() {
 
 function wordsShown() {
   clearTimeout(hidesAt);
-  hidesAt = setTimeout(hideNewWalletWords, REVEAL_MS);
+  // The minute is that of these words. It does not end a later look that is under way.
+  hidesAt = setTimeout(() => { if (newWallet?.step === "show") hideNewWalletWords(); }, REVEAL_MS);
 }
 
 // The owner has the words, or does not want them. From now on a look at them needs the name.
@@ -1117,6 +1120,13 @@ async function runWalletDeploy(
     if (wallet && wallet.newWallet !== "no") {
       dropNewWalletPhrase();
       newWallet = { slug, words: [], address: wallet.address, step: "ask", positions: [], error: "" };
+      fillNewWalletPanel();
+    } else if (wallet?.created) {
+      // Another wallet is in its place, and the owner has the words of that one.
+      if (newWallet?.slug === slug) {
+        dropNewWalletPhrase();
+        newWallet = null;
+      }
       fillNewWalletPanel();
     }
     if (error) throw error;

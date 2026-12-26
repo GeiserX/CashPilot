@@ -75,8 +75,9 @@ pub struct WalletOutcome {
     pub new_wallet: NewWallet,
 }
 
-/// Go `WalletDeployResult`. A deploy can fail and still leave a new wallet with money to come, so
-/// that failure is part of the answer, next to the wallet. Go loses the words there.
+/// Go `WalletDeployResult`. A deploy can fail and still leave a new wallet with money to come, or
+/// the one of the user in the place of a new one. So that failure is part of the answer, next to the
+/// wallet. Go loses the words there.
 #[derive(Debug, Clone, Serialize)]
 pub struct WalletDeploy {
     pub deployment: Option<DeploymentRecord>,
@@ -113,7 +114,7 @@ fn answer(done: Result<Deployed, Failed>) -> Result<WalletDeploy, String> {
     if failed.new_wallet && wallet.new_wallet == NewWallet::No {
         wallet.new_wallet = NewWallet::Unknown;
     }
-    if wallet.new_wallet == NewWallet::No {
+    if wallet.new_wallet == NewWallet::No && !wallet.created {
         return Err(failed.why);
     }
     Ok(WalletDeploy {
@@ -131,20 +132,18 @@ impl Deploys {
         typed: &Values,
         choice: Choice,
     ) -> Result<WalletDeploy, String> {
-        let answer = answer(self.run(slug, typed, choice).await);
-        if let Ok(WalletDeploy {
-            wallet: Some(wallet),
-            ..
-        }) = &answer
-        {
-            if wallet.new_wallet != NewWallet::No {
-                self.unwritten().insert(slug.to_owned());
-            } else if wallet.created {
-                // It is another wallet, which the owner has the words of.
-                self.unwritten().remove(slug);
-            }
+        answer(self.run(slug, typed, choice).await)
+    }
+
+    /// Whether the words of `slug` can be read without its name from now on, by what its deploy did
+    /// with the wallet. The deploy can have failed after that. `maybe_new`: nobody can tell.
+    pub(super) fn settle_words(&self, slug: &str, did: Option<&WalletReport>, maybe_new: bool) {
+        if maybe_new || did.is_some_and(|w| w.generated) {
+            self.unwritten().insert(slug.to_owned());
+        } else if did.is_some_and(|w| w.created) {
+            // It is another wallet, which the owner has the words of.
+            self.unwritten().remove(slug);
         }
-        answer
     }
 
     /// The owner wrote the words of the new wallet down, or does not want to.
@@ -197,7 +196,7 @@ impl Deploys {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cashpilot_desktop_services::Logins;
+    use cashpilot_desktop_services::{Logins, UsedLogins};
 
     fn report(generated: bool) -> Option<WalletReport> {
         Some(WalletReport {
@@ -214,6 +213,7 @@ mod tests {
             logins: Logins::Saved,
             volumes_left: vec![],
             wallet,
+            used: UsedLogins::default(),
         })
     }
 
@@ -235,9 +235,11 @@ mod tests {
         assert_eq!(shown(done(None)), None);
         assert_eq!(shown(failed(report(true), false)), Some(NewWallet::Made));
         assert_eq!(shown(failed(None, true)), Some(NewWallet::Unknown));
-        for old in [failed(report(false), false), failed(None, false)] {
-            assert_eq!(answer(old).unwrap_err(), "no");
-        }
+        assert_eq!(answer(failed(None, false)).unwrap_err(), "no");
+        // The page forgets the new one that was there before.
+        let brought = answer(failed(report(false), false)).unwrap();
+        assert_eq!(brought.error, "no");
+        assert_eq!(brought.wallet.unwrap().new_wallet, NewWallet::No);
         let failed = answer(failed(report(true), false)).unwrap();
         assert_eq!(failed.error, "no");
         assert_eq!(

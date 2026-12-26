@@ -792,7 +792,7 @@ async fn refresh_window(
             };
             // Go keeps the wait here too. A restart that Docker never got would then wait six
             // hours for nothing, so its wait ends. One that failed or may have been sent keeps it.
-            let asked = done.map_or_else(|e| e.asked, |restarted| restarted);
+            let asked = done.unwrap_or_else(|e| e.asked);
             let mut st = state.lock().unwrap();
             if !asked && st.restarted.get(&key) == Some(&now) {
                 st.restarted.remove(&key);

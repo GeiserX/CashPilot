@@ -1451,9 +1451,22 @@ fn a_worker_url_is_plain_http_only_at_home() {
         "https://localhost.",
         "http://127.0.0.1.:8086",
         "https://[::ffff:127.0.0.1]:8086",
+        "http://0.0.0.0:8086",
+        "https://0.0.0.0",
+        "https://[::]:8086",
     ] {
         let refused = valid_worker_base_url(own).unwrap_err();
         assert!(refused.contains("loopback"), "{own}: {refused}");
+    }
+    for metadata in [
+        "http://169.254.169.254",
+        "http://169.254.170.2",
+        "http://[::ffff:169.254.169.254]",
+        "http://[fd00:ec2::254]",
+        "https://169.254.169.254",
+    ] {
+        let refused = valid_worker_base_url(metadata).unwrap_err();
+        assert!(refused.contains("metadata"), "{metadata}: {refused}");
     }
 }
 
