@@ -1046,6 +1046,16 @@ impl DesktopApp {
         })
     }
 
+    /// Say what startup found about an old pairing key. No later start finds it again. The other
+    /// effects stay for [`Self::deliver_startup_effects`].
+    pub fn say_startup_notice(&self) {
+        let recovered = self.startup_recovery.lock().ok();
+        let notice = recovered.and_then(|mut found| found.as_mut()?.legacy_notice.take());
+        if let Some(notice) = notice {
+            self.emit_notice("pairing", &notice);
+        }
+    }
+
     /// Deliver the effects of a pairing publication that startup completed (a Leave's
     /// firewall removal included). The GUI calls this once startup is ready; the next
     /// save also delivers it, whichever runs first.
@@ -1922,23 +1932,24 @@ impl DesktopApp {
 
     /// Tell the user what the app did in Docker by itself, or could not do. A message on the
     /// screen goes away, and at the start nobody may look yet, so the bell keeps it, once, until
-    /// the app ends.
-    pub fn tell(&self, text: &str) {
+    /// the app ends. `false`: the app has no bell now, because it starts or ends, so nobody was
+    /// told.
+    pub fn tell(&self, text: &str) -> bool {
         let text = &self.without_hidden(text);
-        let new = self.lock_state().is_ok_and(|mut guard| {
-            require_ready_mut(&mut guard).is_ok_and(|core| {
-                let new = !core.told.contains(text);
-                if new {
-                    core.told.truncate(MAX_TOLD - 1);
-                    core.told.insert(0, text.to_owned());
-                }
-                new
-            })
+        let new = self.lock_state().and_then(|mut guard| {
+            let core = require_ready_mut(&mut guard)?;
+            let new = !core.told.contains(text);
+            if new {
+                core.told.truncate(MAX_TOLD - 1);
+                core.told.insert(0, text.to_owned());
+            }
+            Ok(new)
         });
-        if new {
+        if new == Ok(true) {
             self.emit_error("containers", text);
             self.events.emit(AppEvent::Changed);
         }
+        new.is_ok()
     }
 
     /// Have the screens read the app state again.
@@ -7841,6 +7852,61 @@ mod tests {
                 .any(|c| c == "remove_rule:CashPilot.Desktop.ServerCommands:rev=rev-left"),
             "{calls:?}"
         );
+    }
+
+    /// The notice about an old key is consumed by the start that finds it. It is said once, and
+    /// the removal of the firewall rule waits for who can answer its question.
+    #[tokio::test]
+    async fn the_startup_notice_is_said_without_the_other_effects() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut opts = start_current(dir.path());
+        opts.other_accounts = |_| None;
+        seed_pairing(dir.path(), "rev-left", "", true);
+        write_firewall_retire_marker(dir.path(), "rev-left", SERVER_COMMANDS_FIREWALL_RULE_ID)
+            .unwrap();
+        write_owned_retire_markers(
+            dir.path(),
+            &[PendingOwnedRetire {
+                account: ACCOUNT_PAIRING.to_owned(),
+                fallback: FALLBACK_PAIRING.to_owned(),
+                revision: "rev-go".to_owned(),
+                owner: pairing_owner_id(dir.path()),
+                check_legacy_notice: true,
+            }],
+        )
+        .unwrap();
+        let untagged = r#"{"revision":"rev-go","worker":"wk-go","enrolment":""}"#;
+        let kc = Arc::new(FakeKeychain::default());
+        crate::traits::Keychain::set(
+            kc.as_ref(),
+            KEYRING_SERVICE,
+            ACCOUNT_PAIRING,
+            &Secret::new(untagged.to_owned()),
+        )
+        .unwrap();
+        let firewall = Arc::new(crate::traits::FakeFirewall::new(true));
+        let mut engines = engines_with(
+            Arc::new(crate::traits::FakeLanFence::default()),
+            Arc::clone(&firewall),
+        );
+        engines.keychain = kc;
+        let events = Arc::new(crate::events::RecordingEventSink::default());
+        let app = DesktopApp::new(engines, Arc::clone(&events) as _);
+        app.startup(opts).unwrap();
+        let said = || {
+            let all = events.events();
+            let old_key = |e: &&AppEvent| matches!(e, AppEvent::Notice { scope, message } if scope == "pairing" && message.contains(ACCOUNT_PAIRING));
+            all.iter().filter(old_key).count()
+        };
+        app.say_startup_notice();
+        assert_eq!(said(), 1);
+        assert_eq!(firewall.calls(), Vec::<String>::new());
+        assert!(read_firewall_retire_marker(dir.path()).unwrap().is_some());
+
+        app.say_startup_notice();
+        app.deliver_startup_effects().await;
+        assert_eq!(said(), 1);
+        assert_eq!(firewall.calls().len(), 1);
     }
 
     /// A start whose account keychain lock fails leaves an interrupted Leave pending.

@@ -13,6 +13,7 @@ use cashpilot_desktop_fence::setaside::FenceLock;
 use cashpilot_desktop_fleet::miners::{MinerProbe, MinerSnapshot, MinerTarget};
 use cashpilot_desktop_fleet::{FakeUpstreamTransport, LiveDeviceLinkRegistrar};
 use cashpilot_desktop_runtime::keychain::Secret;
+use cashpilot_desktop_runtime::turn::WorkTurn;
 use cashpilot_desktop_services::DesktopCatalogProvider;
 use cashpilot_desktop_start::earnings::Providers;
 use cashpilot_desktop_start::fleet::FleetParts;
@@ -213,10 +214,18 @@ pub fn options(dir: &Path, proxied_only: bool) -> StartupOptions {
     opts
 }
 
+/// A turn for an app that has its folder to itself in the test, or shares it on purpose.
+pub fn a_turn() -> WorkTurn {
+    let dir = tempfile::tempdir().unwrap();
+    WorkTurn::for_window(dir.path(), Duration::ZERO, &|| false).unwrap()
+}
+
 pub fn start(docker: &FakeDocker, dir: &Path, proxied_only: bool) -> Started {
     let app = put_together(docker.port);
     let opts = options(dir, proxied_only);
-    app.desktop.start(opts, &Handle::current()).unwrap();
+    app.desktop
+        .start(opts, &Handle::current(), &a_turn())
+        .unwrap();
     app
 }
 
@@ -227,7 +236,9 @@ pub fn start_quick(docker: &FakeDocker, dir: &Path, proxied_only: bool) -> Start
     parts.round = Duration::from_millis(50);
     let app = with_parts(parts);
     let opts = options(dir, proxied_only);
-    app.desktop.start(opts, &Handle::current()).unwrap();
+    app.desktop
+        .start(opts, &Handle::current(), &a_turn())
+        .unwrap();
     app
 }
 

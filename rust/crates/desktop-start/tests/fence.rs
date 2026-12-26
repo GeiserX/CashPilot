@@ -68,7 +68,9 @@ async fn a_deploy_before_the_first_round_is_refused() {
         parts.each_round = |_, name| assert_ne!(name, "order", "a fault in the test");
         let app = with_parts(parts);
         let on = Handle::current();
-        app.desktop.start(options(dir.path(), false), &on).unwrap();
+        app.desktop
+            .start(options(dir.path(), false), &on, &a_turn())
+            .unwrap();
         app.bell_with("because of a fault").await;
         let said = deploy(&app).await.unwrap().expect_err(isolation).message;
         assert!(said.contains("still starting"), "{isolation}: {said}");

@@ -9,6 +9,7 @@ use super::texts;
 use crate::paths::TargetOs;
 use crate::takeover::same_path;
 use crate::vm_roles::{WINVM_MAX_LAB_INSTANCE, WINVM_PRODUCT_DATA_DIR};
+use std::path::PathBuf;
 
 /// The guard's scheduled task. It runs as SYSTEM.
 pub const GUARD_TASK: &str = r"CashPilot\VMGuard";
@@ -26,6 +27,10 @@ pub trait VmHost: Send + Sync {
     /// The one program the task starts. `None`: there is no such task, or it does something
     /// else too.
     fn task_program(&self, name: &str) -> Result<Option<String>, String>;
+    /// Whether the Secure VM of an earlier version is on this Mac or Linux computer.
+    fn other_system_vm(&self) -> Result<bool, String> {
+        Ok(false)
+    }
 }
 
 /// Whether the guard of an earlier version is on this computer.
@@ -112,6 +117,21 @@ pub fn command_refusal(host: &dyn VmHost) -> String {
     notice(host).unwrap_or_else(texts::no_secure_vm)
 }
 
+/// Where an earlier version keeps the Secure VM on this system (Go `macvm.RootDir`,
+/// `macvm.VMName` and `DESKTOP_DIR` of `cashpilot-vm`). Its Undo removes these. On Linux only the
+/// VM that the Desktop made has this folder, not one that a server made.
+fn vm_places(os: TargetOs, home: Option<PathBuf>) -> Vec<PathBuf> {
+    match os {
+        TargetOs::MacOs => {
+            std::iter::once("/Library/Application Support/CashPilot/SecureVM".into())
+                .chain(home.map(|home| home.join(".tart/vms/CashPilot-VM")))
+                .collect()
+        }
+        TargetOs::Linux => vec!["/var/lib/cashpilot-vm-desktop".into()],
+        TargetOs::Windows => Vec::new(),
+    }
+}
+
 #[cfg(windows)]
 const TASK_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
@@ -128,6 +148,17 @@ impl VmHost for OsVmHost {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
             Err(e) => Err(format!("cannot look at {path}: {e}")),
         }
+    }
+
+    fn other_system_vm(&self) -> Result<bool, String> {
+        for place in vm_places(TargetOs::current(), std::env::home_dir()) {
+            match std::fs::symlink_metadata(&place) {
+                Ok(_) => return Ok(true),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(format!("cannot look at {}: {e}", place.display())),
+            }
+        }
+        Ok(false)
     }
 
     fn task_exists(&self, name: &str) -> Result<bool, String> {

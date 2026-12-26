@@ -23,6 +23,7 @@ pub mod process_probe;
 pub mod service_lock;
 pub mod takeover;
 pub mod task_read;
+pub mod turn;
 pub mod uninstall;
 pub mod upgrade;
 pub mod vm_roles;

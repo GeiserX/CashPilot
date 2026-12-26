@@ -354,7 +354,13 @@ impl WinSetupService {
         let mut status = (self.engine_status)();
         let facts = self.host_cache.cached();
         let local = self.local_engine(&status);
-        let steps = docker_steps(&facts, &status.reason, local, &locale);
+        let steps = docker_steps(
+            &facts,
+            &status.reason,
+            local,
+            status.native_available,
+            &locale,
+        );
         status.setup_task = docker_setup_task(&steps);
         if self.goos == "windows" && steps.is_empty() && status.available {
             status.setup_task = i18n::t(&locale, "go.app.setup.checking", &[]);
@@ -414,7 +420,13 @@ impl WinSetupService {
         let facts = self.host_cache.refresh();
         let mut status = (self.engine_status)();
         let local = self.local_engine(&status);
-        let steps_vec = docker_steps(&facts, &status.reason, local, &locale);
+        let steps_vec = docker_steps(
+            &facts,
+            &status.reason,
+            local,
+            status.native_available,
+            &locale,
+        );
         status.setup_task = docker_setup_task(&steps_vec);
         let wsl_preflight = self.append_wsl_preflight_if_needed(&mut status, &facts, &locale);
         // A stand-in for Docker cannot tell that the setup is over.
@@ -465,7 +477,13 @@ impl WinSetupService {
         let facts = self.host_cache.refresh();
         let status = self.runtime_status();
         let local = self.local_engine(&status);
-        let steps = docker_steps(&facts, &status.reason, local, &locale);
+        let steps = docker_steps(
+            &facts,
+            &status.reason,
+            local,
+            status.native_available,
+            &locale,
+        );
         let row = steps.into_iter().find(|s| s.id == step_id);
         let Some(row) = row else {
             result.state = OUTCOME_FAILED.to_owned();

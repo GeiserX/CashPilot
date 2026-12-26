@@ -5,8 +5,8 @@ use super::flow::{self, Plan};
 use super::helpers::{note_on_other_accounts, old_helpers};
 use super::preflight::{self, Preflight};
 use super::start::DataState;
-use super::{Stop, old_vm, texts, work};
-use crate::takeover::{TakeoverContext, available_disk_space, read_takeover_record};
+use super::{Stop, guard, old_vm, work};
+use crate::takeover::{TakeoverContext, available_disk_space};
 use crate::task_read::Step;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -104,13 +104,8 @@ fn look(
     steps: &mut Vec<String>,
     backup_needed: &mut bool,
 ) -> Result<(), Stop> {
-    flow::check_folder(ctx.app_dir)?;
-    if let Some(stop) = flow::marker_stop(ctx.app_dir) {
-        return Err(stop);
-    }
-    let record = read_takeover_record(ctx.app_dir)
-        .map_err(|why| Stop::new("unsafe_folder", why, texts::data_folder_unreadable()))?;
-    let plan = flow::plan(ctx, record.and_then(|rec| rec.client_id).as_deref())?;
+    let found = guard::look(ctx.app_dir, ctx.env, ctx.vm_host)?;
+    let plan = flow::plan(ctx, &found)?;
     if plan.is_direct() {
         steps.push(
             if plan.data == DataState::Fresh {
@@ -135,7 +130,7 @@ fn look(
     }
     preflight::check(&Preflight {
         app_dir: ctx.app_dir,
-        keychain: ctx.keychain,
+        keychain: Some(ctx.keychain),
         free: &free,
         read_only: true,
     })?;

@@ -68,7 +68,7 @@ async fn open(docker: &FakeDocker, dir: &Path) -> Started {
     parts.catalog = Arc::new(DesktopCatalogProvider::new(Arc::new(catalog)));
     let app = with_parts(parts);
     app.desktop
-        .start(options(dir, false), &Handle::current())
+        .start(options(dir, false), &Handle::current(), &a_turn())
         .unwrap();
     app.in_order().await;
     app.events.0.lock().unwrap().clear();

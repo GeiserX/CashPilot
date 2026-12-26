@@ -7,12 +7,12 @@
 
 use crate::app::Engines;
 
-/// The engines that can be a stand-in in the product. The keychain is always real.
+/// The engines that can be a stand-in in the product. The keychain is always real, and no part
+/// of the app asks the registrar: the background helper has a manager of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Engine {
     Runtime,
     LanFence,
-    Registrar,
     Firewall,
     Pairing,
     Catalog,
@@ -21,10 +21,9 @@ pub enum Engine {
 }
 
 impl Engine {
-    pub const ALL: [Engine; 8] = [
+    pub const ALL: [Engine; 7] = [
         Engine::Runtime,
         Engine::LanFence,
-        Engine::Registrar,
         Engine::Firewall,
         Engine::Pairing,
         Engine::Catalog,
@@ -37,7 +36,6 @@ impl Engine {
         match self {
             Engine::Runtime => engines.runtime.stand_in(),
             Engine::LanFence => engines.lan_fence.stand_in(),
-            Engine::Registrar => engines.registrar.stand_in(),
             Engine::Firewall => engines.firewall.stand_in(),
             Engine::Pairing => engines.pairing.stand_in(),
             Engine::Catalog => engines.catalog.stand_in(),
@@ -112,7 +110,7 @@ const DATA: &str = "dashboard data";
 const LOOPS: &str = "usage and proxy loops";
 
 use Code::{Missing, Written};
-use Engine::{Catalog, Firewall, LanFence, Pairing, Registrar, Runtime, Scheduler, Upstream};
+use Engine::{Catalog, Firewall, LanFence, Pairing, Runtime, Scheduler, Upstream};
 use Place::{Field, Work};
 
 /// The table. Every name is here once.
@@ -133,9 +131,8 @@ pub const NOT_READY: &[NotReady] = &[
     entry("stateRestore", Work, Missing, &[Runtime], "no backup of a service can be put back", "service data backup"),
     entry("usage", Work, Missing, &[Runtime], "no processor, memory or traffic is measured", LOOPS),
     entry("activity", Work, Missing, &[Runtime], "nothing records what a service talks to", LOOPS),
+    entry("nativeServices", Work, Missing, &[], "no service can run without Docker, and one of an earlier version cannot be looked after", "services without Docker"),
     entry("secureVm", Work, Missing, &[], "the Secure VM cannot be installed, used or removed", "Secure VM"),
-    entry("backgroundHelper", Work, Missing, &[Registrar], "it starts and does no work, also where it replaced a working one of an earlier version", "helper shell"),
-    entry("helperUpdate", Work, Missing, &[], "after an update a running 4.x helper stays until the next sign-in; only the Windows setup program restarts it", "helper shell"),
 ];
 
 /// What the state answer of an app names that was put together without the real parts of
@@ -158,7 +155,6 @@ pub const COMMANDS: &[(&str, &[&str])] = &[
     ("usage", &["get_usage"]),
     ("activity", &["get_activity", "get_activity_detail", "set_activity_enabled", "delete_activity_data", "refresh_activity_networks"]),
     ("secureVm", &["secure_vm_status", "secure_vm_install", "secure_vm_pick_iso", "secure_vm_set_media", "secure_vm_verify", "secure_vm_undo", "secure_vm_place", "secure_vm_undo_plan", "secure_vm_open_screen", "secure_vm_start", "secure_vm_stop", "secure_vm_remove_host_copies"]),
-    ("backgroundHelper", &["install_background_helper"]),
     ("route", &["get_proxies_state", "save_proxy", "delete_proxy", "check_proxy_list", "add_proxy_list", "test_proxy", "deploy_proxied_copy", "stop_proxied_copy", "start_proxied_copy", "remove_proxied_copy", "reset_proxy_usage", "deploy_service_routed"]),
     ("serverCommands", &["set_server_commands", "allow_server_commands_through_firewall", "retry_server_commands_firewall_removal"]),
     ("stateBackups", &["confirm_state_backup", "undo_state_backup", "export_state_backup"]),
@@ -166,7 +162,42 @@ pub const COMMANDS: &[(&str, &[&str])] = &[
 
 /// The names that may stay in the table when the app is released. An entry needs a
 /// written reason and a decision of the owner, and the same line in `NOT-READY.md`.
-pub const ACCEPTED: &[(&str, &str)] = &[];
+/// `secureVm`, `serverCommands` and `route` hold only while the setup and the start keep an earlier
+/// version that uses them (`handover::guard`, `StopUnlessMayReplace` in `project.nsi`).
+pub const ACCEPTED: &[(&str, &str)] = &[
+    (
+        "secureVm",
+        "An earlier version with the Secure VM is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade guard.",
+    ),
+    (
+        "serverCommands",
+        "An earlier version that takes commands from its server is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade guard.",
+    ),
+    (
+        "route",
+        "An earlier version with a copy that uses a proxy is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade guard.",
+    ),
+    (
+        "stateBackups",
+        "No new backup of the data of a service is made. An earlier version with such a backup on record is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade guard.",
+    ),
+    (
+        "stateRestore",
+        "The backups of an earlier version stay on the disk, untouched. An earlier version with a restore that did not finish is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade guard.",
+    ),
+    (
+        "usage",
+        "The screens say that usage is not available yet, and every service earns without it. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade notice.",
+    ),
+    (
+        "activity",
+        "The screens say that this is not available yet, and every service earns without it. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade notice.",
+    ),
+    (
+        "stalls",
+        "No alert comes for a service that runs and does nothing. The upgrade page says so. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade notice.",
+    ),
+];
 
 /// Names that never go on the list of accepted ones.
 pub const NEVER_ACCEPTED: &[&str] = &["backgroundHelper", "helperUpdate"];

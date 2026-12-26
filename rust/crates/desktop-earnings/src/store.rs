@@ -258,6 +258,16 @@ pub fn latest_successful_earning(
     .optional()
 }
 
+/// When each service was asked for its balance the last time, whatever the answer was.
+pub fn last_asked(conn: &Connection) -> rusqlite::Result<Vec<(String, String)>> {
+    conn.prepare(
+        "SELECT platform, created_at FROM earnings \
+         WHERE id IN (SELECT MAX(id) FROM earnings GROUP BY platform)",
+    )?
+    .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+    .collect()
+}
+
 /// Go `Store.accountKey`: HMAC-SHA256 of the master key over
 /// `desktop/account-lookup/v1` (`store.go:278-280`).
 pub fn account_key(master: &MasterKey) -> [u8; 32] {

@@ -5,14 +5,18 @@
 //! LAN fence its one lock, and everything reads the same notes about deploys that did not finish.
 #![forbid(unsafe_code)]
 
+mod addresses;
 mod dashboard;
 pub mod deploy;
 mod docker;
 pub mod earnings;
 mod fence;
 pub mod fleet;
+pub mod helper;
 mod images;
 mod jobs;
+pub mod program;
+pub mod unread;
 mod user;
 
 use cashpilot_desktop_app::i18n::say;
@@ -24,6 +28,7 @@ use cashpilot_desktop_fence::failed_starts::FailedStartRetrier;
 use cashpilot_desktop_fence::gated::{FENCE_GUARD, GatedStarts};
 use cashpilot_desktop_fence::reconcile::{Reconciler, run_fence};
 use cashpilot_desktop_fence::setaside::{FenceLock, FenceLocks, SetAside, SetAsides};
+use cashpilot_desktop_runtime::turn::WorkTurn;
 use cashpilot_desktop_services::catalog_view::shipped;
 use cashpilot_desktop_services::{DesktopCatalogProvider, ServiceManager};
 use cashpilot_docker_engine::{DockerEngine, OneEngine};
@@ -35,6 +40,7 @@ pub use fence::EgressLookup;
 use fence::{LiveFence, public_ip_now};
 use fleet::{Fleet, FleetParts};
 use jobs::LiveJobs;
+use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tokio::runtime::Handle;
@@ -201,7 +207,10 @@ impl Desktop {
 
     /// Start the app. When this returns, its settings and its store are open. What changes Docker
     /// goes on in tasks on `on`, and [`DesktopApp::shutdown`] waits for their steps.
-    pub fn start(&self, opts: StartupOptions, on: &Handle) -> Result<(), String> {
+    ///
+    /// Two apps on one folder would both read the balances and change Docker. So this needs the
+    /// turn of the folder, and the caller keeps it until the app has stopped.
+    pub fn start(&self, opts: StartupOptions, on: &Handle, _turn: &WorkTurn) -> Result<(), String> {
         // Before the app is ready: from then on a save can have the fence checked, and that would
         // start what the user stopped. Only the places are said here, nothing is written.
         let data = opts.app_dir.join("data");
@@ -224,6 +233,7 @@ impl Desktop {
         let first = Arc::new(first);
         self.keep(on, move |app, _| app.keep_in_order(Arc::clone(&first)));
         self.keep(on, Self::keep_the_hold);
+        self.keep(on, Self::keep_addresses_one_day);
         let after = done.clone();
         self.keep(on, move |app, again| {
             app.settle_deploys(after.clone(), again)
@@ -238,13 +248,22 @@ impl Desktop {
             let port = Arc::new(port);
             self.keep(on, move |this, _| this.fleet.serve(Arc::clone(&port)));
         }
-        // It reads the balances now, and then in the interval of the settings.
+        // It reads the balances that are due, and then all of them in the interval of the settings.
         let _in = on.enter();
-        self.earnings.start_scheduler();
+        self.earnings.resume_scheduler();
         self.keep(on, |this, _| this.fleet.keep_the_links());
         self.keep(on, |this, _| this.fleet.keep_the_miners());
         self.keep(on, |this, _| this.fleet.keep_the_link());
         Ok(())
+    }
+
+    /// What a start does only where the user is. The window calls it after [`Self::start`]. The
+    /// helper leaves it for the next window.
+    pub async fn start_for_the_user(&self, app_dir: &Path) {
+        if let Err(e) = unread::show(&self.app, app_dir) {
+            eprintln!("cannot show what the background helper kept: {e}");
+        }
+        self.app.deliver_startup_effects().await;
     }
 
     /// Run a loop until the app closes. A fault in it (a panic) would end it without a word, and

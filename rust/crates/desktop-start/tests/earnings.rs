@@ -104,7 +104,9 @@ fn open_with(docker: &FakeDocker, dir: &Path, pool: &Pool, rates: Arc<dyn RateSo
     parts.providers.rates = rates;
     let app = with_parts(parts);
     let opts = options(dir, false);
-    app.desktop.start(opts, &Handle::current()).unwrap();
+    app.desktop
+        .start(opts, &Handle::current(), &a_turn())
+        .unwrap();
     app
 }
 
@@ -145,6 +147,35 @@ async fn balances_are_read_at_the_start_and_after_a_new_interval() {
     until("a second look", || rows(dir.path(), health) == 2).await;
     app.close().await;
     assert_eq!(rows(dir.path(), "earnings WHERE platform = 'expired'"), 2);
+}
+
+/// The window and the helper take turns, and each turn is a start. A provider is asked again only
+/// when its time has come.
+#[tokio::test]
+async fn a_new_start_asks_only_for_the_balances_that_are_due() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new("ENGINE-1");
+    used_before(&docker, dir.path()).await;
+    let pool = Pool::new().await;
+    let read = format!("earnings WHERE platform = '{POOL}' AND balance = 2.5 AND error = ''");
+    let health = "runtime_events WHERE slug = 'other' AND event LIKE 'health_%'";
+    for start in 1..=3 {
+        let app = open_with(&docker, dir.path(), &pool, Arc::new(Rates::default()));
+        // The last step of a round.
+        until("a round", || rows(dir.path(), health) == start).await;
+        app.close().await;
+        assert_eq!(pool.asked(), 1, "start {start}");
+        assert_eq!(rows(dir.path(), &read), 1, "start {start}");
+    }
+    // The last question is older than the interval.
+    let old = format!(
+        "UPDATE earnings SET created_at = '2026-01-01T00:00:00Z' WHERE platform = '{POOL}'"
+    );
+    db(dir.path()).execute(&old, []).unwrap();
+    let app = open_with(&docker, dir.path(), &pool, Arc::new(Rates::default()));
+    until("a new balance", || rows(dir.path(), &read) == 2).await;
+    app.close().await;
+    assert_eq!(pool.asked(), 2);
 }
 
 /// A provider that does not answer does not hold the end of the app, and nothing is written about

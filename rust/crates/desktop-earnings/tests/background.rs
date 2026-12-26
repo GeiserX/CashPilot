@@ -193,6 +193,177 @@ async fn missed_intervals_are_one_collection() {
     h.earnings.stop_scheduler().await;
 }
 
+/// The next round comes an interval after the last one, not after the start, and each service
+/// keeps its own time.
+#[tokio::test(start_paused = true)]
+async fn a_resumed_scheduler_keeps_the_time_of_the_last_round() {
+    let dir = TempDir::new().unwrap();
+    let h = app(&dir);
+    let step = SlowStep::install(&h);
+    step.let_go.add_permits(100);
+    let interval = h.earnings.collect_interval();
+    let asked = |slug: &str, ago: Duration, error: &str| {
+        let at = NOW_MS - i64::try_from(ago.as_millis()).unwrap();
+        let at = cashpilot_desktop_earnings::payouts::rfc3339_nano(at);
+        let (slug, error) = (slug.to_owned(), error.to_owned());
+        let sql = "INSERT INTO earnings(platform, balance, currency, error, created_at) \
+                   VALUES (?1, 0, 'USD', ?2, ?3)";
+        let done = h
+            .desktop
+            .with_store(|s| s.connection().execute(sql, [slug, error, at]));
+        done.unwrap().unwrap();
+    };
+    for slug in ["honeygain", "bytelixir", "earnapp"] {
+        h.collectors.answer(slug, Ok(Collected::default()));
+    }
+    for slug in ["honeygain", "bytelixir"] {
+        deploy_row(&h, slug);
+    }
+    // One that the user removed is not read any more, so its time does not count.
+    asked("earnapp", interval / 20 * 19, "");
+    // Also one that answered with an error was asked.
+    asked("honeygain", interval / 4 * 3, "no answer");
+    asked("bytelixir", interval / 4, "");
+    h.earnings.resume_scheduler();
+    step.wait_entered(1).await;
+    tokio::time::sleep(interval / 4 - A_MOMENT).await;
+    assert_eq!(step.entered(), 1, "too early");
+    assert_eq!(
+        h.collectors.calls().len(),
+        0,
+        "their balances are new enough"
+    );
+    // Real work, such as a read of the database, can take longer than this clock says.
+    step.wait_entered(2).await;
+    let asked = || -> Vec<String> {
+        let calls = h.collectors.calls();
+        calls.into_iter().map(|(slug, _)| slug).collect()
+    };
+    assert_eq!(asked(), ["honeygain"], "the other one was asked later");
+    tokio::time::sleep(interval / 2 - 2 * A_MOMENT).await;
+    assert_eq!(asked(), ["honeygain"], "too early");
+    step.wait_entered(3).await;
+    assert_eq!(asked(), ["honeygain", "bytelixir"]);
+    tokio::time::sleep(interval).await;
+    step.wait_entered(5).await;
+    let twice = ["honeygain", "bytelixir", "honeygain", "bytelixir"];
+    assert_eq!(asked(), twice, "the interval goes on");
+    assert_eq!(step.entered(), 5);
+    h.earnings.stop_scheduler().await;
+}
+
+/// One service was asked 59 minutes ago and is due in a moment. The other one was never asked, so
+/// the start asks it, and the turn of the first one must not ask it again.
+#[tokio::test(start_paused = true)]
+async fn a_service_that_is_due_brings_no_other_one_forward() {
+    let dir = TempDir::new().unwrap();
+    let h = app(&dir);
+    let step = SlowStep::install(&h);
+    step.let_go.add_permits(100);
+    let interval = h.earnings.collect_interval();
+    for slug in ["honeygain", "bytelixir"] {
+        h.collectors.answer(slug, Ok(Collected::default()));
+        deploy_row(&h, slug);
+    }
+    let at = NOW_MS - i64::try_from((interval / 60 * 59).as_millis()).unwrap();
+    let at = cashpilot_desktop_earnings::payouts::rfc3339_nano(at);
+    let sql = "INSERT INTO earnings(platform, balance, currency, error, created_at) \
+               VALUES ('honeygain', 0, 'USD', '', ?1)";
+    let done = h.desktop.with_store(|s| s.connection().execute(sql, [at]));
+    done.unwrap().unwrap();
+    let asked = || -> Vec<String> {
+        let calls = h.collectors.calls();
+        calls.into_iter().map(|(slug, _)| slug).collect()
+    };
+    h.earnings.resume_scheduler();
+    step.wait_entered(1).await;
+    assert_eq!(asked(), ["bytelixir"]);
+    tokio::time::sleep(interval / 2).await;
+    assert_eq!(asked(), ["bytelixir", "honeygain"]);
+    // Now both are due once more, a minute apart.
+    tokio::time::sleep(interval).await;
+    assert_eq!(
+        asked(),
+        ["bytelixir", "honeygain", "bytelixir", "honeygain"]
+    );
+    assert_eq!(step.entered(), 4);
+    h.earnings.stop_scheduler().await;
+}
+
+/// The services of one round were asked seconds apart. They stay one round, and none is early.
+#[tokio::test(start_paused = true)]
+async fn services_of_one_round_stay_one_round_after_a_change() {
+    let dir = TempDir::new().unwrap();
+    let h = app(&dir);
+    let step = SlowStep::install(&h);
+    step.let_go.add_permits(100);
+    let interval = h.earnings.collect_interval();
+    for (slug, ago) in [
+        ("honeygain", interval / 2),
+        ("bytelixir", interval / 2 - HOUR / 60),
+    ] {
+        h.collectors.answer(slug, Ok(Collected::default()));
+        deploy_row(&h, slug);
+        let at = NOW_MS - i64::try_from(ago.as_millis()).unwrap();
+        let at = cashpilot_desktop_earnings::payouts::rfc3339_nano(at);
+        let sql = "INSERT INTO earnings(platform, balance, currency, error, created_at) \
+                   VALUES (?1, 0, 'USD', '', ?2)";
+        let row = [slug.to_owned(), at];
+        let done = h.desktop.with_store(|s| s.connection().execute(sql, row));
+        done.unwrap().unwrap();
+    }
+    h.earnings.resume_scheduler();
+    step.wait_entered(1).await;
+    tokio::time::sleep(interval / 2 + A_MOMENT).await;
+    assert_eq!(h.collectors.calls().len(), 0, "the second one is early");
+    tokio::time::sleep(HOUR / 60).await;
+    step.wait_entered(2).await;
+    assert_eq!(h.collectors.calls().len(), 2);
+    assert_eq!(step.entered(), 2);
+    h.earnings.stop_scheduler().await;
+}
+
+/// Another program keeps the settings locked when a round begins. The provider gets its next
+/// request a whole interval after the one before, not after the beginning of the round.
+///
+/// The lock is a real one, and only the test moves the clock while it is held. So a slow computer
+/// changes nothing here.
+#[tokio::test(start_paused = true)]
+async fn a_wait_for_the_settings_brings_the_next_request_no_nearer() {
+    let dir = TempDir::new().unwrap();
+    let h = app(&dir);
+    let step = SlowStep::install(&h);
+    step.let_go.add_permits(100);
+    h.collectors.answer("honeygain", Ok(Collected::default()));
+    deploy_row(&h, "honeygain");
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&requests);
+    *h.collectors.during.lock().unwrap() = Some(Box::new(move |_| {
+        seen.lock().unwrap().push(tokio::time::Instant::now());
+    }));
+    let lock = dir
+        .path()
+        .join(cashpilot_desktop_runtime::config::CONFIG_LOCK_FILE);
+    let held = std::fs::File::create(lock).unwrap();
+    held.lock().unwrap();
+    h.earnings.run_scheduler(HOUR);
+    // The round begins, and waits for the lock.
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+    tokio::time::advance(HOUR / 2).await;
+    assert!(requests.lock().unwrap().is_empty());
+    held.unlock().unwrap();
+    step.wait_entered(1).await;
+    tokio::time::sleep(HOUR).await;
+    step.wait_entered(2).await;
+    h.earnings.stop_scheduler().await;
+    let requests = requests.lock().unwrap();
+    let between = requests[1] - requests[0];
+    // Counted from the beginning of the round it is half an hour.
+    assert!(between > HOUR - A_MOMENT, "{between:?}");
+}
+
 /// The stop comes while the last service is read: nothing is left to start.
 #[tokio::test]
 async fn a_collection_that_is_stopped_midway_starts_no_step() {
