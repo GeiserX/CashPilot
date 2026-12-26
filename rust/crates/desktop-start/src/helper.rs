@@ -8,7 +8,7 @@
 //! with locks around each step.
 
 use crate::program::OwnProgram;
-use crate::unread::ForTheWindow;
+use crate::unread::{ForTheWindow, without_secrets};
 use crate::{Desktop, Parts};
 use cashpilot_desktop_app::{AppEvent, EventSink, SHUTDOWN_WAIT, StartupOptions};
 use cashpilot_desktop_runtime::turn::{HelperLock, WorkTurn, window_is_there};
@@ -31,11 +31,19 @@ pub struct LogEvents;
 impl EventSink for LogEvents {
     fn emit(&self, event: AppEvent) {
         match event {
-            AppEvent::Error { scope, error } => eprintln!("{scope}: {error}"),
-            AppEvent::Notice { scope, message } => eprintln!("{scope}: {message}"),
+            AppEvent::Error { scope, error: text }
+            | AppEvent::Notice {
+                scope,
+                message: text,
+            } => eprintln!("{}", log_line(&scope, &text)),
             _ => {}
         }
     }
+}
+
+/// The log stays on the disk, so no login and no key of an address goes there.
+fn log_line(scope: &str, text: &str) -> String {
+    format!("{scope}: {}", without_secrets(text))
 }
 
 /// Whether the system asked this process to end.
@@ -266,4 +274,19 @@ pub fn make_room_for_the_new_program() -> ! {
 fn give_up() -> ! {
     eprintln!("background helper: a step did not end in time, so the process ends");
     std::process::exit(1);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_of_the_log_has_no_login_and_no_key() {
+        let hidden = ["hid", "den"].concat();
+        let said = format!("no answer from http://me:{hidden}@proxy:8080/a?token={hidden}");
+        assert_eq!(
+            log_line("catalog", &said),
+            "catalog: no answer from http://proxy:8080/a?token=REDACTED"
+        );
+    }
 }

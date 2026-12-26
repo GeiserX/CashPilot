@@ -32,7 +32,7 @@ impl ForTheWindow {
     }
 
     fn keep(&self, text: &str) -> io::Result<()> {
-        let text = redact_url_secrets(&without_logins(text));
+        let text = without_secrets(text);
         let _one = self.one.lock().unwrap_or_else(PoisonError::into_inner);
         let mut texts = read(&self.file)?;
         if texts.contains(&text) {
@@ -61,6 +61,11 @@ impl EventSink for ForTheWindow {
         }
         self.to.emit(event);
     }
+}
+
+/// `text` without the login and the key of each address.
+pub(crate) fn without_secrets(text: &str) -> String {
+    redact_url_secrets(&without_logins(text))
 }
 
 /// `text` without the user and the password of each address. A message of Docker can name a proxy.
