@@ -505,6 +505,8 @@ Each copy, the worker's and then the UI's, runs in a container named
 container can keep copying. So the restore removes it before it lets the lock
 go, and a second restore never runs beside it. If the container cannot be
 removed and is still there, the restore keeps the lock, says so and fails.
+A restore also removes a copy container that an earlier one left, before it
+stops anything. If it cannot, it stops there and changes nothing.
 
 ### Clear a leftover lock
 
@@ -593,6 +595,8 @@ docker compose create
       echo "Could not take the restore lock /data/.restore.lock: $err" >&2
       exit 1
     fi' || { lock_help; exit 1; }
+  docker rm -f cashpilot-restore-copy >/dev/null 2>&1 || { left="$(docker ps -aq --filter "name=^cashpilot-restore-copy$")" && [ -z "$left" ]; } ||
+    { echo "Could not remove cashpilot-restore-copy, the copy container an earlier restore left; nothing changed" >&2; exit 1; }
   trap 'trap "" INT HUP TERM
   if docker rm -f cashpilot-restore-copy >/dev/null 2>&1 || { left="$(docker ps -aq --filter "name=^cashpilot-restore-copy$")" && [ -z "$left" ]; }; then
     unlock || exit 1
