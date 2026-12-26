@@ -339,31 +339,6 @@ async fn a_docker_that_hangs_does_not_keep_the_app_open() {
     docker.let_go(DELETE);
 }
 
-/// Docker stops answering. Closing does not wait for it: there is no probe to remove.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_round_that_hangs_without_a_probe_ends_at_once() {
-    static ROUNDS: AtomicUsize = AtomicUsize::new(0);
-    let dir = tempfile::tempdir().unwrap();
-    taken_over(dir.path(), true, "").await;
-    // No service runs, so no round makes a probe.
-    let docker = FakeDocker::new(ENGINE);
-    let app = start_with(&docker, dir.path(), |_, name| {
-        ROUNDS.fetch_add(usize::from(name == "activity"), SeqCst);
-    });
-    app.in_order().await;
-    docker.hang();
-    let before = ROUNDS.load(SeqCst);
-    until("the next round", || ROUNDS.load(SeqCst) > before).await;
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    let began = Instant::now();
-    app.close().await;
-    assert!(
-        began.elapsed() < Duration::from_secs(3),
-        "{:?}",
-        began.elapsed()
-    );
-}
-
 /// Another app on the same Docker does its rounds and leaves the probe of this one alone.
 #[tokio::test]
 async fn two_apps_do_not_remove_the_probes_of_each_other() {

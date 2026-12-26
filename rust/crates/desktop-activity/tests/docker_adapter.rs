@@ -987,7 +987,7 @@ async fn a_docker_that_hangs_does_not_hold_up_the_end_of_a_round() {
     };
     let docker = DockerEngine::with_endpoint(endpoint, ResolveEnv::default());
     let engine = Arc::new(DockerActivityEngine::new(Arc::new(docker)));
-    for what in 0..8 {
+    for what in 0..9 {
         let (engine, cancel) = (Arc::clone(&engine), CancellationToken::new());
         let stop = cancel.clone();
         let asked = tokio::spawn(async move {
@@ -999,6 +999,11 @@ async fn a_docker_that_hangs_does_not_hold_up_the_end_of_a_round() {
                 4 => drop(engine.probes(stop).await),
                 5 => drop(engine.remove("id", stop).await),
                 6 => drop(engine.ensure_image(HELPER_IMAGE, stop).await),
+                7 => {
+                    let deltas = Arc::new(Deltas::new());
+                    let runner = ActivityRunner::new(engine, "desktop-test".to_owned(), deltas);
+                    drop(runner.round(stop, 1_790_000_100).await);
+                }
                 _ => {
                     let spec = ProbeSpec {
                         name: "cashpilot-activity-probe-hangs".to_owned(),
