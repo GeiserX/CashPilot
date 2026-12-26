@@ -398,7 +398,7 @@ async fn build_node_context(jobs: &ServerJobs, slug: &str, ctx: &mut Context) {
         if w.status != "online" {
             continue;
         }
-        let info: Value = serde_json::from_str(&w.system_info_json).unwrap_or(Value::Null);
+        let info = cashpilot_store_server::parse_json_object_lossy(&w.system_info_json);
         if is_android_info(&info) {
             continue;
         }
@@ -920,6 +920,7 @@ pub async fn run_collect(jobs: &ServerJobs, gather: Option<Gather>) -> Outcome {
         Err((configured, cause)) => {
             let masks = device_masks(&jobs.catalog, None);
             eprintln!("Collection run failed: {}", masks.redact(&cause));
+            jobs.mark_job_error_logged(cashpilot_scheduler::Job::Collect);
             jobs.fleet
                 .set_collection_bell_alert("Collection run failed — see server logs");
             (Outcome::Failed, false, 0, configured)

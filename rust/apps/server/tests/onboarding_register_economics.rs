@@ -91,11 +91,6 @@ fn extract_provider_rows(html: &str) -> Vec<(String, String, String)> {
 /// Every active/beta account-based provider from the 3.x catalog, in
 /// `catalog_order_key` order, with its exact referral `signup_url` and `code_entry`.
 const EXPECTED_PROVIDERS: &[(&str, &str, &str)] = &[
-    (
-        "honeygain",
-        "https://dashboard.honeygain.com/ref/SERGIB4014",
-        "",
-    ),
     ("bytelixir", "https://bytelixir.com/r/OYEIRE0VSZBZ", ""),
     (
         "bytebenefit",
@@ -129,6 +124,11 @@ const EXPECTED_PROVIDERS: &[(&str, &str, &str)] = &[
     ("antgain", "https://link.antgain.app/L3R06636", ""),
     ("bitping", "https://app.bitping.com", ""),
     ("ebesucher", "https://www.ebesucher.com/?ref=geiserx", ""),
+    (
+        "honeygain",
+        "https://dashboard.honeygain.com/ref/SERGIB4014",
+        "",
+    ),
     ("idlepay", "https://idlepay.io/?ref=5896D60E", ""),
     ("spide", "https://spide.network/register.html?f3bc51", ""),
     ("clore-ai", "https://clore.ai/register?ref_id=hq5z8kvc", ""),

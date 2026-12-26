@@ -2,8 +2,8 @@
 //! 3.x `_refresh_gauges` (app/metrics.py:388-486) and the HTTP middleware
 //! (app/metrics.py:309-340).
 use std::{
-    collections::BTreeMap,
-    sync::{Arc, Mutex, OnceLock},
+    collections::{BTreeMap, HashSet},
+    sync::{Arc, LazyLock, Mutex, OnceLock},
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -40,6 +40,41 @@ fn process_start() -> f64 {
 /// Pin the process start before the first request is served.
 pub fn init() {
     process_start();
+}
+
+const MAX_HEARTBEAT_WORKER_LABELS: usize = 256;
+const MAX_HEARTBEAT_WORKER_LABEL_LEN: usize = 128;
+const OVERFLOW_HEARTBEAT_WORKER_LABEL: &str = "other";
+
+#[derive(Default)]
+struct HeartbeatWorkerLabels {
+    seen: HashSet<String>,
+}
+
+impl HeartbeatWorkerLabels {
+    fn resolve<'a>(&mut self, worker: &'a str) -> &'a str {
+        if worker.len() > MAX_HEARTBEAT_WORKER_LABEL_LEN {
+            return OVERFLOW_HEARTBEAT_WORKER_LABEL;
+        }
+        if self.seen.contains(worker) {
+            return worker;
+        }
+        if self.seen.len() < MAX_HEARTBEAT_WORKER_LABELS {
+            self.seen.insert(worker.to_owned());
+            return worker;
+        }
+        OVERFLOW_HEARTBEAT_WORKER_LABEL
+    }
+}
+
+/// Record one accepted worker heartbeat (`app/metrics.py:record_heartbeat`).
+pub fn record_heartbeat(worker: &str) {
+    static LABELS: LazyLock<Mutex<HeartbeatWorkerLabels>> = LazyLock::new(Mutex::default);
+    let label = {
+        let mut labels = LABELS.lock().unwrap_or_else(|e| e.into_inner());
+        labels.resolve(worker)
+    };
+    cashpilot_metrics_api::live::inc("heartbeats_total", &[label], 1.0, unix_now());
 }
 
 /// One row as a JSON object, like 3.x `dict(row)`.
@@ -98,8 +133,9 @@ WITH rules AS (SELECT stream,effective,canonical FROM account_rules), intervals 
 ) \
 SELECT * FROM ranked WHERE rn=1";
 
-/// 3.x `get_earnings_summary` (app/database.py:2467-2485).
-fn earnings_summary(conn: &Connection) -> Vec<Value> {
+/// 3.x `get_earnings_summary` (app/database.py:2467-2485), adjusted for
+/// confirmed cash-outs of discontinued services.
+fn earnings_summary(conn: &Connection, rates: &Rates) -> Vec<Value> {
     let sql = format!(
         "SELECT platform, SUM(balance) AS balance, currency, MAX(date) AS date, \
            SUM(CASE WHEN fx_rate_usd>0 THEN balance*fx_rate_usd END) AS priced_usd, \
@@ -107,7 +143,15 @@ fn earnings_summary(conn: &Connection) -> Vec<Value> {
              COALESCE(SUM(balance*fx_rate_usd)/NULLIF(SUM(balance),0),MAX(fx_rate_usd)) END AS fx_rate_usd \
          FROM ({CURRENT_READINGS}) GROUP BY platform, currency ORDER BY platform"
     );
-    query(conn, &sql)
+    let mut rows = query(conn, &sql);
+    let cat = live_routes::load_catalog();
+    if let Err(err) =
+        crate::store_bridge::adjust_earnings_summary_rows(conn, cat, Some(rates), &mut rows)
+    {
+        eprintln!("Could not adjust discontinued balances for metrics: {err}");
+        return Vec::new();
+    }
+    rows
 }
 
 /// Python `round(x, 1)`: correctly rounded, ties to even on the exact value.
@@ -178,7 +222,7 @@ pub fn snapshot(conn: &Connection, now: f64, rates: &Rates) -> Value {
         "version": crate::store_bridge::release().current.as_str(),
         "now": now,
         "workers": query(conn, "SELECT * FROM workers ORDER BY name"),
-        "earnings_summary": earnings_summary(conn),
+        "earnings_summary": earnings_summary(conn, rates),
         "fiat": finite_quotes(&rates.fiat),
         "crypto_usd": finite_quotes(&rates.crypto_usd),
         "deployments": deployments,
@@ -303,6 +347,57 @@ pub fn record_captcha_failure(reason: &str) {
     cashpilot_metrics_api::live::inc("login_captcha_failed_total", &[reason], 1.0, unix_now());
 }
 
+/// Resolve a canonical service label from the catalog or `custom_services` table so
+/// raw untrusted client text never becomes a Prometheus label.
+fn canonical_service_label(store: &ServerStore, slug: &str) -> String {
+    if let Some(svc) = crate::live_routes::load_catalog().get(slug) {
+        return svc.slug().to_owned();
+    }
+    if let Ok(Some(saved)) = store.with_connection(|conn| {
+        use rusqlite::OptionalExtension as _;
+        conn.query_row(
+            "SELECT slug FROM custom_services WHERE slug = ?1",
+            [slug],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
+    }) {
+        return saved;
+    }
+    "unknown".to_owned()
+}
+
+/// 3.x `record_container_lifecycle` (app/metrics.py:559-564):
+/// `cashpilot_container_lifecycle_total{action, service}`.
+pub fn record_container_lifecycle(store: &ServerStore, action: &str, slug: &str) {
+    let canonical_action = match action {
+        "deploy" => "deploy",
+        "stop" => "stop",
+        "restart" => "restart",
+        "start" => "start",
+        "remove" => "remove",
+        _ => return,
+    };
+    let service = canonical_service_label(store, slug);
+    cashpilot_metrics_api::live::inc(
+        "container_lifecycle_total",
+        &[canonical_action, &service],
+        1.0,
+        unix_now(),
+    );
+}
+
+/// 3.x `record_notify_delivery` (app/metrics.py:550-557):
+/// `cashpilot_notify_delivery_total{result}` and `cashpilot_notify_last_success_timestamp`.
+pub fn record_notify_delivery(delivered: bool) {
+    let now = unix_now();
+    let result = if delivered { "success" } else { "error" };
+    cashpilot_metrics_api::live::inc("notify_delivery_total", &[result], 1.0, now);
+    if delivered {
+        cashpilot_metrics_api::live::set("notify_last_success_timestamp", now);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use rusqlite::Connection;
@@ -367,5 +462,41 @@ mod tests {
         ] {
             assert!(text.contains(line), "missing {line:?} in\n{text}");
         }
+    }
+
+    #[test]
+    fn record_heartbeat_bounds_worker_label_cardinality_and_length() {
+        let mut table = super::HeartbeatWorkerLabels::default();
+        let long_name = "w".repeat(200);
+        assert_eq!(table.resolve(&long_name), "other");
+        assert_eq!(table.seen.len(), 0);
+
+        for i in 0..super::MAX_HEARTBEAT_WORKER_LABELS {
+            let name = format!("fleet-worker-{i}");
+            assert_eq!(table.resolve(&name), name.as_str());
+        }
+        assert_eq!(table.seen.len(), super::MAX_HEARTBEAT_WORKER_LABELS);
+        assert_eq!(table.resolve("fleet-worker-0"), "fleet-worker-0");
+        assert_eq!(table.resolve("excess-worker-a"), "other");
+        assert_eq!(table.resolve("excess-worker-b"), "other");
+        assert_eq!(table.seen.len(), super::MAX_HEARTBEAT_WORKER_LABELS);
+
+        // Exercise the global hook with one normal worker and one overlong name so the
+        // process-wide table stays clean for other tests in this binary.
+        super::record_heartbeat("normal-fleet-box");
+        super::record_heartbeat(&long_name);
+        let text = cashpilot_metrics_api::live::exposition(&serde_json::json!({}));
+        assert!(
+            text.contains("cashpilot_heartbeats_total{worker=\"normal-fleet-box\"} 1.0\n"),
+            "normal worker name must keep its exact label in:\n{text}"
+        );
+        assert!(
+            !text.contains(&long_name),
+            "overlong worker name must not enter the registry"
+        );
+        assert!(
+            text.contains("cashpilot_heartbeats_total{worker=\"other\"}"),
+            "overflow worker heartbeats must be counted under worker=\"other\""
+        );
     }
 }

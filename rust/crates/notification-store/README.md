@@ -19,8 +19,8 @@ reads no clock or environment and sends nothing.
    transaction. The newest matching kind and subject inside the strict window
    gets updated text, category and evidence, even when the result is `None`.
    Switching a disabled account to collector evidence refreshes its timestamp.
-   `Some(id)` identifies a new push or a still-pending claim or disabled
-   account. Check `alert_push_pending` before retrying those two kinds.
+   `Some(id)` identifies a new push or one that is still pending. Check
+   `alert_push_pending` before retrying a claim or a disabled account.
 3. Build a shared `Preferences::plan` for that same alert using an explicit
    owner-local time and synthetic channel availability. Pass the original ID,
    matching plan and simulated successful channel count to `settle`. It applies

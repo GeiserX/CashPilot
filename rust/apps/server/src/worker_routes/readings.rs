@@ -50,10 +50,53 @@ fn is_definitive_dns_miss(err: &std::io::Error) -> bool {
         || msg.contains("not known")
 }
 
-async fn resolve_advertised_host_with<F, Fut>(
+const RESOLVE_CACHE_TTL: Duration = Duration::from_secs(60);
+const RESOLVE_CACHE_MAX: usize = 256;
+
+type ResolveEntry = (std::time::Instant, Option<Vec<String>>);
+
+#[derive(Default)]
+struct ResolveCache(Mutex<HashMap<String, ResolveEntry>>);
+
+impl ResolveCache {
+    fn get(&self, host: &str, now: std::time::Instant) -> Option<Option<Vec<String>>> {
+        let guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let (stamp, entry) = guard.get(host)?;
+        if now.saturating_duration_since(*stamp) < RESOLVE_CACHE_TTL {
+            Some(entry.clone())
+        } else {
+            None
+        }
+    }
+
+    fn insert(&self, host: String, now: std::time::Instant, result: Option<Vec<String>>) {
+        let mut guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        guard.retain(|_, (stamp, _)| now.saturating_duration_since(*stamp) < RESOLVE_CACHE_TTL);
+        while guard.len() >= RESOLVE_CACHE_MAX {
+            let Some(oldest) = guard
+                .iter()
+                .min_by_key(|(_, (stamp, _))| *stamp)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
+            guard.remove(&oldest);
+        }
+        guard.insert(host, (now, result));
+    }
+}
+
+fn shared_resolve_cache() -> &'static ResolveCache {
+    static CACHE: std::sync::OnceLock<ResolveCache> = std::sync::OnceLock::new();
+    CACHE.get_or_init(ResolveCache::default)
+}
+
+async fn resolve_advertised_host_cached<F, Fut>(
     containers: &[Value],
     egress: &Value,
     wid: Option<i64>,
+    cache: &ResolveCache,
+    now: std::time::Instant,
     lookup: F,
 ) -> Value
 where
@@ -83,34 +126,72 @@ where
     if host.parse::<std::net::IpAddr>().is_ok() || !valid_hostname(host) {
         return Value::Object(resolved);
     }
-    match lookup(host.to_owned()).await {
+    if let Some(cached) = cache.get(host, now) {
+        if let Some(ips) = cached {
+            resolved.insert(host.to_owned(), json!(ips));
+        }
+        return Value::Object(resolved);
+    }
+    let result = match lookup(host.to_owned()).await {
         Ok(Ok(addrs)) => {
             let mut ips: Vec<String> = addrs.into_iter().map(|ip| ip.to_string()).collect();
             ips.sort();
             ips.dedup();
-            resolved.insert(host.to_owned(), json!(ips));
+            Some(ips)
         }
-        Ok(Err(err)) if is_definitive_dns_miss(&err) => {
-            resolved.insert(host.to_owned(), json!([]));
-        }
-        Ok(Err(_)) | Err(()) => {}
+        Ok(Err(err)) if is_definitive_dns_miss(&err) => Some(Vec::new()),
+        Ok(Err(_)) | Err(()) => None,
+    };
+    cache.insert(host.to_owned(), now, result.clone());
+    if let Some(ips) = result {
+        resolved.insert(host.to_owned(), json!(ips));
     }
     Value::Object(resolved)
 }
 
+#[cfg(test)]
+async fn resolve_advertised_host_with<F, Fut>(
+    containers: &[Value],
+    egress: &Value,
+    wid: Option<i64>,
+    lookup: F,
+) -> Value
+where
+    F: FnOnce(String) -> Fut,
+    Fut: std::future::Future<Output = Result<Result<Vec<std::net::IpAddr>, std::io::Error>, ()>>,
+{
+    let cache = ResolveCache::default();
+    resolve_advertised_host_cached(
+        containers,
+        egress,
+        wid,
+        &cache,
+        std::time::Instant::now(),
+        lookup,
+    )
+    .await
+}
+
 async fn resolve_advertised_host(containers: &[Value], egress: &Value, wid: Option<i64>) -> Value {
-    resolve_advertised_host_with(containers, egress, wid, |host| async move {
-        match tokio::time::timeout(
-            Duration::from_secs(3),
-            tokio::net::lookup_host((host.as_str(), 0)),
-        )
-        .await
-        {
-            Ok(Ok(addrs)) => Ok(Ok(addrs.map(|a| a.ip()).collect())),
-            Ok(Err(err)) => Ok(Err(err)),
-            Err(_) => Err(()),
-        }
-    })
+    resolve_advertised_host_cached(
+        containers,
+        egress,
+        wid,
+        shared_resolve_cache(),
+        std::time::Instant::now(),
+        |host| async move {
+            match tokio::time::timeout(
+                Duration::from_secs(3),
+                tokio::net::lookup_host((host.as_str(), 0)),
+            )
+            .await
+            {
+                Ok(Ok(addrs)) => Ok(Ok(addrs.map(|a| a.ip()).collect())),
+                Ok(Err(err)) => Ok(Err(err)),
+                Err(_) => Err(()),
+            }
+        },
+    )
     .await
 }
 
@@ -895,5 +976,119 @@ mod tests {
         })
         .await;
         assert!(temp.get("missing.example.invalid").is_none());
+    }
+
+    #[tokio::test]
+    async fn advertised_hostname_dns_cache_hits_within_ttl_refreshes_after_60s_and_bounds_size() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let containers = vec![json!({
+            "_worker_id": 1,
+            "slug": "storj",
+            "status": "running",
+            "advertised_address": "node.example.test:28967"
+        })];
+        let egress = json!({"1": "198.51.100.20"});
+        let cache = ResolveCache::default();
+        let t0 = std::time::Instant::now();
+        let calls = Arc::new(AtomicUsize::new(0));
+
+        // 1. First lookup populates the cache.
+        let c1 = calls.clone();
+        let r1 = resolve_advertised_host_cached(&containers, &egress, Some(1), &cache, t0, |_| {
+            let c1 = c1.clone();
+            async move {
+                c1.fetch_add(1, Ordering::SeqCst);
+                Ok(Ok(vec!["198.51.100.20".parse().unwrap()]))
+            }
+        })
+        .await;
+        assert_eq!(r1["node.example.test"], json!(["198.51.100.20"]));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        // 2. Second lookup 30s later hits cache without invoking resolver.
+        let c2 = calls.clone();
+        let r2 = resolve_advertised_host_cached(
+            &containers,
+            &egress,
+            Some(1),
+            &cache,
+            t0 + Duration::from_secs(30),
+            |_| {
+                let c2 = c2.clone();
+                async move {
+                    c2.fetch_add(1, Ordering::SeqCst);
+                    Ok(Ok(vec!["203.0.113.99".parse().unwrap()]))
+                }
+            },
+        )
+        .await;
+        assert_eq!(r2["node.example.test"], json!(["198.51.100.20"]));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        // 3. Lookup at +60s expires cache and returns the new address (no stale IP).
+        let c3 = calls.clone();
+        let r3 = resolve_advertised_host_cached(
+            &containers,
+            &egress,
+            Some(1),
+            &cache,
+            t0 + Duration::from_secs(60),
+            |_| {
+                let c3 = c3.clone();
+                async move {
+                    c3.fetch_add(1, Ordering::SeqCst);
+                    Ok(Ok(vec!["203.0.113.99".parse().unwrap()]))
+                }
+            },
+        )
+        .await;
+        assert_eq!(r3["node.example.test"], json!(["203.0.113.99"]));
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+        // 4. Failed DNS lookup (None) is cached within the 60s TTL (second call does not re-query).
+        let fail_containers = vec![json!({
+            "_worker_id": 1,
+            "slug": "storj",
+            "status": "running",
+            "advertised_address": "fail.example.test:28967"
+        })];
+        let fail_calls = Arc::new(AtomicUsize::new(0));
+        for step in [0u64, 30] {
+            let fc = fail_calls.clone();
+            let res = resolve_advertised_host_cached(
+                &fail_containers,
+                &egress,
+                Some(1),
+                &cache,
+                t0 + Duration::from_secs(step),
+                |_| {
+                    let fc = fc.clone();
+                    async move {
+                        fc.fetch_add(1, Ordering::SeqCst);
+                        Ok(Err(std::io::Error::new(
+                            std::io::ErrorKind::TimedOut,
+                            "dns timeout",
+                        )))
+                    }
+                },
+            )
+            .await;
+            assert!(res.get("fail.example.test").is_none());
+        }
+        assert_eq!(
+            fail_calls.load(Ordering::SeqCst),
+            1,
+            "failed DNS lookup must be cached for 60s without re-querying"
+        );
+
+        // 5. Cache size never exceeds RESOLVE_CACHE_MAX (256).
+        for i in 0..(RESOLVE_CACHE_MAX + 20) {
+            cache.insert(
+                format!("h{i}.example.test"),
+                t0 + Duration::from_secs(60) + Duration::from_millis(i as u64),
+                Some(vec!["198.51.100.1".to_owned()]),
+            );
+        }
+        assert!(cache.0.lock().unwrap().len() <= RESOLVE_CACHE_MAX);
     }
 }

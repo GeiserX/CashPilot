@@ -480,6 +480,19 @@ pub async fn push_alert(
     } else {
         deliver_payloads(&jobs.client, &jobs.notify, plan.payloads()).await
     };
+    if channels.is_enabled() && !plan.payloads().is_empty() {
+        let delivered_at = Utc::now().timestamp_millis() as f64 / 1000.0;
+        let ok = delivered > 0;
+        cashpilot_metrics_api::live::inc(
+            "notify_delivery_total",
+            &[if ok { "success" } else { "error" }],
+            1.0,
+            delivered_at,
+        );
+        if ok {
+            cashpilot_metrics_api::live::set("notify_last_success_timestamp", delivered_at);
+        }
+    }
 
     let settlement = {
         let store = jobs.store.clone();
@@ -720,5 +733,86 @@ mod tests {
                 "Spanish reword_reason stayed English for {key}: {es_out}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn push_alert_records_last_success_timestamp_after_delivery_not_planning_now() {
+        use axum::{Router, http::StatusCode, routing::post};
+        use cashpilot_collectors_live::EndpointOverrides;
+        use cashpilot_config::ServerSettings;
+        use cashpilot_store_server::{OpenOptions, ServerStore};
+        use tokio::net::TcpListener;
+
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(
+            dir.path(),
+            OpenOptions {
+                allow_ephemeral_key: true,
+                ..OpenOptions::default()
+            },
+        )
+        .unwrap();
+        let settings = ServerSettings::read(&Env::from_pairs([(
+            "CASHPILOT_DATA_DIR",
+            dir.path().to_str().unwrap(),
+        )]))
+        .settings
+        .unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let app = Router::new().route("/topic", post(|| async { StatusCode::OK }));
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let jobs = ServerJobs::new(
+            store.clone(),
+            settings,
+            HttpClient::default(),
+            EndpointOverrides::new(),
+        )
+        .with_notify(NotifyConfig::default().with_ntfy(format!("http://{addr}/topic")));
+
+        let alert_id: i64 = store
+            .with_connection_mut(|conn| -> rusqlite::Result<i64> {
+                conn.execute(
+                    "INSERT INTO alerts (kind, subject, message) VALUES ('collector', 'ts-test', 'm')",
+                    [],
+                )?;
+                Ok(conn.last_insert_rowid())
+            })
+            .unwrap();
+
+        // Pin planning `now` far in the past while wall-clock time is current.
+        let planning_now = DateTime::from_timestamp(1_700_000_000, 0).unwrap();
+        let before_delivery = Utc::now().timestamp_millis() as f64 / 1000.0;
+
+        let settled = push_alert(
+            &jobs,
+            "collector",
+            "ts-test",
+            "Title",
+            "Body",
+            alert_id,
+            None,
+            planning_now,
+        )
+        .await;
+        assert!(settled);
+
+        let text = cashpilot_metrics_api::live::exposition(&json!({}));
+        let ts = text
+            .lines()
+            .find_map(|l| {
+                l.strip_prefix("cashpilot_notify_last_success_timestamp")
+                    .and_then(|v| v.trim().parse::<f64>().ok())
+            })
+            .unwrap_or(0.0);
+        assert!(
+            ts >= before_delivery - 1.0,
+            "notify_last_success_timestamp must use post-delivery time (>= {before_delivery}), got {ts}"
+        );
+        server.abort();
     }
 }

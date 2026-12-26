@@ -248,6 +248,21 @@ pub struct WorkerState {
     pub upgrade_mode: Option<String>,
     /// The host's raw Docker socket path, as the compose files mount it.
     pub raw_socket: PathBuf,
+    /// Host GPU sysfs / DRM / container marker paths (overridable in tests).
+    pub gpu_sysfs_root: PathBuf,
+    pub gpu_osrelease_path: PathBuf,
+    pub gpu_dri_dir: PathBuf,
+    pub gpu_dockerenv_path: PathBuf,
+    pub gpu_os_override: Option<String>,
+    /// Operator-configured LAN miners (`CASHPILOT_MINERS`, `app/miner_read.py`).
+    pub miner_targets: Vec<crate::miner_read::MinerTarget>,
+    pub miner_errors: Vec<String>,
+    pub miner_errors_logged: AtomicBool,
+    pub miner_snapshot: Mutex<Option<Value>>,
+    pub miner_reader: Arc<crate::miner_read::MinerReader>,
+    pub miner_interval: Duration,
+    /// Activity sampling state (`app/activity.py`, off until enabled by the UI).
+    pub activity: crate::activity::ActivityRuntime,
     /// Where the socket proxy writes its policy digest (`CP_PROXY_DIGEST_PATH`).
     pub proxy_digest_path: PathBuf,
     pub slug_work: Mutex<SlugWork>,
@@ -311,8 +326,10 @@ pub struct WorkerState {
     pub pids_limit: i64,
     /// Raw `CASHPILOT_CONTAINER_RUNTIME_OVERRIDES` value, validated at deploy time.
     pub container_runtime_overrides_raw: String,
-    /// `constants.DEPLOY_DEADLINE_SECONDS` (900 s).
+    /// `constants.DEPLOY_DEADLINE_SECONDS` (3600 s).
     pub deploy_deadline: Duration,
+    /// Window during which a second caller joins an in-flight shared image pull (3600 s).
+    pub pull_join_window: Duration,
     /// `constants.START_SETTLE_SECONDS` (120 s).
     pub start_settle_timeout: Duration,
     /// Poll interval during `_settle` (5 s).
@@ -382,6 +399,11 @@ pub fn format_shutdown_timeout(name: &str, bound: Duration) -> String {
     if name.starts_with("deploy:") {
         format!(
             "ERROR: shutdown timed out after {:.1}s waiting for {name} to finish",
+            bound.as_secs_f64()
+        )
+    } else if name == crate::activity::PROBE_CLEANUP {
+        format!(
+            "ERROR: shutdown timed out after {:.1}s removing {name}; containers named cashpilot-activity-probe-* may be left behind",
             bound.as_secs_f64()
         )
     } else {
@@ -477,6 +499,18 @@ impl WorkerState {
             hostname: own_hostname(),
             upgrade_mode: None,
             raw_socket: PathBuf::from("/var/run/docker.sock"),
+            gpu_sysfs_root: PathBuf::from("/sys"),
+            gpu_osrelease_path: PathBuf::from("/proc/sys/kernel/osrelease"),
+            gpu_dri_dir: PathBuf::from("/dev/dri"),
+            gpu_dockerenv_path: PathBuf::from("/.dockerenv"),
+            gpu_os_override: None,
+            miner_targets: Vec::new(),
+            miner_errors: Vec::new(),
+            miner_errors_logged: AtomicBool::new(false),
+            miner_snapshot: Mutex::new(None),
+            miner_reader: Arc::new(crate::miner_read::MinerReader::default()),
+            miner_interval: crate::miner_read::READ_INTERVAL,
+            activity: crate::activity::ActivityRuntime::default(),
             proxy_digest_path: PathBuf::from(PROXY_POLICY_DIGEST_PATH),
             slug_work: Mutex::new(SlugWork::default()),
             route_locks: Mutex::new(HashMap::new()),
@@ -501,7 +535,8 @@ impl WorkerState {
             shim_binary: crate::secret_env::default_shim_path(),
             pids_limit: 512,
             container_runtime_overrides_raw: String::new(),
-            deploy_deadline: Duration::from_secs(900),
+            deploy_deadline: Duration::from_secs(3600),
+            pull_join_window: Duration::from_secs(3600),
             start_settle_timeout: Duration::from_secs(120),
             settle_poll_interval: Duration::from_secs(5),
             settle_grace: Duration::from_secs(30),
@@ -516,11 +551,10 @@ impl WorkerState {
     /// The pull continues past a caller's deadline or disconnect, the next check within one hour
     /// joins it rather than pulling twice, and worker shutdown cancels it cleanly.
     pub async fn pull_image_shared(
-        self: &Arc<Self>,
+        &self,
         image_ref: &str,
         deadline: Duration,
     ) -> Result<(), DockerError> {
-        const PULL_JOIN_WINDOW: Duration = Duration::from_secs(3600);
         if self.is_shutting_down() {
             return Err(DockerError::Connect("worker is shutting down".into()));
         }
@@ -528,12 +562,12 @@ impl WorkerState {
             let mut pulls = self.image_pulls.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(existing) = pulls.get(image_ref)
                 && existing.done.borrow().is_none()
-                && existing.started_at.elapsed() < PULL_JOIN_WINDOW
+                && existing.started_at.elapsed() < self.pull_join_window
             {
                 existing.done.clone()
             } else {
                 let (tx, rx) = tokio::sync::watch::channel(None);
-                let state_bg = self.clone();
+                let docker_bg = self.docker.clone();
                 let image_bg = image_ref.to_owned();
                 let mut shutdown_rx = self.shutdown_rx();
                 let handle = tokio::spawn(async move {
@@ -542,7 +576,7 @@ impl WorkerState {
                         _ = shutdown_rx.wait_for(|stop| *stop) => {
                             Err(DockerError::Connect("worker is shutting down".into()))
                         }
-                        res = state_bg.docker.pull_image_stream(&image_bg) => res,
+                        res = docker_bg.pull_image_stream(&image_bg) => res,
                     };
                     let _ = tx.send_replace(Some(res));
                 });
@@ -581,6 +615,10 @@ impl WorkerState {
 
     pub fn is_shutting_down(&self) -> bool {
         *self.shutdown_tx.borrow()
+    }
+
+    pub fn has_miners_configured(&self) -> bool {
+        !self.miner_targets.is_empty() || !self.miner_errors.is_empty()
     }
 
     pub fn request_shutdown(&self) {

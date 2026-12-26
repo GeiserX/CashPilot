@@ -110,11 +110,17 @@ fn bitping(input: &Input) -> Output {
     let Some(data) = body(response) else {
         return Output::unclassified("invalid Bitping JSON");
     };
-    match number(&data["usdEarnings"]) {
+    let Some(raw) = data.get("usdEarnings").filter(|v| !v.is_null()) else {
+        return Output::with_error(
+            ErrorKind::Shape,
+            "usdEarnings field missing — API shape may have changed",
+        );
+    };
+    match number(raw) {
         Some(usd) => Output::reading(rounded(usd, 4)),
         None => Output::with_error(
             ErrorKind::Shape,
-            "usdEarnings field missing — API shape may have changed",
+            "usdEarnings field invalid — API shape may have changed",
         ),
     }
 }

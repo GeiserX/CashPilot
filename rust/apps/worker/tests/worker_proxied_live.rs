@@ -66,6 +66,11 @@ struct FakeDockerState {
     fail_remove_contains: Option<String>,
     default_ready_json: Option<String>,
     ready_never: bool,
+    pull_delay: Option<Duration>,
+    tunnel_pull_delay: Option<Duration>,
+    pull_progress_interval: Option<Duration>,
+    pull_stall_after_first_chunk: Option<Duration>,
+    pull_fail_message: Option<String>,
     start_delay: Option<Duration>,
     tunnel_logs: String,
 }
@@ -138,8 +143,8 @@ impl FakeDockerState {
 
 type SharedDocker = Arc<Mutex<FakeDockerState>>;
 
-async fn spawn_fake_docker(state: SharedDocker) -> String {
-    let app = Router::new()
+fn fake_docker_router(state: SharedDocker) -> Router {
+    Router::new()
         .route("/_ping", get(|| async { "OK" }))
         .route(
             "/version",
@@ -187,14 +192,155 @@ async fn spawn_fake_docker(state: SharedDocker) -> String {
             get(|Path(id): Path<String>| async move { Json(json!({"Name": id})).into_response() })
                 .delete(|| async { StatusCode::NO_CONTENT }),
         )
-        .with_state(state);
+        .with_state(state)
+}
 
+async fn spawn_fake_docker(state: SharedDocker) -> String {
+    let app = fake_docker_router(state);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
     format!("tcp://{addr}")
+}
+
+async fn spawn_fake_docker_streaming(state: SharedDocker) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let app = fake_docker_router(state.clone()).layer(axum::middleware::map_response(
+        |mut resp: Response| async move {
+            resp.headers_mut().insert(
+                header::CONNECTION,
+                header::HeaderValue::from_static("close"),
+            );
+            resp
+        },
+    ));
+    let inner_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let inner_addr = inner_listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(inner_listener, app).await;
+    });
+
+    let outer_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let outer_addr = outer_listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut client, _)) = outer_listener.accept().await {
+            let st = state.clone();
+            tokio::spawn(async move {
+                let mut buf = Vec::with_capacity(1024);
+                let mut tmp = [0u8; 1024];
+                loop {
+                    let n = match client.read(&mut tmp).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => n,
+                    };
+                    buf.extend_from_slice(&tmp[..n]);
+                    if buf.windows(4).any(|w| w == b"\r\n\r\n") || buf.len() >= 16384 {
+                        break;
+                    }
+                }
+                let head = String::from_utf8_lossy(&buf);
+                let first_line = head.lines().next().unwrap_or("");
+                let mut parts = first_line.split_whitespace();
+                let method = parts.next().unwrap_or("");
+                let target = parts.next().unwrap_or("");
+
+                let stream_cfg = if method == "POST" && target.starts_with("/images/create") {
+                    let q = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+                    let mut img = String::new();
+                    let mut tag = String::new();
+                    for (k, v) in url::form_urlencoded::parse(q.as_bytes()) {
+                        if k == "fromImage" {
+                            img = v.into_owned();
+                        } else if k == "tag" {
+                            tag = v.into_owned();
+                        }
+                    }
+                    let full = if !tag.is_empty() && !img.contains(':') {
+                        format!("{img}:{tag}")
+                    } else {
+                        img.clone()
+                    };
+                    let mut s = st.lock().unwrap();
+                    let interval = s.pull_progress_interval;
+                    let stall = s.pull_stall_after_first_chunk;
+                    if interval.is_some() || stall.is_some() {
+                        s.call_log.push(format!("POST /images/create {full}"));
+                        let delay = if full.contains("cashpilot-tunnel") {
+                            s.tunnel_pull_delay.or(s.pull_delay)
+                        } else {
+                            s.pull_delay
+                        };
+                        Some((img, full, delay, interval, stall))
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+
+                if let Some((img, full, delay, interval, stall)) = stream_cfg {
+                    let hdr = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
+                    if client.write_all(hdr).await.is_err() || client.flush().await.is_err() {
+                        return;
+                    }
+                    let write_chunk = |line: &str| format!("{:x}\r\n{line}\r\n", line.len());
+                    if let Some(stall_dur) = stall {
+                        let first = write_chunk("{\"status\":\"Pulling\"}\n");
+                        if client.write_all(first.as_bytes()).await.is_err()
+                            || client.flush().await.is_err()
+                        {
+                            return;
+                        }
+                        tokio::time::sleep(stall_dur).await;
+                        let done = write_chunk("{\"status\":\"Pull complete\"}\n");
+                        let _ = client.write_all(done.as_bytes()).await;
+                        let _ = client.write_all(b"0\r\n\r\n").await;
+                        let _ = client.flush().await;
+                        return;
+                    }
+                    if let Some(step) = interval {
+                        let total = delay.unwrap_or(Duration::ZERO);
+                        let started = std::time::Instant::now();
+                        loop {
+                            let prog = write_chunk("{\"status\":\"Downloading\"}\n");
+                            if client.write_all(prog.as_bytes()).await.is_err()
+                                || client.flush().await.is_err()
+                            {
+                                return;
+                            }
+                            let elapsed = started.elapsed();
+                            if elapsed >= total {
+                                break;
+                            }
+                            tokio::time::sleep(step.min(total - elapsed)).await;
+                        }
+                        {
+                            let mut s = st.lock().unwrap();
+                            s.images
+                                .insert(full, json!({"Id": "sha256:1111", "Config": {}}));
+                            s.images
+                                .insert(img, json!({"Id": "sha256:1111", "Config": {}}));
+                        }
+                        let done = write_chunk("{\"status\":\"Pull complete\"}\n");
+                        let _ = client.write_all(done.as_bytes()).await;
+                        let _ = client.write_all(b"0\r\n\r\n").await;
+                        let _ = client.flush().await;
+                        return;
+                    }
+                }
+
+                if let Ok(mut upstream) = tokio::net::TcpStream::connect(inner_addr).await
+                    && upstream.write_all(&buf).await.is_ok()
+                {
+                    let _ = tokio::io::copy_bidirectional(&mut client, &mut upstream).await;
+                }
+            });
+        }
+    });
+    format!("tcp://{outer_addr}")
 }
 
 async fn fake_pull_image(
@@ -206,8 +352,27 @@ async fn fake_pull_image(
         Some(tag) if !img.contains(':') => format!("{img}:{tag}"),
         _ => img.clone(),
     };
+    let (delay, fail_msg) = {
+        let mut s = st.lock().unwrap();
+        s.call_log.push(format!("POST /images/create {full}"));
+        let delay = if full.contains("cashpilot-tunnel") {
+            s.tunnel_pull_delay.or(s.pull_delay)
+        } else {
+            s.pull_delay
+        };
+        (delay, s.pull_fail_message.clone())
+    };
+    if let Some(d) = delay {
+        tokio::time::sleep(d).await;
+    }
+    if let Some(msg) = fail_msg {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"message": msg})),
+        )
+            .into_response();
+    }
     let mut s = st.lock().unwrap();
-    s.call_log.push(format!("POST /images/create {full}"));
     s.images
         .insert(full, json!({"Id": "sha256:1111", "Config": {}}));
     s.images
@@ -1263,4 +1428,802 @@ async fn proxied_redeploy_keeps_the_used_mark_when_the_old_copy_stays() {
     assert_eq!(status, StatusCode::OK, "body={body}");
     assert!(docker.lock().unwrap().containers.contains_key(&second));
     assert!(marks().contains(&second), "{}", marks());
+}
+
+fn proxied_deploy_body(expected: &str, port: u16) -> Value {
+    json!({
+        "earner": {"image": "earnapp/earnapp:latest"},
+        "proxy": {"kind": "socks5", "host": "proxy.example.test", "port": port},
+        "acknowledged": ["account_risk"],
+        "expected_container": expected,
+    })
+}
+
+async fn deploy_initial_proxied_earnapp(router: &Router) -> Value {
+    let (st, b) = send_json(
+        router,
+        Method::POST,
+        "/api/proxied/earnapp/12/deploy",
+        Some(proxied_deploy_body("none", 1080)),
+        Some("en"),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "initial deploy failed: {b}");
+    b
+}
+
+#[tokio::test]
+async fn shutdown_mid_pull_proxied_redeploy_returns_503_and_touches_nothing() {
+    let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+    let host = spawn_fake_docker(docker.clone()).await;
+    let dir = TempDir::new().unwrap();
+    let (state, router) = make_worker(&host, &dir).await;
+    let first = deploy_initial_proxied_earnapp(&router).await;
+    let first_cid = first["container_id"].as_str().unwrap().to_owned();
+
+    // Older local image exists; proxy settings change; worker stops mid-pull.
+    {
+        let mut s = docker.lock().unwrap();
+        s.pull_delay = Some(Duration::from_secs(20));
+        s.call_log.clear();
+    }
+    let st_sd = state.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        st_sd.request_shutdown();
+    });
+    let (status, body) = tokio::time::timeout(
+        Duration::from_secs(5),
+        send_json(
+            &router,
+            Method::POST,
+            "/api/proxied/earnapp/12/deploy",
+            Some(proxied_deploy_body(&first_cid, 1099)),
+            Some("en"),
+        ),
+    )
+    .await
+    .expect("redeploy must end promptly on worker shutdown");
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "body={body}");
+    let log = docker.lock().unwrap().call_log.clone();
+    assert_eq!(
+        log,
+        vec!["POST /images/create earnapp/earnapp:latest".to_owned()],
+        "worker shutdown during pull must touch nothing on live tunnel or copy: {log:#?}"
+    );
+}
+
+#[tokio::test]
+async fn shutdown_mid_tunnel_pull_returns_503_and_creates_nothing() {
+    let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+    let host = spawn_fake_docker(docker.clone()).await;
+    let dir = TempDir::new().unwrap();
+    let (state, router) = make_worker(&host, &dir).await;
+    let first = deploy_initial_proxied_earnapp(&router).await;
+    let first_cid = first["container_id"].as_str().unwrap().to_owned();
+    let _ = send_json(
+        &router,
+        Method::POST,
+        "/api/proxied/earnapp/12/stop",
+        None,
+        None,
+    )
+    .await;
+    {
+        let mut s = docker.lock().unwrap();
+        let tid = first["tunnel_id"].as_str().unwrap().to_owned();
+        s.containers.remove(&tid);
+        s.pull_delay = Some(Duration::from_secs(20));
+        s.call_log.clear();
+    }
+    let st_sd = state.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        st_sd.request_shutdown();
+    });
+    let sb = json!({
+        "proxy": {"kind": "socks5", "host": "proxy.example.test", "port": 1080},
+        "expected_container": first_cid,
+    });
+    let (status, body) = tokio::time::timeout(
+        Duration::from_secs(5),
+        send_json(
+            &router,
+            Method::POST,
+            "/api/proxied/earnapp/12/start",
+            Some(sb),
+            Some("en"),
+        ),
+    )
+    .await
+    .expect("start must end promptly on worker shutdown");
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "body={body}");
+    let log = docker.lock().unwrap().call_log.clone();
+    assert!(
+        log.iter().all(|c| c.starts_with("POST /images/create ")),
+        "shutdown during tunnel pull must create no tunnel container: {log:#?}"
+    );
+}
+
+#[tokio::test]
+async fn proxied_deploy_past_deadline_returns_409_and_touches_nothing() {
+    for local in [true, false] {
+        let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+        let host = spawn_fake_docker(docker.clone()).await;
+        let dir = TempDir::new().unwrap();
+        let (state, r) = make_worker(&host, &dir).await;
+        drop(r);
+        let Ok(mut raw) = Arc::try_unwrap(state) else {
+            panic!("state shared");
+        };
+        raw.deploy_deadline = Duration::from_secs(3);
+        let router = build_worker_router_with_state(Arc::new(raw));
+        let first = deploy_initial_proxied_earnapp(&router).await;
+        let first_cid = first["container_id"].as_str().unwrap().to_owned();
+
+        {
+            let mut s = docker.lock().unwrap();
+            s.pull_delay = Some(Duration::from_secs(9));
+            s.call_log.clear();
+            if !local {
+                s.images.remove("earnapp/earnapp:latest");
+                s.images.remove("earnapp/earnapp");
+            }
+        }
+        let (status, body) = send_json(
+            &router,
+            Method::POST,
+            "/api/proxied/earnapp/12/deploy",
+            Some(proxied_deploy_body(&first_cid, 1099)),
+            Some("en"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "local={local} body={body}");
+        let detail = body["detail"].as_str().unwrap_or("");
+        assert!(
+            !detail.contains("err.orchestrator.")
+                && detail.contains("earnapp/earnapp:latest")
+                && detail.contains("ran past its 1-minute limit"),
+            "local={local} expected translated deploy_past_deadline with minutes, got: {detail}"
+        );
+        let log = docker.lock().unwrap().call_log.clone();
+        assert_eq!(
+            log,
+            vec!["POST /images/create earnapp/earnapp:latest".to_owned()],
+            "local={local} deadline exceeded must touch nothing on live tunnel or copy: {log:#?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn proxy_test_slow_pull_with_progress_is_not_cut() {
+    let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+    let host = spawn_fake_docker_streaming(docker.clone()).await;
+    let dir = TempDir::new().unwrap();
+    let (state, r) = make_worker(&host, &dir).await;
+    drop(r);
+    let Ok(mut raw) = Arc::try_unwrap(state) else {
+        panic!("state shared");
+    };
+    raw.docker = DockerClient::from_host(&host)
+        .unwrap()
+        .with_timeout(Duration::from_secs(1));
+    let router = build_worker_router_with_state(Arc::new(raw));
+    {
+        let mut s = docker.lock().unwrap();
+        s.images.clear();
+        s.pull_delay = Some(Duration::from_millis(1500));
+        s.pull_progress_interval = Some(Duration::from_millis(100));
+    }
+    let t0 = std::time::Instant::now();
+    let (status, body) = send_json(
+        &router,
+        Method::POST,
+        "/api/proxy-test",
+        Some(json!({"proxy": {"kind": "socks5", "host": "proxy.example.test", "port": 1080}})),
+        Some("en"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "body={body}");
+    assert!(
+        t0.elapsed() >= Duration::from_millis(1450),
+        "proxy-test pull must wait for a slow pull that keeps making progress, elapsed={:?}",
+        t0.elapsed()
+    );
+    assert!(
+        docker
+            .lock()
+            .unwrap()
+            .images
+            .keys()
+            .any(|k| k.contains("cashpilot-tunnel")),
+        "proxy-test pull must complete and populate the tunnel image"
+    );
+}
+
+#[tokio::test]
+async fn proxy_test_stalled_pull_hits_idle_timeout_and_uses_local_image() {
+    // 1. A pull that stops making progress hits the client's idle read timeout and falls back
+    //    to the local tunnel image instead of blocking until shutdown.
+    {
+        let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+        let host = spawn_fake_docker_streaming(docker.clone()).await;
+        let dir = TempDir::new().unwrap();
+        let (state, r) = make_worker(&host, &dir).await;
+        drop(r);
+        let Ok(mut raw) = Arc::try_unwrap(state) else {
+            panic!("state shared");
+        };
+        raw.docker = DockerClient::from_host(&host)
+            .unwrap()
+            .with_timeout(Duration::from_millis(250));
+        let router = build_worker_router_with_state(Arc::new(raw));
+        {
+            let mut s = docker.lock().unwrap();
+            s.images.insert(
+                TUNNEL_IMG.to_owned(),
+                json!({"Id": "sha256:local-tunnel", "Config": {}}),
+            );
+            s.pull_stall_after_first_chunk = Some(Duration::from_secs(10));
+        }
+        let t0 = std::time::Instant::now();
+        let (status, body) = tokio::time::timeout(
+            Duration::from_secs(3),
+            send_json(
+                &router,
+                Method::POST,
+                "/api/proxy-test",
+                Some(json!({"proxy": {"kind": "socks5", "host": "proxy.example.test", "port": 1080}})),
+                Some("en"),
+            ),
+        )
+        .await
+        .expect("stalled proxy-test pull must hit the idle read timeout instead of hanging");
+        assert_eq!(status, StatusCode::OK, "body={body}");
+        assert!(
+            t0.elapsed() >= Duration::from_millis(200) && t0.elapsed() < Duration::from_secs(3),
+            "expected idle timeout followed by local-image start, elapsed={:?}",
+            t0.elapsed()
+        );
+    }
+
+    // 2. Worker shutdown still cancels an in-flight proxy-test pull without waiting for the
+    //    idle read timeout.
+    {
+        let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+        let host = spawn_fake_docker_streaming(docker.clone()).await;
+        let dir = TempDir::new().unwrap();
+        let (state, r) = make_worker(&host, &dir).await;
+        drop(r);
+        let Ok(mut raw) = Arc::try_unwrap(state) else {
+            panic!("state shared");
+        };
+        raw.docker = DockerClient::from_host(&host)
+            .unwrap()
+            .with_timeout(Duration::from_secs(30));
+        let state = Arc::new(raw);
+        let router = build_worker_router_with_state(state.clone());
+        docker.lock().unwrap().pull_stall_after_first_chunk = Some(Duration::from_secs(30));
+        let shutdown_state = state.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            shutdown_state.request_shutdown();
+        });
+        let (status, body) = tokio::time::timeout(
+            Duration::from_secs(3),
+            send_json(
+                &router,
+                Method::POST,
+                "/api/proxy-test",
+                Some(json!({"proxy": {"kind": "socks5", "host": "proxy.example.test", "port": 1080}})),
+                Some("en"),
+            ),
+        )
+        .await
+        .expect("worker shutdown must cancel an in-flight proxy-test pull promptly");
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "body={body}");
+    }
+}
+
+#[tokio::test]
+async fn tunnel_image_past_deadline_on_deploy_returns_409() {
+    let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+    let host = spawn_fake_docker(docker.clone()).await;
+    let dir = TempDir::new().unwrap();
+    let (state, r) = make_worker(&host, &dir).await;
+    drop(r);
+    let Ok(mut raw) = Arc::try_unwrap(state) else {
+        panic!("state shared");
+    };
+    raw.deploy_deadline = Duration::from_millis(800);
+    let router = build_worker_router_with_state(Arc::new(raw));
+    docker.lock().unwrap().pull_delay = Some(Duration::from_millis(550));
+    let (status, body) = send_json(
+        &router,
+        Method::POST,
+        "/api/proxied/earnapp/12/deploy",
+        Some(proxied_deploy_body("none", 1080)),
+        Some("en"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "body={body}");
+    let detail = body["detail"].as_str().unwrap_or("");
+    assert!(
+        detail.contains("ran past its"),
+        "expected deploy_past_deadline text, got: {detail}"
+    );
+}
+
+#[tokio::test]
+async fn proxied_deploy_joins_shared_pull_and_start_returns_503_on_timeout() {
+    // 1. Proxied deploy joins in-flight shared pull (only 1 POST /images/create for earner).
+    {
+        let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+        let host = spawn_fake_docker(docker.clone()).await;
+        let dir = TempDir::new().unwrap();
+        let (state, r) = make_worker(&host, &dir).await;
+        drop(r);
+        let Ok(mut raw) = Arc::try_unwrap(state) else {
+            panic!("state shared");
+        };
+        raw.deploy_deadline = Duration::from_millis(400);
+        let router = build_worker_router_with_state(Arc::new(raw));
+        docker.lock().unwrap().pull_delay = Some(Duration::from_secs(5));
+        let (st1, _) = send_json(
+            &router,
+            Method::POST,
+            "/api/proxied/earnapp/12/deploy",
+            Some(proxied_deploy_body("none", 1080)),
+            Some("en"),
+        )
+        .await;
+        assert_eq!(st1, StatusCode::CONFLICT);
+        let earner_pulls_after_1 = docker
+            .lock()
+            .unwrap()
+            .call_log
+            .iter()
+            .filter(|l| l.contains("earnapp/earnapp"))
+            .count();
+        assert_eq!(earner_pulls_after_1, 1);
+        // Second try immediately joins the still-running earner pull (never starts a second one).
+        let (st2, _) = send_json(
+            &router,
+            Method::POST,
+            "/api/proxied/earnapp/12/deploy",
+            Some(proxied_deploy_body("none", 1080)),
+            Some("en"),
+        )
+        .await;
+        assert_eq!(st2, StatusCode::CONFLICT);
+        let earner_pulls_after_2 = docker
+            .lock()
+            .unwrap()
+            .call_log
+            .iter()
+            .filter(|l| l.contains("earnapp/earnapp"))
+            .count();
+        assert_eq!(
+            earner_pulls_after_2, 1,
+            "proxied deploy must reuse pull_image_shared"
+        );
+    }
+
+    // 2. Real proxied Start: 503 with err.proxy_tunnel.not_started_tunnel_image_took when no local
+    //    tunnel image exists, and joins one pull across retries.
+    {
+        let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+        let host = spawn_fake_docker(docker.clone()).await;
+        let dir = TempDir::new().unwrap();
+        let (state, r) = make_worker(&host, &dir).await;
+        drop(r);
+        let Ok(mut raw) = Arc::try_unwrap(state) else {
+            panic!("state shared");
+        };
+        raw.proxied.replace_pull_timeout = Duration::from_millis(200);
+        let router = build_worker_router_with_state(Arc::new(raw));
+        let first = deploy_initial_proxied_earnapp(&router).await;
+        let first_cid = first["container_id"].as_str().unwrap().to_owned();
+        let _ = send_json(
+            &router,
+            Method::POST,
+            "/api/proxied/earnapp/12/stop",
+            None,
+            None,
+        )
+        .await;
+        {
+            let mut s = docker.lock().unwrap();
+            let tid = first["tunnel_id"].as_str().unwrap().to_owned();
+            s.containers.remove(&tid);
+            s.images.clear();
+            s.pull_delay = Some(Duration::from_millis(1200));
+            s.call_log.clear();
+        }
+        let sb = json!({
+            "proxy": {"kind": "socks5", "host": "proxy.example.test", "port": 1080},
+            "expected_container": first_cid,
+        });
+        for _ in 0..2 {
+            let (st, b) = send_json(
+                &router,
+                Method::POST,
+                "/api/proxied/earnapp/12/start",
+                Some(sb.clone()),
+                Some("en"),
+            )
+            .await;
+            assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE, "body={b}");
+            let detail = b["detail"].as_str().unwrap_or("");
+            assert!(
+                detail.contains("took longer than 60 seconds to pull"),
+                "expected not_started_tunnel_image_took, got: {detail}"
+            );
+        }
+        let tunnel_pulls = docker
+            .lock()
+            .unwrap()
+            .call_log
+            .iter()
+            .filter(|l| l.starts_with("POST /images/create "))
+            .count();
+        assert_eq!(
+            tunnel_pulls, 1,
+            "repeated Starts must join the single tunnel pull"
+        );
+    }
+
+    // 3. Real proxied Start: even when a local tunnel image exists, a pull past the limit
+    //    refuses with 503 and does not start the tunnel (matching 3.x).
+    {
+        let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+        let host = spawn_fake_docker(docker.clone()).await;
+        let dir = TempDir::new().unwrap();
+        let (state, r) = make_worker(&host, &dir).await;
+        drop(r);
+        let Ok(mut raw) = Arc::try_unwrap(state) else {
+            panic!("state shared");
+        };
+        raw.proxied.replace_pull_timeout = Duration::from_millis(150);
+        let router = build_worker_router_with_state(Arc::new(raw));
+        let first = deploy_initial_proxied_earnapp(&router).await;
+        let first_cid = first["container_id"].as_str().unwrap().to_owned();
+        let _ = send_json(
+            &router,
+            Method::POST,
+            "/api/proxied/earnapp/12/stop",
+            None,
+            None,
+        )
+        .await;
+        {
+            let mut s = docker.lock().unwrap();
+            let tid = first["tunnel_id"].as_str().unwrap().to_owned();
+            s.containers.remove(&tid);
+            // Keep the local tunnel image in s.images, only slow down the pull.
+            s.pull_delay = Some(Duration::from_millis(1200));
+            s.call_log.clear();
+        }
+        let sb = json!({
+            "proxy": {"kind": "socks5", "host": "proxy.example.test", "port": 1080},
+            "expected_container": first_cid,
+        });
+        let (st, b) = send_json(
+            &router,
+            Method::POST,
+            "/api/proxied/earnapp/12/start",
+            Some(sb),
+            Some("en"),
+        )
+        .await;
+        assert_eq!(
+            st,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "start must return 503 on tunnel pull timeout even with local image: {b}"
+        );
+        let detail = b["detail"].as_str().unwrap_or("");
+        assert!(
+            detail.contains("took longer than 60 seconds to pull"),
+            "expected not_started_tunnel_image_took, got: {detail}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn proxied_redeploy_tunnel_pull_past_deadline_stops_with_409_and_only_pulls() {
+    for has_local_tunnel_image in [true, false] {
+        let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+        let host = spawn_fake_docker(docker.clone()).await;
+        let dir = TempDir::new().unwrap();
+        let (state, r) = make_worker(&host, &dir).await;
+        drop(r);
+        let Ok(mut raw) = Arc::try_unwrap(state) else {
+            panic!("state shared");
+        };
+        raw.deploy_deadline = Duration::from_secs(3);
+        let router = build_worker_router_with_state(Arc::new(raw));
+
+        let first = deploy_initial_proxied_earnapp(&router).await;
+        let first_cid = first["container_id"].as_str().unwrap().to_owned();
+        let first_tid = first["tunnel_id"].as_str().unwrap().to_owned();
+
+        {
+            let mut s = docker.lock().unwrap();
+            s.tunnel_pull_delay = Some(Duration::from_secs(9));
+            if !has_local_tunnel_image {
+                s.images.retain(|k, _| !k.contains("cashpilot-tunnel"));
+            }
+            s.call_log.clear();
+        }
+
+        let (st, b) = send_json(
+            &router,
+            Method::POST,
+            "/api/proxied/earnapp/12/deploy",
+            Some(proxied_deploy_body(&first_cid, 1099)),
+            Some("en"),
+        )
+        .await;
+        assert_eq!(
+            st,
+            StatusCode::CONFLICT,
+            "has_local_tunnel_image={has_local_tunnel_image} body={b}"
+        );
+        let detail = b["detail"].as_str().unwrap_or("");
+        assert!(
+            detail.contains("ran past its 1-minute limit"),
+            "expected translated deploy_past_deadline with minutes, got: {detail}"
+        );
+        assert!(
+            !detail.contains("err.orchestrator."),
+            "bare i18n key must not leak: {detail}"
+        );
+
+        let s = docker.lock().unwrap();
+        assert_eq!(
+            s.call_log.len(),
+            2,
+            "has_local_tunnel_image={has_local_tunnel_image} expected only the two pulls in Docker log, got: {:?}",
+            s.call_log
+        );
+        assert!(
+            s.call_log
+                .iter()
+                .all(|l| l.starts_with("POST /images/create ")),
+            "expected only image pulls in Docker log, got: {:?}",
+            s.call_log
+        );
+        let live_tunnel = s.containers.get(&first_tid).expect("live tunnel intact");
+        assert_eq!(live_tunnel.status, "running");
+        assert!(
+            !live_tunnel.secrets.values().any(|v| v.contains("1099")),
+            "live tunnel must keep old proxy settings"
+        );
+        let live_earner = s.containers.get(&first_cid).expect("live earner intact");
+        assert_eq!(live_earner.status, "running");
+    }
+}
+
+#[tokio::test]
+async fn ops_and_sidecar_stderr_mask_registry_credentials() {
+    let scheme = "https";
+    let user = "pulluser";
+    let secret_part = "fixture-secret-xyz";
+    let host_part = "registry.example";
+    let sig_val = "fixture-sig-99";
+
+    if std::env::var("PROXIED_STDERR_CHILD").ok().as_deref() == Some("1") {
+        let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+        let host = spawn_fake_docker(docker.clone()).await;
+        let dir = TempDir::new().unwrap();
+        let (_state, router) = make_worker(&host, &dir).await;
+        // First deploy populates local earner + tunnel images.
+        let first = deploy_initial_proxied_earnapp(&router).await;
+        let first_cid = first["container_id"].as_str().unwrap().to_owned();
+        {
+            let mut s = docker.lock().unwrap();
+            s.pull_fail_message = Some(format!(
+                "dial {scheme}://{user}:{secret_part}@{host_part}/v2/ns/img?sig={sig_val}"
+            ));
+        }
+        // Redeploy with changed proxy settings triggers both ops.rs (earner pull) and sidecar.rs (test tunnel pull).
+        let _ = send_json(
+            &router,
+            Method::POST,
+            "/api/proxied/earnapp/12/deploy",
+            Some(proxied_deploy_body(&first_cid, 1099)),
+            Some("en"),
+        )
+        .await;
+        return;
+    }
+
+    let exe = std::env::current_exe().unwrap();
+    let out = std::process::Command::new(exe)
+        .arg("--exact")
+        .arg("ops_and_sidecar_stderr_mask_registry_credentials")
+        .arg("--nocapture")
+        .env("PROXIED_STDERR_CHILD", "1")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "child failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("WARNING: Failed to pull image")
+            && stderr.contains("WARNING: Could not pull"),
+        "expected both ops.rs and sidecar.rs pull warnings in stderr, got:\n{stderr}"
+    );
+    assert!(
+        stderr.contains("<redacted>@registry.example"),
+        "expected redacted userinfo in stderr, got:\n{stderr}"
+    );
+    assert!(
+        !stderr.contains(user) && !stderr.contains(secret_part) && !stderr.contains(sig_val),
+        "raw credentials leaked in stderr:\n{stderr}"
+    );
+}
+
+#[tokio::test]
+async fn shutdown_during_tunnel_pull_names_service_for_redeploy_start_and_proxy_test() {
+    for what in ["redeploy", "start", "test"] {
+        let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+        let host = spawn_fake_docker(docker.clone()).await;
+        let dir = TempDir::new().unwrap();
+        let (state, router) = make_worker(&host, &dir).await;
+
+        let mut path = "/api/proxy-test".to_owned();
+        let mut body =
+            json!({"proxy": {"kind": "socks5", "host": "proxy.example.test", "port": 1080}});
+        if what != "test" {
+            let first = deploy_initial_proxied_earnapp(&router).await;
+            let cid = first["container_id"].as_str().unwrap().to_owned();
+            if what == "start" {
+                let _ = send_json(
+                    &router,
+                    Method::POST,
+                    "/api/proxied/earnapp/12/stop",
+                    None,
+                    None,
+                )
+                .await;
+                docker
+                    .lock()
+                    .unwrap()
+                    .containers
+                    .remove(first["tunnel_id"].as_str().unwrap());
+                body["expected_container"] = json!(cid);
+                path = "/api/proxied/earnapp/12/start".into();
+            } else {
+                body = proxied_deploy_body(&cid, 1099);
+                path = "/api/proxied/earnapp/12/deploy".into();
+            }
+        }
+        {
+            let mut s = docker.lock().unwrap();
+            s.tunnel_pull_delay = Some(Duration::from_secs(12));
+            s.call_log.clear();
+        }
+        let sd = state.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            sd.request_shutdown();
+        });
+        let t0 = std::time::Instant::now();
+        let (st, b) = send_json(&router, Method::POST, &path, Some(body), Some("en")).await;
+        assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE, "what={what} body={b}");
+        assert!(
+            t0.elapsed() < Duration::from_secs(4),
+            "what={what} shutdown must stop pull promptly, took {:?}",
+            t0.elapsed()
+        );
+        let detail = b["detail"].as_str().unwrap_or("");
+        match what {
+            "redeploy" => assert!(
+                detail.contains("earnapp was not deployed")
+                    && detail.contains("worker is shutting down"),
+                "redeploy detail should name earnapp, got: {detail}"
+            ),
+            "start" => assert!(
+                detail.contains("cashpilot-earnapp-p12 was not started")
+                    && detail.contains("worker is shutting down"),
+                "start detail should name cashpilot-earnapp-p12 and say not started, got: {detail}"
+            ),
+            "test" => assert!(
+                detail.contains("Proxy test was not started")
+                    && detail.contains("worker is shutting down"),
+                "proxy-test detail should fit proxy test, got: {detail}"
+            ),
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[tokio::test]
+async fn wireguard_redeploy_keeping_key_stops_on_shutdown_during_pull() {
+    let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+    let host = spawn_fake_docker(docker.clone()).await;
+    let dir = TempDir::new().unwrap();
+    let (state, router) = make_worker(&host, &dir).await;
+
+    let wg1 = valid_wg_config();
+    let wg2 = wg1.replace("51820", "51821");
+    let first_body = json!({
+        "earner": {
+            "image": "earnapp/earnapp:latest",
+            "env": {},
+            "volumes": {},
+            "ports": {},
+        },
+        "proxy": {"kind": "wireguard", "wg_config": wg1},
+        "expected_container": "none",
+    });
+    let (st, first) = send_json(
+        &router,
+        Method::POST,
+        "/api/proxied/earnapp/12/deploy",
+        Some(first_body),
+        Some("en"),
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "initial wireguard deploy failed: {first}"
+    );
+    let first_cid = first["container_id"].as_str().unwrap().to_owned();
+    let first_tid = first["tunnel_id"].as_str().unwrap().to_owned();
+
+    // Redeploy with the same WireGuard PrivateKey (only Endpoint port changes): no test
+    // tunnel runs, so only ops.rs's post-pull shutdown check prevents touching the live tunnel.
+    {
+        let mut s = docker.lock().unwrap();
+        s.pull_delay = Some(Duration::from_secs(5));
+        s.call_log.clear();
+    }
+    let sd = state.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        sd.request_shutdown();
+    });
+    let second_body = json!({
+        "earner": {
+            "image": "earnapp/earnapp:latest",
+            "env": {},
+            "volumes": {},
+            "ports": {},
+        },
+        "proxy": {"kind": "wireguard", "wg_config": wg2},
+        "expected_container": first_cid,
+    });
+    let (st, body) = send_json(
+        &router,
+        Method::POST,
+        "/api/proxied/earnapp/12/deploy",
+        Some(second_body),
+        Some("en"),
+    )
+    .await;
+    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE, "body={body}");
+    let detail = body["detail"].as_str().unwrap_or("");
+    assert!(
+        detail.contains("earnapp was not deployed") && detail.contains("worker is shutting down"),
+        "unexpected detail: {detail}"
+    );
+    let s = docker.lock().unwrap();
+    assert_eq!(
+        s.call_log,
+        vec!["POST /images/create earnapp/earnapp:latest".to_owned()],
+        "WireGuard redeploy keeping key must send only the earner pull on shutdown: {:?}",
+        s.call_log
+    );
+    let live_tunnel = s.containers.get(&first_tid).expect("live tunnel intact");
+    assert_eq!(live_tunnel.status, "running");
+    assert!(
+        !live_tunnel.secrets.values().any(|v| v.contains("51821")),
+        "live WireGuard tunnel must keep old Endpoint port"
+    );
 }

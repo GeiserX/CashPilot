@@ -48,6 +48,12 @@ commands, and [Backing up node identities](https://geiserx.github.io/CashPilot/b
 - In CashPilot Desktop on macOS and Linux, and in a portable copy on Windows,
   a later 4.x update does not restart the background helper: the running one
   stays until you sign in to the computer again.
+- A worker accepts the shared fleet key for enrollment only. Normal upgrades
+  from 3.7.x need no action. A worker that cannot write to `/data`, or is older
+  than 1.0.0, takes no commands until it has joined: fix `/data` or update it
+  and it joins by itself; if it has been unconfirmed for over 24 hours and shows
+  **enrollment incomplete**, remove its row on **Fleet** first, and if it was
+  added with a one-time token, give it a new token after removing the row.
 - The rest of this section lists each change that needs you to act.
 
 <!-- B19: the Desktop steps go here (Desktop 2.x, Go with Wails v2, to 4.0). -->

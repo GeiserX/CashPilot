@@ -407,6 +407,14 @@ impl FleetHealthState {
         }
     }
 
+    /// When the owner last stopped this copy, while no later report has come in.
+    pub fn owner_stopped_at(&self, slug: &str, worker_id: i64, instance: i64) -> Option<f64> {
+        let g = self.inner.lock().ok()?;
+        g.owner_stopped_at
+            .get(&(slug.to_owned(), worker_id, instance))
+            .copied()
+    }
+
     /// Snapshot of windowed hints for `(slug, worker_id, instance)` (used by `GET /api/services/deployed`).
     pub fn windowed_hints_for(&self, slug: &str, worker_id: i64, instance: i64) -> Vec<String> {
         self.inner

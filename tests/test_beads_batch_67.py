@@ -149,8 +149,9 @@ class TestTheCommandsAreShapedidempotently:
 
     def test_the_backup_tolerates_a_missing_secret_key(self):
         backup = page()[page().index("## Backup") : page().index("## Restore")]
-        line = next(ln for ln in backup.splitlines() if ".secret_key" in ln and "docker cp" in ln)
-        assert "2>/dev/null" in line, line
+        line = next(ln for ln in backup.splitlines() if ".secret_key" in ln and "cp_opt" in ln)
+        assert 'cashpilot-ui:/data/.secret_key "$OUT.part/.secret_key"' in line, line
+        assert "Could not find the file /data/" in backup, "cp_opt must tolerate a missing optional file"
 
     def test_it_verifies_the_backup_rather_than_assuming_it(self):
         """An untested backup is a hope."""

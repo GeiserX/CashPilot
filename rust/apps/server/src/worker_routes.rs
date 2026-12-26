@@ -25,7 +25,7 @@ pub(crate) mod chains;
 pub(crate) mod proxy;
 mod proxy_edit;
 mod readings;
-mod secrets;
+pub(crate) mod secrets;
 mod wireguard;
 
 type Shared = Arc<WorkerApi>;
@@ -248,6 +248,36 @@ fn py_error_input(v: &crate::pycompat::PyVal) -> Value {
         }
         other => crate::pycompat::to_serde(other),
     }
+}
+
+/// Validate `spec.env` values from the raw JSON body before `to_serde` converts
+/// oversized integers to strings. Used for `deploy` commands after the role check.
+pub(crate) fn spec_env_errors(bytes: &Bytes) -> Vec<Value> {
+    use crate::pycompat::{PyVal, dict_get, py_decode_json_bytes, py_json_loads};
+    let Some(text) = py_decode_json_bytes(bytes) else {
+        return Vec::new();
+    };
+    let Ok(PyVal::Dict(raw_dict)) = py_json_loads(&text) else {
+        return Vec::new();
+    };
+    let Some(PyVal::Dict(spec_pairs)) = dict_get(&raw_dict, "spec") else {
+        return Vec::new();
+    };
+    let Some(PyVal::Dict(env_pairs)) = dict_get(spec_pairs, "env") else {
+        return Vec::new();
+    };
+    let mut errors = Vec::new();
+    for (env_k, env_v) in env_pairs {
+        if !matches!(env_v, PyVal::Str(_)) {
+            errors.push(json!({
+                "type": "string_type",
+                "loc": ["body", "spec", "env", env_k],
+                "msg": "Input should be a valid string",
+                "input": py_error_input(env_v),
+            }));
+        }
+    }
+    errors
 }
 
 // Pydantic collects all field errors in declaration order. Unknown properties
@@ -527,18 +557,24 @@ pub(crate) fn model(
                                 &json!(i.text),
                             ),
                         },
-                        PyVal::Float(f) if f.is_nan() => push(
+                        PyVal::Float(f) if *f == 0.0 => body[k] = json!(false),
+                        PyVal::Float(f) if *f == 1.0 => body[k] = json!(true),
+                        PyVal::Float(f)
+                            if f.is_finite()
+                                && f.fract() == 0.0
+                                && f.abs() < 9_223_372_036_854_775_808.0 =>
+                        {
+                            push(
+                                "bool_parsing",
+                                json!(["body", k]),
+                                "Input should be a valid boolean, unable to interpret input",
+                                &py_error_input(raw),
+                            )
+                        }
+                        PyVal::Float(_) => push(
                             "bool_type",
                             json!(["body", k]),
                             "Input should be a valid boolean",
-                            &py_error_input(raw),
-                        ),
-                        PyVal::Float(f) if *f == 0.0 => body[k] = json!(false),
-                        PyVal::Float(f) if *f == 1.0 => body[k] = json!(true),
-                        PyVal::Float(_) => push(
-                            "bool_parsing",
-                            json!(["body", k]),
-                            "Input should be a valid boolean, unable to interpret input",
                             &py_error_input(raw),
                         ),
                         PyVal::Str(s) => {

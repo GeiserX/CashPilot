@@ -1149,10 +1149,12 @@ async fn run_claims_tick_inner(
             Ok(Ok(list)) => list,
             Ok(Err(err)) => {
                 eprintln!("ClaimsTick: could not list daily rewards: {err}");
+                jobs.mark_job_error_logged(cashpilot_scheduler::Job::ClaimsTick);
                 return Outcome::Failed;
             }
             Err(err) => {
                 eprintln!("ClaimsTick: task error listing daily rewards: {err}");
+                jobs.mark_job_error_logged(cashpilot_scheduler::Job::ClaimsTick);
                 return Outcome::Failed;
             }
         }
@@ -1225,6 +1227,7 @@ async fn run_claims_tick_inner(
         }
     }
     if had_error {
+        jobs.mark_job_error_logged(cashpilot_scheduler::Job::ClaimsTick);
         Outcome::Failed
     } else {
         Outcome::Success
