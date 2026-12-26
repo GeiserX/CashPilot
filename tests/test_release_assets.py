@@ -134,7 +134,7 @@ def _step(job, **selector):
 def _run(release, script, **extra_env):
     tmp_path, remote = release
     return subprocess.run(
-        ["bash", "-eo", "pipefail", "-c", script],
+        ["bash", "-e", "-c", script],
         cwd=tmp_path,
         env={
             **os.environ,

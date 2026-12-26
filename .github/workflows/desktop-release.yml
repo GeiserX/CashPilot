@@ -1,0 +1,152 @@
+# Makes the Desktop files of a version as users get them: desktop-build.yml builds and
+# checks all six systems, then the two macOS files are signed and notarized here. It starts
+# only by hand, on main. The files stay one day as artifacts of the run. None is published.
+name: Desktop files for a version
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The version, for example v4.0.0"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  version:
+    # The repository's ID, because it stays the same when the repository is renamed.
+    if: github.repository_id == '1191597368' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      # The condition above compares without regard to case, so it also admits a branch MAIN.
+      - name: Require the branch main
+        run: '[ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::start this workflow on main"; exit 1; }'
+      - name: Read the version
+        id: read
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$ ]] || { echo "::error::the tag must look like v4.0.0"; exit 1; }
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    permissions:
+      contents: read
+    uses: ./.github/workflows/desktop-build.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+
+  sign-macos:
+    needs: [version, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            name: darwin-arm64
+          - os: macos-26-intel
+            name: darwin-amd64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    # The Apple secrets live in this environment, not in the repository's secrets, and it
+    # admits only main. A workflow on another branch cannot read them.
+    environment: desktop-release
+    permissions:
+      contents: read
+    env:
+      NAME: ${{ matrix.name }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-file-${{ matrix.name }}
+          path: ${{ runner.temp }}/unsigned
+      - name: Sign, notarize and staple the application
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          mkdir "$RUNNER_TEMP/signed"
+          bash rust/packaging/desktop/macos/sign.sh sign "$RUNNER_TEMP/unsigned/CashPilot-Desktop-$NAME.zip" "$RUNNER_TEMP/signed" "$VERSION"
+      # The hardened runtime can stop an application that opened before it was signed.
+      - name: Open the signed application
+        run: bash rust/packaging/desktop/open.sh "$RUNNER_TEMP/signed/CashPilot-Desktop-$NAME.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-signed-${{ matrix.name }}
+          path: ${{ runner.temp }}/signed/
+          if-no-files-found: error
+          retention-days: 1
+
+  files:
+    needs: [version, build, sign-macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      TAG: v${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Never desktop-file-darwin-*: those are the unsigned files, under the same file names.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-file-linux-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/files
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-file-windows-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/files
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-signed-darwin-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/files
+      # The signed files go through the checks that the unsigned ones passed in the build.
+      - name: Require the exact files and fill the package manifests from them
+        env:
+          DESKTOP_RENDER_ASSETS: ${{ runner.temp }}/assets
+        run: |
+          bash .github/scripts/release-assets.sh render "$TAG" "$DESKTOP_RENDER_ASSETS" "$RUNNER_TEMP/files"
+          bash .github/scripts/release-assets.sh check "$DESKTOP_RENDER_ASSETS" desktop
+          cp rust/apps/desktop/icons/icon.png "$DESKTOP_RENDER_ASSETS/"
+          bash rust/packaging/desktop/manifests/render.sh "$TAG" "$RUNNER_TEMP/manifests"
+          { echo '```'; grep CashPilot-Desktop- "$DESKTOP_RENDER_ASSETS/SHA256SUMS"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-release-files
+          path: ${{ runner.temp }}/files/
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-homebrew-cask
+          path: ${{ runner.temp }}/manifests/homebrew/
+          if-no-files-found: error
+          retention-days: 1

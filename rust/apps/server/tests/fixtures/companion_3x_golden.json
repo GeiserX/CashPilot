@@ -5533,7 +5533,7 @@
           ],
           "collector": {
             "type": "manual",
-            "notes": "Check node earnings in the Nosana host dashboard (host.nosana.com) or on-chain via your Solana wallet. CashPilot has no Nosana collector."
+            "notes": "Check node earnings in the Nosana host dashboard (host.nosana.com) or on-chain via your Solana wallet. CashPilotClub has no Nosana collector."
           },
           "payout": {
             "model": "minted",
@@ -7899,7 +7899,7 @@
           ],
           "collector": {
             "type": "manual",
-            "notes": "Service shut down permanently in July 2026 and CashPilot has no Presearch collector. Earnings were previously shown on the node dashboard (nodes.presearch.com)."
+            "notes": "Service shut down permanently in July 2026 and CashPilotClub has no Presearch collector. Earnings were previously shown on the node dashboard (nodes.presearch.com)."
           },
           "payout": {
             "model": "external",
@@ -18974,7 +18974,7 @@
           ],
           "collector": {
             "type": "manual",
-            "notes": "Check node earnings in the Nosana host dashboard (host.nosana.com) or on-chain via your Solana wallet. CashPilot has no Nosana collector."
+            "notes": "Check node earnings in the Nosana host dashboard (host.nosana.com) or on-chain via your Solana wallet. CashPilotClub has no Nosana collector."
           },
           "payout": {
             "model": "minted",
@@ -21340,7 +21340,7 @@
           ],
           "collector": {
             "type": "manual",
-            "notes": "Service shut down permanently in July 2026 and CashPilot has no Presearch collector. Earnings were previously shown on the node dashboard (nodes.presearch.com)."
+            "notes": "Service shut down permanently in July 2026 and CashPilotClub has no Presearch collector. Earnings were previously shown on the node dashboard (nodes.presearch.com)."
           },
           "payout": {
             "model": "external",
@@ -35536,7 +35536,7 @@
           ],
           "collector": {
             "type": "manual",
-            "notes": "Check node earnings in the Nosana host dashboard (host.nosana.com) or on-chain via your Solana wallet. CashPilot has no Nosana collector."
+            "notes": "Check node earnings in the Nosana host dashboard (host.nosana.com) or on-chain via your Solana wallet. CashPilotClub has no Nosana collector."
           },
           "payout": {
             "model": "minted",

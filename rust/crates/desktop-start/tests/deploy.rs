@@ -430,8 +430,12 @@ async fn a_newer_login_is_kept_and_the_device_that_runs_is_added() {
         let env = last_env(&docker);
         assert!(env.contains(&format!("UUID={}", id(3))));
         assert!(env.contains(&format!("API_KEY={}", key(runs_with))));
-        assert_eq!(app.added().await, Some(id(3)), "with key {runs_with}");
         assert_eq!(provider.additions(), 1);
+        // The window shows it for the account that it was added to, and not for another one.
+        let shown = (runs_with == 2).then(|| id(3));
+        assert_eq!(app.added().await, shown, "with key {runs_with}");
+        save(runs_with).unwrap();
+        assert_eq!(app.added().await, Some(id(3)), "with key {runs_with}");
         app.close().await;
     }
 }
@@ -1046,6 +1050,39 @@ async fn a_device_that_is_not_known_yet_is_added_later() {
     app.deploy(&Values::new()).await.unwrap();
     assert_eq!(app.added().await, None);
     assert_eq!(pending(dir.path()), []);
+    app.close().await;
+}
+
+/// The user saves another account for the same device, and then the first one again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_added_device_needs_the_manual_step_in_another_account() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new("ENGINE-1");
+    let provider = Provider::agrees().await;
+    let app = open(&docker, dir.path(), &provider).await;
+    app.deploy(&login(&id(1), &key(1))).await.unwrap();
+    assert_eq!(app.added().await, Some(id(1)));
+
+    let save = |n| {
+        app.save_credentials("proxyrack", &login(&id(1), &key(n)))
+            .unwrap();
+    };
+    save(2);
+    assert_eq!(app.added().await, None, "added to the old account");
+    save(1);
+    assert_eq!(app.added().await, Some(id(1)), "the old account again");
+
+    save(2);
+    app.deploy(&Values::new()).await.unwrap();
+    assert_eq!(app.added().await, Some(id(1)), "added to the new one too");
+    provider.now_says(403, json!({"status": "error"}));
+    app.deploy(&Values::new()).await.unwrap();
+    assert_eq!(app.added().await, None, "the last try did not add it");
+
+    save(1);
+    assert_eq!(app.added().await, Some(id(1)));
+    app.delete_credentials("proxyrack").unwrap();
+    assert_eq!(app.added().await, None, "no login is left");
     app.close().await;
 }
 

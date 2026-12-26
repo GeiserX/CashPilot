@@ -375,6 +375,7 @@ impl<'a> PairingStore<'a> {
                 cfg.mode.clone(),
                 cfg.fleet_server_enabled,
                 cfg.hub_note(),
+                cfg.upstream_history_pushed_to.clone(),
             );
             // A computer that joins stops being a hub. In this same write, so that a crash never
             // leaves it both. Like Go, a pairing of 1.x that is carried over keeps its hub.
@@ -384,6 +385,11 @@ impl<'a> PairingStore<'a> {
             } else if let Some(old) = replaced {
                 let joins = !old.revision.is_empty() || !was_joined;
                 cfg.hub_off_for_join(&old.revision, &p.revision, joins);
+                if joins {
+                    // What was recorded since the last leave goes to the server too, also when it
+                    // is the same one. In this same write, so that a crash never forgets it.
+                    cfg.upstream_history_pushed_to.clear();
+                }
             }
             cfg.pairing_revision = p.revision.clone();
             cfg.upstream_url = p.server_url.clone();
@@ -410,6 +416,7 @@ impl<'a> PairingStore<'a> {
             cfg.mode = prev.2;
             cfg.fleet_server_enabled = prev.3;
             cfg.set_hub_note(prev.4);
+            cfg.upstream_history_pushed_to = prev.5;
             let _ = save_config(&self.config_path(), &cfg);
         }
     }
@@ -1207,8 +1214,16 @@ impl cashpilot_desktop_firewall::RemovalPublisher for PairingStore<'_> {
 }
 
 /// What `config.json` said before a publication: the revision, the server, the mode, whether
-/// devices report here, and the note of an earlier join about that.
-type PreviousMarker = (String, String, String, bool, Option<serde_json::Value>);
+/// devices report here, the note of an earlier join about that, and the server that got the
+/// earnings from before the join.
+type PreviousMarker = (
+    String,
+    String,
+    String,
+    bool,
+    Option<serde_json::Value>,
+    String,
+);
 
 /// Proof that the account-wide keychain lock is held; dropping it releases the lock.
 /// `None` for a keychain private to this process.

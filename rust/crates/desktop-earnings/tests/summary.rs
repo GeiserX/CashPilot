@@ -2,7 +2,7 @@
 //! `9aeb83bc`: MYST at 0.25 USD, the clock at 2026-11-02 12:00 UTC.
 
 use cashpilot_desktop_earnings::store::{self, StoredEarnings};
-use cashpilot_desktop_earnings::summary::{DISCONTINUED_COUNTS_IN_TOTAL, with_ended_balances};
+use cashpilot_desktop_earnings::summary::DISCONTINUED_COUNTS_IN_TOTAL;
 use cashpilot_desktop_earnings::testing::{Harness, started};
 use cashpilot_desktop_earnings::{
     Cashout, Clock, Collected, EarningsApp, EarningsCatalog, EarningsDeps, EarningsSummary,
@@ -676,10 +676,7 @@ async fn the_dashboard_shows_the_balance_of_an_ended_service_that_the_summary_co
                 "{email}: summary"
             );
 
-            let sent = h.desktop.get_app_state().await.unwrap().earnings;
-            let complete = with_ended_balances(&h.desktop, sent).unwrap();
             let window = h.earnings.get_app_state().await.unwrap().earnings;
-            assert_eq!(complete, window);
             let shown = window.iter().find(|e| e.platform == "honeygain");
             assert!(shown.is_none_or(|e| e.error.is_empty()));
             let shown = shown.map(|e| (e.balance, e.created_at.clone()));
@@ -723,6 +720,205 @@ async fn an_ended_service_above_its_minimum_is_there_once_and_not_ready_for_a_pa
         assert_eq!(row.cashout.eligible, status == "active", "{status}");
         assert_eq!(row.as_of.is_empty(), status == "active", "{status}");
     }
+}
+
+/// Two accounts of a service that ended. A cash-out names no account, so it is of the one that
+/// is signed in first, and what is more than that of the other. Row, account and total agree.
+#[tokio::test]
+async fn a_cash_out_of_an_ended_service_is_taken_off_once() {
+    let ended = |slug: &str| ServiceMeta {
+        status: "dead".into(),
+        ..svc(slug, slug)
+    };
+    let last = "2026-10-20T10:00:00Z";
+    for (own, paid, left) in [
+        (A, 5.0, [7.0, 3.0]),
+        (B, 5.0, [10.0, 0.0]),
+        (A, 13.0, [0.0, 2.0]),
+        (A, 99.0, [0.0, 0.0]),
+    ] {
+        let dir = TempDir::new().unwrap();
+        let services = vec![
+            ended("honeygain"),
+            svc("grass", "Grass"),
+            ended("mysterium"),
+        ];
+        let h = started(dir.path(), services, NOW_MS, &[], &[]);
+        login(&h, "honeygain", &[("HONEYGAIN_EMAIL", own)]);
+        seed(
+            &h,
+            &[
+                ("honeygain", A, 12.0, "USD", "", last),
+                ("honeygain", B, 3.0, "USD", "", last),
+                // Still read: its own next reading shows the cash-out.
+                ("grass", "", 20.0, "USD", "", last),
+                // A node's cash-outs are settlements, which its balance leaves out already.
+                ("mysterium", "", 40.0, "USD", "", last),
+            ],
+        );
+        for (slug, amount, day) in [
+            ("honeygain", paid, "2026-10-21"),
+            ("honeygain", 50.0, "2026-10-20"),
+            ("grass", 1.0, "2026-10-21"),
+            ("mysterium", 1.0, "2026-10-21"),
+        ] {
+            h.earnings
+                .record_payout_at(slug, amount, "USD", "", day, NOW_MS)
+                .unwrap();
+        }
+        let sum = h.earnings.get_earnings_summary().unwrap();
+        let of = |id: &str| {
+            let id = h.desktop.with_store_and_key_mut(|s, key| {
+                s.write(|tx| Ok(store::account_id(tx, key, "honeygain", id)?))
+                    .unwrap()
+            });
+            let id = id.unwrap();
+            let row = sum.accounts.iter().find(|a| a.account_id == id);
+            row.unwrap().balance
+        };
+        assert_eq!([of(A), of(B)], left, "{own} {paid}");
+        assert_eq!(sum.total, left[0] + left[1] + 60.0, "{own} {paid}");
+        let row = old_balance_of(&h, "honeygain").unwrap().0;
+        assert_eq!(
+            row,
+            if own == A { left[0] } else { left[1] },
+            "{own} {paid}"
+        );
+        assert_eq!(old_balance_of(&h, "mysterium").unwrap().0, 40.0);
+    }
+}
+
+/// A currency that was renamed is the same one, so a cash-out in the new name needs no rate.
+#[test]
+fn a_cash_out_in_the_new_name_of_the_currency_is_taken_off() {
+    let dir = TempDir::new().unwrap();
+    let service = ServiceMeta {
+        status: "dead".into(),
+        cashout: Cashout {
+            currency: "NEW".into(),
+            currency_aliases: vec!["OLD".into()],
+            ..Default::default()
+        },
+        ..svc("honeygain", "Honeygain")
+    };
+    let h = started(dir.path(), vec![service], NOW_MS, &[], &[]);
+    let last = "2026-10-20T10:00:00Z";
+    seed(&h, &[("honeygain", "", 10.0, "OLD", "", last)]);
+    h.earnings
+        .record_payout_at("honeygain", 4.0, "NEW", "", "2026-10-21", NOW_MS)
+        .unwrap();
+    assert_eq!(old_balance_of(&h, "honeygain").unwrap().0, 6.0);
+}
+
+/// A cash-out comes off the accounts that the total counts, and off no other: not off an old row
+/// without an account, and not off an account that had its last reading long before.
+#[test]
+fn a_cash_out_is_not_taken_off_a_balance_that_does_not_count() {
+    let last = "2026-10-20T10:00:00Z";
+    let counts = ("honeygain", A, 12.0, "USD", "", last);
+    let unnamed = ("honeygain", "", 9.0, "USD", "", last);
+    let old = ("honeygain", B, 9.0, "USD", "", "2026-05-20T10:00:00Z");
+    for (own, other, rows, newest) in [
+        (None, unnamed, [unnamed, counts], 7.0),
+        (None, unnamed, [counts, unnamed], 9.0),
+        (Some(B), old, [old, counts], 7.0),
+    ] {
+        let dir = TempDir::new().unwrap();
+        let service = ServiceMeta {
+            status: "dead".into(),
+            ..svc("honeygain", "Honeygain")
+        };
+        let h = started(dir.path(), vec![service], NOW_MS, &[], &[]);
+        if let Some(own) = own {
+            login(&h, "honeygain", &[("HONEYGAIN_EMAIL", own)]);
+        }
+        seed(&h, &rows);
+        h.earnings
+            .record_payout_at("honeygain", 5.0, "USD", "", "2026-10-21", NOW_MS)
+            .unwrap();
+        let sum = h.earnings.get_earnings_summary().unwrap();
+        assert_eq!(sum.total, 7.0, "{other:?}");
+        // The other one keeps its 9.0, so the 5.0 came off once.
+        let mut accounts: Vec<f64> = sum.accounts.iter().map(|a| a.balance).collect();
+        accounts.sort_by(f64::total_cmp);
+        let all: &[f64] = if own.is_some() { &[7.0, 9.0] } else { &[7.0] };
+        assert_eq!(accounts, all, "{other:?}");
+        // The row is of the account that is signed in, else of the newest reading.
+        let row = if own.is_some() { 9.0 } else { newest };
+        assert_eq!(old_balance_of(&h, "honeygain").unwrap().0, row, "{other:?}");
+        let dashboard = h.earnings.latest_earnings().unwrap();
+        assert_eq!(dashboard[0].balance, row, "{other:?}");
+    }
+}
+
+/// The rate of the day of the reading decides, not the one of today.
+#[test]
+fn a_cash_out_uses_the_rate_that_was_saved_with_the_balance() {
+    let dir = TempDir::new().unwrap();
+    let service = ServiceMeta {
+        status: "dead".into(),
+        ..svc("honeygain", "Honeygain")
+    };
+    // Today a euro is two dollars.
+    let h = started(dir.path(), vec![service], NOW_MS, &[], &[("EUR", 0.5)]);
+    let mut row = StoredEarnings {
+        platform: "honeygain".into(),
+        balance: 20.0,
+        currency: "EUR".into(),
+        fx_rate_usd: Some(1.25),
+        created_at: "2026-10-20T10:00:00Z".into(),
+        ..Default::default()
+    };
+    h.desktop
+        .with_store_mut(|s| {
+            s.write(|tx| Ok(store::insert_earnings(tx, &mut row)?))
+                .unwrap();
+        })
+        .unwrap();
+    h.earnings
+        .record_payout_at("honeygain", 5.0, "USD", "", "2026-10-21", NOW_MS)
+        .unwrap();
+    assert_eq!(old_balance_of(&h, "honeygain").unwrap().0, 16.0);
+}
+
+/// The oldest cash-out comes off first. The first takes the euros, so nothing is left for the
+/// second, and without a rate that one cannot be taken off the dollars.
+#[test]
+fn the_cash_outs_of_an_ended_service_are_taken_off_in_the_order_of_their_days() {
+    let dir = TempDir::new().unwrap();
+    let service = ServiceMeta {
+        status: "dead".into(),
+        ..svc("honeygain", "Honeygain")
+    };
+    let h = started(dir.path(), vec![service], NOW_MS, &[], &[("EUR", 0.8)]);
+    let last = "2026-10-20T10:00:00Z";
+    seed(
+        &h,
+        &[
+            ("honeygain", A, 10.0, "USD", "", last),
+            ("honeygain", B, 8.0, "EUR", "", last),
+        ],
+    );
+    let paid = |amount, currency: &str, rate, day: &str| store::Payout {
+        platform: "honeygain".into(),
+        amount,
+        currency: currency.into(),
+        fx_rate_usd: rate,
+        paid_on: day.into(),
+        ..Default::default()
+    };
+    h.desktop
+        .with_store_mut(|s| {
+            s.write(|tx| {
+                let (first, second) = ("2026-10-21", "2026-10-22");
+                store::add_payout(tx, paid(5.0, "GBP", Some(2.0), first), first, last)?;
+                store::add_payout(tx, paid(8.0, "EUR", None, second), second, last)?;
+                Ok(())
+            })
+            .unwrap();
+        })
+        .unwrap();
+    assert_eq!(h.earnings.get_earnings_summary().unwrap().total, 10.0);
 }
 
 fn old_balance_of(h: &Harness, slug: &str) -> Option<(f64, String)> {

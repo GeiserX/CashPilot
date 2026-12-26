@@ -48,8 +48,8 @@ fn login_mark(slug: &str, creds: &BTreeMap<String, String>) -> [u8; 32] {
 #[derive(Default)]
 pub struct DeviceState {
     inner: Mutex<BTreeMap<String, Device>>,
-    /// Per service, the device that the app itself added to the account.
-    added: Mutex<BTreeMap<String, String>>,
+    /// Per service and [`login_mark`], the device that the app itself added to that account.
+    added: Mutex<BTreeMap<(String, [u8; 32]), String>>,
 }
 
 impl DeviceState {
@@ -114,20 +114,39 @@ impl DeviceState {
         })
     }
 
-    /// Remember that the app added `device_id` to the account, or that the last registration
-    /// for `slug` did not (`None`). Go `setAddedDevice` and `registerDevice`, app.go:1036-1072.
-    pub fn set_added(&self, slug: &str, device_id: Option<&str>) {
+    /// Remember that the app added `device_id` to the account of `creds`, or that the last
+    /// registration for `slug` there did not (`None`). Go `setAddedDevice` and `registerDevice`,
+    /// app.go:1036-1072, do not look at the account.
+    pub fn set_added(&self, slug: &str, creds: &BTreeMap<String, String>, device_id: Option<&str>) {
+        let account = (slug.to_owned(), login_mark(slug, creds));
         let mut added = self.added.lock().unwrap_or_else(|p| p.into_inner());
         match device_id {
-            Some(id) => added.insert(slug.to_owned(), id.trim().to_owned()),
-            None => added.remove(slug),
+            Some(id) => added.insert(account, id.trim().to_owned()),
+            None => added.remove(&account),
         };
     }
 
-    /// The device of each service that needs no manual step: the state of the window.
-    pub fn added(&self) -> BTreeMap<String, String> {
+    /// The device that the app added to the account of `creds`.
+    pub fn added_to(&self, slug: &str, creds: &BTreeMap<String, String>) -> Option<String> {
+        let account = (slug.to_owned(), login_mark(slug, creds));
         let added = self.added.lock().unwrap_or_else(|p| p.into_inner());
-        added.clone()
+        added.get(&account).cloned()
+    }
+
+    /// The device of each service that needs no manual step: the state of the window. `saved`
+    /// reads the login of a service.
+    pub fn added(
+        &self,
+        saved: impl Fn(&str) -> Option<BTreeMap<String, String>>,
+    ) -> BTreeMap<String, String> {
+        let added = self.added.lock().unwrap_or_else(|p| p.into_inner());
+        let slugs: BTreeSet<String> = added.keys().map(|(slug, _)| slug.clone()).collect();
+        drop(added);
+        let one = |slug: String| {
+            let id = self.added_to(&slug, &saved(&slug)?)?;
+            Some((slug, id))
+        };
+        slugs.into_iter().filter_map(one).collect()
     }
 
     pub fn unlinked(&self, slug: &str) -> Vec<String> {

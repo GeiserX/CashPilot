@@ -51,9 +51,21 @@ as artifacts of the run. Their version is `0.0.<run number>`.
 [version.sh](version.sh) sets the version. `tests/test_desktop_build.py` lists
 what the workflow may contain, so a new action or permission needs a change there.
 
-No check here exercises signing, notarization or service installation. Keep
-current release workflows and installed clients in place while those upgrade
-paths remain open.
+No check here exercises service installation. Keep installed clients in place
+while that upgrade path remains open.
+
+## Signed files
+
+The [release files workflow](../../../.github/workflows/desktop-release.yml) makes
+the files of one version. Start it by hand on `main` with a tag such as `v4.0.0`.
+It runs the desktop build above, then [sign.sh](macos/sign.sh) signs, notarizes and
+staples both macOS applications, and each signed one must open again. Its artifacts
+stay one day: `desktop-release-files` holds the eight files, and
+`desktop-homebrew-cask` the filled cask. It publishes nothing.
+
+The Apple secrets are in the `desktop-release` environment, which admits only
+`main`. Do not copy them to the repository's secrets, where a workflow of any
+branch could read them. The Windows files are not signed.
 
 ## Package manifests
 

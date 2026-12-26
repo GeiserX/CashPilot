@@ -4,14 +4,15 @@
 
 use crate::collect::{Owner, signed_in_to};
 use crate::{EarningsApp, fields, store};
-use cashpilot_desktop_app::{DesktopApp, EarningsRecord};
+use cashpilot_desktop_app::DesktopApp;
 use cashpilot_earnings::{Day, Reading, Stream};
 use cashpilot_readings::PoolRow;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The last good balance of a service that its provider ended keeps counting in the total and
-/// in the points, as it does on the server. "Earned all time" has that balance either way.
+/// in the points, as it does on the server. A cash-out after it is taken off. "Earned all time"
+/// has that balance either way.
 pub const DISCONTINUED_COUNTS_IN_TOTAL: bool = true;
 
 /// Go `EarningsSummary` (`app.go:633-661`).
@@ -119,7 +120,7 @@ fn day_string(day: Day) -> String {
 
 /// The first reporting day Go reads: seven days before the day before last
 /// month started (`app.go:1072-1084`).
-fn window_start(today: Day) -> Option<Day> {
+pub(crate) fn window_start(today: Day) -> Option<Day> {
     use chrono::Datelike;
     let date = chrono::DateTime::from_timestamp(today.checked_mul(86_400)?, 0)?.date_naive();
     let before_month = today - Day::from(date.day());
@@ -154,32 +155,6 @@ fn last_balance(
     .map_err(|e: rusqlite::Error| e.to_string())
 }
 
-/// `earnings` of [`DesktopApp::get_app_state`], completed with the services that their
-/// provider ended: the balance that the summary counts, or no row when there is none.
-pub fn with_ended_balances(
-    app: &DesktopApp,
-    mut earnings: Vec<EarningsRecord>,
-) -> Result<Vec<EarningsRecord>, String> {
-    for newest in app.with_store(|s| store::list_latest_earnings(s.connection()))? {
-        if !app.discontinued(&newest.platform) {
-            continue;
-        }
-        if let Some(last) = last_balance(app, newest)? {
-            earnings.push(EarningsRecord {
-                platform: last.platform,
-                balance: last.balance,
-                currency: last.currency,
-                error: last.error,
-                error_kind: last.error_kind,
-                fx_rate_usd: last.fx_rate_usd,
-                created_at: last.created_at,
-            });
-        }
-    }
-    earnings.sort_by(|a, b| a.platform.cmp(&b.platform));
-    Ok(earnings)
-}
-
 impl EarningsApp {
     /// Return each platform's latest reading and update obsolete missing-key messages.
     /// For services without a reader and for those that ended, show the last successful balance if one exists.
@@ -211,7 +186,18 @@ impl EarningsApp {
                 }
                 continue;
             }
-            out.extend(last_balance(&self.app, record)?);
+            let Some(mut last) = last_balance(&self.app, record)? else {
+                continue;
+            };
+            let (slug, account) = (&last.platform, &last.account_id);
+            last.balance = self.rest_of(
+                slug,
+                account,
+                &last.currency,
+                last.balance,
+                last.fx_rate_usd,
+            );
+            out.push(last);
         }
         Ok(out)
     }
@@ -374,12 +360,14 @@ impl EarningsApp {
         }
 
         for b in accounts {
+            let (slug, account) = (&b.platform, &b.account_id);
+            let balance = self.rest_of(slug, account, &b.currency, b.balance, b.fx_rate_usd);
             summary.accounts.push(AccountBalance {
                 pool: !b.pool_address_hash.is_empty(),
                 platform: b.platform,
                 account_id: b.account_id,
                 day: b.day,
-                balance: b.balance,
+                balance,
                 currency: b.currency,
             });
         }
@@ -419,6 +407,7 @@ impl EarningsApp {
                 // An unassigned close is not evidence of another current account.
                 continue;
             }
+            bal = self.rest_of(platform, account, &cur, bal, last.fx_rate_usd);
             let counts = DISCONTINUED_COUNTS_IN_TOTAL || !ended_since.contains_key(platform);
             if self.exchange.is_points(&cur) {
                 if !counts {
