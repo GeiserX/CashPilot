@@ -12,7 +12,7 @@
 //! leaves the list as it is: the list says what the user wanted, and this version starts by it
 //! once the takeover is done ([`may_start`]). What is not known for sure refuses.
 
-use super::helpers::ended_within;
+use super::helpers::{ended_within, is_name_of};
 use super::{Stop, guard, texts, work};
 use crate::crypto::{
     NativeRegistry, NativeRegistryEntry, load_native_registry, read_regular_file_nonblocking,
@@ -23,6 +23,7 @@ use crate::takeover::{
     ProcIdentity, ProcProbe, StopSignal, TakeoverContext, TakeoverState, read_takeover_record,
     same_path,
 };
+use crate::uninstall::comparable_path;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs;
@@ -212,8 +213,20 @@ impl Node {
             if name.starts_with('.') || name.ends_with('~') || file.path().is_dir() {
                 continue;
             }
-            let text = read_regular_file_nonblocking(&file.path()).map_err(no_place)?;
-            files.insert(name, text);
+            match read_regular_file_nonblocking(&file.path()) {
+                Ok(text) => {
+                    files.insert(name, text);
+                }
+                // No text, so no key: an archive or a file of the system. The node passes over it.
+                Err(e)
+                    if e.kind() == ErrorKind::InvalidData
+                        && !name.starts_with(KEY_PREFIX)
+                        && name != REMEMBERED => {}
+                Err(e) => {
+                    let path = folder.join(&name);
+                    return Err(format!("cannot read {}: {e}", path.display()));
+                }
+            }
         }
         let mut keys = Vec::new();
         for (name, text) in &files {
@@ -241,8 +254,25 @@ impl Node {
     }
 
     fn is_program(&self, exe: &str, os: TargetOs) -> bool {
-        let mut programs = self.programs.iter();
-        programs.any(|program| same_path(exe, &program.display().to_string(), os))
+        self.programs.iter().any(|program| match os {
+            // The real path of a file has `\\?\` in front there, and that of a process has not.
+            TargetOs::Windows => comparable_path(program) == comparable_path(Path::new(exe)),
+            _ => same_path(exe, &program.display().to_string(), os),
+        })
+    }
+
+    /// Whether a process of which the system tells only this can be the node. Of some it tells the
+    /// file name without its folder, and of others nothing.
+    fn may_be(&self, exe: Option<&str>, is_noted: bool, os: TargetOs) -> bool {
+        let programs = || {
+            self.programs
+                .each_ref()
+                .map(|path| path.display().to_string())
+        };
+        match exe.filter(|exe| !exe.trim().is_empty()) {
+            Some(exe) => self.is_program(exe, os) || is_name_of(os, &programs(), exe),
+            None => is_noted,
+        }
     }
 
     /// The process of this node. `Err` when something runs that may be it and is not known.
@@ -281,10 +311,7 @@ impl Node {
                     exe_path, reason, ..
                 } => {
                     // The noted start time does not tell: on Linux it moves with the clock.
-                    let may_be = match exe_path.filter(|exe| !exe.trim().is_empty()) {
-                        Some(exe) => self.is_program(&exe, ctx.os),
-                        None => noted == Some(pid),
-                    };
+                    let may_be = self.may_be(exe_path.as_deref(), noted == Some(pid), ctx.os);
                     if may_be && !ctx.processes.is_of_another_account(pid) {
                         return Err(doubt(pid, &format!("it cannot be read ({reason})")));
                     }
@@ -390,8 +417,8 @@ fn keep(app_dir: &Path, node: &Node, identity: &Identity) -> Result<(), Stop> {
     work::keep_files(app_dir, &name, identity)
 }
 
-/// End each node that runs, and make sure that none is left and that its identity is still there.
-/// The list stays as it is.
+/// End each node that runs, and make sure that its identity is still there. The list stays as it
+/// is. [`none_runs`] says whether one is left.
 pub(super) fn stop(ctx: &TakeoverContext<'_>, nodes: &[Node]) -> Result<(), Stop> {
     for node in nodes {
         // The earlier version may have started it again since the first look.
@@ -406,14 +433,19 @@ pub(super) fn stop(ctx: &TakeoverContext<'_>, nodes: &[Node]) -> Result<(), Stop
         if let Some((pid, id)) = now.running(ctx)? {
             reached("end", Path::new(&node.slug)).map_err(|e| now.unread(&e.to_string()))?;
             end(ctx, &now, pid, &id)?;
-            if let Some((pid, _)) = now.running(ctx)? {
-                return Err(does_not_end(&now, pid, "it runs again"));
-            }
         }
         let identity = now.identity().map_err(|why| now.unread(&why))?;
         keep(ctx.app_dir, &now, &identity)?;
     }
     Ok(())
+}
+
+/// The earlier version can have started one again while the last one ended.
+pub(super) fn none_runs(ctx: &TakeoverContext<'_>, nodes: &[Node]) -> Result<(), Stop> {
+    nodes.iter().try_for_each(|node| match node.running(ctx)? {
+        Some((pid, _)) => Err(does_not_end(node, pid, "it runs again")),
+        None => Ok(()),
+    })
 }
 
 fn end(ctx: &TakeoverContext<'_>, node: &Node, pid: u32, id: &ProcIdentity) -> Result<(), Stop> {
@@ -450,5 +482,55 @@ pub fn may_start(app_dir: &Path) -> Result<(), String> {
     match read_takeover_record(app_dir)? {
         Some(record) if record.state == TakeoverState::Done => Ok(()),
         _ => Err("this version has not taken over the data folder".to_owned()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn node_at(programs: [&str; 2]) -> Node {
+        Node {
+            slug: MYSTERIUM.to_owned(),
+            entry: NativeRegistryEntry::default(),
+            programs: programs.map(PathBuf::from),
+            home: PathBuf::new(),
+        }
+    }
+
+    /// The data folder on another drive, behind a link: the system names the process by its real
+    /// place, and the real path of the file has another beginning.
+    #[test]
+    fn a_program_behind_a_link_is_known_on_windows() {
+        let node = node_at([
+            r"C:\Users\Me\CashPilot\native\mysterium\myst.exe",
+            r"\\?\D:\CashPilot\native\mysterium\myst.exe",
+        ]);
+        for (exe, is) in [
+            (r"D:\CashPilot\native\mysterium\myst.exe", true),
+            (r"d:\cashpilot\native\mysterium\MYST.exe", true),
+            (r"C:\Users\Me\CashPilot\native\mysterium\myst.exe", true),
+            (r"D:\Other\native\mysterium\myst.exe", false),
+        ] {
+            assert_eq!(node.is_program(exe, TargetOs::Windows), is, "{exe}");
+        }
+    }
+
+    /// Nothing but a name is known of a process with special rights.
+    #[test]
+    fn a_process_that_hides_its_place_may_be_the_node() {
+        let node = node_at(["/a/native/mysterium/myst"; 2]);
+        for (exe, noted, may_be) in [
+            (Some("myst"), false, true),
+            (Some("/a/native/mysterium/myst"), false, true),
+            (None, true, true),
+            (Some(" "), true, true),
+            (None, false, false),
+            (Some("bash"), true, false),
+            (Some("/usr/bin/myst"), true, false),
+        ] {
+            let answer = node.may_be(exe, noted, TargetOs::Linux);
+            assert_eq!(answer, may_be, "{exe:?} {noted}");
+        }
     }
 }

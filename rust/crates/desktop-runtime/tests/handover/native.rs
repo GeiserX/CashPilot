@@ -71,7 +71,9 @@ pub fn with_node(world: &World, runs: bool) {
     fs::write(keys.join(KEY_FILE), key_of(ADDRESS)).unwrap();
     fs::write(keys.join("remember.json"), remember(ADDRESS)).unwrap();
     // The node passes over these, and Finder writes one that is no text.
-    fs::write(keys.join(".DS_Store"), [0xff, 0xfe]).unwrap();
+    for no_text in [".DS_Store", "Archive.zip"] {
+        fs::write(keys.join(no_text), [0xff, 0xfe]).unwrap();
+    }
     fs::create_dir(keys.join("old")).unwrap();
     let path = home.path().to_owned();
     world.env.set(home_env(&path)).unwrap();
@@ -117,7 +119,7 @@ fn nodes_that_run(world: &World) -> usize {
 
 fn identity(world: &World) -> BTreeMap<String, Vec<u8>> {
     picture(&home(world).join(KEYSTORE), &|rel| {
-        [".DS_Store", "old"].contains(&rel)
+        [".DS_Store", "Archive.zip", "old"].contains(&rel)
     })
 }
 
@@ -184,8 +186,8 @@ fn a_node_alone_is_taken_over_too() {
     assert_eq!((nodes_that_run(&world), kept(tmp.path()).len()), (0, 1));
 }
 
-/// This version writes the same list and looks after its node itself. No later start ends it, also
-/// when the earlier version was opened in between.
+/// This version writes the same list and looks after its node itself. No later start ends it, and
+/// nothing about it refuses.
 #[test]
 fn a_node_of_this_version_is_left_alone() {
     let (_tmp, world) = node_world(true);
@@ -193,10 +195,76 @@ fn a_node_of_this_version_is_left_alone() {
     let running = node_process(&world.app, home(&world));
     world.set(|is| is.processes.insert(NODE, running));
     assert!(!world.done().migrated);
-    world.set(|is| is.registration = old_computer().registration);
-    world.set(supervise);
-    assert!(world.done().migrated);
     assert_eq!(nodes_that_run(&world), 1);
+    for (name, make) in DOUBTS_IN_THE_FILES.iter().chain(DOUBTS_IN_THE_PROCESSES) {
+        let (_tmp, world) = node_world(true);
+        world.done();
+        let running = node_process(&world.app, home(&world));
+        world.set(|is| is.processes.insert(NODE, running));
+        make(&world);
+        assert!(!world.done().migrated, "{name}");
+        assert_eq!(may_start(&world.app), Ok(()), "{name}");
+    }
+}
+
+/// The user went back to the earlier version and then opens this one again. The node can be one
+/// that the earlier version started, so it is taken over like the first time.
+#[test]
+fn a_node_of_an_earlier_version_that_came_back_is_taken_over_again() {
+    let back = || {
+        let (tmp, world) = node_world(true);
+        world.done();
+        let running = node_process(&world.app, home(&world));
+        world.set(|is| is.processes.insert(NODE, running));
+        world.set(|is| is.registration = old_computer().registration);
+        world.set(supervise);
+        (tmp, world)
+    };
+    let (_tmp, world) = back();
+    fs::write(key(&world, "UTC--2"), key_of(&"cd".repeat(20))).unwrap();
+    assert!(world.done().migrated);
+    assert_eq!((nodes_that_run(&world), kept(&world.app).len()), (0, 2));
+    assert_eq!(may_start(&world.app), Ok(()));
+
+    for (name, make) in DOUBTS_IN_THE_FILES.iter().chain(DOUBTS_IN_THE_PROCESSES) {
+        let (_tmp, world) = back();
+        make(&world);
+        let processes = world.get(|is| is.processes.clone());
+        world.refused();
+        assert_eq!(world.get(|is| is.processes.clone()), processes, "{name}");
+        assert!(may_start(&world.app).is_err(), "{name}");
+    }
+}
+
+/// While the node ends, the user opens the earlier version, or something starts the node again.
+#[test]
+fn what_starts_while_the_node_ends_keeps_the_takeover_open() {
+    for opens_the_window in [true, false] {
+        let (_tmp, world) = node_world(true);
+        let at = world.clone();
+        let out = hooked(
+            move |point| {
+                if point.starts_with("end ") {
+                    let new = if opens_the_window {
+                        ProcIdentity {
+                            role: ObservedProcessRole::Window,
+                            ..helper_process(None)
+                        }
+                    } else {
+                        node_process(&at.app, home(&at))
+                    };
+                    at.set(|is| is.processes.insert(77, new));
+                }
+                Ok(())
+            },
+            || world.refused(),
+        );
+        assert!(!out.detail.is_empty());
+        assert!(may_start(&world.app).is_err(), "{opens_the_window}");
+        world.set(|is| is.processes.remove(&77));
+        world.done();
+        assert_eq!(may_start(&world.app), Ok(()));
+    }
 }
 
 type Doubt = (&'static str, fn(&World));
@@ -233,6 +301,9 @@ const DOUBTS_IN_THE_FILES: &[Doubt] = &[
     }),
     ("a key without its secret part", |w| {
         fs::write(key(w, KEY_FILE), format!(r#"{{"address":"{ADDRESS}"}}"#)).unwrap()
+    }),
+    ("a key that is no text", |w| {
+        fs::write(key(w, "UTC--2"), [0xff, 0xfe]).unwrap()
     }),
     ("a second key that is damaged", |w| {
         fs::write(key(w, "UTC--2"), "").unwrap()
@@ -308,6 +379,10 @@ const DOUBTS_IN_THE_PROCESSES: &[Doubt] = &[
         change_process(w, |id| id.env_known = false)
     }),
     ("a node that cannot be read", |w| {
+        w.set(|is| is.unreadable = Some(NODE))
+    }),
+    ("a node of which only the name is known", |w| {
+        change_process(w, |id| id.exe_path = PROGRAM.to_owned());
         w.set(|is| is.unreadable = Some(NODE))
     }),
 ];

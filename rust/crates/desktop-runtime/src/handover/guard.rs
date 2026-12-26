@@ -114,9 +114,9 @@ pub struct Look {
     pub(super) data: DataState,
     /// An earlier takeover did not finish.
     pub(super) unfinished: bool,
-    /// What the earlier version runs without Docker. Empty in a folder of this version, which
-    /// looks after such a service itself, by the same list.
-    pub(super) nodes: Vec<Node>,
+    /// What runs without Docker, or why it cannot be taken over. In a folder of this version that
+    /// matters only when an earlier version was opened again: this one has the same list.
+    pub(super) nodes: Result<Vec<Node>, Stop>,
 }
 
 /// Whether this version may work in `app_dir`. It only reads. A folder that no version has used is
@@ -214,7 +214,7 @@ fn look_for(
     let used = data != DataState::Fresh;
     // This version worked here before.
     let ours = record.as_ref().is_some_and(TakeoverRecord::is_ours);
-    let mut found = Vec::new();
+    let mut found = Ok(Vec::new());
     if used {
         if !ours {
             known_mode(&settings.config)?;
@@ -229,9 +229,10 @@ fn look_for(
                 return Err(Stop::new(REASON, (feature.why)(), (feature.next)()));
             }
         }
+        let rows = &installation.rows.without_docker;
+        found = nodes(app_dir, env, TargetOs::current(), list, rows);
         if !ours {
-            let rows = &installation.rows.without_docker;
-            found = nodes(app_dir, env, TargetOs::current(), list, rows)?;
+            found = Ok(found?);
         }
     }
     Ok(Look {

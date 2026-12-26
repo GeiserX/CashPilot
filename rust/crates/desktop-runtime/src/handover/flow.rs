@@ -295,7 +295,6 @@ impl Plan {
 /// the free room or touch a key.
 pub fn plan(ctx: &TakeoverContext<'_>, found: &Look) -> Result<Plan, Stop> {
     let helpers = old_helpers(ctx)?;
-    native_node::check(ctx, &found.nodes)?;
     // Only now: the look at all the programs can take seconds.
     let _step = Step::open();
     let registration = Registration::read(ctx)?;
@@ -311,7 +310,7 @@ pub fn plan(ctx: &TakeoverContext<'_>, found: &Look) -> Result<Plan, Stop> {
         old_registration,
         loaded_job: None,
         helpers,
-        nodes: found.nodes.clone(),
+        nodes: Vec::new(),
     };
     if let Some(LoadedJob::Other {
         exe,
@@ -326,6 +325,16 @@ pub fn plan(ctx: &TakeoverContext<'_>, found: &Look) -> Result<Plan, Stop> {
         }
         has_a_lasting_place(ctx)?;
         plan.loaded_job = Some(exe.clone());
+    }
+    // A folder of this version has its own services in the list. They are a node of the earlier
+    // version again when that one was opened in between.
+    let is_back = plan.unfinished
+        || plan.old_registration.is_some()
+        || plan.loaded_job.is_some()
+        || !plan.helpers.is_empty();
+    if found.earlier || is_back {
+        plan.nodes = found.nodes.clone()?;
+        native_node::check(ctx, &plan.nodes)?;
     }
     if !plan.is_direct() {
         job_makes_room(ctx, job.as_ref(), &registration)?;
@@ -1056,6 +1065,11 @@ fn take_over(
     nothing_came_back(ctx).map_err(|stop| came_back(stop, registration))?;
     // Last, so only `Done` can still fail once it has ended. This version starts it after that.
     native_node::stop(ctx, &plan.nodes).map_err(|stop| last(stop, registration))?;
+    if !plan.nodes.is_empty() {
+        // Its end can take seconds, enough to open the earlier version and to start another one.
+        nothing_came_back(ctx).map_err(|stop| came_back(stop, registration))?;
+        native_node::none_runs(ctx, &plan.nodes).map_err(|stop| last(stop, registration))?;
+    }
 
     let mut notes = Vec::new();
     if undecryptable > 0 {

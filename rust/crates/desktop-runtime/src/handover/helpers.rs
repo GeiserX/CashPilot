@@ -374,7 +374,7 @@ fn without_copy_number(name: &str) -> &str {
 
 /// A process that is not ours to read has only a file name. Is it the name of one of `paths`?
 /// On Linux and macOS it may be cut.
-fn is_name_of(os: TargetOs, paths: &[String], exe: &str) -> bool {
+pub(super) fn is_name_of(os: TargetOs, paths: &[String], exe: &str) -> bool {
     let kept = match os {
         TargetOs::Linux => LINUX_NAME_BYTES,
         TargetOs::MacOs => MACOS_NAME_BYTES,
