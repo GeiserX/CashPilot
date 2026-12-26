@@ -53,7 +53,7 @@ enum TripFile {
     Tripped,
     /// It is not there, or the container does not run.
     Clean,
-    /// The Docker socket proxy did not let the worker look, and the container runs. Not a sign
+    /// The Docker socket proxy did not let the worker look, and the same run goes on. Not a sign
     /// of a trip: a tunnel that tripped ends by itself with exit 86.
     Refused,
     /// Unreadable for any other reason, or paused, restarting or being removed.
@@ -103,7 +103,10 @@ async fn read_trip_file(state: &WorkerState, container: Option<&Value>) -> TripF
             // The socket proxy also refuses for a container that has just ended.
             match state.docker.inspect_container(cid).await {
                 Ok(now) if exited_tripped(Some(&now)) => TripFile::Tripped,
-                Ok(now) if status_of(&now) == "running" => TripFile::Refused,
+                Ok(now) if status_of(&now) == "running" && same_run(container, &now) => {
+                    TripFile::Refused
+                }
+                // Started again in between: nothing shows how the run before it ended.
                 _ => TripFile::Unread,
             }
         }
@@ -117,6 +120,12 @@ async fn read_trip_file(state: &WorkerState, container: Option<&Value>) -> TripF
             TripFile::Unread
         }
     }
+}
+
+/// Whether `a` and `b` are the same container in the same run. Docker starts a tunnel of an
+/// older worker again by itself, and its exit code is gone then.
+fn same_run(a: &Value, b: &Value) -> bool {
+    id_of(a) == id_of(b) && sidecar::started_at(a) == sidecar::started_at(b)
 }
 
 /// The tunnels whose last read the socket proxy refused.
@@ -251,6 +260,11 @@ pub async fn trip_seen(
     let f2_gate = read_trip_file(state, gate_c.as_ref()).await;
     if f2_tunnel == TripFile::Tripped || f2_gate == TripFile::Tripped {
         return Some(true);
+    }
+    // A refusal says nothing about a run that ended between the two looks. Docker never starts
+    // a gate again by itself.
+    if f2_tunnel == TripFile::Refused && !same_run(&reloaded, &reloaded2) {
+        return None;
     }
     if f2_tunnel != TripFile::Unread
         && f2_gate != TripFile::Unread
@@ -525,6 +539,21 @@ pub async fn source_tripped(
         || exited_tripped(Some(&reloaded2))
         || exited_tripped(last_gate.as_ref())
     {
+        return true;
+    }
+    // `source` is from before the move, so this also holds the copies that moved after a new run
+    // began.
+    let restarted = [source, &reloaded]
+        .iter()
+        .any(|was| status_of(was) == "running" && !same_run(was, &reloaded2));
+    if restarted
+        && !clean.contains(sid)
+        && refused_trip_reads(state).contains(trip_read_key(&reloaded))
+    {
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: {sname} started again and never showed how it stopped; holding its copies"
+        );
         return true;
     }
     for c in [gate_c.as_ref(), Some(&reloaded2), last_gate.as_ref()]

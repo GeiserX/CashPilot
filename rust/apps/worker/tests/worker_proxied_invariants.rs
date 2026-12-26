@@ -23,8 +23,9 @@ use axum::{
 };
 use cashpilot_config::secrets::Secret;
 use cashpilot_tunnel_spec::{
-    LABEL_GATE, LABEL_GATE_OF, LABEL_MANAGED, LABEL_PROXY, LABEL_ROLE, LABEL_SERVICE, ROLE_TUNNEL,
-    earner_name, gate_name, shared_tunnel_name, tunnel_name, with_digest,
+    ISOLATED_SUFFIX, LABEL_GATE, LABEL_GATE_OF, LABEL_MANAGED, LABEL_PROXY, LABEL_ROLE,
+    LABEL_SERVICE, LABEL_TUNNEL_FOR, ROLE_TUNNEL, earner_name, gate_name, shared_tunnel_name,
+    tunnel_name, with_digest,
 };
 use cashpilot_worker::{
     WorkerAuthConfig, build_worker_router_with_state, heartbeat,
@@ -8265,6 +8266,7 @@ struct OwnAddress {
 /// One running tunnel through proxy `pid`, with its running copies.
 struct Tunnel {
     pid: i64,
+    name: String,
     id: String,
     gate: Option<String>,
     copies: Vec<String>,
@@ -8314,9 +8316,12 @@ impl OwnAddress {
             ])
         };
         let id = g.next_id();
-        let key = tag.map(|_| format!("{}-isolated", slugs[0]));
+        let key = tag.map(|_| format!("{}{ISOLATED_SUFFIX}", slugs[0]));
         let name = shared_tunnel_name(pid, key.as_deref());
         let mut tl = labels("proxy-tunnel");
+        if let Some(key) = key {
+            tl.insert(LABEL_TUNNEL_FOR.into(), key);
+        }
         tl.insert(LABEL_ROLE.into(), ROLE_TUNNEL.into());
         if let Some(tag) = tag {
             tl.insert(LABEL_GATE.into(), tag.into());
@@ -8331,7 +8336,7 @@ impl OwnAddress {
             None => c.secret_files.remove("own_ip"),
         };
         c.ready_json = Some(r#"{"ip":"9.9.9.9","country":"US"}"#.into());
-        g.by_name.insert(name, id.clone());
+        g.by_name.insert(name.clone(), id.clone());
         g.containers.insert(id.clone(), c);
         g.exits.insert(id.clone(), exit.into());
 
@@ -8363,6 +8368,7 @@ impl OwnAddress {
             .collect();
         Tunnel {
             pid,
+            name,
             id,
             gate,
             copies,
@@ -8701,9 +8707,15 @@ impl OwnAddress {
         }
     }
 
+    /// The code container `id` ends with when it is stopped.
+    fn set_exit_code(&self, id: &str, exit_code: i64) {
+        let mut g = self.fake.lock().unwrap();
+        g.containers.get_mut(id).unwrap().exit_code = exit_code;
+    }
+
     /// Heartbeats until tunnel `t` is replaced and its copies have settled. Returns the rows.
     async fn replaced(&self, t: &Tunnel) -> Vec<Value> {
-        let name = shared_tunnel_name(t.pid, None);
+        let name = t.name.clone();
         let settled = || {
             let g = self.fake.lock().unwrap();
             let left = |c: &&FakeContainer| c.name.ends_with(MOVING_SUFFIX) || c.id == t.id;
@@ -8731,11 +8743,11 @@ impl OwnAddress {
         rows
     }
 
-    /// Whether copy `slug` runs in the current tunnel of proxy `pid`.
-    fn runs_in_current_tunnel(&self, slug: &str, pid: i64) -> bool {
+    /// Whether copy `slug` of tunnel `t` runs in the tunnel that has its name now.
+    fn runs_in_current_tunnel(&self, slug: &str, t: &Tunnel) -> bool {
         let g = self.fake.lock().unwrap();
-        let copy = &g.containers[&g.by_name[&earner_name(slug, pid)]];
-        let tunnel = &g.by_name[&shared_tunnel_name(pid, None)];
+        let copy = &g.containers[&g.by_name[&earner_name(slug, t.pid)]];
+        let tunnel = &g.by_name[&t.name];
         copy.status == "running"
             && g.containers[tunnel].status == "running"
             && copy.host_config["NetworkMode"] == json!(format!("container:{tunnel}"))
@@ -8753,7 +8765,7 @@ async fn an_older_socket_proxy_does_not_make_a_replaced_tunnel_look_tripped() {
         let rows = h.replaced(&t).await;
         assert!(h.held().is_empty());
         for slug in slugs {
-            assert!(h.runs_in_current_tunnel(slug, 7), "{slug}");
+            assert!(h.runs_in_current_tunnel(slug, &t), "{slug}");
         }
         assert_eq!(rows.len(), 2);
         assert!(
@@ -8799,7 +8811,7 @@ async fn a_trip_shows_by_the_exit_code_behind_an_older_socket_proxy() {
             .all(|r| r["tripped"] == true && r["held"] == true)
     );
     for slug in slugs {
-        assert!(!h.runs_in_current_tunnel(slug, 7), "{slug}");
+        assert!(!h.runs_in_current_tunnel(slug, &t), "{slug}");
     }
 
     // The tunnel ends at the moment of the refused read.
@@ -8857,6 +8869,173 @@ async fn a_trip_shows_by_the_exit_code_behind_an_older_socket_proxy() {
 }
 
 #[tokio::test]
+async fn a_tunnel_that_started_again_behind_an_older_socket_proxy_holds_its_copies() {
+    // Docker starts the tunnel of an older worker again after its trip, so exit 86 is gone.
+    let again = |id: &str, status: &'static str| -> ProbeHook {
+        let id = id.to_owned();
+        Box::new(move |g: &mut FakeDocker| {
+            let c = g.containers.get_mut(&id).unwrap();
+            c.status = status.into();
+            c.started_at = "2026-12-23T07:30:00Z".into();
+        })
+    };
+    let slugs = ["honeygain", "earnapp"];
+    let shared = |h: &OwnAddress| {
+        let t = h.tunnel(7, "9.9.9.9", Some("1.1.1.1"), None, "socks5", &slugs);
+        h.made_by_an_older_worker(&t);
+        h.fake.lock().unwrap().older_socket_proxy = true;
+        t
+    };
+
+    // During the refused read.
+    let h = OwnAddress::new().await;
+    let t = shared(&h);
+    let tunnel = h.state.docker.inspect_container(&t.id).await.unwrap();
+    let hook = |id: &str| (id.to_owned(), again(id, "running"));
+    h.fake.lock().unwrap().on_trip_read.extend([hook(&t.id)]);
+    let read = watchdog::trip_file(&h.state, Some(&tunnel)).await;
+    assert_eq!(read, None, "trip_file");
+
+    let h = OwnAddress::new().await;
+    let t = shared(&h);
+    let tunnel = h.state.docker.inspect_container(&t.id).await.unwrap();
+    h.fake.lock().unwrap().on_trip_read.extend([hook(&t.id)]);
+    let trip = watchdog::trip_seen(&h.state, Some(&tunnel), false, false, None).await;
+    assert_eq!(trip, None, "trip_seen");
+
+    // As the source of a move, with its copies still in it and with none left.
+    for copies_left in [true, false] {
+        let h = OwnAddress::new().await;
+        let t = shared(&h);
+        let tunnel = h.state.docker.inspect_container(&t.id).await.unwrap();
+        {
+            let mut g = h.fake.lock().unwrap();
+            if !copies_left {
+                for id in &t.copies {
+                    g.containers.remove(id);
+                }
+            }
+            g.on_trip_read.extend([hook(&t.id)]);
+        }
+        let trip = watchdog::source_tripped(&h.state, &tunnel, None).await;
+        assert!(trip, "source_tripped, copies left: {copies_left}");
+    }
+
+    // It is still restarting after the refused read, and runs again at the second look.
+    let h = OwnAddress::new().await;
+    let t = h.tunnel(
+        7,
+        "9.9.9.9",
+        Some("1.1.1.1"),
+        Some("p7-iso"),
+        "socks5",
+        &["mysterium"],
+    );
+    let gate = t.gate.clone().unwrap();
+    let tunnel = h.state.docker.inspect_container(&t.id).await.unwrap();
+    {
+        let mut g = h.fake.lock().unwrap();
+        g.older_socket_proxy = true;
+        let restarting = again(&t.id, "restarting");
+        g.on_trip_read.insert(t.id.clone(), restarting);
+        g.on_trip_read.insert(gate, again(&t.id, "running"));
+    }
+    let trip = watchdog::trip_seen(&h.state, Some(&tunnel), false, false, None).await;
+    assert_eq!(trip, None, "restarting, then running");
+
+    // While its copies are being replaced.
+    let h = OwnAddress::new().await;
+    let t = shared(&h);
+    h.fake.lock().unwrap().on_trip_read.extend([hook(&t.id)]);
+    h.replaced(&t).await;
+    assert_eq!(h.held().len(), 2);
+    for slug in slugs {
+        assert!(!h.runs_in_current_tunnel(slug, &t), "{slug}");
+    }
+}
+
+#[tokio::test]
+async fn an_isolated_tunnel_behind_an_older_socket_proxy_trips_only_with_its_gate() {
+    let isolated = |h: &OwnAddress| {
+        let slugs = ["mysterium"];
+        let t = h.tunnel(
+            7,
+            "9.9.9.9",
+            Some("1.1.1.1"),
+            Some("p7-iso"),
+            "socks5",
+            &slugs,
+        );
+        let mut g = h.fake.lock().unwrap();
+        g.older_socket_proxy = true;
+        let copy = g.containers.get_mut(&t.copies[0]).unwrap();
+        copy.host_config["CapAdd"] = json!(["NET_ADMIN"]);
+        t
+    };
+
+    // Replaced: the gate stops cleanly, trips, or has to be killed.
+    for (exit_code, runs_on) in [(0, true), (TRIP_EXIT, false), (137, false)] {
+        let h = OwnAddress::new().await;
+        let t = isolated(&h);
+        h.made_by_an_older_worker(&t);
+        let gate = t.gate.clone().unwrap();
+        h.set_exit_code(&gate, exit_code);
+        let rows = h.replaced(&t).await;
+        assert_eq!(h.held().is_empty(), runs_on, "gate exit {exit_code}");
+        assert_eq!(
+            h.runs_in_current_tunnel("mysterium", &t),
+            runs_on,
+            "gate exit {exit_code}"
+        );
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["tripped"], !runs_on, "gate exit {exit_code}");
+        if runs_on {
+            let tunnel = h.state.docker.inspect_container(&t.name).await.unwrap();
+            assert!(gate::gate_running(&h.state, &tunnel).await.unwrap());
+            // One entry for a tunnel and its gate.
+            let logged = h.state.proxied.trip_reads_refused.lock().unwrap();
+            assert!((1..=2).contains(&logged.len()), "{logged:?}");
+        }
+    }
+
+    // The gate ends at the moment of its refused read.
+    for (exit_code, seen) in [(TRIP_EXIT, Some(true)), (137, None)] {
+        let h = OwnAddress::new().await;
+        let t = isolated(&h);
+        let gate = t.gate.clone().unwrap();
+        let tunnel = h.state.docker.inspect_container(&t.id).await.unwrap();
+        let id = gate.clone();
+        let hook = move |g: &mut FakeDocker| {
+            let c = g.containers.get_mut(&id).unwrap();
+            c.status = "exited".into();
+            c.exit_code = exit_code;
+        };
+        let hook: ProbeHook = Box::new(hook);
+        h.fake.lock().unwrap().on_trip_read.insert(gate, hook);
+        let trip = watchdog::trip_seen(&h.state, Some(&tunnel), false, false, None).await;
+        assert_eq!(trip, seen, "gate exit {exit_code}");
+    }
+
+    // Tunnel and gate read as running and refused, then stopped.
+    for (exit_code, seen) in [(0, Some(false)), (TRIP_EXIT, Some(true)), (137, None)] {
+        let h = OwnAddress::new().await;
+        let t = isolated(&h);
+        let gate = t.gate.clone().unwrap();
+        let mut read = Vec::new();
+        for id in [&t.id, &gate] {
+            let c = h.state.docker.inspect_container(id).await.unwrap();
+            read.push(watchdog::trip_file(&h.state, Some(&c)).await);
+        }
+        assert_eq!(read, [Some(false), Some(false)]);
+        assert_eq!(h.state.proxied.trip_reads_refused.lock().unwrap().len(), 1);
+        h.set_exit_code(&gate, exit_code);
+        let tunnel = h.state.docker.inspect_container(&t.id).await.unwrap();
+        let trip = watchdog::stop_and_read_trip(&h.state, &tunnel, &read).await;
+        assert_eq!(trip, seen, "gate exit {exit_code}");
+    }
+}
+
+#[tokio::test]
 async fn another_error_on_the_trip_read_still_holds_the_copies() {
     for error in [
         (StatusCode::INTERNAL_SERVER_ERROR, "exec failed"),
@@ -8876,7 +9055,7 @@ async fn another_error_on_the_trip_read_still_holds_the_copies() {
         h.fake.lock().unwrap().trip_read_error = Some(error);
         h.replaced(&t).await;
         assert_eq!(h.held(), [earner_name("honeygain", 7)], "{error:?}");
-        assert!(!h.runs_in_current_tunnel("honeygain", 7), "{error:?}");
+        assert!(!h.runs_in_current_tunnel("honeygain", &t), "{error:?}");
         assert!(
             h.state
                 .proxied
