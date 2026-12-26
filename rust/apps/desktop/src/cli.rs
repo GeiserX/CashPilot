@@ -145,10 +145,9 @@ fn unicode_args(
         .collect()
 }
 
-/// The operand of `--data-dir <dir>` written as a separate argument. An argument that
-/// looks like an option (`--json`, `-x`, the `--` separator) is a missing operand, not a
-/// folder name; a folder with such a name is passed as `--data-dir=--json` or
-/// `--data-dir ./--json`.
+/// The operand of `--data-dir <dir>` or `--answer <file>` written as a separate argument. An
+/// argument that looks like an option (`--json`, `-x`, the `--` separator) is a missing operand,
+/// not a name; one with such a name is passed as `--data-dir=--json` or `--data-dir ./--json`.
 fn separated_operand(next: Option<&String>) -> Option<String> {
     next.filter(|arg| !arg.starts_with('-')).cloned()
 }
@@ -276,10 +275,10 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
                 }
                 "answer" => {
                     let file = if let Some(v) = value {
-                        v
+                        v.to_owned()
                     } else {
                         i += 1;
-                        raw.get(i).ok_or("answer")?
+                        separated_operand(raw.get(i)).ok_or("answer")?
                     };
                     if file.is_empty() {
                         return Err("answer");
@@ -651,6 +650,36 @@ mod tests {
             &["--check", "--upgrade", "--answer="],
         ] {
             assert_eq!(command(wrong), Err("answer"), "{wrong:?}");
+        }
+    }
+
+    /// A cleanup that swallows `--check` as the name of the file would delete, although the user
+    /// only wants to look.
+    #[test]
+    fn the_answer_file_is_never_the_next_option() {
+        let cleanup = ["--uninstall-cleanup", "--delete-data"];
+        for next in ["--check", "-check", "--check=true", "--"] {
+            for flag in ["--answer", "-answer"] {
+                let args = [&cleanup[..], &[flag, next]].concat();
+                assert_eq!(command(&args), Err("answer"), "{args:?}");
+            }
+        }
+        for (answer, name) in [
+            (&["--answer=--check"][..], "--check"),
+            (&["--answer", "./--check"], "./--check"),
+        ] {
+            let args = [&cleanup[..], answer].concat();
+            assert!(
+                matches!(
+                    command(&args),
+                    Ok(Command::UninstallCleanup { delete_data: true, answer: Some(to), .. })
+                        if to == std::path::Path::new(name)
+                ),
+                "{args:?}"
+            );
+            // The question beside such a file still refuses the cleanup.
+            let args = [&args[..], &["--check"]].concat();
+            assert_eq!(command(&args), Err("check --uninstall-cleanup"), "{args:?}");
         }
     }
 

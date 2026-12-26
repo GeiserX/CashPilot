@@ -208,8 +208,7 @@ impl World {
 
     /// Why a setup may not replace the earlier program.
     fn setup_refusal(&self) -> Option<&'static str> {
-        let here = |_: &[String]| Ok(self.app.clone());
-        let answer = guard::check_upgrade(&self.app, &self.env, self, &here, self.vm());
+        let answer = guard::check_upgrade(&self.app, &self.env, self, self.vm());
         answer.err().map(|stop| stop.reason)
     }
 
@@ -3219,6 +3218,9 @@ fn a_start_reads_the_setup_only_once_per_step() {
             reads(&|| start(CallerRole::Daemon)),
         );
         assert_eq!(counted, (window, check, daemon), "{what}");
+        // The Windows setup waits a minute for its answer.
+        let setup = reads(&|| assert_eq!(world.setup_refusal(), None));
+        assert_eq!(setup, 1, "{what}: the setup");
     }
 }
 

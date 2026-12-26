@@ -63,13 +63,12 @@ use crate::helper::{
 };
 use crate::helper::{
     HELPER_DESCRIPTION, LoadedLaunchAgent, RegistrationBinding, RegistrationLock,
-    classify_loaded_launch_agent, helper_args, quote_windows_arg, read_helper_record_strict,
-    render_systemd_user_unit, xml_unescape,
+    classify_loaded_launch_agent, helper_args, keep_windows_task_switches, quote_windows_arg,
+    read_helper_record_strict, render_systemd_user_unit, render_windows_task_xml,
+    windows_task_has_rounds, xml_unescape,
 };
 #[cfg(target_os = "windows")]
-use crate::helper::{
-    WINDOWS_TASK_NAME, keep_windows_task_switches, render_windows_task_xml, utf16le_with_bom,
-};
+use crate::helper::{WINDOWS_TASK_NAME, utf16le_with_bom};
 use crate::keychain::KeychainBackend;
 use crate::paths::TargetOs;
 use crate::process_probe::{self, LiveProcessProbe, SecondLooks, strip_linux_deleted_suffix};
@@ -2753,6 +2752,27 @@ pub fn windows_task_xml_matches(xml: &str, exec_path: &str, args: &[String]) -> 
     same_path(&existing_cmd, exec_path, TargetOs::Windows) && windows_task_args_match(xml, args)
 }
 
+/// The task to register in place of `current`, or `None` when that one is up to date: it starts this
+/// program with `args`, and has the start every few minutes that an earlier version did not write.
+/// What the user turned off stays off.
+pub fn windows_task_to_write(
+    current: Option<&str>,
+    exec_path: &str,
+    args: &[String],
+    user_id: &str,
+) -> Option<String> {
+    let new = render_windows_task_xml(exec_path, args, user_id, HELPER_DESCRIPTION);
+    match current {
+        Some(xml)
+            if windows_task_xml_matches(xml, exec_path, args) && windows_task_has_rounds(xml) =>
+        {
+            None
+        }
+        Some(xml) => Some(keep_windows_task_switches(&new, xml)),
+        None => Some(new),
+    }
+}
+
 /// Compare the parsed `<Arguments>` of Windows Task Scheduler XML with `args`.
 pub fn windows_task_args_match(xml: &str, args: &[String]) -> bool {
     let existing_args = extract_xml_tag(xml, "Arguments").unwrap_or_default();
@@ -3607,15 +3627,13 @@ impl HelperRegistrar for OsHelperRegistrar {
         {
             let _ = force_reload;
             let user_id = std::env::var("USERNAME").unwrap_or_default();
-            let mut xml = render_windows_task_xml(exec_path, args, &user_id, HELPER_DESCRIPTION);
             // Right before the write, never what an open step has read.
             crate::task_read::forget();
-            if let Some(current_xml) = query_windows_task_xml()? {
-                if windows_task_xml_matches(&current_xml, exec_path, args) {
-                    return Ok(RewriteResult::Unchanged);
-                }
-                xml = keep_windows_task_switches(&xml, &current_xml);
-            }
+            let current = query_windows_task_xml()?;
+            let new = windows_task_to_write(current.as_deref(), exec_path, args, &user_id);
+            let Some(xml) = new else {
+                return Ok(RewriteResult::Unchanged);
+            };
             let tmp =
                 std::env::temp_dir().join(format!("cashpilot-task-{}.xml", std::process::id()));
             fs::write(&tmp, utf16le_with_bom(&xml)).map_err(|e| e.to_string())?;

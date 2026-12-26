@@ -92,11 +92,14 @@ fn read(file: &Path) -> io::Result<Vec<String>> {
 }
 
 /// Put what the helper kept in the bell of this window. The window has its turn, so no helper
-/// writes meanwhile. The file goes last: after a crash the user reads a text twice, not never.
+/// writes meanwhile. The file goes last: after a crash the user reads a text twice, not never. A
+/// window that closes meanwhile has no bell for the rest, so the file stays for the next one.
 pub(crate) fn show(app: &DesktopApp, app_dir: &Path) -> io::Result<()> {
     let file = app_dir.join(UNREAD_FILE);
     for text in read(&file)? {
-        app.tell(&text);
+        if !app.tell(&text) {
+            return Ok(());
+        }
     }
     match std::fs::remove_file(file) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),

@@ -162,10 +162,6 @@ fn run_upgrade_check(json: bool, answer: Option<&Path>, data_dir: Option<&Path>)
         Ok(dir) => dir,
         Err(err) => return check_setup_refusal(json, None, "invalid_data_dir", &err),
     };
-    let folder_of = |args: &[String]| match cli::command(args) {
-        Ok(cli::Command::Daemon { data_dir }) => resolve_app_dir(data_dir.as_deref()),
-        _ => Err(format!("it starts with {}", args.join(" "))),
-    };
     if answer.is_some() {
         texts::use_language_of(&app_dir, &system_languages());
     }
@@ -175,14 +171,13 @@ fn run_upgrade_check(json: bool, answer: Option<&Path>, data_dir: Option<&Path>)
     };
     let registrar = OsHelperRegistrar::new(&app_dir);
     // Who may go on reads first what this version does not have yet.
-    let (refusal, text) =
-        match guard::check_upgrade(&app_dir, &env, &registrar, &folder_of, &OsVmHost) {
-            Ok(earlier) => (None, earlier.then(texts::what_comes_back_later)),
-            Err(stop) => {
-                let text = guard::message(&stop);
-                (Some(stop), Some(text))
-            }
-        };
+    let (refusal, text) = match guard::check_upgrade(&app_dir, &env, &registrar, &OsVmHost) {
+        Ok(earlier) => (None, earlier.then(texts::what_comes_back_later)),
+        Err(stop) => {
+            let text = guard::message(&stop);
+            (Some(stop), Some(text))
+        }
+    };
     if let Some(file) = answer
         && let Err(err) = write_answer(file, text.as_deref().unwrap_or_default())
     {

@@ -1935,23 +1935,24 @@ impl DesktopApp {
 
     /// Tell the user what the app did in Docker by itself, or could not do. A message on the
     /// screen goes away, and at the start nobody may look yet, so the bell keeps it, once, until
-    /// the app ends.
-    pub fn tell(&self, text: &str) {
+    /// the app ends. `false`: the app has no bell now, because it starts or ends, so nobody was
+    /// told.
+    pub fn tell(&self, text: &str) -> bool {
         let text = &self.without_hidden(text);
-        let new = self.lock_state().is_ok_and(|mut guard| {
-            require_ready_mut(&mut guard).is_ok_and(|core| {
-                let new = !core.told.contains(text);
-                if new {
-                    core.told.truncate(MAX_TOLD - 1);
-                    core.told.insert(0, text.to_owned());
-                }
-                new
-            })
+        let new = self.lock_state().and_then(|mut guard| {
+            let core = require_ready_mut(&mut guard)?;
+            let new = !core.told.contains(text);
+            if new {
+                core.told.truncate(MAX_TOLD - 1);
+                core.told.insert(0, text.to_owned());
+            }
+            Ok(new)
         });
-        if new {
+        if new == Ok(true) {
             self.emit_error("containers", text);
             self.events.emit(AppEvent::Changed);
         }
+        new.is_ok()
     }
 
     /// Have the screens read the app state again.

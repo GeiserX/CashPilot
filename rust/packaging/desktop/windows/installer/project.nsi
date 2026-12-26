@@ -168,6 +168,23 @@ Var DeleteDataBox
 !macro StopUnlessMayReplace
     InitPluginsDir
     File "/oname=$PLUGINSDIR\check.exe" "${ARG_BINARY}"
+    !insertmacro AskIfMayReplace
+    # What this version does not have yet, for the user who changes to it.
+    !insertmacro ReadAnswer
+    ${If} $1 != ""
+        DetailPrint "$1"
+        ${If} ${Cmd} `MessageBox MB_ICONINFORMATION|MB_OKCANCEL "$1" /SD IDOK IDCANCEL`
+            SetErrorLevel 1
+            Abort
+        ${EndIf}
+        # The earlier version ran while the user read this, and can have changed something.
+        ${IfNot} ${Silent}
+            !insertmacro AskIfMayReplace
+        ${EndIf}
+    ${EndIf}
+!macroend
+
+!macro AskIfMayReplace
     nsExec::Exec /TIMEOUT=60000 '"$PLUGINSDIR\check.exe" --check --upgrade --answer "$PLUGINSDIR\answer.txt"'
     Pop $0
     ${If} $0 != 0
@@ -184,15 +201,6 @@ Var DeleteDataBox
             MessageBox MB_ICONSTOP|MB_OK "$1"
         ${EndIf}
         Abort
-    ${EndIf}
-    # What this version does not have yet, for the user who changes to it.
-    !insertmacro ReadAnswer
-    ${If} $1 != ""
-        DetailPrint "$1"
-        ${If} ${Cmd} `MessageBox MB_ICONINFORMATION|MB_OKCANCEL "$1" /SD IDOK IDCANCEL`
-            SetErrorLevel 1
-            Abort
-        ${EndIf}
     ${EndIf}
 !macroend
 

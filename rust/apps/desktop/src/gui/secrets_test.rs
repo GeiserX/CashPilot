@@ -431,6 +431,7 @@ fn call(command: &str, desk: &Desk, seen: &mut Seen) {
         "take_setup_resume" => {}
         // `a_broken_or_old_file` fills this one with the error of a failed start.
         "takeover_status" => seen.add(at, TakeoverUiStatus::default()),
+        "start_note_shown" => seen.add(at, news_are_read(&desk.dir)),
         "get_app_state" => {
             let mut state = block_on(earnings.get_app_state());
             if let Ok(state) = &mut state {

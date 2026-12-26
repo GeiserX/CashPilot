@@ -19,14 +19,14 @@
 use crate::crypto::{
     NativeRegistry, NativeRegistryEntry, load_native_registry, write_private_atomic,
 };
-use crate::helper::{HelperManager, RegistrationBinding};
+use crate::helper::{HELPER_RUN_RECORD, HelperManager, RegistrationBinding, RunningHelper};
 use crate::keychain::{KeychainBackend, delete_all_keychain_secrets};
 use crate::lock_wait::HeldLock;
 use crate::native_registry::{self, LIST_WAIT};
 use crate::paths::{ERASE_MARKER_FILE, TargetOs, safe_data_dir, safe_data_dir_for_delete};
 use crate::process_probe::{LiveProcessProbe, PidLiveness};
 use crate::service_lock::{LockError, ServiceLock, ServiceLocks, USER_WAIT};
-use crate::takeover::{TAKEOVER_LOCK_FILE, lock_file_still_linked};
+use crate::takeover::{TAKEOVER_LOCK_FILE, lock_file_still_linked, same_path};
 use crate::turn::{HELPER_LOCK_FILE, HelperLock, LOCK_FILES, TurnError, WorkTurn};
 use crate::vm_roles::{MACVM_ROOT_DIR, WINVM_PRODUCT_DATA_DIR};
 use sha2::{Digest, Sha256};
@@ -1133,18 +1133,85 @@ fn helper_scope_for_uninstall(
             }
         }
     };
+    (Some(lock), scope_of(helper, app_dir, account_wide))
+}
+
+/// The answer of [`helper_scope_for_uninstall`] at this moment. Without its lock the registration
+/// can change right after.
+fn scope_of(helper: &dyn HelperManager, app_dir: &Path, account_wide: bool) -> HelperScope {
     if account_wide {
-        return (Some(lock), HelperScope::Proceed);
+        return HelperScope::Proceed;
     }
-    let scope = match helper.registration_binding(app_dir) {
+    match helper.registration_binding(app_dir) {
         Ok(None)
         | Ok(Some(RegistrationBinding::NotRegistered))
         | Ok(Some(RegistrationBinding::ThisFolder)) => HelperScope::Proceed,
         Ok(Some(RegistrationBinding::AnotherFolder(dir))) => HelperScope::AnotherFolder(dir),
         Ok(Some(RegistrationBinding::Unknown(reason))) => HelperScope::Refuse(reason),
         Err(e) => HelperScope::Refuse(format!("cannot read the helper registration: {e}")),
+    }
+}
+
+/// Take the lock of the helper. `None`: the registered helper runs and has it, and the cleanup ends
+/// that one itself. An error: somebody else has it, such as a helper started by hand, or
+/// nobody can say. That one stays, and the cleanup ends.
+fn look_for_the_helper(
+    app_dir: &Path,
+    helper: &dyn HelperManager,
+    hooks: &dyn UninstallHooks,
+    scope: impl FnOnce() -> HelperScope,
+) -> Result<Option<HelperLock>, TurnError> {
+    let free = HelperLock::try_take(app_dir)
+        .map_err(|e| TurnError::Failed(format!("cannot lock {HELPER_LOCK_FILE}: {e}")))?;
+    if free.is_some() {
+        return Ok(free);
+    }
+    if scope() != HelperScope::Proceed {
+        return Err(TurnError::HelperStays);
+    }
+    match helper.status_with_timeout(crate::helper::DEFAULT_STOP_TIMEOUT) {
+        Ok(st) if st.running => {}
+        Ok(_) => return Err(TurnError::HelperStays),
+        Err(e) => return Err(TurnError::Failed(e)),
+    }
+    // Another copy can have the lock while the registered one runs and waits for it.
+    match helper.running_helper(crate::helper::DEFAULT_STOP_TIMEOUT) {
+        Ok(Some(registered)) if has_the_lock(app_dir, &registered, hooks) => Ok(None),
+        Ok(_) => Err(TurnError::HelperStays),
+        Err(e) => Err(TurnError::Failed(e)),
+    }
+}
+
+/// Whether `registered` is who has the lock of the helper. That one has noted itself. `false` also
+/// when nobody can say, such as when the note is missing or an old one.
+///
+/// Windows names only the program. So a copy of the registered program that somebody started by
+/// hand counts as the registered helper there.
+fn has_the_lock(app_dir: &Path, registered: &RunningHelper, hooks: &dyn UninstallHooks) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Holder {
+        exe: String,
+        pid: i32,
+        started: i64,
+    }
+    let note = crate::crypto::read_regular_file_nonblocking(&app_dir.join(HELPER_RUN_RECORD));
+    let Some(holder) = note
+        .ok()
+        .and_then(|note| serde_json::from_str::<Holder>(&note).ok())
+    else {
+        return false;
     };
-    (Some(lock), scope)
+    let lives = matches!(hooks.process_identity(holder.pid),
+        ProcessProbe::Alive(id) if holder.started > 0 && id.create_time_ms == holder.started);
+    lives
+        && match registered {
+            RunningHelper::Process(pid) => i64::from(*pid) == i64::from(holder.pid),
+            RunningHelper::Program(program) => {
+                let real = |path: &str| fs::canonicalize(path).ok();
+                same_path(&holder.exe, program, TargetOs::current())
+                    || real(program).is_some_and(|path| Some(path) == real(&holder.exe))
+            }
+        }
 }
 
 /// Execute the `--uninstall-cleanup` sequence. Every step runs even if an earlier
@@ -1195,15 +1262,23 @@ pub fn run_uninstall(
     //    and keeps a new window out until the folder is gone. It comes before every other step,
     //    so a refusal has changed nothing.
     let is_there = fs::symlink_metadata(app_dir).is_ok_and(|meta| meta.is_dir());
-    let turn = if opts.delete_data && lockable && is_there {
-        let limit = hooks.installation_lock_wait();
-        match WorkTurn::for_window(app_dir, limit, &|| false) {
-            Ok(turn) => Some(turn),
+    //    Whose helper it is comes first of all: one that gives way may end its process, and
+    //    nobody starts one again that somebody started by hand. Its lock would then be free, as
+    //    if the folder were not in use. A free lock is kept from here to the end, so no helper
+    //    begins meanwhile.
+    let (mut free_helper, mut turn) = (None, None);
+    if opts.delete_data && lockable && is_there {
+        let scope = || scope_of(helper, app_dir, opts.remove_account_helper);
+        match look_for_the_helper(app_dir, helper, hooks, scope) {
+            Ok(free) => free_helper = free,
             Err(why) => return report.stop_because_in_use(app_dir, &why),
         }
-    } else {
-        None
-    };
+        let limit = hooks.installation_lock_wait();
+        match WorkTurn::for_window(app_dir, limit, &|| false) {
+            Ok(window) => turn = Some(window),
+            Err(why) => return report.stop_because_in_use(app_dir, &why),
+        }
+    }
     let lock_res = if lockable {
         lock_installation(app_dir, hooks.installation_lock_wait())
     } else {
@@ -1219,6 +1294,7 @@ pub fn run_uninstall(
     };
     if let Some(lock) = &mut installation_lock {
         lock.turn = turn;
+        lock.helper = free_helper;
     }
 
     // 1. Stop and uninstall background helper.
@@ -1241,31 +1317,15 @@ pub fn run_uninstall(
         hooks.installation_lock_wait(),
         opts.remove_account_helper,
     );
-    //    Look for the helper of the folder before anything is stopped. Only the registered one may
-    //    have the lock here, because the next step ends it. One that somebody started by hand
-    //    stays, so the cleanup ends now and has changed nothing.
+    //    Look for the helper again, now that the registration cannot change any more, and before
+    //    anything is stopped.
     if let Some(lock) = &mut installation_lock
         && lock.turn.is_some()
+        && lock.helper.is_none()
     {
-        let why = match HelperLock::try_take(app_dir) {
-            Ok(Some(free)) => {
-                lock.helper = Some(free);
-                None
-            }
-            Ok(None) if matches!(helper_scope, HelperScope::Proceed) => {
-                match helper.status_with_timeout(crate::helper::DEFAULT_STOP_TIMEOUT) {
-                    Ok(st) if st.running => None,
-                    Ok(_) => Some(TurnError::HelperStays),
-                    Err(e) => Some(TurnError::Failed(e)),
-                }
-            }
-            Ok(None) => Some(TurnError::HelperStays),
-            Err(e) => Some(TurnError::Failed(format!(
-                "cannot lock {HELPER_LOCK_FILE}: {e}"
-            ))),
-        };
-        if let Some(why) = why {
-            return report.stop_because_in_use(app_dir, &why);
+        match look_for_the_helper(app_dir, helper, hooks, || helper_scope.clone()) {
+            Ok(free) => lock.helper = free,
+            Err(why) => return report.stop_because_in_use(app_dir, &why),
         }
     }
     match &helper_scope {

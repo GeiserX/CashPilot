@@ -305,6 +305,20 @@ fn takeover_status(store: State<'_, TakeoverStateStore>) -> TakeoverUiStatus {
     store.0.lock().map(|g| g.clone()).unwrap_or_default()
 }
 
+/// The note of the start is on the screen. Only now it does not come again: a window that closes
+/// before it leaves the news of an update for the next one.
+#[tauri::command]
+async fn start_note_shown(
+    app: State<'_, DesktopAppState>,
+    shell: State<'_, crate::shell::ShellState>,
+) -> Result<(), String> {
+    app.0.ready()?;
+    let (dir, _) = shell.dirs()?.clone();
+    tauri::async_runtime::spawn_blocking(move || news_are_read(&dir))
+        .await
+        .map_err(|e| format!("start note task failed: {e}"))?
+}
+
 #[tauri::command]
 async fn get_app_state(
     app_state: State<'_, DesktopAppState>,
@@ -517,6 +531,7 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             desktop_info,
             take_setup_resume,
             takeover_status,
+            start_note_shown,
             get_app_state,
             crate::money::get_credentials,
             crate::money::save_credentials,
@@ -786,11 +801,6 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                 // The work is this window's until the process ends. A window that did not start
                 // leaves it to the helper.
                 if final_status.state == "done" {
-                    let app_dir = cashpilot_desktop_runtime::paths::resolve_app_dir(cli_data_dir.as_deref());
-                    if let Err(err) = app_dir.and_then(|dir| news_are_read(&dir))
-                    {
-                        eprintln!("CashPilotClub Desktop: {err}");
-                    }
                     std::mem::forget(turn_to_keep);
                 }
             });

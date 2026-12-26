@@ -22,6 +22,9 @@ pub const HELPER_RECORD_FILE: &str = "helper-version";
 pub const HELPER_DESCRIPTION: &str =
     "CashPilotClub Desktop background helper (native earner supervisor)";
 
+/// Who has the lock of the helper: its version, program, process and start time.
+pub const HELPER_RUN_RECORD: &str = "helper-run.json";
+
 pub const DEFAULT_STOP_TIMEOUT: Duration = Duration::from_secs(15);
 pub const DEFAULT_STOP_POLL: Duration = Duration::from_millis(250);
 
@@ -59,6 +62,11 @@ pub trait HelperManager {
         self.stop()
     }
 
+    /// The helper that the service manager runs now. `None`: it runs none, or nobody can say which.
+    fn running_helper(&self, _timeout: Duration) -> Result<Option<RunningHelper>, String> {
+        Ok(None)
+    }
+
     /// Try to take the account-wide registration lock ([`try_lock_registration_at`]);
     /// `Ok(None)` while another process holds it. Test doubles that do not model it
     /// get an empty guard.
@@ -73,6 +81,14 @@ pub trait HelperManager {
     fn registration_binding(&self, _app_dir: &Path) -> Result<Option<RegistrationBinding>, String> {
         Ok(None)
     }
+}
+
+/// What a service manager says about the helper that it runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunningHelper {
+    Process(u32),
+    /// Windows does not name the process of a task, only the program that the task starts.
+    Program(String),
 }
 
 /// Whether the account's helper registration (one per OS account) serves a data folder.
@@ -1027,7 +1043,7 @@ fn unknown_task_trigger(xml: &str) -> Result<Option<String>, String> {
             let is_known = match part {
                 "Enabled" => true,
                 "UserId" => !rounds,
-                "Repetition" => rounds && value.contains(TASK_ROUND),
+                "Repetition" => rounds && is_our_repetition(value)?,
                 "StartBoundary" => rounds && inside(value, part).starts_with(TASK_ROUNDS_FROM),
                 _ => false,
             };
@@ -1039,6 +1055,41 @@ fn unknown_task_trigger(xml: &str) -> Result<Option<String>, String> {
         left = after;
     }
     Ok(None)
+}
+
+/// Only the rounds that we write. An end of them, for example, would be lost with a new task.
+fn is_our_repetition(repetition: &str) -> Result<bool, String> {
+    let mut parts = inside(repetition, "Repetition");
+    let mut ours = false;
+    while !skip_xml_trivia(parts)?.is_empty() {
+        let (part, value, after) = parse_xml_element(skip_xml_trivia(parts)?)?;
+        match part {
+            "Interval" if value == TASK_ROUND => ours = true,
+            "StopAtDurationEnd" if inside(value, part).trim() == "false" => {}
+            _ => return Ok(false),
+        }
+        parts = after;
+    }
+    Ok(ours)
+}
+
+/// The process that systemd runs for the unit, in the answer to `show -p MainPID`. `None`: none.
+pub fn systemd_main_pid(show: &str) -> Result<Option<u32>, String> {
+    let pid = show.trim().strip_prefix("MainPID=");
+    match pid.and_then(|pid| pid.parse().ok()) {
+        Some(0) => Ok(None),
+        Some(pid) => Ok(Some(pid)),
+        None => Err(format!("systemctl named no process ({})", show.trim())),
+    }
+}
+
+/// Whether the task starts the helper every few minutes. One from before that starts it only at
+/// sign-in, and nobody would start it again after an update.
+pub fn windows_task_has_rounds(xml: &str) -> bool {
+    let rounds = xml.find("<TimeTrigger>").map(|from| &xml[from..]);
+    rounds
+        .and_then(|rounds| rounds.split("</TimeTrigger>").next())
+        .is_some_and(|rounds| rounds.contains(TASK_ROUND))
 }
 
 /// What stands between the opening and the closing tag of `element`.
@@ -2223,6 +2274,36 @@ impl HelperManager for OsHelperManager {
                 st.running = true;
             }
             Ok(st)
+        }
+    }
+
+    fn running_helper(&self, timeout: Duration) -> Result<Option<RunningHelper>, String> {
+        #[cfg(target_os = "macos")]
+        {
+            let (loaded, print, _) = launchctl_print_helper(timeout)?;
+            let pid = if loaded {
+                loaded_job_pid(&print)?
+            } else {
+                None
+            };
+            Ok(pid.map(RunningHelper::Process))
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let program = query_windows_task_program(WINDOWS_TASK_NAME, timeout)?;
+            Ok(program.map(RunningHelper::Program))
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            let mut cmd = Command::new("systemctl");
+            cmd.args(["--user", "show", "-p", "MainPID", LINUX_UNIT_NAME]);
+            let out = run_command_with_timeout(cmd, timeout, "systemctl --user show")?;
+            if !out.status.success() {
+                let why = String::from_utf8_lossy(&out.stderr);
+                return Err(format!("systemctl --user show failed: {}", why.trim()));
+            }
+            let pid = systemd_main_pid(&String::from_utf8_lossy(&out.stdout))?;
+            Ok(pid.map(RunningHelper::Process))
         }
     }
 

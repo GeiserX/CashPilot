@@ -16,9 +16,12 @@ use super::start::{DataState, data_state_and_settings, temp_folder_stop, unfinis
 use super::texts;
 use crate::config::DesktopConfig;
 use crate::crypto::load_native_registry;
+use crate::helper::helper_args;
+use crate::paths::TargetOs;
 use crate::takeover::{
-    HelperRegistrar, TakeoverRecord, available_disk_space, read_takeover_record,
+    HelperRegistrar, TakeoverRecord, available_disk_space, helper_folder_for, read_takeover_record,
 };
+use crate::task_read::Step;
 use crate::upgrade::{ReadError, with_database_in_place};
 use crate::vm_roles::WINVM_PRODUCT_DATA_DIR;
 use cashpilot_store_desktop::DATABASE_NAME;
@@ -137,26 +140,38 @@ pub fn check(app_dir: &Path, vm: &dyn VmHost) -> Result<bool, Stop> {
 /// What a setup asks before it replaces the program of the earlier version. The background helper
 /// of the account may work in another folder than `app_dir`, and it loses its program too. `true`:
 /// see [`Look::earlier`].
-/// `folder_of` reads the folder from the arguments that it starts with.
+/// The takeover reads that folder in the same way: from the arguments that the helper starts with,
+/// and without a folder there from the environment that the service manager gives it.
 pub fn check_upgrade(
     app_dir: &Path,
     env: &BTreeMap<String, String>,
     registrar: &dyn HelperRegistrar,
-    folder_of: &dyn Fn(&[String]) -> Result<PathBuf, String>,
     vm: &dyn VmHost,
 ) -> Result<bool, Stop> {
     let earlier = before_a_start(app_dir, env, vm)?;
+    // One read of the task on Windows: the setup waits only a minute for the whole answer.
+    let _step = Step::open();
     let not_known = |why| unknown(why, texts::keep_the_earlier_version());
     if registrar.registered_exe().map_err(not_known)?.is_none() {
         return Ok(earlier);
     }
-    match registrar.registered_args().map_err(not_known)? {
-        Some(args) => {
-            let other = folder_of(&args).map_err(not_known)?;
-            Ok(before_a_start(&other, env, vm)? || earlier)
-        }
-        None => Ok(earlier),
-    }
+    let other = folder_of_the_helper(registrar).map_err(not_known)?;
+    Ok(before_a_start(&other, env, vm)? || earlier)
+}
+
+fn folder_of_the_helper(registrar: &dyn HelperRegistrar) -> Result<PathBuf, String> {
+    let args = registrar
+        .registered_args()?
+        .ok_or("nobody can say with which arguments the background helper starts")?;
+    // A folder among the arguments decides alone, so the environment is not asked then.
+    let env = if args == helper_args(None) {
+        registrar
+            .registered_helper_env()?
+            .ok_or("the environment of the background helper cannot be read")?
+    } else {
+        BTreeMap::new()
+    };
+    helper_folder_for(TargetOs::current(), &args, &env)
 }
 
 /// [`look`], and what the start tries before it copies old data. It also makes that copy when only
@@ -700,15 +715,40 @@ mod tests {
     }
 
     /// The registration of the background helper, as a setup finds it.
-    struct Registered(Result<Option<Vec<String>>, String>);
+    struct Registered {
+        args: Result<Option<Vec<String>>, String>,
+        env: Result<Option<BTreeMap<String, String>>, String>,
+    }
+
+    impl Registered {
+        /// It starts with this folder among its arguments, and with this one in its environment.
+        fn new(named: Option<&Folder>, in_env: Option<&Folder>) -> Self {
+            let text = |folder: &Folder| folder.path().to_str().unwrap().to_owned();
+            let var = |folder| (crate::paths::DATA_DIR_ENV.to_owned(), text(folder));
+            Self {
+                args: Ok(Some(helper_args(named.map(Folder::path)))),
+                env: Ok(Some(in_env.map(var).into_iter().collect())),
+            }
+        }
+
+        fn none() -> Self {
+            Self {
+                args: Ok(None),
+                env: Ok(None),
+            }
+        }
+    }
 
     impl HelperRegistrar for Registered {
         fn registered_exe(&self) -> Result<Option<String>, String> {
-            let args = self.0.clone()?;
-            Ok(args.map(|_| "/old/program".to_owned()))
+            let none = matches!((&self.args, &self.env), (Ok(None), Ok(None)));
+            Ok((!none).then(|| "/old/program".to_owned()))
         }
         fn registered_args(&self) -> Result<Option<Vec<String>>, String> {
-            self.0.clone()
+            self.args.clone()
+        }
+        fn registered_helper_env(&self) -> Result<Option<BTreeMap<String, String>>, String> {
+            self.env.clone()
         }
         fn rewrite_in_place(
             &self,
@@ -720,34 +760,67 @@ mod tests {
         }
     }
 
+    /// What a setup hears that works in `folder`: the data of an earlier version, or a refusal.
+    fn ask(folder: &Path, registered: &Registered) -> Result<bool, &'static str> {
+        check_upgrade(folder, &NO_ENV, registered, &Vm::default()).map_err(|stop| stop.reason)
+    }
+
     /// The helper loses its program too, so its folder is asked as well as the usual one.
     #[test]
     fn a_setup_also_asks_the_folder_of_the_helper() {
         let (free, used) = (Folder::new(LEAD, ""), Folder::new(COMMANDS, ""));
-        let folder_of = |args: &[String]| args.first().map(PathBuf::from).ok_or("none".to_owned());
-        let ask = |app_dir: &Folder, registered: Registered| {
-            let vm = Vm::default();
-            let refusal =
-                check_upgrade(app_dir.path(), &NO_ENV, &registered, &folder_of, &vm).err();
-            refusal.map(|stop| stop.reason)
-        };
         let new = tempfile::tempdir().unwrap();
-        let of_helper = |registered: Registered| {
-            let vm = Vm::default();
-            check_upgrade(new.path(), &NO_ENV, &registered, &folder_of, &vm).unwrap()
+        assert_eq!(ask(new.path(), &Registered::none()), Ok(false));
+        assert_eq!(ask(free.path(), &Registered::none()), Ok(true));
+        assert_eq!(ask(used.path(), &Registered::none()), Err(REASON));
+        for (named, in_env, answer) in [
+            (Some(&free), None, Ok(true)),
+            (Some(&used), None, Err(REASON)),
+            (None, Some(&free), Ok(true)),
+            (None, Some(&used), Err(REASON)),
+            // The argument decides, as in the helper itself.
+            (Some(&free), Some(&used), Ok(true)),
+            (Some(&used), Some(&free), Err(REASON)),
+        ] {
+            let registered = Registered::new(named, in_env);
+            assert_eq!(ask(new.path(), &registered), answer);
+            assert_eq!(ask(free.path(), &registered), answer);
+        }
+    }
+
+    /// A helper is registered, and nobody can say where it works.
+    #[test]
+    fn a_setup_refuses_when_the_folder_of_the_helper_is_not_known() {
+        let free = Folder::new(LEAD, "");
+        let denied = || "denied".to_owned();
+        let of =
+            |folder: &str| BTreeMap::from([("CASHPILOT_DESKTOP_DATA_DIR".into(), folder.into())]);
+        let bare = |env| Registered {
+            env,
+            ..Registered::new(None, None)
         };
-        let serves = |folder: &Folder| {
-            let folder = folder.path().to_str().unwrap().to_owned();
-            Registered(Ok(Some(vec![folder])))
+        let starts_with = |args| Registered {
+            args,
+            ..Registered::new(None, Some(&free))
         };
-        assert!(!of_helper(Registered(Ok(None))));
-        assert!(of_helper(serves(&free)), "the helper has the data");
-        assert_eq!(ask(&free, Registered(Ok(None))), None);
-        assert_eq!(ask(&free, serves(&free)), None);
-        assert_eq!(ask(&free, serves(&used)), Some(REASON));
-        assert_eq!(ask(&used, Registered(Ok(None))), Some(REASON));
-        for not_read in [Err("denied".to_owned()), Ok(Some(Vec::new()))] {
-            assert_eq!(ask(&free, Registered(not_read)), Some(REASON_UNKNOWN));
+        for (what, registered) in [
+            ("no answer about the environment", bare(Err(denied()))),
+            ("no word about the environment", bare(Ok(None))),
+            (
+                "nothing in the environment",
+                bare(Ok(Some(BTreeMap::new()))),
+            ),
+            ("a relative folder", bare(Ok(Some(of("data"))))),
+            ("a blank folder", bare(Ok(Some(of(" "))))),
+            ("no answer about the arguments", starts_with(Err(denied()))),
+            ("no word about the arguments", starts_with(Ok(None))),
+            ("no arguments", starts_with(Ok(Some(Vec::new())))),
+            (
+                "other arguments",
+                starts_with(Ok(Some(vec!["--window".into()]))),
+            ),
+        ] {
+            assert_eq!(ask(free.path(), &registered), Err(REASON_UNKNOWN), "{what}");
         }
     }
 
