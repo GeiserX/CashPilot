@@ -444,7 +444,7 @@
   "wizard.webGuide": "Guide de configuration en ligne",
   "wizard.guide": "Guide de configuration",
   "wizard.poolTip": "Vérifier le solde du pool enregistre l'adresse et lit le solde impayé que votre pool de minage détient pour cette adresse.",
-  "wizard.poolTipJoined": "Enregistrer conserve l'adresse sur cet ordinateur uniquement. Le serveur CashPilot que cet ordinateur a rejoint lit les soldes des pools, mais il ne reçoit pas cette adresse : ajoutez-la aussi sur ce serveur.",
+  "wizard.poolTipJoined": "Enregistrer conserve l'adresse sur cet ordinateur uniquement. Le serveur CashPilotClub que cet ordinateur a rejoint lit les soldes des pools, mais il ne reçoit pas cette adresse : ajoutez-la aussi sur ce serveur.",
   "wizard.poolTipSaveOnly": "Enregistrer conserve l'adresse sur cet ordinateur.",
   "wizard.manualTip": "Installez l'app native de ce fournisseur, puis enregistrez ici les identifiants du collecteur pour que CashPilotClub puisse suivre les gains.",
   "wizard.manualTipNoReader": "Installez l'app native de ce fournisseur.",

@@ -444,7 +444,7 @@
   "wizard.webGuide": "Guida alla configurazione online",
   "wizard.guide": "Guida alla configurazione",
   "wizard.poolTip": "Controlla saldo del pool salva l'indirizzo e legge il saldo non pagato che il tuo pool di mining tiene per questo indirizzo.",
-  "wizard.poolTipJoined": "Salva conserva l'indirizzo solo su questo computer. Il server CashPilot a cui si è unito questo computer legge i saldi dei pool, ma non riceve questo indirizzo: aggiungilo anche su quel server.",
+  "wizard.poolTipJoined": "Salva conserva l'indirizzo solo su questo computer. Il server CashPilotClub a cui si è unito questo computer legge i saldi dei pool, ma non riceve questo indirizzo: aggiungilo anche su quel server.",
   "wizard.poolTipSaveOnly": "Salva conserva l'indirizzo su questo computer.",
   "wizard.manualTip": "Installa l'app nativa di questo fornitore, poi salva qui le credenziali del collettore così CashPilotClub può tracciare i guadagni.",
   "wizard.manualTipNoReader": "Installa l'app nativa di questo fornitore.",

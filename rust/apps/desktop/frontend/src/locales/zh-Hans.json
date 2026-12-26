@@ -444,7 +444,7 @@
   "wizard.webGuide": "网页设置指南",
   "wizard.guide": "设置指南",
   "wizard.poolTip": "“查看矿池余额”会保存地址，并读取你的矿池为该地址保存的未付余额。",
-  "wizard.poolTipJoined": "保存只会把地址保留在这台电脑上。这台电脑加入的 CashPilot 服务器会读取矿池余额，但不会收到这个地址：请也在那台服务器上添加它。",
+  "wizard.poolTipJoined": "保存只会把地址保留在这台电脑上。这台电脑加入的 CashPilotClub 服务器会读取矿池余额，但不会收到这个地址：请也在那台服务器上添加它。",
   "wizard.poolTipSaveOnly": "保存会把地址保留在这台电脑上。",
   "wizard.manualTip": "安装此提供商的原生应用，然后在这里保存采集器凭据，以便 CashPilotClub 跟踪收益。",
   "wizard.manualTipNoReader": "安装此提供商的原生应用。",

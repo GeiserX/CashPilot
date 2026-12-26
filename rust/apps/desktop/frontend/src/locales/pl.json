@@ -444,7 +444,7 @@
   "wizard.webGuide": "Przewodnik konfiguracji w sieci",
   "wizard.guide": "Przewodnik konfiguracji",
   "wizard.poolTip": "Sprawdź saldo puli zapisuje adres i odczytuje niewypłacone saldo, które Twoja pula wydobywcza przechowuje dla tego adresu.",
-  "wizard.poolTipJoined": "Zapisz przechowuje adres tylko na tym komputerze. Salda pul odczytuje serwer CashPilot, do którego dołączył ten komputer, ale nie dostaje tego adresu: dodaj go także na tym serwerze.",
+  "wizard.poolTipJoined": "Zapisz przechowuje adres tylko na tym komputerze. Salda pul odczytuje serwer CashPilotClub, do którego dołączył ten komputer, ale nie dostaje tego adresu: dodaj go także na tym serwerze.",
   "wizard.poolTipSaveOnly": "Zapisz przechowuje adres na tym komputerze.",
   "wizard.manualTip": "Zainstaluj natywną aplikację tego dostawcy, a potem zapisz tutaj dane logowania kolektora, aby CashPilotClub mógł śledzić zarobki.",
   "wizard.manualTipNoReader": "Zainstaluj natywną aplikację tego dostawcy.",

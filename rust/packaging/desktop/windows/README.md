@@ -78,10 +78,10 @@ The reference is CashPilot-Desktop at `26eaf87a`, specifically
   Desktop made go too. `/DELETEDATA` adds `--delete-data` for settings,
   stored app secrets and data. Either option removes the folder's native
   earners and their firewall rules. Secure VM data stays.
-- `/DELETEDATA` deletes nothing while CashPilot is open from another folder,
+- `/DELETEDATA` deletes nothing while CashPilotClub is open from another folder,
   such as the portable copy. The uninstaller first closes the copies that run
-  from its own folder. If the data are still in use, it says that CashPilot has
-  to be closed first, ends with exit code 67, and leaves the application, its
+  from its own folder. If the data are still in use, it says that CashPilotClub
+  has to be closed first, ends with exit code 67, and leaves the application, its
   shortcuts and its entry in place, so the user can uninstall again. With `/S`
   it shows no window.
 - On any other cleanup failure the uninstaller sets exit code 2 and continues removing

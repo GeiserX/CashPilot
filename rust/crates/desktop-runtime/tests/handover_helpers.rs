@@ -506,7 +506,7 @@ fn windows_and_other_programs_are_judged_by_their_folder_first() {
     let other = tempfile::tempdir().unwrap();
     for (role, part) in [
         (ObservedProcessRole::Window, "window"),
-        (ObservedProcessRole::Other, "another CashPilot program"),
+        (ObservedProcessRole::Other, "another CashPilotClub program"),
         (ObservedProcessRole::Unknown, "arguments"),
     ] {
         let mut id = daemon(other.path());
@@ -1348,7 +1348,7 @@ fn cashpilot_in_another_account_is_told_and_does_not_block() {
         ("warn", "other_account")
     );
     let named =
-        format!("Another account of this computer runs CashPilot: {program} (process 812).");
+        format!("Another account of this computer runs CashPilotClub: {program} (process 812).");
     assert!(found.message.contains(&named), "{}", found.message);
     assert!(!found.message.contains("launchd"), "{}", found.message);
     assert_eq!(table.signals(), []);
@@ -1401,5 +1401,5 @@ fn the_steps_do_not_ask_for_an_icon_that_was_not_there() {
             assert!(!lower.contains("in settings, turn"), "{text}");
         }
     }
-    assert!(texts::try_again().contains("close the CashPilot window"));
+    assert!(texts::try_again().contains("close the CashPilotClub window"));
 }

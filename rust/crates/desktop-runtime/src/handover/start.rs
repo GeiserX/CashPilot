@@ -186,7 +186,7 @@ fn database_work(app_dir: &Path) -> Result<SchemaWork, Stop> {
 pub(super) fn temp_folder_stop(why: &str) -> Stop {
     Stop::new(
         "backup_failed",
-        format!("CashPilot cannot make a temporary copy of the database ({why})"),
+        format!("CashPilotClub cannot make a temporary copy of the database ({why})"),
         texts::temp_folder_full(&std::env::temp_dir()),
     )
 }

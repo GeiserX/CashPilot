@@ -444,7 +444,7 @@
   "wizard.webGuide": "Web setup guide",
   "wizard.guide": "Setup guide",
   "wizard.poolTip": "Check pool balance saves the address and reads the unpaid balance your mining pool holds for this address.",
-  "wizard.poolTipJoined": "Save keeps the address on this computer only. The CashPilot server this computer joined reads pool balances, but it does not get this address: add it on that server too.",
+  "wizard.poolTipJoined": "Save keeps the address on this computer only. The CashPilotClub server this computer joined reads pool balances, but it does not get this address: add it on that server too.",
   "wizard.poolTipSaveOnly": "Save keeps the address on this computer.",
   "wizard.manualTip": "Install this provider's native app, then save collector credentials here so CashPilotClub can track earnings.",
   "wizard.manualTipNoReader": "Install this provider's native app.",

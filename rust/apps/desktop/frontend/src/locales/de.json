@@ -444,7 +444,7 @@
   "wizard.webGuide": "Web-Einrichtungsanleitung",
   "wizard.guide": "Einrichtungsanleitung",
   "wizard.poolTip": "Pool-Guthaben prüfen speichert die Adresse und liest das unbezahlte Guthaben, das dein Mining-Pool für diese Adresse hält.",
-  "wizard.poolTipJoined": "Speichern legt die Adresse nur auf diesem Computer ab. Der CashPilot-Server, dem dieser Computer beigetreten ist, liest die Pool-Guthaben, bekommt diese Adresse aber nicht: Trage sie auch auf diesem Server ein.",
+  "wizard.poolTipJoined": "Speichern legt die Adresse nur auf diesem Computer ab. Der CashPilotClub-Server, dem dieser Computer beigetreten ist, liest die Pool-Guthaben, bekommt diese Adresse aber nicht: Trage sie auch auf diesem Server ein.",
   "wizard.poolTipSaveOnly": "Speichern legt die Adresse auf diesem Computer ab.",
   "wizard.manualTip": "Installiere die native App dieses Anbieters und speichere dann hier die Zugangsdaten für den Collector, damit CashPilotClub die Einnahmen verfolgen kann.",
   "wizard.manualTipNoReader": "Installiere die native App dieses Anbieters.",

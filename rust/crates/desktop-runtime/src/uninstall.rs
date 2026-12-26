@@ -1121,7 +1121,7 @@ fn helper_scope_for_uninstall(
                 return (
                     None,
                     HelperScope::Refuse(
-                        "another CashPilot process holds the helper registration; run the cleanup again when it finishes".to_owned(),
+                        "another CashPilotClub process holds the helper registration; run the cleanup again when it finishes".to_owned(),
                     ),
                 );
             }
@@ -1405,7 +1405,7 @@ pub fn run_uninstall(
             Ok(names) if names.is_empty() => {
                 report
                     .lines
-                    .push("No CashPilot earner containers found.".to_owned());
+                    .push("No CashPilotClub earner containers found.".to_owned());
             }
             Ok(names) => {
                 report.lines.push(format!(
@@ -1420,7 +1420,7 @@ pub fn run_uninstall(
         }
     } else if opts.remove_earners {
         report.lines.push(format!(
-            "Kept Docker earner containers: their labels do not name a data folder, so this cleanup cannot tell this folder's containers from another installation's. Pass --remove-all-desktop-containers to remove every CashPilot Desktop container on this Docker daemon, or run: {MANUAL_DOCKER_REMOVE_CMD}"
+            "Kept Docker earner containers: their labels do not name a data folder, so this cleanup cannot tell this folder's containers from another installation's. Pass --remove-all-desktop-containers to remove every CashPilotClub Desktop container on this Docker daemon, or run: {MANUAL_DOCKER_REMOVE_CMD}"
         ));
     } else {
         report
@@ -1568,7 +1568,7 @@ pub fn run_uninstall(
                         // key. A folder-scoped erase never proves it is the last consumer,
                         // so it keeps them and needs no keychain access at all.
                         report.lines.push(
-                            "Kept the shared keychain entries: other CashPilot Desktop data folders of this account may use them. Pass --delete-shared-keychain alongside the initial --delete-data erase to remove them too."
+                            "Kept the shared keychain entries: other CashPilotClub Desktop data folders of this account may use them. Pass --delete-shared-keychain alongside the initial --delete-data erase to remove them too."
                                 .to_owned(),
                         );
                         delete_data_folder(app_dir, hooks, &mut installation_lock, &mut report);
@@ -1710,7 +1710,7 @@ fn erase_shared_keychain_then_folder(
         // Keep the folder with its marker: some keys may be gone already, so the folder
         // is never opened again, and a retry deletes the remaining keys and the folder.
         Err(err) => report.failures.push(format!(
-            "could not confirm that the shared keychain entries were removed ({err}); data folder {} is marked for erasing and CashPilot will not open it. Run the same cleanup again (with --delete-shared-keychain) to finish",
+            "could not confirm that the shared keychain entries were removed ({err}); data folder {} is marked for erasing and CashPilotClub will not open it. Run the same cleanup again (with --delete-shared-keychain) to finish",
             app_dir.display()
         )),
     }
@@ -1724,7 +1724,7 @@ fn write_erase_marker(app_dir: &Path, hooks: &dyn UninstallHooks) -> Result<(), 
     match hooks.write_erase_marker(&app_dir.join(ERASE_MARKER_FILE), erase_run_marker()) {
         Ok(()) => Ok(()),
         Err((true, e)) => Err(format!(
-            "{ERASE_MARKER_FILE} was written but its folder could not be synced ({e}); the marker is in place, so CashPilot will not open {} until the same cleanup runs again and finishes",
+            "{ERASE_MARKER_FILE} was written but its folder could not be synced ({e}); the marker is in place, so CashPilotClub will not open {} until the same cleanup runs again and finishes",
             app_dir.display()
         )),
         Err((false, e)) => Err(format!("cannot write {ERASE_MARKER_FILE}: {e}")),
@@ -1934,7 +1934,7 @@ fn lock_installation(
             }
             Err(fs::TryLockError::WouldBlock) => {
                 return Err(format!(
-                    "another CashPilot process is taking over {}; nothing was changed. Run the cleanup again when it finishes",
+                    "another CashPilotClub process is taking over {}; nothing was changed. Run the cleanup again when it finishes",
                     app_dir.display()
                 ));
             }

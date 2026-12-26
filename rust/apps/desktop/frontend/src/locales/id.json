@@ -444,7 +444,7 @@
   "wizard.webGuide": "Panduan penyiapan web",
   "wizard.guide": "Panduan penyiapan",
   "wizard.poolTip": "Periksa saldo pool menyimpan alamat dan membaca saldo belum dibayar yang disimpan pool penambangan Anda untuk alamat ini.",
-  "wizard.poolTipJoined": "Simpan menyimpan alamat hanya di komputer ini. Server CashPilot yang diikuti komputer ini membaca saldo pool, tetapi tidak menerima alamat ini: tambahkan juga di server itu.",
+  "wizard.poolTipJoined": "Simpan menyimpan alamat hanya di komputer ini. Server CashPilotClub yang diikuti komputer ini membaca saldo pool, tetapi tidak menerima alamat ini: tambahkan juga di server itu.",
   "wizard.poolTipSaveOnly": "Simpan menyimpan alamat di komputer ini.",
   "wizard.manualTip": "Pasang aplikasi native penyedia ini, lalu simpan kredensial kolektor di sini agar CashPilotClub dapat melacak penghasilan.",
   "wizard.manualTipNoReader": "Pasang aplikasi native penyedia ini.",

@@ -123,7 +123,7 @@ impl Default for TakeoverUiStatus {
         Self {
             state: "pending".to_owned(),
             reason: "starting".to_owned(),
-            detail: "Checking CashPilot Desktop upgrade state...".to_owned(),
+            detail: "Checking CashPilotClub Desktop upgrade state...".to_owned(),
         }
     }
 }
@@ -698,7 +698,7 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                 let progress = TakeoverUiStatus {
                     state: "pending".to_owned(),
                     reason: "in_progress".to_owned(),
-                    detail: "Checking and migrating CashPilot Desktop data...".to_owned(),
+                    detail: "Checking and migrating CashPilotClub Desktop data...".to_owned(),
                 };
                 if let Ok(mut guard) = handle.state::<TakeoverStateStore>().0.lock() {
                     *guard = progress.clone();
