@@ -2582,7 +2582,7 @@ async fn watchdog_detects_tripped_gate_killed_tunnel_and_run_tripped_file() {
         .unwrap();
     assert_eq!(
         watchdog::trip_file(&state, Some(&c_file)).await,
-        watchdog::TripFile::Tripped,
+        Some(true),
         "/run/tripped inside running tunnel must be detected by trip_file"
     );
     srv.abort();
@@ -3647,8 +3647,8 @@ async fn trip_file_returns_none_when_exec_fails_and_source_tripped_fails_closed_
     let tun = sidecar::get_container(&state, &tid).await.unwrap().unwrap();
     assert_eq!(
         watchdog::trip_file(&state, Some(&tun)).await,
-        watchdog::TripFile::Unread,
-        "failed /run/tripped exec must be Unread, never Clean"
+        None,
+        "failed /run/tripped exec must return None, never Some(false)"
     );
 
     fake.lock()
@@ -8649,8 +8649,16 @@ async fn the_socket_proxy_policy_allows_every_command_the_worker_runs_in_a_tunne
     );
     assert_eq!(
         watchdog::trip_file(&h.state, Some(&tunnel)).await,
-        watchdog::TripFile::Clean,
+        Some(false),
         "test -e /run/tripped"
+    );
+    assert!(
+        h.state
+            .proxied
+            .trip_reads_refused
+            .lock()
+            .unwrap()
+            .is_empty()
     );
     h.own(Some("8.8.4.4"));
     h.round().await;
@@ -8764,7 +8772,7 @@ async fn an_older_socket_proxy_does_not_make_a_replaced_tunnel_look_tripped() {
         let tunnel = h.state.docker.inspect_container(&running).await.unwrap();
         for _ in 0..2 {
             let read = watchdog::trip_file(&h.state, Some(&tunnel)).await;
-            assert_eq!(read == watchdog::TripFile::Refused, older_socket_proxy);
+            assert_eq!(read, Some(false));
         }
         let logged = h.state.proxied.trip_reads_refused.lock().unwrap();
         assert_eq!(logged.contains(&running), older_socket_proxy);
@@ -8835,7 +8843,7 @@ async fn a_trip_shows_by_the_exit_code_behind_an_older_socket_proxy() {
         let tunnel = h.state.docker.inspect_container(&t.id).await.unwrap();
         h.fake.lock().unwrap().older_socket_proxy = true;
         let read = watchdog::trip_file(&h.state, Some(&tunnel)).await;
-        assert_eq!(read, watchdog::TripFile::Refused);
+        assert_eq!(read, Some(false));
         h.fake
             .lock()
             .unwrap()

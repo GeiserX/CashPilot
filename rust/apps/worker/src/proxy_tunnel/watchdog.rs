@@ -1,7 +1,8 @@
 //! Watchdog trip detection, source-tunnel trip checks, and copy holds (`proxy_tunnel` watchdog).
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::io::Write;
+use std::sync::MutexGuard;
 
 use cashpilot_tunnel_spec::{LABEL_GATE, LABEL_GATE_OF, LABEL_SERVICE, redact};
 use serde_json::{Value, json};
@@ -47,7 +48,7 @@ pub async fn tripped(state: &WorkerState, tunnel: Option<&Value>) -> Result<bool
 
 /// What `/run/tripped` in a tunnel or gate says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TripFile {
+enum TripFile {
     /// `cp-watch` wrote it.
     Tripped,
     /// It is not there, or the container does not run.
@@ -59,15 +60,19 @@ pub enum TripFile {
     Unread,
 }
 
-impl TripFile {
-    /// Whether to treat it as a trip where a trip has to be ruled out.
-    pub fn may_be_trip(self) -> bool {
-        matches!(self, Self::Tripped | Self::Unread)
+/// Whether `cp-watch` wrote `/run/tripped` in a running container.
+///
+/// Returns `Some(true)` if present, `Some(false)` if absent, exited cleanly or refused by the
+/// socket proxy, and `None` when unreadable (or paused/restarting/removing).
+pub async fn trip_file(state: &WorkerState, container: Option<&Value>) -> Option<bool> {
+    match read_trip_file(state, container).await {
+        TripFile::Tripped => Some(true),
+        TripFile::Clean | TripFile::Refused => Some(false),
+        TripFile::Unread => None,
     }
 }
 
-/// Whether `cp-watch` wrote `/run/tripped` in a running container.
-pub async fn trip_file(state: &WorkerState, container: Option<&Value>) -> TripFile {
+async fn read_trip_file(state: &WorkerState, container: Option<&Value>) -> TripFile {
     let Some(container) = container else {
         return TripFile::Clean;
     };
@@ -84,8 +89,14 @@ pub async fn trip_file(state: &WorkerState, container: Option<&Value>) -> TripFi
         .map(|&arg| arg.to_owned())
         .collect();
     match state.docker.exec_run(cid, &cmd).await {
-        Ok((Some(0), _)) => TripFile::Tripped,
-        Ok((Some(1), _)) => TripFile::Clean,
+        Ok((Some(code @ (0 | 1)), _)) => {
+            refused_trip_reads(state).remove(trip_read_key(container));
+            if code == 0 {
+                TripFile::Tripped
+            } else {
+                TripFile::Clean
+            }
+        }
         Ok(_) => TripFile::Unread,
         Err(err) if crate::read_routes::proxy_refusal(&err).is_some() => {
             log_refused_trip_read(state, container);
@@ -108,19 +119,22 @@ pub async fn trip_file(state: &WorkerState, container: Option<&Value>) -> TripFi
     }
 }
 
+/// The tunnels whose last read the socket proxy refused.
+fn refused_trip_reads(state: &WorkerState) -> MutexGuard<'_, BTreeSet<String>> {
+    let refused = &state.proxied.trip_reads_refused;
+    refused.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// One key for a tunnel and its gate: the gate carries the tag of its tunnel.
+fn trip_read_key(container: &Value) -> &str {
+    label(container, LABEL_GATE)
+        .or_else(|| label(container, LABEL_GATE_OF))
+        .unwrap_or(id_of(container))
+}
+
 /// Say once per tunnel that the socket proxy is older than this worker.
 fn log_refused_trip_read(state: &WorkerState, container: &Value) {
-    // A gate carries the tag of its tunnel, so both count as one.
-    let tunnel = label(container, LABEL_GATE)
-        .or_else(|| label(container, LABEL_GATE_OF))
-        .unwrap_or(id_of(container));
-    let first = state
-        .proxied
-        .trip_reads_refused
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(tunnel.to_owned());
-    if first {
+    if refused_trip_reads(state).insert(trip_read_key(container).to_owned()) {
         let _ = writeln!(
             std::io::stderr(),
             "WARNING: The Docker socket proxy refused to read the watchdog of {}, so only the \
@@ -200,8 +214,8 @@ pub async fn trip_seen(
     if exited_tripped(Some(&reloaded)) || exited_tripped(gate_c.as_ref()) {
         return Some(true);
     }
-    let f_tunnel = trip_file(state, Some(&reloaded)).await;
-    let f_gate = trip_file(state, gate_c.as_ref()).await;
+    let f_tunnel = read_trip_file(state, Some(&reloaded)).await;
+    let f_gate = read_trip_file(state, gate_c.as_ref()).await;
     if f_tunnel == TripFile::Tripped || f_gate == TripFile::Tripped {
         return Some(true);
     }
@@ -233,8 +247,8 @@ pub async fn trip_seen(
     {
         return None;
     }
-    let f2_tunnel = trip_file(state, Some(&reloaded2)).await;
-    let f2_gate = trip_file(state, gate_c.as_ref()).await;
+    let f2_tunnel = read_trip_file(state, Some(&reloaded2)).await;
+    let f2_gate = read_trip_file(state, gate_c.as_ref()).await;
     if f2_tunnel == TripFile::Tripped || f2_gate == TripFile::Tripped {
         return Some(true);
     }
@@ -431,7 +445,7 @@ pub async fn source_tripped(
         if status_of(sidecar_c) != "running" {
             continue;
         }
-        match trip_file(state, Some(sidecar_c)).await {
+        match read_trip_file(state, Some(sidecar_c)).await {
             TripFile::Tripped => found = true,
             TripFile::Clean => {
                 clean.insert(id_of(sidecar_c).to_owned());
@@ -983,9 +997,9 @@ pub fn drop_cleared_trips(state: &WorkerState) {
 pub async fn stop_and_read_trip(
     state: &WorkerState,
     tunnel: &Value,
-    seen: &[TripFile],
+    seen: &[Option<bool>],
 ) -> Option<bool> {
-    let tripped_before = seen.contains(&TripFile::Tripped);
+    let tripped_before = seen.contains(&Some(true));
     let tid = id_of(tunnel);
     let isolated = gate::is_isolated(Some(tunnel));
     let gate_before = if isolated {
@@ -1030,8 +1044,10 @@ pub async fn stop_and_read_trip(
         Some(g) => settled.contains(&status_of(g)),
         None => !isolated,
     };
+    // Behind a socket proxy that refused the read, a kill may have come after a trip.
     let killed = exited_killed(Some(&reloaded)) || exited_killed(gate_after.as_ref());
-    let unknown = seen.contains(&TripFile::Unread) || (killed && seen.contains(&TripFile::Refused));
+    let refused = refused_trip_reads(state).contains(trip_read_key(tunnel));
+    let unknown = seen.contains(&None) || (killed && refused);
     if tunnel_stopped && gate_stopped && !unknown {
         Some(false)
     } else {

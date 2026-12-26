@@ -71,7 +71,7 @@ pub struct ProxyTunnelState {
     pub failed_gates: Mutex<HashMap<String, String>>,
     pub pending_gate_stops: Mutex<HashMap<String, Option<String>>>,
     pub unread_trip_passes: Mutex<HashMap<String, usize>>,
-    /// Tunnels whose `/run/tripped` the socket proxy refused to show, each logged once.
+    /// Tunnels whose `/run/tripped` the socket proxy refused to show at the last read.
     pub trip_reads_refused: Mutex<BTreeSet<String>>,
     pub replace_failed: Mutex<HashMap<String, ReplacementFailure>>,
     pub replace_waiting: Mutex<HashMap<String, String>>,
