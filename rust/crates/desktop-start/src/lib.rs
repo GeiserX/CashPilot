@@ -373,9 +373,11 @@ impl Desktop {
     /// and of the deploys try again, and a start of that service is refused by its own checks.
     async fn put_in_order(&self) -> bool {
         let engine = &self.parts.docker.engine;
-        let new = match engine.engine_now().await {
+        let cancel = self.app.cancellation_token();
+        let new = match engine.engine_now(&cancel).await {
             Ok((_, false)) => return false,
             Ok((new, true)) => new,
+            Err(_) if cancel.is_cancelled() => return false,
             Err(_) => {
                 // The user reads that Docker does not answer.
                 self.services.hold_direct().await;
@@ -389,13 +391,12 @@ impl Desktop {
         if !self.services.hold_direct_on(on.engine()).await.listed {
             return false;
         }
-        let cancel = self.app.cancellation_token();
         let hidden = self.hide_unfinished(on.engine()).await;
         for text in self.set_aside_on(&on).recover_all(&cancel).await {
             self.tell(&text);
         }
         drop(hidden);
-        let still = matches!(engine.engine_now().await, Ok((now, _)) if now == new);
+        let still = matches!(engine.engine_now(&cancel).await, Ok((now, _)) if now == new);
         if still && !cancel.is_cancelled() {
             engine.first_pass_done(&new);
         }
@@ -447,7 +448,7 @@ impl Desktop {
             (self.parts.each_round)(&self.app, "deploys");
             let engine = &self.parts.docker.engine;
             let mut hidden = None;
-            let said = match engine.engine_now().await {
+            let said = match engine.engine_now(&cancel).await {
                 // The hold comes first there.
                 Ok((_, true)) => continue,
                 Ok((on, false)) => {
@@ -457,6 +458,7 @@ impl Desktop {
                     }
                     self.set_aside_on(&on).guard_pass(&cancel).await
                 }
+                Err(_) if cancel.is_cancelled() => return,
                 // One that answers in a moment can be a new one, so nothing is changed.
                 Err(e) => self.parts.set_aside.without_engine(&e.to_string()),
             };
