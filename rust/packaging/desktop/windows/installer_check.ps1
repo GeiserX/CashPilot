@@ -24,7 +24,8 @@ data uses something that this version cannot do, or cannot be read, and leave ev
 process, the task and the entry as they were. Without that it must replace it.
 
 Then a copy of the app in another folder works on the data, as a portable one does, and an
-uninstall with /DELETEDATA must end with exit code 67 and leave the data, the app and its entry.
+uninstall with /DELETEDATA must end with exit code 67 and leave the data, the app, its entry and
+the other copy.
 
 Round 2 installs again and uninstalls with /REMOVEEARNERS /DELETEDATA. Then the
 data folder must be gone too.
@@ -92,33 +93,83 @@ function Uninstall-App([string[]] $flags) {
     while (((Test-Path $uninstKey) -or (Test-Path $installDir)) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
 }
 
+# Whether a process has the lock of the helper: the whole file is locked, so its first byte is.
+function Test-HelperLock {
+    if (-not (Test-Path (Join-Path $dataDir '.helper.lock'))) { return $false }
+    $file = [IO.File]::Open((Join-Path $dataDir '.helper.lock'), 'Open', 'ReadWrite', 'ReadWrite, Delete')
+    try { $file.Lock(0, 1); $file.Unlock(0, 1); $false } catch [IO.IOException] { $true } finally { $file.Dispose() }
+}
+
+function Get-ConfigHash([string] $config) {
+    if (Test-Path $config) { (Get-FileHash $config).Hash } else { 'no file' }
+}
+
 # The helper of a copy in another folder has the data folder. "_?=" keeps the uninstaller in its own
 # process, so its exit code can be read.
 function Check-StaysWhileOpen {
+    $failedBefore = $script:failures.Count
     $other = Join-Path $env:TEMP 'cashpilot other copy'
     New-Item -ItemType Directory -Force -Path $other | Out-Null
     $copy = Join-Path $other 'CashPilot Desktop.exe'
     Copy-Item $exe $copy
     $record = Join-Path $dataDir 'helper-run.json'
+    $config = Join-Path $dataDir 'config.json'
     Remove-Item -Force $record -ErrorAction SilentlyContinue
-    $running = Start-Process -FilePath $copy -ArgumentList '--daemon' -WindowStyle Hidden -PassThru
+    $running = Start-Process -FilePath $copy -ArgumentList '--daemon' -PassThru `
+        -RedirectStandardOutput (Join-Path $other 'copy.out') -RedirectStandardError (Join-Path $other 'copy.err')
+    # Without this the exit code cannot be read later.
+    $null = $running.Handle
     try {
+        # It writes the record first, and the settings once the app has started.
         $deadline = (Get-Date).AddMinutes(1)
-        while (-not (Test-Path $record) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
-        Check ((Test-Path $record) -and -not $running.HasExited) 'the helper of another copy has the data folder'
-        $config = Join-Path $dataDir 'config.json'
-        $settings = Test-Path $config
+        while (-not ((Test-Path $record) -and (Test-Path $config)) -and -not $running.HasExited -and (Get-Date) -lt $deadline) {
+            Start-Sleep -Milliseconds 200
+        }
+        Check (Test-Path $record) 'the helper of another copy has noted itself in the data folder'
+        Check (Test-Path $config) 'the app of the other copy has started'
+        $settings = Get-ConfigHash $config
+        Check (-not $running.HasExited) 'the other copy runs right before the cleanup'
+        Check (Test-HelperLock) 'the other copy holds the lock of the helper right before the cleanup'
+
+        # First what the uninstaller asks, because its own output cannot be seen.
+        $answer = Join-Path $other 'answer.txt'
+        $p = Start-Process -FilePath $exe -ArgumentList '--uninstall-cleanup', '--delete-data', '--answer', "`"$answer`"" -PassThru `
+            -RedirectStandardOutput (Join-Path $other 'cleanup.out') -RedirectStandardError (Join-Path $other 'cleanup.err')
+        $null = $p.Handle
+        $ended = $p.WaitForExit(180000)
+        if (-not $ended) { $p.Kill() }
+        Check ($ended -and $p.ExitCode -eq 4) "the cleanup says that the data are in use: it exits 4 (got $($p.ExitCode))"
+        Check (-not $running.HasExited) 'the other copy runs right before the uninstall'
+        Check (Test-HelperLock) 'the other copy holds the lock of the helper right before the uninstall'
+
         $p = Start-Process -FilePath $uninstaller -ArgumentList '/S', '/DELETEDATA', "_?=$installDir" -PassThru
+        $null = $p.Handle
         $ended = $p.WaitForExit(180000)
         Check $ended 'the uninstaller ends while CashPilot is open'
         if (-not $ended) { $p.Kill() }
         Check ($ended -and $p.ExitCode -eq 67) "it exits 67 (got $($p.ExitCode))"
-        Check ((Test-Path $record) -and (Test-Path $config) -eq $settings) 'the data stay'
+        Check (Test-Path $record) 'the record of the helper stays'
+        $now = Get-ConfigHash $config
+        Check ($now -eq $settings) "the settings stay the same (before $settings, now $now)"
         Check ((Test-Path $exe) -and (Test-Path $uninstKey) -and (Test-Path $startMenuLink)) 'the app, its entry and its shortcut stay'
         Check (-not $running.HasExited) 'the other copy still runs'
+        Check (Test-HelperLock) 'the other copy still holds the lock of the helper'
     }
     finally {
+        $how = if ($running.HasExited) { "ended by itself with exit code $($running.ExitCode) at $($running.ExitTime)" } else { 'still ran' }
         if (-not $running.HasExited) { $running.Kill(); $running.WaitForExit() }
+        if ($script:failures.Count -gt $failedBefore) {
+            Write-Host "the other copy $how"
+            foreach ($name in 'copy.out', 'copy.err', 'cleanup.out', 'cleanup.err', 'answer.txt') {
+                Write-Host "--- $name"
+                Get-Content (Join-Path $other $name) -ErrorAction SilentlyContinue | Write-Host
+            }
+            Write-Host "--- files in $dataDir"
+            Get-ChildItem -Recurse -Force -File $dataDir -ErrorAction SilentlyContinue |
+                ForEach-Object { Write-Host "$($_.LastWriteTime.ToString('HH:mm:ss.fff')) $($_.Length) $($_.FullName)" }
+            Write-Host '--- log of the app'
+            Get-Content (Join-Path $dataDir 'logs\desktop.log') -ErrorAction SilentlyContinue | Write-Host
+        }
         Remove-Item -Recurse -Force $other
     }
 }

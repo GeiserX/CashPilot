@@ -1133,18 +1133,46 @@ fn helper_scope_for_uninstall(
             }
         }
     };
+    (Some(lock), scope_of(helper, app_dir, account_wide))
+}
+
+/// The answer of [`helper_scope_for_uninstall`] at this moment. Without its lock the registration
+/// can change right after.
+fn scope_of(helper: &dyn HelperManager, app_dir: &Path, account_wide: bool) -> HelperScope {
     if account_wide {
-        return (Some(lock), HelperScope::Proceed);
+        return HelperScope::Proceed;
     }
-    let scope = match helper.registration_binding(app_dir) {
+    match helper.registration_binding(app_dir) {
         Ok(None)
         | Ok(Some(RegistrationBinding::NotRegistered))
         | Ok(Some(RegistrationBinding::ThisFolder)) => HelperScope::Proceed,
         Ok(Some(RegistrationBinding::AnotherFolder(dir))) => HelperScope::AnotherFolder(dir),
         Ok(Some(RegistrationBinding::Unknown(reason))) => HelperScope::Refuse(reason),
         Err(e) => HelperScope::Refuse(format!("cannot read the helper registration: {e}")),
-    };
-    (Some(lock), scope)
+    }
+}
+
+/// Take the lock of the helper. `None`: the registered helper runs and may have it, and the cleanup
+/// ends that one itself. An error: somebody else has it, such as a helper started by hand, or
+/// nobody can say. That one stays, and the cleanup ends.
+fn look_for_the_helper(
+    app_dir: &Path,
+    helper: &dyn HelperManager,
+    scope: impl FnOnce() -> HelperScope,
+) -> Result<Option<HelperLock>, TurnError> {
+    let free = HelperLock::try_take(app_dir)
+        .map_err(|e| TurnError::Failed(format!("cannot lock {HELPER_LOCK_FILE}: {e}")))?;
+    if free.is_some() {
+        return Ok(free);
+    }
+    if scope() != HelperScope::Proceed {
+        return Err(TurnError::HelperStays);
+    }
+    match helper.status_with_timeout(crate::helper::DEFAULT_STOP_TIMEOUT) {
+        Ok(st) if st.running => Ok(None),
+        Ok(_) => Err(TurnError::HelperStays),
+        Err(e) => Err(TurnError::Failed(e)),
+    }
 }
 
 /// Execute the `--uninstall-cleanup` sequence. Every step runs even if an earlier
@@ -1195,15 +1223,22 @@ pub fn run_uninstall(
     //    and keeps a new window out until the folder is gone. It comes before every other step,
     //    so a refusal has changed nothing.
     let is_there = fs::symlink_metadata(app_dir).is_ok_and(|meta| meta.is_dir());
-    let turn = if opts.delete_data && lockable && is_there {
-        let limit = hooks.installation_lock_wait();
-        match WorkTurn::for_window(app_dir, limit, &|| false) {
-            Ok(turn) => Some(turn),
+    //    Whose helper it is comes first of all: one that gives way may end its process, and
+    //    nobody starts one again that somebody started by hand. Its lock would then be free, as
+    //    if the folder were not in use.
+    let (mut free_helper, mut turn) = (None, None);
+    if opts.delete_data && lockable && is_there {
+        let scope = || scope_of(helper, app_dir, opts.remove_account_helper);
+        match look_for_the_helper(app_dir, helper, scope) {
+            Ok(free) => free_helper = free,
             Err(why) => return report.stop_because_in_use(app_dir, &why),
         }
-    } else {
-        None
-    };
+        let limit = hooks.installation_lock_wait();
+        match WorkTurn::for_window(app_dir, limit, &|| false) {
+            Ok(window) => turn = Some(window),
+            Err(why) => return report.stop_because_in_use(app_dir, &why),
+        }
+    }
     let lock_res = if lockable {
         lock_installation(app_dir, hooks.installation_lock_wait())
     } else {
@@ -1219,6 +1254,7 @@ pub fn run_uninstall(
     };
     if let Some(lock) = &mut installation_lock {
         lock.turn = turn;
+        lock.helper = free_helper;
     }
 
     // 1. Stop and uninstall background helper.
@@ -1241,31 +1277,15 @@ pub fn run_uninstall(
         hooks.installation_lock_wait(),
         opts.remove_account_helper,
     );
-    //    Look for the helper of the folder before anything is stopped. Only the registered one may
-    //    have the lock here, because the next step ends it. One that somebody started by hand
-    //    stays, so the cleanup ends now and has changed nothing.
+    //    Look for the helper again, now that the registration cannot change any more, and before
+    //    anything is stopped.
     if let Some(lock) = &mut installation_lock
         && lock.turn.is_some()
+        && lock.helper.is_none()
     {
-        let why = match HelperLock::try_take(app_dir) {
-            Ok(Some(free)) => {
-                lock.helper = Some(free);
-                None
-            }
-            Ok(None) if matches!(helper_scope, HelperScope::Proceed) => {
-                match helper.status_with_timeout(crate::helper::DEFAULT_STOP_TIMEOUT) {
-                    Ok(st) if st.running => None,
-                    Ok(_) => Some(TurnError::HelperStays),
-                    Err(e) => Some(TurnError::Failed(e)),
-                }
-            }
-            Ok(None) => Some(TurnError::HelperStays),
-            Err(e) => Some(TurnError::Failed(format!(
-                "cannot lock {HELPER_LOCK_FILE}: {e}"
-            ))),
-        };
-        if let Some(why) = why {
-            return report.stop_because_in_use(app_dir, &why);
+        match look_for_the_helper(app_dir, helper, || helper_scope.clone()) {
+            Ok(free) => lock.helper = free,
+            Err(why) => return report.stop_because_in_use(app_dir, &why),
         }
     }
     match &helper_scope {

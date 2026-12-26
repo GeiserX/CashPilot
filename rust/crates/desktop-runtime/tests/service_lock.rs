@@ -8,7 +8,7 @@ use cashpilot_desktop_runtime::keychain::{KeychainBackend, KeychainError, Secret
 use cashpilot_desktop_runtime::native_registry::{self, RegistryError};
 use cashpilot_desktop_runtime::process_probe::PidLiveness;
 use cashpilot_desktop_runtime::service_lock::{LockError, ServiceLock, ServiceLocks};
-use cashpilot_desktop_runtime::turn::{HELPER_LOCK_FILE, HelperLock, WorkTurn};
+use cashpilot_desktop_runtime::turn::{HELPER_LOCK_FILE, HelperLock, WorkTurn, window_is_there};
 use cashpilot_desktop_runtime::uninstall::{
     EXIT_IN_USE, FirewallRemoval, LiveUninstallHooks, NativeRemovalSummary, ProcessProbe,
     UninstallHooks, UninstallOptions, UninstallReport, remove_native_earners_with_hooks,
@@ -192,6 +192,21 @@ fn peer() {
             }
             ["stop-help"] => {
                 drop(helper.take());
+                "ok"
+            }
+            // A helper that works, and whose process ends when it has to give way.
+            ["work-until-a-window"] => {
+                let dir = PathBuf::from(&app_dir);
+                let helper = HelperLock::try_take(&dir).unwrap().unwrap();
+                let work = WorkTurn::for_helper(&dir, &helper).unwrap().unwrap();
+                std::thread::spawn(move || {
+                    while !window_is_there(&dir).unwrap() {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    // In this order: who waits for the work finds no helper then.
+                    drop(helper);
+                    drop(work);
+                });
                 "ok"
             }
             // The real cleanup of native earners, with the output it has in the app.
@@ -1377,6 +1392,27 @@ fn a_helper_started_by_hand_is_seen_before_the_registered_one_is_stopped() {
         assert_eq!(said, !touched.is_empty(), "{report:?}");
         assert_eq!(fs::read(app.join("config.json")).unwrap(), b"{}");
     }
+}
+
+/// A helper may end when it gives way, and only a service manager starts it again. So one that
+/// somebody started by hand is not asked to: its data would go as if nobody used them.
+#[test]
+fn a_helper_started_by_hand_is_not_asked_to_give_way() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = data_folder(dir.path());
+    let mut other = Peer::start(&app);
+    assert_eq!(other.ask("work-until-a-window"), "ok");
+    for helper in [Registered::default(), Registered::new(false)] {
+        let report = delete_data_and(&app, &Hooks::default(), &helper);
+        assert_eq!(report.exit_code, EXIT_IN_USE, "{report:?}");
+        assert_eq!(fs::read(app.join("config.json")).unwrap(), b"{}");
+        let lock = HelperLock::try_take(&app).unwrap();
+        assert!(lock.is_none(), "the other helper gave way");
+    }
+    // The registered one is told to end anyway.
+    let report = delete_data_and(&app, &Hooks::default(), &Registered::new(true));
+    assert_eq!(report.exit_code, 0, "{report:?}");
+    assert!(!app.exists());
 }
 
 /// The locks stay until the folder is gone, so nobody opens CashPilot on half of its data.
