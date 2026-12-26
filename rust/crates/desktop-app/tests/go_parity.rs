@@ -195,7 +195,7 @@ fn startup_saves_no_carried_setting_before_the_takeover_has_decided() {
     let config = old.path().join("config.json");
     std::fs::write(&config, r#"{"deviceName":"mine"}"#).unwrap();
     let err = carried(&old, "CASHPILOT_PIDS_LIMIT", "77").unwrap_err();
-    assert!(err.contains("Open CashPilot again"), "{err}");
+    assert!(err.contains("Open CashPilotClub again"), "{err}");
     assert_eq!(
         std::fs::read_to_string(&config).unwrap(),
         r#"{"deviceName":"mine"}"#
@@ -2365,14 +2365,8 @@ async fn p2_14_fleet_url_for_ipv6_wildcard_localhost_and_ip_checks_networks_null
     assert_eq!(ui_url.value, "http://[::1]:8085");
 
     let json = serde_json::to_value(&state).unwrap();
-    assert!(
-        json["ipChecks"].get("networks").is_some(),
-        "ipChecks.networks must be present in JSON"
-    );
-    assert!(
-        json["ipChecks"]["networks"].is_null(),
-        "ipChecks.networks must be null until B19i provides it"
-    );
+    let none = serde_json::json!({ "present": false, "ageSeconds": null, "rows": null });
+    assert_eq!(json["ipChecks"]["networks"], none);
 }
 
 #[tokio::test]

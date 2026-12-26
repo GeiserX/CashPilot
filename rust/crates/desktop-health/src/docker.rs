@@ -672,11 +672,14 @@ impl DockerHealthAdapter {
             .is_some_and(|at| at >= listed_at)
     }
 
-    fn record_event(&self, slug: &str, event: &str, detail: &str) {
-        if let Some(ref app) = self.app {
-            let detail = app.without_hidden(detail);
-            let _ = app.with_store_mut(|store| record_runtime_event(store, slug, event, &detail));
-        }
+    /// False: it is not in the history.
+    fn record_event(&self, slug: &str, event: &str, detail: &str) -> bool {
+        let Some(ref app) = self.app else {
+            return false;
+        };
+        let detail = app.without_hidden(detail);
+        let written = app.with_store_mut(|store| record_runtime_event(store, slug, event, &detail));
+        matches!(written, Ok(Ok(_)))
     }
 
     /// Tell how a restart of `copy` ended. One that Docker was not asked for is tried at each look,
@@ -694,21 +697,23 @@ impl DockerHealthAdapter {
                 (EVENT_RESTART_ERROR, e.why.as_str())
             }
         };
+        let mut told = self.refusals.lock().unwrap_or_else(PoisonError::into_inner);
+        let now = (self.clock)();
+        let refused = done.as_ref().is_err_and(|e| !e.asked);
+        if refused
+            && told.get(copy).is_some_and(|(at, why)| {
+                why == detail && now.duration_since(*at).map_or(true, |d| d < RESTART_EVERY)
+            })
         {
-            let mut told = self.refusals.lock().unwrap_or_else(PoisonError::into_inner);
-            if done.as_ref().is_err_and(|e| !e.asked) {
-                let now = (self.clock)();
-                if told.get(copy).is_some_and(|(at, why)| {
-                    why == detail && now.duration_since(*at).map_or(true, |d| d < RESTART_EVERY)
-                }) {
-                    return;
-                }
-                told.insert(copy.to_owned(), (now, detail.to_owned()));
-            } else {
-                told.remove(copy);
-            }
+            return;
         }
-        self.record_event(slug, event, &format!("{which}{detail}"));
+        // One that is not in the history was told to nobody, so the next look tries again.
+        let written = self.record_event(slug, event, &format!("{which}{detail}"));
+        if refused && written {
+            told.insert(copy.to_owned(), (now, detail.to_owned()));
+        } else {
+            told.remove(copy);
+        }
     }
 
     fn build_signal_vars(&self, slug: &str) -> BTreeMap<String, String> {
@@ -778,7 +783,7 @@ impl DockerHealthAdapter {
         let got = Self::inspect(session, name, cancel).await?;
         if !copy.is(&got) {
             return Err(format!(
-                "container {name} is not the CashPilot Desktop container it should be"
+                "container {name} is not the CashPilotClub Desktop container it should be"
             ));
         }
         Ok(got)

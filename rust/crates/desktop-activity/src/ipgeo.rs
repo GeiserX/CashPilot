@@ -453,13 +453,10 @@ fn build_table_at<R: Read>(
     }
 }
 
+/// `tmp` becomes `target` in one step, on every system. Never delete `target` first: when the step
+/// fails, the table from before has to be there. On Windows it fails while something reads that
+/// table, because SQLite opens a file so that nobody can replace it.
 fn replace_file(tmp: &Path, target: &Path) -> std::io::Result<()> {
-    #[cfg(windows)]
-    {
-        if target.exists() {
-            let _ = fs::remove_file(target);
-        }
-    }
     fs::rename(tmp, target)
 }
 
@@ -636,5 +633,21 @@ fn read_bounded_line<R: BufRead>(br: &mut R, buf: &mut Vec<u8>) -> Result<usize,
         }
         buf.extend_from_slice(available);
         br.consume(len);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The new table is gone before the step, so the step fails on every system.
+    #[test]
+    fn a_replace_that_fails_keeps_the_table() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join(IPGEO_FILE_NAME);
+        fs::write(&target, "old").unwrap();
+        replace_file(&dir.path().join("missing.tmp"), &target).unwrap_err();
+        let kept = fs::read_to_string(&target).ok();
+        assert_eq!(kept.as_deref(), Some("old"));
     }
 }

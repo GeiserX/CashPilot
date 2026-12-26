@@ -42,6 +42,7 @@ use cashpilot_desktop_shell::{helper, release};
 use cashpilot_desktop_start::deploy::{Choice, Deploys, WalletChoice};
 use cashpilot_desktop_start::earnings::Providers;
 use cashpilot_desktop_start::fleet::{FleetParts, LiveDeviceLinkRegistrar};
+use cashpilot_desktop_start::ip_checks::IpChecks;
 use cashpilot_desktop_winsetup::{
     FakeHostProbes, FakeRunOnceStore, FakeSetupRunner, HostFactsCache, MemoryJournalStore,
     PROBE_TIMEOUT, snapshot,
@@ -292,6 +293,11 @@ fn whole_app(
             links: LiveDeviceLinkRegistrar::new(HttpClient::default(), at.clone()),
             listen: |address, _| std::net::TcpListener::bind((address, 0)),
             ..product.fleet
+        },
+        // No list is downloaded.
+        ip_checks: IpChecks {
+            sources: None,
+            ..product.ip_checks
         },
         ..product
     };

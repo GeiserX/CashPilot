@@ -107,11 +107,11 @@ mod tests {
     fn a_copy_that_failed_after_the_stop_says_all_the_user_needs() {
         assert_eq!(
             stopped().message(),
-            "CashPilot stopped the old version. Your data is unchanged.\n\
+            "CashPilotClub stopped the old version. Your data is unchanged.\n\
              Background earning is off.\n\
              Why: cannot write /data/backups (disk full), 12 MB are missing.\n\
              What to do: free 12 MB on this disk.\n\
-             To try again, close the CashPilot window and open CashPilot again."
+             To try again, close the CashPilotClub window and open CashPilotClub again."
         );
     }
 
@@ -123,7 +123,7 @@ mod tests {
         ] {
             let text = before_a_setup("the disk is full.", &next);
             assert_eq!(text.lines().count(), 3, "{text}");
-            assert!(text.starts_with("CashPilot has not changed anything.\nWhy: the disk is full.\nWhat to do: Keep using your earlier version. "), "{text}");
+            assert!(text.starts_with("CashPilotClub has not changed anything.\nWhy: the disk is full.\nWhat to do: Keep using your earlier version. "), "{text}");
             assert!(!text.to_lowercase().contains("window"), "{text}");
         }
     }

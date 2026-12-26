@@ -258,6 +258,11 @@ check("a service with no volume is told none stays, never that nothing else is s
 const withBind = removeConfirmText("Storj", plan({volumes: [keystore], binds: [bigDisk]}), "docker");
 check("host folders are named in the remove question", withBind.includes("/Volumes/Storj"), withBind);
 
+// A service can have several containers, and all of them go.
+for (const question of [bare, firstQuestion]) {
+  check("the remove question names every container", question.includes("This stops and deletes every container it has on this computer."), question);
+}
+
 // --- The second question is separate, and names what is lost ------------------------
 
 const dataQuestion = deleteDataConfirmText("Mysterium", withData);
