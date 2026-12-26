@@ -156,7 +156,7 @@ fn every_call_of_the_screens_is_answered_or_waits_for_one_entry() {
     let found = |screens: &str, window: &str, allowed: &str, waiting| {
         unanswered(screens, window, allowed, waiting)
     };
-    assert_eq!(registered(&WINDOW).len(), 37);
+    assert_eq!(registered(&WINDOW).len(), 46);
     assert_eq!(found(&screens, &WINDOW, &allowed, COMMANDS), [""; 0]);
 
     // Each fault is seen.
@@ -180,11 +180,12 @@ fn every_call_of_the_screens_is_answered_or_waits_for_one_entry() {
 }
 
 /// The window has the parts that `desktop-start` puts together, whose test knows what is a
-/// stand-in there. It asks the earnings app for the state, and fills the four fields that this
-/// answer leaves to it.
+/// stand-in there. It asks the earnings app and the fleet for the state, and fills the four fields
+/// that they leave to it.
 #[test]
 fn the_window_uses_the_real_parts_and_fills_its_four_fields() {
-    assert!(WINDOW.contains("Desktop::new(Parts::product(), "));
+    assert!(WINDOW.contains("let mut parts = Parts::product();\n"));
+    assert!(WINDOW.contains("Desktop::new(product_parts(), "));
     assert!(!WINDOW.contains("DesktopApp::new("));
     assert!(!WINDOW.contains("Engines {"));
     let body = |head: &str| {
@@ -194,6 +195,7 @@ fn the_window_uses_the_real_parts_and_fills_its_four_fields() {
     let answer = body("async fn get_app_state(");
     // `DesktopApp::get_app_state` leaves out the money and the services that ended.
     assert!(answer.contains("money.earnings.get_app_state()"));
+    assert!(answer.contains("fleet.fill(&mut state)?"));
     assert!(answer.contains("with_catalog(state, &locale)"));
     let answer = [answer, body("fn with_catalog(")].concat();
     assert!(answer.contains("state.guides ="));

@@ -7,7 +7,8 @@
 //      says most apps need Docker, names what does run, and points at the Docker
 //      guide. The user may still go on.
 //   2. NOTHING RUNS, NOTHING OPENS. A native runtime that runs no catalog app
-//      does not enable "Open the dashboard".
+//      does not enable "Open the dashboard". Only a version that cannot look at Docker
+//      lets the user go on: nothing that the user does would change its answer.
 //   3. EVERY DOCKER STATE SHOWS ITS OWN WORDS. Each reason's message reaches the
 //      card, escaped, and no state but a running Linux engine is called ready.
 //   4. DOCKER READY IS READY.
@@ -57,6 +58,10 @@ for (const native of [[], null, undefined]) {
   check(`RULE 2: native list ${JSON.stringify(native)} does not open the dashboard`, none.canContinue === false);
   check(`RULE 2: native list ${JSON.stringify(native)} says setup is needed`, title(none.html) === "Runtime setup needed" && none.tone === "warn", none.html);
 }
+
+const unseen = [{}, { checking: true }].map((opts) => runtimeCard({ available: false, nativeServices: null, message: "", context: "", reason: "not_implemented" }, opts));
+check("RULE 2: a version that cannot look at Docker opens the dashboard", unseen.every((card) => card.canContinue === true && card.tone === "warn"));
+check("RULE 2: and says so, also at once", unseen.every((card) => title(card.html) === "Not available yet"), unseen[0].html);
 
 // RULE 3
 const reasons = {

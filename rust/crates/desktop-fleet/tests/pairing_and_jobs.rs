@@ -171,6 +171,7 @@ async fn f04_f05_f06_f07_mode_lifecycle_and_pairing_enroller() {
         &req,
         "my-pc",
         "cid-1",
+        "",
         cancel.clone(),
     )
     .await
@@ -190,6 +191,7 @@ async fn f04_f05_f06_f07_mode_lifecycle_and_pairing_enroller() {
             &req,
             "my-pc",
             "cid-1",
+            "",
             cancel.clone(),
         )
         .await
@@ -1570,6 +1572,7 @@ async fn join_payload_and_fleet_view_use_go_os_and_arch() {
         &req,
         "my-pc",
         "cid-go-os",
+        "",
         CancellationToken::new(),
     )
     .await
@@ -1661,6 +1664,7 @@ async fn join_keeps_its_receipt_when_config_breaks_after_the_commit() {
             &req,
             "my-pc",
             "cid-receipt",
+            "",
             CancellationToken::new(),
         ),
         breaker

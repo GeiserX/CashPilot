@@ -226,6 +226,7 @@ impl Alone {
             &req,
             "my-pc",
             "cid",
+            "",
             CancellationToken::new(),
         ))
         .await
@@ -289,6 +290,7 @@ async fn a_pairing_of_1x_starts_without_server_commands_unless_the_user_chose() 
             None,
             "my-pc",
             "cid",
+            "",
             CancellationToken::new(),
         )
         .await

@@ -72,16 +72,27 @@ tab_to() {
 # The page, an answer of Rust and the style. Every text here is there with and without a
 # working Docker (tests/test_desktop_screens.py).
 launch_window
-expect_text 'cannot ask yet how this computer will run'
-expect_text 'needs attention'
+expect_text 'welcome to cashpilotclub'
 bash "$(dirname "${BASH_SOURCE[0]}")/linux/page.sh" "$scratch/view.png"
+# A new folder is asked how this computer will run. The page has one button.
+tab_to 1 Return
+expect_text 'how will this computer run'
+stop_window
 
-# Settings is the sixth stop. The 18th copies the Fleet API key: Rust puts it in the
+# Whoever has answered gets the Dashboard.
+config="$XDG_DATA_HOME/cashpilot-desktop/config.json"
+[[ -s "$config" ]] || echo '{}' > "$config"
+jq '.firstRunComplete = true | .mode = "lead"' "$config" > "$scratch/answered.json"
+cp "$scratch/answered.json" "$config"
+launch_window
+expect_text 'needs attention'
+
+# Settings is the sixth stop. The 19th copies the Fleet API key: Rust puts it in the
 # clipboard, and the page never has it. The key is made for this scratch folder, and only
 # the clipboard of the private display is read. Nothing here prints it.
 tab_to 6 Return
 expect_text 'use copy to get it'
-tab_to 18 Return
+tab_to 19 Return
 expect_text 'key is in the clipboard'
 key="$XDG_DATA_HOME/cashpilot-desktop/.fleet_api_key"
 if [[ ! -s "$key" ]] || ! cmp -s <(timeout 5s xclip -selection clipboard -out) <(tr -d '\n' < "$key"); then
@@ -89,8 +100,8 @@ if [[ ! -s "$key" ]] || ! cmp -s <(timeout 5s xclip -selection clipboard -out) <
     exit 1
 fi
 
-# Seven stops back is the language: D is Deutsch. The page changes at once.
-xdotool key --repeat 7 --delay 90 shift+Tab
+# Eight stops back is the language: D is Deutsch. The page changes at once.
+xdotool key --repeat 8 --delay 90 shift+Tab
 xdotool key d
 expect_text 'einstellungen'
 
@@ -106,7 +117,7 @@ expect_text '^laufzeitumgebung$' 'womit die apps auf diesem computer laufen'
 stop_window
 # Without that request it opens on the Dashboard.
 launch_window
-expect_text 'wie dieser computer laufen soll'
+expect_text 'braucht aufmerksamkeit'
 stop_window
 
 # The settings of an earlier version: the start copies and updates them before the page
