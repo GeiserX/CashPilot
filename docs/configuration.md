@@ -212,9 +212,10 @@ A script reads it from a file only its user can read, or from a secret store, ne
 | `CASHPILOT_PORT` | `8081` | The port this worker **advertises**; see the note below. | - |
 | `CASHPILOT_WORKER_NETWORK` | detected | `residential` or `hosting`. | - |
 | `CASHPILOT_DRIFT_WARNINGS` | on | `off` stops reporting each container's settings, so the UI judges none of this worker's containers against the catalog. | - |
-| `CASHPILOT_EGRESS_DETECT` | on | Hourly public-IP lookup. `off` disables it. | - |
+| `CASHPILOT_EGRESS_DETECT` | on | Hourly public-IP lookup, plus one for each [tunnel address check](proxies.md#the-tunnel-watchdog) while a proxied copy runs. `off` disables both. | - |
 | `CASHPILOT_EGRESS_IP` | unset | State the public IP directly. A LAN or tailnet address is rejected. | - |
 | `CASHPILOT_EGRESS_IP_URL` | unset | Custom IP-echo endpoint. | - |
+| `CASHPILOT_OWN_IP_CHECK_SECONDS` | `600` | Seconds between two checks that no running [proxy tunnel](proxies.md#the-tunnel-watchdog) leaves from this server's own public IP. From `10` to `3600`. Any other value logs a warning and uses the default, so the check cannot be turned off here. | - |
 | `CASHPILOT_ALLOWED_VOLUME_ROOTS` | unset | Host paths a deploy may bind-mount. | - |
 | `DOCKER_HOST` | set by compose | Where the worker reaches Docker. The shipped compose files point it at the [socket proxy](security-defaults.md#docker-socket-proxy) (`unix:///run/cashpilot-docker/docker.sock`); unset, the worker uses `/var/run/docker.sock`. | - |
 | `CASHPILOT_UPGRADE_MODE` | unset | `announce` makes this worker refuse every update the dashboard asks for, whatever the server's mode in **Settings**, **About and updates** says. Unset, empty or `managed` leaves it to that mode. Any other value also locks ([updates from the dashboard](fleet.md#updates-from-the-dashboard)). | Wins over the dashboard. |

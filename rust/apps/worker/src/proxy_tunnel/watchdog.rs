@@ -61,11 +61,10 @@ pub async fn trip_file(state: &WorkerState, container: Option<&Value>) -> Option
         return None;
     }
     let cid = id_of(container);
-    let cmd = vec![
-        "test".to_owned(),
-        "-e".to_owned(),
-        "/run/tripped".to_owned(),
-    ];
+    let cmd: Vec<String> = cashpilot_socket_policy::TUNNEL_TRIPPED_COMMAND
+        .iter()
+        .map(|&arg| arg.to_owned())
+        .collect();
     match state.docker.exec_run(cid, &cmd).await {
         Ok((Some(0), _)) => Some(true),
         Ok((Some(1), _)) => Some(false),
@@ -614,6 +613,43 @@ pub async fn hold_copies_and_stop_gate(
             .cloned()
             .flatten();
         retry_watchdog_gate_stop(state, tunnel, pending.as_deref()).await;
+    }
+}
+
+/// Whether `member` is what a finished move or redeploy left behind: its copy runs elsewhere.
+async fn is_finished_leftover(state: &WorkerState, member: &Value, copy: &str) -> bool {
+    let raw = name_of(member);
+    if raw.ends_with(super::MOVING_SUFFIX) {
+        let holder = sidecar::get_container(state, copy).await.ok().flatten();
+        return super::recovery::committed_move(state, copy, holder.as_ref(), member, false)
+            .as_deref()
+            == Some("committed");
+    }
+    is_committed_leftover_sync(state, member)
+}
+
+/// Trip a tunnel that still runs. Under the proxy lock, hold every copy in it first, so the
+/// holds outlive a worker restart, then stop the tunnel, its gate and the copies.
+pub async fn trip_running_tunnel(state: &WorkerState, tunnel: &Value, members: &[Value]) {
+    for member in members {
+        let copy = watchdog_name(member);
+        if is_finished_leftover(state, member, &copy).await {
+            continue;
+        }
+        if let Err(err) = hold_for_trip(state, &copy) {
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: Could not hold {copy} after its tunnel tripped: {}",
+                redact::redact(&err.message(), &[])
+            );
+        }
+    }
+    super::move_engine::stop_quietly(state, tunnel).await;
+    if gate::is_isolated(Some(tunnel)) {
+        retry_watchdog_gate_stop(state, tunnel, None).await;
+    }
+    for member in members {
+        super::move_engine::stop_quietly(state, member).await;
     }
 }
 

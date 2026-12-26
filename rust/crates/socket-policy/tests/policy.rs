@@ -14,7 +14,7 @@ fn embedded_policy_matches_shipped_digest_and_compose_block() {
     let got_digest = digest().expect("compute digest");
 
     // Must match the exact 16-hex-char fingerprint of the current catalog policy.
-    assert_eq!(got_digest, "bf36af85a1e0f393");
+    assert_eq!(got_digest, "fd72eb5362d16ee2");
 
     // Must match reading services/ from disk identically.
     let from_disk = policy_from_dir(&repo_root().join("services"), Profile::Default).unwrap();
@@ -100,6 +100,12 @@ fn catalog_commands_deduplicates_identical_commands() {
         cmds,
         vec![
             vec!["cat".to_owned(), "/run/ready".to_owned()],
+            vec![
+                "test".to_owned(),
+                "-e".to_owned(),
+                "/run/tripped".to_owned()
+            ],
+            vec!["timeout".to_owned(), "45".to_owned(), "cp-probe".to_owned()],
             vec!["cat".to_owned(), "/run/node-id".to_owned()],
         ]
     );

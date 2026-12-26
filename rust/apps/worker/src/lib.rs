@@ -576,6 +576,8 @@ pub async fn bind(
     {
         state.egress_ip_url = Some(raw.to_owned());
     }
+    state.proxied.own_ip_check_interval =
+        std::time::Duration::from_secs(settings.own_ip_check_seconds);
     if let Some(raw) = env
         .raw("CASHPILOT_WORKER_NETWORK")
         .map(str::trim)
